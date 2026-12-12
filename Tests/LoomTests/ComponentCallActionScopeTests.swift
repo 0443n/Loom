@@ -61,6 +61,30 @@ final class ComponentCallActionScopeTests: XCTestCase {
         XCTAssertEqual(events.first?.1, [.string("a"), .bool(true)])
     }
 
+    func testPreparedPreludeKeepsLocalOverridesAndImportedScreenOriginsSeparate() throws {
+        let prelude = try LoomCompiler.PreparedPrelude(#"""
+        component Screen { Text("default") }
+        component FillScreen { Text("fill") }
+        component Caption { Text("caption") }
+        """#)
+        let clear = "meta background = \"clear\"\n"
+        let local = #"component Screen { Text("local") }"#
+        let imported = #"import parts from "./parts.loom""#
+        let modules: LoomModuleResolver = { path, _ in
+            LoomModuleSource(id: path, text: #"component Screen { Text("imported") }; component Panel { FillScreen() }"#)
+        }
+        let source = clear + local + "\n" + imported + "\nVStack { Screen(); parts.Screen(); Caption() }"
+        let document = try LoomCompiler.compile(source, prelude: prelude, modules: modules)
+        XCTAssertEqual(LoomRuntime(document: document).root.children.map(\.style.text), ["local", "imported", "caption"])
+        for body in ["Screen()", local + "\nFillScreen()", imported + "\nparts.Panel()"] {
+            XCTAssertThrowsError(try LoomCompiler.compile(clear + body, prelude: prelude, modules: modules)) { error in
+                XCTAssertTrue(String(describing: error).contains("paints .background"), "\(error)")
+            }
+        }
+        let original = try LoomCompiler.compile("Screen()", prelude: prelude)
+        XCTAssertEqual(LoomRuntime(document: original).root.style.text, "default")
+    }
+
     func testDuplicateDocumentComponentsAreRejectedButPreludeOverridesStillWork() throws {
         let components = #"""
         component Header { Text("First") }

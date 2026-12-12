@@ -89,12 +89,16 @@ public enum LoomCompiler {
             file = linked
             graph = linkedGraph
         }
-        var preludeComponents: Set<String> = []
+        var opaquePreludeScreens: Set<String> = []
         if let prelude = try preparePrelude() {
             graph?.prelude = prelude.components
-            for (name, component) in prelude.components where file.components[name] == nil {
-                file.components[name] = component
-                preludeComponents.insert(name)
+            if !prelude.components.isEmpty {
+                opaquePreludeScreens = Codegen.opaqueScreens.filter { prelude.components[$0] != nil && file.components[$0] == nil }
+                if file.components.count < prelude.components.count {
+                    file.components = prelude.components.merging(file.components) { _, local in local }
+                } else {
+                    file.components.merge(prelude.components) { local, _ in local }
+                }
             }
             if !prelude.constants.isEmpty {
                 var linked = graph ?? ModuleGraph()
@@ -104,7 +108,7 @@ public enum LoomCompiler {
             }
         }
         var gen = Codegen(file: file, includesSourceMap: includesSourceMap)
-        gen.preludeComponents = preludeComponents
+        gen.opaquePreludeScreens = opaquePreludeScreens
         gen.modules = graph
         gen.libraries = libraries ?? LoomLibraries.standard
         gen.trust = trust
@@ -275,7 +279,7 @@ struct Codegen {
     var constantRepeatSlots: [Int32: Int32] = [:]
     var lintedPadding: Set<Int> = []
     var lintedTransparent: Set<String> = []
-    var preludeComponents: Set<String> = []
+    var opaquePreludeScreens: Set<String> = []
     var jointSources: [PropValue: [ExprAST]] = [:]
     var in3D = false
     var panel3D = false
@@ -819,7 +823,7 @@ struct Codegen {
             let linked = modules?.symbol(name, module: scope.module) ?? name
             let fromPrelude = scope.module != 0 && file.components[linked] == nil
             if let comp = fromPrelude ? modules?.prelude[name] : file.components[linked] {
-                if Codegen.opaqueScreens.contains(name), (fromPrelude || preludeComponents.contains(linked)), clearBackground {
+                if Codegen.opaqueScreens.contains(name), (fromPrelude || opaquePreludeScreens.contains(linked)), clearBackground {
                     throw error("\(name) paints .background over the whole view, so a document with meta background = \"clear\" hides what is under it. Use a bare ZStack or VStack with .fillWidth().fillHeight()", loc)
                 }
                 if let site = site { recorder.callSites.append(site) }
