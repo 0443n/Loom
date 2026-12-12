@@ -253,6 +253,44 @@ final class LazyGridLayoutTests: XCTestCase {
         XCTAssertEqual(try forEach(rt3).gridGeometry?.columns, 1)
     }
 
+    func testAdaptiveColumnsStayBoundedForTinyOrCancelledCellPitch() throws {
+        let adaptive = """
+        state items = []
+        state minimum = 100
+        state gap = 0
+        ScrollView {
+            LazyGrid(minCellWidth: minimum, spacing: gap, rowSpacing: 8) {
+                for item in items key item.id { Rect().frame(height: 20) }
+            }
+        }
+        """
+        let (rt, engine) = try runtime(adaptive, items: (0..<65).map { cell($0) })
+        let list = try forEach(rt)
+        XCTAssertEqual(list.gridGeometry?.columns, 3)
+        rt.set("minimum", .double(1e-30))
+        realiseAll(rt, engine)
+        XCTAssertEqual(list.gridGeometry?.columns, 64)
+        XCTAssertEqual(list.gridCellRect(64), CGRect(x: 0, y: 28, width: 5, height: 20))
+        rt.set("minimum", .int(20))
+        rt.set("gap", .int(-20))
+        realiseAll(rt, engine)
+        XCTAssertEqual(list.gridGeometry?.columns, 1)
+        XCTAssertEqual(list.gridCellRect(1), CGRect(x: 0, y: 28, width: 320, height: 20))
+    }
+
+    func testGridHitTestingKeepsCollapsedColumnsInTheirRow() throws {
+        let (rt, engine) = try runtime(source.replacingOccurrences(of: "spacing: 8", with: "spacing: 0"), items: (0..<6).map { cell($0) })
+        let list = try forEach(rt)
+        engine.layout(rt.root, in: CGSize(width: 0, height: 480))
+        XCTAssertEqual(list.gridGeometry?.cellWidth, 0)
+        XCTAssertEqual(list.gridIndex(at: CGPoint(x: 0, y: 65)), 4)
+        realiseAll(rt, engine)
+        XCTAssertEqual(list.gridIndex(at: CGPoint(x: CGFloat.nan, y: 65)), 4)
+        XCTAssertEqual(list.gridIndex(at: CGPoint(x: CGFloat.greatestFiniteMagnitude, y: 65)), 5)
+        XCTAssertEqual(list.gridIndex(at: CGPoint(x: -CGFloat.greatestFiniteMagnitude, y: 0)), 0)
+        XCTAssertEqual(list.gridIndex(at: CGPoint(x: 160, y: 0)), 2)
+    }
+
     func testOffsetsShareARowAndTakeTheTallestCell() throws {
         let (rt, _) = try runtime(source, items: [cell(0), cell(1, h: 70), cell(2), cell(3), cell(4), cell(5)])
         let fe = try forEach(rt)

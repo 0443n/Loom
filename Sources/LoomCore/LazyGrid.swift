@@ -15,7 +15,11 @@ public struct GridGeometry: Equatable {
         var w = width.isFinite ? width : CGFloat(s.columns) * 80 + spacing * CGFloat(s.columns - 1)
         if let fixed = s.width, fixed.isFinite { w = min(w, max(0, fixed - s.padding.horizontal)) }
         var n = s.columns
-        if s.minCellWidth > 0 { n = max(1, min(64, Int(((w + spacing) / (s.minCellWidth + spacing)).rounded(.down)))) }
+        if s.minCellWidth > 0 {
+            let pitch = s.minCellWidth + spacing
+            let columns = pitch == 0 ? 1 : (w + spacing) / pitch
+            n = Int(min(64, max(1, columns)))
+        }
         let cell = max(0, (w - spacing * CGFloat(n - 1)) / CGFloat(n))
         return GridGeometry(columns: n, cellWidth: cell, spacing: spacing, rowSpacing: rowSpacing, width: w, cellHeight: s.cellHeight)
     }
@@ -92,7 +96,9 @@ extension Element {
         let last = max(0, offsets.upperBound(of: p.y) - 1)
         let start = gridRowStart(last)
         if gridSectionStart(start).header { return start }
-        let col = max(0, min(g.columns - 1, Int((p.x + g.spacing / 2) / (g.cellWidth + g.spacing))))
+        let pitch = g.cellWidth + g.spacing
+        guard pitch != 0, !p.x.isNaN else { return start }
+        let col = Int(min(CGFloat(g.columns - 1), max(0, (p.x + g.spacing / 2) / pitch)))
         return min(start + col, last)
     }
 }
