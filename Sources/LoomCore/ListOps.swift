@@ -997,42 +997,54 @@ public enum LoomListMerge {
             i += 1
         }
 
-        var newSeen = Set<Value>(minimumCapacity: midNew)
+        enum Match {
+            case unmatched, matched, retained
+        }
+        var matches = [Match](repeating: .unmatched, count: midOld)
+        var insertedKeys = Set<Value>()
         var matchedOld = [Int](repeating: -1, count: midNew)
         var keptOldIndices: [Int] = []
         keptOldIndices.reserveCapacity(Swift.min(midOld, midNew))
         var j = 0
         while j < midNew {
             let k = extractor.pureKey(of: new[start + j], exprs: exprs, locals: &evalLocals)
-            if !newSeen.insert(k).inserted { return .fallbackFull }
             if let oldIdx = oldIndexByKey[k] {
+                guard matches[oldIdx] == .unmatched else { return .fallbackFull }
+                matches[oldIdx] = .matched
                 matchedOld[j] = oldIdx
                 keptOldIndices.append(oldIdx)
+            } else if !insertedKeys.insert(k).inserted || insertedKeys.count > n / 2 {
+                return .fallbackFull
             }
             j += 1
         }
 
         let lis = longestIncreasingSubsequence(keptOldIndices)
-        var stayOld = Set<Int>(minimumCapacity: lis.count)
-        for oldIdx in lis { stayOld.insert(oldIdx) }
+        let removalCount = midOld - lis.count
+        let insertionCount = midNew - lis.count
+        let updateLimit = Swift.min(m / 2 - removalCount, n / 2 - insertionCount)
+        guard updateLimit >= 0 else { return .fallbackFull }
+        for oldIdx in lis { matches[oldIdx] = .retained }
 
         var removed: [Int] = []
+        removed.reserveCapacity(removalCount)
         i = 0
         while i < midOld {
-            if !stayOld.contains(i) { removed.append(i) }
+            if matches[i] != .retained { removed.append(i) }
             i += 1
         }
 
         var inserted: [(newIndex: Int, item: Value, oldIndex: Int?)] = []
+        inserted.reserveCapacity(insertionCount)
         var updated: [(newIndex: Int, item: Value, oldIndex: Int)] = []
         j = 0
         while j < midNew {
             let oldIdx = matchedOld[j]
             let newItem = new[start + j]
-            if oldIdx >= 0 && stayOld.contains(oldIdx) {
+            if oldIdx >= 0 && matches[oldIdx] == .retained {
                 let oldItem = old[start + oldIdx]
                 if !LazyEdit.same(oldItem, newItem) {
-                    if !sameElementShape(oldItem, newItem) { return .fallbackFull }
+                    guard updated.count < updateLimit, sameElementShape(oldItem, newItem) else { return .fallbackFull }
                     updated.append((j, newItem, oldIdx))
                 }
             } else {
@@ -1043,10 +1055,6 @@ public enum LoomListMerge {
             }
             j += 1
         }
-
-        let editedOld = removed.count + updated.count
-        let editedNew = inserted.count + updated.count
-        if editedOld * 2 > m || editedNew * 2 > n { return .fallbackFull }
 
         let result = Result(removed: removed, inserted: inserted, updated: updated)
         let built = ops(

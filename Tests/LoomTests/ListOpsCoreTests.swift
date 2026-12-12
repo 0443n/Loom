@@ -377,6 +377,63 @@ final class ListOpsCoreTests: XCTestCase {
         )
     }
 
+    func testKeyedMiddleTracksMovesInsertionsAndDuplicateKeysAcrossTrimmedEnds() {
+        let old = (0..<20).map(Value.int)
+        func diff(_ keys: [Int]) -> LoomListMerge.DiffValuesOutcome {
+            LoomListMerge.diffValues(old: old, new: keys.map(Value.int), extractor: .identity, exprs: [])
+        }
+        var keys = Array(0..<20)
+        keys.remove(at: 14)
+        keys.insert(keys.remove(at: 16), at: 2)
+        keys.insert(100, at: 10)
+        guard case let .ops(ops) = diff(keys) else { return XCTFail("Expected a keyed edit") }
+        XCTAssertEqual(ops, [.remove(key: .int(14), at: 14), .move(key: .int(17), to: 2, from: 16), .insert(at: 10, record: .int(100))])
+        for duplicate in [17, 100] {
+            var invalid = keys
+            invalid[15] = duplicate
+            guard case .fallbackFull = diff(invalid) else { return XCTFail("Expected fallback for duplicate \(duplicate)") }
+        }
+    }
+
+    func testKeyedMiddleAllowsExactlyHalfTheRowsToChange() {
+        let old = (0..<20).map(Value.int)
+        let even = (0..<20).map { $0.isMultiple(of: 2) ? Value.int(100 + $0) : Value.int($0) }
+        guard case let .ops(ops) = LoomListMerge.diffValues(old: old, new: even, extractor: .identity, exprs: []) else {
+            return XCTFail("Expected keyed edits at the boundary")
+        }
+        let indices = Array(stride(from: 0, to: 20, by: 2))
+        let removed = indices.reversed().map { LoomListOp.remove(key: .int($0), at: $0) }
+        let inserted = indices.map { LoomListOp.insert(at: $0, record: .int(100 + $0)) }
+        XCTAssertEqual(ops, removed + inserted)
+        var more = even
+        more[19] = .int(119)
+        guard case .fallbackFull = LoomListMerge.diffValues(old: old, new: more, extractor: .identity, exprs: []) else {
+            return XCTFail("Expected full replacement over the boundary")
+        }
+    }
+
+    func testKeyedMiddleCountsUpdatesAgainstBothEditBudgets() {
+        func row(_ id: Int, _ edited: Bool = false) -> Value {
+            .record(["id": .int(id), "edited": .bool(edited)])
+        }
+        let old = (0..<10).map { row($0) }
+        let extractor = ListKeyExtractor.field(LoomFieldSite.make("id"))
+        var next = [row(10), row(11)] + old
+        for i in 0..<4 { next[i + 2] = row(i, true) }
+        guard case let .ops(grow) = LoomListMerge.diffValues(old: old, new: next, extractor: extractor, exprs: []),
+              case let .ops(shrink) = LoomListMerge.diffValues(old: next, new: old, extractor: extractor, exprs: []) else {
+            return XCTFail("Expected updates to fit both budgets")
+        }
+        XCTAssertEqual(grow.count, 6)
+        XCTAssertEqual(shrink.count, 6)
+        next[6] = row(4, true)
+        for (before, after) in [(old, next), (next, old)] {
+            guard case .fallbackFull = LoomListMerge.diffValues(old: before, new: after, extractor: extractor, exprs: []) else {
+                return XCTFail("Expected the longer side to exceed its budget")
+            }
+        }
+    }
+
     func testDiffValuesAndOffMainListDifferOutcomes() {
         let rowShape = LoomShape.of(sorted: ["a", "b", "id", "text"])
         let altShape = LoomShape.of(sorted: ["id", "text"])
