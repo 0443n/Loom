@@ -921,7 +921,7 @@ public enum VM {
                 ranks.append((rank, i))
             }
             if ranks.count == keys.count {
-                ranks.sort { $0.0 < $1.0 }
+                ranks.sort { $0.0 != $1.0 ? $0.0 < $1.0 : $0.1 < $1.1 }
                 return .list(ranks.map { items[$0.1] })
             }
         }
