@@ -612,10 +612,20 @@ public final class LayoutEngine {
         }
         let w = inner.width.isFinite ? inner.width : natural.width
         let h = inner.height.isFinite ? inner.height : natural.height
-        guard place, !pages.isEmpty else { return CGSize(width: w, height: h) }
+        guard place else { return CGSize(width: w, height: h) }
+        if e.pagerShown >= pages.count || e.pagerKeep >= pages.count {
+            e.pagerShown = -1
+            e.pagerKeep = -1
+            e.pagerOffset = 0
+            e.revealAnimationFrom = .nan
+            e.setPagerShift(0)
+            e.scrollOffset = .zero
+            e.contentSize = .zero
+        }
+        guard !pages.isEmpty else { return CGSize(width: w, height: h) }
         let selected = e.selectedPage
         let shown = e.pagerShown
-        if shown >= 0, shown != selected, shown < pages.count {
+        if shown >= 0, shown != selected {
             let shift = CGFloat(LayoutEngine.pageSlot(shown, selected: selected) - shown) * w
             if e.revealAnimationFrom.isNaN { e.revealAnimationFrom = e.scrollOffset.x }
             e.revealAnimationFrom += shift
