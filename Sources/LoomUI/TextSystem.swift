@@ -1205,7 +1205,8 @@ public final class TextSystem: TextMeasurer {
     var cacheUnitLimit = 300_000
     private var evictionCount = 0
     private var generation = 0
-    private var liveResizing = false
+    private var resizeTypesetters: ResizeTypesetters?
+    private var liveResizing: Bool { resizeTypesetters != nil }
     private var learned: [Int32: [CGFloat]] = [:]
     private(set) var learnedVersion = 0
     private var layoutCount = 0
@@ -1432,6 +1433,7 @@ public final class TextSystem: TextMeasurer {
         defer { lock.unlock() }
         fonts.removeAll()
         plainEllipsis = nil
+        if liveResizing { resizeTypesetters = ResizeTypesetters() }
         var fresh = BoxCache()
         swap(&fresh, &boxCache)
         cacheCount = 0
@@ -1450,7 +1452,7 @@ public final class TextSystem: TextMeasurer {
 
     func setLiveResizing(_ active: Bool) {
         lock.lock()
-        liveResizing = active
+        resizeTypesetters = active ? ResizeTypesetters() : nil
         if active { generation += 1 }
         lock.unlock()
     }
@@ -2094,6 +2096,23 @@ public final class TextSystem: TextMeasurer {
         return boxCache.entries[Int(i)].boxes.first { $0.width == .greatestFiniteMagnitude && $0.paletteIdentity == palette }
     }
 
+    private final class ResizeTypesetters {
+        private var entries: [String: (font: NSFont, typesetter: CTTypesetter)] = [:]
+
+        func typesetter(for key: TextKey, font: NSFont, string: NSAttributedString) -> CTTypesetter? {
+            guard !key.secret, key.spans.isNull, key.markdown.isEmpty, !key.underline, !key.strike, key.text.utf8.count <= 256 else { return nil }
+            if let index = entries.index(forKey: key.text) {
+                let entry = entries[index]
+                guard entry.value.font === font, entry.key.utf8.elementsEqual(key.text.utf8) else { return nil }
+                return entry.value.typesetter
+            }
+            guard entries.count < 16 else { return nil }
+            let typesetter = CTTypesetterCreateWithAttributedString(string)
+            entries[key.text] = (font, typesetter)
+            return typesetter
+        }
+    }
+
     private func shape(_ k: TextKey, width: CGFloat, generation g: Int?, natural: TextBox? = nil) -> TextBox? {
         lock.lock()
         if let g = g, g != generation {
@@ -2103,6 +2122,7 @@ public final class TextSystem: TextMeasurer {
         layoutCount += 1
         let theme = current
         let known = fonts[k.font]
+        let resize = liveResizing && Thread.isMainThread ? resizeTypesetters : nil
         lock.unlock()
         let usesNativeFont = theme.nativeFont(k.font) != nil
         let nativeTruncationInk = usesNativeFont && !k.spans.isNull ? k.font.style.flatMap(theme.nativeRichTruncationInk) : nil
@@ -2247,7 +2267,7 @@ public final class TextSystem: TextMeasurer {
         if !exceedsWidth, quoteRanges.isEmpty, CGFloat(string.length) * base.0.pointSize * 0.12 <= width - firstLineIndent, !string.string.contains("\n") {
             let line: CTLine
             if CGFloat(string.length) * base.0.pointSize * 0.5 > width - firstLineIndent {
-                let typesetter = CTTypesetterCreateWithAttributedString(string)
+                let typesetter = resize?.typesetter(for: k, font: base.0, string: string) ?? CTTypesetterCreateWithAttributedString(string)
                 probe = typesetter
                 line = CTTypesetterCreateLine(typesetter, CFRange(location: 0, length: string.length))
                 if limit == 1 { measuredLine = line }
@@ -2280,7 +2300,7 @@ public final class TextSystem: TextMeasurer {
                 return box
             }
         }
-        let typesetter = probe ?? CTTypesetterCreateWithAttributedString(string)
+        let typesetter = probe ?? resize?.typesetter(for: k, font: base.0, string: string) ?? CTTypesetterCreateWithAttributedString(string)
         let length = string.length
         var lines: [CTLine] = []
         var origins: [CGPoint] = []

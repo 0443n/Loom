@@ -147,6 +147,38 @@ final class LiveResizeTests: XCTestCase {
         XCTAssertGreaterThan(narrowedHits, 300)
     }
 
+    func testLiveResizeReflowsPlainPreviewsExactlyLikeColdLayout() throws {
+        let live = TextSystem(theme: .light)
+        let cold = TextSystem(theme: .light)
+        live.sharedBoxes = nil
+        cold.sharedBoxes = nil
+        let samples = [
+            "Meeting at 10:15, with a long preview and a tab\there",
+            "رسالة جديدة 👩🏽‍💻 and 日本語の文章が折り返される",
+            "Café with friends and colleagues",
+            "Cafe\u{301} with friends and colleagues",
+            "First line\nSecond line followed by a very long word"
+        ]
+        live.setLiveResizing(true)
+        for width: CGFloat in [210, 85.5, 39, 130, 265, 1, 100] {
+            for text in samples {
+                for limit in [0, 1, 2] {
+                    let key = TextKey(text: text, font: FontSpec(size: 14), lineLimit: limit, align: .center, strike: false, underline: false)
+                    let box = try XCTUnwrap(live.layout(key, width: width, generation: nil))
+                    let expected = try XCTUnwrap(cold.layout(key, width: width, generation: nil))
+                    XCTAssertEqual(box.string.length, text.utf16.count)
+                    XCTAssertEqual(box.size, expected.size)
+                    XCTAssertEqual(box.origins, expected.origins)
+                    XCTAssertEqual(box.truncated, expected.truncated)
+                    XCTAssertEqual(box.drawnGlyphs, expected.drawnGlyphs)
+                    XCTAssertEqual(box.drawnPositions, expected.drawnPositions)
+                    XCTAssertEqual(box.lines.map { CTLineGetStringRange($0).length }, expected.lines.map { CTLineGetStringRange($0).length })
+                }
+            }
+        }
+        live.setLiveResizing(false)
+    }
+
     func testLiveResizeKeepsBoxesAndStopsWarmStorm() throws {
         let source = """
         state count = 200
