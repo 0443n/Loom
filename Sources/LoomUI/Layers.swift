@@ -610,7 +610,11 @@ final class TextLayer: LoomLayer {
 
     private(set) var revealed = false
     private var dust: [CAEmitterLayer] = []
-    private var revealing: CALayer?
+    private final class RevealLayer: CALayer {
+        var layoutKey: TextRasterizer.Key?
+        var rasterOrigin = CGPoint.zero
+    }
+    private var revealing: RevealLayer?
     var dustFrozen = false {
         didSet {
             guard dustFrozen != oldValue, revealing == nil else { return }
@@ -1243,9 +1247,27 @@ final class TextLayer: LoomLayer {
         ctx.restoreGState()
     }
 
+    private func updateReveal(_ overlay: RevealLayer, box: TextBox, key: TextRasterizer.Key) {
+        let previous = overlay.layoutKey
+        overlay.layoutKey = key
+        let origin = TextLayer.origin(box, bounds: bounds, inset: key.inset, align: key.align)
+        if let previous, previous.box == key.box, previous.ink == key.ink, previous.scale == key.scale,
+           previous.color == key.color, previous.space == key.space,
+           box.size.width <= min(previous.size.width - previous.inset.horizontal, key.size.width - key.inset.horizontal),
+           box.size.height <= min(previous.size.height - previous.inset.vertical, key.size.height - key.inset.vertical) {
+            overlay.position = CGPoint(x: origin.x - overlay.rasterOrigin.x, y: origin.y - overlay.rasterOrigin.y)
+            return
+        }
+        overlay.rasterOrigin = origin
+        if previous?.scale != key.scale { overlay.contentsScale = key.scale }
+        overlay.frame = bounds
+        overlay.contents = TextRasterizer.draw(box, color: key.color, size: key.size, scale: key.scale, inset: key.inset, align: key.align, space: key.space, spoiler: .only)
+    }
+
     private func updateDust(_ box: TextBox) {
-        guard revealing == nil else { return }
-        guard !revealed, !box.spoilers.isEmpty else {
+        let key = revealing.map { _ in TextRasterizer.key(box, color, bounds.size, contentsScale, inset, align, rasterSpace) }
+        if let key, revealing?.layoutKey == key { return }
+        guard revealing != nil || (!revealed && !box.spoilers.isEmpty) else {
             if !dust.isEmpty { removeDust() }
             return
         }
@@ -1253,19 +1275,27 @@ final class TextLayer: LoomLayer {
         let rects = box.spoilerRects().map { $0.offsetBy(dx: o.x, dy: o.y) }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        let moving = revealing?.layoutKey?.box == box.serial && revealing?.layoutKey?.color == color
+        if let revealing, let key { updateReveal(revealing, box: box, key: key) }
         while dust.count > rects.count { dust.removeLast().removeFromSuperlayer() }
-        if dust.isEmpty, let r = renderer {
+        if revealing == nil, dust.isEmpty, let r = renderer {
             r.spoilerLayers.add(self)
             dustFrozen = r.dustFrozen
         }
-        while dust.count < rects.count {
+        while revealing == nil, dust.count < rects.count {
             let d = SpoilerDust.make()
             SpoilerDust.freeze(d, dustFrozen)
             addSublayer(d)
             dust.append(d)
         }
         let dustColor = box.hostSpoilerColor ?? color
-        for (d, r) in zip(dust, rects) { SpoilerDust.update(d, rect: r, color: dustColor) }
+        for (d, r) in zip(dust, rects) {
+            if moving {
+                d.position = r.origin
+            } else {
+                SpoilerDust.update(d, rect: r, color: dustColor)
+            }
+        }
         CATransaction.commit()
     }
 
@@ -1429,12 +1459,10 @@ final class TextLayer: LoomLayer {
         revealed = true
         (renderer?.hostView as? LoomView)?.textVisibilityGeneration &+= 1
         (renderer?.hostView as? LoomView)?.invalidateRenderedText()
-        let overlay = CALayer()
+        let overlay = RevealLayer()
         overlay.anchorPoint = .zero
         overlay.contentsGravity = .center
-        overlay.contentsScale = contentsScale
-        overlay.frame = bounds
-        overlay.contents = TextRasterizer.draw(box, color: color, size: bounds.size, scale: contentsScale, inset: inset, align: align, space: rasterSpace, spoiler: .only)
+        updateReveal(overlay, box: box, key: TextRasterizer.key(box, color, bounds.size, contentsScale, inset, align, rasterSpace))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         CATransaction.setCompletionBlock { [weak self, weak overlay] in

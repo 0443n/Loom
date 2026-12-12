@@ -29,6 +29,56 @@ final class SpoilerTests: XCTestCase {
         view.mouseUp(with: event(.leftMouseUp))
     }
 
+    func testResizeDuringRevealKeepsDustAndFadingGlyphsTogether() throws {
+        let doc = try LoomCompiler.compile("""
+        state wide = false
+        VStack {
+            Text("Code ||1234||").markdown(.rich).textAlign(.center).frame(width: wide ? 260 : 160, height: wide ? 52 : 28).id("line")
+        }
+        """)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+        view.updateNow()
+        let layer = try XCTUnwrap(view.element(id: "line")?.renderObject as? TextLayer)
+        let dust = try XCTUnwrap(layer.sublayers?.first { $0 is CAEmitterLayer })
+        let initial = dust.frame
+        layer.reveal()
+        let overlay = try XCTUnwrap(layer.sublayers?.first { $0.contents != nil && $0.animation(forKey: "opacity") != nil })
+        let original = overlay.frame
+        let animation = try XCTUnwrap(overlay.animation(forKey: "opacity"))
+        let fade = try XCTUnwrap(dust.animation(forKey: "opacity"))
+        view.runtime.set("wide", .bool(true))
+        view.updateNow()
+        XCTAssertTrue(layer.revealed)
+        XCTAssertEqual(layer.bounds.size, CGSize(width: 260, height: 52))
+        XCTAssertEqual(dust.frame, initial.offsetBy(dx: 50, dy: 12))
+        XCTAssertEqual(overlay.frame.midX, original.midX + 50)
+        XCTAssertEqual(overlay.frame.midY, original.midY + 12)
+        XCTAssertTrue(overlay.superlayer === layer)
+        XCTAssertTrue(dust.superlayer === layer)
+        XCTAssertEqual(dust.opacity, 0)
+        XCTAssertTrue(overlay.animation(forKey: "opacity") === animation)
+        XCTAssertTrue(dust.animation(forKey: "opacity") === fade)
+        let resized = try XCTUnwrap(overlay.contents as AnyObject?)
+        layer.layoutContent()
+        XCTAssertTrue(overlay.contents as AnyObject? === resized)
+        view.runtime.set("wide", .bool(false))
+        view.updateNow()
+        XCTAssertEqual(dust.frame, initial)
+        XCTAssertEqual(overlay.frame, original)
+        XCTAssertTrue(overlay.animation(forKey: "opacity") === animation)
+        let raster = try XCTUnwrap(overlay.contents as AnyObject?)
+        layer.bounds.size.width += 20
+        layer.layoutContent()
+        XCTAssertTrue(overlay.contents as AnyObject? === raster)
+        XCTAssertEqual(overlay.frame.midX, original.midX + 10)
+        XCTAssertEqual(dust.frame, initial.offsetBy(dx: 10, dy: 0))
+        layer.contentsScale *= 2
+        layer.layoutContent()
+        XCTAssertEqual(overlay.contentsScale, layer.contentsScale)
+        XCTAssertFalse(overlay.contents as AnyObject? === raster)
+        XCTAssertTrue(overlay.animation(forKey: "opacity") === animation)
+    }
+
     func testImageSpansDrawOnlyInTheirOwnSpoilerPass() throws {
         let context = try XCTUnwrap(CGContext(data: nil, width: 24, height: 24, bitsPerComponent: 8, bytesPerRow: 128, space: LoomRasterSpace.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
         context.setFillColor(CGColor(gray: 1, alpha: 1))
