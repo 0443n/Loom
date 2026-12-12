@@ -135,6 +135,58 @@ final class LayoutOptimizationTests: XCTestCase {
         for child in element.children { clearDirty(child) }
     }
 
+    func testSubpixelRowResizesUpdateOffsetsFramesAndContentLength() throws {
+        for (container, horizontal, columns) in [
+            ("List(spacing: 0.5)", false, 1),
+            ("List(.horizontal, spacing: 0.5)", true, 1),
+            ("LazyGrid(columns: 2, spacing: 0, rowSpacing: 0.5)", false, 2)
+        ] {
+            let source = """
+            state extent = 24
+            state rows = range(100)
+            ScrollView(\(horizontal ? ".horizontal" : "")) {
+                \(container) {
+                    for row in rows key row { Rect().frame(width: extent, height: extent) }
+                }
+            }
+            """
+            let runtime = LoomRuntime(document: try LoomCompiler.compile(source), trust: .app)
+            let list = try XCTUnwrap(runtime.lazyForEaches.first)
+            let layout = LayoutEngine(measurer: Measurer())
+            for index in 0..<100 { runtime.realize(list, row: index) }
+            let last = try XCTUnwrap(list.lazyRows?[99]?.children.first)
+            for extent in [24.0, 24.25, 24.375, 23.875, 24.0] {
+                runtime.set("extent", .double(extent))
+                _ = runtime.flush()
+                layout.layout(runtime.root, in: CGSize(width: 320, height: 480))
+                let end = CGFloat(99 / columns) * (extent + 0.5)
+                XCTAssertEqual(list.rowOffsets[99], end, container)
+                XCTAssertEqual(horizontal ? last.frame.minX : last.frame.minY, end, container)
+                XCTAssertEqual(list.totalHeight, end + extent, container)
+            }
+        }
+    }
+
+    func testFractionalFirstRowReplacesTheLazyListEstimate() throws {
+        for extent in [44.25, 0.125] {
+            let source = """
+            state rows = range(100)
+            ScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(height: \(extent)) } } }
+            """
+            let runtime = LoomRuntime(document: try LoomCompiler.compile(source), trust: .app)
+            let list = try XCTUnwrap(runtime.lazyForEaches.first)
+            let layout = LayoutEngine(measurer: Measurer())
+            let size = CGSize(width: 320, height: 480)
+            layout.layout(runtime.root, in: size)
+            for index in [0, 1, 50, 99] { runtime.realize(list, row: index) }
+            _ = runtime.flush()
+            layout.layout(runtime.root, in: size)
+            XCTAssertEqual(list.rowOffsets[50], 50 * extent)
+            XCTAssertEqual(list.rowOffsets[99], 99 * extent)
+            XCTAssertEqual(list.totalHeight, 100 * extent)
+        }
+    }
+
     func testLazyListSpacingReflowsUnrealizedRowsAndPlacesExistingChildren() throws {
         for horizontal in [false, true] {
             for section in [false, true] {

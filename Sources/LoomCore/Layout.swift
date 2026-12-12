@@ -1131,17 +1131,17 @@ public final class LayoutEngine {
             }
             let old = s.rowHeights[i]
             let expected = LayoutEngine.measured(old) ? old : estimate
-            if abs(h - expected) < 0.5 && (h != 0 || LayoutEngine.measured(old)) {
+            if h == expected {
                 s.setRowHeight(i, LayoutEngine.stored(h))
             } else {
                 changed.append((i, LayoutEngine.stored(h)))
-                if LayoutEngine.measured(old) && abs(h - old) >= 0.5 { rowsResized = true }
+                if LayoutEngine.measured(old) { rowsResized = true }
             }
             if c.estimatedRowHeight == 0 && h > 0 && i < firstRow.0 { firstRow = (i, h) }
         }
         if c.estimatedRowHeight == 0 && firstRow.1 > 0 {
             c.estimatedRowHeight = firstRow.1
-            if abs(firstRow.1 - 44) >= 0.5 {
+            if firstRow.1 != estimate {
                 for (i, h) in changed { s.setRowHeight(i, h) }
                 c.reflowFrom = Int.max
                 c.reflowThrough = -1
@@ -1281,7 +1281,7 @@ public final class LayoutEngine {
         #endif
         c.rowOffsets = offsets
         c.totalHeight = offsets[n - 1] + CGFloat(ext[n]) - spacing
-        if let first = c.rowHeights.firstIndex(where: { $0 == 0 && LayoutEngine.measured($0) }) {
+        if let first = c.rowHeights.firstIndex(where: { $0 < 0.25 && LayoutEngine.measured($0) }) {
             reflow(c, from: first, startY: offsets[first], through: n - 1, spacing: spacing)
         }
     }

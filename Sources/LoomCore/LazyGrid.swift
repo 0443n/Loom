@@ -224,11 +224,11 @@ extension LayoutEngine {
             }
             if c.estimatedRowHeight == 0 && h > 0 && !header { c.estimatedRowHeight = h }
             let old = s.rowHeights[i]
-            if !LayoutEngine.measured(old) || abs(old - h) >= 0.5 {
-                if LayoutEngine.measured(old) && abs(old - h) >= 0.5 { rowsResized = true }
-                let wasEstimate = !LayoutEngine.measured(old) && abs((estimate0 > 0 ? estimate0 : 44) - h) < 0.5
+            let measured = LayoutEngine.measured(old)
+            if !measured || old != h {
+                if measured { rowsResized = true }
                 s.setRowHeight(i, LayoutEngine.stored(h))
-                if !wasEstimate { changedFrom = min(changedFrom, i) }
+                if measured || h != (estimate0 > 0 ? estimate0 : 44) { changedFrom = min(changedFrom, i) }
             }
         }
         if estimate0 == 0 && c.estimatedRowHeight != 0 { changedFrom = 0 }
