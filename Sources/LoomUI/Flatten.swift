@@ -6,12 +6,12 @@ enum DrawOp {
     case drawnFill(CGRect, CGColor, LoomCornerRadii)
     case stroke(CGRect, CGColor, CGFloat, CGFloat)
     case text(CGRect, TextBox, CGColor, Insets, Align)
-    case image(CGRect, CGImage, String, CGFloat, CGFloat)
+    case image(CGRect, CGImage, String, scale: CGFloat, opacity: CGFloat, radius: CGFloat)
     case vector(CGRect, LoomVector, VectorPrepared, CGColor, CGColor?)
 
     var rect: CGRect {
         switch self {
-        case let .fill(r, _, _, _), let .drawnFill(r, _, _), let .stroke(r, _, _, _), let .text(r, _, _, _, _), let .image(r, _, _, _, _), let .vector(r, _, _, _, _): return r
+        case let .fill(r, _, _, _), let .drawnFill(r, _, _), let .stroke(r, _, _, _), let .text(r, _, _, _, _), let .image(r, _, _, _, _, _), let .vector(r, _, _, _, _): return r
         }
     }
 
@@ -21,7 +21,7 @@ enum DrawOp {
         case let .drawnFill(r, c, radii): return .drawnFill(r.offsetBy(dx: dx, dy: dy), c, radii)
         case let .stroke(r, c, w, radius): return .stroke(r.offsetBy(dx: dx, dy: dy), c, w, radius)
         case let .text(r, box, c, inset, align): return .text(r.offsetBy(dx: dx, dy: dy), box, c, inset, align)
-        case let .image(r, img, mode, imgScale, alpha): return .image(r.offsetBy(dx: dx, dy: dy), img, mode, imgScale, alpha)
+        case let .image(r, img, mode, imgScale, alpha, radius): return .image(r.offsetBy(dx: dx, dy: dy), img, mode, scale: imgScale, opacity: alpha, radius: radius)
         case let .vector(r, v, prepared, current, tint): return .vector(r.offsetBy(dx: dx, dy: dy), v, prepared, current, tint)
         }
     }
@@ -249,7 +249,8 @@ enum Flattener {
             if let box = e.textLayout as? TextBox { out.append(.text(r, box, color(theme.color(e.effectiveForeground, default: "text")), s.padding, s.textAlign)) }
         case .image:
             if !r.isEmpty, !s.image.isEmpty, let img = ImageLayer.image(for: e, size: r.size, theme: theme, scale: scale) {
-                out.append(.image(r, img, s.contentMode, theme.resolvedImageScale(fallback: scale), alpha))
+                let radius = s.clip && (!root || r != frame) ? min(s.cornerRadius, min(r.width, r.height) / 2) : 0
+                out.append(.image(r, img, s.contentMode, scale: theme.resolvedImageScale(fallback: scale), opacity: alpha, radius: radius))
             }
         case .svg:
             if let v = s.vector { out.append(.vector(r.inset(by: s.padding), v, LoomVectorRender.prepared(v), theme.color(e.effectiveForeground, default: "text"), theme.colorOrNil(s.tint))) }
@@ -264,7 +265,7 @@ enum Flattener {
         var maxX: CGFloat = 0
         for op in ops {
             switch op {
-            case let .fill(r, _, _, _), let .drawnFill(r, _, _), let .stroke(r, _, _, _), let .image(r, _, _, _, _), let .vector(r, _, _, _, _): maxX = max(maxX, r.maxX)
+            case let .fill(r, _, _, _), let .drawnFill(r, _, _), let .stroke(r, _, _, _), let .image(r, _, _, _, _, _), let .vector(r, _, _, _, _): maxX = max(maxX, r.maxX)
             case let .text(r, box, _, inset, align):
                 maxX = max(maxX, align == .start ? r.minX + inset.leading + box.size.width + 2 : r.maxX)
             }
@@ -304,13 +305,18 @@ enum Flattener {
                 TextLayer.drawText(box, in: ctx, bounds: r, color: c, inset: inset, align: align, backingScale: scale)
             case let .vector(r, v, prepared, current, tint):
                 LoomVectorRender.draw(v, prepared, in: ctx, rect: r, current: current, tint: tint)
-            case let .image(r, img, mode, imgScale, alpha):
+            case let .image(r, img, mode, imgScale, alpha, radius):
                 ctx.saveGState()
                 if alpha != 1 { ctx.setAlpha(alpha) }
                 ctx.translateBy(x: r.minX, y: r.maxY)
                 ctx.scaleBy(x: 1, y: -1)
                 let bounds = CGRect(origin: .zero, size: r.size)
-                if ImageLayer.clips(mode) { ctx.clip(to: bounds) }
+                if radius > 0 {
+                    ctx.addPath(CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil))
+                    ctx.clip()
+                } else if ImageLayer.clips(mode) {
+                    ctx.clip(to: bounds)
+                }
                 if let insets = LoomImageTransform.slice(mode) ?? LoomImageTransform.nine(mode) {
                     LoomImageTransform.drawSlice(img, in: ctx, bounds: bounds, insets: insets, scale: imgScale)
                 } else {
@@ -348,8 +354,8 @@ struct FlatImageKey: Hashable {
                 numbers += [1, r.minX, r.minY, r.width, r.height, box.width, inset.top, inset.leading, inset.bottom, inset.trailing, CGFloat(align.rawValue)]
                 colors.append(c)
                 texts.append(box.key)
-            case let .image(r, img, mode, imgScale, alpha):
-                numbers += [2, r.minX, r.minY, r.width, r.height, imgScale, alpha]
+            case let .image(r, img, mode, imgScale, alpha, radius):
+                numbers += [2, r.minX, r.minY, r.width, r.height, imgScale, alpha, radius]
                 images.append(img)
                 modes.append(mode)
             case let .fill(r, c, radius, ellipse):

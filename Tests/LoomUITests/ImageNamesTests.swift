@@ -113,6 +113,53 @@ final class ImageNamesTests: XCTestCase {
         XCTAssertEqual(images.loads.count, 1)
     }
 
+    func testFlattenedIconClipsOnlyItsOwnPixelsWhenReusingTheOverlay() throws {
+        let name = "icon.\(UUID().uuidString)"
+        published[name] = image(0.8)
+        var theme = LoomTheme.light
+        theme.images = { [weak self] in self?.published[$0] }
+        let doc = try LoomCompiler.compile("""
+        state radius = 22
+        state clipped = false
+        ScrollView {
+            List {
+                for i in [1] key i {
+                    ZStack(alignment: .topLeading) {
+                        Image("peer:1").frame(width: 40, height: 40)
+                        Image("\(name)").frame(width: 40, height: 40).padding(2)
+                            .cornerRadius(radius).clip(clipped)
+                    }.id("row")
+                }
+            }
+        }
+        """)
+        let images = FakeImageSource()
+        let view = LoomView(document: doc, theme: theme, frame: NSRect(x: 0, y: 0, width: 120, height: 100), images: images)
+        view.updateNow()
+        let row = try XCTUnwrap(view.element(id: "row")?.renderObject as? FlatLayer)
+        let overlay = try XCTUnwrap(row.overlays.first ?? nil)
+        let square = try XCTUnwrap(overlay.contents as! CGImage?)
+        XCTAssertEqual(overlay.frame, CGRect(x: 2, y: 2, width: 36, height: 36))
+        view.runtime.set("clipped", .bool(true))
+        view.updateNow()
+        let circle = try XCTUnwrap(overlay.contents as! CGImage?)
+        XCTAssertFalse(circle === square)
+        XCTAssertFalse(row.masksToBounds)
+        let rep = NSBitmapImageRep(cgImage: circle)
+        XCTAssertEqual(try XCTUnwrap(rep.colorAt(x: 1, y: 1)).alphaComponent, 0)
+        XCTAssertEqual(try XCTUnwrap(rep.colorAt(x: circle.width / 2, y: 1)).alphaComponent, 1)
+        view.runtime.set("radius", .int(0))
+        view.updateNow()
+        XCTAssertTrue(overlay.contents as AnyObject? === square)
+        view.runtime.set("radius", .int(18))
+        view.updateNow()
+        XCTAssertTrue(overlay.contents as AnyObject? === circle)
+        view.runtime.set("clipped", .bool(false))
+        view.updateNow()
+        XCTAssertTrue(overlay.contents as AnyObject? === square)
+        XCTAssertEqual(images.loads.count, 1)
+    }
+
     func testDimmedIconCompositesItsBackgroundAndImageTogether() throws {
         let name = "icon.\(UUID().uuidString)"
         published[name] = image(0.8)
