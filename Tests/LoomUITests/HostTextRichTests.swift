@@ -322,6 +322,21 @@ final class HostTextRichTests: XCTestCase {
         XCTAssertTrue(delivered)
     }
 
+    func testHostSpoilerConcealsJustTheEmojiInsideItsRect() throws {
+        let covered = CGRect(x: 10, y: 1, width: 20, height: 20)
+        let exposed = CGRect(x: 31, y: 1, width: 20, height: 20)
+        let range = NSRange(location: 3, length: 2)
+        let host = try XCTUnwrap(layout("Hi 🤡⭐ there", spoilers: [(range, covered)],
+                                        emojis: [(range, "one", covered), (NSRange(location: 5, length: 1), "two", exposed)]))
+        LoomHostText.shared.register("rich/covered", host)
+        let view = try view("rich/covered", text: "Hi 🤡⭐ there")
+        let layer = try XCTUnwrap(view.element(id: "t")?.renderObject as? TextLayer)
+        let slots = try XCTUnwrap(layer.sublayers?.filter { !($0 is CAEmitterLayer) })
+        XCTAssertEqual(slots.map(\.opacity), [0, 1])
+        layer.revealForTextProjection()
+        XCTAssertEqual(slots.map(\.opacity), [1, 1])
+    }
+
     func testHostEmojiUseTheRegisteredRects() throws {
         let rect = CGRect(x: 10, y: 1, width: 20, height: 20)
         let host = try XCTUnwrap(layout("Hi 🤡 there", emojis: [(NSRange(location: 3, length: 2), "chathost:e:1", rect)]))

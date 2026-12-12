@@ -631,6 +631,7 @@ final class TextLayer: LoomLayer {
         var request: LoomImageRequest?
         var media: LoomInlineMedia?
         var playable = false
+        var concealed = false
         var generation: UInt32 = 0
     }
     private var emoji: [EmojiSlot] = []
@@ -1274,6 +1275,13 @@ final class TextLayer: LoomLayer {
                 addSublayer(l)
                 emoji.append(EmojiSlot(layer: l))
             }
+            defer {
+                let concealed = item.spoiler && !revealed
+                if emoji[i].concealed != concealed {
+                    emoji[i].concealed = concealed
+                    emoji[i].layer.opacity = concealed ? 0 : 1
+                }
+            }
             let l = emoji[i].layer
             if l.frame != frame { l.frame = frame }
             if l.contentsScale != contentsScale { l.contentsScale = contentsScale }
@@ -1307,6 +1315,7 @@ final class TextLayer: LoomLayer {
                 replaceSublayer(l, with: target)
                 emoji[i].media = nil
                 emoji[i].layer = target
+                emoji[i].concealed = false
                 key.tint = nil
             }
             let name = "emoji:" + item.id
@@ -1331,7 +1340,6 @@ final class TextLayer: LoomLayer {
             emoji[i].key = key
             emoji[i].request = request
         }
-        if box.hostEmojiRects != nil { hideHostEmojiUnderSpoilers(box) }
         CATransaction.commit()
         if addedMedia {
             renderer?.inlineMediaLayers.add(self)
@@ -1345,17 +1353,6 @@ final class TextLayer: LoomLayer {
         CATransaction.setDisableActions(true)
         target.contents = image
         CATransaction.commit()
-    }
-
-    private func hideHostEmojiUnderSpoilers(_ box: TextBox) {
-        let o = TextLayer.origin(box, bounds: bounds, inset: inset, align: align)
-        let hidden = revealed ? [] : box.spoilerRects().map { $0.offsetBy(dx: o.x, dy: o.y) }
-        for slot in emoji {
-            let frame = slot.layer.frame
-            let center = CGRect(x: frame.midX, y: frame.midY, width: 1, height: 1)
-            let opacity: Float = hidden.contains(where: { $0.intersects(center) }) ? 0 : 1
-            if slot.layer.opacity != opacity { slot.layer.opacity = opacity }
-        }
     }
 
     var hasInlineMedia: Bool { emoji.contains { $0.media != nil } }

@@ -670,9 +670,18 @@ final class TextBox {
         return out
     }
 
-    func emojiRects() -> [(rect: CGRect, id: String)] {
-        if let hostEmojiRects { return zip(hostEmojiRects, emojis).map { ($0, $1.id) } }
-        return zip(embeddedRects(emojis.map { $0.range }), emojis).compactMap { rect, emoji in rect.map { ($0, emoji.id) } }
+    func emojiRects() -> [(rect: CGRect, id: String, spoiler: Bool)] {
+        if let hostEmojiRects {
+            return zip(hostEmojiRects, emojis).map { rect, emoji in
+                let center = CGRect(x: rect.midX, y: rect.midY, width: 1, height: 1)
+                return (rect, emoji.id, hostSpoilerRects?.contains { $0.intersects(center) } == true)
+            }
+        }
+        let rects = embeddedRects(emojis.map { $0.range })
+        return zip(rects, emojis).compactMap { rect, emoji in
+            guard let rect else { return nil }
+            return (rect, emoji.id, spoilers.contains { NSIntersectionRange($0, emoji.range).length > 0 })
+        }
     }
 
     func embeddedRects(_ ranges: [NSRange]) -> [CGRect?] {

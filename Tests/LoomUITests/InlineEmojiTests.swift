@@ -82,6 +82,45 @@ final class InlineEmojiTests: XCTestCase {
         }
     }
 
+    func testSpoilerHidesOnlyCoveredInlineImagesAndMediaUntilReveal() throws {
+        let source = MediaSource()
+        let doc = try LoomCompiler.compile("""
+        state label = []
+        VStack { Text(spans: label).frame(width: 240, height: 28).id("line") }
+        """)
+        func spans(_ secret: Bool) -> Value {
+            .list([
+                .record(["text": .string("X"), "emoji": .string("1"), "spoiler": .bool(secret)]),
+                .record(["text": .string("Y"), "emoji": .string("lottie:2"), "spoiler": .bool(secret)]),
+                .record(["text": .string("Z"), "emoji": .string("3")])
+            ])
+        }
+        let view = LoomView(document: doc, initialState: ["label": spans(false)], frame: NSRect(x: 0, y: 0, width: 260, height: 44), images: source)
+        view.updateNow()
+        let layer = try XCTUnwrap(view.element(id: "line")?.renderObject as? TextLayer)
+        let slots = try XCTUnwrap(layer.sublayers)
+        XCTAssertEqual(slots.count, 3)
+        XCTAssertEqual(source.names, ["emoji:1", "emoji:3"])
+        XCTAssertEqual(source.made.count, 1)
+        XCTAssertTrue(slots[1] === source.made.first?.layer)
+        view.runtime.set("label", spans(true))
+        view.updateNow()
+        XCTAssertEqual(slots.map(\.opacity), [0, 0, 1])
+        XCTAssertTrue(layer.sublayers?.contains { $0 is CAEmitterLayer } == true)
+        layer.revealForTextProjection()
+        XCTAssertEqual(slots.map(\.opacity), [1, 1, 1])
+        view.runtime.set("label", spans(false))
+        view.updateNow()
+        view.runtime.set("label", spans(true))
+        view.updateNow()
+        XCTAssertEqual(slots.map(\.opacity), [0, 0, 1])
+        view.runtime.set("label", spans(false))
+        view.updateNow()
+        XCTAssertEqual(slots.map(\.opacity), [1, 1, 1])
+        XCTAssertEqual(source.names.count, 2)
+        XCTAssertEqual(source.made.count, 1)
+    }
+
     func testCollapsingTextRetiresItsEmojiAndSpoilerUntilItExpands() throws {
         let source = EmojiSource()
         let doc = try LoomCompiler.compile("""
