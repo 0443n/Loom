@@ -197,9 +197,15 @@ struct Reader {
         }
     }
 
+    @inline(never)
+    private func overLimit(_ value: UInt64, _ max: Int) -> DecodeError {
+        fail("value \(value) over limit \(max)")
+    }
+
+    @inline(__always)
     mutating func uint(max: Int = Int(Int32.max)) throws -> Int {
         let v = try varint()
-        guard max >= 0, v <= UInt64(max) else { throw fail("value \(v) over limit \(max)") }
+        guard max >= 0, v <= UInt64(max) else { throw overLimit(v, max) }
         return Int(v)
     }
 
@@ -655,24 +661,26 @@ extension Document {
         }
 
         let exprCount = try r.uint(max: limits.maxExprs)
-        var rawExprs: [[Instr]] = []
-        rawExprs.reserveCapacity(min(exprCount, r.bytes.count))
+        var exprs: [Expr] = []
+        exprs.reserveCapacity(min(exprCount, r.bytes.count - r.pos))
         for _ in 0..<exprCount {
             let n = try r.uint(max: 4096)
             try r.chargeInstructions(n)
             var code: [Instr] = []
             code.reserveCapacity(min(n, r.bytes.count - r.pos))
-            for _ in 0..<n { code.append(try Self.decodeInstr(&r, stateCount: stateCount, functionCount: functions.count, exprCount: exprCount)) }
-            for (pc, instruction) in code.enumerated() {
+            var invalidJump = false
+            for pc in 0..<n {
+                let instruction = try Self.decodeInstr(&r, stateCount: stateCount, functionCount: functions.count, exprCount: exprCount)
                 switch instruction {
                 case let .jump(target), let .jumpIfFalse(target):
-                    guard Int(target) > pc, Int(target) <= code.count else { throw r.fail("bad jump target") }
+                    if Int(target) <= pc || Int(target) > n { invalidJump = true }
                 default: break
                 }
+                code.append(instruction)
             }
-            rawExprs.append(code)
+            guard !invalidJump else { throw r.fail("bad jump target") }
+            exprs.append(Expr(code: code))
         }
-        let exprs = rawExprs.map { Expr(code: $0) }
 
         let actionCount = try r.uint(max: limits.maxExprs)
         var actions: [Action] = []

@@ -2,6 +2,33 @@ import XCTest
 @testable import LoomCore
 
 final class DecodeOptimizationTests: XCTestCase {
+    func testExpressionDecodingKeepsJumpBoundariesAndLinksLaterCallees() throws {
+        let document = Document(
+            state: [StateSlot(name: "row", initial: .null)],
+            exprs: [
+                Expr(code: [.apply(2, 0)]),
+                Expr(code: []),
+                Expr(code: [.slot(0), .field("ready"), .jumpIfFalse(5), .local(0), .jump(5)])
+            ],
+            nodes: [Node(kind: .spacer)]
+        )
+        let data = document.encoded()
+        let decoded = try Document(data: data)
+        XCTAssertEqual(decoded, document)
+        XCTAssertEqual(decoded.exprs[0].fieldDeps, [SlotField(slot: 0, name: "ready")])
+        XCTAssertEqual(decoded.encoded(), data)
+
+        let prefix = header(1) + [1, 0, 0, 0, 1, 3, 2, 0]
+        for op: UInt8 in [7, 8] {
+            for target: UInt8 in [0, 1, 4] {
+                let truncated = prefix + [op, target, 2]
+                assertFailure(Data(truncated), "unexpected end", at: truncated.count)
+                let complete = truncated + [1]
+                assertFailure(Data(complete + [0] + spacerRoot), "bad jump target", at: complete.count)
+            }
+        }
+    }
+
     func testLargeDocumentPreservesRepeatedAndEmptyPropertyLists() throws {
         let properties: [[Prop]] = [
             [Prop(.width, .constant(.int(32)))],
