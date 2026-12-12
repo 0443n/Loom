@@ -266,6 +266,32 @@ final class CompilerDiagnosticsTests: XCTestCase {
         XCTAssertNotNil(compileError("Rect().padding(width: 1)"))
     }
 
+    func testComponentLabelsReserveTheirParametersBeforePositionalArguments() throws {
+        let definition = """
+        component Pair(left, right, suffix = left + right) {
+            Text(left + "/" + right + "/" + suffix)
+        }
+        """
+        let doc = try LoomCompiler.compile(definition + """
+
+        VStack {
+            Pair("R", left: "L")
+            Pair(right: "B", "A", "C")
+            Pair("X", suffix: "!", "Y")
+        }
+        """)
+        XCTAssertEqual(LoomRuntime(document: doc).root.children.map(\.style.text), ["L/R/LR", "A/B/C", "X/Y/!"])
+        for (call, message) in [
+            ("Pair(left: 1, left: 2)", "duplicate argument left"),
+            ("Pair(bad: 1, bad: 2)", "unknown parameter bad for Pair"),
+            ("Pair(left: {})", "parameter left needs a value"),
+            ("Pair({}, right: 2)", "missing argument left for Pair"),
+            ("Pair(1, 2, 3, 4)", "too many arguments for Pair")
+        ] {
+            XCTAssertEqual(compileError(definition + "\n" + call)?.message, message)
+        }
+    }
+
     func testKnownTokensShadesHexAndOpacityPass() throws {
         let found = try warnings("""
         VStack {

@@ -1139,22 +1139,26 @@ struct Codegen {
         let inner = Scope(parent: nil, module: module, inComponent: true)
         inner.localCount = scope.localCount
         var positionalIndex = 0
-        let positional = args.filter { $0.label == nil }
-        var labels = Set<String>()
-        for label in args.compactMap(\.label) {
-            guard comp.params.contains(where: { $0.0 == label }) else { throw error("unknown parameter \(label) for \(comp.name)", loc) }
-            guard labels.insert(label).inserted else { throw error("duplicate argument \(label)", loc) }
+        var positional: [ArgValue] = []
+        var named = [ArgValue?](repeating: nil, count: comp.params.count)
+        for arg in args {
+            guard let label = arg.label else {
+                positional.append(arg.value)
+                continue
+            }
+            guard let index = comp.params.firstIndex(where: { $0.0 == label }) else { throw error("unknown parameter \(label) for \(comp.name)", loc) }
+            guard named[index] == nil else { throw error("duplicate argument \(label)", loc) }
+            named[index] = arg.value
         }
-        for (pname, def) in comp.params {
-            var value: ExprAST? = nil
-            if let a = args.first(where: { $0.label == pname }) {
-                guard case let .expr(e) = a.value else { throw error("parameter \(pname) needs a value", loc) }
+        inner.params.reserveCapacity(comp.params.count)
+        for (index, (pname, def)) in comp.params.enumerated() {
+            var value: ExprAST?
+            if let argument = named[index] {
+                guard case let .expr(e) = argument else { throw error("parameter \(pname) needs a value", loc) }
                 value = e
-            } else {
-                if positionalIndex < positional.count, case let .expr(e) = positional[positionalIndex].value {
-                    value = e
-                    positionalIndex += 1
-                }
+            } else if positionalIndex < positional.count, case let .expr(e) = positional[positionalIndex] {
+                value = e
+                positionalIndex += 1
             }
             if let v = value {
                 if let type = comp.paramTypes[pname] { try requireType(v, type, scope: scope, loc: loc) }
