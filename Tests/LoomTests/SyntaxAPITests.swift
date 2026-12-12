@@ -50,6 +50,25 @@ final class SyntaxAPITests: XCTestCase {
         XCTAssertEqual(try adjacent.tokens().map(\.kind), ["...", ".", "?.", "...", "!=", "==", "="].map(TokenKind.symbol) + [.eof])
     }
 
+    func testUnfinishedBlockCommentConsumesItsFinalGrapheme() throws {
+        let prefix = #"Text("draft") "#
+        let expected = try LoomCompiler.compile(prefix).encoded()
+        for tail in ["/*", "/*x", "/*note 1", "/*}", "/**", "/*👩🏽‍💻", "/*e\u{301}", "/*\r\n"] {
+            let source = prefix + tail
+            var lexer = Lexer(source, recordRestartPoints: true)
+            let tokens = try lexer.tokens()
+            XCTAssertEqual(tokens.last?.kind, .eof, tail)
+            XCTAssertEqual(tokens.last?.loc.offset, source.utf16.count, tail)
+            XCTAssertNil(lexer.restartPoints, tail)
+            let comment = try XCTUnwrap(LoomSyntax.tokens(source).last)
+            XCTAssertEqual(comment.kind, .comment, tail)
+            XCTAssertEqual(comment.range, NSRange(location: prefix.utf16.count, length: tail.utf16.count), tail)
+            XCTAssertEqual(try LoomCompiler.compile(source).encoded(), expected, tail)
+        }
+        var closed = Lexer("/*note*/x")
+        XCTAssertEqual(try closed.tokens().map(\.kind), [.ident("x"), .eof])
+    }
+
     func testLexerRecognizesASCIIAndUnicodeIdentifiers() throws {
         let names = ["@Mixed9", "_first", "Ångstrom₂", "cafe\u{301}_2", "京３", "allCAPS"]
         var lexer = Lexer(names.joined(separator: " "))

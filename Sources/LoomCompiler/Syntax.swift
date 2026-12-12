@@ -293,6 +293,7 @@ struct Lexer {
                 if i + 1 < chars.count {
                     advance(); advance()
                 } else {
+                    if i < chars.count { advance() }
                     restartPoints = nil
                 }
                 comments.append((start, u16))
