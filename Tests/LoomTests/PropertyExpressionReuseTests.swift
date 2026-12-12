@@ -3,6 +3,40 @@ import LoomCompiler
 import LoomCore
 
 final class PropertyExpressionReuseTests: XCTestCase {
+    func testConstantArgumentsFoldThroughComponentsWithoutFreezingState() throws {
+        let prelude = """
+        let inset = 14
+        component Entry(title, tag = .plain) {
+            Text(title).id(tag).frame(width: inset)
+        }
+        """
+        let source = """
+        state name = "Before"
+        component Pair(label) {
+            VStack(alignment: .leading) {
+                Entry("Fixed")
+                Entry(label, tag: .live)
+            }
+        }
+        Pair(name)
+        """
+        let compiled = try LoomCompiler.compile(source, prelude: prelude)
+        for document in [compiled, try Document(data: compiled.encoded())] {
+            let stack = document.nodes[Int(document.root)]
+            XCTAssertEqual(stack.prop(.align), .constant(.string("leading")))
+            let rows = stack.children.map { document.nodes[Int($0)] }
+            XCTAssertEqual(rows.map { $0.prop(.id) }, [.constant(.string("plain")), .constant(.string("live"))])
+            XCTAssertEqual(rows.map { $0.prop(.width) }, [.constant(.int(14)), .constant(.int(14))])
+            XCTAssertEqual(rows[0].prop(.text), .constant(.string("Fixed")))
+            guard case .expr? = rows[1].prop(.text) else { return XCTFail("Expected a dynamic title") }
+            let runtime = LoomRuntime(document: document)
+            XCTAssertEqual(runtime.root.children.map { $0.style.text }, ["Fixed", "Before"])
+            runtime.set("name", .string("After"))
+            _ = runtime.flush()
+            XCTAssertEqual(runtime.root.children.map { $0.style.text }, ["Fixed", "After"])
+        }
+    }
+
     func testCanonicalEquivalentsKeepLiteralSpellingWhenInternedAndDecoded() throws {
         let short = "é"
         let long = "e\u{301}"

@@ -2178,12 +2178,18 @@ struct Codegen {
     }
 
     private mutating func constant(_ e: ExprAST, _ scope: Scope, _ code: inout [Instr]) throws -> Value? {
-        if case let .literal(value) = e {
+        switch e {
+        case let .literal(value):
             foldExceeded = false
             return value
+        case let .enumCase(name):
+            foldExceeded = false
+            return .string(name)
+        default:
+            try emit(e, scope, &code)
         }
-        try emit(e, scope, &code)
         foldExceeded = false
+        if code.count == 1, case let .push(value) = code[0] { return value }
         for i in code {
             switch i {
             case .slot, .local, .host: return nil
