@@ -1591,6 +1591,8 @@ final class ImageLayer: LoomLayer {
         let scale: CGFloat
         let options: LoomImageOptions?
         var space: CGColorSpace? = nil
+
+        var hasBakedBlur: Bool { (options?.blur ?? 0) > 0 }
     }
     private var plainKey: RenderKey?
     private(set) var sourceKey: SourceKey?
@@ -1748,8 +1750,9 @@ final class ImageLayer: LoomLayer {
         let k = SourceKey(name: name, width: size.width, height: size.height, scale: scale, options: transforms ? options : nil, space: space)
         guard k != sourceKey else { return }
         let sameContent = contents != nil && sourceKey.map { source.contentIdentity($0.name) == source.contentIdentity(name) } == true
-        if isSourceBacked, !sameContent { removeAnimation(forKey: "contents") }
-        reset(keepContents: true)
+        let hideClearImage = k.hasBakedBlur && sourceKey?.hasBakedBlur != true
+        if isSourceBacked || plainKey != nil, !sameContent || hideClearImage { removeAnimation(forKey: "contents") }
+        reset(keepContents: !hideClearImage)
         sourceKey = k
         guard size.width > 0, size.height > 0 else {
             contents = nil

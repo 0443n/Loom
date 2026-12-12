@@ -204,6 +204,102 @@ final class ImageIdentityHandoffTests: XCTestCase {
         XCTAssertNil(imageLayer(outer)?.contents)
     }
 
+    func testBakedBlurRetiresClearPixelsBeforeAskingTheSource() throws {
+        let images = Source()
+        images.transforms = true
+        let doc = try LoomCompiler.compile("""
+        state radius = 0
+        VStack {
+            Image("item:1").frame(width: 40, height: 40).blur(radius)
+        }
+        """)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 100, height: 100), images: images)
+        view.updateNow()
+        let layer = try XCTUnwrap(imageLayer(view) as? ImageLayer)
+        let original = try XCTUnwrap(images.held["item:1"])
+        let clear = FakeImageSource.image("clear")
+        original(clear, true)
+        XCTAssertTrue(layer.contents as AnyObject? === clear)
+        XCTAssertNotNil(layer.animation(forKey: "contents"))
+        var offered: CGImage?
+        images.duringLoad = { offered = LoomImageLoad.shownImage }
+        view.runtime.set("radius", .int(8))
+        view.updateNow()
+        XCTAssertTrue(imageLayer(view) === layer)
+        XCTAssertEqual(layer.sourceKey?.options?.blur, 8)
+        XCTAssertNil(layer.filters)
+        XCTAssertNil(offered)
+        XCTAssertNil(layer.contents)
+        XCTAssertNil(layer.animation(forKey: "contents"))
+        original(clear, false)
+        XCTAssertNil(layer.contents)
+        let obscured = FakeImageSource.image("obscured")
+        try XCTUnwrap(images.held["item:1"])(obscured, false)
+        XCTAssertTrue(layer.contents as AnyObject? === obscured)
+        view.runtime.set("radius", .int(12))
+        view.updateNow()
+        XCTAssertTrue(layer.contents as AnyObject? === obscured)
+        view.runtime.set("radius", .int(0))
+        view.updateNow()
+        XCTAssertTrue(layer.contents as AnyObject? === obscured)
+    }
+
+    func testARecreatedAliasCannotHandOffClearPixelsToABlurredImage() throws {
+        let images = Source()
+        images.transforms = true
+        images.synchronous = ["item:1@a"]
+        let doc = try LoomCompiler.compile("""
+        state hide = false
+        VStack {
+            if hide {
+                Image("item:1@b").frame(width: 40, height: 40).blur(8)
+            } else {
+                ZStack { Image("item:1@a").frame(width: 40, height: 40) }
+            }
+        }
+        """)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 100, height: 100), images: images)
+        view.updateNow()
+        XCTAssertNotNil(imageLayer(view)?.contents)
+        view.runtime.set("hide", .bool(true))
+        view.updateNow()
+        XCTAssertNil(try XCTUnwrap(imageLayer(view)).contents)
+        images.synchronous = []
+        let obscured = FakeImageSource.image("obscured")
+        try XCTUnwrap(images.held["item:1@b"])(obscured, false)
+        view.runtime.set("hide", .bool(false))
+        view.updateNow()
+        XCTAssertTrue(imageLayer(view)?.contents as AnyObject? === obscured)
+    }
+
+    func testPendingAvatarCannotInheritAThemedImageCrossfade() throws {
+        var theme = LoomTheme.light
+        theme.images = { FakeImageSource.image($0) }
+        let images = FakeImageSource()
+        images.synchronous = false
+        let doc = try LoomCompiler.compile("""
+        state name = "handoff.initial"
+        VStack {
+            Image(name).frame(width: 40, height: 40).crossfade()
+        }
+        """)
+        let view = LoomView(document: doc, theme: theme, frame: NSRect(x: 0, y: 0, width: 100, height: 100), images: images)
+        view.updateNow()
+        let layer = try XCTUnwrap(imageLayer(view))
+        view.runtime.set("name", .string("handoff.next"))
+        view.updateNow()
+        XCTAssertNotNil(layer.animation(forKey: "contents"))
+        view.runtime.set("name", .string("peer:1"))
+        view.updateNow()
+        XCTAssertTrue(imageLayer(view) === layer)
+        XCTAssertNil(layer.contents)
+        XCTAssertNil(layer.animation(forKey: "contents"))
+        let avatar = FakeImageSource.image("peer:1")
+        try XCTUnwrap(images.loads.last).update(avatar, true)
+        XCTAssertTrue(layer.contents as AnyObject? === avatar)
+        XCTAssertNotNil(layer.animation(forKey: "contents"))
+    }
+
     func testRecreatedAvatarKeepsPixelsWhileTheNewSizeLoads() throws {
         let images = FakeImageSource()
         let doc = try LoomCompiler.compile("""

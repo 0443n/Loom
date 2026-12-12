@@ -285,6 +285,7 @@ final class Renderer {
         guard !imageHandoff.isEmpty, source === images else { return nil }
         guard let previous = imageHandoff[ImageHandoffKey(key, source: source)] else { return nil }
         if previous.key != key, let exact = imageVariants[key] { return exact }
+        if key.hasBakedBlur, !previous.key.hasBakedBlur { return nil }
         return previous.contents
     }
 
