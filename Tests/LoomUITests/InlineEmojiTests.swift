@@ -71,6 +71,40 @@ final class InlineEmojiTests: XCTestCase {
         return out
     }
 
+    private final class DeferredImages: LoomImageSource {
+        var updates: [(CGImage?, Bool) -> Void] = []
+
+        func handles(_ name: String) -> Bool { name.hasPrefix("emoji:") }
+
+        func loadImage(_ name: String, size: CGSize, scale: CGFloat, update: @escaping (CGImage?, Bool) -> Void) -> LoomImageRequest? {
+            updates.append(update)
+            return nil
+        }
+    }
+
+    func testEmojiKeepsItsImageUntilTheNewSizeArrives() throws {
+        let source = DeferredImages()
+        let doc = try LoomCompiler.compile("""
+        state size = 13
+        VStack { Text { Span("Status "); Span("⭐").emoji("1") }.font(size: size) }
+        """)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 200, height: 60), images: source)
+        view.updateNow()
+        let layer = try XCTUnwrap(text(view)?.renderObject as? TextLayer)
+        let old = FakeImageSource.image("old size")
+        try XCTUnwrap(source.updates.first)(old, false)
+        let slot = try XCTUnwrap(layer.sublayers?.first { $0.contents as AnyObject? === old })
+        let size = slot.bounds.size
+        view.runtime.set("size", .int(24))
+        view.updateNow()
+        XCTAssertNotEqual(slot.bounds.size, size)
+        XCTAssertEqual(source.updates.count, 2)
+        XCTAssertTrue(slot.contents as AnyObject? === old)
+        let replacement = FakeImageSource.image("new size")
+        try XCTUnwrap(source.updates.last)(replacement, false)
+        XCTAssertTrue(slot.contents as AnyObject? === replacement)
+    }
+
     func testEmojiSpanCompilesAndParses() throws {
         let doc = try LoomCompiler.compile("Text { Span(\"a \"); Span(\"👍\").emoji(\"42\") }")
         let spans = doc.nodes.lazy.compactMap { $0.props.first { $0.key == .spans }?.value }.first

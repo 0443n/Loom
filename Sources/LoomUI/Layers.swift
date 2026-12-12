@@ -619,9 +619,15 @@ final class TextLayer: LoomLayer {
     }
 
     weak var renderer: Renderer?
+    private struct EmojiKey: Equatable {
+        var id: String
+        var size: CGSize
+        var scale: CGFloat
+        var tint: String?
+    }
     private struct EmojiSlot {
         var layer: CALayer
-        var key: String
+        var key: EmojiKey?
         var request: LoomImageRequest?
         var media: LoomInlineMedia?
         var playable = false
@@ -1263,15 +1269,14 @@ final class TextLayer: LoomLayer {
                 let l = CALayer()
                 l.contentsGravity = .resize
                 addSublayer(l)
-                emoji.append(EmojiSlot(layer: l, key: ""))
+                emoji.append(EmojiSlot(layer: l))
             }
             let l = emoji[i].layer
             if l.frame != frame { l.frame = frame }
             if l.contentsScale != contentsScale { l.contentsScale = contentsScale }
-            let name = "emoji:" + item.id
-            let key = "\(name)@\(frame.width)x\(frame.height)@\(contentsScale)"
-            let mediaKey = emoji[i].media == nil ? key : key + TextLayer.tintKey(tint)
-            guard emoji[i].key != mediaKey else { continue }
+            var key = EmojiKey(id: item.id, size: frame.size, scale: contentsScale)
+            if emoji[i].media != nil { key.tint = TextLayer.tintKey(tint) }
+            guard emoji[i].key != key else { continue }
             emoji[i].generation &+= 1
             emoji[i].request?.cancel()
             emoji[i].request = nil
@@ -1285,7 +1290,8 @@ final class TextLayer: LoomLayer {
                 m.frame = frame
                 replaceSublayer(l, with: m)
                 media.hosted(in: renderer?.hostView)
-                emoji[i] = EmojiSlot(layer: m, key: key + TextLayer.tintKey(tint), media: media)
+                if key.tint == nil { key.tint = TextLayer.tintKey(tint) }
+                emoji[i] = EmojiSlot(layer: m, key: key, media: media)
                 addedMedia = true
                 continue
             }
@@ -1298,10 +1304,12 @@ final class TextLayer: LoomLayer {
                 replaceSublayer(l, with: target)
                 emoji[i].media = nil
                 emoji[i].layer = target
+                key.tint = nil
             }
-            target.contents = nil
+            let name = "emoji:" + item.id
             var request: LoomImageRequest?
             if let source = renderer?.images, source.handles(name) {
+                if emoji[i].key?.id != item.id { target.contents = nil }
                 let generation = emoji[i].generation
                 var loading = true
                 request = source.loadImage(name, size: frame.size, scale: contentsScale) { [weak self, weak target] image, _ in
@@ -1314,6 +1322,8 @@ final class TextLayer: LoomLayer {
                     }
                 }
                 loading = false
+            } else {
+                target.contents = nil
             }
             emoji[i].key = key
             emoji[i].request = request
