@@ -144,7 +144,7 @@ public enum LoomScreenBuild {
 
         mutating func matches(_ record: Record) -> Bool {
             for (index, input) in record.inputs.enumerated() {
-                let text = try? String(contentsOf: URL(fileURLWithPath: input.path), encoding: .utf8)
+                let text = try? String(contentsOf: URL(fileURLWithPath: input.path, isDirectory: false), encoding: .utf8)
                 guard let text else {
                     if Input(path: input.path, text: nil) != input { return false }
                     continue
@@ -176,7 +176,7 @@ public enum LoomScreenBuild {
             result.ok = false
             return result
         }
-        let identityURL = cache.appendingPathComponent("identity")
+        let identityURL = cache.appendingPathComponent("identity", isDirectory: false)
         if (try? String(contentsOf: identityURL, encoding: .utf8)) != identity {
             try? manager.removeItem(at: cache)
         }
@@ -199,15 +199,16 @@ public enum LoomScreenBuild {
         for name in names where isCompiled(name) {
             result.sources += 1
             let id = String(name.dropLast(".loom".count))
-            let recordURL = cache.appendingPathComponent(id + ".inputs")
-            let binaryURL = cache.appendingPathComponent(id + ".loomb")
+            let file = source.appendingPathComponent(name, isDirectory: false)
+            let recordURL = cache.appendingPathComponent(id + ".inputs", isDirectory: false)
+            let binaryURL = cache.appendingPathComponent(id + ".loomb", isDirectory: false)
             if let data = try? Data(contentsOf: recordURL), let record = try? JSONDecoder().decode(Record.self, from: data),
-               record.inputs.first?.path == source.appendingPathComponent(name).standardizedFileURL.resolvingSymlinksInPath().path,
+               record.inputs.first?.path == file.standardizedFileURL.resolvingSymlinksInPath().path,
                validator.matches(record) {
                 if record.module { continue }
                 if let binary = try? Data(contentsOf: binaryURL) {
                     do {
-                        try binary.write(to: output.appendingPathComponent(id + ".loomb"))
+                        try binary.write(to: output.appendingPathComponent(id + ".loomb", isDirectory: false))
                         continue
                     } catch {}
                 }
@@ -215,11 +216,11 @@ public enum LoomScreenBuild {
             do {
                 if prepared == nil { prepared = (try prelude(), libraries()) }
                 guard let prepared else { continue }
-                let compiled = try compile(file: source.appendingPathComponent(name), prelude: prepared.prelude, libraries: prepared.libraries, moduleParseCache: moduleParseCache)
+                let compiled = try compile(file: file, prelude: prepared.prelude, libraries: prepared.libraries, moduleParseCache: moduleParseCache)
                 result.compiled.append(name)
                 if let binary = compiled.binary {
                     try binary.write(to: binaryURL)
-                    try binary.write(to: output.appendingPathComponent(id + ".loomb"))
+                    try binary.write(to: output.appendingPathComponent(id + ".loomb", isDirectory: false))
                 } else {
                     try? manager.removeItem(at: binaryURL)
                 }

@@ -43,6 +43,35 @@ final class FileModuleCacheTests: XCTestCase {
         XCTAssertEqual(diagnostics, [])
     }
 
+    func testFolderBuildRestoresMissingCacheFilesWithEscapedNames() throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let source = root.appendingPathComponent("Loom")
+        let output = root.appendingPathComponent("Output")
+        let cache = root.appendingPathComponent("Cache")
+        try manager.createDirectory(at: source, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let name = "demo.100% #é"
+        let entry = name + ".loom"
+        let binary = name + ".loomb"
+        try #"Text("Current")"#.write(to: source.appendingPathComponent(entry), atomically: true, encoding: .utf8)
+        let prelude = try LoomCompiler.PreparedPrelude("")
+        func build() -> [String] {
+            let result = LoomScreenBuild.buildFolder(source: source, output: output, cache: cache, identity: "test", prelude: { prelude }, libraries: { .standard }, log: { XCTFail($0) })
+            XCTAssertTrue(result.ok)
+            return result.compiled
+        }
+        XCTAssertEqual(build(), [entry])
+        let expected = try Data(contentsOf: output.appendingPathComponent(binary))
+        for file in [binary, name + ".inputs", "identity"] {
+            XCTAssertEqual(build(), [])
+            XCTAssertEqual(try Data(contentsOf: output.appendingPathComponent(binary)), expected)
+            try manager.removeItem(at: cache.appendingPathComponent(file))
+            XCTAssertEqual(build(), [entry])
+            XCTAssertEqual(try Data(contentsOf: cache.appendingPathComponent(binary)), expected)
+        }
+    }
+
     func testWarmFolderRechecksTheBytesBetweenScreens() throws {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appendingPathComponent("loom-folder-\(UUID().uuidString)")
