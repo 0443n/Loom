@@ -189,10 +189,9 @@ final class LoomLayerScrollMotion {
         }
         if phase.contains(.began) {
             tracking = true
-            lastDirectStep = CACurrentMediaTime()
             beginLive(s, e)
         }
-        if deferredStart || (phase == .changed && view.canDeferToFrames && !stepsDirectly(gesture: true)) {
+        if deferredStart || (phase == .changed && view.canDeferToFrames && !stepsDirectly) {
             trackpadDirty = true
             startFrames()
             return true
@@ -204,16 +203,14 @@ final class LoomLayerScrollMotion {
             releaseTrackpad(e, s)
         }
         if tracking || gliding, view.canDeferToFrames { startFrames() }
+        if tracking && !framesPrimed { lastDirectStep = CACurrentMediaTime() }
         return true
     }
 
-    private func stepsDirectly(gesture: Bool) -> Bool {
-        guard gesture, !framesPrimed, pending == nil, !trackpadDirty, let clock = view?.frameClock else { return false }
+    private var stepsDirectly: Bool {
+        guard !framesPrimed, pending == nil, !trackpadDirty, let clock = view?.frameClock else { return false }
         let native = clock.framePeriod > 0 ? clock.framePeriod / Double(max(1, clock.rateDivisor)) : 1.0 / 120
-        let now = CACurrentMediaTime()
-        guard now - lastDirectStep >= native * 0.75 else { return false }
-        lastDirectStep = now
-        return true
+        return CACurrentMediaTime() - lastDirectStep >= native * 0.75
     }
 
     private var pendingStep: (element: Element, offset: CGFloat, dy: CGFloat?)? {

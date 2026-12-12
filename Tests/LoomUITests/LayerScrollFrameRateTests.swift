@@ -167,6 +167,28 @@ final class LayerScrollFrameRateTests: XCTestCase {
         XCTAssertEqual(e.scrollOffset.y, 45)
     }
 
+    func testQueuedDeltasAfterASlowGestureStartWaitForTheDisplayFrame() throws {
+        guard #available(macOS 14.0, *) else { return }
+        let (view, e) = try makeView(visible: true)
+        let motion = view.layerScrollMotion
+        var offsets: [CGFloat] = []
+        view.addScrollObserver { offsets.append($0.scrollOffset.y) }
+        view.addLiveScrollObserver { _, started in
+            if started { Thread.sleep(forTimeInterval: 0.015) }
+        }
+        let start = try wheel(phase: 1, y: -10)
+        let first = try wheel(phase: 2, y: -10)
+        let second = try wheel(phase: 2, y: -10)
+        XCTAssertTrue(motion.wheel(start, at: .zero, scrolling: e))
+        XCTAssertTrue(motion.wheel(first, at: .zero, scrolling: e))
+        XCTAssertTrue(motion.wheel(second, at: .zero, scrolling: e))
+        XCTAssertEqual(offsets, [10])
+        XCTAssertEqual(e.scrollOffset.y, 10)
+        motion.tick(1.0 / 120)
+        XCTAssertEqual(offsets, [10, 30])
+        XCTAssertEqual(e.scrollOffset.y, 30)
+    }
+
     func testAGestureStepDoesNotWaitForTheFirstTickOfANewFrameSubscription() throws {
         guard #available(macOS 14.0, *) else { return }
         let (view, e) = try makeView(visible: true)
