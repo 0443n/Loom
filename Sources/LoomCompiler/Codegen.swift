@@ -251,7 +251,7 @@ struct Codegen {
     var analyzedShaders: [Int: LoomShaderInfo] = [:]
     var nodes: [Node] = []
     var exprs: [Expr] = []
-    private var exprIndex: [[Instr]: Int32] = [:]
+    private var exprIndex: Set<IndexedExpression> = []
     var actions: [Action] = []
     private var actionIndices: [Action: Int32] = [:]
     private var indexedActionCount = 0
@@ -2108,12 +2108,41 @@ struct Codegen {
         return internExpr(code)
     }
 
+    private struct IndexedExpression: Hashable {
+        let code: [Instr]
+        let index: Int32
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(code)
+        }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            guard lhs.code.count == rhs.code.count else { return false }
+            return lhs.code.elementsEqual(rhs.code) { a, b in
+                if case let .push(x) = a, case let .push(y) = b { return sameLiteral(x, y) }
+                return a == b
+            }
+        }
+
+        private static func sameLiteral(_ a: Value, _ b: Value) -> Bool {
+            switch (a, b) {
+            case let (.string(x), .string(y)):
+                return LoomCompiler.identicalSource(x, y)
+            case let (.list(x), .list(y)):
+                return x.elementsEqual(y, by: sameLiteral)
+            case let (.record(x), .record(y)):
+                return x.keys == y.keys && x.values.elementsEqual(y.values, by: sameLiteral)
+            default:
+                return a == b
+            }
+        }
+    }
+
     private mutating func internExpr(_ code: [Instr]) -> Int32 {
-        if let index = exprIndex[code] { return index }
-        let index = Int32(exprs.count)
-        exprs.append(Expr(code: code))
-        exprIndex[code] = index
-        return index
+        let entry = IndexedExpression(code: code, index: Int32(exprs.count))
+        let (inserted, expression) = exprIndex.insert(entry)
+        if inserted { exprs.append(Expr(code: code)) }
+        return expression.index
     }
 
     static func conversionHint(_ name: String) -> String {

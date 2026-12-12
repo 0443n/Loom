@@ -3,6 +3,44 @@ import LoomCompiler
 import LoomCore
 
 final class PropertyExpressionReuseTests: XCTestCase {
+    func testCanonicalEquivalentsKeepLiteralSpellingWhenInternedAndDecoded() throws {
+        let short = "é"
+        let long = "e\u{301}"
+        let values = [short, long, long, short, short + long, long + short, "K", "\u{212A}"]
+        let rows = values.map { value in
+            """
+            Text("\(value)")
+            Text(utf16(prefix + "\(value)"))
+            Text(prefix + "\(value)")
+            let nested = ["title": ["\(value)"]]
+            Text(prefix + nested.title[0])
+            """
+        }
+        let source = """
+        state prefix = ""
+        on update() { prefix = "!" }
+        VStack {
+            \(rows.joined(separator: "\n"))
+        }
+        """
+        let original = try LoomCompiler.compile(source)
+        for document in [original, try Document(data: original.encoded())] {
+            let runtime = LoomRuntime(document: document)
+            for prefix in ["", "!"] {
+                if !prefix.isEmpty {
+                    XCTAssertTrue(runtime.handle("update", []))
+                    _ = runtime.flush()
+                }
+                let expected = values.flatMap { [$0, String((prefix + $0).utf16.count), prefix + $0, prefix + $0] }
+                let actual = runtime.root.children.map { $0.style.text }
+                XCTAssertEqual(actual.count, expected.count)
+                for (value, reference) in zip(actual, expected) {
+                    XCTAssertEqual(Array(value.utf8), Array(reference.utf8))
+                }
+            }
+        }
+    }
+
     func testRepeatedFieldReadsAndEnumConversionsReuseTheirFirstExpression() throws {
         let source = """
         enum Status { idle, busy }

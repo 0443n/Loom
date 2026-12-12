@@ -30,8 +30,29 @@ public struct DecodeLimits {
 }
 
 struct Writer {
+    private struct UnicodeKey: Hashable {
+        let text: String
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            #if canImport(ObjectiveC)
+            return (lhs.text as NSString).isEqual(to: rhs.text)
+            #else
+            return lhs.text.utf8.elementsEqual(rhs.text.utf8)
+            #endif
+        }
+
+        func hash(into hasher: inout Hasher) {
+            var digest: UInt64 = 0xcbf29ce484222325
+            for byte in text.utf8 {
+                digest = (digest ^ UInt64(byte)) &* 0x100000001b3
+            }
+            hasher.combine(digest)
+        }
+    }
+
     var bytes: [UInt8] = []
-    var strings: [String: Int] = [:]
+    private var asciiStrings: [String: Int] = [:]
+    private var unicodeStrings: [UnicodeKey: Int] = [:]
     var stringList: [String] = []
     var shapes: [ObjectIdentifier: Int] = [:]
     var shapeKeyIndices: [[Int]] = []
@@ -41,12 +62,19 @@ struct Writer {
 
     mutating func u8(_ v: UInt8) { bytes.append(v) }
 
+    private static func store(_ text: String, index: inout Int, in list: inout [String]) -> Int {
+        if index < 0 {
+            index = list.count
+            list.append(text)
+        }
+        return index
+    }
+
     mutating func intern(_ s: String) -> Int {
-        if let i = strings[s] { return i }
-        let i = stringList.count
-        strings[s] = i
-        stringList.append(s)
-        return i
+        if s.utf8.count == s.utf16.count {
+            return Self.store(s, index: &asciiStrings[s, default: -1], in: &stringList)
+        }
+        return Self.store(s, index: &unicodeStrings[UnicodeKey(text: s), default: -1], in: &stringList)
     }
 
     mutating func shape(_ s: LoomShape) {
