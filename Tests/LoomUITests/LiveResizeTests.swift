@@ -244,6 +244,38 @@ final class LiveResizeTests: XCTestCase {
         XCTAssertEqual(trail.frame.minX, trailX0, accuracy: 0.5)
     }
 
+    func testQueuedTextCannotRepaintACollapsedLayer() throws {
+        let system = TextSystem(theme: .light)
+        system.sharedBoxes = nil
+        let key = TextKey(text: "Queued before collapse", font: FontSpec(size: 14), lineLimit: 1, align: .start, strike: false, underline: false)
+        let box = try XCTUnwrap(system.layout(key, width: 172, generation: nil))
+        let layer = TextLayer()
+        layer.box = box
+        layer.bounds = CGRect(x: 0, y: 0, width: 172, height: 30)
+        let rasterizer = TextRasterizer.shared
+        let async = rasterizer.asyncEnabled
+        let stores = TextLayer.drawsIntoStores
+        defer {
+            TextLayer.drawsIntoStores = stores
+            rasterizer.asyncEnabled = async
+        }
+        TextLayer.drawsIntoStores = false
+        rasterizer.asyncEnabled = false
+        rasterizer.beginSync()
+        layer.refresh()
+        XCTAssertNotNil(layer.renderedKey)
+        XCTAssertNil(layer.image)
+        layer.bounds.size.width = 0
+        layer.refresh()
+        rasterizer.endSync()
+        XCTAssertNil(layer.image)
+        XCTAssertNil(layer.displayedBox)
+        layer.bounds.size.width = 172
+        layer.refresh()
+        XCTAssertNotNil(layer.image)
+        XCTAssertTrue(layer.displayedBox === box)
+    }
+
     func testCompactRasterMatchesFullDrawPixelForPixelAndSkipsResizeReraster() throws {
         func pixels(_ image: CGImage) -> (w: Int, h: Int, px: [UInt32]) {
             let w = image.width, h = image.height

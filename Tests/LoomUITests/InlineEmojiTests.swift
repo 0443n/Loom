@@ -82,6 +82,41 @@ final class InlineEmojiTests: XCTestCase {
         }
     }
 
+    func testCollapsingTextRetiresItsEmojiAndSpoilerUntilItExpands() throws {
+        let source = EmojiSource()
+        let doc = try LoomCompiler.compile("""
+        state h = 30
+        VStack { Text { Span("Code ").spoiler(); Span("⭐").emoji("1") }.frame(width: 140, height: h) }
+        """)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 200, height: 100), images: source)
+        view.updateNow()
+        let layer = try XCTUnwrap(text(view)?.renderObject as? TextLayer)
+        let emoji = try XCTUnwrap(layer.sublayers?.first { $0.contents != nil })
+        let dust = try XCTUnwrap(layer.sublayers?.first { $0 is CAEmitterLayer })
+        XCTAssertEqual(source.live, 1)
+        view.runtime.set("h", .int(0))
+        view.updateNow()
+        XCTAssertEqual(layer.bounds.height, 0)
+        XCTAssertNil(emoji.superlayer)
+        XCTAssertNil(dust.superlayer)
+        XCTAssertEqual(source.live, 0)
+        view.runtime.set("h", .int(30))
+        view.updateNow()
+        XCTAssertTrue(text(view)?.renderObject === layer)
+        XCTAssertEqual(source.live, 1)
+        XCTAssertEqual(layer.sublayers?.filter { $0 is CAEmitterLayer }.count, 1)
+        layer.reveal()
+        let overlay = try XCTUnwrap(layer.sublayers?.first { $0.contents != nil && $0.animation(forKey: "opacity") != nil })
+        view.runtime.set("h", .int(0))
+        view.updateNow()
+        XCTAssertNil(overlay.superlayer)
+        view.runtime.set("h", .int(30))
+        view.updateNow()
+        XCTAssertTrue(layer.revealed)
+        XCTAssertFalse(layer.sublayers?.contains { $0 is CAEmitterLayer } == true)
+        XCTAssertEqual(source.live, 1)
+    }
+
     func testEmojiKeepsItsImageUntilTheNewSizeArrives() throws {
         let source = DeferredImages()
         let doc = try LoomCompiler.compile("""

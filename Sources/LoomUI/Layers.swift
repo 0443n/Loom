@@ -1147,8 +1147,11 @@ final class TextLayer: LoomLayer {
         let size = bounds.size
         shown = box != nil && size.width > 0 && size.height > 0 ? (size, frame.origin) : nil
         guard let box = box, size.width > 0, size.height > 0 else {
+            generation += 1
             dropLive()
             dropTiles()
+            clearSpoilerLayers()
+            removeEmoji()
             image = nil
             renderedKey = nil
             return
