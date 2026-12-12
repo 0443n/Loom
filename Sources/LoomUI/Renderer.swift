@@ -2715,12 +2715,16 @@ final class Renderer {
             l.position = center
             if e.hitFlags & LoomView.hitPosed != 0 { LoomView.noteEscape(e) }
         }
-        l.animating = false
         l.geometryOnly = false
+        let opacity = Float(e.style.opacity)
+        if l.modelOpacity != opacity {
+            l.animating = structural && animatesEverything
+            if l.animating { l.curve = structuralCurve }
+            l.opacity = opacity
+        }
+        l.animating = false
         l.curve = nil
-        let o = Float(1)
-        if l.modelOpacity != o { l.opacity = o }
-        if sizeChanged || l.paintedContents == nil || !e.dirty.isSubset(of: .moved) || e.children.contains(where: { $0.touched }) {
+        if sizeChanged || l.paintedContents == nil || !e.dirty.isSubset(of: [.moved, .opacity]) || e.children.contains(where: { $0.touched }) {
             let plan = Flattener.plan(e, theme: theme, scale: scale, text: textSystem, lift: isSourceImage)
             if cached, plan.overlays.isEmpty, let key = FlatImageKey(plan.ops, size: frame.size, scale: scale, space: l.rasterSpace) {
                 l.clearOverlays()

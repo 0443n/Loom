@@ -190,7 +190,10 @@ enum Flattener {
         if (drawnRoot ? s.hasNonShapeEffects : s.hasEffects) || s.hasStateContent { return false }
         if e.kind == .image && (!s.checkmark.isEmpty || LoomImageNames.isWatched(s.image)) { return false }
         if s.animation > 0 || s.glassGroup >= 0 || s.crossfade > 0 || (!s.transition.isEmpty && s.transition != "none") || s.shadow > 0 || s.pressScale != 1 || s.hardEdges || (!drawnRoot && LoomCornerRadii(s.corners, fallback: s.cornerRadius)?.drawn == true) || s.hoverColor != nil || s.scale != 1 || s.scaleX != 1 || s.scaleY != 1 || s.colorCurve != nil || !s.contentTransition.isEmpty || s.rotation != 0 || s.offsetX != 0 || s.offsetY != 0 || s.zIndex != 0 || s.keyframes != nil || s.aboveNatives || s.belowNatives { return false }
-        for c in e.children where !hasFlatStyles(c) { return false }
+        for c in e.children {
+            if !c.children.isEmpty && c.style.opacity != 1 { return false }
+            if !hasFlatStyles(c) { return false }
+        }
         return true
     }
 
@@ -200,11 +203,11 @@ enum Flattener {
 
     static func plan(_ e: Element, theme: LoomTheme, scale: CGFloat, text: TextSystem? = nil, lift: (Element) -> Bool = { _ in false }) -> FlatPlan {
         var out = FlatPlan()
-        collect(e, origin: CGPoint(x: -e.frame.minX, y: -e.frame.minY), theme: theme, scale: scale, text: text, skip: lift, into: &out)
+        collect(e, origin: CGPoint(x: -e.frame.minX, y: -e.frame.minY), theme: theme, scale: scale, text: text, skip: lift, root: true, into: &out)
         return out
     }
 
-    private static func collect(_ e: Element, origin: CGPoint, theme: LoomTheme, scale: CGFloat, text: TextSystem?, skip: (Element) -> Bool, into out: inout FlatPlan) {
+    private static func collect(_ e: Element, origin: CGPoint, theme: LoomTheme, scale: CGFloat, text: TextSystem?, skip: (Element) -> Bool, root: Bool = false, into out: inout FlatPlan) {
         let s = e.style
         if s.hidden { return }
         if skip(e) {
@@ -216,7 +219,7 @@ enum Flattener {
             return
         }
         let r = e.frame.offsetBy(dx: origin.x, dy: origin.y)
-        let alpha = s.opacity
+        let alpha = root ? 1 : s.opacity
         func color(_ c: CGColor) -> CGColor { alpha < 1 ? c.copy(alpha: c.alpha * alpha) ?? c : c }
         switch e.kind {
         case .circle:

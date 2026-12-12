@@ -333,6 +333,94 @@ final class StructuralAnimationTests: XCTestCase {
         XCTAssertEqual(l.bounds.height, 80)
     }
 
+    func testFlatRowOpacityCoversItsBitmapAvatarAndOverlayWithoutRepainting() throws {
+        let images = FakeImageSource()
+        let doc = try LoomCompiler.compile("""
+        state alpha = 0.5
+        state name = "peer:1"
+        ScrollView {
+            List {
+                for i in [1] key i {
+                    ZStack(alignment: .topLeading) {
+                        Image(name).frame(width: 36, height: 36).id("avatar")
+                        Rect().fill(.accent).frame(width: 12, height: 12).opacity(0.75)
+                        Text("Contact").padding(leading: 46)
+                    }.frame(width: 240, height: 48).background(.surface).opacity(alpha).id("row")
+                }
+            }
+        }
+        """)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 300, height: 100), images: images)
+        view.updateNow()
+        let row = try XCTUnwrap(view.element(id: "row"))
+        let flat = try XCTUnwrap(row.renderObject as? FlatLayer)
+        let avatar = try layer(view, "avatar")
+        let overlay = try XCTUnwrap(flat.overlays.first ?? nil)
+        let bitmap = try XCTUnwrap(flat.contents)
+        let badge = try XCTUnwrap(overlay.contents)
+        let plan = Flattener.plan(row, theme: .light, scale: 2, lift: { $0.kind == .image })
+        guard case let .fill(_, background, _, _) = plan.ops.first,
+              case let .fill(_, accent, _, _) = plan.overlays.first?.first else { return XCTFail() }
+        XCTAssertEqual(background.alpha, 1)
+        XCTAssertEqual(accent.alpha, 0.75)
+        XCTAssertEqual(flat.opacity, 0.5)
+        for alpha in [0.0, 1.0, 0.25] {
+            view.runtime.set("alpha", .double(alpha))
+            view.updateNow()
+            XCTAssertEqual(flat.opacity, Float(alpha))
+            XCTAssertTrue(flat.contents as AnyObject? === bitmap as AnyObject)
+            XCTAssertTrue(overlay.contents as AnyObject? === badge as AnyObject)
+            XCTAssertTrue(avatar.superlayer === flat)
+            XCTAssertTrue(overlay.superlayer === flat)
+            XCTAssertEqual(avatar.opacity, 1)
+        }
+        XCTAssertEqual(images.loads.count, 1)
+        view.runtime.set("alpha", .double(1))
+        view.runtime.set("name", .string("peer:2"))
+        view.updateNow()
+        XCTAssertEqual(flat.opacity, 1)
+        XCTAssertTrue(avatar.contents as AnyObject? === FakeImageSource.image("peer:2"))
+    }
+
+    func testFlatRowOpacityFollowsExplicitAnimationOnly() throws {
+        let view = try structuralView("""
+        state dim = false
+        List {
+            Text("Row").opacity(dim ? 0.25 : 1).onTap { withAnimation(0.3) { dim = !dim } }.id("row")
+        }
+        """)
+        let row = try XCTUnwrap(view.element(id: "row"))
+        let flat = try XCTUnwrap(row.renderObject as? FlatLayer)
+        view.runtime.set("dim", .bool(true))
+        view.updateNow()
+        XCTAssertNil(flat.animation(forKey: "opacity"))
+        XCTAssertEqual(flat.opacity, 0.25)
+        view.runtime.perform(action: try XCTUnwrap(row.style.onTap), on: row)
+        view.updateNow()
+        XCTAssertEqual(flat.opacity, 1)
+        XCTAssertEqual((flat.animation(forKey: "opacity") as? CABasicAnimation)?.duration, 0.3)
+    }
+
+    func testNestedOpacityCompositesTheGroupSeparatelyFromItsSibling() throws {
+        let view = try structuralView("""
+        state dim = true
+        List {
+            HStack {
+                ZStack {
+                    Rect().frame(width: 32, height: 32).fill(.accent).id("back")
+                    Text("A").id("front")
+                }.opacity(dim ? 0.5 : 1).id("group")
+                Text("Outside").id("sibling")
+            }.id("row")
+        }
+        """)
+        let group = try layer(view, "group")
+        XCTAssertEqual(group.opacity, 0.5)
+        XCTAssertTrue(try layer(view, "front").superlayer === group)
+        XCTAssertTrue(try layer(view, "back").superlayer === group)
+        XCTAssertFalse(try layer(view, "sibling").superlayer === group)
+    }
+
     func testFlattenedListRowsSlide() throws {
         let view = try structuralView("""
         state show = false
