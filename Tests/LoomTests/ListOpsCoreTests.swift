@@ -290,6 +290,32 @@ final class ListOpsCoreTests: XCTestCase {
         }
     }
 
+    func testSingleDisplacementKeepsTheSameRowsAndBreaksTiesTowardLowerIndices() {
+        let indices = Array(0..<32)
+        for source in indices {
+            for target in indices where source != target {
+                var moved = indices
+                moved.remove(at: source)
+                moved.insert(source, at: target)
+                let omitted = abs(target - source) == 1 ? max(target, source) : source
+                XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence(moved), indices.filter { $0 != omitted })
+                let result = LoomListMerge.mergeKeyed(left: indices, right: moved, id: { $0 }, isEqual: ==)
+                XCTAssertEqual(result.removed, [omitted])
+                XCTAssertEqual(result.inserted.map(\.oldIndex), [omitted])
+                XCTAssertEqual(result.inserted.first?.newIndex, moved.firstIndex(of: omitted))
+                XCTAssertTrue(result.updated.isEmpty)
+            }
+        }
+        for index in indices {
+            var repeated = indices
+            repeated.insert(index, at: index)
+            XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence(repeated), indices)
+        }
+        XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence([0, 3, 1, 4, 2]), [0, 1, 2])
+        XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence([0, 4, 5, 1, 2, 6]), [0, 1, 2, 6])
+        XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence([0, 4, 5, 6, 1, 2]), [0, 4, 5, 6])
+    }
+
     func testSectionMergesAndOpsUseRelativePositionsForTrimmedSlices() throws {
         let left = [88, 17, 24, 31, 45, 99][1..<5]
         let right = [24, 42, 43, 144, 145, 17][1..<5]

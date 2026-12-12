@@ -669,12 +669,14 @@ public enum LoomListMerge {
 
                 if end < nr { keptOldIndices.append(contentsOf: oldEnd..<nl) }
                 let lis = longestIncreasingSubsequence(keptOldIndices)
-                var stayOld = [Bool](repeating: false, count: nl)
-                for oldIdx in lis { stayOld[oldIdx] = true }
-
+                let keepAll = lis.count == nl
+                var stayOld = [Bool](repeating: keepAll, count: nl)
                 var removed: [Int] = []
-                removed.reserveCapacity(nl - lis.count)
-                for idx in 0..<nl where !stayOld[idx] { removed.append(idx) }
+                if !keepAll {
+                    for oldIdx in lis { stayOld[oldIdx] = true }
+                    removed.reserveCapacity(nl - lis.count)
+                    for idx in 0..<nl where !stayOld[idx] { removed.append(idx) }
+                }
                 var inserted: [(Int, T, Int?)] = []
                 var updated: [(Int, T, Int)] = []
                 for j in 0..<nr {
@@ -696,7 +698,20 @@ public enum LoomListMerge {
     static func longestIncreasingSubsequence(_ values: [Int]) -> [Int] {
         let n = values.count
         guard n > 0 else { return [] }
-        if zip(values, values.dropFirst()).allSatisfy({ $0.0 < $0.1 }) { return values }
+        guard let split = (1..<n).first(where: { values[$0 - 1] >= values[$0] }) else { return values }
+        let dropEarlier = split == 1 || values[split - 2] < values[split]
+        var last = values[dropEarlier ? split : split - 1]
+        var next = split + 1
+        while next < n && last < values[next] {
+            last = values[next]
+            next += 1
+        }
+        if next == n {
+            var kept = values
+            kept.remove(at: dropEarlier ? split - 1 : split)
+            return kept
+        }
+
         var tails: [Int] = []
         var tailIndices: [Int] = []
         var prev = [Int](repeating: -1, count: n)
@@ -704,30 +719,31 @@ public enum LoomListMerge {
         tailIndices.reserveCapacity(n)
         for i in 0..<n {
             let v = values[i]
-            var hi = tails.count
-            var lo = hi > 0 && tails[hi - 1] < v ? hi : 0
+            let count = tails.count
+            if count == 0 || tails[count - 1] < v {
+                if count > 0 { prev[i] = tailIndices[count - 1] }
+                tails.append(v)
+                tailIndices.append(i)
+                continue
+            }
+            var hi = count - 1
+            var lo = 0
             while lo < hi {
                 let mid = (lo + hi) >> 1
                 if tails[mid] < v { lo = mid + 1 } else { hi = mid }
             }
             if lo > 0 { prev[i] = tailIndices[lo - 1] }
-            if lo == tails.count {
-                tails.append(v)
-                tailIndices.append(i)
-            } else {
-                tails[lo] = v
-                tailIndices[lo] = i
-            }
+            tails[lo] = v
+            tailIndices[lo] = i
         }
-        var out = [Int](repeating: 0, count: tails.count)
         guard var k = tailIndices.last else { return [] }
         var pos = tails.count - 1
         while pos >= 0 {
-            out[pos] = values[k]
+            tails[pos] = values[k]
             k = prev[k]
             pos -= 1
         }
-        return out
+        return tails
     }
 
     public static func ops<T>(
