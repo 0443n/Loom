@@ -3,6 +3,103 @@ import LoomCompiler
 @testable import LoomCore
 
 final class ListOpsCoreTests: XCTestCase {
+    func testRowIDSearchWaitsForBoundRowResourcesBeforeReadingPresentation() throws {
+        let libraries = LoomLibraries([LoomLibrary(name: "probe", summary: "Row presentation", functions: [
+            LoomFunction("ready", ["item"], kind: .pure, access: .public, summary: "Ready")
+        ])])
+        var prepared: [Int] = []
+        var reads: [Int] = []
+        libraries.implement("probe.ready") { args in
+            let item = args[0].asInt ?? -1
+            reads.append(item)
+            return .bool(prepared.contains(item))
+        }
+        let document = try LoomCompiler.compile(#"""
+        import probe
+        state rows = range(100)
+        List {
+            for item in rows key item {
+                let ready = probe.ready(item)
+                if ready {
+                    Text("Ready").id("row-\(item)")
+                } else {
+                    Text("Waiting").id("row-\(item)")
+                }
+            }
+        }
+        """#, libraries: libraries)
+        let runtime = LoomRuntime(document: document, libraries: libraries, trust: .app)
+        let list = try XCTUnwrap(runtime.lazyForEaches.first)
+        XCTAssertTrue(runtime.bindLazyRowResources(to: list, prepare: { _, value in
+            prepared.append(value.asInt ?? -1)
+        }, retire: { _ in }))
+        XCTAssertNil(runtime.realizeRow(withId: "missing", in: list))
+        XCTAssertTrue(reads.isEmpty)
+        XCTAssertTrue(prepared.isEmpty)
+        let row = try XCTUnwrap(runtime.realizeRow(withId: "row-97", in: list))
+        XCTAssertEqual(runtime.rowKey(of: row), 97)
+        XCTAssertEqual(prepared, [97])
+        XCTAssertEqual(reads, [97])
+    }
+
+    func testRealizeRowResolvesOnlyBindingsNeededForTheActiveID() throws {
+        let libraries = LoomLibraries([LoomLibrary(name: "probe", summary: "Row labels", functions: [
+            LoomFunction("title", ["item"], kind: .pure, access: .public, summary: "Title")
+        ])])
+        var reads = 0
+        libraries.implement("probe.title") { args in
+            reads += 1
+            return .string(args[0].text)
+        }
+        let document = try LoomCompiler.compile(#"""
+        import probe
+        state rows = range(1000)
+        List {
+            for item, index in rows key item {
+                let label = probe.title(item)
+                let number = item + 1
+                let even = number % 2 == 0
+                if even {
+                    let suffix = "\(number)-\(index)"
+                    Text(label).id("even-\(suffix)")
+                } else {
+                    Text(label).id("odd-\(number)")
+                }
+            }
+        }
+        """#, libraries: libraries)
+        let runtime = LoomRuntime(document: document, libraries: libraries, trust: .app)
+        XCTAssertNil(runtime.realizeRow(withId: "odd-998"))
+        XCTAssertEqual(reads, 0)
+        let even = try XCTUnwrap(runtime.realizeRow(withId: "even-998-997"))
+        XCTAssertEqual(runtime.rowKey(of: even), 997)
+        let odd = try XCTUnwrap(runtime.realizeRow(withId: "odd-999"))
+        XCTAssertEqual(runtime.rowKey(of: odd), 998)
+        XCTAssertEqual(reads, 2)
+        XCTAssertNil(runtime.realizeRow(withId: "even-998-997"))
+    }
+
+    func testRowIDSearchSkipsUnrelatedBindingsAndInactiveBranches() throws {
+        let document = try LoomCompiler.compile(#"""
+        state rows = range(1000)
+        List {
+            for item in rows key item {
+                let title = "Title \(item)"
+                if item < 500 {
+                    Text(title)
+                } else {
+                    Text(title).id(item)
+                }
+            }
+        }
+        """#)
+        let runtime = LoomRuntime(document: document, trust: .app)
+        XCTAssertNil(runtime.realizeRow(withId: "499"))
+        let row = try XCTUnwrap(runtime.realizeRow(withId: "999"))
+        XCTAssertEqual(runtime.rowKey(of: row), 999)
+        XCTAssertEqual(runtime.lazyForEaches.first?.children.count, 1)
+    }
+
     func testRealizeRowFindsRenderedIDsInTheActiveBranch() throws {
         let document = try LoomCompiler.compile(#"""
         state rows = range(16)

@@ -6006,6 +6006,42 @@ public final class LoomRuntime {
         mark(e, .children)
     }
 
+    private func requiredBindings(_ node: Node, expressions: inout [Int32], from first: Int) -> [Int] {
+        var required: [Int] = []
+        for index in node.props.indices.reversed() {
+            let local = Int32(node.locals) + Int32(index)
+            if expressions[first...].contains(where: { expressionReadsLocal($0, index: local) }) {
+                required.append(index)
+                if case let .expr(x) = node.props[index].value { expressions.append(x) }
+            }
+        }
+        return required.reversed()
+    }
+
+    @inline(__always)
+    private func appendBindings(_ nd: Node, required: [Int], to bound: inout [Value]) {
+        let base = Int(nd.locals)
+        for index in required {
+            while bound.count < base + index { bound.append(.null) }
+            switch nd.props[index].value {
+            case let .expr(x): bound.append(eval(x, bound))
+            case let .constant(v): bound.append(v)
+            default: bound.append(.null)
+            }
+        }
+    }
+
+    @inline(__always)
+    private func boundLocals(_ nd: Node, _ locals: [Value], required: [Int]) -> [Value] {
+        guard let last = required.last else { return locals }
+        let base = Int(nd.locals)
+        var bound: [Value] = []
+        bound.reserveCapacity(base + last + 1)
+        bound.append(contentsOf: locals.prefix(base))
+        appendBindings(nd, required: required, to: &bound)
+        return bound
+    }
+
     private struct StickyTemplate {
         var hasSticky = false
         var hasSection = false
@@ -6023,9 +6059,7 @@ public final class LoomRuntime {
         var template = StickyTemplate()
         func note(_ prop: PropValue?) {
             guard case let .expr(x)? = prop else { return }
-            template.deps.formUnion(exprs[Int(x)].deps)
             template.expressions.append(x)
-            template.readsIndex = template.readsIndex || expressionReadsLocal(x, index: Int32(node.locals) + 1)
         }
         func visit(_ id: Int32) -> Bool {
             let child = nodes[Int(id)]
@@ -6036,15 +6070,7 @@ public final class LoomRuntime {
                 guard hasHeaders else { return false }
                 if child.kind == .conditional { note(child.prop(.condition)) }
                 if child.kind == .bind {
-                    var required: [Int] = []
-                    for index in child.props.indices.reversed() {
-                        let local = Int32(child.locals) + Int32(index)
-                        if template.expressions[first...].contains(where: { expressionReadsLocal($0, index: local) }) {
-                            required.append(index)
-                            note(child.props[index].value)
-                        }
-                    }
-                    headerBindings[id] = required.reversed()
+                    headerBindings[id] = requiredBindings(child, expressions: &template.expressions, from: first)
                 }
                 return true
             }
@@ -6057,6 +6083,10 @@ public final class LoomRuntime {
             return sticky != nil || section != nil
         }
         for child in node.children { _ = visit(child) }
+        for x in template.expressions {
+            template.deps.formUnion(exprs[Int(x)].deps)
+            template.readsIndex = template.readsIndex || expressionReadsLocal(x, index: Int32(node.locals) + 1)
+        }
         stickyTemplates[id] = template
         return template
     }
@@ -6123,30 +6153,87 @@ public final class LoomRuntime {
         }
     }
 
+    private enum RevealPlan {
+        case view(PropValue?, [RevealPlan])
+        case conditional(PropValue?, [RevealPlan])
+        case bind(Int32, [Int], [RevealPlan])
+        case none
+    }
+
+    private func revealPlans(_ children: NodeChildren, resolveBindings: Bool) -> [RevealPlan] {
+        var expressions: [Int32] = []
+        func note(_ prop: PropValue?) {
+            if case let .expr(x)? = prop { expressions.append(x) }
+        }
+        func plan(_ i: Int32, depth: Int) -> RevealPlan {
+            guard depth < 32 else { return .none }
+            let node = nodes[Int(i)]
+            guard node.kind != .forEach else { return .none }
+            let first = expressions.count
+            let children = node.children.map { plan($0, depth: depth + 1) }
+            let hasIDs = children.contains {
+                if case .none = $0 { return false }
+                return true
+            }
+            switch node.kind {
+            case .conditional:
+                guard hasIDs else { return .none }
+                let condition = node.prop(.condition)
+                note(condition)
+                return .conditional(condition, children)
+            case .bind:
+                guard hasIDs else { return .none }
+                guard resolveBindings else { return .view(nil, children) }
+                let required = requiredBindings(node, expressions: &expressions, from: first)
+                if required.isEmpty && children.count == 1 { return children[0] }
+                return .bind(i, required, children)
+            default:
+                let id = node.prop(.id)
+                guard id != nil || hasIDs else { return .none }
+                note(id)
+                return .view(id, children)
+            }
+        }
+        return children.compactMap { child in
+            let result = plan(child, depth: 0)
+            if case .none = result { return nil }
+            return result
+        }
+    }
+
     public func realizeRow(withId id: String, in only: Element? = nil) -> Element? {
         guard !isPreparingLazyRowResource else { return nil }
-        func carries(_ i: Int32, _ locals: [Value], depth: Int) -> Bool {
-            guard depth < 32 else { return false }
-            let nd = nodes[Int(i)]
-            switch nd.kind {
-            case .conditional:
+        func carries(_ plan: RevealPlan, _ locals: inout [Value]) -> Bool {
+            switch plan {
+            case let .conditional(condition, children):
                 let cond: Value
-                switch nd.prop(.condition) {
+                switch condition {
                 case let .constant(v)?: cond = v
                 case let .expr(x)?: cond = eval(x, locals)
                 default: cond = .null
                 }
-                guard let b = cond.isTruthy ? nd.children.first : (nd.children.count > 1 ? nd.children[1] : nil) else { return false }
-                return carries(b, locals, depth: depth + 1)
-            case .forEach:
-                return false
-            default:
-                switch nd.prop(.id) {
+                let branch = cond.isTruthy ? 0 : 1
+                return branch < children.count && carries(children[branch], &locals)
+            case let .bind(i, required, children):
+                let nd = nodes[Int(i)]
+                let saved = locals.count
+                if saved > Int(nd.locals) {
+                    var bound = boundLocals(nd, locals, required: required)
+                    return children.contains { carries($0, &bound) }
+                }
+                appendBindings(nd, required: required, to: &locals)
+                let found = children.contains { carries($0, &locals) }
+                locals.removeLast(locals.count - saved)
+                return found
+            case let .view(prop, children):
+                switch prop {
                 case let .constant(v)?: if v.text == id { return true }
                 case let .expr(x)?: if eval(x, locals).text == id { return true }
                 default: break
                 }
-                return nd.children.contains { carries($0, locals, depth: depth + 1) }
+                return children.contains { carries($0, &locals) }
+            case .none:
+                return false
             }
         }
         for fe in only.map({ [$0] }) ?? lazyForEaches {
@@ -6158,19 +6245,22 @@ public final class LoomRuntime {
                 if let index = offsets[id], rows.indices.contains(index), rows[index] == nil { return realize(fe, row: index) }
                 continue
             }
+            guard !items.isEmpty else { continue }
+            let resolveBindings = lazyRowResources?.bindings[ObjectIdentifier(fe)] == nil
+            let plans = revealPlans(node.children, resolveBindings: resolveBindings)
+            guard !plans.isEmpty else { continue }
             var locals = rowLocals(fe, node: node, item: .null, index: 0)
             let itemSlot = locals.count - 2
             for i in 0..<items.count where rows[i] == nil {
                 locals[itemSlot] = items[i]
                 locals[itemSlot + 1] = .int(i)
-                if node.children.contains(where: { carries($0, locals, depth: 0) }) { return realize(fe, row: i) }
+                if plans.contains(where: { carries($0, &locals) }) { return realize(fe, row: i) }
             }
         }
         return nil
     }
 
     private func stickyValue(_ i: Int32, _ locals: [Value], _ key: PropKey = .sticky) -> Value? {
-        let nd = nodes[Int(i)]
         func value(_ p: PropValue?) -> Value {
             switch p {
             case let .constant(v)?: return v
@@ -6178,34 +6268,26 @@ public final class LoomRuntime {
             default: return .null
             }
         }
-        switch nd.kind {
-        case .conditional:
-            let branch = value(nd.prop(.condition)).isTruthy ? nd.children.first : (nd.children.count > 1 ? nd.children[1] : nil)
-            guard let b = branch else { return nil }
-            return stickyValue(b, locals, key)
-        case .bind:
-            guard let required = headerBindings[i] else { return nil }
-            guard let last = required.last else { fallthrough }
-            let base = Int(nd.locals)
-            var bound: [Value] = []
-            bound.reserveCapacity(base + last + 1)
-            bound.append(contentsOf: locals.prefix(base))
-            for index in required {
-                while bound.count < base + index { bound.append(.null) }
-                switch nd.props[index].value {
-                case let .expr(x): bound.append(eval(x, bound))
-                case let .constant(v): bound.append(v)
-                default: bound.append(.null)
-                }
+        var current = i
+        while true {
+            let nd = nodes[Int(current)]
+            switch nd.kind {
+            case .conditional:
+                let branch = value(nd.prop(.condition)).isTruthy ? nd.children.first : (nd.children.count > 1 ? nd.children[1] : nil)
+                guard let branch else { return nil }
+                current = branch
+            case .bind:
+                guard let required = headerBindings[current] else { return nil }
+                let bound = boundLocals(nd, locals, required: required)
+                for child in nd.children { if let v = stickyValue(child, bound, key) { return v } }
+                return nil
+            case .group:
+                for c in nd.children { if let v = stickyValue(c, locals, key) { return v } }
+                return nil
+            default:
+                guard let p = nd.prop(key) else { return nil }
+                return value(p)
             }
-            for child in nd.children { if let v = stickyValue(child, bound, key) { return v } }
-            return nil
-        case .group:
-            for c in nd.children { if let v = stickyValue(c, locals, key) { return v } }
-            return nil
-        default:
-            guard let p = nd.prop(key) else { return nil }
-            return value(p)
         }
     }
 
