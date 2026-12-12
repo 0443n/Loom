@@ -5418,7 +5418,7 @@ public final class LoomRuntime {
                         let oldEff = LayoutEngine.measured(oldH) ? oldH : estimate
                         let newEff = LayoutEngine.measured(newH) ? newH : estimate
                         st.setRowHeight(idx, newH)
-                        if abs(oldEff - newEff) >= 0.5 {
+                        if oldEff != newEff {
                             e.reflowFrom = Swift.min(e.reflowFrom, idx)
                             e.reflowThrough = Swift.max(e.reflowThrough, idx)
                             mark(e, .layout)
@@ -5464,7 +5464,7 @@ public final class LoomRuntime {
                         let oldEff = LayoutEngine.measured(oldH) ? oldH : estimate
                         let newEff = LayoutEngine.measured(newH) ? newH : estimate
                         st.setRowHeight(idx, newH)
-                        if abs(oldEff - newEff) >= 0.5 {
+                        if oldEff != newEff {
                             e.reflowFrom = Swift.min(e.reflowFrom, idx)
                             e.reflowThrough = Swift.max(e.reflowThrough, idx)
                             mark(e, .layout)
@@ -5653,7 +5653,7 @@ public final class LoomRuntime {
                         let oldEff = LayoutEngine.measured(oldH) ? oldH : estimate
                         let newEff = LayoutEngine.measured(newH) ? newH : estimate
                         heights[idx] = newH
-                        if abs(oldEff - newEff) >= 0.5 {
+                        if oldEff != newEff {
                             dirtyLo = Swift.min(dirtyLo, idx)
                             dirtyHi = Swift.max(dirtyHi, idx)
                         }

@@ -36,6 +36,58 @@ final class RowLocalsTests: XCTestCase {
         }
     }
 
+    func testFractionalOffscreenHeightChangesRepositionRealizedRows() throws {
+        let doc = try LoomCompiler.compile("""
+        state items = []
+        ScrollView {
+            List(spacing: 3) {
+                for item in items key item.id { Rect().frame(height: item.h) }
+            }
+        }
+        """)
+        func item(_ id: Int, _ height: Double) -> Value {
+            .record(["id": .int(id), "h": .double(height)])
+        }
+        let rt = LoomRuntime(document: doc, trust: .app)
+        rt.rowHeightHint = { _, value in
+            guard case let .record(record) = value, let height = record["h"]?.asDouble else { return nil }
+            return CGFloat(height)
+        }
+        let engine = LayoutEngine(measurer: FixedMeasurer())
+        func layout() {
+            if rt.flush().needsLayout { engine.layout(rt.root, in: CGSize(width: 320, height: 480)) }
+        }
+        rt.set("items", .list((0..<100).map { item($0, 24) }))
+        layout()
+        let list = try XCTUnwrap(rt.lazyForEaches.first)
+        let last = try XCTUnwrap(rt.realize(list, row: 99))
+        _ = rt.flush()
+        engine.layout(rt.root, in: CGSize(width: 320, height: 480))
+        func verify(_ shift: CGFloat, file: StaticString = #filePath, line: UInt = #line) {
+            layout()
+            let expected = CGFloat(99 * 27) + shift
+            XCTAssertEqual(list.rowOffsets[99], expected, file: file, line: line)
+            XCTAssertEqual(last.children.first?.frame.minY, expected, file: file, line: line)
+            XCTAssertEqual(rt.root.contentSize.height, expected + (list.rowCount == 100 ? 24 : 51), file: file, line: line)
+        }
+        verify(0)
+        XCTAssertTrue(rt.applyListOps("items", [.patch(key: 1, fields: ["h": 24.25], at: 1)]))
+        verify(0.25)
+        let batch = (2...80).map { LoomListOp.update(key: .int($0), record: item($0, 24.25), at: $0) }
+        XCTAssertTrue(rt.applyListOps("items", batch))
+        verify(20)
+        let previous = try XCTUnwrap(rt.value(of: "items")?.asList)
+        var next = previous
+        for index in 1...80 { next[index] = item(index, 24.5) }
+        XCTAssertTrue(rt.setListSnapshot("items", previous: previous, next: next, changedRows: 1..<81))
+        verify(40)
+        XCTAssertTrue(rt.applyListOps("items", [
+            .patch(key: 3, fields: ["h": 24.25], at: 3),
+            .insert(at: 100, record: item(100, 24))
+        ]))
+        verify(39.75)
+    }
+
     func testSeparatedHeightHintsReflowAllChangedRowsInOneSnapshot() throws {
         let doc = try LoomCompiler.compile("""
         state items = []
