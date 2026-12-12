@@ -3,6 +3,39 @@ import XCTest
 @testable import LoomCore
 
 final class ExpressionLanguageTests: XCTestCase {
+    func testBinaryOperatorsKeepPrecedenceAndStopAtOtherSymbols() throws {
+        let levels: [[(String, BinaryOp)]] = [
+            [("??", .coalesce)], [("||", .or)], [("&&", .and)],
+            [("==", .eq), ("!=", .ne)], [("<", .lt), ("<=", .le), (">", .gt), (">=", .ge)],
+            [("+", .add), ("-", .sub)], [("*", .mul), ("/", .div), ("%", .mod)]
+        ]
+        for (leftLevel, left) in levels.enumerated() {
+            for (rightLevel, right) in levels.enumerated() {
+                for (first, a) in left {
+                    for (second, b) in right {
+                        let source = "x \(first) y \(second) z"
+                        var lexer = Lexer(source)
+                        var parser = Parser(try lexer.tokens())
+                        let expression = try parser.expr()
+                        if leftLevel >= rightLevel {
+                            guard case let .binary(outer, .binary(inner, _, _), _) = expression else { return XCTFail(source) }
+                            XCTAssertEqual([inner, outer], [a, b], source)
+                        } else {
+                            guard case let .binary(outer, _, .binary(inner, _, _)) = expression else { return XCTFail(source) }
+                            XCTAssertEqual([outer, inner], [a, b], source)
+                        }
+                        XCTAssertEqual(parser.tok.kind, .eof, source)
+                    }
+                }
+            }
+        }
+        for symbol in ["=", "=>", "!", "?", "->", "+=", "-=", "*=", ",", ":", ")", "]", "}", "..."] {
+            var lexer = Lexer("1 \(symbol) y")
+            var parser = Parser(try lexer.tokens())
+            _ = try parser.binary(0)
+            XCTAssertEqual(parser.tok.kind, .symbol(symbol), symbol)
+        }
+    }
 
     func testComponentLookupCapturesCallerLocalsButNotCallerParameters() throws {
         let source = """

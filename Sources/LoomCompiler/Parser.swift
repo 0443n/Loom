@@ -749,22 +749,36 @@ struct Parser {
         return c
     }
 
-    static let precedence: [(String, BinaryOp, Int)] = [
-        ("??", .coalesce, 1), ("||", .or, 2), ("&&", .and, 3),
-        ("==", .eq, 4), ("!=", .ne, 4),
-        ("<", .lt, 5), ("<=", .le, 5), (">", .gt, 5), (">=", .ge, 5),
-        ("+", .add, 6), ("-", .sub, 6), ("*", .mul, 7), ("/", .div, 7), ("%", .mod, 7),
-    ]
+    private static func infixOperator(_ symbol: String) -> (operation: BinaryOp, precedence: Int)? {
+        guard let first = symbol.utf8.first else { return nil }
+        switch first {
+        case UInt8(ascii: "?") where symbol == "??": return (.coalesce, 1)
+        case UInt8(ascii: "|") where symbol == "||": return (.or, 2)
+        case UInt8(ascii: "&") where symbol == "&&": return (.and, 3)
+        case UInt8(ascii: "=") where symbol == "==": return (.eq, 4)
+        case UInt8(ascii: "!") where symbol == "!=": return (.ne, 4)
+        case UInt8(ascii: "<") where symbol == "<": return (.lt, 5)
+        case UInt8(ascii: "<") where symbol == "<=": return (.le, 5)
+        case UInt8(ascii: ">") where symbol == ">": return (.gt, 5)
+        case UInt8(ascii: ">") where symbol == ">=": return (.ge, 5)
+        case UInt8(ascii: "+") where symbol == "+": return (.add, 6)
+        case UInt8(ascii: "-") where symbol == "-": return (.sub, 6)
+        case UInt8(ascii: "*") where symbol == "*": return (.mul, 7)
+        case UInt8(ascii: "/") where symbol == "/": return (.div, 7)
+        case UInt8(ascii: "%") where symbol == "%": return (.mod, 7)
+        default: return nil
+        }
+    }
 
     mutating func binary(_ minPrec: Int) throws -> ExprAST {
         var lhs = try unary()
         var operators = 0
-        while case let .symbol(s) = tok.kind, let op = Parser.precedence.first(where: { $0.0 == s }), op.2 > minPrec {
+        while case let .symbol(s) = tok.kind, let op = Parser.infixOperator(s), op.precedence > minPrec {
             operators += 1
             guard operators <= Parser.maxDepth else { throw error("too many operators in one expression") }
             next()
-            let rhs = try binary(op.2)
-            lhs = .binary(op.1, lhs, rhs)
+            let rhs = try binary(op.precedence)
+            lhs = .binary(op.operation, lhs, rhs)
         }
         return lhs
     }
