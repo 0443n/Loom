@@ -76,4 +76,35 @@ final class PagerLayoutTests: XCTestCase {
         XCTAssertEqual(pager.pagerKeep, -1)
         XCTAssertNil(pager.takeRevealAnimation())
     }
+
+    func testSelectionDuringResizeStartsOnTheOutgoingPage() throws {
+        let document = try LoomCompiler.compile("""
+        state page = 3
+        Pager(selection: page) { Rect(); Rect(); Rect(); Rect() }.padding(h: 10)
+        """)
+        let runtime = LoomRuntime(document: document)
+        let pager = try XCTUnwrap(runtime.root)
+        let engine = LayoutEngine(measurer: Measurer())
+        engine.layout(pager, in: size)
+        for (selection, width) in [(1, 120.0), (2, 301.5), (0, 240.0), (3, 160.0)] {
+            let from = pager.scrollOffset.x
+            let shown = pager.selectedPage
+            runtime.set("page", .int(selection))
+            _ = runtime.flush()
+            engine.layout(pager, in: CGSize(width: width + 20, height: 120))
+            let outgoing = pager.layoutChildren[shown].frame.minX - 10
+            XCTAssertEqual(pager.pagerKeep, shown)
+            XCTAssertEqual(pager.takeRevealAnimation(), outgoing)
+            XCTAssertEqual(pager.takePagerShift(), outgoing - from)
+            XCTAssertEqual(abs(outgoing - pager.scrollOffset.x), width)
+            pager.pagerKeep = -1
+        }
+        pager.scrollOffset.x = 440
+        pager.revealAnimationFrom = 440
+        runtime.set("page", .int(2))
+        _ = runtime.flush()
+        engine.layout(pager, in: CGSize(width: 180, height: 120))
+        XCTAssertEqual(pager.takeRevealAnimation(), 440)
+        XCTAssertEqual(pager.takePagerShift(), 0)
+    }
 }

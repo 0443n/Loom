@@ -626,10 +626,16 @@ public final class LayoutEngine {
         let selected = e.selectedPage
         let shown = e.pagerShown
         if shown >= 0, shown != selected {
-            let shift = CGFloat(LayoutEngine.pageSlot(shown, selected: selected) - shown) * w
-            if e.revealAnimationFrom.isNaN { e.revealAnimationFrom = e.scrollOffset.x }
-            e.revealAnimationFrom += shift
-            e.setPagerShift(shift)
+            let slot = LayoutEngine.pageSlot(shown, selected: selected)
+            if e.revealAnimationFrom.isNaN {
+                let from = CGFloat(slot) * w - e.pagerOffset
+                e.revealAnimationFrom = from
+                e.setPagerShift(from - e.scrollOffset.x)
+            } else {
+                let shift = CGFloat(slot - shown) * w
+                e.revealAnimationFrom += shift
+                e.setPagerShift(shift)
+            }
             e.pagerKeep = shown
             e.pagerOffset = 0
         }
