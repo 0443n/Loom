@@ -19,7 +19,7 @@ package final class ModuleParseCache {
         let size: Int
 
         func matches(_ input: LoomModuleSource) -> Bool {
-            self.input.id.utf8.elementsEqual(input.id.utf8)
+            LoomCompiler.identicalSource(self.input.id, input.id)
         }
     }
 
@@ -35,7 +35,7 @@ package final class ModuleParseCache {
 
         lock.lock()
         if let index = entries.firstIndex(where: { $0.matches(input) }),
-           entries[index].input.text.utf8.elementsEqual(input.text.utf8) {
+           LoomCompiler.identicalSource(entries[index].input.text, input.text) {
             let entry = entries.remove(at: index)
             entries.append(entry)
             lock.unlock()

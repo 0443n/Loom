@@ -64,7 +64,7 @@ private final class LoomDocumentSymbolCache {
         lock.lock()
         let cached = memberEntry
         lock.unlock()
-        guard let cached, cached.offset == offset, cached.probe.utf8.elementsEqual(probe.utf8) else { return nil }
+        guard let cached, cached.offset == offset, LoomCompiler.identicalSource(cached.probe, probe) else { return nil }
         return cached.result
     }
 
@@ -78,7 +78,7 @@ private final class LoomDocumentSymbolCache {
         lock.lock()
         defer { lock.unlock() }
 
-        if let entry, entry.symbols.source.utf8.elementsEqual(source.utf8) { return entry.symbols }
+        if let entry, LoomCompiler.identicalSource(entry.symbols.source, source) { return entry.symbols }
         let tokens = CompletionTokenSnapshot.scan(source, previousSource: entry?.symbols.source, previous: entry?.tokens)
         let symbols = DocumentSymbols.scan(source, tokens: tokens.tokens)
         entry = (symbols, tokens)

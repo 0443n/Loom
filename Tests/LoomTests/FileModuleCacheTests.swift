@@ -127,6 +127,22 @@ final class FileModuleCacheTests: XCTestCase {
         }
     }
 
+    func testCacheSeparatesModulePathsWithEqualLengthAndEquivalentUnicode() throws {
+        let cache = ModuleParseCache()
+        let first = "Café/Cafe\u{301}.loom"
+        let second = "Cafe\u{301}/Café.loom"
+        XCTAssertEqual(first, second)
+        XCTAssertEqual(first.utf8.count, second.utf8.count)
+        var parsed: [[UInt8]] = []
+        for id in [first, second, first, second] {
+            _ = try cache.parse(LoomModuleSource(id: id, text: "func caption() = 1")) { text in
+                parsed.append(Array(id.utf8))
+                return try FileAST.parseModule(text)
+            }
+        }
+        XCTAssertEqual(parsed, [first, second].map { Array($0.utf8) })
+    }
+
     func testCacheUsesExactUTF8Bytes() throws {
         let cache = ModuleParseCache()
         let nfcThenNfd = #"func caption() = "Café/Café""#
