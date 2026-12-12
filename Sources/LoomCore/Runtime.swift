@@ -3857,13 +3857,15 @@ public final class LoomRuntime {
     private enum ParentLayoutChange {
         case none, placement, visibility
 
-        mutating func record(_ key: PropKey, for element: Element) {
+        mutating func recordBeforeApplying(_ key: PropKey, to element: Element) {
             switch key {
             case .hidden:
                 self = .visibility
-            case .alignSelf, .grow, .priority, .maxWidth, .maxHeight:
+            case .alignSelf, .grow, .priority, .maxWidth, .maxHeight,
+                 .margin, .marginH, .marginV, .marginTop, .marginBottom, .marginLeading, .marginTrailing:
                 if self == .none { self = .placement }
-            case .height where element.kind == .spacer:
+            case .height where element.kind == .spacer || element.storedStyle.heightPercent != nil,
+                 .width where element.kind == .text && element.storedStyle.width != nil:
                 if self == .none { self = .placement }
             default:
                 break
@@ -4506,11 +4508,11 @@ public final class LoomRuntime {
                     inherited = true
                 }
             default:
-                e.updateStyle { $0.apply(key, v) }
                 if !initial {
                     dirty.formUnion(key.affectsLayout ? .paintLayout : .paint)
-                    parentChange.record(key, for: e)
+                    parentChange.recordBeforeApplying(key, to: e)
                 }
+                e.updateStyle { $0.apply(key, v) }
             }
             }
 
@@ -4722,11 +4724,11 @@ public final class LoomRuntime {
                     inherited = true
                 }
             default:
-                e.updateStyle { $0.apply(p.key, v) }
                 if !initial {
                     dirty.formUnion(p.key.affectsLayout ? .paintLayout : .paint)
-                    parentChange.record(p.key, for: e)
+                    parentChange.recordBeforeApplying(p.key, to: e)
                 }
+                e.updateStyle { $0.apply(p.key, v) }
             }
         }
         if !initial && !dirty.isEmpty {

@@ -135,6 +135,87 @@ final class LayoutOptimizationTests: XCTestCase {
         for child in element.children { clearDirty(child) }
     }
 
+    func testRemovingMarginsRepositionsRowsWithUnchangedOuterSize() throws {
+        let cases = [
+            ("inset", 2), ("h: inset", 0), ("v: inset", 2),
+            ("leading: inset", 0), ("trailing: inset", 0),
+            ("top: inset", 1), ("bottom: inset", 1)
+        ]
+        let size = CGSize(width: 240, height: 72)
+        for (margin, vertical) in cases {
+            let document = try LoomCompiler.compile("""
+            state inset = 10
+            VStack(spacing: 0, alignment: .leading) {
+                Rect().fillWidth().frame(height: 60 - \(vertical) * inset).margin(\(margin))
+                Rect().frame(width: 70, height: 12)
+            }
+            """)
+            let runtime = LoomRuntime(document: document)
+            let engine = LayoutEngine(measurer: Measurer())
+            engine.layout(runtime.root, in: size)
+            let row = runtime.root.layoutChildren[0]
+            let original = row.frame
+            for inset in [0, 10, 0] {
+                clearDirty(runtime.root)
+                runtime.set("inset", .int(inset))
+                XCTAssertTrue(runtime.flush().needsLayout)
+                engine.layout(runtime.root, in: size)
+                XCTAssertEqual(row.frame, inset == 0 ? CGRect(x: 0, y: 0, width: 240, height: 60) : original, margin)
+                XCTAssertEqual(runtime.root.layoutChildren[1].frame.minY, 60, margin)
+            }
+        }
+    }
+
+    func testReplacingPercentHeightWithEqualPointsShrinksTheStack() throws {
+        let document = try LoomCompiler.compile("""
+        state percentage = true
+        ZStack(alignment: .topLeading) {
+            VStack(spacing: 0) {
+                Rect().frame(width: 40, height: percentage ? "50%" : 50)
+            }
+        }
+        """)
+        let size = CGSize(width: 200, height: 100)
+        let runtime = LoomRuntime(document: document)
+        let engine = LayoutEngine(measurer: Measurer())
+        engine.layout(runtime.root, in: size)
+        let stack = runtime.root.layoutChildren[0]
+        let row = stack.layoutChildren[0]
+        for percentage in [false, true, false] {
+            clearDirty(runtime.root)
+            runtime.set("percentage", .bool(percentage))
+            _ = runtime.flush()
+            engine.layout(runtime.root, in: size)
+            XCTAssertEqual(stack.frame.height, percentage ? 100 : 50)
+            XCTAssertEqual(row.frame.minY, percentage ? 25 : 0)
+            XCTAssertEqual(row.frame.height, 50)
+        }
+    }
+
+    func testClearingTextWidthSharesSpaceEvenWhenNaturalWidthIsUnchanged() throws {
+        let document = try LoomCompiler.compile("""
+        state fixed = true
+        VStack {
+            HStack(spacing: 0) {
+                Text("Left").frame(width: fixed ? 29 : nil)
+                Text("Last")
+            }
+        }
+        """)
+        let size = CGSize(width: 50, height: 100)
+        let runtime = LoomRuntime(document: document)
+        let engine = LayoutEngine(measurer: Measurer())
+        engine.layout(runtime.root, in: size)
+        let row = runtime.root.layoutChildren[0]
+        XCTAssertEqual(row.layoutChildren.map { $0.frame.width }, [29, 21])
+        clearDirty(runtime.root)
+        runtime.set("fixed", .bool(false))
+        _ = runtime.flush()
+        engine.layout(runtime.root, in: size)
+        XCTAssertEqual(row.layoutChildren.map { $0.frame.width }, [25, 25])
+        XCTAssertEqual(row.layoutChildren[1].frame.minX, 25)
+    }
+
     func testSubpixelRowResizesUpdateOffsetsFramesAndContentLength() throws {
         for (container, horizontal, columns) in [
             ("List(spacing: 0.5)", false, 1),
