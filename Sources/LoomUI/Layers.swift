@@ -623,7 +623,7 @@ final class TextLayer: LoomLayer {
         var id: String
         var size: CGSize
         var scale: CGFloat
-        var tint: String?
+        var tint: CGColor?
     }
     private struct EmojiSlot {
         var layer: CALayer
@@ -1285,8 +1285,7 @@ final class TextLayer: LoomLayer {
             let l = emoji[i].layer
             if l.frame != frame { l.frame = frame }
             if l.contentsScale != contentsScale { l.contentsScale = contentsScale }
-            var key = EmojiKey(id: item.id, size: frame.size, scale: contentsScale)
-            if emoji[i].media != nil { key.tint = TextLayer.tintKey(tint) }
+            var key = EmojiKey(id: item.id, size: frame.size, scale: contentsScale, tint: emoji[i].media == nil ? nil : tint)
             guard emoji[i].key != key else { continue }
             emoji[i].generation &+= 1
             emoji[i].request?.cancel()
@@ -1301,7 +1300,7 @@ final class TextLayer: LoomLayer {
                 m.frame = frame
                 replaceSublayer(l, with: m)
                 media.hosted(in: renderer?.hostView)
-                if key.tint == nil { key.tint = TextLayer.tintKey(tint) }
+                key.tint = tint
                 emoji[i] = EmojiSlot(layer: m, key: key, media: media)
                 addedMedia = true
                 continue
@@ -1356,10 +1355,6 @@ final class TextLayer: LoomLayer {
     }
 
     var hasInlineMedia: Bool { emoji.contains { $0.media != nil } }
-
-    private static func tintKey(_ color: CGColor) -> String {
-        "|" + (color.components ?? []).map { "\($0)" }.joined(separator: ",") + "|" + (color.colorSpace?.name as String? ?? "")
-    }
 
     func updateInlinePlayback(visible: CGRect?, in root: CALayer) {
         for i in emoji.indices {

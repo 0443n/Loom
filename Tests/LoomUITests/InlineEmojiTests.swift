@@ -82,6 +82,42 @@ final class InlineEmojiTests: XCTestCase {
         }
     }
 
+    func testEqualTintAndNewAlignmentKeepTheInlinePlayer() throws {
+        let source = MediaSource()
+        let doc = try LoomCompiler.compile("""
+        state wide = false
+        VStack { Text { Span("A "); Span("⭐").emoji("lottie:star") }.textAlign(.center).frame(width: wide ? 220 : 160, height: 32) }
+        """)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 280, height: 60), images: source)
+        view.updateNow()
+        let layer = try XCTUnwrap(text(view)?.renderObject as? TextLayer)
+        let player = try XCTUnwrap(source.made.first)
+        let initial = player.layer.frame
+        view.runtime.set("wide", .bool(true))
+        view.updateNow()
+        XCTAssertEqual(player.layer.frame.minX - initial.minX, 30, accuracy: 0.01)
+        XCTAssertTrue(player.layer.superlayer === layer)
+        let box = try XCTUnwrap(layer.box)
+        let oldTint = box.hostInlineMediaTint
+        defer { box.hostInlineMediaTint = oldTint }
+        func tint(_ red: CGFloat) -> CGColor {
+            CGColor(srgbRed: red, green: 0.5, blue: 0.2, alpha: 0.9)
+        }
+        box.hostInlineMediaTint = tint(0.4)
+        layer.refresh()
+        let tinted = try XCTUnwrap(source.made.last)
+        XCTAssertEqual(source.made.count, 2)
+        box.hostInlineMediaTint = tint(0.4)
+        layer.refresh()
+        XCTAssertEqual(source.made.count, 2)
+        XCTAssertTrue(tinted.layer.superlayer === layer)
+        box.hostInlineMediaTint = tint(0.401)
+        layer.refresh()
+        XCTAssertEqual(source.made.count, 3)
+        XCTAssertNil(tinted.layer.superlayer)
+        XCTAssertEqual(source.made.last?.tint, tint(0.401))
+    }
+
     func testSpoilerHidesOnlyCoveredInlineImagesAndMediaUntilReveal() throws {
         let source = MediaSource()
         let doc = try LoomCompiler.compile("""
