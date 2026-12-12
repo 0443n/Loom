@@ -34,6 +34,7 @@ struct Lexer {
         let tokenIndex: Int
     }
 
+    private static let asciiCharacters = (UInt8(0)...127).map { Character(Unicode.Scalar($0)) }
     let chars: [Character]
     var i = 0
     var line = 1
@@ -45,7 +46,11 @@ struct Lexer {
     private var lastRestartOffset: Int?
 
     init(_ source: some StringProtocol, offsetBase: Int = 0, line: Int = 1, recordRestartPoints: Bool = false) {
-        chars = Array(source)
+        if source.utf8.allSatisfy({ $0 < 128 && $0 != UInt8(ascii: "\r") }) {
+            chars = source.utf8.map { Self.asciiCharacters[Int($0)] }
+        } else {
+            chars = Array(source)
+        }
         u16 = offsetBase
         self.line = line
         restartPoints = recordRestartPoints ? [] : nil
@@ -198,8 +203,14 @@ struct Lexer {
             }
             let c = chars[i]
             if Lexer.isIdentifierStart(c) {
+                let start = i
                 var s = ""
-                while i < chars.count, Lexer.isIdentifierPart(chars[i]) { s.append(chars[i]); advance() }
+                repeat {
+                    s.append(chars[i])
+                    i += 1
+                } while i < chars.count && Lexer.isIdentifierPart(chars[i])
+                col += i - start
+                u16 += s.utf16.count
                 produced.append(Token(kind: .ident(s), loc: loc, end: u16))
             } else if Lexer.isNumber(c) {
                 var s = ""
@@ -280,13 +291,14 @@ struct Lexer {
                 advance(allowRestart: true)
                 continue
             }
-            if chars[i] == "/" && i + 1 < chars.count && chars[i + 1] == "/" {
+            guard chars[i] == "/", i + 1 < chars.count else { return }
+            if chars[i + 1] == "/" {
                 let start = u16
                 while i < chars.count && chars[i] != "\n" && chars[i] != "\r\n" { advance() }
                 comments.append((start, u16))
                 continue
             }
-            if chars[i] == "/" && i + 1 < chars.count && chars[i + 1] == "*" {
+            if chars[i + 1] == "*" {
                 let start = u16
                 advance(); advance()
                 while i + 1 < chars.count && !(chars[i] == "*" && chars[i + 1] == "/") { advance() }

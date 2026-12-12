@@ -69,6 +69,31 @@ final class SyntaxAPITests: XCTestCase {
         XCTAssertEqual(try closed.tokens().map(\.kind), [.ident("x"), .eof])
     }
 
+    func testLongIdentifiersAndCommentsKeepGraphemeColumnsAndUTF16Offsets() throws {
+        let ascii = "@name_" + String(repeating: "abc09", count: 70)
+        let unicode = "cafe\u{301}_𐐀2"
+        for name in [ascii, unicode] {
+            for newline in ["\n", "\r\n"] {
+                let first = name + "/*note*/ / " + name + "// tail"
+                let source = first + newline + name + "+1"
+                var lexer = Lexer(("  " + source).dropFirst(2), offsetBase: 31, line: 7, recordRestartPoints: true)
+                let tokens = try lexer.tokens()
+                XCTAssertEqual(tokens.map(\.kind), [.ident(name), .symbol("/"), .ident(name), .ident(name), .symbol("+"), .number(1, isInt: true), .eof])
+                XCTAssertEqual(tokens[1].loc.column, name.count + 10)
+                XCTAssertEqual(tokens[1].loc.offset, 31 + name.utf16.count + 9)
+                XCTAssertEqual(tokens[2].end, 31 + 2 * name.utf16.count + 11)
+                XCTAssertEqual(tokens[3].loc.line, 8)
+                XCTAssertEqual(tokens[4].loc.column, name.count + 1)
+                XCTAssertEqual(tokens.last?.end, 31 + source.utf16.count)
+                XCTAssertEqual(lexer.comments.map { $0.0 }, [tokens[0].end, tokens[2].end])
+                if name == ascii {
+                    XCTAssertEqual(lexer.restartPoints?.first?.offset, tokens[3].loc.offset)
+                    XCTAssertEqual(lexer.restartPoints?.first?.tokenIndex, 3)
+                }
+            }
+        }
+    }
+
     func testLexerRecognizesASCIIAndUnicodeIdentifiers() throws {
         let names = ["@Mixed9", "_first", "Ångstrom₂", "cafe\u{301}_2", "京３", "allCAPS"]
         var lexer = Lexer(names.joined(separator: " "))
