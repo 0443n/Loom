@@ -841,7 +841,14 @@ public enum VM {
                 }
                 stack.probe?.enter(f, base: -1, count: 0)
                 let rows = op == .sortBy ? source.asList : nil
-                let r = each(rows == nil ? op : .map, source, initial, program[Int(f)], Int(frameBase), slots, locals, env, program, depth, &steps, &stack)
+                let body = program[Int(f)]
+                let r: Value?
+                if op == .map || rows != nil, case let .list(items) = source,
+                   case let .operand(.localField(index, site)) = body.fast, index == Int(frameBase) {
+                    r = mappedFields(items, site, &steps)
+                } else {
+                    r = each(rows == nil ? op : .map, source, initial, body, Int(frameBase), slots, locals, env, program, depth, &steps, &stack)
+                }
                 stack.probe?.leave()
                 guard let r else { return .null }
                 if let rows, case let .list(keys) = r {
@@ -939,6 +946,18 @@ public enum VM {
             case let .record(entries): return VM.entryShape.make(.string(entries.shape.keys[index]), entries.values[index])
             }
         }
+    }
+
+    private static func mappedFields(_ items: [Value], _ site: LoomFieldSite, _ steps: inout Int) -> Value? {
+        var result: [Value] = []
+        result.reserveCapacity(Swift.min(items.count, VMValues.retainedCapacity))
+        for item in items {
+            let value = site.read(value: item) ?? chargedField(item, site, &steps)
+            steps += 2 + cost(value)
+            guard steps <= stepLimit else { return nil }
+            result.append(value)
+        }
+        return .list(result)
     }
 
     static func each(_ op: EachOp, _ source: Value, _ initial: Value, _ body: Expr, _ base: Int, _ slots: [Value], _ locals: VMLocals, _ env: LoomEnvironment?, _ program: [Expr], _ depth: Int, _ steps: inout Int, _ stack: inout VMValues) -> Value? {

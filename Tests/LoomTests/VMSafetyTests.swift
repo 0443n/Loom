@@ -76,6 +76,29 @@ final class VMSafetyTests: XCTestCase {
         }
     }
 
+    func testMappedFieldsChargeReturnedValuesAndKeepStableSortOrder() {
+        let text = Value.string(String(repeating: "é", count: 64))
+        let list = Value.list([1, 2, 3])
+        let record = Value.record(["a": 1, "b": 2])
+        let rows: [Value] = [
+            .record(["id": 2, "value": text]), .record(["id": 1]),
+            .record(["value": list, "id": 2]), .record(["id": 1, "value": record])
+        ]
+        func check(_ op: EachOp, _ items: [Value], _ name: String, _ expected: Value, work: Int) {
+            let body = Expr(code: [.local(1), .field(name)])
+            let expression = Expr(code: [.slot(0), .each(op, 0, 1)])
+            var steps = 0
+            let result = VM.eval(expression, slots: [.list(items)], locals: [record], env: nil, program: [body], work: &steps)
+            XCTAssertEqual(result, expected)
+            XCTAssertEqual(steps, work)
+        }
+        check(.map, [], "value", .list([]), work: 2)
+        check(.map, rows, "value", .list([text, .null, list, record]), work: 19)
+        check(.sortBy, rows, "id", .list([rows[1], rows[3], rows[0], rows[2]]), work: 10)
+        let large = Value.record(["value": .list(Array(repeating: 0, count: 50_000))])
+        check(.map, [large, large, rows[0]], "value", .null, work: 100_006)
+    }
+
     func testCollectionFieldOperationsKeepCapturesAndPerItemCosts() {
         let text = Value.string(String(repeating: "x", count: 64))
         let rows = Value.list([.record(["id": 0]), .record(["id": 7]), .record(["id": 2]), .record(["id": text])])
