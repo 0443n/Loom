@@ -2344,6 +2344,7 @@ final class Renderer {
             LoomLayer.actionShift = 0
             l.animatesFromModel = false
             let revealBox = l.keyframes?.values["reveal"] != nil ? (l as? TextLayer)?.box : nil
+            let hadShader = l.shader != nil
             if created || sizeChanged || (forced && !shallow) || !e.dirty.isSubset(of: Dirty.unpainted) {
                 glassVisible = visible
                 paint(e, l)
@@ -2359,7 +2360,13 @@ final class Renderer {
             if l.consumeHostChange() { childForced = true }
             if s.mask == .string("content") { maskOwner = l }
             if e.kind == .particles { setSprite(ObjectIdentifier(e), l.surface?.emitter == nil ? e : nil) }
-            if sizeChanged || created { l.layoutContent() }
+            if sizeChanged || created {
+                if let text = l as? TextLayer, !hadShader, text.shader == nil {
+                    text.layoutAttachments()
+                } else {
+                    l.layoutContent()
+                }
+            }
             if animate || recolor != nil { CATransaction.commit() }
             l.animating = false
             l.pixelSteps = false

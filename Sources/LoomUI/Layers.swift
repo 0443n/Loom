@@ -938,9 +938,13 @@ final class TextLayer: LoomLayer {
         refresh()
     }
 
-    override func layoutContent() {
+    func layoutAttachments() {
         if let g = glyphs, g.frame != bounds { g.frame = bounds }
         placeRoll()
+    }
+
+    override func layoutContent() {
+        layoutAttachments()
         refresh()
     }
 

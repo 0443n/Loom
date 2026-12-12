@@ -142,6 +142,44 @@ final class HostTextRichTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(layout(text, supported: false, spoilerMaskBounds: mask)).spoilerMaskBounds)
     }
 
+    func testOneHostGlyphPassPerTextResize() throws {
+        var passes = 0
+        let decoration = LoomHostTextDecoration(bounds: .zero) { _, _, glyphs in
+            passes += 1
+            glyphs()
+        }
+        let rect = CGRect(x: 0, y: 0, width: 45, height: 17)
+        let host = try XCTUnwrap(layout(spoilers: [(NSRange(location: 0, length: 6), rect)], decoration: decoration))
+        let id = "rich/single-pass"
+        LoomHostText.shared.register(id, host)
+        let doc = try LoomCompiler.compile("""
+        state message = []
+        state width = 180
+        ZStack { Text(spans: message).textAlign(.center).frame(width: width, height: 28).id("line") }
+        """)
+        let message: Value = .list([.record(["text": .string("Hidden words here"), "host": .string(id)])])
+        let mounted = LoomView(document: doc, initialState: ["message": message], frame: NSRect(x: 0, y: 0, width: 320, height: 120), trust: .app, rendersInitially: false)
+        mounted.updateNow()
+        let layer = try XCTUnwrap(mounted.element(id: "line")?.renderObject as? TextLayer)
+        let dust = try XCTUnwrap(layer.sublayers?.first { $0 is CAEmitterLayer })
+        let original = try XCTUnwrap(layer.image as AnyObject?)
+        let origin = dust.frame.origin
+        XCTAssertEqual(passes, 1)
+        passes = 0
+        mounted.runtime.set("width", .int(260))
+        mounted.updateNow()
+        XCTAssertEqual(passes, 1)
+        XCTAssertEqual(layer.bounds.width, 260)
+        XCTAssertTrue(dust.superlayer === layer)
+        XCTAssertEqual(dust.frame.origin, CGPoint(x: origin.x + 40, y: origin.y))
+        XCTAssertNotNil(layer.image)
+        XCTAssertFalse(layer.image as AnyObject? === original)
+        passes = 0
+        layer.contentsScale *= 2
+        layer.layoutContent()
+        XCTAssertEqual(passes, 1)
+    }
+
     func testLiveConcealedSpoilerPaintStaysBehindRetainedDust() throws {
         let rect = CGRect(x: 0, y: 0, width: 48, height: 18)
         let spoilers = [(NSRange(location: 0, length: 6), rect)]
