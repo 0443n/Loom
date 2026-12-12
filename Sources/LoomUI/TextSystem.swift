@@ -458,7 +458,7 @@ final class TextBox {
             for (line, o) in zip(lines, origins) { drawUnderlines(line, at: o, height: height, color: color, in: ctx) }
         }
         ctx.restoreGState()
-        if !images.isEmpty { drawImages(in: ctx) }
+        if !images.isEmpty { drawImages(in: ctx, spoiler: spoiler) }
     }
 
     private func drawHost(in ctx: CGContext, color: CGColor, backingScale: CGFloat, selection: (range: NSRange, color: CGColor)?, spoiler: SpoilerMode) {
@@ -623,11 +623,13 @@ final class TextBox {
         ctx.setFillColor(color)
     }
 
-    func drawImages(in ctx: CGContext) {
+    private func drawImages(in ctx: CGContext, spoiler: SpoilerMode) {
         let scale = max(1, abs(ctx.ctm.a))
         let rects = embeddedRects(images.map { $0.range })
-        for (image, rect) in zip(images.map { $0.image }, rects) {
+        for (item, rect) in zip(images, rects) {
             guard let rect = rect else { continue }
+            if spoiler != .shown, isSpoiler(item.range) != (spoiler == .only) { continue }
+            let image = item.image
             let w = CGFloat(image.width) / imageScale, h = CGFloat(image.height) / imageScale
             let x = floor((rect.midX - w / 2) * scale) / scale
             let y = floor((rect.midY - h / 2 + 1) * scale) / scale
@@ -643,6 +645,10 @@ final class TextBox {
     static let codePad: CGFloat = 4
     static let badgeTrail: CGFloat = 3
     static let badgeGrow: CGFloat = 2
+
+    func isSpoiler(_ range: NSRange) -> Bool {
+        spoilers.contains { NSIntersectionRange($0, range).length > 0 }
+    }
 
     func spoilerRects() -> [CGRect] {
         if let hostSpoilerRects { return hostSpoilerRects }
@@ -680,7 +686,7 @@ final class TextBox {
         let rects = embeddedRects(emojis.map { $0.range })
         return zip(rects, emojis).compactMap { rect, emoji in
             guard let rect else { return nil }
-            return (rect, emoji.id, spoilers.contains { NSIntersectionRange($0, emoji.range).length > 0 })
+            return (rect, emoji.id, isSpoiler(emoji.range))
         }
     }
 

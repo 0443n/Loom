@@ -298,7 +298,7 @@ public final class LoomLazyTextSearch {
 
     private func copyReveals(from live: Element, to projected: Element) {
         if let source = live.renderObject as? TextLayer, let target = projected.renderObject as? TextLayer,
-           source.revealed, source.box?.string == target.box?.string, source.box?.spoilers == target.box?.spoilers {
+           source.revealed, source.keepsReveal(target.box) {
             target.revealForTextProjection()
         }
         guard live.children.count == projected.children.count else { return }

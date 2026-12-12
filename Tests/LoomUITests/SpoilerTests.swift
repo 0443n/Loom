@@ -29,6 +29,56 @@ final class SpoilerTests: XCTestCase {
         view.mouseUp(with: event(.leftMouseUp))
     }
 
+    func testImageSpansDrawOnlyInTheirOwnSpoilerPass() throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 24, height: 24, bitsPerComponent: 8, bytesPerRow: 128, space: LoomRasterSpace.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 24, height: 24))
+        let icon = try XCTUnwrap(context.makeImage())
+        var theme = LoomTheme.light
+        theme.imageScale = 2
+        theme.images = { _ in icon }
+        let doc = try LoomCompiler.compile("""
+        state label = []
+        VStack { Text(spans: label).frame(width: 240, height: 32).id("label") }
+        """)
+        func spans(_ secret: String, _ visible: String) -> Value {
+            .list([
+                .record(["text": .string("#"), "image": .string(secret), "spoiler": .bool(true)]),
+                .record(["text": .string("    ")]),
+                .record(["text": .string("#"), "image": .string(visible)])
+            ])
+        }
+        let view = LoomView(document: doc, theme: theme, initialState: ["label": spans("a", "b")], frame: NSRect(x: 0, y: 0, width: 260, height: 44))
+        view.updateNow()
+        let layer = try XCTUnwrap(view.element(id: "label")?.renderObject as? TextLayer)
+        let box = try XCTUnwrap(layer.box)
+        let rects = try box.embeddedRects(box.images.map { $0.range }).map { try XCTUnwrap($0) }
+        XCTAssertEqual(rects.count, 2)
+        func alphas(_ mode: TextBox.SpoilerMode) throws -> [UInt8] {
+            let raster = try XCTUnwrap(TextRasterizer.draw(box, color: CGColor(gray: 0, alpha: 1), size: box.size, scale: 2, inset: Insets(), align: .start, space: LoomRasterSpace.sRGB, spoiler: mode))
+            let data = try XCTUnwrap(raster.dataProvider?.data as Data?)
+            return rects.map { rect in
+                let x = Int((rect.midX + TextLayer.outset.width) * 2)
+                let y = Int((rect.midY + TextLayer.outset.height) * 2)
+                return data[y * raster.bytesPerRow + x * 4 + 3]
+            }
+        }
+        XCTAssertEqual(try alphas(.hidden), [0, 255])
+        XCTAssertEqual(try alphas(.only), [255, 0])
+        XCTAssertEqual(try alphas(.shown), [255, 255])
+        layer.reveal()
+        let overlay = try XCTUnwrap(layer.sublayers?.first { $0.contents != nil && $0.animation(forKey: "opacity") != nil })
+        view.runtime.set("label", spans("a", "c"))
+        view.updateNow()
+        XCTAssertTrue(layer.revealed)
+        XCTAssertTrue(overlay.superlayer === layer)
+        view.runtime.set("label", spans("d", "c"))
+        view.updateNow()
+        XCTAssertFalse(layer.revealed)
+        XCTAssertNil(overlay.superlayer)
+        XCTAssertEqual(layer.sublayers?.first { $0 is CAEmitterLayer }?.opacity, 1)
+    }
+
     func testRichMarkdownAndSpansMarkSpoilers() throws {
         let r = LoomRichMarkdown.parse("code ||1234|| and \\|| a || lone")
         XCTAssertEqual(r.string, "code 1234 and || a || lone")
