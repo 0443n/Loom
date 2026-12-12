@@ -103,11 +103,6 @@ struct Lexer {
         i += 1
     }
 
-    private static func isSeparator(_ character: Character) -> Bool {
-        guard let byte = character.asciiValue else { return character.isWhitespace || character == ";" }
-        return byte == 32 || (9...13).contains(byte) || byte == UInt8(ascii: ";")
-    }
-
     private static func isNumber(_ character: Character) -> Bool {
         guard let byte = character.asciiValue else { return character.isNumber }
         return (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte)
@@ -287,11 +282,27 @@ struct Lexer {
 
     mutating func skipTrivia() {
         while i < chars.count {
-            if Lexer.isSeparator(chars[i]) {
+            let character = chars[i]
+            if let byte = character.asciiValue {
+                switch byte {
+                case UInt8(ascii: " "):
+                    let start = i
+                    repeat { i += 1 } while i < chars.count && chars[i] == " "
+                    col += i - start
+                    u16 += i - start
+                    continue
+                case 9...13, UInt8(ascii: ";"):
+                    advance(allowRestart: true)
+                    continue
+                case UInt8(ascii: "/"): break
+                default: return
+                }
+            } else {
+                guard character.isWhitespace || character == ";" else { return }
                 advance(allowRestart: true)
                 continue
             }
-            guard chars[i] == "/", i + 1 < chars.count else { return }
+            guard i + 1 < chars.count else { return }
             if chars[i + 1] == "/" {
                 let start = u16
                 while i < chars.count && chars[i] != "\n" && chars[i] != "\r\n" { advance() }

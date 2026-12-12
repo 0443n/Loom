@@ -2,6 +2,26 @@ import XCTest
 @testable import LoomCompiler
 
 final class SyntaxAPITests: XCTestCase {
+    func testSpaceRunsPreserveColumnsOffsetsCommentsAndRestartPoints() throws {
+        let spaces = String(repeating: " ", count: 300)
+        for newline in ["\n", "\r\n"] {
+            let first = spaces + "A     /*🌙*/  " + newline
+            let mixed = "   \t  \u{2003}   \u{301}  ;  "
+            let source = first + mixed + "B" + spaces
+            var lexer = Lexer(source, offsetBase: 14, line: 8, recordRestartPoints: true)
+            let tokens = try lexer.tokens()
+            let restart = 14 + first.utf16.count
+            XCTAssertEqual(tokens.map(\.kind), [.ident("A"), .ident("B"), .eof])
+            XCTAssertEqual(tokens.map(\.loc.column), [301, mixed.count + 1, mixed.count + 302])
+            XCTAssertEqual(tokens.map(\.loc.line), [8, 9, 9])
+            XCTAssertEqual(tokens.map(\.loc.offset), [314, restart + mixed.utf16.count, 14 + source.utf16.count])
+            XCTAssertEqual(lexer.comments.map { $0.0 }, [320])
+            XCTAssertEqual(lexer.comments.map { $0.1 }, [326])
+            XCTAssertEqual(lexer.restartPoints?.map(\.offset), [restart])
+            XCTAssertEqual(lexer.restartPoints?.map(\.tokenIndex), [1])
+        }
+    }
+
     func testCanonicalSemicolonSeparatesTokensAndPreservesOffsets() throws {
         var lexer = Lexer("a\u{037E}b;c")
         let tokens = try lexer.tokens()
