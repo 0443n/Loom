@@ -62,6 +62,27 @@ final class RecordTests: XCTestCase {
         }
     }
 
+    func testPairLookupKeepsValueOrderAcrossPermutationsAndEquivalentKeys() {
+        for count in [2, 4, LoomShape.linearLimit, LoomShape.linearLimit + 1] {
+            let fields = (0..<count).map { index in
+                (index == 0 ? "café" : "key\(index)", Value.record(["i": .int(index)]))
+            }
+            let shape = LoomRecord(pairs: fields).shape
+            for offset in fields.indices {
+                var pairs = Array(fields[offset...]) + fields[..<offset]
+                pairs[count - 1 - offset].1 = .list([.int(offset), .null])
+                let expected = Dictionary(uniqueKeysWithValues: pairs)
+                let row = LoomRecord(pairs: pairs)
+                XCTAssertTrue(row.shape === shape)
+                XCTAssertEqual(row.dictionary, expected)
+                pairs[count - 1 - offset] = ("cafe\u{301}", .null)
+                let duplicate = LoomRecord(pairs: pairs)
+                XCTAssertEqual(duplicate.dictionary, Dictionary(pairs, uniquingKeysWith: { $1 }))
+                XCTAssertEqual(row.dictionary, expected)
+            }
+        }
+    }
+
     func testMutationMovesBetweenShapes() {
         var r = LoomRecord(["b": 1])
         r["a"] = 0

@@ -273,8 +273,8 @@ public struct LoomRecord: Hashable, Sequence {
                 var values: [Value] = []
                 values.reserveCapacity(pairs.count)
                 for key in recent.keys {
-                    guard let pair = pairs.first(where: { $0.0 == key }) else { break }
-                    values.append(pair.1)
+                    guard let index = pairs.firstIndex(where: { $0.0 == key }) else { break }
+                    values.append(pairs[index].1)
                 }
                 if values.count == pairs.count {
                     self.init(shape: recent, values: values)
@@ -282,7 +282,9 @@ public struct LoomRecord: Hashable, Sequence {
                 }
             }
             let shape = LoomShape.of(pairs.map { $0.0 })
-            let values = shape.keys.map { key in pairs.last(where: { $0.0 == key })?.1 ?? .null }
+            let values = shape.keys.map { key in
+                pairs.lastIndex(where: { $0.0 == key }).map { pairs[$0].1 } ?? .null
+            }
             self.init(shape: shape, values: values)
             return
         }
