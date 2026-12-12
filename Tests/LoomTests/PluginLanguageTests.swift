@@ -46,6 +46,33 @@ final class PluginLanguageTests: XCTestCase {
         XCTAssertNil(LoomJSON.encode(.double(.infinity)))
     }
 
+    func testClosureCallsShadowFunctionsDuringIndexFolding() throws {
+        let library = LoomLibrary(name: "probe", summary: "Test", functions: [
+            LoomFunction("identity", ["value"], kind: .pure, access: .public, summary: "Identity")
+        ])
+        let libraries = LoomLibraries([library])
+        libraries.implement("probe.identity") { $0.first ?? .null }
+        let source = #"""
+        import probe
+        state count = 4
+        func badge(n) = [n + 100]
+        func décorer(n, badge: fn) = badge(n)[0]
+        Text("\(décorer(count, x => [probe.identity(x * 2)])) \(badge(count)[0])")
+        """#
+        let document = try LoomCompiler.compile(source, libraries: libraries)
+        let runtime = LoomRuntime(document: try Document(data: document.encoded()), libraries: libraries, trust: .app)
+        XCTAssertEqual(runtime.root.style.text, "8 104")
+        runtime.set("count", .int(7))
+        _ = runtime.flush()
+        XCTAssertEqual(runtime.root.style.text, "14 107")
+        XCTAssertThrowsError(try compile("""
+        func apply(callback: fn) = callback(1, 2)
+        Text(apply(x => x))
+        """)) { error in
+            XCTAssertEqual((error as? CompileError)?.message, "wrong number of closure arguments for callback")
+        }
+    }
+
     func testNonEscapingClosureGenericAndPayloadMatching() throws {
         let doc = try compile(#"""
         enum Selection { none, item(string) }

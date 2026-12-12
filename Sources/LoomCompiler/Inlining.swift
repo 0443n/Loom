@@ -50,7 +50,7 @@ extension Codegen {
         case let .call(name, args, _):
             let symbol = modules?.symbol(name, module: module) ?? name
             let user = userFunctions[symbol] != nil && file.functionTypes[symbol]?.isHigherOrder != true
-            let builtin = !user && !name.contains(".") && Builtin.named(name) != nil && EachOp.named(name) == nil && name != "cubicBezier" && name != "match"
+            let builtin = !user && !name.utf8.contains(UInt8(ascii: ".")) && Builtin.named(name) != nil && EachOp.named(name) == nil && name != "cubicBezier" && name != "match"
             guard user || builtin else { return false }
             return args.allSatisfy { inlineShape($0, module: module, &nodes) }
         case .lambda, .awaitCall, .binding:
@@ -92,8 +92,8 @@ extension Codegen {
         case let .ident(name, _):
             guard let (ast, s) = scope.lookupParam(name) else { return (e, scope) }
             return resolved(ast, s, depth: depth + 1)
-        case let .call(name, args, l):
-            guard closure(.ident(name, l), in: scope) == nil, enumConstructor(name, scope) == nil,
+        case let .call(name, args, _):
+            guard closure(named: name, in: scope) == nil, enumConstructor(name, scope) == nil,
                   let (body, s) = inlined(modules?.symbol(name, module: scope.module) ?? name, args, scope, depth: depth + 1) else { return (e, scope) }
             return resolved(body, s, depth: depth + 1)
         default:

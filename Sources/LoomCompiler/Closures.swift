@@ -3,10 +3,13 @@ import LoomCore
 extension Codegen {
     func closure(_ expression: ExprAST, in scope: Scope) -> (expression: ExprAST, scope: Scope)? {
         if case .lambda = expression { return (expression, scope) }
-        if case let .ident(name, _) = expression, let (body, caller) = scope.lookupParam(name), case .lambda = body {
-            return (body, caller)
-        }
-        return nil
+        guard case let .ident(name, _) = expression else { return nil }
+        return closure(named: name, in: scope)
+    }
+
+    func closure(named name: String, in scope: Scope) -> (expression: ExprAST, scope: Scope)? {
+        guard let (body, caller) = scope.lookupParam(name), case .lambda = body else { return nil }
+        return (body, caller)
     }
 
     mutating func emitHigherOrder(_ name: String, _ args: [ExprAST], _ scope: Scope, _ code: inout [Instr], loc: Location) throws {

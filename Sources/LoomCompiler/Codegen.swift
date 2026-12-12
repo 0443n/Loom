@@ -2362,7 +2362,7 @@ struct Codegen {
             try emitMatch(args, scope, &code, loc: l)
             return
         }
-        if let target = closure(.ident(name, l), in: scope) {
+        if let target = closure(named: name, in: scope) {
             guard case let .lambda(parameters, body, _) = target.expression, parameters.count == args.count else { throw error("wrong number of closure arguments for \(name)", l) }
             try emitScopedCall(args, parameters: parameters, body: body, caller: scope, closureScope: target.scope, bindings: [:], code: &code, loc: l)
             return
@@ -2386,7 +2386,7 @@ struct Codegen {
             code.append(.apply(f.index, UInt8(f.arity)))
             return
         }
-        if name.contains(".") {
+        if name.utf8.contains(UInt8(ascii: ".")) {
             let index = try hostFunction(name, args.count, kind: .pure, l, module: scope.module)
             for a in args { try emit(a, scope, &code) }
             code.append(.host(index, UInt8(clamping: args.count)))
