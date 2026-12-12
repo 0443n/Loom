@@ -2241,13 +2241,16 @@ public final class TextSystem: TextMeasurer {
         }
         let firstLineIndent = min(k.firstLineIndent, max(0, width - 1))
         let exceedsWidth = natural.map { !$0.wrapped && k.firstLineIndent == 0 && k.spans.isNull && k.markdown.isEmpty && $0.size.width > ceil(width) } ?? false
+        let limit = k.lineLimit > 0 ? k.lineLimit : (k.truncates ? 1 : Int.max)
         var probe: CTTypesetter?
+        var measuredLine: CTLine?
         if !exceedsWidth, quoteRanges.isEmpty, CGFloat(string.length) * base.0.pointSize * 0.12 <= width - firstLineIndent, !string.string.contains("\n") {
             let line: CTLine
             if CGFloat(string.length) * base.0.pointSize * 0.5 > width - firstLineIndent {
                 let typesetter = CTTypesetterCreateWithAttributedString(string)
                 probe = typesetter
                 line = CTTypesetterCreateLine(typesetter, CFRange(location: 0, length: string.length))
+                if limit == 1 { measuredLine = line }
             } else {
                 line = CTLineCreateWithAttributedString(string)
             }
@@ -2286,7 +2289,6 @@ public final class TextSystem: TextMeasurer {
         var start = 0
         var maxW: CGFloat = 0
         var y: CGFloat = 0
-        let limit = k.lineLimit > 0 ? k.lineLimit : (k.truncates ? 1 : Int.max)
         let breakWidth = k.truncation == TextKey.balance && limit == Int.max ? TextSystem.balancedWidth(typesetter, length: length, width: width) : width
         var quoteBoxes: [TextQuote] = []
         if !quoteRanges.isEmpty {
@@ -2311,7 +2313,14 @@ public final class TextSystem: TextMeasurer {
                 let line: CTLine
                 let isLast = lines.count + 1 == limit && start + count < length
                 if isLast {
-                    let rest = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: length - start))
+                    let rest: CTLine
+                    if start == 0, let measuredLine {
+                        rest = measuredLine
+                    } else if start == 0, exceedsWidth, let natural, let line = natural.lines.first, natural.key.text.utf8.elementsEqual(k.text.utf8) {
+                        rest = line
+                    } else {
+                        rest = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: length - start))
+                    }
                     var tokenAttributes = attrs
                     if usesNativeFont && (!inks.isEmpty || nativeTruncationInk != nil) {
                         let ink: Int

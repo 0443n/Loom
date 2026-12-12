@@ -89,6 +89,42 @@ final class SharedTextBoxTests: XCTestCase {
         XCTAssertEqual(narrow.string.length, key.text.utf16.count)
     }
 
+    func testPlainTruncationReusesOnlyTheMatchingCompleteLine() throws {
+        let warm = TextSystem(theme: .light)
+        warm.sharedBoxes = LoomSharedTextBoxes(limit: 128)
+        let cold = TextSystem(theme: .light)
+        cold.sharedBoxes = nil
+        func pixels(_ box: TextBox) throws -> Data {
+            let image = try XCTUnwrap(TextRasterizer.draw(box, color: LoomTheme.rgb(0x113355), size: CGSize(width: 180, height: 36), scale: 2, inset: Insets(), align: .start, space: LoomRasterSpace.sRGB))
+            return try XCTUnwrap(image.dataProvider?.data as Data?)
+        }
+        for text in ["Café with friends and colleagues   ", "رسالة رقم 28 — 團隊會議 👩🏽‍💻 مع الأصدقاء", "Long\tlabel with אבג and a tab"] {
+            for kind: UInt8 in [0, 1, 2] {
+                let key = TextKey(text: text, font: FontSpec(size: 14), lineLimit: 1, align: .start, strike: false, underline: false, truncation: kind)
+                let natural = warm.box(for: key)
+                let full = try XCTUnwrap(natural.lines.first)
+                for width: CGFloat in [1, 38.5, 112, 155] {
+                    let a = try XCTUnwrap(warm.layout(key, width: width, generation: nil))
+                    let b = try XCTUnwrap(cold.layout(key, width: width, generation: nil))
+                    XCTAssertEqual(a.size, b.size)
+                    XCTAssertEqual(a.origins, b.origins)
+                    XCTAssertEqual(a.truncated, b.truncated)
+                    XCTAssertEqual(a.drawnGlyphs, b.drawnGlyphs)
+                    XCTAssertEqual(a.drawnPositions, b.drawnPositions)
+                    XCTAssertEqual(try pixels(a), try pixels(b))
+                    if a.truncated { XCTAssertTrue(a.truncationSource === full) }
+                }
+            }
+        }
+        var key = TextKey(text: "Café with friends and colleagues   ", font: FontSpec(size: 14), lineLimit: 1, align: .start, strike: false, underline: false)
+        let natural = warm.box(for: key)
+        key.text = "Cafe\u{301} with friends and colleagues   "
+        let narrow = try XCTUnwrap(warm.layout(key, width: 58, generation: nil))
+        let source = try XCTUnwrap(narrow.truncationSource)
+        XCTAssertFalse(source === natural.lines.first)
+        XCTAssertEqual(CTLineGetStringRange(source).length, key.text.utf16.count)
+    }
+
     func testWrappedAndTruncatedTextMatchesColdLayoutAfterMeasuringNaturalWidth() throws {
         let warmed = TextSystem(theme: .light)
         warmed.sharedBoxes = LoomSharedTextBoxes(limit: 64)
