@@ -27,6 +27,68 @@ final class SharedTextBoxTests: XCTestCase {
         LoomSharedTextBoxes.shared.removeAll()
     }
 
+    func testNativeTruncationCanReuseTheLocalLineAfterSharedEviction() throws {
+        var theme = LoomTheme.light
+        theme.nativeFonts["nativeCaption"] = NSFont.systemFont(ofSize: 13)
+        let system = TextSystem(theme: theme)
+        let shared = LoomSharedTextBoxes(limit: 1)
+        system.sharedBoxes = shared
+        let key = TextKey(text: "A label with several narrow sizes", font: FontSpec(style: "nativeCaption"), lineLimit: 1, align: .start, strike: false, underline: false)
+        let natural = system.box(for: key)
+        let line = try XCTUnwrap(natural.lines.first)
+        let first = try XCTUnwrap(system.layout(key, width: 65, generation: nil))
+        XCTAssertTrue(first.truncationSource === line)
+        let second = try XCTUnwrap(system.layout(key, width: 49, generation: nil))
+        XCTAssertTrue(second.truncationSource === line)
+        XCTAssertEqual(shared.count, 1)
+    }
+
+    func testConstrainedNativeLabelReusesTheNaturalLineAndMatchesColdShaping() throws {
+        var theme = LoomTheme.light
+        theme.nativeFonts["nativeCaption"] = NSFont.systemFont(ofSize: 13)
+        let warm = TextSystem(theme: theme)
+        warm.sharedBoxes = LoomSharedTextBoxes(limit: 100)
+        let cold = TextSystem(theme: theme)
+        cold.sharedBoxes = nil
+        func pixels(_ box: TextBox) throws -> Data {
+            let bitmap = try XCTUnwrap(TextRasterizer.draw(box, color: LoomTheme.rgb(0x112233), size: CGSize(width: 240, height: 28), scale: 2, inset: Insets(), align: .start, space: LoomRasterSpace.sRGB))
+            return try XCTUnwrap(bitmap.dataProvider?.data as Data?)
+        }
+        for text in ["Simple message preview   ", "مرحبا بالعالم 123", "🧑🏽‍🎨 with friends", "First\nSecond", "W"] {
+            for kind: UInt8 in [0, 1, 2] {
+                let key = TextKey(text: text, font: FontSpec(style: "nativeCaption"), lineLimit: 1, align: .start, strike: false, underline: false, truncation: kind)
+                let natural = try XCTUnwrap(warm.layout(key, width: .greatestFiniteMagnitude, generation: nil))
+                let source = try XCTUnwrap(natural.lines.first)
+                defer { withExtendedLifetime(natural) {} }
+                for width: CGFloat in [1, 10, 31.5, 56, natural.size.width - 0.25] {
+                    let expected = try XCTUnwrap(cold.layout(key, width: width, generation: nil))
+                    let actual = try XCTUnwrap(warm.layout(key, width: width, generation: nil))
+                    XCTAssertEqual(actual.truncated, expected.truncated)
+                    XCTAssertEqual(actual.size, expected.size)
+                    XCTAssertEqual(actual.origins, expected.origins)
+                    XCTAssertEqual(actual.lineHeight, expected.lineHeight)
+                    XCTAssertEqual(try pixels(actual), try pixels(expected))
+                    if actual.truncated { XCTAssertTrue(actual.truncationSource === source) }
+                }
+            }
+        }
+    }
+
+    func testNativeTruncationKeepsTheRequestedUnicodeIndices() throws {
+        var theme = LoomTheme.light
+        theme.nativeFonts["nativeCaption"] = NSFont.systemFont(ofSize: 13)
+        let system = TextSystem(theme: theme)
+        system.sharedBoxes = LoomSharedTextBoxes(limit: 8)
+        var key = TextKey(text: "Café with friends", font: FontSpec(style: "nativeCaption"), lineLimit: 1, align: .start, strike: false, underline: false)
+        let natural = try XCTUnwrap(system.layout(key, width: .greatestFiniteMagnitude, generation: nil))
+        defer { withExtendedLifetime(natural) {} }
+        key.text = "Cafe\u{301} with friends"
+        let narrow = try XCTUnwrap(system.layout(key, width: 44, generation: nil))
+        let source = try XCTUnwrap(narrow.truncationSource)
+        XCTAssertEqual(CTLineGetStringRange(source).length, key.text.utf16.count)
+        XCTAssertEqual(narrow.string.length, key.text.utf16.count)
+    }
+
     func testWrappedAndTruncatedTextMatchesColdLayoutAfterMeasuringNaturalWidth() throws {
         let warmed = TextSystem(theme: .light)
         warmed.sharedBoxes = LoomSharedTextBoxes(limit: 64)

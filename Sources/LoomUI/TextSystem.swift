@@ -1289,19 +1289,11 @@ public final class TextSystem: TextMeasurer {
         return line
     }
 
-    private static func lastAttributedLine(_ text: NSAttributedString, typesetter: CTTypesetter,
-                                           font: NSFont, start: Int, maxWidth: CGFloat,
-                                           truncation: CTLineTruncationType, contextToken: @autoclosure () -> CTLine? = nil) -> (line: CTLine, truncated: Bool, source: CTLine?) {
-        let remaining = CFRange(location: start, length: text.length - start)
-        let original = CTTypesetterCreateLineWithOffset(typesetter, remaining, 0)
+    private static func truncate(_ original: CTLine, maxWidth: CGFloat, truncation: CTLineTruncationType,
+                                 token: () -> CTLine) -> (line: CTLine, truncated: Bool, source: CTLine?) {
         guard attributedLineWidth(original) >= maxWidth else { return (original, false, nil) }
-
-        let token = contextToken() ?? {
-            let colorIndex = min(text.length - 1, start + max(1, CTTypesetterSuggestClusterBreak(typesetter, start, Double(maxWidth))) - 1)
-            let color = text.attribute(.foregroundColor, at: colorIndex, effectiveRange: nil) ?? NSColor.black
-            return CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: [.font: font, .foregroundColor: color, TextBox.truncationTokenKey: true]))
-        }()
-        return (CTLineCreateTruncatedLine(original, Double(maxWidth), truncation, token) ?? token, true, original)
+        let ellipsis = token()
+        return (CTLineCreateTruncatedLine(original, Double(maxWidth), truncation, ellipsis) ?? ellipsis, true, original)
     }
 
     private static func attributedTruncationInk(_ text: NSAttributedString, near index: Int) -> Int {
@@ -1341,7 +1333,12 @@ public final class TextSystem: TextMeasurer {
         while index < text.length {
             let line: CTLine
             if lines.count + 1 == lineLimit {
-                line = lastAttributedLine(text, typesetter: typesetter, font: font, start: index, maxWidth: maxWidth, truncation: truncation).line
+                let original = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: text.length - index), 0)
+                line = truncate(original, maxWidth: maxWidth, truncation: truncation) {
+                    let colorIndex = min(text.length - 1, index + max(1, CTTypesetterSuggestClusterBreak(typesetter, index, Double(maxWidth))) - 1)
+                    let color = text.attribute(.foregroundColor, at: colorIndex, effectiveRange: nil) ?? NSColor.black
+                    return CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: [.font: font, .foregroundColor: color, TextBox.truncationTokenKey: true]))
+                }.line
                 index = text.length
             } else {
                 let suggested = CTTypesetterSuggestLineBreak(typesetter, index, Double(maxWidth))
@@ -2057,19 +2054,26 @@ public final class TextSystem: TextMeasurer {
         guard !k.secret, let pool = sharedBoxes else { return shape(k, width: width, generation: g) }
         let shared = LoomSharedTextBoxes.Key(palette: palette, text: k, width: width)
         if let b = pool.get(shared), !b.themed || b.paletteIdentity == identity { return b }
-        var exceedsWidth = false
+        var natural: TextBox?
         if width < .greatestFiniteMagnitude, let ideal = pool.get(LoomSharedTextBoxes.Key(palette: palette, text: k, width: .greatestFiniteMagnitude)), !ideal.themed || ideal.paletteIdentity == identity {
             if ideal.serves(width) { return ideal }
-            exceedsWidth = !ideal.wrapped && k.firstLineIndent == 0 && k.spans.isNull && k.markdown.isEmpty && ideal.size.width > ceil(width)
+            natural = ideal
         }
-        guard let b = shape(k, width: width, generation: g, exceedsWidth: exceedsWidth) else { return nil }
+        guard let b = shape(k, width: width, generation: g, natural: natural) else { return nil }
         if b.images.isEmpty, !resizing || b.width == .greatestFiniteMagnitude {
             pool.set(b.width == .greatestFiniteMagnitude ? LoomSharedTextBoxes.Key(palette: palette, text: k, width: .greatestFiniteMagnitude) : shared, b)
         }
         return b
     }
 
-    private func shape(_ k: TextKey, width: CGFloat, generation g: Int?, exceedsWidth: Bool = false) -> TextBox? {
+    private func localNaturalBox(_ key: TextKey, palette: Int) -> TextBox? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let i = boxCache.index[key] else { return nil }
+        return boxCache.entries[Int(i)].boxes.first { $0.width == .greatestFiniteMagnitude && $0.paletteIdentity == palette }
+    }
+
+    private func shape(_ k: TextKey, width: CGFloat, generation g: Int?, natural: TextBox? = nil) -> TextBox? {
         lock.lock()
         if let g = g, g != generation {
             lock.unlock()
@@ -2096,11 +2100,19 @@ public final class TextSystem: TextMeasurer {
         var attrs = base.1
         if usesNativeFont, k.lineLimit == 1, k.align == .start, !k.text.isEmpty,
            k.font.lineHeightBits == 0, k.spans.isNull, k.markdown.isEmpty, k.firstLineIndent == 0, !k.strike, !k.underline {
-            let attributed = NSAttributedString(string: k.text, attributes: attrs)
-            let typesetter = CTTypesetterCreateWithAttributedString(attributed)
+            let original: CTLine
+            let source = natural ?? (width < .greatestFiniteMagnitude && !k.secret ? localNaturalBox(k, palette: theme.identity) : nil)
+            if let source, let line = source.lines.first, source.key.text.utf8.elementsEqual(k.text.utf8) {
+                original = line
+            } else {
+                let attributed = NSAttributedString(string: k.text, attributes: attrs)
+                let typesetter = CTTypesetterCreateWithAttributedString(attributed)
+                original = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: 0, length: attributed.length), 0)
+            }
             let truncation: CTLineTruncationType = k.truncation == 1 ? .middle : (k.truncation == 2 ? .start : .end)
-            let (line, truncated, truncationSource) = TextSystem.lastAttributedLine(attributed, typesetter: typesetter, font: base.0, start: 0, maxWidth: width,
-                                                                truncation: truncation, contextToken: truncationToken(font: base.0, attributes: attrs))
+            let (line, truncated, truncationSource) = TextSystem.truncate(original, maxWidth: width, truncation: truncation) {
+                truncationToken(font: base.0, attributes: attrs)
+            }
             let size = CGSize(width: ceil(TextSystem.attributedLineWidth(line)), height: base.2 + base.3)
             let x = TextSystem.attributedLineContainsRightToLeftRuns(line) ? CGFloat(CTLineGetPenOffsetForFlush(line, 1, Double(size.width))) : 0
             let baseline = CGPoint(x: x, y: base.2 - base.3 * 2)
@@ -2207,6 +2219,7 @@ public final class TextSystem: TextMeasurer {
             return floor(before + lineHeight - spacing * 2) + (k > 0 ? spacing : 0)
         }
         let firstLineIndent = min(k.firstLineIndent, max(0, width - 1))
+        let exceedsWidth = natural.map { !$0.wrapped && k.firstLineIndent == 0 && k.spans.isNull && k.markdown.isEmpty && $0.size.width > ceil(width) } ?? false
         if !exceedsWidth, quoteRanges.isEmpty, CGFloat(string.length) * base.0.pointSize * 0.12 <= width - firstLineIndent, !string.string.contains("\n") {
             let line = CTLineCreateWithAttributedString(string)
             let w = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line))
