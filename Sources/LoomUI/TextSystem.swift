@@ -2241,8 +2241,16 @@ public final class TextSystem: TextMeasurer {
         }
         let firstLineIndent = min(k.firstLineIndent, max(0, width - 1))
         let exceedsWidth = natural.map { !$0.wrapped && k.firstLineIndent == 0 && k.spans.isNull && k.markdown.isEmpty && $0.size.width > ceil(width) } ?? false
+        var probe: CTTypesetter?
         if !exceedsWidth, quoteRanges.isEmpty, CGFloat(string.length) * base.0.pointSize * 0.12 <= width - firstLineIndent, !string.string.contains("\n") {
-            let line = CTLineCreateWithAttributedString(string)
+            let line: CTLine
+            if CGFloat(string.length) * base.0.pointSize * 0.5 > width - firstLineIndent {
+                let typesetter = CTTypesetterCreateWithAttributedString(string)
+                probe = typesetter
+                line = CTTypesetterCreateLine(typesetter, CFRange(location: 0, length: string.length))
+            } else {
+                line = CTLineCreateWithAttributedString(string)
+            }
             let w = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line))
             let occupied = w + firstLineIndent
             if occupied <= width {
@@ -2269,7 +2277,7 @@ public final class TextSystem: TextMeasurer {
                 return box
             }
         }
-        let typesetter = CTTypesetterCreateWithAttributedString(string)
+        let typesetter = probe ?? CTTypesetterCreateWithAttributedString(string)
         let length = string.length
         var lines: [CTLine] = []
         var origins: [CGPoint] = []

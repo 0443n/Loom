@@ -119,6 +119,33 @@ final class SharedTextBoxTests: XCTestCase {
         }
     }
 
+    func testFiniteWidthProbeMatchesNaturalAndWrappedText() throws {
+        let reference = TextSystem(theme: .light)
+        reference.sharedBoxes = LoomSharedTextBoxes(limit: 64)
+        let direct = TextSystem(theme: .light)
+        direct.sharedBoxes = nil
+        func pixels(_ box: TextBox) throws -> Data {
+            let image = try XCTUnwrap(TextRasterizer.draw(box, color: LoomTheme.rgb(0x123456), size: CGSize(width: 480, height: 80), scale: 2, inset: Insets(), align: .start, space: LoomRasterSpace.sRGB))
+            return try XCTUnwrap(image.dataProvider?.data as Data?)
+        }
+        for text in ["", "A preview with trailing spaces   ", "نص عربي mixed 中文 42", "A\tB e\u{301} 👩🏽‍💻", "First\rSecond", "One\u{2028}Two", "Supercalifragilisticexpialidocious followed by more words to wrap"] {
+            for align in [Align.start, .center, .end] {
+                let key = TextKey(text: text, font: FontSpec(size: 13), lineLimit: 2, align: align, strike: false, underline: false)
+                let natural = reference.box(for: key)
+                for width: CGFloat in [52, 93, natural.size.width + 3] {
+                    let expected = try XCTUnwrap(reference.layout(key, width: width, generation: nil))
+                    let actual = try XCTUnwrap(direct.layout(key, width: width, generation: nil))
+                    XCTAssertEqual(actual.size, expected.size, text)
+                    XCTAssertEqual(actual.origins, expected.origins, text)
+                    XCTAssertEqual(actual.truncated, expected.truncated, text)
+                    XCTAssertEqual(actual.drawnGlyphs, expected.drawnGlyphs, text)
+                    XCTAssertEqual(actual.drawnPositions, expected.drawnPositions, text)
+                    XCTAssertEqual(try pixels(actual), try pixels(expected), text)
+                }
+            }
+        }
+    }
+
     func testTruncationTokenFollowsFontAndDecorationAcrossRepeatedLayouts() throws {
         var theme = LoomTheme.light
         theme.nativeFonts["nativeCaption"] = NSFont.systemFont(ofSize: 17)
