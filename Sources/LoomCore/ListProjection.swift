@@ -63,9 +63,9 @@ struct ListProjection {
         VM.precedes(keys[a], keys[b], earlier: a < b)
     }
 
-    private func insertionIndex(_ position: Int) -> Int {
+    private func insertionIndex(_ position: Int, before limit: Int? = nil) -> Int {
         var low = 0
-        var high = positions.count
+        var high = limit ?? positions.count
         while low < high {
             let middle = (low + high) / 2
             let other = Int(positions[middle])
@@ -98,7 +98,7 @@ struct ListProjection {
         }
     }
 
-    private enum FilterPage {
+    private enum Page {
         case insert(at: Int, reversed: Bool)
         case remove(Range<Int>)
 
@@ -123,7 +123,7 @@ struct ListProjection {
         }
     }
 
-    private mutating func applyFilterPage(_ page: FilterPage, ops: [ResolvedListOp], items: inout [Value], evaluate: (Value) -> (Value, Int)?) -> Bool {
+    private mutating func applyFilterPage(_ page: Page, ops: [ResolvedListOp], items: inout [Value], evaluate: (Value) -> (Value, Int)?) -> Bool {
         switch page {
         case let .insert(start, reversed):
             var addedCosts = [UInt8]()
@@ -163,10 +163,55 @@ struct ListProjection {
         return totalCost <= VM.stepLimit
     }
 
-    mutating func apply(_ batch: PendingListOpBatch, to previous: [Value], evaluate: (Value) -> (Value, Int)?) -> [Value]? {
+    private mutating func applySortedPage(_ page: Page, ops: [ResolvedListOp], evaluate: (Value) -> (Value, Int)?) -> Bool {
+        switch page {
+        case let .insert(start, reversed):
+            costs.insert(contentsOf: repeatElement(0, count: ops.count), at: start)
+            sortKeys.insert(contentsOf: repeatElement(.null, count: ops.count), at: start)
+            for (i, op) in ops.enumerated() {
+                guard case let .insert(_, item) = op, let (key, cost) = evaluate(item),
+                      let storedCost = UInt8(exactly: cost), accepts(key) else { return false }
+                let index = start + (reversed ? ops.count - 1 - i : i)
+                costs[index] = storedCost
+                sortKeys[index] = key
+                totalCost += cost
+            }
+            guard totalCost <= VM.stepLimit else { return false }
+            if start < sourceCount { shift(at: start, by: ops.count) }
+            let keys = sortKeys
+            let added = (UInt32(start)..<UInt32(start + ops.count)).sorted {
+                Self.precedes(Int($0), Int($1), keys: keys)
+            }
+            var end = positions.count
+            positions.append(contentsOf: added)
+            for i in added.indices.reversed() {
+                let index = insertionIndex(Int(added[i]), before: end)
+                while end > index {
+                    end -= 1
+                    positions[end + i + 1] = positions[end]
+                }
+                positions[index + i] = added[i]
+            }
+            sourceCount += ops.count
+        case let .remove(range):
+            for cost in costs[range] { totalCost -= Int(cost) }
+            costs.removeSubrange(range)
+            sortKeys.removeSubrange(range)
+            positions.removeAll { range.contains(Int($0)) }
+            if range.upperBound < sourceCount { shift(at: range.upperBound, by: -range.count) }
+            sourceCount -= range.count
+        }
+        return true
+    }
+
+    mutating func apply(_ batch: PendingListOpBatch, to previous: [Value], source: [Value], evaluate: (Value) -> (Value, Int)?) -> [Value]? {
         guard batch.oldCount == sourceCount, previous.count == positions.count else { return nil }
         var items = previous
-        if operation == .filter, let page = FilterPage(batch.ops) {
+        if operation == .filter || batch.ops.count >= 16, let page = Page(batch.ops) {
+            if operation == .sortBy {
+                guard applySortedPage(page, ops: batch.ops, evaluate: evaluate), source.count == sourceCount else { return nil }
+                return self.items(in: source)
+            }
             guard applyFilterPage(page, ops: batch.ops, items: &items, evaluate: evaluate) else { return nil }
             return items
         }

@@ -13,17 +13,57 @@ final class ProjectionShiftTests: XCTestCase {
         let inserts = [7, 2, 3].map { ResolvedListOp.insert(at: 1, item: .int($0)) }
         let page = PendingListOpBatch(oldCount: 2, ops: inserts, structural: true, rekeyedLists: [])
         var evaluated = [Value]()
-        let result = try XCTUnwrap(projection.apply(page, to: source) { item in
+        let result = try XCTUnwrap(projection.apply(page, to: source, source: [2, 3, 2, 7, 4]) { item in
             evaluated.append(item)
             return evaluate(item)
         })
         XCTAssertEqual(evaluated, [.int(7), .int(2), .int(3)])
         XCTAssertEqual(result, [.int(2), .int(2), .int(4)])
         let removal = PendingListOpBatch(oldCount: 5, ops: [.remove(at: 1), .remove(at: 1)], structural: true, rekeyedLists: [])
-        XCTAssertEqual(projection.apply(removal, to: result, evaluate: evaluate), source)
+        XCTAssertEqual(projection.apply(removal, to: result, source: [2, 7, 4], evaluate: evaluate), source)
         let overBudget = PendingListOpBatch(oldCount: 3, ops: [.insert(at: 0, item: .int(2)), .insert(at: 1, item: .int(4))],
                                             structural: true, rekeyedLists: [])
-        XCTAssertNil(projection.apply(overBudget, to: source, evaluate: evaluate))
+        XCTAssertNil(projection.apply(overBudget, to: source, source: [2, 4, 2, 7, 4], evaluate: evaluate))
+    }
+
+    func testSortedPagesPreserveTieOrderAndChargeInInputOrder() throws {
+        let source = (0..<180).map(Value.int)
+        let page = (180..<221).map(Value.int)
+        func rank(_ item: Value) -> Int { item.asInt! % 9 }
+        func evaluate(_ item: Value) -> (Value, Int)? {
+            (.int(rank(item)), rank(item) + 1)
+        }
+        func ordered(_ rows: [Value]) -> [Value] {
+            rows.sorted { rank($0) < rank($1) }
+        }
+        let allowance = (source + page).reduce(0) { $0 + rank($1) + 1 }
+        for start in [0, 57, source.count] {
+            for reverse in [false, true] {
+                var projection = try XCTUnwrap(ListProjection(operation: .sortBy, source: source, overhead: VM.stepLimit - allowance, evaluate: evaluate))
+                let inputs = reverse ? Array(page.reversed()) : page
+                let inserts = inputs.enumerated().map { index, value in
+                    ResolvedListOp.insert(at: reverse ? start : start + index, item: value)
+                }
+                let batch = PendingListOpBatch(oldCount: source.count, ops: inserts, structural: true, rekeyedLists: [])
+                var seen: [Value] = []
+                var expanded = source
+                expanded.insert(contentsOf: page, at: start)
+                let rows = try XCTUnwrap(projection.apply(batch, to: ordered(source), source: expanded) { item in
+                    seen.append(item)
+                    return evaluate(item)
+                })
+                XCTAssertEqual(seen, inputs)
+                XCTAssertEqual(rows, ordered(expanded))
+                let removals = page.indices.map { i in
+                    ResolvedListOp.remove(at: reverse ? start + page.count - 1 - i : start)
+                }
+                let remove = PendingListOpBatch(oldCount: expanded.count, ops: removals, structural: true, rekeyedLists: [])
+                XCTAssertEqual(projection.apply(remove, to: rows, source: source, evaluate: evaluate), ordered(source))
+                XCTAssertEqual(projection.apply(batch, to: ordered(source), source: expanded, evaluate: evaluate), rows)
+                let over = PendingListOpBatch(oldCount: expanded.count, ops: inserts, structural: true, rekeyedLists: [])
+                XCTAssertNil(projection.apply(over, to: rows, source: expanded + page, evaluate: evaluate))
+            }
+        }
     }
 
     func testMixedHostEditsKeepProjectedKeysInTheirExpectedOrder() throws {

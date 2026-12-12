@@ -5150,7 +5150,7 @@ public final class LoomRuntime {
 
         let result: [Value]
         if projection != nil, !affected(body, bodyIndex, changed), case let .list(previous) = before,
-           let applied = projection?.apply(batch, to: previous, evaluate: evaluate), projection?.sourceCount == items.count {
+           let applied = projection?.apply(batch, to: previous, source: items, evaluate: evaluate), projection?.sourceCount == items.count {
             result = applied
         } else {
             projection = ListProjection(operation: operation, source: items, overhead: code.count, evaluate: evaluate)
