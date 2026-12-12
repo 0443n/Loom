@@ -892,11 +892,21 @@ final class TextLayer: LoomLayer {
         generation += 1
     }
 
+    private func keepsReveal(_ next: TextBox?) -> Bool {
+        if box === next { return true }
+        guard let box, let next, box.string == next.string, box.spoilers == next.spoilers else { return false }
+        if box.emojis.isEmpty && next.emojis.isEmpty { return true }
+        func covered(_ emoji: (range: NSRange, id: String)) -> Bool {
+            box.spoilers.contains { NSIntersectionRange($0, emoji.range).length > 0 }
+        }
+        return box.emojis.lazy.filter(covered).elementsEqual(next.emojis.lazy.filter(covered), by: ==)
+    }
+
     override func configure(_ e: Element, theme: LoomTheme) {
         let newBox = e.textLayout as? TextBox
         let c = stateColor ?? theme.color(e.effectiveForeground, default: "text")
         if selection != nil, newBox?.string != box?.string { selection = nil }
-        if revealed, newBox?.string != box?.string || newBox?.spoilers != box?.spoilers {
+        if revealed, !keepsReveal(newBox) {
             revealed = false
             clearSpoilerLayers()
         }

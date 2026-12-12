@@ -82,6 +82,41 @@ final class InlineEmojiTests: XCTestCase {
         }
     }
 
+    func testReplacingOnlyTheCoveredEmojiEndsThePreviousReveal() throws {
+        let source = MediaSource()
+        let doc = try LoomCompiler.compile("""
+        state label = []
+        VStack { Text(spans: label).frame(width: 240, height: 28).id("label") }
+        """)
+        func spans(_ covered: String, _ visible: String) -> Value {
+            .list([
+                .record(["text": .string("X"), "emoji": .string(covered), "spoiler": .bool(true)]),
+                .record(["text": .string("Y"), "emoji": .string(visible)])
+            ])
+        }
+        let view = LoomView(document: doc, initialState: ["label": spans("lottie:1", "2")], frame: NSRect(x: 0, y: 0, width: 260, height: 44), images: source)
+        view.updateNow()
+        let layer = try XCTUnwrap(view.element(id: "label")?.renderObject as? TextLayer)
+        layer.revealForTextProjection()
+        view.runtime.set("label", spans("lottie:1", "3"))
+        view.updateNow()
+        XCTAssertTrue(layer.revealed)
+        XCTAssertEqual(source.made.first?.layer.opacity, 1)
+        view.runtime.set("label", spans("lottie:4", "3"))
+        view.updateNow()
+        XCTAssertFalse(layer.revealed)
+        XCTAssertEqual(source.made.last?.layer.opacity, 0)
+        XCTAssertEqual(layer.sublayers?.filter { $0 is CAEmitterLayer }.count, 1)
+        layer.reveal()
+        let fading = try XCTUnwrap(layer.sublayers?.first { $0 is CAEmitterLayer })
+        view.runtime.set("label", spans("lottie:5", "3"))
+        view.updateNow()
+        XCTAssertNil(fading.superlayer)
+        XCTAssertFalse(layer.revealed)
+        XCTAssertEqual(source.made.last?.layer.opacity, 0)
+        XCTAssertEqual(layer.sublayers?.filter { $0 is CAEmitterLayer }.count, 1)
+    }
+
     func testEqualTintAndNewAlignmentKeepTheInlinePlayer() throws {
         let source = MediaSource()
         let doc = try LoomCompiler.compile("""
