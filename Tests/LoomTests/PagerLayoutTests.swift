@@ -107,4 +107,30 @@ final class PagerLayoutTests: XCTestCase {
         XCTAssertEqual(pager.takeRevealAnimation(), 440)
         XCTAssertEqual(pager.takePagerShift(), 0)
     }
+
+    func testSelectionClampsBeforeIntegerConversion() throws {
+        for selection in ["page", "$page"] {
+            let document = try LoomCompiler.compile("""
+            state page = 0
+            Pager(selection: \(selection)) { Rect(); Rect(); Rect() }
+            """)
+            let runtime = LoomRuntime(document: document)
+            let pager = try XCTUnwrap(runtime.root)
+            let engine = LayoutEngine(measurer: Measurer())
+            let cases: [(Value, Int)] = [
+                (.double(1.75), 1), (.int(.max), 2), (.int(.min), 0),
+                (.double(.greatestFiniteMagnitude), 2), (.double(-.greatestFiniteMagnitude), 0),
+                (.string("NaN"), 0), (.string("Infinity"), 2), (.string("-Infinity"), 0),
+                (.string("1"), 1)
+            ]
+            for (value, index) in cases {
+                runtime.set("page", value)
+                _ = runtime.flush()
+                engine.layout(pager, in: size)
+                XCTAssertEqual(pager.selectedPage, index)
+                XCTAssertEqual(pager.scrollOffset.x, CGFloat(index) * size.width)
+                XCTAssertTrue(pager.pageAttached(pager.layoutChildren[index]))
+            }
+        }
+    }
 }
