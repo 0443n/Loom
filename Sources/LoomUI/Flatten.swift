@@ -157,8 +157,14 @@ final class FlatLayer: LoomLayer {
 }
 
 enum Flattener {
+    private enum Scope {
+        case row
+        case drawnRoot
+        case child
+    }
+
     static func isFlattenable(_ e: Element) -> Bool {
-        hasFlatKinds(e) && hasFlatStyles(e)
+        hasFlatStyles(e, scope: .row)
     }
 
     private static func hasFlatKinds(_ e: Element) -> Bool {
@@ -176,7 +182,7 @@ enum Flattener {
         let s = e.style
         guard !e.children.isEmpty, s.background != nil, case .record = s.corners, e.kind != .text, e.kind != .circle, e.kind != .image, e.kind != .svg, !e.kind.isTransparent else { return false }
         guard s.opacity == 1, s.borderWidth == 0, s.borderSides == .null, s.pathData.isEmpty, let radii = LoomCornerRadii(s.corners, fallback: s.cornerRadius), radii.drawn, radii.uniform != nil else { return false }
-        return onlyText(e) && hasFlatKinds(e) && hasFlatStyles(e, drawnRoot: true)
+        return onlyText(e) && hasFlatStyles(e, scope: .drawnRoot)
     }
 
     private static func onlyText(_ e: Element) -> Bool {
@@ -188,20 +194,21 @@ enum Flattener {
         return true
     }
 
-    private static func hasFlatStyles(_ e: Element, drawnRoot: Bool = false) -> Bool {
+    private static func hasFlatStyles(_ e: Element, scope: Scope) -> Bool {
         let s = e.style
-        if e.kind == .text && (!s.secretText.isEmpty || s.selectable || TextSystem.hasSpoilers(s) || TextSystem.hasEmoji(s) || !s.counter.isEmpty || s.roll != .null || (e.textLayout as? TextBox).map({ $0.rastersOnMain || !$0.spoilers.isEmpty || !$0.emojis.isEmpty }) == true) { return false }
-        if s.hasStateContent || s.crossfade > 0 || s.hardEdges || s.aboveNatives || s.belowNatives { return false }
-        if e.kind == .image && (!s.checkmark.isEmpty || LoomImageNames.isWatched(s.image)) { return false }
         if s.needsLayer {
-            if drawnRoot ? s.hasNonShapeEffects : s.hasEffects { return false }
+            if scope == .drawnRoot ? s.hasNonShapeEffects : s.hasEffects { return false }
             if s.animation > 0 || s.glassGroup >= 0 || (!s.transition.isEmpty && s.transition != "none") || s.shadow > 0 || s.pressScale != 1 || s.hoverColor != nil { return false }
             if s.scale != 1 || s.scaleX != 1 || s.scaleY != 1 || s.colorCurve != nil || !s.contentTransition.isEmpty || s.rotation != 0 || s.offsetX != 0 || s.offsetY != 0 || s.zIndex != 0 || s.keyframes != nil { return false }
         }
+        if e.kind == .text && (!s.secretText.isEmpty || s.selectable || TextSystem.hasSpoilers(s) || TextSystem.hasEmoji(s) || !s.counter.isEmpty || s.roll != .null || (e.textLayout as? TextBox).map({ $0.rastersOnMain || !$0.spoilers.isEmpty || !$0.emojis.isEmpty }) == true) { return false }
+        if s.hasStateContent || s.crossfade > 0 || s.hardEdges || s.aboveNatives || s.belowNatives { return false }
+        if e.kind == .image && (!s.checkmark.isEmpty || LoomImageNames.isWatched(s.image)) { return false }
+        if scope != .child && !hasFlatKinds(e) { return false }
         for c in e.children {
             if !c.children.isEmpty && (c.style.opacity != 1 || c.style.clip) { return false }
             if c.kind == .image && c.style.opacity != 1 && (c.style.background != nil || c.style.borderWidth > 0) { return false }
-            if !hasFlatStyles(c) { return false }
+            if !hasFlatStyles(c, scope: .child) { return false }
         }
         return true
     }

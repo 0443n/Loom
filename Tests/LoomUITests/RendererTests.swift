@@ -353,6 +353,24 @@ final class StructuralAnimationTests: XCTestCase {
         }
     }
 
+    func testFlatteningKeepsShapedRowsAndNestedScrollViewsSeparate() throws {
+        let view = try structuralView("""
+        VStack {
+            HStack { Text("Track"); Spacer(); Text("1:30") }
+                .background(.surface).cornerRadius(topLeading: 10, topTrailing: 10, bottomLeading: 0, bottomTrailing: 0).clip().id("card")
+            HStack { Text("Badge") }.background(.accent).cornerRadius(8, curve: "drawn").id("badge")
+            VStack { Text("Title"); HStack { ScrollView { Text("Body") }.frame(width: 60, height: 30) } }.id("nested")
+        }
+        """)
+        let card = try XCTUnwrap(view.element(id: "card"))
+        let badge = try XCTUnwrap(view.element(id: "badge"))
+        XCTAssertFalse(Flattener.isFlattenable(card))
+        XCTAssertFalse(Flattener.isDrawnTextBox(card))
+        XCTAssertFalse(Flattener.isFlattenable(badge))
+        XCTAssertTrue(Flattener.isDrawnTextBox(badge))
+        XCTAssertFalse(Flattener.isFlattenable(try XCTUnwrap(view.element(id: "nested"))))
+    }
+
     func testFlatRowFadesEachLeafAsOneDrawing() throws {
         let icon = ##"<svg viewBox="0 0 24 24"><rect width="18" height="24" fill="#ff0000"/><rect x="6" width="18" height="24" fill="#1122ff"/></svg>"##
         let doc = try LoomCompiler.compile("""
