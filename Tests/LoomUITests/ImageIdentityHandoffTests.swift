@@ -135,6 +135,89 @@ final class ImageIdentityHandoffTests: XCTestCase {
         XCTAssertEqual(images.loads.map(\.name), ["peer:2", "peer:1"])
     }
 
+    func testFlatRowClipsAnOversizedAvatarAndOverlayAtTheRowCorners() throws {
+        let images = FakeImageSource()
+        let doc = try LoomCompiler.compile("""
+        state clipped = true
+        state radius = 22
+        ScrollView {
+            List {
+                for i in [1] key i {
+                    ZStack(alignment: .topLeading) {
+                        Image("peer:1").frame(width: 72, height: 48).id("avatar")
+                        Rect().fill(.accent).frame(width: 12, height: 12)
+                    }.frame(width: 36, height: 36).cornerRadius(radius).clip(clipped).id("row")
+                }
+            }
+        }
+        """)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 180, height: 100), images: images)
+        view.updateNow()
+        let row = try XCTUnwrap(view.element(id: "row")?.renderObject as? FlatLayer)
+        let avatar = try XCTUnwrap(view.element(id: "avatar")?.renderObject as? ImageLayer)
+        let badge = try XCTUnwrap(row.overlays.first ?? nil)
+        XCTAssertFalse(row.bounds.contains(avatar.frame))
+        XCTAssertTrue(badge.superlayer === row)
+        XCTAssertTrue(avatar.superlayer === row)
+        XCTAssertTrue(row.masksToBounds)
+        XCTAssertEqual(row.cornerRadius, 18)
+        view.runtime.set("radius", .int(6))
+        view.updateNow()
+        XCTAssertEqual(row.cornerRadius, 6)
+        view.runtime.set("clipped", .bool(false))
+        view.updateNow()
+        XCTAssertFalse(row.masksToBounds)
+        XCTAssertEqual(row.cornerRadius, 0)
+        view.runtime.set("clipped", .bool(true))
+        view.runtime.set("radius", .int(0))
+        view.updateNow()
+        XCTAssertTrue(row.masksToBounds)
+        XCTAssertEqual(row.cornerRadius, 0)
+        XCTAssertEqual(images.loads.count, 1)
+        XCTAssertTrue(avatar.contents as AnyObject? === FakeImageSource.image("peer:1"))
+    }
+
+    func testNestedClipContainsTheAvatarWithoutClippingItsSibling() throws {
+        let images = FakeImageSource()
+        images.synchronous = false
+        let doc = try LoomCompiler.compile("""
+        state clipped = false
+        ScrollView {
+            List {
+                for i in [1] key i {
+                    HStack {
+                        ZStack { Image("peer:1").frame(width: 60, height: 60).id("avatar") }
+                            .frame(width: 32, height: 32).cornerRadius(16).clip(clipped).id("mask")
+                        Text("Peer").id("name")
+                    }.id("row")
+                }
+            }
+        }
+        """)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 180, height: 100), images: images)
+        view.updateNow()
+        let avatar = try XCTUnwrap(view.element(id: "avatar")?.renderObject as? ImageLayer)
+        XCTAssertTrue(avatar.superlayer is FlatLayer)
+        let photo = FakeImageSource.image("photo")
+        try XCTUnwrap(images.loads.first).update(photo, false)
+        view.runtime.set("clipped", .bool(true))
+        view.updateNow()
+        let mask = try XCTUnwrap(view.element(id: "mask")?.renderObject as? CALayer)
+        XCTAssertTrue(mask.masksToBounds)
+        XCTAssertEqual(mask.cornerRadius, 16)
+        XCTAssertTrue(avatar.superlayer === mask)
+        XCTAssertFalse(mask.bounds.contains(avatar.frame))
+        let name = try XCTUnwrap(view.element(id: "name")?.renderObject as? CALayer)
+        XCTAssertFalse(name.superlayer === mask)
+        XCTAssertTrue(avatar.contents as AnyObject? === photo)
+        view.runtime.set("clipped", .bool(false))
+        view.updateNow()
+        XCTAssertTrue(avatar.superlayer is FlatLayer)
+        XCTAssertTrue(avatar.contents as AnyObject? === photo)
+        XCTAssertEqual(images.loads.count, 1)
+        XCTAssertEqual(images.cancelled, [])
+    }
+
     func testAListRowThatIsAnImageStaysAttachedAcrossAnUpdate() throws {
         let images = FakeImageSource()
         let doc = try LoomCompiler.compile("""

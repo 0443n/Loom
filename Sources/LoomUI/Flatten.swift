@@ -191,7 +191,7 @@ enum Flattener {
         if e.kind == .image && (!s.checkmark.isEmpty || LoomImageNames.isWatched(s.image)) { return false }
         if s.animation > 0 || s.glassGroup >= 0 || s.crossfade > 0 || (!s.transition.isEmpty && s.transition != "none") || s.shadow > 0 || s.pressScale != 1 || s.hardEdges || (!drawnRoot && LoomCornerRadii(s.corners, fallback: s.cornerRadius)?.drawn == true) || s.hoverColor != nil || s.scale != 1 || s.scaleX != 1 || s.scaleY != 1 || s.colorCurve != nil || !s.contentTransition.isEmpty || s.rotation != 0 || s.offsetX != 0 || s.offsetY != 0 || s.zIndex != 0 || s.keyframes != nil || s.aboveNatives || s.belowNatives { return false }
         for c in e.children {
-            if !c.children.isEmpty && c.style.opacity != 1 { return false }
+            if !c.children.isEmpty && (c.style.opacity != 1 || c.style.clip) { return false }
             if !hasFlatStyles(c) { return false }
         }
         return true

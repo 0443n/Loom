@@ -2724,6 +2724,10 @@ final class Renderer {
         }
         l.animating = false
         l.curve = nil
+        let clip = e.style.clip
+        if l.modelMasksToBounds != clip { l.masksToBounds = clip }
+        let radius = clip ? min(e.style.cornerRadius, min(frame.width, frame.height) / 2) : 0
+        if l.modelCornerRadius != radius { l.cornerRadius = radius }
         if sizeChanged || l.paintedContents == nil || !e.dirty.isSubset(of: [.moved, .opacity]) || e.children.contains(where: { $0.touched }) {
             let plan = Flattener.plan(e, theme: theme, scale: scale, text: textSystem, lift: isSourceImage)
             if cached, plan.overlays.isEmpty, let key = FlatImageKey(plan.ops, size: frame.size, scale: scale, space: l.rasterSpace) {
