@@ -562,10 +562,29 @@ public enum LoomListMerge {
                         j += 1
                     }
                 }
-                if inserted.count == 1 {
-                    let target = id(inserted[0].item)
-                    inserted[0].oldIndex = (0..<nl).last { id(lp[$0]) == target }
-                } else if !inserted.isEmpty, nl > 0 {
+                if inserted.count <= 2 {
+                    for idx in inserted.indices {
+                        let target = id(inserted[idx].item)
+                        inserted[idx].oldIndex = (0..<nl).last { id(lp[$0]) == target }
+                    }
+                } else if inserted.count <= nl / 32 {
+                    var matches: [ID: Int] = [:]
+                    matches.reserveCapacity(inserted.count * 2)
+                    for row in inserted { matches[id(row.item)] = -1 }
+                    var remaining = matches.count
+                    for idx in (0..<nl).reversed() {
+                        if let slot = matches.index(forKey: id(lp[idx])), matches.values[slot] == -1 {
+                            matches.values[slot] = idx
+                            remaining -= 1
+                            if remaining == 0 { break }
+                        }
+                    }
+                    for idx in inserted.indices {
+                        if let old = matches[id(inserted[idx].item)], old >= 0 {
+                            inserted[idx].oldIndex = old
+                        }
+                    }
+                } else if nl > 0 {
                     var previousIndices: [ID: Int] = [:]
                     previousIndices.reserveCapacity(nl)
                     for idx in 0..<nl {

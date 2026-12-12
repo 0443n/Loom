@@ -365,6 +365,34 @@ final class ListOpsCoreTests: XCTestCase {
         XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence([4, 0, 1, 1, 3, 2, 5, 6]), [0, 1, 2, 5, 6])
     }
 
+    func testSortedBatchHintsKeepLastMatchAcrossRepeatedAndMissingIDs() throws {
+        struct Entry: Equatable {
+            let id: Int
+            let rank: Int
+        }
+        let base = (0..<512).map { Entry(id: $0 % 311, rank: $0) }
+        let left = base[13..<504]
+        for count in [0, 1, 2, 3, 4, 8, 16, 30, 31, 32, 64, 125, 200] {
+            for missing in [false, true] {
+                let keys = [190, 12, 190, 303, 302, 16, 193, missing ? 900 : 192]
+                let incoming = (0..<count).map { i in
+                    Entry(id: keys[i % keys.count], rank: -count + i)
+                }
+                let right = ([base[0]] + incoming + left).dropFirst()
+                let merged = try XCTUnwrap(LoomListMerge.mergeSorted(
+                    left: left, right: right, id: \.id, isEqual: ==, comesBefore: { $0.rank < $1.rank }
+                ))
+                XCTAssertEqual(merged.inserted.map(\.item), incoming)
+                XCTAssertEqual(merged.inserted.map(\.newIndex), Array(incoming.indices))
+                XCTAssertEqual(merged.inserted.map(\.oldIndex), incoming.map { row in
+                    left.lastIndex { $0.id == row.id }.map { $0 - left.startIndex }
+                })
+                XCTAssertTrue(merged.removed.isEmpty)
+                XCTAssertTrue(merged.updated.isEmpty)
+            }
+        }
+    }
+
     func testSortedChatBumpsResolvePreviousIndicesWithinTheirSection() throws {
         struct Row: Equatable {
             let id: Int
