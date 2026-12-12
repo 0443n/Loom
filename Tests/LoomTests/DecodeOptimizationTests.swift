@@ -2,6 +2,29 @@ import XCTest
 @testable import LoomCore
 
 final class DecodeOptimizationTests: XCTestCase {
+    func testDecodedTablesPreserveOrderAndRepeatedRecordKeys() throws {
+        for count in [0, 1, 17, 64] {
+            let functions = (0..<count).map { "host.call\($0)" }
+            let handlers = (0..<count).map { Handler(name: "handle\($0)", parameters: $0 % 4, action: 0) }
+            let slots = (0..<count).map { StateSlot(name: "s\($0)", initial: .null) }
+            let sources = (0..<count).map { Source(slot: Int32($0), function: Int32(count - 1 - $0), args: [0]) }
+            let keys = (0..<count).map { "field\($0 % 13)" }
+            let code = (0..<count).map { Instr.push(.int($0)) } + [.makeRecord(keys)]
+            let document = Document(
+                state: slots, exprs: [Expr(code: code)], actions: [Action(ops: [])],
+                nodes: [Node(kind: .spacer)], functions: functions, handlers: handlers, sources: sources
+            )
+            let data = document.encoded()
+            XCTAssertEqual(try Document.summary(of: data).functions, functions)
+            let decoded = try Document(data: data)
+            XCTAssertEqual(decoded, document)
+            XCTAssertEqual(decoded.encoded(), data)
+            guard case let .makeRecord(record) = decoded.exprs[0].code.last else { return XCTFail() }
+            XCTAssertEqual(record.keys, keys)
+            XCTAssertThrowsError(try Document(data: data.dropLast()))
+        }
+    }
+
     func testExpressionDecodingKeepsJumpBoundariesAndLinksLaterCallees() throws {
         let document = Document(
             state: [StateSlot(name: "row", initial: .null)],

@@ -602,6 +602,7 @@ extension Document {
         var functions: [String] = []
         if r.version >= 2 {
             let functionCount = try r.uint(max: 1024)
+            functions.reserveCapacity(min(functionCount, r.bytes.count - r.pos))
             for _ in 0..<functionCount {
                 let name = try r.string()
                 guard validName(name, limit: 128, dot: true) else { throw r.fail("bad function name") }
@@ -654,6 +655,7 @@ extension Document {
         var functions: [String] = []
         if version >= 2 {
             let functionCount = try r.uint(max: 1024)
+            functions.reserveCapacity(min(functionCount, r.bytes.count - r.pos))
             for _ in 0..<functionCount {
                 let name = try r.string()
                 guard Self.validName(name, limit: 128, dot: true) else { throw r.fail("bad function name") }
@@ -764,6 +766,7 @@ extension Document {
         var handlers: [Handler] = []
         if version >= 3 {
             let handlerCount = try r.uint(max: 256)
+            handlers.reserveCapacity(min(handlerCount, r.bytes.count - r.pos))
             for _ in 0..<handlerCount {
                 let name = try r.string()
                 guard Self.validName(name, limit: 64, dot: false) else { throw r.fail("bad handler name") }
@@ -775,6 +778,7 @@ extension Document {
         var meta = LoomRecord()
         if version >= 4 {
             let sourceCount = try r.uint(max: 64)
+            sources.reserveCapacity(min(sourceCount, r.bytes.count - r.pos))
             for _ in 0..<sourceCount {
                 let slot = try r.index32(below: stateCount)
                 let function = try r.index32(below: functions.count)
@@ -867,6 +871,7 @@ extension Document {
         case 12:
             let n = try r.uint(max: 256)
             var keys: [String] = []
+            keys.reserveCapacity(min(n, r.bytes.count - r.pos))
             for _ in 0..<n { keys.append(try r.string()) }
             return .makeRecord(r.literal(keys))
         case 13:
