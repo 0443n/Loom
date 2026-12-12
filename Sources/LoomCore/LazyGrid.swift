@@ -121,59 +121,68 @@ extension LayoutEngine {
             y = s.rowOffsets[prevStart] + h + g.rowSpacing
         }
         let sections = s.sectionRows ?? []
-        var next = sections.lowerBound(of: rowStart)
+        let firstSection = sections.lowerBound(of: rowStart)
         let cols = g.columns
         let uniform = g.cellHeight > 0
-        var col = 0
-        var rowH: CGFloat = 0
         do {
             let hs = s.rowHeights
             var os: [CGFloat] = []
             swap(&os, &s.rowOffsets)
             defer { swap(&os, &s.rowOffsets) }
-            do {
-                var i = rowStart
-                while i < n {
-                    if next < sections.count && sections[next] == i {
-                        if col > 0 {
-                            y += rowH + g.rowSpacing
-                            col = 0
-                        }
-                        os[i] = y
-                        let h = hs[i]
-                        y += (h.bitPattern != 0 ? h : estimate) + g.rowSpacing
-                        next += 1
-                        i += 1
-                        continue
-                    }
-                    if uniform && next >= sections.count && col == 0 {
-                        let rows = (n - i + cols - 1) / cols
-                        let pitch = g.cellHeight + g.rowSpacing
+            var i = rowStart
+            for section in firstSection...sections.count {
+                let end = section == sections.count ? n : sections[section]
+                if uniform && end == n {
+                    let pitch = g.cellHeight + g.rowSpacing
+                    let rows = (n - i + cols - 1) / cols
+                    if i == 0 {
+                        for k in os.indices { os[k] = CGFloat(k / cols) * pitch }
+                    } else {
                         var k = 0
                         while k < n - i {
                             os[i + k] = y + CGFloat(k / cols) * pitch
                             k += 1
                         }
-                        y += CGFloat(rows) * pitch
-                        i = n
-                        break
                     }
-                    if col == 0 { rowH = 0 }
+                    y += CGFloat(rows) * pitch
+                    break
+                }
+                while i < end {
+                    let stop = min(i + cols, end)
+                    var rowH: CGFloat = 0
+                    while i < stop {
+                        os[i] = y
+                        let h = hs[i]
+                        rowH = max(rowH, LayoutEngine.measured(h) ? h : estimate)
+                        i += 1
+                    }
+                    y += rowH + g.rowSpacing
+                }
+                if i < n {
                     os[i] = y
                     let h = hs[i]
-                    rowH = max(rowH, h.bitPattern != 0 ? h : estimate)
-                    col += 1
-                    if col == cols {
-                        y += rowH + g.rowSpacing
-                        col = 0
-                    }
+                    y += (LayoutEngine.measured(h) ? h : estimate) + g.rowSpacing
                     i += 1
                 }
             }
         }
-        if col > 0 { y += rowH + g.rowSpacing }
         c.totalHeight = max(0, y - g.rowSpacing)
         s.hasFullGridOffsets = uniform && rowStart == 0 && !sections.isEmpty
+    }
+
+    private func resizeGridCells(_ s: ScrollState, height: CGFloat) {
+        var heights: [CGFloat] = []
+        swap(&heights, &s.rowHeights)
+        let sections = s.sectionRows ?? []
+        var start = 0
+        for section in 0...sections.count {
+            let end = section == sections.count ? heights.count : sections[section]
+            for i in start..<end {
+                heights[i] = LayoutEngine.measured(heights[i]) ? height : 0
+            }
+            start = end + 1
+        }
+        swap(&heights, &s.rowHeights)
     }
 
     func lazyGrid(_ e: Element, _ c: Element, _ inner: CGSize, place: Bool, origin: CGPoint) -> CGSize {
@@ -185,8 +194,10 @@ extension LayoutEngine {
         let geometryChanged = prev != g
         if geometryChanged { s.grid = g }
         let uniform = g.cellHeight > 0
+        if uniform && geometryChanged { s.estimatedRowHeight = g.cellHeight }
         let fixedAxis = uniform && prev.map { $0.columns == g.columns && $0.rowSpacing == g.rowSpacing && $0.cellHeight == g.cellHeight } == true
-        let axisUnchanged = fixedAxis && (s.sectionRows?.isEmpty ?? true)
+        let hasSections = !(s.sectionRows?.isEmpty ?? true)
+        let axisUnchanged = fixedAxis && !hasSections
         let refillAll = (!axisUnchanged && geometryChanged) || !c.offsetsValid || s.rowOffsets.count != count
         let cellProposal = CGSize(width: g.cellWidth, height: uniform ? g.cellHeight : .infinity)
         let headerProposal = CGSize(width: g.width, height: .infinity)
@@ -215,7 +226,7 @@ extension LayoutEngine {
                 }
             }
             if place && !refillAll && !row.subtreeNeedsLayout && LayoutEngine.measured(s.rowHeights[i]) { continue }
-            let header = c.gridSectionStart(i).header
+            let header = hasSections && c.gridSectionStart(i).header
             var h: CGFloat = 0
             if uniform && !header {
                 h = g.cellHeight
@@ -228,8 +239,11 @@ extension LayoutEngine {
             if !measured || old != h {
                 if measured { rowsResized = true }
                 s.setRowHeight(i, LayoutEngine.stored(h))
-                if measured || h != (estimate0 > 0 ? estimate0 : 44) { changedFrom = min(changedFrom, i) }
+                if measured || h != estimate { changedFrom = min(changedFrom, i) }
             }
+        }
+        if uniform, let prev, prev.cellHeight != g.cellHeight {
+            resizeGridCells(s, height: g.cellHeight)
         }
         if estimate0 == 0 && c.estimatedRowHeight != 0 { changedFrom = 0 }
         let forced = c.reflowFrom
@@ -275,7 +289,7 @@ extension LayoutEngine {
                         continue
                     }
                 }
-                let col = c.gridColumn(i)
+                let col = hasSections ? c.gridColumn(i) : i % g.columns
                 let x = origin.x + (col.map { g.x(column: $0) } ?? 0)
                 let w = col == nil ? g.width : g.cellWidth
                 var y = origin.y + offsets[i]

@@ -291,6 +291,80 @@ final class LazyGridLayoutTests: XCTestCase {
         XCTAssertEqual(fe.rowOffsets, [0, 0, 0, 0, 62, 62, 62, 62, 124, 124])
     }
 
+    func testPartialReflowsKeepShortRowsAndConsecutiveHeadersAligned() throws {
+        let items = [
+            cell(0, h: 10), cell(1, h: 22.5), cell(2, head: true), cell(3, head: true),
+            cell(4), cell(5, h: 70), cell(6), cell(7), cell(8, h: 12), cell(9, head: true)
+        ]
+        let (rt, engine) = try runtime(source, items: items)
+        let rows = try forEach(rt)
+        let geometry = try XCTUnwrap(rows.gridGeometry)
+        for i in items.indices {
+            engine.fillGrid(rows, from: i, geometry)
+            XCTAssertEqual(rows.rowOffsets, [0, 0, 34.5, 70.5, 106.5, 106.5, 106.5, 106.5, 188.5, 212.5])
+            XCTAssertEqual(rows.totalHeight, 236.5)
+        }
+    }
+
+    func testUniformGridUsesItsCellHeightBeforeRealizationAndReflowsTheFirstHeader() throws {
+        let document = try LoomCompiler.compile("""
+        state items = range(7)
+        ScrollView {
+            LazyGrid(columns: 2, spacing: 4, cellHeight: 60) {
+                for i in items key i {
+                    if i == 2 { Rect().frame(height: 44).section() }
+                    else { Rect().frame(height: 60) }
+                }
+            }
+        }
+        """)
+        let rt = LoomRuntime(document: document)
+        let engine = LayoutEngine(measurer: FixedMeasurer())
+        let rows = try forEach(rt)
+        let size = CGSize(width: 320, height: 480)
+        engine.layout(rt.root, in: size)
+        XCTAssertEqual(rows.gridCellRect(0)?.height, 60)
+        XCTAssertEqual(rows.rowOffsets, [0, 0, 64, 128, 128, 192, 192])
+        rt.realize(rows, row: 2)
+        _ = rt.flush()
+        engine.layout(rt.root, in: size)
+        XCTAssertEqual(rows.gridCellRect(2)?.height, 44)
+        XCTAssertEqual(rows.rowOffsets, [0, 0, 64, 112, 112, 176, 176])
+        XCTAssertEqual(rows.totalHeight, 236)
+    }
+
+    func testUniformGridResizesEvictedCellsWithoutMovingTheSectionWhenTheyReturn() throws {
+        let (rt, engine) = try runtime("""
+        state items = []
+        state tile = 60
+        ScrollView {
+            LazyGrid(columns: 2, spacing: 4, cellHeight: tile) {
+                for item in items key item.id {
+                    if item.head { Rect().frame(height: 44).section() }
+                    else { Rect().frame(height: tile) }
+                }
+            }
+        }
+        """, items: (0..<11).map { cell($0, head: $0 == 4) })
+        let rows = try forEach(rt)
+        let header = try XCTUnwrap(rows.lazyRows?[4]?.layoutChildren.first)
+        XCTAssertEqual(header.frame.minY, 128)
+        for i in 0..<4 { rt.unrealize(rows, row: i) }
+        rt.set("tile", .int(30))
+        _ = rt.flush()
+        engine.layout(rt.root, in: CGSize(width: 320, height: 480))
+        XCTAssertNil(rows.lazyRows?[0])
+        XCTAssertEqual(rows.rowHeightEstimate, 30)
+        XCTAssertEqual(rows.gridCellRect(0)?.height, 30)
+        XCTAssertEqual(rows.rowOffsets, [0, 0, 34, 34, 68, 116, 116, 150, 150, 184, 184])
+        XCTAssertEqual(header.frame.minY, 68)
+        XCTAssertEqual(rows.totalHeight, 214)
+        let offsets = rows.rowOffsets
+        realiseAll(rt, engine)
+        XCTAssertEqual(rows.rowOffsets, offsets)
+        XCTAssertEqual(header.frame.minY, 68)
+    }
+
     func testUniformCellHeightIsArithmetic() throws {
         let (rt, _) = try runtime("""
         state items = []
