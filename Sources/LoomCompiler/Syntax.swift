@@ -378,7 +378,10 @@ struct Lexer {
             } else {
                 guard let byte, let match = Lexer.symbolsByFirstCharacter[Int(byte)].first(where: { symbol in
                     let length = symbol.characters.count
-                    return length == 1 || (i + length <= chars.count && chars[i..<(i + length)].elementsEqual(symbol.characters))
+                    if length == 1 { return true }
+                    guard i + length <= chars.count else { return false }
+                    for offset in 1..<length where chars[i + offset] != symbol.characters[offset] { return false }
+                    return true
                 }) else { throw CompileError(message: "unexpected character '\(chars[i])'", line: loc.line, column: loc.column) }
                 i += match.characters.count
                 col += match.characters.count

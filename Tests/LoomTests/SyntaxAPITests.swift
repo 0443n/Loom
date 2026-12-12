@@ -118,6 +118,20 @@ final class SyntaxAPITests: XCTestCase {
             XCTAssertEqual(token.end, 123 + start + symbol.utf16.count)
             start += symbol.utf16.count + 1
         }
+        for first in symbols {
+            for second in symbols {
+                let pair = first + second
+                guard !pair.hasPrefix("//"), !pair.hasPrefix("/*") else { continue }
+                var remaining = pair[...]
+                var expected: [TokenKind] = []
+                while let match = symbols.first(where: { remaining.hasPrefix($0) }) {
+                    expected.append(.symbol(match))
+                    remaining = remaining.dropFirst(match.count)
+                }
+                var scanner = Lexer(pair)
+                XCTAssertEqual(try scanner.tokens().map(\.kind), expected + [.eof], pair)
+            }
+        }
         var adjacent = Lexer("....?....!====")
         XCTAssertEqual(try adjacent.tokens().map(\.kind), ["...", ".", "?.", "...", "!=", "==", "="].map(TokenKind.symbol) + [.eof])
     }
