@@ -6,12 +6,12 @@ enum DrawOp {
     case drawnFill(CGRect, CGColor, LoomCornerRadii)
     case stroke(CGRect, CGColor, CGFloat, CGFloat)
     case text(CGRect, TextBox, CGColor, Insets, Align)
-    case image(CGRect, CGImage, String, CGFloat)
+    case image(CGRect, CGImage, String, CGFloat, CGFloat)
     case vector(CGRect, LoomVector, VectorPrepared, CGColor, CGColor?)
 
     var rect: CGRect {
         switch self {
-        case let .fill(r, _, _, _), let .drawnFill(r, _, _), let .stroke(r, _, _, _), let .text(r, _, _, _, _), let .image(r, _, _, _), let .vector(r, _, _, _, _): return r
+        case let .fill(r, _, _, _), let .drawnFill(r, _, _), let .stroke(r, _, _, _), let .text(r, _, _, _, _), let .image(r, _, _, _, _), let .vector(r, _, _, _, _): return r
         }
     }
 
@@ -21,7 +21,7 @@ enum DrawOp {
         case let .drawnFill(r, c, radii): return .drawnFill(r.offsetBy(dx: dx, dy: dy), c, radii)
         case let .stroke(r, c, w, radius): return .stroke(r.offsetBy(dx: dx, dy: dy), c, w, radius)
         case let .text(r, box, c, inset, align): return .text(r.offsetBy(dx: dx, dy: dy), box, c, inset, align)
-        case let .image(r, img, mode, imgScale): return .image(r.offsetBy(dx: dx, dy: dy), img, mode, imgScale)
+        case let .image(r, img, mode, imgScale, alpha): return .image(r.offsetBy(dx: dx, dy: dy), img, mode, imgScale, alpha)
         case let .vector(r, v, prepared, current, tint): return .vector(r.offsetBy(dx: dx, dy: dy), v, prepared, current, tint)
         }
     }
@@ -192,6 +192,7 @@ enum Flattener {
         if s.animation > 0 || s.glassGroup >= 0 || s.crossfade > 0 || (!s.transition.isEmpty && s.transition != "none") || s.shadow > 0 || s.pressScale != 1 || s.hardEdges || (!drawnRoot && LoomCornerRadii(s.corners, fallback: s.cornerRadius)?.drawn == true) || s.hoverColor != nil || s.scale != 1 || s.scaleX != 1 || s.scaleY != 1 || s.colorCurve != nil || !s.contentTransition.isEmpty || s.rotation != 0 || s.offsetX != 0 || s.offsetY != 0 || s.zIndex != 0 || s.keyframes != nil || s.aboveNatives || s.belowNatives { return false }
         for c in e.children {
             if !c.children.isEmpty && (c.style.opacity != 1 || c.style.clip) { return false }
+            if c.kind == .image && c.style.opacity != 1 && (c.style.background != nil || c.style.borderWidth > 0) { return false }
             if !hasFlatStyles(c) { return false }
         }
         return true
@@ -218,7 +219,8 @@ enum Flattener {
             for c in e.children { collect(c, origin: origin, theme: theme, scale: scale, text: text, skip: skip, into: &out) }
             return
         }
-        let r = e.frame.offsetBy(dx: origin.x, dy: origin.y)
+        let frame = e.frame.offsetBy(dx: origin.x, dy: origin.y)
+        let r = e.kind == .image ? frame.inset(by: s.padding) : frame
         let alpha = root ? 1 : s.opacity
         func color(_ c: CGColor) -> CGColor { alpha < 1 ? c.copy(alpha: c.alpha * alpha) ?? c : c }
         switch e.kind {
@@ -246,7 +248,9 @@ enum Flattener {
             if e.textStamp != e.styleStamp { text?.refreshPaintOnly(e) }
             if let box = e.textLayout as? TextBox { out.append(.text(r, box, color(theme.color(e.effectiveForeground, default: "text")), s.padding, s.textAlign)) }
         case .image:
-            if !s.image.isEmpty, let img = ImageLayer.image(for: e, size: r.size, theme: theme, scale: scale) { out.append(.image(r, img, s.contentMode, theme.resolvedImageScale(fallback: scale))) }
+            if !r.isEmpty, !s.image.isEmpty, let img = ImageLayer.image(for: e, size: r.size, theme: theme, scale: scale) {
+                out.append(.image(r, img, s.contentMode, theme.resolvedImageScale(fallback: scale), alpha))
+            }
         case .svg:
             if let v = s.vector { out.append(.vector(r.inset(by: s.padding), v, LoomVectorRender.prepared(v), theme.color(e.effectiveForeground, default: "text"), theme.colorOrNil(s.tint))) }
         default:
@@ -260,7 +264,7 @@ enum Flattener {
         var maxX: CGFloat = 0
         for op in ops {
             switch op {
-            case let .fill(r, _, _, _), let .drawnFill(r, _, _), let .stroke(r, _, _, _), let .image(r, _, _, _), let .vector(r, _, _, _, _): maxX = max(maxX, r.maxX)
+            case let .fill(r, _, _, _), let .drawnFill(r, _, _), let .stroke(r, _, _, _), let .image(r, _, _, _, _), let .vector(r, _, _, _, _): maxX = max(maxX, r.maxX)
             case let .text(r, box, _, inset, align):
                 maxX = max(maxX, align == .start ? r.minX + inset.leading + box.size.width + 2 : r.maxX)
             }
@@ -300,8 +304,9 @@ enum Flattener {
                 TextLayer.drawText(box, in: ctx, bounds: r, color: c, inset: inset, align: align, backingScale: scale)
             case let .vector(r, v, prepared, current, tint):
                 LoomVectorRender.draw(v, prepared, in: ctx, rect: r, current: current, tint: tint)
-            case let .image(r, img, mode, imgScale):
+            case let .image(r, img, mode, imgScale, alpha):
                 ctx.saveGState()
+                if alpha != 1 { ctx.setAlpha(alpha) }
                 ctx.translateBy(x: r.minX, y: r.maxY)
                 ctx.scaleBy(x: 1, y: -1)
                 let bounds = CGRect(origin: .zero, size: r.size)
@@ -343,8 +348,8 @@ struct FlatImageKey: Hashable {
                 numbers += [1, r.minX, r.minY, r.width, r.height, box.width, inset.top, inset.leading, inset.bottom, inset.trailing, CGFloat(align.rawValue)]
                 colors.append(c)
                 texts.append(box.key)
-            case let .image(r, img, mode, imgScale):
-                numbers += [2, r.minX, r.minY, r.width, r.height, imgScale]
+            case let .image(r, img, mode, imgScale, alpha):
+                numbers += [2, r.minX, r.minY, r.width, r.height, imgScale, alpha]
                 images.append(img)
                 modes.append(mode)
             case let .fill(r, c, radius, ellipse):

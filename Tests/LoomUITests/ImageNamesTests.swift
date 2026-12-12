@@ -39,6 +39,102 @@ final class ImageNamesTests: XCTestCase {
         try XCTUnwrap(view.element(id: id)?.renderObject as? ImageLayer)
     }
 
+    func testFlattenedIconKeepsItsPaddingAndOpacityInTheRowBitmap() throws {
+        let name = "icon.\(UUID().uuidString)"
+        published[name] = image(0.8)
+        let view = try makeView("""
+        state alpha = 1.0
+        ScrollView {
+            List {
+                for i in [1] key i {
+                    ZStack(alignment: .topLeading) {
+                        Rect().frame(width: 64, height: 40).fill("#00000000")
+                        Image("\(name)").contentMode("stretch").frame(width: 60, height: 36)
+                            .padding(leading: 12, trailing: 8, top: 6, bottom: 4).opacity(alpha).id("icon")
+                    }.frame(width: 64, height: 40).id("row")
+                }
+            }
+        }
+        """)
+        let row = try XCTUnwrap(view.element(id: "row")?.renderObject as? FlatLayer)
+        let icon = try XCTUnwrap(view.element(id: "icon"))
+        for opacity in [1.0, 0.0, 0.5] {
+            view.runtime.set("alpha", .double(opacity))
+            view.updateNow()
+            XCTAssertNil(icon.renderObject)
+            let bitmap = try XCTUnwrap(row.contents as! CGImage?)
+            let rep = NSBitmapImageRep(cgImage: bitmap)
+            func alpha(_ x: CGFloat, _ y: CGFloat) throws -> CGFloat {
+                try XCTUnwrap(rep.colorAt(x: Int(x * row.contentsScale), y: Int(y * row.contentsScale))).alphaComponent
+            }
+            XCTAssertEqual(try alpha(4, 16), 0)
+            XCTAssertEqual(try alpha(56, 16), 0)
+            XCTAssertEqual(try alpha(16, 2), 0)
+            XCTAssertEqual(try alpha(16, 34), 0)
+            XCTAssertEqual(try alpha(14, 8), CGFloat(opacity), accuracy: 0.01)
+            XCTAssertEqual(try alpha(50, 30), CGFloat(opacity), accuracy: 0.01)
+        }
+    }
+
+    func testFlattenedIconOverlayCachesItsLocalPixelsByOpacity() throws {
+        let name = "icon.\(UUID().uuidString)"
+        published[name] = image(0.8)
+        var theme = LoomTheme.light
+        theme.images = { [weak self] in self?.published[$0] }
+        let doc = try LoomCompiler.compile("""
+        state alpha = 1.0
+        ScrollView {
+            List {
+                for i in [1] key i {
+                    ZStack(alignment: .topLeading) {
+                        Image("peer:1").frame(width: 40, height: 40)
+                        Image("\(name)").frame(width: 40, height: 40).padding(6).opacity(alpha)
+                    }.id("row")
+                }
+            }
+        }
+        """)
+        let images = FakeImageSource()
+        let view = LoomView(document: doc, theme: theme, frame: NSRect(x: 0, y: 0, width: 120, height: 100), images: images)
+        view.updateNow()
+        let row = try XCTUnwrap(view.element(id: "row")?.renderObject as? FlatLayer)
+        let overlay = try XCTUnwrap(row.overlays.first ?? nil)
+        XCTAssertEqual(overlay.frame, CGRect(x: 6, y: 6, width: 28, height: 28))
+        let original = try XCTUnwrap(overlay.contents as! CGImage?)
+        view.runtime.set("alpha", .double(0.5))
+        view.updateNow()
+        let dimmed = try XCTUnwrap(overlay.contents as! CGImage?)
+        XCTAssertFalse(original === dimmed)
+        let rep = NSBitmapImageRep(cgImage: dimmed)
+        XCTAssertEqual(try XCTUnwrap(rep.colorAt(x: dimmed.width / 2, y: dimmed.height / 2)).alphaComponent, 0.5, accuracy: 0.01)
+        view.runtime.set("alpha", .double(1))
+        view.updateNow()
+        XCTAssertTrue(overlay.contents as AnyObject? === original)
+        XCTAssertEqual(images.loads.count, 1)
+    }
+
+    func testDimmedIconCompositesItsBackgroundAndImageTogether() throws {
+        let name = "icon.\(UUID().uuidString)"
+        published[name] = image(0.8)
+        let view = try makeView("""
+        ScrollView {
+            List {
+                for i in [1] key i {
+                    HStack {
+                        Image("\(name)").frame(width: 40, height: 40).padding(6)
+                            .background(.accent).opacity(0.5).id("icon")
+                    }
+                }
+            }
+        }
+        """)
+        let layer = try imageLayer(view, "icon")
+        XCTAssertEqual(layer.bounds.size, CGSize(width: 28, height: 28))
+        XCTAssertNotNil(layer.backgroundColor)
+        XCTAssertNotNil(layer.contents)
+        XCTAssertEqual(layer.opacity, 0.5)
+    }
+
     func testSymbolWeightRefreshesLayerFlatImageAndCheckboxPixels() throws {
         guard #available(macOS 11.0, *) else { return }
         let view = try makeView("""
