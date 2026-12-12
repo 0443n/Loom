@@ -3854,7 +3854,24 @@ public final class LoomRuntime {
         return saved
     }
 
-    private func mark(_ e: Element, _ d: Dirty, hiddenChanged: Bool = false, sameRowOrder: Bool = false) {
+    private enum ParentLayoutChange {
+        case none, placement, visibility
+
+        mutating func record(_ key: PropKey, for element: Element) {
+            switch key {
+            case .hidden:
+                self = .visibility
+            case .alignSelf, .grow, .priority, .maxWidth, .maxHeight:
+                if self == .none { self = .placement }
+            case .height where element.kind == .spacer:
+                if self == .none { self = .placement }
+            default:
+                break
+            }
+        }
+    }
+
+    private func mark(_ e: Element, _ d: Dirty, parentChange: ParentLayoutChange = .none, sameRowOrder: Bool = false) {
         #if DEBUG || LOOM_DIAGNOSTICS
         if !d.isEmpty, let trace = diagnostics?.onDirty { trace(LoomDiagnostics.label(e), d) }
         #endif
@@ -3866,7 +3883,7 @@ public final class LoomRuntime {
         if layout {
             pending.needsLayout = true
             if d.contains(.children), !sameRowOrder, e.isLazy { e.lazyState.invalidateCreatedRange() }
-            if d.contains(.children) || hiddenChanged {
+            if d.contains(.children) || parentChange == .visibility {
                 if d.contains(.children) {
                     hierarchyGeneration &+= 1
                     if scrollTargetBranches.contains(e.node) { scrollTargetGeneration &+= 1 }
@@ -3898,7 +3915,7 @@ public final class LoomRuntime {
         let full = epoch << 1 | 1
         if layout {
             if boundaries.count < LayoutBoundary.limit {
-                markLayout(e, full: full, hiddenChanged: hiddenChanged)
+                markLayout(e, full: full, skipChild: parentChange != .none)
                 e.needsLayout = true
                 return
             }
@@ -3920,9 +3937,9 @@ public final class LoomRuntime {
         }
     }
 
-    private func markLayout(_ e: Element, full: UInt32, hiddenChanged: Bool) {
+    private func markLayout(_ e: Element, full: UInt32, skipChild: Bool) {
         var x = e
-        var skip = hiddenChanged
+        var skip = skipChild
         while true {
             if x.markStamp == full && !skip { return }
             x.touched = true
@@ -4412,7 +4429,7 @@ public final class LoomRuntime {
     }
 
     @inline(__always)
-    private func applyProp(_ e: Element, _ i: Int, _ key: PropKey, _ v: Value, initial: Bool, dirty: inout Dirty, inherited: inout Bool, hiddenChanged: inout Bool) {
+    private func applyProp(_ e: Element, _ i: Int, _ key: PropKey, _ v: Value, initial: Bool, dirty: inout Dirty, inherited: inout Bool, parentChange: inout ParentLayoutChange) {
             if !initial && e.values[i] == v { return }
             if !e.values.isEmpty { e.setValue(i, v) }
             switch key {
@@ -4454,12 +4471,6 @@ public final class LoomRuntime {
                     rows.reflowThrough = Int.max
                 }
                 dirty.formUnion(.paintLayout)
-            case .hidden:
-                e.updateStyle { $0.apply(key, v) }
-                if !initial {
-                    dirty.formUnion(.paintLayout)
-                    hiddenChanged = true
-                }
             case .value where e.kind == .image:
                 e.updateStyle { $0.apply(key, v) }
                 if !initial { dirty.formUnion(e.storedStyle.checkmark.isEmpty ? .paint : .transform) }
@@ -4492,7 +4503,10 @@ public final class LoomRuntime {
                 }
             default:
                 e.updateStyle { $0.apply(key, v) }
-                if !initial { dirty.formUnion(key.affectsLayout ? .paintLayout : .paint) }
+                if !initial {
+                    dirty.formUnion(key.affectsLayout ? .paintLayout : .paint)
+                    parentChange.record(key, for: e)
+                }
             }
             }
 
@@ -4500,7 +4514,7 @@ public final class LoomRuntime {
         let plan = propPlan(Int(e.node)).dynamic
         var dirty = Dirty(rawValue: 0)
         var inherited = false
-        var hiddenChanged = false
+        var parentChange = ParentLayoutChange.none
         var k = 0
         while k < plan.count {
             let d = plan[k]
@@ -4523,10 +4537,10 @@ public final class LoomRuntime {
                 }
                 v = eval(x, e.locals)
             }
-            applyProp(e, i, d.key, v, initial: false, dirty: &dirty, inherited: &inherited, hiddenChanged: &hiddenChanged)
+            applyProp(e, i, d.key, v, initial: false, dirty: &dirty, inherited: &inherited, parentChange: &parentChange)
         }
         if !dirty.isEmpty {
-            mark(e, dirty, hiddenChanged: hiddenChanged)
+            mark(e, dirty, parentChange: parentChange)
             if inherited && !e.children.isEmpty {
                 e.forEachDescendant { d in
                     if d.kind == .text || d.kind == .image || d.kind == .textField || d.kind == .svg { mark(d, [.paint, .layout]) }
@@ -4560,7 +4574,7 @@ public final class LoomRuntime {
         }
         var dirty = Dirty(rawValue: 0)
         var inherited = false
-        var hiddenChanged = false
+        var parentChange = ParentLayoutChange.none
         let props = node.props
         var registeredGeometry = false
         var slot = -1
@@ -4679,12 +4693,6 @@ public final class LoomRuntime {
             case .opacity:
                 e.updateStyle { $0.apply(p.key, v) }
                 if !initial { dirty.formUnion(.opacity) }
-            case .hidden:
-                e.updateStyle { $0.apply(p.key, v) }
-                if !initial {
-                    dirty.formUnion(.paintLayout)
-                    hiddenChanged = true
-                }
             case .value where e.kind == .image:
                 e.updateStyle { $0.apply(p.key, v) }
                 if !initial { dirty.formUnion(e.storedStyle.checkmark.isEmpty ? .paint : .transform) }
@@ -4711,11 +4719,14 @@ public final class LoomRuntime {
                 }
             default:
                 e.updateStyle { $0.apply(p.key, v) }
-                if !initial { dirty.formUnion(p.key.affectsLayout ? .paintLayout : .paint) }
+                if !initial {
+                    dirty.formUnion(p.key.affectsLayout ? .paintLayout : .paint)
+                    parentChange.record(p.key, for: e)
+                }
             }
         }
         if !initial && !dirty.isEmpty {
-            mark(e, dirty, hiddenChanged: hiddenChanged)
+            mark(e, dirty, parentChange: parentChange)
             if inherited && !e.children.isEmpty {
                 e.forEachDescendant { d in
                     if d.kind == .text || d.kind == .image || d.kind == .textField || d.kind == .svg { mark(d, [.paint, .layout]) }
@@ -5168,7 +5179,7 @@ public final class LoomRuntime {
         let plan = propPlan(Int(e.node)).dynamic
         var dirty = Dirty(rawValue: 0)
         var inherited = false
-        var hiddenChanged = false
+        var parentChange = ParentLayoutChange.none
         var k = 0
         while k < plan.count {
             let d = plan[k]
@@ -5188,10 +5199,10 @@ public final class LoomRuntime {
                 guard refreshing || (localsChanged && localAffected(ex, x)) || affected(ex, x, changed) else { continue }
                 v = eval(x, e.locals)
             }
-            applyProp(e, i, d.key, v, initial: false, dirty: &dirty, inherited: &inherited, hiddenChanged: &hiddenChanged)
+            applyProp(e, i, d.key, v, initial: false, dirty: &dirty, inherited: &inherited, parentChange: &parentChange)
         }
         if !dirty.isEmpty {
-            mark(e, dirty, hiddenChanged: hiddenChanged)
+            mark(e, dirty, parentChange: parentChange)
         }
     }
 

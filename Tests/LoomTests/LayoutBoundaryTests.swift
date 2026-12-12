@@ -80,6 +80,135 @@ final class LayoutBoundaryTests: XCTestCase {
         for c in e.children { clear(c) }
     }
 
+    func testSelfAlignmentChangesMoveEqualSizeChildrenOnTheNextLayout() throws {
+        let doc = try LoomCompiler.compile("""
+        state edge = "leading"
+        VStack(spacing: 0, alignment: .leading) {
+            Rect().frame(width: 20, height: 10).alignSelf(edge)
+        }
+        """)
+        let runtime = LoomRuntime(document: doc)
+        let engine = LayoutEngine(measurer: M())
+        let size = CGSize(width: 200, height: 100)
+        engine.layout(runtime.root, in: size)
+        let child = try XCTUnwrap(runtime.root.layoutChildren.first)
+        XCTAssertEqual(child.frame.minX, 0)
+        for (edge, x, width) in [("trailing", 180, 20), ("stretch", 0, 200), ("center", 90, 20), ("leading", 0, 20)] {
+            runtime.set("edge", .string(edge))
+            XCTAssertTrue(runtime.flush().needsLayout)
+            engine.layout(runtime.root, in: size)
+            XCTAssertEqual(child.frame.minX, CGFloat(x), edge)
+            XCTAssertEqual(child.frame.width, CGFloat(width), edge)
+        }
+    }
+
+    func testGrowChangesRedistributeSpaceWithoutAnIntrinsicSizeChange() throws {
+        let doc = try LoomCompiler.compile("""
+        state weight = 1
+        VStack(spacing: 0) {
+            Rect().frame(width: 20, height: 10).grow(weight)
+            Rect().frame(width: 20, height: 10).grow(1)
+        }
+        """)
+        let runtime = LoomRuntime(document: doc)
+        let engine = LayoutEngine(measurer: M())
+        let size = CGSize(width: 200, height: 100)
+        engine.layout(runtime.root, in: size)
+        XCTAssertEqual(runtime.root.layoutChildren.map(\.frame.height), [50, 50])
+        for (weight, height) in [(3, 75), (0, 10), (1, 50)] {
+            runtime.set("weight", .int(weight))
+            XCTAssertTrue(runtime.flush().needsLayout)
+            engine.layout(runtime.root, in: size)
+            XCTAssertEqual(runtime.root.layoutChildren.map(\.frame.height), [CGFloat(height), CGFloat(100 - height)])
+            XCTAssertEqual(runtime.root.layoutChildren.last?.frame.minY, CGFloat(height))
+        }
+    }
+
+    func testFillLimitsChangeHowTheStackDividesItsBounds() throws {
+        let doc = try LoomCompiler.compile("""
+        state fill = false
+        VStack(spacing: 0, alignment: .leading) {
+            Rect().frame(width: 20, height: 10, maxWidth: fill ? .infinity : 20, maxHeight: fill ? .infinity : 10)
+            Spacer()
+        }
+        """)
+        let runtime = LoomRuntime(document: doc)
+        let engine = LayoutEngine(measurer: M())
+        let size = CGSize(width: 200, height: 100)
+        engine.layout(runtime.root, in: size)
+        let child = try XCTUnwrap(runtime.root.layoutChildren.first)
+        XCTAssertEqual(child.frame.size, CGSize(width: 20, height: 10))
+        for fill in [true, false] {
+            runtime.set("fill", .bool(fill))
+            XCTAssertTrue(runtime.flush().needsLayout)
+            engine.layout(runtime.root, in: size)
+            XCTAssertEqual(child.frame.size, fill ? CGSize(width: 200, height: 50) : CGSize(width: 20, height: 10))
+            XCTAssertEqual(runtime.root.layoutChildren.last?.frame.minY, fill ? 50 : 10)
+        }
+    }
+
+    func testNaturalTextAlignmentMovesWithinItsStack() throws {
+        let doc = try LoomCompiler.compile("""
+        state edge = "top"
+        VStack {
+            HStack {
+                Text("row").alignSelf(edge)
+            }.frame(height: 50)
+        }
+        """)
+        let runtime = LoomRuntime(document: doc)
+        let engine = LayoutEngine(measurer: M())
+        let size = CGSize(width: 200, height: 100)
+        engine.layout(runtime.root, in: size)
+        let text = try XCTUnwrap(runtime.root.layoutChildren.first?.layoutChildren.first)
+        XCTAssertEqual(text.frame.minY, 0)
+        runtime.set("edge", .string("bottom"))
+        XCTAssertTrue(runtime.flush().needsLayout)
+        engine.layout(runtime.root, in: size)
+        XCTAssertEqual(text.frame.minY, 33)
+    }
+
+    func testFixedSpacerBecomesFlexibleWhenItsHeightIsCleared() throws {
+        let doc = try LoomCompiler.compile("""
+        state requested = 0
+        VStack(spacing: 0) {
+            Spacer().frame(height: requested)
+            Spacer()
+        }
+        """)
+        let runtime = LoomRuntime(document: doc)
+        let engine = LayoutEngine(measurer: M())
+        let size = CGSize(width: 200, height: 100)
+        engine.layout(runtime.root, in: size)
+        XCTAssertEqual(runtime.root.layoutChildren.map(\.frame.height), [0, 100])
+        runtime.set("requested", .null)
+        XCTAssertTrue(runtime.flush().needsLayout)
+        engine.layout(runtime.root, in: size)
+        XCTAssertEqual(runtime.root.layoutChildren.map(\.frame.height), [50, 50])
+    }
+
+    func testPriorityMovesAvailableWidthBetweenNaturalTextChildren() throws {
+        let doc = try LoomCompiler.compile("""
+        state rank = 1
+        VStack {
+            HStack(spacing: 0) {
+                Text("first").priority(rank)
+                Text("other")
+            }
+        }
+        """)
+        let runtime = LoomRuntime(document: doc)
+        let engine = LayoutEngine(measurer: M())
+        let size = CGSize(width: 50, height: 100)
+        engine.layout(runtime.root, in: size)
+        let row = try XCTUnwrap(runtime.root.layoutChildren.first)
+        XCTAssertEqual(row.layoutChildren.map(\.frame.width), [35, 15])
+        runtime.set("rank", .int(-1))
+        XCTAssertTrue(runtime.flush().needsLayout)
+        engine.layout(runtime.root, in: size)
+        XCTAssertEqual(row.layoutChildren.map(\.frame.width), [15, 35])
+    }
+
     func testBoundariesLayOutLikeAFreshRuntime() throws {
         let doc = try LoomCompiler.compile(LayoutBoundaryTests.source)
         let rt = LoomRuntime(document: doc)
