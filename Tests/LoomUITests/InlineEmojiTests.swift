@@ -82,6 +82,39 @@ final class InlineEmojiTests: XCTestCase {
         }
     }
 
+    func testEmbeddedRangesMatchIndependentLookupsAcrossRunsAndLines() throws {
+        let text = NSMutableAttributedString()
+        var ranges: [NSRange] = []
+        for (index, fragment) in ["ABC", "⭐", "⭐", "⭐", "בג", "e\u{301}", " 👩‍👩‍👧‍👧 ", "中文", "A long run", "⭐", "end"].enumerated() {
+            let location = text.length
+            let font = NSFont.systemFont(ofSize: index < 5 ? 14 : 16)
+            text.append(NSAttributedString(string: fragment, attributes: [.font: font]))
+            ranges.append(NSRange(location: location, length: text.length - location))
+        }
+        let split = ranges[6].location
+        let typesetter = CTTypesetterCreateWithAttributedString(text)
+        let lines = [
+            CTTypesetterCreateLine(typesetter, CFRange(location: 0, length: split)),
+            CTTypesetterCreateLine(typesetter, CFRange(location: split, length: text.length - split))
+        ]
+        let origins = [CGPoint(x: 1.5, y: 17), CGPoint(x: 8.5, y: 42)]
+        func rects(_ items: [NSRange]) -> [CGRect?] {
+            TextBox.embeddedRects(items, lines: lines, origins: origins)
+        }
+        let expected = ranges.map { rects([$0])[0] }
+        XCTAssertEqual(expected.compactMap { $0 }.count, ranges.count)
+        XCTAssertEqual(rects(ranges), expected)
+        XCTAssertEqual(rects(Array(ranges.reversed())), Array(expected.reversed()))
+        let acrossRuns = NSUnionRange(ranges[0], ranges[1])
+        let acrossLines = NSUnionRange(ranges[5], ranges[6])
+        let overlap = [ranges[1], acrossRuns, ranges[1], acrossLines, ranges[9], ranges[6]]
+        let batch = rects(overlap)
+        XCTAssertEqual(batch, overlap.map { rects([$0])[0] })
+        XCTAssertNotNil(batch[1])
+        XCTAssertNil(batch[3])
+        XCTAssertEqual(batch[4], expected[9])
+    }
+
     func testCoveredEmojiFadeWithTheTextAndStopWhenReplaced() throws {
         let source = MediaSource()
         let doc = try LoomCompiler.compile("""

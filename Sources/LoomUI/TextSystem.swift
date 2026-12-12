@@ -696,41 +696,56 @@ final class TextBox {
 
     static func embeddedRects(_ ranges: [NSRange], lines: [CTLine], origins: [CGPoint]) -> [CGRect?] {
         var out = [CGRect?](repeating: nil, count: ranges.count)
+        var indices: [CFIndex] = []
+        var positions: [CGPoint] = []
+        var advances: [CGSize] = []
+        var loadedRun: CTRun?
         for i in 0..<lines.count {
             let line = lines[i]
             let r = CTLineGetStringRange(line)
             let lineRange = NSRange(location: r.location, length: r.length)
             var ascent: CGFloat = 0, descent: CGFloat = 0
             _ = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+            var runs: [CTRun] = []
             for (n, range) in ranges.enumerated() where out[n] == nil {
                 let start = range.location, end = NSMaxRange(range)
                 guard NSIntersectionRange(lineRange, range) == range else { continue }
                 var secondary: CGFloat = 0
                 let rawLeft = CTLineGetOffsetForStringIndex(line, start, &secondary)
-                var left = floor(rawLeft == secondary ? rawLeft : secondary)
-                let rawRight = CTLineGetOffsetForStringIndex(line, end, &secondary)
-                var right = ceil(rawRight == secondary ? rawRight : secondary)
+                if lineRange.location != start, rawLeft == 0 { continue }
+                if runs.isEmpty { runs = CTLineGetGlyphRuns(line) as! [CTRun] }
                 var extent: (CGFloat, CGFloat)?
-                for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+                for run in runs {
                     let runRange = CTRunGetStringRange(run)
+                    guard runRange.location < end, runRange.location + runRange.length > start else { continue }
                     let count = CTRunGetGlyphCount(run)
-                    guard count > 0, runRange.location < end, runRange.location + runRange.length > start else { continue }
-                    var indices = [CFIndex](repeating: 0, count: count)
-                    var positions = [CGPoint](repeating: .zero, count: count)
-                    var advances = [CGSize](repeating: .zero, count: count)
-                    CTRunGetStringIndices(run, CFRange(location: 0, length: count), &indices)
-                    CTRunGetPositions(run, CFRange(location: 0, length: count), &positions)
-                    CTRunGetAdvances(run, CFRange(location: 0, length: count), &advances)
+                    guard count > 0 else { continue }
+                    if loadedRun !== run {
+                        if indices.count < count {
+                            indices = [CFIndex](repeating: 0, count: count)
+                            positions = [CGPoint](repeating: .zero, count: count)
+                            advances = [CGSize](repeating: .zero, count: count)
+                        }
+                        let glyphs = CFRange(location: 0, length: count)
+                        CTRunGetStringIndices(run, glyphs, &indices)
+                        CTRunGetPositions(run, glyphs, &positions)
+                        CTRunGetAdvances(run, glyphs, &advances)
+                        loadedRun = run
+                    }
                     for g in 0..<count where indices[g] >= start && indices[g] < end {
                         let lo = positions[g].x, hi = positions[g].x + advances[g].width
                         extent = extent.map { (min($0.0, lo), max($0.1, hi)) } ?? (lo, hi)
                     }
                 }
-                if let extent = extent {
+                let left: CGFloat, right: CGFloat
+                if let extent {
                     left = floor(extent.0)
                     right = ceil(extent.1)
+                } else {
+                    left = floor(secondary)
+                    _ = CTLineGetOffsetForStringIndex(line, end, &secondary)
+                    right = ceil(secondary)
                 }
-                if lineRange.location != start, rawLeft == 0 { continue }
                 guard abs(right - left) < 200 else { continue }
                 var width = floor(abs(right - left))
                 if Int(width) % 2 != 0 { width += 1 }
