@@ -353,6 +353,77 @@ final class StructuralAnimationTests: XCTestCase {
         }
     }
 
+    func testFlatRowFadesEachLeafAsOneDrawing() throws {
+        let icon = ##"<svg viewBox="0 0 24 24"><rect width="18" height="24" fill="#ff0000"/><rect x="6" width="18" height="24" fill="#1122ff"/></svg>"##
+        let doc = try LoomCompiler.compile("""
+        state alpha = 1.0
+        ScrollView {
+            List {
+                for i in [1] key i {
+                    HStack(spacing: 0) {
+                        Svg(\"\"\"\(icon)\"\"\").frame(width: 24, height: 24).opacity(alpha)
+                        Svg(\"\"\"\(icon)\"\"\").frame(width: 24, height: 24).tint(.accent).opacity(alpha)
+                        Rect().frame(width: 24, height: 24).fill(.red).border(.blue, 4).opacity(alpha)
+                        Rect().frame(width: 24, height: 24).fill(.red)
+                        Text("[MMMMM](url)").markdown().font(size: 18, weight: .bold).opacity(alpha)
+                        Spacer()
+                    }.id("row")
+                }
+            }
+        }
+        """)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 300, height: 80))
+        view.updateNow()
+        let row = try XCTUnwrap(view.element(id: "row")?.renderObject as? FlatLayer)
+        for opacity in [0.0, 0.25, 0.5, 1.0] {
+            view.runtime.set("alpha", .double(opacity))
+            view.updateNow()
+            XCTAssertTrue(view.element(id: "row")?.renderObject === row)
+            let image = try XCTUnwrap(row.contents as! CGImage?)
+            let pixels = NSBitmapImageRep(cgImage: image)
+            func alpha(_ x: Int) throws -> CGFloat {
+                try XCTUnwrap(pixels.colorAt(x: x, y: image.height / 2)).alphaComponent
+            }
+            for point: CGFloat in [3, 12, 27, 36, 50, 60] {
+                XCTAssertEqual(try alpha(Int(point * row.contentsScale)), CGFloat(opacity), accuracy: 0.01, "x=\(point)")
+            }
+            XCTAssertEqual(try alpha(Int(84 * row.contentsScale)), 1, accuracy: 0.01)
+            let ink = try (Int(97 * row.contentsScale)..<image.width).map(alpha).max()
+            XCTAssertEqual(try XCTUnwrap(ink), CGFloat(opacity), accuracy: 0.01)
+        }
+    }
+
+    func testDimmedBadgeKeepsItsLocalOriginOverALiftedAvatar() throws {
+        let images = FakeImageSource()
+        let doc = try LoomCompiler.compile("""
+        ScrollView {
+            List {
+                for i in [1] key i {
+                    HStack(spacing: 0) {
+                        Spacer().frame(width: 48)
+                        ZStack {
+                            Image("peer:1").frame(width: 36, height: 36)
+                            Rect().frame(width: 16, height: 16).fill(.red).border(.blue, 4).opacity(0.5)
+                        }
+                        Spacer()
+                    }.id("row")
+                }
+            }
+        }
+        """)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 300, height: 80), images: images)
+        view.updateNow()
+        let row = try XCTUnwrap(view.element(id: "row")?.renderObject as? FlatLayer)
+        let badge = try XCTUnwrap(row.overlays.first ?? nil)
+        XCTAssertGreaterThan(badge.frame.minX, badge.bounds.width)
+        let image = try XCTUnwrap(badge.contents as! CGImage?)
+        let pixels = NSBitmapImageRep(cgImage: image)
+        for x in [image.width / 8, image.width / 2] {
+            let color = try XCTUnwrap(pixels.colorAt(x: x, y: image.height / 2))
+            XCTAssertEqual(color.alphaComponent, 0.5, accuracy: 0.01)
+        }
+    }
+
     func testFlatRowOpacityCoversItsBitmapAvatarAndOverlayWithoutRepainting() throws {
         let images = FakeImageSource()
         let doc = try LoomCompiler.compile("""

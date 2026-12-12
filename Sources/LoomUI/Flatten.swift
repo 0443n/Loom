@@ -8,10 +8,12 @@ enum DrawOp {
     case text(CGRect, TextBox, CGColor, Insets, Align)
     case image(CGRect, CGImage, String, scale: CGFloat, opacity: CGFloat, radius: CGFloat)
     case vector(CGRect, LoomVector, VectorPrepared, CGColor, CGColor?)
+    case translucent(CGRect, CGFloat, [DrawOp])
 
     var rect: CGRect {
         switch self {
         case let .fill(r, _, _, _), let .drawnFill(r, _, _), let .stroke(r, _, _, _), let .text(r, _, _, _, _), let .image(r, _, _, _, _, _), let .vector(r, _, _, _, _): return r
+        case let .translucent(r, _, _): return r
         }
     }
 
@@ -23,6 +25,8 @@ enum DrawOp {
         case let .text(r, box, c, inset, align): return .text(r.offsetBy(dx: dx, dy: dy), box, c, inset, align)
         case let .image(r, img, mode, imgScale, alpha, radius): return .image(r.offsetBy(dx: dx, dy: dy), img, mode, scale: imgScale, opacity: alpha, radius: radius)
         case let .vector(r, v, prepared, current, tint): return .vector(r.offsetBy(dx: dx, dy: dy), v, prepared, current, tint)
+        case let .translucent(r, alpha, ops):
+            return .translucent(r.offsetBy(dx: dx, dy: dy), alpha, ops.map { $0.offsetBy(dx: dx, dy: dy) })
         }
     }
 }
@@ -226,6 +230,12 @@ enum Flattener {
         let frame = e.frame.offsetBy(dx: origin.x, dy: origin.y)
         let r = e.kind == .image ? frame.inset(by: s.padding) : frame
         let alpha = root ? 1 : s.opacity
+        if alpha < 1, e.children.isEmpty, e.kind == .svg || e.kind == .text || s.borderWidth > 0 {
+            var content = FlatPlan()
+            collect(e, origin: origin, theme: theme, scale: scale, text: text, skip: { _ in false }, root: true, into: &content)
+            if !content.ops.isEmpty { out.append(.translucent(r, alpha, content.ops)) }
+            return
+        }
         func color(_ c: CGColor) -> CGColor { alpha < 1 ? c.copy(alpha: c.alpha * alpha) ?? c : c }
         switch e.kind {
         case .circle:
@@ -272,6 +282,8 @@ enum Flattener {
             case let .fill(r, _, _, _), let .drawnFill(r, _, _), let .stroke(r, _, _, _), let .image(r, _, _, _, _, _), let .vector(r, _, _, _, _): maxX = max(maxX, r.maxX)
             case let .text(r, box, _, inset, align):
                 maxX = max(maxX, align == .start ? r.minX + inset.leading + box.size.width + 2 : r.maxX)
+            case let .translucent(_, _, content):
+                maxX = max(maxX, usedWidth(content, size: size))
             }
         }
         return min(size.width, ceil(maxX))
@@ -284,8 +296,21 @@ enum Flattener {
         ctx.scaleBy(x: scale, y: scale)
         ctx.translateBy(x: 0, y: size.height)
         ctx.scaleBy(x: 1, y: -1)
+        draw(ops, in: ctx, scale: scale)
+        return bitmap.makeImage()
+    }
+
+    private static func draw(_ ops: [DrawOp], in ctx: CGContext, scale: CGFloat) {
         for op in ops {
             switch op {
+            case let .translucent(_, alpha, content):
+                if alpha <= 0 { continue }
+                ctx.saveGState()
+                ctx.setAlpha(alpha)
+                ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+                draw(content, in: ctx, scale: scale)
+                ctx.endTransparencyLayer()
+                ctx.restoreGState()
             case let .fill(r, c, radius, ellipse):
                 ctx.setFillColor(c)
                 if ellipse { ctx.fillEllipse(in: r) } else if radius > 0 {
@@ -329,7 +354,6 @@ enum Flattener {
                 ctx.restoreGState()
             }
         }
-        return bitmap.makeImage()
     }
 }
 
