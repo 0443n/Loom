@@ -34,8 +34,35 @@ struct Lexer {
         let tokenIndex: Int
     }
 
-    private static let asciiCharacters = (UInt8(0)...127).map { Character(Unicode.Scalar($0)) }
-    let chars: [Character]
+    private struct Characters: RandomAccessCollection {
+        private static let table = (UInt8(0)...127).map { Character(Unicode.Scalar($0)) }
+        let ascii: [UInt8]
+        private let unicode: [Character]
+        let startIndex = 0
+        let endIndex: Int
+
+        init(_ source: some StringProtocol) {
+            if source.utf8.allSatisfy({ $0 < 128 && $0 != UInt8(ascii: "\r") }) {
+                ascii = Array(source.utf8)
+                unicode = []
+                endIndex = ascii.count
+            } else {
+                ascii = []
+                unicode = Array(source)
+                endIndex = unicode.count
+            }
+        }
+
+        func byte(at index: Int) -> UInt8? {
+            ascii.isEmpty ? unicode[index].asciiValue : ascii[index]
+        }
+
+        subscript(index: Int) -> Character {
+            ascii.isEmpty ? unicode[index] : Self.table[Int(ascii[index])]
+        }
+    }
+
+    private let chars: Characters
     var i = 0
     var line = 1
     var col = 1
@@ -46,11 +73,7 @@ struct Lexer {
     private var lastRestartOffset: Int?
 
     init(_ source: some StringProtocol, offsetBase: Int = 0, line: Int = 1, recordRestartPoints: Bool = false) {
-        if source.utf8.allSatisfy({ $0 < 128 && $0 != UInt8(ascii: "\r") }) {
-            chars = source.utf8.map { Self.asciiCharacters[Int($0)] }
-        } else {
-            chars = Array(source)
-        }
+        chars = Characters(source)
         u16 = offsetBase
         self.line = line
         restartPoints = recordRestartPoints ? [] : nil
@@ -89,8 +112,16 @@ struct Lexer {
     }
 
     mutating func advance(allowRestart: Bool = false) {
-        u16 += chars[i].utf16.count
-        if chars[i] == "\n" || chars[i] == "\r\n" {
+        let newline: Bool
+        if chars.ascii.isEmpty {
+            let c = chars[i]
+            u16 += c.utf16.count
+            newline = c == "\n" || c == "\r\n"
+        } else {
+            u16 += 1
+            newline = chars.ascii[i] == UInt8(ascii: "\n")
+        }
+        if newline {
             line += 1
             col = 1
             if allowRestart, restartPoints != nil, lastRestartOffset.map({ u16 - $0 >= 256 }) != false {
@@ -103,13 +134,15 @@ struct Lexer {
         i += 1
     }
 
-    private static func isNumber(_ character: Character) -> Bool {
-        guard let byte = character.asciiValue else { return character.isNumber }
-        return (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte)
+    private static func isDigit(_ byte: UInt8) -> Bool {
+        (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte)
     }
 
-    private static func isIdentifierStart(_ character: Character) -> Bool {
-        guard let byte = character.asciiValue else { return character.isLetter }
+    private func isNumber(at index: Int) -> Bool {
+        chars.byte(at: index).map(Lexer.isDigit) ?? chars[index].isNumber
+    }
+
+    private static func isIdentifierStart(_ byte: UInt8) -> Bool {
         switch byte {
         case UInt8(ascii: "@")...UInt8(ascii: "Z"), UInt8(ascii: "_"), UInt8(ascii: "a")...UInt8(ascii: "z"): return true
         default: return false
@@ -118,6 +151,10 @@ struct Lexer {
 
     static func isIdentifierPart(_ character: Character) -> Bool {
         guard let byte = character.asciiValue else { return character.isLetter || character.isNumber }
+        return isIdentifierPart(byte)
+    }
+
+    private static func isIdentifierPart(_ byte: UInt8) -> Bool {
         switch byte {
         case UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "@")...UInt8(ascii: "Z"), UInt8(ascii: "_"), UInt8(ascii: "a")...UInt8(ascii: "z"): return true
         default: return false
@@ -186,6 +223,38 @@ struct Lexer {
         return false
     }
 
+    private mutating func identifier() -> String {
+        let start = i
+        var s = ""
+        if chars.ascii.isEmpty {
+            repeat {
+                s.append(chars[i])
+                i += 1
+            } while i < chars.count && Lexer.isIdentifierPart(chars[i])
+            u16 += s.utf16.count
+        } else {
+            repeat { i += 1 } while i < chars.ascii.count && Lexer.isIdentifierPart(chars.ascii[i])
+            s = String(decoding: chars.ascii[start..<i], as: UTF8.self)
+            u16 += i - start
+        }
+        col += i - start
+        return s
+    }
+
+    private mutating func appendPlainText(to text: inout String) {
+        let start = i
+        while i < chars.ascii.count {
+            let byte = chars.ascii[i]
+            if byte == UInt8(ascii: "\"") || byte == UInt8(ascii: "\\") || byte == UInt8(ascii: "\n") { break }
+            i += 1
+        }
+        if i > start {
+            text.append(String(decoding: chars.ascii[start..<i], as: UTF8.self))
+            u16 += i - start
+            col += i - start
+        }
+    }
+
     mutating func tokens() throws -> [Token] {
         produced = []
         produced.reserveCapacity(chars.count / 3 + 1)
@@ -196,21 +265,14 @@ struct Lexer {
                 produced.append(Token(kind: .eof, loc: loc, end: u16))
                 return produced
             }
-            let c = chars[i]
-            if Lexer.isIdentifierStart(c) {
-                let start = i
-                var s = ""
-                repeat {
-                    s.append(chars[i])
-                    i += 1
-                } while i < chars.count && Lexer.isIdentifierPart(chars[i])
-                col += i - start
-                u16 += s.utf16.count
+            let byte = chars.byte(at: i)
+            if byte.map(Lexer.isIdentifierStart) ?? chars[i].isLetter {
+                let s = identifier()
                 produced.append(Token(kind: .ident(s), loc: loc, end: u16))
-            } else if Lexer.isNumber(c) {
+            } else if byte.map(Lexer.isDigit) ?? chars[i].isNumber {
                 var s = ""
                 var isInt = true
-                while i < chars.count, Lexer.isNumber(chars[i]) || chars[i] == "_" || (chars[i] == "." && isInt && i + 1 < chars.count && Lexer.isNumber(chars[i + 1])) {
+                while i < chars.count, isNumber(at: i) || chars[i] == "_" || (chars[i] == "." && isInt && i + 1 < chars.count && isNumber(at: i + 1)) {
                     if chars[i] == "." { isInt = false }
                     if chars[i] != "_" { s.append(chars[i]) }
                     advance()
@@ -237,11 +299,12 @@ struct Lexer {
                     advance()
                 }
                 produced.append(Token(kind: .string(s), loc: loc, end: u16, contentLine: contentLine))
-            } else if c == "\"" {
+            } else if chars[i] == "\"" {
                 advance()
                 var s = ""
                 var interpolations: [Location] = []
                 while true {
+                    appendPlainText(to: &s)
                     guard i < chars.count else { throw CompileError(message: "unterminated string", line: loc.line, column: loc.column) }
                     let ch = chars[i]
                     if ch == "\"" { advance(); break }
@@ -268,10 +331,10 @@ struct Lexer {
                 }
                 produced.append(Token(kind: .string(s), loc: loc, end: u16, interpolations: interpolations))
             } else {
-                guard let byte = c.asciiValue, let match = Lexer.symbolsByFirstCharacter[Int(byte)].first(where: { symbol in
+                guard let byte, let match = Lexer.symbolsByFirstCharacter[Int(byte)].first(where: { symbol in
                     let length = symbol.characters.count
                     return length == 1 || (i + length <= chars.count && chars[i..<(i + length)].elementsEqual(symbol.characters))
-                }) else { throw CompileError(message: "unexpected character '\(c)'", line: loc.line, column: loc.column) }
+                }) else { throw CompileError(message: "unexpected character '\(chars[i])'", line: loc.line, column: loc.column) }
                 i += match.characters.count
                 col += match.characters.count
                 u16 += match.characters.count
@@ -282,8 +345,7 @@ struct Lexer {
 
     mutating func skipTrivia() {
         while i < chars.count {
-            let character = chars[i]
-            if let byte = character.asciiValue {
+            if let byte = chars.byte(at: i) {
                 switch byte {
                 case UInt8(ascii: " "):
                     let start = i
@@ -298,6 +360,7 @@ struct Lexer {
                 default: return
                 }
             } else {
+                let character = chars[i]
                 guard character.isWhitespace || character == ";" else { return }
                 advance(allowRestart: true)
                 continue

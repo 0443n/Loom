@@ -2,6 +2,32 @@ import XCTest
 @testable import LoomCompiler
 
 final class SyntaxAPITests: XCTestCase {
+    func testASCIISlicesMatchGraphemeScanningForStringsAndInterpolations() throws {
+        let source = #"""
+        @item_0?.name ?? "a long plain string with an escaped \"quote\" and \\"
+        Text("before \(item.title + "suffix") middle\tpart \(item.count) after")
+        Text("line one
+        line two") 1_024.50
+        """#
+        let prefix = String(repeating: " ", count: 260)
+        var ascii = Lexer(("skip" + prefix + source).dropFirst(4), offsetBase: 17, line: 3, recordRestartPoints: true)
+        var unicode = Lexer(prefix + source + "/*🌙*/", offsetBase: 17, line: 3, recordRestartPoints: true)
+        let tokens = try ascii.tokens()
+        let reference = try unicode.tokens()
+        XCTAssertEqual(tokens.map(\.kind), reference.map(\.kind))
+        XCTAssertEqual(tokens.last?.end, 17 + prefix.utf16.count + source.utf16.count)
+        XCTAssertEqual(ascii.restartPoints?.map(\.offset), unicode.restartPoints?.map(\.offset))
+        XCTAssertEqual(ascii.restartPoints?.map(\.tokenIndex), unicode.restartPoints?.map(\.tokenIndex))
+        for (token, expected) in zip(tokens.dropLast(), reference) {
+            XCTAssertEqual(token.loc.line, expected.loc.line)
+            XCTAssertEqual(token.loc.column, expected.loc.column)
+            XCTAssertEqual(token.loc.offset, expected.loc.offset)
+            XCTAssertEqual(token.end, expected.end)
+            XCTAssertEqual(token.interpolations.map(\.offset), expected.interpolations.map(\.offset))
+            XCTAssertEqual(token.interpolations.map(\.column), expected.interpolations.map(\.column))
+        }
+    }
+
     func testSpaceRunsPreserveColumnsOffsetsCommentsAndRestartPoints() throws {
         let spaces = String(repeating: " ", count: 300)
         for newline in ["\n", "\r\n"] {
