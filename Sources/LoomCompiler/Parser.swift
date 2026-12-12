@@ -1007,7 +1007,7 @@ struct Parser {
     }
 
     func interpolate(_ s: String, _ l: Location, starts: [Location] = []) throws -> ExprAST {
-        guard s.contains("\u{1}") else { return .literal(.string(s)) }
+        guard !starts.isEmpty || s.utf8.contains(UInt8(ascii: "\u{1}")) else { return .literal(.string(s)) }
         var parts: [ExprAST] = []
         var literal = ""
         var code = ""

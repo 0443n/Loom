@@ -360,6 +360,24 @@ final class CompilerDiagnosticsTests: XCTestCase {
         XCTAssertFalse(found.contains(where: \.strict))
     }
 
+    func testInterpolationMarkersPreserveLiteralAndDynamicText() throws {
+        let cases = [
+            (#"Text("🌙 é \\(name)")"#, "🌙 é \\(name)", "🌙 é \\(name)"),
+            (#"Text("🌙 \(name)·\(name)")"#, "🌙 A·A", "🌙 B·B"),
+            ("Text(\"x\u{2}y\")", "x\u{2}y", "x\u{2}y"),
+            ("Text(\"x\u{1}name\u{2}y\")", "xAy", "xBy"),
+            ("Text(\"\"\"x\u{1}name\u{2}y\"\"\")", "x name y", "x name y")
+        ]
+        for (view, initial, updated) in cases {
+            let document = try LoomCompiler.compile("state name = \"A\"\n" + view)
+            let runtime = LoomRuntime(document: try Document(data: document.encoded()))
+            XCTAssertEqual(runtime.root.style.text, initial, view)
+            runtime.set("name", "B")
+            runtime.flush()
+            XCTAssertEqual(runtime.root.style.text, updated, view)
+        }
+    }
+
     func testInterpolationParsesParenthesesInStringsAndComments() throws {
         let control = #"Text("Control \(1 + (2 * 3))")"#
         XCTAssertEqual(LoomRuntime(document: try LoomCompiler.compile(control)).root.style.text, "Control 7")
