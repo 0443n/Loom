@@ -4004,7 +4004,7 @@ public final class LoomRuntime {
 
     @inline(__always)
     static func mayBeLayoutBoundary(_ x: Element) -> Bool {
-        !x.needsLayout && !x.kind.isTransparent && !x.storedStyle.hidden && x.storedStyle.layoutBox == nil && x.layoutParentKind == .vstack
+        !x.needsLayout && !x.kind.isTransparent && !x.storedStyle.hidden && x.storedStyle.layoutBox == nil && x.layoutParentKind == .vstack && x.kind != .fits
     }
 
     private func acceptBoundary(_ c: Element, above: Element, full: UInt32) -> Bool {

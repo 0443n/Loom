@@ -383,6 +383,46 @@ final class LayoutOptimizationTests: XCTestCase {
         XCTAssertEqual(label.frame.width, 72.5)
     }
 
+    func testViewThatFitsRedistributesHeightWhenAnyAlternativeBecomesFlexible() throws {
+        let fixed = "Rect().frame(width: 30, height: 10)"
+        let variants = [
+            ("\(fixed).grow(flexible ? 1 : 0)", true),
+            ("\(fixed).frame(maxHeight: flexible ? .infinity : nil)", true),
+            ("\(fixed)\nRect().grow(1).hidden(!flexible)", false),
+            ("\(fixed)\nif flexible { Rect().grow(1) }", false),
+            ("\(fixed)\nSpacer().frame(height: flexible ? nil : 5)", false),
+            ("\(fixed)\nViewThatFits { Rect().grow(flexible ? 1 : 0) }", false)
+        ]
+        let size = CGSize(width: 200, height: 100)
+        for (alternatives, selectedGrows) in variants {
+            let document = try LoomCompiler.compile("""
+            state flexible = false
+            VStack(spacing: 0) {
+                ViewThatFits {
+                    \(alternatives)
+                }
+                Spacer()
+            }
+            """)
+            let runtime = LoomRuntime(document: document)
+            let engine = LayoutEngine(measurer: Measurer())
+            engine.layout(runtime.root, in: size)
+            let fits = runtime.root.layoutChildren[0]
+            let spacer = runtime.root.layoutChildren[1]
+            for flexible in [true, false, true] {
+                clearDirty(runtime.root)
+                runtime.set("flexible", .bool(flexible))
+                XCTAssertTrue(runtime.flush().needsLayout, alternatives)
+                engine.layout(runtime.root, in: size)
+                let height: CGFloat = flexible ? 50 : 10
+                XCTAssertEqual(fits.frame.height, height, alternatives)
+                XCTAssertEqual(fits.layoutChildren[0].frame.height, selectedGrows ? height : 10, alternatives)
+                XCTAssertEqual(spacer.frame.minY, height, alternatives)
+                XCTAssertEqual(spacer.frame.maxY, size.height, alternatives)
+            }
+        }
+    }
+
     func testFitAlternativesKeepTheirFramesWhenHidden() throws {
         let document = try LoomCompiler.compile("""
         state wide = false
