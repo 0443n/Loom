@@ -115,6 +115,52 @@ final class InlineEmojiTests: XCTestCase {
         XCTAssertEqual(batch[4], expected[9])
     }
 
+    func testOnlyVisibleRevealedEmojiPlay() throws {
+        let source = MediaSource()
+        let doc = try LoomCompiler.compile("""
+        state label = []
+        VStack { Text(spans: label).id("line").frame(width: 240, height: 32) }
+        """)
+        func spans(_ covered: Bool) -> Value {
+            .list([
+                .record(["text": .string("X"), "emoji": .string("lottie:1"), "spoiler": .bool(covered)]),
+                .record(["text": .string("Y"), "emoji": .string("lottie:2")])
+            ])
+        }
+        let view = LoomView(document: doc, initialState: ["label": spans(true)], frame: NSRect(x: 0, y: 0, width: 260, height: 44), images: source)
+        view.updateNow()
+        let layer = try XCTUnwrap(view.element(id: "line")?.renderObject as? TextLayer)
+        XCTAssertEqual(source.made.count, 2)
+        let covered = try XCTUnwrap(source.made.first)
+        let visible = try XCTUnwrap(source.made.last)
+        view.renderer.updateInlinePlayback(visible: view.bounds)
+        XCTAssertEqual(covered.playable, [])
+        XCTAssertEqual(visible.playable, [true])
+        var checks = 0
+        view.renderer.onInlineMedia = { checks += 1 }
+        layer.reveal()
+        XCTAssertEqual(checks, 1)
+        XCTAssertEqual(covered.playable, [])
+        view.renderer.updateInlinePlayback(visible: view.bounds.offsetBy(dx: 0, dy: 200))
+        XCTAssertEqual(covered.playable, [])
+        view.renderer.updateInlinePlayback(visible: view.bounds)
+        XCTAssertEqual(covered.playable, [true])
+        view.runtime.set("label", spans(false))
+        view.updateNow()
+        view.runtime.set("label", spans(true))
+        view.updateNow()
+        XCTAssertEqual(covered.playable, [true, false])
+        view.renderer.updateInlinePlayback(visible: view.bounds)
+        XCTAssertEqual(covered.playable, [true, false])
+        checks = 0
+        layer.revealForTextProjection()
+        XCTAssertEqual(checks, 1)
+        view.renderer.updateInlinePlayback(visible: view.bounds)
+        XCTAssertEqual(covered.playable, [true, false, true])
+        XCTAssertEqual(visible.playable, [true, false, true])
+        XCTAssertEqual(source.made.count, 2)
+    }
+
     func testCoveredEmojiFadeWithTheTextAndStopWhenReplaced() throws {
         let source = MediaSource()
         let doc = try LoomCompiler.compile("""

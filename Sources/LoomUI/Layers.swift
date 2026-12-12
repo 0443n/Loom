@@ -1315,7 +1315,7 @@ final class TextLayer: LoomLayer {
         CATransaction.setDisableActions(true)
         if emoji.isEmpty { renderer?.emojiLayers.add(self) }
         while emoji.count > items.count { removeSlot(emoji.removeLast()) }
-        var addedMedia = false
+        var needsPlaybackCheck = false
         for (i, item) in items.enumerated() {
             let frame = item.rect.offsetBy(dx: o.x, dy: o.y)
             if i == emoji.count {
@@ -1329,6 +1329,12 @@ final class TextLayer: LoomLayer {
                 if emoji[i].concealed != concealed {
                     emoji[i].concealed = concealed
                     emoji[i].layer.opacity = concealed ? 0 : 1
+                    if concealed, emoji[i].playable {
+                        emoji[i].playable = false
+                        emoji[i].media?.setPlayable(false)
+                    } else if !concealed, emoji[i].media != nil {
+                        needsPlaybackCheck = true
+                    }
                 }
             }
             let l = emoji[i].layer
@@ -1351,7 +1357,7 @@ final class TextLayer: LoomLayer {
                 media.hosted(in: renderer?.hostView)
                 key.tint = tint
                 emoji[i] = EmojiSlot(layer: m, key: key, media: media)
-                addedMedia = true
+                needsPlaybackCheck = true
                 continue
             }
             var target = l
@@ -1389,7 +1395,7 @@ final class TextLayer: LoomLayer {
             emoji[i].request = request
         }
         CATransaction.commit()
-        if addedMedia {
+        if needsPlaybackCheck {
             renderer?.inlineMediaLayers.add(self)
             renderer?.inlineMediaAdded()
         }
@@ -1407,7 +1413,7 @@ final class TextLayer: LoomLayer {
 
     func updateInlinePlayback(visible: CGRect?, in root: CALayer) {
         for i in emoji.indices {
-            guard let media = emoji[i].media else { continue }
+            guard let media = emoji[i].media, !emoji[i].concealed else { continue }
             var playable = false
             if let visible {
                 let rect = convert(emoji[i].layer.frame, to: root)
@@ -1486,11 +1492,14 @@ final class TextLayer: LoomLayer {
             fade.toValue = Float(1)
             fade.duration = SpoilerDust.revealDuration
             fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            var needsPlaybackCheck = false
             for i in emoji.indices where emoji[i].concealed {
                 emoji[i].concealed = false
                 emoji[i].layer.opacity = 1
                 emoji[i].layer.add(fade, forKey: TextLayer.emojiRevealKey)
+                if emoji[i].media != nil { needsPlaybackCheck = true }
             }
+            if needsPlaybackCheck { renderer?.inlineMediaAdded() }
         }
         addSublayer(overlay)
         revealing = overlay
