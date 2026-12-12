@@ -847,7 +847,7 @@ public final class LayoutEngine {
                 let s = size(children[i], proposal(main: share))
                 let m = children[i].kind == .spacer ? share : max(main(s), share)
                 sizes[i] = vertical ? CGSize(width: s.width, height: m) : CGSize(width: m, height: s.height)
-                free -= m
+                free = max(0, free - m)
                 total -= w
             }
             var sum: CGFloat = 0

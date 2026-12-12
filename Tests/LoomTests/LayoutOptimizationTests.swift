@@ -168,6 +168,31 @@ final class LayoutOptimizationTests: XCTestCase {
         XCTAssertGreaterThan(layouts, 100)
     }
 
+    func testSpacerStaysEmptyWhenAGrowingChildExhaustsTheStack() throws {
+        for vertical in [false, true] {
+            let axis = vertical ? "Height" : "Width"
+            let stack = vertical ? "VStack" : "HStack"
+            let document = try LoomCompiler.compile("""
+            \(stack)(spacing: 2) {
+                Rect().frame(min\(axis): 70).grow()
+                Spacer()
+                Rect().frame(\(axis.lowercased()): 12)
+            }
+            """)
+            let runtime = LoomRuntime(document: try Document(data: document.encoded()))
+            let engine = LayoutEngine(measurer: Measurer())
+            for (extent, space) in [(180, 82), (90, 4), (86, 0), (85, 0), (60, 0), (40, 0), (90, 4), (180, 82)] {
+                engine.layout(runtime.root, in: CGSize(width: extent, height: extent))
+                let children = runtime.root.children
+                let edge = vertical ? children[0].frame.maxY : children[0].frame.maxX
+                let gap = children[1].frame.size
+                let next = vertical ? children[2].frame.minY : children[2].frame.minX
+                XCTAssertEqual(vertical ? gap.height : gap.width, CGFloat(space), "\(stack) \(extent)")
+                XCTAssertEqual(next, edge + 4 + CGFloat(space), "\(stack) \(extent)")
+            }
+        }
+    }
+
     func testSingleShrinkableChildUsesTheRoundedAvailableWidth() throws {
         let document = try LoomCompiler.compile("""
         HStack(spacing: 2.5) {
