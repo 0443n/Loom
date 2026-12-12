@@ -76,6 +76,54 @@ final class LazyGridLayoutTests: XCTestCase {
         }
     }
 
+    func testStickyRowsAndHeightHintsTrackSeparatedSnapshotEdits() throws {
+        let document = try LoomCompiler.compile("""
+        state items = []
+        ScrollView {
+            List(spacing: 0) {
+                for item in items key item.id {
+                    Rect().frame(height: item.h).sticky(item.head).section(item.id == 42)
+                }
+            }
+        }
+        """)
+        for hints in [false, true] {
+            let rt = LoomRuntime(document: document, trust: .app)
+            if hints {
+                rt.rowHeightHint = { _, value in
+                    guard case let .record(record) = value, let h = record["h"]?.asDouble else { return nil }
+                    return CGFloat(h)
+                }
+            }
+            let engine = LayoutEngine(measurer: FixedMeasurer())
+            var items = (0..<100).map { cell($0) }
+            func update(_ headers: [Int], section: Int) throws {
+                rt.set("items", .list(items))
+                _ = rt.flush()
+                engine.layout(rt.root, in: CGSize(width: 320, height: 480))
+                let rows = try forEach(rt)
+                XCTAssertEqual(rows.stickyRows, headers.isEmpty ? nil : headers)
+                XCTAssertEqual(rows.sectionRows, (headers + [section]).sorted())
+                if hints {
+                    XCTAssertEqual(rows.rowHeightList, items.indices.map { headers.contains($0) ? 24 : 50 })
+                }
+            }
+            try update([], section: 42)
+            items[0] = cell(0, h: 24, head: true)
+            items[5] = cell(5, h: 24, head: true)
+            try update([0, 5], section: 42)
+            items[5] = cell(5)
+            items.insert(cell(100, h: 24, head: true), at: 1)
+            try update([0, 1], section: 43)
+            items[81] = cell(80, h: 24, head: true)
+            items.remove(at: 99)
+            try update([0, 1, 81], section: 43)
+            items[48] = cell(47, h: 24, head: true)
+            items[51] = cell(50, h: 24, head: true)
+            try update([0, 1, 48, 51, 81], section: 43)
+        }
+    }
+
     func testMixedSectionAndStickyRowsKeepBothHeaderKinds() throws {
         let (rt, engine) = try runtime("""
         state items = []

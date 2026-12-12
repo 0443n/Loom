@@ -6474,23 +6474,22 @@ public final class LoomRuntime {
         return out
     }
 
-    private func patchSticky(_ e: Element, node: Node, items: [Value], previous: [Value], start p: Int, oldEnd: Int, newEnd: Int, aligned: (Value, Value) -> Bool) {
+    private func patchSticky(_ e: Element, node: Node, items: [Value], previous: [Value], edit: LazyEdit, updateHeight: (Int) -> Void) {
         guard let sections = e.sectionRows else { return }
         let template = stickyTemplate(e.node, node)
+        let p = edit.start, oldEnd = edit.oldEnd, newEnd = edit.newEnd
         var rows = StickyRows(sticky: e.stickyRows ?? [], sections: sections, fixed: e.fixedStickyRows)
         rows.replace(p..<oldEnd, with: stickyRows(e, node: node, items: items, range: p..<newEnd), newEnd: newEnd)
-        let delta = newEnd - oldEnd
         var locals = rowLocals(e, node: node, item: .null, index: 0)
         let itemSlot = locals.count - 2
-        func repatch(_ j: Int) {
+        edit.forEachAlignedChange(previous, items) { j in
             locals[itemSlot] = items[j]
             locals[itemSlot + 1] = .int(j)
             var header = StickyRows()
             noteStickyRow(node, template: template, index: j, locals: locals, rows: &header)
             rows.replace(j..<(j + 1), with: header, newEnd: j + 1)
+            updateHeight(j)
         }
-        for i in 0..<p where !aligned(previous[i], items[i]) { repatch(i) }
-        for i in oldEnd..<previous.count where !aligned(previous[i], items[i + delta]) { repatch(i + delta) }
         setStickyRows(rows, on: e)
     }
 
@@ -6581,15 +6580,6 @@ public final class LoomRuntime {
             }
             recomputeSubtree(row)
         }
-        if e.stickyRows != nil || e.sectionRows != nil {
-            let aligned: (Value, Value) -> Bool = { LazyEdit.same($0, $1) || $0 == $1 }
-            if !refreshing && !localsChanged && !stickyInputsChanged(e, node: node, changed: changed)
-                && (delta == 0 || !stickyTemplate(e.node, node).readsIndex) {
-                patchSticky(e, node: node, items: items, previous: previous, start: p, oldEnd: oldEnd, newEnd: newEnd, aligned: aligned)
-            } else {
-                refreshSticky(e, node: node, items: items)
-            }
-        }
         let placed = e.lazyState.rowsPlaced
         var replacedLo = Int.max, replacedHi = -1
         if delta == 0, let current = e.lazyRows {
@@ -6609,15 +6599,23 @@ public final class LoomRuntime {
             e.reflowFrom = min(e.reflowFrom, p)
             e.reflowThrough = max(e.reflowThrough, newEnd - 1)
         }
-        if rowHeightHint != nil {
+        let hasHeaders = e.sectionRows != nil || e.stickyRows != nil
+        if hasHeaders || rowHeightHint != nil {
             let state = e.lazyState
-            edit.forEachAlignedChange(previous, items) { j in
-                guard state.lazyRows?[j] == nil else { return }
+            func updateHeight(_ j: Int) {
+                guard rowHeightHint != nil, state.lazyRows?[j] == nil else { return }
                 let height = hintedHeight(e, items[j])
                 guard height.bitPattern != state.rowHeights[j].bitPattern else { return }
                 state.setRowHeight(j, height)
                 state.reflowFrom = min(state.reflowFrom, j)
                 state.reflowThrough = max(state.reflowThrough, j)
+            }
+            if e.sectionRows != nil && !refreshing && !localsChanged && !stickyInputsChanged(e, node: node, changed: changed)
+                && (delta == 0 || !stickyTemplate(e.node, node).readsIndex) {
+                patchSticky(e, node: node, items: items, previous: previous, edit: edit, updateHeight: updateHeight)
+            } else {
+                if hasHeaders { refreshSticky(e, node: node, items: items) }
+                if rowHeightHint != nil { edit.forEachAlignedChange(previous, items, updateHeight) }
             }
         }
         e.children = children
