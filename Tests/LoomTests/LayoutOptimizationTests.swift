@@ -135,6 +135,42 @@ final class LayoutOptimizationTests: XCTestCase {
         for child in element.children { clearDirty(child) }
     }
 
+    func testLazyListSpacingReflowsUnrealizedRowsAndPlacesExistingChildren() throws {
+        for horizontal in [false, true] {
+            for section in [false, true] {
+                let source = """
+                state gap = 0
+                state rows = range(100)
+                ScrollView(\(horizontal ? ".horizontal" : "")) {
+                    List(\(horizontal ? ".horizontal, " : "")spacing: gap) {
+                        \(section ? "Rect().frame(width: 15, height: 15)" : "")
+                        for row in rows key row {
+                            Rect().frame(width: 24, height: 24)
+                        }
+                    }
+                }
+                """
+                let runtime = LoomRuntime(document: try Document(data: LoomCompiler.compile(source).encoded()), trust: .app)
+                let list = try XCTUnwrap(runtime.lazyForEaches.first)
+                let layout = LayoutEngine(measurer: Measurer())
+                _ = try XCTUnwrap(runtime.realize(list, row: 0))
+                let last = try XCTUnwrap(runtime.realize(list, row: 99))
+                let child = try XCTUnwrap(last.children.first)
+                for gap in [0, 6, 2, 0] {
+                    runtime.set("gap", .int(gap))
+                    _ = runtime.flush()
+                    layout.layout(runtime.root, in: CGSize(width: 320, height: 480))
+                    let start = section ? 15 + gap : 0
+                    let end = CGFloat(start + 99 * (24 + gap))
+                    XCTAssertEqual(list.rowOffsets[55], CGFloat(start + 55 * (24 + gap)))
+                    XCTAssertEqual(list.totalHeight, end + 24)
+                    XCTAssertEqual(horizontal ? child.frame.minX : child.frame.minY, end)
+                    XCTAssertEqual(list.children.count, 2)
+                }
+            }
+        }
+    }
+
     func testSeededMixedFramesMatchFreshLayout() throws {
         let document = try Document(data: LoomCompiler.compile(Self.source).encoded())
         var generator = Generator()

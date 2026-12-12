@@ -4447,6 +4447,13 @@ public final class LoomRuntime {
             case .opacity:
                 e.updateStyle { $0.apply(key, v) }
                 if !initial { dirty.formUnion(.opacity) }
+            case .spacing where e.kind == .hlist || (e.kind == .list && !e.storedStyle.gridMode):
+                e.updateStyle { $0.apply(key, v) }
+                for rows in lazyLists where rows.layoutParent === e {
+                    rows.reflowFrom = 0
+                    rows.reflowThrough = Int.max
+                }
+                dirty.formUnion(.paintLayout)
             case .hidden:
                 e.updateStyle { $0.apply(key, v) }
                 if !initial {
