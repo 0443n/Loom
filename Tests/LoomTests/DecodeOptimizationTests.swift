@@ -29,6 +29,27 @@ final class DecodeOptimizationTests: XCTestCase {
         }
     }
 
+    func testPropertySharingAcrossEmptyNodesAndGrowingTables() throws {
+        for count in [32, 64, 65, 320] {
+            var nodes: [Node] = []
+            for i in 0..<count {
+                let props = [Prop(.width, .constant(.int(i))), Prop(.text, .constant(.string("row \(i)")))]
+                nodes.append(Node(kind: .spacer))
+                nodes.append(Node(kind: .text, props: props))
+                nodes.append(Node(kind: .text, props: props))
+            }
+            let root = Int32(nodes.count)
+            nodes.append(Node(kind: .vstack, children: nodes.indices.map(Int32.init)))
+            let doc = Document(nodes: nodes, root: root)
+            let data = doc.encoded()
+            var decoded = try Document(data: data)
+            XCTAssertEqual(decoded, doc)
+            XCTAssertEqual(decoded.encoded(), data)
+            decoded.nodes[1].props.removeLast()
+            XCTAssertEqual(decoded.nodes[2].props, nodes[2].props)
+        }
+    }
+
     func testLargeDocumentPreservesRepeatedAndEmptyPropertyLists() throws {
         let properties: [[Prop]] = [
             [Prop(.width, .constant(.int(32)))],

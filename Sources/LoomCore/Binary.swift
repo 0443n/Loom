@@ -362,6 +362,7 @@ struct PropListPool {
         while size < nodes * 2 { size <<= 1 }
         table = [Int32](repeating: 0, count: size)
         mask = size - 1
+        entries.reserveCapacity(min(nodes, 64))
     }
 
     mutating func share(_ bytes: [UInt8], from start: Int, to end: Int, _ props: inout [Prop]) -> Bool {
