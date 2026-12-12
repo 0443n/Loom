@@ -641,6 +641,7 @@ struct Codegen {
         var i = 0
         while i < list.count {
             guard case .local = list[i] else {
+                if list.count == 1 { return try view(list[i], scope) }
                 out += try view(list[i], scope)
                 i += 1
                 continue
@@ -997,6 +998,7 @@ struct Codegen {
                 buttonExclusive = b
                 plain.remove(at: idx)
             }
+            props.reserveCapacity(props.count + plain.count + modifiers.count)
             for (i, a) in plain.enumerated() {
                 try positional(kind: kind, index: i, arg: a, props: &props, children: &childIdx, scope: scope, loc: loc, exclusive: buttonExclusive)
             }
@@ -1008,7 +1010,12 @@ struct Codegen {
                 in3D = metal3D
                 panel3D = false
                 defer { in3D = was; panel3D = hadPanels || panel3D }
-                childIdx += try views(c, scope)
+                let children = try views(c, scope)
+                if childIdx.isEmpty {
+                    childIdx = children
+                } else {
+                    childIdx += children
+                }
                 if metal3D && panel3D { props.append(Prop(.panel3d, .constant(.bool(true)))) }
             }
             let split = modifiers.firstIndex { $0.views != nil } ?? modifiers.count

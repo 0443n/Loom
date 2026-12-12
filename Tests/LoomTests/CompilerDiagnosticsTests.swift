@@ -292,6 +292,31 @@ final class CompilerDiagnosticsTests: XCTestCase {
         }
     }
 
+    func testSingleViewCanExpandToSeveralChildrenOrNone() throws {
+        let doc = try LoomCompiler.compile("""
+        component Pair(label) {
+            Text(label).frame(width: 22, height: 16).padding(h: 2, v: 3)
+            Text("suffix")
+        }
+        VStack {
+            HStack { Pair("first") }
+            HStack {
+                Text("before")
+                Pair("middle")
+                Text("after")
+            }
+            HStack { if false { Pair("unused") } }
+            Button("tap") {}
+        }
+        """)
+        let root = try XCTUnwrap(LoomRuntime(document: doc).root)
+        XCTAssertEqual(root.children.map { $0.children.map(\.style.text) }, [
+            ["first", "suffix"], ["before", "middle", "suffix", "after"], [], ["tap"]
+        ])
+        XCTAssertEqual(root.children.first?.children.first?.style.width, 22)
+        XCTAssertNotNil(compileError("VStack { let unused = undeclared }"))
+    }
+
     func testKnownTokensShadesHexAndOpacityPass() throws {
         let found = try warnings("""
         VStack {
