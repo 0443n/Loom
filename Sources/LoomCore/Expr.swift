@@ -347,58 +347,83 @@ public struct Expr: Hashable {
         return out
     }
 
-    func callees() -> [(index: Int, base: Int?)] {
-        var out: [(Int, Int?)] = []
-        for i in code {
-            switch i {
-            case let .apply(f, _): out.append((Int(f), nil))
-            case let .each(_, f, base): out.append((Int(f), Int(base)))
+    @inline(__always)
+    private static func scanCalls(_ code: [Instr], _ visit: (Int32, UInt8?) -> Void) -> Int {
+        var lowest = Int.max
+        for instruction in code {
+            switch instruction {
+            case let .local(local): lowest = Swift.min(lowest, Int(local))
+            case let .apply(f, _): visit(f, nil)
+            case let .each(_, f, base): visit(f, base)
             default: break
             }
         }
+        return lowest
+    }
+
+    func callees() -> [(index: Int, base: Int?)] {
+        var out: [(Int, Int?)] = []
+        _ = Expr.scanCalls(code) { index, base in out.append((Int(index), base.map(Int.init))) }
         return out
     }
 
-    public var lowestLocal: Int {
-        var low = Int.max
-        for i in code { if case let .local(l) = i { low = Swift.min(low, Int(l)) } }
-        return low
-    }
+    public var lowestLocal: Int { Expr.scanCalls(code) { _, _ in } }
 
     public static func link(_ exprs: inout [Expr]) {
-        let callers = exprs.indices.filter { exprs[$0].calls }
-        guard !callers.isEmpty else { return }
-        let edges = callers.map { exprs[$0].callees().filter { $0.index < exprs.count } }
+        guard let first = exprs.indices.first(where: { exprs[$0].calls }) else { return }
+        linkCallers(&exprs, from: first)
+    }
+
+    private static func linkCallers(_ exprs: inout [Expr], from first: Int) {
+        var callers: [(index: Int, end: Int, lowest: Int)] = []
+        var edges: [(index: Int32, base: UInt8?)] = []
         var readsLaterCaller = false
-        var low = [Int: Int]()
-        func lowest(_ i: Int) -> Int { low[i] ?? exprs[i].lowestLocal }
+        for i in first..<exprs.count where exprs[i].calls {
+            let lowest = scanCalls(exprs[i].code) { index, base in
+                let f = Int(index)
+                guard exprs.indices.contains(f) else { return }
+                if f > i && exprs[f].calls { readsLaterCaller = true }
+                edges.append((index, base))
+            }
+            callers.append((i, edges.count, lowest))
+        }
+        var captured: [Int: Int] = [:]
         for _ in 0...VM.callDepthLimit {
             var changed = false
-            for (n, i) in callers.enumerated() {
+            var start = 0
+            for (i, end, direct) in callers {
                 var deps = exprs[i].deps
                 var whole = exprs[i].wholeDeps
                 var fields = exprs[i].fieldDeps
-                var l = lowest(i)
+                let previous = captured[i] ?? direct
+                var lowest = previous
                 var refinable = exprs[i].refinable
-                for (f, base) in edges[n] {
-                    if f > i && exprs[f].calls { readsLaterCaller = true }
+                for (index, base) in edges[start..<end] {
+                    let f = Int(index)
                     deps.formUnion(exprs[f].deps)
                     whole.formUnion(exprs[f].wholeDeps)
                     for field in exprs[f].fieldDeps where !fields.contains(field) { fields.append(field) }
-                    if let base = base, lowest(f) < base { l = Swift.min(l, lowest(f)) }
+                    if let base {
+                        let local = captured[f] ?? exprs[f].lowestLocal
+                        if local < Int(base) { lowest = Swift.min(lowest, local) }
+                    }
                     if exprs[f].refinable { refinable = true }
                 }
-                if deps != exprs[i].deps || whole != exprs[i].wholeDeps || fields.count != exprs[i].fieldDeps.count || l != lowest(i) || refinable != exprs[i].refinable {
+                start = end
+                if deps != exprs[i].deps || whole != exprs[i].wholeDeps || fields.count != exprs[i].fieldDeps.count || refinable != exprs[i].refinable {
                     exprs[i].depSet = deps
                     exprs[i].setFieldInfo(whole: whole, fields: fields)
                     exprs[i].refinable = refinable
-                    low[i] = l
                     changed = true
                 }
+                if lowest != previous {
+                    captured[i] = lowest
+                    changed = true
+                }
+                if lowest != Int.max && !exprs[i].usesLocals { exprs[i].usesLocals = true }
             }
             if !changed || !readsLaterCaller { break }
         }
-        for i in callers where lowest(i) != Int.max { exprs[i].usesLocals = true }
     }
 
     static func operand(_ code: [Instr], _ i: inout Int, _ end: Int) -> Operand? {

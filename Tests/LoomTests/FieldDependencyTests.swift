@@ -41,6 +41,49 @@ final class FieldDependencyTests: XCTestCase {
         return found
     }
 
+    func testLinkLeavesIndependentExpressionsAloneAndFindsALastCaller() {
+        let leaves = (0..<96).map { Expr(code: [.slot(Int32($0)), .field("value")]) }
+        var expressions: [Expr] = []
+        Expr.link(&expressions)
+        XCTAssertTrue(expressions.isEmpty)
+        expressions = leaves
+        Expr.link(&expressions)
+        XCTAssertEqual(expressions, leaves)
+        expressions.append(Expr(code: [.apply(95, 0), .apply(0, 0), .binary(.add)]))
+        Expr.link(&expressions)
+        XCTAssertEqual(expressions.dropLast(), leaves[...])
+        XCTAssertEqual(expressions.last?.fieldDeps, [SlotField(slot: 95, name: "value"), SlotField(slot: 0, name: "value")])
+    }
+
+    func testSharedCallersKeepSeparateCaptureBoundsAndFieldOrderAfterDecode() throws {
+        let document = Document(
+            state: (0..<70).map { StateSlot(name: "s\($0)", initial: .null) },
+            exprs: [
+                Expr(code: [.slot(0), .each(.map, 4, 2)]),
+                Expr(code: [.slot(1), .each(.map, 4, 3)]),
+                Expr(code: [.apply(4, 0), .apply(3, 0), .binary(.add)]),
+                Expr(code: [.slot(67), .field("title"), .local(2), .binary(.add)]),
+                Expr(code: [.slot(8), .field("values"), .each(.map, 3, 4)]),
+                Expr(code: [.apply(3, 0), .apply(4, 0), .binary(.add)])
+            ],
+            nodes: [Node(kind: .spacer)]
+        )
+        let decoded = try Document(data: document.encoded())
+        XCTAssertEqual(document, decoded)
+        var expressions = decoded.exprs
+        XCTAssertEqual(expressions.map(\.usesLocals), [false, true, false, true, true, false])
+        XCTAssertEqual(expressions[0].wholeDeps, SlotSet(0))
+        XCTAssertEqual(expressions[1].wholeDeps, SlotSet(1))
+        let values = SlotField(slot: 8, name: "values")
+        let title = SlotField(slot: 67, name: "title")
+        XCTAssertEqual(expressions[0].fieldDeps, [values, title])
+        XCTAssertEqual(expressions[1].fieldDeps, [values, title])
+        XCTAssertEqual(expressions[2].fieldDeps, [values, title])
+        XCTAssertEqual(expressions[5].fieldDeps, [title, values])
+        Expr.link(&expressions)
+        XCTAssertEqual(expressions, decoded.exprs)
+    }
+
     func testOrderedCallsIncludeLaterLeavesAndKeepFieldOrder() {
         var exprs = [
             Expr(code: [.slot(0), .field("tax"), .apply(2, 0), .binary(.add)]),
