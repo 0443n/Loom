@@ -272,6 +272,42 @@ final class ImageIdentityHandoffTests: XCTestCase {
         XCTAssertTrue(imageLayer(view)?.contents as AnyObject? === obscured)
     }
 
+    func testAvatarRetiresOnlyThePreviousIconsFadeIn() throws {
+        var theme = LoomTheme.light
+        theme.images = { FakeImageSource.image($0) }
+        let images = FakeImageSource()
+        images.synchronous = false
+        let doc = try LoomCompiler.compile("""
+        state name = ""
+        VStack { Image(name).frame(width: 40, height: 40).crossfade() }
+        """)
+        let view = LoomView(document: doc, theme: theme, frame: NSRect(x: 0, y: 0, width: 100, height: 100), images: images)
+        view.updateNow()
+        let layer = try XCTUnwrap(imageLayer(view))
+        func show(_ name: String) {
+            view.runtime.set("name", .string(name))
+            view.updateNow()
+        }
+        show("handoff.appearing")
+        XCTAssertNotNil(layer.animation(forKey: "opacity"))
+        show("peer:1")
+        let avatar = FakeImageSource.image("peer:1")
+        try XCTUnwrap(images.loads.last).update(avatar, false)
+        XCTAssertTrue(imageLayer(view) === layer)
+        XCTAssertTrue(layer.contents as AnyObject? === avatar)
+        XCTAssertNil(layer.animation(forKey: "opacity"))
+        show("")
+        show("handoff.appearing")
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = Float(0.4)
+        opacity.toValue = Float(1)
+        opacity.duration = 1
+        layer.add(opacity, forKey: "opacity")
+        let declared = try XCTUnwrap(layer.animation(forKey: "opacity"))
+        show("peer:2")
+        XCTAssertTrue(layer.animation(forKey: "opacity") === declared)
+    }
+
     func testPendingAvatarCannotInheritAThemedImageCrossfade() throws {
         var theme = LoomTheme.light
         theme.images = { FakeImageSource.image($0) }

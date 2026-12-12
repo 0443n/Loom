@@ -1569,6 +1569,7 @@ final class LiveTextLayer: CALayer {
 final class ImageLayer: LoomLayer {
     static let placeholderName = "loom.imagePlaceholder"
     private static let fullCenter = CGRect(x: 0, y: 0, width: 1, height: 1)
+    private static let iconFadeKey = "loomIconFadeIn"
 
     weak var imageRenderer: Renderer?
 
@@ -1765,6 +1766,9 @@ final class ImageLayer: LoomLayer {
         let sameContent = contents != nil && sourceKey.map { source.contentIdentity($0.name) == source.contentIdentity(name) } == true
         let hideClearImage = k.hasBakedBlur && sourceKey?.hasBakedBlur != true
         if isSourceBacked || plainKey != nil, !sameContent || hideClearImage { removeAnimation(forKey: "contents") }
+        if plainKey != nil, animation(forKey: "opacity")?.value(forKey: Self.iconFadeKey) as? Bool == true {
+            removeAnimation(forKey: "opacity")
+        }
         reset(keepContents: !hideClearImage)
         sourceKey = k
         guard size.width > 0, size.height > 0 else {
@@ -1921,6 +1925,7 @@ final class ImageLayer: LoomLayer {
 
     private func fadeIn(_ duration: Double) {
         let a = CABasicAnimation(keyPath: "opacity")
+        a.setValue(true, forKey: Self.iconFadeKey)
         a.fromValue = NSNumber(value: Float(0))
         a.toValue = NSNumber(value: opacity)
         a.duration = duration
