@@ -90,7 +90,7 @@ extension Codegen {
         guard depth < 16 else { return (e, scope) }
         switch e {
         case let .ident(name, _):
-            guard scope.lookupLocal(name) == nil, let (ast, s) = scope.lookupParam(name) else { return (e, scope) }
+            guard let (ast, s) = scope.lookupParam(name) else { return (e, scope) }
             return resolved(ast, s, depth: depth + 1)
         case let .call(name, args, l):
             guard closure(.ident(name, l), in: scope) == nil, enumConstructor(name, scope) == nil,
@@ -107,7 +107,7 @@ extension Codegen {
         case .literal, .enumCase, .binding:
             return true
         case let .ident(name, _):
-            guard scope.lookupLocal(name) == nil, let (ast, s) = scope.lookupParam(name) else { return true }
+            guard let (ast, s) = scope.lookupParam(name) else { return true }
             return trivial(ast, s, depth: depth + 1)
         case let .field(b, _, _):
             return trivial(b, scope, depth: depth + 1)
@@ -136,7 +136,7 @@ extension Codegen {
         guard depth < 16 else { return 1 }
         switch e {
         case let .ident(name, _):
-            if let scope, scope.lookupLocal(name) == nil, let (ast, s) = scope.lookupParam(name) { return nodeCount(ast, s, depth: depth + 1) }
+            if let scope, let (ast, s) = scope.lookupParam(name) { return nodeCount(ast, s, depth: depth + 1) }
             return 1
         case .literal, .enumCase, .binding, .lambda, .awaitCall:
             return 1

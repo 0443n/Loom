@@ -4,6 +4,37 @@ import XCTest
 
 final class ExpressionLanguageTests: XCTestCase {
 
+    func testInlineRecordAndListParametersRespectShadowingAndCallerLocals() throws {
+        let source = #"""
+        state value = 3
+        func pair(record) = record.left + record.right
+        func headValue(items) = items[0]
+        component Sample(record, items) {
+            VStack {
+                Text(str(pair(record)))
+                Text(str(headValue(items)))
+                VStack {
+                    let record = ["left": value, "right": 10]
+                    let items = [value + 1]
+                    Text(str(pair(record)))
+                    Text(str(headValue(items)))
+                    Text(str(pair(outer)))
+                }
+            }
+        }
+        VStack {
+            let outer = ["left": value, "right": 100]
+            Sample(record: ["left": 1, "right": value], items: [value * 2])
+        }
+        """#
+        let document = try LoomCompiler.compile(source)
+        let runtime = LoomRuntime(document: try roundTrip(document))
+        XCTAssertEqual(texts(runtime.root), ["4", "6", "13", "4", "103"])
+        runtime.set("value", .int(5))
+        _ = runtime.flush()
+        XCTAssertEqual(texts(runtime.root), ["6", "10", "15", "6", "105"])
+    }
+
     func testSharedAndRecursiveInlineEstimatesKeepRuntimeValues() throws {
         let source = #"""
         state input = 3
