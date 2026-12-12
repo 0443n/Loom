@@ -266,6 +266,26 @@ struct Lexer {
         return false
     }
 
+    private mutating func shortInteger() -> Double? {
+        var end = i
+        var value = 0
+        while end < chars.codes.count {
+            let byte = chars.codes[end]
+            guard Self.isDigit(byte) else {
+                if byte >= 128 || byte == UInt8(ascii: ".") || byte == UInt8(ascii: "_") || byte == UInt8(ascii: "%") { return nil }
+                break
+            }
+            guard end - i < 15 else { return nil }
+            value = value * 10 + Int(byte - UInt8(ascii: "0"))
+            end += 1
+        }
+        guard end > i else { return nil }
+        col += end - i
+        u16 += end - i
+        i = end
+        return Double(value)
+    }
+
     private mutating func identifier() -> String {
         let start = i
         var s = ""
@@ -314,6 +334,10 @@ struct Lexer {
                 let s = identifier()
                 produced.append(Token(kind: .ident(s), loc: loc, end: u16))
             } else if byte.map(Lexer.isDigit) ?? chars[i].isNumber {
+                if let value = shortInteger() {
+                    produced.append(Token(kind: .number(value, isInt: true), loc: loc, end: u16))
+                    continue
+                }
                 var s = ""
                 var isInt = true
                 while i < chars.count, isNumber(at: i) || chars[i] == "_" || (chars[i] == "." && isInt && i + 1 < chars.count && isNumber(at: i + 1)) {

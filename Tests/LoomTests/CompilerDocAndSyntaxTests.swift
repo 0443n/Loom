@@ -3,6 +3,32 @@ import LoomCore
 @testable import LoomCompiler
 
 final class CompilerDocAndSyntaxTests: XCTestCase {
+    func testIntegerValuesAndLocationsAcrossLexerStorageModes() throws {
+        let input = "0, 007, 999999999999999, 1000000000000000, 9007199254740993, 1_024, 12.5, 05%, 7%3"
+        let values: [Value] = [
+            .int(0), .int(7), .int(999999999999999), .int(1000000000000000),
+            .double(9007199254740992), .int(1024), .double(12.5), .string("05%"), .int(1)
+        ]
+        for prefix in ["", "/*🦆*/" + String(repeating: " ", count: 600), "/*" + String(repeating: "🦆", count: 130) + "*/"] {
+            let source = prefix + "state numbers = [" + input + "]\nText(42)"
+            let document = try LoomCompiler.compile(source)
+            let runtime = LoomRuntime(document: document)
+            XCTAssertEqual(runtime.value(of: "numbers"), .list(values))
+            let tokens = LoomSyntax.tokens(source)
+            let ranges = tokens.filter { $0.kind == .number }.map(\.range)
+            XCTAssertEqual(ranges.map { (source as NSString).substring(with: $0) }, [
+                "0", "007", "999999999999999", "1000000000000000", "9007199254740993",
+                "1_024", "12.5", "7", "3", "42"
+            ])
+            let bad = prefix + "Text(123٤)"
+            XCTAssertThrowsError(try LoomCompiler.compile(bad)) { error in
+                XCTAssertEqual((error as? CompileError)?.message, "bad number 123٤")
+                XCTAssertEqual((error as? CompileError)?.column, prefix.count + 6)
+            }
+        }
+        XCTAssertEqual(LoomSyntax.tokens("123").last?.range, NSRange(location: 0, length: 3))
+    }
+
     func testDocCatalogCategoriesForViewsModifiersAndStdlib() {
         let views = Dictionary(uniqueKeysWithValues: LoomDocCatalog.viewEntries.map { ($0.name, $0) })
         XCTAssertEqual(views["VStack"]?.category, "Views · Layout")
