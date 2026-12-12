@@ -840,10 +840,15 @@ public enum VM {
                     break
                 }
                 stack.probe?.enter(f, base: -1, count: 0)
-                let r = each(op, source, initial, program[Int(f)], Int(frameBase), slots, locals, env, program, depth, &steps, &stack)
+                let rows = op == .sortBy ? source.asList : nil
+                let r = each(rows == nil ? op : .map, source, initial, program[Int(f)], Int(frameBase), slots, locals, env, program, depth, &steps, &stack)
                 stack.probe?.leave()
                 guard let r else { return .null }
-                stack.append(r)
+                if let rows, case let .list(keys) = r {
+                    stack.append(sortedItems(rows, by: keys))
+                } else {
+                    stack.append(r)
+                }
             case let .frame(size):
                 let count = locals.count
                 if locals.isFrame && count >= Int(size) { break }
@@ -898,6 +903,23 @@ public enum VM {
             pc += 1
         }
         return stack.count > bottom ? stack[stack.count - 1] : .null
+    }
+
+    private static func sortedItems(_ items: [Value], by keys: [Value]) -> Value {
+        if case .int = keys.first, case .int = keys.last {
+            var ranks: [(Int, Int)] = []
+            ranks.reserveCapacity(keys.count)
+            for (i, key) in keys.enumerated() {
+                guard case let .int(rank) = key else { break }
+                ranks.append((rank, i))
+            }
+            if ranks.count == keys.count {
+                ranks.sort { $0.0 < $1.0 }
+                return .list(ranks.map { items[$0.1] })
+            }
+        }
+        let order = keys.indices.sorted { precedes(keys[$0], keys[$1], earlier: $0 < $1) }
+        return .list(order.map { items[$0] })
     }
 
     private enum EachItems {

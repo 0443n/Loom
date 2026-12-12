@@ -3,6 +3,59 @@ import XCTest
 @testable import LoomCore
 
 final class IntegerOrderingTests: XCTestCase {
+    func testSortByPreservesStableIntegerRanksAndMixedKeyFallback() {
+        let sort = Expr(code: [.slot(0), .each(.sortBy, 0, 0)])
+        let field = Expr(code: [.local(0), .field("rank")])
+        let large = 1 << 53
+        let ranks = [Int.min, large + 1, -1, 0, Int.max, large, 1, large + 1]
+        for count in [0, 1, 63, 64, 65, 513] {
+            for change in [0, count / 2, count - 1, count] {
+                var keys = (0..<count).map { Value.int(ranks[$0 % ranks.count]) }
+                if keys.indices.contains(change) { keys[change] = .double(Double(large)) }
+                let rows = keys.indices.map { Value.record(["rank": keys[$0], "id": .int($0)]) }
+                let expected = keys.indices.sorted { (VM.compare(keys[$0], keys[$1]) ?? 0) < 0 }.map { rows[$0] }
+                var work = 0
+                let result = VM.eval(sort, slots: [.list(rows)], locals: [], env: nil, program: [field], work: &work)
+                XCTAssertEqual(result, .list(expected))
+                XCTAssertEqual(work, 2 + 2 * count)
+            }
+        }
+    }
+
+    func testSortByFieldRespectsLocalsStringCostsAndWorkLimit() {
+        let sort = Expr(code: [.slot(0), .each(.sortBy, 0, 1)])
+        let field = Expr(code: [.local(1), .field("count")])
+        let long = Value.string(String(repeating: "a", count: 64))
+        let short = Value.string("ab")
+        let record = Value.record(["count": .int(2)])
+        let rows: [Value] = [long, short, record, .string("x")]
+        var work = 0
+        let result = VM.eval(sort, slots: [.list(rows)], locals: [.int(3)], env: nil, program: [field], work: &work)
+        XCTAssertEqual(result, .list([.string("x"), short, record, long]))
+        XCTAssertEqual(work, 12)
+        let captured = Expr(code: [.local(0), .field("count")])
+        XCTAssertEqual(VM.eval(sort, slots: [.list(rows)], locals: [short], env: nil, program: [captured]), .list(rows))
+        work = 0
+        let tooMany = [Value](repeating: long, count: VM.stepLimit / 4)
+        XCTAssertEqual(VM.eval(sort, slots: [.list(tooMany)], locals: [], env: nil, program: [field], work: &work), .null)
+        XCTAssertEqual(work, VM.stepLimit + 2)
+    }
+
+    func testSortByComputedAndTextKeysKeepsTheOriginalRows() {
+        let sort = Expr(code: [.slot(0), .each(.sortBy, 0, 0)])
+        let rows: [Value] = [
+            .record(["id": .int(1), "rank": .int(1), "name": .string("é")]),
+            .record(["id": .int(2), "rank": .int(4), "name": .string("a")]),
+            .record(["id": .int(3), "rank": .int(4), "name": .string("e\u{301}")])
+        ]
+        func ordered(_ code: [Instr]) -> Value {
+            VM.eval(sort, slots: [.list(rows)], locals: [], env: nil, program: [Expr(code: code)])
+        }
+        XCTAssertEqual(ordered([.local(0), .field("rank"), .unary(.neg)]), .list([rows[1], rows[2], rows[0]]))
+        XCTAssertEqual(ordered([.local(1), .unary(.neg)]), .list([rows[2], rows[1], rows[0]]))
+        XCTAssertEqual(ordered([.local(0), .field("name")]), .list([rows[1], rows[0], rows[2]]))
+    }
+
     func testSortByKeepsSourceOrderForTiesAcrossProjectionEdits() throws {
         let doc = try LoomCompiler.compile("""
         state rows = []
