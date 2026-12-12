@@ -80,6 +80,50 @@ final class LayoutBoundaryTests: XCTestCase {
         for c in e.children { clear(c) }
     }
 
+    func testChangingScrollAnchorRepositionsShortContentInTheSameFlush() throws {
+        let document = try LoomCompiler.compile("""
+        state bottom = false
+        ScrollView(anchor: bottom ? .bottom : .top) {
+            Rect().frame(width: 50, height: 30)
+        }
+        """)
+        let runtime = LoomRuntime(document: document)
+        let engine = LayoutEngine(measurer: M())
+        let scroll = try XCTUnwrap(runtime.root)
+        let child = try XCTUnwrap(scroll.layoutChildren.first)
+        let size = CGSize(width: 200, height: 100)
+        scroll.contentInsetTop = 4
+        scroll.contentInsetBottom = 6
+        _ = runtime.flush()
+        engine.layout(scroll, in: size)
+        XCTAssertEqual(child.frame.minY, 4)
+        for bottom in [true, false, true, false] {
+            clear(scroll)
+            runtime.set("bottom", .bool(bottom))
+            XCTAssertTrue(runtime.flush().needsLayout)
+            engine.layout(scroll, in: size)
+            XCTAssertEqual(scroll.anchorsBottom, bottom)
+            XCTAssertEqual(child.frame.minY, bottom ? 64 : 4)
+            XCTAssertEqual(scroll.contentLead, bottom ? 60 : 0)
+            XCTAssertEqual(scroll.contentSize.height, bottom ? 100 : 40)
+            XCTAssertEqual(scroll.scrollOffset.y, 0)
+        }
+    }
+
+    func testChangingTransformAnchorStillOnlyRepaints() throws {
+        let document = try LoomCompiler.compile("""
+        state bottom = false
+        Rect().anchor(bottom ? .bottom : .top).scale(0.8)
+        """)
+        let runtime = LoomRuntime(document: document)
+        _ = runtime.flush()
+        LayoutEngine(measurer: M()).layout(runtime.root, in: CGSize(width: 200, height: 100))
+        clear(runtime.root)
+        runtime.set("bottom", .bool(true))
+        XCTAssertFalse(runtime.flush().needsLayout)
+        XCTAssertTrue(runtime.root.dirty.contains(.paint))
+    }
+
     func testSelfAlignmentChangesMoveEqualSizeChildrenOnTheNextLayout() throws {
         let doc = try LoomCompiler.compile("""
         state edge = "leading"

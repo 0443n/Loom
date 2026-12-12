@@ -426,6 +426,8 @@ public final class LayoutEngine {
                 let lead = fills ? 0 : max(0, inner.height - total)
                 y += lead
                 e.contentLead = lead
+            } else if place && e.contentLead != 0 {
+                e.contentLead = 0
             }
             for c in children {
                 let cs = self.size(c, p)
