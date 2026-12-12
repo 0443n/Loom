@@ -198,4 +198,64 @@ final class PropertyExpressionReuseTests: XCTestCase {
         runtime.root.forEachDescendant { if $0.kind == .text { text.append($0.style.text) } }
         XCTAssertEqual(text, ["20000", "20000", "After"])
     }
+
+    func testLocalAndBranchExpressionsKeepTheirBindingsAndHelpers() throws {
+        let source = """
+        state name = "First"
+        state visible = true
+        state rows = [["score": 2], ["score": 5]]
+        VStack {
+            let label = name + "!"
+            let scores = map(rows, row => row.score)
+            let countAbove = count(scores, score => score > 2)
+            let show = visible && countAbove > 0
+            if show {
+                let label = label + "?"
+                Text(label)
+                if any(scores, score => score > 4) { Text("High") }
+            } else {
+                Text("Off")
+            }
+            if true { Text(label) }
+            if false { Text("Never") }
+        }
+        """
+        let compiled = try LoomCompiler.compileWithSourceMap(source)
+        let bytes = compiled.document.encoded()
+        XCTAssertEqual(try LoomCompiler.compile(source).encoded(), bytes)
+        let runtime = LoomRuntime(document: try Document(data: bytes))
+        func labels() -> [String] {
+            var text: [String] = []
+            runtime.root.forEachDescendant { if $0.kind == .text { text.append($0.style.text) } }
+            return text
+        }
+        XCTAssertEqual(labels(), ["First!?", "High", "First!"])
+        runtime.set("name", .string("Next"))
+        runtime.set("rows", .list([.record(["score": 3])]))
+        _ = runtime.flush()
+        XCTAssertEqual(labels(), ["Next!?", "Next!"])
+        runtime.set("visible", .bool(false))
+        _ = runtime.flush()
+        XCTAssertEqual(labels(), ["Off", "Next!"])
+    }
+
+    func testMatchInLocalAndConditionPreservesHelperAndSymbolIndices() throws {
+        let source = """
+        enum Result { empty, ok(int) }
+        state value: Result = Result.ok(3)
+        VStack {
+            let score = match(value, Result.ok, n => n, 0)
+            if match(value, Result.ok, n => n > 0, false) {
+                Text(score)
+            }
+        }
+        """
+        let document = try LoomCompiler.compile(source)
+        XCTAssertEqual(document.exprs.count, 8)
+        XCTAssertEqual(document.symbols?.exprs.keys.sorted(), [0, 1, 4, 5, 6])
+        let runtime = LoomRuntime(document: try Document(data: document.encoded()))
+        var labels: [String] = []
+        runtime.root.forEachDescendant { if $0.kind == .text { labels.append($0.style.text) } }
+        XCTAssertEqual(labels, ["3"])
+    }
 }

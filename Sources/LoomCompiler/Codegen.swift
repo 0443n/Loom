@@ -662,11 +662,12 @@ struct Codegen {
                     return out
                 }
                 let inferred = declaredType ?? (checksTypes ? typeOf(e, inner) : nil)
-                if let c = try constant(e, inner) {
+                let value = try propValue(e, inner)
+                if case let .constant(c) = value {
                     inner.bindConstant(name, c)
                 } else {
                     guard inner.localCount < Self.maxLocals else { throw error("more than \(Self.maxLocals) locals in scope", l) }
-                    props.append(Prop(.items, .expr(try exprRef(e, inner))))
+                    props.append(Prop(.items, value))
                     inner.bindLocal(name)
                 }
                 inner.localTypes[name] = inferred
@@ -781,11 +782,12 @@ struct Codegen {
         case let .conditional(cond, then, otherwise):
             var children = [add(Node(kind: .group, children: try views(then, scope)))]
             if let o = otherwise { children.append(add(Node(kind: .group, children: try views(o, scope)))) }
-            if let c = try constant(cond, scope) {
+            let condition = try foldedProperty(cond, scope) ?? propValue(cond, scope)
+            if case let .constant(c) = condition {
                 let pick = c.isTruthy ? children.first : children.dropFirst().first
                 return pick.map { nodes[Int($0)].children.array } ?? []
             }
-            return [add(Node(kind: .conditional, props: [Prop(.condition, try propValue(cond, scope))], children: children))]
+            return [add(Node(kind: .conditional, props: [Prop(.condition, condition)], children: children))]
         case let .forEach(item, index, items, key, body, modifiers, loc):
             let inner = Scope(parent: scope)
             let base = scope.localCount
@@ -2121,13 +2123,17 @@ struct Codegen {
     }
 
     mutating func propValue(_ e: ExprAST, _ scope: Scope) throws -> PropValue {
+        try foldedProperty(e, scope) ?? .expr(exprRef(e, scope))
+    }
+
+    private mutating func foldedProperty(_ e: ExprAST, _ scope: Scope) throws -> PropValue? {
         let expressionCount = exprs.count
         var code: [Instr] = []
         if let value = try constant(e, scope, &code) { return .constant(value) }
         if !foldExceeded, exprs.count == expressionCount, code.count <= 4096 {
             return .expr(internExpr(code))
         }
-        return .expr(try exprRef(e, scope))
+        return nil
     }
 
     mutating func exprRef(_ e: ExprAST, _ scope: Scope) throws -> Int32 {
