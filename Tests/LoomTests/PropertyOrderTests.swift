@@ -4,15 +4,41 @@ import LoomCore
 
 final class PropertyOrderTests: XCTestCase {
     func testLastOccurrenceWinsAcrossAllPropertyKeys() {
-        let generator = Codegen(file: FileAST(), includesSourceMap: false)
         let originals = PropKey.allCases.map { Prop($0, .constant(.int(Int($0.rawValue)))) }
-        XCTAssertEqual(generator.dedupe([]), [])
-        XCTAssertEqual(generator.dedupe([originals[0]]), [originals[0]])
-        XCTAssertEqual(generator.dedupe(originals), originals)
+        XCTAssertEqual(Codegen.dedupe([]), [])
+        XCTAssertEqual(Codegen.dedupe([originals[0]]), [originals[0]])
+        XCTAssertEqual(Codegen.dedupe(originals), originals)
         let overrides = originals.reversed().filter { $0.key.rawValue % 3 == 0 }.map { Prop($0.key, .expr(1)) }
         let untouched = originals.filter { $0.key.rawValue % 3 != 0 }
-        XCTAssertEqual(generator.dedupe(originals + overrides + overrides), untouched + overrides)
-        XCTAssertEqual(generator.dedupe(originals + originals), originals)
+        XCTAssertEqual(Codegen.dedupe(originals + overrides + overrides), untouched + overrides)
+        XCTAssertEqual(Codegen.dedupe(originals + originals), originals)
+    }
+
+    func testValidationOrderAndCallSitesForConflictingProperties() {
+        let cases = [
+            (#"TextField("field").secretText("x").onTap { emit("tap", x) }"#, "the .onTap of a textField gets no pointer position"),
+            (#"Rect().secretText("x").secretField("y")"#, ".secretField belongs on a TextField or a CodeField"),
+            (#"TextField("field", text: $t).secretField("x")"#, ".secretField keeps the text out of state"),
+            (#"Text("").secretText("x").markdown().selectable()"#, ".secretText draws the host's plain text: leave out .selectable"),
+            (#"Rect().scrollerInsets(top: 8).contentInsets(top: 4)"#, ".contentInsets belongs on a vertical ScrollView"),
+            (#"Label().scrollerInsets(top: 3).secretText("s")"#, ".secretText draws the host's plain text: leave out .markdown"),
+            (#"Label().scrollerInsets(top: 1)"#, ".scrollerInsets belongs on a vertical ScrollView")
+        ]
+        for (view, message) in cases {
+            let source = """
+            state t = ""
+            component Label() { Text("test").markdown() }
+            VStack {
+                \(view)
+            }
+            """
+            XCTAssertThrowsError(try LoomCompiler.compile(source), view) { error in
+                let diagnostic = error as? CompileError
+                XCTAssertEqual(diagnostic?.line, 4, view)
+                XCTAssertEqual(diagnostic?.column, 5, view)
+                XCTAssertTrue(diagnostic?.message.hasPrefix(message) == true, "\(view): \(error)")
+            }
+        }
     }
 
     func testComponentAndCallerOverridesKeepTheirFinalPositions() throws {

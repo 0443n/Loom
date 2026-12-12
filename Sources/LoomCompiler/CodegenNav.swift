@@ -71,6 +71,6 @@ extension Codegen {
         }
         var props: [Prop] = [Prop(.node3d, try propValue(.record([("kind", .literal(.string("navgrid"))), ("navgrid", .record(fields))]), scope))]
         for m in ids { try modifier(m, props: &props, scope: scope) }
-        return [add(Node(kind: .rect, props: dedupe(props), children: []))]
+        return [add(Node(kind: .rect, props: Codegen.dedupe(props), children: []))]
     }
 }

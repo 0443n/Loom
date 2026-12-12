@@ -983,11 +983,8 @@ struct Codegen {
             }
             for m in modifiers[..<split] { try modifier(m, props: &props, scope: scope) }
             lintTextTransition(modifiers[..<split], kind: kind, view: name, titledButton: kind == .button && plain.contains(where: { $0.label == nil }), scope: scope)
-            try checkTapPoint(kind, props, loc)
-            try checkSecretField(kind, props, loc)
-            try checkSecretText(kind, props, loc)
-            try checkScrollInsets(kind, props, loc)
-            var index = add(Node(kind: kind, props: dedupe(props), children: childIdx))
+            let checked = try Codegen.checkedProps(props, for: kind, at: loc)
+            var index = add(Node(kind: kind, props: checked, children: childIdx))
             recorder.symbols.nodeSites[index] = self.site(loc, module: scope.module)
             if let site = site { sourceMap?[index] = site }
             if lintsUnscrolledLists, kind == .list {
@@ -1075,7 +1072,7 @@ struct Codegen {
         return .list(items)
     }
 
-    func dedupe(_ props: [Prop]) -> [Prop] {
+    static func dedupe(_ props: [Prop]) -> [Prop] {
         guard props.count > 1 else { return props }
         var seen = SIMD4<UInt64>.zero
         func insert(_ key: PropKey) -> Bool {
@@ -1162,11 +1159,7 @@ struct Codegen {
                 if node.kind.isTransparent { added.append((m.name, node.props[before...])) }
             }
             if !added.isEmpty { lintTransparentModifiers(added, all: node.props, component: comp.name, kind: node.kind, scope: scope, loc: loc) }
-            try checkTapPoint(node.kind, node.props, loc)
-            try checkSecretField(node.kind, node.props, loc)
-            try checkSecretText(node.kind, node.props, loc)
-            try checkScrollInsets(node.kind, node.props, loc)
-            node.props = dedupe(node.props)
+            node.props = try Codegen.checkedProps(node.props, for: node.kind, at: loc)
             nodes[Int(target)] = node
             if split < modifiers.count { out = [try masked(out[0], Array(modifiers[split...]), scope: scope)] }
         }
@@ -1181,7 +1174,7 @@ struct Codegen {
         let split = rest.firstIndex { $0.views != nil } ?? rest.endIndex
         var props: [Prop] = [Prop(.mask, .constant("content"))]
         for m in rest[..<split] { try modifier(m, props: &props, scope: scope) }
-        let wrapper = add(Node(kind: .zstack, props: dedupe(props), children: [index, mask]))
+        let wrapper = add(Node(kind: .zstack, props: Codegen.dedupe(props), children: [index, mask]))
         return split < rest.endIndex ? try masked(wrapper, Array(rest[split...]), scope: scope) : wrapper
     }
 

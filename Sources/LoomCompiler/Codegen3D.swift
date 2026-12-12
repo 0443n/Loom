@@ -444,7 +444,7 @@ extension Codegen {
         }
         for m in rest { try modifier(m, props: &props, scope: scope) }
         if let t = trailing { props.append(Prop(.onTap, .action(try action(t, scope)))) }
-        return [add(Node(kind: (name == "Group" || name == "Model") ? .zstack : .rect, props: dedupe(props), children: childIdx))]
+        return [add(Node(kind: (name == "Group" || name == "Model") ? .zstack : .rect, props: Codegen.dedupe(props), children: childIdx))]
     }
 
     static let panel3DModifiers: Set<String> = ["position", "rotation", "scale", "move", "spin", "tag", "visible", "castShadow", "receiveShadow", "material", "attach", "ascii", "hoverable"]
@@ -594,7 +594,7 @@ extension Codegen {
         let childIdx = try views(children, scope)
         for m in rest { try modifier(m, props: &props, scope: scope) }
         if let t = trailing { props.append(Prop(.onTap, .action(try action(t, scope)))) }
-        return [add(Node(kind: .zstack, props: dedupe(props), children: childIdx))]
+        return [add(Node(kind: .zstack, props: Codegen.dedupe(props), children: childIdx))]
     }
 
     mutating func body3D(_ m: Modifier, terrain: Bool) throws -> ExprAST {

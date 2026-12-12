@@ -18,35 +18,38 @@ extension Codegen {
 
     static let pointlessTapKinds: Set<NodeKind> = [.textField, .searchField, .codeField, .tokenField, .segments]
 
-    func checkTapPoint(_ kind: NodeKind, _ props: [Prop], _ loc: Location) throws {
-        guard Codegen.pointlessTapKinds.contains(kind), props.contains(where: { $0.key == .tapPoint }) else { return }
-        throw error("the .onTap of a \(kind) gets no pointer position (x, y, rootX, rootY); read the position on a view around it", loc)
-    }
-
-    func checkSecretField(_ kind: NodeKind, _ props: [Prop], _ loc: Location) throws {
-        guard props.contains(where: { $0.key == .secretField }) else { return }
-        guard kind == .textField || kind == .codeField else {
-            throw error(".secretField belongs on a TextField or a CodeField, not on a \(kind)", loc)
+    static func checkedProps(_ props: [Prop], for kind: NodeKind, at loc: Location) throws -> [Prop] {
+        func has(_ key: PropKey) -> Bool {
+            props.contains { $0.key == key }
         }
-        if props.contains(where: { $0.key == .binding }) {
-            throw error(".secretField keeps the text out of state: leave out text: / code: on this \(kind)", loc)
+        func error(_ message: String) -> CompileError {
+            CompileError(message: message, line: loc.line, column: loc.column)
         }
-    }
-
-    func checkSecretText(_ kind: NodeKind, _ props: [Prop], _ loc: Location) throws {
-        guard props.contains(where: { $0.key == .secretText }) else { return }
-        guard kind == .text else {
-            throw error(".secretText belongs on a Text, not on a \(kind)", loc)
+        if has(.tapPoint), pointlessTapKinds.contains(kind) {
+            throw error("the .onTap of a \(kind) gets no pointer position (x, y, rootX, rootY); read the position on a view around it")
         }
-        for key in [PropKey.selectable, .markdown, .spans] where props.contains(where: { $0.key == key }) {
-            throw error(".secretText draws the host's plain text: leave out .\(key) on this Text", loc)
+        if has(.secretField) {
+            guard kind == .textField || kind == .codeField else {
+                throw error(".secretField belongs on a TextField or a CodeField, not on a \(kind)")
+            }
+            if has(.binding) {
+                throw error(".secretField keeps the text out of state: leave out text: / code: on this \(kind)")
+            }
         }
-    }
-
-    func checkScrollInsets(_ kind: NodeKind, _ props: [Prop], _ loc: Location) throws {
-        for key in [PropKey.contentInsets, .scrollerInsets] where props.contains(where: { $0.key == key }) && kind != .scroll {
-            throw error(".\(key) belongs on a vertical ScrollView, not on a \(kind)", loc)
+        if has(.secretText) {
+            guard kind == .text else {
+                throw error(".secretText belongs on a Text, not on a \(kind)")
+            }
+            for key in [PropKey.selectable, .markdown, .spans] where has(key) {
+                throw error(".secretText draws the host's plain text: leave out .\(key) on this Text")
+            }
         }
+        if kind != .scroll {
+            for key in [PropKey.contentInsets, .scrollerInsets] where has(key) {
+                throw error(".\(key) belongs on a vertical ScrollView, not on a \(kind)")
+            }
+        }
+        return dedupe(props)
     }
 
     mutating func freeMenuPointNames(_ stmts: [StmtAST], _ scope: Scope) throws -> Set<String> {
