@@ -928,16 +928,21 @@ public enum VM {
         var hits = 0
         var keyed: [(Value, Int)] = []
         var grouped: [String: [Value]] = [:]
-        let itemField: LoomFieldSite?
-        var fieldOperation: (BinaryOp, Value)?
-        if case let .operand(.localField(local, site)) = body.fast, local == x - frame {
+        let itemLocal = x - frame
+        var itemField: LoomFieldSite?
+        var operation: BinaryOp?
+        var right = Value.null
+        switch body.fast {
+        case let .operand(.localField(local, site)) where local == itemLocal:
             itemField = site
-        } else if case let .binary(.localField(local, site), right, op) = body.fast,
-                  local == x - frame, right.isLoopInvariant(before: base) {
+        case let .binary(.localField(local, site), other, op) where local == itemLocal && other.isLoopInvariant(before: base):
             itemField = site
-            fieldOperation = (op, operand(right, slots, view, stack, &steps))
-        } else {
-            itemField = nil
+            operation = op
+            right = operand(other, slots, view, stack, &steps)
+        case let .binary(.local(local), other, op) where local == itemLocal && other.isLoopInvariant(before: base):
+            operation = op
+            right = operand(other, slots, view, stack, &steps)
+        default: break
         }
         for i in 0..<items.count {
             let item = items[i]
@@ -945,12 +950,15 @@ public enum VM {
             if let itemField {
                 steps += 1
                 let field = itemField.read(value: item) ?? chargedField(item, itemField, &steps)
-                if let (op, right) = fieldOperation {
-                    steps += binaryCost(op, field, right)
-                    r = binary(op, field, right)
+                if let operation {
+                    steps += binaryCost(operation, field, right)
+                    r = binary(operation, field, right)
                 } else {
                     r = field
                 }
+            } else if let operation {
+                steps += 1 + binaryCost(operation, item, right)
+                r = binary(operation, item, right)
             } else {
                 stack.set(x, item)
                 stack.set(x + 1, .int(i))

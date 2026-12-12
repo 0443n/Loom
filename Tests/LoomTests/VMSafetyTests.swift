@@ -99,6 +99,30 @@ final class VMSafetyTests: XCTestCase {
         XCTAssertEqual(VM.eval(expr, slots: [rows], locals: [], env: nil, program: [inner, outer]), .list([1, 2, -1]))
     }
 
+    func testCollectionOperationsKeepItemIndexAndAccumulatorSeparate() {
+        let text = Value.string(String(repeating: "x", count: 64))
+        let items = Value.list([0, 7, 2, text])
+        func check(_ op: EachOp, right: Instr, expected: Value, work: Int) {
+            let expr = Expr(code: [.slot(0), .each(op, 0, 1)])
+            let body = Expr(code: [.local(1), right, .binary(.eq)])
+            var steps = 0
+            let result = VM.eval(expr, slots: [items, text], locals: [7], env: nil, program: [body], work: &steps)
+            XCTAssertEqual(result, expected)
+            XCTAssertEqual(steps, work)
+        }
+        check(.filter, right: .local(0), expected: .list([7]), work: 12)
+        check(.filter, right: .slot(1), expected: .list([text]), work: 20)
+        check(.findIndex, right: .push(2), expected: 2, work: 8)
+        check(.filter, right: .local(2), expected: .list([0, 2]), work: 12)
+        check(.count, right: .local(1), expected: 4, work: 14)
+
+        let reduce = Expr(code: [.push(.list([3, 5, 7])), .push(11), .each(.reduce, 0, 1)])
+        let captured = Expr(code: [.local(2), .local(0), .binary(.sub)])
+        let accumulated = Expr(code: [.local(2), .local(1), .binary(.sub)])
+        XCTAssertEqual(VM.eval(reduce, slots: [], locals: [2], env: nil, program: [captured]), 5)
+        XCTAssertEqual(VM.eval(reduce, slots: [], locals: [2], env: nil, program: [accumulated]), -6)
+    }
+
     func testStackLimitAndRecursionStayBounded() {
         let pushes = [Instr](repeating: .push(.int(1)), count: VM.stackLimit + 10)
         XCTAssertEqual(run(pushes), .null)
