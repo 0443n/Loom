@@ -2300,8 +2300,24 @@ struct Codegen {
             try emit(b, scope, &code)
             code[j] = .jump(Int32(code.count))
         case let .field(base, name, loc):
-            if modules != nil, case let .ident(prefix, _) = base, scope.lookupReference(prefix) == nil,
-               (scope.module != 0 || slots[prefix] == nil), try emitModuleConstant(prefix + "." + name, scope: scope, code: &code) { break }
+            if case let .ident(prefix, site) = base {
+                let reference = scope.lookupReference(prefix)
+                let slot = reference == nil && scope.module == 0 ? slots[prefix] : nil
+                if reference == nil, slot == nil, modules != nil,
+                   try emitModuleConstant(prefix + "." + name, scope: scope, code: &code) { break }
+                if site.offset < LoomCompiler.preludeBase, !checksTypes {
+                    if let slot {
+                        code.append(.slot(slot))
+                        code.append(.field(name))
+                        break
+                    }
+                    if case let .local(index) = reference {
+                        code.append(.local(index))
+                        code.append(.field(name))
+                        break
+                    }
+                }
+            }
             if name == "allCases", let enumName = enumReference(base, scope), let decl = file.types[enumName] {
                 code.append(.push(.list(decl.bareCases.map(Value.string))))
                 break

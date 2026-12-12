@@ -3,6 +3,48 @@ import LoomCompiler
 import LoomCore
 
 final class PropertyExpressionReuseTests: XCTestCase {
+    func testFieldReadsDistinguishSlotsLocalsArgumentsAndQualifiedConstants() throws {
+        let prelude = """
+        let item = ["title": "Prelude"]
+        component Caption() { Text(item.title) }
+        """
+        let source = """
+        import shared from "./shared.loom"
+        state item = ["title": "State"]
+        component Row(item) { Text(item.title) }
+        VStack {
+            Text(item.title)
+            Text(shared.title)
+            Row(["title": "First", "title": "Last"])
+            Row(item)
+            Caption()
+            VStack {
+                let item = ["title": "Local"]
+                let shared = item
+                Text(item.title)
+                Text(shared.title)
+                Row(shared)
+                Caption()
+            }
+        }
+        """
+        let compiled = try LoomCompiler.compile(source, prelude: prelude, modules: { path, _ in
+            LoomModuleSource(id: path, text: "let title = \"Module\"")
+        })
+        for document in [compiled, try Document(data: compiled.encoded())] {
+            let runtime = LoomRuntime(document: document)
+            func labels() -> [String] {
+                var text: [String] = []
+                runtime.root.forEachDescendant { if $0.kind == .text { text.append($0.style.text) } }
+                return text
+            }
+            XCTAssertEqual(labels(), ["State", "Module", "Last", "State", "Prelude", "Local", "Local", "Local", "Prelude"])
+            runtime.set("item", .record(["title": "Changed"]))
+            _ = runtime.flush()
+            XCTAssertEqual(labels(), ["Changed", "Module", "Last", "Changed", "Prelude", "Local", "Local", "Local", "Prelude"])
+        }
+    }
+
     func testConstantArgumentsFoldThroughComponentsWithoutFreezingState() throws {
         let prelude = """
         let inset = 14
