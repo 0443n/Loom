@@ -2,6 +2,32 @@ import XCTest
 @testable import LoomCompiler
 
 final class SyntaxAPITests: XCTestCase {
+    func testSparseUnicodeAndDenseUnicodeKeepTheSameGraphemesAndLocations() throws {
+        let prefix = String(repeating: " ", count: 540)
+        let body = #"let naïve值 = "👩🏽‍💻 \(naïve值) | á""# + "\r\n" + #"Text("x•🤡")"# + "\u{037E}\n"
+        let source = prefix + body
+        let start = 37
+        var sparse = Lexer(("skip" + source).dropFirst(4), offsetBase: start, line: 7, recordRestartPoints: true)
+        var dense = Lexer(source + "/*" + String(repeating: "𐐀", count: 130) + "*/", offsetBase: start, line: 7, recordRestartPoints: true)
+        let tokens = try sparse.tokens()
+        let expected = try dense.tokens()
+        XCTAssertEqual(tokens.map(\.kind), expected.map(\.kind))
+        XCTAssertEqual(tokens[1].kind, .ident("naïve值"))
+        XCTAssertEqual(tokens[3].kind, .string("👩🏽‍💻 \u{1}naïve值\u{2} | á"))
+        XCTAssertEqual(tokens[4].loc.column, 1)
+        XCTAssertEqual(tokens[4].loc.line, 8)
+        XCTAssertEqual(tokens.last?.end, start + source.utf16.count)
+        XCTAssertEqual(sparse.restartPoints?.map(\.offset), dense.restartPoints?.map(\.offset))
+        for (token, reference) in zip(tokens.dropLast(), expected) {
+            XCTAssertEqual(token.loc.line, reference.loc.line)
+            XCTAssertEqual(token.loc.column, reference.loc.column)
+            XCTAssertEqual(token.loc.offset, reference.loc.offset)
+            XCTAssertEqual(token.end, reference.end)
+            XCTAssertEqual(token.interpolations.map(\.offset), reference.interpolations.map(\.offset))
+            XCTAssertEqual(token.interpolations.map(\.column), reference.interpolations.map(\.column))
+        }
+    }
+
     func testASCIISlicesMatchGraphemeScanningForStringsAndInterpolations() throws {
         let source = #"""
         @item_0?.name ?? "a long plain string with an escaped \"quote\" and \\"
