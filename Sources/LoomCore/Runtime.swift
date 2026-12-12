@@ -2520,10 +2520,7 @@ public final class LoomRuntime {
                 }
             }
             if keyIndex == nil {
-                var keys: [Value] = []
-                keys.reserveCapacity(list.count)
-                for idx in 0..<list.count { keys.append(itemKey(list[idx], idx)) }
-                let built = ChunkedKeyIndex(keys)
+                let built = ChunkedKeyIndex(list, key: itemKey)
                 keyIndex = built
                 if !needsFullReconcile { keyIndices[target] = built }
             }

@@ -243,9 +243,9 @@ final class ChunkedKeyIndex {
     private var needsIndexRepair = false
     var hasDuplicates: Bool { !duplicateCounts.isEmpty }
 
-    init(_ keys: [Value]) {
-        locations.reserveCapacity(keys.count)
-        let n = keys.count
+    init(_ items: [Value], key: (Value, Int) -> Value = { item, _ in item }) {
+        let n = items.count
+        locations.reserveCapacity(n)
         if n == 0 { return }
         blocks.reserveCapacity((n + Self.blockSize - 1) / Self.blockSize)
         var i = 0
@@ -257,7 +257,7 @@ final class ChunkedKeyIndex {
             slice.reserveCapacity(end - i)
             var j = i
             while j < end {
-                let k = keys[j]
+                let k = key(items[j], j)
                 slice.append(k)
                 register(k, at: KeyLocation(id, j - i))
                 j += 1
