@@ -269,21 +269,28 @@ final class Renderer {
     }
 
     enum ImageHandoffKey: Hashable {
-        case request(ImageLayer.SourceKey)
+        case name(String, LoomImageOptions?, CGColorSpace?)
         case identity(String)
+
+        init(_ key: ImageLayer.SourceKey, source: LoomImageSource) {
+            let identity = source.contentIdentity(key.name)
+            self = identity == key.name ? .name(key.name, key.options, key.space) : .identity(identity)
+        }
     }
 
-    private(set) var imageHandoff: [ImageHandoffKey: Any] = [:]
+    private(set) var imageHandoff: [ImageHandoffKey: (key: ImageLayer.SourceKey, contents: Any)] = [:]
+    private var imageVariants: [ImageLayer.SourceKey: Any] = [:]
 
     func handedOffImage(for key: ImageLayer.SourceKey, source: LoomImageSource) -> Any? {
         guard !imageHandoff.isEmpty, source === images else { return nil }
-        if let exact = imageHandoff[.request(key)] { return exact }
-        let identity = source.contentIdentity(key.name)
-        return identity == key.name ? nil : imageHandoff[.identity(identity)]
+        guard let previous = imageHandoff[ImageHandoffKey(key, source: source)] else { return nil }
+        if previous.key != key, let exact = imageVariants[key] { return exact }
+        return previous.contents
     }
 
     private func clearImageHandoff() {
         if !imageHandoff.isEmpty { imageHandoff.removeAll() }
+        if !imageVariants.isEmpty { imageVariants.removeAll() }
     }
 
     var rigidListRows = false
@@ -690,9 +697,10 @@ final class Renderer {
         if let i = l as? ImageLayer {
             i.sublayers?.first(where: { $0.name == ImageLayer.placeholderName })?.removeFromSuperlayer()
             if let key = i.sourceKey, let contents = i.contents, let source = i.source, source === images {
-                imageHandoff[.request(key)] = contents
-                let identity = source.contentIdentity(key.name)
-                if identity != key.name { imageHandoff[.identity(identity)] = contents }
+                let identity = ImageHandoffKey(key, source: source)
+                if let previous = imageHandoff.updateValue((key, contents), forKey: identity), previous.key != key {
+                    imageVariants[previous.key] = previous.contents
+                }
             }
             i.reset()
         }

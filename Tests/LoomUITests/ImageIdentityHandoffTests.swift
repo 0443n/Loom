@@ -8,10 +8,13 @@ final class ImageIdentityHandoffTests: XCTestCase {
     private final class Source: LoomImageSource {
         var synchronous: Set<String> = []
         var cancellable = true
+        var transforms = false
         var duringLoad: (() -> Void)?
         var held: [String: (CGImage?, Bool) -> Void] = [:]
 
         func handles(_ name: String) -> Bool { name.hasPrefix("item:") }
+
+        func appliesTransforms(_ name: String) -> Bool { transforms }
 
         func contentIdentity(_ name: String) -> String { String(name.split(separator: "@").first ?? "") }
 
@@ -199,6 +202,121 @@ final class ImageIdentityHandoffTests: XCTestCase {
         try XCTUnwrap(innerSource.held["item:1@a"])(actual, false)
         XCTAssertTrue(layer.contents as AnyObject? === actual)
         XCTAssertNil(imageLayer(outer)?.contents)
+    }
+
+    func testRecreatedAvatarKeepsPixelsWhileTheNewSizeLoads() throws {
+        let images = FakeImageSource()
+        let doc = try LoomCompiler.compile("""
+        state large = false
+        state name = "peer:1"
+        VStack {
+            if large {
+                Image(name).frame(width: 56, height: 56)
+            } else {
+                ZStack { Image(name).frame(width: 40, height: 40) }
+            }
+        }
+        """)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 100, height: 100), images: images)
+        view.updateNow()
+        let first = try XCTUnwrap(images.loads.first)
+        let original = FakeImageSource.image("peer:1")
+        XCTAssertTrue(imageLayer(view)?.contents as AnyObject? === original)
+        images.synchronous = false
+        view.runtime.set("large", .bool(true))
+        view.updateNow()
+        let resized = try XCTUnwrap(imageLayer(view))
+        XCTAssertEqual(images.loads.map { $0.size.width }, [40, 56])
+        XCTAssertEqual(images.cancelled, ["peer:1"])
+        XCTAssertTrue(resized.contents as AnyObject? === original)
+        first.update(FakeImageSource.image("late"), true)
+        XCTAssertTrue(resized.contents as AnyObject? === original)
+        XCTAssertNil(resized.animation(forKey: "contents"))
+        let replacement = FakeImageSource.image("large")
+        try XCTUnwrap(images.loads.last).update(replacement, false)
+        XCTAssertTrue(resized.contents as AnyObject? === replacement)
+        view.runtime.set("name", .string("peer:2"))
+        view.runtime.set("large", .bool(false))
+        view.updateNow()
+        XCTAssertNil(try XCTUnwrap(imageLayer(view)).contents)
+        XCTAssertTrue(view.renderer.imageHandoff.isEmpty)
+    }
+
+    func testAProviderAliasAndAnImageNamedLikeTheAliasStayIndependent() throws {
+        let images = Source()
+        images.synchronous = ["item:1@a", "item:1"]
+        let doc = try LoomCompiler.compile("""
+        state swap = false
+        VStack {
+            if swap {
+                Image("item:1@b").frame(width: 48, height: 48).id("alias")
+                Image("item:1").frame(width: 48, height: 48).id("raw")
+            } else {
+                Image("item:1@a").frame(width: 32, height: 32)
+                Image("item:1").frame(width: 32, height: 32)
+            }
+        }
+        """)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 100, height: 100), images: images)
+        view.updateNow()
+        images.synchronous = []
+        view.runtime.set("swap", .bool(true))
+        view.updateNow()
+        XCTAssertTrue((view.element(id: "alias")?.renderObject as? ImageLayer)?.contents as AnyObject? === FakeImageSource.image("item:1@a"))
+        XCTAssertTrue((view.element(id: "raw")?.renderObject as? ImageLayer)?.contents as AnyObject? === FakeImageSource.image("item:1"))
+    }
+
+    func testRecreatedImageDoesNotOfferClearPixelsForABakedBlur() throws {
+        let images = Source()
+        images.transforms = true
+        images.synchronous = ["item:1"]
+        let doc = try LoomCompiler.compile("""
+        state hide = false
+        VStack {
+            if hide {
+                Image("item:1").frame(width: 56, height: 56).blur(8)
+            } else {
+                ZStack { Image("item:1").frame(width: 40, height: 40) }
+            }
+        }
+        """)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 100, height: 100), images: images)
+        view.updateNow()
+        XCTAssertNotNil(imageLayer(view)?.contents)
+        images.synchronous = []
+        view.runtime.set("hide", .bool(true))
+        view.updateNow()
+        let blurred = try XCTUnwrap(imageLayer(view) as? ImageLayer)
+        XCTAssertEqual(blurred.sourceKey?.options?.blur, 8)
+        XCTAssertNil(blurred.contents)
+    }
+
+    func testRecreatedAvatarsPreferTheirExactSizeWhenTwoSizesRetireTogether() throws {
+        let images = FakeImageSource()
+        images.synchronous = false
+        let doc = try LoomCompiler.compile("""
+        state swap = false
+        VStack {
+            if swap {
+                Image("peer:1").frame(width: 56, height: 56).id("big")
+                Image("peer:1").frame(width: 32, height: 32).id("small")
+            } else {
+                Image("peer:1").frame(width: 32, height: 32)
+                Image("peer:1").frame(width: 56, height: 56)
+            }
+        }
+        """)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 100, height: 100), images: images)
+        view.updateNow()
+        let small = FakeImageSource.image("small")
+        let big = FakeImageSource.image("big")
+        for load in images.loads { load.update(load.size.width == 32 ? small : big, false) }
+        view.runtime.set("swap", .bool(true))
+        view.updateNow()
+        XCTAssertEqual(images.loads.count, 4)
+        XCTAssertTrue((view.element(id: "small")?.renderObject as? ImageLayer)?.contents as AnyObject? === small)
+        XCTAssertTrue((view.element(id: "big")?.renderObject as? ImageLayer)?.contents as AnyObject? === big)
+        XCTAssertTrue(view.renderer.imageHandoff.isEmpty)
     }
 
     func testARecreatedImageKeepsTheSameContentUntilItsNewNameLoads() throws {
