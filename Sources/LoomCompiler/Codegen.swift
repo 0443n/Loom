@@ -225,7 +225,7 @@ struct Codegen {
     var analyzedShaders: [Int: LoomShaderInfo] = [:]
     var nodes: [Node] = []
     var exprs: [Expr] = []
-    var exprIndex: [Expr: Int32] = [:]
+    private var exprIndex: [[Instr]: Int32] = [:]
     var actions: [Action] = []
     private var actionIndices: [Action: Int32] = [:]
     private var indexedActionCount = 0
@@ -2085,11 +2085,11 @@ struct Codegen {
     }
 
     private mutating func internExpr(_ code: [Instr]) -> Int32 {
-        let ex = Expr(code: code)
-        if let i = exprIndex[ex] { return i }
-        exprs.append(ex)
-        exprIndex[ex] = Int32(exprs.count - 1)
-        return Int32(exprs.count - 1)
+        if let index = exprIndex[code] { return index }
+        let index = Int32(exprs.count)
+        exprs.append(Expr(code: code))
+        exprIndex[code] = index
+        return index
     }
 
     static func conversionHint(_ name: String) -> String {
@@ -2251,15 +2251,7 @@ struct Codegen {
             if member == "from", let decl = file.types[enumeration] {
                 guard args.count == 1 else { throw error("\(enumeration).from takes one string argument", l) }
                 let allowed = Value.list(decl.bareCases.map(Value.string))
-                let helper = Expr(code: [.push(allowed), .local(0), .call(.contains, 2), .jumpIfFalse(6), .local(0), .jump(7), .push(.null)])
-                let ref: Int32
-                if let existing = exprIndex[helper] {
-                    ref = existing
-                } else {
-                    exprs.append(helper)
-                    ref = Int32(exprs.count - 1)
-                    exprIndex[helper] = ref
-                }
+                let ref = internExpr([.push(allowed), .local(0), .call(.contains, 2), .jumpIfFalse(6), .local(0), .jump(7), .push(.null)])
                 try emit(args[0], scope, &code)
                 code.append(.apply(ref, 1))
                 return
