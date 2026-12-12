@@ -212,6 +212,20 @@ final class Scope {
         if mutable { mutables.insert(name) } else { mutables.remove(name) }
     }
 
+    func defaultArgumentScope(for expression: ExprAST) -> Scope {
+        switch expression {
+        case .literal, .enumCase:
+            return Self.constantScope
+        case let .list(items) where items.isEmpty:
+            return Self.constantScope
+        default:
+            let scope = Scope(parent: nil, module: module)
+            scope.params = params
+            scope.localTypes = localTypes
+            return scope
+        }
+    }
+
     func bindConstant(_ name: String, _ value: Value) {
         locals[name] = nil
         mutables.remove(name)
@@ -1124,9 +1138,7 @@ struct Codegen {
                 if let type = comp.paramTypes[pname] { try requireType(v, type, scope: scope, loc: loc) }
                 inner.params[pname] = (v, scope)
             } else if let d = def {
-                let defaults = Scope(parent: nil, module: module)
-                defaults.params = inner.params
-                defaults.localTypes = inner.localTypes
+                let defaults = inner.defaultArgumentScope(for: d)
                 if let type = comp.paramTypes[pname] { try requireType(d, type, scope: defaults, loc: loc) }
                 inner.params[pname] = (d, defaults)
             } else {

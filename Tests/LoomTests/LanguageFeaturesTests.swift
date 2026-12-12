@@ -141,6 +141,34 @@ final class LanguageFeaturesTests: XCTestCase {
         }
     }
 
+    func testComponentDefaultsKeepEarlierArgumentsAndValidateLiteralTypes() throws {
+        let document = try compile("""
+        enum Tone { plain, accent }
+        state name = "First"
+        on change() { name = "Next" }
+        component Label(title: string = "Default", tone: Tone = .plain, gap: int = 2, suffix: string = "!",
+                        tags: [string] = [], caption = title + suffix, width = gap + 1 + count(tags)) {
+            Text(caption + str(width) + (tone == .plain ? "P" : "A"))
+        }
+        VStack {
+            Label()
+            Label(title: name, tone: .accent, gap: 4)
+            Label(suffix: "?", tags: ["x"], caption: "Custom")
+        }
+        """)
+        let runtime = LoomRuntime(document: document)
+        XCTAssertEqual(text(runtime), ["Default!3P", "First!5A", "Custom4P"])
+        XCTAssertTrue(runtime.handle("change", []))
+        _ = runtime.flush()
+        XCTAssertEqual(text(runtime), ["Default!3P", "Next!5A", "Custom4P"])
+        for (parameter, message) in [("value: int = false", "expected int, got bool"), ("value: Tone = .other", "unknown case other on Tone")] {
+            let source = "enum Tone { plain }\ncomponent Label(\(parameter)) { Text(value) }\nLabel()"
+            XCTAssertThrowsError(try LoomCompiler.compile(source)) { error in
+                XCTAssertEqual((error as? CompileError)?.message, message)
+            }
+        }
+    }
+
     func testTypedRecordsAndEnumCases() throws {
         let document = try compile("""
         type Message { id: string, text: string, date: int? }
