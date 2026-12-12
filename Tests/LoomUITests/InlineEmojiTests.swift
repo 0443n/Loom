@@ -82,6 +82,47 @@ final class InlineEmojiTests: XCTestCase {
         }
     }
 
+    func testCoveredEmojiFadeWithTheTextAndStopWhenReplaced() throws {
+        let source = MediaSource()
+        let doc = try LoomCompiler.compile("""
+        state label = []
+        VStack { Text(spans: label).frame(width: 240, height: 28).id("label") }
+        """)
+        func spans(_ id: String) -> Value {
+            .list([
+                .record(["text": .string("X"), "emoji": .string(id), "spoiler": .bool(true)]),
+                .record(["text": .string("Y"), "emoji": .string("lottie:2"), "spoiler": .bool(true)]),
+                .record(["text": .string("Z"), "emoji": .string("3")])
+            ])
+        }
+        let view = LoomView(document: doc, initialState: ["label": spans("1")], frame: NSRect(x: 0, y: 0, width: 260, height: 44), images: source)
+        view.updateNow()
+        let layer = try XCTUnwrap(view.element(id: "label")?.renderObject as? TextLayer)
+        let slots = try XCTUnwrap(layer.sublayers?.filter { !($0 is CAEmitterLayer) })
+        XCTAssertEqual(slots.map(\.opacity), [0, 0, 1])
+        func opacityAnimation(_ slot: CALayer) -> CABasicAnimation? {
+            slot.animationKeys()?.compactMap { slot.animation(forKey: $0) as? CABasicAnimation }.first { $0.keyPath == "opacity" }
+        }
+        layer.reveal()
+        XCTAssertEqual(slots.map(\.opacity), [1, 1, 1])
+        for slot in slots.prefix(2) {
+            let fade = try XCTUnwrap(opacityAnimation(slot))
+            XCTAssertEqual(fade.fromValue as? Float, 0)
+            XCTAssertEqual(fade.toValue as? Float, 1)
+            XCTAssertEqual(fade.duration, SpoilerDust.revealDuration)
+            XCTAssertTrue(fade.isRemovedOnCompletion)
+        }
+        XCTAssertNil(opacityAnimation(slots[2]))
+        layer.refresh()
+        XCTAssertNotNil(opacityAnimation(slots[0]))
+        view.runtime.set("label", spans("4"))
+        view.updateNow()
+        XCTAssertEqual(slots.map(\.opacity), [0, 0, 1])
+        XCTAssertTrue(slots.allSatisfy { opacityAnimation($0) == nil })
+        XCTAssertEqual(source.names, ["emoji:1", "emoji:3", "emoji:4"])
+        XCTAssertEqual(source.made.count, 1)
+    }
+
     func testReplacingOnlyTheCoveredEmojiEndsThePreviousReveal() throws {
         let source = MediaSource()
         let doc = try LoomCompiler.compile("""

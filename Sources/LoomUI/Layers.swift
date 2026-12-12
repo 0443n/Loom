@@ -1401,9 +1401,14 @@ final class TextLayer: LoomLayer {
         dust = []
     }
 
+    private static let emojiRevealKey = "loom.emojiReveal"
+
     private func clearSpoilerLayers() {
-        revealing?.removeFromSuperlayer()
-        revealing = nil
+        if let revealing {
+            revealing.removeFromSuperlayer()
+            self.revealing = nil
+            for slot in emoji { slot.layer.removeAnimation(forKey: TextLayer.emojiRevealKey) }
+        }
         removeDust()
     }
 
@@ -1437,6 +1442,18 @@ final class TextLayer: LoomLayer {
             let from = d.presentation()?.opacity ?? d.opacity
             d.opacity = 0
             SpoilerDust.fade(d, from: from, to: 0, duration: SpoilerDust.hideDuration, curve: .easeOut)
+        }
+        if emoji.contains(where: { $0.concealed }) {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = Float(0)
+            fade.toValue = Float(1)
+            fade.duration = SpoilerDust.revealDuration
+            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            for i in emoji.indices where emoji[i].concealed {
+                emoji[i].concealed = false
+                emoji[i].layer.opacity = 1
+                emoji[i].layer.add(fade, forKey: TextLayer.emojiRevealKey)
+            }
         }
         addSublayer(overlay)
         revealing = overlay
