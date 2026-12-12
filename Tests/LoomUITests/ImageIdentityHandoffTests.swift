@@ -627,6 +627,46 @@ final class ImageIdentityHandoffTests: XCTestCase {
         XCTAssertTrue(layer.contents as AnyObject? === FakeImageSource.image("item:2@a"))
     }
 
+    func testClearingAnAvatarDuringDeliveryStopsOnlyItsContentsFade() throws {
+        let images = Source()
+        let view = try view(images)
+        let layer = try XCTUnwrap(imageLayer(view))
+        let deliver = try XCTUnwrap(images.held["item:1@a"])
+        let scale = CABasicAnimation(keyPath: "transform.scale")
+        scale.duration = 1
+        layer.add(scale, forKey: "scale")
+        LoomFrameCommit.beginFrames()
+        defer { LoomFrameCommit.endFrames() }
+        deliver(FakeImageSource.image("preview"), false)
+        deliver(FakeImageSource.image("item:1@a"), true)
+        LoomFrameCommit.frame {}
+        XCTAssertNotNil(layer.animation(forKey: "contents"))
+        deliver(nil, true)
+        XCTAssertNotNil(layer.contents)
+        LoomFrameCommit.frame {}
+        XCTAssertNil(layer.contents)
+        XCTAssertNil(layer.animation(forKey: "contents"))
+        XCTAssertNotNil(layer.animation(forKey: "scale"))
+    }
+
+    func testClearingARestoredThumbnailDoesNotFadeTheNextNonanimatedImage() throws {
+        let images = Source()
+        let view = try view(images)
+        let layer = try XCTUnwrap(imageLayer(view) as? ImageLayer)
+        let full = FakeImageSource.image("item:1@a")
+        let preview = FakeImageSource.image("preview")
+        try XCTUnwrap(images.held["item:1@a"])(full, false)
+        XCTAssertTrue(layer.releaseContents(showing: full, thumbnail: preview))
+        layer.restoreContents()
+        XCTAssertTrue(layer.contents as AnyObject? === preview)
+        let deliver = try XCTUnwrap(images.held["item:1@a"])
+        deliver(nil, false)
+        XCTAssertNil(layer.contents)
+        deliver(full, false)
+        XCTAssertTrue(layer.contents as AnyObject? === full)
+        XCTAssertNil(layer.animation(forKey: "contents"))
+    }
+
     func testClearingAnAvatarStopsItsFadeAndAllowsTheSameNameToReload() throws {
         let images = Source()
         let view = try view(images)

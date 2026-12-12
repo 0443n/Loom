@@ -1806,10 +1806,12 @@ final class ImageLayer: LoomLayer {
     }
 
     private func applyLoaded(_ image: CGImage?, animated: Bool) {
-        let fromThumbnail = fadesFromThumbnail && image != nil
-        if image != nil { fadesFromThumbnail = false }
+        let fromThumbnail = fadesFromThumbnail
+        fadesFromThumbnail = false
         if image != nil, let renderer = imageRenderer, renderer.imagesReleased { (renderer.hostView as? LoomView)?.rearmImageRelease() }
-        if animated || fromThumbnail, image != nil {
+        if image == nil {
+            removeAnimation(forKey: "contents")
+        } else if animated || fromThumbnail {
             let fade = CABasicAnimation(keyPath: "contents")
             fade.duration = 0.2
             add(fade, forKey: "contents")
