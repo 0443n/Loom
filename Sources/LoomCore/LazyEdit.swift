@@ -44,6 +44,17 @@ struct LazyEdit: Equatable {
         return a == b
     }
 
+    func forEachAlignedChange(_ old: [Value], _ new: [Value], _ visit: (Int) -> Void) {
+        let matchedAtBothEnds = min(start, old.count - oldEnd)
+        for i in matchedAtBothEnds..<start where !Self.same(old[i], new[i]) {
+            visit(i)
+        }
+        let delta = newEnd - oldEnd
+        for i in oldEnd..<(old.count - matchedAtBothEnds) where !Self.same(old[i], new[i + delta]) {
+            visit(i + delta)
+        }
+    }
+
     static func find(_ old: [Value], _ new: [Value]) -> LazyEdit {
         let m = old.count, n = new.count
         let limit = Swift.min(m, n)

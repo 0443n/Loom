@@ -36,6 +36,63 @@ final class RowLocalsTests: XCTestCase {
         }
     }
 
+    func testSeparatedHeightHintsReflowAllChangedRowsInOneSnapshot() throws {
+        let doc = try LoomCompiler.compile("""
+        state items = []
+        ScrollView {
+            List(spacing: 3) {
+                for item in items key item.id { Rect().frame(height: item.h) }
+            }
+        }
+        """)
+        func item(_ id: Int, _ height: Int) -> Value {
+            .record(["id": .int(id), "h": .int(height)])
+        }
+        let rt = LoomRuntime(document: doc, trust: .app)
+        rt.rowHeightHint = { _, value in
+            guard case let .record(record) = value, let height = record["h"]?.asInt else { return nil }
+            return CGFloat(height)
+        }
+        var items = (0..<100).map { item($0, 24) }
+        let engine = LayoutEngine(measurer: FixedMeasurer())
+        func layout() {
+            rt.set("items", .list(items))
+            _ = rt.flush()
+            engine.layout(rt.root, in: CGSize(width: 320, height: 480))
+        }
+        layout()
+        let list = try XCTUnwrap(rt.lazyForEaches.first)
+        let first = try XCTUnwrap(rt.realize(list, row: 0))
+        let last = try XCTUnwrap(rt.realize(list, row: 99))
+        layout()
+        var expected = CGFloat(99 * 27)
+        for indices in [[2, 7], [85, 92], [5, 95]] {
+            for index in indices { items[index] = item(index, 48) }
+            layout()
+            for index in indices { XCTAssertEqual(list.rowHeightList[index], 48) }
+            XCTAssertTrue(list.lazyRows?[0] === first)
+            XCTAssertTrue(list.lazyRows?[99] === last)
+            XCTAssertEqual(list.children.count, 2)
+            expected += CGFloat(indices.count * 24)
+            XCTAssertEqual(list.rowOffsets.last, expected)
+            XCTAssertEqual(last.children.first?.frame.minY, expected)
+        }
+        items[30] = item(30, 72)
+        items.insert(item(100, 24), at: 1)
+        layout()
+        expected += 48 + 27
+        XCTAssertEqual(list.rowHeightList[31], 72)
+        XCTAssertTrue(list.lazyRows?[100] === last)
+        XCTAssertEqual(last.children.first?.frame.minY, expected)
+        items[73] = item(72, 36)
+        items.remove(at: 98)
+        layout()
+        expected += 12 - 27
+        XCTAssertEqual(list.rowHeightList[73], 36)
+        XCTAssertTrue(list.lazyRows?[99] === last)
+        XCTAssertEqual(last.children.first?.frame.minY, expected)
+    }
+
     func testLazyMoveStopsAfterTheLastReusableRowIncludingDuplicateKeys() throws {
         let doc = try LoomCompiler.compile("""
         state items = []

@@ -6609,6 +6609,17 @@ public final class LoomRuntime {
             e.reflowFrom = min(e.reflowFrom, p)
             e.reflowThrough = max(e.reflowThrough, newEnd - 1)
         }
+        if rowHeightHint != nil {
+            let state = e.lazyState
+            edit.forEachAlignedChange(previous, items) { j in
+                guard state.lazyRows?[j] == nil else { return }
+                let height = hintedHeight(e, items[j])
+                guard height.bitPattern != state.rowHeights[j].bitPattern else { return }
+                state.setRowHeight(j, height)
+                state.reflowFrom = min(state.reflowFrom, j)
+                state.reflowThrough = max(state.reflowThrough, j)
+            }
+        }
         e.children = children
         if inserted {
             let lower = max(p, oldFirst == 0 ? 0 : firstMatched)
