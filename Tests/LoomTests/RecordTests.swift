@@ -107,6 +107,38 @@ final class RecordTests: XCTestCase {
         }
     }
 
+    func testSmallPairRecordsRespectEveryFieldOrderAndMissPosition() {
+        let names = ["café", "id", "title", "status", "avatar"]
+        for count in 1...names.count {
+            let keys = Array(names.prefix(count))
+            let shape = LoomShape.of(keys)
+            func check(_ order: [String], _ rest: [String]) {
+                if !rest.isEmpty {
+                    for key in rest { check(order + [key], rest.filter { $0 != key }) }
+                    return
+                }
+                var pairs = order.enumerated().map { ($0.element, Value.list([.int($0.offset), .null])) }
+                let expected = Dictionary(uniqueKeysWithValues: pairs)
+                let row = LoomRecord(pairs: pairs)
+                XCTAssertTrue(row.shape === shape)
+                XCTAssertEqual(row.dictionary, expected)
+                for i in pairs.indices {
+                    let original = pairs[i]
+                    pairs[i] = ("missing", .null)
+                    let changed = LoomRecord(pairs: pairs)
+                    XCTAssertEqual(changed.dictionary, Dictionary(uniqueKeysWithValues: pairs))
+                    _ = LoomShape.of(keys)
+                    pairs[i] = ("cafe\u{301}", .int(i))
+                    XCTAssertEqual(LoomRecord(pairs: pairs).dictionary, Dictionary(pairs, uniquingKeysWith: { $1 }))
+                    pairs[i] = original
+                    _ = LoomShape.of(keys)
+                }
+                XCTAssertEqual(row.dictionary, expected)
+            }
+            check([], keys)
+        }
+    }
+
     func testMutationMovesBetweenShapes() {
         var r = LoomRecord(["b": 1])
         r["a"] = 0

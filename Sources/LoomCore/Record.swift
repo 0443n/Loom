@@ -276,16 +276,44 @@ public struct LoomRecord: Hashable, Sequence {
             return
         }
         if pairs.count <= LoomShape.linearLimit {
-            if let recent = LoomShape.recent(count: pairs.count), recent.count == pairs.count {
-                var values: [Value] = []
-                values.reserveCapacity(pairs.count)
-                for key in recent.keys {
-                    guard let index = pairs.firstIndex(where: { $0.0 == key }) else { break }
-                    values.append(pairs[index].1)
+            if let recent = LoomShape.recent(count: pairs.count), recent.count == pairs.count,
+               let first = pairs.firstIndex(where: { $0.0 == recent.keys[0] }) {
+                let keys = recent.keys
+                func index(_ slot: Int) -> Int? {
+                    let key = keys[slot]
+                    return pairs.firstIndex(where: { $0.0 == key })
                 }
-                if values.count == pairs.count {
-                    self.init(shape: recent, values: values)
+                switch pairs.count {
+                case 1:
+                    self.init(shape: recent, values: [pairs[first].1])
                     return
+                case 2:
+                    if let second = index(1) {
+                        self.init(shape: recent, values: [pairs[first].1, pairs[second].1])
+                        return
+                    }
+                case 3:
+                    if let second = index(1), let third = index(2) {
+                        self.init(shape: recent, values: [pairs[first].1, pairs[second].1, pairs[third].1])
+                        return
+                    }
+                case 4:
+                    if let second = index(1), let third = index(2), let fourth = index(3) {
+                        self.init(shape: recent, values: [pairs[first].1, pairs[second].1, pairs[third].1, pairs[fourth].1])
+                        return
+                    }
+                default:
+                    var values: [Value] = []
+                    values.reserveCapacity(pairs.count)
+                    values.append(pairs[first].1)
+                    for key in keys.dropFirst() {
+                        guard let index = pairs.firstIndex(where: { $0.0 == key }) else { break }
+                        values.append(pairs[index].1)
+                    }
+                    if values.count == pairs.count {
+                        self.init(shape: recent, values: values)
+                        return
+                    }
                 }
             }
             let shape = LoomShape.of(pairs.map { $0.0 })
