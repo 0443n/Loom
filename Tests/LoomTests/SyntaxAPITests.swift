@@ -74,6 +74,38 @@ final class SyntaxAPITests: XCTestCase {
         }
     }
 
+    func testTokenStartsAfterTriviaAcrossStorageModes() throws {
+        for padding in ["", String(repeating: " ", count: 520), String(repeating: "🌙", count: 140)] {
+            let prefix = "/*" + padding + "*/   "
+            let parts = ["A", "/", "2", "=", "值", "/"]
+            let separators = ["", "  ", "\t ", " ; ", " //🌙\r\n    ", "\u{2003}  "]
+            var source = prefix
+            var offsets: [Int] = []
+            for (separator, part) in zip(separators, parts) {
+                source += separator
+                offsets.append(source.utf16.count)
+                source += part
+            }
+            var lexer = Lexer(source, recordRestartPoints: true)
+            let tokens = try lexer.tokens()
+            XCTAssertEqual(tokens.map(\.kind), [.ident("A"), .symbol("/"), .number(2, isInt: true), .symbol("="), .ident("值"), .symbol("/"), .eof])
+            XCTAssertEqual(tokens.map(\.loc.offset), offsets + [source.utf16.count])
+            XCTAssertEqual(tokens[4].loc.line, 2)
+            XCTAssertEqual(tokens[4].loc.column, 5)
+            XCTAssertEqual(lexer.comments.count, 2)
+        }
+    }
+
+    func testASCIIIndentationEndsAtTokenOrEndOfFile() throws {
+        for count in [1, 2, 17, 255, 256, 513] {
+            let spaces = String(repeating: " ", count: count)
+            var lexer = Lexer(spaces + "A" + spaces + "/ B" + spaces)
+            let tokens = try lexer.tokens()
+            XCTAssertEqual(tokens.map(\.kind), [.ident("A"), .symbol("/"), .ident("B"), .eof])
+            XCTAssertEqual(tokens.map(\.loc.offset), [count, 2 * count + 1, 2 * count + 3, 3 * count + 4])
+        }
+    }
+
     func testCanonicalSemicolonSeparatesTokensAndPreservesOffsets() throws {
         var lexer = Lexer("a\u{037E}b;c")
         let tokens = try lexer.tokens()

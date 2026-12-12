@@ -304,13 +304,12 @@ struct Lexer {
         produced = []
         produced.reserveCapacity(chars.count / 3 + 1)
         while true {
-            skipTrivia()
+            let byte = skipTrivia()
             let loc = Location(line: line, column: col, offset: u16)
             guard i < chars.count else {
                 produced.append(Token(kind: .eof, loc: loc, end: u16))
                 return produced
             }
-            let byte = chars.byte(at: i)
             if byte.map(Lexer.isIdentifierStart) ?? chars[i].isLetter {
                 let s = identifier()
                 produced.append(Token(kind: .ident(s), loc: loc, end: u16))
@@ -391,13 +390,17 @@ struct Lexer {
         }
     }
 
-    mutating func skipTrivia() {
+    mutating func skipTrivia() -> UInt8? {
         while i < chars.count {
             if let byte = chars.byte(at: i) {
                 switch byte {
                 case UInt8(ascii: " "):
                     let start = i
-                    repeat { i += 1 } while i < chars.count && chars[i] == " "
+                    if chars.codes.isEmpty {
+                        repeat { i += 1 } while i < chars.count && chars[i] == " "
+                    } else {
+                        repeat { i += 1 } while i < chars.codes.count && chars.codes[i] == UInt8(ascii: " ")
+                    }
                     col += i - start
                     u16 += i - start
                     continue
@@ -405,15 +408,15 @@ struct Lexer {
                     advance(allowRestart: true)
                     continue
                 case UInt8(ascii: "/"): break
-                default: return
+                default: return byte
                 }
             } else {
                 let character = chars[i]
-                guard character.isWhitespace || character == ";" else { return }
+                guard character.isWhitespace || character == ";" else { return nil }
                 advance(allowRestart: true)
                 continue
             }
-            guard i + 1 < chars.count else { return }
+            guard i + 1 < chars.count else { return UInt8(ascii: "/") }
             if chars[i + 1] == "/" {
                 let start = u16
                 while i < chars.count && chars[i] != "\n" && chars[i] != "\r\n" { advance() }
@@ -433,8 +436,9 @@ struct Lexer {
                 comments.append((start, u16))
                 continue
             }
-            return
+            return UInt8(ascii: "/")
         }
+        return nil
     }
 }
 
