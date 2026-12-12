@@ -22,6 +22,14 @@ public enum LoomCompiler {
         }
     }
 
+    static func identicalSource(_ cached: String, _ source: String) -> Bool {
+        #if canImport(ObjectiveC)
+        return (cached as NSString).isEqual(to: source)
+        #else
+        return cached.utf8.elementsEqual(source.utf8)
+        #endif
+    }
+
     public final class PreludeCache {
         private let lock = NSLock()
         private var entry: (source: String, prelude: PreparedPrelude)?
@@ -31,7 +39,7 @@ public enum LoomCompiler {
         fileprivate func prepare(_ source: String) throws -> PreparedPrelude {
             lock.lock()
             defer { lock.unlock() }
-            if let entry, entry.source == source { return entry.prelude }
+            if let entry, identicalSource(entry.source, source) { return entry.prelude }
             let prelude = try PreparedPrelude(source)
             entry = (source, prelude)
             return prelude
