@@ -1608,7 +1608,6 @@ struct Codegen {
             return
         }
         if m.name == "game" { throw error("unknown modifier .game; use Tilemap(\"name\") or Sprite(\"sheet\")", m.loc) }
-        if let rewritten = try Codegen.colorModifier(m) { return try modifier(rewritten, props: &props, scope: scope) }
         if m.name == "bold" { props.append(Prop(.fontWeight, .constant("bold"))); return }
         if m.name == "italic" { return }
         if m.name == "onSwipeDrag" {
@@ -1791,7 +1790,7 @@ struct Codegen {
             props.append(Prop(m.name == "contentInsets" ? .contentInsets : .scrollerInsets, try propValue(.record(fields), scope)))
             return
         }
-        var m = m
+        var m = try Codegen.colorModifier(m) ?? m
         if m.name == "border", m.args.contains(where: { $0.label.flatMap { Codegen.sideLabels[$0] } != nil }) {
             var fields: [(String, ExprAST)] = []
             var rest: [Arg] = []

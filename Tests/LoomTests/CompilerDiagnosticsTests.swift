@@ -225,6 +225,20 @@ final class CompilerDiagnosticsTests: XCTestCase {
         XCTAssertEqual(found[3].message, "unknown colour token .secondry (did you mean .secondary?)")
     }
 
+    func testColorArgumentsRejectActionBlocksAtTheModifier() throws {
+        for (name, arguments) in [
+            ("background", ".accent, opacity: {}"),
+            ("color", ".text, alpha: {}"),
+            ("tint", "light: {}, dark: .accent"),
+            ("border", "light: .text, dark: {}, width: 1")
+        ] {
+            let error = try XCTUnwrap(compileError("VStack {\n    Rect().\(name)(\(arguments))\n}"))
+            XCTAssertEqual(error.line, 2)
+            XCTAssertEqual(error.column, 12)
+            XCTAssertTrue(error.message.hasPrefix("unknown action modifier .\(name)"), error.message)
+        }
+    }
+
     func testKnownTokensShadesHexAndOpacityPass() throws {
         let found = try warnings("""
         VStack {
