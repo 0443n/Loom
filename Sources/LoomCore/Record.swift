@@ -79,12 +79,16 @@ public final class LoomShape {
     }
 
     public static func of(_ keys: [String]) -> LoomShape {
+        if keys.count < 2 { return of(sorted: keys) }
         var sorted = keys
         sorted.sort()
-        var unique: [String] = []
-        unique.reserveCapacity(sorted.count)
-        for k in sorted where unique.last != k { unique.append(k) }
-        return of(sorted: unique)
+        var count = 1
+        for i in 1..<sorted.count where sorted[i] != sorted[count - 1] {
+            if count != i { sorted[count] = sorted[i] }
+            count += 1
+        }
+        if count < sorted.count { sorted.removeLast(sorted.count - count) }
+        return of(sorted: sorted)
     }
 
     public static func builder(_ keys: [String]) -> LoomShapeBuilder { LoomShapeBuilder(keys) }
@@ -138,14 +142,17 @@ public final class LoomRecordLiteral: Hashable {
         self.keys = keys
         let shape = LoomShape.of(keys)
         self.shape = shape
+        if keys == shape.keys {
+            self.source = Array(keys.indices)
+            self.isPlain = true
+            return
+        }
         var source = [Int](repeating: -1, count: shape.count)
         for (i, k) in keys.enumerated() {
             if let index = shape.index(of: k) { source[index] = i }
         }
         self.source = source
-        var plain = keys.count == shape.count
-        if plain { for i in 0..<source.count where source[i] != i { plain = false; break } }
-        self.isPlain = plain
+        self.isPlain = false
     }
 
     static func permuted(_ values: [Value], _ base: Int, _ source: [Int]) -> [Value] {

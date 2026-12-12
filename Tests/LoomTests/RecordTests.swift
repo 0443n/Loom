@@ -39,6 +39,30 @@ final class RecordTests: XCTestCase {
         XCTAssertEqual(plain.make([.int(1), .int(2), .int(3)], from: 0).values, [.int(1), .int(2), .int(3)])
     }
 
+    func testLiteralSourcesTrackSortedKeysAndLastEquivalentDuplicates() {
+        for count in [0, 1, 2, LoomShape.linearLimit, LoomShape.linearLimit + 1, 40] {
+            let ordered = (0..<count).map { "key\(100 + $0)" }
+            let plain = LoomRecordLiteral(ordered)
+            XCTAssertTrue(plain.isPlain)
+            XCTAssertEqual(plain.source, Array(ordered.indices))
+            let reversed = Array(ordered.reversed())
+            let repeated = ["café"] + reversed + ["cafe\u{301}"] + ordered + ["café"]
+            for keys in [ordered, reversed, repeated] {
+                let values = keys.indices.map(Value.int)
+                let expected = Dictionary(zip(keys, values), uniquingKeysWith: { $1 })
+                let literal = LoomRecordLiteral(keys)
+                XCTAssertEqual(literal.keys, keys)
+                XCTAssertEqual(literal.shape.keys, expected.keys.sorted())
+                XCTAssertEqual(literal.isPlain, keys == expected.keys.sorted())
+                XCTAssertEqual(literal.make(values, from: 0).dictionary, expected)
+                let builder = LoomShape.builder(keys)
+                XCTAssertTrue(literal.shape === builder.shape)
+                XCTAssertEqual(builder.record(values).dictionary, expected)
+                XCTAssertEqual(builder.record([]).values, Array(repeating: .null, count: expected.count))
+            }
+        }
+    }
+
     func testRecordLiteralsMatchDictionariesAcrossShapeChanges() {
         let dictionary: [String: Value] = ["status": .null, "title": "Ada", "id": 7, "avatar": ["id": 8]]
         let expected = LoomRecord(dictionary)
