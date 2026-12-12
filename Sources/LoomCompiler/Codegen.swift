@@ -1600,7 +1600,17 @@ struct Codegen {
         warnings.append(warning)
     }
 
+    private static let accessibilityLabels: [String: PropKey] = ["label": .accessibilityLabel, "role": .accessibilityRole, "value": .accessibilityValue, "help": .accessibilityHelp, "selected": .accessibilitySelected, "unclippedFrame": .accessibilityUnclippedFrame]
+    private static let counterLabels: [String: PropKey] = ["mode": .counter, "count": .counterCount, "kerned": .counterKerned, "reversed": .counterReversed]
+    private static let ordinaryModifiers: Set<String> = [
+        "frame", "id", "fillWidth", "fillHeight", "padding", "font", "accessibility", "onTap", "margin",
+        "lineLimit", "pixelCenter", "offset", "textAlign", "opacity", "clip", "pressOpacity", "pressScale"
+    ]
+
     mutating func modifier(_ m: Modifier, props: inout [Prop], scope: Scope) throws {
+        if Self.ordinaryModifiers.contains(m.name) {
+            return try modifierArguments(m, props: &props, scope: scope)
+        }
         if m.name == "onMove" { throw error(".onMove applies to a for loop", m.loc) }
         if m.name == "geometry" {
             guard m.args.count == 1, m.args[0].label == nil, case let .expr(e) = m.args[0].value else { throw error(".geometry takes one state binding: .geometry($size)", m.loc) }
@@ -1822,6 +1832,11 @@ struct Codegen {
         if m.name == "counter", !m.args.isEmpty {
             props.append(Prop(.counter, .constant(true)))
         }
+        try modifierArguments(m, props: &props, scope: scope)
+    }
+
+    private mutating func modifierArguments(_ m: Modifier, props: inout [Prop], scope: Scope) throws {
+        var m = m
         var actionExclusive = false
         if m.args.contains(where: { if case .action = $0.value { return true } else { return false } }),
            let idx = m.args.firstIndex(where: { $0.label == "exclusive" }) {
@@ -1848,8 +1863,8 @@ struct Codegen {
                 case "scale": key = label == "x" ? .scaleX : (label == "y" ? .scaleY : nil)
                 case "font": key = label == "size" ? .fontSize : (label == "weight" ? .fontWeight : PropKey.named(label))
                 case "border": key = label == "width" ? .borderWidth : (label == "color" ? .borderColor : (label == "dash" ? .dash : nil))
-                case "accessibility": key = ["label": .accessibilityLabel, "role": .accessibilityRole, "value": .accessibilityValue, "help": .accessibilityHelp, "selected": .accessibilitySelected, "unclippedFrame": .accessibilityUnclippedFrame][label]
-                case "counter": key = ["mode": .counter, "count": .counterCount, "kerned": .counterKerned, "reversed": .counterReversed][label]
+                case "accessibility": key = Self.accessibilityLabels[label]
+                case "counter": key = Self.counterLabels[label]
                 default: key = PropKey.named(label)
                 }
             } else if i == 0 {

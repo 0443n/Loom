@@ -239,6 +239,33 @@ final class CompilerDiagnosticsTests: XCTestCase {
         }
     }
 
+    func testCommonModifierArgumentsKeepTheirOrderAndMeaning() throws {
+        let doc = try LoomCompiler.compile("""
+        state label = "ready"
+        Text(label).frame(80).frame(width: 120, height: 40)
+            .padding(h: 8, bottom: 2).margin(left: 4).offset(x: 1, y: -1)
+            .font(size: 14, weight: .medium).lineLimit(1).fillWidth().pixelCenter()
+            .accessibility(label: label, value: "one", role: .button, help: "tap", selected: true, unclippedFrame: true)
+            .onTap(exclusive: true) { label = "done" }.id("button")
+        """)
+        let node = try XCTUnwrap(doc.nodes.first(where: { $0.kind == .text }))
+        XCTAssertEqual(node.props.map(\.key), [
+            .text, .width, .height, .paddingH, .paddingBottom, .marginLeading, .offsetX, .offsetY,
+            .fontSize, .fontWeight, .lineLimit, .maxWidth, .pixelCenter, .accessibilityLabel,
+            .accessibilityValue, .accessibilityRole, .accessibilityHelp, .accessibilitySelected,
+            .accessibilityUnclippedFrame, .onTap, .id
+        ])
+        XCTAssertEqual(node.prop(.width), .constant(120))
+        XCTAssertEqual(node.prop(.maxWidth), .constant("infinity"))
+        XCTAssertEqual(node.prop(.accessibilityLabel), node.prop(.text))
+        XCTAssertEqual(node.prop(.accessibilityHelp), .constant("tap"))
+        guard case let .action(index)? = node.prop(.onTap) else { return XCTFail() }
+        XCTAssertTrue(doc.actions[Int(index)].exclusive)
+        XCTAssertNotNil(compileError("Rect().frame(10, 20)"))
+        XCTAssertNotNil(compileError("Rect().accessibility(hint: true)"))
+        XCTAssertNotNil(compileError("Rect().padding(width: 1)"))
+    }
+
     func testKnownTokensShadesHexAndOpacityPass() throws {
         let found = try warnings("""
         VStack {
