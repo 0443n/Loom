@@ -66,6 +66,35 @@ final class ProjectionShiftTests: XCTestCase {
         }
     }
 
+    func testMovesAcrossVisibleAndHiddenRowsPreserveProjectedPositionsAndTieOrder() throws {
+        for operation in [EachOp.filter, .sortBy] {
+            func evaluate(_ item: Value) -> (Value, Int)? {
+                let rank = item.asInt! % 3
+                return (operation == .filter ? .bool(rank != 0) : .int(rank), rank + 1)
+            }
+            var source = (0..<13).map(Value.int)
+            var projection = try XCTUnwrap(ListProjection(operation: operation, source: source, overhead: 2, evaluate: evaluate))
+            var rows = projection.items(in: source)
+            for from in source.indices {
+                for to in source.indices {
+                    let item = source.remove(at: from)
+                    source.insert(item, at: to)
+                    let move = ResolvedListOp.move(from: from, to: to, key: item)
+                    let batch = PendingListOpBatch(oldCount: source.count, ops: [move], structural: true, rekeyedLists: [])
+                    rows = try XCTUnwrap(projection.apply(batch, to: rows, source: source) { _ in
+                        XCTFail("Moving a row should reuse its key")
+                        return nil
+                    })
+                    let expected = operation == .filter
+                        ? source.filter { $0.asInt! % 3 != 0 }
+                        : source.sorted { $0.asInt! % 3 < $1.asInt! % 3 }
+                    XCTAssertEqual(rows, expected)
+                    XCTAssertEqual(projection.items(in: source), expected)
+                }
+            }
+        }
+    }
+
     func testMixedHostEditsKeepProjectedKeysInTheirExpectedOrder() throws {
         let source = ["filter(rows, r => r.visible)", "sortBy(rows, r => r.rank)"]
         for (index, expression) in source.enumerated() {

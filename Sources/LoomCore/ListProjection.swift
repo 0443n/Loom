@@ -98,6 +98,22 @@ struct ListProjection {
         }
     }
 
+    private mutating func shiftForMove(from: Int, to: Int) {
+        guard from != to else { return }
+        let range = from < to ? (from + 1)..<(to + 1) : to..<from
+        let delta = from < to ? -1 : 1
+        if operation == .filter {
+            let affected = insertionIndex(range.lowerBound)..<insertionIndex(range.upperBound)
+            for index in affected {
+                positions[index] = UInt32(Int(positions[index]) + delta)
+            }
+        } else {
+            for index in positions.indices where range.contains(Int(positions[index])) {
+                positions[index] = UInt32(Int(positions[index]) + delta)
+            }
+        }
+    }
+
     private enum Page {
         case insert(at: Int, reversed: Bool)
         case remove(Range<Int>)
@@ -238,8 +254,7 @@ struct ListProjection {
                 let item = take(from, from: &items)
                 if operation == .sortBy { sortKeys.insert(sortKeys.remove(at: from), at: to) }
                 costs.insert(costs.remove(at: from), at: to)
-                shift(at: from + 1, by: -1)
-                shift(at: to, by: 1)
+                shiftForMove(from: from, to: to)
                 if let item { insert(to, item: item, into: &items) }
             case let .update(position, item, _):
                 guard let (key, cost) = evaluate(item), let storedCost = UInt8(exactly: cost) else { return nil }
