@@ -333,6 +333,26 @@ final class StructuralAnimationTests: XCTestCase {
         XCTAssertEqual(l.bounds.height, 80)
     }
 
+    func testFlatRowEligibilityChecksNestedStylesEvenWithoutASeparateLayer() throws {
+        let view = try structuralView("""
+        VStack {
+            HStack { Text("Title").font(.headline); Spacer(); Text("Date").color(.secondary) }.id("plain")
+            HStack { Rect().frame(width: 12, height: 12).hardEdges() }.id("edges")
+            HStack { Image("star").crossfade() }.id("fade")
+            HStack { Text("Over").aboveNatives() }.id("over")
+            HStack { Text("Under").belowNatives() }.id("under")
+            HStack { VStack { Text("Nested").offset(x: 3) } }.id("offset")
+            HStack { Text("Badge").padding(4).background(.accent).cornerRadius(8) }.id("badge")
+        }
+        """)
+        for id in ["plain", "badge"] {
+            XCTAssertTrue(Flattener.isFlattenable(try XCTUnwrap(view.element(id: id))), id)
+        }
+        for id in ["edges", "fade", "over", "under", "offset"] {
+            XCTAssertFalse(Flattener.isFlattenable(try XCTUnwrap(view.element(id: id))), id)
+        }
+    }
+
     func testFlatRowOpacityCoversItsBitmapAvatarAndOverlayWithoutRepainting() throws {
         let images = FakeImageSource()
         let doc = try LoomCompiler.compile("""
