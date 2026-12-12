@@ -41,6 +41,41 @@ final class VMSafetyTests: XCTestCase {
         XCTAssertEqual(run([.apply(0, 0)], program: [deep]), .null)
     }
 
+    func testCollectionFieldReadsRespectItemScopeAndWorkLimit() {
+        let rows: [Value] = [
+            .record(["count": 7]), .record(["other": 9]), .list([1, 2]),
+            .string(String(repeating: "x", count: 65)), .null, .record(["a": 4, "count": 3])
+        ]
+        func check(_ op: EachOp, local: Int32, expected: Value, work: Int) {
+            let body = Expr(code: [.local(local), .field("count")])
+            var code: [Instr] = [.slot(0)]
+            if op == .reduce { code.append(.push(.record(["count": 22]))) }
+            code.append(.each(op, 0, 1))
+            var steps = 0
+            let result = VM.eval(Expr(code: code), slots: [.list(rows)], locals: [.record(["count": 11])], env: nil, program: [body], work: &steps)
+            XCTAssertEqual(result, expected)
+            XCTAssertEqual(steps, work)
+        }
+        check(.map, local: 1, expected: .list([7, .null, 2, 65, .null, 3]), work: 16)
+        check(.filter, local: 1, expected: .list([rows[0], rows[2], rows[3], rows[5]]), work: 16)
+        check(.find, local: 1, expected: rows[0], work: 4)
+        check(.map, local: 0, expected: .list(Array(repeating: 11, count: rows.count)), work: 14)
+        check(.reduce, local: 2, expected: 3, work: 17)
+        check(.reduce, local: 1, expected: .null, work: 15)
+
+        let expr = Expr(code: [.slot(0), .each(.map, 0, 0)])
+        let program = [Expr(code: [.local(0), .field("id")])]
+        let limit = (VM.stepLimit - 2) / 2
+        let record = Value.record(["id": 5])
+        for count in [limit, limit + 1] {
+            var work = 0
+            let items = Value.list(Array(repeating: record, count: count))
+            let result = VM.eval(expr, slots: [items], locals: [], env: nil, program: program, work: &work)
+            XCTAssertEqual(work, 2 + 2 * count)
+            XCTAssertEqual(result.asList?.count, count == limit ? limit : nil)
+        }
+    }
+
     func testStackLimitAndRecursionStayBounded() {
         let pushes = [Instr](repeating: .push(.int(1)), count: VM.stackLimit + 10)
         XCTAssertEqual(run(pushes), .null)

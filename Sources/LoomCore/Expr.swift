@@ -920,11 +920,23 @@ public enum VM {
         var hits = 0
         var keyed: [(Value, Int)] = []
         var grouped: [String: [Value]] = [:]
+        let itemField: LoomFieldSite?
+        if case let .operand(.localField(local, site)) = body.fast, local == x - frame {
+            itemField = site
+        } else {
+            itemField = nil
+        }
         for i in 0..<items.count {
             let item = items[i]
-            stack.set(x, item)
-            stack.set(x + 1, .int(i))
-            let r = run(body, slots, view, env, program, depth + 1, &steps, &stack)
+            let r: Value
+            if let itemField {
+                steps += 1
+                r = itemField.read(value: item) ?? chargedField(item, itemField, &steps)
+            } else {
+                stack.set(x, item)
+                stack.set(x + 1, .int(i))
+                r = run(body, slots, view, env, program, depth + 1, &steps, &stack)
+            }
             steps += 1 + cost(r)
             if steps > stepLimit { return nil }
             switch op {
