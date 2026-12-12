@@ -120,6 +120,14 @@ enum Operand: Hashable {
     case local(Int)
     case localField(Int, LoomFieldSite)
 
+    func isLoopInvariant(before base: Int) -> Bool {
+        switch self {
+        case .slot, .constant: return true
+        case let .local(index): return index < base
+        case .slotField, .localField: return false
+        }
+    }
+
     init?(_ i: Instr) {
         switch i {
         case let .push(v): self = .constant(v)
@@ -921,8 +929,13 @@ public enum VM {
         var keyed: [(Value, Int)] = []
         var grouped: [String: [Value]] = [:]
         let itemField: LoomFieldSite?
+        var fieldOperation: (BinaryOp, Value)?
         if case let .operand(.localField(local, site)) = body.fast, local == x - frame {
             itemField = site
+        } else if case let .binary(.localField(local, site), right, op) = body.fast,
+                  local == x - frame, right.isLoopInvariant(before: base) {
+            itemField = site
+            fieldOperation = (op, operand(right, slots, view, stack, &steps))
         } else {
             itemField = nil
         }
@@ -931,7 +944,13 @@ public enum VM {
             let r: Value
             if let itemField {
                 steps += 1
-                r = itemField.read(value: item) ?? chargedField(item, itemField, &steps)
+                let field = itemField.read(value: item) ?? chargedField(item, itemField, &steps)
+                if let (op, right) = fieldOperation {
+                    steps += binaryCost(op, field, right)
+                    r = binary(op, field, right)
+                } else {
+                    r = field
+                }
             } else {
                 stack.set(x, item)
                 stack.set(x + 1, .int(i))

@@ -76,6 +76,29 @@ final class VMSafetyTests: XCTestCase {
         }
     }
 
+    func testCollectionFieldOperationsKeepCapturesAndPerItemCosts() {
+        let text = Value.string(String(repeating: "x", count: 64))
+        let rows = Value.list([.record(["id": 0]), .record(["id": 7]), .record(["id": 2]), .record(["id": text])])
+        func check(_ right: Instr, _ expected: [Value], work: Int) {
+            let body = Expr(code: [.local(1), .field("id"), right, .binary(.eq)])
+            let expr = Expr(code: [.slot(0), .each(.map, 0, 1)])
+            var steps = 0
+            let value = VM.eval(expr, slots: [rows, text], locals: [7], env: nil, program: [body], work: &steps)
+            XCTAssertEqual(value, .list(expected))
+            XCTAssertEqual(steps, work)
+        }
+        check(.push(2), [false, false, true, false], work: 12)
+        check(.slot(1), [false, false, false, true], work: 20)
+        check(.local(0), [false, true, false, false], work: 12)
+        check(.local(2), [true, false, true, false], work: 12)
+        check(.local(1), [false, false, false, false], work: 12)
+
+        let inner = Expr(code: [.local(2), .field("id"), .local(0), .binary(.eq)])
+        let outer = Expr(code: [.slot(0), .each(.findIndex, 0, 2)])
+        let expr = Expr(code: [.push(.list([7, 2, 4])), .each(.map, 1, 0)])
+        XCTAssertEqual(VM.eval(expr, slots: [rows], locals: [], env: nil, program: [inner, outer]), .list([1, 2, -1]))
+    }
+
     func testStackLimitAndRecursionStayBounded() {
         let pushes = [Instr](repeating: .push(.int(1)), count: VM.stackLimit + 10)
         XCTAssertEqual(run(pushes), .null)
