@@ -208,6 +208,36 @@ final class PluginLanguageTests: XCTestCase {
         """))
     }
 
+    func testFunctionCallsWithAndWithoutEnumDeclarations() throws {
+        let source = """
+        import shared from "./shared.loom"
+        state count = 3
+        func label(n) = str(shared.twice(n))
+        Text(label(count))
+        """
+        let shared = "func twice(n) = n * 2"
+        for extra in ["", "enum Status { idle, busy }"] {
+            let doc = try LoomCompiler.compile(source, trust: .user, modules: { _, _ in
+                LoomModuleSource(id: "shared.loom", text: shared + "\n" + extra)
+            })
+            let runtime = LoomRuntime(document: try Document(data: doc.encoded()), trust: .user)
+            XCTAssertEqual(runtime.root.style.text, "6")
+            runtime.set("count", .int(4))
+            _ = runtime.flush()
+            XCTAssertEqual(runtime.root.style.text, "8")
+        }
+        let typed = """
+        import shared from "./shared.loom"
+        state choice = "busy"
+        Text(shared.Status.from(choice))
+        """
+        let doc = try LoomCompiler.compile(typed, trust: .user, modules: { _, _ in
+            LoomModuleSource(id: "shared.loom", text: "enum Status { idle, busy }")
+        })
+        let runtime = LoomRuntime(document: try Document(data: doc.encoded()), trust: .user)
+        XCTAssertEqual(runtime.root.style.text, "busy")
+    }
+
     func testModuleExportTypeEnumAllCasesFromAndRecordSpread() throws {
         let models = """
         export enum Filter { all, active, done }

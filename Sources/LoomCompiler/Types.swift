@@ -392,6 +392,7 @@ extension Codegen {
     }
 
     func enumReference(_ expression: ExprAST, _ scope: Scope) -> String? {
+        guard !file.types.isEmpty else { return nil }
         if case let .ident(name, _) = expression, scope.lookupReference(name) == nil,
            (scope.module != 0 || slots[name] == nil) {
             let resolved = modules?.typeSymbol(name, module: scope.module) ?? name
@@ -410,6 +411,7 @@ extension Codegen {
     }
 
     func enumConstructor(_ name: String, _ scope: Scope) -> (String, String)? {
+        guard !file.types.isEmpty, name.utf8.contains(UInt8(ascii: ".")) else { return nil }
         let parts = name.split(separator: ".")
         guard (parts.count == 2 || parts.count == 3), let last = parts.last else { return nil }
         let member = String(last)
