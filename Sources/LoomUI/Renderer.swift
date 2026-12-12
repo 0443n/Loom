@@ -2882,9 +2882,14 @@ final class Renderer {
             return
         }
         guard e.kind == .image else {
-            if e.children.isEmpty { return }
+            let children = e.children
+            if children.isEmpty { return }
             let childOrigin = e.kind.isTransparent ? origin : e.frame.offsetBy(dx: origin.x, dy: origin.y).origin
-            for c in e.children { placeSourceImages(c, in: flat, origin: childOrigin, appears: appears, index: &index) }
+            let first = index
+            for c in children { placeSourceImages(c, in: flat, origin: childOrigin, appears: appears, index: &index) }
+            if index - first > 1, e.kind == .forEach, e.dirty.contains(.children), !initial, flat.overlays.isEmpty {
+                Renderer.restack(children, in: flat)
+            }
             return
         }
         guard images?.handles(e.style.image) == true else {

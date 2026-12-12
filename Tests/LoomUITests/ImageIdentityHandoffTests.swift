@@ -135,6 +135,46 @@ final class ImageIdentityHandoffTests: XCTestCase {
         XCTAssertEqual(images.loads.map(\.name), ["peer:2", "peer:1"])
     }
 
+    func testKeyedAvatarsRestackWhenTheForegroundBadgeDisappears() throws {
+        let images = FakeImageSource()
+        let doc = try LoomCompiler.compile("""
+        state peers = ["peer:1", "peer:2", "peer:3"]
+        state badge = true
+        ScrollView {
+            List {
+                for i in [1] key i {
+                    ZStack {
+                        Image("peer:back").frame(width: 40, height: 40).id("peer:back")
+                        for peer in peers key peer {
+                            Image(peer).frame(width: 36, height: 36).id(peer)
+                        }
+                        Image("peer:front").frame(width: 12, height: 12).id("peer:front")
+                        if badge { Circle().frame(width: 8, height: 8).fill(.accent) }
+                    }.frame(width: 40, height: 40).id("row")
+                }
+            }
+        }
+        """)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 180, height: 100), images: images)
+        view.updateNow()
+        let row = try XCTUnwrap(view.element(id: "row")?.renderObject as? FlatLayer)
+        let names = ["peer:back", "peer:1", "peer:2", "peer:3", "peer:front"]
+        let layers = try names.map { try XCTUnwrap(view.element(id: $0)?.renderObject as? ImageLayer) }
+        for (order, badge) in [([3, 1, 2], false), ([2, 3, 1], false), ([1, 3, 2], true)] {
+            view.runtime.set("peers", .list(order.map { .string(names[$0]) }))
+            view.runtime.set("badge", .bool(badge))
+            view.updateNow()
+            let expected = ([0] + order + [4]).map { layers[$0] }
+            XCTAssertEqual(row.sublayers?.compactMap { $0 as? ImageLayer }, expected)
+            XCTAssertEqual(row.sublayers?.last is FlatLayer, badge)
+            for (name, layer) in zip(names, layers) {
+                XCTAssertTrue(layer.contents as AnyObject? === FakeImageSource.image(name))
+            }
+        }
+        XCTAssertEqual(images.loads.count, names.count)
+        XCTAssertTrue(images.cancelled.isEmpty)
+    }
+
     func testFlatRowClipsAnOversizedAvatarAndOverlayAtTheRowCorners() throws {
         let images = FakeImageSource()
         let doc = try LoomCompiler.compile("""
