@@ -60,8 +60,7 @@ struct ListProjection {
     }
 
     private static func precedes(_ a: Int, _ b: Int, keys: [Value]) -> Bool {
-        let order = VM.compare(keys[a], keys[b]) ?? 0
-        return order == 0 ? a < b : order < 0
+        VM.precedes(keys[a], keys[b], earlier: a < b)
     }
 
     private func insertionIndex(_ position: Int) -> Int {

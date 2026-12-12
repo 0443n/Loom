@@ -984,10 +984,7 @@ public enum VM {
         case .map, .filter: return .list(out)
         case .sum, .minBy, .maxBy: return acc
         case .sortBy:
-            keyed.sort { a, b in
-                let c = compare(a.0, b.0) ?? 0
-                return c != 0 ? c < 0 : a.1 < b.1
-            }
+            keyed.sort { a, b in precedes(a.0, b.0, earlier: a.1 < b.1) }
             return .list(keyed.map { items[$0.1] })
         case .any: return .bool(false)
         case .all: return .bool(true)
@@ -1057,6 +1054,17 @@ public enum VM {
         }
         guard let x = a.asDouble, let y = b.asDouble else { return .null }
         return .double(d(x, y))
+    }
+
+    @inline(__always)
+    static func precedes(_ a: Value, _ b: Value, earlier: Bool) -> Bool {
+        switch (a, b) {
+        case let (.int(x), .int(y)): return earlier ? x <= y : x < y
+        case let (.string(x), .string(y)): return earlier ? x <= y : x < y
+        default:
+            let order = compare(a, b) ?? 0
+            return order == 0 ? earlier : order < 0
+        }
     }
 
     static func compare(_ a: Value, _ b: Value) -> Int? {
