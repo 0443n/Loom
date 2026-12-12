@@ -392,14 +392,14 @@ extension Codegen {
     }
 
     func enumReference(_ expression: ExprAST, _ scope: Scope) -> String? {
-        if case let .ident(name, _) = expression, scope.lookupLocal(name) == nil, scope.lookupParam(name) == nil,
+        if case let .ident(name, _) = expression, scope.lookupReference(name) == nil,
            (scope.module != 0 || slots[name] == nil) {
             let resolved = modules?.typeSymbol(name, module: scope.module) ?? name
             if case .enumeration? = file.types[resolved]?.shape { return resolved }
             if case .enumeration? = file.types[name]?.shape { return name }
         }
         if case let .field(.ident(alias, _), name, _) = expression,
-           scope.lookupLocal(alias) == nil, scope.lookupParam(alias) == nil,
+           scope.lookupReference(alias) == nil,
            (scope.module != 0 || slots[alias] == nil) {
             let qualified = alias + "." + name
             let resolved = modules?.typeSymbol(qualified, module: scope.module) ?? qualified

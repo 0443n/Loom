@@ -191,11 +191,21 @@ final class Scope {
         return parent?.lookupType(name)
     }
 
+    enum Reference {
+        case local(Int32)
+        case parameter(ExprAST, Scope)
+    }
+
+    func lookupReference(_ name: String) -> Reference? {
+        if let local = locals[name] { return .local(local) }
+        if let (expression, scope) = params[name] { return .parameter(expression, scope) }
+        if let parent { return parent.lookupReference(name) }
+        return caller?.lookupLocal(name).map(Reference.local)
+    }
+
     func lookupLocal(_ name: String) -> Int32? {
-        if let l = locals[name] { return l }
-        if params[name] != nil { return nil }
-        if let p = parent { return p.lookupLocal(name) }
-        return caller?.lookupLocal(name)
+        guard case let .local(index) = lookupReference(name) else { return nil }
+        return index
     }
 
     func declaresOwn(_ name: String) -> Bool {
@@ -810,7 +820,7 @@ struct Codegen {
                         var warning = error("This for loop builds every row at once and its collection has no compile-time bound. Use a List in a ScrollView (or HList, LazyGrid) for long data, or bound it with slice(\(collection), 0, 50) using the largest count the design allows, not the length of your mock data", loc)
                         warning.file = importedFile
                         dynamicRepeatWarnings[node] = warning
-                        if case let .ident(name, _) = items, file.constantNames.contains(name), scope.lookupLocal(name) == nil, scope.lookupParam(name) == nil,
+                        if case let .ident(name, _) = items, file.constantNames.contains(name), scope.lookupReference(name) == nil,
                            let slot = slots[name], case .list? = file.state.first(where: { $0.0 == name })?.1, file.sources.allSatisfy({ $0.slot != name }) {
                             constantRepeatSlots[node] = slot
                         }
@@ -2204,18 +2214,18 @@ struct Codegen {
         case let .literal(v): code.append(.push(v))
         case let .enumCase(name): code.append(.push(.string(name)))
         case let .ident(name, l):
-            if try emitPreludeConstant(name, loc: l, scope: scope, code: &code) {
-                break
-            } else if let local = scope.lookupLocal(name) {
-                code.append(.local(local))
-            } else if let (ast, s) = scope.lookupParam(name) {
-                try emit(ast, s, &code)
-            } else if scope.module == 0, let slot = slots[name] {
-                code.append(.slot(slot))
-            } else if try emitModuleConstant(name, scope: scope, code: &code) {
-                break
-            } else {
-                throw error("unknown name \(name)", l)
+            if try emitPreludeConstant(name, loc: l, scope: scope, code: &code) { break }
+            switch scope.lookupReference(name) {
+            case let .local(index):
+                code.append(.local(index))
+            case let .parameter(expression, origin):
+                try emit(expression, origin, &code)
+            case nil:
+                if scope.module == 0, let slot = slots[name] {
+                    code.append(.slot(slot))
+                } else if try !emitModuleConstant(name, scope: scope, code: &code) {
+                    throw error("unknown name \(name)", l)
+                }
             }
         case let .binding(name, l):
             guard scope.module == 0, let slot = slots[name] else { throw error("unknown state \(name)", l) }
@@ -2259,7 +2269,7 @@ struct Codegen {
             try emit(b, scope, &code)
             code[j] = .jump(Int32(code.count))
         case let .field(base, name, loc):
-            if modules != nil, case let .ident(prefix, _) = base, scope.lookupLocal(prefix) == nil, scope.lookupParam(prefix) == nil,
+            if modules != nil, case let .ident(prefix, _) = base, scope.lookupReference(prefix) == nil,
                (scope.module != 0 || slots[prefix] == nil), try emitModuleConstant(prefix + "." + name, scope: scope, code: &code) { break }
             if name == "allCases", let enumName = enumReference(base, scope), let decl = file.types[enumName] {
                 code.append(.push(.list(decl.bareCases.map(Value.string))))

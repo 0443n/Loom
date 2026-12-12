@@ -57,7 +57,7 @@ extension Codegen {
         Codegen.collectFree(Set(Codegen.menuPointNames), stmts, bound: [], into: &found)
         var free = Set<String>()
         for name in found {
-            if scope.lookupLocal(name) != nil || scope.lookupParam(name) != nil { continue }
+            if scope.lookupReference(name) != nil { continue }
             if scope.module == 0, slots[name] != nil { continue }
             var scratch: [Instr] = []
             if (try? emitModuleConstant(name, scope: scope, code: &scratch)) == true { continue }

@@ -4,6 +4,33 @@ import XCTest
 
 final class ExpressionLanguageTests: XCTestCase {
 
+    func testComponentLookupCapturesCallerLocalsButNotCallerParameters() throws {
+        let source = """
+        state title = "state"
+        component Caption() { Text(title) }
+        component SectionLabel(title) {
+            VStack {
+                Text(title)
+                Caption()
+                VStack {
+                    let title = title + "/local"
+                    Text(title)
+                    Caption()
+                }
+            }
+        }
+        VStack { SectionLabel(title: title + "/parameter") }
+        """
+        let compiled = try LoomCompiler.compile(source)
+        for document in [compiled, try roundTrip(compiled)] {
+            let runtime = LoomRuntime(document: document)
+            XCTAssertEqual(texts(runtime.root), ["state/parameter", "state", "state/parameter/local", "state/parameter/local"])
+            runtime.set("title", .string("changed"))
+            _ = runtime.flush()
+            XCTAssertEqual(texts(runtime.root), ["changed/parameter", "changed", "changed/parameter/local", "changed/parameter/local"])
+        }
+    }
+
     func testInlineRecordAndListParametersRespectShadowingAndCallerLocals() throws {
         let source = #"""
         state value = 3
