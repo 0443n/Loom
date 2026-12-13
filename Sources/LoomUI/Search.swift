@@ -240,7 +240,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
 
     var inputFrame: NSRect {
         let h = holderFrame(state)
-        return NSRect(x: textInset + 8, y: h.minY + 2, width: bounds.width - inset * 3 - clearSize.width * 2 - 5, height: h.height)
+        return NSRect(x: h.minX + textInset - 2, y: h.minY + 2, width: bounds.width - inset * 3 - clearSize.width * 2 - 5, height: h.height)
     }
 
     public override func layout() {
@@ -260,21 +260,27 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         let imageSize = NSSize(width: CGFloat(style.searchImage.width) / imageScale, height: CGFloat(style.searchImage.height) / imageScale)
         icon.frame = NSRect(x: iconFrame.minX + ((iconFrame.width - imageSize.width) / 2).rounded(), y: iconFrame.minY + ((iconFrame.height - imageSize.height) / 2).rounded(), width: imageSize.width, height: imageSize.height)
         placeholder.frame = NSRect(x: textInset, y: ((h.height - placeholderSize.height) / 2).rounded() - 1, width: placeholderSize.width, height: placeholderSize.height)
-        if animated, holder.frame.origin != h.origin {
-            let from = holder.presentation()?.position ?? holder.position
-            holder.frame = h
-            let a = CABasicAnimation(keyPath: "position")
-            a.fromValue = NSValue(point: from)
-            a.toValue = NSValue(point: h.origin)
-            a.duration = 0.2
-            a.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            holder.add(a, forKey: "position")
-        } else {
-            holder.frame = h
-        }
+        let moves = holder.frame.minX != h.minX
+        let slides = animated && moves
+        let previousX = slides ? (holder.presentation()?.frame.minX ?? holder.frame.minX) : h.minX
+        holder.frame = h
         clear.frame = clearFrame
         spinner.frame = spinnerFrame
         layoutInput()
+        if slides {
+            let slide = CABasicAnimation(keyPath: "transform.translation.x")
+            slide.fromValue = previousX - h.minX
+            slide.toValue = 0
+            slide.duration = 0.2
+            slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            holder.add(slide, forKey: "search.slide")
+            if state == .focus { input?.layer?.add(slide, forKey: "search.slide") }
+        } else if moves {
+            holder.removeAnimation(forKey: "search.slide")
+        }
+        if moves && (!animated || state == .none) {
+            input?.layer?.removeAnimation(forKey: "search.slide")
+        }
     }
 
     private func layoutInput() {
@@ -348,6 +354,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         } else {
             input = LoomSearchInput(frame: NSRect(origin: .zero, size: scroll.frame.size))
         }
+        input.wantsLayer = true
         input.focusRingType = .none
         input.backgroundColor = .clear
         input.drawsBackground = false

@@ -19,7 +19,7 @@ final class SearchTests: XCTestCase {
         return (window, view)
     }
 
-    func testIdleCentresThePlaceholderAndFocusMovesItLeft() {
+    func testIdleCentresThePlaceholderAndFocusSlidesTheEditorWithIt() throws {
         let (w, v) = make()
         let idle = v.holder.frame
         XCTAssertEqual(idle.minX, ((300 - idle.width) / 2).rounded())
@@ -29,13 +29,22 @@ final class SearchTests: XCTestCase {
         v.onState = { state, _, _ in states.append(state) }
         v.change(state: .focus, animated: true)
         XCTAssertEqual(v.holder.frame.minX, 10)
-        XCTAssertEqual((v.holder.animation(forKey: "position") as? CABasicAnimation)?.duration ?? 0, 0.2, accuracy: 0.0001)
+        let promptSlide = try XCTUnwrap(v.holder.animation(forKey: "search.slide") as? CABasicAnimation)
+        let editorSlide = try XCTUnwrap(v.input?.layer?.animation(forKey: "search.slide") as? CABasicAnimation)
+        for slide in [promptSlide, editorSlide] {
+            XCTAssertEqual(slide.keyPath, "transform.translation.x")
+            XCTAssertEqual(slide.fromValue as? CGFloat, idle.minX - v.holder.frame.minX)
+            XCTAssertEqual(slide.toValue as? CGFloat, 0)
+            XCTAssertEqual(slide.duration, 0.2, accuracy: 0.0001)
+            XCTAssertEqual(slide.timingFunction, CAMediaTimingFunction(name: .easeOut))
+        }
         let fade = v.clear.animation(forKey: "opacity") as? CASpringAnimation
         XCTAssertEqual(fade?.mass, 3)
         XCTAssertEqual(Double(fade?.duration ?? 0) / Double(fade?.speed ?? 1), 0.3, accuracy: 0.0001)
         XCTAssertFalse(v.clear.isHidden)
         XCTAssertEqual(v.scroll?.frame, NSRect(x: 33, y: 7, width: 239, height: 21))
         v.cancel(false)
+        XCTAssertNil(v.input?.layer?.animation(forKey: "search.slide"))
         XCTAssertEqual(states, [.focus, .none])
         XCTAssertEqual(v.holder.frame, idle)
         w.close()
