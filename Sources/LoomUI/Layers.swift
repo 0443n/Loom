@@ -927,6 +927,13 @@ final class TextLayer: LoomLayer {
         if !transition.isEmpty, configured, newBox?.string != box?.string {
             if transition == "stream" {
                 updateStream(from: box, to: newBox, inset: style.padding, align: style.textAlign)
+            } else if transition == "pushNumeric" {
+                if !TextLayer.reducesMotion(), let previous = TextLayer.numericValue(box?.string),
+                   let next = TextLayer.numericValue(newBox?.string), next != previous {
+                    let push = TextLayer.contentTransition(next > previous ? "push" : "pushUp")
+                    push.duration = 0.2
+                    add(push, forKey: kCATransition)
+                }
             } else if transition != "textMorph" || !startMorph(from: box, to: newBox, color: c, inset: style.padding, align: style.textAlign) {
                 add(TextLayer.contentTransition(transition), forKey: kCATransition)
             }
@@ -1124,6 +1131,17 @@ final class TextLayer: LoomLayer {
         syncOnce = true
         refresh()
         CATransaction.commit()
+    }
+
+    private static func numericValue(_ string: NSString?) -> Double? {
+        guard let string else { return nil }
+        let text = (string as String).trimmingCharacters(in: .whitespacesAndNewlines)
+        let digits = text.unicodeScalars.compactMap { scalar in
+            scalar.properties.numericType == .decimal ? scalar.properties.numericValue : nil
+        }
+        guard !digits.isEmpty else { return nil }
+        let value = digits.reduce(0) { $0 * 10 + $1 }
+        return text.hasPrefix("-") || text.hasPrefix("−") ? -value : value
     }
 
     static func contentTransition(_ name: String) -> CATransition {

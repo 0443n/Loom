@@ -194,6 +194,28 @@ final class TextMorphTests: XCTestCase {
         XCTAssertTrue(l.hasGlyphs)
     }
 
+    func testNumericPushFollowsTheIntegerDirectionAcrossLocalizedDigits() throws {
+        TextLayer.reducesMotion = { false }
+        let v = try view("٩", modifiers: ".contentTransition(\"pushNumeric\")")
+        let label = try layer(v)
+        XCTAssertNil(label.animation(forKey: kCATransition))
+
+        for (value, direction) in [("١٠", CATransitionSubtype.fromTop), ("٨", .fromBottom)] {
+            v.runtime.set("t", .string(value))
+            v.updateNow()
+            let push = try XCTUnwrap(label.animation(forKey: kCATransition) as? CATransition)
+            XCTAssertEqual(push.type, .push)
+            XCTAssertEqual(push.subtype, direction)
+            XCTAssertEqual(push.duration, 0.2)
+        }
+
+        label.removeAnimation(forKey: kCATransition)
+        TextLayer.reducesMotion = { true }
+        v.runtime.set("t", .string("١٢"))
+        v.updateNow()
+        XCTAssertNil(label.animation(forKey: kCATransition))
+    }
+
     func testStreamFadesNumericUpdatesAndRespectsReduceMotion() throws {
         TextLayer.reducesMotion = { false }
         let v = try view("Downloading 42 MB, 1:03 left", modifiers: ".contentTransition(\"stream\")")
