@@ -163,6 +163,59 @@ final class TextMorphTests: XCTestCase {
         XCTAssertNotNil(p.animation(forKey: kCATransition))
     }
 
+    func testStreamKeepsTheLeadingWordsAndMasksTheOutgoingSuffix() throws {
+        TextLayer.reducesMotion = { false }
+        let v = try view("Installing dependencies", modifiers: ".contentTransition(\"stream\")")
+        let l = try layer(v)
+        XCTAssertNil(l.mask)
+        v.runtime.set("t", .string("Installing the agent"))
+        v.updateNow()
+        let cover = try XCTUnwrap(l.mask)
+        let solid = try XCTUnwrap(cover.sublayers?.first)
+        let grow = try XCTUnwrap(solid.animation(forKey: "loom.stream.grow") as? CABasicAnimation)
+        let suffix = try XCTUnwrap(l.superlayer?.sublayers?.first { $0.name == "loom.stream.outgoing" })
+        let start = try XCTUnwrap(grow.fromValue as? CGFloat)
+        XCTAssertGreaterThan(start, 0)
+        XCTAssertEqual(try XCTUnwrap(suffix.mask).frame.minX, cover.frame.minX + start, accuracy: 0.5)
+        XCTAssertNil(l.animation(forKey: kCATransition))
+        XCTAssertEqual(suffix.animation(forKey: "loom.stream.leave")?.duration, 0.12)
+        XCTAssertNotNil(cover.sublayers?.last?.animation(forKey: "loom.stream.show"))
+
+        v.runtime.set("t", .string("Installing plugins"))
+        v.updateNow()
+        XCTAssertNil(suffix.superlayer)
+        XCTAssertFalse(l.mask === cover)
+        XCTAssertNil(l.mask?.sublayers?.last?.animation(forKey: "loom.stream.show"))
+        let deadline = Date().addingTimeInterval(2)
+        while l.mask != nil && Date() < deadline {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        XCTAssertNil(l.mask)
+        XCTAssertTrue(l.hasGlyphs)
+    }
+
+    func testStreamFadesNumericUpdatesAndRespectsReduceMotion() throws {
+        TextLayer.reducesMotion = { false }
+        let v = try view("Downloading 42 MB, 1:03 left", modifiers: ".contentTransition(\"stream\")")
+        let l = try layer(v)
+        v.runtime.set("t", .string("Downloading 43 MB, 1:02 left"))
+        v.updateNow()
+        XCTAssertEqual(l.animation(forKey: "loom.stream.tick")?.duration, 0.14)
+        XCTAssertNil(l.mask)
+        XCTAssertNil(l.animation(forKey: kCATransition))
+        XCTAssertFalse(l.superlayer?.sublayers?.contains { $0.name == "loom.stream.outgoing" } ?? true)
+        XCTAssertTrue(TextStream.isNumericUpdate("بقي ١٢:٣٤", "بقي ١٢:٣٥"))
+        XCTAssertTrue(TextStream.isNumericUpdate("بقي ۱۲:۳۴", "بقي ۱۲:۳۵"))
+        XCTAssertFalse(TextStream.isNumericUpdate("Downloading 42 MB", "Installing 42 MB"))
+
+        TextLayer.reducesMotion = { true }
+        v.runtime.set("t", .string("Unpacking"))
+        v.updateNow()
+        XCTAssertNil(l.animation(forKey: "loom.stream.tick"))
+        XCTAssertNil(l.mask)
+        XCTAssertEqual(l.box?.string as String?, "Unpacking")
+    }
+
     func testALongTextMorphsLineByLineAndCollapsesToTheStaticRender() throws {
         let paragraph = "Длинное сообщение на русском языке, которое переводится целиком и занимает много строк в пузыре. "
         let long = String(repeating: paragraph, count: 8)

@@ -713,6 +713,7 @@ final class TextLayer: LoomLayer {
     private(set) var letters: LoomLetters?
     private var lettersSaved: Any?
     private(set) var morph: TextMorph?
+    private var stream: TextStream?
     private var shown: (size: CGSize, origin: CGPoint)?
 
     static var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
@@ -870,6 +871,7 @@ final class TextLayer: LoomLayer {
     func reset() {
         endLetters()
         dropMorph()
+        dropStream()
         dropLive()
         dropTiles()
         roll?.remove()
@@ -921,8 +923,11 @@ final class TextLayer: LoomLayer {
         }
         let style = e.style
         let transition = style.contentTransition
+        if transition != "stream", stream != nil { dropStream() }
         if !transition.isEmpty, configured, newBox?.string != box?.string {
-            if transition != "textMorph" || !startMorph(from: box, to: newBox, color: c, inset: style.padding, align: style.textAlign) {
+            if transition == "stream" {
+                updateStream(from: box, to: newBox, inset: style.padding, align: style.textAlign)
+            } else if transition != "textMorph" || !startMorph(from: box, to: newBox, color: c, inset: style.padding, align: style.textAlign) {
                 add(TextLayer.contentTransition(transition), forKey: kCATransition)
             }
             syncOnce = true
@@ -1056,6 +1061,48 @@ final class TextLayer: LoomLayer {
     }
 
     private var clipBeforeMorph: Bool?
+
+    private func dropStream() {
+        stream?.finish()
+        stream = nil
+        removeAnimation(forKey: "loom.stream.tick")
+    }
+
+    private func updateStream(from old: TextBox?, to new: TextBox?, inset newInset: Insets, align newAlign: Align) {
+        let interrupted = stream?.visiblePrefix
+        dropStream()
+        guard !TextLayer.reducesMotion(), let old, let new, let shown, let parent = superlayer, mask == nil,
+              !hasTiles, selection == nil, roll == nil, shader == nil, letters == nil, !revealed else { return }
+        if interrupted == nil, TextStream.isNumericUpdate(old.string as String, new.string as String) {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = modelOpacity
+            fade.duration = 0.14
+            add(fade, forKey: "loom.stream.tick")
+            return
+        }
+        guard TextStream.supports(old), TextStream.supports(new) else { return }
+        let oldBounds = CGRect(origin: .zero, size: shown.size)
+        let prefix = TextStream.sharedPrefix(old, new, aligned: align == .start && newAlign == .start)
+        let oldPrefix = TextStream.advance(in: old, to: prefix, bounds: oldBounds, inset: inset, align: align)
+        let newPrefix = TextStream.advance(in: new, to: prefix, bounds: bounds, inset: newInset, align: newAlign)
+        let start = min(newPrefix, interrupted ?? newPrefix)
+        let outgoing: CALayer?
+        if interrupted == nil, prefix < old.string.length,
+           let image = TextRasterizer.draw(old, color: color, size: shown.size, scale: contentsScale, inset: inset, align: align, space: rasterSpace) {
+            let origin = animation(forKey: "position") == nil ? shown.origin : frame.origin
+            let oldFrame = CGRect(origin: origin, size: shown.size)
+            outgoing = TextStream.outgoing(image, in: oldFrame, prefix: oldPrefix, scale: contentsScale)
+        } else {
+            outgoing = nil
+        }
+        let transition = TextStream()
+        stream = transition
+        transition.run(on: self, in: parent, outgoing: outgoing, start: start, interrupted: interrupted != nil) { [weak self, weak transition] in
+            guard let self, self.stream === transition else { return }
+            self.stream = nil
+        }
+    }
 
     private func dropMorph() {
         guard let m = morph else { return }

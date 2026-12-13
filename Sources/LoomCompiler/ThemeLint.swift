@@ -133,7 +133,7 @@ extension Codegen {
         warnings.append(warning)
     }
 
-    static let textTransitions: Set<String> = ["textMorph", "push", "pushUp", "pushDown"]
+    static let textTransitions: Set<String> = ["textMorph", "stream", "push", "pushUp", "pushDown"]
 
     mutating func lintTextTransition(_ modifiers: ArraySlice<Modifier>, kind: NodeKind, view: String, titledButton: Bool, scope: Scope) {
         guard kind != .text else { return }

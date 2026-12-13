@@ -320,7 +320,7 @@ public enum LoomCompletion {
         case "accessibility":
             return rankValues(accessibilityRoles, detail: "accessibility role", partial: partial)
         case "contentTransition":
-            return rankValues(["push", "pushUp", "fade", "textMorph", "pushFromLeft", "pushFromRight", "moveInFromTop", "flip"], detail: "content transition", partial: partial)
+            return rankValues(["push", "pushUp", "fade", "textMorph", "stream", "pushFromLeft", "pushFromRight", "moveInFromTop", "flip"], detail: "content transition", partial: partial)
         default:
             guard let choices = data.hints.stringChoices[call.callee] else { return [] }
             return rankValues(choices.values, detail: choices.detail, partial: partial)
@@ -1173,7 +1173,7 @@ extension LoomCompletion {
         "alignSelf": ".alignSelf(.leading|.center|.trailing|.top|.bottom)",
         "animation": ".animation(seconds)",
         "colorAnimation": ".colorAnimation(duration: s, curve: \"easeOut\", delay: d)",
-        "contentTransition": ".contentTransition(\"push\"|\"pushUp\"|\"fade\"|\"textMorph\")",
+        "contentTransition": ".contentTransition(\"push\"|\"pushUp\"|\"fade\"|\"textMorph\"|\"stream\")",
         "placeholderLines": ".placeholderLines(0)",
         "allow": ".allow(\"[0-9.,]\")",
         "rich": ".rich([\"entities\": [], \"transforms\": true])",
