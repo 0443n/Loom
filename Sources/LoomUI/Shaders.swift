@@ -315,6 +315,19 @@ final class LoomShaderState {
     private var dynamic = false
     private var needsCapture = false
     var holdsTexture: Bool { texture != nil }
+    #if DEBUG || LOOM_TEST_CLOCK
+    weak var manualClock: LoomFrameClock?
+    private var manualStart: TimeInterval = 0
+
+    func useManualTime(_ clock: LoomFrameClock) {
+        guard manualClock !== clock else { return }
+        manualClock = clock
+        manualStart = clock.frameTarget
+        if clock.manualShaders == nil { clock.manualShaders = LoomShaderSet() }
+        clock.manualShaders?.add(self)
+        if animated { LoomShaderTicker.shared.remove(self) }
+    }
+    #endif
     private let start = CACurrentMediaTime()
     private var pausedAt: Double?
     private var offset: Double = 0
@@ -421,6 +434,9 @@ final class LoomShaderState {
         }
         if animated != self.animated {
             self.animated = animated
+            #if DEBUG || LOOM_TEST_CLOCK
+            if manualClock != nil { return }
+            #endif
             if animated { LoomShaderTicker.shared.add(self) } else { LoomShaderTicker.shared.remove(self) }
         }
     }
@@ -568,6 +584,9 @@ final class LoomShaderState {
     }
 
     var time: Double {
+        #if DEBUG || LOOM_TEST_CLOCK
+        if let manualClock { return animated ? manualClock.frameTarget - manualStart : 0 }
+        #endif
         if let p = pausedAt { return p - offset }
         return CACurrentMediaTime() - start - offset
     }
@@ -603,7 +622,11 @@ final class LoomShaderState {
         if metal.contentsScale != scale { metal.contentsScale = scale }
         let drawable = CGSize(width: pw, height: ph)
         if metal.drawableSize != drawable { metal.drawableSize = drawable }
+        #if DEBUG || LOOM_TEST_CLOCK
+        let continuous = animated && manualClock == nil
+        #else
         let continuous = animated
+        #endif
         if metal.presentsWithTransaction == continuous {
             metal.presentsWithTransaction = !continuous
             if #available(macOS 10.13.2, *) { metal.maximumDrawableCount = continuous ? 3 : 2 }
@@ -629,6 +652,9 @@ final class LoomShaderState {
             guard let next = metal.nextDrawable(), let buffer = LoomShaderState.encode(queue: queue, pipeline: pipeline, target: next.texture, uniforms: uniforms, texture: fragmentTexture) else { return }
             observeGPUTime(buffer)
             buffer.commit()
+            #if DEBUG || LOOM_TEST_CLOCK
+            if manualClock != nil { buffer.waitUntilCompleted() }
+            #endif
             buffer.waitUntilScheduled()
             next.present()
         }
@@ -832,6 +858,9 @@ extension Renderer {
             return
         }
         let s = l.beginShading()
+        #if DEBUG || LOOM_TEST_CLOCK
+        if let clock = (hostView as? LoomView)?.frameClock, clock.manual { s.useManualTime(clock) }
+        #endif
         s.library = library
         s.budget = trusted ? 0.008 : 0.002
         s.update(v, theme: theme, bounded: !trusted)

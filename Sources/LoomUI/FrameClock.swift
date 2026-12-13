@@ -36,6 +36,25 @@ final class LoomFrameClock: NSObject {
     private(set) var frameTarget: CFTimeInterval = 0
     private(set) var framePeriod: CFTimeInterval = 0
 
+    #if DEBUG || LOOM_TEST_CLOCK
+    private(set) var manual = false
+    var manualShaders: LoomShaderSet?
+
+    func useManualTime(period: TimeInterval) {
+        stop()
+        manual = true
+        framePeriod = period
+        frameTarget = 1
+        visibilityOverride = true
+        for subscriber in subscribers.values { subscriber.last = frameTarget }
+    }
+
+    func advanceManual(to timestamp: TimeInterval) {
+        deliver(timestamp)
+        manualShaders?.all.forEach { if $0.animated { $0.tick() } }
+    }
+    #endif
+
     init(view: NSView) {
         self.view = view
     }
@@ -52,6 +71,9 @@ final class LoomFrameClock: NSObject {
         let id = nextId
         nextId += 1
         subscribers[id] = Subscriber(maxFps: maxFps, fast: fast, tick: tick)
+        #if DEBUG || LOOM_TEST_CLOCK
+        if manual { subscribers[id]?.last = frameTarget }
+        #endif
         refresh()
         return { [weak self] in
             guard let self = self else { return }
@@ -80,6 +102,9 @@ final class LoomFrameClock: NSObject {
     }
 
     func refresh() {
+        #if DEBUG || LOOM_TEST_CLOCK
+        if manual { return }
+        #endif
         observe(subscribers.isEmpty && animationLayer == nil ? nil : view?.window)
         if subscribers.isEmpty && animationLayer == nil {
             if isRunning { stop() }
@@ -294,14 +319,26 @@ final class LoomFrameClock: NSObject {
         let began = traced ? CACurrentMediaTime() : 0
         var spent: [String] = []
         if shared { CATransaction.begin() }
-        for (id, s) in snapshot {
-            if s.last > 0, s.interval > 0, now - s.last < s.interval * 0.9 { continue }
+        #if DEBUG || LOOM_TEST_CLOCK
+        let deliveryOrder = manual ? snapshot.keys.sorted() : nil
+        #endif
+        func notify(_ id: Int, _ s: Subscriber) {
+            if s.last > 0, s.interval > 0, now - s.last < s.interval * 0.9 { return }
             let dt = s.last > 0 ? now - s.last : 0
             s.last = now
             let start = traced ? CACurrentMediaTime() : 0
             s.tick(dt)
             if traced { spent.append("\(id)\(s.fast ? "f" : ""):\(String(format: "%.2f", (CACurrentMediaTime() - start) * 1000))") }
         }
+        #if DEBUG || LOOM_TEST_CLOCK
+        if let deliveryOrder {
+            for id in deliveryOrder { if let s = snapshot[id] { notify(id, s) } }
+        } else {
+            for (id, s) in snapshot { notify(id, s) }
+        }
+        #else
+        for (id, s) in snapshot { notify(id, s) }
+        #endif
         if shared { CATransaction.commit() }
         if traced, CACurrentMediaTime() - began > 0.005 {
             LoomGlideTrace.log("frame.work total=\(String(format: "%.2f", (CACurrentMediaTime() - began) * 1000))ms subscribers=\(spent.joined(separator: ","))")

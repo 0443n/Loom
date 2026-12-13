@@ -1451,7 +1451,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     private var shapingInFlight = false
     private var heldUpdate: UpdateResult?
     private var heldPins: [ScrollPin]?
-    private var committed = false
+    private(set) var committed = false
     private static let shapingQueue = DispatchQueue(label: "loom.text.shape", qos: .userInitiated)
 
     public var hasPendingUpdate: Bool {

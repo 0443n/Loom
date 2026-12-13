@@ -229,3 +229,13 @@ Curves, springs, transitions, keyframes, text morphs and counters run in Core An
 ## Testing
 
 Tests see end states only. `advance(ms)` moves the test clock for timers and mock replies, not Core Animation, and `element(id).frame` reads the target value at once, so assert where a view ends up (a fill at 75 % of its track), not the motion. `loomc shot` draws the end state too.
+
+## Fixed frame tests
+
+A host test can sample a document's keyframes and springs with `LoomTestAnimationClock`. Create a `LoomView` with `rendersInitially: false`, install the clock, change state at the chosen frame, then call `advance()` before taking each sample. A delayed shader starts its time at its own first frame. The hook is available in Debug and in Release builds compiled with `-DLOOM_TEST_CLOCK`.
+
+```loom
+state moved = false
+Circle().frame(width: 12, height: 12).fill("red")
+    .offset(x: moved ? 12 : -12).animation(.spring(response: 0.4, bounce: 0.2))
+```
