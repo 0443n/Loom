@@ -83,3 +83,32 @@ Text("Premium").padding(8).background("accent").cornerRadius(8).colorEffect("glo
 - A slow shader is switched off without an error; keep effects well under the budget.
 
 More: [Shaders in the engine docs](../../../docs/shaders.md).
+
+## Independent texture inputs
+
+App documents can pass `textures:` to `MetalView`, `.layerEffect`, `.colorEffect` or `.distortionEffect`. It takes up to two records. The shader reads them with `inputs.sample0(uv)` and `inputs.sample1(uv)`. UVs are normalized and the top-left is (0, 0). The element's own content is still available through the effect macro.
+
+| Source | Fields |
+|---|---|
+| Image from the host theme's image registry | `"asset": "paper"` |
+| Seeded single-channel noise | `"noise": 7, "width": 256, "height": 256`. The seed is an unsigned 32-bit integer. Sample the red channel. |
+| A layer-backed subtree of this document | `"element": "label"`. The compiler retains referenced stacks as layers. Asynchronous images and text invalidate their capture. Native AppKit views above the document and Metal drawables are outside the layer bitmap. |
+
+Each input has its own `"wrap"` (`"clamp"`, `"repeat"`, `"mirror"`, `"zero"`) and `"filter"` (`"nearest"`, `"linear"`). Defaults are clamp and linear. Missing or protected inputs sample transparent black. Texture dimensions are limited to 2,048 per axis and 1,048,576 pixels per input.
+
+```loom
+shader refract """
+LOOM_FILL(refract) {
+    float2 uv = position / u.size;
+    float offset = float(inputs.sample1(uv * 4).r) * 0.01;
+    return inputs.sample0(uv + float2(offset, 0));
+}
+"""
+HStack {
+    Text("Glass").id("label")
+    MetalView("refract", textures: [
+        ["element": "label", "wrap": "zero"],
+        ["noise": 7, "width": 32, "height": 32, "wrap": "repeat"]
+    ]).frame(width: 80, height: 24)
+}
+```

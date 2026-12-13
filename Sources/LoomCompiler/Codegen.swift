@@ -258,6 +258,8 @@ final class Scope {
 struct Codegen {
     let file: FileAST
     private let pureDeclarationIndices: [String: Int]
+    var textureSourceIDs = Set<String>()
+    var dynamicTextureSource = false
     var analyzedShaders: [Int: LoomShaderInfo] = [:]
     var nodes: [Node] = []
     var exprs: [Expr] = []
@@ -468,6 +470,17 @@ struct Codegen {
         }
         if !dynamicRepeatWarnings.isEmpty { warnAboutEagerRepeats(root, written: Codegen.writtenSlots(actions)) }
         if !unscrolledLists.isEmpty { warnAboutUnscrolledLists(root) }
+        if dynamicTextureSource || !textureSourceIDs.isEmpty {
+            let indices = nodes.indices.filter { index in
+                nodes[index].props.contains { prop in
+                    guard prop.key == .id else { return false }
+                    if dynamicTextureSource { return true }
+                    if case let .constant(.string(id)) = prop.value { return textureSourceIDs.contains(id) }
+                    return true
+                }
+            }
+            meta["shaderTextureLayers"] = .list(indices.map(Value.int))
+        }
         return Document(title: file.title, state: state, exprs: exprs, actions: actions, nodes: nodes, root: root, functions: functions, handlers: handlers, sources: sources, meta: meta, vectors: vectors)
     }
 

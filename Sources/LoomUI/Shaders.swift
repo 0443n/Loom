@@ -38,8 +38,11 @@ public final class LoomShaders {
         guard let device = device else { return nil }
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 1, height: 1, mipmapped: false)
         d.usage = .shaderRead
-        return device.makeTexture(descriptor: d)
+        guard let texture = device.makeTexture(descriptor: d) else { return nil }
+        texture.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: [UInt8](repeating: 0, count: 4), bytesPerRow: 4)
+        return texture
     }()
+    private(set) lazy var defaultSampler: MTLSamplerState? = device?.makeSamplerState(descriptor: MTLSamplerDescriptor())
     let states = LoomShaderSet()
 
     private init() {
@@ -186,10 +189,13 @@ public final class LoomShaders {
         return ctx.makeImage()
     }
 
-    static func refresh() {
+    static func refresh(after renderer: Renderer? = nil) {
         guard let s = instance else { return }
         autoreleasepool {
-            for state in s.states.all { state.refresh() }
+            for state in s.states.all {
+                if let inputs = state.inputs, renderer == nil || inputs.renderer === renderer { inputs.refresh() }
+                state.refresh()
+            }
         }
     }
 
@@ -251,6 +257,10 @@ public final class LoomShaders {
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&uniforms, length: uniforms.count * MemoryLayout<Float>.size, index: 0)
         encoder.setFragmentTexture(input ?? s.placeholder, index: 0)
+        for index in 0..<2 {
+            encoder.setFragmentTexture(s.placeholder, index: index + 1)
+            encoder.setFragmentSamplerState(s.defaultSampler, index: index)
+        }
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         encoder.endEncoding()
         if !device.loomUnifiedMemory, let blit = buffer.makeBlitCommandEncoder() {
@@ -314,6 +324,7 @@ final class LoomShaderState {
     private var needsDraw = true
     private var dynamic = false
     private var needsCapture = false
+    var inputs: LoomShaderTextures?
     var holdsTexture: Bool { texture != nil }
     #if DEBUG || LOOM_TEST_CLOCK
     weak var manualClock: LoomFrameClock?
@@ -638,6 +649,9 @@ final class LoomShaderState {
             metal.presentsWithTransaction = !continuous
             if #available(macOS 10.13.2, *) { metal.maximumDrawableCount = continuous ? 3 : 2 }
         }
+        let bindings = inputs?.bindings ?? []
+        _ = s.placeholder
+        _ = s.defaultSampler
         let fragmentTexture = fill ? s.placeholder : (texture ?? s.placeholder)
         let uniforms = LoomShaderState.uniforms(size: size, scale: scale, time: Float(time.truncatingRemainder(dividingBy: 3600)), args: args)
         if continuous {
@@ -648,7 +662,7 @@ final class LoomShaderState {
             framesInFlight += 1
             let layer = metal
             LoomShaderState.renderQueue.async { [weak self] in
-                if let next = layer.nextDrawable(), let buffer = LoomShaderState.encode(queue: queue, pipeline: pipeline, target: next.texture, uniforms: uniforms, texture: fragmentTexture) {
+                if let next = layer.nextDrawable(), let buffer = LoomShaderState.encode(queue: queue, pipeline: pipeline, target: next.texture, uniforms: uniforms, texture: fragmentTexture, inputs: bindings) {
                     self?.observeGPUTime(buffer)
                     buffer.present(next)
                     buffer.commit()
@@ -656,7 +670,7 @@ final class LoomShaderState {
                 DispatchQueue.main.async { self?.framesInFlight -= 1 }
             }
         } else {
-            guard let next = metal.nextDrawable(), let buffer = LoomShaderState.encode(queue: queue, pipeline: pipeline, target: next.texture, uniforms: uniforms, texture: fragmentTexture) else { return }
+            guard let next = metal.nextDrawable(), let buffer = LoomShaderState.encode(queue: queue, pipeline: pipeline, target: next.texture, uniforms: uniforms, texture: fragmentTexture, inputs: bindings) else { return }
             observeGPUTime(buffer)
             buffer.commit()
             #if DEBUG || LOOM_TEST_CLOCK
@@ -678,7 +692,7 @@ final class LoomShaderState {
 
     static let renderQueue = DispatchQueue(label: "loom.shader.render", qos: .userInteractive)
 
-    static func encode(queue: MTLCommandQueue, pipeline: MTLRenderPipelineState, target: MTLTexture, uniforms: [Float], texture: MTLTexture?) -> MTLCommandBuffer? {
+    static func encode(queue: MTLCommandQueue, pipeline: MTLRenderPipelineState, target: MTLTexture, uniforms: [Float], texture: MTLTexture?, inputs: [LoomShaderTexture?] = []) -> MTLCommandBuffer? {
         guard let buffer = queue.makeCommandBuffer() else { return nil }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
@@ -690,6 +704,12 @@ final class LoomShaderState {
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&values, length: values.count * MemoryLayout<Float>.size, index: 0)
         encoder.setFragmentTexture(texture, index: 0)
+        for index in 0..<2 {
+            let input = index < inputs.count ? inputs[index] : nil
+            encoder.setFragmentTexture(input?.texture ?? LoomShaders.shared.placeholder, index: 1 + index)
+            encoder.setFragmentSamplerState(input?.sampler ?? LoomShaders.shared.defaultSampler, index: index)
+        }
+        if inputs.contains(where: { $0 != nil }) { buffer.addCompletedHandler { _ in withExtendedLifetime(inputs) {} } }
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         encoder.endEncoding()
         return buffer
@@ -714,6 +734,16 @@ final class LoomShaderState {
         dynamic = true
         needsDraw = true
         if !animated { refresh() }
+    }
+
+    func invalidateInputs() {
+        needsDraw = true
+        dynamic = true
+    }
+
+    func inputsChanged() {
+        invalidateInputs()
+        refresh()
     }
 
     func tick() {
@@ -868,6 +898,12 @@ extension Renderer {
         let name = LoomShaderState.name(of: v)
         let trusted = trust == .app
         let library = trusted ? shaderLibrary : nil
+        let requested = LoomSurfaceValues.field(v, "textures")
+        let textures = requested.flatMap(LoomShaderTextureSpec.list)
+        if requested != nil && (!trusted || textures == nil) {
+            l.endShading()
+            return
+        }
         guard v != .null, !(l is ScrollLayer), !nativeKinds.contains(e.kind), LoomShaders.isAvailable,
               trusted || LoomShaderCode.curated.contains(name),
               !LoomShaders.shared.tripped.contains("\(library ?? 0):\(name)"),
@@ -880,6 +916,13 @@ extension Renderer {
         if let clock = (hostView as? LoomView)?.frameClock, clock.manual { s.useManualTime(clock) }
         #endif
         s.library = library
+        if let textures, s.inputs?.specs != textures {
+            s.inputs = LoomShaderTextures(textures, renderer: self, state: s)
+            s.invalidateInputs()
+        } else if requested == nil, s.inputs != nil {
+            s.inputs = nil
+            s.invalidateInputs()
+        }
         s.budget = trusted ? 0.008 : 0.002
         s.update(v, theme: theme, bounded: !trusted, pointer: l.surface?.pointer)
     }

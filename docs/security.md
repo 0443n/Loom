@@ -102,3 +102,5 @@ Targets: `decoder`, `compiler`, `vm`, `runtime`, `json`, `regex`, `date`, `model
 - Pick trust from where the input came from, not from what it claims to be. A file named like a bundled screen is still untrusted.
 - Below app trust, limits fail closed and quietly: a string stops at 1 MiB, rows past 100,000 elements are not built, expressions become `nil` after 2 s. Check `LoomRuntime.exceeded` and `lastActionError` when a document behaves oddly.
 - A host library is only as safe as its implementation. Validate arguments, bound your own work and honour cancellation.
+
+Independent shader texture inputs require app trust at compilation and at rendering. Each record selects exactly one host registry image, generated noise field or element ID in the same view. The renderer checks dimensions and pixel budgets before allocating. A protected ancestor or descendant suppresses capture of the source. Input names do not resolve filesystem paths. The memory and GPU limits are described in [Shaders](shaders.md#independent-samples).

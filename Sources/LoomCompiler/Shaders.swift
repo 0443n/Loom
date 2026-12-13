@@ -49,6 +49,22 @@ extension Codegen {
         }
     }
 
+    private mutating func noteTextureSources(_ expression: ExprAST) {
+        switch expression {
+        case let .list(items):
+            for item in items { noteTextureSources(item) }
+        case let .ternary(_, yes, no):
+            noteTextureSources(yes)
+            noteTextureSources(no)
+        case let .record(fields):
+            for (key, value) in fields where key == "element" {
+                if case let .literal(.string(id)) = value { textureSourceIDs.insert(id) }
+                else { dynamicTextureSource = true }
+            }
+        default: dynamicTextureSource = true
+        }
+    }
+
     mutating func shaderValue(_ args: [Arg], fill: Bool, via: String = "shader", scope: Scope, loc: Location) throws -> PropValue {
         var name: ExprAST?
         var positional: [ExprAST] = []
@@ -60,6 +76,11 @@ extension Codegen {
                 if name == nil { name = e } else { positional.append(e) }
             case "shader", "name":
                 name = e
+            case "textures":
+                guard trust == .app else { throw error("independent shader textures require app trust", loc) }
+                if case let .list(items) = e, items.count > 2 { throw error("shader takes at most two independent textures", loc) }
+                noteTextureSources(e)
+                fields.append(("textures", e))
             case "animated":
                 fields.append(("animated", e))
             case "args":

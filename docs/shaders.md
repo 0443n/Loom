@@ -70,3 +70,9 @@ Each draw reads the command buffer's GPU time. Three frames in a row over budget
 - `u.time` advances only with `animated: true`.
 - Return premultiplied colours; `loom_color(u.args[i])` premultiplies a colour argument for you.
 - A shader that is too slow is switched off silently (see [Watchdog](#watchdog)); check the GPU time before shipping a heavy effect.
+
+## Independent samples
+
+A shader's first fragment texture remains its own content. App-trust documents may supply two further textures and Metal sampler states, with normalized coordinates and independently selected filtering and addressing. The [authoring guide](../Sources/LoomCompiler/Docs/shaders.md#independent-texture-inputs) contains a compilable example. Registry images and layer captures use premultiplied sRGB bytes. Seeded noise uses the high byte of a wrapping 32-bit linear congruential generator, advancing with multiplier 1664525 and increment 1013904223 in row-major order. It uploads to an R8 texture.
+
+Input preparation shares a serial worker. Each consumer retains its textures until its specification or source changes. A source element is rasterized from its layer tree on the main queue outside the renderer's commit, with the source kept in place. Core Animation presentation changes can request new captures on the view frame clock. Protected subtrees and feedback through a containing or contained element are excluded. The renderer checks the document's current trust before resolving assets and enforces the ordinary shader GPU watchdog. Reservations cover at most 32 MiB of input pixel payload across preparing, retained and in-flight textures.

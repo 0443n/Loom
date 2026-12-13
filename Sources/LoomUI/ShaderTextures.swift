@@ -1,0 +1,297 @@
+import AppKit
+import Metal
+import LoomCore
+
+struct LoomShaderTextureSpec: Equatable {
+    enum Source: Equatable {
+        case asset(String)
+        case noise(UInt32, Int, Int)
+        case element(String)
+    }
+
+    let source: Source
+    let wrap: MTLSamplerAddressMode
+    let filter: MTLSamplerMinMagFilter
+
+    init?(_ value: Value) {
+        guard case let .record(fields) = value else { return nil }
+        switch fields["wrap"]?.asString ?? "clamp" {
+        case "clamp": wrap = .clampToEdge
+        case "repeat": wrap = .repeat
+        case "mirror": wrap = .mirrorRepeat
+        case "zero": wrap = .clampToZero
+        default: return nil
+        }
+        switch fields["filter"]?.asString ?? "linear" {
+        case "linear": filter = .linear
+        case "nearest": filter = .nearest
+        default: return nil
+        }
+        switch (fields["asset"], fields["noise"], fields["element"]) {
+        case let (.string(name)?, nil, nil) where !name.isEmpty && name.utf8.count <= 200:
+            source = .asset(name)
+        case let (nil, nil, .string(id)?) where !id.isEmpty && id.utf8.count <= 200:
+            source = .element(id)
+        case let (nil, seed?, nil):
+            guard let seed = seed.asDouble.flatMap(UInt32.init(exactly:)),
+                  let width = fields["width"]?.asDouble.flatMap(Int.init(exactly:)),
+                  let height = fields["height"]?.asDouble.flatMap(Int.init(exactly:)),
+                  Self.valid(width, height) else { return nil }
+            source = .noise(seed, width, height)
+        default: return nil
+        }
+    }
+
+    static func valid(_ width: Int, _ height: Int) -> Bool {
+        (1...2048).contains(width) && (1...2048).contains(height) && width * height <= 1_048_576
+    }
+
+    static func list(_ value: Value) -> [Self]? {
+        guard case let .list(list) = value, list.count <= 2 else { return nil }
+        let specs = list.compactMap(Self.init)
+        return specs.count == list.count ? specs : nil
+    }
+}
+
+final class LoomTextureReservation {
+    private static let lock = NSLock()
+    private static var allocated = 0
+    private let bytes: Int
+
+    init?(width: Int, height: Int) {
+        guard LoomShaderTextureSpec.valid(width, height) else { return nil }
+        let cost = width * height * 4
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        guard Self.allocated + cost <= 32 << 20 else { return nil }
+        Self.allocated += cost
+        bytes = cost
+    }
+
+    deinit {
+        Self.lock.lock()
+        Self.allocated -= bytes
+        Self.lock.unlock()
+    }
+}
+
+final class LoomShaderTexture {
+    let texture: MTLTexture
+    let sampler: MTLSamplerState
+    private let reservation: LoomTextureReservation
+
+    init(texture: MTLTexture, sampler: MTLSamplerState, reservation: LoomTextureReservation) {
+        self.texture = texture
+        self.sampler = sampler
+        self.reservation = reservation
+    }
+}
+
+final class LoomShaderTextures {
+    private final class Slot {
+        let spec: LoomShaderTextureSpec
+        var texture: LoomShaderTexture?
+        var signature: Int?
+        var preparing = false
+        var requested: Int?
+        var revision = 0
+        init(_ spec: LoomShaderTextureSpec) { self.spec = spec }
+    }
+
+    let specs: [LoomShaderTextureSpec]
+    private let slots: [Slot]
+    weak var renderer: Renderer?
+    weak var state: LoomShaderState?
+    private static let worker = DispatchQueue(label: "loom.shader.textures", qos: .userInitiated)
+    private var scheduled = false
+    private var cancelFrames: (() -> Void)?
+
+    init(_ specs: [LoomShaderTextureSpec], renderer: Renderer, state: LoomShaderState) {
+        self.specs = specs
+        slots = specs.map(Slot.init)
+        self.renderer = renderer
+        self.state = state
+    }
+
+    deinit { cancelFrames?() }
+
+    var bindings: [LoomShaderTexture?] { slots.map(\.texture) }
+
+    func refresh() {
+        guard !scheduled else { return }
+        #if DEBUG || LOOM_TEST_CLOCK
+        if state?.manualClock != nil { prepare(); return }
+        #endif
+        scheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.scheduled = false
+            self.prepare()
+        }
+    }
+
+    private static func permits(_ element: Element, consumer: Element?) -> Bool {
+        if element === consumer || element.style.preventsCapture { return false }
+        return element.children.allSatisfy { permits($0, consumer: consumer) }
+    }
+
+    private func prepare() {
+        guard let state, state.inputs === self, let renderer, renderer.trust == .app, let view = renderer.hostView as? LoomView,
+              let device = LoomShaders.shared.device else { return }
+        var moving = false
+        for slot in slots {
+            var signature = Hasher()
+            let width: Int, height: Int
+            var image: CGImage?
+            var source: CALayer?
+            switch slot.spec.source {
+            case let .noise(seed, w, h):
+                width = w
+                height = h
+                signature.combine(seed)
+            case let .asset(name):
+                guard let asset = renderer.theme.images?(name) else { clear(slot); continue }
+                width = asset.width
+                height = asset.height
+                signature.combine(ObjectIdentifier(asset))
+                image = asset
+            case let .element(id):
+                guard let element = view.element(id: id), let layer = element.renderObject as? CALayer,
+                      Self.permits(element, consumer: state.owner?.owner) else { clear(slot); continue }
+                var ancestor: Element? = element
+                while let item = ancestor, !item.style.preventsCapture && !item.style.hidden && item !== state.owner?.owner { ancestor = item.parent }
+                guard ancestor == nil else { clear(slot); continue }
+                let w = ceil(layer.bounds.width * renderer.scale), h = ceil(layer.bounds.height * renderer.scale)
+                guard let pw = Int(exactly: w), let ph = Int(exactly: h) else { clear(slot); continue }
+                width = pw
+                height = ph
+                var active = false
+                var playing = false
+                Self.hash(layer, into: &signature, active: &active, playing: &playing)
+                if playing { moving = true }
+                if active {
+                    moving = true
+                    signature.combine(view.frameClock?.frameTarget ?? CACurrentMediaTime())
+                }
+                source = active ? (layer.presentation() ?? layer) : layer
+            }
+            signature.combine(width)
+            signature.combine(height)
+            let key = signature.finalize()
+            guard LoomShaderTextureSpec.valid(width, height) else { clear(slot); continue }
+            slot.requested = key
+            guard !slot.preparing, slot.signature != key else { continue }
+            guard let reservation = LoomTextureReservation(width: width, height: height) else { clear(slot); continue }
+            if let source {
+                guard let ctx = LoomShaderState.context(width, height) else { clear(slot); continue }
+                ctx.translateBy(x: 0, y: CGFloat(height))
+                ctx.scaleBy(x: renderer.scale, y: -renderer.scale)
+                ctx.translateBy(x: -source.bounds.minX, y: -source.bounds.minY)
+                source.render(in: ctx)
+                guard let capture = ctx.makeImage() else { clear(slot); continue }
+                image = capture
+            }
+            slot.preparing = true
+            slot.revision += 1
+            let revision = slot.revision
+            let frozen = image
+            let spec = slot.spec
+            let build = { Self.make(spec, image: frozen, width: width, height: height, device: device, reservation: reservation) }
+            let finish: (LoomShaderTexture?) -> Void = { [weak self, weak slot] result in
+                guard let self, let slot, self.state?.inputs === self else { return }
+                slot.preparing = false
+                guard slot.revision == revision else { self.refresh(); return }
+                slot.signature = key
+                slot.texture = result
+                self.state?.inputsChanged()
+                if slot.requested != key { self.refresh() }
+            }
+            #if DEBUG || LOOM_TEST_CLOCK
+            if state.manualClock != nil { finish(build()); continue }
+            #endif
+            Self.worker.async {
+                let result = autoreleasepool(invoking: build)
+                DispatchQueue.main.async { finish(result) }
+            }
+        }
+        if moving, cancelFrames == nil {
+            cancelFrames = view.loomFrames(maxFps: 60) { [weak self] _ in self?.refresh() }
+        } else if !moving, let cancelFrames {
+            self.cancelFrames = nil
+            cancelFrames()
+        }
+    }
+
+    private func clear(_ slot: Slot) {
+        slot.revision += 1
+        slot.signature = nil
+        slot.requested = nil
+        if slot.texture != nil {
+            slot.texture = nil
+            state?.inputsChanged()
+        }
+    }
+
+    private static func hash(_ layer: CALayer, into h: inout Hasher, active: inout Bool, playing: inout Bool) {
+        h.combine(ObjectIdentifier(layer))
+        h.combine(layer.contents.map { ObjectIdentifier($0 as AnyObject) })
+        h.combine(layer.backgroundColor)
+        h.combine(layer.borderColor)
+        h.combine(layer.borderWidth)
+        h.combine(layer.cornerRadius)
+        h.combine(layer.opacity)
+        h.combine(layer.isHidden)
+        if let loom = layer as? LoomLayer {
+            h.combine(loom.owner?.styleStamp)
+            if loom.hostedPlaying { playing = true }
+        }
+        if let live = layer as? LiveTextLayer { h.combine(live.version) }
+        if let path = layer as? CAShapeLayer { h.combine(path.path.map(ObjectIdentifier.init)); h.combine(path.fillColor) }
+        if let mask = layer.mask { hash(mask, into: &h, active: &active, playing: &playing) }
+        if layer.animationKeys()?.isEmpty == false { active = true }
+        for child in layer.sublayers ?? [] {
+            h.combine(child.position.x)
+            h.combine(child.position.y)
+            h.combine(child.bounds.width)
+            h.combine(child.bounds.height)
+            h.combine(NSValue(caTransform3D: child.transform))
+            hash(child, into: &h, active: &active, playing: &playing)
+        }
+    }
+
+    private static func make(_ spec: LoomShaderTextureSpec, image: CGImage?, width: Int, height: Int, device: MTLDevice, reservation: LoomTextureReservation) -> LoomShaderTexture? {
+        let descriptor = MTLSamplerDescriptor()
+        descriptor.sAddressMode = spec.wrap
+        descriptor.tAddressMode = spec.wrap
+        descriptor.minFilter = spec.filter
+        descriptor.magFilter = spec.filter
+        guard let sampler = device.makeSamplerState(descriptor: descriptor) else { return nil }
+        let format: MTLPixelFormat
+        let bytes: [UInt8]
+        let stride: Int
+        switch spec.source {
+        case let .noise(seed, _, _):
+            format = .r8Unorm
+            stride = width
+            var rng = seed
+            bytes = (0..<(width * height)).map { _ in
+                rng = rng &* 1664525 &+ 1013904223
+                return UInt8(rng >> 24)
+            }
+        case .asset, .element:
+            format = .bgra8Unorm
+            guard let image, let ctx = LoomShaderState.context(width, height) else { return nil }
+            ctx.setBlendMode(.copy)
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            guard let raster = ctx.makeImage(), let data = raster.dataProvider?.data, CFDataGetLength(data) == raster.bytesPerRow * height else { return nil }
+            stride = raster.bytesPerRow
+            bytes = Array(data as Data)
+        }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: false)
+        d.usage = .shaderRead
+        d.storageMode = device.loomUnifiedMemory ? .shared : .managed
+        guard let texture = device.makeTexture(descriptor: d) else { return nil }
+        texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: bytes, bytesPerRow: stride)
+        return LoomShaderTexture(texture: texture, sampler: sampler, reservation: reservation)
+    }
+}

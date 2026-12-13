@@ -1613,7 +1613,7 @@ final class Renderer {
         TextRasterizer.shared.endSync()
         TextRasterizer.shared.flushBatch()
         FlatRasterizer.shared.flush()
-        if LoomShaders.live > 0 { LoomShaders.refresh() }
+        if LoomShaders.live > 0 { LoomShaders.refresh(after: self) }
         for (layer, transition) in swaps { layer.add(transition, forKey: kCATransition) }
         for (l, image) in flips {
             let radius = l.cornerRadius > 0 ? l.cornerRadius : (l.owner?.style.cornerRadius ?? 0)

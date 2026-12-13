@@ -837,6 +837,7 @@ public final class LoomRuntime {
     #if DEBUG || LOOM_DIAGNOSTICS
     public private(set) var diagnostics = LoomDiagnostics.current
     #endif
+    private let shaderTextureLayers: Set<Int>?
     public let hasPagers: Bool
     public let declinesFocus: Bool
     public let hasLoadMore: Bool
@@ -1696,7 +1697,7 @@ public final class LoomRuntime {
         var deps = SlotSet()
         var selectors: [(slot: Int, key: Operand)] = []
         var usesLocals = false
-        var mayPaint = false
+        var mayPaint = shaderTextureLayers?.contains(n) == true
         for p in node.props {
             switch p.value {
             case let .expr(x):
@@ -1719,7 +1720,7 @@ public final class LoomRuntime {
             }
         }
         let prefix = sharesStaticStyles ? LoomRuntime.staticPrefix(node) : 0
-        let plan = dynamic.isEmpty && prefix == 0 ? NodePropPlan.empty :
+        let plan = dynamic.isEmpty && prefix == 0 && !mayPaint ? NodePropPlan.empty :
             NodePropPlan(dynamic: dynamic, deps: deps, selectors: selectors, usesLocals: usesLocals, mayPaint: mayPaint, staticPrefix: prefix)
         var plans: [NodePropPlan?] = []
         swap(&plans, &propPlans)
@@ -1975,6 +1976,12 @@ public final class LoomRuntime {
         self.maximumElements = min(max(1, maximumElements), LoomRuntimeLimits.elements)
         self.profiler = profiler
         self.sharesStaticStyles = sharesStaticStyles
+        shaderTextureLayers = trust == .app ? document.meta["shaderTextureLayers"]?.asList.map { list in
+            Set(list.prefix(document.nodes.count).compactMap { value in
+                guard case let .int(index) = value, document.nodes.indices.contains(index) else { return nil }
+                return index
+            })
+        } : nil
         self.document = document
         self.libraries = libraries
         storedTrust = trust
