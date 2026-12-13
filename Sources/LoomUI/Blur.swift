@@ -37,7 +37,7 @@ enum LoomBlur {
     }
 
     static func install(_ l: LoomLayer, radius: CGFloat) {
-        l.filters = [filter(radius)]
+        l.filters = (l.surface?.morphology?.filters ?? []) + [filter(radius)]
         l.hasFilters = true
     }
 
@@ -55,7 +55,7 @@ enum LoomBlur {
     static func remove(_ l: LoomLayer) {
         l.removeAnimation(forKey: animationKey)
         guard l.hasFilters else { return }
-        l.filters = nil
+        l.filters = l.surface?.morphology?.filters
         l.hasFilters = false
     }
 

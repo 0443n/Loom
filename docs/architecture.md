@@ -226,3 +226,7 @@ Fuzz targets and how to run them are in [security.md](security.md#fuzzing).
 ## Additive compositing
 
 `.blend("plusL")` assigns Core Animation's `plusL` compositing operation directly to the element's layer on macOS 10.13 and later. The compositor adds both the foreground colour and its alpha to the backdrop. The mode uses the existing blend modifier and layer lifetime at every trust level. The [surface reference](../Sources/LoomCompiler/Docs/surface.md#blend) includes a translucent highlight example.
+
+## Alpha morphology
+
+`.alphaMorphology` installs Core Image morphology, optional Gaussian blur and coverage-to-colour filters on the existing Core Animation layer. Subsequent changes to that layer and its child layers pass through the same filters. A separate `.blur` is applied last and keeps its animation key path. Untrusted documents are limited to 8 points of dilation, erosion and Gaussian radius. Higher trust levels allow 64 points. The [surface reference](../Sources/LoomCompiler/Docs/surface.md#alphamorphology) shows the modifier in a document.

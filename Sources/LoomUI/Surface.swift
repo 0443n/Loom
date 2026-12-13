@@ -29,11 +29,12 @@ final class LoomSurface {
     var glassGroup: LoomHostedGlassGroupSlot?
     var material: LoomMaterial?
     var variableBlur: LoomVariableBlur?
+    var morphology: LoomAlphaMorphology?
     var blend = ""
     var beginTime: CGFloat = 0
     var hostChanged = false
     var childHost: CALayer? { replicator ?? scene }
-    var isEmpty: Bool { replicator == nil && scene == nil && emitter == nil && maskHost == nil && glass == nil && hostedGlass == nil && baked == nil && glassGroup == nil && material == nil && variableBlur == nil && beginTime == 0 && blend.isEmpty }
+    var isEmpty: Bool { replicator == nil && scene == nil && emitter == nil && maskHost == nil && glass == nil && hostedGlass == nil && baked == nil && glassGroup == nil && material == nil && variableBlur == nil && beginTime == 0 && blend.isEmpty && morphology == nil }
 }
 
 struct LoomLimits: Equatable {
@@ -177,6 +178,7 @@ extension Renderer {
             surface.blend = s.blend
             if surface.isEmpty { l.surface = nil }
         }
+        if s.alphaMorphology != .null || l.surface?.morphology != nil { applyMorphology(l, s) }
         applyBackdrop(l, s)
         applyGlass(l, e)
         applyMaterial(l, e)

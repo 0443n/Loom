@@ -93,6 +93,23 @@ Built-ins: `identity`, `grayscale(amount)`, `tint(color, amount)`, `shimmer(colo
 
 `transform(matrix: [a, b, c, d, tx, ty])` (affine) or 16 numbers (a 4×4 matrix, row by row) applies a matrix before offset, scale and rotation. `anchor(x: 0…1, y: 0…1)` or `anchor(.leading/.top/.topLeading/…)` is the point scale and rotation happen around.
 
+### alphaMorphology
+
+`.alphaMorphology(radius: 3, blur: 1, threshold: 0.5, softness: 0.05, color: "white")` turns the composited alpha of the element and its children into a coloured silhouette.
+
+- `radius`: points; positive dilates, negative erodes.
+- `blur`: Gaussian radius in points, applied after the radius.
+- `threshold` (optional) and `softness`: the coverage cut and the width of its linear ramp (default one 8-bit level).
+- `invert: true` reverses the coverage within the filtered extent.
+- Leave padding around the artwork for the growing edge, and place the original artwork above the silhouette for a selection outline. `.shadow(..., path: false)` adds an alpha-derived shadow.
+
+```loom
+ZStack { Circle().frame(width: 24, height: 24).fill("red") }
+    .frame(width: 48, height: 48)
+    .alphaMorphology(radius: 3, blur: 1, threshold: 0.5, softness: 0.05, color: "white")
+    .shadow(color: "black", radius: 2, y: 1, path: false)
+```
+
 ### rotation3D
 
 `rotation3D(angle, axis: "x"/"y"/"z", perspective: 500)` rotates in 3D after offset, scale and `rotation`; `perspective` is the eye distance in points (0 = none).

@@ -615,6 +615,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { fx?.v.rotation3D ?? .null }
         set { mutateFx { $0.rotation3D = newValue } }
     }
+    var alphaMorphology: Value {
+        get { fx?.v.alphaMorphology ?? .null }
+        set { mutateFx { $0.alphaMorphology = newValue } }
+    }
     var mask: Value {
         get { fx?.v.mask ?? .null }
         set { mutateFx { $0.mask = newValue } }
@@ -1059,6 +1063,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var gradient: Value = .null
     @usableFromInline var shadowStyle: Value = .null
     @usableFromInline var blur: CGFloat = 0
+    @usableFromInline var alphaMorphology: Value = .null
     @usableFromInline var rotation3D: Value = .null
     @usableFromInline var mask: Value = .null
     @usableFromInline var pathData: String = ""
@@ -1423,7 +1428,7 @@ public struct Style: Hashable {
                 if case .null = v { return true }
                 return false
             }
-            if f.v.maskContent || f.v.preventsCapture || f.v.hidesBackface || f.v.cube != .null || !null(f.v.transform) || !null(f.v.rotation3D) || !null(f.v.mask) || !null(f.v.physics) || !null(f.v.body) || !null(f.v.game) || !null(f.v.shader) || !null(f.v.particles) || !null(f.v.replicate) { return false }
+            if f.v.maskContent || f.v.preventsCapture || f.v.hidesBackface || f.v.cube != .null || !null(f.v.transform) || !null(f.v.alphaMorphology) || !null(f.v.rotation3D) || !null(f.v.mask) || !null(f.v.physics) || !null(f.v.body) || !null(f.v.game) || !null(f.v.shader) || !null(f.v.particles) || !null(f.v.replicate) { return false }
         }
         if let m = b.v.motion, m.v.keyframes != nil || !m.v.matchedGeometry.isEmpty || (!m.v.transition.isEmpty && m.v.transition != "none") { return false }
         return true
@@ -1780,6 +1785,10 @@ public struct Style: Hashable {
     public var rotation3D: Value {
         get { rare?.v.fx?.v.rotation3D ?? .null }
         set { mutateRare { $0.rotation3D = newValue } }
+    }
+    public var alphaMorphology: Value {
+        get { rare?.v.fx?.v.alphaMorphology ?? .null }
+        set { mutateRare { $0.alphaMorphology = newValue } }
     }
     public var mask: Value {
         get { rare?.v.fx?.v.mask ?? .null }
@@ -2186,7 +2195,7 @@ public struct Style: Hashable {
         }
     }
     static func surface(_ f: RareFxBox) -> Bool {
-        f.v.particles != .null || f.v.replicate != .null || f.v.transform != .null || f.v.anchor != .null || !f.v.blend.isEmpty || f.v.backdrop != .null
+        f.v.alphaMorphology != .null || f.v.particles != .null || f.v.replicate != .null || f.v.transform != .null || f.v.anchor != .null || !f.v.blend.isEmpty || f.v.backdrop != .null
             || f.v.stroke != .null || f.v.dash != .null || !f.v.lineCap.isEmpty || !f.v.lineJoin.isEmpty || !f.v.fillRule.isEmpty
             || f.v.speed != 1 || f.v.timeOffset != 0 || f.v.beginTime != 0 || f.v.scrub != nil || f.v.maskContent
     }
@@ -2463,6 +2472,7 @@ public struct Style: Hashable {
         case .gradient: gradient = v
         case .shadowStyle: shadowStyle = v
         case .blur: blur = Style.finite(v) ?? 0
+        case .alphaMorphology: alphaMorphology = v
         case .rotation3D: rotation3D = v
         case .mask: mask = v
         case .pathData: pathData = v.text

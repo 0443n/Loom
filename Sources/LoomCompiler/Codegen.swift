@@ -1475,6 +1475,7 @@ struct Codegen {
         switch name {
         case "gradient": return .gradient
         case "shadow": return .shadowStyle
+        case "alphaMorphology": return .alphaMorphology
         case "rotation3D": return .rotation3D
         case "mask": return .mask
         case "particles": return .particles
