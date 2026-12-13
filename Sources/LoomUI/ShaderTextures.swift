@@ -12,9 +12,18 @@ struct LoomShaderTextureSpec: Equatable {
     let source: Source
     let wrap: MTLSamplerAddressMode
     let filter: MTLSamplerMinMagFilter
+    var columns = 1
+    var rows = 1
 
     init?(_ value: Value) {
         guard case let .record(fields) = value else { return nil }
+        if let grid = fields["grid"] {
+            guard let list = grid.asList, list.count == 2,
+                  let c = list[0].asDouble.flatMap(Int.init(exactly:)), let r = list[1].asDouble.flatMap(Int.init(exactly:)),
+                  (1...256).contains(c), (1...256).contains(r) else { return nil }
+            columns = c
+            rows = r
+        }
         switch fields["wrap"]?.asString ?? "clamp" {
         case "clamp": wrap = .clampToEdge
         case "repeat": wrap = .repeat
@@ -75,15 +84,38 @@ final class LoomTextureReservation {
     }
 }
 
+struct LoomAtlasCell: Equatable {
+    var uv: [Float]
+    var size: (Float, Float)
+    var offset: (Float, Float)
+
+    static func == (a: LoomAtlasCell, b: LoomAtlasCell) -> Bool {
+        a.uv == b.uv && a.size == b.size && a.offset == b.offset
+    }
+}
+
 final class LoomShaderTexture {
     let texture: MTLTexture
     let sampler: MTLSamplerState
     private let reservation: LoomTextureReservation
+    var columns = 1
+    var rows = 1
+    var glyphCells: [String: LoomAtlasCell] = [:]
+    var orderedCells: [LoomAtlasCell] = []
 
     init(texture: MTLTexture, sampler: MTLSamplerState, reservation: LoomTextureReservation) {
         self.texture = texture
         self.sampler = sampler
         self.reservation = reservation
+    }
+
+    func cell(index: Int, glyph: String?) -> LoomAtlasCell? {
+        if let glyph { return glyphCells[glyph] }
+        if !orderedCells.isEmpty { return index < orderedCells.count ? orderedCells[index] : nil }
+        guard columns > 1 || rows > 1 else { return nil }
+        let c = index % columns, r = (index / columns) % rows
+        let w = 1 / Float(columns), h = 1 / Float(rows)
+        return LoomAtlasCell(uv: [Float(c) * w, Float(r) * h, w, h], size: (0, 0), offset: (0, 0))
     }
 }
 
@@ -292,6 +324,9 @@ final class LoomShaderTextures {
         d.storageMode = device.loomUnifiedMemory ? .shared : .managed
         guard let texture = device.makeTexture(descriptor: d) else { return nil }
         texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: bytes, bytesPerRow: stride)
-        return LoomShaderTexture(texture: texture, sampler: sampler, reservation: reservation)
+        let result = LoomShaderTexture(texture: texture, sampler: sampler, reservation: reservation)
+        result.columns = spec.columns
+        result.rows = spec.rows
+        return result
     }
 }

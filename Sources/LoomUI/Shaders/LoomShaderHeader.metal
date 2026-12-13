@@ -41,6 +41,36 @@ struct LoomShaderInputs {
     }
 };
 
+struct LoomInstanceData {
+    float2 center;
+    float2 size;
+    float scale;
+    float rotation;
+    float opacity;
+    float cell;
+    float4 cellRect;
+    float4 args;
+};
+
+struct LoomInstanceVertex {
+    float4 position [[position]];
+    float2 uv;
+    float2 cellUV;
+    float opacity [[flat]];
+    float cell [[flat]];
+    float index [[flat]];
+    float4 args [[flat]];
+};
+
+struct LoomInstance {
+    float2 uv;
+    float2 cellUV;
+    float opacity;
+    float cell;
+    float index;
+    float4 args;
+};
+
 #define LOOM_INPUTS LoomShaderInputs{loom_first, loom_second, loom_sampler0, loom_sampler1, loom_source, u.sourceScale}
 
 static inline __attribute__((unused)) half4 loom_color(float4 c) {
@@ -86,4 +116,12 @@ LOOM_FRAGMENT(NAME) { \
 } \
 static half4 NAME##_body(float2 position, constant LoomUniforms &u, LoomShaderInputs inputs)
 
+
+#define LOOM_INSTANCE(NAME) \
+static half4 NAME##_body(float2 position, LoomInstance instance, constant LoomUniforms &u, LoomShaderInputs inputs); \
+fragment half4 NAME(LoomInstanceVertex loom_in [[stage_in]], constant LoomUniforms &u [[buffer(0)]], texture2d<half> loom_first [[texture(1)]], texture2d<half> loom_second [[texture(2)]], texture2d<half> loom_source [[texture(3)]], sampler loom_sampler0 [[sampler(0)]], sampler loom_sampler1 [[sampler(1)]]) { \
+    LoomInstance i = { loom_in.uv, loom_in.cellUV, loom_in.opacity, loom_in.cell, loom_in.index, loom_in.args }; \
+    return NAME##_body(loom_in.position.xy / u.scale, i, u, LOOM_INPUTS); \
+} \
+static half4 NAME##_body(float2 position, LoomInstance instance, constant LoomUniforms &u, LoomShaderInputs inputs)
 #endif

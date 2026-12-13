@@ -17,7 +17,7 @@ Text("Premium").padding(8).background("accent").cornerRadius(8).colorEffect("glo
 
 | Source | Who may use it | Compiled |
 |---|---|---|
-| Built-ins: `identity`, `grayscale`, `tint`, `shimmer`, `noise`, `wave`, `ripple`, `pixellate`, `glow`, `aurora`, `gradient` | Every document, including untrusted ones | Shipped in LoomUI's metallib |
+| Built-ins: `identity`, `grayscale`, `tint`, `shimmer`, `noise`, `wave`, `ripple`, `pixellate`, `glow`, `aurora`, `gradient`, and the instanced `atlas` and `quad` | Every document, including untrusted ones | Shipped in LoomUI's metallib |
 | A top-level `shader name """ … """` block | App-trust documents only | Ahead of time by `loomc`, or at load from the source in the document |
 | A `.metal` file in a Swift package, registered with `LoomShaders.register(bundle: .module)` | Documents rendered at app trust | By SwiftPM or Xcode into the package's `default.metallib` |
 
@@ -88,3 +88,14 @@ Input preparation shares a serial worker. Each consumer retains its textures unt
 - **Animation.** Under `.animation` (or an update's curve) a change of numeric pass values (blur radii, custom pass arguments) is interpolated on the view's frame clock along that curve, including springs, so a blur radius animates without document work per frame. A change of the passes' shape (count, shader names, scales) jumps.
 - **Budget.** The watchdog times the whole chain: 8 ms at app trust and 2 ms below it, three frames in a row, switch it off.
 - **Cost.** A shader without `passes:` encodes exactly as before; the only addition to every shaded draw is binding the content texture a second time at `texture(3)` for `inputs.source`. Documents without shaders don't reach this code.
+
+## Instances
+
+`MetalView(name, instances: [...])` draws one quad per record in a single instanced draw call (`drawPrimitives(…, instanceCount:)`) with premultiplied source-over blending. The [authoring guide](../Sources/LoomCompiler/Docs/shaders.md#instances) has the fields.
+
+- **Shaders.** The fragment function is written with `LOOM_INSTANCE(name)` and receives `instance.uv` (0…1 across the quad), `instance.cellUV` (the same point inside the instance's atlas cell of texture input 0), `instance.opacity`, `instance.cell`, `instance.index` and `instance.args` (a `float4`), plus `position` in view points and the usual `u` and `inputs`. The vertex stage is built in (`loom_instance_vertex`): it scales and rotates each quad about its centre in points. The built-ins `atlas` (texture input 0 at the cell, tinted by an optional colour argument) and `quad` (a solid colour) are available at every trust.
+- **Data.** Each instance packs into 64 bytes (centre, size, scale, rotation, opacity, cell, cell rectangle, four custom floats), uploaded once per draw into one buffer. Instances are part of the shader value, so a change redraws and never relayouts or recaptures.
+- **Cells.** `"grid": [columns, rows]` on a texture input divides it into cells numbered row by row; a glyph atlas input (below) names its cells by glyph. An instance with no width and height takes its cell's size.
+- **Motion.** Under `.animation` (or an update's curve) every numeric instance field animates on the view's frame clock. Instances are matched by `"key"` (by position without one), so reordering keeps each instance's own motion. A spring curve integrates each field with its velocity (240 Hz substeps), so a new target re-aims an instance in flight without a jump in position or speed; other curves restart from the shown value. Unmatched instances appear at their target.
+- **Limits.** 512 instances below app trust and 16,384 at app trust, checked by the compiler for literal lists and at run time. Fields are finite and clamped to ±10⁶; opacity to 0…1; `"cell"` to 0…65,535; at most 4 `"args"`.
+- **Cost.** Documents without `instances:` don't reach this code: the state checks one optional field and the plain draw path is unchanged.

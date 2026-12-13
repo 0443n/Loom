@@ -11,8 +11,8 @@ MetalView("aurora", "accent", "#FF2D55", "#34C759", 0.5, animated: true).frame(w
 
 | Document trust | Shaders it may use | Numeric arguments | GPU budget per frame |
 |---|---|---|---|
-| `app` (screens the host ships, or a folder the host runs at app trust) | The 11 built-ins, its own `shader` blocks, and shaders the host registers from a package | Not clamped | 8 ms |
-| `user` (overrides, agent documents) and `untrusted` (third-party widgets) | The 11 built-ins only | Clamped to ±64 | 2 ms |
+| `app` (screens the host ships, or a folder the host runs at app trust) | The 13 built-ins, its own `shader` blocks, and shaders the host registers from a package | Not clamped | 8 ms |
+| `user` (overrides, agent documents) and `untrusted` (third-party widgets) | The 13 built-ins only | Clamped to ±64 | 2 ms |
 
 - Custom Metal needs `app` trust at compile time and at render time. Below it, a `shader` block is a compile error, and so is a call to a name that is not a built-in.
 - A shader that goes over its budget three frames in a row is switched off and the plain view is shown.
@@ -33,6 +33,8 @@ MetalView("aurora", "accent", "#FF2D55", "#34C759", 0.5, animated: true).frame(w
 | `glow` | `.layerEffect` | colour, radius, strength |
 | `aurora` | `MetalView`, `animated: true` | three colours, speed |
 | `gradient` | `MetalView` | two colours, angle in degrees |
+| `atlas` | `MetalView(instances:)` | optional tint colour |
+| `quad` | `MetalView(instances:)` | colour |
 
 ## Writing your own (app trust only)
 
@@ -146,3 +148,28 @@ LOOM_LAYER_EFFECT(halo) {
 Text("Gram").font(size: 28, weight: "bold").padding(16)
     .layerEffect("identity", passes: [["blur": 6, "scale": 0.5], ["shader": "halo", "args": [0.8]]])
 ```
+
+## Instances
+
+`MetalView(name, instances: list)` draws one quad per record in one GPU draw call. Change the list in state to move them: nothing relayouts.
+
+```loom
+state bars = [3, 7, 4, 9, 6]
+MetalView("quad", "#34C759", instances: map(bars, (h, i) => ["key": i, "x": 12 + i * 20, "y": 60 - h * 2.5, "width": 14, "height": h * 5]))
+    .frame(width: 110, height: 64).animation("snappy")
+```
+
+| Field | Meaning | Default |
+|---|---|---|
+| `"x"`, `"y"` | Centre in points from the top-left | 0 |
+| `"width"`, `"height"` | Size in points; 0 and 0 take the atlas cell's size | 0 |
+| `"scale"`, `"rotation"` | Scale and rotation in degrees about the centre | 1, 0 |
+| `"opacity"` | 0…1 | 1 |
+| `"cell"`, `"glyph"` | Atlas cell of texture input 0, by number (`"grid"`) or by glyph | 0 |
+| `"args"` | Up to 4 numbers, `instance.args` in the shader | none |
+| `"key"` | Identity for animation | position in the list |
+
+- Built-ins: `quad` fills each instance with its colour argument; `atlas` draws texture input 0 at the instance's cell, tinted by an optional colour argument. Give a texture input `"grid": [columns, rows]` to number its cells.
+- Your own (app trust): `LOOM_INSTANCE(name) { … }` with `position`, `instance` (`uv`, `cellUV`, `opacity`, `cell`, `index`, `args`), `u` and `inputs`.
+- Under `.animation`, instances move to their new values; with a spring an instance re-aimed in flight keeps its speed.
+- At most 512 instances (16,384 in app documents).

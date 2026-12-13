@@ -217,7 +217,7 @@ enum LoomShaderChain {
         [Float(size.width), Float(size.height), time, Float(scale)] + args + [Float(contentScale), Float(sourceScale), Float(target.width), Float(target.height)]
     }
 
-    private static func draw(_ buffer: MTLCommandBuffer, _ pipeline: MTLRenderPipelineState, into target: MTLTexture, uniforms: [Float], content: MTLTexture?, source: MTLTexture?, inputs: [LoomShaderTexture?], blur: [Float]? = nil) -> Bool {
+    static func draw(_ buffer: MTLCommandBuffer, _ pipeline: MTLRenderPipelineState, into target: MTLTexture, uniforms: [Float], content: MTLTexture?, source: MTLTexture?, inputs: [LoomShaderTexture?], blur: [Float]? = nil) -> Bool {
         let shaders = LoomShaders.shared
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
@@ -254,10 +254,15 @@ enum LoomShaderChain {
     }
 
     static func encode(queue: MTLCommandQueue, pipeline: MTLRenderPipelineState, builtins: Builtins, target: MTLTexture, size: CGSize, scale: CGFloat, time: Float, args: [Float], texture: MTLTexture?, inputs: [LoomShaderTexture?], steps: [Step], pool: LoomPassTexturePool = .shared) -> MTLCommandBuffer? {
+        encode(queue: queue, builtins: builtins, target: target, size: size, scale: scale, time: time, source: texture, inputs: inputs, steps: steps, pool: pool) { buffer, output in
+            draw(buffer, pipeline, into: output, uniforms: uniforms(size: size, scale: scale, time: time, args: args, contentScale: scale, sourceScale: scale, target: output), content: texture, source: texture, inputs: inputs)
+        }
+    }
+
+    static func encode(queue: MTLCommandQueue, builtins: Builtins?, target: MTLTexture, size: CGSize = .zero, scale: CGFloat = 1, time: Float = 0, source: MTLTexture? = nil, inputs: [LoomShaderTexture?], steps: [Step], pool: LoomPassTexturePool = .shared, first: (MTLCommandBuffer, MTLTexture) -> Bool) -> MTLCommandBuffer? {
         guard let device = LoomShaders.shared.device, let buffer = queue.makeCommandBuffer() else { return nil }
         let frame = Frame(device: device, pool: pool)
         let pw = target.width, ph = target.height
-        let source = texture
         let noArgs = [Float](repeating: 0, count: 32)
         var ok = true
         func fail() -> MTLCommandBuffer? {
@@ -265,9 +270,13 @@ enum LoomShaderChain {
             return nil
         }
         let directToTarget = steps.isEmpty
-        guard var current = directToTarget ? target : frame.take(pw, ph) else { return fail() }
-        ok = draw(buffer, pipeline, into: current, uniforms: uniforms(size: size, scale: scale, time: time, args: args, contentScale: scale, sourceScale: scale, target: current), content: texture, source: source, inputs: inputs)
+        guard directToTarget || builtins != nil, var current = directToTarget ? target : frame.take(pw, ph) else { return fail() }
+        ok = first(buffer, current)
         guard ok else { return fail() }
+        guard let builtins else {
+            if inputs.contains(where: { $0 != nil }) { buffer.addCompletedHandler { _ in withExtendedLifetime(inputs) {} } }
+            return buffer
+        }
         var stepIndex = 0
         while ok, stepIndex < steps.count {
             let step = steps[stepIndex]

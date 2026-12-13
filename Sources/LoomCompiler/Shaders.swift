@@ -23,16 +23,21 @@ extension Codegen {
         return .record(table)
     }
 
-    mutating func checkShaderCall(_ name: ExprAST, _ positional: [ExprAST], via: String, fill: Bool, loc: Location) throws {
+    mutating func checkShaderCall(_ name: ExprAST, _ positional: [ExprAST], via: String, fill: Bool, instanced: Bool = false, loc: Location) throws {
         guard case let .literal(.string(n)) = name else { return }
         guard let index = file.shaders.firstIndex(where: { $0.name == n }) else {
             if trust < .app && !LoomShaderCode.curated.contains(n) {
                 throw error("shader \(n) is not one of the built-in shaders (\(LoomShaderCode.curated.sorted().joined(separator: ", "))) that a \(trust.name) document may use", loc)
             }
+            if LoomShaderCode.instanced.contains(n) != instanced {
+                throw error(instanced ? "MetalView(instances:) needs a LOOM_INSTANCE shader such as atlas or quad; \(n) is not one" : "\(n) is an instanced shader; use it with MetalView(\"\(n)\", instances: ...)", loc)
+            }
             return
         }
         guard let info = shaderInfo(at: index, named: n) else { return }
-        if fill && info.kind != "fill" { throw error("MetalView needs a LOOM_FILL shader; \(n) is a \(info.kind) shader", loc) }
+        if instanced && info.kind != "instance" { throw error("MetalView(instances:) needs a LOOM_INSTANCE shader; \(n) is a \(info.kind) shader", loc) }
+        if !instanced && info.kind == "instance" { throw error("\(n) is a LOOM_INSTANCE shader; use it with MetalView(\"\(n)\", instances: ...)", loc) }
+        if fill && !instanced && info.kind != "fill" { throw error("MetalView needs a LOOM_FILL shader; \(n) is a \(info.kind) shader", loc) }
         if !fill && info.kind == "fill" { throw error("\(n) is a LOOM_FILL shader; use it with MetalView(\"\(n)\")", loc) }
         if let want = LoomShaderCode.modifierKinds[via], want != info.kind { throw error(".\(via) needs a \(want) shader; \(n) is a \(info.kind) shader", loc) }
         if positional.count > info.argCount { throw error("shader \(n) reads \(info.argCount) argument\(info.argCount == 1 ? "" : "s") but gets \(positional.count)", loc) }
@@ -97,6 +102,7 @@ extension Codegen {
         var name: ExprAST?
         var positional: [ExprAST] = []
         var fields: [(String, ExprAST)] = []
+        var instanced = false
         for a in args {
             guard case let .expr(e) = a.value else { throw error("shader takes values, not actions", loc) }
             switch a.label {
@@ -114,6 +120,13 @@ extension Codegen {
             case "passes":
                 try checkShaderPasses(e, loc: loc)
                 fields.append(("passes", e))
+            case "instances":
+                guard fill else { throw error("instances: belongs to MetalView", loc) }
+                if case let .list(items) = e, items.count > (trust == .app ? LoomShaderCode.maxAppInstances : LoomShaderCode.maxInstances) {
+                    throw error("MetalView takes at most \(trust == .app ? LoomShaderCode.maxAppInstances : LoomShaderCode.maxInstances) instances in a \(trust.name) document", loc)
+                }
+                instanced = true
+                fields.append(("instances", e))
             case "args":
                 guard case let .list(items) = e else { throw error("shader args: takes a list", loc) }
                 positional += items
@@ -123,7 +136,7 @@ extension Codegen {
         }
         guard let n = name else { throw error("shader needs a function name", loc) }
         guard positional.count <= 8 else { throw error("shader takes at most 8 arguments", loc) }
-        try checkShaderCall(n, positional, via: via, fill: fill, loc: loc)
+        try checkShaderCall(n, positional, via: via, fill: fill, instanced: instanced, loc: loc)
         fields.insert(("value", n), at: 0)
         fields.append(("args", .list(positional)))
         if fill { fields.append(("fill", .literal(.bool(true)))) }

@@ -28,10 +28,13 @@ public struct LoomShaderInfo: Equatable {
 }
 
 public enum LoomShaderCode {
-    public static let curated: Set<String> = ["identity", "grayscale", "tint", "shimmer", "wave", "pixellate", "ripple", "aurora", "glow", "noise", "gradient"]
-    public static let kinds: [String: String] = ["COLOR_EFFECT": "color", "DISTORTION_EFFECT": "distortion", "LAYER_EFFECT": "layer", "FILL": "fill"]
+    public static let curated: Set<String> = ["identity", "grayscale", "tint", "shimmer", "wave", "pixellate", "ripple", "aurora", "glow", "noise", "gradient", "atlas", "quad"]
+    public static let instanced: Set<String> = ["atlas", "quad"]
+    public static let kinds: [String: String] = ["COLOR_EFFECT": "color", "DISTORTION_EFFECT": "distortion", "LAYER_EFFECT": "layer", "FILL": "fill", "INSTANCE": "instance"]
     public static let modifierKinds: [String: String] = ["colorEffect": "color", "distortionEffect": "distortion", "layerEffect": "layer"]
     public static let maxUntrustedArgument: Float = 64
+    public static let maxInstances = 512
+    public static let maxAppInstances = 16384
 
     public static func analyze(name: String, source: String, line: Int) -> LoomShaderInfo? {
         let scanner = ShaderScanner(source)
@@ -169,6 +172,7 @@ public enum LoomShaderCode {
         private static let distortionEffect = "DISTORTION_EFFECT".utf8
         private static let layerEffect = "LAYER_EFFECT".utf8
         private static let fillKind = "FILL".utf8
+        private static let instanceKind = "INSTANCE".utf8
         private static let argsWord = "args".utf8
         private static let loomArgWord = "loom_arg".utf8
         private static let loomColorWord = "loom_color".utf8
@@ -189,6 +193,9 @@ public enum LoomShaderCode {
                 i = next
             } else if let next = match(Self.fillKind, at: afterPrefix) {
                 kind = "fill"
+                i = next
+            } else if let next = match(Self.instanceKind, at: afterPrefix) {
+                kind = "instance"
                 i = next
             } else {
                 return nil
@@ -292,6 +299,36 @@ struct LoomShaderInputs {
     }
 };
 
+struct LoomInstanceData {
+    float2 center;
+    float2 size;
+    float scale;
+    float rotation;
+    float opacity;
+    float cell;
+    float4 cellRect;
+    float4 args;
+};
+
+struct LoomInstanceVertex {
+    float4 position [[position]];
+    float2 uv;
+    float2 cellUV;
+    float opacity [[flat]];
+    float cell [[flat]];
+    float index [[flat]];
+    float4 args [[flat]];
+};
+
+struct LoomInstance {
+    float2 uv;
+    float2 cellUV;
+    float opacity;
+    float cell;
+    float index;
+    float4 args;
+};
+
 #define LOOM_INPUTS LoomShaderInputs{loom_first, loom_second, loom_sampler0, loom_sampler1, loom_source, u.sourceScale}
 
 static inline __attribute__((unused)) half4 loom_color(float4 c) {
@@ -337,6 +374,14 @@ LOOM_FRAGMENT(NAME) { \\
 } \\
 static half4 NAME##_body(float2 position, constant LoomUniforms &u, LoomShaderInputs inputs)
 
+
+#define LOOM_INSTANCE(NAME) \\
+static half4 NAME##_body(float2 position, LoomInstance instance, constant LoomUniforms &u, LoomShaderInputs inputs); \\
+fragment half4 NAME(LoomInstanceVertex loom_in [[stage_in]], constant LoomUniforms &u [[buffer(0)]], texture2d<half> loom_first [[texture(1)]], texture2d<half> loom_second [[texture(2)]], texture2d<half> loom_source [[texture(3)]], sampler loom_sampler0 [[sampler(0)]], sampler loom_sampler1 [[sampler(1)]]) { \\
+    LoomInstance i = { loom_in.uv, loom_in.cellUV, loom_in.opacity, loom_in.cell, loom_in.index, loom_in.args }; \\
+    return NAME##_body(loom_in.position.xy / u.scale, i, u, LOOM_INPUTS); \\
+} \\
+static half4 NAME##_body(float2 position, LoomInstance instance, constant LoomUniforms &u, LoomShaderInputs inputs)
 #endif
 """
 }
