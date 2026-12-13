@@ -1065,7 +1065,7 @@ final class TextLayer: LoomLayer {
     private func dropStream() {
         stream?.finish()
         stream = nil
-        removeAnimation(forKey: "loom.stream.tick")
+        removeAnimation(forKey: kCATransition)
     }
 
     private func updateStream(from old: TextBox?, to new: TextBox?, inset newInset: Insets, align newAlign: Align) {
@@ -1074,11 +1074,9 @@ final class TextLayer: LoomLayer {
         guard !TextLayer.reducesMotion(), let old, let new, let shown, let parent = superlayer, mask == nil,
               !hasTiles, selection == nil, roll == nil, shader == nil, letters == nil, !revealed else { return }
         if interrupted == nil, TextStream.isNumericUpdate(old.string as String, new.string as String) {
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 0
-            fade.toValue = modelOpacity
+            let fade = TextLayer.contentTransition("fade")
             fade.duration = 0.14
-            add(fade, forKey: "loom.stream.tick")
+            add(fade, forKey: kCATransition)
             return
         }
         guard TextStream.supports(old), TextStream.supports(new) else { return }

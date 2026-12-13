@@ -200,9 +200,10 @@ final class TextMorphTests: XCTestCase {
         let l = try layer(v)
         v.runtime.set("t", .string("Downloading 43 MB, 1:02 left"))
         v.updateNow()
-        XCTAssertEqual(l.animation(forKey: "loom.stream.tick")?.duration, 0.14)
+        let tick = try XCTUnwrap(l.animation(forKey: kCATransition) as? CATransition)
+        XCTAssertEqual(tick.duration, 0.14)
+        XCTAssertEqual(tick.type, .fade)
         XCTAssertNil(l.mask)
-        XCTAssertNil(l.animation(forKey: kCATransition))
         XCTAssertFalse(l.superlayer?.sublayers?.contains { $0.name == "loom.stream.outgoing" } ?? true)
         XCTAssertTrue(TextStream.isNumericUpdate("بقي ١٢:٣٤", "بقي ١٢:٣٥"))
         XCTAssertTrue(TextStream.isNumericUpdate("بقي ۱۲:۳۴", "بقي ۱۲:۳۵"))
@@ -211,7 +212,7 @@ final class TextMorphTests: XCTestCase {
         TextLayer.reducesMotion = { true }
         v.runtime.set("t", .string("Unpacking"))
         v.updateNow()
-        XCTAssertNil(l.animation(forKey: "loom.stream.tick"))
+        XCTAssertNil(l.animation(forKey: kCATransition))
         XCTAssertNil(l.mask)
         XCTAssertEqual(l.box?.string as String?, "Unpacking")
     }
