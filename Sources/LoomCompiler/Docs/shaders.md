@@ -128,10 +128,11 @@ Image("qr").padding(12).frame(width: 64, height: 64)
 
 | Pass | Fields | Trust |
 |---|---|---|
-| Built-in Gaussian blur, horizontal then vertical | `"blur"`: σ in points, 0…100; `"scale"` | Every document |
+| Built-in Gaussian blur, horizontal then vertical | `"blur"`: σ in points, 0…100, or `[x, y]`; `"edge"`: `"clear"` or `"extend"`; `"scale"` | Every document |
 | Your own shader | `"shader"`: a name; `"args"`: up to 8 values; `"scale"` | `app` only |
 
-- `"scale"` is the pass's resolution, 0.125…1 of the view's pixels (default 1). Large blurs are cheaper at 0.5 or 0.25 and look the same.
+- `"scale"` is the pass's resolution, 0.125…1 of the view's pixels (default 1), or `[x, y]` per axis. Large blurs are cheaper at 0.5 or 0.25 and look the same. A custom pass reads its output size in `u.targetSize` (pixels).
+- A blur reads transparent black past the view's edges; `"edge": "extend"` repeats the edge pixels instead, so a full-bleed image keeps its edges.
 - In a custom pass, `color` and `layer.sample(p)` read the previous output and `inputs.source(p)` reads the element's own content before any shader ran. `position` and `u.size` are in points at every resolution.
 - Under `.animation`, numeric pass values (blur radius, pass arguments) animate along the curve. Changing the number of passes, a shader name or a scale jumps.
 - Blur reaches transparent black at the element's edges: give the content padding when the blur must spread.

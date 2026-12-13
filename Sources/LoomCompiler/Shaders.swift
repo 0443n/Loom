@@ -77,20 +77,26 @@ extension Codegen {
         for item in items {
             guard case let .record(fields) = item else { continue }
             var hasBlur = false
+            var hasEdge = false
             var shader: ExprAST?
             var args: [ExprAST]?
             for (key, value) in fields {
                 switch key {
-                case "blur": hasBlur = true
+                case "blur", "scale":
+                    if key == "blur" { hasBlur = true }
+                    if case let .list(list) = value, list.count != 2 { throw error("a pass \(key) is one number or [x, y]", loc) }
                 case "shader": shader = value
-                case "scale": break
+                case "edge":
+                    hasEdge = true
+                    if case let .literal(.string(mode)) = value, mode != "clear", mode != "extend" { throw error("a blur edge is \"clear\" or \"extend\"", loc) }
                 case "args":
                     if case let .list(list) = value { args = list }
-                default: throw error("unknown shader pass field \(key); a pass takes blur or shader, with args and scale", loc)
+                default: throw error("unknown shader pass field \(key); a pass takes blur (with edge) or shader (with args), and scale", loc)
                 }
             }
             if hasBlur == (shader != nil) { throw error("a shader pass takes exactly one of blur: or shader:", loc) }
             if hasBlur, args != nil { throw error("a blur pass takes no args", loc) }
+            if hasEdge, !hasBlur { throw error("edge: applies to blur passes only", loc) }
             guard let shader else { continue }
             guard trust == .app else { throw error("custom shader passes need app trust; a \(trust.name) document may use blur passes only", loc) }
             guard case let .literal(.string(n)) = shader, let index = file.shaders.firstIndex(where: { $0.name == n }), let info = shaderInfo(at: index, named: n) else { continue }

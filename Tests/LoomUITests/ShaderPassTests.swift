@@ -140,6 +140,55 @@ final class ShaderPassTests: XCTestCase {
         XCTAssertLessThan(big[(row * width + 24) * 4 + 3], 40)
     }
 
+    func testBlurAndScaleTakeOneValuePerAxisAndBlurCanExtendEdges() throws {
+        XCTAssertNoThrow(try LoomCompiler.compile(#"Rect().layerEffect("identity", passes: [["blur": [4, 0], "edge": "extend", "scale": [1, 0.5]]])"#, trust: .user))
+        XCTAssertThrowsError(try LoomCompiler.compile(#"Rect().layerEffect("identity", passes: [["blur": [1, 2, 3]]])"#, trust: .app))
+        XCTAssertThrowsError(try LoomCompiler.compile(#"Rect().layerEffect("identity", passes: [["blur": 2, "edge": "wrap"]])"#, trust: .app))
+        XCTAssertThrowsError(try LoomCompiler.compile(#"Rect().layerEffect("identity", passes: [["shader": "grayscale", "edge": "extend"]])"#, trust: .app))
+        let space = LoomRasterSpace.sRGB
+        let pass = try XCTUnwrap(LoomShaderPass.list(.list([.record(["blur": .list([.int(3), .int(0)]), "edge": .string("extend"), "scale": .list([.int(1), .double(0.25)])])]), trusted: false, theme: .light, space: space)?.first)
+        XCTAssertEqual(pass.radius, 3)
+        XCTAssertEqual(pass.radiusY, 0)
+        XCTAssertEqual(pass.scale, 1)
+        XCTAssertEqual(pass.scaleY, 0.25)
+        XCTAssertTrue(pass.extendsEdges)
+        XCTAssertNil(LoomShaderPass.list(.list([.record(["blur": .int(1), "edge": .string("mirror")])]), trusted: true, theme: .light, space: space))
+        XCTAssertNil(LoomShaderPass.list(.list([.record(["blur": .list([.int(1)])])]), trusted: true, theme: .light, space: space))
+
+        guard LoomShaders.isAvailable, LoomShaders.shared.passBuiltins != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let width = 48, height = 48
+        let pool = LoomPassTexturePool()
+        let square = try upload({ x, y in x >= 18 && x < 30 && y >= 18 && y < 30 ? 255 : 0 }, width: width, height: height)
+        let horizontal = try run([.init(pipeline: nil, pass: LoomShaderPass(name: nil, radius: 3, radiusY: 0, args: [], scale: 1))], content: square, width: width, height: height, pool: pool)
+        func alpha(_ p: [UInt8], _ x: Int, _ y: Int) -> Int { Int(p[(y * width + x) * 4 + 3]) }
+        XCTAssertGreaterThan(alpha(horizontal, 15, 24), 20)
+        XCTAssertEqual(alpha(horizontal, 24, 15), 0)
+        XCTAssertGreaterThan(alpha(horizontal, 24, 18), 230)
+        XCTAssertEqual(alpha(horizontal, 24, 18), alpha(horizontal, 24, 24), accuracy: 1)
+
+        let white = try upload({ _, _ in 255 }, width: width, height: height)
+        let cleared = try run([.init(pipeline: nil, pass: LoomShaderPass(name: nil, radius: 4, args: [], scale: 1))], content: white, width: width, height: height, pool: pool)
+        let extended = try run([.init(pipeline: nil, pass: LoomShaderPass(name: nil, radius: 4, args: [], scale: 1, extendsEdges: true))], content: white, width: width, height: height, pool: pool)
+        XCTAssertLessThan(alpha(cleared, 0, 0), 200)
+        XCTAssertGreaterThanOrEqual(alpha(extended, 0, 0), 254)
+        XCTAssertGreaterThanOrEqual(alpha(extended, 47, 30), 254)
+
+        let rows = try upload({ _, y in y % 2 == 0 ? 255 : 0 }, width: width, height: height)
+        let columns = try upload({ x, _ in x % 2 == 0 ? 255 : 0 }, width: width, height: height)
+        let squeeze = LoomShaderPass(name: nil, radius: 0.3, args: [], scale: 1, scaleY: 0.25)
+        let squeezedRows = try run([.init(pipeline: nil, pass: squeeze)], content: rows, width: width, height: height, pool: pool)
+        let squeezedColumns = try run([.init(pipeline: nil, pass: squeeze)], content: columns, width: width, height: height, pool: pool)
+        var rowRange = (255, 0), columnRange = (255, 0)
+        for y in 8..<40 {
+            rowRange = (min(rowRange.0, alpha(squeezedRows, 24, y)), max(rowRange.1, alpha(squeezedRows, 24, y)))
+        }
+        for x in 8..<40 {
+            columnRange = (min(columnRange.0, alpha(squeezedColumns, x, 24)), max(columnRange.1, alpha(squeezedColumns, x, 24)))
+        }
+        XCTAssertLessThan(rowRange.1 - rowRange.0, 60)
+        XCTAssertGreaterThan(columnRange.1 - columnRange.0, 120)
+    }
+
     @MainActor func testCustomPassReadsPreviousOutputAndSource() throws {
         guard LoomShaders.isAvailable, LoomShaders.shared.passBuiltins != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
         var document = try LoomCompiler.compile(#"""

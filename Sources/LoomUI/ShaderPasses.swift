@@ -5,13 +5,16 @@ import LoomCore
 struct LoomShaderPass: Equatable {
     var name: String?
     var radius: Float
+    var radiusY: Float
     var args: [Float]
     var scale: Float
+    var scaleY: Float
+    var extendsEdges: Bool
 
     static let maxCount = 8
     static let maxRadius: Float = 100
     static let minScale: Float = 0.125
-    static let fields: Set<String> = ["blur", "shader", "args", "scale"]
+    static let fields: Set<String> = ["blur", "shader", "args", "scale", "edge"]
 
     static func list(_ value: Value, trusted: Bool, theme: LoomTheme, space: CGColorSpace) -> [LoomShaderPass]? {
         guard case let .list(items) = value, items.count <= maxCount else { return nil }
@@ -24,31 +27,54 @@ struct LoomShaderPass: Equatable {
         return out
     }
 
-    init(name: String?, radius: Float, args: [Float], scale: Float) {
+    init(name: String?, radius: Float, radiusY: Float? = nil, args: [Float], scale: Float, scaleY: Float? = nil, extendsEdges: Bool = false) {
         self.name = name
         self.radius = radius
+        self.radiusY = radiusY ?? radius
         self.args = args
         self.scale = scale
+        self.scaleY = scaleY ?? scale
+        self.extendsEdges = extendsEdges
+    }
+
+    static func axes(_ value: Value?, fallback: Double) -> (Double, Double)? {
+        guard let value else { return (fallback, fallback) }
+        if case let .list(items) = value {
+            guard items.count == 2, let x = items[0].asDouble, let y = items[1].asDouble, x.isFinite, y.isFinite else { return nil }
+            return (x, y)
+        }
+        guard let d = value.asDouble, d.isFinite else { return nil }
+        return (d, d)
     }
 
     init?(_ value: Value, trusted: Bool, theme: LoomTheme, space: CGColorSpace) {
         guard case let .record(fields) = value else { return nil }
         for key in fields.keys where !LoomShaderPass.fields.contains(key) { return nil }
-        let requestedScale = fields["scale"].map { $0.asDouble ?? .nan } ?? 1
-        guard requestedScale.isFinite else { return nil }
-        scale = Float(max(Double(LoomShaderPass.minScale), min(1, requestedScale)))
+        guard let requestedScale = LoomShaderPass.axes(fields["scale"], fallback: 1) else { return nil }
+        let minScale = Double(LoomShaderPass.minScale)
+        scale = Float(max(minScale, min(1, requestedScale.0)))
+        scaleY = Float(max(minScale, min(1, requestedScale.1)))
         switch (fields["blur"], fields["shader"]) {
         case let (radius?, nil):
-            guard fields["args"] == nil, let r = radius.asDouble, r.isFinite else { return nil }
+            guard fields["args"] == nil, let r = LoomShaderPass.axes(radius, fallback: 0) else { return nil }
+            switch fields["edge"] {
+            case nil, .string("clear")?: extendsEdges = false
+            case .string("extend")?: extendsEdges = true
+            default: return nil
+            }
             name = nil
-            self.radius = Float(max(0, min(Double(LoomShaderPass.maxRadius), r)))
+            let maxRadius = Double(LoomShaderPass.maxRadius)
+            self.radius = Float(max(0, min(maxRadius, r.0)))
+            radiusY = Float(max(0, min(maxRadius, r.1)))
             args = []
         case let (nil, .string(shader)?):
-            guard trusted, !shader.isEmpty, shader.utf8.count <= 200 else { return nil }
+            guard trusted, fields["edge"] == nil, !shader.isEmpty, shader.utf8.count <= 200 else { return nil }
             let values = fields["args"].map { $0.asList ?? [] } ?? []
             guard values.count <= 8 else { return nil }
             name = shader
             radius = 0
+            radiusY = 0
+            extendsEdges = false
             args = LoomShaderState.pack(values, theme: theme, space: space)
         default:
             return nil
@@ -58,7 +84,7 @@ struct LoomShaderPass: Equatable {
     var isBlur: Bool { name == nil }
 
     func sameShape(_ other: LoomShaderPass) -> Bool {
-        name == other.name && scale == other.scale && args.count == other.args.count
+        name == other.name && scale == other.scale && scaleY == other.scaleY && extendsEdges == other.extendsEdges && args.count == other.args.count
     }
 
     static func mix(_ a: [LoomShaderPass], _ b: [LoomShaderPass], _ t: Float) -> [LoomShaderPass] {
@@ -66,6 +92,7 @@ struct LoomShaderPass: Equatable {
         var out = b
         for i in out.indices where a[i].sameShape(b[i]) {
             out[i].radius = a[i].radius + (b[i].radius - a[i].radius) * t
+            out[i].radiusY = a[i].radiusY + (b[i].radiusY - a[i].radiusY) * t
             for j in out[i].args.indices { out[i].args[j] = a[i].args[j] + (b[i].args[j] - a[i].args[j]) * t }
         }
         return out
@@ -243,12 +270,13 @@ enum LoomShaderChain {
         return true
     }
 
-    static func blurUniform(direction: (Float, Float), sigma: Float) -> [Float] {
+    static func blurUniform(direction: (Float, Float), sigma: Float, extendsEdges: Bool = false) -> [Float] {
         let taps = LoomShaderPass.blurTaps(sigma: sigma)
         var out = [Float](repeating: 0, count: 4 + 128)
         out[0] = direction.0
         out[1] = direction.1
         out[2] = Float(taps.count / 2)
+        out[3] = extendsEdges ? 1 : 0
         for (i, v) in taps.prefix(128).enumerated() { out[4 + i] = v }
         return out
     }
@@ -282,9 +310,9 @@ enum LoomShaderChain {
             let step = steps[stepIndex]
             let last = stepIndex == steps.count - 1
             stepIndex += 1
-            let s = CGFloat(step.pass.scale)
+            let sx = CGFloat(step.pass.scale), sy = CGFloat(step.pass.scaleY)
             if let pipeline = step.pipeline {
-                let w = max(1, Int((CGFloat(pw) * s).rounded())), h = max(1, Int((CGFloat(ph) * s).rounded()))
+                let w = max(1, Int((CGFloat(pw) * sx).rounded())), h = max(1, Int((CGFloat(ph) * sy).rounded()))
                 let output = last && w == pw && h == ph ? target : frame.take(w, h)
                 guard let output else { return fail() }
                 let contentScale = scale * CGFloat(current.width) / CGFloat(pw)
@@ -293,24 +321,25 @@ enum LoomShaderChain {
                 current = output
                 continue
             }
-            let sigmaPoints = step.pass.radius
-            guard sigmaPoints * Float(scale) > 0.01 else { continue }
-            while sigmaPoints * Float(scale) * Float(current.width) / Float(pw) > maxSigma, current.width > 2, current.height > 2 {
+            let sigmaPoints = (step.pass.radius, step.pass.radiusY)
+            guard max(sigmaPoints.0, sigmaPoints.1) * Float(scale) > 0.01 else { continue }
+            let edge = step.pass.extendsEdges
+            while max(sigmaPoints.0 * Float(current.width) / Float(pw), sigmaPoints.1 * Float(current.height) / Float(ph)) * Float(scale) > maxSigma, current.width > 2, current.height > 2 {
                 guard let half = frame.take(max(1, current.width / 2), max(1, current.height / 2)) else { return fail() }
                 ok = draw(buffer, builtins.copy, into: half, uniforms: uniforms(size: size, scale: scale, time: time, args: noArgs, contentScale: scale, sourceScale: scale, target: half), content: current, source: nil, inputs: [])
                 frame.give(current)
                 current = half
             }
-            let outW = max(1, min(current.width, Int((CGFloat(pw) * s).rounded())))
-            let outH = max(1, min(current.height, Int((CGFloat(ph) * s).rounded())))
+            let outW = max(1, min(current.width, Int((CGFloat(pw) * sx).rounded())))
+            let outH = max(1, min(current.height, Int((CGFloat(ph) * sy).rounded())))
             guard let horizontal = frame.take(outW, current.height) else { return fail() }
-            let sigmaX = sigmaPoints * Float(scale) * Float(current.width) / Float(pw)
-            ok = ok && draw(buffer, builtins.blur, into: horizontal, uniforms: uniforms(size: size, scale: scale, time: time, args: noArgs, contentScale: scale, sourceScale: scale, target: horizontal), content: current, source: nil, inputs: [], blur: blurUniform(direction: (1, 0), sigma: sigmaX))
+            let sigmaX = sigmaPoints.0 * Float(scale) * Float(current.width) / Float(pw)
+            ok = ok && draw(buffer, builtins.blur, into: horizontal, uniforms: uniforms(size: size, scale: scale, time: time, args: noArgs, contentScale: scale, sourceScale: scale, target: horizontal), content: current, source: nil, inputs: [], blur: blurUniform(direction: (1, 0), sigma: sigmaX, extendsEdges: edge))
             frame.give(current)
             let toTarget = last && outW == pw && outH == ph
             guard let vertical = toTarget ? target : frame.take(outW, outH) else { return fail() }
-            let sigmaY = sigmaPoints * Float(scale) * Float(horizontal.height) / Float(ph)
-            ok = ok && draw(buffer, builtins.blur, into: vertical, uniforms: uniforms(size: size, scale: scale, time: time, args: noArgs, contentScale: scale, sourceScale: scale, target: vertical), content: horizontal, source: nil, inputs: [], blur: blurUniform(direction: (0, 1), sigma: sigmaY))
+            let sigmaY = sigmaPoints.1 * Float(scale) * Float(horizontal.height) / Float(ph)
+            ok = ok && draw(buffer, builtins.blur, into: vertical, uniforms: uniforms(size: size, scale: scale, time: time, args: noArgs, contentScale: scale, sourceScale: scale, target: vertical), content: horizontal, source: nil, inputs: [], blur: blurUniform(direction: (0, 1), sigma: sigmaY, extendsEdges: edge))
             frame.give(horizontal)
             current = vertical
         }

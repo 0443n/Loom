@@ -123,22 +123,26 @@ LOOM_FILL(loom_gradient) {
 struct LoomBlurPass {
     float2 direction;
     float count;
-    float padding;
+    float edge;
     float2 taps[64];
 };
 
-fragment half4 loom_pass_blur(float4 frag [[position]], constant LoomUniforms &u [[buffer(0)]], constant LoomBlurPass &b [[buffer(1)]], texture2d<half> source [[texture(0)]]) {
-    constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_zero);
-    float2 sourceSize = float2(source.get_width(), source.get_height());
-    float2 step = b.direction / sourceSize;
-    float2 uv = frag.xy / u.targetSize;
+static float4 loom_blur_along(texture2d<half> source, sampler s, float2 uv, float2 step, constant LoomBlurPass &b) {
     float4 sum = float4(source.sample(s, uv)) * b.taps[0].y;
     int n = min(int(b.count), 64);
     for (int i = 1; i < n; i++) {
         float2 o = step * b.taps[i].x;
         sum += (float4(source.sample(s, uv + o)) + float4(source.sample(s, uv - o))) * b.taps[i].y;
     }
-    return half4(sum);
+    return sum;
+}
+
+fragment half4 loom_pass_blur(float4 frag [[position]], constant LoomUniforms &u [[buffer(0)]], constant LoomBlurPass &b [[buffer(1)]], texture2d<half> source [[texture(0)]]) {
+    constexpr sampler clear(coord::normalized, filter::linear, address::clamp_to_zero);
+    constexpr sampler extend(coord::normalized, filter::linear, address::clamp_to_edge);
+    float2 step = b.direction / float2(source.get_width(), source.get_height());
+    float2 uv = frag.xy / u.targetSize;
+    return half4(b.edge > 0.5f ? loom_blur_along(source, extend, uv, step, b) : loom_blur_along(source, clear, uv, step, b));
 }
 
 fragment half4 loom_pass_copy(float4 frag [[position]], constant LoomUniforms &u [[buffer(0)]], texture2d<half> source [[texture(0)]]) {
