@@ -3784,10 +3784,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         switch event.phase {
         case .began:
             swipeDeltaX = 0
-            swipeTarget = hit(runtime.root, p, { $0.style.onSwipe != nil })?.0
+            let vertical = abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX)
+            swipeTarget = vertical ? nil : hit(runtime.root, p, { $0.style.onSwipe != nil })?.0
             return swipeTarget != nil && event.scrollingDeltaY == 0
         case .changed:
             guard swipeTarget != nil else { return false }
+            if swipeDeltaX == 0, abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) {
+                swipeTarget = nil
+                return false
+            }
             swipeDeltaX += event.scrollingDeltaX
             return swipeDeltaX != 0
         case .ended:
