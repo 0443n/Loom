@@ -49,6 +49,7 @@ A styled run inside one `Text` paragraph; not a view of its own (the `text` topi
 A theme image, else an SF Symbol tinted with the foreground colour; without a frame it takes the image's own size, and `Image("")` shows nothing. A name the host's image source owns (an avatar, a photo) loads asynchronously; give it a `frame`.
 - `contentMode("fit" / "fill" / "center" / "stretch")` places theme images and host photos in their frames. `fill` and `center` clip to the frame. Changing the mode of a photo delivered as an original bitmap updates its placement in the same frame without loading it again. `contentMode("slice T L B R")` stretches a theme image as a nine-slice.
 - `crossfade()` (or `crossfade(seconds)`) cross-fades a changed name.
+- `sampling("nearest" / "linear" / "trilinear")` picks how Core Animation filters the bitmap when it is drawn larger or smaller than its pixels; the default is `linear`, as on a plain `CALayer`. `trilinear` adds mipmaps when shrinking. On `Media` it applies to the host's layer.
 - `checkmark("selectedName").selected(on)` overlays a selection checkmark that pops in and out.
 
 ## Shapes and drawings

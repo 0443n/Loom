@@ -651,6 +651,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { fx?.v.blend ?? "" }
         set { mutateFx { $0.blend = newValue } }
     }
+    var sampling: String {
+        get { fx?.v.sampling ?? "" }
+        set { mutateFx { $0.sampling = newValue } }
+    }
     var backdrop: Value {
         get { fx?.v.backdrop ?? .null }
         set { mutateFx { $0.backdrop = newValue } }
@@ -1077,6 +1081,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var transform: Value = .null
     @usableFromInline var anchor: Value = .null
     @usableFromInline var blend: String = ""
+    @usableFromInline var sampling: String = ""
     @usableFromInline var backdrop: Value = .null
     @usableFromInline var stroke: Value = .null
     @usableFromInline var dash: Value = .null
@@ -1867,6 +1872,10 @@ public struct Style: Hashable {
         get { rare?.v.fx?.v.blend ?? "" }
         set { mutateRare { $0.blend = newValue } }
     }
+    public var sampling: String {
+        get { rare?.v.fx?.v.sampling ?? "" }
+        set { mutateRare { $0.sampling = newValue } }
+    }
     public var backdrop: Value {
         get { rare?.v.fx?.v.backdrop ?? .null }
         set { mutateRare { $0.backdrop = newValue } }
@@ -2204,7 +2213,7 @@ public struct Style: Hashable {
         }
     }
     static func surface(_ f: RareFxBox) -> Bool {
-        f.v.alphaMorphology != .null || f.v.pointerTransform != .null || f.v.particles != .null || f.v.replicate != .null || f.v.transform != .null || f.v.anchor != .null || !f.v.blend.isEmpty || f.v.backdrop != .null
+        f.v.alphaMorphology != .null || f.v.pointerTransform != .null || f.v.particles != .null || f.v.replicate != .null || f.v.transform != .null || f.v.anchor != .null || !f.v.blend.isEmpty || !f.v.sampling.isEmpty || f.v.backdrop != .null
             || f.v.stroke != .null || f.v.dash != .null || !f.v.lineCap.isEmpty || !f.v.lineJoin.isEmpty || !f.v.fillRule.isEmpty
             || f.v.speed != 1 || f.v.timeOffset != 0 || f.v.beginTime != 0 || f.v.scrub != nil || f.v.maskContent
     }
@@ -2491,6 +2500,7 @@ public struct Style: Hashable {
         case .transform: transform = v
         case .anchor: anchor = v
         case .blend: blend = v.text
+        case .sampling: sampling = v.text
         case .backdrop: backdrop = v
         case .stroke: stroke = v
         case .dash: dash = v

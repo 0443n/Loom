@@ -32,10 +32,11 @@ final class LoomSurface {
     var pointer: LoomPointerBinding?
     var morphology: LoomAlphaMorphology?
     var blend = ""
+    var sampling = ""
     var beginTime: CGFloat = 0
     var hostChanged = false
     var childHost: CALayer? { replicator ?? scene }
-    var isEmpty: Bool { replicator == nil && scene == nil && emitter == nil && maskHost == nil && glass == nil && hostedGlass == nil && baked == nil && glassGroup == nil && material == nil && variableBlur == nil && beginTime == 0 && blend.isEmpty && morphology == nil && pointer == nil }
+    var isEmpty: Bool { replicator == nil && scene == nil && emitter == nil && maskHost == nil && glass == nil && hostedGlass == nil && baked == nil && glassGroup == nil && material == nil && variableBlur == nil && beginTime == 0 && blend.isEmpty && sampling.isEmpty && morphology == nil && pointer == nil }
 }
 
 struct LoomLimits: Equatable {
@@ -131,6 +132,20 @@ enum LoomSurfaceValues {
 
     static let blendModes: Set<String> = ["multiply", "screen", "overlay", "darken", "lighten", "colorDodge", "colorBurn", "softLight", "hardLight", "difference", "exclusion", "hue", "saturation", "color", "luminosity", "sourceAtop", "sourceIn", "sourceOut", "sourceOver", "linearBurn", "linearDodge", "subtract", "divide"]
 
+    static func samplingFilters(_ name: String) -> (minify: CALayerContentsFilter, magnify: CALayerContentsFilter) {
+        switch name {
+        case "nearest": return (.nearest, .nearest)
+        case "trilinear": return (.trilinear, .linear)
+        default: return (.linear, .linear)
+        }
+    }
+
+    static func applySampling(_ name: String, to layer: CALayer) {
+        let filters = samplingFilters(name)
+        if layer.minificationFilter != filters.minify { layer.minificationFilter = filters.minify }
+        if layer.magnificationFilter != filters.magnify { layer.magnificationFilter = filters.magnify }
+    }
+
     static func blendFilter(_ name: String) -> Any? {
         if name == "plusL" { return "plusL" }
         guard blendModes.contains(name) else { return nil }
@@ -177,6 +192,13 @@ extension Renderer {
             l.compositingFilter = LoomSurfaceValues.blendFilter(s.blend)
             let surface = l.surfaceIfNeeded()
             surface.blend = s.blend
+            if surface.isEmpty { l.surface = nil }
+        }
+        if s.sampling != (l.surface?.sampling ?? "") {
+            LoomSurfaceValues.applySampling(s.sampling, to: l)
+            if let hosted = l.hosted?.layer { LoomSurfaceValues.applySampling(s.sampling, to: hosted) }
+            let surface = l.surfaceIfNeeded()
+            surface.sampling = s.sampling
             if surface.isEmpty { l.surface = nil }
         }
         if s.alphaMorphology != .null || l.surface?.morphology != nil { applyMorphology(l, s) }
@@ -454,6 +476,10 @@ extension Renderer {
     func resetSurface(_ l: LoomLayer) {
         if let s = l.surface {
             if s.pointer != nil { pointerTransforms?.remove(l) }
+            if !s.sampling.isEmpty {
+                LoomSurfaceValues.applySampling("", to: l)
+                if let hosted = l.hosted?.layer { LoomSurfaceValues.applySampling("", to: hosted) }
+            }
             s.replicator?.removeFromSuperlayer()
             s.scene?.removeFromSuperlayer()
             s.emitter?.removeFromSuperlayer()

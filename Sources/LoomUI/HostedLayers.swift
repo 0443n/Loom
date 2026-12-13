@@ -35,11 +35,15 @@ extension Renderer {
         let key = e.style.image
         if l.hostedKey != key {
             stopHosted(l)
-            if let old = l.hosted?.layer, old.superlayer === l { old.removeFromSuperlayer() }
+            if let old = l.hosted?.layer, old.superlayer === l {
+                if l.surface?.sampling.isEmpty == false { LoomSurfaceValues.applySampling("", to: old) }
+                old.removeFromSuperlayer()
+            }
             l.hosted = offersHostedLayer(e) ? hostedLayers?(e) : nil
             l.hostedKey = key
             if let h = l.hosted {
                 l.insertSublayer(h.layer, at: 0)
+                if let sampling = l.surface?.sampling, !sampling.isEmpty { LoomSurfaceValues.applySampling(sampling, to: h.layer) }
                 h.hosted(in: hostView)
                 if h.playsMedia {
                     if let ancestorID = h.playbackVisibleAncestorID {
@@ -66,7 +70,10 @@ extension Renderer {
 
     func unhost(_ l: LoomLayer) {
         stopHosted(l)
-        if let old = l.hosted?.layer, old.superlayer === l { old.removeFromSuperlayer() }
+        if let old = l.hosted?.layer, old.superlayer === l {
+            if l.surface?.sampling.isEmpty == false { LoomSurfaceValues.applySampling("", to: old) }
+            old.removeFromSuperlayer()
+        }
         l.hosted = nil
         l.hostedKey = nil
     }

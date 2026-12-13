@@ -148,6 +148,7 @@ public struct ElementStyle {
     public var transform: Value { element.storedStyle.transform }
     public var anchor: Value { element.storedStyle.anchor }
     public var blend: String { element.storedStyle.blend }
+    public var sampling: String { element.storedStyle.sampling }
     public var backdrop: Value { element.storedStyle.backdrop }
     public var stroke: Value { element.storedStyle.stroke }
     public var dash: Value { element.storedStyle.dash }

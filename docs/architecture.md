@@ -234,3 +234,8 @@ Fuzz targets and how to run them are in [security.md](security.md#fuzzing).
 ## Pointer-driven transforms
 
 `.pointerTransform` maps absolute hover coordinates into the bounds of the element or a named ancestor. One per-view frame subscriber writes the composed matrices into the existing layers in one transaction. Pointer input does not write document state. Each layer may use its own parallax, rotation, perspective, depth and zoom and may forward the pose to a shader argument. The frame clock requests the fast display rate up to 120 Hz at app trust. Untrusted documents use the existing 30 Hz cap. See the [surface reference](../Sources/LoomCompiler/Docs/surface.md#pointertransform) for a layered example.
+
+## Image sampling
+
+`.sampling("nearest" / "linear" / "trilinear")` sets the Core Animation minification and magnification filters of the element's layer, and of the host's layer when the element is a `Media`. `trilinear` minifies through mipmaps and magnifies linearly; an empty value restores the `CALayer` default, linear. Recycled and unhosted layers get the default back. The element keeps its own layer, so it is never drawn into a flattened row bitmap. See the [views reference](../Sources/LoomCompiler/Docs/views.md#image).
+
