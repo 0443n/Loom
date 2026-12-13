@@ -27,6 +27,23 @@ final class BlurAnimationTests: XCTestCase {
         delegate.animationDidStop?(a, finished: true)
     }
 
+    func testKeyframeOffsetStartsTheTimelineThatFarIn() throws {
+        let view = try view("""
+        ZStack {
+            Rect().frame(width: 40, height: 40).fill(.accent).keyframes(scale: [0.9, 1.1], duration: 2, repeat: true, autoreverse: true, curve: "easeInOut", offset: 0.7).id("a")
+            Rect().frame(width: 40, height: 40).fill(.accent).keyframes(scale: [0.9, 1.1], duration: 2, repeat: true, autoreverse: true, curve: "easeInOut").id("b")
+        }
+        """)
+        let shifted = try XCTUnwrap(try layer(view, "a").animation(forKey: "loom.kf.scale"))
+        let plain = try XCTUnwrap(try layer(view, "b").animation(forKey: "loom.kf.scale"))
+        XCTAssertEqual(shifted.timeOffset, 0.7, accuracy: 1e-9)
+        XCTAssertEqual(plain.timeOffset, 0)
+        XCTAssertEqual(shifted.repeatCount, .infinity)
+        XCTAssertTrue(shifted.autoreverses)
+        XCTAssertEqual(LoomKeyframes.parse(.record(["scale": .list([.int(1), .int(2)]), "offset": .double(-3)]))?.offset, 0)
+        XCTAssertEqual(LoomKeyframes.parse(.record(["scale": .list([.int(1), .int(2)]), "offset": .double(1e9)]))?.offset, 3600)
+    }
+
     func testStaticBlurIsTheGaussianBlurFilterWithAnAddressableRadius() throws {
         let view = try view("ZStack { Rect().frame(width: 40, height: 40).fill(.accent).blur(5).id(\"b\") }")
         let l = try layer(view, "b")

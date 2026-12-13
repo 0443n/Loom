@@ -192,6 +192,7 @@ extension Renderer {
                 a.fillMode = .both
             }
             if begin > 0 { a.beginTime = begin }
+            if k.offset > 0, !scrubbed { a.timeOffset = k.offset }
             if let since = k.since, !scrubbed {
                 a.beginTime = l.convertTime(since, from: nil) + delay
                 a.fillMode = .backwards
