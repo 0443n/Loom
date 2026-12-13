@@ -659,17 +659,24 @@ extension LoomView {
     }
 
     func namedActions(for e: Element) -> [NSAccessibilityCustomAction] {
-        guard let action = e.style.onAccessibilityAction, !e.style.accessibilityAction.isEmpty, !e.style.disabled else { return [] }
-        let names = e.style.accessibilityActions.isEmpty ? [e.style.accessibilityAction] : e.style.accessibilityActions
+        guard let action = e.style.onAccessibilityAction, !e.style.disabled else { return [] }
+        let names = namedActionNames(for: e)
         return names.enumerated().compactMap { index, name in
             guard !name.isEmpty else { return nil }
             return NSAccessibilityCustomAction(name: name, handler: { [weak self, weak e] in
-                guard let self = self, let e = e else { return false }
+                guard let self, let e, !e.style.disabled, !e.style.hidden, e.style.onAccessibilityAction == action else { return false }
+                let currentNames = self.namedActionNames(for: e)
+                guard currentNames.indices.contains(index), currentNames[index] == name else { return false }
                 if self.wantsAccessibilityRowProxy(e), !self.isMountedAccessibilityRowProxy(e) { return false }
                 self.runtime.perform(action: action, on: e, arguments: [.int(index)])
                 return true
             })
         }
+    }
+
+    private func namedActionNames(for e: Element) -> [String] {
+        let names = e.style.accessibilityActions
+        return names.isEmpty ? [e.style.accessibilityAction] : names
     }
 
     public override func accessibilityChildren() -> [Any]? {
