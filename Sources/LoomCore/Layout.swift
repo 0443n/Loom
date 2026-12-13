@@ -25,6 +25,7 @@ public final class LayoutEngine {
         set { storedMeasureCount = newValue }
     }
     public var scale: CGFloat = 2
+    public var fractionalFrames = false
     public var visibleResizeOnly = false
     public var resizeMargin: CGFloat = 250
     private var activeScrollV: (scroll: Element, viewport: CGFloat)? = nil
@@ -580,18 +581,19 @@ public final class LayoutEngine {
                 }
                 let w = c.storedStyle.maxWidth == .infinity ? box.width : min(cs.width, inner.width.isFinite ? max(cs.width, 0) : cs.width)
                 let h = c.storedStyle.maxHeight == .infinity ? box.height : cs.height
+                let exact = fractionalFrames && c.storedStyle.fractionalFrame
                 if let own = c.storedStyle.alignSelfValue {
-                    self.place(c, CGRect(x: origin.x + offset(Align(own, axis: 0), inner.width - w), y: origin.y + offset(Align(own, axis: 1), inner.height - h), width: w, height: h))
+                    self.place(c, CGRect(x: origin.x + offset(Align(own, axis: 0), inner.width - w, exact: exact), y: origin.y + offset(Align(own, axis: 1), inner.height - h, exact: exact), width: w, height: h))
                     continue
                 }
                 let availableY = inner.height - h
                 let y: CGFloat
-                if roundX, ay == .center, availableY.isFinite {
+                if roundX, ay == .center, availableY.isFinite, !exact {
                     y = availableY - (availableY / 2 * scale).rounded(.down) / scale
                 } else {
-                    y = offset(ay, availableY, round: round)
+                    y = offset(ay, availableY, round: round, exact: exact)
                 }
-                self.place(c, CGRect(x: origin.x + offset(ax, inner.width - w, round: round || roundX), y: origin.y + y, width: w, height: h))
+                self.place(c, CGRect(x: origin.x + offset(ax, inner.width - w, round: round || roundX, exact: exact), y: origin.y + y, width: w, height: h))
             }
         }
         return size
@@ -717,11 +719,11 @@ public final class LayoutEngine {
         return nil
     }
 
-    private func offset(_ a: Align, _ free: CGFloat, pixel: Bool = false, round: Bool = false) -> CGFloat {
+    private func offset(_ a: Align, _ free: CGFloat, pixel: Bool = false, round: Bool = false, exact: Bool = false) -> CGFloat {
         guard free.isFinite, free > 0 else { return 0 }
         switch a {
         case .start, .stretch: return 0
-        case .center: return round ? (free / 2).rounded() : pixel ? (free / 2 * scale).rounded(.down) / scale : (free / 2).rounded(.down)
+        case .center: return exact ? free / 2 : round ? (free / 2).rounded() : pixel ? (free / 2 * scale).rounded(.down) / scale : (free / 2).rounded(.down)
         case .end: return free
         }
     }
@@ -923,7 +925,7 @@ public final class LayoutEngine {
                 let fill = own == .stretch || (vertical ? c.storedStyle.maxWidth : c.storedStyle.maxHeight) == .infinity || c.kind == .divider
                 if vertical {
                     if fill { s.width = crossBox }
-                    let x = offset(own, crossBox - s.width, pixel: pixel, round: roundCenter)
+                    let x = offset(own, crossBox - s.width, pixel: pixel, round: roundCenter, exact: fractionalFrames && c.storedStyle.fractionalFrame)
                     let r = CGRect(x: origin.x + x, y: origin.y + pos, width: s.width, height: s.height)
                     if !LayoutEngine.settled(c, r) { self.place(c, r) }
                     pos += s.height + gap
@@ -932,7 +934,7 @@ public final class LayoutEngine {
                     pos += s.width + gap
                 } else {
                     if fill { s.height = crossBox }
-                    let y = offset(own, crossBox - s.height, pixel: pixel, round: roundCenter)
+                    let y = offset(own, crossBox - s.height, pixel: pixel, round: roundCenter, exact: fractionalFrames && c.storedStyle.fractionalFrame)
                     let r = CGRect(x: origin.x + pos, y: origin.y + y, width: s.width, height: s.height)
                     if !LayoutEngine.settled(c, r) { self.place(c, r) }
                     pos += s.width + gap

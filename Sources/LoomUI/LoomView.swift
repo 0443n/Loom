@@ -1042,6 +1042,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         hitTestDepthContainerID = runtime.document.meta["hitTestDepthContainer"]?.asString
         hitDepthOrder = nil
         textInteractionOccluderID = runtime.document.meta["textInteractionOccluder"]?.asString
+        layoutEngine.fractionalFrames = runtime.document.meta["pixelSnap"] != nil
+        renderer.fractionalFrames = layoutEngine.fractionalFrames
         retired.replacement = runtime
         forgetWarmRanges()
         runtime.delegate = self
@@ -1131,6 +1133,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         textSystem.images = images
         self.layoutEngine = LayoutEngine(measurer: textSystem)
         self.renderer = Renderer(theme: theme, root: content)
+        if document.meta["pixelSnap"] != nil {
+            layoutEngine.fractionalFrames = true
+            renderer.fractionalFrames = true
+        }
         if native != nil || images != nil, theme.images == nil || theme.imageScale != nil {
             renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
             layoutEngine.scale = renderer.scale

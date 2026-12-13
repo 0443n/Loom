@@ -481,6 +481,7 @@ struct Codegen {
             }
             meta["shaderTextureLayers"] = .list(indices.map(Value.int))
         }
+        if nodes.contains(where: { $0.props.contains { $0.key == .pixelSnap } }) { meta["pixelSnap"] = .bool(true) }
         return Document(title: file.title, state: state, exprs: exprs, actions: actions, nodes: nodes, root: root, functions: functions, handlers: handlers, sources: sources, meta: meta, vectors: vectors)
     }
 

@@ -162,6 +162,7 @@ public struct ElementStyle {
     public var vector: LoomVector? { element.storedStyle.vector }
     public var rasterize: Value { element.storedStyle.rasterize }
     public var pixelCenter: Bool { element.storedStyle.pixelCenter }
+    public var fractionalFrame: Bool { element.storedStyle.fractionalFrame }
     public var roundCenter: Bool { element.storedStyle.roundCenter }
     public var ceilShares: Bool { element.storedStyle.ceilShares }
     public var aboveNatives: Bool { element.storedStyle.aboveNatives }

@@ -239,3 +239,6 @@ Fuzz targets and how to run them are in [security.md](security.md#fuzzing).
 
 `.sampling("nearest" / "linear" / "trilinear")` sets the Core Animation minification and magnification filters of the element's layer, and of the host's layer when the element is a `Media`. `trilinear` minifies through mipmaps and magnifies linearly; an empty value restores the `CALayer` default, linear. Recycled and unhosted layers get the default back. The element keeps its own layer, so it is never drawn into a flattened row bitmap. See the [views reference](../Sources/LoomCompiler/Docs/views.md#image).
 
+## Fractional frames
+
+Layer frames are rounded to backing pixels and centred children to whole points by default. `.pixelSnap(false)` keeps the element's layout frame exactly as computed, both in the layer and in the parent's centring offset, which matches a native view placed at fractional coordinates. It is the document form of the host's `LoomView.fractionalLayerFrameIDs`. See the [layout reference](../Sources/LoomCompiler/Docs/layout.md#pixelsnap).

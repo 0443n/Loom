@@ -251,6 +251,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var rotation: CGFloat = 0
     var id: String = ""
     var pixelCenter: Bool = false
+    var fractionalFrame: Bool = false
     var roundCenter: Bool = false
     var roundCenterX: Bool = false
     var ceilShares: Bool = false
@@ -1928,6 +1929,10 @@ public struct Style: Hashable {
         get { rare?.v.pixelCenter ?? false }
         set { mutateRare { $0.pixelCenter = newValue } }
     }
+    public var fractionalFrame: Bool {
+        get { rare?.v.fractionalFrame ?? false }
+        set { mutateRare { $0.fractionalFrame = newValue } }
+    }
     public var roundCenter: Bool {
         get { rare?.v.roundCenter ?? false }
         set { mutateRare { $0.roundCenter = newValue } }
@@ -2501,6 +2506,7 @@ public struct Style: Hashable {
         case .anchor: anchor = v
         case .blend: blend = v.text
         case .sampling: sampling = v.text
+        case .pixelSnap: fractionalFrame = v == .bool(false)
         case .backdrop: backdrop = v
         case .stroke: stroke = v
         case .dash: dash = v

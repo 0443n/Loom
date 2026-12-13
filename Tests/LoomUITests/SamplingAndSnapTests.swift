@@ -97,4 +97,39 @@ final class SamplingAndSnapTests: XCTestCase {
         XCTAssertEqual(host.layer.minificationFilter, .linear)
         XCTAssertEqual(host.layer.magnificationFilter, .linear)
     }
+
+    func testPixelSnapFalseKeepsFractionalFramesAndExactCentring() throws {
+        let document = try Document(data: LoomCompiler.compile("""
+        state snap = false
+        VStack(spacing: 0) {
+            ZStack { Rect().fill("blue").frame(width: 82.796, height: 52.5).pixelSnap(snap).id("card") }.frame(width: 120, height: 80)
+            HStack { Rect().fill("red").frame(width: 20, height: 7.3).pixelSnap(snap).id("row") }.frame(width: 120, height: 10)
+        }
+        """).encoded())
+        let view = LoomView(document: document, theme: .light, frame: NSRect(x: 0, y: 0, width: 120, height: 90))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        windows.append(window)
+        view.updateNow()
+        let card = try XCTUnwrap(view.element(id: "card"))
+        let row = try XCTUnwrap(view.element(id: "row"))
+        for scale: CGFloat in [1, 2] {
+            view.setDeveloperRasterScale(scale)
+            view.runtime.set("snap", .bool(false))
+            view.renderDeveloperFrame()
+            var layer = try XCTUnwrap(card.renderObject as? CALayer)
+            XCTAssertEqual(layer.bounds.width, 82.796, accuracy: 0.0001)
+            XCTAssertEqual(layer.bounds.height, 52.5, accuracy: 0.0001)
+            XCTAssertEqual(view.rect(of: card).minX, (120 - 82.796) / 2, accuracy: 0.0001)
+            XCTAssertEqual(view.rect(of: card).minY, (80 - 52.5) / 2, accuracy: 0.0001)
+            XCTAssertEqual(view.rect(of: row).minY - 80, (10 - 7.3) / 2, accuracy: 0.0001)
+            view.runtime.set("snap", .bool(true))
+            view.renderDeveloperFrame()
+            layer = try XCTUnwrap(card.renderObject as? CALayer)
+            XCTAssertEqual(layer.bounds.width, 83, accuracy: 0.0001)
+            XCTAssertEqual(view.rect(of: card).minX, 18, accuracy: 0.0001)
+            XCTAssertEqual(view.rect(of: row).minY - 80, 1, accuracy: 0.0001)
+        }
+    }
 }

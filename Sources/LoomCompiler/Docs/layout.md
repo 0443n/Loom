@@ -145,6 +145,14 @@ A one-line `TextField` stays aligned with its label when its top and bottom marg
 
 `pixelCenter()` on a stack centres on device pixels instead of whole points; `ceilShares()` gives every flexible child the rounded-up share of the free space. Both are for matching another renderer pixel for pixel (the `metrics` topic).
 
+### pixelSnap
+
+`pixelSnap(false)` keeps the view's fractional layout: its layer frame is not rounded to device pixels, and when its parent centres it the offset is not rounded either. Use it to match a native view at fractional geometry (82.796 points stays 82.796).
+
+```loom
+ZStack { Rect().fill("blue").frame(width: 82.796, height: 52.5).pixelSnap(false) }.frame(width: 120, height: 80)
+```
+
 ## Responsive layouts
 
 ### geometry

@@ -88,6 +88,7 @@ final class Renderer {
     let root: CALayer
     var scale: CGFloat = 2
     var fractionalLayerFrameIDs: Set<String> = []
+    var fractionalFrames = false
     var segmentsCount = 0
     var hasVerticalSlider = false
     var space = LoomRasterSpace.of(nil)
@@ -2193,7 +2194,7 @@ final class Renderer {
         }
         if candidate && revisit && !forced && !e.touched && (e.layoutParentKind == .list || e.layoutParentKind == .hlist) && !nestedWindowMoves(e, visible) { return }
         let layoutFrame = e.frame.offsetBy(dx: offset.x, dy: offset.y)
-        let preservesFractionalFrame = !fractionalLayerFrameIDs.isEmpty && fractionalLayerFrameIDs.contains(e.style.id)
+        let preservesFractionalFrame = (fractionalFrames && e.style.fractionalFrame) || (!fractionalLayerFrameIDs.isEmpty && fractionalLayerFrameIDs.contains(e.style.id))
         let frame = preservesFractionalFrame && LoomRuntimeLimits.isSane(layoutFrame) ? layoutFrame : snap(layoutFrame)
         var childRevisit = revisit
         var still = false
@@ -2911,7 +2912,7 @@ final class Renderer {
         let l = layer!
         if l.superlayer !== flat { flat.insertSublayer(l, at: index) }
         index += 1
-        let box = snap(r.inset(by: e.style.padding))
+        let box = fractionalFrames && e.style.fractionalFrame ? r.inset(by: e.style.padding) : snap(r.inset(by: e.style.padding))
         if l.bounds.size != box.size { l.bounds = CGRect(origin: .zero, size: box.size) }
         let center = CGPoint(x: box.midX, y: box.midY)
         if l.position != center { l.position = center }

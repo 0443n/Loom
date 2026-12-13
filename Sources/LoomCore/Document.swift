@@ -181,6 +181,7 @@ public enum PropKey: UInt8, CaseIterable {
     case pointerTransform
 
     case sampling
+    case pixelSnap
 
     static let byName: [String: PropKey] = {
         var r: [String: PropKey] = [:]
