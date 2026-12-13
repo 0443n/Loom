@@ -107,7 +107,17 @@ Built-ins: `identity`, `grayscale(amount)`, `tint(color, amount)`, `shimmer(colo
 
 ### blend
 
-`blend("multiply")` composites the view onto what is behind it: `multiply`, `screen`, `overlay`, `darken`, `lighten`, `colorDodge`, `colorBurn`, `softLight`, `hardLight`, `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity`, `linearBurn`, `linearDodge`, `subtract`, `divide`, `sourceAtop`, `sourceIn`, `sourceOut`, `sourceOver`.
+`blend("multiply")` composites the view onto what is behind it: `multiply`, `screen`, `overlay`, `darken`, `lighten`, `colorDodge`, `colorBurn`, `softLight`, `hardLight`, `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity`, `linearBurn`, `linearDodge`, `plusL`, `subtract`, `divide`, `sourceAtop`, `sourceIn`, `sourceOut`, `sourceOver`.
+
+`.blend("plusL")` applies Core Animation's plus-lighter operation to colour and alpha. Use it for additive light over a translucent background.
+
+```loom
+ZStack {
+    Rect().fill("#267FA0").frame(width: 120, height: 80)
+    Circle().fill("#FF9944").opacity(0.45).frame(width: 40, height: 40).blend("plusL")
+}
+```
+
 
 ### hardEdges
 

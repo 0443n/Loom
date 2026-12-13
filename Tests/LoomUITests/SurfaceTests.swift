@@ -162,6 +162,64 @@ final class SurfaceTests: XCTestCase {
         _ = window
     }
 
+    func testAdditiveBlendUpdatesAndClearsOnTheSameLayer() throws {
+        let (view, window) = try render("""
+        state mode = "plusL"
+        Rect().frame(width: 40, height: 20).fill("blue").blend(mode).id("light")
+        """)
+        defer { window.close() }
+        let light = try layer(view, "light")
+        XCTAssertEqual(light.compositingFilter as? String, "plusL")
+        view.runtime.set("mode", .string("linearDodge"))
+        view.updateNow()
+        XCTAssertEqual((light.compositingFilter as? CIFilter)?.name, "CILinearDodgeBlendMode")
+        view.runtime.set("mode", .string(""))
+        view.updateNow()
+        XCTAssertNil(light.compositingFilter)
+    }
+
+    func testPlusLMatchesCoreAnimationPixels() throws {
+        guard #available(macOS 10.15, *) else { throw XCTSkip("Metal readback requires macOS 10.15") }
+        let (view, window) = try render("""
+        ZStack {
+            Rect().fill("#267FA0").frame(width: 120, height: 80)
+            Circle().fill("#FF9944").opacity(0.45).frame(width: 40, height: 40).blend("plusL").id("light")
+        }
+        """)
+        defer { window.close() }
+        let blend = try XCTUnwrap(try layer(view, "light").compositingFilter)
+        for scale in [1, 2] {
+            let size = CGSize(width: 120, height: 80)
+            let probe = try SurfacePixelProbe(size: size, scale: scale)
+            let base = CALayer()
+            base.anchorPoint = .zero
+            base.bounds.size = size
+            base.backgroundColor = NSColor(srgbRed: 0.12, green: 0.48, blue: 0.65, alpha: 0.8).cgColor
+            let light = CALayer()
+            light.frame = CGRect(x: 10, y: 10, width: 70, height: 60)
+            light.cornerRadius = 7
+            light.backgroundColor = NSColor(srgbRed: 0.80, green: 0.46, blue: 0.21, alpha: 0.42).cgColor
+            probe.root.addSublayer(base)
+            base.addSublayer(light)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            light.compositingFilter = "plusL"
+            CATransaction.commit()
+            let reference = try probe.pixels()
+            XCTAssertGreaterThan(Set(reference).count, 6)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            light.compositingFilter = nil
+            CATransaction.commit()
+            XCTAssertFalse(try probe.pixels() == reference)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            light.compositingFilter = blend
+            CATransaction.commit()
+            XCTAssertTrue(try probe.pixels() == reference)
+        }
+    }
+
     func testPathStrokeDashCapsAndMorph() throws {
         let (view, window) = try render("""
         state t = false

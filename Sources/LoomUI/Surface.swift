@@ -29,10 +29,11 @@ final class LoomSurface {
     var glassGroup: LoomHostedGlassGroupSlot?
     var material: LoomMaterial?
     var variableBlur: LoomVariableBlur?
+    var blend = ""
     var beginTime: CGFloat = 0
     var hostChanged = false
     var childHost: CALayer? { replicator ?? scene }
-    var isEmpty: Bool { replicator == nil && scene == nil && emitter == nil && maskHost == nil && glass == nil && hostedGlass == nil && baked == nil && glassGroup == nil && material == nil && variableBlur == nil && beginTime == 0 }
+    var isEmpty: Bool { replicator == nil && scene == nil && emitter == nil && maskHost == nil && glass == nil && hostedGlass == nil && baked == nil && glassGroup == nil && material == nil && variableBlur == nil && beginTime == 0 && blend.isEmpty }
 }
 
 struct LoomLimits: Equatable {
@@ -128,7 +129,8 @@ enum LoomSurfaceValues {
 
     static let blendModes: Set<String> = ["multiply", "screen", "overlay", "darken", "lighten", "colorDodge", "colorBurn", "softLight", "hardLight", "difference", "exclusion", "hue", "saturation", "color", "luminosity", "sourceAtop", "sourceIn", "sourceOut", "sourceOver", "linearBurn", "linearDodge", "subtract", "divide"]
 
-    static func blendFilter(_ name: String) -> CIFilter? {
+    static func blendFilter(_ name: String) -> Any? {
+        if name == "plusL" { return "plusL" }
         guard blendModes.contains(name) else { return nil }
         let base = name.prefix(1).uppercased() + name.dropFirst()
         if name.hasPrefix("source") { return CIFilter(name: "CI\(base)Compositing") }
@@ -169,10 +171,11 @@ extension Renderer {
         let s = e.style
         let anchor = Renderer.anchorPoint(e)
         if l.anchorPoint != anchor { l.anchorPoint = anchor }
-        if s.blend.isEmpty {
-            if l.compositingFilter != nil { l.compositingFilter = nil }
-        } else {
+        if s.blend != (l.surface?.blend ?? "") {
             l.compositingFilter = LoomSurfaceValues.blendFilter(s.blend)
+            let surface = l.surfaceIfNeeded()
+            surface.blend = s.blend
+            if surface.isEmpty { l.surface = nil }
         }
         applyBackdrop(l, s)
         applyGlass(l, e)
