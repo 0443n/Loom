@@ -112,3 +112,37 @@ HStack {
     ]).frame(width: 80, height: 24)
 }
 ```
+
+## Passes
+
+`passes:` runs up to 8 passes after the named shader. Each pass reads the previous output and writes a new texture; the last one is shown.
+
+```loom
+state collapsed = 0.0
+Image("qr").padding(12).frame(width: 64, height: 64)
+    .layerEffect("identity", passes: [["blur": collapsed * 8, "scale": 0.5]])
+    .animation(duration: 0.3, curve: "easeOut")
+```
+
+| Pass | Fields | Trust |
+|---|---|---|
+| Built-in Gaussian blur, horizontal then vertical | `"blur"`: σ in points, 0…100; `"scale"` | Every document |
+| Your own shader | `"shader"`: a name; `"args"`: up to 8 values; `"scale"` | `app` only |
+
+- `"scale"` is the pass's resolution, 0.125…1 of the view's pixels (default 1). Large blurs are cheaper at 0.5 or 0.25 and look the same.
+- In a custom pass, `color` and `layer.sample(p)` read the previous output and `inputs.source(p)` reads the element's own content before any shader ran. `position` and `u.size` are in points at every resolution.
+- Under `.animation`, numeric pass values (blur radius, pass arguments) animate along the curve. Changing the number of passes, a shader name or a scale jumps.
+- Blur reaches transparent black at the element's edges: give the content padding when the blur must spread.
+- The whole chain counts towards the shader's GPU budget.
+
+```loom
+shader halo """
+LOOM_LAYER_EFFECT(halo) {
+    half4 glow = layer.sample(position) * half(loom_arg(u, 0, 1));
+    half4 sharp = inputs.source(position);
+    return sharp + glow * (1.0h - sharp.a);
+}
+"""
+Text("Gram").font(size: 28, weight: "bold").padding(16)
+    .layerEffect("identity", passes: [["blur": 6, "scale": 0.5], ["shader": "halo", "args": [0.8]]])
+```

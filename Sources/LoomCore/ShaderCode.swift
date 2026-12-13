@@ -260,6 +260,9 @@ struct LoomUniforms {
     float time;
     float scale;
     float4 args[8];
+    float contentScale;
+    float sourceScale;
+    float2 targetSize;
 };
 
 struct LoomContent {
@@ -278,11 +281,18 @@ struct LoomShaderInputs {
     sampler firstSampler;
     sampler secondSampler;
 
+    texture2d<half> sourceTexture;
+    float sourceScale;
+
     half4 sample0(float2 uv) const { return first.sample(firstSampler, uv); }
     half4 sample1(float2 uv) const { return second.sample(secondSampler, uv); }
+    half4 source(float2 position) const {
+        constexpr sampler s(coord::pixel, filter::linear, address::clamp_to_zero);
+        return sourceTexture.sample(s, position * sourceScale);
+    }
 };
 
-#define LOOM_INPUTS LoomShaderInputs{loom_first, loom_second, loom_sampler0, loom_sampler1}
+#define LOOM_INPUTS LoomShaderInputs{loom_first, loom_second, loom_sampler0, loom_sampler1, loom_source, u.sourceScale}
 
 static inline __attribute__((unused)) half4 loom_color(float4 c) {
     return half4(half3(c.rgb * c.a), half(c.a));
@@ -293,12 +303,12 @@ static inline __attribute__((unused)) float loom_arg(constant LoomUniforms &u, i
 }
 
 #define LOOM_FRAGMENT(NAME) \\
-fragment half4 NAME(float4 loom_frag [[position]], constant LoomUniforms &u [[buffer(0)]], texture2d<half> loom_texture [[texture(0)]], texture2d<half> loom_first [[texture(1)]], texture2d<half> loom_second [[texture(2)]], sampler loom_sampler0 [[sampler(0)]], sampler loom_sampler1 [[sampler(1)]])
+fragment half4 NAME(float4 loom_frag [[position]], constant LoomUniforms &u [[buffer(0)]], texture2d<half> loom_texture [[texture(0)]], texture2d<half> loom_first [[texture(1)]], texture2d<half> loom_second [[texture(2)]], texture2d<half> loom_source [[texture(3)]], sampler loom_sampler0 [[sampler(0)]], sampler loom_sampler1 [[sampler(1)]])
 
 #define LOOM_COLOR_EFFECT(NAME) \\
 static half4 NAME##_body(float2 position, half4 color, constant LoomUniforms &u, LoomShaderInputs inputs); \\
 LOOM_FRAGMENT(NAME) { \\
-    LoomContent c = { loom_texture, u.scale }; \\
+    LoomContent c = { loom_texture, u.contentScale }; \\
     float2 p = loom_frag.xy / u.scale; \\
     return NAME##_body(p, c.sample(p), u, LOOM_INPUTS); \\
 } \\
@@ -307,7 +317,7 @@ static half4 NAME##_body(float2 position, half4 color, constant LoomUniforms &u,
 #define LOOM_DISTORTION_EFFECT(NAME) \\
 static float2 NAME##_body(float2 position, constant LoomUniforms &u, LoomShaderInputs inputs); \\
 LOOM_FRAGMENT(NAME) { \\
-    LoomContent c = { loom_texture, u.scale }; \\
+    LoomContent c = { loom_texture, u.contentScale }; \\
     return c.sample(NAME##_body(loom_frag.xy / u.scale, u, LOOM_INPUTS)); \\
 } \\
 static float2 NAME##_body(float2 position, constant LoomUniforms &u, LoomShaderInputs inputs)
@@ -315,7 +325,7 @@ static float2 NAME##_body(float2 position, constant LoomUniforms &u, LoomShaderI
 #define LOOM_LAYER_EFFECT(NAME) \\
 static half4 NAME##_body(float2 position, LoomContent layer, constant LoomUniforms &u, LoomShaderInputs inputs); \\
 LOOM_FRAGMENT(NAME) { \\
-    LoomContent c = { loom_texture, u.scale }; \\
+    LoomContent c = { loom_texture, u.contentScale }; \\
     return NAME##_body(loom_frag.xy / u.scale, c, u, LOOM_INPUTS); \\
 } \\
 static half4 NAME##_body(float2 position, LoomContent layer, constant LoomUniforms &u, LoomShaderInputs inputs)

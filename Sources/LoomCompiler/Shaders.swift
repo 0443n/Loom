@@ -65,6 +65,34 @@ extension Codegen {
         }
     }
 
+    private mutating func checkShaderPasses(_ e: ExprAST, loc: Location) throws {
+        guard case let .list(items) = e else { return }
+        guard items.count <= 8 else { throw error("shader takes at most 8 passes", loc) }
+        for item in items {
+            guard case let .record(fields) = item else { continue }
+            var hasBlur = false
+            var shader: ExprAST?
+            var args: [ExprAST]?
+            for (key, value) in fields {
+                switch key {
+                case "blur": hasBlur = true
+                case "shader": shader = value
+                case "scale": break
+                case "args":
+                    if case let .list(list) = value { args = list }
+                default: throw error("unknown shader pass field \(key); a pass takes blur or shader, with args and scale", loc)
+                }
+            }
+            if hasBlur == (shader != nil) { throw error("a shader pass takes exactly one of blur: or shader:", loc) }
+            if hasBlur, args != nil { throw error("a blur pass takes no args", loc) }
+            guard let shader else { continue }
+            guard trust == .app else { throw error("custom shader passes need app trust; a \(trust.name) document may use blur passes only", loc) }
+            guard case let .literal(.string(n)) = shader, let index = file.shaders.firstIndex(where: { $0.name == n }), let info = shaderInfo(at: index, named: n) else { continue }
+            let positional = args ?? []
+            if positional.count > info.argCount { throw error("shader \(n) reads \(info.argCount) argument\(info.argCount == 1 ? "" : "s") but gets \(positional.count)", loc) }
+        }
+    }
+
     mutating func shaderValue(_ args: [Arg], fill: Bool, via: String = "shader", scope: Scope, loc: Location) throws -> PropValue {
         var name: ExprAST?
         var positional: [ExprAST] = []
@@ -83,6 +111,9 @@ extension Codegen {
                 fields.append(("textures", e))
             case "animated":
                 fields.append(("animated", e))
+            case "passes":
+                try checkShaderPasses(e, loc: loc)
+                fields.append(("passes", e))
             case "args":
                 guard case let .list(items) = e else { throw error("shader args: takes a list", loc) }
                 positional += items

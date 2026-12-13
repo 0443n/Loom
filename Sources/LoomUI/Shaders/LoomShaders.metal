@@ -119,3 +119,29 @@ LOOM_FILL(loom_gradient) {
     float k = clamp(dot(uv, float2(sin(angle), -cos(angle))) + 0.5, 0.0, 1.0);
     return mix(a, b, half(k));
 }
+
+struct LoomBlurPass {
+    float2 direction;
+    float count;
+    float padding;
+    float2 taps[64];
+};
+
+fragment half4 loom_pass_blur(float4 frag [[position]], constant LoomUniforms &u [[buffer(0)]], constant LoomBlurPass &b [[buffer(1)]], texture2d<half> source [[texture(0)]]) {
+    constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_zero);
+    float2 sourceSize = float2(source.get_width(), source.get_height());
+    float2 step = b.direction / sourceSize;
+    float2 uv = frag.xy / u.targetSize;
+    float4 sum = float4(source.sample(s, uv)) * b.taps[0].y;
+    int n = min(int(b.count), 64);
+    for (int i = 1; i < n; i++) {
+        float2 o = step * b.taps[i].x;
+        sum += (float4(source.sample(s, uv + o)) + float4(source.sample(s, uv - o))) * b.taps[i].y;
+    }
+    return half4(sum);
+}
+
+fragment half4 loom_pass_copy(float4 frag [[position]], constant LoomUniforms &u [[buffer(0)]], texture2d<half> source [[texture(0)]]) {
+    constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_edge);
+    return source.sample(s, frag.xy / u.targetSize);
+}
