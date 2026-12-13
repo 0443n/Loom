@@ -1820,7 +1820,8 @@ final class ImageLayer: LoomLayer {
         bakesTransforms = transforms
         if transforms {
             if cornerRadius != 0 { cornerRadius = 0 }
-            if filters != nil { filters = nil }
+            let morphology = surface?.morphology?.filters
+            if hasFilters || (filters != nil && morphology == nil) { filters = morphology }
             hasFilters = false
         }
         let space = sourceRasterSpace(e, source)

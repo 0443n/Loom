@@ -28,6 +28,44 @@ final class AlphaMorphologyTests: XCTestCase {
         XCTAssertFalse(PropKey.alphaMorphology.affectsLayout)
     }
 
+    private final class BakedSource: LoomImageSource {
+        let image: CGImage
+        init(image: CGImage) { self.image = image }
+        func handles(_ name: String) -> Bool { name == "photo:baked" }
+        func appliesTransforms(_ name: String) -> Bool { handles(name) }
+        func loadImage(_ name: String, size: CGSize, scale: CGFloat, update: @escaping (CGImage?, Bool) -> Void) -> LoomImageRequest? { nil }
+        func loadImage(_ name: String, size: CGSize, scale: CGFloat, options: LoomImageOptions, update: @escaping (CGImage?, Bool) -> Void) -> LoomImageRequest? {
+            update(image, false)
+            return nil
+        }
+    }
+
+    func testImageSourceThatBakesTransformsKeepsTheMorphologyFilters() throws {
+        let ctx = try XCTUnwrap(LoomShaderState.context(4, 4))
+        ctx.setFillColor(NSColor.red.cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        let source = BakedSource(image: try XCTUnwrap(ctx.makeImage()))
+        let document = try LoomCompiler.compile("""
+        state side = 20
+        state outlined = true
+        ZStack {
+            Image("photo:baked").frame(width: side, height: side).cornerRadius(4)
+                .alphaMorphology(outlined ? ["radius": 2, "color": "white"] : null).id("image")
+        }.frame(width: 60, height: 60)
+        """)
+        let view = LoomView(document: document, frame: NSRect(x: 0, y: 0, width: 60, height: 60), images: source)
+        view.updateNow()
+        let layer = try XCTUnwrap(view.element(id: "image")?.renderObject as? ImageLayer)
+        let morphology = try XCTUnwrap(layer.surface?.morphology?.filters)
+        XCTAssertEqual((layer.filters as? [NSObject])?.count, morphology.count)
+        view.runtime.set("side", .int(30))
+        view.updateNow()
+        XCTAssertEqual((layer.filters as? [NSObject])?.count, morphology.count)
+        view.runtime.set("outlined", .bool(false))
+        view.updateNow()
+        XCTAssertNil(layer.filters)
+    }
+
     func testTintKeepsItsSRGBColourThroughTheFilters() throws {
         guard #available(macOS 10.15, *) else { throw XCTSkip("Metal readback requires macOS 10.15") }
         let document = try LoomCompiler.compile("""
