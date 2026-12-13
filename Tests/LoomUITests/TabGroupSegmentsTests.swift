@@ -119,4 +119,65 @@ final class TabGroupSegmentsTests: XCTestCase {
         XCTAssertEqual(children.map { $0.accessibilityLabel() }, ["a", "b"])
         XCTAssertEqual(children.compactMap { $0 as? LoomSegmentAccessibilityItem }.count, 0)
     }
+
+    private func click(_ view: LoomView, segment index: Int) throws -> SegmentsLayer {
+        let element = try XCTUnwrap(view.element(id: "s"))
+        let layer = try XCTUnwrap(element.renderObject as? SegmentsLayer)
+        let slot = layer.slotFrames[index]
+        let rect = view.rect(of: element)
+        let point = view.convert(CGPoint(x: rect.minX + slot.midX, y: rect.minY + slot.midY), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 1, windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            if type == .leftMouseDown { view.mouseDown(with: event) } else { view.mouseUp(with: event) }
+        }
+        return layer
+    }
+
+    func testAClickedSegmentKeepsSlidingWhenItsBoundSelectionCatchesUp() throws {
+        let view = try makeView(overlapping: false)
+        let layer = try click(view, segment: 2)
+        let target = layer.selectionLayer.position
+        XCTAssertNotNil(layer.selectionLayer.animation(forKey: "position"))
+        view.updateNow()
+        XCTAssertEqual(view.runtime.value(of: "selected"), .int(2))
+        XCTAssertNotNil(layer.selectionLayer.animation(forKey: "position"), "the echoed selection must not cut the slide short")
+        XCTAssertEqual(layer.selectionLayer.position, target)
+    }
+
+    func testAClickedSegmentKeepsSlidingWhenTheHostEchoesTheSelection() throws {
+        let doc = try LoomCompiler.compile("""
+        state selected = 1
+        state titles = ["For You", "Apps", "Services", "Add-ons"]
+        VStack(alignment: .leading) {
+            HStack(spacing: 0) {
+                Segments(titles: titles, selected: selected, compact: true)
+                    .onChange { emit("selectTab", newValue) }
+                    .id("s")
+                Spacer()
+            }
+        }
+        """)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 200), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let view = LoomView(document: doc, context: LoomUIContext(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: 600, height: 200))
+        window.contentView = view
+        view.updateNow()
+        addTeardownBlock { window.contentView = nil; window.close() }
+        var picked: [Value] = []
+        view.onEmit = { event, args in
+            if event == "selectTab", let index = args.first { picked.append(index) }
+        }
+        let layer = try click(view, segment: 3)
+        XCTAssertEqual(picked, [.int(3)])
+        let target = layer.selectionLayer.position
+        view.runtime.set("selected", .int(3))
+        view.updateNow()
+        XCTAssertNotNil(layer.selectionLayer.animation(forKey: "position"), "the host's state echo must not cut the slide short")
+        XCTAssertEqual(layer.selectionLayer.position, target)
+
+        view.runtime.set("titles", .list(["For You", "Apps · 12", "Services · 4", "VM Add-ons · 2"].map(Value.string)))
+        view.updateNow()
+        XCTAssertNotEqual(layer.selectionLayer.position, target)
+        XCTAssertNil(layer.selectionLayer.animation(forKey: "position"), "a selection that moves without a pick still jumps")
+    }
 }

@@ -697,9 +697,11 @@ final class SegmentsLayer: LoomLayer {
         let fromOrigin = l.animation(forKey: "position") != nil ? from.position : l.position
         let fromBounds = l.animation(forKey: "bounds") != nil || l.animation(forKey: "bounds.size.height") != nil ? from.bounds : l.bounds
         let toBounds = CGRect(origin: .zero, size: frame.size)
+        let alreadyTargeted = l.position == frame.origin && l.bounds == toBounds
         l.position = frame.origin
         l.bounds = toBounds
         guard case let .spring(duration) = transition else {
+            if alreadyTargeted { return }
             l.removeAnimation(forKey: "position")
             l.removeAnimation(forKey: "bounds")
             l.removeAnimation(forKey: "bounds.size.height")
