@@ -1476,6 +1476,7 @@ struct Codegen {
         case "gradient": return .gradient
         case "shadow": return .shadowStyle
         case "alphaMorphology": return .alphaMorphology
+        case "pointerTransform": return .pointerTransform
         case "rotation3D": return .rotation3D
         case "mask": return .mask
         case "particles": return .particles

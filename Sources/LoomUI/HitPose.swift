@@ -145,7 +145,7 @@ extension LoomView {
         return CGPoint(x: q.x - e.frame.minX, y: q.y - e.frame.minY)
     }
 
-    private func drawnContentPoint(_ p: CGPoint, in e: Element) -> CGPoint? {
+    func drawnContentPoint(_ p: CGPoint, in e: Element) -> CGPoint? {
         guard var q = drawnPoint(p, in: e) else { return nil }
         if e.kind.isScroll {
             q.x += e.scrollOffset.x

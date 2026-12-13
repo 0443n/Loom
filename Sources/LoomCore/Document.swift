@@ -178,6 +178,8 @@ public enum PropKey: UInt8, CaseIterable {
 
     case alphaMorphology
 
+    case pointerTransform
+
     static let byName: [String: PropKey] = {
         var r: [String: PropKey] = [:]
         for k in PropKey.allCases where !k.isSlotTarget && k != .menuPoint && k != .tapPoint { r[String(describing: k)] = k }

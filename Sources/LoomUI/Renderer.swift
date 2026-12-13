@@ -330,6 +330,7 @@ final class Renderer {
         hasPendingImagePriorities = pendingImages.count > 0
     }
     var textSystem: TextSystem?
+    var pointerTransforms: LoomPointerTransforms?
     weak var hostView: NSView?
     var scrollerInsets = NSEdgeInsets()
     weak var hoverTarget: Element?
@@ -3235,7 +3236,7 @@ final class Renderer {
         return ok
     }
 
-    private func applyTransform(_ e: Element, _ l: LoomLayer, _ s: ElementStyle) {
+    func applyTransform(_ e: Element, _ l: LoomLayer, _ s: ElementStyle) {
         if let c = composer, let t = c.transform(e, s, curve: s.animation > 0 ? l.curve : nil) {
             LoomView.notePose(e, !CATransform3DIsIdentity(t))
             if !CATransform3DEqualToTransform(l.transform, t) {
@@ -3278,14 +3279,15 @@ final class Renderer {
         if case .null = tm {} else if e.kind != .scene3D { matrix = LoomSurfaceValues.matrix(tm) }
         let offsetX = pose ? s.offsetX : 0, offsetY = pose ? s.offsetY : 0, rotation = pose ? s.rotation : 0
         let sx = s.scale * s.scaleX, sy = s.scale * s.scaleY
-        guard offsetX != 0 || offsetY != 0 || sx != 1 || sy != 1 || rotation != 0 || rotation3D != nil || matrix != nil else { return nil }
+        let pointer = s.pointerTransform == .null ? nil : (e.renderObject as? LoomLayer)?.surface?.pointer?.transform
+        guard pointer != nil || offsetX != 0 || offsetY != 0 || sx != 1 || sy != 1 || rotation != 0 || rotation3D != nil || matrix != nil else { return nil }
         var t = CATransform3DIdentity
         if offsetX != 0 || offsetY != 0 { t = CATransform3DTranslate(t, offsetX, offsetY, 0) }
         if sx != 1 || sy != 1 { t = CATransform3DScale(t, sx, sy, 1) }
         if rotation != 0 { t = CATransform3DRotate(t, rotation * .pi / 180, 0, 0, 1) }
         if let r = rotation3D { t = CATransform3DConcat(r, t) }
         if let m = matrix { t = CATransform3DConcat(m, t) }
-        return t
+        return pointer.map { CATransform3DConcat($0, t) } ?? t
     }
 
     @inline(__always) private func skipsPage(_ c: Element) -> Bool {

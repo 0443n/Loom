@@ -110,6 +110,26 @@ ZStack { Circle().frame(width: 24, height: 24).fill("red") }
     .shadow(color: "black", radius: 2, y: 1, path: false)
 ```
 
+### pointerTransform
+
+`.pointerTransform` moves layers with the pointer at display rate, without layout or document updates.
+
+- `reference`: the ID of an enclosing element whose bounds map the pointer to -1…1; without it the element uses its own bounds.
+- `pitch`, `yaw`: rotation in degrees at the edges. `perspective`: eye distance in points.
+- `translateZ`, `scale`: values reached at full hover. `parallaxX`, `parallaxY`: per-layer translation in points.
+- `shaderArgument`: writes (horizontal, vertical, hover, 0) into one of the element's eight shader arguments.
+- A `.transform(matrix: …)` on the same element composes after the pointer transform.
+
+```loom
+ZStack {
+    Rect().fill("blue").frame(width: 100, height: 64)
+        .pointerTransform(reference: "tile", pitch: 6, yaw: 6, perspective: 800)
+    Text("Title").pointerTransform(reference: "tile", parallaxX: 4, parallaxY: 4)
+}.frame(width: 100, height: 64).id("tile")
+```
+
+While hovering, the pose follows the pointer by 20% per 60 Hz frame. On exit a critically damped spring returns it to rest; `returnSpring` sets its response in seconds, and 0 selects an exponential return of 10% per 60 Hz frame. The driver stops at rest. Reduce Motion turns the pointer contribution off; the element's own transform still applies.
+
 ### rotation3D
 
 `rotation3D(angle, axis: "x"/"y"/"z", perspective: 500)` rotates in 3D after offset, scale and `rotation`; `perspective` is the eye distance in points (0 = none).

@@ -1,0 +1,208 @@
+import AppKit
+import LoomCore
+
+final class LoomPointerBinding {
+    weak var reference: Element?
+    weak var layer: LoomLayer?
+    let specification: Value
+    private let pitch: Double
+    private let yaw: Double
+    private let perspective: Double
+    private let depth: Double
+    private let scale: Double
+    private let parallaxX: Double
+    private let parallaxY: Double
+    private let spring: Double
+    let shaderArgument: Int?
+    private(set) var pose = SIMD3<Double>.zero
+    private var velocity = SIMD3<Double>.zero
+    private var target = SIMD3<Double>.zero
+    private(set) var transform: CATransform3D?
+
+    init(layer: LoomLayer, reference: Element, specification: Value) {
+        self.layer = layer
+        self.reference = reference
+        self.specification = specification
+        func number(_ name: String, _ fallback: Double, _ bounds: ClosedRange<Double>) -> Double {
+            guard let n = LoomSurfaceValues.field(specification, name)?.asDouble, n.isFinite else { return fallback }
+            return min(bounds.upperBound, max(bounds.lowerBound, n))
+        }
+        pitch = number("pitch", 0, -180...180) * .pi / 180
+        yaw = number("yaw", 0, -180...180) * .pi / 180
+        perspective = number("perspective", 0, 0...65536)
+        depth = number("translateZ", 0, -4096...4096)
+        scale = number("scale", 1, 0.01...16)
+        parallaxX = number("parallaxX", 0, -4096...4096)
+        parallaxY = number("parallaxY", 0, -4096...4096)
+        spring = number("returnSpring", 0.3, 0...4)
+        let argument = number("shaderArgument", -1, -1...8)
+        shaderArgument = (0..<8).contains(argument) && argument.rounded() == argument ? Int(argument) : nil
+    }
+
+    func aim(_ point: CGPoint?, in view: LoomView) {
+        target = .zero
+        guard let point, let reference, !reference.style.hidden, !reference.style.disabled else { return }
+        let frame = reference.frame
+        let parentPoint: CGPoint
+        if let parent = reference.parent {
+            guard let local = view.drawnContentPoint(point, in: parent) else { return }
+            parentPoint = local
+        } else { parentPoint = point }
+        guard frame.width > 0, frame.height > 0, frame.contains(parentPoint) else { return }
+        target = SIMD3((parentPoint.x - frame.midX) * 2 / frame.width, (parentPoint.y - frame.midY) * 2 / frame.height, 1)
+    }
+
+    var moving: Bool { pose != target || velocity != .zero }
+
+    func reset() {
+        target = .zero
+        velocity = .zero
+        pose = .zero
+        transform = nil
+    }
+
+    func step(_ dt: Double) {
+        let delta = target - pose
+        if target.z == 0 && spring > 0 {
+            let omega = 2 * Double.pi / max(0.01, spring)
+            let decay = exp(-omega * dt)
+            let slope = velocity + omega * pose
+            pose = (pose + slope * dt) * decay
+            velocity = (velocity - omega * slope * dt) * decay
+            if max(abs(pose.x), abs(pose.y), abs(pose.z), abs(velocity.x), abs(velocity.y), abs(velocity.z)) < 0.0005 {
+                reset()
+                return
+            }
+        } else {
+            let blend = 1 - pow(target.z == 0 ? 0.9 : 0.8, dt * 60)
+            pose.x = abs(delta.x) < 0.0005 ? target.x : pose.x + delta.x * blend
+            pose.y = abs(delta.y) < 0.0005 ? target.y : pose.y + delta.y * blend
+            pose.z = abs(delta.z) < 0.005 ? target.z : pose.z + delta.z * (1 - pow(0.9, dt * 60))
+            velocity = .zero
+        }
+        let x = pose.x * pose.z, y = pose.y * pose.z
+        var matrix = CATransform3DIdentity
+        if perspective > 0 { matrix.m34 = -pose.z / max(1, perspective) }
+        if pitch != 0 { matrix = CATransform3DRotate(matrix, -pitch * y, 1, 0, 0) }
+        if yaw != 0 { matrix = CATransform3DRotate(matrix, yaw * x, 0, 1, 0) }
+        matrix = CATransform3DTranslate(matrix, x * parallaxX, y * parallaxY, pose.z * depth)
+        let zoom = 1 + (scale - 1) * pose.z
+        matrix = CATransform3DScale(matrix, zoom, zoom, 1)
+        transform = CATransform3DIsIdentity(matrix) ? nil : matrix
+    }
+}
+
+final class LoomPointerTransforms {
+    weak var view: LoomView?
+    private var bindings: [ObjectIdentifier: LoomPointerBinding] = [:]
+    private var cancel: (() -> Void)?
+    private var observer: NSObjectProtocol?
+    private var point: CGPoint?
+
+    init(view: LoomView) {
+        self.view = view
+        observer = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { self?.reset() }
+        }
+    }
+
+    deinit {
+        if let observer { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        cancel?()
+    }
+
+    func bind(_ binding: LoomPointerBinding, to layer: LoomLayer) {
+        guard let view else { return }
+        bindings[ObjectIdentifier(layer)] = binding
+        layer.surfaceIfNeeded().pointer = binding
+        binding.aim(point, in: view)
+        startIfNeeded()
+    }
+
+    func remove(_ layer: LoomLayer) {
+        bindings.removeValue(forKey: ObjectIdentifier(layer))
+        layer.surface?.pointer = nil
+        if bindings.isEmpty {
+            stop()
+            view?.renderer.pointerTransforms = nil
+        }
+    }
+
+    func move(to point: CGPoint?) {
+        guard let view else { return }
+        self.point = point
+        for binding in bindings.values { binding.aim(point, in: view) }
+        startIfNeeded()
+    }
+
+    private func startIfNeeded() {
+        guard cancel == nil, let view, bindings.values.contains(where: { $0.moving }),
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let tick: (Double) -> Void = { [weak self] dt in self?.step(dt) }
+        cancel = view.trust == .untrusted ? view.loomFrames(maxFps: 30, tick) : view.loomScrollFrames(tick)
+    }
+
+    private func stop() {
+        let old = cancel
+        cancel = nil
+        old?()
+    }
+
+    func reset() {
+        point = nil
+        stop()
+        LoomFrameCommit.frame(bracket: true) {
+            for binding in bindings.values {
+                binding.reset()
+                apply(binding)
+            }
+        }
+    }
+
+    private func step(_ dt: Double) {
+        guard let view else { stop(); return }
+        let period = view.frameClock?.framePeriod ?? 0
+        let seconds = min(0.1, dt > 0 ? dt : period > 0 ? period : 1 / 60)
+        var moving = false
+        LoomFrameCommit.frame(bracket: true) {
+            CATransaction.setDisableActions(true)
+            for binding in bindings.values where binding.moving {
+                binding.step(seconds)
+                apply(binding)
+                if binding.moving { moving = true }
+            }
+        }
+        if !moving { stop() }
+    }
+
+    func apply(_ binding: LoomPointerBinding) {
+        guard let layer = binding.layer, let element = layer.owner else { return }
+        view?.renderer.applyTransform(element, layer, element.style)
+        if let index = binding.shaderArgument, let shader = layer.shader {
+            let pose = binding.pose
+            shader.setPointerArgument(index, x: Float(pose.x * pose.z), y: Float(pose.y * pose.z), hover: Float(pose.z))
+        }
+    }
+}
+
+extension Renderer {
+    func bindPointer(_ layer: LoomLayer, _ element: Element) {
+        guard let view = hostView as? LoomView else { return }
+        let spec = element.style.pointerTransform
+        var reference: Element? = element
+        if let id = LoomSurfaceValues.field(spec, "reference")?.asString {
+            while let candidate = reference, candidate.style.id != id { reference = candidate.parent }
+        }
+        guard case .record = spec, let reference else {
+            pointerTransforms?.remove(layer)
+            applyTransform(element, layer, element.style)
+            return
+        }
+        if let binding = layer.surface?.pointer, binding.specification == spec, binding.reference === reference { return }
+        let driver = pointerTransforms ?? LoomPointerTransforms(view: view)
+        pointerTransforms = driver
+        let binding = LoomPointerBinding(layer: layer, reference: reference, specification: spec)
+        driver.bind(binding, to: layer)
+        driver.apply(binding)
+    }
+}

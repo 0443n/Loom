@@ -2883,6 +2883,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     }
 
     private func updateHover(_ p: CGPoint?) {
+        renderer.pointerTransforms?.move(to: p)
         if runtime.hoverHandlers { updateHoverHandler(p) }
         if runtime.scrubHandlers { updateScrubHover(p) }
         updateStateHover(p)
@@ -5597,6 +5598,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
 
     public override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow !== window {
+            renderer.pointerTransforms?.reset()
             cancelPressForReorder()
             releasePointerLock()
         }
@@ -5638,6 +5640,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
 
     public override func viewDidHide() {
         super.viewDidHide()
+        renderer.pointerTransforms?.reset()
         noteImageVisibility()
         plugin(LoomTabGroupPlugin.self)?.cancelSelection(animated: false)
         releasePointerLock()

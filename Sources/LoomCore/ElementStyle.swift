@@ -129,6 +129,7 @@ public struct ElementStyle {
     public var shadowStyle: Value { element.storedStyle.shadowStyle }
     public var blur: CGFloat { element.storedStyle.blur }
     public var alphaMorphology: Value { element.storedStyle.alphaMorphology }
+    public var pointerTransform: Value { element.storedStyle.pointerTransform }
     public var rotation3D: Value { element.storedStyle.rotation3D }
     public var mask: Value { element.storedStyle.mask }
     public var pathData: String { element.storedStyle.pathData }

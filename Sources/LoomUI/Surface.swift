@@ -29,12 +29,13 @@ final class LoomSurface {
     var glassGroup: LoomHostedGlassGroupSlot?
     var material: LoomMaterial?
     var variableBlur: LoomVariableBlur?
+    var pointer: LoomPointerBinding?
     var morphology: LoomAlphaMorphology?
     var blend = ""
     var beginTime: CGFloat = 0
     var hostChanged = false
     var childHost: CALayer? { replicator ?? scene }
-    var isEmpty: Bool { replicator == nil && scene == nil && emitter == nil && maskHost == nil && glass == nil && hostedGlass == nil && baked == nil && glassGroup == nil && material == nil && variableBlur == nil && beginTime == 0 && blend.isEmpty && morphology == nil }
+    var isEmpty: Bool { replicator == nil && scene == nil && emitter == nil && maskHost == nil && glass == nil && hostedGlass == nil && baked == nil && glassGroup == nil && material == nil && variableBlur == nil && beginTime == 0 && blend.isEmpty && morphology == nil && pointer == nil }
 }
 
 struct LoomLimits: Equatable {
@@ -179,6 +180,7 @@ extension Renderer {
             if surface.isEmpty { l.surface = nil }
         }
         if s.alphaMorphology != .null || l.surface?.morphology != nil { applyMorphology(l, s) }
+        if s.pointerTransform != .null || l.surface?.pointer != nil { bindPointer(l, e) }
         applyBackdrop(l, s)
         applyGlass(l, e)
         applyMaterial(l, e)
@@ -451,6 +453,7 @@ extension Renderer {
 
     func resetSurface(_ l: LoomLayer) {
         if let s = l.surface {
+            if s.pointer != nil { pointerTransforms?.remove(l) }
             s.replicator?.removeFromSuperlayer()
             s.scene?.removeFromSuperlayer()
             s.emitter?.removeFromSuperlayer()

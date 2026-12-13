@@ -405,7 +405,7 @@ final class LoomShaderState {
 
     var trippedKey: String { "\(library ?? 0):\(name)" }
 
-    func update(_ v: Value, theme: LoomTheme, bounded: Bool = false) {
+    func update(_ v: Value, theme: LoomTheme, bounded: Bool = false, pointer: LoomPointerBinding? = nil) {
         var name = ""
         var values: [Value] = []
         var animated = false
@@ -423,6 +423,13 @@ final class LoomShaderState {
         if bounded {
             let m = LoomShaderCode.maxUntrustedArgument
             packed = packed.map { $0.isFinite ? max(-m, min(m, $0)) : 0 }
+        }
+        if let pointer, let index = pointer.shaderArgument {
+            let offset = index * 4
+            packed[offset] = Float(pointer.pose.x * pointer.pose.z)
+            packed[offset + 1] = Float(pointer.pose.y * pointer.pose.z)
+            packed[offset + 2] = Float(pointer.pose.z)
+            packed[offset + 3] = 0
         }
         if name != self.name || packed != args || fill != self.fill {
             if draws > 0 { dynamic = true }
@@ -698,6 +705,17 @@ final class LoomShaderState {
         }
     }
 
+    func setPointerArgument(_ index: Int, x: Float, y: Float, hover: Float) {
+        let offset = index * 4
+        guard args[offset] != x || args[offset + 1] != y || args[offset + 2] != hover else { return }
+        args[offset] = x
+        args[offset + 1] = y
+        args[offset + 2] = hover
+        dynamic = true
+        needsDraw = true
+        if !animated { refresh() }
+    }
+
     func tick() {
         needsDraw = true
         draw()
@@ -863,7 +881,7 @@ extension Renderer {
         #endif
         s.library = library
         s.budget = trusted ? 0.008 : 0.002
-        s.update(v, theme: theme, bounded: !trusted)
+        s.update(v, theme: theme, bounded: !trusted, pointer: l.surface?.pointer)
     }
 }
 
