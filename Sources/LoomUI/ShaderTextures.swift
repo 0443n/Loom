@@ -140,12 +140,12 @@ final class LoomShaderTextures {
     let specs: [LoomShaderTextureSpec]
     private let slots: [Slot]
     weak var renderer: Renderer?
-    weak var state: LoomShaderState?
+    weak var state: LoomShaderTextureConsumer?
     private static let worker = DispatchQueue(label: "loom.shader.textures", qos: .userInitiated)
     private var scheduled = false
     private var cancelFrames: (() -> Void)?
 
-    init(_ specs: [LoomShaderTextureSpec], renderer: Renderer, state: LoomShaderState) {
+    init(_ specs: [LoomShaderTextureSpec], renderer: Renderer, state: LoomShaderTextureConsumer) {
         self.specs = specs
         slots = specs.map(Slot.init)
         self.renderer = renderer
@@ -159,7 +159,7 @@ final class LoomShaderTextures {
     func refresh() {
         guard !scheduled else { return }
         #if DEBUG || LOOM_TEST_CLOCK
-        if state?.manualClock != nil { prepare(); return }
+        if state?.usesManualClock == true { prepare(); return }
         #endif
         scheduled = true
         DispatchQueue.main.async { [weak self] in
@@ -214,9 +214,9 @@ final class LoomShaderTextures {
                 image = asset
             case let .element(id):
                 guard let element = view.element(id: id), let layer = element.renderObject as? CALayer,
-                      Self.permits(element, consumer: state.owner?.owner) else { clear(slot); continue }
+                      Self.permits(element, consumer: state.consumerElement) else { clear(slot); continue }
                 var ancestor: Element? = element
-                while let item = ancestor, !item.style.preventsCapture && !item.style.hidden && item !== state.owner?.owner { ancestor = item.parent }
+                while let item = ancestor, !item.style.preventsCapture && !item.style.hidden && item !== state.consumerElement { ancestor = item.parent }
                 guard ancestor == nil else { clear(slot); continue }
                 let w = ceil(layer.bounds.width * renderer.scale), h = ceil(layer.bounds.height * renderer.scale)
                 guard let pw = Int(exactly: w), let ph = Int(exactly: h) else { clear(slot); continue }
@@ -265,7 +265,7 @@ final class LoomShaderTextures {
                 if slot.requested != key { self.refresh() }
             }
             #if DEBUG || LOOM_TEST_CLOCK
-            if state.manualClock != nil { finish(build()); continue }
+            if state.usesManualClock { finish(build()); continue }
             #endif
             Self.worker.async {
                 let result = autoreleasepool(invoking: build)
@@ -361,4 +361,58 @@ final class LoomShaderTextures {
         }
         return result
     }
+}
+
+protocol LoomShaderTextureConsumer: AnyObject {
+    var inputs: LoomShaderTextures? { get }
+    var consumerElement: Element? { get }
+    var usesManualClock: Bool { get }
+    func inputsChanged()
+}
+
+extension LoomShaderState: LoomShaderTextureConsumer {
+    var consumerElement: Element? { owner?.owner }
+
+    var usesManualClock: Bool {
+        #if DEBUG || LOOM_TEST_CLOCK
+        return manualClock != nil
+        #else
+        return false
+        #endif
+    }
+}
+
+package final class LoomMaterialTextures: LoomShaderTextureConsumer {
+    private(set) var inputs: LoomShaderTextures?
+    private weak var element: Element?
+    private weak var view: LoomView?
+    private let changed: () -> Void
+    package let value: Value
+
+    package init?(_ value: Value, view: LoomView, element: Element?, changed: @escaping () -> Void) {
+        guard view.renderer.trust == .app, let specs = LoomShaderTextureSpec.list(value) else { return nil }
+        self.value = value
+        self.view = view
+        self.element = element
+        self.changed = changed
+        inputs = LoomShaderTextures(specs, renderer: view.renderer, state: self)
+    }
+
+    var consumerElement: Element? { element }
+
+    var usesManualClock: Bool {
+        #if DEBUG || LOOM_TEST_CLOCK
+        return view?.frameClock?.manual == true
+        #else
+        return false
+        #endif
+    }
+
+    func inputsChanged() { changed() }
+
+    package func refresh() { inputs?.refresh() }
+
+    package var textures: [MTLTexture?] { (inputs?.bindings ?? []).map { $0?.texture } }
+
+    package var samplers: [MTLSamplerState?] { (inputs?.bindings ?? []).map { $0?.sampler } }
 }

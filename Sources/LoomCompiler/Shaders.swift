@@ -35,6 +35,7 @@ extension Codegen {
             return
         }
         guard let info = shaderInfo(at: index, named: n) else { return }
+        if info.kind == "material" { throw error("\(n) is a LOOM_MATERIAL shader; use it on a Scene3D node with .material(.shader(\"\(n)\"))", loc) }
         if instanced && info.kind != "instance" { throw error("MetalView(instances:) needs a LOOM_INSTANCE shader; \(n) is a \(info.kind) shader", loc) }
         if !instanced && info.kind == "instance" { throw error("\(n) is a LOOM_INSTANCE shader; use it with MetalView(\"\(n)\", instances: ...)", loc) }
         if fill && !instanced && info.kind != "fill" { throw error("MetalView needs a LOOM_FILL shader; \(n) is a \(info.kind) shader", loc) }
@@ -54,7 +55,7 @@ extension Codegen {
         }
     }
 
-    private mutating func noteTextureSources(_ expression: ExprAST) {
+    mutating func noteTextureSources(_ expression: ExprAST) {
         switch expression {
         case let .list(items):
             for item in items { noteTextureSources(item) }

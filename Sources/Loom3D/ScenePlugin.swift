@@ -486,6 +486,7 @@ public final class LoomScenePlugin: LoomViewPlugin {
         }
         attachLayer(c)
         if scene.sync(c) { needsDraw = true }
+        if scene.usesMaterialShaders { syncMaterialTextures(view) }
         asciiAnimating = config.ascii.map { $0.animate && ($0.animatesWithoutNodes || scene.hasAnimatedAsciiNodes) } ?? false
         if scene.hasTerrainWork {
             renderer?.metal.prepareTerrainPipeline()
@@ -506,6 +507,27 @@ public final class LoomScenePlugin: LoomViewPlugin {
         }
         if !scene.modelEvents.isEmpty { dispatchModelEvents(view) }
         schedule()
+    }
+
+    func syncMaterialTextures(_ view: LoomView) {
+        scene.shaderLibrary = view.shaderLibraryKey
+        scene.scale = Float(view.window?.backingScaleFactor ?? 2)
+        var wanted = Set<Value>()
+        for n in scene.nodes {
+            if let t = n.materialShader?.textures, t != .null { wanted.insert(t) }
+        }
+        if scene.materialTextures.keys.contains(where: { !wanted.contains($0) }) {
+            scene.materialTextures = scene.materialTextures.filter { wanted.contains($0.key) }
+        }
+        for t in wanted where scene.materialTextures[t] == nil {
+            if let inputs = LoomMaterialTextures(t, view: view, element: container, changed: { [weak self] in
+                self?.needsDraw = true
+                self?.schedule()
+            }) {
+                scene.materialTextures[t] = inputs
+            }
+        }
+        for inputs in scene.materialTextures.values { inputs.refresh() }
     }
 
     func attachLayer(_ c: Element) {

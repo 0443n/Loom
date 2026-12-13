@@ -194,3 +194,38 @@ MetalView("atlas", "#007AFF", instances: map(split(amount, ""), (c, i) => ["key"
 - Glyphs are white with antialiased alpha; tint them with the `atlas` colour argument or in your own `LOOM_INSTANCE` shader (`inputs.sample0(instance.cellUV)`).
 - All cells share one size and baseline, so digits line up. Positions come from your layout: fixed steps for tabular digits, or the host's text layout.
 - App trust only, like the other texture inputs.
+
+## Scene3D materials
+
+In app documents a `LOOM_MATERIAL` shader shades `Mesh` and `Voxels` nodes with depth, 4× MSAA and the scene's shadows:
+
+```loom
+shader gem """
+LOOM_MATERIAL(gem) {
+    float facet = abs(dot(surface.normal, normalize(float3(0.3, 0.8, 0.5))));
+    half4 behind = inputs.sample0(surface.screen + surface.normal.xy * 0.04);
+    half4 tint = loom_color(u.args[0]);
+    return mix(behind, tint, half(0.35 + 0.4 * facet));
+}
+"""
+ZStack {
+    Text("1,250").font(size: 40, weight: "bold").id("amount")
+    Scene3D(camera: .perspective(fov: 35, position: [0, 0, 5], target: [0, 0, 0]), background: "clear", shadows: false) {
+        Light(.ambient, intensity: 1)
+        Mesh(.sphere).size(1.6).spin([0, 30, 0]).material(.shader("gem", args: ["#7AC8FF"], textures: [["element": "amount"]]))
+    }.frame(width: 160, height: 120)
+}
+```
+
+| In the body | Meaning |
+|---|---|
+| `surface.world`, `surface.normal` | World position and unit normal |
+| `surface.color` | The node's colour (vertex colour × `.color`) |
+| `surface.view` | Unit vector from the surface to the camera |
+| `surface.screen` | 0…1 across the scene view, top-left origin |
+| `u.camera`, `u.light` | Camera position; direction towards the directional light (`w`: intensity) |
+| `u.time`, `u.scale`, `u.viewport` | Scene clock, backing scale, drawable pixels |
+| `u.args[i]`, `loom_arg(u, i, fallback)`, `inputs.sample0/1(uv)` | As in other shaders |
+
+- `.shader(name, args: [...], textures: [...])`: up to 8 arguments and 2 texture inputs. Nodes with the same mesh, shader and arguments draw in one call.
+- `Model` nodes and `.ascii` scenes draw their built-in materials instead.

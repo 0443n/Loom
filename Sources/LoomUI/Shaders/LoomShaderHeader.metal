@@ -71,6 +71,32 @@ struct LoomInstance {
     float4 args;
 };
 
+struct LoomSceneVertex {
+    float4 position [[position]];
+    float3 world;
+    float3 normal;
+    float4 color;
+    float4 lightPos;
+    uint params [[flat]];
+};
+
+struct LoomSceneUniforms {
+    float4 camera;
+    float4 light;
+    float2 viewport;
+    float time;
+    float scale;
+    float4 args[8];
+};
+
+struct LoomSurface {
+    float3 world;
+    float3 normal;
+    float4 color;
+    float3 view;
+    float2 screen;
+};
+
 #define LOOM_INPUTS LoomShaderInputs{loom_first, loom_second, loom_sampler0, loom_sampler1, loom_source, u.sourceScale}
 
 static inline __attribute__((unused)) half4 loom_color(float4 c) {
@@ -78,6 +104,10 @@ static inline __attribute__((unused)) half4 loom_color(float4 c) {
 }
 
 static inline __attribute__((unused)) float loom_arg(constant LoomUniforms &u, int i, float fallback) {
+    return u.args[i].x != 0 ? u.args[i].x : fallback;
+}
+
+static inline __attribute__((unused)) float loom_arg(constant LoomSceneUniforms &u, int i, float fallback) {
     return u.args[i].x != 0 ? u.args[i].x : fallback;
 }
 
@@ -124,4 +154,12 @@ fragment half4 NAME(LoomInstanceVertex loom_in [[stage_in]], constant LoomUnifor
     return NAME##_body(loom_in.position.xy / u.scale, i, u, LOOM_INPUTS); \
 } \
 static half4 NAME##_body(float2 position, LoomInstance instance, constant LoomUniforms &u, LoomShaderInputs inputs)
+
+#define LOOM_MATERIAL(NAME) \
+static half4 NAME##_body(LoomSurface surface, constant LoomSceneUniforms &u, LoomShaderInputs inputs); \
+fragment half4 NAME(LoomSceneVertex loom_in [[stage_in]], constant LoomSceneUniforms &u [[buffer(4)]], texture2d<half> loom_first [[texture(5)]], texture2d<half> loom_second [[texture(6)]], texture2d<half> loom_source [[texture(7)]], sampler loom_sampler0 [[sampler(4)]], sampler loom_sampler1 [[sampler(5)]]) { \
+    LoomSurface s = { loom_in.world, normalize(loom_in.normal), loom_in.color, normalize(u.camera.xyz - loom_in.world), loom_in.position.xy / u.viewport }; \
+    return NAME##_body(s, u, LoomShaderInputs{loom_first, loom_second, loom_sampler0, loom_sampler1, loom_source, 1.0}); \
+} \
+static half4 NAME##_body(LoomSurface surface, constant LoomSceneUniforms &u, LoomShaderInputs inputs)
 #endif

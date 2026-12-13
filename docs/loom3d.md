@@ -135,3 +135,12 @@ Several plugins can run in one view, so a view can be a Loom2D body, sit in a `P
 - Limits clamp silently: a scene past its node or triangle budget draws less, oversized drawables and panel textures render at a lower scale, and a scene over its frame budget for 30 frames pauses until its `Scene3D` arguments change.
 - `.layers` panels are never cut by a mesh (they are wholly over or under the scene) and take no shadows or fog; use `.texture` when the panel must be depth-tested and lit.
 - Terrain surface queries return `nil` until background preparation of a large terrain has finished.
+
+## Shader materials
+
+`.material(.shader(name, args: [...], textures: [...]))` on a `Mesh` or `Voxels` node shades it with a `LOOM_MATERIAL` function from the document or a registered package library (app trust at compile and render time; below it the node draws as lambert). The [shaders topic](../Sources/LoomCompiler/Docs/shaders.md#scene3d-materials) has the syntax.
+
+- **Pipeline.** The fragment function is linked to Scene3D's own vertex stage (`loom3dVertex`) in a pipeline with the main pass's colour format, `depth32Float` and 4× MSAA, so custom surfaces are depth-tested against every other node, resolve with the same antialiasing and still cast shadows (the shadow pass uses only the vertex stage). One pipeline per document library and name, cached on the shared `Metal3D`.
+- **Batching.** The shader and its arguments are part of the batch key, so nodes that share a mesh, shader and arguments are one instanced draw. The material's arguments bind at `buffer(4)`, its two texture inputs at `texture(5)`/`texture(6)` with samplers 4 and 5, so nothing the built-in materials bind is disturbed.
+- **Inputs.** `textures:` takes the same records as 2D shaders (registry images, noise, glyph atlases, and element captures of the same view's layers, which exclude the scene's own subtree). They're prepared by the same worker and budgets; a finished input redraws the scene once. `surface.screen` (0…1 across the scene, top-left origin) lets a lens sample what is drawn around the scene, such as a label behind a gem, at a point bent by `surface.normal`.
+- **Cost.** Scenes without shader materials skip all of this: the plugin checks one flag after a sync and the batch key compares one extra optional. `.ascii` scenes and `Model` nodes draw shader materials as their built-in material.

@@ -155,6 +155,20 @@ public final class LoomShaders {
 
     private lazy var instanceVertex: MTLFunction? = libraries.lazy.compactMap { $0.makeFunction(name: "loom_instance_vertex") }.first
 
+    package static func materialFunction(_ name: String, library key: Int?) -> MTLFunction? {
+        let s = shared
+        if let key, let own = s.documentLibraries[key]?.makeFunction(name: name) { return own }
+        return s.libraries.lazy.compactMap { $0.makeFunction(name: name) }.first
+    }
+
+    package static func pack(_ values: [Value], theme: LoomTheme) -> [Float] {
+        LoomShaderState.pack(values, theme: theme)
+    }
+
+    package static var placeholderTexture: MTLTexture? { shared.placeholder }
+
+    package static var placeholderSampler: MTLSamplerState? { shared.defaultSampler }
+
     func instancePipeline(_ name: String, library key: Int? = nil) -> MTLRenderPipelineState? {
         let cacheKey = (key.map { "\($0):" } ?? "") + "instance:" + name
         if let p = pipelines[cacheKey] { return p }
@@ -1188,4 +1202,8 @@ final class LoomShaderTicker: NSObject {
         for (center, o) in observers { center.removeObserver(o) }
         observers.removeAll()
     }
+}
+
+extension LoomView {
+    package var shaderLibraryKey: Int? { renderer.trust == .app ? renderer.shaderLibrary : nil }
 }
