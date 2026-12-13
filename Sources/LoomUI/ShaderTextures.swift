@@ -7,6 +7,7 @@ struct LoomShaderTextureSpec: Equatable {
         case asset(String)
         case noise(UInt32, Int, Int)
         case element(String)
+        case glyphs(LoomGlyphAtlasSpec)
     }
 
     let source: Source
@@ -35,6 +36,11 @@ struct LoomShaderTextureSpec: Equatable {
         case "linear": filter = .linear
         case "nearest": filter = .nearest
         default: return nil
+        }
+        if fields["glyphs"] != nil {
+            guard fields["asset"] == nil, fields["noise"] == nil, fields["element"] == nil, fields["grid"] == nil, let glyphs = LoomGlyphAtlasSpec(fields) else { return nil }
+            source = .glyphs(glyphs)
+            return
         }
         switch (fields["asset"], fields["noise"], fields["element"]) {
         case let (.string(name)?, nil, nil) where !name.isEmpty && name.utf8.count <= 200:
@@ -127,6 +133,7 @@ final class LoomShaderTextures {
         var preparing = false
         var requested: Int?
         var revision = 0
+        var atlas: (key: Int, layout: LoomGlyphAtlasLayout)?
         init(_ spec: LoomShaderTextureSpec) { self.spec = spec }
     }
 
@@ -176,7 +183,25 @@ final class LoomShaderTextures {
             let width: Int, height: Int
             var image: CGImage?
             var source: CALayer?
+            var layout: LoomGlyphAtlasLayout?
             switch slot.spec.source {
+            case let .glyphs(spec):
+                let font = renderer.theme.font(spec.font)
+                var key = Hasher()
+                key.combine(spec.glyphs)
+                key.combine(font.fontName)
+                key.combine(font.pointSize)
+                key.combine(renderer.scale)
+                let atlasKey = key.finalize()
+                if slot.atlas?.key != atlasKey {
+                    guard let made = LoomGlyphAtlasLayout(glyphs: spec.glyphs, font: font, scale: renderer.scale) else { clear(slot); continue }
+                    slot.atlas = (atlasKey, made)
+                }
+                guard let made = slot.atlas?.layout else { clear(slot); continue }
+                layout = made
+                width = made.pixelWidth
+                height = made.pixelHeight
+                signature.combine(atlasKey)
             case let .noise(seed, w, h):
                 width = w
                 height = h
@@ -228,7 +253,8 @@ final class LoomShaderTextures {
             let revision = slot.revision
             let frozen = image
             let spec = slot.spec
-            let build = { Self.make(spec, image: frozen, width: width, height: height, device: device, reservation: reservation) }
+            let glyphLayout = layout
+            let build = { Self.make(spec, image: frozen, layout: glyphLayout, width: width, height: height, device: device, reservation: reservation) }
             let finish: (LoomShaderTexture?) -> Void = { [weak self, weak slot] result in
                 guard let self, let slot, self.state?.inputs === self else { return }
                 slot.preparing = false
@@ -291,7 +317,8 @@ final class LoomShaderTextures {
         }
     }
 
-    private static func make(_ spec: LoomShaderTextureSpec, image: CGImage?, width: Int, height: Int, device: MTLDevice, reservation: LoomTextureReservation) -> LoomShaderTexture? {
+    private static func make(_ spec: LoomShaderTextureSpec, image rawImage: CGImage?, layout: LoomGlyphAtlasLayout?, width: Int, height: Int, device: MTLDevice, reservation: LoomTextureReservation) -> LoomShaderTexture? {
+        let image = layout.flatMap { $0.render() } ?? rawImage
         let descriptor = MTLSamplerDescriptor()
         descriptor.sAddressMode = spec.wrap
         descriptor.tAddressMode = spec.wrap
@@ -310,7 +337,7 @@ final class LoomShaderTextures {
                 rng = rng &* 1664525 &+ 1013904223
                 return UInt8(rng >> 24)
             }
-        case .asset, .element:
+        case .asset, .element, .glyphs:
             format = .bgra8Unorm
             guard let image, let ctx = LoomShaderState.context(width, height) else { return nil }
             ctx.setBlendMode(.copy)
@@ -327,6 +354,11 @@ final class LoomShaderTextures {
         let result = LoomShaderTexture(texture: texture, sampler: sampler, reservation: reservation)
         result.columns = spec.columns
         result.rows = spec.rows
+        if let layout {
+            let cells = layout.cells()
+            result.glyphCells = cells.byGlyph
+            result.orderedCells = cells.ordered
+        }
         return result
     }
 }

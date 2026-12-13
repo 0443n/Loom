@@ -99,3 +99,12 @@ Input preparation shares a serial worker. Each consumer retains its textures unt
 - **Motion.** Under `.animation` (or an update's curve) every numeric instance field animates on the view's frame clock. Instances are matched by `"key"` (by position without one), so reordering keeps each instance's own motion. A spring curve integrates each field with its velocity (240 Hz substeps), so a new target re-aims an instance in flight without a jump in position or speed; other curves restart from the shown value. Unmatched instances appear at their target.
 - **Limits.** 512 instances below app trust and 16,384 at app trust, checked by the compiler for literal lists and at run time. Fields are finite and clamped to ±10⁶; opacity to 0…1; `"cell"` to 0…65,535; at most 4 `"args"`.
 - **Cost.** Documents without `instances:` don't reach this code: the state checks one optional field and the plain draw path is unchanged.
+
+## Glyph atlases
+
+A texture input `["glyphs": "0123456789.,", "size": 32, "weight": "semibold"]` renders each distinct grapheme of the string into one cell of an atlas, so instances can draw text one glyph at a time (rolling digits, morphing amounts) without capturing a live text view.
+
+- **Same text stack as `Text`.** The font comes from the theme's `font(_:)` with the same `FontSpec` fields `Text` uses (`size`, `weight`, `design`, `font` for a named style, `digits`), and each glyph is a `CTLine` drawn with `CTLineDraw` into a premultiplied sRGB bitmap at the view's backing scale, white, without font smoothing, so a tinted instance reproduces CoreText's coverage (the test matches `CTLineDraw` within 2 levels).
+- **Cells.** All cells have one size: the union of every glyph's ink and typographic bounds plus one point, rounded out to whole pixels, so baselines line up across cells. Each glyph's origin sits at the same whole-pixel position in its cell. An instance with `"glyph": "7"` and no width or height is drawn at its cell's size with `"x"`, `"y"` as the glyph's baseline origin; `"cell": i` addresses glyphs by their order in the string.
+- **Building.** Layout runs on the main thread once per string, font and scale (cached on the input); drawing and upload run on the shared texture worker, like the other inputs. At most 256 distinct glyphs, 16 cells a row, and the usual 2,048-pixel and 1-megapixel limits per input.
+- Glyph atlases are texture inputs, so they need app trust like the others.

@@ -121,6 +121,16 @@ public struct FontSpec: Hashable {
     public var lineHeightBits: UInt16 = 0
     public var design: UInt8 = 0
 
+    public init(style: String? = nil, size: CGFloat? = nil, weight: String? = nil, monospaced: Bool? = nil, digits: Bool? = nil, lineHeightBits: UInt16 = 0, design: UInt8 = 0) {
+        self.style = style
+        self.size = size
+        self.weight = weight
+        self.monospaced = monospaced
+        self.digits = digits
+        self.lineHeightBits = lineHeightBits
+        self.design = design
+    }
+
     public func merged(with parent: FontSpec) -> FontSpec {
         FontSpec(style: style ?? parent.style, size: size ?? (style == nil ? parent.size : nil), weight: weight ?? (style == nil ? parent.weight : nil), monospaced: monospaced ?? parent.monospaced, digits: monospaced == nil ? digits ?? parent.digits : digits, lineHeightBits: lineHeightBits != 0 ? lineHeightBits : parent.lineHeightBits, design: design != 0 ? design : parent.design)
     }

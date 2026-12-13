@@ -173,3 +173,24 @@ MetalView("quad", "#34C759", instances: map(bars, (h, i) => ["key": i, "x": 12 +
 - Your own (app trust): `LOOM_INSTANCE(name) { … }` with `position`, `instance` (`uv`, `cellUV`, `opacity`, `cell`, `index`, `args`), `u` and `inputs`.
 - Under `.animation`, instances move to their new values; with a spring an instance re-aimed in flight keeps its speed.
 - At most 512 instances (16,384 in app documents).
+
+## Glyph atlases
+
+A `textures:` record with `"glyphs"` renders those characters with the same fonts as `Text` into an atlas. Instances pick a glyph with `"glyph"` and put its baseline origin at `"x"`, `"y"`:
+
+```loom
+state amount = "1250"
+MetalView("atlas", "#007AFF", instances: map(split(amount, ""), (c, i) => ["key": i, "glyph": c, "x": 4 + i * 22, "y": 36]),
+    textures: [["glyphs": "0123456789.,", "size": 36, "weight": "semibold", "digits": true]])
+    .frame(width: 120, height: 48).animation("snappy")
+```
+
+| Field | Meaning |
+|---|---|
+| `"glyphs"` | The characters, at most 256 distinct |
+| `"size"`, `"weight"`, `"design"`, `"digits"` | As in `.font(...)` |
+| `"font"` | A named text style, such as `"title"` |
+
+- Glyphs are white with antialiased alpha; tint them with the `atlas` colour argument or in your own `LOOM_INSTANCE` shader (`inputs.sample0(instance.cellUV)`).
+- All cells share one size and baseline, so digits line up. Positions come from your layout: fixed steps for tabular digits, or the host's text layout.
+- App trust only, like the other texture inputs.
