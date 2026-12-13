@@ -1408,6 +1408,9 @@ public final class TextSystem: TextMeasurer {
                 let height = element.style.compact ? LoomSegmentsGeometry.compactHeight : LoomSegmentsGeometry.height
                 return CGSize(width: segments.overlappingFrames.last?.maxX ?? 0, height: height)
             }
+            if let style = segments.key.compactStyle {
+                return CGSize(width: min(maxWidth, style.slotWidths(segments.sizes).reduce(0, +)), height: style.height)
+            }
         }
         if element.kind == .tokenField { return LoomTokenFieldControl.measure(element, maxWidth: maxWidth, theme: current) }
         if element.kind == .chartLegend { return ChartLegendLayer.measure(element, maxWidth: maxWidth) }

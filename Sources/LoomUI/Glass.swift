@@ -460,7 +460,8 @@ extension Renderer {
         if l.pressTransform != nil, !LoomGlassTouch.isInteractive(e) {
             LoomGlassTouch.apply(l, nil, spring: nil)
         }
-        let v = e.kind == .segments ? LoomSegmentsGeometry.glass(e.style.backdrop) : e.style.backdrop
+        let wrapsSegments = e.kind == .segments && (e.textLayout as? SegmentsBox)?.key.compactStyle == nil
+        let v = wrapsSegments ? LoomSegmentsGeometry.glass(e.style.backdrop) : e.style.backdrop
         let glass = LoomSurfaceValues.field(v, "material")?.text == "glass"
         guard glass else {
             dropBakedGlass(l)

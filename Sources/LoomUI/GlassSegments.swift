@@ -1,11 +1,44 @@
 import AppKit
 import LoomCore
 
+public struct LoomCompactSegmentStyle: Equatable {
+    let height: CGFloat
+    let fontSize: CGFloat
+    let minimumSlotWidth: CGFloat
+    let titleInset: CGFloat
+    let selectionInset: CGFloat
+    let springDuration: TimeInterval
+    let track: ColorRef
+    let selection: ColorRef
+    let inactiveText: ColorRef
+    let rightToLeft: Bool
+
+    public init(height: CGFloat, fontSize: CGFloat, minimumSlotWidth: CGFloat, titleInset: CGFloat,
+                selectionInset: CGFloat, springDuration: TimeInterval, track: ColorRef, selection: ColorRef, inactiveText: ColorRef,
+                rightToLeft: Bool = false) {
+        self.height = height
+        self.fontSize = fontSize
+        self.minimumSlotWidth = minimumSlotWidth
+        self.titleInset = titleInset
+        self.selectionInset = selectionInset
+        self.springDuration = springDuration
+        self.track = track
+        self.selection = selection
+        self.inactiveText = inactiveText
+        self.rightToLeft = rightToLeft
+    }
+
+    func slotWidths(_ labelSizes: [CGSize]) -> [CGFloat] {
+        labelSizes.map { max(minimumSlotWidth, ceil($0.width) + titleInset * 2) }
+    }
+}
+
 final class SegmentsBox {
     struct Key: Equatable {
         let titles: [String]
         let icons: [String]
         let compact: Bool
+        let compactStyle: LoomCompactSegmentStyle?
     }
 
     let key: Key
@@ -31,14 +64,17 @@ final class SegmentsBox {
 extension TextSystem {
     func segmentsBox(_ e: Element) -> SegmentsBox {
         let options = LoomSegmentOption.read(e.style.steps)
-        let key = SegmentsBox.Key(titles: options.map(\.title), icons: options.map(\.icon), compact: e.style.compact)
+        let style = e.style
+        let compactStyle = style.compact && !style.overlapping && style.backdrop == .null && options.allSatisfy(\.icon.isEmpty)
+            ? theme.compactSegmentStyle : nil
+        let key = SegmentsBox.Key(titles: options.map(\.title), icons: options.map(\.icon), compact: style.compact, compactStyle: compactStyle)
         if let b = e.textLayout as? SegmentsBox, b.key == key { return b }
         var font = e.effectiveFont
         font.style = nil
         font.monospaced = nil
         font.digits = nil
         font.lineHeightBits = 0
-        font.size = key.compact ? 13 : 14
+        font.size = compactStyle?.fontSize ?? (key.compact ? 13 : 14)
         font.weight = "medium"
         let boxes = key.titles.map { box(for: TextKey(text: $0, font: font, lineLimit: 1, align: .start, strike: false, underline: false)) }
         let b = SegmentsBox(key: key, boxes: boxes)
@@ -127,9 +163,11 @@ enum LoomSegmentsGeometry {
     }
 
     static func position(forCenterX x: CGFloat, slots: [CGRect]) -> CGFloat {
-        let centers = slots.map { $0.midX }
-        for index in 0 ..< max(centers.count - 1, 0) where x < centers[index + 1] {
-            return CGFloat(index) + max(0, x - centers[index]) / (centers[index + 1] - centers[index])
+        let direction: CGFloat = (slots.first?.midX ?? 0) > (slots.last?.midX ?? 0) ? -1 : 1
+        let centers = slots.map { $0.midX * direction }
+        let position = x * direction
+        for index in 0 ..< max(centers.count - 1, 0) where position < centers[index + 1] {
+            return CGFloat(index) + max(0, position - centers[index]) / (centers[index + 1] - centers[index])
         }
         return CGFloat(max(centers.count - 1, 0))
     }
@@ -137,11 +175,12 @@ enum LoomSegmentsGeometry {
 
 enum LoomSegmentsTransition: Equatable {
     case immediate
+    case easeOut(TimeInterval)
     case spring(TimeInterval)
 
     var lens: LoomLensAnimation {
         switch self {
-        case .immediate: return .immediate
+        case .immediate, .easeOut: return .immediate
         case let .spring(d): return .spring(duration: d)
         }
     }
@@ -195,8 +234,8 @@ final class LoomSelectionLens {
     var hasPending: Bool { travel != nil || drop != nil }
 
     @discardableResult
-    func updateMode(content: [CALayer]) -> Bool {
-        let enabled = LoomLensRuntime.shared != nil && LoomSegmentsLens.enabled()
+    func updateMode(content: [CALayer], permitsLens: Bool = true) -> Bool {
+        let enabled = permitsLens && LoomLensRuntime.shared != nil && LoomSegmentsLens.enabled()
         guard requestedMode != enabled else { return false }
         requestedMode = enabled
         settle()
@@ -384,6 +423,10 @@ final class SegmentsLayer: LoomLayer {
     private var titles: [String] = []
     private var rendered: [(UInt64, CGColor, CGFloat)?] = []
     private var compact = false
+    private var compactStyle: LoomCompactSegmentStyle?
+    private var inactiveTextColor: CGColor?
+    private var compactLabelImages: [(selected: CGImage?, inactive: CGImage?)] = []
+    private var highlightedLabel: Int?
     private var overlapping = false
     private var overlappingOptions: Value = .null
     private var dark = false
@@ -392,6 +435,7 @@ final class SegmentsLayer: LoomLayer {
     private var requestedAccessibilityID: String?
     var accessibilityTabs: [String: LoomSegmentAccessibilityItem] = [:]
     private var selectionPosition: CGFloat?
+    private var selectionSettlesAt: CFTimeInterval = 0
     private var appliedPosition: Double?
     private(set) var scrollOffset: CGFloat = 0
     private var lifted = false
@@ -421,7 +465,7 @@ final class SegmentsLayer: LoomLayer {
     }
 
     var controlHeight: CGFloat {
-        let natural = compact ? LoomSegmentsGeometry.compactHeight : LoomSegmentsGeometry.height
+        let natural = compactStyle?.height ?? (compact ? LoomSegmentsGeometry.compactHeight : LoomSegmentsGeometry.height)
         return bounds.height > 0 ? min(natural, bounds.height) : natural
     }
     var labelLayers: [CALayer] { labels }
@@ -439,6 +483,7 @@ final class SegmentsLayer: LoomLayer {
         overlappingOptions = .null
         accessibilityTabs = [:]
         selectionPosition = nil
+        selectionSettlesAt = 0
         appliedPosition = nil
         scrollOffset = 0
         viewportWidth = -1
@@ -471,7 +516,9 @@ final class SegmentsLayer: LoomLayer {
         dark = LoomSurfaceValues.field(s.backdrop, "appearance")?.text == "dark"
         let color = dark ? LoomTheme.rgb(0xFFFFFF) : theme.color(.token("text"), default: "text")
         let tint = color.copy(alpha: dark || theme.isDark ? 0.1 : 0.075) ?? color
-        let compactChanged = compact != s.compact
+        let nextCompactStyle = box?.key.compactStyle
+        let nextInactiveTextColor = nextCompactStyle.map { theme.color($0.inactiveText, default: "secondary") }
+        let compactChanged = compact != s.compact || compactStyle != nextCompactStyle || inactiveTextColor != nextInactiveTextColor
         let titlesChanged = titles != nextTitles
         let iconsChanged = iconNames != nextIcons
         let layoutChanged = overlapping != s.overlapping
@@ -485,12 +532,19 @@ final class SegmentsLayer: LoomLayer {
             requestedAccessibilityID = nil
         }
         compact = s.compact
+        compactStyle = nextCompactStyle
+        inactiveTextColor = nextInactiveTextColor
         overlapping = s.overlapping
         lens.scale = contentsScale
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        selection.cornerRadius = (controlHeight - LoomSegmentsGeometry.lensInset * 2) / 2
-        if selection.backgroundColor != tint { selection.backgroundColor = tint }
+        selection.cornerRadius = max(0, (controlHeight - selectionInset * 2) / 2)
+        let selectionColor = compactStyle.map { theme.color($0.selection, default: "surface") } ?? tint
+        if selection.backgroundColor != selectionColor { selection.backgroundColor = selectionColor }
+        if let compactStyle {
+            backgroundColor = theme.color(compactStyle.track, default: "surface")
+            cornerRadius = controlHeight / 2
+        }
         if titlesChanged || iconsChanged || compactChanged || textColor != color || labels.count != (box?.boxes.count ?? labels.count) {
             titles = nextTitles
             textColor = color
@@ -503,6 +557,7 @@ final class SegmentsLayer: LoomLayer {
                 labels.append(l)
             }
             rendered = Array(repeating: nil, count: labels.count)
+            compactLabelImages = compactStyle == nil ? [] : Array(repeating: (nil, nil), count: labels.count)
             labelSizes = box?.sizes ?? Array(repeating: .zero, count: labels.count)
             textSizes = box?.boxes.map { $0.size } ?? Array(repeating: .zero, count: labels.count)
             iconNames = nextIcons
@@ -517,7 +572,14 @@ final class SegmentsLayer: LoomLayer {
                 if let r = rendered[i], r.0 == b.serial, r.1 == color, r.2 == contentsScale { continue }
                 rendered[i] = (b.serial, color, contentsScale)
                 target.bounds = CGRect(origin: .zero, size: b.size)
-                target.contents = TextRasterizer.draw(b, color: color, size: b.size, scale: contentsScale, inset: Insets(), align: .start, space: rasterSpace)
+                let selected = TextRasterizer.draw(b, color: color, size: b.size, scale: contentsScale, inset: Insets(), align: .start, space: rasterSpace)
+                if let inactiveTextColor, compactLabelImages.indices.contains(i) {
+                    let inactive = TextRasterizer.draw(b, color: inactiveTextColor, size: b.size, scale: contentsScale, inset: Insets(), align: .start, space: rasterSpace)
+                    compactLabelImages[i] = (selected, inactive)
+                    target.contents = i == highlightedLabel ? selected : inactive
+                } else {
+                    target.contents = selected
+                }
             }
         }
         CATransaction.commit()
@@ -605,9 +667,14 @@ final class SegmentsLayer: LoomLayer {
         updateLayout(.immediate)
     }
 
-    private var availableWidth: CGFloat { max(0, bounds.width - LoomSegmentsGeometry.lensInset * 2) }
+    private var selectionInset: CGFloat { compactStyle?.selectionInset ?? LoomSegmentsGeometry.lensInset }
+    private var slotInset: CGFloat { compactStyle == nil ? LoomSegmentsGeometry.lensInset : 0 }
+    private var availableWidth: CGFloat { max(0, bounds.width - slotInset * 2) }
+    private var springDuration: TimeInterval { compactStyle?.springDuration ?? 0.4 }
+    private var rightToLeft: Bool { compactStyle?.rightToLeft == true }
 
     private var slotWidths: [CGFloat] {
+        if let compactStyle { return compactStyle.slotWidths(labelSizes) }
         let itemWidths = labelSizes.map { $0.width + LoomSegmentsGeometry.itemInset * 2 }
         return LoomSegmentsGeometry.slotWidths(itemWidths: itemWidths, availableWidth: availableWidth, paddingAllowance: LoomSegmentsGeometry.lensInset * 2) ?? itemWidths
     }
@@ -618,10 +685,11 @@ final class SegmentsLayer: LoomLayer {
         if overlapping {
             return LoomSegmentsGeometry.overlappingFrames(labelWidths: labelSizes.map(\.width), height: controlHeight)
         }
-        var x = LoomSegmentsGeometry.lensInset - scrollOffset
+        var x = slotInset - scrollOffset
         return slotWidths.map { width in
-            let slot = CGRect(x: x, y: LoomSegmentsGeometry.lensInset, width: width, height: controlHeight - LoomSegmentsGeometry.lensInset * 2)
-            x = slot.maxX
+            let leading = rightToLeft ? bounds.width - x - width : x
+            let slot = CGRect(x: leading, y: slotInset, width: width, height: controlHeight - slotInset * 2)
+            x += width
             return slot
         }
     }
@@ -631,12 +699,11 @@ final class SegmentsLayer: LoomLayer {
         let slots = slotFrames
         guard slots.indices.contains(index) else { return }
         let slot = slots[index]
-        let leadingEdge = LoomSegmentsGeometry.lensInset
-        let trailingEdge = bounds.width - LoomSegmentsGeometry.lensInset
-        if slot.minX < leadingEdge || slot.width > availableWidth {
-            scrollOffset += slot.minX - leadingEdge
-        } else if slot.maxX > trailingEdge {
-            scrollOffset += slot.maxX - trailingEdge
+        let leading = rightToLeft ? bounds.width - slot.maxX : slot.minX
+        if leading < slotInset || slot.width > availableWidth {
+            scrollOffset += leading - slotInset
+        } else if leading + slot.width > bounds.width - slotInset {
+            scrollOffset += leading + slot.width - bounds.width + slotInset
         }
     }
 
@@ -648,15 +715,46 @@ final class SegmentsLayer: LoomLayer {
     }
 
     private func setSelection(position: CGFloat, animated: Bool) {
-        let shouldAnimate = animated && (!overlapping || !LoomSelectionLens.reduceMotion())
-        if !shouldAnimate { selection.removeAllAnimations() }
+        let shouldAnimate = animated && ((!overlapping && compactStyle == nil) || !LoomSelectionLens.reduceMotion())
+        let transition: LoomSegmentsTransition
+        if shouldAnimate {
+            selectionSettlesAt = CACurrentMediaTime() + springDuration
+            transition = .spring(springDuration)
+        } else if compactStyle != nil, tracking?.moved == true, selectionSettlesAt > CACurrentMediaTime(), !LoomSelectionLens.reduceMotion() {
+            transition = .easeOut(0.1)
+        } else {
+            transition = .immediate
+            selection.removeAllAnimations()
+        }
         selectionPosition = position
-        updateLayout(shouldAnimate ? .spring(0.4) : .immediate)
+        updateCompactLabels(animated: shouldAnimate || tracking?.moved == true)
+        updateLayout(transition)
+    }
+
+    private func updateCompactLabels(animated: Bool) {
+        guard compactStyle != nil else { return }
+        let index = selectionPosition.flatMap { Int(exactly: $0.rounded()) }
+        guard highlightedLabel != index else { return }
+        let previous = highlightedLabel
+        highlightedLabel = index
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for target in [previous, index].compactMap({ $0 }) where compactLabelImages.indices.contains(target) {
+            let label = labels[target]
+            if animated, !LoomSelectionLens.reduceMotion() {
+                let fade = TextLayer.contentTransition("fade")
+                fade.duration = 0.15
+                label.add(fade, forKey: kCATransition)
+            }
+            let images = compactLabelImages[target]
+            label.contents = target == index ? images.selected : images.inactive
+        }
+        CATransaction.commit()
     }
 
     func updateLayout(_ transition: LoomSegmentsTransition) {
         let size = bounds.size
-        if lens.updateMode(content: labels) { lifted = false }
+        if lens.updateMode(content: labels, permitsLens: compactStyle == nil) { lifted = false }
         let maximumOffset = maximumScrollOffset
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -667,9 +765,11 @@ final class SegmentsLayer: LoomLayer {
         viewport.masksToBounds = maximumOffset > 0
         viewport.cornerRadius = maximumOffset > 0 ? size.height / 2 : 0
         let slots = slotFrames
+        let labelScale = compactStyle == nil ? contentsScale : 1
         for (i, (l, slot)) in zip(labels, slots).enumerated() {
             let ls = i < labelSizes.count ? labelSizes[i] : l.bounds.size
-            l.frame = CGRect(x: slot.minX + loomFloorPixels((slot.width - ls.width) / 2, scale: contentsScale), y: loomFloorPixels((size.height - ls.height) / 2, scale: contentsScale), width: ls.width, height: ls.height)
+            l.frame = CGRect(x: slot.minX + loomFloorPixels((slot.width - ls.width) / 2, scale: labelScale),
+                             y: loomFloorPixels((size.height - ls.height) / 2, scale: labelScale), width: ls.width, height: ls.height)
             if i < accessories.count, let accessory = accessories[i], i < textSizes.count {
                 let ts = textSizes[i]
                 accessory.text.frame = CGRect(x: 0, y: loomFloorPixels((ls.height - ts.height) / 2, scale: contentsScale), width: ts.width, height: ts.height)
@@ -679,20 +779,23 @@ final class SegmentsLayer: LoomLayer {
         var frame: CGRect?
         if let selectionPosition, !slots.isEmpty {
             let hitFrame = LoomSegmentsGeometry.selectionFrame(at: selectionPosition, slots: slots)
-            let inset = LoomSegmentsGeometry.lensInset
-            let f = overlapping ? hitFrame.insetBy(dx: inset, dy: inset) : hitFrame
+            let f = overlapping || compactStyle != nil ? hitFrame.insetBy(dx: selectionInset, dy: selectionInset) : hitFrame
             let t: LoomSegmentsTransition = selection.isHidden ? .immediate : transition
             selection.isHidden = false
             move(selection, to: f, transition: t)
             frame = f
         } else {
             selection.isHidden = true
+            updateCompactLabels(animated: false)
         }
         CATransaction.commit()
         lens.update(selection: frame, lifted: lifted, sources: labels, transition: transition)
     }
 
     private func move(_ l: CALayer, to frame: CGRect, transition: LoomSegmentsTransition) {
+        if compactStyle != nil, transition == .immediate, l.frame == frame, selectionSettlesAt > CACurrentMediaTime() {
+            return
+        }
         let from = l.presentation() ?? l
         let fromOrigin = l.animation(forKey: "position") != nil ? from.position : l.position
         let fromBounds = l.animation(forKey: "bounds") != nil || l.animation(forKey: "bounds.size.height") != nil ? from.bounds : l.bounds
@@ -700,23 +803,34 @@ final class SegmentsLayer: LoomLayer {
         let alreadyTargeted = l.position == frame.origin && l.bounds == toBounds
         l.position = frame.origin
         l.bounds = toBounds
-        guard case let .spring(duration) = transition else {
+        guard transition != .immediate else {
             if alreadyTargeted { return }
             l.removeAnimation(forKey: "position")
             l.removeAnimation(forKey: "bounds")
             l.removeAnimation(forKey: "bounds.size.height")
             return
         }
+        func animation(_ key: String, from: Any, to: Any) -> CAAnimation {
+            if case let .spring(duration) = transition {
+                return SegmentsLayer.spring(key, from: from, to: to, duration: duration)
+            }
+            let move = CABasicAnimation(keyPath: key)
+            if case let .easeOut(duration) = transition { move.duration = duration }
+            move.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            move.fromValue = from
+            move.toValue = to
+            return move
+        }
         if fromOrigin != frame.origin {
-            l.add(SegmentsLayer.spring("position", from: NSValue(point: fromOrigin), to: NSValue(point: frame.origin), duration: duration), forKey: "position")
+            l.add(animation("position", from: NSValue(point: fromOrigin), to: NSValue(point: frame.origin)), forKey: "position")
         }
         if fromBounds.size != frame.size {
             if fromBounds.width == frame.width {
                 l.removeAnimation(forKey: "bounds")
-                l.add(SegmentsLayer.spring("bounds.size.height", from: NSNumber(value: Double(fromBounds.height)), to: NSNumber(value: Double(frame.height)), duration: duration), forKey: "bounds.size.height")
+                l.add(animation("bounds.size.height", from: NSNumber(value: Double(fromBounds.height)), to: NSNumber(value: Double(frame.height))), forKey: "bounds.size.height")
             } else {
                 l.removeAnimation(forKey: "bounds.size.height")
-                l.add(SegmentsLayer.spring("bounds", from: NSValue(rect: CGRect(origin: .zero, size: fromBounds.size)), to: NSValue(rect: toBounds), duration: duration), forKey: "bounds")
+                l.add(animation("bounds", from: NSValue(rect: CGRect(origin: .zero, size: fromBounds.size)), to: NSValue(rect: toBounds)), forKey: "bounds")
             }
         }
     }
@@ -741,14 +855,17 @@ final class SegmentsLayer: LoomLayer {
         let slots = slotFrames
         guard !slots.isEmpty else { return }
         let pressedIndex: Int
-        if overlapping, let nearest = LoomSegmentsGeometry.nearestSlot(to: p.x, frames: slots) {
+        if compactStyle != nil {
+            guard let hit = slots.firstIndex(where: { p.x >= $0.minX && p.x < $0.maxX }) else { return }
+            pressedIndex = hit
+        } else if overlapping, let nearest = LoomSegmentsGeometry.nearestSlot(to: p.x, frames: slots) {
             pressedIndex = nearest
         } else {
             pressedIndex = slots.firstIndex(where: { p.x < $0.maxX }) ?? slots.count - 1
         }
         let canScroll = maximumScrollOffset > 0
         tracking = Tracking(start: p, pressedIndex: pressedIndex, startOffset: scrollOffset, canScroll: canScroll, slots: slots, position: CGFloat(pressedIndex))
-        lens.updateMode(content: labels)
+        lens.updateMode(content: labels, permitsLens: compactStyle == nil)
         lifted = !canScroll && lens.liftsOnPress
         if !canScroll && (pressedIndex != selectedIndex || lifted) {
             setSelection(position: CGFloat(pressedIndex), animated: true)
@@ -757,10 +874,18 @@ final class SegmentsLayer: LoomLayer {
 
     func drag(to p: CGPoint) {
         guard var t = tracking else { return }
-        t.moved = t.moved || abs(p.x - t.start.x) > 2
+        let outside = compactStyle != nil && !bounds.insetBy(dx: -24, dy: -24).contains(p)
+        t.moved = t.moved || abs(p.x - t.start.x) > 2 || outside
+        if outside, !t.canScroll {
+            let previous = t.position
+            if let selectedIndex { t.position = CGFloat(selectedIndex) }
+            tracking = t
+            if t.position != previous { setSelection(position: t.position, animated: true) }
+            return
+        }
         if t.moved && t.canScroll {
             tracking = t
-            scrollSegments(to: t.startOffset + t.start.x - p.x)
+            scrollSegments(to: t.startOffset + (t.start.x - p.x) * (rightToLeft ? -1 : 1))
         } else if t.moved {
             t.position = LoomSegmentsGeometry.position(forCenterX: t.slots[t.pressedIndex].midX + p.x - t.start.x, slots: t.slots)
             tracking = t
@@ -776,7 +901,8 @@ final class SegmentsLayer: LoomLayer {
         if t.canScroll && t.moved { return nil }
         lifted = false
         guard let index = Int(exactly: t.position.rounded()), t.slots.indices.contains(index) else { return nil }
-        if overlapping || t.moved || bounds.contains(p) {
+        let acceptsRelease = compactStyle != nil ? bounds.insetBy(dx: -24, dy: -24).contains(p) : overlapping || t.moved || bounds.contains(p)
+        if acceptsRelease {
             let changed = index != selectedIndex
             if !overlapping { selectedIndex = index }
             revealSegment(at: index)
@@ -785,7 +911,7 @@ final class SegmentsLayer: LoomLayer {
         } else if let selectedIndex {
             setSelection(position: CGFloat(selectedIndex), animated: true)
         } else {
-            updateLayout(.spring(0.4))
+            updateLayout(.spring(springDuration))
         }
         return nil
     }
@@ -809,7 +935,7 @@ final class SegmentsLayer: LoomLayer {
     func scrollWheel(deltaX: CGFloat, deltaY: CGFloat, shift: Bool) -> Bool {
         let delta = shift && deltaX == 0 ? deltaY : deltaX
         guard maximumScrollOffset > 0, delta != 0, abs(delta) >= abs(deltaY) else { return false }
-        scrollSegments(to: scrollOffset - delta)
+        scrollSegments(to: scrollOffset - delta * (rightToLeft ? -1 : 1))
         return true
     }
 }

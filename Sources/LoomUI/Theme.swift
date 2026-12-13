@@ -33,6 +33,7 @@ public struct LoomTheme {
     public var symbolsOnly = false
     public var images: ((String) -> CGImage?)?
     public var imageScale: CGFloat? = nil
+    public var compactSegmentStyle: LoomCompactSegmentStyle?
     public var prefetchImages: (([String]) -> Void)?
     public var wallpaper: LoomWallpaperMode?
     public var wallpaperPhase = 0
@@ -73,7 +74,8 @@ public struct LoomTheme {
     }
 
     public func samePalette(_ other: LoomTheme) -> Bool {
-        identity == other.identity && symbolsOnly == other.symbolsOnly && isDark == other.isDark && imageScale == other.imageScale && colors == other.colors && sameFonts(other)
+        identity == other.identity && symbolsOnly == other.symbolsOnly && isDark == other.isDark && imageScale == other.imageScale
+            && compactSegmentStyle == other.compactSegmentStyle && colors == other.colors && sameFonts(other)
     }
 
     func resolvedImageScale(fallback: CGFloat) -> CGFloat {

@@ -1,8 +1,80 @@
 import AppKit
+import LoomCore
+@testable import LoomCompiler
 @testable import LoomTools
+@testable import LoomUI
 import XCTest
 
 final class SegmentsWidthTests: XCTestCase {
+    func testThemedCompactSegmentsUseIndividualWidthsAndKeepTheirSelectionSpring() throws {
+        let source = """
+        state selected = 0
+        VStack(alignment: .leading) {
+            Segments(titles: ["Auto", "Chat Completions", "Responses"], selected: selected, compact: true).id("styled")
+            Segments(titles: ["A", "B"], selected: 0, compact: true, overlapping: true).id("tabs")
+        }
+        """
+        var theme = LoomTheme.dark
+        theme.compactSegmentStyle = LoomCompactSegmentStyle(
+            height: 26, fontSize: 12, minimumSlotWidth: 62, titleInset: 11, selectionInset: 2, springDuration: 0.35,
+            track: .token("surface"), selection: .token("card"), inactiveText: .token("secondary")
+        )
+        let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: theme, localize: { $0 }),
+                            frame: NSRect(x: 0, y: 0, width: 400, height: 150))
+        view.updateNow()
+        let styled = try XCTUnwrap(view.element(id: "styled"))
+        let segments = try XCTUnwrap(styled.renderObject as? SegmentsLayer)
+        let tabs = try XCTUnwrap(view.element(id: "tabs"))
+        XCTAssertEqual(view.rect(of: tabs).height, 30)
+        XCTAssertEqual(view.rect(of: styled).height, 26)
+        XCTAssertEqual(segments.slotFrames[0], CGRect(x: 0, y: 0, width: 62, height: 26))
+        XCTAssertEqual(segments.selectionLayer.frame, CGRect(x: 2, y: 2, width: 58, height: 22))
+        XCTAssertGreaterThan(segments.slotFrames[1].width, segments.slotFrames[2].width)
+        XCTAssertEqual(view.rect(of: styled).width, segments.slotFrames[2].maxX)
+        XCTAssertEqual(segments.backgroundColor, theme.colors["surface"])
+        XCTAssertEqual(segments.selectionLayer.backgroundColor, theme.colors["card"])
+        XCTAssertNil(segments.surface?.glass)
+        XCTAssertNil(segments.lens.layers)
+
+        let previousColor = try XCTUnwrap(segments.labelLayers[1].contents)
+        let segmentBoundary = CGPoint(x: segments.slotFrames[0].maxX + 1, y: 8)
+        segments.press(at: segmentBoundary)
+        XCTAssertEqual(segments.selectionLayer.frame, segments.slotFrames[1].insetBy(dx: 2, dy: 2))
+        XCTAssertFalse((segments.labelLayers[1].contents as AnyObject?) === (previousColor as AnyObject))
+        XCTAssertNil(segments.release(at: CGPoint(x: segmentBoundary.x, y: 70)))
+        XCTAssertEqual(segments.selectedIndex, 0)
+
+        let originalReduceMotion = LoomSelectionLens.reduceMotion
+        defer { LoomSelectionLens.reduceMotion = originalReduceMotion }
+        LoomSelectionLens.reduceMotion = { false }
+        segments.press(at: segmentBoundary)
+        XCTAssertEqual(segments.release(at: segmentBoundary)?.index, 1)
+        view.runtime.set("selected", .int(1))
+        view.updateNow()
+        let spring = try XCTUnwrap(segments.selectionLayer.animation(forKey: "position") as? CASpringAnimation)
+        XCTAssertEqual(spring.duration / Double(spring.speed), 0.35, accuracy: 0.0001)
+
+        LoomSelectionLens.reduceMotion = { true }
+        view.runtime.set("selected", .int(0))
+        view.updateNow()
+        XCTAssertNil(segments.selectionLayer.animation(forKey: "position"))
+
+        theme.compactSegmentStyle = LoomCompactSegmentStyle(
+            height: 26, fontSize: 12, minimumSlotWidth: 62, titleInset: 11, selectionInset: 2, springDuration: 0.35,
+            track: .token("surface"), selection: .token("card"), inactiveText: .token("secondary"), rightToLeft: true
+        )
+        view.update(theme: LoomUIContext(theme: theme, localize: { $0 }))
+        view.updateNow()
+        let mirrored = try XCTUnwrap(styled.renderObject as? SegmentsLayer)
+        let slots = mirrored.slotFrames
+        XCTAssertEqual(slots[0].maxX, mirrored.bounds.width)
+        XCTAssertEqual(slots[2].minX, 0)
+        mirrored.press(at: CGPoint(x: slots[0].midX, y: 13))
+        let point = CGPoint(x: slots[2].midX, y: 13)
+        mirrored.drag(to: point)
+        XCTAssertEqual(mirrored.release(at: point)?.index, 2)
+    }
+
     func testDefaultWidthFitsLongTitlesAndKeepsExplicitWidths() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("loom-segments-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

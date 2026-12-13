@@ -575,6 +575,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
 
     private func applyTheme(_ next: LoomTheme, force: Bool = false) {
         let old = appliedTheme
+        let sameCompactSegments = next.compactSegmentStyle == old.compactSegmentStyle
         let resizedImages = textSystem.themedImagesResized(under: next)
         if !force, resizedImages.isEmpty {
             let sameWallpaper = next.wallpaper == old.wallpaper && next.wallpaperPhase == old.wallpaperPhase && (!renderer.readsThemeWallpaper || (next.wallpaperProvider == nil && old.wallpaperProvider == nil))
@@ -588,7 +589,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             if preservesTextSelectionOnThemeChange { refreshSelectionColor() }
         }
         for element in resizedImages { element.invalidateLayout() }
-        if !force, next.sameFonts(old), next.imageScale == old.imageScale {
+        if !force, next.sameFonts(old), next.imageScale == old.imageScale, sameCompactSegments {
             recolor(relayout: !resizedImages.isEmpty)
             return
         }
@@ -598,7 +599,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         forgetWarmRanges()
         renderer.theme = next
         renderer.detach(runtime.root)
-        if next.nativeFonts == old.nativeFonts {
+        if next.nativeFonts == old.nativeFonts, sameCompactSegments {
             invalidateLayout(runtime.root)
         } else {
             runtime.invalidateAllLayout()
