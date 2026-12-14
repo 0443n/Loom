@@ -4,22 +4,34 @@ import LoomCore
 public final class LoomAttributedText: NSView {
     private static let inkInset = CGSize(width: 2, height: 3)
     private static let document = Document(
-        state: [StateSlot(name: "content", initial: .list([])), StateSlot(name: "smooth", initial: .bool(false))],
-        exprs: [Expr(code: [.slot(0)]), Expr(code: [.slot(1)])],
+        state: [StateSlot(name: "content", initial: .list([])), StateSlot(name: "smooth", initial: .bool(false)), StateSlot(name: "role", initial: .string("none"))],
+        exprs: [Expr(code: [.slot(0)]), Expr(code: [.slot(1)]), Expr(code: [.local(0)]), Expr(code: [.slot(2)])],
+        actions: [Action(ops: [.emit(name: LoomAttributedText.linkEvent, args: [2])])],
         nodes: [Node(kind: .text, props: [
             Prop(.spans, .expr(0)),
             Prop(.smoothFonts, .expr(1)),
             Prop(.paddingH, .constant(.double(Double(inkInset.width)))),
             Prop(.paddingV, .constant(.double(Double(inkInset.height)))),
-            Prop(.accessibilityRole, .constant(.string("none")))
-        ])]
+            Prop(.accessibilityRole, .expr(3))
+        ])],
+        handlers: [Handler(name: "link", parameters: 1, action: 0)]
     )
+    private static let linkEvent = "attributedTextLink"
 
     private let registry: LoomHostText
     private let loom: LoomView
     private let alignment: TextSystem.AttributedTextAlignment
     private let usesNativeFontSmoothing: Bool
     private var source: (text: NSAttributedString, width: CGFloat, lineLimit: Int, alignment: TextSystem.AttributedTextAlignment)?
+    private var linkValues: [Any] = []
+
+    public var attributedString: NSAttributedString? {
+        source?.text
+    }
+
+    public var onLink: ((Any) -> Void)? {
+        didSet { refreshAccessibility() }
+    }
 
     public override convenience init(frame frameRect: NSRect) {
         self.init(frame: frameRect, alignment: .natural, usesNativeFontSmoothing: false)
@@ -40,6 +52,11 @@ public final class LoomAttributedText: NSView {
         loom.acceptsFocus = false
         loom.backgroundToken = "clear"
         addSubview(loom)
+        loom.onEmit = { [weak self] name, arguments in
+            guard let self, name == Self.linkEvent, case let .string(target)? = arguments.first,
+                  let index = Int(target), self.linkValues.indices.contains(index) else { return }
+            self.onLink?(self.linkValues[index])
+        }
     }
 
     public required init?(coder: NSCoder) {
@@ -58,10 +75,12 @@ public final class LoomAttributedText: NSView {
     public func update(_ text: NSAttributedString, width: CGFloat, lineLimit: Int, alignment: TextSystem.AttributedTextAlignment) {
         if let source, source.text == text, source.width == width, source.lineLimit == lineLimit, source.alignment == alignment { return }
         source = (text, width, lineLimit, alignment)
-        let layout = TextSystem.shapeAttributedText(text, maxWidth: max(width, CGFloat.leastNonzeroMagnitude), alignment: alignment, lineLimit: lineLimit, truncation: .end)
+        let linked = Self.extractLinks(text)
+        linkValues = linked.values
+        let layout = TextSystem.shapeAttributedText(linked.text, maxWidth: max(width, CGFloat.leastNonzeroMagnitude), alignment: alignment, lineLimit: lineLimit, truncation: .end)
         let content: Value
         if let layout {
-            let generation = registry.register("text", layout.withPaletteIdentity(loom.theme.identity))
+            let generation = registry.register("text", layout.withLinks(linked.links, paletteIdentity: loom.theme.identity))
             content = LoomHostText.spans(id: "text", generation: generation, text: text.string)
         } else {
             registry.unregister("text")
@@ -71,8 +90,24 @@ public final class LoomAttributedText: NSView {
             setFrameSize(layout?.size ?? .zero)
             loom.frame = layout == nil ? .zero : bounds.insetBy(dx: -Self.inkInset.width, dy: -Self.inkInset.height)
             loom.runtime.set("content", content)
+            loom.runtime.set("role", accessibilityRoleValue)
             loom.updateNow()
         }
+    }
+
+    private static func extractLinks(_ text: NSAttributedString) -> (text: NSAttributedString, links: [(range: NSRange, target: String)], values: [Any]) {
+        var links: [(range: NSRange, target: String)] = []
+        var values: [Any] = []
+        let range = NSRange(location: 0, length: text.length)
+        text.enumerateAttribute(.link, in: range) { value, linkRange, _ in
+            guard let value else { return }
+            links.append((linkRange, String(values.count)))
+            values.append(value)
+        }
+        guard !values.isEmpty else { return (text, [], []) }
+        let stripped = NSMutableAttributedString(attributedString: text)
+        stripped.removeAttribute(.link, range: range)
+        return (stripped, links, values)
     }
 
     public func resize(_ width: CGFloat) {
@@ -99,8 +134,19 @@ public final class LoomAttributedText: NSView {
         if source != nil { loom.updateNow() }
     }
 
+    private var accessibilityRoleValue: Value {
+        .string(onLink != nil && !linkValues.isEmpty ? "" : "none")
+    }
+
+    private func refreshAccessibility() {
+        guard loom.runtime.value(of: "role") != accessibilityRoleValue else { return }
+        loom.runtime.set("role", accessibilityRoleValue)
+        if source != nil { loom.updateNow() }
+    }
+
     public override func hitTest(_ point: NSPoint) -> NSView? {
-        nil
+        guard onLink != nil, !linkValues.isEmpty, let superview, !isHidden else { return nil }
+        return loom.link(at: loom.convert(point, from: superview)) == nil ? nil : loom
     }
 
     public override func isAccessibilityElement() -> Bool {

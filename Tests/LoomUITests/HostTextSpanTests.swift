@@ -59,4 +59,89 @@ final class HostTextSpanTests: XCTestCase {
         XCTAssertEqual(cleared, .list([]))
         XCTAssertNil(LoomHostText.id(cleared))
     }
+
+    func testAttributedTextReportsTheOriginalLinkValueOnClickAndHitsOnlyOverLinks() throws {
+        final class Payload: NSObject {}
+        let payload = Payload()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 80), styleMask: [.borderless], backing: .buffered, defer: false)
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 80))
+        window.contentView = host
+        let view = LoomAttributedText(frame: .zero)
+        host.addSubview(view)
+        let font = NSFont.systemFont(ofSize: 13)
+        let text = NSMutableAttributedString(string: "Plain words then a link", attributes: [.font: font, .foregroundColor: NSColor.labelColor])
+        let linkRange = (text.string as NSString).range(of: "a link")
+        text.addAttribute(.link, value: payload, range: linkRange)
+        view.update(text, width: 280, lineLimit: 1)
+        view.setFrameOrigin(NSPoint(x: 10, y: 20))
+        let loom = try XCTUnwrap(view.subviews.first as? LoomView)
+        XCTAssertNotEqual(loom.runtime.value(of: "content"), .list([]))
+        XCTAssertGreaterThan(view.frame.width, 100)
+
+        let plainWidth = NSAttributedString(string: "Plain words then ", attributes: [.font: font]).size().width
+        let linkPoint = NSPoint(x: view.frame.minX + plainWidth + 10, y: view.frame.midY)
+        let plainPoint = NSPoint(x: view.frame.minX + 8, y: view.frame.midY)
+        XCTAssertNil(host.hitTest(linkPoint).flatMap { $0 === loom ? $0 : nil }, "no hits without a link handler")
+
+        var opened: [Any] = []
+        view.onLink = { opened.append($0) }
+        XCTAssertTrue(host.hitTest(linkPoint) === loom)
+        XCTAssertFalse(host.hitTest(plainPoint) === loom)
+
+        func event(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: host.convert(linkPoint, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        loom.mouseDown(with: event(.leftMouseDown))
+        loom.mouseUp(with: event(.leftMouseUp))
+        XCTAssertEqual(opened.count, 1)
+        XCTAssertTrue(opened.first as AnyObject === payload)
+
+        view.update(NSAttributedString(string: "No links", attributes: [.font: font, .foregroundColor: NSColor.labelColor]), width: 280, lineLimit: 1)
+        XCTAssertNil(view.hitTest(linkPoint))
+    }
+
+    func testAttributedTextExposesItsLinksToAccessibilityOnlyWhenTheyCanBeOpened() throws {
+        final class Payload: NSObject {}
+        let payload = Payload()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 80), styleMask: [.borderless], backing: .buffered, defer: false)
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 80))
+        window.contentView = host
+        let view = LoomAttributedText(frame: .zero)
+        host.addSubview(view)
+        let font = NSFont.systemFont(ofSize: 13)
+        let text = NSMutableAttributedString(string: "Subscribe to Premium to add effects", attributes: [.font: font, .foregroundColor: NSColor.labelColor])
+        text.addAttribute(.link, value: payload, range: (text.string as NSString).range(of: "Premium"))
+        XCTAssertNil(view.attributedString)
+        view.update(text, width: 280, lineLimit: 2)
+        XCTAssertEqual(view.attributedString, text)
+        let loom = try XCTUnwrap(view.subviews.first as? LoomView)
+        XCTAssertFalse(view.isAccessibilityElement())
+        XCTAssertTrue(Self.elements(of: loom).isEmpty)
+
+        var opened: [Any] = []
+        view.onLink = { opened.append($0) }
+        let elements = Self.elements(of: loom)
+        let link = try XCTUnwrap(elements.first { $0.accessibilityRole() == .link })
+        XCTAssertEqual(link.accessibilityLabel(), "Premium")
+        XCTAssertTrue(elements.contains { ($0.accessibilityLabel() ?? "").contains("Subscribe to Premium to add effects") })
+        XCTAssertTrue(link.accessibilityPerformPress())
+        XCTAssertEqual(opened.count, 1)
+        XCTAssertTrue(opened.first as AnyObject === payload)
+
+        view.update(NSAttributedString(string: "No links", attributes: [.font: font, .foregroundColor: NSColor.labelColor]), width: 280, lineLimit: 1)
+        XCTAssertTrue(Self.elements(of: loom).isEmpty)
+    }
+
+    private static func elements(of root: NSObject) -> [NSAccessibilityElement] {
+        let children: [Any]
+        if let view = root as? NSView {
+            children = view.accessibilityChildren() ?? []
+        } else if let element = root as? NSAccessibilityElement {
+            children = element.accessibilityChildren() ?? []
+        } else {
+            children = []
+        }
+        let elements = children.compactMap { $0 as? NSAccessibilityElement }
+        return elements + elements.flatMap { Self.elements(of: $0) }
+    }
 }
