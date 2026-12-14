@@ -62,8 +62,13 @@ struct LoomShaderInstance: Equatable {
         var out: [LoomShaderInstance] = []
         out.reserveCapacity(items.count)
         for item in items {
-            guard let instance = LoomShaderInstance(item) else { return nil }
-            out.append(instance)
+            if case let .record(r) = item, let trail = r["trail"], trail != .null {
+                guard LoomShaderTrail.append(r, trail: trail, to: &out) else { return nil }
+            } else {
+                guard let instance = LoomShaderInstance(item) else { return nil }
+                out.append(instance)
+            }
+            guard out.count <= limit else { return nil }
         }
         return out
     }

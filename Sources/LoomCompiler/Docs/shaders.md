@@ -182,12 +182,16 @@ MetalView("quad", "#34C759", instances: map(bars, (h, i) => ["key": i, "x": 12 +
 | `"cell"`, `"glyph"` | Atlas cell of texture input 0, by number (`"grid"`) or by glyph | 0 |
 | `"args"` | Up to 4 numbers, `instance.args` in the shader; each within ±16,777,216, so a whole number such as a packed 24-bit colour arrives exactly (the other fields stay within ±1,000,000) | none |
 | `"key"` | Identity for animation | position in the list |
+| `"trail"` | Motion blur: the engine draws weighted copies along the last move (below) | none |
 
 - Built-ins: `quad` fills each instance with its colour argument; `atlas` draws texture input 0 at the instance's cell, tinted by an optional colour argument. Give a texture input `"grid": [columns, rows]` to number its cells.
 - Your own (app trust): `LOOM_INSTANCE(name) { … }` with `position`, `instance` (`uv`, `cellUV`, `opacity`, `cell`, `index`, `args`, `cellRect`, `cellBox`), `u` and `inputs`. `cellRect` is the cell's texture rectangle (x, y, width, height in 0…1) and `cellBox` its box in points around the instance's origin (x, y, width, height), so a shader can place and sample a glyph exactly.
 - A shader the app registers with `LoomShaders.register(bundle:)` may be named here too: the compiler can't see it and doesn't check its kind.
 - Under `.animation`, instances move to their new values; with a spring an instance re-aimed in flight keeps its speed.
 - At most 512 instances (16,384 in app documents).
+- `"trail"` blurs a moving glyph without a record per copy. Fields: `"move": [dx, dy]` (points moved since the last frame), `"grow"` (scale change), `"spread": [width, change]` (a sideways smear and its change), `"soft"` (smear while still), `"limit"` (longest smear), `"frame"` (frame duration in seconds) and `"width"` (glyph width).
+- The engine draws up to 18 copies, as many as the smear needs at 90 frames per second, weighted towards the middle and sharing `"opacity"`; copies at or below 0.008 are skipped and each copy counts towards the limit.
+- Each copy moves the centre and `args[0]`, `args[1]` by its offset and adds its scale offset to `args[2]`, so a trail needs those three args as the glyph's x, y and scale; copies keep the record's size, so size it for the largest copy.
 
 ## Glyph atlases
 
