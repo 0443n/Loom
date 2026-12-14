@@ -86,19 +86,143 @@ extension Codegen {
         }
     }
 
-    func resolved(_ e: ExprAST, _ scope: Scope, depth: Int = 0) -> (ExprAST, Scope) {
+    func resolved(_ e: ExprAST, _ scope: Scope, depth: Int = 0, members: Bool = false) -> (ExprAST, Scope) {
         guard depth < 16 else { return (e, scope) }
         switch e {
         case let .ident(name, _):
             guard let (ast, s) = scope.lookupParam(name) else { return (e, scope) }
-            return resolved(ast, s, depth: depth + 1)
+            return resolved(ast, s, depth: depth + 1, members: members)
+        case let .call("slice", args, _) where members && args.count == 3:
+            let (b, s) = resolved(args[0], scope, depth: depth + 1, members: true)
+            guard case let .list(items) = b,
+                  case let (.literal(.int(from)), _) = resolved(args[1], scope, depth: depth + 1, members: true),
+                  case let (.literal(.int(to)), _) = resolved(args[2], scope, depth: depth + 1, members: true) else { return (e, scope) }
+            let lower = min(max(0, from), items.count)
+            return (.list(Array(items[lower..<min(max(lower, to), items.count)])), s)
         case let .call(name, args, _):
             guard closure(named: name, in: scope) == nil, enumConstructor(name, scope) == nil,
                   let (body, s) = inlined(modules?.symbol(name, module: scope.module) ?? name, args, scope, depth: depth + 1) else { return (e, scope) }
-            return resolved(body, s, depth: depth + 1)
+            return resolved(body, s, depth: depth + 1, members: members)
+        case let .field(base, name, _) where members:
+            let (b, s) = resolved(base, scope, depth: depth + 1, members: true)
+            guard case let .record(fields) = b, let v = fields.last(where: { $0.0 == name }) else { return (e, scope) }
+            return resolved(v.1, s, depth: depth + 1, members: true)
+        case let .index(base, .literal(.int(k))) where members:
+            let (b, s) = resolved(base, scope, depth: depth + 1, members: true)
+            guard case let .list(items) = b, k >= 0, k < items.count else { return (e, scope) }
+            return resolved(items[k], s, depth: depth + 1, members: true)
         default:
             return (e, scope)
         }
+    }
+
+    static let unrollLimit = 256
+
+    func presence(_ a: ExprAST, _ b: ExprAST, _ scope: Scope) -> Bool? {
+        let subject: ExprAST
+        if case .literal(.null) = b { subject = a } else if case .literal(.null) = a { subject = b } else { return nil }
+        guard Codegen.projects(subject) else { return nil }
+        let (value, _) = resolved(subject, scope, members: true)
+        switch value {
+        case .literal(.null): return false
+        case .literal, .list, .record: return true
+        case let .call(name, args, _) where (name == "l10n" || name == "tr") && args.count == 1:
+            if case .literal(.string) = args[0] { return true }
+            return nil
+        default: return nil
+        }
+    }
+
+    func unrolledItems(_ e: ExprAST, _ scope: Scope) -> ([ExprAST], Scope)? {
+        let (r, s) = resolved(e, scope, members: true)
+        guard case let .list(items) = r, items.count <= Self.unrollLimit else { return nil }
+        return (items, s)
+    }
+
+    mutating func emitUnrolledQuantifier(_ op: EachOp, _ args: [ExprAST], _ scope: Scope, _ code: inout [Instr]) throws -> Bool {
+        guard unrolling > 0, op == .any || op == .all, args.count == 2, case let .lambda(parameters, body, _) = args[1], parameters.count == 1,
+              let (items, origin) = unrolledItems(args[0], scope) else { return false }
+        let decided = op == .any
+        var pending: [Scope] = []
+        for item in items {
+            let inner = Scope(parent: scope)
+            inner.params[parameters[0]] = (item, origin)
+            guard let value = try constant(body, inner) else {
+                pending.append(inner)
+                continue
+            }
+            if value.isTruthy == decided {
+                code.append(.push(.bool(decided)))
+                return true
+            }
+        }
+        guard !pending.isEmpty else {
+            code.append(.push(.bool(!decided)))
+            return true
+        }
+        for (position, inner) in pending.enumerated() {
+            try emit(body, inner, &code)
+            code.append(.unary(.not))
+            code.append(.unary(.not))
+            if position > 0 { code.append(.binary(decided ? .or : .and)) }
+        }
+        return true
+    }
+
+    mutating func unrolledView(_ view: ViewAST, _ scope: Scope) throws -> [Int32]? {
+        switch view {
+        case let .inlineFor(item, index, items, body, loc):
+            return try unrolledViews(item, index, items, body, scope, loc)
+        case let .conditional(condition, then, otherwise) where unrolling > 0:
+            guard let value = try constant(condition, scope) else { return nil }
+            return try views(value.isTruthy ? then : otherwise ?? [], scope)
+        default:
+            return nil
+        }
+    }
+
+    mutating func unrolledViews(_ item: String, _ index: String?, _ items: ExprAST, _ body: [ViewAST], _ scope: Scope, _ loc: Location) throws -> [Int32] {
+        guard let (elements, origin) = unrolledItems(items, scope) else {
+            throw error("inline for repeats a list literal when compiling: write the list in place or pass it through component parameters and record fields, with at most \(Self.unrollLimit) items; use for to repeat a list that is known only at run time", loc)
+        }
+        let elementType = checksTypes ? typeOf(items, scope).element : nil
+        var out: [Int32] = []
+        for (position, element) in elements.enumerated() {
+            let inner = Scope(parent: scope)
+            inner.params[item] = (element, origin)
+            if let elementType { inner.localTypes[item] = elementType }
+            if let index { inner.bindConstant(index, .int(position)) }
+            unrolling += 1
+            defer { unrolling -= 1 }
+            out += try views(body, inner)
+        }
+        return out
+    }
+
+    mutating func emitUnrolled(_ e: ExprAST, _ scope: Scope, _ code: inout [Instr]) throws -> Bool {
+        switch e {
+        case let .binary(op, a, b) where op == .eq || op == .ne:
+            guard let present = presence(a, b, scope) else { return false }
+            code.append(.push(.bool(present == (op == .ne))))
+            return true
+        case let .field(base, name, loc):
+            if let (fields, _) = recordLiteral(base, scope) {
+                guard !fields.contains(where: { $0.0 == name }) else { return false }
+                if checksTypes, try checkMember(base, name, scope: scope, loc: loc) != nil { return false }
+                code.append(.push(.null))
+                return true
+            }
+            guard name == "count" || name == "isEmpty", let (items, _) = listLiteral(base, scope) else { return false }
+            code.append(.push(name == "count" ? .int(items.count) : .bool(items.isEmpty)))
+            return true
+        default:
+            return false
+        }
+    }
+
+    mutating func foldedBranch(_ condition: ExprAST, _ then: [StmtAST], _ otherwise: [StmtAST], _ scope: Scope) throws -> [StmtAST]? {
+        guard unrolling > 0, let value = try constant(condition, scope) else { return nil }
+        return value.isTruthy ? then : otherwise
     }
 
     func trivial(_ e: ExprAST, _ scope: Scope, depth: Int = 0) -> Bool {
@@ -200,14 +324,14 @@ extension Codegen {
 
     func listLiteral(_ e: ExprAST, _ scope: Scope) -> ([ExprAST], Scope)? {
         guard inlineEnabled else { return nil }
-        let (r, s) = resolved(e, scope)
+        let (r, s) = resolved(e, scope, members: unrolling > 0)
         if case let .list(items) = r { return (items, s) }
         return nil
     }
 
     func recordLiteral(_ e: ExprAST, _ scope: Scope) -> ([(String, ExprAST)], Scope)? {
         guard inlineEnabled else { return nil }
-        let (r, s) = resolved(e, scope)
+        let (r, s) = resolved(e, scope, members: unrolling > 0)
         if case let .record(fields) = r { return (fields, s) }
         return nil
     }

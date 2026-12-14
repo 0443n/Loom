@@ -401,6 +401,20 @@ struct Parser {
             }
             return .conditional(cond, then, otherwise)
         }
+        if isIdent("inline"), case .ident("for") = tokens[min(p + 1, tokens.count - 1)].kind {
+            let l = loc
+            next()
+            next()
+            let item = try ident()
+            var index: String? = nil
+            if isSymbol(",") { next(); index = try ident() }
+            guard isIdent("in") else { throw error("expected 'in'") }
+            next()
+            let items = try expr()
+            let body = try viewBlock()
+            guard !isSymbol(".") else { throw error("an inline for takes no modifiers") }
+            return .inlineFor(item: item, index: index, items: items, body: body, loc: l)
+        }
         if isIdent("for") || isIdent("ForEach") {
             let l = loc
             next()

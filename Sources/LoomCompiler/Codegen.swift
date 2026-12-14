@@ -12,12 +12,14 @@ public enum LoomCompiler {
     public struct PreparedPrelude {
         fileprivate let components: [String: ComponentAST]
         fileprivate let constants: [(name: String, value: ExprAST, loc: Location)]
+        fileprivate let types: [String: TypeDeclaration]
 
         public init(_ source: String) throws {
             var lexer = Lexer(source, offsetBase: LoomCompiler.preludeBase)
             var parser = Parser(try lexer.tokens())
             let file = try parser.file(allowingComponentOverrides: true)
             components = file.components
+            types = file.types
             constants = file.state.filter { file.constantNames.contains($0.0) }.map { (name: $0.0, value: $0.1, loc: $0.2) }
         }
     }
@@ -98,6 +100,7 @@ public enum LoomCompiler {
             graph = linkedGraph
         }
         var opaquePreludeScreens: Set<String> = []
+        var preludeTypesOnly = false
         if let prelude = try preparePrelude() {
             graph?.prelude = prelude.components
             if !prelude.components.isEmpty {
@@ -108,6 +111,10 @@ public enum LoomCompiler {
                     file.components.merge(prelude.components) { local, _ in local }
                 }
             }
+            if !prelude.types.isEmpty {
+                preludeTypesOnly = file.types.isEmpty
+                file.types.merge(prelude.types) { local, _ in local }
+            }
             if !prelude.constants.isEmpty {
                 var linked = graph ?? ModuleGraph()
                 linked.prelude = prelude.components
@@ -117,6 +124,7 @@ public enum LoomCompiler {
         }
         var gen = Codegen(file: file, includesSourceMap: includesSourceMap)
         gen.opaquePreludeScreens = opaquePreludeScreens
+        gen.preludeTypesOnly = preludeTypesOnly
         gen.modules = graph
         gen.libraries = libraries ?? LoomLibraries.standard
         gen.trust = trust
@@ -283,6 +291,8 @@ struct Codegen {
     var inlineDepth = 0
     var inlineEnabled = true
     var emittedModuleConstant = false
+    var preludeTypesOnly = false
+    var unrolling: UInt16 = 0
     var resolvedActionFunctions: [String: ActionFuncAST] = [:]
     var pendingCPSActions: [CPSWorkItem] = []
     var generatedActionCount = 0
@@ -799,8 +809,9 @@ struct Codegen {
     }
 
     mutating func view(_ v: ViewAST, _ scope: Scope) throws -> [Int32] {
+        if let unrolled = try unrolledView(v, scope) { return unrolled }
         switch v {
-        case .local:
+        case .local, .inlineFor:
             return []
         case .content:
             return try expandSlot("content", arguments: [], fallback: [], scope: scope, loc: nil)
@@ -1212,7 +1223,7 @@ struct Codegen {
         guard positionalIndex == positional.count else { throw error("too many arguments for \(comp.name)", loc) }
         if let children { inner.componentSlots = try ComponentSlots(children, scope: scope, loc: loc) }
         var out = try views(comp.body, inner)
-        if let slots = inner.componentSlots, let name = slots.unused.sorted().first {
+        if let slots = inner.componentSlots, let name = slots.unused.sorted().first(where: { unrolling == 0 || !Codegen.declaresSlot($0, in: comp.body) }) {
             throw error("unknown slot \(name) for \(comp.name)", loc)
         }
         if !modifiers.isEmpty {
@@ -1438,14 +1449,51 @@ struct Codegen {
         return vectors.count - 1
     }
 
+    static func declaresSlot(_ name: String, in views: [ViewAST]) -> Bool {
+        views.contains { view in
+            switch view {
+            case let .slot(declared, _, fallback, _): return declared == name || declaresSlot(name, in: fallback ?? [])
+            case let .conditional(_, then, otherwise): return declaresSlot(name, in: then) || declaresSlot(name, in: otherwise ?? [])
+            case let .forEach(_, _, _, _, body, _, _), let .inlineFor(_, _, _, body, _): return declaresSlot(name, in: body)
+            case let .call(_, _, children, _, modifiers, _): return declaresSlot(name, in: children ?? []) || modifiers.contains { declaresSlot(name, in: $0.views ?? []) }
+            case .content: return name == "content"
+            case .local: return false
+            }
+        }
+    }
+
     static func isBinding(_ e: ExprAST, _ scope: Scope) -> Bool {
         if case .binding = e { return true }
         if case let .ident(name, _) = e, let (ast, s) = scope.lookupParam(name) { return isBinding(ast, s) }
+        if let (ast, s) = literalMember(e, scope) { return isBinding(ast, s) }
         return false
+    }
+
+    static func literalMember(_ e: ExprAST, _ scope: Scope, depth: Int = 0) -> (ExprAST, Scope)? {
+        guard depth < 16 else { return nil }
+        func literal(_ e: ExprAST, _ scope: Scope) -> (ExprAST, Scope) {
+            if case let .ident(name, _) = e, let (ast, s) = scope.lookupParam(name) { return literal(ast, s) }
+            return literalMember(e, scope, depth: depth + 1) ?? (e, scope)
+        }
+        switch e {
+        case let .field(base, name, _):
+            let (b, s) = literal(base, scope)
+            guard case let .record(fields) = b, let v = fields.last(where: { $0.0 == name }) else { return nil }
+            return (v.1, s)
+        case let .index(base, .literal(.int(k))):
+            let (b, s) = literal(base, scope)
+            guard case let .list(items) = b, k >= 0, k < items.count else { return nil }
+            return (items[k], s)
+        default:
+            return nil
+        }
     }
 
     mutating func bindingSlot(_ e: ExprAST, _ loc: Location, _ scope: Scope? = nil, advice: String? = nil) throws -> PropValue {
         if case let .ident(name, _) = e, let (ast, s) = scope?.lookupParam(name) {
+            return try bindingSlot(ast, loc, s, advice: advice)
+        }
+        if let scope, let (ast, s) = Codegen.literalMember(e, scope) {
             return try bindingSlot(ast, loc, s, advice: advice)
         }
         let rule = advice ?? Codegen.bindingAdvice(nil, "binding")
@@ -2303,6 +2351,7 @@ struct Codegen {
     }
 
     mutating func emit(_ e: ExprAST, _ scope: Scope, _ code: inout [Instr]) throws {
+        if unrolling > 0, try emitUnrolled(e, scope, &code) { return }
         switch e {
         case let .literal(v): code.append(.push(v))
         case let .enumCase(name): code.append(.push(.string(name)))
@@ -2474,6 +2523,7 @@ struct Codegen {
             throw error(af.isAsync ? "\(name) is async; call it with `await` inside an action" : "\(name) is an action function; call it inside an action", l)
         }
         if let op = EachOp.named(name), args.contains(where: { closure($0, in: scope) != nil }) || (Builtin.named(name) == nil && args.count == 2) {
+            if try emitUnrolledQuantifier(op, args, scope, &code) { return }
             guard args.count == (op == .reduce ? 3 : 2) else { throw error(op == .reduce ? "reduce(list, initial, (acc, x) => …)" : "\(name)(list, x => …)", l) }
             for a in args.dropLast() { try emit(a, scope, &code) }
             let element = checksTypes ? typeOf(args[0], scope).element : nil
@@ -2598,7 +2648,14 @@ struct Codegen {
     }
 
     mutating func slot(_ name: String, _ l: Location, scope: Scope) throws -> Int32 {
-        guard scope.module == 0, let s = slots[name] else { throw error("unknown state \(name)", l) }
+        let parameter = scope.lookupParam(name)
+        if let (ast, origin) = parameter, Codegen.isBinding(ast, origin), case let .binding(bound) = try bindingSlot(ast, l, origin) {
+            return bound
+        }
+        guard scope.module == 0, let s = slots[name] else {
+            if parameter != nil { throw error("\(name) was not given a $binding, so an action cannot change it; pass $slot", l) }
+            throw error("unknown state \(name)", l)
+        }
         return s
     }
 
@@ -2675,7 +2732,12 @@ struct Codegen {
             case let .cancelTimer(name, loc):
                 ops.append(.cancelTimer(expr: try exprRef(.ident(name, loc), scope)))
             case let .animate(d, inner): ops.append(.animate(duration: Int32(max(0, min(60_000, d * 1000))), ops: try actionOps(inner, scope)))
-            case let .ifElse(c, t, o): ops.append(.ifElse(cond: try exprRef(c, scope), then: try actionOps(t, scope), otherwise: try actionOps(o, scope)))
+            case let .ifElse(c, t, o):
+                if let folded = try foldedBranch(c, t, o, scope) {
+                    ops += try actionOps(folded, scope)
+                } else {
+                    ops.append(.ifElse(cond: try exprRef(c, scope), then: try actionOps(t, scope), otherwise: try actionOps(o, scope)))
+                }
             case let .host(name, args, l):
                 let index = try hostFunction(name, args.count, kind: .action, l, module: scope.module)
                 ops.append(.host(function: index, args: try args.map { try exprRef($0, scope) }))

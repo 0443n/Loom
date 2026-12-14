@@ -527,6 +527,7 @@ indirect enum ViewAST {
     case call(name: String, args: [Arg], children: [ViewAST]?, trailingAction: [StmtAST]?, modifiers: [Modifier], loc: Location)
     case conditional(ExprAST, [ViewAST], [ViewAST]?)
     case forEach(item: String, index: String?, items: ExprAST, key: ExprAST?, body: [ViewAST], modifiers: [Modifier], loc: Location)
+    case inlineFor(item: String, index: String?, items: ExprAST, body: [ViewAST], loc: Location)
     case local(String, ExprAST, Location, LoomType? = nil)
     case content
     case slot(String, [ExprAST], [ViewAST]?, Location)

@@ -126,7 +126,7 @@ struct TypeCompletion: Error {
 
 extension Codegen {
     var checksTypes: Bool {
-        !file.types.isEmpty || !file.stateTypes.isEmpty || !file.functionTypes.isEmpty
+        (!file.types.isEmpty && !preludeTypesOnly) || !file.stateTypes.isEmpty || !file.functionTypes.isEmpty
     }
 
     func declaration(_ type: LoomType) -> TypeDeclaration.Shape? {
@@ -177,6 +177,13 @@ extension Codegen {
 
     func requireType(_ expression: ExprAST, _ expected: LoomType, scope: Scope, loc: Location?, depth: Int = 0) throws {
         guard depth < 128 else { throw error("typed expression is too deeply nested", loc) }
+        if unrolling > 0, Self.projects(expression) {
+            let (literal, origin) = resolved(expression, scope, members: true)
+            switch literal {
+            case .record, .list: return try requireType(literal, expected, scope: origin, loc: loc, depth: depth + 1)
+            default: break
+            }
+        }
         switch (expected, expression) {
         case (.optional, .literal(.null)): return
         case let (.optional(type), _):
@@ -239,6 +246,13 @@ extension Codegen {
         }
         let actual = typeOf(expression, scope)
         guard compatible(actual, with: expected) else { throw error("expected \(expected), got \(actual)", loc) }
+    }
+
+    static func projects(_ expression: ExprAST) -> Bool {
+        switch expression {
+        case .ident, .field, .index: return true
+        default: return false
+        }
     }
 
     private func canonical(_ type: LoomType) -> LoomType {

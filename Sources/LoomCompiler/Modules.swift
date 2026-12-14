@@ -153,6 +153,8 @@ struct ModuleGraph {
                 return .conditional(cond, then.map { remap($0, table: table) }, otherwise?.map { remap($0, table: table) })
             case let .forEach(item, index, items, key, body, modifiers, loc):
                 return .forEach(item: item, index: index, items: items, key: key, body: body.map { remap($0, table: table) }, modifiers: modifiers, loc: loc)
+            case let .inlineFor(item, index, items, body, loc):
+                return .inlineFor(item: item, index: index, items: items, body: body.map { remap($0, table: table) }, loc: loc)
             case let .call(name, args, children, trailing, modifiers, loc):
                 return .call(name: name, args: args, children: children?.map { remap($0, table: table) }, trailingAction: trailing, modifiers: modifiers, loc: loc)
             case let .slot(name, args, fallback, loc):
