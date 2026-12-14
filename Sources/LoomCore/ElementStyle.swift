@@ -203,6 +203,7 @@ public struct ElementStyle {
     public var accessibilityActions: [String] { element.storedStyle.accessibilityActions }
     public var onAccessibilityAction: Int32? { element.storedStyle.onAccessibilityAction }
     public var onAccessibilityPress: Int32? { element.storedStyle.onAccessibilityPress }
+    public var onAccessibilityAdjust: Int32? { element.storedStyle.onAccessibilityAdjust }
     public var twist: Bool { element.storedStyle.twist }
     public var clockwise: Bool { element.storedStyle.clockwise }
     public var vertical: Bool { element.storedStyle.vertical }

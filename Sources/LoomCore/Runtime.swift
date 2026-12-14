@@ -846,6 +846,7 @@ public final class LoomRuntime {
     public let hasSwallowsScroll: Bool
     public let hasDragThresholds: Bool
     public let hasTabOptOuts: Bool
+    public let hasAdjustables: Bool
     private var scrollTargetBranches = Set<Int32>()
     package private(set) var hierarchyGeneration = 0
     var storedScrollTargetGeneration = 0
@@ -1998,6 +1999,7 @@ public final class LoomRuntime {
         var hasSwallowsScroll = false
         var hasDragThresholds = false
         var hasTabOptOuts = false
+        var hasAdjustables = false
         for node in document.nodes {
             for p in node.props {
                 switch p.key {
@@ -2007,6 +2009,7 @@ public final class LoomRuntime {
                 case .swallowsScroll: hasSwallowsScroll = true
                 case .dragThreshold: hasDragThresholds = true
                 case .focusable: hasTabOptOuts = true
+                case .onAccessibilityAdjust: hasAdjustables = true
                 default: break
                 }
             }
@@ -2017,6 +2020,7 @@ public final class LoomRuntime {
         self.hasSwallowsScroll = hasSwallowsScroll
         self.hasDragThresholds = hasDragThresholds
         self.hasTabOptOuts = hasTabOptOuts
+        self.hasAdjustables = hasAdjustables
         self.environment = environment
         self.slots = document.state.map { initialState[$0.name] ?? $0.initial }
         if trust < .app { resetSlotLimits() }
@@ -4642,6 +4646,7 @@ public final class LoomRuntime {
                         dropTargets = true
                     case .onAccessibilityAction: e.updateStyle { $0.onAccessibilityAction = a }
                     case .onAccessibilityPress: e.updateStyle { $0.onAccessibilityPress = a }
+                    case .onAccessibilityAdjust: e.updateStyle { $0.onAccessibilityAdjust = a }
                     case .onDoubleTap: e.updateStyle { $0.onDoubleTap = a }
                     case .onMagnify:
                         e.updateStyle { $0.onMagnify = a }

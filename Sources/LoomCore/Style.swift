@@ -877,6 +877,11 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { access?.v.onAccessibilityPress }
         set { mutateAccess { $0.onAccessibilityPress = newValue } }
     }
+
+    var onAccessibilityAdjust: Int32? {
+        get { access?.v.onAccessibilityAdjust }
+        set { mutateAccess { $0.onAccessibilityAdjust = newValue } }
+    }
     var counter: String {
         get { text?.v.counter ?? "" }
         set { mutateText { $0.counter = newValue } }
@@ -1241,6 +1246,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var accessibilityActions: [String] = []
     @usableFromInline var onAccessibilityAction: Int32? = nil
     @usableFromInline var onAccessibilityPress: Int32? = nil
+    @usableFromInline var onAccessibilityAdjust: Int32? = nil
     @usableFromInline var accessibilityUnclippedFrame = false
     @usableFromInline static let defaults = RareAccess()
 }
@@ -2122,6 +2128,11 @@ public struct Style: Hashable {
         get { rare?.v.access?.v.onAccessibilityPress }
         set { mutateRare { $0.onAccessibilityPress = newValue } }
     }
+
+    public var onAccessibilityAdjust: Int32? {
+        get { rare?.v.access?.v.onAccessibilityAdjust }
+        set { mutateRare { $0.onAccessibilityAdjust = newValue } }
+    }
     public var twist: Bool {
         get { rare?.v.control?.v.twist ?? true }
         set { mutateRare { $0.twist = newValue } }
@@ -2683,7 +2694,7 @@ public struct Style: Hashable {
         case .chartRange: chartRange = v
         case .chartVisible: chartVisible = v
         case .chartOptions: chartOptions = v
-        case .onTap, .onChange, .onMenu, .onLink, .onDrag, .onMove, .onLongPress, .onSwipe, .onHover, .onRemove, .onScrub, .onAccessibilityAction, .onAccessibilityPress, .onReveal, .binding, .condition, .items, .key, .sticky, .section, .onDrop, .onDropHover, .onPage, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .onFocus, .onZoom, .onZoomOut: break
+        case .onTap, .onChange, .onMenu, .onLink, .onDrag, .onMove, .onLongPress, .onSwipe, .onHover, .onRemove, .onScrub, .onAccessibilityAction, .onAccessibilityPress, .onAccessibilityAdjust, .onReveal, .binding, .condition, .items, .key, .sticky, .section, .onDrop, .onDropHover, .onPage, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .onFocus, .onZoom, .onZoomOut: break
         }
     }
 }
