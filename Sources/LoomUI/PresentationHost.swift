@@ -2,16 +2,22 @@ import AppKit
 import LoomCore
 
 public final class LoomPresentationHost: NSView {
-    let foreground = CALayer()
+    private(set) var loadedForeground: CALayer?
     weak var owner: LoomView?
     weak var element: Element?
+
+    var foreground: CALayer {
+        if let loadedForeground { return loadedForeground }
+        let created = CALayer()
+        created.zPosition = 1
+        layer?.addSublayer(created)
+        loadedForeground = created
+        return created
+    }
 
     public override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        foreground.frame = bounds
-        foreground.zPosition = 1
-        layer?.addSublayer(foreground)
     }
 
     public required init?(coder: NSCoder) { fatalError() }

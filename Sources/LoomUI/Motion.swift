@@ -21,7 +21,7 @@ extension LoomCurve {
         }
     }
 
-    func animation(keyPath: String, from: Any?, to: Any? = nil, additive: Bool = false) -> CAAnimation {
+    public func animation(keyPath: String, from: Any?, to: Any? = nil, additive: Bool = false) -> CAAnimation {
         let a: CABasicAnimation
         switch kind {
         case let .spring(mass, stiffness, damping, springDuration):

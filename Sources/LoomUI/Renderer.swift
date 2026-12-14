@@ -459,14 +459,22 @@ final class Renderer {
 
     private func wantsLayer(_ e: Element, host: CALayer) -> Bool {
         guard e.kind == .media else { return Renderer.needsLayer(e) }
+        if activePresentation != nil, composer == nil, nativeKinds.contains(.media), !walkingLifted, !walkingPin, !pinning,
+           e.children.isEmpty, !offersHostedLayer(e) {
+            return paintsMediaLayer(e)
+        }
         guard followsMedia, composer == nil, nativeKinds.contains(.media),
               rowContentID == ObjectIdentifier(host), !walkingLifted, !walkingPin, !pinning,
               let row = e.parent, row.kind == .group, row.children.count == 1, row.style.cube == .null,
               let forEach = row.parent, forEach.isLazy, forEach.stickyRows == nil, forEach.pinnedRow == nil, forEach.style.onMove == nil,
               e.children.isEmpty, !offersHostedLayer(e) else { return true }
+        return paintsMediaLayer(e) || e.style.cornerRadius != 0
+    }
+
+    private func paintsMediaLayer(_ e: Element) -> Bool {
         let style = e.style
         return style.needsLayer || e.mayPaint || style.hasSurface || style.aboveNatives || style.belowNatives || style.hasStateContent
-            || style.mask != .null || style.reveal != .null || style.cornerRadius != 0
+            || style.mask != .null || style.reveal != .null
     }
 
     private func layerClass(_ e: Element) -> LoomLayer.Type {
@@ -2080,9 +2088,9 @@ final class Renderer {
     func walk(_ e: Element, host: CALayer, offset: CGPoint, forced: Bool, visible: CGRect?, revisit: Bool = false, shallow: Bool = false, cull: Bool = false) {
         if !e.dirty.isSubset(of: .moved) { observeBlendingGlassChange(e) }
         if let activePresentation {
-            let foreground = activePresentation.foreground
             if e.style.aboveNatives || (overMedia[ObjectIdentifier(e)]?.element === e && Renderer.staysOverMedia(e)),
-               !Renderer.reaches(host, foreground) {
+               !(activePresentation.loadedForeground.map { Renderer.reaches(host, $0) } ?? false) {
+                let foreground = activePresentation.foreground
                 let local = foreground.convert(offset, from: host)
                 walk(e, host: foreground, offset: local, forced: forced, visible: nil, revisit: revisit)
                 return

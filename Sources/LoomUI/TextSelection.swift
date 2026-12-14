@@ -205,13 +205,9 @@ final class LoomTextSelection {
     weak var anchorElement: Element?
     var anchor: CGPoint?
     var downLocation: CGPoint?
-    var observers: [NSObjectProtocol] = []
+    weak var observedWindow: NSWindow?
 
     var hasSelection: Bool { element != nil && range.location != NSNotFound }
-
-    deinit {
-        for o in observers { NotificationCenter.default.removeObserver(o) }
-    }
 }
 
 extension LoomView {
@@ -301,27 +297,19 @@ extension LoomView {
     }
 
     func observeKeyWindow(_ window: NSWindow?) {
-        for o in textSelection.observers { NotificationCenter.default.removeObserver(o) }
-        textSelection.observers = []
+        if let observed = textSelection.observedWindow, observed !== window {
+            LoomWindowActivity.shared.detach(self, from: observed)
+        }
+        textSelection.observedWindow = window
         guard let window = window else { return }
-        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
-            textSelection.observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                self?.refreshSelectionColor()
-                self?.refreshSpoilerPlayback()
-                self?.syncInactivePause()
-                self?.syncWindowMaterials()
-            })
-        }
-        for (name, object) in [(NSWindow.didBecomeMainNotification, window as AnyObject?), (NSWindow.didResignMainNotification, window as AnyObject?), (NSApplication.didBecomeActiveNotification, nil), (NSApplication.didResignActiveNotification, nil)] {
-            textSelection.observers.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
-                self?.syncWindowMaterials()
-            })
-        }
-        if LoomView.nativeEmojiPlayback {
-            textSelection.observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
-                self?.refreshInlinePlayback()
-            })
-        }
+        LoomWindowActivity.shared.attach(self, to: window)
+        refreshSpoilerPlayback()
+        syncInactivePause()
+        syncWindowMaterials()
+    }
+
+    func windowKeyChanged() {
+        refreshSelectionColor()
         refreshSpoilerPlayback()
         syncInactivePause()
         syncWindowMaterials()

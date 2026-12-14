@@ -151,6 +151,32 @@ final class WindowFollowingBackdropTests: XCTestCase {
         }
     }
 
+    func testViewsOfAWindowShareTheWindowObserversAndLeaveThemWhenRemoved() throws {
+        let (view, window) = try makeView(", followsWindow: true")
+        let second = LoomView(document: try LoomCompiler.compile("VStack { ZStack {}.frame(width: 100, height: 40).backdrop(material: \"light\", followsWindow: true).id(\"m\") }"), frame: NSRect(x: 0, y: 0, width: 200, height: 50))
+        second.trust = .app
+        view.addSubview(second)
+        second.updateNow()
+        XCTAssertEqual(LoomWindowActivity.shared.attachedViewCount(in: window), 2)
+        view.renderer.setWindowInactive(false)
+        second.renderer.setWindowInactive(false)
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        XCTAssertTrue(view.renderer.windowInactive)
+        XCTAssertTrue(second.renderer.windowInactive)
+        let other = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
+        other.isReleasedWhenClosed = false
+        windows.append(other)
+        view.renderer.setWindowInactive(false)
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: other)
+        XCTAssertFalse(view.renderer.windowInactive)
+        second.removeFromSuperview()
+        XCTAssertEqual(LoomWindowActivity.shared.attachedViewCount(in: window), 1)
+        second.renderer.setWindowInactive(false)
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        XCTAssertFalse(second.renderer.windowInactive)
+        XCTAssertTrue(view.renderer.windowInactive)
+    }
+
     func testARecycledMaterialStopsFollowing() throws {
         let (view, _) = try makeView(", followsWindow: true")
         let m = try material(view)

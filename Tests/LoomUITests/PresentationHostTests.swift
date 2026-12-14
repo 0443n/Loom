@@ -63,6 +63,29 @@ final class PresentationHostTests: XCTestCase {
         XCTAssertGreaterThan(host.foreground.zPosition, box.view.layer?.zPosition ?? 0)
     }
 
+    func testAPresentedSubtreeWithoutAboveNativesPartsAddsNoForegroundLayer() throws {
+        let view = LoomView(document: try LoomCompiler.compile("""
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                Media("content").frame(width: 200, height: 120).id("content")
+            }.frame(width: 200, height: 120).background("#ffffff").margin(leading: 50, top: 40).id("container")
+        }
+        """), frame: NSRect(x: 0, y: 0, width: 300, height: 200), trust: .app)
+        let box = HostedBox()
+        view.media = { _, _ in box }
+        view.updateNow()
+        let container = try XCTUnwrap(view.element(id: "container"))
+        let host = LoomPresentationHost(frame: view.layoutFrame(of: container))
+        view.addSubview(host)
+        view.setPresentationHosts([(container, host)])
+        view.updateNow()
+        XCTAssertNil(host.loadedForeground)
+        XCTAssertNil(view.element(id: "content")?.renderObject as? CALayer)
+        let containerLayer = try XCTUnwrap(container.renderObject as? CALayer)
+        XCTAssertEqual(host.layer?.sublayers?.filter { $0 !== box.view.layer }.map(ObjectIdentifier.init), [ObjectIdentifier(containerLayer)])
+        XCTAssertTrue(box.view.superview === host)
+    }
+
     func testClicksOverAPresentedForegroundReachTheLoomViewAndOtherClicksReachTheHostedNative() throws {
         let (view, host, box) = try makeView()
         XCTAssertTrue(host.hitTest(NSPoint(x: 70, y: 55)) === view)
