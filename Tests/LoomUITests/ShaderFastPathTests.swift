@@ -190,6 +190,23 @@ final class ShaderFastPathTests: XCTestCase {
         XCTAssertEqual(state.instances?.first?.values.first, 50)
     }
 
+    @MainActor func testAFillingMetalViewLeavesItsUnusedSourceLayerAlone() throws {
+        guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let (view, window) = try host(##"""
+        state x = 4
+        ZStack {
+            MetalView("quad", "#FF0000", instances: [["x": x, "y": 4, "width": 4, "height": 4]]).frame(width: 16, height: 16).cornerRadius(6).id("metal")
+        }
+        """##)
+        defer { window.close() }
+        let state = try shader(view, "metal")
+        view.runtime.set("x", .int(8))
+        view.updateNow()
+        XCTAssertEqual(state.frameLayer.cornerRadius, 6)
+        XCTAssertEqual(state.source.cornerRadius, 0)
+        XCTAssertEqual(state.source.contentsScale, 1)
+    }
+
     @MainActor func testAMetalViewThatGoesAwayLendsItsImagesToTheNextOne() throws {
         guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
         LoomShaderSurfacePool.shared.removeAll()

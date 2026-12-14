@@ -846,17 +846,19 @@ final class LoomShaderState {
 
     private func mirror(_ owner: LoomLayer) {
         if source.frame != owner.bounds { source.frame = owner.bounds }
-        source.backgroundColor = background
-        source.borderWidth = borderWidth
-        source.borderColor = owner.borderColor
-        source.cornerRadius = owner.cornerRadius
-        source.loomCopyCornerCurve(from: owner)
-        source.masksToBounds = owner.masksToBounds
-        source.contents = contents
-        source.contentsGravity = owner.contentsGravity
-        source.contentsScale = owner.contentsScale
-        source.contentsRect = owner.contentsRect
-        source.contentsCenter = owner.contentsCenter
+        if !fill {
+            source.backgroundColor = background
+            source.borderWidth = borderWidth
+            source.borderColor = owner.borderColor
+            source.cornerRadius = owner.cornerRadius
+            source.loomCopyCornerCurve(from: owner)
+            source.masksToBounds = owner.masksToBounds
+            source.contents = contents
+            source.contentsGravity = owner.contentsGravity
+            source.contentsScale = owner.contentsScale
+            source.contentsRect = owner.contentsRect
+            source.contentsCenter = owner.contentsCenter
+        }
         let radius = fill ? owner.cornerRadius : 0
         if stillLayer.cornerRadius != radius {
             stillLayer.cornerRadius = radius
