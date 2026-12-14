@@ -166,11 +166,12 @@ final class ShaderFastPathTests: XCTestCase {
         XCTAssertNil(state.metalLayer)
         let held = state.frameSurfaces
         held.forEach { $0.incrementUseCount() }
-        while state.frameSurfaces.count < LoomShaderFrames.limit {
-            view.runtime.set("x", .int(10 + state.frameSurfaces.count))
+        for step in 0..<LoomShaderFrames.limit where state.frameSurfaces.count < LoomShaderFrames.limit {
+            view.runtime.set("x", .int(10 + step))
             view.updateNow()
             state.frameSurfaces.last?.incrementUseCount()
         }
+        XCTAssertEqual(state.frameSurfaces.count, LoomShaderFrames.limit)
         let all = state.frameSurfaces
         let extra = all.filter { surface in !held.contains { $0 === surface } }
         let draws = state.draws
