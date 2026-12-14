@@ -182,6 +182,15 @@ public struct LoomPointerState: Equatable {
     public var roll: Double
     public var pitch: Double
     public var yaw: Double
+
+    public init(x: Double = 0, y: Double = 0, hover: Double = 0, roll: Double = 0, pitch: Double = 0, yaw: Double = 0) {
+        self.x = x
+        self.y = y
+        self.hover = hover
+        self.roll = roll
+        self.pitch = pitch
+        self.yaw = yaw
+    }
 }
 
 final class LoomPointerTransforms {
@@ -191,9 +200,11 @@ final class LoomPointerTransforms {
     private var observer: NSObjectProtocol?
     private var point: CGPoint?
     private var rolls: [String: Double] = [:]
+    private var frozen = false
 
     init(view: LoomView) {
         self.view = view
+        frozen = view.freezesPointerTransforms
         observer = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { self?.reset() }
         }
@@ -250,12 +261,23 @@ final class LoomPointerTransforms {
     func move(to point: CGPoint?) {
         guard let view else { return }
         self.point = point
+        guard !frozen else { return }
         for binding in bindings.values { binding.aim(point, in: view) }
         startIfNeeded()
     }
 
+    func setFrozen(_ value: Bool) {
+        guard frozen != value else { return }
+        frozen = value
+        if value {
+            stop()
+        } else {
+            move(to: point)
+        }
+    }
+
     private func startIfNeeded() {
-        guard cancel == nil, let view, bindings.values.contains(where: { $0.moving }),
+        guard !frozen, cancel == nil, let view, bindings.values.contains(where: { $0.moving }),
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         let tick: (Double) -> Void = { [weak self] dt in self?.step(dt) }
         cancel = view.trust == .untrusted ? view.loomFrames(maxFps: 30, tick) : view.loomScrollFrames(tick)

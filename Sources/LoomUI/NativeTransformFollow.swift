@@ -60,6 +60,10 @@ extension LoomView {
                 let flip = CATransform3DMakeScale(1, -1, 1)
                 transform = CATransform3DConcat(CATransform3DConcat(flip, transform), flip)
             }
+            transform.m13 = 0
+            transform.m23 = 0
+            transform.m33 = 1
+            transform.m43 = 0
         }
         guard !CATransform3DEqualToTransform(layer.transform, transform) else { return }
         CATransaction.begin()

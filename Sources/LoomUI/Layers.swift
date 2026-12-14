@@ -1899,9 +1899,17 @@ final class ImageLayer: LoomLayer {
         k.imageScale = theme.resolvedImageScale(fallback: scale)
         k.symbolsOnly = theme.symbolsOnly
         if let c = cache.get(k) { return c }
-        let img = theme.images?(e.style.image) ?? (!theme.symbolsOnly && LoomImageNames.isWatched(e.style.image) ? nil : render(e.style.image, size: size, color: color, scale: scale, weight: k.weight, symbolsOnly: theme.symbolsOnly))
-        cache.set(k, img)
-        return img
+        if let themed = theme.images?(e.style.image) {
+            cache.set(k, themed)
+            return themed
+        }
+        if !theme.symbolsOnly && LoomImageNames.isWatched(e.style.image) {
+            cache.set(k, nil)
+            return nil
+        }
+        let resolved = resolve(e.style.image, size: size, color: color, scale: scale, weight: k.weight, symbolsOnly: theme.symbolsOnly)
+        if resolved.found { cache.set(k, resolved.image) }
+        return resolved.image
     }
 
     override func configure(_ e: Element, theme: LoomTheme) {
@@ -1953,16 +1961,19 @@ final class ImageLayer: LoomLayer {
             image = cached
         } else {
             let plain: CGImage?
+            var found = true
             if tintKey != nil, let c = ImageLayer.cache.get(base) {
                 plain = c
             } else {
                 let themed = theme.images?(name)
                 ImageLayer.noteThemed(name, themed != nil)
-                plain = (themed ?? (!theme.symbolsOnly && LoomImageNames.isWatched(name) ? nil : ImageLayer.render(name, size: size, color: color, scale: scale, weight: k.weight, symbolsOnly: theme.symbolsOnly))).map { image in space.map { LoomRasterSpace.drawn(image, space: $0) } ?? image }.map { image in LoomImageTransform.nine(mode).flatMap { ImageLayer.nine(image, insets: $0, size: size, scale: scale) } ?? image }
-                ImageLayer.cache.set(base, plain)
+                let resolved: (image: CGImage?, found: Bool) = themed.map { ($0, true) } ?? (!theme.symbolsOnly && LoomImageNames.isWatched(name) ? (nil, true) : ImageLayer.resolve(name, size: size, color: color, scale: scale, weight: k.weight, symbolsOnly: theme.symbolsOnly))
+                plain = resolved.image.map { image in space.map { LoomRasterSpace.drawn(image, space: $0) } ?? image }.map { image in LoomImageTransform.nine(mode).flatMap { ImageLayer.nine(image, insets: $0, size: size, scale: scale) } ?? image }
+                found = resolved.found
+                if found { ImageLayer.cache.set(base, plain) }
             }
             image = stateTint.flatMap { tint in plain.flatMap { ImageLayer.tinted($0, tint) } } ?? plain
-            if stateTint != nil { ImageLayer.cache.set(k, image) }
+            if stateTint != nil, found { ImageLayer.cache.set(k, image) }
         }
         if changed, e.style.crossfade > 0, image != nil {
             if hadImage { crossfade(e.style.crossfade) } else { fadeIn(e.style.crossfade) }
@@ -2014,17 +2025,21 @@ final class ImageLayer: LoomLayer {
     }
 
     static func render(_ name: String, size: CGSize, color: CGColor, scale: CGFloat, weight: String?, symbolsOnly: Bool = false) -> CGImage? {
+        resolve(name, size: size, color: color, scale: scale, weight: weight, symbolsOnly: symbolsOnly).image
+    }
+
+    static func resolve(_ name: String, size: CGSize, color: CGColor, scale: CGFloat, weight: String?, symbolsOnly: Bool = false) -> (image: CGImage?, found: Bool) {
         guard let (pw, ph) = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale, rounding: .towardZero),
-              !symbolsOnly || pw * ph <= 512 * 512 else { return nil }
+              !symbolsOnly || pw * ph <= 512 * 512 else { return (nil, true) }
         var image: NSImage? = nil
         let scheme = name.utf8.contains(58)
         if #available(macOS 11.0, *), !scheme, isSymbolName(name) {
             let config = NSImage.SymbolConfiguration(pointSize: min(size.width, size.height) * 0.8, weight: LoomTheme.weight(weight ?? "regular"))
             image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
         }
-        if symbolsOnly && image == nil { return nil }
+        if symbolsOnly && image == nil { return (nil, true) }
         if image == nil, !scheme, LoomRuntimeLimits.isPlainImageName(name) { image = NSImage(named: name) }
-        guard let bitmap = LoomBitmap(width: pw, height: ph, space: LoomRasterSpace.sRGB) else { return nil }
+        guard let bitmap = LoomBitmap(width: pw, height: ph, space: LoomRasterSpace.sRGB) else { return (nil, true) }
         let ctx = bitmap.context
         ctx.scaleBy(x: scale, y: scale)
         if let img = image {
@@ -2042,7 +2057,7 @@ final class ImageLayer: LoomLayer {
             ctx.setFillColor(color)
             ctx.fillEllipse(in: CGRect(origin: .zero, size: size).insetBy(dx: size.width * 0.2, dy: size.height * 0.2))
         }
-        return bitmap.makeImage()
+        return (bitmap.makeImage(), image != nil)
     }
 }
 

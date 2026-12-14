@@ -1,4 +1,6 @@
 import AppKit
+@testable import LoomCompiler
+import LoomCore
 import XCTest
 @testable import LoomUI
 
@@ -6,6 +8,29 @@ final class CacheTests: XCTestCase {
     func image(_ w: Int, _ h: Int) -> CGImage {
         let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue)!
         return ctx.makeImage()!
+    }
+
+    @MainActor func testAMissingImageIsNotCachedOverAThemeThatSuppliesIt() throws {
+        let name = "CacheTestsMissingImage\(UInt32.random(in: 0...UInt32.max))"
+        let document = try Document(data: LoomCompiler.compile("Image(\"\(name)\").frame(width: 24, height: 24)").encoded())
+        let supplied = image(48, 48)
+        func contents(_ images: ((String) -> CGImage?)?) throws -> CGImage? {
+            var theme = LoomTheme.light
+            theme.images = images
+            let view = LoomView(document: document, theme: theme, frame: CGRect(x: 0, y: 0, width: 24, height: 24), trust: .app, rendersInitially: false)
+            view.updateNow()
+            let layer = try XCTUnwrap(view.layer)
+            var images: [CGImage] = []
+            var stack = [layer]
+            while let next = stack.popLast() {
+                if let image = next.contents, CFGetTypeID(image as CFTypeRef) == CGImage.typeID { images.append(image as! CGImage) }
+                stack.append(contentsOf: next.sublayers ?? [])
+            }
+            return images.first
+        }
+        let missing = try contents(nil)
+        XCTAssertNotNil(missing)
+        XCTAssertTrue(try contents({ $0 == name ? supplied : nil }) === supplied)
     }
 
     func testBoundedByBytesOldestFirst() {

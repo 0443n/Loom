@@ -66,6 +66,18 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     var hitTransforms = false
     weak var hoveredChart: Element?
     public var onEmit: ((String, [Value]) -> Void)?
+    public var suspendsPointerTransforms = false {
+        didSet {
+            guard suspendsPointerTransforms != oldValue, suspendsPointerTransforms else { return }
+            renderer.pointerTransforms?.move(to: nil)
+        }
+    }
+    public var freezesPointerTransforms = false {
+        didSet {
+            guard freezesPointerTransforms != oldValue else { return }
+            renderer.pointerTransforms?.setFrozen(freezesPointerTransforms)
+        }
+    }
     var storedMetrics = LoomMetrics()
     public private(set) var metrics: LoomMetrics {
         get { storedMetrics }
@@ -2018,7 +2030,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
                 pressedBy.views.add(control.view)
                 followPress(control.view, pressedBy, spring: nil)
             }
-            if e.kind == .media || e.kind == .colorPicker, container == nil || !mediaFollowsScroll { clipToRoundedAncestor(control.view, e, frame, in: presentationHost?.layer ?? container?.content, followsScroll: container != nil) }
+            if e.kind == .media || e.kind == .colorPicker, container == nil || !mediaFollowsScroll { clipToRoundedAncestor(control.view, e, frame, in: presentationHost?.layer ?? container?.content, followsScroll: container != nil, unposed: followsTransforms) }
             if e.kind == .media, mediaFollowsScroll, raisedView == nil, scrollRaisedViews.isEmpty, let container,
                control.view.superview === container.view.document, hasStableFollowedMediaGeometry(e, id: id) {
                 var ancestor = e.parent
@@ -2148,7 +2160,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
 
     func textField(for e: Element) -> NSTextField? { fields[ObjectIdentifier(e)] }
 
-    private func clipToRoundedAncestor(_ view: NSView, _ e: Element, _ frame: CGRect, in content: CALayer? = nil, followsScroll: Bool = false) {
+    private func clipToRoundedAncestor(_ view: NSView, _ e: Element, _ frame: CGRect, in content: CALayer? = nil, followsScroll: Bool = false, unposed: Bool = false) {
         var paths: [CGPath] = []
         var owners: [ObjectIdentifier] = []
         var ancestor = e.parent
@@ -2160,7 +2172,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             var corners = LoomCornerRadii(candidate.style.corners, fallback: candidate.style.cornerRadius)
             let maximum = corners.map { max($0.topLeading, $0.topTrailing, $0.bottomLeading, $0.bottomTrailing) } ?? candidate.style.cornerRadius
             guard maximum > 0,
-                  let rect = content.flatMap({ renderer.layerFrame(candidate, in: $0) }) ?? renderer.layerFrameInRoot(candidate) else { continue }
+                  let rect = unposed ? unposedFrameInRoot(candidate) : content.flatMap({ renderer.layerFrame(candidate, in: $0) }) ?? renderer.layerFrameInRoot(candidate) else { continue }
             let radius = corners?.masked == true ? maximum : min(maximum, min(rect.width, rect.height) / 2)
             guard !rect.insetBy(dx: radius, dy: 0).contains(frame), !rect.insetBy(dx: 0, dy: radius).contains(frame) else { continue }
 
@@ -2946,7 +2958,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     }
 
     private func updateHover(_ p: CGPoint?) {
-        renderer.pointerTransforms?.move(to: p)
+        renderer.pointerTransforms?.move(to: suspendsPointerTransforms ? nil : p)
         if runtime.hoverHandlers { updateHoverHandler(p) }
         if runtime.scrubHandlers { updateScrubHover(p) }
         updateStateHover(p)

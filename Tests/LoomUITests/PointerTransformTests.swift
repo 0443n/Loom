@@ -247,6 +247,11 @@ final class PointerTransformTests: XCTestCase {
         let probeLayer = try XCTUnwrap(probe.view.layer)
         let viewLayer = try XCTUnwrap(view.layer)
         XCTAssertFalse(CATransform3DIsIdentity(probeLayer.transform))
+        XCTAssertNotEqual(view.ancestorTransform(of: try XCTUnwrap(view.element(id: "face"))).m43, 0)
+        XCTAssertEqual(probeLayer.transform.m13, 0)
+        XCTAssertEqual(probeLayer.transform.m23, 0)
+        XCTAssertEqual(probeLayer.transform.m33, 1)
+        XCTAssertEqual(probeLayer.transform.m43, 0)
         let face = try XCTUnwrap(view.element(id: "face"))
         let total = view.ancestorTransform(of: try XCTUnwrap(view.element(id: "twin")))
         XCTAssertFalse(CATransform3DEqualToTransform(total, view.ancestorTransform(of: face)))
@@ -257,6 +262,74 @@ final class PointerTransformTests: XCTestCase {
             XCTAssertEqual(native.x, expected.x, accuracy: 1e-6)
             XCTAssertEqual(native.y, expected.y, accuracy: 1e-6)
         }
+    }
+
+    @MainActor func testRoundedClipOfATransformFollowingNativeUsesTheUnposedAncestor() throws {
+        final class Probe: LoomNativeControl {
+            let view = NSView()
+            var followsAncestorTransforms: Bool { true }
+            func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+        }
+        let probe = Probe()
+        let source = """
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                Media("probe").frame(width: 200, height: 120)
+            }.frame(width: 200, height: 120).cornerRadius(20).clip()
+                .transform(matrix: [0.75, 0, 0, 0, 0, 0.75, 0, 0, 0, 0, 1, -0.0005, 25, 15, 0, 1]).id("face")
+        }.frame(width: 200, height: 120).id("card")
+        """
+        let document = try Document(data: LoomCompiler.compile(source).encoded())
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 120), trust: .app, rendersInitially: false)
+        view.media = { element, _ in element.style.image == "probe" ? probe : nil }
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.close() }
+        view.updateNow()
+        let probeLayer = try XCTUnwrap(probe.view.layer)
+        XCTAssertFalse(CATransform3DIsIdentity(probeLayer.transform))
+        let mask = try XCTUnwrap(probeLayer.mask as? CAShapeLayer)
+        let path = try XCTUnwrap(mask.path)
+        XCTAssertEqual(path.boundingBoxOfPath.origin.x, 0, accuracy: 1e-6)
+        XCTAssertEqual(path.boundingBoxOfPath.origin.y, 0, accuracy: 1e-6)
+        XCTAssertEqual(path.boundingBoxOfPath.width, 200, accuracy: 1e-6)
+        XCTAssertEqual(path.boundingBoxOfPath.height, 120, accuracy: 1e-6)
+    }
+
+    @MainActor func testFreezeHoldsThePoseAndResumesTowardTheLatestPointer() throws {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
+        let source = """
+        ZStack {
+            Rect().fill("blue").frame(width: 200, height: 120)
+                .pointerTransform(reference: "card", pitch: 6.5, yaw: 6.5, perspective: 800, returnSpring: 0).id("face")
+        }.frame(width: 200, height: 120).id("card")
+        """
+        let document = try Document(data: LoomCompiler.compile(source).encoded())
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 120), trust: .app, rendersInitially: false)
+        let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 120))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.close() }
+        let driver = try XCTUnwrap(view.renderer.pointerTransforms)
+        driver.move(to: CGPoint(x: 190, y: 10))
+        for _ in 0..<12 { clock.advance() }
+        let held = try XCTUnwrap(view.pointerState(of: "face"))
+        XCTAssertGreaterThan(held.hover, 0)
+        view.freezesPointerTransforms = true
+        driver.move(to: CGPoint(x: 10, y: 110))
+        for _ in 0..<60 { clock.advance() }
+        let frozen = try XCTUnwrap(view.pointerState(of: "face"))
+        XCTAssertEqual(frozen.x, held.x)
+        XCTAssertEqual(frozen.y, held.y)
+        XCTAssertEqual(frozen.hover, held.hover)
+        view.freezesPointerTransforms = false
+        for _ in 0..<240 { clock.advance() }
+        let resumed = try XCTUnwrap(view.pointerState(of: "face"))
+        XCTAssertEqual(resumed.x < 0, held.x > 0)
+        XCTAssertEqual(resumed.y < 0, held.y > 0)
+        XCTAssertEqual(resumed.hover, 1, accuracy: 0.01)
     }
 
     @MainActor func testPointerFramesReplayBitForBit() throws {
