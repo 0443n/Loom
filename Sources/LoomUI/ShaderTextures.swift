@@ -144,6 +144,12 @@ final class LoomShaderTextures {
     weak var state: LoomShaderTextureConsumer?
     private static let worker = DispatchQueue(label: "loom.shader.textures", qos: .userInitiated)
     private(set) static var atlasResolutions = 0
+    private final class SharedTexture {
+        weak var texture: LoomShaderTexture?
+        init(_ texture: LoomShaderTexture) { self.texture = texture }
+    }
+    private static var sharedTextures: [Int: SharedTexture] = [:]
+    private static var sharedLayouts: [Int: LoomGlyphAtlasLayout] = [:]
     private var scheduled = false
     private var cancelFrames: (() -> Void)?
 
@@ -199,8 +205,14 @@ final class LoomShaderTextures {
                     key.combine(renderer.scale)
                     let atlasKey = key.finalize()
                     if slot.atlas?.key != atlasKey {
-                        guard let made = spec.outline ? LoomGlyphAtlasLayout(outlines: spec.glyphs, font: font, scale: renderer.scale) : LoomGlyphAtlasLayout(glyphs: spec.glyphs, font: font, scale: renderer.scale) else { clear(slot); continue }
-                        slot.atlas = (atlasKey, made)
+                        if let shared = Self.sharedLayouts[atlasKey] {
+                            slot.atlas = (atlasKey, shared)
+                        } else {
+                            guard let made = spec.outline ? LoomGlyphAtlasLayout(outlines: spec.glyphs, font: font, scale: renderer.scale) : LoomGlyphAtlasLayout(glyphs: spec.glyphs, font: font, scale: renderer.scale) else { clear(slot); continue }
+                            if Self.sharedLayouts.count >= 32 { Self.sharedLayouts.removeAll() }
+                            Self.sharedLayouts[atlasKey] = made
+                            slot.atlas = (atlasKey, made)
+                        }
                     }
                     slot.atlasFor = (renderer.themeGeneration, renderer.scale)
                     LoomShaderTextures.atlasResolutions += 1
@@ -246,6 +258,14 @@ final class LoomShaderTextures {
             guard LoomShaderTextureSpec.valid(width, height) else { clear(slot); continue }
             slot.requested = key
             guard !slot.preparing, slot.signature != key else { continue }
+            let sharing = layout.map { _ in Self.sharedKey(key, slot.spec) }
+            if let sharing, let shared = Self.sharedTextures[sharing]?.texture {
+                slot.revision += 1
+                slot.signature = key
+                slot.texture = shared
+                state.inputsChanged()
+                continue
+            }
             guard let reservation = LoomTextureReservation(width: width, height: height) else { clear(slot); continue }
             if let source {
                 guard let ctx = LoomShaderState.context(width, height) else { clear(slot); continue }
@@ -269,6 +289,7 @@ final class LoomShaderTextures {
                 guard slot.revision == revision else { self.refresh(); return }
                 slot.signature = key
                 slot.texture = result
+                if let sharing, let result { Self.share(result, key: sharing) }
                 self.state?.inputsChanged()
                 if slot.requested != key { self.refresh() }
             }
@@ -286,6 +307,21 @@ final class LoomShaderTextures {
             self.cancelFrames = nil
             cancelFrames()
         }
+    }
+
+    private static func sharedKey(_ signature: Int, _ spec: LoomShaderTextureSpec) -> Int {
+        var h = Hasher()
+        h.combine(signature)
+        h.combine(spec.wrap.rawValue)
+        h.combine(spec.filter.rawValue)
+        h.combine(spec.columns)
+        h.combine(spec.rows)
+        return h.finalize()
+    }
+
+    private static func share(_ texture: LoomShaderTexture, key: Int) {
+        if sharedTextures.count >= 32 { sharedTextures = sharedTextures.filter { $0.value.texture != nil } }
+        sharedTextures[key] = SharedTexture(texture)
     }
 
     private func clear(_ slot: Slot) {

@@ -65,6 +65,8 @@ final class ShaderFastPathTests: XCTestCase {
         XCTAssertEqual(source.reuses, 3)
         view.runtime.set("top", .string("#00FF00"))
         view.updateNow()
+        let deadline = Date().addingTimeInterval(1)
+        while source.draws < 2, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         XCTAssertEqual(source.draws, 2, "a changed argument draws the source again")
     }
 
@@ -149,6 +151,30 @@ final class ShaderFastPathTests: XCTestCase {
         a.updateNow()
         XCTAssertEqual(own.draws, draws + 1)
         XCTAssertEqual(other.refreshes, refreshes)
+    }
+
+    @MainActor func testMetalViewsWithTheSameGlyphAtlasShareOneTexture() throws {
+        guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("atlas") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let (view, window) = try host(#"""
+        state extra = false
+        VStack {
+            MetalView("atlas", instances: [["glyph": "7", "x": 10, "y": 20]], textures: [["glyphs": "0123456789", "size": 26, "weight": "bold", "outline": true]]).frame(width: 40, height: 40).id("first")
+            if extra {
+                MetalView("atlas", instances: [["glyph": "3", "x": 10, "y": 20]], textures: [["glyphs": "0123456789", "size": 26, "weight": "bold", "outline": true]]).frame(width: 40, height: 40).id("second")
+                MetalView("atlas", instances: [["glyph": "3", "x": 10, "y": 20]], textures: [["glyphs": "0123456789", "size": 20, "weight": "bold", "outline": true]]).frame(width: 40, height: 40).id("smaller")
+            }
+        }
+        """#, trust: .app, width: 80, height: 160)
+        defer { window.close() }
+        for _ in 0..<3 { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        let first = try XCTUnwrap(try shader(view, "first").inputs?.bindings.first ?? nil)
+        view.runtime.set("extra", .bool(true))
+        view.updateNow()
+        for _ in 0..<3 { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        let second = try XCTUnwrap(try shader(view, "second").inputs?.bindings.first ?? nil)
+        let smaller = try XCTUnwrap(try shader(view, "smaller").inputs?.bindings.first ?? nil)
+        XCTAssertTrue(first === second, "a MetalView created later with the same atlas reuses the built texture")
+        XCTAssertFalse(first === smaller, "a different atlas gets its own texture")
     }
 
     @MainActor func testAGlyphAtlasResolvesItsFontOncePerThemeAndScale() throws {
