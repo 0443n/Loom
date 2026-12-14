@@ -189,6 +189,42 @@ final class LoomPassTexturePool {
     }
 }
 
+final class LoomPassSource {
+    private let pool: LoomPassTexturePool
+    private var key: Int?
+    private(set) var texture: MTLTexture?
+    private(set) var draws = 0
+    private(set) var reuses = 0
+
+    init(pool: LoomPassTexturePool = .shared) {
+        self.pool = pool
+    }
+
+    deinit {
+        if let texture { pool.release([texture]) }
+    }
+
+    func target(width: Int, height: Int, key: Int, device: MTLDevice) -> (texture: MTLTexture, fresh: Bool)? {
+        if self.key == key, let texture, texture.width == width, texture.height == height {
+            reuses += 1
+            return (texture, false)
+        }
+        if let texture, texture.width != width || texture.height != height {
+            pool.release([texture])
+            self.texture = nil
+        }
+        guard let made = texture ?? pool.acquire(width: width, height: height, device: device) else { return nil }
+        texture = made
+        self.key = nil
+        return (made, true)
+    }
+
+    func drawn(_ key: Int) {
+        self.key = key
+        draws += 1
+    }
+}
+
 enum LoomShaderChain {
     struct Step {
         let pipeline: MTLRenderPipelineState?
@@ -287,7 +323,7 @@ enum LoomShaderChain {
         }
     }
 
-    static func encode(queue: MTLCommandQueue, builtins: Builtins?, target: MTLTexture, size: CGSize = .zero, scale: CGFloat = 1, time: Float = 0, source: MTLTexture? = nil, inputs: [LoomShaderTexture?], steps: [Step], pool: LoomPassTexturePool = .shared, first: (MTLCommandBuffer, MTLTexture) -> Bool) -> MTLCommandBuffer? {
+    static func encode(queue: MTLCommandQueue, builtins: Builtins?, target: MTLTexture, size: CGSize = .zero, scale: CGFloat = 1, time: Float = 0, source: MTLTexture? = nil, inputs: [LoomShaderTexture?], steps: [Step], pool: LoomPassTexturePool = .shared, cachedSource: (cache: LoomPassSource, key: Int)? = nil, first: (MTLCommandBuffer, MTLTexture) -> Bool) -> MTLCommandBuffer? {
         guard let device = LoomShaders.shared.device, let buffer = queue.makeCommandBuffer() else { return nil }
         let frame = Frame(device: device, pool: pool)
         let pw = target.width, ph = target.height
@@ -298,9 +334,21 @@ enum LoomShaderChain {
             return nil
         }
         let directToTarget = steps.isEmpty
-        guard directToTarget || builtins != nil, var current = directToTarget ? target : frame.take(pw, ph) else { return fail() }
-        ok = first(buffer, current)
-        guard ok else { return fail() }
+        var current: MTLTexture
+        if !directToTarget, builtins != nil, let cachedSource {
+            guard let held = cachedSource.cache.target(width: pw, height: ph, key: cachedSource.key, device: device) else { return fail() }
+            current = held.texture
+            if held.fresh {
+                ok = first(buffer, current)
+                guard ok else { return fail() }
+                cachedSource.cache.drawn(cachedSource.key)
+            }
+        } else {
+            guard directToTarget || builtins != nil, let made = directToTarget ? target : frame.take(pw, ph) else { return fail() }
+            current = made
+            ok = first(buffer, current)
+            guard ok else { return fail() }
+        }
         guard let builtins else {
             if inputs.contains(where: { $0 != nil }) { buffer.addCompletedHandler { _ in withExtendedLifetime(inputs) {} } }
             return buffer

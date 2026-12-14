@@ -44,6 +44,30 @@ final class ShaderFastPathTests: XCTestCase {
         XCTAssertEqual(state.draws, draws, "an unrelated change doesn't redraw the MetalView")
     }
 
+    @MainActor func testAnUnchangedSourceIsDrawnOnceWhileItsPassesChange() throws {
+        guard LoomShaders.isAvailable, LoomShaders.shared.pipeline("gradient") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let (view, window) = try host(##"""
+        state radius = 1
+        state top = "#FF0000"
+        MetalView("gradient", top, "#0000FF", passes: [["blur": radius]]).frame(width: 32, height: 32).id("metal")
+        """##, trust: .app)
+        defer { window.close() }
+        let state = try shader(view, "metal")
+        let source = try XCTUnwrap(state.passSource)
+        XCTAssertEqual(source.draws, 1)
+        let draws = state.draws
+        for radius in [2.0, 3.0, 4.0] {
+            view.runtime.set("radius", .double(radius))
+            view.updateNow()
+        }
+        XCTAssertEqual(state.draws, draws + 3, "every pass change redraws the view")
+        XCTAssertEqual(source.draws, 1, "the source shader's inputs didn't change, so its image is reused")
+        XCTAssertEqual(source.reuses, 3)
+        view.runtime.set("top", .string("#00FF00"))
+        view.updateNow()
+        XCTAssertEqual(source.draws, 2, "a changed argument draws the source again")
+    }
+
     @MainActor func testMotionBesideAMetalViewTakesTheMotionPath() throws {
         guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
         let (view, window) = try host(##"""

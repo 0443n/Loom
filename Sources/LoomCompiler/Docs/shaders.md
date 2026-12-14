@@ -135,6 +135,7 @@ Image("qr").padding(12).frame(width: 64, height: 64)
 - A blur reads transparent black past the view's edges; `"edge": "extend"` repeats the edge pixels instead, so a full-bleed image keeps its edges.
 - In a custom pass, `color` and `layer.sample(p)` read the previous output and `inputs.source(p)` reads the element's own content before any shader ran. `position` and `u.size` are in points at every resolution.
 - Under `.animation`, numeric pass values (blur radius, pass arguments) animate along the curve. Changing the number of passes, a shader name or a scale jumps.
+- A `MetalView` that isn't `animated` and has no instances or `textures:` draws its own shader once and reruns only the passes while its arguments and size stay the same, so passes that follow a value (a tilt, a slider) don't pay for an unchanged source.
 - Blur reaches transparent black at the element's edges: give the content padding when the blur must spread.
 - The whole chain counts towards the shader's GPU budget.
 

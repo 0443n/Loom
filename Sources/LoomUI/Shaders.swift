@@ -563,6 +563,7 @@ final class LoomShaderState {
     private var stopMotionFrames: (() -> Void)?
     private(set) var instances: [LoomShaderInstance]?
     private var instanceMotion: LoomInstanceMotion?
+    private(set) var passSource: LoomPassSource?
     weak var host: LoomView?
     private static var passUsers = 0
 
@@ -1045,9 +1046,26 @@ final class LoomShaderState {
             }
         }
         let plain = builtins == nil && instances == nil
+        var cachedSource: (cache: LoomPassSource, key: Int)?
+        if builtins != nil, instances == nil, fill, !animated, !still, bindings.allSatisfy({ $0 == nil }) {
+            var key = Hasher()
+            key.combine(name)
+            key.combine(library)
+            key.combine(shaderArgs)
+            key.combine(pw)
+            key.combine(ph)
+            key.combine(Double(size.width))
+            key.combine(Double(size.height))
+            key.combine(Double(scale))
+            let cache = passSource ?? LoomPassSource()
+            passSource = cache
+            cachedSource = (cache, key.finalize())
+        } else if passSource != nil {
+            passSource = nil
+        }
         let encode: (MTLTexture) -> MTLCommandBuffer? = { target in
             if plain { return LoomShaderState.encode(queue: queue, pipeline: pipeline, target: target, uniforms: uniforms, texture: fragmentTexture, inputs: bindings) }
-            return LoomShaderChain.encode(queue: queue, builtins: builtins, target: target, size: size, scale: scale, time: time, source: ownContent, inputs: bindings, steps: steps, first: first)
+            return LoomShaderChain.encode(queue: queue, builtins: builtins, target: target, size: size, scale: scale, time: time, source: ownContent, inputs: bindings, steps: steps, cachedSource: cachedSource, first: first)
         }
         if still && !continuous {
             guard drawStill(width: pw, height: ph, scale: scale, encode: encode) else { return }
