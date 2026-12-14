@@ -152,7 +152,9 @@ Text("Gram").font(size: 28, weight: "bold").padding(16)
 
 ## Still MetalViews
 
-`MetalView(name, ..., still: true)` renders the shader once into an image and shows it as plain layer contents instead of keeping a Metal drawable. Views with the same shader, arguments, passes, instances and pixel size share one image, so a mask or texture repeated on every card of a list costs its pixels once. Use it for output that changes rarely: an argument change renders a new image and waits for the GPU on the main thread (about 0.6 ms of CPU and 1.3 ms in all for a 340 × 214 point view at 2x), so keep per-frame arguments on a normal `MetalView`.
+`MetalView(name, ..., still: true)` renders the shader once into an image and shows it as plain layer contents instead of keeping a Metal drawable. Views with the same shader, arguments, passes, instances and pixel size share one image, so a mask or texture repeated on every card of a list costs its pixels once.
+
+Use it for output that changes rarely: an argument change renders a new image and waits for the GPU on the main thread (about 0.6 ms of CPU and 1.3 ms in all for a 340 × 214 point view at 2x), so keep per-frame arguments on a normal `MetalView`.
 
 ```loom
 MetalView("gradient", "#5E5CE6", "#BF5AF2", 45, still: true, passes: [["blur": 4]]).frame(width: 120, height: 80)
