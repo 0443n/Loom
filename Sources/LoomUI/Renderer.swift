@@ -859,10 +859,10 @@ final class Renderer {
         switch transition {
         case "pushFromLeft":
             t.type = .push
-            t.subtype = .fromLeft
+            t.subtype = e.rightToLeft ? .fromRight : .fromLeft
         case "pushFromRight":
             t.type = .push
-            t.subtype = .fromRight
+            t.subtype = e.rightToLeft ? .fromLeft : .fromRight
         case "moveInFromTop":
             t.type = .moveIn
             t.subtype = .fromTop
@@ -3051,7 +3051,7 @@ final class Renderer {
             l.add(o, forKey: "appearOpacity")
         case "slideLeading":
             let a = CABasicAnimation(keyPath: "transform.translation.x")
-            a.fromValue = -l.frame.maxX
+            a.fromValue = e.mirroredInParent ? (l.superlayer?.bounds.width ?? l.frame.maxX) - l.frame.minX : -l.frame.maxX
             a.duration = 0.2
             a.timingFunction = CAMediaTimingFunction(name: .easeOut)
             l.add(a, forKey: "appear")
@@ -3329,7 +3329,7 @@ final class Renderer {
         var matrix: CATransform3D?
         if case .null = tm {} else if e.kind != .scene3D { matrix = LoomSurfaceValues.matrix(tm) }
         let offsetX = pose ? s.offsetX : 0, offsetY = pose ? s.offsetY : 0, rotation = pose ? s.rotation : 0
-        let sx = s.scale * s.scaleX, sy = s.scale * s.scaleY
+        let sx = s.flipsForRightToLeft ? -(s.scale * s.scaleX) : s.scale * s.scaleX, sy = s.scale * s.scaleY
         let pointer = s.pointerTransform == .null ? nil : (e.renderObject as? LoomLayer)?.surface?.pointer?.transform
         guard pointer != nil || offsetX != 0 || offsetY != 0 || sx != 1 || sy != 1 || rotation != 0 || rotation3D != nil || matrix != nil else { return nil }
         var t = CATransform3DIdentity

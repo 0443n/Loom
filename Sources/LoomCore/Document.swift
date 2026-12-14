@@ -190,6 +190,8 @@ public enum PropKey: UInt16, CaseIterable {
 
     case fontFeatures
 
+    case layoutDirection, flipsForRightToLeft
+
     static let byName: [String: PropKey] = {
         var r: [String: PropKey] = [:]
         for k in PropKey.allCases where !k.isSlotTarget && k != .menuPoint && k != .tapPoint { r[String(describing: k)] = k }
@@ -206,6 +208,7 @@ public enum PropKey: UInt16, CaseIterable {
         r["size"] = .fontSize
         r["design"] = .fontDesign
         r["features"] = .fontFeatures
+        r["direction"] = .layoutDirection
         r["label"] = .accessibilityLabel
         r["matched"] = .matchedGeometry
         r["min"] = .minValue
@@ -233,7 +236,7 @@ public enum PropKey: UInt16, CaseIterable {
 
     public var affectsLayout: Bool {
         switch self {
-        case .sampling, .alphaMorphology, .elastic, .hitThrough, .stripWheel, .secretField, .blocksPaging, .swallowsScroll, .controlled, .scrollBinding, .geometryBinding, .menuPoint, .tapPoint, .accessibilityUnclippedFrame, .accessibilitySelected, .reveal, .onReveal, .sticky, .contentMode, .crossfade, .step, .accessibilityAction, .onAccessibilityAction, .corners, .borderSides, .particles, .replicate, .transform, .anchor, .blend, .backdrop, .stroke, .dash, .lineCap, .lineJoin, .fillRule, .speed, .timeOffset, .beginTime, .scrub, .shader, .disabled, .gradient, .shadowStyle, .blur, .rotation3D, .mask, .pathData, .rasterize, .pressColor, .pressScale, .hoverColor, .pressOpacity, .onLongPress, .onMenu, .tapOnPress, .onLink, .limit, .hold, .background, .foreground, .borderColor, .borderWidth, .opacity, .shadow, .cornerRadius, .onTap, .onChange, .binding, .clip, .animation, .offsetX, .offsetY, .scale, .rotation, .id, .accessibilityLabel, .accessibilityRole, .accessibilityValue, .accessibilityHelp, .keyframes, .matchedGeometry, .onDrag, .onMove, .tint, .transition, .strikethrough, .underline, .selectable, .value, .minValue, .maxValue, .scaleX, .scaleY, .colorAnimation, .contentTransition, .physics, .body, .onSwipe, .blobs, .joint, .onHover, .allow, .scene3d, .node3d, .preventsCapture, .panel3d, .onRemove, .linear, .playback, .onScrub, .roll, .zIndex, .moveDisabled, .hoverImage, .pressImage, .hoverTint, .pressTint, .cursor, .backface, .cube, .onDrop, .onDropHover, .dropKinds, .tooltip, .peaks, .bars, .position, .onPage, .section, .glassGroup, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .scrollIndicators, .belowNatives, .yieldsToControls, .takesFocus, .dragThreshold, .focusable, .onAccessibilityAdjust, .aboveNatives, .knob, .origin, .onFocus, .loading, .chartType, .axisX, .chartRange, .chartVisible, .onZoom, .onZoomOut, .loadMore, .game, .sound, .audio:
+        case .sampling, .alphaMorphology, .elastic, .hitThrough, .stripWheel, .secretField, .blocksPaging, .swallowsScroll, .controlled, .scrollBinding, .geometryBinding, .menuPoint, .tapPoint, .accessibilityUnclippedFrame, .accessibilitySelected, .reveal, .onReveal, .sticky, .contentMode, .crossfade, .step, .accessibilityAction, .onAccessibilityAction, .corners, .borderSides, .particles, .replicate, .transform, .anchor, .blend, .backdrop, .stroke, .dash, .lineCap, .lineJoin, .fillRule, .speed, .timeOffset, .beginTime, .scrub, .shader, .disabled, .gradient, .shadowStyle, .blur, .rotation3D, .mask, .pathData, .rasterize, .pressColor, .pressScale, .hoverColor, .pressOpacity, .onLongPress, .onMenu, .tapOnPress, .onLink, .limit, .hold, .background, .foreground, .borderColor, .borderWidth, .opacity, .shadow, .cornerRadius, .onTap, .onChange, .binding, .clip, .animation, .offsetX, .offsetY, .scale, .rotation, .id, .accessibilityLabel, .accessibilityRole, .accessibilityValue, .accessibilityHelp, .keyframes, .matchedGeometry, .onDrag, .onMove, .tint, .transition, .strikethrough, .underline, .selectable, .value, .minValue, .maxValue, .scaleX, .scaleY, .colorAnimation, .contentTransition, .physics, .body, .onSwipe, .blobs, .joint, .onHover, .allow, .scene3d, .node3d, .preventsCapture, .panel3d, .onRemove, .linear, .playback, .onScrub, .roll, .zIndex, .moveDisabled, .hoverImage, .pressImage, .hoverTint, .pressTint, .cursor, .backface, .cube, .onDrop, .onDropHover, .dropKinds, .tooltip, .peaks, .bars, .position, .onPage, .section, .glassGroup, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .scrollIndicators, .belowNatives, .yieldsToControls, .takesFocus, .dragThreshold, .focusable, .onAccessibilityAdjust, .aboveNatives, .knob, .origin, .onFocus, .loading, .chartType, .axisX, .chartRange, .chartVisible, .onZoom, .onZoomOut, .loadMore, .game, .sound, .audio, .flipsForRightToLeft:
             return false
         default:
             return true

@@ -28,6 +28,7 @@ public final class LayoutEngine {
     public var fractionalFrames = false
     public var visibleResizeOnly = false
     public var resizeMargin: CGFloat = 250
+    public var rightToLeft = false
     private var activeScrollV: (scroll: Element, viewport: CGFloat)? = nil
     private var activeScrollH: (scroll: Element, viewport: CGFloat)? = nil
     private var deferredResize: [Element] = []
@@ -64,7 +65,8 @@ public final class LayoutEngine {
             if parent.kind == (horizontal ? .hscroll : .scroll) { return nil }
             node = parent
         }
-        let top = (horizontal ? scroll.scrollOffset.x : scroll.scrollOffset.y) - offset
+        var top = (horizontal ? scroll.scrollOffset.x : scroll.scrollOffset.y) - offset
+        if horizontal, list.storedDirection & Element.directionRTL != 0 { top = list.frame.width - 2 * list.storedStyle.padding.leading - top - viewport }
         let margin = max(resizeMargin, viewport * 0.35)
         return (top - margin, top + viewport + margin)
     }
@@ -91,7 +93,7 @@ public final class LayoutEngine {
             guard x.measuredFor == nil, x.parent != nil, !x.storedStyle.hidden else { continue }
             let old = x.measured
             if size(x, proposal) == old {
-                place(x, x.frame)
+                place(x, logicalFrame(x))
                 continue
             }
             var p = x.parent
@@ -107,7 +109,7 @@ public final class LayoutEngine {
                     h.measuredFor = nil
                     h.subtreeNeedsLayout = true
                     if size(h, hp) == hm {
-                        place(h, h.frame)
+                        place(h, logicalFrame(h))
                         continue
                     }
                     p = h.parent
@@ -123,6 +125,7 @@ public final class LayoutEngine {
     }
 
     public func size(_ e: Element, _ p: CGSize) -> CGSize {
+        if rightToLeft || e.storedDirection != 0 { resolveDirection(e) }
         if let m = e.measuredFor {
             if m == p { return e.measured }
             if LayoutEngine.sameAnswer(e, m, p) { return e.measured }
@@ -257,7 +260,8 @@ public final class LayoutEngine {
     }
 
     public func place(_ e: Element, _ frame: CGRect) {
-        let frame = e.storedStyle.margin.map { m in CGRect(x: frame.minX + m.leading, y: frame.minY + m.top, width: max(0, frame.width - m.horizontal), height: max(0, frame.height - m.vertical)) } ?? frame
+        var frame = e.storedStyle.margin.map { m in CGRect(x: frame.minX + m.leading, y: frame.minY + m.top, width: max(0, frame.width - m.horizontal), height: max(0, frame.height - m.vertical)) } ?? frame
+        if rightToLeft || e.storedDirection != 0 { frame = directed(e, frame) }
         if e.frame != frame {
             if e.frame != .zero, e.layoutParentKind == .list || e.layoutParentKind == .hlist { rowsResized = true }
             e.touched = true
@@ -282,6 +286,40 @@ public final class LayoutEngine {
         }
         e.needsLayout = false
         e.subtreeNeedsLayout = false
+    }
+
+    private func resolveDirection(_ e: Element) {
+        let parent = e.layoutParent
+        let inherited = parent.map { $0.storedDirection & Element.directionRTL != 0 } ?? rightToLeft
+        let own = e.storedStyle.layoutDirection
+        let rtl = rightToLeft && (own == Style.inheritedDirection ? inherited : own == Style.rightToLeftDirection)
+        let pages = parent.map { $0.kind == .hscroll && $0.storedStyle.pager } ?? false
+        let bits = (rtl ? Element.directionRTL : 0) | (parent != nil && inherited && !pages ? Element.directionMirrored : 0)
+        guard e.storedDirection != bits else { return }
+        let ownChanged = (e.storedDirection ^ bits) & Element.directionRTL != 0
+        e.storedDirection = bits
+        guard ownChanged else { return }
+        if e.kind == .hscroll, !e.storedStyle.pager {
+            e.contentSize = .zero
+            e.scrollOffset.x = 0
+        }
+        if !e.needsLayout { e.invalidateSubtreeLayout() }
+    }
+
+    private func directed(_ e: Element, _ frame: CGRect) -> CGRect {
+        resolveDirection(e)
+        guard e.storedDirection & Element.directionMirrored != 0, let p = e.layoutParent else { return frame }
+        return CGRect(x: LayoutEngine.mirrorWidth(p) - frame.maxX, y: frame.minY, width: frame.width, height: frame.height)
+    }
+
+    static func mirrorWidth(_ p: Element) -> CGFloat {
+        p.kind == .hscroll ? max(p.contentSize.width, p.frame.width) : p.frame.width
+    }
+
+    func logicalFrame(_ e: Element) -> CGRect {
+        guard e.storedDirection & Element.directionMirrored != 0, let p = e.layoutParent else { return e.frame }
+        let f = e.frame
+        return CGRect(x: LayoutEngine.mirrorWidth(p) - f.maxX, y: f.minY, width: f.width, height: f.height)
     }
 
     private func isFixedSpacer(_ c: Element, vertical: Bool) -> Bool {
@@ -465,6 +503,13 @@ public final class LayoutEngine {
             let p = CGSize(width: .infinity, height: inner.height)
             var x: CGFloat = 0
             var h: CGFloat = 0
+            let mirrored = place && e.storedDirection & Element.directionRTL != 0
+            let oldContentWidth = e.contentSize.width
+            if mirrored {
+                var total: CGFloat = 0
+                for c in children { total += self.size(c, p).width }
+                e.contentSize.width = total + e.storedStyle.padding.horizontal
+            }
             for c in children {
                 let cs = self.size(c, p)
                 let ch = c.storedStyle.maxHeight == .infinity && inner.height.isFinite ? inner.height : cs.height
@@ -475,6 +520,7 @@ public final class LayoutEngine {
             if place {
                 e.contentSize = CGSize(width: x + e.storedStyle.padding.horizontal, height: (inner.height.isFinite ? inner.height : h) + e.storedStyle.padding.vertical)
                 let maxX = max(0, e.contentSize.width - e.frame.width)
+                if mirrored { e.scrollOffset.x = oldContentWidth == 0 ? maxX : e.scrollOffset.x + e.contentSize.width - oldContentWidth }
                 reveal(e, maxX: maxX)
                 e.scrollOffset.x = min(max(0, e.scrollOffset.x), maxX)
                 e.scrollOffset.y = 0

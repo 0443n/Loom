@@ -69,7 +69,7 @@ extension LoomView {
             dragGesture = g
         }
         renderer.tracking = true
-        runtime.perform(action: action, on: e, arguments: [.double(Double(dx)), .double(Double(dy)), .bool(false), .double(Double(g.grab.x)), .double(Double(g.grab.y))])
+        runtime.perform(action: action, on: e, arguments: [.double(Double(e.rightToLeft ? -dx : dx)), .double(Double(dy)), .bool(false), .double(Double(logicalX(g.grab.x, in: e))), .double(Double(g.grab.y))])
         updateNow()
         renderer.tracking = false
         return true
@@ -85,7 +85,7 @@ extension LoomView {
         guard let g = dragGesture, let e = g.element, let action = e.style.onDrag else { return false }
         let dx = p.x - g.start.x, dy = p.y - g.start.y
         guard g.active || (dragThreshold(for: e) == 0 && (dx != 0 || dy != 0)) else { return false }
-        runtime.perform(action: action, on: e, arguments: [.double(Double(dx)), .double(Double(dy)), .bool(true), .double(Double(g.grab.x)), .double(Double(g.grab.y))])
+        runtime.perform(action: action, on: e, arguments: [.double(Double(e.rightToLeft ? -dx : dx)), .double(Double(dy)), .bool(true), .double(Double(logicalX(g.grab.x, in: e))), .double(Double(g.grab.y))])
         return true
     }
 
@@ -154,7 +154,11 @@ extension LoomView {
 
     func localPoint(_ p: CGPoint, in e: Element) -> CGPoint {
         let origin = rect(of: e).origin
-        return CGPoint(x: p.x - origin.x, y: p.y - origin.y)
+        return CGPoint(x: logicalX(p.x - origin.x, in: e), y: p.y - origin.y)
+    }
+
+    func logicalX(_ x: CGFloat, in e: Element) -> CGFloat {
+        e.rightToLeft ? e.frame.width - x : x
     }
 
     func gestureScroll(at p: CGPoint, phase: NSEvent.Phase, momentum: NSEvent.Phase, dx: CGFloat, dy: CGFloat, timestamp: TimeInterval, precise: Bool = true, modifiers: NSEvent.ModifierFlags = []) -> Bool {
@@ -218,7 +222,7 @@ extension LoomView {
         guard let action = e.style.onScroll else { return false }
         let local = localPoint(p, in: e)
         renderer.tracking = true
-        runtime.perform(action: action, on: e, arguments: [.double(Double(dx)), .double(Double(dy)), .string(phase), .bool(momentum), .double(Double(local.x)), .double(Double(local.y)), .double(timestamp), .bool(precise), LoomView.keyModifiers(modifiers)])
+        runtime.perform(action: action, on: e, arguments: [.double(Double(e.rightToLeft ? -dx : dx)), .double(Double(dy)), .string(phase), .bool(momentum), .double(Double(local.x)), .double(Double(local.y)), .double(timestamp), .bool(precise), LoomView.keyModifiers(modifiers)])
         updateNow()
         renderer.tracking = false
         return true

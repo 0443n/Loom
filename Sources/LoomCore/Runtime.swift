@@ -568,6 +568,15 @@ public final class Element {
     var usesLocals = false
     var subtreeUsesLocals = false
     var textBoundarySkips: UInt8 = 0
+    static let directionRTL: UInt8 = 0x10
+    static let directionMirrored: UInt8 = 0x20
+    static let directionMask: UInt8 = 0x30
+    var storedDirection: UInt8 {
+        get { storedHitFlags & Element.directionMask }
+        set { storedHitFlags = (storedHitFlags & ~Element.directionMask) | newValue }
+    }
+    public var rightToLeft: Bool { storedDirection & Element.directionRTL != 0 }
+    public var mirroredInParent: Bool { storedDirection & Element.directionMirrored != 0 }
     var storedHitFlags: UInt8 = 0
     var storedStyleStamp: UInt32 = 0
     public internal(set) var styleStamp: UInt32 {

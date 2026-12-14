@@ -308,6 +308,8 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var id: String = ""
     var pixelCenter: Bool = false
     var fractionalFrame: Bool = false
+    var layoutDirection: UInt8 = 0
+    var flipsForRightToLeft: Bool = false
     var roundCenter: Bool = false
     var roundCenterX: Bool = false
     var pixelShares: Bool = false
@@ -2008,6 +2010,24 @@ public struct Style: Hashable {
         get { rare?.v.fractionalFrame ?? false }
         set { mutateRare { $0.fractionalFrame = newValue } }
     }
+    public var layoutDirection: UInt8 {
+        get { rare?.v.layoutDirection ?? 0 }
+        set { mutateRare { $0.layoutDirection = newValue } }
+    }
+    public var flipsForRightToLeft: Bool {
+        get { rare?.v.flipsForRightToLeft ?? false }
+        set { mutateRare { $0.flipsForRightToLeft = newValue } }
+    }
+    public static let inheritedDirection: UInt8 = 0
+    public static let leftToRightDirection: UInt8 = 1
+    public static let rightToLeftDirection: UInt8 = 2
+    static func direction(_ v: Value) -> UInt8 {
+        switch v.text {
+        case "leftToRight", "ltr": return leftToRightDirection
+        case "rightToLeft", "rtl": return rightToLeftDirection
+        default: return inheritedDirection
+        }
+    }
     public var roundCenter: Bool {
         get { rare?.v.roundCenter ?? false }
         set { mutateRare { $0.roundCenter = newValue } }
@@ -2608,6 +2628,8 @@ public struct Style: Hashable {
         case .blend: blend = v.text
         case .sampling: sampling = v.text
         case .pixelSnap: fractionalFrame = v == .bool(false)
+        case .layoutDirection: layoutDirection = Style.direction(v)
+        case .flipsForRightToLeft: flipsForRightToLeft = v == .null ? false : v.isTruthy
         case .backdrop: backdrop = v
         case .stroke: stroke = v
         case .dash: dash = v

@@ -247,7 +247,8 @@ extension Renderer {
                 LoomBlur.animate(l, make(path, values.map { NSNumber(value: min(Double(limits.blur), max(0, $0))) }, track: track), key: LoomBlur.keyframeKey)
                 continue
             }
-            l.add(make(path, values.map { NSNumber(value: track == "rotation" ? $0 * .pi / 180 : $0) }, track: track), forKey: "loom.kf." + track)
+            let sign: Double = track == "x" && e.mirroredInParent ? -1 : 1
+            l.add(make(path, values.map { NSNumber(value: track == "rotation" ? $0 * .pi / 180 : $0 * sign) }, track: track), forKey: "loom.kf." + track)
             if !anchored, track == "width" || track == "height" {
                 let horizontal = track == "width"
                 let size = horizontal ? l.bounds.width : l.bounds.height

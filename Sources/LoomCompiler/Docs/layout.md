@@ -2,7 +2,7 @@
 
 How views get their size and place: stacks and other containers, padding, margins, frames, growing to fill, alignment, the root view, `geometry` and responsive layouts, `offset` and drawing order. Read it when a view is the wrong size or in the wrong place.
 
-[Rules](#rules) · [Containers](#containers) · [Size](#size) · [Alignment and distribution](#alignment-and-distribution) · [Responsive layouts](#responsive-layouts) · [Position and drawing order](#position-and-drawing-order)
+[Rules](#rules) · [Containers](#containers) · [Size](#size) · [Alignment and distribution](#alignment-and-distribution) · [Responsive layouts](#responsive-layouts) · [Position and drawing order](#position-and-drawing-order) · [Right to left](#right-to-left)
 
 ## Rules
 
@@ -193,3 +193,36 @@ A visual shift that does not affect layout. Taps, hover, menus, drags, tooltips 
 ### zIndex
 
 `zIndex(n)` draws the view above (positive) or below (negative) its siblings without changing layout: a lifted row, `.scale(1.035).shadow(…).zIndex(lifting ? 1 : 0)`, or a container whose drop-down must cover the views after it (the `overlays` topic).
+
+## Right to left
+
+In a right-to-left interface (the host sets the view's `userInterfaceLayoutDirection`, or a scenario's `"direction": "rtl"`) the horizontal axis mirrors. Write documents in leading and trailing terms; the engine flips them. Glyphs never mirror. A left-to-right interface lays out exactly as before, at the same speed.
+
+- An `HStack`, `Grid`, `Wrap` and a horizontal `List` run from the right; `leading`/`trailing` alignment, padding, margins, `alignSelf` and `offset(x:)` flip; `x` keyframes and the `slideLeading` appearance come from the right.
+- `Text` aligned `.leading` (the default) aligns right and `.trailing` aligns left; `.natural` keeps following each line's own script.
+- A horizontal `ScrollView` starts at its trailing (right) edge. A `Pager` keeps its page order; its pages' contents mirror.
+- Gestures report logical values: `onDrag` `dx` and `x`, `onScroll` `dx` and `x`, `onMagnify`/`onRotate` `x` grow towards the left, and `onSwipe` `direction` 1 is a swipe to the right. Row swipe actions reveal `leading` options from the right.
+- `pushFromLeft` and `pushFromRight` content transitions swap.
+
+### layoutDirection
+
+`layoutDirection(.leftToRight)` keeps a view and its subtree left to right in a right-to-left interface: numbers and phone fields, code blocks, media timelines and scrubbers, charts, maps. The view itself still sits where its right-to-left parent puts it. `layoutDirection(.rightToLeft)` mirrors again inside such a subtree. Neither does anything in a left-to-right interface.
+
+```loom
+VStack(alignment: .leading) {
+    Text("Phone")
+    HStack(spacing: 4) { Text("+44"); Text("20 7946 0958") }.layoutDirection(.leftToRight)
+}
+```
+
+### flipsForRightToLeft
+
+`flipsForRightToLeft()` mirrors the view's drawing in a right-to-left interface. Use it on directional icons (back, chevrons, reply, forward, send), never on logos, photos or text.
+
+```loom
+HStack { Text("Next"); Image("icon.chevron").flipsForRightToLeft() }
+```
+
+### env.rtl
+
+`env.rtl` is true in a right-to-left interface, for the rare layout the mirror can't express, for example an arrow glyph inside a string: `Text(env.rtl ? "←" : "→")`. It is an ordinary state slot the host keeps up to date, so views that read it update when the direction changes.

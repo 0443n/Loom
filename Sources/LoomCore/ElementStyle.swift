@@ -32,7 +32,11 @@ public struct ElementStyle {
     public var markdownInk: ColorRef? { element.storedStyle.markdownInk }
     public var markdownLink: String { element.storedStyle.markdownLink }
     public var animation: Double { element.storedStyle.animation }
-    public var offsetX: CGFloat { element.storedStyle.offsetX }
+    public var offsetX: CGFloat {
+        let x = element.storedStyle.offsetX
+        return element.storedDirection & Element.directionMirrored == 0 ? x : -x
+    }
+    public var flipsForRightToLeft: Bool { element.storedDirection & Element.directionRTL != 0 && element.storedStyle.flipsForRightToLeft }
     public var offsetY: CGFloat { element.storedStyle.offsetY }
     public var scale: CGFloat { element.storedStyle.scale }
     public var scaleX: CGFloat { element.storedStyle.scaleX }
@@ -266,7 +270,11 @@ public struct ElementStyle {
     public var font: FontSpec { element.storedStyle.font }
     public var fontSet: Bool { element.storedStyle.fontSet }
     public var lineLimit: Int { element.storedStyle.lineLimit }
-    public var textAlign: Align { element.storedStyle.textAlign }
+    public var textAlign: Align {
+        let a = element.storedStyle.textAlign
+        guard element.storedDirection & Element.directionRTL != 0, !element.storedStyle.naturalTextAlignment else { return a }
+        return a == .start ? .end : (a == .end ? .start : a)
+    }
     public var naturalTextAlignment: Bool { element.storedStyle.naturalTextAlignment }
     public var image: String { element.storedStyle.image }
     public var value: Double { element.storedStyle.value }

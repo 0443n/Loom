@@ -39,6 +39,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             LoomView.runtimeLock.lock()
             publishedRuntime = runtime
             LoomView.runtimeLock.unlock()
+            if layoutEngine.rightToLeft { syncEnvironmentDirection() }
+        }
+    }
+    private var explicitLayoutDirection: NSUserInterfaceLayoutDirection?
+    public override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        get { explicitLayoutDirection ?? (LoomView.interfaceRightToLeft ? .rightToLeft : .leftToRight) }
+        set {
+            explicitLayoutDirection = newValue
+            applyLayoutDirection()
         }
     }
     private static let runtimeLock = NSLock()
@@ -1157,6 +1166,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         renderer.textSystem = textSystem
         renderer.pagers = initialRuntime.hasPagers
         super.init(frame: frame)
+        registerLayoutDirection()
         refreshTooltipDocument()
         renderer.trust = trust
         renderer.images = images
@@ -1602,7 +1612,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
 
     func updateForReorder(animation: Double, curve: LoomCurve?) { update(force: false, animation: animation, curve: curve) }
 
-    private func update(force: Bool, animation reorderAnimation: Double? = nil, curve: LoomCurve? = nil, offMainShaping: Bool = false) {
+    func update(force: Bool, animation reorderAnimation: Double? = nil, curve: LoomCurve? = nil, offMainShaping: Bool = false) {
         guard !runtime.isPreparingLazyRowResource, !retiringLazyRuntime else { return }
         if presentationUpdate != nil {
             presentationUpdate?.renders = true
@@ -3874,7 +3884,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             let dx = swipeDeltaX
             swipeDeltaX = 0
             guard abs(dx) > 50, !e.style.disabled, let action = e.style.onSwipe else { return true }
-            runtime.perform(action: action, on: e, arguments: [.int(dx > 0 ? -1 : 1)])
+            runtime.perform(action: action, on: e, arguments: [.int((dx > 0) != e.rightToLeft ? -1 : 1)])
             return true
         case .cancelled:
             swipeTarget = nil
@@ -4830,7 +4840,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         for fe in runtime.lazyForEaches {
             guard let list = fe.layoutParent, fe.rowCount > 0, fe.offsetsValid, fe.rowOffsets.count == fe.rowCount else { continue }
             let horizontal = list.kind == .hlist
-            guard horizontal else { continue }
+            guard horizontal, !list.rightToLeft else { continue }
             var offsetY = horizontal ? list.style.padding.leading : list.style.padding.top
             var node = list
             var scroller: Element?
@@ -4953,7 +4963,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
                 node = parent
             }
             let viewport = horizontal ? (scroller?.frame.width ?? bounds.width) : (scroller?.frame.height ?? bounds.height)
-            let top = (horizontal ? (scroller?.scrollOffset.x ?? 0) : (scroller?.scrollOffset.y ?? 0)) - offsetY
+            var top = (horizontal ? (scroller?.scrollOffset.x ?? 0) : (scroller?.scrollOffset.y ?? 0)) - offsetY
+            if horizontal, list.rightToLeft { top = list.frame.width - 2 * list.style.padding.leading - top - viewport }
             let offsets = fe.rowOffsets
             let grid = fe.isLazyGrid
             func firstIndex(atOrAfter y: CGFloat) -> Int {

@@ -400,8 +400,9 @@ struct LoomSwipeOptionLists: Equatable {
         trailing = record["trailing"] ?? .null
     }
 
-    func options(direction: CGFloat, theme: LoomTheme) -> [LoomSwipeOption] {
-        LoomSwipeOption.list(direction > 0 ? leading : trailing, theme: theme)
+    func options(direction: CGFloat, rightToLeft: Bool, theme: LoomTheme) -> [LoomSwipeOption] {
+        let list = LoomSwipeOption.list((direction > 0) != rightToLeft ? leading : trailing, theme: theme)
+        return rightToLeft ? list.reversed() : list
     }
 }
 
@@ -1315,7 +1316,7 @@ extension LoomView {
 
     private func beginSwipeDrag(_ e: Element, direction: CGFloat) -> Bool {
         guard case let .record(options) = e.style.reveal, !e.style.disabled, e.style.onReveal != nil else { return false }
-        let side = direction > 0 ? "leading" : "trailing"
+        let side = (direction > 0) != e.rightToLeft ? "leading" : "trailing"
         guard options[side]?.isTruthy == true else { return false }
         if let s = revealSession {
             revealSession = nil
@@ -1353,11 +1354,12 @@ extension LoomView {
 
     private func emitSwipeDrag(_ s: LoomSwipeDragSession, phase: String, translation: CGFloat, velocity: CGFloat) {
         guard let e = s.element, let action = e.style.onReveal else { return }
+        let sign: CGFloat = e.rightToLeft ? -1 : 1
         let record: Value = .record(LoomRecord([
             "phase": .string(phase),
-            "progress": .double(s.progress(translation)),
-            "translation": .double(Double(translation)),
-            "velocity": .double(Double(velocity)),
+            "progress": .double(s.progress(translation * sign)),
+            "translation": .double(Double(translation * sign)),
+            "velocity": .double(Double(velocity * sign)),
         ]))
         runtime.perform(action: action, on: e, arguments: [record])
     }
@@ -1408,7 +1410,7 @@ extension LoomView {
             guard let row = e.renderObject as? CALayer, row.superlayer != nil else { return false }
             guard case let .record(rec) = e.style.reveal else { return false }
             let lists = LoomSwipeOptionLists(rec)
-            let r = lists.options(direction: direction, theme: theme)
+            let r = lists.options(direction: direction, rightToLeft: e.rightToLeft, theme: theme)
             guard !r.isEmpty else { return false }
             let theme = self.theme
             let surface = rec["surface"].flatMap { ColorRef($0) }.flatMap { theme.colorOrNil($0) }.map { ($0, CGFloat(rec["surfaceRadius"]?.asDouble ?? 14), CGFloat(rec["surfaceInset"]?.asDouble ?? 3)) }
@@ -1690,7 +1692,7 @@ extension LoomView {
         revealWheelCandidate = nil
         let direction: CGFloat = dx > 0 ? 1 : -1
         if (phase == .began || phase == .changed), abs(dx) > abs(dy),
-           revealSession?.element === row || allowsRevealDirection?(direction) != false,
+           revealSession?.element === row || allowsRevealDirection?(row.rightToLeft ? -direction : direction) != false,
            beginReveal(row, direction: direction) {
             pendingReveal = nil
             let translation = requiresHorizontalRevealStart ? 0 : dx
@@ -1730,7 +1732,7 @@ extension LoomView {
         guard !e.style.disabled, e.style.onReveal != nil, case let .record(record) = e.style.reveal else { finishReveal(s); return }
         let lists = LoomSwipeOptionLists(record)
         if s.optionLists != lists {
-            let updated = lists.options(direction: s.direction, theme: theme)
+            let updated = lists.options(direction: s.direction, rightToLeft: e.rightToLeft, theme: theme)
             guard s.matchesOptionStructure(updated) else { finishReveal(s); return }
             s.optionLists = lists
             if updated != s.options {

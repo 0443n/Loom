@@ -8,6 +8,8 @@ struct Parser {
     var imports: Set<String> = []
     var moduleAliases: Set<String> = []
     var enumNames: Set<String> = []
+    var environmentDirection: Location? = nil
+    static let environmentDirectionSlot = "env.rtl"
     var depth = 0
     static let maxDepth = 128
     static let gameAssetKeywords: Set<String> = ["pixels", "tilemap", "spritesheet"]
@@ -195,6 +197,9 @@ struct Parser {
             } else {
                 f.roots.append(try view())
             }
+        }
+        if let l = environmentDirection, !f.state.contains(where: { $0.0 == Parser.environmentDirectionSlot }) {
+            f.state.append((Parser.environmentDirectionSlot, .literal(.bool(false)), l))
         }
         f.spans = spans
         return f
@@ -819,7 +824,12 @@ struct Parser {
                     next()
                     let fieldLocation = loc
                     next()
-                    e = .field(e, f, fieldLocation)
+                    if f == "rtl", case let .ident("env", identLocation) = e {
+                        if environmentDirection == nil { environmentDirection = identLocation }
+                        e = .ident(Parser.environmentDirectionSlot, identLocation)
+                    } else {
+                        e = .field(e, f, fieldLocation)
+                    }
                 }
             } else if isSymbol("?.") {
                 next()
