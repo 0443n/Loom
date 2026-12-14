@@ -277,6 +277,34 @@ final class ShaderFastPathTests: XCTestCase {
         XCTAssertEqual(state.source.contentsScale, 1)
     }
 
+    @MainActor func testAResizingPlainMetalViewKeepsItsImagesWhileTheyAreRoomyEnough() throws {
+        guard LoomShaders.isAvailable else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        LoomShaderSurfacePool.shared.removeAll()
+        let space = LoomRasterSpace.sRGB
+        let frames = LoomShaderFrames()
+        let exact = try XCTUnwrap(frames.next(width: 40, height: 30, space: space, resizable: true))
+        XCTAssertEqual(exact.texture.width, 40, "the first image is the exact size")
+        frames.show(exact.index)
+        let grown = try XCTUnwrap(frames.next(width: 42, height: 31, space: space, resizable: true))
+        XCTAssertEqual(grown.texture.width, LoomShaderFrames.roomy(42))
+        XCTAssertEqual(grown.texture.height, LoomShaderFrames.roomy(31))
+        frames.show(grown.index)
+        let again = try XCTUnwrap(frames.next(width: 50, height: 36, space: space, resizable: true))
+        XCTAssertEqual(again.texture.width, grown.texture.width, "a size within the roomy image reuses the ring")
+        frames.show(again.index)
+        let back = try XCTUnwrap(frames.next(width: 44, height: 33, space: space, resizable: true))
+        XCTAssertTrue(back.surface === grown.surface, "the ring cycles through the same images")
+        frames.show(back.index)
+        let small = try XCTUnwrap(frames.next(width: 8, height: 6, space: space, resizable: true))
+        XCTAssertEqual(small.texture.width, LoomShaderFrames.roomy(8), "an image far larger than the roomy size is replaced")
+        let fixed = LoomShaderFrames()
+        _ = try XCTUnwrap(fixed.next(width: 40, height: 30, space: space))
+        XCTAssertEqual(try XCTUnwrap(fixed.next(width: 42, height: 31, space: space)).texture.width, 42, "a view with passes keeps exact images")
+        frames.removeAll()
+        fixed.removeAll()
+        LoomShaderSurfacePool.shared.removeAll()
+    }
+
     @MainActor func testAMetalViewThatGoesAwayLendsItsImagesToTheNextOne() throws {
         guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
         LoomShaderSurfacePool.shared.removeAll()

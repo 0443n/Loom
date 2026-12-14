@@ -400,18 +400,24 @@ final class LoomShaderFrames {
     private var height = 0
     private var space: CGColorSpace?
 
-    func next(width: Int, height: Int, space: CGColorSpace) -> (index: Int, surface: IOSurface, texture: MTLTexture)? {
-        if width != self.width || height != self.height || space !== self.space {
+    static func roomy(_ pixels: Int) -> Int {
+        (pixels + max(32, pixels / 4) + 15) / 16 * 16
+    }
+
+    func next(width: Int, height: Int, space: CGColorSpace, resizable: Bool = false) -> (index: Int, surface: IOSurface, texture: MTLTexture)? {
+        let fits = resizable && width <= self.width && height <= self.height && self.width * self.height <= 2 * Self.roomy(width) * Self.roomy(height)
+        if !fits && (width != self.width || height != self.height) || space !== self.space {
+            let resized = resizable && self.width > 0 && space === self.space
             removeAll()
-            self.width = width
-            self.height = height
+            self.width = resized ? Self.roomy(width) : width
+            self.height = resized ? Self.roomy(height) : height
             self.space = space
         }
         for (i, frame) in surfaces.enumerated() where i != shown && !frame.surface.isInUse {
             return (i, frame.surface, frame.texture)
         }
         guard surfaces.count < LoomShaderFrames.limit,
-              let made = LoomShaderSurfacePool.shared.take(width: width, height: height, space: space) ?? LoomShaders.shared.makeStillTarget(width: width, height: height, space: space.copyPropertyList()) else { return nil }
+              let made = LoomShaderSurfacePool.shared.take(width: self.width, height: self.height, space: space) ?? LoomShaders.shared.makeStillTarget(width: self.width, height: self.height, space: space.copyPropertyList()) else { return nil }
         surfaces.append(made)
         return (surfaces.count - 1, made.0, made.1)
     }
@@ -1074,7 +1080,7 @@ final class LoomShaderState {
             passSource = nil
         }
         let encode: (MTLTexture) -> MTLCommandBuffer? = { target in
-            if plain { return LoomShaderState.encode(queue: queue, pipeline: pipeline, target: target, uniforms: uniforms, texture: fragmentTexture, inputs: bindings) }
+            if plain { return LoomShaderState.encode(queue: queue, pipeline: pipeline, target: target, uniforms: uniforms, texture: fragmentTexture, inputs: bindings, viewport: (pw, ph)) }
             return LoomShaderChain.encode(queue: queue, builtins: builtins, target: target, size: size, scale: scale, time: time, source: ownContent, inputs: bindings, steps: steps, cachedSource: cachedSource, first: first)
         }
         if still && !continuous {
@@ -1098,7 +1104,7 @@ final class LoomShaderState {
                 DispatchQueue.main.async { self?.framesInFlight -= 1 }
             }
         } else {
-            guard let frame = frames.next(width: pw, height: ph, space: drawSpace) else {
+            guard let frame = frames.next(width: pw, height: ph, space: drawSpace, resizable: plain) else {
                 skippedFrames += 1
                 retryDraw()
                 return
@@ -1112,7 +1118,7 @@ final class LoomShaderState {
             buffer.waitUntilScheduled()
             dropStill()
             frames.show(frame.index)
-            showFrame(frame.surface, owner: owner, scale: scale)
+            showFrame(frame.surface, owner: owner, scale: scale, visible: CGRect(x: 0, y: 0, width: CGFloat(pw) / CGFloat(frame.texture.width), height: CGFloat(ph) / CGFloat(frame.texture.height)))
         }
         drawnSize = size
         needsDraw = false
@@ -1125,10 +1131,11 @@ final class LoomShaderState {
         if continuous, let metalLayer, metalLayer.isHidden { metalLayer.isHidden = false }
     }
 
-    private func showFrame(_ surface: IOSurface, owner: LoomLayer, scale: CGFloat) {
+    private func showFrame(_ surface: IOSurface, owner: LoomLayer, scale: CGFloat, visible: CGRect) {
         if frameLayer.superlayer !== owner { owner.addSublayer(frameLayer) }
         if frameLayer.frame != owner.bounds { frameLayer.frame = owner.bounds }
         if frameLayer.contentsScale != scale { frameLayer.contentsScale = scale }
+        if frameLayer.contentsRect != visible { frameLayer.contentsRect = visible }
         frameLayer.contents = surface
         if frameLayer.isHidden { frameLayer.isHidden = false }
         if let metalLayer, !metalLayer.isHidden { metalLayer.isHidden = true }
@@ -1209,7 +1216,7 @@ final class LoomShaderState {
 
     static let renderQueue = DispatchQueue(label: "loom.shader.render", qos: .userInteractive)
 
-    static func encode(queue: MTLCommandQueue, pipeline: MTLRenderPipelineState, target: MTLTexture, uniforms: [Float], texture: MTLTexture?, inputs: [LoomShaderTexture?] = []) -> MTLCommandBuffer? {
+    static func encode(queue: MTLCommandQueue, pipeline: MTLRenderPipelineState, target: MTLTexture, uniforms: [Float], texture: MTLTexture?, inputs: [LoomShaderTexture?] = [], viewport: (width: Int, height: Int)? = nil) -> MTLCommandBuffer? {
         guard let buffer = queue.makeCommandBuffer() else { return nil }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
@@ -1217,6 +1224,9 @@ final class LoomShaderState {
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        if let viewport, viewport.width < target.width || viewport.height < target.height {
+            encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(viewport.width), height: Double(viewport.height), znear: 0, zfar: 1))
+        }
         var values = uniforms
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&values, length: values.count * MemoryLayout<Float>.size, index: 0)
