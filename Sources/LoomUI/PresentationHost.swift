@@ -3,6 +3,8 @@ import LoomCore
 
 public final class LoomPresentationHost: NSView {
     let foreground = CALayer()
+    weak var owner: LoomView?
+    weak var element: Element?
 
     public override init(frame: NSRect) {
         super.init(frame: frame)
@@ -17,8 +19,29 @@ public final class LoomPresentationHost: NSView {
     public override var isFlipped: Bool { true }
     public override var wantsUpdateLayer: Bool { true }
     public override func updateLayer() {}
-    public override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    public override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, let owner, let element, element.rendered else { return nil }
+        let local = convert(point, from: superview)
+        guard bounds.contains(local) else { return nil }
+        let inParent = CGPoint(x: local.x + element.frame.minX, y: local.y + element.frame.minY)
+        if Renderer.foregroundHit(element, inParent) { return owner }
+        if let hit = super.hitTest(point), hit !== self { return hit }
+        return nil
+    }
     public override func isAccessibilityElement() -> Bool { false }
+}
+
+extension Renderer {
+    static func foregroundHit(_ e: Element, _ p: CGPoint) -> Bool {
+        let s = e.style
+        if s.hidden || s.hitThrough { return false }
+        if s.aboveNatives { return paintedHit(e, p) }
+        if e.kind.isTransparent { return e.children.contains { foregroundHit($0, p) } }
+        let f = e.frame
+        if s.clip && !f.contains(p) { return false }
+        let inner = CGPoint(x: p.x - f.minX - (e.kind.isScroll ? -e.scrollOffset.x : 0), y: p.y - f.minY - (e.kind.isScroll ? -e.scrollOffset.y : 0))
+        return e.children.contains { foregroundHit($0, inner) }
+    }
 }
 
 final class LoomHostedPresentation {
@@ -57,6 +80,8 @@ extension LoomView {
         let previous = renderer.presentations
         var next: [ObjectIdentifier: LoomHostedPresentation] = [:]
         for (element, host) in hosts {
+            host.owner = self
+            host.element = element
             let id = ObjectIdentifier(element)
             if let current = previous[id], current.element === element, current.host === host {
                 next[id] = current
@@ -84,6 +109,10 @@ extension LoomView {
             }
         }
         updateForReorder(animation: 0, curve: nil)
+    }
+
+    public func layoutFrame(of element: Element) -> CGRect {
+        frameInRoot(element)
     }
 
     public func unprojectedFrame(of element: Element) -> CGRect? {
