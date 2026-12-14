@@ -884,7 +884,7 @@ final class RadialProgressLayer: LoomLayer {
     }
 
     func apply(_ state: RadialState, glyphKey: [AnyHashable], paint next: RadialPaint, animated: Bool) {
-        let key = glyphKey + [Double(state.progress), state.force]
+        let key: [AnyHashable] = glyphKey + [AnyHashable(Double(state.progress)), AnyHashable(state.force)]
         let paintChanged = next != paint
         if configured && key == lastKey && !paintChanged { return }
         model.lineWidth = next.lineWidth
