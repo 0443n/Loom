@@ -32,6 +32,7 @@ struct RadialProgressModel {
     var twist = true
     var clockwise = true
     var hasCancelIcon = false
+    var finishRingFadeOnUpdate = false
     var scale: CGFloat = 2
 
     var state = RadialState(glyph: .none, progress: 0, force: false)
@@ -121,7 +122,7 @@ struct RadialProgressModel {
             if new.glyph == .fetching && isFlowingIn {
                 ring.targetProgress = target
             } else {
-                ring.setFetching(target, force: new.force, entering: !previous.isFetching, clockwise: clockwise, animated: animated, preserveFadeIn: true, at: time)
+                ring.setFetching(target, force: new.force, entering: !previous.isFetching, clockwise: clockwise, animated: animated, preserveFadeIn: !finishRingFadeOnUpdate, at: time)
                 rotate(true, at: time)
             }
         } else if ring.setIdle(returningToRemote: new.glyph == .remote, animated: animated, at: time) {
@@ -655,6 +656,7 @@ final class RadialProgressLayer: LoomLayer {
     override func configure(_ e: Element, theme: LoomTheme) {
         let s = e.style
         images = theme.images
+        model.finishRingFadeOnUpdate = s.finishRingFadeOnUpdate
         let state = RadialState(glyph: RadialGlyph(s.text, icon: s.image), progress: CGFloat(max(0, min(1, s.progress ?? s.value))), force: s.force)
         let key: [AnyHashable] = [s.text, s.image, Double(state.progress), s.force]
         let next = makePaint(s, theme: theme, diameter: bounds.width)

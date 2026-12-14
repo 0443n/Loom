@@ -143,6 +143,32 @@ final class ProgressTests: XCTestCase {
         XCTAssertEqual(l.model.ring.displayedProgress, 0.7, accuracy: 0.0001)
     }
 
+    func testRadialProgressCanFinishRingFadeWhenProgressChanges() throws {
+        let v = try view("""
+        HStack {
+            RadialProgress("remote", progress: 0.2).frame(width: 40, height: 40).id("default")
+            RadialProgress("remote", progress: ["value": 0.2, "finishFadeOnUpdate": true]).frame(width: 40, height: 40).id("immediate")
+        }
+        """)
+        let normal = try XCTUnwrap(v.element(id: "default")?.renderObject as? RadialProgressLayer)
+        let immediate = try XCTUnwrap(v.element(id: "immediate")?.renderObject as? RadialProgressLayer)
+        XCTAssertFalse(normal.model.finishRingFadeOnUpdate)
+        XCTAssertTrue(immediate.model.finishRingFadeOnUpdate)
+        for layer in [normal, immediate] {
+            XCTAssertEqual(layer.model.state.progress, 0.2)
+            layer.model.set(RadialState(glyph: .impossible, progress: 0.2, force: false), animated: true, at: 100, reduceMotion: false)
+            XCTAssertNotNil(layer.model.ring.alphaTrack)
+            layer.model.set(RadialState(glyph: .impossible, progress: 0.4, force: false), animated: true, at: 100.07, reduceMotion: false)
+        }
+
+        XCTAssertEqual(normal.model.ring.alpha, 0.683039068, accuracy: 0.000001)
+        XCTAssertNotNil(normal.model.ring.alphaTrack)
+        XCTAssertEqual(immediate.model.ring.alpha, 1)
+        XCTAssertNil(immediate.model.ring.alphaTrack)
+        XCTAssertEqual(immediate.model.ring.targetProgress, normal.model.ring.targetProgress)
+        XCTAssertEqual(immediate.model.ring.displayedProgress, normal.model.ring.displayedProgress)
+    }
+
     func testRadialProgressCutoutMasksTheDisc() throws {
         let v = try view("""
         state s = "fetching"

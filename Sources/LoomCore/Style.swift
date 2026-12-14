@@ -764,6 +764,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { control?.v.progress ?? nil }
         set { mutateControl { $0.progress = newValue } }
     }
+    var finishRingFadeOnUpdate: Bool {
+        get { control?.v.finishRingFadeOnUpdate ?? false }
+        set { mutateControl { $0.finishRingFadeOnUpdate = newValue } }
+    }
     var pager: Bool {
         get { control?.v.pager ?? false }
         set { mutateControl { $0.pager = newValue } }
@@ -1158,6 +1162,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var steps: Value = .null
     @usableFromInline var markers: Value = .null
     @usableFromInline var progress: Double? = nil
+    @usableFromInline var finishRingFadeOnUpdate: Bool = false
     @usableFromInline var pager: Bool = false
     @usableFromInline var elastic: LoomElastic = .both
     @usableFromInline var position: Double? = nil
@@ -2057,6 +2062,10 @@ public struct Style: Hashable {
         get { rare?.v.control?.v.progress }
         set { mutateRare { $0.progress = newValue } }
     }
+    public var finishRingFadeOnUpdate: Bool {
+        get { rare?.v.control?.v.finishRingFadeOnUpdate ?? false }
+        set { mutateRare { $0.finishRingFadeOnUpdate = newValue } }
+    }
     public var pager: Bool {
         get { rare?.v.control?.v.pager ?? false }
         set { mutateRare { $0.pager = newValue } }
@@ -2528,7 +2537,14 @@ public struct Style: Hashable {
         case .cube: cube = v
         case .compact: compact = v.isTruthy
         case .overlapping: overlapping = v.isTruthy
-        case .progress: progress = v == .null ? nil : v.asDouble
+        case .progress:
+            if case let .record(options) = v, let value = options["value"]?.asDouble {
+                progress = value
+                finishRingFadeOnUpdate = options["finishFadeOnUpdate"] == .bool(true)
+            } else {
+                progress = v.asDouble
+                if finishRingFadeOnUpdate { finishRingFadeOnUpdate = false }
+            }
         case .pager: pager = v.isTruthy
         case .elastic: elastic = LoomElastic(v)
         case .position: position = v == .null ? nil : v.asDouble.flatMap { $0.isFinite ? $0 : nil }
