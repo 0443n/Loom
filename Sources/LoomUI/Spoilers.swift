@@ -10,11 +10,11 @@ enum SpoilerDust {
         let gray: [UInt8] = [255, 254, 254, 255, 254, 255, 255, 254, 254, 255, 255, 254, 255, 254, 255, 255]
         var data = [UInt8](repeating: 0, count: 32)
         for i in 0..<16 {
-            data[i * 2] = UInt8(Int(gray[i]) * Int(alpha[i]) / 255)
+            data[i * 2] = gray[i]
             data[i * 2 + 1] = alpha[i]
         }
         guard let space = CGColorSpace(name: CGColorSpace.genericGrayGamma2_2), let provider = CGDataProvider(data: Data(data) as CFData) else { return nil }
-        return CGImage(width: 4, height: 4, bitsPerComponent: 8, bitsPerPixel: 16, bytesPerRow: 8, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        return CGImage(width: 4, height: 4, bitsPerComponent: 8, bitsPerPixel: 16, bytesPerRow: 8, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }()
 
     static func behavior(_ type: String) -> NSObject? {
@@ -162,29 +162,29 @@ final class LoomMediaDustMask: CAShapeLayer {
     override func action(forKey event: String) -> CAAction? { NSNull() }
 }
 
-final class LoomMediaDustLayer: LoomEmitterLayer {
-    enum Mode: Equatable {
+public final class LoomMediaDustLayer: LoomEmitterLayer {
+    public enum Mode: Equatable {
         case moving
         case stationary
     }
 
-    static let outset: CGFloat = 20
+    public static let outset: CGFloat = 20
     static let revealDuration: Double = 0.3
     static let hideDuration: Double = 0.4
 
     private let cell = CAEmitterCell()
     private let holes = LoomMediaDustMask()
-    private(set) var revealed = false
+    public private(set) var revealed = false
     private var fadedOut = false
     private var generation: UInt64 = 0
     private var animatedFor: CGSize?
     private var holeSignature: [CGFloat] = [0]
-    let mode: Mode
-    var windowFrozen = false {
+    public let mode: Mode
+    public var windowFrozen = false {
         didSet { if windowFrozen != oldValue { updatePlayback() } }
     }
 
-    init(mode: Mode) {
+    public init(mode: Mode) {
         self.mode = mode
         super.init()
         cell.color = LoomTheme.rgb(0xFFFFFF, 0)
@@ -246,14 +246,14 @@ final class LoomMediaDustLayer: LoomEmitterLayer {
         }
     }
 
-    override init(layer: Any) {
+    public override init(layer: Any) {
         self.mode = (layer as? LoomMediaDustLayer)?.mode ?? .moving
         super.init(layer: layer)
     }
 
-    required init?(coder: NSCoder) { fatalError() }
+    public required init?(coder: NSCoder) { fatalError() }
 
-    func layout(in bounds: CGRect, particles cap: Float?) {
+    public func layout(in bounds: CGRect, particles cap: Float?) {
         let outset = mode == .stationary ? 0 : Self.outset
         let frame = bounds.insetBy(dx: -outset, dy: -outset)
         guard self.frame != frame else { return }
@@ -274,7 +274,7 @@ final class LoomMediaDustLayer: LoomEmitterLayer {
         }
     }
 
-    func cut(_ rects: [(CGRect, CGFloat)]) {
+    public func cut(_ rects: [(CGRect, CGFloat)]) {
         var signature: [CGFloat] = [bounds.width, bounds.height]
         for (r, c) in rects { signature += [r.minX, r.minY, r.width, r.height, c] }
         guard signature != holeSignature else { return }
@@ -289,7 +289,7 @@ final class LoomMediaDustLayer: LoomEmitterLayer {
         holes.path = path
     }
 
-    func setRevealed(_ revealed: Bool, animated: Bool) {
+    public func setRevealed(_ revealed: Bool, animated: Bool) {
         guard self.revealed != revealed else { return }
         self.revealed = revealed
         generation &+= 1

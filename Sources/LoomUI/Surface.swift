@@ -9,9 +9,9 @@ final class LoomTransformLayer: CATransformLayer {
     override func action(forKey event: String) -> CAAction? { NSNull() }
 }
 
-class LoomEmitterLayer: CAEmitterLayer {
+public class LoomEmitterLayer: CAEmitterLayer {
     var signature: Value = .null
-    override func action(forKey event: String) -> CAAction? { NSNull() }
+    public override func action(forKey event: String) -> CAAction? { NSNull() }
 }
 
 final class LoomMaskHostLayer: CALayer {
