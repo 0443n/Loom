@@ -7,12 +7,14 @@ public protocol LoomNativeControl: AnyObject {
     func frame(for rect: CGRect) -> CGRect
     var followsAncestorOpacity: Bool { get }
     var followsAncestorMotion: Bool { get }
+    var followsAncestorTransforms: Bool { get }
 }
 
 public extension LoomNativeControl {
     func frame(for rect: CGRect) -> CGRect { rect }
     var followsAncestorOpacity: Bool { false }
     var followsAncestorMotion: Bool { false }
+    var followsAncestorTransforms: Bool { false }
 }
 
 public protocol LoomNativePlaybackControl: LoomNativeControl {

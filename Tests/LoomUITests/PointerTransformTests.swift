@@ -58,6 +58,172 @@ final class PointerTransformTests: XCTestCase {
         XCTAssertTrue(CATransform3DEqualToTransform(face.transform, CATransform3DMakeTranslation(12, 0, 0)))
     }
 
+    private func project(_ point: CGPoint, _ m: CATransform3D) -> CGPoint {
+        let w = point.x * m.m14 + point.y * m.m24 + m.m44
+        return CGPoint(x: (point.x * m.m11 + point.y * m.m21 + m.m41) / w, y: (point.x * m.m12 + point.y * m.m22 + m.m42) / w)
+    }
+
+    private func cornerAnchored(pitch: CGFloat, yaw: CGFloat, strength: CGFloat, size: CGSize, thickness: CGFloat, fit: Bool) -> (face: CATransform3D, edge: CATransform3D, shift: CGPoint) {
+        var transform = CATransform3DMakeTranslation(size.width / 2, size.height / 2, 0)
+        transform.m34 = -strength / 800
+        transform = CATransform3DRotate(transform, pitch, 1, 0, 0)
+        transform = CATransform3DRotate(transform, yaw, 0, 1, 0)
+        transform = CATransform3DTranslate(transform, -size.width / 2, -size.height / 2, 0)
+        var rotation = CATransform3DRotate(CATransform3DIdentity, pitch, 1, 0, 0)
+        rotation = CATransform3DRotate(rotation, yaw, 0, 1, 0)
+        let shift = CGPoint(x: -thickness * rotation.m31, y: -thickness * rotation.m32)
+        let anchor = CGPoint(x: size.width / 2, y: size.height / 2)
+        var reach: CGFloat = 0
+        for corner in [CGPoint.zero, CGPoint(x: size.width, y: 0), CGPoint(x: 0, y: size.height), CGPoint(x: size.width, y: size.height)] {
+            let x = project(corner, transform).x - anchor.x
+            reach = max(reach, max(abs(x), abs(x + shift.x)))
+        }
+        let scale = fit && reach > anchor.x ? anchor.x / reach : 1
+        var fitting = CATransform3DMakeTranslation(-anchor.x, -anchor.y, 0)
+        fitting = CATransform3DConcat(fitting, CATransform3DMakeScale(scale, scale, 1))
+        fitting = CATransform3DConcat(fitting, CATransform3DMakeTranslation(anchor.x, anchor.y, 0))
+        let face = CATransform3DConcat(transform, fitting)
+        return (face, CATransform3DConcat(face, CATransform3DMakeTranslation(shift.x * scale, shift.y * scale, 0)), shift)
+    }
+
+    @MainActor func testCornerOriginFitAndThicknessMatchCornerAnchoredProjection() throws {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
+        let size = CGSize(width: 360, height: 214)
+        let thickness = 9 * size.width / 370
+        let source = """
+        ZStack {
+            Rect().fill("blue").fillWidth().fillHeight()
+                .pointerTransform(reference: "card", pitch: 6.5, yaw: 6.5, perspective: 800, origin: [0, 0], fit: true, thickness: \(thickness), shift: true, shiftOpacity: 0.35, returnSpring: 0).id("edge")
+            Rect().fill("red").fillWidth().fillHeight()
+                .pointerTransform(reference: "card", pitch: 6.5, yaw: 6.5, perspective: 800, origin: [0, 0], fit: true, thickness: \(thickness), returnSpring: 0).id("face")
+        }.frame(width: \(size.width), height: \(size.height)).id("card")
+        """
+        let document = try Document(data: LoomCompiler.compile(source).encoded())
+        let view = LoomView(document: document, frame: CGRect(origin: .zero, size: size), trust: .app, rendersInitially: false)
+        let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 120))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.close() }
+        let face = try XCTUnwrap(view.element(id: "face")?.renderObject as? LoomLayer)
+        let edge = try XCTUnwrap(view.element(id: "edge")?.renderObject as? LoomLayer)
+        XCTAssertEqual(edge.opacity, 0)
+        view.renderer.pointerTransforms?.move(to: CGPoint(x: 340, y: 20))
+        for frame in 0..<90 {
+            clock.advance()
+            guard frame % 15 == 14 else { continue }
+            let state = try XCTUnwrap(view.pointerState(of: "face"))
+            XCTAssertEqual(state.pitch, -6.5 * .pi / 180 * state.y, accuracy: 1e-12)
+            let reference = cornerAnchored(pitch: state.pitch, yaw: state.yaw, strength: state.hover, size: size, thickness: thickness, fit: true)
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            for point in [CGPoint.zero, CGPoint(x: size.width, y: 0), CGPoint(x: 0, y: size.height), CGPoint(x: size.width, y: size.height), CGPoint(x: 90, y: 40)] {
+                let expectedFace = project(point, reference.face)
+                let loomFace = project(CGPoint(x: point.x - center.x, y: point.y - center.y), face.transform)
+                XCTAssertEqual(loomFace.x + center.x, expectedFace.x, accuracy: 1e-9)
+                XCTAssertEqual(loomFace.y + center.y, expectedFace.y, accuracy: 1e-9)
+                let expectedEdge = project(point, reference.edge)
+                let loomEdge = project(CGPoint(x: point.x - center.x, y: point.y - center.y), edge.transform)
+                XCTAssertEqual(loomEdge.x + center.x, expectedEdge.x, accuracy: 1e-9)
+                XCTAssertEqual(loomEdge.y + center.y, expectedEdge.y, accuracy: 1e-9)
+            }
+            XCTAssertEqual(edge.opacity, hypot(reference.shift.x, reference.shift.y) * edge.contentsScale > 0.35 ? 1 : 0)
+        }
+        let corner = project(CGPoint(x: -size.width / 2, y: -size.height / 2), face.transform)
+        XCTAssertGreaterThan(abs(corner.x + size.width / 2) + abs(corner.y + size.height / 2), 0.5)
+        view.setPointerRoll(0.04, reference: "card")
+        let rolled = try XCTUnwrap(view.pointerState(of: "face"))
+        XCTAssertEqual(rolled.roll, 0.04)
+        XCTAssertEqual(rolled.yaw, 6.5 * .pi / 180 * rolled.x + 0.04, accuracy: 1e-12)
+        view.renderer.pointerTransforms?.move(to: nil)
+        for _ in 0..<600 { clock.advance() }
+        let resting = try XCTUnwrap(view.pointerState(of: "face"))
+        XCTAssertEqual(resting.hover, 0)
+        let expected = cornerAnchored(pitch: 0, yaw: 0.04, strength: 1, size: size, thickness: thickness, fit: true)
+        let loom = project(CGPoint(x: size.width / 2, y: -size.height / 2), face.transform)
+        let native = project(CGPoint(x: size.width, y: 0), expected.face)
+        XCTAssertEqual(loom.x + size.width / 2, native.x, accuracy: 1e-9)
+        XCTAssertEqual(loom.y + size.height / 2, native.y, accuracy: 1e-9)
+        view.setPointerRoll(0, reference: "card")
+        XCTAssertTrue(CATransform3DIsIdentity(face.transform))
+        XCTAssertEqual(edge.opacity, 0)
+    }
+
+    @MainActor func testRawRotationAndRollReachTheShaderArgument() throws {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
+        let source = """
+        ZStack {
+            Rect().fill("blue").frame(width: 100, height: 100)
+                .pointerTransform(reference: "card", rotate: 60, raw: true, returnSpring: 0, shaderArgument: 0)
+                .shader("identity", [0, 0, 0, 0]).transform(matrix: [1, 0, 0, 1.65, 0, 0]).id("shine")
+        }.frame(width: 200, height: 100).id("card")
+        """
+        let document = try Document(data: LoomCompiler.compile(source).encoded())
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app, rendersInitially: false)
+        let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 120))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.close() }
+        let shine = try XCTUnwrap(view.element(id: "shine")?.renderObject as? LoomLayer)
+        view.renderer.pointerTransforms?.move(to: CGPoint(x: 150, y: 25))
+        for _ in 0..<12 { clock.advance() }
+        let state = try XCTUnwrap(view.pointerState(of: "shine"))
+        XCTAssertLessThan(state.hover, 1)
+        let rawX = state.hover > 0 ? state.x / state.hover : 0
+        let expected = CATransform3DConcat(CATransform3DMakeRotation(60 * .pi / 180 * rawX, 0, 0, 1), CATransform3DMakeScale(1, 1.65, 1))
+        XCTAssertTrue(CATransform3DEqualToTransform(shine.transform, expected))
+        view.setPointerRoll(0.02, reference: "card")
+        let arguments = try XCTUnwrap(shine.shader).args
+        XCTAssertEqual(arguments[0], Float(rawX), accuracy: 1e-6)
+        XCTAssertEqual(arguments[2], Float(state.hover), accuracy: 1e-6)
+        XCTAssertEqual(arguments[3], 0.02, accuracy: 1e-6)
+    }
+
+    @MainActor func testNativeViewFollowsAncestorPointerTransform() throws {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
+        final class Probe: LoomNativeControl {
+            let view = NSView()
+            var followsAncestorTransforms: Bool { true }
+            func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+        }
+        let probe = Probe()
+        let source = """
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                ZStack { Rect().fill("blue").frame(width: 30, height: 20).id("twin") }.frame(width: 30, height: 20)
+                    .offset(x: 40, y: 30).pointerTransform(reference: "card", parallaxX: 4, parallaxY: 4, returnSpring: 0)
+                ZStack { Media("probe").frame(width: 30, height: 20) }.frame(width: 30, height: 20)
+                    .offset(x: 40, y: 30).pointerTransform(reference: "card", parallaxX: 4, parallaxY: 4, returnSpring: 0)
+            }.frame(width: 200, height: 120)
+                .pointerTransform(reference: "card", pitch: 6.5, yaw: 6.5, perspective: 800, origin: [0, 0], returnSpring: 0)
+                .transform(matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -0.0005, 0, 0, 0, 1]).id("face")
+        }.frame(width: 200, height: 120).id("card")
+        """
+        let document = try Document(data: LoomCompiler.compile(source).encoded())
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 120), trust: .app, rendersInitially: false)
+        view.media = { element, _ in element.style.image == "probe" ? probe : nil }
+        let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 120))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.close() }
+        view.renderer.pointerTransforms?.move(to: CGPoint(x: 180, y: 10))
+        for _ in 0..<60 { clock.advance() }
+        let probeLayer = try XCTUnwrap(probe.view.layer)
+        let viewLayer = try XCTUnwrap(view.layer)
+        XCTAssertFalse(CATransform3DIsIdentity(probeLayer.transform))
+        let face = try XCTUnwrap(view.element(id: "face"))
+        let total = view.ancestorTransform(of: try XCTUnwrap(view.element(id: "twin")))
+        XCTAssertFalse(CATransform3DEqualToTransform(total, view.ancestorTransform(of: face)))
+        let twinFrame = view.unposedFrameInRoot(try XCTUnwrap(view.element(id: "twin")))
+        for corner in [CGPoint(x: 0, y: 0), CGPoint(x: 30, y: 0), CGPoint(x: 0, y: 20), CGPoint(x: 30, y: 20)] {
+            let native = viewLayer.convert(view.isFlipped == probe.view.isFlipped ? corner : CGPoint(x: corner.x, y: 20 - corner.y), from: probeLayer)
+            let expected = project(CGPoint(x: twinFrame.minX + corner.x, y: twinFrame.minY + corner.y), total)
+            XCTAssertEqual(native.x, expected.x, accuracy: 1e-6)
+            XCTAssertEqual(native.y, expected.y, accuracy: 1e-6)
+        }
+    }
+
     @MainActor func testPointerFramesReplayBitForBit() throws {
         guard #available(macOS 10.15, *) else { throw XCTSkip("Metal readback requires macOS 10.15") }
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }

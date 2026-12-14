@@ -13,11 +13,23 @@ final class LoomPointerBinding {
     private let parallaxX: Double
     private let parallaxY: Double
     private let spring: Double
+    private let origin: CGPoint?
+    private let fit: Bool
+    private let thickness: Double
+    private let shift: Bool
+    private let shiftOpacity: Double?
+    private let rotate: Double
+    private let raw: Bool
     let shaderArgument: Int?
     private(set) var pose = SIMD3<Double>.zero
     private var velocity = SIMD3<Double>.zero
     private var target = SIMD3<Double>.zero
+    private(set) var roll: Double = 0
     private(set) var transform: CATransform3D?
+    private(set) var shiftVisible = false
+    var referenceId: String? { reference?.style.id }
+    var hidesWithoutShift: Bool { shiftOpacity != nil }
+    var dependsOnSize: Bool { origin != nil || fit || thickness != 0 || shiftOpacity != nil }
 
     init(layer: LoomLayer, reference: Element, specification: Value) {
         self.layer = layer
@@ -35,6 +47,21 @@ final class LoomPointerBinding {
         parallaxX = number("parallaxX", 0, -4096...4096)
         parallaxY = number("parallaxY", 0, -4096...4096)
         spring = number("returnSpring", 0.3, 0...4)
+        if case let .list(items)? = LoomSurfaceValues.field(specification, "origin"), items.count == 2, let ox = items[0].asDouble, let oy = items[1].asDouble, ox.isFinite, oy.isFinite {
+            origin = CGPoint(x: min(4, max(-4, ox)), y: min(4, max(-4, oy)))
+        } else {
+            origin = nil
+        }
+        fit = LoomSurfaceValues.field(specification, "fit")?.isTruthy ?? false
+        thickness = number("thickness", 0, -4096...4096)
+        shift = LoomSurfaceValues.field(specification, "shift")?.isTruthy ?? false
+        if let threshold = LoomSurfaceValues.field(specification, "shiftOpacity")?.asDouble, threshold.isFinite {
+            shiftOpacity = max(0, threshold)
+        } else {
+            shiftOpacity = nil
+        }
+        rotate = number("rotate", 0, -720...720) * .pi / 180
+        raw = LoomSurfaceValues.field(specification, "raw")?.isTruthy ?? false
         let argument = number("shaderArgument", -1, -1...8)
         shaderArgument = (0..<8).contains(argument) && argument.rounded() == argument ? Int(argument) : nil
     }
@@ -58,7 +85,15 @@ final class LoomPointerBinding {
         target = .zero
         velocity = .zero
         pose = .zero
-        transform = nil
+        compose()
+    }
+
+    @discardableResult
+    func setRoll(_ value: Double) -> Bool {
+        let value = value.isFinite ? min(.pi, max(-.pi, value)) : 0
+        guard value != roll else { return false }
+        roll = value
+        return true
     }
 
     func step(_ dt: Double) {
@@ -80,16 +115,73 @@ final class LoomPointerBinding {
             pose.z = abs(delta.z) < 0.005 ? target.z : pose.z + delta.z * (1 - pow(0.9, dt * 60))
             velocity = .zero
         }
+        compose()
+    }
+
+    var pitchAngle: Double { -pitch * pose.y * pose.z }
+    var yawAngle: Double { yaw * pose.x * pose.z + (yaw != 0 ? roll : 0) }
+
+    var argument: SIMD4<Float> {
+        let x = raw ? pose.x : pose.x * pose.z
+        let y = raw ? pose.y : pose.y * pose.z
+        return SIMD4(Float(x), Float(y), Float(pose.z), Float(roll))
+    }
+
+    func compose(size: CGSize? = nil, backingScale: CGFloat? = nil) {
+        let size = size ?? layer?.bounds.size ?? .zero
         let x = pose.x * pose.z, y = pose.y * pose.z
+        let rolled = yaw != 0 ? roll : 0
+        let angleX = -pitch * y
+        let angleY = yaw * x + rolled
         var matrix = CATransform3DIdentity
-        if perspective > 0 { matrix.m34 = -pose.z / max(1, perspective) }
-        if pitch != 0 { matrix = CATransform3DRotate(matrix, -pitch * y, 1, 0, 0) }
-        if yaw != 0 { matrix = CATransform3DRotate(matrix, yaw * x, 0, 1, 0) }
-        matrix = CATransform3DTranslate(matrix, x * parallaxX, y * parallaxY, pose.z * depth)
+        if perspective > 0 {
+            let strength = max(pose.z, rolled != 0 ? 1 : 0)
+            matrix.m34 = -strength / max(1, perspective)
+            if let origin {
+                matrix.m31 = (origin.x - 0.5) * size.width * matrix.m34
+                matrix.m32 = (origin.y - 0.5) * size.height * matrix.m34
+            }
+        }
+        if pitch != 0 { matrix = CATransform3DRotate(matrix, angleX, 1, 0, 0) }
+        if yaw != 0 || rolled != 0 { matrix = CATransform3DRotate(matrix, angleY, 0, 1, 0) }
+        let px = raw ? pose.x : x, py = raw ? pose.y : y
+        matrix = CATransform3DTranslate(matrix, px * parallaxX, py * parallaxY, pose.z * depth)
         let zoom = 1 + (scale - 1) * pose.z
         matrix = CATransform3DScale(matrix, zoom, zoom, 1)
+        if rotate != 0 { matrix = CATransform3DRotate(matrix, rotate * px, 0, 0, 1) }
+        if fit || thickness != 0 {
+            var rotation = CATransform3DRotate(CATransform3DIdentity, angleX, 1, 0, 0)
+            rotation = CATransform3DRotate(rotation, angleY, 0, 1, 0)
+            let edge = CGPoint(x: -thickness * rotation.m31, y: -thickness * rotation.m32)
+            var fitScale: CGFloat = 1
+            let half = CGPoint(x: size.width / 2, y: size.height / 2)
+            if fit, half.x > 0 {
+                var reach: CGFloat = 0
+                for corner in [CGPoint(x: -half.x, y: -half.y), CGPoint(x: half.x, y: -half.y), CGPoint(x: -half.x, y: half.y), CGPoint(x: half.x, y: half.y)] {
+                    let w = corner.x * matrix.m14 + corner.y * matrix.m24 + matrix.m44
+                    let projected = (corner.x * matrix.m11 + corner.y * matrix.m21 + matrix.m41) / (abs(w) < 0.0001 ? 0.0001 : w)
+                    reach = max(reach, max(abs(projected), abs(projected + edge.x)))
+                }
+                fitScale = reach > half.x ? half.x / reach : 1
+            }
+            if fitScale != 1 { matrix = CATransform3DConcat(matrix, CATransform3DMakeScale(fitScale, fitScale, 1)) }
+            if shift { matrix = CATransform3DConcat(matrix, CATransform3DMakeTranslation(edge.x * fitScale, edge.y * fitScale, 0)) }
+            let pixels = backingScale ?? layer?.contentsScale ?? 2
+            shiftVisible = shiftOpacity.map { hypot(edge.x, edge.y) * pixels > $0 } ?? true
+        } else {
+            shiftVisible = shiftOpacity == nil
+        }
         transform = CATransform3DIsIdentity(matrix) ? nil : matrix
     }
+}
+
+public struct LoomPointerState: Equatable {
+    public var x: Double
+    public var y: Double
+    public var hover: Double
+    public var roll: Double
+    public var pitch: Double
+    public var yaw: Double
 }
 
 final class LoomPointerTransforms {
@@ -98,6 +190,7 @@ final class LoomPointerTransforms {
     private var cancel: (() -> Void)?
     private var observer: NSObjectProtocol?
     private var point: CGPoint?
+    private var rolls: [String: Double] = [:]
 
     init(view: LoomView) {
         self.view = view
@@ -115,8 +208,34 @@ final class LoomPointerTransforms {
         guard let view else { return }
         bindings[ObjectIdentifier(layer)] = binding
         layer.surfaceIfNeeded().pointer = binding
+        if let id = binding.referenceId, let roll = rolls[id] { binding.setRoll(roll) }
         binding.aim(point, in: view)
+        binding.compose()
         startIfNeeded()
+    }
+
+    func setRoll(_ roll: Double, reference: String) {
+        rolls[reference] = roll == 0 ? nil : roll
+        var changed: [LoomPointerBinding] = []
+        for binding in bindings.values where binding.referenceId == reference {
+            if binding.setRoll(roll) { changed.append(binding) }
+        }
+        guard !changed.isEmpty else { return }
+        LoomFrameCommit.frame(bracket: true) {
+            CATransaction.setDisableActions(true)
+            for binding in changed {
+                binding.compose()
+                apply(binding)
+            }
+        }
+        view?.pointerPosesChanged()
+    }
+
+    func state(of layer: LoomLayer) -> LoomPointerState? {
+        guard let binding = bindings[ObjectIdentifier(layer)] else { return nil }
+        let pose = binding.pose
+        let x = pose.x * pose.z, y = pose.y * pose.z
+        return LoomPointerState(x: x, y: y, hover: pose.z, roll: binding.roll, pitch: binding.pitchAngle, yaw: binding.yawAngle)
     }
 
     func remove(_ layer: LoomLayer) {
@@ -173,14 +292,18 @@ final class LoomPointerTransforms {
             }
         }
         if !moving { stop() }
+        view.pointerPosesChanged()
     }
 
     func apply(_ binding: LoomPointerBinding) {
         guard let layer = binding.layer, let element = layer.owner else { return }
         view?.renderer.applyTransform(element, layer, element.style)
+        if binding.hidesWithoutShift {
+            let opacity: Float = binding.shiftVisible ? Float(element.style.opacity) : 0
+            if layer.opacity != opacity { layer.opacity = opacity }
+        }
         if let index = binding.shaderArgument, let shader = layer.shader {
-            let pose = binding.pose
-            shader.setPointerArgument(index, x: Float(pose.x * pose.z), y: Float(pose.y * pose.z), hover: Float(pose.z))
+            shader.setPointerArgument(index, binding.argument)
         }
     }
 }
@@ -198,7 +321,13 @@ extension Renderer {
             applyTransform(element, layer, element.style)
             return
         }
-        if let binding = layer.surface?.pointer, binding.specification == spec, binding.reference === reference { return }
+        if let binding = layer.surface?.pointer, binding.specification == spec, binding.reference === reference {
+            if binding.dependsOnSize {
+                binding.compose()
+                pointerTransforms?.apply(binding)
+            }
+            return
+        }
         let driver = pointerTransforms ?? LoomPointerTransforms(view: view)
         pointerTransforms = driver
         let binding = LoomPointerBinding(layer: layer, reference: reference, specification: spec)

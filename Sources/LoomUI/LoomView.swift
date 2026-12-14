@@ -701,6 +701,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         var listRow: ObjectIdentifier? = nil
     }
     private(set) var natives: [ObjectIdentifier: LoomNativeControl] = [:]
+    var pointerObservers: [Int: () -> Void] = [:]
+    var nextPointerObserver = 0
     private var retiredControls: [AnyObject] = []
     var clipOwners: [ObjectIdentifier: [ObjectIdentifier]] = [:]
     var secretFields: [String: LoomSecretField] = [:]
@@ -1948,6 +1950,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             } else if container == nil, raisedParent == nil, control.view.superview is LoomMediaScrollContainer.Document {
                 if let raisedView { addSubview(control.view, positioned: .below, relativeTo: raisedView) } else { addSubview(control.view) }
             }
+            let followsTransforms = control.followsAncestorTransforms && e.kind == .media && container == nil && raisedSpace == nil && raisedParent == nil
+            if followsTransforms { rect = unposedFrameInRoot(e) }
             let stampSize = layerlessFrame?.size ?? (e.kind == .media ? e.frame.size : .zero)
             let stamp = NativeStamp(style: e.styleStamp, theme: appliedTheme.identity, size: stampSize,
                                     listRow: tracksListMoveRows ? listMoveRowOwner(e) : nil)
@@ -2005,7 +2009,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
                     control.view.frame = frame
                 }
             }
-            if nativesFollowAncestorScale, container == nil, raisedSpace == nil, raisedParent == nil, e.kind == .media, let layer = control.view.layer ?? { control.view.wantsLayer = true; return control.view.layer }() {
+            if followsTransforms {
+                followAncestorTransforms(control, e)
+            } else if nativesFollowAncestorScale, container == nil, raisedSpace == nil, raisedParent == nil, e.kind == .media, let layer = control.view.layer ?? { control.view.wantsLayer = true; return control.view.layer }() {
                 setStaticScale(scalesNative ? staticScale(from: e, target: layer) : CATransform3DIdentity, on: layer)
             }
             if let pressedBy {

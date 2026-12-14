@@ -117,8 +117,14 @@ ZStack { Circle().frame(width: 24, height: 24).fill("red") }
 - `reference`: the ID of an enclosing element whose bounds map the pointer to -1…1; without it the element uses its own bounds.
 - `pitch`, `yaw`: rotation in degrees at the edges. `perspective`: eye distance in points.
 - `translateZ`, `scale`: values reached at full hover. `parallaxX`, `parallaxY`: per-layer translation in points.
-- `shaderArgument`: writes (horizontal, vertical, hover, 0) into one of the element's eight shader arguments.
+- `shaderArgument`: writes (horizontal, vertical, hover, roll) into one of the element's eight shader arguments.
+- `origin: [x, y]`: the point the perspective converges on, in unit coordinates of the element (default the centre). `[0, 0]` projects from the top-leading corner, as a layer whose anchor is its corner does.
+- `fit: true`: scales the posed element about its centre so its projected corners stay within its own width.
+- `thickness`: the depth of a card in points. Its back edge shifts by the rotated depth; `fit` keeps the shifted edge inside the width too. `shift: true` moves the element by that shift (the visible edge under the face), and `shiftOpacity: px` shows it only while the shift is longer than `px` device pixels.
+- `rotate`: degrees about the view axis at the horizontal edge. `raw: true` drives `rotate`, the parallax and `shaderArgument` with the pointer position before the hover ramp; pitch and yaw always follow the ramp.
+- A host adds a roll to every binding whose `reference` has an ID with `LoomView.setPointerRoll(radians, reference: id)`: the roll adds to the yaw of bindings with a yaw and turns their perspective on fully, as a spinning object on a card sways it. `LoomView.pointerState(of: id)` reads the applied pitch, yaw, hover and roll, and `observePointer` runs after every pointer frame.
 - A `.transform(matrix: …)` on the same element composes after the pointer transform.
+- A hosted `Media` view whose control sets `followsAncestorTransforms` takes the 3D transforms of its ancestors, pointer frames included, so native content tilts with the Loom card around it; put `.pointerTransform` parallax on a container around the `Media`.
 
 ```loom
 ZStack {

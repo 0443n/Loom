@@ -1241,12 +1241,13 @@ final class LoomShaderState {
         }
     }
 
-    func setPointerArgument(_ index: Int, x: Float, y: Float, hover: Float) {
+    func setPointerArgument(_ index: Int, _ value: SIMD4<Float>) {
         let offset = index * 4
-        guard args[offset] != x || args[offset + 1] != y || args[offset + 2] != hover else { return }
-        args[offset] = x
-        args[offset + 1] = y
-        args[offset + 2] = hover
+        guard args[offset] != value.x || args[offset + 1] != value.y || args[offset + 2] != value.z || args[offset + 3] != value.w else { return }
+        args[offset] = value.x
+        args[offset + 1] = value.y
+        args[offset + 2] = value.z
+        args[offset + 3] = value.w
         dynamic = true
         needsDraw = true
         if !animated { refresh() }
