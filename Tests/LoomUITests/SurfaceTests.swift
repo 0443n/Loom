@@ -220,6 +220,36 @@ final class SurfaceTests: XCTestCase {
         }
     }
 
+    func testCoreAnimationBlendsReachTheBackdropThroughALayeredContainer() throws {
+        guard #available(macOS 10.15, *) else { throw XCTSkip("Metal readback requires macOS 10.15") }
+        let source = """
+        state screen = "screenBlendMode"
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#0F87FF").frame(width: 40, height: 40)
+            ZStack(alignment: .topLeading) {
+                Rect().fill("#FFFFFF00").frame(width: 40, height: 40).blend(screen).id("screen")
+                ZStack(alignment: .topLeading) { Rect().fill("#FFFFFF66").frame(width: 40, height: 40) }.frame(width: 40, height: 40)
+                    .mask { Rect().fill("#FFFFFF").frame(width: 40, height: 40) }.blend("plusL").id("light")
+            }.frame(width: 40, height: 40).offset(x: 0.25, y: 0).id("wrapper")
+        }.frame(width: 40, height: 40)
+        """
+        let document = try LoomCompiler.compile(source, trust: .app)
+        let size = CGSize(width: 40, height: 40)
+        let view = LoomView(document: document, frame: CGRect(origin: .zero, size: size), trust: .app, rendersInitially: false)
+        let probe = try SurfacePixelProbe(size: size, scale: 1)
+        probe.root.addSublayer(try XCTUnwrap(view.layer))
+        view.updateNow()
+        XCTAssertEqual(try layer(view, "screen").compositingFilter as? String, "screenBlendMode")
+        XCTAssertEqual(try layer(view, "light").superlayer, try layer(view, "wrapper"))
+        let i = (20 * 40 + 20) * 4
+        var pixels = try probe.pixels()
+        XCTAssertEqual([pixels[i + 2], pixels[i + 1], pixels[i]], [117, 237, 255])
+        view.runtime.set("screen", .string("screen"))
+        view.updateNow()
+        pixels = try probe.pixels()
+        XCTAssertEqual([pixels[i + 2], pixels[i + 1], pixels[i]], [111, 183, 255])
+    }
+
     func testPathStrokeDashCapsAndMorph() throws {
         let (view, window) = try render("""
         state t = false

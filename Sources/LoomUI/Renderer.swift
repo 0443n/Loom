@@ -2598,6 +2598,7 @@ final class Renderer {
 
     private func attach(_ l: LoomLayer, _ e: Element, to host: CALayer) {
         observeBlendingGlassChange(e, structureChanged: true)
+        if !e.style.blend.isEmpty { LoomSurfaceValues.blendThrough(host) }
         if initial {
             host.addSublayer(l)
             return
@@ -2735,6 +2736,7 @@ final class Renderer {
         let moved = l.superlayer === host && !created
         if !moved {
             observeBlendingGlassChange(e, structureChanged: true)
+            if !e.style.blend.isEmpty { LoomSurfaceValues.blendThrough(host) }
             host.addSublayer(l)
         }
         let structural = moved && animation > 0 && !tracking && !still && !holdsRowContent

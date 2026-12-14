@@ -146,8 +146,22 @@ enum LoomSurfaceValues {
         if layer.magnificationFilter != filters.magnify { layer.magnificationFilter = filters.magnify }
     }
 
+    static let coreAnimationBlends: Set<String> = Set(["plusL", "plusD"] + blendModes.filter { !$0.hasPrefix("source") }.map { $0 + "BlendMode" })
+    private static let groupBlendingKey = "allowsGroupBlending"
+    private static let hasGroupBlending = CALayer.instancesRespond(to: NSSelectorFromString("setAllowsGroupBlending:"))
+
+    static func blendThrough(_ host: CALayer) {
+        guard hasGroupBlending, (host.value(forKey: groupBlendingKey) as? Bool) != false else { return }
+        host.setValue(false, forKey: groupBlendingKey)
+    }
+
+    static func letBlendReachBehind(_ l: LoomLayer) {
+        guard let blend = l.surface?.blend, !blend.isEmpty, let host = l.superlayer else { return }
+        blendThrough(host)
+    }
+
     static func blendFilter(_ name: String) -> Any? {
-        if name == "plusL" { return "plusL" }
+        if coreAnimationBlends.contains(name) { return name }
         guard blendModes.contains(name) else { return nil }
         let base = name.prefix(1).uppercased() + name.dropFirst()
         if name.hasPrefix("source") { return CIFilter(name: "CI\(base)Compositing") }
@@ -193,6 +207,7 @@ extension Renderer {
             let surface = l.surfaceIfNeeded()
             surface.blend = s.blend
             if surface.isEmpty { l.surface = nil }
+            LoomSurfaceValues.letBlendReachBehind(l)
         }
         if s.sampling != (l.surface?.sampling ?? "") {
             LoomSurfaceValues.applySampling(s.sampling, to: l)

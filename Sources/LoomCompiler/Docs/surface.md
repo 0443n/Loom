@@ -164,6 +164,9 @@ While hovering, the pose follows the pointer by 20% per 60 Hz frame. On exit a c
 
 `.blend("plusL")` applies Core Animation's plus-lighter operation to colour and alpha. Use it for additive light over a translucent background.
 
+Core Animation's own operations are `plusL`, `plusD` and the `BlendMode` names (`screenBlendMode`, `multiplyBlendMode` and the other modes above except the `source` ones). They blend gamma-encoded colour like native AppKit layers and `CGContext`, and reach everything drawn behind the view through plain containers.
+The short names use Core Image: they blend in linear light, and their container renders as a group, so they blend only with what is inside that container.
+
 ```loom
 ZStack {
     Rect().fill("#267FA0").frame(width: 120, height: 80)
