@@ -1074,6 +1074,11 @@ final class RadialProgressLayer: LoomLayer {
         return false
     }
 
+    func reviveRotation() {
+        guard configured, let p = paint, appliedRotation != nil else { return }
+        applyRotation(events(from: now()), to: p.cutout ? cut : arc)
+    }
+
     func reattachClock() {
         guard ticker != nil else { return }
         stopTicking()

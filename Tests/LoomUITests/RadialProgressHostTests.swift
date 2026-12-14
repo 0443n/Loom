@@ -90,6 +90,53 @@ final class RadialProgressHostTests: XCTestCase {
         window.close()
     }
 
+    func testSpinningRingKeepsTurningAfterLeavingAndRejoiningTheWindow() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        content.wantsLayer = true
+        window.contentView = content
+        let row = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        row.wantsLayer = true
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 40))
+        host.wantsLayer = true
+        row.addSubview(host)
+        content.addSubview(row)
+        for cutout in [false, true] {
+            let ring = LoomRadialProgressLayer()
+            ring.frame = host.bounds
+            ring.frameView = host
+            host.layer?.addSublayer(ring)
+            var p = props("fetching", progress: 0.3)
+            p.cutout = cutout
+            ring.update(p, animated: false)
+            let turning = cutout ? ring.ring.cut : ring.ring.arc
+            let applied = try XCTUnwrap(turning.animation(forKey: "rotation") as? CABasicAnimation)
+            for leave in [host, row] {
+                let parent = try XCTUnwrap(leave.superview)
+                leave.removeFromSuperview()
+                ring.frameViewMovedToWindow()
+                CATransaction.flush()
+                turning.removeAnimation(forKey: "rotation")
+                parent.addSubview(leave)
+                ring.frameViewMovedToWindow()
+                let revived = try XCTUnwrap(turning.animation(forKey: "rotation") as? CABasicAnimation, "cutout \(cutout)")
+                XCTAssertEqual(revived.beginTime, applied.beginTime)
+                XCTAssertEqual(revived.fromValue as? CGFloat, applied.fromValue as? CGFloat)
+            }
+            ring.update(props("remote"), animated: false)
+            XCTAssertNil(ring.ring.arc.animation(forKey: "rotation"))
+            host.removeFromSuperview()
+            row.addSubview(host)
+            ring.frameViewMovedToWindow()
+            XCTAssertNil(ring.ring.arc.animation(forKey: "rotation"))
+            XCTAssertNil(ring.ring.cut.animation(forKey: "rotation"))
+            ring.removeFromSuperlayer()
+        }
+        window.contentView = nil
+        window.close()
+    }
+
     func testStandaloneUpdateLeavesTheCommitToTheRunLoop() {
         let ring = LoomRadialProgressLayer()
         ring.frame = CGRect(x: 0, y: 0, width: 40, height: 40)

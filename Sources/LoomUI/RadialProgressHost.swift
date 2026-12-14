@@ -73,6 +73,7 @@ public final class LoomRadialProgressLayer: CALayer {
 
     public func frameViewMovedToWindow() {
         ring.reattachClock()
+        if frameView?.window != nil { ring.reviveRotation() }
     }
 
     public var isAnimating: Bool { ring.isTicking }
