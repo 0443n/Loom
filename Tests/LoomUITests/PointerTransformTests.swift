@@ -443,6 +443,42 @@ final class PointerTransformTests: XCTestCase {
         XCTAssertEqual(path.boundingBoxOfPath.height, 120, accuracy: 1e-6)
     }
 
+    @MainActor func testANativeThatClipsItselfToTheRoundedAncestorGetsNoMask() throws {
+        final class Probe: LoomNativeControl {
+            let view = NSView()
+            var radius: CGFloat = 20
+            var followsAncestorTransforms: Bool { true }
+            func update(_ element: Element, theme: LoomTheme, animated: Bool) {
+                view.wantsLayer = true
+                view.layer?.cornerRadius = radius
+                view.layer?.masksToBounds = true
+            }
+        }
+        let source = """
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                Media("probe").frame(width: 200, height: 120)
+            }.frame(width: 200, height: 120).cornerRadius(20).clip()
+                .transform(matrix: [0.75, 0, 0, 0, 0, 0.75, 0, 0, 0, 0, 1, -0.0005, 25, 15, 0, 1]).id("face")
+        }.frame(width: 200, height: 120).id("card")
+        """
+        for (radius, masked) in [(CGFloat(20), false), (CGFloat(8), true)] {
+            let probe = Probe()
+            probe.radius = radius
+            let document = try Document(data: LoomCompiler.compile(source).encoded())
+            let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 120), trust: .app, rendersInitially: false)
+            view.media = { element, _ in element.style.image == "probe" ? probe : nil }
+            let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+            view.updateNow()
+            let probeLayer = try XCTUnwrap(probe.view.layer)
+            XCTAssertFalse(CATransform3DIsIdentity(probeLayer.transform))
+            XCTAssertEqual(probeLayer.mask != nil, masked, "radius \(radius)")
+            window.close()
+        }
+    }
+
     @MainActor func testFreezeHoldsThePoseAndResumesTowardTheLatestPointer() throws {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
         let source = """

@@ -2163,6 +2163,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     private func clipToRoundedAncestor(_ view: NSView, _ e: Element, _ frame: CGRect, in content: CALayer? = nil, followsScroll: Bool = false, unposed: Bool = false) {
         var paths: [CGPath] = []
         var owners: [ObjectIdentifier] = []
+        var roundedBounds: (rect: CGRect, radius: CGFloat)?
         var ancestor = e.parent
         let flipsY = view.isFlipped != isFlipped
         while let candidate = ancestor {
@@ -2187,10 +2188,16 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             }
             paths.append(corners?.path(local) ?? CGPath(roundedRect: local, cornerWidth: radius, cornerHeight: radius, transform: nil))
             owners.append(ObjectIdentifier(candidate))
+            let uniform = corners.map { $0.topLeading == $0.topTrailing && $0.topLeading == $0.bottomLeading && $0.topLeading == $0.bottomTrailing } ?? true
+            roundedBounds = uniform ? (local, radius) : nil
         }
         clipOwners[ObjectIdentifier(e)] = owners.isEmpty ? nil : owners
 
         let maskName = LoomNativeFollow.clipMaskName
+        if paths.count == 1, let rounded = roundedBounds, let layer = view.layer, layer.masksToBounds, abs(layer.cornerRadius - rounded.radius) < 0.5,
+           abs(rounded.rect.minX) < 0.5, abs(rounded.rect.minY) < 0.5, abs(rounded.rect.width - frame.width) < 0.5, abs(rounded.rect.height - frame.height) < 0.5 {
+            paths = []
+        }
         guard !paths.isEmpty else {
             if view.layer?.mask?.name == maskName { view.layer?.mask = nil }
             return
