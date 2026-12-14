@@ -44,6 +44,65 @@ final class ShaderFastPathTests: XCTestCase {
         XCTAssertEqual(state.draws, draws, "an unrelated change doesn't redraw the MetalView")
     }
 
+    @MainActor func testMotionBesideAMetalViewTakesTheMotionPath() throws {
+        guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let (view, window) = try host(##"""
+        state fade = 1
+        ZStack {
+            MetalView("quad", "#FF0000", instances: [["x": 4, "y": 4, "width": 4, "height": 4]]).frame(width: 16, height: 16).id("metal")
+            Rect().background("#00FF00").frame(width: 8, height: 8).opacity(fade).id("dot")
+        }
+        """##)
+        defer { window.close() }
+        let state = try shader(view, "metal")
+        let renders = view.renderer.renders
+        let draws = state.draws
+        let motion = view.renderer.motionRenders
+        view.runtime.set("fade", .double(0.5))
+        view.updateNow()
+        XCTAssertEqual(view.renderer.renders, renders)
+        XCTAssertEqual(view.renderer.motionRenders, motion + 1)
+        XCTAssertEqual((view.element(id: "dot")?.renderObject as? CALayer)?.opacity, 0.5)
+        XCTAssertEqual(state.draws, draws)
+    }
+
+    @MainActor func testInstanceAndArgumentChangesRedrawThroughTheUniformPath() throws {
+        guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let (view, window) = try host(##"""
+        state x = 4
+        state tint = "#FF0000"
+        state label = "a"
+        VStack {
+            MetalView("quad", tint, instances: [["x": x, "y": 4, "width": 4, "height": 4]]).frame(width: 16, height: 16).id("metal")
+            Text(label).id("label")
+        }
+        """##)
+        defer { window.close() }
+        let state = try shader(view, "metal")
+        let renders = view.renderer.renders
+        let measures = view.layoutEngine.measureCount
+        let uniform = view.renderer.uniformRenders
+        var draws = state.draws
+        view.runtime.set("x", .int(9))
+        view.updateNow()
+        XCTAssertEqual(view.renderer.renders, renders)
+        XCTAssertEqual(view.renderer.uniformRenders, uniform + 1)
+        XCTAssertEqual(view.layoutEngine.measureCount, measures)
+        XCTAssertEqual(state.draws, draws + 1)
+        XCTAssertEqual(state.instances?.first?.values.first, 9)
+        draws = state.draws
+        view.runtime.set("tint", .string("#0000FF"))
+        view.updateNow()
+        XCTAssertEqual(view.renderer.renders, renders)
+        XCTAssertEqual(state.draws, draws + 1)
+        XCTAssertEqual(state.args[2], 1)
+        XCTAssertEqual(state.args[0], 0)
+        view.runtime.set("label", .string("b"))
+        view.updateNow()
+        XCTAssertGreaterThan(view.renderer.renders, renders, "a text change still takes the full render")
+        XCTAssertEqual(state.draws, draws + 1, "an unrelated change doesn't redraw the MetalView")
+    }
+
     @MainActor func testARenderRefreshesOnlyItsOwnMetalViews() throws {
         guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
         let source = ##"""

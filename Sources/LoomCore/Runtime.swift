@@ -586,6 +586,7 @@ public final class Element {
         set { storedFrame = newValue }
     }
     var measuredFor: CGSize? = nil
+    var storedUniformPaint = false
     public var awaitsMeasure: Bool { measuredFor == nil }
     var storedTextStamp: UInt32 = .max
     public var textStamp: UInt32 {
@@ -606,6 +607,10 @@ public final class Element {
     public var dirty: Dirty {
         get { storedDirty }
         set { storedDirty = newValue }
+    }
+    public var uniformPaint: Bool {
+        get { storedUniformPaint }
+        set { storedUniformPaint = newValue }
     }
     public var touched: Bool {
         get { storedTouched }
@@ -3902,10 +3907,11 @@ public final class LoomRuntime {
         }
     }
 
-    private func mark(_ e: Element, _ d: Dirty, parentChange: ParentLayoutChange = .none, sameRowOrder: Bool = false) {
+    private func mark(_ e: Element, _ d: Dirty, parentChange: ParentLayoutChange = .none, sameRowOrder: Bool = false, uniform: Bool = false) {
         #if DEBUG || LOOM_DIAGNOSTICS
         if !d.isEmpty, let trace = diagnostics?.onDirty { trace(LoomDiagnostics.label(e), d) }
         #endif
+        if d.contains(.paint) { e.uniformPaint = uniform && (!e.dirty.contains(.paint) || e.uniformPaint) }
         if e.dirty.isSubset(of: .moved) { notePendingChanged(e) }
         e.dirty.formUnion(d)
         e.styleStamp &+= 1
@@ -4548,6 +4554,7 @@ public final class LoomRuntime {
     private func updateProps(_ e: Element, changed: SlotSet, localsChanged: Bool) {
         let plan = propPlan(Int(e.node)).dynamic
         var dirty = Dirty(rawValue: 0)
+        var uniform = true
         var inherited = false
         var parentChange = ParentLayoutChange.none
         var k = 0
@@ -4572,10 +4579,13 @@ public final class LoomRuntime {
                 }
                 v = eval(x, e.locals)
             }
-            applyProp(e, i, d.key, v, initial: false, dirty: &dirty, inherited: &inherited, parentChange: &parentChange)
+            var step = Dirty(rawValue: 0)
+            applyProp(e, i, d.key, v, initial: false, dirty: &step, inherited: &inherited, parentChange: &parentChange)
+            if d.key != .shader && step.contains(.paint) { uniform = false }
+            dirty.formUnion(step)
         }
         if !dirty.isEmpty {
-            mark(e, dirty, parentChange: parentChange)
+            mark(e, dirty, parentChange: parentChange, uniform: uniform)
             if inherited && !e.children.isEmpty {
                 e.forEachDescendant { d in
                     if d.kind == .text || d.kind == .image || d.kind == .textField || d.kind == .svg { mark(d, [.paint, .layout]) }

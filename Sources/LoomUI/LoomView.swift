@@ -1365,6 +1365,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             if renderer.screenWallpapers.count > 0 {
                 for e in renderer.screenWallpapers.allObjects {
                     e.dirty.insert(.paint)
+                    e.uniformPaint = false
                     var p: Element? = e
                     while let x = p { x.touched = true; p = x.parent }
                 }

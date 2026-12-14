@@ -82,6 +82,8 @@ final class Renderer {
     private var deadBindings = 0
     private(set) var detaches = 0
     private(set) var renders = 0
+    private(set) var motionRenders = 0
+    private(set) var uniformRenders = 0
     private(set) var walkedRows = 0
     var imagesReleased = false
     private(set) var scopedRenders = 0
@@ -1638,15 +1640,18 @@ final class Renderer {
         if changed.isEmpty {
             return !element.touched && !hasPendingImagePriorities && liveGlassGroups.isEmpty && mediaDust.count == 0
         }
-        guard LoomShaders.live == 0 else { return false }
-        (hostView as? LoomView)?.invalidateRenderedText()
+        let shaded = LoomShaders.live > 0
         var outer = false
         for e in changed {
-            guard e.rendered, e.dirty.rawValue != 0, e.dirty.isSubset(of: Dirty.motion), e.children.isEmpty,
-                  let l = e.renderObject as? LoomLayer, l.owner === e, l.shader == nil, l.surface == nil, l.keyframes == nil,
-                  e.kind != .textField, e.kind != .particles, !(l is ScrollLayer), !(l is FlatLayer), !hostsNative(e.kind), l.superlayer != nil else { return false }
+            let uniform = e.dirty.contains(.paint)
+            guard e.rendered, e.dirty.rawValue != 0, e.dirty.isSubset(of: uniform ? Renderer.uniformDirt : Dirty.motion), !uniform || e.uniformPaint, e.children.isEmpty,
+                  let l = e.renderObject as? LoomLayer, l.owner === e, uniform == (l.shader != nil), l.surface == nil || e.dirty == .paint, l.keyframes == nil,
+                  e.kind != .textField, e.kind != .particles, !(l is ScrollLayer), !(l is FlatLayer), !hostsNative(e.kind), l.superlayer != nil,
+                  !shaded || !Renderer.capturedByShader(l) else { return false }
             if !outer, !l.motionActionless { outer = true }
         }
+        (hostView as? LoomView)?.invalidateRenderedText()
+        motionRenders &+= 1
         animation = 0
         animatesEverything = false
         if outer {
@@ -1696,6 +1701,17 @@ final class Renderer {
         }
         if outer { CATransaction.commit() }
         return true
+    }
+
+    static let uniformDirt: Dirty = [.paint, .opacity, .transform]
+
+    static func capturedByShader(_ l: CALayer) -> Bool {
+        var x = l.superlayer
+        while let c = x {
+            if c is LoomShaderSource { return true }
+            x = c.superlayer
+        }
+        return false
     }
 
     static func surelyCreated(_ r: Range<Int>, edge: Int = 1) -> Range<Int> {
@@ -3312,6 +3328,10 @@ final class Renderer {
     }
 
     private func paintMotion(_ e: Element, _ l: LoomLayer) {
+        if e.dirty.contains(.paint), l.shader != nil {
+            paintUniforms(e, l)
+            return
+        }
         if e.dirty.contains(.transform) {
             switch e.kind {
             case .chart: (l as? ChartLayer)?.updateRange(e.style.chartRange)
@@ -3358,6 +3378,23 @@ final class Renderer {
             if e.style.cube != .null || (!cubes.isEmpty && cubes[ObjectIdentifier(l)] != nil) { applyCube(e, l) }
         }
         if let p = e.parent, p.style.cube != .null { applyCubeFace(e, l) }
+    }
+
+    private func paintUniforms(_ e: Element, _ l: LoomLayer) {
+        let s = e.style
+        if e.dirty.contains(.opacity) {
+            let opacity = Float(s.opacity)
+            if l.modelOpacity != opacity { l.opacity = opacity }
+        }
+        if e.dirty.contains(.transform) { applyTransform(e, l, s) }
+        applyShader(l, e, s)
+        uniformRenders &+= 1
+        guard let state = l.shader else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if let inputs = state.inputs { inputs.refresh() }
+        state.refresh()
+        CATransaction.commit()
     }
 
     func snap(_ r: CGRect) -> CGRect {
