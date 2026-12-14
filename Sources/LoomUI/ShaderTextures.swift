@@ -108,6 +108,7 @@ final class LoomShaderTexture {
     let texture: MTLTexture
     let sampler: MTLSamplerState
     private let reservation: LoomTextureReservation
+    var source: CGImage?
     var columns = 1
     var rows = 1
     var glyphCells: [String: LoomAtlasCell] = [:]
@@ -436,6 +437,7 @@ final class LoomShaderTextures {
             buffer.waitUntilCompleted()
         }
         let result = LoomShaderTexture(texture: texture, sampler: sampler, reservation: reservation)
+        if spec.mipmapped { result.source = rawImage }
         result.columns = spec.columns
         result.rows = spec.rows
         if let layout {

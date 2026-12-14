@@ -183,6 +183,7 @@ final class ShaderTextureTests: XCTestCase {
         clock.advance()
         XCTAssertNil(binding("first"))
         XCTAssertNotNil(held)
+        XCTAssertTrue(held?.source === checker, "a kept texture holds its image, so a new image cannot reuse its identity")
         view.runtime.set("first", .bool(true))
         clock.advance()
         XCTAssertTrue(binding("first") === held)
