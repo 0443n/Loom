@@ -134,6 +134,7 @@ final class LoomShaderTextures {
         var requested: Int?
         var revision = 0
         var atlas: (key: Int, layout: LoomGlyphAtlasLayout)?
+        var atlasFor: (theme: Int, scale: CGFloat)?
         init(_ spec: LoomShaderTextureSpec) { self.spec = spec }
     }
 
@@ -142,6 +143,7 @@ final class LoomShaderTextures {
     weak var renderer: Renderer?
     weak var state: LoomShaderTextureConsumer?
     private static let worker = DispatchQueue(label: "loom.shader.textures", qos: .userInitiated)
+    private(set) static var atlasResolutions = 0
     private var scheduled = false
     private var cancelFrames: (() -> Void)?
 
@@ -186,19 +188,23 @@ final class LoomShaderTextures {
             var layout: LoomGlyphAtlasLayout?
             switch slot.spec.source {
             case let .glyphs(spec):
-                let font = renderer.theme.font(spec.font)
-                var key = Hasher()
-                key.combine(spec.glyphs)
-                key.combine(spec.outline)
-                key.combine(font.fontName)
-                key.combine(font.pointSize)
-                key.combine(renderer.scale)
-                let atlasKey = key.finalize()
-                if slot.atlas?.key != atlasKey {
-                    guard let made = spec.outline ? LoomGlyphAtlasLayout(outlines: spec.glyphs, font: font, scale: renderer.scale) : LoomGlyphAtlasLayout(glyphs: spec.glyphs, font: font, scale: renderer.scale) else { clear(slot); continue }
-                    slot.atlas = (atlasKey, made)
+                if slot.atlas == nil || slot.atlasFor?.theme != renderer.themeGeneration || slot.atlasFor?.scale != renderer.scale {
+                    let font = renderer.theme.font(spec.font)
+                    var key = Hasher()
+                    key.combine(spec.glyphs)
+                    key.combine(spec.outline)
+                    key.combine(font.fontName)
+                    key.combine(font.pointSize)
+                    key.combine(renderer.scale)
+                    let atlasKey = key.finalize()
+                    if slot.atlas?.key != atlasKey {
+                        guard let made = spec.outline ? LoomGlyphAtlasLayout(outlines: spec.glyphs, font: font, scale: renderer.scale) : LoomGlyphAtlasLayout(glyphs: spec.glyphs, font: font, scale: renderer.scale) else { clear(slot); continue }
+                        slot.atlas = (atlasKey, made)
+                    }
+                    slot.atlasFor = (renderer.themeGeneration, renderer.scale)
+                    LoomShaderTextures.atlasResolutions += 1
                 }
-                guard let made = slot.atlas?.layout else { clear(slot); continue }
+                guard let atlasKey = slot.atlas?.key, let made = slot.atlas?.layout else { clear(slot); continue }
                 layout = made
                 width = made.pixelWidth
                 height = made.pixelHeight

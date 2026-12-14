@@ -264,6 +264,7 @@ public final class LoomShaders {
         guard let s = instance else { return }
         autoreleasepool {
             for state in s.states.all {
+                if let renderer, state.fill, state.hostRenderer !== renderer { continue }
                 if let inputs = state.inputs, renderer == nil || inputs.renderer === renderer { inputs.refresh() }
                 state.refresh()
             }
@@ -358,8 +359,13 @@ final class LoomShaderSet {
     func remove(_ s: LoomShaderState) { entries[ObjectIdentifier(s)] = nil }
 
     var all: [LoomShaderState] {
-        entries = entries.filter { $0.value.state != nil }
-        return entries.values.compactMap { $0.state }
+        var live: [LoomShaderState] = []
+        live.reserveCapacity(entries.count)
+        for entry in entries.values {
+            if let state = entry.state { live.append(state) }
+        }
+        if live.count != entries.count { entries = entries.filter { $0.value.state != nil } }
+        return live
     }
 
     var isEmpty: Bool { all.isEmpty }
@@ -444,6 +450,7 @@ final class LoomShaderState {
     var still = false
     private(set) var stillKey: Int?
     weak var owner: LoomLayer?
+    weak var hostRenderer: Renderer?
     var name = ""
     var library: Int?
     var budget: Double = 0.008
@@ -701,6 +708,7 @@ final class LoomShaderState {
 
     func refresh() {
         guard let owner = owner else { return }
+        refreshes += 1
         mirror(owner)
         if fill {
             if owner.bounds.size != drawnSize { needsDraw = true }
@@ -802,6 +810,7 @@ final class LoomShaderState {
     private(set) var lastCapture: CGImage?
     private(set) var captures = 0
     private(set) var draws = 0
+    private(set) var refreshes = 0
     private var framesInFlight = 0
 
     func prepareCapture() {
@@ -1258,6 +1267,7 @@ extension Renderer {
         }
         s.budget = trusted ? 0.008 : 0.002
         s.host = hostView as? LoomView
+        s.hostRenderer = self
         let curve = l.animating && !CATransaction.disableActions() ? l.curve : nil
         if !s.update(v, theme: theme, bounded: !trusted, pointer: l.surface?.pointer, curve: curve) { l.endShading() }
     }

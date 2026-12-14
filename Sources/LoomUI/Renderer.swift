@@ -1634,10 +1634,11 @@ final class Renderer {
     }
 
     func renderMotion(_ changed: [Element], root element: Element) -> Bool {
-        guard !initial, !presentationRoutesChanged, lifted == nil, LoomShaders.live == 0 else { return false }
+        guard !initial, !presentationRoutesChanged, lifted == nil else { return false }
         if changed.isEmpty {
             return !element.touched && !hasPendingImagePriorities && liveGlassGroups.isEmpty && mediaDust.count == 0
         }
+        guard LoomShaders.live == 0 else { return false }
         (hostView as? LoomView)?.invalidateRenderedText()
         var outer = false
         for e in changed {
