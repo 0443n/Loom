@@ -148,4 +148,45 @@ final class ShaderFastPathTests: XCTestCase {
         XCTAssertEqual(LoomShaderTextures.atlasResolutions, resolved)
         XCTAssertNotNil(state.inputs?.bindings.first ?? nil)
     }
+    @MainActor func testADynamicMetalViewNeverWaitsForAFreeImage() throws {
+        guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let (view, window) = try host(##"""
+        state x = 0
+        ZStack {
+            MetalView("quad", "#FF0000", instances: [["x": x, "y": 4, "width": 4, "height": 4]]).frame(width: 16, height: 16).id("metal")
+        }
+        """##)
+        defer { window.close() }
+        let state = try shader(view, "metal")
+        for step in 1...4 {
+            view.runtime.set("x", .int(step))
+            view.updateNow()
+        }
+        XCTAssertLessThanOrEqual(state.frameSurfaces.count, LoomShaderFrames.limit)
+        XCTAssertTrue(state.metal.isHidden)
+        let held = state.frameSurfaces
+        held.forEach { $0.incrementUseCount() }
+        while state.frameSurfaces.count < LoomShaderFrames.limit {
+            view.runtime.set("x", .int(10 + state.frameSurfaces.count))
+            view.updateNow()
+            state.frameSurfaces.last?.incrementUseCount()
+        }
+        let all = state.frameSurfaces
+        let extra = all.filter { surface in !held.contains { $0 === surface } }
+        let draws = state.draws
+        let skipped = state.skippedFrames
+        let shownBefore = try XCTUnwrap(state.frameLayer.contents.map { $0 as AnyObject })
+        let start = CACurrentMediaTime()
+        view.runtime.set("x", .int(50))
+        view.updateNow()
+        XCTAssertLessThan(CACurrentMediaTime() - start, 0.05)
+        XCTAssertEqual(state.draws, draws)
+        XCTAssertEqual(state.skippedFrames, skipped + 1)
+        XCTAssertTrue(state.frameLayer.contents.map { $0 as AnyObject } === shownBefore, "the last image stays up")
+        (held + extra).forEach { $0.decrementUseCount() }
+        let deadline = Date().addingTimeInterval(1)
+        while state.draws == draws && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+        XCTAssertEqual(state.draws, draws + 1, "the skipped frame is drawn once an image is free")
+        XCTAssertEqual(state.instances?.first?.values.first, 50)
+    }
 }

@@ -236,11 +236,11 @@ public final class LoomShaders {
 
     static let stillColorSpace = LoomRasterSpace.sRGB.copyPropertyList()
 
-    func makeStillTarget(width: Int, height: Int) -> (IOSurface, MTLTexture)? {
+    func makeStillTarget(width: Int, height: Int, space: CFPropertyList? = LoomShaders.stillColorSpace) -> (IOSurface, MTLTexture)? {
         guard let device = device else { return nil }
         let properties: [IOSurfacePropertyKey: Any] = [.width: width, .height: height, .bytesPerElement: 4, .pixelFormat: UInt32(0x4247_5241)]
         guard let surface = IOSurface(properties: properties) else { return nil }
-        if let space = LoomShaders.stillColorSpace { surface.setAttachment(space, forKey: kIOSurfaceColorSpace as String) }
+        if let space { surface.setAttachment(space, forKey: kIOSurfaceColorSpace as String) }
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
         d.usage = [.shaderRead, .renderTarget]
         guard let texture = device.makeTexture(descriptor: d, iosurface: surface, plane: 0) else { return nil }
@@ -384,6 +384,38 @@ final class LoomShaderStillLayer: CALayer {
     override func action(forKey event: String) -> CAAction? { NSNull() }
 }
 
+final class LoomShaderFrames {
+    static let limit = 3
+    private(set) var surfaces: [(surface: IOSurface, texture: MTLTexture)] = []
+    private var shown: Int?
+    private var width = 0
+    private var height = 0
+    private var space: CGColorSpace?
+
+    func next(width: Int, height: Int, space: CGColorSpace) -> (index: Int, surface: IOSurface, texture: MTLTexture)? {
+        if width != self.width || height != self.height || space !== self.space {
+            surfaces.removeAll()
+            shown = nil
+            self.width = width
+            self.height = height
+            self.space = space
+        }
+        for (i, frame) in surfaces.enumerated() where i != shown && !frame.surface.isInUse {
+            return (i, frame.surface, frame.texture)
+        }
+        guard surfaces.count < LoomShaderFrames.limit, let made = LoomShaders.shared.makeStillTarget(width: width, height: height, space: space.copyPropertyList()) else { return nil }
+        surfaces.append(made)
+        return (surfaces.count - 1, made.0, made.1)
+    }
+
+    func show(_ index: Int) { shown = index }
+
+    func removeAll() {
+        surfaces.removeAll()
+        shown = nil
+    }
+}
+
 final class LoomStillShaderCache {
     static let shared = LoomStillShaderCache()
     static let idleLimit = 8 << 20
@@ -447,6 +479,11 @@ final class LoomShaderState {
     private var renderer: CARenderer?
     let metal = LoomShaderMetalLayer()
     let stillLayer = LoomShaderStillLayer()
+    let frameLayer = LoomShaderStillLayer()
+    private let frames = LoomShaderFrames()
+    private var retrying = false
+    private(set) var skippedFrames = 0
+    var frameSurfaces: [IOSurface] { frames.surfaces.map(\.surface) }
     var still = false
     private(set) var stillKey: Int?
     weak var owner: LoomLayer?
@@ -519,6 +556,9 @@ final class LoomShaderState {
         stillLayer.anchorPoint = .zero
         stillLayer.contentsGravity = .resize
         stillLayer.isHidden = true
+        frameLayer.anchorPoint = .zero
+        frameLayer.contentsGravity = .resize
+        frameLayer.isHidden = true
         LoomShaders.live += 1
         LoomShaders.shared.states.add(self)
     }
@@ -763,6 +803,11 @@ final class LoomShaderState {
             stillLayer.loomCopyCornerCurve(from: owner)
             stillLayer.masksToBounds = radius > 0
         }
+        if frameLayer.cornerRadius != radius {
+            frameLayer.cornerRadius = radius
+            frameLayer.loomCopyCornerCurve(from: owner)
+            frameLayer.masksToBounds = radius > 0
+        }
     }
 
     private func hashOwn(into h: inout Hasher) {
@@ -940,8 +985,10 @@ final class LoomShaderState {
         }
         if still && !continuous {
             guard drawStill(width: pw, height: ph, scale: scale, encode: encode) else { return }
+            dropFrames()
         } else if continuous {
             dropStill()
+            dropFrames()
             if framesInFlight > 0 {
                 needsDraw = true
                 return
@@ -957,15 +1004,21 @@ final class LoomShaderState {
                 DispatchQueue.main.async { self?.framesInFlight -= 1 }
             }
         } else {
-            dropStill()
-            guard let next = metal.nextDrawable(), let buffer = encode(next.texture) else { return }
+            guard let frame = frames.next(width: pw, height: ph, space: metal.colorspace ?? LoomRasterSpace.sRGB) else {
+                skippedFrames += 1
+                retryDraw()
+                return
+            }
+            guard let buffer = encode(frame.texture) else { return }
             observeGPUTime(buffer)
             buffer.commit()
             #if DEBUG || LOOM_TEST_CLOCK
             if manualClock != nil { buffer.waitUntilCompleted() }
             #endif
             buffer.waitUntilScheduled()
-            next.present()
+            dropStill()
+            frames.show(frame.index)
+            showFrame(frame.surface, owner: owner, scale: scale)
         }
         drawnSize = size
         needsDraw = false
@@ -975,7 +1028,38 @@ final class LoomShaderState {
             texture = nil
             renderer = nil
         }
-        if !(still && !continuous), metal.isHidden { metal.isHidden = false }
+        if continuous, metal.isHidden { metal.isHidden = false }
+    }
+
+    private func showFrame(_ surface: IOSurface, owner: LoomLayer, scale: CGFloat) {
+        if frameLayer.superlayer !== owner { owner.insertSublayer(frameLayer, above: metal) }
+        if frameLayer.frame != owner.bounds { frameLayer.frame = owner.bounds }
+        if frameLayer.contentsScale != scale { frameLayer.contentsScale = scale }
+        frameLayer.contents = surface
+        if frameLayer.isHidden { frameLayer.isHidden = false }
+        if !metal.isHidden { metal.isHidden = true }
+    }
+
+    func dropFrames() {
+        guard !frames.surfaces.isEmpty || frameLayer.contents != nil else { return }
+        frames.removeAll()
+        frameLayer.contents = nil
+        if !frameLayer.isHidden { frameLayer.isHidden = true }
+    }
+
+    private func retryDraw() {
+        needsDraw = true
+        guard !retrying else { return }
+        retrying = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.004) { [weak self] in
+            guard let self else { return }
+            self.retrying = false
+            guard self.needsDraw else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.refresh()
+            CATransaction.commit()
+        }
     }
 
     private func drawStill(width: Int, height: Int, scale: CGFloat, encode: (MTLTexture) -> MTLCommandBuffer?) -> Bool {
@@ -1213,7 +1297,9 @@ extension LoomLayer {
         LoomLayerRedirects.unshade(self)
         s.metal.removeFromSuperlayer()
         s.stillLayer.removeFromSuperlayer()
+        s.frameLayer.removeFromSuperlayer()
         s.dropStill()
+        s.dropFrames()
         for sub in s.source.sublayers ?? [] { addSublayer(sub) }
         super.contents = s.contents
         super.backgroundColor = s.background
