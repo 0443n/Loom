@@ -171,6 +171,7 @@ public struct ElementStyle {
     public var bendsBottom: Bool { element.storedStyle.bendsBottom }
     public var yieldsToControls: Bool { element.storedStyle.yieldsToControls }
     public var declinesFocus: Bool { element.storedStyle.declinesFocus }
+    public var dragThreshold: CGFloat? { element.storedStyle.dragThreshold }
     public var hitThrough: Bool { element.storedStyle.hitThrough }
     public var stripWheel: Bool { element.storedStyle.stripWheel }
     public var blocksPaging: Bool { element.storedStyle.blocksPaging }

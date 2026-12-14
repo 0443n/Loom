@@ -87,7 +87,7 @@ For a native Return shortcut, set `LoomMenuEntry.key` with `LoomMenuNavigation.r
 Return and keypad Enter match either Return label with exactly the specified control/option/shift/command modifiers; Caps Lock, numeric-pad and function flags do not change the match. The first enabled, selectable item without a submenu in the active menu level wins. A matching repeated key is consumed without invoking it again.
 Without a matching shortcut, unmodified Return retains selected-item activation and submenu navigation; a modified Return is consumed without activating an unrelated highlighted item. Hosts should omit hidden native items and refresh entries when native availability or shortcut metadata changes. Existing letter shortcuts are unchanged.
 
-The host can change the drag threshold with `LoomView.dragThreshold` (opt-in, default 3): `0` starts the drag on the first moved pixel, so a 1 pt press-move-release is a drag, not a tap.
+The host can change the drag threshold with `LoomView.dragThreshold` (opt-in, default 3): `0` starts the drag on the first moved pixel, so a 1 pt press-move-release is a drag, not a tap. A document sets it for one view with `.dragThreshold(points)` (the input topic); the view-wide value stays the slop of every other tap.
 
 ### Pointer lock and input capture
 

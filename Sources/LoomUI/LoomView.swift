@@ -3379,7 +3379,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     public override func mouseDragged(with event: NSEvent) {
         if pointerLockState != nil, routeCapturedPointer(event) { return }
         if LoomOpeningPress.consume(event, from: self) { return }
-        windowPointerPress?.trackDrag(to: event.locationInWindow, threshold: dragThreshold)
+        windowPointerPress?.trackDrag(to: event.locationInWindow, threshold: pressSlop)
         if pressElement != nil { pressedPoint = convert(event.locationInWindow, from: nil) }
         if selectionMouseDragged(event) {
             if textSelection.hasSelection { pressedLink = nil }

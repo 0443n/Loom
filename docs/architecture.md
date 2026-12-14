@@ -242,3 +242,7 @@ Fuzz targets and how to run them are in [security.md](security.md#fuzzing).
 ## Fractional frames
 
 Layer frames are rounded to backing pixels and centred children to whole points by default. `.pixelSnap(false)` keeps the element's layout frame exactly as computed, both in the layer and in the parent's centring offset, which matches a native view placed at fractional coordinates. It is the document form of the host's `LoomView.fractionalLayerFrameIDs`. See the [layout reference](../Sources/LoomCompiler/Docs/layout.md#pixelsnap).
+
+## Per-view drag threshold
+
+`LoomView.dragThreshold` (default 3 pt) is how far the mouse must move before an `onDrag` starts, and the slop after which a press stops being a tap. `.dragThreshold(points)` overrides it for one view: the drag gesture armed at mouse down reads `dragThreshold(for:)` (the element's value, else the view's), and the tap slop uses the armed drag view's threshold, or the view-wide value when no drag view is under the mouse-down point. A tap on any other view keeps the default slop. The value lives in the element's rare style, and the runtime notes at load whether any node uses the modifier (`hasDragThresholds`, found in the same pass as its other document flags), so documents without it read no style on a drag. See the [input reference](../Sources/LoomCompiler/Docs/input.md#dragthreshold).

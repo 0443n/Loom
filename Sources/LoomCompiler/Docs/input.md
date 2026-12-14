@@ -65,7 +65,18 @@ A block that reads `x`, `y` gets the click point in the view and `rootX`, `rootY
     Circle().fill(.accent).frame(width: 40, height: 40).offset(x: pos)
         .onDrag { if ended { withAnimation(0.3) { pos = 0 } } else { pos = dx } }
 
-Runs while the mouse drags over the view, after it moved 3 pt, with `dx`, `dy` (the translation since mouse down), `ended` (true once, on release) and `x`, `y` (the mouse-down point in the view). Follow the pointer with state the drag writes, and settle on `ended`. A drag never taps.
+Runs while the mouse drags over the view, after it moved 3 pt (see `dragThreshold`), with `dx`, `dy` (the translation since mouse down), `ended` (true once, on release) and `x`, `y` (the mouse-down point in the view). Follow the pointer with state the drag writes, and settle on `ended`. A drag never taps.
+
+### dragThreshold
+
+`dragThreshold(points)` on a view with `onDrag` sets how far the mouse must move from the mouse-down point before that drag starts. `dragThreshold(0)` starts it on the first moved point, so a 1 pt or 2 pt move already runs the block, and a release away from the mouse-down point with no drag event runs it once with `ended`; a press released without moving is still a tap.
+
+    state size = 0.5
+    Rect().frame(width: 30, height: 240)
+        .onDrag { size = max(0, min(1, 1 - (y + dy) / 240)) }
+        .dragThreshold(0)
+
+Without the modifier the view uses `LoomView.dragThreshold` (3 pt). The value applies to that drag only: a press on another view keeps its own slop, so a tap that moves 1 pt there still taps when released inside. While a view with `onDrag` is under the mouse-down point, its threshold is also the slop of the taps it covers, as `LoomView.dragThreshold` would be. Negative values count as 0.
 
 ### onPress
 
