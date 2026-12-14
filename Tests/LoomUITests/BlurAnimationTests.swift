@@ -44,6 +44,34 @@ final class BlurAnimationTests: XCTestCase {
         XCTAssertEqual(LoomKeyframes.parse(.record(["scale": .list([.int(1), .int(2)]), "offset": .double(1e9)]))?.offset, 3600)
     }
 
+    func testKeyframeSettleEasesTheShownValueBackWhenTheTimelineStops() throws {
+        let view = try view("""
+        state playing = true
+        ZStack {
+            Rect().frame(width: 40, height: 40).fill(.accent).keyframes(scaleY: playing ? [1, 4] : [], duration: 1, repeat: true, autoreverse: true, offset: 0.5, settle: 0.25).id("a")
+            Rect().frame(width: 40, height: 40).fill(.accent).keyframes(scaleY: playing ? [1, 4] : [], duration: 1, repeat: true, autoreverse: true, offset: 0.5).id("b")
+        }
+        """)
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.contentView = nil; window.close() }
+        CATransaction.flush()
+        let settling = try layer(view, "a"), snapping = try layer(view, "b")
+        XCTAssertNotNil(settling.animation(forKey: "loom.kf.scaleY"))
+        view.runtime.set("playing", .bool(false))
+        view.updateNow()
+        XCTAssertNil(settling.animation(forKey: "loom.kf.scaleY"))
+        let settle = try XCTUnwrap(settling.animation(forKey: "loom.kf.settle.transform.scale.y") as? CABasicAnimation)
+        XCTAssertEqual(settle.duration, 0.25)
+        XCTAssertEqual(try XCTUnwrap((settle.fromValue as? NSNumber)?.doubleValue), 2.5, accuracy: 0.5, "from the bar's height on screen, half way up the timeline")
+        XCTAssertNil(settle.toValue, "back to the view's own scale")
+        XCTAssertNil(snapping.animation(forKey: "loom.kf.scaleY"))
+        XCTAssertTrue(snapping.animationKeys()?.contains { $0.hasPrefix("loom.kf.settle") } != true, "without settle the timeline stops where it is")
+        XCTAssertEqual(LoomKeyframes.parse(.record(["scale": .list([.int(1), .int(2)]), "settle": .double(-1)]))?.settle, 0)
+        XCTAssertEqual(LoomKeyframes.parse(.record(["scale": .list([.int(1), .int(2)]), "settle": .double(1e9)]))?.settle, 60)
+    }
+
     func testStaticBlurIsTheGaussianBlurFilterWithAnAddressableRadius() throws {
         let view = try view("ZStack { Rect().frame(width: 40, height: 40).fill(.accent).blur(5).id(\"b\") }")
         let l = try layer(view, "b")

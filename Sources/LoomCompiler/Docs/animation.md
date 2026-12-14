@@ -174,7 +174,7 @@ The tile and the full-screen viewer share `"media-\(id)"`, so the photo grows ou
 
 ### keyframes
 
-`keyframes(opacity: [...], scale: [...], rotation: [...], x: [...], y: [...], times: [...], duration: s, repeat: true | n, autoreverse: true, delay: d, curve: "easeInOut", restart: value, since: t, offset: s)`
+`keyframes(opacity: [...], scale: [...], rotation: [...], x: [...], y: [...], times: [...], duration: s, repeat: true | n, autoreverse: true, delay: d, curve: "easeInOut", restart: value, since: t, offset: s, settle: s)`
 
     Image("bell").keyframes(rotation: [0, -15, 15, -10, 0], times: [0, 0.2, 0.5, 0.8, 1], duration: 0.5, restart: shakes).id("bell")
 
@@ -185,6 +185,7 @@ The tile and the full-screen viewer share `"media-\(id)"`, so the photo grows ou
 - `restart: value` replays the timeline whenever `value` changes: `shakes += 1` in an action shakes the bell again. A changed argument also restarts it, and removing `keyframes` stops it.
 - `since: t` anchors the timeline at a media-clock time (from a library), so a row created later joins it in phase.
 - `offset: s` starts the timeline `s` seconds in (the animation's `timeOffset`), so views that start together can run out of phase: `.keyframes(scale: [0.9, 1.1], duration: 2, repeat: true, autoreverse: true, offset: i * 0.7)`.
+- `settle: s` eases what is on screen back to the view's own values over `s` seconds (linear) when the timeline stops, for `opacity`, `scale`, `scaleX`, `scaleY`, `rotation`, `x` and `y`; without it a stopped timeline snaps back. Playing bars stop with `.keyframes(scaleY: playing ? [1, 4] : [], duration: 0.4, repeat: true, autoreverse: true, settle: 0.25)`.
 - Every track takes up to 128 keyframes.
 
 ### speed, timeOffset, beginTime

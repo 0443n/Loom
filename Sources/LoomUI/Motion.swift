@@ -142,8 +142,10 @@ extension Renderer {
     func applyKeyframes(_ e: Element, _ l: LoomLayer) {
         let frames = e.style.keyframes
         guard l.keyframes != frames else { return }
-        if l.keyframes != nil {
+        if let old = l.keyframes {
+            let shown = Renderer.shownValues(l, settling: old)
             for key in Renderer.keyframeKeys { l.removeAnimation(forKey: key) }
+            Renderer.settle(l, from: shown, duration: min(old.settle, limits.duration))
             for sub in l.sublayers ?? [] where sub is LoomPathLayer { sub.removeAnimation(forKey: "loom.kf.foreground") }
             if l.keyframes?.values["reveal"] != nil, l.mask is LoomRevealMask { l.mask = nil }
             if let old = l.keyframes, old.values.keys.contains(where: LoomKeyframes.shapeTracks.contains) {
@@ -297,6 +299,25 @@ extension Renderer {
             default:
                 continue
             }
+        }
+    }
+
+    static let settleTracks = ["opacity", "scale", "scaleX", "scaleY", "rotation", "x", "y"]
+
+    static func shownValues(_ l: CALayer, settling old: LoomKeyframes) -> [(String, Any)] {
+        guard old.settle > 0, let shown = l.presentation() else { return [] }
+        return settleTracks.compactMap { track in
+            guard old.values[track] != nil, let path = keyframePaths[track], let value = shown.value(forKeyPath: path) else { return nil }
+            return (path, value)
+        }
+    }
+
+    static func settle(_ l: CALayer, from shown: [(String, Any)], duration: Double) {
+        for (path, value) in shown {
+            let a = CABasicAnimation(keyPath: path)
+            a.fromValue = value
+            a.duration = duration
+            l.add(a, forKey: "loom.kf.settle." + path)
         }
     }
 
