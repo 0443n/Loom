@@ -83,8 +83,8 @@ final class TestToolsTrialTests: XCTestCase {
             expect(count(where(state("items"), "missed", true)) == 2)
         }
         """)
-        XCTAssertEqual(found["document function"]??.hasPrefix("unknown function visible in a test. A test expression holds literals"), true, "\(String(describing: found["document function"]))")
-        XCTAssertEqual(found["unknown"]??.hasPrefix("unknown function shownCount in a test."), true)
+        XCTAssertEqual(found["document function"] ?? nil, "expectation failed: count(visible(state(\"items\"), \"cat\")) == 2: count(visible(state(\"items\"), \"cat\")) is 4, expected 2")
+        XCTAssertEqual(found["unknown"]??.hasPrefix("unknown function shownCount in a test: the document has no func shownCount. A test expression holds literals"), true, "\(String(describing: found["unknown"]))")
         XCTAssertEqual(found["each op"]??.hasPrefix("8:18: filter takes a lambda (x => …), which a test expression cannot hold; count matching records with count(where(list, \"field\", value))"), true, "\(String(describing: found["each op"]))")
         XCTAssertEqual(found["lambda"]??.hasPrefix("11:40: a test expression cannot hold a lambda"), true, "\(String(describing: found["lambda"]))")
         XCTAssertEqual(found["where"], .some(nil))

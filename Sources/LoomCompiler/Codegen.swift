@@ -128,6 +128,7 @@ public enum LoomCompiler {
         gen.lintsTheme = warnings != nil
         gen.themeVocabulary = theme
         var document = try gen.run()
+        gen.recorder.symbols.documentFunctions = gen.documentFunctionTable()
         document.symbols = gen.recorder.symbols
         if trust < .app {
             guard document.sources.count <= LoomRuntimeLimits.sourceSubscriptions else {
@@ -329,6 +330,18 @@ struct Codegen {
     static func displayName(_ name: String) -> String {
         guard name.hasPrefix("@"), let dot = name.firstIndex(of: ".") else { return name }
         return String(name[name.index(after: dot)...])
+    }
+
+    func documentFunctionTable() -> [String: LoomDocumentFunction] {
+        var table: [String: LoomDocumentFunction] = [:]
+        func add(_ name: String, _ function: LoomDocumentFunction) {
+            let shown = Codegen.displayName(name)
+            if shown == name || table[shown] == nil { table[shown] = function }
+        }
+        for (name, types) in file.functionTypes where types.isHigherOrder { add(name, .higherOrder) }
+        for (name, action) in resolvedActionFunctions { add(name, .action(async: action.isAsync)) }
+        for (name, function) in userFunctions { add(name, .pure(index: function.index, arity: function.arity)) }
+        return table
     }
 
     func noteFunction(_ name: String, _ index: Int32, _ l: Location) {

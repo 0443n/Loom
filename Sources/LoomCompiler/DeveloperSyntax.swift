@@ -85,7 +85,11 @@ public struct LoomFixtureExpression {
     }
 
     public func evaluate(resolve: (String, [Value]) throws -> Value) throws -> Value {
-        try Self.evaluate(expression, resolve: resolve)
+        try Self.evaluate(expression, functions: [], resolve: resolve)
+    }
+
+    public func evaluate(functions: Set<String>, resolve: (String, [Value]) throws -> Value) throws -> Value {
+        try Self.evaluate(expression, functions: functions, resolve: resolve)
     }
 
     public func constant() throws -> Value {
@@ -97,16 +101,20 @@ public struct LoomFixtureExpression {
     public var source: String { Self.source(expression) }
 
     public func failure(resolve: (String, [Value]) throws -> Value) throws -> String {
-        try Self.failure(expression, resolve: resolve)
+        try Self.failure(expression, functions: [], resolve: resolve)
+    }
+
+    public func failure(functions: Set<String>, resolve: (String, [Value]) throws -> Value) throws -> String {
+        try Self.failure(expression, functions: functions, resolve: resolve)
     }
 
     private static func compute(_ instructions: [Instr]) -> Value {
         VM.eval(Expr(code: instructions), slots: [], locals: [], env: nil)
     }
 
-    private static func evaluate(_ expression: ExprAST, resolve: (String, [Value]) throws -> Value) throws -> Value {
+    private static func evaluate(_ expression: ExprAST, functions: Set<String>, resolve: (String, [Value]) throws -> Value) throws -> Value {
         func evaluate(_ expression: ExprAST) throws -> Value {
-            try Self.evaluate(expression, resolve: resolve)
+            try Self.evaluate(expression, functions: functions, resolve: resolve)
         }
         switch expression {
         case let .literal(value): return value
@@ -142,11 +150,11 @@ public struct LoomFixtureExpression {
         case let .ident(name, _), let .binding(name, _):
             return try resolve("state", [.string(name)])
         case let .call(name, args, l):
-            if Builtin.named(name) == nil, EachOp.named(name) != nil {
+            if !functions.contains(name), Builtin.named(name) == nil, EachOp.named(name) != nil {
                 throw CompileError(message: "\(name) takes a lambda (x => …), which a test expression cannot hold; count matching records with count(where(list, \"field\", value)). \(allowed)", line: l.line, column: l.column)
             }
             let values = try args.map(evaluate)
-            if let builtin = Builtin.named(name), values.count <= 255, builtin != .random {
+            if !functions.contains(name), let builtin = Builtin.named(name), values.count <= 255, builtin != .random {
                 return compute(values.map(Instr.push) + [.call(builtin, UInt8(values.count))])
             }
             do {
@@ -161,13 +169,19 @@ public struct LoomFixtureExpression {
         }
     }
 
-    static let allowed = "A test expression holds literals, operators, .field, [index], a ? b : c, slot names or state(\"slot\"), element(\"id\") and built-in functions without lambdas (count, where, contains, indexOf, first, last, slice, keys, join, …); functions of the document and lambdas are not available"
+    static let allowed = "A test expression holds literals, operators, .field, [index], a ? b : c, slot names or state(\"slot\"), element(\"id\"), the document's pure functions (statusText([\"count\": 3]), or call(\"statusText\", [[\"count\": 3]])) and built-in functions without lambdas (count, where, contains, indexOf, first, last, slice, keys, join, …); lambdas, handlers and action functions are not available"
 
     public static func unknownFunction(_ name: String) -> String {
-        "unknown function \(name) in a test. \(allowed)"
+        "unknown function \(name) in a test: the document has no func \(name). \(allowed)"
     }
 
-    private static func failure(_ expression: ExprAST, resolve: (String, [Value]) throws -> Value) throws -> String {
+    private static func failure(_ expression: ExprAST, functions: Set<String>, resolve: (String, [Value]) throws -> Value) throws -> String {
+        func evaluate(_ expression: ExprAST, resolve: (String, [Value]) throws -> Value) throws -> Value {
+            try Self.evaluate(expression, functions: functions, resolve: resolve)
+        }
+        func failure(_ expression: ExprAST, resolve: (String, [Value]) throws -> Value) throws -> String {
+            try Self.failure(expression, functions: functions, resolve: resolve)
+        }
         switch expression {
         case let .binary(.and, lhs, rhs):
             return try evaluate(lhs, resolve: resolve).isTruthy ? failure(rhs, resolve: resolve) : failure(lhs, resolve: resolve)

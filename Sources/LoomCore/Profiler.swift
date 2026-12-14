@@ -32,8 +32,15 @@ public struct LoomSymbol: Hashable, Codable {
     }
 }
 
+public enum LoomDocumentFunction: Hashable {
+    case pure(index: Int32, arity: Int)
+    case action(async: Bool)
+    case higherOrder
+}
+
 public final class LoomDebugSymbols: Hashable {
     public var exprs: [Int32: LoomSymbol] = [:]
+    public var documentFunctions: [String: LoomDocumentFunction] = [:]
     public var calls: [LoomSymbol] = []
     public var nodeCalls: [Int32: Int32] = [:]
     public var nodeSites: [Int32: LoomSourceSite] = [:]

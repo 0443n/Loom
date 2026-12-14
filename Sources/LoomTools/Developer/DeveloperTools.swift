@@ -268,13 +268,13 @@ struct FixtureArgs {
         self.named = named
     }
 
-    init(_ step: LoomFixtureStep, resolve: (String, [Value]) throws -> Value = { name, _ in
+    init(_ step: LoomFixtureStep, functions: Set<String> = [], resolve: (String, [Value]) throws -> Value = { name, _ in
         throw LoomToolError("expected a constant, got \(name)")
     }) throws {
         var positional: [Value] = []
         var named: [String: Value] = [:]
         for arg in step.arguments {
-            let value = try arg.expression.evaluate(resolve: resolve)
+            let value = try arg.expression.evaluate(functions: functions, resolve: resolve)
             if let label = arg.label { named[label] = value } else { positional.append(value) }
         }
         self.init(step.name, positional, named: named)
@@ -382,14 +382,19 @@ final class LoomDeveloperSession {
         if step.name == "expect", step.arguments.count == 1, let argument = step.arguments.first, argument.label == nil {
             try execute(FixtureArgs(step.name, [expectationValue(argument.expression)]))
         } else {
-            try execute(FixtureArgs(step, resolve: resolve))
+            try execute(FixtureArgs(step, functions: functionNames, resolve: resolve))
         }
     }
 
+    private var functionNames: Set<String> {
+        Set((view.runtime.document.symbols?.documentFunctions ?? [:]).keys)
+    }
+
     private func expectationValue(_ expression: LoomFixtureExpression) throws -> Value {
-        let value = try expression.evaluate(resolve: resolve)
+        let functions = functionNames
+        let value = try expression.evaluate(functions: functions, resolve: resolve)
         if !value.isTruthy {
-            let reason = (try? expression.failure(resolve: resolve)) ?? "\(expression.source) is \(value.text)"
+            let reason = (try? expression.failure(functions: functions, resolve: resolve)) ?? "\(expression.source) is \(value.text)"
             throw LoomToolError("expectation failed: \(reason)")
         }
         return value
@@ -578,8 +583,46 @@ final class LoomDeveloperSession {
         view.absoluteFrame(element).offsetBy(dx: 0, dy: view.automationPinShift(element))
     }
 
+    private func call(_ name: String, _ values: [Value]) throws -> Value {
+        let document = view.runtime.document
+        guard let function = document.symbols?.documentFunctions[name] else {
+            if document.handlers.contains(where: { $0.name == name }) {
+                throw LoomToolError("\(name) is an on handler, and a test expression calls only pure functions; run it with handle(\"\(name)\", args: […]) and expect the state it sets")
+            }
+            if name.contains(".") {
+                throw LoomToolError("\(name) is a library function, and a test expression calls only the document's pure functions; mock it under \"libraries\" in the mock file and call the document function that uses it")
+            }
+            throw LoomToolError(LoomFixtureExpression.unknownFunction(name))
+        }
+        switch function {
+        case let .pure(index, arity):
+            guard values.count == arity else {
+                throw LoomToolError("\(name) takes \(arity) argument\(arity == 1 ? "" : "s"), the test passes \(values.count)")
+            }
+            guard let value = view.runtime.developerCall(function: index, arguments: values) else {
+                throw LoomToolError("\(name) could not run in this test")
+            }
+            return value
+        case .action(async: true):
+            throw LoomToolError("\(name) is an async func, and a test expression calls only pure functions; mock its library calls in the mock file, run the on handler that awaits it with handle(…), advance(ms), then expect the state it sets")
+        case .action(async: false):
+            throw LoomToolError("\(name) is an action function (it assigns state, emits or calls actions), and a test expression calls only pure functions; run it through its on handler with handle(…) and expect the state it sets, or move the value it computes into a pure func")
+        case .higherOrder:
+            throw LoomToolError("\(name) takes a function argument, which a test expression cannot hold; test the pure function that calls it")
+        }
+    }
+
     private func resolve(_ name: String, _ values: [Value]) throws -> Value {
-        guard name == "state" || name == "element" else { throw LoomToolError(LoomFixtureExpression.unknownFunction(name)) }
+        if name == "call" {
+            guard (1...2).contains(values.count), let function = values[0].asString else {
+                throw LoomToolError("call takes a function name and a list of arguments: call(\"statusText\", [[\"count\": 3]])")
+            }
+            guard values.count == 1 || values[1].asList != nil else {
+                throw LoomToolError("the arguments of call(\"\(function)\", …) must be a list: call(\"\(function)\", [first, second])")
+            }
+            return try call(function, values.count == 2 ? values[1].asList ?? [] : [])
+        }
+        guard name == "state" || name == "element" else { return try call(name, values) }
         let args = FixtureArgs(name, values)
         try args.validate(1)
         let id = try args.string(0)

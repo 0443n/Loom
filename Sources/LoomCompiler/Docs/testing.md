@@ -9,7 +9,7 @@ Tests, mock files, scenarios, the element tree and headless screenshots: every c
 1. Tests live in `<screen>.test.loom` next to the screen, not in the screen file. Each `test "name" { … }` runs in a fresh view of the screen, at the mock's viewport (400 × 700 pt by default).
 2. A test body is a list of commands; `let`, `if`, `for` and assignments are not allowed.
 3. Commands act as the user would: a `tap` needs a visible element inside the viewport, a `type` an enabled text field with a binding.
-4. `expect(…)` takes a small expression language, not the document's: literals, operators, built-ins without lambdas, `state(…)` and `element(…)`. Document functions are not available.
+4. `expect(…)` takes a small expression language, not the document's: literals, operators, built-ins without lambdas, `state(…)`, `element(…)` and calls to the document's pure functions. Handlers, action functions and lambdas are not available.
 5. Rows of a lazy list exist only near the viewport; scroll before you read a far row.
 6. Time moves only with `advance(ms)`: timers, debounces and mock replies run then. Animations do not play; geometry reads the end value at once.
 7. `expectEvent` counts only events that reach the host; an `emit` with a document handler runs the handler instead.
@@ -84,9 +84,19 @@ test "send disables when empty" {
 | A slot by `state("name")` or by its bare name | `state("query") == ""`, `count(items) == 3` |
 | `element("id")` with `exists`, `visible`, `disabled`, `text`, `frame.x`, `frame.y`, `frame.width`, `frame.height`, `scrollOffset` | `element("row-2").frame.y > 100` |
 | Built-in functions without a lambda | `count(where(state("items"), "done", true)) == 2`, `contains(element("title").text, "Fox")` |
+| The document's pure functions, with any of the values above as arguments | `statusText(["kind": "bot", "count": 3]) == "3 bots"`, `visibleRows(state("items"), "a")[0].id == 2` |
+| `call("name", [args])`, the same call by name | `call("element", ["row"]) == "Row"`, `call("total") == 0` |
 
-Not allowed: document functions (`visible(…)`, `shownCount()`), the lambda functions (`map`, `filter`, `sortBy`, `first(list, x => …)`, also with a field name), `random`, `let`. To count records with a field equal to a value, use `count(where(list, "field", value))`; to check an order, index it: `state("items")[0].id == 2 && state("items")[1].id == 3`.
-A document function is reported as `unknown function name in a test`, a lambda or a lambda function at its line and column with `count(where(list, "field", value))` as the way out; both messages list what a test expression may hold.
+Not allowed: the lambda functions (`map`, `filter`, `sortBy`, `first(list, x => …)`, also with a field name), `random`, `let`. To count records with a field equal to a value, use `count(where(list, "field", value))`; to check an order, index it: `state("items")[0].id == 2 && state("items")[1].id == 3`.
+A lambda or a lambda function is reported at its line and column with `count(where(list, "field", value))` as the way out, and an unknown name as `unknown function name in a test`; both messages list what a test expression may hold.
+
+### Calling document functions
+
+- A call runs the function's compiled body at that moment: it reads the current slots and top-level `let`s, so `set(…)` and `handle(…)` before it change what it returns. Lambdas, local `let`s and calls to other functions inside it work as in the view; library calls inside it reach the mock file's `libraries`.
+- A document function wins over a newer built-in of the same name (`clamp`, `format`); `call("name", [args])` reaches a function named `element` or `call`. An argument count other than the declaration's fails with `f takes 1 argument, the test passes 2`.
+- Only pure functions run. An `on` handler, an action function (one that assigns, branches with `if` or emits), an `async func`, a function with a `fn` parameter and a library function `lib.fn` fail with a message that names the way out: `handle(…)` and the state it sets, or the mock file.
+- Results compare with `==` as in the document: `3 == 3.0` is true at the top, but inside lists and records an integer and a double differ (`[3] != [3.0]`).
+- To prove that a function moved from host code computes the same values, print the old function's result for many inputs and write one `expect(f(args) == result)` per case, about 50 to a test: a failing test stops at its first false `expect`.
 
 ## Lazy rows and scrolling
 

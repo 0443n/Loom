@@ -998,6 +998,14 @@ public final class LoomRuntime {
         }
     }
 
+    @_spi(LoomTools) public func developerCall(function index: Int32, arguments: [Value]) -> Value? {
+        guard exprs.indices.contains(Int(index)), arguments.count <= Int(UInt8.max) else { return nil }
+        let call = Expr(code: arguments.map(Instr.push) + [.apply(index, UInt8(arguments.count))])
+        var spent = 0
+        let allowance = trust < .app ? VM.stepLimit : LoomRuntimeLimits.appExpressionSteps
+        return VM.eval(call, slots: slots, locals: ValueBuffer([]), env: hostEnvironment ?? environment, program: exprs, work: &spent, allowance: allowance)
+    }
+
     @_spi(LoomTools) public var developerTimers: [(id: String, kind: LoomTimerKind?, key: String?)] { actionTimers?.inventory ?? [] }
 
     public var actionTimerClock: ((LoomTimerKind, Double, @escaping () -> Void) -> (() -> Void)?)?

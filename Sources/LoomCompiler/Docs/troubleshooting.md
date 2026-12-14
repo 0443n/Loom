@@ -39,7 +39,8 @@ Messages from `loomc` and surprises at run time, each with its cause and fix. Re
 | `cannot tap #tabs: it is a Segments control …` | A tap does not say which segment | `select("tabs", 1)` |
 | `expectation failed: a == b: a is 3, expected 4` | The part of the expression that was false, with the values compared | Compare the values; `loomc tree` shows every element's frame and text |
 | `no element has id x, so element("x").frame has no value` | The element does not exist when the test reads it | Check `exists` first, or `scroll(…)` a lazy row into range |
-| `unknown expectation function q`, `q expects 1 positional arguments` | A document function, or a lambda function such as `map`, in `expect` | Built-ins without lambdas, `state(…)`, `element(…)`, `where(list, "field", value)` (the `testing` topic) |
+| `unknown function q in a test: the document has no func q` | A name that is neither a built-in nor a `func` of the document, or a lambda function such as `map` | Built-ins without lambdas, `state(…)`, `element(…)`, the document's pure functions, `where(list, "field", value)` (the `testing` topic) |
+| `q is an on handler`, `q is an action function`, `q is an async func` in `expect` | A test expression calls only pure functions | `handle("q", args: […])`, then `expect` the state it sets; or move the value into a pure `func` and call that |
 | `0:0: unsupported fixture expression` | A lambda in `expect` | `count(where(list, "field", value))` or an index |
 | A test rejects `let`, `if` or `for` | A test body takes only commands | Inline the expression into `expect(…)` |
 | `unknown handler reveal` | A `.reveal` block is not an `on` handler | `swipe("row-id", "option-id")` |
