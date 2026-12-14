@@ -162,7 +162,9 @@ The tile and the full-screen viewer share `"media-\(id)"`, so the photo grows ou
 
 ### colorAnimation
 
-`colorAnimation(duration: s, curve: "easeOut", delay: d)` gives the fill and border colour a curve of their own, with the same arguments as `animation`: `Rect().animation(.spring).colorAnimation(duration: 0.25)` springs the geometry while the colour cross-fades. Without `animation`, only the colours animate.
+`colorAnimation(duration: s, curve: "easeOut", delay: d)` gives the fill and border colour and the shadow's opacity a curve of their own, with the same arguments as `animation`: `Rect().animation(.spring).colorAnimation(duration: 0.25)` springs the geometry while the colour cross-fades. Without `animation`, only these animate.
+
+A text whose shadow shows a state, such as being covered, fades the shadow with `.colorAnimation(duration: 0.45)` while its frame and position snap.
 
 ## Transforms
 

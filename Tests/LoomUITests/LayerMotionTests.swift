@@ -47,6 +47,52 @@ final class LayerMotionTests: XCTestCase {
         XCTAssertEqual(try layer(view, "shine").backgroundColor, view.renderer.theme.colorOrNil(.rgba(0x00FF00FF)))
     }
 
+    @MainActor func testColorAnimationFadesTheShadowWhileTheFrameSnaps() throws {
+        let (view, window) = try host("""
+        state covered = false
+        ZStack(alignment: .topLeading) {
+            Text("12").font(size: 14).shadow(color: "#000000", radius: 2, x: 0, y: 1, opacity: covered ? 0.42 : 0, path: false)
+                .colorAnimation(duration: 0.45, curve: "easeInOut").margin(leading: covered ? 10 : 0).id("label")
+        }
+        """)
+        defer { window.close() }
+        let label = try layer(view, "label")
+        XCTAssertNil(label.animation(forKey: "shadowOpacity"))
+        view.runtime.set("covered", .bool(true))
+        view.updateNow()
+        XCTAssertEqual(label.shadowOpacity, 0.42, accuracy: 1e-6)
+        let fade = try XCTUnwrap(label.animation(forKey: "shadowOpacity") as? CABasicAnimation)
+        XCTAssertEqual(fade.duration, 0.45, accuracy: 1e-9)
+        XCTAssertEqual((fade.fromValue as? NSNumber)?.doubleValue ?? -1, 0, accuracy: 1e-6)
+        XCTAssertNil(label.animation(forKey: "position"))
+    }
+
+    @MainActor func testColorAnimationOnATextAddsNoOtherAnimationWhenItsTextChanges() throws {
+        func animations(fading: Bool) throws -> [String] {
+            let (view, window) = try host("""
+            state amount = "12"
+            state covered = false
+            ZStack(alignment: .topLeading) {
+                Text(amount).font(size: 22, weight: .semibold, design: .rounded).monospaced("digits")
+                    .shadow(color: "#000000", radius: 2, x: 0, y: 1, opacity: covered ? 0.42 : 0, path: false)\(fading ? ".colorAnimation(duration: 0.45, curve: \"easeInOut\")" : "")
+                    .margin(leading: covered ? 4 : 0).id("label")
+            }
+            """, width: 200)
+            defer { window.close() }
+            view.runtime.set("amount", .string("9,876.54"))
+            view.runtime.set("covered", .bool(true))
+            view.updateNow()
+            var keys: [String] = []
+            func collect(_ layer: CALayer, _ path: String) {
+                keys += (layer.animationKeys() ?? []).filter { $0 != "shadowOpacity" }.map { path + ":" + $0 }
+                for (index, sublayer) in (layer.sublayers ?? []).enumerated() { collect(sublayer, path + "/\(index)") }
+            }
+            collect(try layer(view, "label"), "")
+            return keys.sorted()
+        }
+        XCTAssertEqual(try animations(fading: true), try animations(fading: false))
+    }
+
     @MainActor func testAThemedBackgroundChangeStillTakesTheFullRender() throws {
         let (view, window) = try host(LayerMotionTests.shine)
         defer { window.close() }

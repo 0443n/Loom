@@ -71,7 +71,7 @@ extension LoomCurve {
 extension LoomLayer {
     static let animatableKeys: Set<String> = ["position", "bounds", "opacity", "transform", "backgroundColor", "cornerRadius", "borderWidth", "borderColor", "shadowOpacity", "shadowRadius", "shadowOffset"]
 
-    static let colorKeys: Set<String> = ["backgroundColor", "borderColor"]
+    static let colorKeys: Set<String> = ["backgroundColor", "borderColor", "shadowOpacity"]
 
     static var actionShift: CGFloat = 0
 
