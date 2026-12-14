@@ -35,11 +35,7 @@ struct RadialProgressModel {
     var scale: CGFloat = 2
 
     var state = RadialState(glyph: .none, progress: 0, force: false)
-    var targetProgress: CGFloat = 0
-    var displayedProgress: CGFloat = 0
-    var progressTrack: RadialProgressTrack?
-    var ringAlpha: CGFloat = 0
-    var ringTrack: RadialProgressTrack?
+    var ring = RadialProgressRingMotion()
     var morph: CGFloat = 0
     var morphTrack: RadialProgressTrack?
     var swapFrom: RadialGlyph?
@@ -55,7 +51,7 @@ struct RadialProgressModel {
     var rotationPhase: CGFloat = 0
     var rotationStart: CFTimeInterval?
 
-    static let morphDuration = 0.3, swapDuration = 0.22, ringDuration = 0.22, progressDuration = 0.2, flowDuration = 0.4
+    static let morphDuration = 0.3, swapDuration = 0.22, flowDuration = 0.4
     static let rotationSpeed = CGFloat.pi
 
     var innerRadius: CGFloat { RadialProgressGlyphGeometry.ringInnerRadius(diameter: diameter, lineWidth: lineWidth, twist: twist) }
@@ -81,7 +77,7 @@ struct RadialProgressModel {
     var canFlow: Bool { diameter >= 24 && !hasCancelIcon && clockwise }
     var isFlowing: Bool { flowTrack != nil || flowValue > 0 }
     var isFlowingIn: Bool { (flowTrack?.to ?? 0) >= 1 }
-    var isAnimating: Bool { progressTrack != nil || ringTrack != nil || morphTrack != nil || swapTrack != nil || flowTrack != nil }
+    var isAnimating: Bool { ring.isAnimating || morphTrack != nil || swapTrack != nil || flowTrack != nil }
 
     func sameKind(_ a: RadialGlyph, _ b: RadialGlyph) -> Bool { a == b }
 
@@ -92,7 +88,7 @@ struct RadialProgressModel {
         let kindChanged = !sameKind(previous, new.glyph)
         let animated = requested && kindChanged
         let reduce = animated && reduceMotion
-        let restingArrow = previous == .remote && morphTrack == nil && swapTrack == nil && morph == 0 && ringAlpha == 0
+        let restingArrow = previous == .remote && morphTrack == nil && swapTrack == nil && morph == 0 && ring.alpha == 0
         if animated, !reduce, canFlow, new.glyph == .fetching, isFlowing || restingArrow {
             let remaining = 1 - flowValue
             let path = flowPath()
@@ -123,52 +119,13 @@ struct RadialProgressModel {
         if new.glyph.isFetching {
             let target = twist ? max(new.progress, 0.05) : new.progress
             if new.glyph == .fetching && isFlowingIn {
-                targetProgress = target
+                ring.targetProgress = target
             } else {
-                let entering = !previous.isFetching
-                if entering && !animated {
-                    displayedProgress = 0
-                    progressTrack = nil
-                }
-                if new.force {
-                    displayedProgress = target
-                    progressTrack = nil
-                }
-                let difference = target - displayedProgress
-                if (clockwise && difference > 0) || (!clockwise && difference != 0) {
-                    progressTrack = RadialProgressTrack(from: displayedProgress, to: target, start: time, delay: 0, duration: RadialProgressModel.progressDuration, curve: .linear)
-                } else {
-                    progressTrack = nil
-                    displayedProgress = target
-                }
-                targetProgress = target
-                if animated && ringAlpha < 1 {
-                    ringTrack = RadialProgressTrack(from: ringAlpha, to: 1, start: time, delay: 0, duration: RadialProgressModel.ringDuration, curve: .easeOut)
-                } else if let r = ringTrack, r.to >= 1 {
-                    ringTrack = r
-                } else {
-                    ringTrack = nil
-                    ringAlpha = 1
-                }
+                ring.setFetching(target, force: new.force, entering: !previous.isFetching, clockwise: clockwise, animated: animated, preserveFadeIn: true, at: time)
                 rotate(true, at: time)
             }
-        } else {
-            targetProgress = 0
-            if animated && ringAlpha > 0 {
-                if new.glyph == .remote {
-                    progressTrack = RadialProgressTrack(from: displayedProgress, to: 0, start: time, delay: 0, duration: RadialProgressModel.morphDuration, curve: .easeOut)
-                    ringTrack = RadialProgressTrack(from: ringAlpha, to: 0, start: time, delay: 0.08, duration: RadialProgressModel.ringDuration, curve: .easeInOut)
-                } else {
-                    progressTrack = RadialProgressTrack(from: displayedProgress, to: 1, start: time, delay: 0, duration: RadialProgressModel.progressDuration, curve: .easeOut)
-                    ringTrack = RadialProgressTrack(from: ringAlpha, to: 0, start: time, delay: RadialProgressModel.progressDuration * 0.6, duration: RadialProgressModel.ringDuration, curve: .easeInOut)
-                }
-            } else {
-                progressTrack = nil
-                ringTrack = nil
-                displayedProgress = 0
-                ringAlpha = 0
-                rotate(false, at: time)
-            }
+        } else if ring.setIdle(returningToRemote: new.glyph == .remote, animated: animated, at: time) {
+            rotate(false, at: time)
         }
     }
 
@@ -192,15 +149,7 @@ struct RadialProgressModel {
     mutating func completeFlow(at time: CFTimeInterval) {
         let path = flowPath()
         flowValue = 0
-        ringTrack = nil
-        ringAlpha = 1
-        displayedProgress = path.handoffProgress
-        if abs(targetProgress - path.handoffProgress) > 0.001 {
-            progressTrack = RadialProgressTrack(from: path.handoffProgress, to: targetProgress, start: time, delay: 0, duration: 0.3, curve: .easeOut)
-        } else {
-            progressTrack = nil
-            displayedProgress = targetProgress
-        }
+        ring.completeFlow(from: path.handoffProgress, at: time)
         rotate(false, at: time)
         rotationPhase = path.entryAngle + .pi / 2
         rotate(true, at: time)
@@ -218,20 +167,8 @@ struct RadialProgressModel {
                 }
             }
         }
-        if let a = progressTrack {
-            displayedProgress = a.value(at: time)
-            if a.isFinished(at: time) { progressTrack = nil }
-        }
-        if let a = ringTrack {
-            ringAlpha = a.value(at: time)
-            if a.isFinished(at: time) {
-                ringTrack = nil
-                if ringAlpha <= 0 {
-                    displayedProgress = 0
-                    progressTrack = nil
-                    rotate(false, at: a.end)
-                }
-            }
+        if let end = ring.advance(to: time) {
+            rotate(false, at: end)
         }
         if let a = morphTrack {
             morph = a.value(at: time)
@@ -245,7 +182,7 @@ struct RadialProgressModel {
     }
 
     var horizon: CFTimeInterval {
-        [progressTrack?.end, ringTrack?.end, morphTrack?.end, swapTrack?.end, flowTrack.map { $0.end + 0.3 }].compactMap { $0 }.max() ?? 0
+        [ring.progressTrack?.end, ring.alphaTrack?.end, morphTrack?.end, swapTrack?.end, flowTrack.map { $0.end + 0.3 }].compactMap { $0 }.max() ?? 0
     }
 }
 
@@ -270,8 +207,8 @@ struct RadialFrame {
 
     init(_ m: RadialProgressModel, at time: CFTimeInterval, reduceMotion: Bool) {
         self.time = time
-        ringAlpha = m.ringAlpha
-        progress = m.displayedProgress
+        ringAlpha = m.ring.alpha
+        progress = m.ring.displayedProgress
         rotating = m.rotating
         rotationBegin = m.rotationBegin
         rotationFrom = m.rotationFrom
@@ -804,7 +741,7 @@ final class RadialProgressLayer: LoomLayer {
     }
 
     func events(from time: CFTimeInterval) -> [RadialFrame] {
-        let ends = [model.flowTrack?.end, model.progressTrack?.end, model.ringTrack?.end, model.morphTrack?.end, model.swapTrack?.end, horizon].compactMap { $0 }.filter { $0 > time }
+        let ends = [model.flowTrack?.end, model.ring.progressTrack?.end, model.ring.alphaTrack?.end, model.morphTrack?.end, model.swapTrack?.end, horizon].compactMap { $0 }.filter { $0 > time }
         var m = model
         var out = [RadialFrame(m, at: time, reduceMotion: reduce)]
         for t in Set(ends).sorted() {

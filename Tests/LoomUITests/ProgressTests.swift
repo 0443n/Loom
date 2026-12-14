@@ -50,7 +50,7 @@ final class ProgressTests: XCTestCase {
         XCTAssertNil(l.arc.animation(forKey: "rotation"))
         l.tick(at: l.horizon)
         XCTAssertEqual(v.frameClock?.subscriberCount, 0)
-        XCTAssertEqual(l.model.ringAlpha, 0)
+        XCTAssertEqual(l.model.ring.alpha, 0)
     }
 
     func testRadialProgressRemovesItsFinishedRotationAtTheLastTick() throws {
@@ -83,8 +83,8 @@ final class ProgressTests: XCTestCase {
         let l = try XCTUnwrap(v.element(id: "r")?.renderObject as? RadialProgressLayer)
         v.runtime.set("s", .string("play"))
         v.updateNow()
-        let ring = try XCTUnwrap(l.model.ringTrack)
-        let progress = try XCTUnwrap(l.model.progressTrack)
+        let ring = try XCTUnwrap(l.model.ring.alphaTrack)
+        let progress = try XCTUnwrap(l.model.ring.progressTrack)
         let fadeStart = max(ring.start + ring.delay, progress.start + progress.delay + progress.duration)
         let fadeEnd = ring.start + ring.delay + ring.duration
         l.draw(at: fadeStart + (fadeEnd - fadeStart) * 0.25)
@@ -130,17 +130,17 @@ final class ProgressTests: XCTestCase {
         v.updateNow()
         XCTAssertNil(l.model.flowTrack)
         XCTAssertNil(l.model.swapTrack)
-        XCTAssertNil(l.model.ringTrack)
-        XCTAssertEqual(l.model.ringAlpha, 1)
-        XCTAssertNotNil(l.model.progressTrack)
-        XCTAssertEqual(l.horizon, l.model.progressTrack!.end, accuracy: 0.0001)
-        XCTAssertEqual(l.model.displayedProgress, 0, accuracy: 0.0001)
+        XCTAssertNil(l.model.ring.alphaTrack)
+        XCTAssertEqual(l.model.ring.alpha, 1)
+        XCTAssertNotNil(l.model.ring.progressTrack)
+        XCTAssertEqual(l.horizon, l.model.ring.progressTrack!.end, accuracy: 0.0001)
+        XCTAssertEqual(l.model.ring.displayedProgress, 0, accuracy: 0.0001)
         v.runtime.set("a", .bool(true))
         v.runtime.set("f", .bool(true))
         v.runtime.set("p", .double(0.7))
         v.updateNow()
-        XCTAssertNil(l.model.progressTrack)
-        XCTAssertEqual(l.model.displayedProgress, 0.7, accuracy: 0.0001)
+        XCTAssertNil(l.model.ring.progressTrack)
+        XCTAssertEqual(l.model.ring.displayedProgress, 0.7, accuracy: 0.0001)
     }
 
     func testRadialProgressCutoutMasksTheDisc() throws {
