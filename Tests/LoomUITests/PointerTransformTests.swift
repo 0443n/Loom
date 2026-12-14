@@ -179,6 +179,52 @@ final class PointerTransformTests: XCTestCase {
         XCTAssertEqual(arguments[3], 0.02, accuracy: 1e-6)
     }
 
+    @MainActor func testColorTableFollowsThePointerAndSurvivesADocumentUpdate() throws {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
+        let source = """
+        state fade = 1
+        state table = true
+        ZStack {
+            Rect().fillWidth().fillHeight().opacity(fade)
+                .pointerTransform(reference: "card", raw: true, returnSpring: 0, colors: table ? ["#000000", "#808080", "#FFFFFF"] : [], colorAxis: 1).id("shine")
+        }.fillWidth().fillHeight().id("card")
+        """
+        let document = try Document(data: LoomCompiler.compile(source).encoded())
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app, rendersInitially: false)
+        let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 120))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.close() }
+        let shine = try XCTUnwrap(view.element(id: "shine")?.renderObject as? LoomLayer)
+        func gray() -> CGFloat? {
+            guard let color = shine.backgroundColor?.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil), let components = color.components, components.count >= 3 else { return nil }
+            XCTAssertEqual(components[0], components[1], accuracy: 0.01)
+            return components[0]
+        }
+        XCTAssertEqual(try XCTUnwrap(gray()), 128.0 / 255.0, accuracy: 0.01)
+        let driver = try XCTUnwrap(view.renderer.pointerTransforms)
+        driver.move(to: CGPoint(x: 100, y: 95))
+        for _ in 0..<240 { clock.advance() }
+        let near = try XCTUnwrap(gray())
+        XCTAssertTrue(near < 0.01 || near > 0.99)
+        driver.move(to: CGPoint(x: 100, y: 5))
+        for _ in 0..<240 { clock.advance() }
+        let far = try XCTUnwrap(gray())
+        XCTAssertEqual(far, 1 - near, accuracy: 0.01)
+        view.runtime.set("fade", .double(0.5))
+        view.updateNow()
+        XCTAssertEqual(shine.opacity, 0.5)
+        XCTAssertEqual(try XCTUnwrap(gray()), far, accuracy: 0.01)
+        view.setFrameSize(NSSize(width: 160, height: 80))
+        view.updateNow()
+        XCTAssertEqual(shine.bounds.size, CGSize(width: 160, height: 80))
+        XCTAssertEqual(try XCTUnwrap(gray()), far, accuracy: 0.01)
+        view.runtime.set("table", .bool(false))
+        view.updateNow()
+        XCTAssertNil(shine.backgroundColor)
+    }
+
     @MainActor func testPointerArgumentReachesAShaderPassSlot() throws {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
         let source = """

@@ -118,6 +118,7 @@ ZStack { Circle().frame(width: 24, height: 24).fill("red") }
 - `pitch`, `yaw`: rotation in degrees at the edges. `perspective`: eye distance in points.
 - `translateZ`, `scale`: values reached at full hover. `parallaxX`, `parallaxY`: per-layer translation in points.
 - `shaderArgument`: writes (horizontal, vertical, hover, roll) into one of the element's eight shader arguments.
+- `colors: [c0, c1, …]` with `colorAxis: 0` (horizontal, the default) or `1` (vertical): sets the element's background to the entry that the pointer position picks along that axis, -1 the first and 1 the last, rounded to the nearest. A flat colour that follows the pointer needs no shader and no document update. The colours resolve when the table is bound; an entry that is not a colour turns the table off. Leave `.background` off the element: the table owns it.
 - `origin: [x, y]`: the point the perspective converges on, in unit coordinates of the element (default the centre). `[0, 0]` projects from the top-leading corner, as a layer whose anchor is its corner does.
 - `fit: true`: scales the posed element about its centre so its projected corners stay within its own width.
 - `thickness`: the depth of a card in points. Its back edge shifts by the rotated depth; `fit` keeps the shifted edge inside the width too. `shift: true` moves the element by that shift (the visible edge under the face), and `shiftOpacity: px` shows it only while the shift is longer than `px` device pixels.

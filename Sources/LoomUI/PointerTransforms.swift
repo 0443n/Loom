@@ -21,6 +21,8 @@ final class LoomPointerBinding {
     private let rotate: Double
     private let raw: Bool
     let shaderArgument: Int?
+    private let colors: [CGColor]
+    private let colorAxis: Int
     private(set) var pose = SIMD3<Double>.zero
     private var velocity = SIMD3<Double>.zero
     private var target = SIMD3<Double>.zero
@@ -30,8 +32,9 @@ final class LoomPointerBinding {
     var referenceId: String? { reference?.style.id }
     var hidesWithoutShift: Bool { shiftOpacity != nil }
     var dependsOnSize: Bool { origin != nil || fit || thickness != 0 || shiftOpacity != nil }
+    var hasColors: Bool { !colors.isEmpty }
 
-    init(layer: LoomLayer, reference: Element, specification: Value) {
+    init(layer: LoomLayer, reference: Element, specification: Value, colors: [CGColor] = []) {
         self.layer = layer
         self.reference = reference
         self.specification = specification
@@ -64,6 +67,16 @@ final class LoomPointerBinding {
         raw = LoomSurfaceValues.field(specification, "raw")?.isTruthy ?? false
         let argument = number("shaderArgument", -1, -1...8)
         shaderArgument = (0..<8).contains(argument) && argument.rounded() == argument ? Int(argument) : nil
+        self.colors = colors
+        colorAxis = number("colorAxis", 0, 0...1) >= 0.5 ? 1 : 0
+    }
+
+    var color: CGColor? {
+        guard !colors.isEmpty else { return nil }
+        let value = colorAxis == 0 ? argument.x : argument.y
+        let position = ((value + 1) * (Float(colors.count - 1) / 2)).rounded()
+        guard position.isFinite else { return colors[colors.count / 2] }
+        return colors[min(colors.count - 1, max(0, Int(position)))]
     }
 
     func aim(_ point: CGPoint?, in view: LoomView) {
@@ -327,6 +340,9 @@ final class LoomPointerTransforms {
         if let index = binding.shaderArgument, let shader = layer.shader {
             shader.setPointerArgument(index, binding.argument)
         }
+        if let color = binding.color, layer.shader == nil, layer.backgroundColor != color {
+            layer.backgroundColor = color
+        }
     }
 }
 
@@ -338,22 +354,38 @@ extension Renderer {
         if let id = LoomSurfaceValues.field(spec, "reference")?.asString {
             while let candidate = reference, candidate.style.id != id { reference = candidate.parent }
         }
+        let previous = layer.surface?.pointer
         guard case .record = spec, let reference else {
             pointerTransforms?.remove(layer)
+            if previous?.hasColors == true { layer.backgroundColor = theme.colorOrNil(element.style.background) }
             applyTransform(element, layer, element.style)
             return
         }
-        if let binding = layer.surface?.pointer, binding.specification == spec, binding.reference === reference {
+        if let binding = previous, binding.specification == spec, binding.reference === reference {
             if binding.dependsOnSize {
                 binding.compose()
+                pointerTransforms?.apply(binding)
+            } else if binding.hasColors {
                 pointerTransforms?.apply(binding)
             }
             return
         }
         let driver = pointerTransforms ?? LoomPointerTransforms(view: view)
         pointerTransforms = driver
-        let binding = LoomPointerBinding(layer: layer, reference: reference, specification: spec)
+        let binding = LoomPointerBinding(layer: layer, reference: reference, specification: spec, colors: pointerColors(spec))
+        if previous?.hasColors == true, !binding.hasColors { layer.backgroundColor = theme.colorOrNil(element.style.background) }
         driver.bind(binding, to: layer)
         driver.apply(binding)
+    }
+
+    private func pointerColors(_ spec: Value) -> [CGColor] {
+        guard case let .list(items)? = LoomSurfaceValues.field(spec, "colors"), !items.isEmpty, items.count <= 4096 else { return [] }
+        var colors: [CGColor] = []
+        colors.reserveCapacity(items.count)
+        for item in items {
+            guard let ref = ColorRef(item), let color = theme.colorOrNil(ref) else { return [] }
+            colors.append(color)
+        }
+        return colors
     }
 }
