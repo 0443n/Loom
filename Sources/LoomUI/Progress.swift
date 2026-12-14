@@ -561,10 +561,11 @@ final class RadialTicker {
     private static var key = 0
     private let layers = NSHashTable<RadialProgressLayer>.weakObjects()
     private var cancel: (() -> Void)?
+    private(set) var clock: LoomFrameClock?
 
-    static func ticker(for view: LoomView) -> RadialTicker? { objc_getAssociatedObject(view, &key) as? RadialTicker }
+    static func ticker(for view: NSView) -> RadialTicker? { objc_getAssociatedObject(view, &key) as? RadialTicker }
 
-    static func add(_ layer: RadialProgressLayer, view: LoomView) -> RadialTicker {
+    static func add(_ layer: RadialProgressLayer, view: NSView) -> RadialTicker {
         let ticker: RadialTicker
         if let t = RadialTicker.ticker(for: view) {
             ticker = t
@@ -574,7 +575,13 @@ final class RadialTicker {
         }
         ticker.layers.add(layer)
         if ticker.cancel == nil {
-            ticker.cancel = view.loomFrames(maxFps: 0) { [weak ticker] _ in ticker?.tick() }
+            if let loom = view as? LoomView {
+                ticker.cancel = loom.loomFrames(maxFps: 0) { [weak ticker] _ in ticker?.tick() }
+            } else {
+                let clock = ticker.clock ?? LoomFrameClock(view: view)
+                ticker.clock = clock
+                ticker.cancel = clock.add(maxFps: 0) { [weak ticker] _ in ticker?.tick() }
+            }
         }
         return ticker
     }
@@ -615,6 +622,7 @@ final class RadialProgressLayer: LoomLayer {
     var box = CGRect.zero
     private weak var ticker: RadialTicker?
     private weak var hostView: LoomView?
+    weak var clockView: NSView?
     private var retryPending = false
     private(set) var ticks = 0
 
@@ -658,9 +666,12 @@ final class RadialProgressLayer: LoomLayer {
         images = theme.images
         model.finishRingFadeOnUpdate = s.finishRingFadeOnUpdate
         let state = RadialState(glyph: RadialGlyph(s.text, icon: s.image), progress: CGFloat(max(0, min(1, s.progress ?? s.value))), force: s.force)
-        var key: [AnyHashable] = [s.text, s.image, Double(state.progress), s.force]
-        if let updateID = s.progressUpdateID { key.append(updateID) }
-        let next = makePaint(s, theme: theme, diameter: bounds.width)
+        apply(state, glyphKey: [s.text, s.image], paint: makePaint(s, theme: theme, diameter: bounds.width), animated: s.animated, updateID: s.progressUpdateID)
+    }
+
+    func apply(_ state: RadialState, glyphKey: [AnyHashable], paint next: RadialPaint, animated: Bool, updateID: Int? = nil) {
+        var key: [AnyHashable] = glyphKey + [AnyHashable(Double(state.progress)), AnyHashable(state.force)]
+        if let updateID { key.append(updateID) }
         let paintChanged = next != paint
         if configured && key == lastKey && !paintChanged { return }
         model.lineWidth = next.lineWidth
@@ -673,7 +684,7 @@ final class RadialProgressLayer: LoomLayer {
             return
         }
         lastKey = key
-        update(state, animated: configured && s.animated)
+        update(state, animated: configured && animated)
         configured = true
     }
 
@@ -704,8 +715,11 @@ final class RadialProgressLayer: LoomLayer {
         }
         reduce = animated && RadialProgressLayer.reduceMotion()
         horizon = model.horizon
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
+        let wraps = clockView == nil
+        if wraps {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+        }
         let frame = CGRect(x: 0, y: 0, width: p.diameter, height: p.diameter)
         if frame != box || relayout {
             box = frame
@@ -733,13 +747,13 @@ final class RadialProgressLayer: LoomLayer {
         }
         applyRotation(frames, to: p.cutout ? cut : arc)
         let animating = horizon > time && !relayout
-        if animating && body.part != nil {
-            CATransaction.commit()
+        if animating && animated && body.part != nil {
+            if wraps { CATransaction.commit() }
             startTicking()
             return
         }
         draw(at: time)
-        CATransaction.commit()
+        if wraps { CATransaction.commit() }
         if horizon > time { startTicking() } else { stopTicking() }
     }
 
@@ -814,6 +828,10 @@ final class RadialProgressLayer: LoomLayer {
 
     func startTicking() {
         guard ticker == nil else { return }
+        if let view = clockView {
+            ticker = RadialTicker.add(self, view: view.window?.contentView ?? view)
+            return
+        }
         if let view = hostView, view.layer.map({ isInside($0) }) == true {
             ticker = RadialTicker.add(self, view: view)
             return
@@ -841,6 +859,17 @@ final class RadialProgressLayer: LoomLayer {
             l = c.superlayer
         }
         return false
+    }
+
+    func reviveRotation() {
+        guard configured, let p = paint, appliedRotation != nil else { return }
+        applyRotation(events(from: now()), to: p.cutout ? cut : arc)
+    }
+
+    func reattachClock() {
+        guard ticker != nil else { return }
+        stopTicking()
+        if horizon > now() { startTicking() } else { tick() }
     }
 
     func stopTicking() {

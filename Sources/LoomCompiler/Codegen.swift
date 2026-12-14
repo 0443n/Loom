@@ -1340,6 +1340,12 @@ struct Codegen {
             case (.codeField, "count"):
                 props.append(Prop(.columns, try propValue(e, scope)))
                 return
+            case (.keyEntry, "text"):
+                props.append(Prop(.text, try propValue(e, scope)))
+                return
+            case (.keyEntry, "selection"):
+                props.append(Prop(.markers, try propValue(e, scope)))
+                return
             case (.tokenField, "tokens"):
                 props.append(Prop(.steps, try propValue(e, scope)))
                 return
@@ -1663,6 +1669,21 @@ struct Codegen {
             }
             return try modifier(Modifier(name: "reveal", args: args, loc: m.loc), props: &props, scope: scope)
         }
+        if m.name == "accessibilityAdjustable" {
+            var blocks: [String: [StmtAST]] = [:]
+            for a in m.args {
+                guard case let .action(stmts) = a.value, let label = a.label, label == "increment" || label == "decrement", blocks[label] == nil else {
+                    throw error("accessibilityAdjustable takes increment: { … } and decrement: { … }", m.loc)
+                }
+                blocks[label] = stmts
+            }
+            guard let increment = blocks["increment"], let decrement = blocks["decrement"] else {
+                throw error("accessibilityAdjustable needs both increment: { … } and decrement: { … }", m.loc)
+            }
+            let stmts: [StmtAST] = [.ifElse(.ident(Codegen.adjustDirection, m.loc), increment, decrement)]
+            props.append(Prop(.onAccessibilityAdjust, .action(try action(stmts, actionScope(.onAccessibilityAdjust, scope), exclusive: false))))
+            return
+        }
         if m.name == "reveal" {
             var fields: [(String, ExprAST)] = []
             var revealExclusive = false
@@ -1947,6 +1968,7 @@ struct Codegen {
     static let revealLabels: Set<String> = ["leading", "trailing", "trailingInset", "style", "surface", "surfaceRadius", "surfaceInset", "edge", "drag"]
     static let swipeDragLabels: Set<String> = ["leading", "trailing", "edge"]
     static let swipeDragFields = ["phase", "progress", "velocity", "translation"]
+    static let adjustDirection = "#increment"
 
     static func actionKey(_ name: String?) -> PropKey {
         switch name {
@@ -2045,6 +2067,11 @@ struct Codegen {
         case .onReveal, .onAccessibilityAction:
             let inner = Scope(parent: scope)
             inner.locals["action"] = scope.localCount
+            inner.localCount = scope.localCount + 1
+            return inner
+        case .onAccessibilityAdjust:
+            let inner = Scope(parent: scope)
+            inner.locals[Codegen.adjustDirection] = scope.localCount
             inner.localCount = scope.localCount + 1
             return inner
         case .onSwipe:

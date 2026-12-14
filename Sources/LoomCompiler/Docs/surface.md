@@ -190,7 +190,7 @@ ZStack {
 
 `particles(birthRate:, lifetime:, velocity:, direction: -90, emissionRange:, scale:, alphaSpeed:, color:, image:, size: 8, x: 0.5, y: 0.5, shape: "point" | "line" | "rectangle" | "circle", cells: [[…], …])` emits particles from the view (angles in degrees, `x`/`y` as fractions of the frame, no `image` = a soft dot);
 `cells` gives several particle kinds. The other `CAEmitterCell` names (`lifetimeRange`, `velocityRange`, `spin`, `spinRange`, `scaleRange`, `scaleSpeed`, `alphaRange`, `xAcceleration`, `yAcceleration`, `colorRange`, `width`, `height`, `mode`, `renderMode`) are accepted too.
-`particles(style: "spoiler", revealed: r)` is hidden-media dust that fades out when `revealed`. Untrusted documents keep at most 300 live particles.
+`particles(style: "spoiler", revealed: r)` is hidden-media dust that fades out when `revealed`. Untrusted documents keep at most 300 live particles. A native host shows the same dust with the public `LoomMediaDustLayer`: `layout(in:particles:)`, `cut(_:)` for holes, `setRevealed(_:animated:)` and `windowFrozen`.
 
 ### replicate
 

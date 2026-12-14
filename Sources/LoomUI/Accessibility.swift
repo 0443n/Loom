@@ -182,8 +182,15 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
         return true
     }
 
-    override func accessibilityPerformIncrement() -> Bool { view?.step(element, up: true) ?? false }
-    override func accessibilityPerformDecrement() -> Bool { view?.step(element, up: false) ?? false }
+    override func accessibilityPerformIncrement() -> Bool { adjust(up: true) }
+    override func accessibilityPerformDecrement() -> Bool { adjust(up: false) }
+
+    private func adjust(up: Bool) -> Bool {
+        guard let view else { return false }
+        guard link == nil, mountedRowProxy != false, view.adjust(element, up: up) else { return view.step(element, up: up) }
+        NSAccessibility.post(element: self, notification: .valueChanged)
+        return true
+    }
 
     override func accessibilityPerformShowMenu() -> Bool {
         guard mountedRowProxy != false, let view = view, let element = element else { return false }
@@ -267,7 +274,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
         case #selector(accessibilityPerformShowMenu):
             return isActionlessGroupRowProxy || (link == nil && view.menuTarget(element) != nil)
         case #selector(accessibilityPerformIncrement), #selector(accessibilityPerformDecrement):
-            return link == nil && element.kind == .slider && (element.style.binding != nil || element.style.onChange != nil)
+            return link == nil && ((element.kind == .slider && (element.style.binding != nil || element.style.onChange != nil)) || view.isAdjustable(element))
         case #selector(accessibilityPerformPress):
             guard isCurrentLink(element) else { return false }
             if link != nil || isActionlessGroupRowProxy { return true }
@@ -337,7 +344,7 @@ extension LoomView {
         case .chart: return .image
         case .chartPreview: return .slider
         case .chartLegend: return .group
-        default: return e.style.onTap != nil || accessibilityPressAction(for: e) != nil ? .button : nil
+        default: return e.style.onTap != nil || accessibilityPressAction(for: e) != nil ? .button : (runtime.hasAdjustables && e.style.onAccessibilityAdjust != nil ? .slider : nil)
         }
     }
 
@@ -568,6 +575,17 @@ extension LoomView {
             }
             parent = ancestor.layoutParent
         }
+    }
+
+    func isAdjustable(_ e: Element) -> Bool {
+        runtime.hasAdjustables && e.style.onAccessibilityAdjust != nil && !e.style.disabled
+    }
+
+    func adjust(_ e: Element?, up: Bool) -> Bool {
+        guard let e, isAdjustable(e), !e.style.hidden, let action = e.style.onAccessibilityAdjust else { return false }
+        runtime.perform(action: action, on: e, arguments: [.bool(up)])
+        updateNow()
+        return true
     }
 
     func step(_ e: Element?, up: Bool) -> Bool {

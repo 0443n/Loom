@@ -49,6 +49,8 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     public var onSnapshot: ((Snapshot) -> Void)?
     public var onScroll: ((NSEvent) -> Void)?
     public var onCommand: ((Selector) -> Bool)?
+    public var onCancel: (() -> Void)?
+    public var onInput: ((NSTextView) -> Void)?
     public private(set) var snapshot = Snapshot(state: .none, query: "", responder: false)
 
     public var isLoading = false {
@@ -66,7 +68,19 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
 
     public var query: String { input?.string ?? "" }
     public var textInput: NSTextView { makeInput() }
-    public var isEmpty: Bool { query.isEmpty }
+    public var isEmpty: Bool { query.isEmpty && !hasTokens }
+    public var hasTokens = false
+
+    public var tokensWidth: CGFloat = 0 {
+        didSet { if tokensWidth != oldValue { layoutParts(animated: false) } }
+    }
+
+    public var isClearHidden = false {
+        didSet { if isClearHidden != oldValue { updateLoading() } }
+    }
+
+    public var clearAccessibilityLabel: String?
+    private lazy var clearElement = LoomSearchClearElement(field: self)
 
     let inset: CGFloat = 10
     let leftInset: CGFloat = 10
@@ -140,6 +154,8 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         clearSize = NSSize(width: CGFloat(style.clearImage.width) / imageScale, height: CGFloat(style.clearImage.height) / imageScale)
         input?.textColor = style.textColor
         input?.insertionPointColor = style.textColor
+        input?.setAccessibilityLabel(style.placeholder)
+        input?.setAccessibilityPlaceholderValue(style.placeholder)
         spinnerKey = nil
         updateLoading()
         layoutParts(animated: false)
@@ -156,7 +172,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     private func updateLoading() {
         let loading = showsSpinner
         spinner.isHidden = !loading
-        clear.isHidden = !showsText || loading
+        clear.isHidden = !showsText || loading || isClearHidden
         guard loading else {
             spinner.removeAnimation(forKey: "spin")
             spinner.contents = nil
@@ -223,12 +239,12 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         NSSize(width: placeholderSize.width + textInset, height: max(21, iconSize.height))
     }
 
-    var textInset: CGFloat { iconSize.width + inset / 2 }
+    var textInset: CGFloat { iconSize.width + inset / 2 + tokensWidth }
 
     func holderFrame(_ state: State) -> NSRect {
         let size = holderSize
         let y = ((bounds.height - size.height) / 2).rounded()
-        if isLeftOriented || state == .focus || !isEmpty {
+        if isLeftOriented || state == .focus || !query.isEmpty {
             return NSRect(origin: NSPoint(x: leftInset, y: y), size: size)
         }
         return NSRect(origin: NSPoint(x: ((bounds.width - size.width) / 2).rounded(), y: y), size: size)
@@ -251,6 +267,24 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     public override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         layoutParts(animated: false)
+    }
+
+    public func setSize(_ size: NSSize, animated: Bool) {
+        guard animated, size != frame.size, let layer else {
+            setFrameSize(size)
+            return
+        }
+        let bounds = layer.presentation()?.bounds ?? layer.bounds
+        let position = clear.presentation()?.position ?? clear.position
+        setFrameSize(size)
+        for (target, keyPath, from, to) in [(layer, "bounds", NSValue(rect: bounds), NSValue(rect: layer.bounds)), (clear, "position", NSValue(point: position), NSValue(point: clear.position))] {
+            let a = CABasicAnimation(keyPath: keyPath)
+            a.fromValue = from
+            a.toValue = to
+            a.duration = 0.2
+            a.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            target.add(a, forKey: "search.resize." + keyPath)
+        }
     }
 
     private func layoutParts(animated: Bool) {
@@ -336,6 +370,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         scroll = made.scroll
         input = made.input
         layoutInput()
+        onInput?(made.input)
         return made.input
     }
 
@@ -436,6 +471,10 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         change(state: .none, animated: animated)
     }
 
+    private func requestCancel() {
+        if let onCancel { onCancel() } else { cancelSearch() }
+    }
+
     public func cancelSearch() {
         if query.isEmpty {
             change(state: .none, animated: true)
@@ -473,7 +512,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         }
     }
 
-    private var showsText: Bool { state == .focus || !isEmpty }
+    private var showsText: Bool { state == .focus || !query.isEmpty }
 
     private func showUnfocusedText() {
         let shown = !isEmpty
@@ -514,16 +553,16 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
 
     public override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        pressedClear = showsText && !showsSpinner && clear.frame.insetBy(dx: -4, dy: -4).contains(p)
+        pressedClear = showsText && !showsSpinner && !isClearHidden && clear.frame.insetBy(dx: -4, dy: -4).contains(p)
     }
 
     public override func mouseUp(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         guard bounds.contains(p) else { return }
         if showsSpinner, spinner.frame.contains(p) {
-            cancelSearch()
+            requestCancel()
         } else if pressedClear, clear.frame.insetBy(dx: -4, dy: -4).contains(p) {
-            cancelSearch()
+            requestCancel()
         } else if state != .focus {
             change(state: .focus, animated: true)
         } else if !isResponder {
@@ -532,23 +571,109 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         pressedClear = false
     }
 
-    public override func isAccessibilityElement() -> Bool { true }
+    public override func isAccessibilityElement() -> Bool { !isHidden && scroll?.isHidden != false }
     public override func accessibilityRole() -> NSAccessibility.Role? { .textField }
     public override func accessibilitySubrole() -> NSAccessibility.Subrole? { .searchField }
     public override func accessibilityLabel() -> String? { style.placeholder }
+
+    public override func accessibilityPerformPress() -> Bool {
+        change(state: .focus, animated: true)
+        return true
+    }
+
+    public override func setAccessibilityFocused(_ accessibilityFocused: Bool) {
+        super.setAccessibilityFocused(accessibilityFocused)
+        if accessibilityFocused, scroll?.isHidden != false {
+            _ = accessibilityPerformPress()
+        }
+    }
+
+    public override func setAccessibilityValue(_ accessibilityValue: Any?) {
+        if scroll?.isHidden != false {
+            _ = accessibilityPerformPress()
+        }
+        makeInput().setAccessibilityValue(accessibilityValue)
+    }
+
+    public override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
+        if selector == #selector(setAccessibilityValue(_:)) { return true }
+        return super.isAccessibilitySelectorAllowed(selector)
+    }
+
+    public override func accessibilityChildren() -> [Any]? {
+        let children = super.accessibilityChildren() ?? []
+        guard clearAccessibilityLabel != nil, !clear.isHidden || showsSpinner else { return children }
+        return children + [clearElement]
+    }
+
+    var clearScreenFrame: NSRect {
+        guard let window else { return .zero }
+        return window.convertToScreen(convert(showsSpinner ? spinner.frame : clear.frame, to: nil))
+    }
+
+    func pressClear() {
+        requestCancel()
+    }
 }
 
-final class LoomSearchInput: NSTextView {
+final class LoomSearchClearElement: NSAccessibilityElement {
+    weak var field: LoomSearchView?
+
+    init(field: LoomSearchView) {
+        self.field = field
+        super.init()
+        setAccessibilityParent(field)
+    }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityLabel() -> String? { field?.clearAccessibilityLabel }
+    override func accessibilityFrame() -> NSRect { field?.clearScreenFrame ?? .zero }
+    override func accessibilityPerformPress() -> Bool {
+        guard let field else { return false }
+        field.pressClear()
+        return true
+    }
+}
+
+public final class LoomSearchInput: NSTextView {
     var onBecome: (() -> Void)?
     var onResign: (() -> Void)?
 
-    override func becomeFirstResponder() -> Bool {
+    public override func accessibilityRole() -> NSAccessibility.Role? { .textField }
+    public override func accessibilitySubrole() -> NSAccessibility.Subrole? { .searchField }
+
+    public override func setAccessibilityValue(_ accessibilityValue: Any?) {
+        let text = (accessibilityValue as? String) ?? (accessibilityValue as? NSAttributedString)?.string ?? ""
+        string = text.replacingOccurrences(of: "\n", with: " ")
+        delegate?.textDidChange?(Notification(name: NSText.didChangeNotification, object: self))
+    }
+
+    public override func accessibilitySetValue(_ value: Any?, forAttribute attribute: NSAccessibility.Attribute) {
+        if attribute == .value {
+            setAccessibilityValue(value)
+        } else {
+            super.accessibilitySetValue(value, forAttribute: attribute)
+        }
+    }
+
+    public override func paste(_ sender: Any?) {
+        guard let text = NSPasteboard.general.string(forType: .string) else { return }
+        let range = selectedRange()
+        let current = string as NSString
+        guard range.location != NSNotFound, NSMaxRange(range) <= current.length else { return }
+        let pasted = text.replacingOccurrences(of: "\n", with: " ")
+        string = current.replacingCharacters(in: range, with: pasted)
+        setSelectedRange(NSRange(location: range.location + (pasted as NSString).length, length: 0))
+        delegate?.textDidChange?(Notification(name: NSText.didChangeNotification, object: self))
+    }
+
+    public override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
         if became { onBecome?() }
         return became
     }
 
-    override func resignFirstResponder() -> Bool {
+    public override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
         if resigned { onResign?() }
         return resigned

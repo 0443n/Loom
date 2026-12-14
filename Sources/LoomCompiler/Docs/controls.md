@@ -166,6 +166,30 @@ During a width change, the control reuses title images that fit in full at the c
 A one-time code entry of `count` cells (`count * 48 + 12` by 40 pt unless framed). Digits fill the focused cell and move right; Delete moves left; paste fills every cell when it holds exactly `count` digits. `onChange` gets `["code": s, "kind": "type" | "delete" | "paste"]`; `onTap` runs on submit (a full code typed, Return or a paste). In a host, `ui.shake(id)` shakes it for a wrong code.
 With `.secretField("name")` the code stays in the field and goes to the host as for a `TextField`; `onChange` gets `["kind": …, "length": n]` without the code.
 
+### KeyEntry
+
+`KeyEntry(text: string, selection: [start, end])`
+
+    state amount = ""
+    state sel = [0, 0]
+    ZStack {
+        Text(amount == "" ? "0" : amount)
+        KeyEntry(text: amount, selection: sel).fillWidth().fillHeight().id("amount")
+            .accessibility(label: "Amount", value: amount + " TON")
+            .onChange { edit(newValue) }.onTap { submit() }
+    }
+
+An invisible, focusable entry over a field the document draws itself, for input that needs no IME, rich text or spelling (an amount, a PIN). It edits nothing: every key arrives in `onChange` as a record and the document decides the new `text` and `selection` (character offsets; equal ends are a caret) and draws them.
+
+- `["kind": "insert", "text": s]`: typed characters, as the keyboard layout produces them.
+- `["kind": "command", "name": n, "shift": b]`: `deleteBackward`, `deleteForward`, `deleteToStart`, `deleteToEnd`, `left`, `right`, `home`, `end` (Home, End, Up, Down and the Command and Option arrows), `selectAll` and `cut`; `shift` extends the selection.
+- `["kind": "paste", "text": s]`: the pasteboard's text. Copy and Cut copy the selected characters of `text` themselves.
+- `["kind": "click" | "drag", "x", "y", "clicks", "shift", "wasFocused"]`: a press or drag in points inside the entry; a press first focuses it.
+- `["kind": "set", "text": s]` and `["kind": "select", "start", "end"]`: VoiceOver sets the value or the selection.
+- `["kind": "focus", "focused": b]` when it gains or loses the keyboard.
+
+Return runs `onTap`, Tab and Shift-Tab move focus in document order, and the entry is a first text input a host focuses on open. VoiceOver sees a text field labelled by `.accessibility(label:)`, valued with `text` and described by `.accessibility(value:)`. `.disabled(true)` ignores edits.
+
 ## Pickers
 
 There is no `Picker` or `Menu` view: a short choice is `Segments`, a longer one a drop-down overlay (the `overlays` topic).

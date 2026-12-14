@@ -135,6 +135,9 @@ final class ProgressTests: XCTestCase {
         XCTAssertNotNil(l.model.ring.progressTrack)
         XCTAssertEqual(l.horizon, l.model.ring.progressTrack!.end, accuracy: 0.0001)
         XCTAssertEqual(l.model.ring.displayedProgress, 0, accuracy: 0.0001)
+        guard case let .body(key, _, _)? = l.body.part else { return XCTFail("no body picture") }
+        XCTAssertEqual(key.content, .glyph(.fetching))
+        XCTAssertEqual(l.arc.part, .ring(RadialRingKey(alpha: 1, progress: 0)))
         v.runtime.set("a", .bool(true))
         v.runtime.set("f", .bool(true))
         v.runtime.set("p", .double(0.7))

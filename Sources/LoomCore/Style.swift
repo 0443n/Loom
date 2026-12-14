@@ -121,6 +121,16 @@ public struct FontSpec: Hashable {
     public var lineHeightBits: UInt16 = 0
     public var design: UInt8 = 0
 
+    public init(style: String? = nil, size: CGFloat? = nil, weight: String? = nil, monospaced: Bool? = nil, digits: Bool? = nil, lineHeightBits: UInt16 = 0, design: UInt8 = 0) {
+        self.style = style
+        self.size = size
+        self.weight = weight
+        self.monospaced = monospaced
+        self.digits = digits
+        self.lineHeightBits = lineHeightBits
+        self.design = design
+    }
+
     public func merged(with parent: FontSpec) -> FontSpec {
         FontSpec(style: style ?? parent.style, size: size ?? (style == nil ? parent.size : nil), weight: weight ?? (style == nil ? parent.weight : nil), monospaced: monospaced ?? parent.monospaced, digits: monospaced == nil ? digits ?? parent.digits : digits, lineHeightBits: lineHeightBits != 0 ? lineHeightBits : parent.lineHeightBits, design: design != 0 ? design : parent.design)
     }
@@ -261,6 +271,8 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var bendsBottom: Bool = false
     var yieldsToControls: Bool = false
     var declinesFocus: Bool = false
+    var dragThreshold: CGFloat? = nil
+    var skipsTab: Bool = false
     var hitThrough: Bool = false
     var stripWheel: Bool = false
     var blocksPaging: Bool = false
@@ -873,6 +885,11 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { access?.v.onAccessibilityPress }
         set { mutateAccess { $0.onAccessibilityPress = newValue } }
     }
+
+    var onAccessibilityAdjust: Int32? {
+        get { access?.v.onAccessibilityAdjust }
+        set { mutateAccess { $0.onAccessibilityAdjust = newValue } }
+    }
     var counter: String {
         get { text?.v.counter ?? "" }
         set { mutateText { $0.counter = newValue } }
@@ -1239,6 +1256,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var accessibilityActions: [String] = []
     @usableFromInline var onAccessibilityAction: Int32? = nil
     @usableFromInline var onAccessibilityPress: Int32? = nil
+    @usableFromInline var onAccessibilityAdjust: Int32? = nil
     @usableFromInline var accessibilityUnclippedFrame = false
     @usableFromInline static let defaults = RareAccess()
 }
@@ -1985,6 +2003,14 @@ public struct Style: Hashable {
         get { rare?.v.declinesFocus ?? false }
         set { mutateRare { $0.declinesFocus = newValue } }
     }
+    public var dragThreshold: CGFloat? {
+        get { rare?.v.dragThreshold }
+        set { mutateRare { $0.dragThreshold = newValue } }
+    }
+    public var skipsTab: Bool {
+        get { rare?.v.skipsTab ?? false }
+        set { mutateRare { $0.skipsTab = newValue } }
+    }
 
     public var hitThrough: Bool {
         get { rare?.v.hitThrough ?? false }
@@ -2119,6 +2145,11 @@ public struct Style: Hashable {
     public var onAccessibilityPress: Int32? {
         get { rare?.v.access?.v.onAccessibilityPress }
         set { mutateRare { $0.onAccessibilityPress = newValue } }
+    }
+
+    public var onAccessibilityAdjust: Int32? {
+        get { rare?.v.access?.v.onAccessibilityAdjust }
+        set { mutateRare { $0.onAccessibilityAdjust = newValue } }
     }
     public var twist: Bool {
         get { rare?.v.control?.v.twist ?? true }
@@ -2593,6 +2624,8 @@ public struct Style: Hashable {
         case .bendsBottom: bendsBottom = v.isTruthy
         case .yieldsToControls: yieldsToControls = v.isTruthy
         case .takesFocus: declinesFocus = !v.isTruthy
+        case .dragThreshold: dragThreshold = Style.finite(v).map { max(0, $0) }
+        case .focusable: skipsTab = v != .null && !v.isTruthy
         case .hitThrough: hitThrough = v.isTruthy
         case .stripWheel: stripWheel = v.isTruthy
         case .blocksPaging: blocksPaging = v.isTruthy
@@ -2688,7 +2721,7 @@ public struct Style: Hashable {
         case .chartRange: chartRange = v
         case .chartVisible: chartVisible = v
         case .chartOptions: chartOptions = v
-        case .onTap, .onChange, .onMenu, .onLink, .onDrag, .onMove, .onLongPress, .onSwipe, .onHover, .onRemove, .onScrub, .onAccessibilityAction, .onAccessibilityPress, .onReveal, .binding, .condition, .items, .key, .sticky, .section, .onDrop, .onDropHover, .onPage, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .onFocus, .onZoom, .onZoomOut: break
+        case .onTap, .onChange, .onMenu, .onLink, .onDrag, .onMove, .onLongPress, .onSwipe, .onHover, .onRemove, .onScrub, .onAccessibilityAction, .onAccessibilityPress, .onAccessibilityAdjust, .onReveal, .binding, .condition, .items, .key, .sticky, .section, .onDrop, .onDropHover, .onPage, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .onFocus, .onZoom, .onZoomOut: break
         }
     }
 }

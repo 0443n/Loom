@@ -171,6 +171,8 @@ public struct ElementStyle {
     public var bendsBottom: Bool { element.storedStyle.bendsBottom }
     public var yieldsToControls: Bool { element.storedStyle.yieldsToControls }
     public var declinesFocus: Bool { element.storedStyle.declinesFocus }
+    public var dragThreshold: CGFloat? { element.storedStyle.dragThreshold }
+    public var skipsTab: Bool { element.storedStyle.skipsTab }
     public var hitThrough: Bool { element.storedStyle.hitThrough }
     public var stripWheel: Bool { element.storedStyle.stripWheel }
     public var blocksPaging: Bool { element.storedStyle.blocksPaging }
@@ -201,6 +203,7 @@ public struct ElementStyle {
     public var accessibilityActions: [String] { element.storedStyle.accessibilityActions }
     public var onAccessibilityAction: Int32? { element.storedStyle.onAccessibilityAction }
     public var onAccessibilityPress: Int32? { element.storedStyle.onAccessibilityPress }
+    public var onAccessibilityAdjust: Int32? { element.storedStyle.onAccessibilityAdjust }
     public var twist: Bool { element.storedStyle.twist }
     public var clockwise: Bool { element.storedStyle.clockwise }
     public var vertical: Bool { element.storedStyle.vertical }

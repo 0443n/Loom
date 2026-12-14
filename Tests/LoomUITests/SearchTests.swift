@@ -206,4 +206,180 @@ final class SearchTests: XCTestCase {
         XCTAssertEqual(scrolled, 1)
         w.close()
     }
+
+    func testSettingTheValueThroughAccessibilityRunsTheSearchWithNewlinesAsSpaces() throws {
+        let (w, v) = make()
+        var texts: [String] = []
+        var states: [LoomSearchView.State] = []
+        v.onText = { texts.append($0) }
+        v.onState = { state, _, _ in states.append(state) }
+        XCTAssertTrue(v.isAccessibilityElement())
+        XCTAssertTrue(v.isAccessibilitySelectorAllowed(#selector(NSView.setAccessibilityValue(_:))))
+        v.setAccessibilityValue("folders")
+        XCTAssertEqual(states, [.focus])
+        XCTAssertEqual(v.query, "folders")
+        XCTAssertEqual(texts.last, "folders")
+        XCTAssertFalse(v.isAccessibilityElement())
+        let input = try XCTUnwrap(v.input)
+        input.setAccessibilityValue("pass\ncode")
+        XCTAssertEqual(input.string, "pass code")
+        XCTAssertEqual(texts.last, "pass code")
+        input.accessibilitySetValue("lock", forAttribute: .value)
+        XCTAssertEqual(texts.last, "lock")
+        input.setAccessibilityValue(NSAttributedString(string: "a\nb\n"))
+        XCTAssertEqual(input.string, "a b ")
+        XCTAssertEqual(texts.last, "a b")
+        XCTAssertEqual(input.accessibilityRole(), .textField)
+        XCTAssertEqual(input.accessibilitySubrole(), .searchField)
+        w.close()
+    }
+
+    func testSettingTheValueOnAnUnfocusedInputRunsTheSearch() {
+        let (w, v) = make()
+        var texts: [String] = []
+        v.onText = { texts.append($0) }
+        v.textInput.setAccessibilityValue("pass\ncode")
+        XCTAssertEqual(v.query, "pass code")
+        XCTAssertEqual(texts, ["pass code"])
+        w.close()
+    }
+
+    func testAccessibilityFocusOpensAnIdleField() {
+        let (w, v) = make()
+        v.setAccessibilityFocused(true)
+        XCTAssertEqual(v.state, .focus)
+        w.close()
+    }
+
+    func testPasteTurnsNewlinesIntoSpacesAtTheSelection() throws {
+        let (w, v) = make()
+        let saved = NSPasteboard.general.string(forType: .string)
+        defer {
+            NSPasteboard.general.clearContents()
+            if let saved { NSPasteboard.general.setString(saved, forType: .string) }
+        }
+        var texts: [String] = []
+        v.onText = { texts.append($0) }
+        v.change(state: .focus, animated: false)
+        v.setString("abcd")
+        let input = try XCTUnwrap(v.input)
+        input.setSelectedRange(NSRange(location: 1, length: 2))
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("x\ny", forType: .string)
+        input.paste(nil)
+        XCTAssertEqual(v.query, "ax yd")
+        XCTAssertEqual(texts.last, "ax yd")
+        XCTAssertEqual(input.selectedRange(), NSRange(location: 4, length: 0))
+        w.close()
+    }
+
+    func testTokensShiftTheTextAndKeepAnEmptyFieldOpen() throws {
+        let (w, v) = make()
+        v.change(state: .focus, animated: false)
+        let scroll = try XCTUnwrap(v.scroll?.frame)
+        let placeholder = v.placeholder.frame
+        v.tokensWidth = 40
+        XCTAssertEqual(v.scroll?.frame.minX, scroll.minX + 40)
+        XCTAssertEqual(v.placeholder.frame.minX, placeholder.minX + 40)
+        v.hasTokens = true
+        XCTAssertFalse(v.isEmpty)
+        v.textDidEndEditing(Notification(name: NSText.didEndEditingNotification))
+        XCTAssertEqual(v.state, .focus)
+        v.hasTokens = false
+        v.textDidEndEditing(Notification(name: NSText.didEndEditingNotification))
+        XCTAssertEqual(v.state, .none)
+        w.close()
+    }
+
+    func testHiddenClearAndCancelHandler() {
+        let (w, v) = make()
+        v.change(state: .focus, animated: false)
+        XCTAssertFalse(v.clear.isHidden)
+        v.isClearHidden = true
+        XCTAssertTrue(v.clear.isHidden)
+        v.isClearHidden = false
+        XCTAssertFalse(v.clear.isHidden)
+        var cancels = 0
+        v.onCancel = { cancels += 1 }
+        v.setString("x")
+        let p = v.convert(NSPoint(x: v.clear.frame.midX, y: v.clear.frame.midY), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            if type == .leftMouseDown { v.mouseDown(with: event) } else { v.mouseUp(with: event) }
+        }
+        XCTAssertEqual(cancels, 1)
+        XCTAssertEqual(v.query, "x")
+        w.close()
+    }
+
+    func testAnimatedResizeSlidesTheBackgroundAndClear() throws {
+        let (w, v) = make()
+        v.change(state: .focus, animated: false)
+        v.setSize(NSSize(width: 200, height: 30), animated: true)
+        XCTAssertEqual(v.frame.size, NSSize(width: 200, height: 30))
+        XCTAssertEqual(v.clear.frame.minX, 200 - 10 - 13)
+        let bounds = try XCTUnwrap(v.layer?.animation(forKey: "search.resize.bounds") as? CABasicAnimation)
+        XCTAssertEqual((bounds.fromValue as? NSValue)?.rectValue.width, 300)
+        XCTAssertEqual(bounds.duration, 0.2, accuracy: 0.0001)
+        XCTAssertNotNil(v.clear.animation(forKey: "search.resize.position"))
+        v.setSize(NSSize(width: 250, height: 30), animated: false)
+        XCTAssertEqual(v.clear.frame.minX, 250 - 10 - 13)
+        w.close()
+    }
+
+    func testTheClearButtonIsAnAccessibleButtonWhileShown() throws {
+        let (w, v) = make()
+        XCTAssertFalse((v.accessibilityChildren() ?? []).contains { $0 is LoomSearchClearElement })
+        v.clearAccessibilityLabel = "Clear"
+        v.change(state: .focus, animated: false)
+        v.setString("hello")
+        let clear = try XCTUnwrap((v.accessibilityChildren() ?? []).compactMap { $0 as? LoomSearchClearElement }.first)
+        XCTAssertEqual(clear.accessibilityRole(), .button)
+        XCTAssertEqual(clear.accessibilityLabel(), "Clear")
+        XCTAssertEqual(clear.accessibilityFrame().size, v.clear.frame.size)
+        var cancels = 0
+        v.onCancel = { cancels += 1 }
+        XCTAssertTrue(clear.accessibilityPerformPress())
+        XCTAssertEqual(cancels, 1)
+        v.onCancel = nil
+        XCTAssertTrue(clear.accessibilityPerformPress())
+        XCTAssertEqual(v.query, "")
+        v.isClearHidden = true
+        XCTAssertFalse((v.accessibilityChildren() ?? []).contains { $0 is LoomSearchClearElement })
+        w.close()
+    }
+
+    func testTheInputLabelFollowsThePlaceholder() throws {
+        let (w, v) = make()
+        let input = try XCTUnwrap(v.input)
+        XCTAssertEqual(input.accessibilityLabel(), "Search")
+        var style = v.style
+        style.placeholder = "Suche"
+        v.style = style
+        XCTAssertEqual(input.accessibilityLabel(), "Suche")
+        XCTAssertEqual(input.accessibilityPlaceholderValue(), "Suche")
+        XCTAssertEqual(v.accessibilityLabel(), "Suche")
+        w.close()
+    }
+
+    func testWhileLoadingTheClearElementCoversTheSpinnerAndCancels() throws {
+        let (w, v) = make()
+        v.clearAccessibilityLabel = "Clear"
+        v.change(state: .focus, animated: false)
+        v.setString("hello")
+        v.isLoading = true
+        XCTAssertTrue(v.clear.isHidden)
+        XCTAssertFalse(v.spinner.isHidden)
+        let clear = try XCTUnwrap((v.accessibilityChildren() ?? []).compactMap { $0 as? LoomSearchClearElement }.first)
+        XCTAssertEqual(clear.accessibilityLabel(), "Clear")
+        XCTAssertEqual(clear.accessibilityFrame().size, v.spinner.frame.size)
+        var cancels = 0
+        v.onCancel = { cancels += 1 }
+        XCTAssertTrue(clear.accessibilityPerformPress())
+        XCTAssertEqual(cancels, 1)
+        v.isLoading = false
+        v.cancel(false)
+        XCTAssertFalse((v.accessibilityChildren() ?? []).contains { $0 is LoomSearchClearElement })
+        w.close()
+    }
 }

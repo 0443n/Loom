@@ -17,6 +17,7 @@ public enum NodeKind: UInt8, CaseIterable {
     case codeField
     case chart, chartPreview, chartLegend
     case storyRing
+    case keyEntry
 
     public static func named(_ name: String) -> NodeKind? {
         switch name {
@@ -64,11 +65,12 @@ public enum NodeKind: UInt8, CaseIterable {
         case "ChartPreview": return .chartPreview
         case "ChartLegend": return .chartLegend
         case "StoryRing": return .storyRing
+        case "KeyEntry": return .keyEntry
         default: return nil
         }
     }
 
-    public var isFieldInput: Bool { self == .searchField || self == .tokenField || self == .timePicker || self == .codeField }
+    public var isFieldInput: Bool { self == .searchField || self == .tokenField || self == .timePicker || self == .codeField || self == .keyEntry }
 
     public var isTransparent: Bool { self == .conditional || self == .forEach || self == .group || self == .bind }
 
@@ -182,6 +184,9 @@ public enum PropKey: UInt8, CaseIterable {
 
     case sampling
     case pixelSnap
+    case dragThreshold
+    case focusable
+    case onAccessibilityAdjust
 
     static let byName: [String: PropKey] = {
         var r: [String: PropKey] = [:]
@@ -221,7 +226,7 @@ public enum PropKey: UInt8, CaseIterable {
 
     public var affectsLayout: Bool {
         switch self {
-        case .sampling, .alphaMorphology, .elastic, .hitThrough, .stripWheel, .secretField, .blocksPaging, .swallowsScroll, .controlled, .scrollBinding, .geometryBinding, .menuPoint, .tapPoint, .accessibilityUnclippedFrame, .accessibilitySelected, .reveal, .onReveal, .sticky, .contentMode, .crossfade, .step, .accessibilityAction, .onAccessibilityAction, .corners, .borderSides, .particles, .replicate, .transform, .anchor, .blend, .backdrop, .stroke, .dash, .lineCap, .lineJoin, .fillRule, .speed, .timeOffset, .beginTime, .scrub, .shader, .disabled, .gradient, .shadowStyle, .blur, .rotation3D, .mask, .pathData, .rasterize, .pressColor, .pressScale, .hoverColor, .pressOpacity, .onLongPress, .onMenu, .tapOnPress, .onLink, .limit, .hold, .background, .foreground, .borderColor, .borderWidth, .opacity, .shadow, .cornerRadius, .onTap, .onChange, .binding, .clip, .animation, .offsetX, .offsetY, .scale, .rotation, .id, .accessibilityLabel, .accessibilityRole, .accessibilityValue, .accessibilityHelp, .keyframes, .matchedGeometry, .onDrag, .onMove, .tint, .transition, .strikethrough, .underline, .selectable, .value, .minValue, .maxValue, .scaleX, .scaleY, .colorAnimation, .contentTransition, .physics, .body, .onSwipe, .blobs, .joint, .onHover, .allow, .scene3d, .node3d, .preventsCapture, .panel3d, .onRemove, .linear, .playback, .onScrub, .roll, .zIndex, .moveDisabled, .hoverImage, .pressImage, .hoverTint, .pressTint, .cursor, .backface, .cube, .onDrop, .onDropHover, .dropKinds, .tooltip, .peaks, .bars, .position, .onPage, .section, .glassGroup, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .scrollIndicators, .belowNatives, .yieldsToControls, .takesFocus, .aboveNatives, .knob, .origin, .onFocus, .loading, .chartType, .axisX, .chartRange, .chartVisible, .onZoom, .onZoomOut, .loadMore, .game, .sound, .audio:
+        case .sampling, .alphaMorphology, .elastic, .hitThrough, .stripWheel, .secretField, .blocksPaging, .swallowsScroll, .controlled, .scrollBinding, .geometryBinding, .menuPoint, .tapPoint, .accessibilityUnclippedFrame, .accessibilitySelected, .reveal, .onReveal, .sticky, .contentMode, .crossfade, .step, .accessibilityAction, .onAccessibilityAction, .corners, .borderSides, .particles, .replicate, .transform, .anchor, .blend, .backdrop, .stroke, .dash, .lineCap, .lineJoin, .fillRule, .speed, .timeOffset, .beginTime, .scrub, .shader, .disabled, .gradient, .shadowStyle, .blur, .rotation3D, .mask, .pathData, .rasterize, .pressColor, .pressScale, .hoverColor, .pressOpacity, .onLongPress, .onMenu, .tapOnPress, .onLink, .limit, .hold, .background, .foreground, .borderColor, .borderWidth, .opacity, .shadow, .cornerRadius, .onTap, .onChange, .binding, .clip, .animation, .offsetX, .offsetY, .scale, .rotation, .id, .accessibilityLabel, .accessibilityRole, .accessibilityValue, .accessibilityHelp, .keyframes, .matchedGeometry, .onDrag, .onMove, .tint, .transition, .strikethrough, .underline, .selectable, .value, .minValue, .maxValue, .scaleX, .scaleY, .colorAnimation, .contentTransition, .physics, .body, .onSwipe, .blobs, .joint, .onHover, .allow, .scene3d, .node3d, .preventsCapture, .panel3d, .onRemove, .linear, .playback, .onScrub, .roll, .zIndex, .moveDisabled, .hoverImage, .pressImage, .hoverTint, .pressTint, .cursor, .backface, .cube, .onDrop, .onDropHover, .dropKinds, .tooltip, .peaks, .bars, .position, .onPage, .section, .glassGroup, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .scrollIndicators, .belowNatives, .yieldsToControls, .takesFocus, .dragThreshold, .focusable, .onAccessibilityAdjust, .aboveNatives, .knob, .origin, .onFocus, .loading, .chartType, .axisX, .chartRange, .chartVisible, .onZoom, .onZoomOut, .loadMore, .game, .sound, .audio:
             return false
         default:
             return true
@@ -624,7 +629,7 @@ public struct Document: Hashable {
 }
 
 extension Document {
-    public var hasKeyFields: Bool { nodes.contains { $0.kind == .timePicker || $0.kind == .codeField } }
+    public var hasKeyFields: Bool { nodes.contains { $0.kind == .timePicker || $0.kind == .codeField || $0.kind == .keyEntry } }
 
     public var keyedListSlots: [LoomKeyedListSlot] {
         guard !nodes.isEmpty, root >= 0, Int(root) < nodes.count else { return [] }

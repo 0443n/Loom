@@ -59,6 +59,7 @@ Writes through a binding go into the slot at once and re-render what reads it. `
 | `Pager` | `Pager(selection: $page)` | `Pager(selection: p).onChange { … }` | `onChange` with `newValue`; `.onPage` with `position` |
 | `TextField`, `SearchField`, `TokenField` | `text: $s` | none | `onChange` with `newValue` after each edit; `onTap` on Return (`TextField`) |
 | `CodeField` | `code: $s` | none | `onChange` with `["code", "kind"]`; `onTap` on submit |
+| `KeyEntry` | none | `KeyEntry(text: s, selection: [a, b])` | `onChange` with one edit record per key, paste, click or VoiceOver edit; `onTap` on Return |
 | `TimePicker`, `ColorPicker` | none | `TimePicker(time: t)`, `ColorPicker(color: c)` | `onChange` with `newValue` |
 | `ScrollView` | `offset: $y` (written only) | none | `.onChange` with `newValue` as it scrolls |
 

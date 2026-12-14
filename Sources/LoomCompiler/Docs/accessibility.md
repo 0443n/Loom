@@ -38,6 +38,19 @@ An app-trusted element can set `unclippedFrame: true` (`accessibilityUnclippedFr
 
 `accessibilityAction("Name") { actions }` (`onAccessibilityAction`): a VoiceOver custom action. A list of names adds one action per name, and the block gets `action`, the index of the chosen name: `.accessibilityAction([l10n("Common.Previous"), l10n("Common.Next")]) { step(action == 0 ? -1 : 1) }`.
 
+### accessibilityAdjustable
+
+`accessibilityAdjustable(increment: { actions }, decrement: { actions })` makes any view adjustable with VoiceOver, as the built-in `Slider` is: VoiceOver's increment (VO-Up) runs the first block and decrement (VO-Down) the second, then the view updates and VoiceOver announces its new value. Give the value with `accessibility(…, value:)` so there is something to announce.
+
+    state size = 0.5
+    Rect().frame(width: 30, height: 240)
+        .onDrag { size = max(0, min(1, 1 - (y + dy) / 240)) }
+        .accessibility("Brush size", value: "\(round(size * 100))%")
+        .accessibilityAdjustable(increment: { size = min(1, size + 0.1) }, decrement: { size = max(0, size - 0.1) })
+
+Both blocks are required; the compiler joins them into one `onAccessibilityAdjust` action. Without an explicit `role` the view reads as a slider; an explicit role, `onTap` (a button) or `role: "none"` wins.
+A disabled view refuses increment and decrement. The modifier adds no Tab stop and no keyboard handling: arrow keys reach the document through `on key`. Views without it expose increment and decrement only on `Slider`, as before.
+
 ### onAccessibilityPress
 
 `onAccessibilityPress { actions }` sets the default press action of an app-trusted element when it differs from `onTap`.

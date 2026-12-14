@@ -40,7 +40,7 @@ public struct LoomTimeValue: Equatable {
 
 extension LoomView {
     public var focusesKeyField: Bool {
-        guard let field = window?.firstResponder as? NSView, field is LoomTimePickerView || field is LoomCodeFieldView else { return false }
+        guard let field = window?.firstResponder as? NSView, field is LoomTimePickerView || field is LoomCodeFieldView || field is LoomKeyEntryView else { return false }
         return field.isDescendant(of: self)
     }
 

@@ -7,14 +7,24 @@ struct LoomShaderTextureSpec: Equatable {
         case asset(String)
         case noise(UInt32, Int, Int)
         case element(String)
+        case glyphs(LoomGlyphAtlasSpec)
     }
 
     let source: Source
     let wrap: MTLSamplerAddressMode
     let filter: MTLSamplerMinMagFilter
+    var columns = 1
+    var rows = 1
 
     init?(_ value: Value) {
         guard case let .record(fields) = value else { return nil }
+        if let grid = fields["grid"] {
+            guard let list = grid.asList, list.count == 2,
+                  let c = list[0].asDouble.flatMap(Int.init(exactly:)), let r = list[1].asDouble.flatMap(Int.init(exactly:)),
+                  (1...256).contains(c), (1...256).contains(r) else { return nil }
+            columns = c
+            rows = r
+        }
         switch fields["wrap"]?.asString ?? "clamp" {
         case "clamp": wrap = .clampToEdge
         case "repeat": wrap = .repeat
@@ -26,6 +36,11 @@ struct LoomShaderTextureSpec: Equatable {
         case "linear": filter = .linear
         case "nearest": filter = .nearest
         default: return nil
+        }
+        if fields["glyphs"] != nil {
+            guard fields["asset"] == nil, fields["noise"] == nil, fields["element"] == nil, fields["grid"] == nil, let glyphs = LoomGlyphAtlasSpec(fields) else { return nil }
+            source = .glyphs(glyphs)
+            return
         }
         switch (fields["asset"], fields["noise"], fields["element"]) {
         case let (.string(name)?, nil, nil) where !name.isEmpty && name.utf8.count <= 200:
@@ -75,15 +90,38 @@ final class LoomTextureReservation {
     }
 }
 
+struct LoomAtlasCell: Equatable {
+    var uv: [Float]
+    var size: (Float, Float)
+    var offset: (Float, Float)
+
+    static func == (a: LoomAtlasCell, b: LoomAtlasCell) -> Bool {
+        a.uv == b.uv && a.size == b.size && a.offset == b.offset
+    }
+}
+
 final class LoomShaderTexture {
     let texture: MTLTexture
     let sampler: MTLSamplerState
     private let reservation: LoomTextureReservation
+    var columns = 1
+    var rows = 1
+    var glyphCells: [String: LoomAtlasCell] = [:]
+    var orderedCells: [LoomAtlasCell] = []
 
     init(texture: MTLTexture, sampler: MTLSamplerState, reservation: LoomTextureReservation) {
         self.texture = texture
         self.sampler = sampler
         self.reservation = reservation
+    }
+
+    func cell(index: Int, glyph: String?) -> LoomAtlasCell? {
+        if let glyph { return glyphCells[glyph] }
+        if !orderedCells.isEmpty { return index < orderedCells.count ? orderedCells[index] : nil }
+        guard columns > 1 || rows > 1 else { return nil }
+        let c = index % columns, r = (index / columns) % rows
+        let w = 1 / Float(columns), h = 1 / Float(rows)
+        return LoomAtlasCell(uv: [Float(c) * w, Float(r) * h, w, h], size: (0, 0), offset: (0, 0))
     }
 }
 
@@ -95,18 +133,21 @@ final class LoomShaderTextures {
         var preparing = false
         var requested: Int?
         var revision = 0
+        var atlas: (key: Int, layout: LoomGlyphAtlasLayout)?
+        var atlasFor: (theme: Int, scale: CGFloat)?
         init(_ spec: LoomShaderTextureSpec) { self.spec = spec }
     }
 
     let specs: [LoomShaderTextureSpec]
     private let slots: [Slot]
     weak var renderer: Renderer?
-    weak var state: LoomShaderState?
+    weak var state: LoomShaderTextureConsumer?
     private static let worker = DispatchQueue(label: "loom.shader.textures", qos: .userInitiated)
+    private(set) static var atlasResolutions = 0
     private var scheduled = false
     private var cancelFrames: (() -> Void)?
 
-    init(_ specs: [LoomShaderTextureSpec], renderer: Renderer, state: LoomShaderState) {
+    init(_ specs: [LoomShaderTextureSpec], renderer: Renderer, state: LoomShaderTextureConsumer) {
         self.specs = specs
         slots = specs.map(Slot.init)
         self.renderer = renderer
@@ -120,7 +161,7 @@ final class LoomShaderTextures {
     func refresh() {
         guard !scheduled else { return }
         #if DEBUG || LOOM_TEST_CLOCK
-        if state?.manualClock != nil { prepare(); return }
+        if state?.usesManualClock == true { prepare(); return }
         #endif
         scheduled = true
         DispatchQueue.main.async { [weak self] in
@@ -144,7 +185,30 @@ final class LoomShaderTextures {
             let width: Int, height: Int
             var image: CGImage?
             var source: CALayer?
+            var layout: LoomGlyphAtlasLayout?
             switch slot.spec.source {
+            case let .glyphs(spec):
+                if slot.atlas == nil || slot.atlasFor?.theme != renderer.themeGeneration || slot.atlasFor?.scale != renderer.scale {
+                    let font = renderer.theme.font(spec.font)
+                    var key = Hasher()
+                    key.combine(spec.glyphs)
+                    key.combine(spec.outline)
+                    key.combine(font.fontName)
+                    key.combine(font.pointSize)
+                    key.combine(renderer.scale)
+                    let atlasKey = key.finalize()
+                    if slot.atlas?.key != atlasKey {
+                        guard let made = spec.outline ? LoomGlyphAtlasLayout(outlines: spec.glyphs, font: font, scale: renderer.scale) : LoomGlyphAtlasLayout(glyphs: spec.glyphs, font: font, scale: renderer.scale) else { clear(slot); continue }
+                        slot.atlas = (atlasKey, made)
+                    }
+                    slot.atlasFor = (renderer.themeGeneration, renderer.scale)
+                    LoomShaderTextures.atlasResolutions += 1
+                }
+                guard let atlasKey = slot.atlas?.key, let made = slot.atlas?.layout else { clear(slot); continue }
+                layout = made
+                width = made.pixelWidth
+                height = made.pixelHeight
+                signature.combine(atlasKey)
             case let .noise(seed, w, h):
                 width = w
                 height = h
@@ -157,9 +221,9 @@ final class LoomShaderTextures {
                 image = asset
             case let .element(id):
                 guard let element = view.element(id: id), let layer = element.renderObject as? CALayer,
-                      Self.permits(element, consumer: state.owner?.owner) else { clear(slot); continue }
+                      Self.permits(element, consumer: state.consumerElement) else { clear(slot); continue }
                 var ancestor: Element? = element
-                while let item = ancestor, !item.style.preventsCapture && !item.style.hidden && item !== state.owner?.owner { ancestor = item.parent }
+                while let item = ancestor, !item.style.preventsCapture && !item.style.hidden && item !== state.consumerElement { ancestor = item.parent }
                 guard ancestor == nil else { clear(slot); continue }
                 let w = ceil(layer.bounds.width * renderer.scale), h = ceil(layer.bounds.height * renderer.scale)
                 guard let pw = Int(exactly: w), let ph = Int(exactly: h) else { clear(slot); continue }
@@ -196,7 +260,8 @@ final class LoomShaderTextures {
             let revision = slot.revision
             let frozen = image
             let spec = slot.spec
-            let build = { Self.make(spec, image: frozen, width: width, height: height, device: device, reservation: reservation) }
+            let glyphLayout = layout
+            let build = { Self.make(spec, image: frozen, layout: glyphLayout, width: width, height: height, device: device, reservation: reservation) }
             let finish: (LoomShaderTexture?) -> Void = { [weak self, weak slot] result in
                 guard let self, let slot, self.state?.inputs === self else { return }
                 slot.preparing = false
@@ -207,7 +272,7 @@ final class LoomShaderTextures {
                 if slot.requested != key { self.refresh() }
             }
             #if DEBUG || LOOM_TEST_CLOCK
-            if state.manualClock != nil { finish(build()); continue }
+            if state.usesManualClock { finish(build()); continue }
             #endif
             Self.worker.async {
                 let result = autoreleasepool(invoking: build)
@@ -259,7 +324,8 @@ final class LoomShaderTextures {
         }
     }
 
-    private static func make(_ spec: LoomShaderTextureSpec, image: CGImage?, width: Int, height: Int, device: MTLDevice, reservation: LoomTextureReservation) -> LoomShaderTexture? {
+    private static func make(_ spec: LoomShaderTextureSpec, image rawImage: CGImage?, layout: LoomGlyphAtlasLayout?, width: Int, height: Int, device: MTLDevice, reservation: LoomTextureReservation) -> LoomShaderTexture? {
+        let image = layout.flatMap { $0.render() } ?? rawImage
         let descriptor = MTLSamplerDescriptor()
         descriptor.sAddressMode = spec.wrap
         descriptor.tAddressMode = spec.wrap
@@ -278,7 +344,7 @@ final class LoomShaderTextures {
                 rng = rng &* 1664525 &+ 1013904223
                 return UInt8(rng >> 24)
             }
-        case .asset, .element:
+        case .asset, .element, .glyphs:
             format = .bgra8Unorm
             guard let image, let ctx = LoomShaderState.context(width, height) else { return nil }
             ctx.setBlendMode(.copy)
@@ -292,6 +358,68 @@ final class LoomShaderTextures {
         d.storageMode = device.loomUnifiedMemory ? .shared : .managed
         guard let texture = device.makeTexture(descriptor: d) else { return nil }
         texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: bytes, bytesPerRow: stride)
-        return LoomShaderTexture(texture: texture, sampler: sampler, reservation: reservation)
+        let result = LoomShaderTexture(texture: texture, sampler: sampler, reservation: reservation)
+        result.columns = spec.columns
+        result.rows = spec.rows
+        if let layout {
+            let cells = layout.cells()
+            result.glyphCells = cells.byGlyph
+            result.orderedCells = cells.ordered
+        }
+        return result
     }
+}
+
+protocol LoomShaderTextureConsumer: AnyObject {
+    var inputs: LoomShaderTextures? { get }
+    var consumerElement: Element? { get }
+    var usesManualClock: Bool { get }
+    func inputsChanged()
+}
+
+extension LoomShaderState: LoomShaderTextureConsumer {
+    var consumerElement: Element? { owner?.owner }
+
+    var usesManualClock: Bool {
+        #if DEBUG || LOOM_TEST_CLOCK
+        return manualClock != nil
+        #else
+        return false
+        #endif
+    }
+}
+
+package final class LoomMaterialTextures: LoomShaderTextureConsumer {
+    private(set) var inputs: LoomShaderTextures?
+    private weak var element: Element?
+    private weak var view: LoomView?
+    private let changed: () -> Void
+    package let value: Value
+
+    package init?(_ value: Value, view: LoomView, element: Element?, changed: @escaping () -> Void) {
+        guard view.renderer.trust == .app, let specs = LoomShaderTextureSpec.list(value) else { return nil }
+        self.value = value
+        self.view = view
+        self.element = element
+        self.changed = changed
+        inputs = LoomShaderTextures(specs, renderer: view.renderer, state: self)
+    }
+
+    var consumerElement: Element? { element }
+
+    var usesManualClock: Bool {
+        #if DEBUG || LOOM_TEST_CLOCK
+        return view?.frameClock?.manual == true
+        #else
+        return false
+        #endif
+    }
+
+    func inputsChanged() { changed() }
+
+    package func refresh() { inputs?.refresh() }
+
+    package var textures: [MTLTexture?] { (inputs?.bindings ?? []).map { $0?.texture } }
+
+    package var samplers: [MTLSamplerState?] { (inputs?.bindings ?? []).map { $0?.sampler } }
 }

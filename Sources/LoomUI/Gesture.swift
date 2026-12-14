@@ -24,6 +24,15 @@ extension LoomView {
         dragGesture = LoomDragGesture(element: e, start: p, grab: grab)
     }
 
+    func dragThreshold(for e: Element) -> CGFloat {
+        runtime.hasDragThresholds ? e.style.dragThreshold ?? dragThreshold : dragThreshold
+    }
+
+    var pressSlop: CGFloat {
+        guard runtime.hasDragThresholds, let e = dragGesture?.element else { return dragThreshold }
+        return dragThreshold(for: e)
+    }
+
     func isDescendant(_ x: Element, of e: Element) -> Bool {
         var current = x.parent
         while let c = current {
@@ -54,7 +63,8 @@ extension LoomView {
         guard var g = dragGesture, let e = g.element, let action = e.style.onDrag else { return false }
         let dx = p.x - g.start.x, dy = p.y - g.start.y
         if !g.active {
-            guard dx != 0 || dy != 0, dx * dx + dy * dy >= dragThreshold * dragThreshold else { return false }
+            let threshold = dragThreshold(for: e)
+            guard dx != 0 || dy != 0, dx * dx + dy * dy >= threshold * threshold else { return false }
             g.active = true
             dragGesture = g
         }
@@ -74,7 +84,7 @@ extension LoomView {
         defer { dragGesture = nil }
         guard let g = dragGesture, let e = g.element, let action = e.style.onDrag else { return false }
         let dx = p.x - g.start.x, dy = p.y - g.start.y
-        guard g.active || (dragThreshold == 0 && (dx != 0 || dy != 0)) else { return false }
+        guard g.active || (dragThreshold(for: e) == 0 && (dx != 0 || dy != 0)) else { return false }
         runtime.perform(action: action, on: e, arguments: [.double(Double(dx)), .double(Double(dy)), .bool(true), .double(Double(g.grab.x)), .double(Double(g.grab.y))])
         return true
     }

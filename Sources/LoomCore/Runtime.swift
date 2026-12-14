@@ -586,6 +586,7 @@ public final class Element {
         set { storedFrame = newValue }
     }
     var measuredFor: CGSize? = nil
+    var storedPaintKinds: UInt8 = 0
     public var awaitsMeasure: Bool { measuredFor == nil }
     var storedTextStamp: UInt32 = .max
     public var textStamp: UInt32 {
@@ -607,6 +608,14 @@ public final class Element {
         get { storedDirty }
         set { storedDirty = newValue }
     }
+    public var uniformPaint: Bool {
+        get { storedPaintKinds == Element.shaderPaint }
+        set { storedPaintKinds = newValue ? Element.shaderPaint : Element.otherPaint }
+    }
+    public var backgroundPaint: Bool { storedPaintKinds == Element.backgroundPaint }
+    static let shaderPaint: UInt8 = 1
+    static let backgroundPaint: UInt8 = 2
+    static let otherPaint: UInt8 = 4
     public var touched: Bool {
         get { storedTouched }
         set { storedTouched = newValue }
@@ -844,6 +853,9 @@ public final class LoomRuntime {
     public let hasGeometryBindings: Bool
     public let hasBlocksPaging: Bool
     public let hasSwallowsScroll: Bool
+    public let hasDragThresholds: Bool
+    public let hasTabOptOuts: Bool
+    public let hasAdjustables: Bool
     private var scrollTargetBranches = Set<Int32>()
     package private(set) var hierarchyGeneration = 0
     var storedScrollTargetGeneration = 0
@@ -1994,6 +2006,9 @@ public final class LoomRuntime {
         var hasGeometryBindings = false
         var hasBlocksPaging = false
         var hasSwallowsScroll = false
+        var hasDragThresholds = false
+        var hasTabOptOuts = false
+        var hasAdjustables = false
         for node in document.nodes {
             for p in node.props {
                 switch p.key {
@@ -2001,6 +2016,9 @@ public final class LoomRuntime {
                 case .scrollBinding, .geometryBinding: hasGeometryBindings = true
                 case .blocksPaging: hasBlocksPaging = true
                 case .swallowsScroll: hasSwallowsScroll = true
+                case .dragThreshold: hasDragThresholds = true
+                case .focusable: hasTabOptOuts = true
+                case .onAccessibilityAdjust: hasAdjustables = true
                 default: break
                 }
             }
@@ -2009,6 +2027,9 @@ public final class LoomRuntime {
         self.hasGeometryBindings = hasGeometryBindings
         self.hasBlocksPaging = hasBlocksPaging
         self.hasSwallowsScroll = hasSwallowsScroll
+        self.hasDragThresholds = hasDragThresholds
+        self.hasTabOptOuts = hasTabOptOuts
+        self.hasAdjustables = hasAdjustables
         self.environment = environment
         self.slots = document.state.map { initialState[$0.name] ?? $0.initial }
         if trust < .app { resetSlotLimits() }
@@ -3890,10 +3911,11 @@ public final class LoomRuntime {
         }
     }
 
-    private func mark(_ e: Element, _ d: Dirty, parentChange: ParentLayoutChange = .none, sameRowOrder: Bool = false) {
+    private func mark(_ e: Element, _ d: Dirty, parentChange: ParentLayoutChange = .none, sameRowOrder: Bool = false, paint: UInt8 = Element.otherPaint) {
         #if DEBUG || LOOM_DIAGNOSTICS
         if !d.isEmpty, let trace = diagnostics?.onDirty { trace(LoomDiagnostics.label(e), d) }
         #endif
+        if d.contains(.paint) { e.storedPaintKinds = (e.dirty.contains(.paint) ? e.storedPaintKinds : 0) | paint }
         if e.dirty.isSubset(of: .moved) { notePendingChanged(e) }
         e.dirty.formUnion(d)
         e.styleStamp &+= 1
@@ -4515,6 +4537,17 @@ public final class LoomRuntime {
             case .cube:
                 e.updateStyle { $0.apply(key, v) }
                 if !initial { dirty.formUnion(.transform) }
+            case .transform, .rotation3D:
+                let old = key == .transform ? e.style.transform : e.style.rotation3D
+                if !initial {
+                    if old != .null && v != .null && e.kind != .scene3D {
+                        dirty.formUnion(.transform)
+                    } else {
+                        dirty.formUnion(key.affectsLayout ? .paintLayout : .paint)
+                        parentChange.recordBeforeApplying(key, to: e)
+                    }
+                }
+                e.updateStyle { $0.apply(key, v) }
             case .scale, .scaleX, .scaleY, .rotation, .offsetX, .offsetY:
                 e.updateStyle { $0.apply(key, v) }
                 if !initial { dirty.formUnion(key.affectsLayout ? .paintLayout : .transform) }
@@ -4536,6 +4569,7 @@ public final class LoomRuntime {
     private func updateProps(_ e: Element, changed: SlotSet, localsChanged: Bool) {
         let plan = propPlan(Int(e.node)).dynamic
         var dirty = Dirty(rawValue: 0)
+        var paint: UInt8 = 0
         var inherited = false
         var parentChange = ParentLayoutChange.none
         var k = 0
@@ -4560,10 +4594,13 @@ public final class LoomRuntime {
                 }
                 v = eval(x, e.locals)
             }
-            applyProp(e, i, d.key, v, initial: false, dirty: &dirty, inherited: &inherited, parentChange: &parentChange)
+            var step = Dirty(rawValue: 0)
+            applyProp(e, i, d.key, v, initial: false, dirty: &step, inherited: &inherited, parentChange: &parentChange)
+            if step.contains(.paint) { paint |= d.key == .shader ? Element.shaderPaint : d.key == .background ? Element.backgroundPaint : Element.otherPaint }
+            dirty.formUnion(step)
         }
         if !dirty.isEmpty {
-            mark(e, dirty, parentChange: parentChange)
+            mark(e, dirty, parentChange: parentChange, paint: paint == 0 ? Element.otherPaint : paint)
             if inherited && !e.children.isEmpty {
                 e.forEachDescendant { d in
                     if d.kind == .text || d.kind == .image || d.kind == .textField || d.kind == .svg { mark(d, [.paint, .layout]) }
@@ -4634,6 +4671,7 @@ public final class LoomRuntime {
                         dropTargets = true
                     case .onAccessibilityAction: e.updateStyle { $0.onAccessibilityAction = a }
                     case .onAccessibilityPress: e.updateStyle { $0.onAccessibilityPress = a }
+                    case .onAccessibilityAdjust: e.updateStyle { $0.onAccessibilityAdjust = a }
                     case .onDoubleTap: e.updateStyle { $0.onDoubleTap = a }
                     case .onMagnify:
                         e.updateStyle { $0.onMagnify = a }

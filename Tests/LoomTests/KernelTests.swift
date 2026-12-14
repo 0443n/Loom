@@ -139,6 +139,23 @@ final class KernelTests: XCTestCase {
         XCTAssertEqual(kernel.run(slots, .empty, nil, program, &steps), expected)
     }
 
+    func testScalarMathLocalsAndBoxingStayInTheFastLoop() throws {
+        let doc = try LoomCompiler.compile("""
+        state out = 0
+        on t(a, b) { out = sin(a) * cos(b) + tan(a / 4) + pow(a, 2) + floor(b) + ceil(a) + round(a * b) + atan2(a, b) + (a > b ? a : -b) }
+        VStack { Text("math") }
+        """)
+        let i = try XCTUnwrap(doc.exprs.indices.max { doc.exprs[$0].code.count < doc.exprs[$1].code.count })
+        let k = try XCTUnwrap(Kernel.build(i, doc.exprs))
+        for args in [[Value.double(1.25), .double(-0.5)], [.int(3), .int(2)], [.double(0.1), .int(7)]] {
+            let before = k.slowSteps
+            var steps = 0
+            let got = try XCTUnwrap(k.run([], ValueBuffer(args), nil, doc.exprs, &steps))
+            XCTAssertTrue(same(got, VM.eval(doc.exprs[i], slots: [], locals: args, env: nil, program: doc.exprs)))
+            XCTAssertEqual(k.slowSteps, before, "args \(args)")
+        }
+    }
+
     func testKernelStepLimitFallsBack() throws {
         let doc = try LoomCompiler.compile("""
         state out = 0

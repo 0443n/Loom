@@ -242,3 +242,15 @@ Fuzz targets and how to run them are in [security.md](security.md#fuzzing).
 ## Fractional frames
 
 Layer frames are rounded to backing pixels and centred children to whole points by default. `.pixelSnap(false)` keeps the element's layout frame exactly as computed, both in the layer and in the parent's centring offset, which matches a native view placed at fractional coordinates. It is the document form of the host's `LoomView.fractionalLayerFrameIDs`. See the [layout reference](../Sources/LoomCompiler/Docs/layout.md#pixelsnap).
+
+## Per-view drag threshold
+
+`LoomView.dragThreshold` (default 3 pt) is how far the mouse must move before an `onDrag` starts, and the slop after which a press stops being a tap. `.dragThreshold(points)` overrides it for one view: the drag gesture armed at mouse down reads `dragThreshold(for:)` (the element's value, else the view's), and the tap slop uses the armed drag view's threshold, or the view-wide value when no drag view is under the mouse-down point. A tap on any other view keeps the default slop. The value lives in the element's rare style, and the runtime notes at load whether any node uses the modifier (`hasDragThresholds`, found in the same pass as its other document flags), so documents without it read no style on a drag. See the [input reference](../Sources/LoomCompiler/Docs/input.md#dragthreshold).
+
+## Tab order opt-out
+
+`LoomView.focusables()` walks the visible tree in document order and collects buttons, tappable views, toggles, sliders and enabled text fields; Tab and Shift-Tab cycle through that list. `.focusable(false)` sets the element's `skipsTab` rare-style flag. When the runtime found the modifier in the document at load (`hasTabOptOuts`), the collected list drops every element that has the flag or sits under a view that has it, so the element and its subtree are never Tab stops; other documents run the walk exactly as before. Pointer input, VoiceOver and programmatic focus don't read the flag. See the [input reference](../Sources/LoomCompiler/Docs/input.md#focusable).
+
+## Adjustable accessibility
+
+`.accessibilityAdjustable(increment: { … }, decrement: { … })` compiles into one `onAccessibilityAdjust` action, `if #increment { … } else { … }`, whose hidden local the runtime fills with true for increment. `LoomAccessibilityElement` allows `accessibilityPerformIncrement` and `accessibilityPerformDecrement` on any enabled element with that action, runs it, updates the view and posts `valueChanged` so VoiceOver reads the new `accessibility(value:)`. Such an element defaults to the slider role. The built-in `Slider` keeps its own stepping path. The action lives in the element's rare accessibility style, and the role and selector checks read it only when the runtime found the modifier at load (`hasAdjustables`), so other documents pay nothing. See the [accessibility reference](../Sources/LoomCompiler/Docs/accessibility.md#accessibilityadjustable).

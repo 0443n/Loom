@@ -1,5 +1,6 @@
 import AppKit
 import LoomCore
+import LoomUI
 import Metal
 import QuartzCore
 import LoomSIMD
@@ -528,6 +529,28 @@ final class Metal3D {
     private var terrainIndices: MTLBuffer?
     private var quadIndices: MTLBuffer?
     var uploadedMeshBytes = 0
+
+    private var materialPipelines: [String: MTLRenderPipelineState] = [:]
+    private var materialFailures: Set<String> = []
+
+    func materialPipeline(_ name: String, library key: Int?) -> MTLRenderPipelineState? {
+        let cacheKey = "\(key ?? 0):\(name)"
+        if let p = materialPipelines[cacheKey] { return p }
+        guard !materialFailures.contains(cacheKey), let fragment = LoomShaders.materialFunction(name, library: key),
+              let vertex = library.makeFunction(name: "loom3dVertex") else { return nil }
+        let d = MTLRenderPipelineDescriptor()
+        d.vertexFunction = vertex
+        d.fragmentFunction = fragment
+        d.colorAttachments[0].pixelFormat = .bgra8Unorm
+        d.depthAttachmentPixelFormat = .depth32Float
+        d.rasterSampleCount = Metal3D.sampleCount
+        guard let p = try? device.makeRenderPipelineState(descriptor: d) else {
+            materialFailures.insert(cacheKey)
+            return nil
+        }
+        materialPipelines[cacheKey] = p
+        return p
+    }
 
     func gpu(_ m: MeshEntry) -> GPUMesh? {
         if let g = m.gpu { return g }
@@ -1996,6 +2019,21 @@ final class SceneRenderer {
         return a.prepare(drawable: target, scale: frame.scale, config: frame.config, budget: budget) ? a : nil
     }
 
+    func bindMaterial(_ enc: MTLRenderCommandEncoder, _ shader: SceneMaterialShader, scene: Scene3DModel, uniforms: Uniforms3D, target: SIMD2<Int>) {
+        var values: [Float] = [uniforms.camPos.x, uniforms.camPos.y, uniforms.camPos.z, 1, -uniforms.lightDir.x, -uniforms.lightDir.y, -uniforms.lightDir.z, uniforms.lightDir.w,
+                               Float(target.x), Float(target.y), Float(scene.time.truncatingRemainder(dividingBy: 3600)), scene.scale]
+        values += LoomShaders.pack(shader.args, theme: .light)
+        enc.setFragmentBytes(&values, length: values.count * MemoryLayout<Float>.size, index: 4)
+        let inputs = shader.textures.flatMap { scene.materialTextures[$0] }
+        let textures = inputs?.textures ?? []
+        let samplers = inputs?.samplers ?? []
+        for i in 0..<2 {
+            enc.setFragmentTexture((i < textures.count ? textures[i] : nil) ?? LoomShaders.placeholderTexture, index: 5 + i)
+            enc.setFragmentSamplerState((i < samplers.count ? samplers[i] : nil) ?? LoomShaders.placeholderSampler, index: 4 + i)
+        }
+        enc.setFragmentTexture(LoomShaders.placeholderTexture, index: 7)
+    }
+
     func draw(_ scene: Scene3DModel, uniforms: inout Uniforms3D, planes: [F4], clear: MTLClearColor, shadows: Bool, triangleCap: Int, panels: [PanelDraw] = [], snapshot: MTLTexture? = nil, ascii asciiFrame: AsciiFrame? = nil, textureCap: Int = 0, tiltShift: TiltShiftFrame? = nil) -> Bool {
         defer { asciiSets.reset() }
         var relayed: CAMetalDrawable?
@@ -2353,7 +2391,11 @@ final class SceneRenderer {
                 for b in scene.batches where b.mainCount > 0 {
                     let needsTerrain = b.mesh.sharedTerrainIndices && b.mesh.terrainBase == nil && terrainPipeline != nil
                     let glyphs = atlas != nil && b.material == 3 ? glyphSet : nil
-                    let wanted: MTLRenderPipelineState = needsTerrain ? (glyphs?.terrain ?? terrainPipeline!) : (glyphs?.main ?? mainPipeline)
+                    var wanted: MTLRenderPipelineState = needsTerrain ? (glyphs?.terrain ?? terrainPipeline!) : (glyphs?.main ?? mainPipeline)
+                    if !needsTerrain, pipes == nil, let shader = b.shader, let custom = metal.materialPipeline(shader.name, library: scene.shaderLibrary) {
+                        wanted = custom
+                        bindMaterial(enc, shader, scene: scene, uniforms: uniforms, target: targetSize)
+                    }
                     if wanted !== current {
                         current = wanted
                         enc.setRenderPipelineState(wanted)

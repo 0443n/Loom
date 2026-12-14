@@ -261,6 +261,7 @@ final class Kernel {
     var scratch: KLoopRun?
     var runs = 0
     var deopts = 0
+    private(set) var slowSteps = 0
     private var spare: KRegs?
 
     init?(code: [KI], consts: [Value], names: [String], caches: Int, shapes: [LoomShape], operands: [Int32], callees: [Expr], sInit: [KS], values: Int, lists: Int, result: Int32, baseCost: Int, usesEnvironment: Bool, columns: Int = 0) {
@@ -446,9 +447,15 @@ final class Kernel {
     }()
 
     private func makeRegs(generation: UInt64) -> KRegs {
-        KRegs(s: sInit, v: ContiguousArray(repeating: .null, count: values), l: ContiguousArray(repeating: [], count: lists),
-              lgen: ContiguousArray(repeating: 0, count: lists), cache: ContiguousArray(repeating: 0, count: caches),
-              columns: ContiguousArray(repeating: KColumn(), count: columnCount), code: ContiguousArray(code), args: [], gen: generation)
+        KRegs(s: Kernel.owned(sInit), v: Kernel.owned(ContiguousArray(repeating: .null, count: values)), l: Kernel.owned(ContiguousArray(repeating: [], count: lists)),
+              lgen: Kernel.owned(ContiguousArray(repeating: 0, count: lists)), cache: Kernel.owned(ContiguousArray(repeating: 0, count: caches)),
+              columns: Kernel.owned(ContiguousArray(repeating: KColumn(), count: columnCount)), code: ContiguousArray(code), args: [], gen: generation)
+    }
+
+    private static func owned<T>(_ array: ContiguousArray<T>) -> ContiguousArray<T> {
+        var array = array
+        array.reserveCapacity(Swift.max(1, array.count))
+        return array
     }
 
     func frame(slots: [Value], locals: ValueBuffer, env: LoomEnvironment?, program: [Expr], loop: KLoopRun?) -> (KRegs, KFrame) {
@@ -552,6 +559,7 @@ final class Kernel {
         while true {
             var slow: KI?
             if let done = dispatch(&pc, &slow, &ka, &sa, &va, &la, &ga, &ca, &columns, &f, &st) { return done }
+            slowSteps &+= 1
             guard let i = slow, slowStep(i, &sa, &va, &la, &ga, &ca, &f, &st) else { return false }
         }
     }
@@ -875,6 +883,60 @@ final class Kernel {
                 if changed { f.log.touch(i.a) }
                 list[k] = .record(rec)
                 f.slots[p] = .list(list)
+            case .stan: s[d] = s[Int(i.a)].asDouble.map { .double(Foundation.tan($0)) } ?? .null
+            case .ssin: s[d] = s[Int(i.a)].asDouble.map { .double(Foundation.sin($0)) } ?? .null
+            case .scos: s[d] = s[Int(i.a)].asDouble.map { .double(Foundation.cos($0)) } ?? .null
+            case .sfloor: s[d] = s[Int(i.a)].asDouble.map { KMath.toInt($0.rounded(.down)) } ?? .null
+            case .sceil: s[d] = s[Int(i.a)].asDouble.map { KMath.toInt($0.rounded(.up)) } ?? .null
+            case .sround: s[d] = s[Int(i.a)].asDouble.map { KMath.toInt($0.rounded()) } ?? .null
+            case .satan2:
+                if let y = s[Int(i.a)].asDouble, let x = s[Int(i.b)].asDouble { s[d] = .double(Foundation.atan2(y, x)) } else { s[d] = .null }
+            case .spow: s[d] = KMath.pow(s[Int(i.a)], s[Int(i.b)])
+            case .unbox:
+                guard let x = KS(v[Int(i.a)]) else { return false }
+                s[d] = x
+            case .box: v[d] = s[Int(i.a)].value
+            case .vmov:
+                let x = v[Int(i.a)]
+                v[d] = x
+            case .vclear: v[d] = .null
+            case .notv: s[d] = .bool(!v[Int(i.a)].isTruthy)
+            case .negv:
+                let x = v[Int(i.a)]
+                if case let .int(n) = x { v[d] = .int(0 &- n) } else { v[d] = .double(-(x.asDouble ?? 0)) }
+            case .localV:
+                v[d] = f.local(Int(i.a))
+            case .localS:
+                guard let x = KS(f.local(Int(i.a))) else { return false }
+                s[d] = x
+            case .slotV:
+                v[d] = f.slot(Int(i.a))
+            case .slotS:
+                guard let x = KS(f.slot(Int(i.a))) else { return false }
+                s[d] = x
+            case .indexKV:
+                let x = KMath.index(v[Int(i.a)], Int(i.c))
+                v[d] = x
+            case .indexKS:
+                guard let x = KS(KMath.index(v[Int(i.a)], Int(i.c))) else { return false }
+                s[d] = x
+            case .localIndexKV:
+                v[d] = KMath.index(f.local(Int(i.a)), Int(i.c))
+            case .localIndexKS:
+                guard let x = KS(KMath.index(f.local(Int(i.a)), Int(i.c))) else { return false }
+                s[d] = x
+            case .vconst: v[d] = f.consts[Int(i.a)]
+            case .binV:
+                guard let op = BinaryOp(rawValue: UInt8(truncatingIfNeeded: i.c)) else { return false }
+                let a = (i.a >= 0 ? v[Int(i.a)] : s[Int(-1 - i.a)].value), b = (i.b >= 0 ? v[Int(i.b)] : s[Int(-1 - i.b)].value)
+                st += VM.binaryCost(op, a, b)
+                v[d] = VM.binary(op, a, b)
+            case .binVS:
+                guard let op = BinaryOp(rawValue: UInt8(truncatingIfNeeded: i.c)) else { return false }
+                let a = (i.a >= 0 ? v[Int(i.a)] : s[Int(-1 - i.a)].value), b = (i.b >= 0 ? v[Int(i.b)] : s[Int(-1 - i.b)].value)
+                st += VM.binaryCost(op, a, b)
+                guard let x = KS(VM.binary(op, a, b)) else { return false }
+                s[d] = x
             default:
                 slow = i
                 return nil
@@ -888,37 +950,6 @@ final class Kernel {
                           _ cache: inout ContiguousArray<UInt64>, _ f: inout KFrame, _ st: inout Int) -> Bool {
         let d = Int(i.d)
         switch i.op {
-        case .stan: s[d] = s[Int(i.a)].asDouble.map { .double(Foundation.tan($0)) } ?? .null
-        case .ssin: s[d] = s[Int(i.a)].asDouble.map { .double(Foundation.sin($0)) } ?? .null
-        case .scos: s[d] = s[Int(i.a)].asDouble.map { .double(Foundation.cos($0)) } ?? .null
-        case .sfloor: s[d] = s[Int(i.a)].asDouble.map { KMath.toInt($0.rounded(.down)) } ?? .null
-        case .sceil: s[d] = s[Int(i.a)].asDouble.map { KMath.toInt($0.rounded(.up)) } ?? .null
-        case .sround: s[d] = s[Int(i.a)].asDouble.map { KMath.toInt($0.rounded()) } ?? .null
-        case .satan2:
-            if let y = s[Int(i.a)].asDouble, let x = s[Int(i.b)].asDouble { s[d] = .double(Foundation.atan2(y, x)) } else { s[d] = .null }
-        case .spow: s[d] = KMath.pow(s[Int(i.a)], s[Int(i.b)])
-        case .unbox:
-            guard let x = KS(v[Int(i.a)]) else { return false }
-            s[d] = x
-        case .box: v[d] = s[Int(i.a)].value
-        case .vmov:
-            let x = v[Int(i.a)]
-            v[d] = x
-        case .vclear: v[d] = .null
-        case .notv: s[d] = .bool(!v[Int(i.a)].isTruthy)
-        case .negv:
-            let x = v[Int(i.a)]
-            if case let .int(n) = x { v[d] = .int(0 &- n) } else { v[d] = .double(-(x.asDouble ?? 0)) }
-        case .localV:
-            v[d] = f.local(Int(i.a))
-        case .localS:
-            guard let x = KS(f.local(Int(i.a))) else { return false }
-            s[d] = x
-        case .slotV:
-            v[d] = f.slot(Int(i.a))
-        case .slotS:
-            guard let x = KS(f.slot(Int(i.a))) else { return false }
-            s[d] = x
         case .localFieldV:
             v[d] = KMath.field(f.local(Int(i.a)), &cache[Int(i.c)], f.names, i.e)
         case .localFieldS:
@@ -944,29 +975,6 @@ final class Kernel {
             let key = KArr.operand(i.b, s, v)
             if case let .string(t) = base { st += t.utf8.count >> 5 }
             v[d] = VM.subscriptValue(base, key)
-        case .indexKV:
-            let x = KMath.index(v[Int(i.a)], Int(i.c))
-            v[d] = x
-        case .indexKS:
-            guard let x = KS(KMath.index(v[Int(i.a)], Int(i.c))) else { return false }
-            s[d] = x
-        case .localIndexKV:
-            v[d] = KMath.index(f.local(Int(i.a)), Int(i.c))
-        case .localIndexKS:
-            guard let x = KS(KMath.index(f.local(Int(i.a)), Int(i.c))) else { return false }
-            s[d] = x
-        case .vconst: v[d] = f.consts[Int(i.a)]
-        case .binV:
-            guard let op = BinaryOp(rawValue: UInt8(truncatingIfNeeded: i.c)) else { return false }
-            let a = KArr.operand(i.a, s, v), b = KArr.operand(i.b, s, v)
-            st += VM.binaryCost(op, a, b)
-            v[d] = VM.binary(op, a, b)
-        case .binVS:
-            guard let op = BinaryOp(rawValue: UInt8(truncatingIfNeeded: i.c)) else { return false }
-            let a = KArr.operand(i.a, s, v), b = KArr.operand(i.b, s, v)
-            st += VM.binaryCost(op, a, b)
-            guard let x = KS(VM.binary(op, a, b)) else { return false }
-            s[d] = x
         case .callV:
             guard let fn = Builtin(rawValue: UInt8(truncatingIfNeeded: i.c)) else { return false }
             let n = Int(i.b)

@@ -536,6 +536,8 @@ public final class LayoutEngine {
             return CGSize(width: inner.width.isFinite ? inner.width : 350, height: 122)
         case .codeField:
             return CGSize(width: CGFloat(e.storedStyle.columns) * 48 + 12, height: 40)
+        case .keyEntry:
+            return CGSize(width: inner.width.isFinite ? inner.width : 100, height: inner.height.isFinite ? inner.height : 30)
         case .tokenField:
             let w = inner.width.isFinite ? inner.width : 200
             return measurer.measureControl(e, maxWidth: w) ?? CGSize(width: w, height: 30)

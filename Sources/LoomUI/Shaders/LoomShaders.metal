@@ -119,3 +119,64 @@ LOOM_FILL(loom_gradient) {
     float k = clamp(dot(uv, float2(sin(angle), -cos(angle))) + 0.5, 0.0, 1.0);
     return mix(a, b, half(k));
 }
+
+struct LoomBlurPass {
+    float2 direction;
+    float count;
+    float edge;
+    float2 taps[64];
+};
+
+static float4 loom_blur_along(texture2d<half> source, sampler s, float2 uv, float2 step, constant LoomBlurPass &b) {
+    float4 sum = float4(source.sample(s, uv)) * b.taps[0].y;
+    int n = min(int(b.count), 64);
+    for (int i = 1; i < n; i++) {
+        float2 o = step * b.taps[i].x;
+        sum += (float4(source.sample(s, uv + o)) + float4(source.sample(s, uv - o))) * b.taps[i].y;
+    }
+    return sum;
+}
+
+fragment half4 loom_pass_blur(float4 frag [[position]], constant LoomUniforms &u [[buffer(0)]], constant LoomBlurPass &b [[buffer(1)]], texture2d<half> source [[texture(0)]]) {
+    constexpr sampler clear(coord::normalized, filter::linear, address::clamp_to_zero);
+    constexpr sampler extend(coord::normalized, filter::linear, address::clamp_to_edge);
+    float2 step = b.direction / float2(source.get_width(), source.get_height());
+    float2 uv = frag.xy / u.targetSize;
+    return half4(b.edge > 0.5f ? loom_blur_along(source, extend, uv, step, b) : loom_blur_along(source, clear, uv, step, b));
+}
+
+fragment half4 loom_pass_copy(float4 frag [[position]], constant LoomUniforms &u [[buffer(0)]], texture2d<half> source [[texture(0)]]) {
+    constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_edge);
+    return source.sample(s, frag.xy / u.targetSize);
+}
+
+vertex LoomInstanceVertex loom_instance_vertex(uint vid [[vertex_id]], uint iid [[instance_id]], constant LoomUniforms &u [[buffer(0)]], const device LoomInstanceData *instances [[buffer(1)]]) {
+    LoomInstanceData d = instances[iid];
+    float2 corner = float2(float(vid & 1), float(vid >> 1));
+    float2 local = (corner - 0.5) * d.size * d.scale;
+    float c = cos(d.rotation), s = sin(d.rotation);
+    float2 p = d.center + float2(local.x * c - local.y * s, local.x * s + local.y * c);
+    LoomInstanceVertex out;
+    out.position = float4(p.x / u.size.x * 2.0 - 1.0, 1.0 - p.y / u.size.y * 2.0, 0, 1);
+    out.uv = corner;
+    out.cellUV = d.cellRect.xy + corner * d.cellRect.zw;
+    out.opacity = d.opacity;
+    out.cell = d.cell;
+    out.index = float(iid);
+    out.args = d.args;
+    out.cellRect = d.cellRect;
+    out.cellBox = d.cellBox;
+    return out;
+}
+
+LOOM_INSTANCE(loom_atlas) {
+    half4 texel = inputs.sample0(instance.cellUV);
+    half4 tint = loom_color(u.args[0]);
+    half4 color = u.args[0].w > 0 ? tint * texel.a : texel;
+    return color * half(instance.opacity);
+}
+
+LOOM_INSTANCE(loom_quad) {
+    half4 color = u.args[0].w > 0 ? loom_color(u.args[0]) : half4(1);
+    return color * half(instance.opacity);
+}

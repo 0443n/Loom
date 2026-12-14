@@ -11,8 +11,8 @@ MetalView("aurora", "accent", "#FF2D55", "#34C759", 0.5, animated: true).frame(w
 
 | Document trust | Shaders it may use | Numeric arguments | GPU budget per frame |
 |---|---|---|---|
-| `app` (screens the host ships, or a folder the host runs at app trust) | The 11 built-ins, its own `shader` blocks, and shaders the host registers from a package | Not clamped | 8 ms |
-| `user` (overrides, agent documents) and `untrusted` (third-party widgets) | The 11 built-ins only | Clamped to ±64 | 2 ms |
+| `app` (screens the host ships, or a folder the host runs at app trust) | The 13 built-ins, its own `shader` blocks, and shaders the host registers from a package | Not clamped | 8 ms |
+| `user` (overrides, agent documents) and `untrusted` (third-party widgets) | The 13 built-ins only | Clamped to ±64 | 2 ms |
 
 - Custom Metal needs `app` trust at compile time and at render time. Below it, a `shader` block is a compile error, and so is a call to a name that is not a built-in.
 - A shader that goes over its budget three frames in a row is switched off and the plain view is shown.
@@ -33,6 +33,8 @@ MetalView("aurora", "accent", "#FF2D55", "#34C759", 0.5, animated: true).frame(w
 | `glow` | `.layerEffect` | colour, radius, strength |
 | `aurora` | `MetalView`, `animated: true` | three colours, speed |
 | `gradient` | `MetalView` | two colours, angle in degrees |
+| `atlas` | `MetalView(instances:)` | optional tint colour |
+| `quad` | `MetalView(instances:)` | colour |
 
 ## Writing your own (app trust only)
 
@@ -112,3 +114,133 @@ HStack {
     ]).frame(width: 80, height: 24)
 }
 ```
+
+## Passes
+
+`passes:` runs up to 8 passes after the named shader. Each pass reads the previous output and writes a new texture; the last one is shown.
+
+```loom
+state collapsed = 0.0
+Image("qr").padding(12).frame(width: 64, height: 64)
+    .layerEffect("identity", passes: [["blur": collapsed * 8, "scale": 0.5]])
+    .animation(duration: 0.3, curve: "easeOut")
+```
+
+| Pass | Fields | Trust |
+|---|---|---|
+| Built-in Gaussian blur, horizontal then vertical | `"blur"`: σ in points, 0…100, or `[x, y]`; `"edge"`: `"clear"` or `"extend"`; `"scale"` | Every document |
+| Your own shader | `"shader"`: a name; `"args"`: up to 8 values; `"scale"` | `app` only |
+
+- `"scale"` is the pass's resolution, 0.125…1 of the view's pixels (default 1), or `[x, y]` per axis. Large blurs are cheaper at 0.5 or 0.25 and look the same. A custom pass reads its output size in `u.targetSize` (pixels).
+- A blur reads transparent black past the view's edges; `"edge": "extend"` repeats the edge pixels instead, so a full-bleed image keeps its edges.
+- In a custom pass, `color` and `layer.sample(p)` read the previous output and `inputs.source(p)` reads the element's own content before any shader ran. `position` and `u.size` are in points at every resolution.
+- Under `.animation`, numeric pass values (blur radius, pass arguments) animate along the curve. Changing the number of passes, a shader name or a scale jumps.
+- Blur reaches transparent black at the element's edges: give the content padding when the blur must spread.
+- The whole chain counts towards the shader's GPU budget.
+
+```loom
+shader halo """
+LOOM_LAYER_EFFECT(halo) {
+    half4 glow = layer.sample(position) * half(loom_arg(u, 0, 1));
+    half4 sharp = inputs.source(position);
+    return sharp + glow * (1.0h - sharp.a);
+}
+"""
+Text("Gram").font(size: 28, weight: "bold").padding(16)
+    .layerEffect("identity", passes: [["blur": 6, "scale": 0.5], ["shader": "halo", "args": [0.8]]])
+```
+
+## Still MetalViews
+
+`MetalView(name, ..., still: true)` renders the shader once into an image and shows it as plain layer contents instead of keeping a Metal drawable. Views with the same shader, arguments, passes, instances and pixel size share one image, so a mask or texture repeated on every card of a list costs its pixels once.
+
+Use it for output that changes rarely: an argument change renders a new image and waits for the GPU on the main thread (about 0.6 ms of CPU and 1.3 ms in all for a 340 × 214 point view at 2x), so keep per-frame arguments on a normal `MetalView`.
+
+```loom
+MetalView("gradient", "#5E5CE6", "#BF5AF2", 45, still: true, passes: [["blur": 4]]).frame(width: 120, height: 80)
+```
+
+The shader's `u.time` is 0. `still:` is ignored while `animated: true`.
+
+## Instances
+
+`MetalView(name, instances: list)` draws one quad per record in one GPU draw call. Change the list in state to move them: nothing relayouts.
+
+```loom
+state bars = [3, 7, 4, 9, 6]
+MetalView("quad", "#34C759", instances: map(bars, (h, i) => ["key": i, "x": 12 + i * 20, "y": 60 - h * 2.5, "width": 14, "height": h * 5]))
+    .frame(width: 110, height: 64).animation("snappy")
+```
+
+| Field | Meaning | Default |
+|---|---|---|
+| `"x"`, `"y"` | Centre in points from the top-left | 0 |
+| `"width"`, `"height"` | Size in points; 0 and 0 take the atlas cell's size | 0 |
+| `"scale"`, `"rotation"` | Scale and rotation in degrees about the centre | 1, 0 |
+| `"opacity"` | 0…1 | 1 |
+| `"cell"`, `"glyph"` | Atlas cell of texture input 0, by number (`"grid"`) or by glyph | 0 |
+| `"args"` | Up to 4 numbers, `instance.args` in the shader; each within ±16,777,216, so a whole number such as a packed 24-bit colour arrives exactly (the other fields stay within ±1,000,000) | none |
+| `"key"` | Identity for animation | position in the list |
+
+- Built-ins: `quad` fills each instance with its colour argument; `atlas` draws texture input 0 at the instance's cell, tinted by an optional colour argument. Give a texture input `"grid": [columns, rows]` to number its cells.
+- Your own (app trust): `LOOM_INSTANCE(name) { … }` with `position`, `instance` (`uv`, `cellUV`, `opacity`, `cell`, `index`, `args`, `cellRect`, `cellBox`), `u` and `inputs`. `cellRect` is the cell's texture rectangle (x, y, width, height in 0…1) and `cellBox` its box in points around the instance's origin (x, y, width, height), so a shader can place and sample a glyph exactly.
+- A shader the app registers with `LoomShaders.register(bundle:)` may be named here too: the compiler can't see it and doesn't check its kind.
+- Under `.animation`, instances move to their new values; with a spring an instance re-aimed in flight keeps its speed.
+- At most 512 instances (16,384 in app documents).
+
+## Glyph atlases
+
+A `textures:` record with `"glyphs"` renders those characters with the same fonts as `Text` into an atlas. Instances pick a glyph with `"glyph"` and put its baseline origin at `"x"`, `"y"`:
+
+```loom
+state amount = "1250"
+MetalView("atlas", "#007AFF", instances: map(split(amount, ""), (c, i) => ["key": i, "glyph": c, "x": 4 + i * 22, "y": 36]),
+    textures: [["glyphs": "0123456789.,", "size": 36, "weight": "semibold", "digits": true]])
+    .frame(width: 120, height: 48).animation("snappy")
+```
+
+| Field | Meaning |
+|---|---|
+| `"glyphs"` | The characters, at most 256 distinct |
+| `"size"`, `"weight"`, `"design"`, `"digits"` | As in `.font(...)` |
+| `"font"` | A named text style, such as `"title"` |
+| `"outline"` | `true` draws each glyph from its outline into its own tight cell, centred on its advance, with the ink box in `instance.cellBox`, the way a text field's own glyph renderer rasterises it |
+
+- Glyphs are white with antialiased alpha; tint them with the `atlas` colour argument or in your own `LOOM_INSTANCE` shader (`inputs.sample0(instance.cellUV)`).
+- All cells share one size and baseline, so digits line up. Positions come from your layout: fixed steps for tabular digits, or the host's text layout.
+- App trust only, like the other texture inputs.
+
+## Scene3D materials
+
+In app documents a `LOOM_MATERIAL` shader shades `Mesh` and `Voxels` nodes with depth, 4× MSAA and the scene's shadows:
+
+```loom
+shader gem """
+LOOM_MATERIAL(gem) {
+    float facet = abs(dot(surface.normal, normalize(float3(0.3, 0.8, 0.5))));
+    half4 behind = inputs.sample0(surface.screen + surface.normal.xy * 0.04);
+    half4 tint = loom_color(u.args[0]);
+    return mix(behind, tint, half(0.35 + 0.4 * facet));
+}
+"""
+ZStack {
+    Text("1,250").font(size: 40, weight: "bold").id("amount")
+    Scene3D(camera: .perspective(fov: 35, position: [0, 0, 5], target: [0, 0, 0]), background: "clear", shadows: false) {
+        Light(.ambient, intensity: 1)
+        Mesh(.sphere).size(1.6).spin([0, 30, 0]).material(.shader("gem", args: ["#7AC8FF"], textures: [["element": "amount"]]))
+    }.frame(width: 160, height: 120)
+}
+```
+
+| In the body | Meaning |
+|---|---|
+| `surface.world`, `surface.normal` | World position and unit normal |
+| `surface.color` | The node's colour (vertex colour × `.color`) |
+| `surface.view` | Unit vector from the surface to the camera |
+| `surface.screen` | 0…1 across the scene view, top-left origin |
+| `u.camera`, `u.light` | Camera position; direction towards the directional light (`w`: intensity) |
+| `u.time`, `u.scale`, `u.viewport` | Scene clock, backing scale, drawable pixels |
+| `u.args[i]`, `loom_arg(u, i, fallback)`, `inputs.sample0/1(uv)` | As in other shaders |
+
+- `.shader(name, args: [...], textures: [...])`: up to 8 arguments and 2 texture inputs. Nodes with the same mesh, shader and arguments draw in one call.
+- `Model` nodes and `.ascii` scenes draw their built-in materials instead.

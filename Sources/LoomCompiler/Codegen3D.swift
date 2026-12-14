@@ -138,7 +138,33 @@ extension Codegen {
         LoomGlyphScalars.rejection(s) == nil
     }
 
-    func material3D(_ expr: ExprAST, _ loc: Location) throws -> ExprAST {
+    mutating func shaderMaterial3D(_ fields: [(String, ExprAST)], _ loc: Location) throws {
+        guard trust == .app else { throw error(".shader materials run custom Metal and need app trust; this document is \(trust.name)", loc) }
+        var name: ExprAST?
+        for (label, value) in fields {
+            switch label {
+            case "case": break
+            case "_0", "name": name = value
+            case "args":
+                guard case let .list(items) = value else { throw error(".shader(args:) takes a list", loc) }
+                guard items.count <= 8 else { throw error(".shader takes at most 8 arguments", loc) }
+            case "textures":
+                if case let .list(items) = value, items.count > 2 { throw error(".shader takes at most two textures", loc) }
+                noteTextureSources(value)
+            default: throw error(".shader takes a shader name, then args: and textures:", loc)
+            }
+        }
+        guard let name else { throw error(".shader needs a LOOM_MATERIAL shader name", loc) }
+        guard case let .literal(.string(n)) = name, let shader = file.shaders.first(where: { $0.name == n }) else { return }
+        let info = LoomShaderCode.analyze(name: n, source: shader.source, line: shader.loc.line)
+        if let info, info.kind != "material" { throw error(".shader materials need a LOOM_MATERIAL shader; \(n) is a \(info.kind) shader", loc) }
+    }
+
+    mutating func material3D(_ expr: ExprAST, _ loc: Location) throws -> ExprAST {
+        if case let .record(fields) = expr, let kind = fields.first(where: { $0.0 == "case" }), case .literal(.string("shader")) = kind.1 {
+            try shaderMaterial3D(fields, loc)
+            return expr
+        }
         guard case let .record(fields) = expr, let kind = fields.first(where: { $0.0 == "case" }), case let .literal(.string(name)) = kind.1, name == "glyphs" || name == "water" else { return expr }
         var out: [(String, ExprAST)] = []
         for (label, value) in fields {

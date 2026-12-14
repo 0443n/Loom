@@ -1,6 +1,7 @@
 import Foundation
 import LoomSIMD
 import LoomCore
+import LoomUI
 import Loom3DPhysics
 
 public final class MeshEntry {
@@ -111,6 +112,7 @@ public final class Node3D {
     var needsJointWorld = false
     var color: UInt32 = 0xFFFF_FFFF
     var material: UInt8 = 1
+    var materialShader: SceneMaterialShader?
     var glyph: GlyphMaterial3D?
     var glyphIndex = -1
     var glyphMaterialSlots: [Int] = []
@@ -257,14 +259,23 @@ public final class Node3D {
     }
 }
 
+struct SceneMaterialShader: Hashable {
+    static let kind: UInt8 = 4
+    let name: String
+    let args: [Value]
+    let textures: Value?
+}
+
 struct BatchKey: Hashable {
     let mesh: ObjectIdentifier
     let material: UInt8
+    var shader: SceneMaterialShader? = nil
 }
 
 struct Batch {
     let mesh: MeshEntry
     var material: UInt8 = 1
+    var shader: SceneMaterialShader?
     var mainCount = 0
     var shadowDirty = false
     var count = 0
@@ -294,6 +305,10 @@ public final class Scene3DModel {
     private var cachedNavigationNodes: [Node3D]?
     var batches: [Batch] = []
     var batchIndex: [BatchKey: Int] = [:]
+    var usesMaterialShaders = false
+    var shaderLibrary: Int?
+    var materialTextures: [Value: LoomMaterialTextures] = [:]
+    var scale: Float = 1
     var terrains: [Node3D] = []
     private var nodesWithoutTerrainChunks: [Node3D]?
     var authoredNodes: [Node3D] { nodesWithoutTerrainChunks ?? nodes }
@@ -543,7 +558,7 @@ public final class Scene3DModel {
             return
         }
         let oldPos = n.pos, oldRot = n.rot, oldScl = n.scl, oldSize = n.size
-        let oldMesh = n.mesh, oldMaterial = n.material, oldGlyph = n.glyph
+        let oldMesh = n.mesh, oldMaterial = n.material, oldGlyph = n.glyph, oldShader = n.materialShader
         let oldAttachJoint = n.attachJoint, oldAttachTarget = n.attachTargetId
         if n.terrain != nil && r["kind"]?.asString != "terrain" {
             n.terrain = nil
@@ -706,6 +721,7 @@ public final class Scene3DModel {
         n.hasColorOverride = r["color"] != nil
         n.color = Scene3DModel.color(r["color"], 0xFFFF_FFFF)
         n.material = 1
+        n.materialShader = nil
         n.glyph = nil
         n.roughness = 128
         n.metalness = 0
@@ -715,7 +731,13 @@ public final class Scene3DModel {
                 let kind = mr["case"]?.asString ?? "lambert"
                 n.material = kind == "unlit" ? 0 : (kind == "pbr" ? 2 : (kind == "glyphs" || kind == "water" ? 3 : 1))
                 n.glyph = kind == "glyphs" ? GlyphMaterial3D(mr, codes: glyphCodes) : (kind == "water" ? GlyphMaterial3D(water: mr, codes: glyphCodes) : nil)
-                if let c = mr["_0"] ?? mr["color"] {
+                if kind == "shader" {
+                    if trust == .app, case let .string(name)? = mr["_0"] ?? mr["name"], !name.isEmpty, name.utf8.count <= 200 {
+                        n.material = SceneMaterialShader.kind
+                        n.materialShader = SceneMaterialShader(name: name, args: Array((mr["args"]?.asList ?? []).prefix(8)), textures: mr["textures"])
+                        usesMaterialShaders = true
+                    }
+                } else if let c = mr["_0"] ?? mr["color"] {
                     n.color = Scene3DModel.color(c, n.color)
                     n.hasColorOverride = true
                 }
@@ -823,7 +845,7 @@ public final class Scene3DModel {
             if !initial && (pos != oldPos || rot != oldRot) { n.poseDirty = true; bodiesChanged = true }
             if !initial && (scl != oldScl || n.size != oldSize) { n.bodyDirty = true; bodiesChanged = true }
         }
-        if oldMesh !== n.mesh || oldMaterial != n.material || oldGlyph != n.glyph { batchesDirty = true }
+        if oldMesh !== n.mesh || oldMaterial != n.material || oldGlyph != n.glyph || oldShader != n.materialShader { batchesDirty = true }
         if n.kind != .grass { n.grass = nil }
         if n.kind != .particles { n.particles = nil }
     }
@@ -1019,13 +1041,13 @@ public final class Scene3DModel {
             if n.kind == .particles, n.particles != nil, particleNodes.count < ParticlesSpec3D.maxCandidates { particleNodes.append(n) }
             guard let m = n.deformedMesh ?? n.mesh, n.kind == .mesh || n.kind == .voxels else { n.batch = -1; continue }
             let drawMesh = m.terrainPage ?? m
-            let key = BatchKey(mesh: ObjectIdentifier(drawMesh), material: n.material)
+            let key = BatchKey(mesh: ObjectIdentifier(drawMesh), material: n.material, shader: n.materialShader)
             if let i = batchIndex[key] {
                 n.batch = i
             } else {
                 n.batch = batches.count
                 batchIndex[key] = batches.count
-                batches.append(Batch(mesh: drawMesh, material: n.material))
+                batches.append(Batch(mesh: drawMesh, material: n.material, shader: n.materialShader))
             }
         }
         batchesDirty = false

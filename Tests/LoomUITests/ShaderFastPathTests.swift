@@ -1,0 +1,265 @@
+import AppKit
+import Metal
+import XCTest
+@testable import LoomCompiler
+@testable import LoomCore
+@testable import LoomUI
+
+final class ShaderFastPathTests: XCTestCase {
+    @MainActor private func host(_ source: String, trust: LoomTrust = .user, width: CGFloat = 64, height: CGFloat = 32) throws -> (LoomView, NSWindow) {
+        let document = try LoomCompiler.compile(source, trust: trust)
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: width, height: height), trust: trust)
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        view.updateNow()
+        return (view, window)
+    }
+
+    @MainActor private func shader(_ view: LoomView, _ id: String) throws -> LoomShaderState {
+        try XCTUnwrap((view.element(id: id)?.renderObject as? LoomLayer)?.shader)
+    }
+
+    @MainActor func testUpdatesWithoutChangesSkipTheFullRenderBesideAMetalView() throws {
+        guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let (view, window) = try host(##"""
+        state label = "a"
+        VStack {
+            MetalView("quad", "#FF0000", instances: [["x": 4, "y": 4, "width": 4, "height": 4]]).frame(width: 16, height: 16).id("metal")
+            Text(label)
+        }
+        """##)
+        defer { window.close() }
+        let state = try shader(view, "metal")
+        let renders = view.renderer.renders
+        let refreshes = state.refreshes
+        let draws = state.draws
+        view.updateNow()
+        view.updateNow()
+        XCTAssertEqual(view.renderer.renders, renders)
+        XCTAssertEqual(state.refreshes, refreshes)
+        view.runtime.set("label", .string("b"))
+        view.updateNow()
+        XCTAssertEqual(view.renderer.renders, renders + 1)
+        XCTAssertEqual(state.draws, draws, "an unrelated change doesn't redraw the MetalView")
+    }
+
+    @MainActor func testMotionBesideAMetalViewTakesTheMotionPath() throws {
+        guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let (view, window) = try host(##"""
+        state fade = 1
+        ZStack {
+            MetalView("quad", "#FF0000", instances: [["x": 4, "y": 4, "width": 4, "height": 4]]).frame(width: 16, height: 16).id("metal")
+            Rect().background("#00FF00").frame(width: 8, height: 8).opacity(fade).id("dot")
+        }
+        """##)
+        defer { window.close() }
+        let state = try shader(view, "metal")
+        let renders = view.renderer.renders
+        let draws = state.draws
+        let motion = view.renderer.motionRenders
+        view.runtime.set("fade", .double(0.5))
+        view.updateNow()
+        XCTAssertEqual(view.renderer.renders, renders)
+        XCTAssertEqual(view.renderer.motionRenders, motion + 1)
+        XCTAssertEqual((view.element(id: "dot")?.renderObject as? CALayer)?.opacity, 0.5)
+        XCTAssertEqual(state.draws, draws)
+    }
+
+    @MainActor func testInstanceAndArgumentChangesRedrawThroughTheUniformPath() throws {
+        guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let (view, window) = try host(##"""
+        state x = 4
+        state tint = "#FF0000"
+        state label = "a"
+        VStack {
+            MetalView("quad", tint, instances: [["x": x, "y": 4, "width": 4, "height": 4]]).frame(width: 16, height: 16).id("metal")
+            Text(label).id("label")
+        }
+        """##)
+        defer { window.close() }
+        let state = try shader(view, "metal")
+        let renders = view.renderer.renders
+        let measures = view.layoutEngine.measureCount
+        let uniform = view.renderer.uniformRenders
+        var draws = state.draws
+        view.runtime.set("x", .int(9))
+        view.updateNow()
+        XCTAssertEqual(view.renderer.renders, renders)
+        XCTAssertEqual(view.renderer.uniformRenders, uniform + 1)
+        XCTAssertEqual(view.layoutEngine.measureCount, measures)
+        XCTAssertEqual(state.draws, draws + 1)
+        XCTAssertEqual(state.instances?.first?.values.first, 9)
+        draws = state.draws
+        view.runtime.set("tint", .string("#0000FF"))
+        view.updateNow()
+        XCTAssertEqual(view.renderer.renders, renders)
+        XCTAssertEqual(state.draws, draws + 1)
+        XCTAssertEqual(state.args[2], 1)
+        XCTAssertEqual(state.args[0], 0)
+        view.runtime.set("label", .string("b"))
+        view.updateNow()
+        XCTAssertGreaterThan(view.renderer.renders, renders, "a text change still takes the full render")
+        XCTAssertEqual(state.draws, draws + 1, "an unrelated change doesn't redraw the MetalView")
+    }
+
+    @MainActor func testARenderRefreshesOnlyItsOwnMetalViews() throws {
+        guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let source = ##"""
+        state wide = 16
+        ZStack {
+            MetalView("quad", "#FF0000", instances: [["x": 4, "y": 4, "width": 4, "height": 4]]).frame(width: wide, height: 16).id("metal")
+        }
+        """##
+        let (a, first) = try host(source)
+        let (b, second) = try host(source)
+        defer {
+            first.close()
+            second.close()
+        }
+        let own = try shader(a, "metal")
+        let other = try shader(b, "metal")
+        let refreshes = other.refreshes
+        let draws = own.draws
+        a.runtime.set("wide", .int(24))
+        a.updateNow()
+        XCTAssertEqual(own.draws, draws + 1)
+        XCTAssertEqual(other.refreshes, refreshes)
+    }
+
+    @MainActor func testAGlyphAtlasResolvesItsFontOncePerThemeAndScale() throws {
+        guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("atlas") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let (view, window) = try host(#"""
+        state wide = 60
+        state x = 4
+        MetalView("atlas", instances: [["glyph": "7", "x": x, "y": 30]], textures: [["glyphs": "0123456789", "size": 28, "weight": "bold"]]).frame(width: wide, height: 40).id("target")
+        """#, trust: .app, width: 80, height: 40)
+        defer { window.close() }
+        for _ in 0..<3 { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        let state = try shader(view, "target")
+        XCTAssertNotNil(state.inputs?.bindings.first ?? nil)
+        let resolved = LoomShaderTextures.atlasResolutions
+        for step in 0..<4 {
+            view.runtime.set("wide", .int(60 + step))
+            view.runtime.set("x", .int(4 + step))
+            view.updateNow()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        XCTAssertEqual(LoomShaderTextures.atlasResolutions, resolved)
+        XCTAssertNotNil(state.inputs?.bindings.first ?? nil)
+    }
+    @MainActor func testADynamicMetalViewNeverWaitsForAFreeImage() throws {
+        guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let (view, window) = try host(##"""
+        state x = 0
+        ZStack {
+            MetalView("quad", "#FF0000", instances: [["x": x, "y": 4, "width": 4, "height": 4]]).frame(width: 16, height: 16).id("metal")
+        }
+        """##)
+        defer { window.close() }
+        let state = try shader(view, "metal")
+        for step in 1...4 {
+            view.runtime.set("x", .int(step))
+            view.updateNow()
+        }
+        XCTAssertLessThanOrEqual(state.frameSurfaces.count, LoomShaderFrames.limit)
+        XCTAssertNil(state.metalLayer)
+        let held = state.frameSurfaces
+        held.forEach { $0.incrementUseCount() }
+        for step in 0..<LoomShaderFrames.limit where state.frameSurfaces.count < LoomShaderFrames.limit {
+            view.runtime.set("x", .int(10 + step))
+            view.updateNow()
+            state.frameSurfaces.last?.incrementUseCount()
+        }
+        XCTAssertEqual(state.frameSurfaces.count, LoomShaderFrames.limit)
+        let all = state.frameSurfaces
+        let extra = all.filter { surface in !held.contains { $0 === surface } }
+        let draws = state.draws
+        let skipped = state.skippedFrames
+        let shownBefore = try XCTUnwrap(state.frameLayer.contents.map { $0 as AnyObject })
+        let start = CACurrentMediaTime()
+        view.runtime.set("x", .int(50))
+        view.updateNow()
+        XCTAssertLessThan(CACurrentMediaTime() - start, 0.05)
+        XCTAssertEqual(state.draws, draws)
+        XCTAssertEqual(state.skippedFrames, skipped + 1)
+        XCTAssertTrue(state.frameLayer.contents.map { $0 as AnyObject } === shownBefore, "the last image stays up")
+        (held + extra).forEach { $0.decrementUseCount() }
+        let deadline = Date().addingTimeInterval(1)
+        while state.draws == draws && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+        XCTAssertEqual(state.draws, draws + 1, "the skipped frame is drawn once an image is free")
+        XCTAssertEqual(state.instances?.first?.values.first, 50)
+    }
+
+    @MainActor func testAFillingMetalViewLeavesItsUnusedSourceLayerAlone() throws {
+        guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let (view, window) = try host(##"""
+        state x = 4
+        ZStack {
+            MetalView("quad", "#FF0000", instances: [["x": x, "y": 4, "width": 4, "height": 4]]).frame(width: 16, height: 16).cornerRadius(6).id("metal")
+        }
+        """##)
+        defer { window.close() }
+        let state = try shader(view, "metal")
+        view.runtime.set("x", .int(8))
+        view.updateNow()
+        XCTAssertEqual(state.frameLayer.cornerRadius, 6)
+        XCTAssertEqual(state.source.cornerRadius, 0)
+        XCTAssertEqual(state.source.contentsScale, 1)
+    }
+
+    @MainActor func testAMetalViewThatGoesAwayLendsItsImagesToTheNextOne() throws {
+        guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        LoomShaderSurfacePool.shared.removeAll()
+        let space = LoomRasterSpace.sRGB
+        let first = LoomShaderFrames()
+        let a = try XCTUnwrap(first.next(width: 8, height: 8, space: space))
+        first.show(a.index)
+        let b = try XCTUnwrap(first.next(width: 8, height: 8, space: space))
+        XCTAssertFalse(a.surface === b.surface)
+        first.removeAll()
+        XCTAssertEqual(LoomShaderSurfacePool.shared.count, 2)
+        let reuses = LoomShaderSurfacePool.shared.reuses
+        let second = LoomShaderFrames()
+        XCTAssertNotNil(second.next(width: 12, height: 8, space: space))
+        XCTAssertEqual(LoomShaderSurfacePool.shared.reuses, reuses, "a different size never takes a pooled image")
+        let third = LoomShaderFrames()
+        a.surface.incrementUseCount()
+        b.surface.incrementUseCount()
+        let fresh = try XCTUnwrap(third.next(width: 8, height: 8, space: space))
+        XCTAssertFalse(fresh.surface === a.surface || fresh.surface === b.surface, "an image the window server still shows is never handed out")
+        a.surface.decrementUseCount()
+        b.surface.decrementUseCount()
+        third.show(fresh.index)
+        let reused = try XCTUnwrap(third.next(width: 8, height: 8, space: space))
+        XCTAssertTrue(reused.surface === a.surface || reused.surface === b.surface)
+        XCTAssertEqual(LoomShaderSurfacePool.shared.reuses, reuses + 1)
+        LoomShaderSurfacePool.shared.removeAll()
+        XCTAssertEqual(LoomShaderSurfacePool.shared.count, 0)
+
+        let (view, window) = try host(##"""
+        state x = 0
+        state second = false
+        ZStack {
+            if second {
+                MetalView("quad", "#00FF00", instances: [["x": x, "y": 4, "width": 4, "height": 4]]).frame(width: 16, height: 16).id("b")
+            } else {
+                MetalView("quad", "#FF0000", instances: [["x": x, "y": 4, "width": 4, "height": 4]]).frame(width: 16, height: 16).id("a")
+            }
+        }
+        """##)
+        defer { window.close() }
+        for step in 1...3 {
+            view.runtime.set("x", .int(step))
+            view.updateNow()
+        }
+        let images = try shader(view, "a").frameSurfaces
+        XCTAssertGreaterThan(images.count, 1)
+        let before = LoomShaderSurfacePool.shared.reuses
+        view.runtime.set("second", .bool(true))
+        view.updateNow()
+        XCTAssertNotNil(try shader(view, "b").frameSurfaces.first)
+        XCTAssertGreaterThan(LoomShaderSurfacePool.shared.count + LoomShaderSurfacePool.shared.reuses - before, 0, "the replaced view's images go to the pool")
+        LoomShaderSurfacePool.shared.removeAll()
+    }
+}

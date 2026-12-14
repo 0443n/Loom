@@ -65,7 +65,18 @@ A block that reads `x`, `y` gets the click point in the view and `rootX`, `rootY
     Circle().fill(.accent).frame(width: 40, height: 40).offset(x: pos)
         .onDrag { if ended { withAnimation(0.3) { pos = 0 } } else { pos = dx } }
 
-Runs while the mouse drags over the view, after it moved 3 pt, with `dx`, `dy` (the translation since mouse down), `ended` (true once, on release) and `x`, `y` (the mouse-down point in the view). Follow the pointer with state the drag writes, and settle on `ended`. A drag never taps.
+Runs while the mouse drags over the view, after it moved 3 pt (see `dragThreshold`), with `dx`, `dy` (the translation since mouse down), `ended` (true once, on release) and `x`, `y` (the mouse-down point in the view). Follow the pointer with state the drag writes, and settle on `ended`. A drag never taps.
+
+### dragThreshold
+
+`dragThreshold(points)` on a view with `onDrag` sets how far the mouse must move from the mouse-down point before that drag starts. `dragThreshold(0)` starts it on the first moved point, so a 1 pt or 2 pt move already runs the block, and a release away from the mouse-down point with no drag event runs it once with `ended`; a press released without moving is still a tap.
+
+    state size = 0.5
+    Rect().frame(width: 30, height: 240)
+        .onDrag { size = max(0, min(1, 1 - (y + dy) / 240)) }
+        .dragThreshold(0)
+
+Without the modifier the view uses `LoomView.dragThreshold` (3 pt). The value applies to that drag only: a press on another view keeps its own slop, so a tap that moves 1 pt there still taps when released inside. While a view with `onDrag` is under the mouse-down point, its threshold is also the slop of the taps it covers, as `LoomView.dragThreshold` would be. Negative values count as 0.
 
 ### onPress
 
@@ -117,6 +128,16 @@ Without the modifier a handler claims the gesture whatever is above it.
 
 `takesFocus(false)` on a view keeps a click on it from making the `LoomView` the first responder, so a text field being edited elsewhere keeps its focus. A control drawn above the view still takes focus when it is the one clicked.
 `takesFocus(true)` is the default. Documents that never use the modifier do no extra work on a click.
+
+### focusable
+
+`focusable(false)` (or `focusable(cond)` with a false value) keeps the view and every control inside it out of the Tab and Shift-Tab order: a tappable swatch, a button, a slider or a text field. The mouse, `onTap`, `onDrag`, VoiceOver actions and `ui.focus(id)` still reach it; only keyboard traversal skips it.
+
+    Rect().fill(color).frame(width: 32, height: 32)
+        .onTap { picked = color }
+        .focusable(false)
+
+`focusable()` and `focusable(true)` are the default. Documents that never use the modifier walk the Tab order as before.
 
 ### onSwipe
 
@@ -262,6 +283,7 @@ Host only. `on swipe(direction)` runs on a three-finger swipe anywhere in the wi
 Tab and Shift-Tab move focus through buttons, tappable views, toggles, sliders and enabled text fields in document order, with a focus ring; Space or Return activates the focused control, the arrows move a focused slider, and Escape clears focus. A host can focus a field with `ui.focus(id)`; tests use `focus("id")`.
 
 Inside `ViewThatFits`, Tab and Shift-Tab visit only controls in the chosen alternative.
+`focusable(false)` on a view takes it and everything inside it out of that order, as native controls that are not key views are; see `focusable`.
 Inside a `Pager`, they visit only the selected page, and changing pages clears focus from a control on the outgoing page.
 
 ## Text input
