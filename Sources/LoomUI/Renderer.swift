@@ -82,6 +82,7 @@ final class Renderer {
     private var deadBindings = 0
     private(set) var detaches = 0
     private(set) var renders = 0
+    var placements = 0
     private(set) var motionRenders = 0
     private(set) var uniformRenders = 0
     private(set) var recolorRenders = 0

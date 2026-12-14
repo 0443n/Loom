@@ -426,6 +426,11 @@ extension Renderer {
 
     @discardableResult
     func placeRaised(_ a: LoomRaisedAnchor) -> Bool {
+        var open = true
+        return placeRaised(a, transaction: &open)
+    }
+
+    func placeRaised(_ a: LoomRaisedAnchor, transaction open: inout Bool) -> Bool {
         guard let e = a.element, let source = a.source else { return false }
         let space: CALayer
         if a.inScroll {
@@ -452,22 +457,32 @@ extension Renderer {
         a.clip = clip
         let bounds = CGRect(x: clip.minX - origin.x, y: clip.minY - origin.y, width: clip.width, height: clip.height)
         let l = a.layer
+        guard l.bounds != bounds || l.position != clip.origin || l.cornerRadius != radius else { return true }
+        openPlacement(&open)
         if l.bounds != bounds { l.bounds = bounds }
         if l.position != clip.origin { l.position = clip.origin }
         if l.cornerRadius != radius { l.cornerRadius = radius }
         return true
     }
 
-    func syncRaised(animation: Double) {
-        guard !raised.isEmpty else { return }
+    func openPlacement(_ open: inout Bool) {
+        guard !open else { return }
+        open = true
+        placements += 1
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+    }
+
+    func syncRaised(animation: Double) {
+        guard !raised.isEmpty else { return }
+        var open = false
         for (id, a) in raised {
-            if let e = a.element, e.rendered, placeRaised(a) { continue }
+            if let e = a.element, e.rendered, placeRaised(a, transaction: &open) { continue }
+            openPlacement(&open)
             raised[id] = nil
             Renderer.dropRaised(a.layer, animation: animation, fade: a.fade)
         }
-        CATransaction.commit()
+        if open { CATransaction.commit() }
     }
 
     static func dropRaised(_ l: CALayer, animation: Double, fade: Double) {

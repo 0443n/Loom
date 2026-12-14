@@ -84,14 +84,14 @@ extension Renderer {
 
     func syncLowered(animation: Double) {
         guard !lowered.isEmpty else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
+        var open = false
         for (id, a) in lowered {
-            if let e = a.element, e.rendered, placeRaised(a) { continue }
+            if let e = a.element, e.rendered, placeRaised(a, transaction: &open) { continue }
+            openPlacement(&open)
             lowered[id] = nil
             Renderer.dropRaised(a.layer, animation: animation, fade: a.fade)
         }
-        CATransaction.commit()
+        if open { CATransaction.commit() }
     }
 }
 
