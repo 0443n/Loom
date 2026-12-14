@@ -10,11 +10,12 @@ struct LoomShaderPass: Hashable {
     var scale: Float
     var scaleY: Float
     var extendsEdges: Bool
+    var pointerSlot: Int?
 
     static let maxCount = 8
     static let maxRadius: Float = 100
     static let minScale: Float = 0.125
-    static let fields: Set<String> = ["blur", "shader", "args", "scale", "edge"]
+    static let fields: Set<String> = ["blur", "shader", "args", "scale", "edge", "pointer"]
 
     static func list(_ value: Value, trusted: Bool, theme: LoomTheme, space: CGColorSpace) -> [LoomShaderPass]? {
         guard case let .list(items) = value, items.count <= maxCount else { return nil }
@@ -56,7 +57,7 @@ struct LoomShaderPass: Hashable {
         scaleY = Float(max(minScale, min(1, requestedScale.1)))
         switch (fields["blur"], fields["shader"]) {
         case let (radius?, nil):
-            guard fields["args"] == nil, let r = LoomShaderPass.axes(radius, fallback: 0) else { return nil }
+            guard fields["args"] == nil, fields["pointer"] == nil, let r = LoomShaderPass.axes(radius, fallback: 0) else { return nil }
             switch fields["edge"] {
             case nil, .string("clear")?: extendsEdges = false
             case .string("extend")?: extendsEdges = true
@@ -76,12 +77,30 @@ struct LoomShaderPass: Hashable {
             radiusY = 0
             extendsEdges = false
             args = LoomShaderState.pack(values, theme: theme, space: space)
+            if let slot = fields["pointer"] {
+                guard let index = slot.asInt, index >= 0, index < 8 else { return nil }
+                pointerSlot = index
+            }
         default:
             return nil
         }
     }
 
     var isBlur: Bool { name == nil }
+
+    static func inject(_ value: SIMD4<Float>, into passes: inout [LoomShaderPass]) -> Bool {
+        var changed = false
+        for i in passes.indices {
+            guard let slot = passes[i].pointerSlot, passes[i].args.count >= slot * 4 + 4 else { continue }
+            let offset = slot * 4
+            let values: [Float] = [value.x, value.y, value.z, value.w]
+            for j in 0..<4 where passes[i].args[offset + j] != values[j] {
+                passes[i].args[offset + j] = values[j]
+                changed = true
+            }
+        }
+        return changed
+    }
 
     func sameShape(_ other: LoomShaderPass) -> Bool {
         name == other.name && scale == other.scale && scaleY == other.scaleY && extendsEdges == other.extendsEdges && args.count == other.args.count

@@ -775,7 +775,8 @@ final class LoomShaderState {
         }
         let space = fill ? LoomRasterSpace.sRGB : displaySpace
         if let passValue, passValue != .null {
-            guard let list = LoomShaderPass.list(passValue, trusted: !bounded, theme: theme, space: space) else { return false }
+            guard var list = LoomShaderPass.list(passValue, trusted: !bounded, theme: theme, space: space) else { return false }
+            if let pointer, pointer.shaderArgument != nil { _ = LoomShaderPass.inject(pointer.argument, into: &list) }
             setPasses(list, curve: curve)
         } else if !passes.isEmpty {
             setPasses([], curve: nil)
@@ -793,10 +794,11 @@ final class LoomShaderState {
         }
         if let pointer, let index = pointer.shaderArgument {
             let offset = index * 4
-            packed[offset] = Float(pointer.pose.x * pointer.pose.z)
-            packed[offset + 1] = Float(pointer.pose.y * pointer.pose.z)
-            packed[offset + 2] = Float(pointer.pose.z)
-            packed[offset + 3] = 0
+            let argument = pointer.argument
+            packed[offset] = argument.x
+            packed[offset + 1] = argument.y
+            packed[offset + 2] = argument.z
+            packed[offset + 3] = argument.w
         }
         if name != self.name || packed != args || fill != self.fill {
             if draws > 0 { dynamic = true }
@@ -1243,7 +1245,8 @@ final class LoomShaderState {
 
     func setPointerArgument(_ index: Int, _ value: SIMD4<Float>) {
         let offset = index * 4
-        guard args[offset] != value.x || args[offset + 1] != value.y || args[offset + 2] != value.z || args[offset + 3] != value.w else { return }
+        let passesChanged = !passes.isEmpty && LoomShaderPass.inject(value, into: &passes)
+        guard passesChanged || args[offset] != value.x || args[offset + 1] != value.y || args[offset + 2] != value.z || args[offset + 3] != value.w else { return }
         args[offset] = value.x
         args[offset + 1] = value.y
         args[offset + 2] = value.z

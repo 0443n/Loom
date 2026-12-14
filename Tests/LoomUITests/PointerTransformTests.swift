@@ -179,6 +179,41 @@ final class PointerTransformTests: XCTestCase {
         XCTAssertEqual(arguments[3], 0.02, accuracy: 1e-6)
     }
 
+    @MainActor func testPointerArgumentReachesAShaderPassSlot() throws {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
+        let source = """
+        state level = 0.5
+        ZStack {
+            MetalView("identity", passes: [["shader": "identity", "args": [[level, 0, 0, 0], [0, 0, 0, 0]], "pointer": 1]])
+                .frame(width: 100, height: 100)
+                .pointerTransform(reference: "card", raw: true, returnSpring: 0, shaderArgument: 0).id("bevel")
+        }.frame(width: 200, height: 100).id("card")
+        """
+        let document = try Document(data: LoomCompiler.compile(source).encoded())
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app, rendersInitially: false)
+        let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 120))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.close() }
+        let bevel = try XCTUnwrap(view.element(id: "bevel")?.renderObject as? LoomLayer)
+        view.renderer.pointerTransforms?.move(to: CGPoint(x: 150, y: 25))
+        for _ in 0..<12 { clock.advance() }
+        let state = try XCTUnwrap(view.pointerState(of: "bevel"))
+        let rawX = state.hover > 0 ? state.x / state.hover : 0
+        let pass = try XCTUnwrap(bevel.shader?.passes.first)
+        XCTAssertEqual(pass.args[0], 0.5)
+        XCTAssertEqual(pass.args[4], Float(rawX), accuracy: 1e-6)
+        XCTAssertEqual(pass.args[6], Float(state.hover), accuracy: 1e-6)
+        view.runtime.set("level", .double(0.25))
+        view.updateNow()
+        let updated = try XCTUnwrap(bevel.shader?.passes.first)
+        XCTAssertEqual(updated.args[0], 0.25)
+        XCTAssertEqual(updated.args[4], Float(rawX), accuracy: 1e-6)
+        view.setPointerRoll(0.03, reference: "card")
+        XCTAssertEqual(try XCTUnwrap(bevel.shader?.passes.first).args[7], 0.03, accuracy: 1e-6)
+    }
+
     @MainActor func testNativeViewFollowsAncestorPointerTransform() throws {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
         final class Probe: LoomNativeControl {

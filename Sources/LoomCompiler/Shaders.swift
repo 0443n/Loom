@@ -81,6 +81,7 @@ extension Codegen {
             var hasEdge = false
             var shader: ExprAST?
             var args: [ExprAST]?
+            var hasPointer = false
             for (key, value) in fields {
                 switch key {
                 case "blur", "scale":
@@ -92,12 +93,16 @@ extension Codegen {
                     if case let .literal(.string(mode)) = value, mode != "clear", mode != "extend" { throw error("a blur edge is \"clear\" or \"extend\"", loc) }
                 case "args":
                     if case let .list(list) = value { args = list }
-                default: throw error("unknown shader pass field \(key); a pass takes blur (with edge) or shader (with args), and scale", loc)
+                case "pointer":
+                    hasPointer = true
+                    if case let .literal(slot) = value, !(slot.asInt.map { $0 >= 0 && $0 < 8 } ?? false) { throw error("a pass pointer is an argument slot from 0 to 7", loc) }
+                default: throw error("unknown shader pass field \(key); a pass takes blur (with edge) or shader (with args and pointer), and scale", loc)
                 }
             }
             if hasBlur == (shader != nil) { throw error("a shader pass takes exactly one of blur: or shader:", loc) }
             if hasBlur, args != nil { throw error("a blur pass takes no args", loc) }
             if hasEdge, !hasBlur { throw error("edge: applies to blur passes only", loc) }
+            if hasPointer, hasBlur { throw error("pointer: applies to shader passes only", loc) }
             guard let shader else { continue }
             guard trust == .app else { throw error("custom shader passes need app trust; a \(trust.name) document may use blur passes only", loc) }
             guard case let .literal(.string(n)) = shader, let index = file.shaders.firstIndex(where: { $0.name == n }), let info = shaderInfo(at: index, named: n) else { continue }
