@@ -86,6 +86,16 @@ final class InlineForTests: XCTestCase {
         XCTAssertEqual(kinds(runtime), [.text, .divider, .text])
     }
 
+    func testAnOptionalFieldTakesATernaryWithNil() throws {
+        let doc = try LoomCompiler.compile(#"""
+        state named = false
+        Rows(rows: [["kind": "text", "id": "a", "title": named ? "Named" : nil]])
+        """#, prelude: prelude)
+        let runtime = LoomRuntime(document: doc)
+        _ = runtime.flush()
+        XCTAssertNotNil(find("a", in: runtime))
+    }
+
     func testDescriptionsAreTypeChecked() {
         XCTAssertThrowsError(try LoomCompiler.compile(#"Rows(rows: [["kind": "text", "id": "a", "tittle": "A"]])"#, prelude: prelude)) { error in
             XCTAssertTrue("\(error)".contains("unknown field tittle on KitRow"), "\(error)")
