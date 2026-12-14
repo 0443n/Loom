@@ -188,7 +188,7 @@ final class Renderer {
     var controls: [ObjectIdentifier: Element] = [:]
     private var mediaFrames: [ObjectIdentifier: (frame: CGRect, host: CALayer)] = [:]
     var walkedControls = Set<ObjectIdentifier>()
-    private static let defaultNativeKinds: Set<NodeKind> = [.searchField, .tokenField, .timePicker, .colorPicker, .codeField]
+    private static let defaultNativeKinds: Set<NodeKind> = [.searchField, .tokenField, .timePicker, .colorPicker, .codeField, .keyEntry]
     var nativeKinds = Renderer.defaultNativeKinds {
         didSet {
             nativeKindsMask = Renderer.kindMask(nativeKinds)
@@ -441,7 +441,7 @@ final class Renderer {
 
     static func needsLayer(_ e: Element) -> Bool {
         switch e.kind {
-        case .text, .image, .toggle, .slider, .stepSlider, .media, .progress, .spinner, .scroll, .hscroll, .rect, .circle, .divider, .textField, .scene3D, .particles, .segments, .svg, .radialProgress, .infiniteProgress, .voiceBlob, .pieChart, .searchField, .tokenField, .fireTimer, .timePicker, .waveform, .colorPicker, .codeField, .chart, .chartPreview, .chartLegend:
+        case .text, .image, .toggle, .slider, .stepSlider, .media, .progress, .spinner, .scroll, .hscroll, .rect, .circle, .divider, .textField, .scene3D, .particles, .segments, .svg, .radialProgress, .infiniteProgress, .voiceBlob, .pieChart, .searchField, .tokenField, .fireTimer, .timePicker, .waveform, .colorPicker, .codeField, .keyEntry, .chart, .chartPreview, .chartLegend:
             return true
         case .vstack, .hstack, .zstack, .list, .hlist, .grid, .wrap, .button, .fits:
             if e.mayPaint || e.kind == .button { return true }

@@ -17,6 +17,7 @@ public enum NodeKind: UInt8, CaseIterable {
     case codeField
     case chart, chartPreview, chartLegend
     case storyRing
+    case keyEntry
 
     public static func named(_ name: String) -> NodeKind? {
         switch name {
@@ -64,11 +65,12 @@ public enum NodeKind: UInt8, CaseIterable {
         case "ChartPreview": return .chartPreview
         case "ChartLegend": return .chartLegend
         case "StoryRing": return .storyRing
+        case "KeyEntry": return .keyEntry
         default: return nil
         }
     }
 
-    public var isFieldInput: Bool { self == .searchField || self == .tokenField || self == .timePicker || self == .codeField }
+    public var isFieldInput: Bool { self == .searchField || self == .tokenField || self == .timePicker || self == .codeField || self == .keyEntry }
 
     public var isTransparent: Bool { self == .conditional || self == .forEach || self == .group || self == .bind }
 
@@ -627,7 +629,7 @@ public struct Document: Hashable {
 }
 
 extension Document {
-    public var hasKeyFields: Bool { nodes.contains { $0.kind == .timePicker || $0.kind == .codeField } }
+    public var hasKeyFields: Bool { nodes.contains { $0.kind == .timePicker || $0.kind == .codeField || $0.kind == .keyEntry } }
 
     public var keyedListSlots: [LoomKeyedListSlot] {
         guard !nodes.isEmpty, root >= 0, Int(root) < nodes.count else { return [] }

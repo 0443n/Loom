@@ -771,6 +771,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         if e.kind == .timePicker { return LoomTimePickerControl(e, theme: appliedTheme, names: timePickerNames, changed: changed) }
         if e.kind == .colorPicker { return LoomColorPickerControl(e, changed: changed) }
         if e.kind == .codeField { return LoomCodeFieldControl(e, theme: appliedTheme, digitName: codeFieldDigitName, changed: changed) }
+        if e.kind == .keyEntry { return LoomKeyEntryControl(e, changed: changed) }
         guard e.kind == .media else { return makeNative?(e, changed) }
         if var list = reusableMedia[e.style.image], let reused = list.popLast() {
             reusableMedia[e.style.image] = list.isEmpty ? nil : list
@@ -847,7 +848,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     }
 
     private func nativeChanged(_ e: Element, _ value: Value) {
-        if e.kind == .searchField {
+        if e.kind == .searchField || e.kind == .keyEntry {
             flushingNow { applyNative(e, value) }
         } else {
             applyNative(e, value)
@@ -1030,7 +1031,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         textMenu = context.textMenu
         copyText = context.copyText
         copyAttributedText = context.copyAttributedText
-        renderer.nativeKinds = (context.makeNativeControl != nil ? context.nativeControls : []).union(media != nil ? [.media, .searchField, .tokenField, .timePicker, .colorPicker, .codeField] : [.searchField, .tokenField, .timePicker, .colorPicker, .codeField])
+        renderer.nativeKinds = (context.makeNativeControl != nil ? context.nativeControls : []).union(media != nil ? [.media, .searchField, .tokenField, .timePicker, .colorPicker, .codeField, .keyEntry] : [.searchField, .tokenField, .timePicker, .colorPicker, .codeField, .keyEntry])
         renderer.glassFactory = context.makeGlass
         renderer.glassGroupFactory = context.makeGlassGroup
         makeNative = context.makeNativeControl
@@ -1076,7 +1077,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         nativeStamps = [:]
         hostSlots = [:]
         followFast.removeAll()
-        renderer.nativeKinds = (context.makeNativeControl != nil ? context.nativeControls : []).union(media != nil ? [.media, .searchField, .tokenField, .timePicker, .colorPicker, .codeField] : [.searchField, .tokenField, .timePicker, .colorPicker, .codeField])
+        renderer.nativeKinds = (context.makeNativeControl != nil ? context.nativeControls : []).union(media != nil ? [.media, .searchField, .tokenField, .timePicker, .colorPicker, .codeField, .keyEntry] : [.searchField, .tokenField, .timePicker, .colorPicker, .codeField, .keyEntry])
         renderer.glassFactory = context.makeGlass
         renderer.glassGroupFactory = context.makeGlassGroup
         makeNative = context.makeNativeControl
@@ -1166,7 +1167,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         copyText = native?.copyText
         copyAttributedText = native?.copyAttributedText
         if let native = native, native.makeNativeControl != nil {
-            renderer.nativeKinds = native.nativeControls.union([.searchField, .tokenField, .timePicker, .colorPicker, .codeField])
+            renderer.nativeKinds = native.nativeControls.union([.searchField, .tokenField, .timePicker, .colorPicker, .codeField, .keyEntry])
             makeNative = native.makeNativeControl
             previewNative = native.previewNativeControl
             textSystem.measureNativeControl = native.measureNativeControl

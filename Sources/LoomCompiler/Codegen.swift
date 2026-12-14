@@ -1340,6 +1340,12 @@ struct Codegen {
             case (.codeField, "count"):
                 props.append(Prop(.columns, try propValue(e, scope)))
                 return
+            case (.keyEntry, "text"):
+                props.append(Prop(.text, try propValue(e, scope)))
+                return
+            case (.keyEntry, "selection"):
+                props.append(Prop(.markers, try propValue(e, scope)))
+                return
             case (.tokenField, "tokens"):
                 props.append(Prop(.steps, try propValue(e, scope)))
                 return

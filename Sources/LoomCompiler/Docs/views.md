@@ -19,7 +19,7 @@ Each view takes modifiers (`.padding(12)`, `.background(.card)`) or the same pro
 | `Rect`, `Circle`, `Path`, `Svg`, `MetalView` | `views` | Shapes, SVG path data, SVG drawings, a Metal fill |
 | `Media`, `Particles` | `views` | Content the host draws; a particle emitter |
 | `Button`, `Toggle`, `Slider`, `StepSlider`, `Segments`, `Progress`, `Spinner` | `controls` | Buttons, switches and values |
-| `TextField`, `SearchField`, `TokenField`, `CodeField`, `TimePicker`, `ColorPicker` | `controls` | Native text input and pickers |
+| `TextField`, `SearchField`, `TokenField`, `CodeField`, `KeyEntry`, `TimePicker`, `ColorPicker` | `controls` | Native text input, a document-drawn entry and pickers |
 | `RadialProgress`, `InfiniteProgress`, `VoiceBlob`, `Waveform`, `StoryRing`, `FireTimer`, `PieChart`, `Chart`, `ChartPreview`, `ChartLegend` | `specialised` | Product views: progress rings, audio, stories, charts |
 | `Physics` | `physics` | 2D rigid and deformable bodies |
 | `Scene3D`, `Mesh`, `Light`, `Voxels`, `Terrain`, `Model`, `Panel3D` | `scene3d` | 3D scenes |

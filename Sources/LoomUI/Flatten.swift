@@ -171,7 +171,7 @@ enum Flattener {
         switch e.kind {
         case .forEach where e.style.onMove != nil: return false
         case .storyRing: return false
-        case .toggle, .slider, .stepSlider, .segments, .media, .textField, .spinner, .scroll, .hscroll, .list, .hlist, .progress, .radialProgress, .infiniteProgress, .voiceBlob, .pieChart, .searchField, .tokenField, .fireTimer, .timePicker, .waveform, .colorPicker, .codeField, .chart, .chartPreview, .chartLegend: return false
+        case .toggle, .slider, .stepSlider, .segments, .media, .textField, .spinner, .scroll, .hscroll, .list, .hlist, .progress, .radialProgress, .infiniteProgress, .voiceBlob, .pieChart, .searchField, .tokenField, .fireTimer, .timePicker, .waveform, .colorPicker, .codeField, .keyEntry, .chart, .chartPreview, .chartLegend: return false
         default: break
         }
         for c in e.children where !hasFlatKinds(c) { return false }
