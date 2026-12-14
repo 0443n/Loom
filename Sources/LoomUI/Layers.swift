@@ -1,5 +1,6 @@
 import AppKit
 import LoomCore
+import LoomGeometry
 
 final class LoomActionlessDelegate: NSObject, CALayerDelegate {
     static let shared = LoomActionlessDelegate()
@@ -2660,8 +2661,7 @@ final class BarLayer: LoomLayer {
 }
 
 final class SpinnerLayer: LoomLayer {
-    static let fins = 12
-    static let step: CFTimeInterval = 0.04
+    static let step = SpinnerDrawing.stepInterval
     private static var frameCache: [SpinnerKey: [CGImage]] = [:]
     private static var phases: [ObjectIdentifier: CFTimeInterval] = [:]
     private var color: CGColor?
@@ -2729,7 +2729,7 @@ final class SpinnerLayer: LoomLayer {
     static func frames(_ k: SpinnerKey, color: CGColor) -> [CGImage]? {
         if let cached = frameCache[k] { return cached }
         var result: [CGImage] = []
-        for phase in 0..<fins {
+        for phase in 0..<SpinnerDrawing.finCount {
             guard let image = drawFins(width: k.width, height: k.height, scale: k.scale, color: color, phase: phase) else { return nil }
             result.append(image)
         }
@@ -2744,24 +2744,9 @@ final class SpinnerLayer: LoomLayer {
         ctx.scaleBy(x: scale, y: scale)
         ctx.translateBy(x: 0, y: height)
         ctx.scaleBy(x: 1, y: -1)
-        let length = min(width, height)
-        ctx.translateBy(x: width / 2, y: height / 2)
-        let path = CGMutablePath()
-        let lineWidth = 0.0859375 * length
-        let lineStart = 0.234375 * length
-        let lineEnd = 0.421875 * length
-        path.move(to: CGPoint(x: 0, y: lineStart))
-        path.addLine(to: CGPoint(x: 0, y: lineEnd))
-        for i in 0..<fins {
-            let alpha = max(pow(0.85, CGFloat((fins - i + phase) % fins)), 0.15)
-            ctx.setLineWidth(lineWidth)
-            ctx.setLineCap(.round)
-            ctx.setLineJoin(.round)
-            ctx.setStrokeColor(color.copy(alpha: alpha) ?? color)
-            ctx.addPath(path)
-            ctx.closePath()
-            ctx.strokePath()
-            ctx.rotate(by: 2 * .pi / CGFloat(fins))
+        SpinnerDrawing.draw(in: ctx, size: CGSize(width: width, height: height)) { index in
+            let alpha = max(SpinnerDrawing.alpha(at: SpinnerDrawing.finCount - index, phase: phase), SpinnerDrawing.stoppedAlpha)
+            return color.copy(alpha: alpha) ?? color
         }
         return bitmap.makeImage()
     }
