@@ -1,4 +1,6 @@
 import AppKit
+import LoomGeometry
+import LoomNavigation
 import ObjectiveC
 import QuartzCore
 
@@ -53,8 +55,8 @@ final class LoomLensRuntime {
         self.layerTypes = layerTypes
         self.effectTypes = effectTypes
         self.filterClass = filterClass
-        guard makeFilter("glassBackground", inputs: LoomLensSurface.requiredBackgroundInputs) != nil,
-              makeFilter("glassForeground", inputs: LoomLensSurface.foregroundInputs) != nil,
+        guard makeFilter("glassBackground", inputs: LoomGlassLensFilterConfiguration.requiredBackgroundInputs) != nil,
+              makeFilter("glassForeground", inputs: LoomGlassLensFilterConfiguration.foregroundInputs) != nil,
               makeFilter("gaussianBlur", inputs: ["inputRadius", "inputNormalizeEdges"]) != nil,
               makeFilter("colorMatrix", inputs: ["inputColorMatrix", "inputPremultipliedValues"]) != nil,
               makeFilter("vibrantColorMatrix", inputs: ["inputColorMatrix", "inputClamp"]) != nil,
@@ -125,56 +127,7 @@ final class LoomLensRuntime {
     }
 }
 
-enum LoomLensAnimation {
-    case immediate
-    case animated(duration: TimeInterval, timingFunction: CAMediaTimingFunctionName)
-    case spring(duration: TimeInterval)
-
-    var duration: TimeInterval {
-        switch self {
-        case .immediate: return 0
-        case let .animated(duration, _), let .spring(duration): return max(0, duration)
-        }
-    }
-
-    func update(_ layer: CALayer, key: String, value: Any) {
-        if let current = layer.value(forKeyPath: key) as? NSObject, let next = value as? NSObject, current.isEqual(next) {
-            if case .immediate = self { layer.removeAnimation(forKey: key) }
-            return
-        }
-        let existing = layer.animation(forKey: key) as? CABasicAnimation
-        let previous = existing.map { layer.presentation()?.value(forKeyPath: key) ?? $0.fromValue } ?? layer.value(forKeyPath: key)
-        layer.setValue(value, forKeyPath: key)
-        layer.removeAnimation(forKey: key)
-        guard duration > 0, let previous else { return }
-        let animation: CABasicAnimation
-        switch self {
-        case .immediate:
-            return
-        case let .animated(duration, timingFunction):
-            animation = CABasicAnimation(keyPath: key)
-            animation.duration = duration
-            animation.timingFunction = CAMediaTimingFunction(name: timingFunction)
-        case let .spring(duration):
-            let spring = CASpringAnimation(keyPath: key)
-            spring.mass = 3
-            spring.stiffness = 1000
-            spring.damping = 500
-            spring.duration = 0.5
-            spring.speed = Float(0.5 / duration)
-            spring.timingFunction = CAMediaTimingFunction(name: .linear)
-            animation = spring
-        }
-        animation.fromValue = previous
-        animation.toValue = value
-        layer.add(animation, forKey: key)
-    }
-
-    func frame(_ layer: CALayer, _ frame: CGRect, boundsOrigin: CGPoint = .zero) {
-        update(layer, key: "position", value: NSValue(point: frame.origin))
-        update(layer, key: "bounds", value: NSValue(rect: CGRect(origin: boundsOrigin, size: frame.size)))
-    }
-}
+typealias LoomLensAnimation = LoomGlassLensAnimation
 
 struct LoomLensSource {
     let layer: CALayer
@@ -242,35 +195,7 @@ final class LoomLensRestingBackdrop {
 }
 
 final class LoomLensSurface {
-    static let renderOutset: CGFloat = 32
-
-    static let backgroundInputs: Set<String> = [
-        "inputSourceSublayerName", "inputInnerRefractionAmount", "inputInnerRefractionHeight",
-        "inputOuterRefractionAmount", "inputOuterRefractionHeight", "inputRefractionOpacity",
-        "inputBlurRadius", "inputBlurOpacity0", "inputBlurOpacity1", "inputBlurOpacity2", "inputBlurOpacity3",
-        "inputFaceOpacity", "inputFaceColorMatrixWhite", "inputFaceColorMatrixBlack", "inputFaceColorMatrixSaturation",
-        "inputFaceColorMatrixFillColor", "inputFaceColorMatrixMaxLuma", "inputFaceColorMatrixMaxLumaSDR",
-        "inputBleedOpacity", "inputShadowOffset", "inputShadowAmount", "inputShadowHeight", "inputShadowOpacity",
-        "inputShadowColorMatrixFillColor", "inputShadowRadius", "inputRingShadowOffset", "inputRingShadowStrokeWidth",
-        "inputRingShadowBlurRadius", "inputRingShadowOpacity", "inputKeyFillHighlightHeight", "inputKeyFillHighlightAngle",
-        "inputKeyFillHighlightSpread", "inputKeyFillHighlightSpreadSDR", "inputKeyFillHighlightAmount",
-        "inputKeyFillHighlightEffectOffset", "inputKeyFillHighlightColorBias",
-        "inputBlurFillLightenOpacity", "inputBlurFillDarkenOpacity", "inputBlurFillNormalOpacity",
-    ]
-    static let tuningBackgroundInputs: Set<String> = [
-        "inputFaceColorMatrixMaxLuma", "inputFaceColorMatrixMaxLumaSDR",
-        "inputRingShadowOffset", "inputRingShadowStrokeWidth", "inputRingShadowBlurRadius", "inputRingShadowOpacity",
-        "inputKeyFillHighlightHeight", "inputKeyFillHighlightAngle", "inputKeyFillHighlightSpread",
-        "inputKeyFillHighlightSpreadSDR", "inputKeyFillHighlightAmount", "inputKeyFillHighlightEffectOffset",
-        "inputKeyFillHighlightColorBias",
-        "inputBlurFillLightenOpacity", "inputBlurFillDarkenOpacity", "inputBlurFillNormalOpacity",
-    ]
-    static let requiredBackgroundInputs = backgroundInputs.subtracting(tuningBackgroundInputs)
-    static let foregroundInputs: Set<String> = [
-        "inputSourceSublayerName", "inputRefractionAmount", "inputRefractionHeight", "inputRefractionOffset",
-        "inputAberrationAmount", "inputAberrationHeight", "inputAberrationOffset", "inputAberrationAngle",
-        "inputEdgeStart", "inputEdgeEnd", "inputEdgeOpacityStart", "inputEdgeOpacityEnd",
-    ]
+    static let renderOutset = LoomGlassLensFilterConfiguration.renderOutset
 
     let backdrop: CALayer
     let surface = CALayer()
@@ -291,8 +216,8 @@ final class LoomLensSurface {
     var portalCount: Int { portals.count }
 
     init?(runtime: LoomLensRuntime) {
-        guard let backgroundFilter = runtime.makeFilter("glassBackground", inputs: Self.requiredBackgroundInputs),
-              let foregroundFilter = runtime.makeFilter("glassForeground", inputs: Self.foregroundInputs),
+        guard let backgroundFilter = runtime.makeFilter("glassBackground", inputs: LoomGlassLensFilterConfiguration.requiredBackgroundInputs),
+              let foregroundFilter = runtime.makeFilter("glassForeground", inputs: LoomGlassLensFilterConfiguration.foregroundInputs),
               let highlightFilter = runtime.makeFilter("vibrantColorMatrix", inputs: ["inputColorMatrix", "inputClamp"]),
               let backdropDisplacement = runtime.makeFilter("displacementMap", inputs: ["inputAmount", "inputSourceSublayerName"]),
               let contentDisplacement = runtime.makeFilter("displacementMap", inputs: ["inputAmount", "inputSourceSublayerName"]) else {
@@ -322,9 +247,7 @@ final class LoomLensSurface {
         let highlightEffect = runtime.effect("CASDFKeyFillHighlightEffect")
         highlightEffect.setValue(CGColor(red: 1, green: 1, blue: 1, alpha: 1), forKey: "keyColor")
         highlightEffect.setValue(CGColor(red: 1, green: 1, blue: 1, alpha: 1), forKey: "fillColor")
-        for (key, value) in ["keyHeight": 1.0, "fillHeight": 1.0, "keyAngle": 0.0, "fillAngle": Double.pi,
-                             "keySpread": 1.396263401595464, "fillSpread": 1.396263401595464,
-                             "keyAmount": 0.5, "fillAmount": 0.5, "diffuseAmountScale": 0.15, "curvature": 0.75] {
+        for (key, value) in LoomGlassLensFilterConfiguration.highlightDefaults {
             if LoomLensRuntime.hasSetter(highlightEffect, key: key) { highlightEffect.setValue(value, forKey: key) }
         }
         highlight = runtime.shape(effect: highlightEffect, name: "lensHighlight")
@@ -353,30 +276,19 @@ final class LoomLensSurface {
         func setBackground(_ value: Any, forKey key: String) {
             if backgroundKeys.contains(key) { backgroundFilter.setValue(value, forKey: key) }
         }
-        for key in ["inputOuterRefractionAmount", "inputOuterRefractionHeight", "inputRefractionOpacity", "inputBlurRadius",
-                    "inputBlurOpacity0", "inputBlurOpacity1", "inputBlurOpacity2", "inputBlurOpacity3",
-                    "inputFaceColorMatrixBlack", "inputBleedOpacity", "inputShadowHeight",
-                    "inputBlurFillLightenOpacity", "inputBlurFillDarkenOpacity", "inputBlurFillNormalOpacity"] {
+        for key in LoomGlassLensFilterConfiguration.backgroundZeroInputs {
             setBackground(0.0, forKey: key)
         }
-        for key in ["inputFaceOpacity", "inputFaceColorMatrixWhite", "inputFaceColorMatrixSaturation",
-                    "inputFaceColorMatrixMaxLuma", "inputFaceColorMatrixMaxLumaSDR"] {
+        for key in LoomGlassLensFilterConfiguration.backgroundUnitInputs {
             setBackground(1.0, forKey: key)
         }
         setBackground(CGColor(red: 0, green: 0, blue: 0, alpha: 0), forKey: "inputFaceColorMatrixFillColor")
         setBackground(CGColor(red: 0, green: 0, blue: 0, alpha: 1), forKey: "inputShadowColorMatrixFillColor")
         setBackground(NSValue(size: NSSize(width: 0, height: 7)), forKey: "inputShadowOffset")
-        for (key, value) in ["inputShadowOpacity": 0.001, "inputShadowRadius": 8.0, "inputRingShadowOffset": 8.0,
-                             "inputRingShadowStrokeWidth": 4.0, "inputRingShadowBlurRadius": 3.0, "inputRingShadowOpacity": 0.1,
-                             "inputKeyFillHighlightHeight": 1.0, "inputKeyFillHighlightAngle": Double.pi / 2,
-                             "inputKeyFillHighlightSpread": Double.pi / 2, "inputKeyFillHighlightSpreadSDR": Double.pi * 2 / 3,
-                             "inputKeyFillHighlightAmount": 0.5, "inputKeyFillHighlightEffectOffset": -1.0,
-                             "inputKeyFillHighlightColorBias": -0.3] {
+        for (key, value) in LoomGlassLensFilterConfiguration.backgroundDefaults {
             setBackground(value, forKey: key)
         }
-        for (key, value) in ["inputRefractionAmount": 0.0, "inputRefractionHeight": 0.0, "inputRefractionOffset": 0.0,
-                             "inputAberrationHeight": 0.0, "inputAberrationAngle": -Double.pi / 12,
-                             "inputEdgeEnd": 0.0, "inputEdgeOpacityStart": 1.0, "inputEdgeOpacityEnd": 0.0] {
+        for (key, value) in LoomGlassLensFilterConfiguration.foregroundDefaults {
             foregroundFilter.setValue(value, forKey: key)
         }
         backdropDisplacement.setValue(0.0, forKey: "inputAmount")
