@@ -475,7 +475,8 @@ final class Renderer {
         case .text: return e.style.counter.isEmpty ? TextLayer.self : CounterLayer.self
         case .image: return e.style.checkmark.isEmpty ? ImageLayer.self : CheckboxLayer.self
         case .toggle: return ToggleLayer.self
-        case .slider, .stepSlider, .progress: return BarLayer.self
+        case .slider, .progress: return BarLayer.self
+        case .stepSlider: return StepSliderLayer.self
         case .spinner: return SpinnerLayer.self
         case .radialProgress: return RadialProgressLayer.self
         case .infiniteProgress: return InfiniteProgressLayer.self
@@ -593,6 +594,7 @@ final class Renderer {
         case ObjectIdentifier(ToggleLayer.self): l = ToggleLayer()
         case ObjectIdentifier(CheckboxLayer.self): l = CheckboxLayer()
         case ObjectIdentifier(BarLayer.self): l = BarLayer()
+        case ObjectIdentifier(StepSliderLayer.self): l = StepSliderLayer()
         case ObjectIdentifier(SpinnerLayer.self): l = SpinnerLayer()
         case ObjectIdentifier(RadialProgressLayer.self): l = RadialProgressLayer()
         case ObjectIdentifier(InfiniteProgressLayer.self): l = InfiniteProgressLayer(); infiniteProgressLayers.add(l)
@@ -741,6 +743,7 @@ final class Renderer {
         if let c = l as? CounterLayer { c.reset() }
         if let s = l as? SpinnerLayer { s.reset() }
         if let t = l as? ToggleLayer { t.reset() }
+        if let t = l as? StepSliderLayer { t.reset() }
         if let c = l as? CheckboxLayer { c.reset() }
         if let r = l as? RadialProgressLayer { r.reset() }
         if let r = l as? InfiniteProgressLayer { r.reset() }

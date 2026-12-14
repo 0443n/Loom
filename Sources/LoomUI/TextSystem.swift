@@ -1402,6 +1402,10 @@ public final class TextSystem: TextMeasurer {
 
     public func measureControl(_ element: Element, maxWidth: CGFloat) -> CGSize? {
         if element.kind == .media { return measureMedia?(element, maxWidth) }
+        if element.kind == .stepSlider {
+            _ = stepSliderBox(element)
+            return measureNativeControl?(element, maxWidth)
+        }
         if element.kind == .segments {
             let segments = segmentsBox(element)
             if element.style.overlapping {

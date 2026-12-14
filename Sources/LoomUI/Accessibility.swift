@@ -178,7 +178,11 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
         }
         guard view.isInteractive(element), view.prepareAccessibilityRowAction(element),
               view.isInteractive(element) else { return false }
-        view.activate(element)
+        if element.kind == .toggle {
+            view.activate(element, flipping: element)
+        } else {
+            view.activate(element)
+        }
         return true
     }
 
@@ -274,7 +278,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
         case #selector(accessibilityPerformShowMenu):
             return isActionlessGroupRowProxy || (link == nil && view.menuTarget(element) != nil)
         case #selector(accessibilityPerformIncrement), #selector(accessibilityPerformDecrement):
-            return link == nil && ((element.kind == .slider && (element.style.binding != nil || element.style.onChange != nil)) || view.isAdjustable(element))
+            return link == nil && ((element.kind == .slider && (element.style.binding != nil || element.style.onChange != nil)) || (element.kind == .stepSlider && view.isInteractive(element)) || view.isAdjustable(element))
         case #selector(accessibilityPerformPress):
             guard isCurrentLink(element) else { return false }
             if link != nil || isActionlessGroupRowProxy { return true }
@@ -336,7 +340,7 @@ extension LoomView {
             return accessibilityTextLinks(e)?.links.isEmpty == false ? .group : .staticText
         case .button: return .button
         case .toggle: return .checkBox
-        case .slider: return .slider
+        case .slider, .stepSlider: return .slider
         case .progress: return .progressIndicator
         case .image: return !e.style.checkmark.isEmpty ? .checkBox : (e.style.accessibilityLabel.isEmpty ? nil : .image)
         case .textField, .searchField, .tokenField: return .textField
@@ -384,6 +388,11 @@ extension LoomView {
         case .slider, .progress:
             let explicitValue = e.style.accessibilityValue
             return LoomAccessibilityInfo(role: role, label: explicitLabel, value: explicitValue != .null ? explicitValue.text : NSNumber(value: e.style.value), help: explicitHelp, enabled: enabled)
+        case .stepSlider:
+            let options = LoomStepOption.read(e.style.steps).options
+            let index = (e.renderObject as? StepSliderLayer)?.current ?? LoomStepSliderGeometry.index(of: e.style.value, count: options.count)
+            let label = explicitLabel.isEmpty ? [options.first?.label, options.last?.label].compactMap { $0 }.joined(separator: " \u{2013} ") : explicitLabel
+            return LoomAccessibilityInfo(role: role, label: label, value: options.indices.contains(index) ? options[index].label : nil, help: explicitHelp, enabled: enabled)
         case .textField, .searchField:
             return LoomAccessibilityInfo(role: role, label: explicitLabel.isEmpty ? e.style.placeholder : explicitLabel, value: e.style.secure ? nil : e.style.text, help: explicitHelp, enabled: enabled)
         case .tokenField:
@@ -589,6 +598,7 @@ extension LoomView {
     }
 
     func step(_ e: Element?, up: Bool) -> Bool {
+        if let e, e.kind == .stepSlider { return stepSlider(e, by: up ? 1 : -1) }
         guard let e = e, e.kind == .slider, e.style.binding != nil || e.style.onChange != nil, !e.style.disabled else { return false }
         let step = sliderStep(e)
         setSlider(e, max(e.style.minValue, min(e.style.maxValue, e.style.value + (up ? step : -step))))

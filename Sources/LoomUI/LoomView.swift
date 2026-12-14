@@ -352,6 +352,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     private var knobGrab: CGPoint?
     private var sliderPending: (id: ObjectIdentifier, fraction: Double)?
     private var segmentsTracking: Element?
+    private var stepSliderTracking: Element?
     private var chartPreviewTracking: Element?
     private var chartScrubTracking: (element: Element, dragged: Bool)?
     private var chartLegendPressed: (element: Element, index: Int, soloed: Bool)?
@@ -846,6 +847,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         body()
         handling -= 1
         if scheduled { update(force: false, offMainShaping: shapesOffMain) }
+    }
+
+    @discardableResult
+    func stepSlider(_ e: Element, by delta: Int) -> Bool {
+        guard e.kind == .stepSlider, isInteractive(e), let l = e.renderObject as? StepSliderLayer, let index = l.step(delta) else { return false }
+        nativeChanged(e, .int(index))
+        return true
     }
 
     private func nativeChanged(_ e: Element, _ value: Value) {
@@ -2602,6 +2610,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         switch e.kind {
         case .toggle: return e.style.binding != nil || e.style.onTap != nil || (e.style.onChange != nil && !renderer.nativeKinds.contains(.toggle))
         case .slider: return e.style.binding != nil || e.style.onChange != nil
+        case .stepSlider: return !e.style.disabled && (e.style.binding != nil || e.style.onChange != nil) && !renderer.nativeKinds.contains(.stepSlider)
         case .segments: return !e.style.disabled && !renderer.nativeKinds.contains(.segments)
         case .pieChart: return true
         case .chart, .chartPreview, .chartLegend: return !e.style.disabled
@@ -2858,11 +2867,16 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     }
 
     private func installToggleEscape() {
-        guard toggleEscape == nil, window != nil else { return }
+        guard toggleEscape == nil, let window else { return }
         toggleEscape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === self.window, event.keyCode == 53, self.cancelToggleDrag() else { return event }
             return nil
         }
+        let center = NotificationCenter.default
+        toggleResign = [
+            center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in self?.cancelToggleDrag() },
+            center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.cancelToggleDrag() }
+        ]
     }
 
     private func removeToggleEscape() {
@@ -2870,6 +2884,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             NSEvent.removeMonitor(m)
             toggleEscape = nil
         }
+        for observer in toggleResign { NotificationCenter.default.removeObserver(observer) }
+        toggleResign = []
     }
 
     private func applyStateBackground(_ e: Element, pressed on: Bool, animated: Bool = true) {
@@ -3099,6 +3115,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     private weak var liftedToggle: ToggleLayer?
     private var toggleDrag: ToggleDrag?
     private var toggleEscape: Any?
+    private var toggleResign: [NSObjectProtocol] = []
 
     func menuTarget(_ e: Element) -> Element? {
         var p: Element? = e
@@ -3316,6 +3333,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             l.press(at: l.convert(p, from: content))
             return
         }
+        if e.kind == .stepSlider, let l = e.renderObject as? StepSliderLayer {
+            if l.press(at: l.convert(p, from: content)) { stepSliderTracking = e }
+            return
+        }
         if e.kind == .chartPreview, let l = e.renderObject as? ChartPreviewLayer {
             chartPreviewTracking = e
             let localPt = l.convert(p, from: content)
@@ -3414,6 +3435,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             if let l = e.renderObject as? SegmentsLayer { l.drag(to: l.convert(p, from: content)) }
             return
         }
+        if let e = stepSliderTracking {
+            if let l = e.renderObject as? StepSliderLayer { l.drag(to: l.convert(p, from: content)) }
+            return
+        }
         if let e = chartPreviewTracking {
             if let l = e.renderObject as? ChartPreviewLayer, let nextRange = l.continueDrag(to: l.convert(p, from: content)) {
                 applyChartRange(e, nextRange, dragging: true)
@@ -3462,6 +3487,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             segmentsTracking = nil
             if let l = e.renderObject as? SegmentsLayer, let pick = l.release(at: l.convert(convert(event.locationInWindow, from: nil), from: content)) {
                 pickSegment(e, pick.index, changed: pick.changed)
+            }
+            return
+        }
+        if let e = stepSliderTracking {
+            stepSliderTracking = nil
+            (e.renderObject as? StepSliderLayer)?.release { [weak self, weak e] index in
+                guard let self, let e, e.renderObject is StepSliderLayer else { return }
+                self.nativeChanged(e, .int(index))
             }
             return
         }
@@ -3522,6 +3555,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         }
         dragging = nil
         let toggleDragged = toggleDrag?.dragged == true ? liftedToggle : nil
+        let draggedToggle = toggleDragged == nil ? nil : toggleDrag?.element
+        let clickedToggle = toggleDragged == nil ? toggleDrag?.element : nil
         dropToggle()
         if let s = pressedSpoiler {
             pressedSpoiler = nil
@@ -3569,12 +3604,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         let activatesOnRelease = usesTableRowPointerActivation ? !e.style.tapOnPress : !firedOnPress
         firedOnPress = false
         guard activatesOnRelease else { return }
-        if let l = toggleDragged, e.renderObject === l {
-            if l.isOn != (e.style.value != 0) {
+        if let l = toggleDragged, let t = draggedToggle, t.renderObject === l, e === t || t.isDescendant(of: e) {
+            if l.isOn != (t.style.value != 0) {
                 activate(e, directInput: true)
                 updateNow()
             }
-            if l.isOn != (e.style.value != 0) { l.move(to: e.style.value != 0, animated: true) }
+            if t.style.controlled, l.isOn != (t.style.value != 0) { l.move(to: t.style.value != 0, animated: true) }
             return
         }
         guard windowPress?.hasDragged != true else { return }
@@ -3591,7 +3626,22 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             if let id = (e.renderObject as? PieChartLayer)?.click(at: local), let a = e.style.onChange { runtime.perform(action: a, on: e, arguments: [.string(id)]) }
             return
         }
+        if let t = clickedToggle, e === t || t.isDescendant(of: e) {
+            activate(e, flipping: t, directInput: true, at: local)
+            return
+        }
         activate(e, directInput: true, at: local)
+    }
+
+    func activate(_ e: Element, flipping t: Element, directInput: Bool = false, at local: CGPoint? = nil) {
+        guard let l = t.renderObject as? ToggleLayer, !t.style.controlled, !t.style.disabled else {
+            activate(e, directInput: directInput, at: local)
+            return
+        }
+        let before = l.isOn
+        activate(e, directInput: directInput, at: local)
+        updateNow()
+        if t.renderObject === l, l.isOn == before { l.move(to: !before, animated: true) }
     }
 
     public func rect(of e: Element) -> CGRect {

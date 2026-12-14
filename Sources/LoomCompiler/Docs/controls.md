@@ -70,9 +70,10 @@ Modifiers on a title-form button apply to the button, not to its title, so a `co
     HStack { Text("Notifications"); Spacer(); Toggle(isOn: $notifications).accessibilityLabel("Notifications") }
     Toggle(value: p.archived).onTap { setArchived(p.id, !p.archived) }.accessibilityLabel(p.title).id("archive-\(p.id)")
 
-A switch, 44x24. The bound form writes the slot. The plain-value form shows `value` and, when the user flips it, runs `onChange` with `newValue` (the flipped value) or, without one, `onTap`, writing nothing, so a row of a list flips its item in an action (the `state` topic). A host's native switch does the same. A positional argument is the title, not the value.
+A switch, 44x24. The bound form writes the slot. The plain-value form shows `value` and, when the user flips it, runs `onChange` with `newValue` (the flipped value) or, without one, `onTap`, writing nothing, so a row of a list flips its item in an action (the `state` topic). A positional argument is the title, not the value.
+The engine draws it: a press lifts the thumb to 40x24 (with a liquid glass lens over it where the host turns `LoomControlLens.enabled` on), a drag moves it and snaps at the middle, and a change springs the thumb and the track colour. Escape, or the window losing key, cancels a press.
 `.offTint(token)` and `.disabledTint(token)` replace the off and the disabled track colour. Tests `tap` it.
-`.controlled()` (or `.controlled(cond)`) makes a host's native switch change only when `value` changes: a click runs `onChange` or `onTap` and the switch stays where it is until the source republishes, so the action can ask for a passcode or a confirmation first. Without it the native switch flips itself on click.
+A click, a drag, Space or a VoiceOver press moves the switch at once, even when the action updates `value` later (a host round trip); the next `value` it renders decides where it stays. `.controlled()` (or `.controlled(cond)`) makes it change only when `value` changes: the action runs and the switch stays where it is until the source republishes, so the action can ask for a passcode or a confirmation first.
 
 ## Values and progress
 
@@ -90,7 +91,8 @@ When a slider becomes disabled, arrow keys and any drag in progress stop changin
 
 `StepSlider(value: index, steps: ["Off", "On"], markers: [11, 15])`
 
-Discrete steps with optional titles; a step is a title or `["title": t, "image": "icon.x", "label": voiceOverValue]`. A change runs `onChange` with the index as `newValue`.
+Discrete steps with optional titles; a step is a title or `["title": t, "image": "icon.x", "label": voiceOverValue]`. A change runs `onChange` with the index as `newValue`. Its padding is the inset of the track; with a 12 pt vertical padding it is 70 pt tall with titles (above the line) and 40 pt without. `markers: [small, large]` draws a small and a large "A" at the ends.
+The engine draws it: a click moves the thumb there with a short overshoot (0.35 s) and reports the step 0.42 s later, so the thumb settles before the screen changes; a press lifts a liquid glass lens over the thumb where the host turns `LoomControlLens.enabled` on; a drag follows the pointer and snaps on release. The arrow keys step a focused slider, and VoiceOver sees a slider whose increment and decrement report at once.
 
 ### Segments
 

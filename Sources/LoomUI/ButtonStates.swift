@@ -95,7 +95,10 @@ extension LoomView {
     }
 
     func elementCursor(at p: CGPoint) -> NSCursor? {
-        guard let (e, _) = hit(runtime.root, p, { !$0.style.cursor.isEmpty }) else { return nil }
+        guard let (e, local) = hit(runtime.root, p, { !$0.style.cursor.isEmpty || ($0.kind == .stepSlider && isInteractive($0)) }) else { return nil }
+        if e.style.cursor.isEmpty {
+            return (e.renderObject as? StepSliderLayer)?.stepRects.contains { $0.contains(local) } == true ? .pointingHand : nil
+        }
         return LoomView.cursor(named: e.style.cursor)
     }
 }

@@ -544,6 +544,7 @@ public final class LayoutEngine {
         case .slider:
             return CGSize(width: inner.width.isFinite ? inner.width : 160, height: 22)
         case .stepSlider:
+            if let m = measurer.measureControl(e, maxWidth: inner.width) { return m }
             return CGSize(width: inner.width.isFinite ? inner.width : 160, height: max(0, (e.storedStyle.stepsTitled ? 70 : 40) - e.storedStyle.padding.vertical))
         case .progress:
             return CGSize(width: inner.width.isFinite ? inner.width : 160, height: 6)

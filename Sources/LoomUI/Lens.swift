@@ -115,6 +115,10 @@ final class LoomLensRuntime {
 
 typealias LoomLensAnimation = LoomGlassLensAnimation
 
+public enum LoomControlLens {
+    public static var enabled: () -> Bool = { !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }
+}
+
 struct LoomLensSource {
     let layer: CALayer
     let frame: CGRect

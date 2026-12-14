@@ -2108,6 +2108,8 @@ final class ToggleLayer: LoomLayer {
     let track = CALayer()
     let slider = CALayer()
     let knob = CALayer()
+    let lensHost = LoomLensLayers.plain()
+    private(set) var lens: LoomLensLayers?
     private(set) var isOn = false
     private(set) var lifted = false
     private(set) var dragOffset: CGFloat = 0
@@ -2128,6 +2130,7 @@ final class ToggleLayer: LoomLayer {
         knob.zPosition = 1
         addSublayer(track)
         addSublayer(slider)
+        slider.addSublayer(lensHost)
         slider.addSublayer(knob)
     }
 
@@ -2228,11 +2231,13 @@ final class ToggleLayer: LoomLayer {
         dragOffset = offset
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        knob.transform = CATransform3DMakeTranslation(offset, 0, 0)
-        if animated && !LoomSwitchMotion.reduceMotion {
-            knob.add(LoomSwitchMotion.interaction("transform.translation.x", from: NSNumber(value: Double(previous)), to: NSNumber(value: Double(offset))), forKey: "switchOffset")
-        } else {
-            knob.removeAnimation(forKey: "switchOffset")
+        for l in [knob, lensHost] {
+            l.transform = CATransform3DMakeTranslation(offset, 0, 0)
+            if animated && !LoomSwitchMotion.reduceMotion {
+                l.add(LoomSwitchMotion.interaction("transform.translation.x", from: NSNumber(value: Double(previous)), to: NSNumber(value: Double(offset))), forKey: "switchOffset")
+            } else {
+                l.removeAnimation(forKey: "switchOffset")
+            }
         }
         CATransaction.commit()
     }
@@ -2243,24 +2248,49 @@ final class ToggleLayer: LoomLayer {
         lifted = target
         let previousFrame = knob.presentation()?.frame ?? knob.frame
         let previousRadius = knob.presentation()?.cornerRadius ?? knob.cornerRadius
+        let previousOpacity = knob.presentation()?.opacity ?? knob.opacity
         let frame = thumbFrame(lifted: lifted)
+        let motion = animated && !LoomSwitchMotion.reduceMotion
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         knob.frame = frame
         knob.cornerRadius = frame.height / 2
-        if animated && !LoomSwitchMotion.reduceMotion {
+        updateLens(animated: motion)
+        if motion {
             let group = CAAnimationGroup()
             group.duration = LoomSwitchMotion.interactionDuration
             group.animations = [
                 LoomSwitchMotion.interaction("position", from: NSValue(point: CGPoint(x: previousFrame.midX, y: previousFrame.midY)), to: NSValue(point: CGPoint(x: frame.midX, y: frame.midY))),
                 LoomSwitchMotion.interaction("bounds", from: NSValue(rect: CGRect(origin: .zero, size: previousFrame.size)), to: NSValue(rect: CGRect(origin: .zero, size: frame.size))),
-                LoomSwitchMotion.interaction("cornerRadius", from: NSNumber(value: Double(previousRadius)), to: NSNumber(value: Double(knob.cornerRadius)))
+                LoomSwitchMotion.interaction("cornerRadius", from: NSNumber(value: Double(previousRadius)), to: NSNumber(value: Double(knob.cornerRadius))),
+                LoomSwitchMotion.interaction("opacity", from: NSNumber(value: previousOpacity), to: NSNumber(value: knob.opacity))
             ]
             knob.add(group, forKey: "switchThumb")
         } else {
             knob.removeAnimation(forKey: "switchThumb")
         }
         CATransaction.commit()
+    }
+
+    private func updateLens(animated: Bool) {
+        let enabled = LoomControlLens.enabled() && (lifted || animated)
+        if !enabled, let lens {
+            self.lens = nil
+            lens.reset()
+            lens.root.removeFromSuperlayer()
+        } else if enabled, lens == nil, let runtime = LoomLensRuntime.shared {
+            let created = LoomLensLayers(runtime: runtime)
+            lens = created
+            lensHost.addSublayer(created.root)
+            created.layoutHost(lensHost.bounds)
+            created.update(lensFrame: thumbFrame(lifted: false), progress: 0, backingScale: contentsScale, animation: .immediate, restingBlurRadius: 0, restingTint: nil, sources: [])
+        }
+        if let lens {
+            lens.layoutHost(lensHost.bounds)
+            lens.update(lensFrame: thumbFrame(lifted: lifted), progress: lifted ? 1 : 0, backingScale: contentsScale, animation: animated ? .animated(duration: LoomSwitchMotion.interactionDuration, timingFunction: .easeInEaseOut) : .immediate, restingBlurRadius: 0, restingTint: nil, sources: [])
+        }
+        let opacity: Float = lens?.hasSurface == true && lifted ? 0 : 1
+        if knob.opacity != opacity { knob.opacity = opacity }
     }
 
     func reset() {
@@ -2274,7 +2304,12 @@ final class ToggleLayer: LoomLayer {
         onSource = nil
         onDerived = nil
         knobDisabled = nil
-        for l in [track, slider, knob] { l.removeAllAnimations() }
+        lens?.reset()
+        lens?.root.removeFromSuperlayer()
+        lens = nil
+        knob.opacity = 1
+        lensHost.transform = CATransform3DIdentity
+        for l in [track, slider, knob, lensHost] { l.removeAllAnimations() }
     }
 
     override func layoutContent() {
@@ -2288,6 +2323,11 @@ final class ToggleLayer: LoomLayer {
         let frame = thumbFrame(lifted: lifted)
         knob.frame = frame
         knob.cornerRadius = frame.height / 2
+        if lensHost.bounds != slider.bounds {
+            lensHost.bounds = slider.bounds
+            lensHost.position = .zero
+            if lens != nil { updateLens(animated: false) }
+        }
         CATransaction.commit()
     }
 }
@@ -2344,11 +2384,10 @@ final class BarLayer: LoomLayer {
     }
 
     func configure(_ e: Element, style s: ElementStyle, theme: LoomTheme) {
-        let stepped = e.kind == .stepSlider
-        let span = stepped ? Double(max(0, s.stepCount - 1)) : s.maxValue - s.minValue
-        let low = stepped ? 0 : s.minValue
+        let span = s.maxValue - s.minValue
+        let low = s.minValue
         fraction = CGFloat(span > 0 ? max(0, min(1, (s.value - low) / span)) : 0)
-        hasKnob = e.kind == .slider || e.kind == .stepSlider
+        hasKnob = e.kind == .slider
         lineWidth = e.kind == .slider ? s.lineWidth.map { max(0, $0) } : nil
         verticalPadding = e.kind == .slider && s.vertical ? s.padding : nil
         knobSize = e.kind == .slider && lineWidth == nil && verticalPadding == nil ? s.knob : nil
