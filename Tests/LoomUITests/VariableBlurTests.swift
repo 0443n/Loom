@@ -40,8 +40,9 @@ final class VariableBlurTests: XCTestCase {
 
     func testMaskHeightIsCappedLikeEdgeEffectView() throws {
         let image = try XCTUnwrap(LoomVariableBlur.maskImage(height: 5000, edgeSize: 60, fade: .bottom, scale: 2))
-        XCTAssertEqual(image.height, Int(LoomVariableBlur.maxMaskHeight * 2))
-        XCTAssertEqual(LoomVariableBlur.alphas.count, LoomVariableBlur.locations.count)
+        XCTAssertEqual(image.height, 4096)
+        XCTAssertEqual(alpha(image, row: 0), 1, accuracy: 0.01)
+        XCTAssertLessThan(alpha(image, row: image.height - 1), 0.05)
     }
 
     func testBackdropMaterialHostsOneVariableBlurLayer() throws {
