@@ -180,12 +180,18 @@ final class LoomShaderTextures {
         #if DEBUG || LOOM_TEST_CLOCK
         if state?.usesManualClock == true { prepare(); return }
         #endif
+        if slots.contains(where: Self.awaitsFirstAtlas) { prepare(); return }
         scheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.scheduled = false
             self.prepare()
         }
+    }
+
+    private static func awaitsFirstAtlas(_ slot: Slot) -> Bool {
+        guard slot.texture == nil, !slot.preparing, case .glyphs = slot.spec.source else { return false }
+        return true
     }
 
     private static func permits(_ element: Element, consumer: Element?) -> Bool {
@@ -307,6 +313,7 @@ final class LoomShaderTextures {
             #if DEBUG || LOOM_TEST_CLOCK
             if state.usesManualClock { finish(build()); continue }
             #endif
+            if glyphLayout != nil, slot.texture == nil { finish(build()); continue }
             Self.worker.async {
                 let result = autoreleasepool(invoking: build)
                 DispatchQueue.main.async { finish(result) }

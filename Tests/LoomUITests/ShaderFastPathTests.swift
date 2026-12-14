@@ -177,6 +177,25 @@ final class ShaderFastPathTests: XCTestCase {
         XCTAssertFalse(first === smaller, "a different atlas gets its own texture")
     }
 
+    @MainActor func testAMountedGlyphMetalViewDrawsItsGlyphsInTheSameUpdate() throws {
+        guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("atlas") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let (view, window) = try host(#"""
+        state shown = false
+        ZStack {
+            if shown {
+                MetalView("atlas", instances: [["glyph": "Q", "x": 10, "y": 20]], textures: [["glyphs": "QWXZ", "size": 23, "weight": "bold", "outline": true]]).frame(width: 40, height: 40).id("target")
+            }
+        }.frame(width: 40, height: 40)
+        """#, trust: .app, width: 40, height: 40)
+        defer { window.close() }
+        for _ in 0..<3 { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        view.runtime.set("shown", .bool(true))
+        view.updateNow()
+        let state = try shader(view, "target")
+        XCTAssertNotNil(state.inputs?.bindings.first ?? nil, "the first atlas is ready in the update that mounts the view")
+        XCTAssertGreaterThan(state.draws, 0, "the glyphs are drawn in the same update")
+    }
+
     @MainActor func testAGlyphAtlasResolvesItsFontOncePerThemeAndScale() throws {
         guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("atlas") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
         let (view, window) = try host(#"""
