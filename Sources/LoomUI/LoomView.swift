@@ -1754,6 +1754,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             heldPositionMoved = false
         } else if settled {
             settleMotionMarks(result.changed)
+            LoomShaders.refreshElementInputs(after: renderer)
         }
         if heldScrollsMoveRows { releaseRowMovingHolds() }
         if runtime.dropTargets, !dropRegistered { registerDropTypesIfNeeded() }

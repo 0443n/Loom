@@ -153,14 +153,25 @@ final class LoomShaderTextures {
     private var scheduled = false
     private var cancelFrames: (() -> Void)?
 
+    let capturesElements: Bool
+    private(set) static var elementCaptures = 0
+
     init(_ specs: [LoomShaderTextureSpec], renderer: Renderer, state: LoomShaderTextureConsumer) {
         self.specs = specs
         slots = specs.map(Slot.init)
+        capturesElements = specs.contains { spec in
+            if case .element = spec.source { return true }
+            return false
+        }
+        if capturesElements { LoomShaderTextures.elementCaptures += 1 }
         self.renderer = renderer
         self.state = state
     }
 
-    deinit { cancelFrames?() }
+    deinit {
+        cancelFrames?()
+        if capturesElements { LoomShaderTextures.elementCaptures -= 1 }
+    }
 
     var bindings: [LoomShaderTexture?] { slots.map(\.texture) }
 
