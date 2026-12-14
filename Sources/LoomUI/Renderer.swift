@@ -84,6 +84,7 @@ final class Renderer {
     private(set) var renders = 0
     private(set) var motionRenders = 0
     private(set) var uniformRenders = 0
+    private(set) var recolorRenders = 0
     private(set) var walkedRows = 0
     var imagesReleased = false
     private(set) var scopedRenders = 0
@@ -1643,9 +1644,12 @@ final class Renderer {
         let shaded = LoomShaders.live > 0
         var outer = false
         for e in changed {
-            let uniform = e.dirty.contains(.paint)
-            guard e.rendered, e.dirty.rawValue != 0, e.dirty.isSubset(of: uniform ? Renderer.uniformDirt : Dirty.motion), !uniform || e.uniformPaint, e.children.isEmpty,
-                  let l = e.renderObject as? LoomLayer, l.owner === e, uniform == (l.shader != nil), l.surface == nil || e.dirty == .paint, l.keyframes == nil,
+            let painted = e.dirty.contains(.paint)
+            guard e.rendered, e.dirty.rawValue != 0, e.dirty.isSubset(of: painted ? Renderer.uniformDirt : Dirty.motion),
+                  let l = e.renderObject as? LoomLayer, l.owner === e,
+                  l.shader != nil ? painted && e.uniformPaint : !painted || (e.backgroundPaint && Renderer.recolorsInPlace(e, l)),
+                  e.children.isEmpty || (!painted && movesWhole(e, l)),
+                  l.surface == nil || e.dirty == .paint, l.keyframes == nil,
                   e.kind != .textField, e.kind != .particles, !(l is ScrollLayer), !(l is FlatLayer), !hostsNative(e.kind), l.superlayer != nil,
                   !shaded || !Renderer.capturedByShader(l) else { return false }
             if !outer, !l.motionActionless { outer = true }
@@ -1704,6 +1708,25 @@ final class Renderer {
     }
 
     static let uniformDirt: Dirty = [.paint, .opacity, .transform]
+
+    static func recolorsInPlace(_ e: Element, _ l: LoomLayer) -> Bool {
+        let s = e.style
+        guard e.kind == .rect, LoomLayerRedirects.isClass(l, LoomLayer.self), l.sublayers?.isEmpty ?? true, !l.themeBits.contains(.base),
+              s.background?.isLiteral == true, s.hoverColor == nil, s.pressColor == nil, !s.hasSurface else { return false }
+        return true
+    }
+
+    private func movesWhole(_ e: Element, _ l: LoomLayer) -> Bool {
+        guard e.kind == .zstack || e.kind == .vstack || e.kind == .hstack, LoomLayerRedirects.isClass(l, LoomLayer.self), e.style.cube == .null else { return false }
+        var budget = 64
+        func drawn(_ x: Element) -> Bool {
+            budget -= 1
+            let k = x.kind
+            guard budget >= 0, x.rendered, !x.isLazy, !k.isScroll, k != .list, k != .hlist, k != .textField, k != .particles, k != .scene3D, !hostsNative(k) else { return false }
+            return x.children.allSatisfy(drawn)
+        }
+        return e.children.allSatisfy(drawn)
+    }
 
     static func capturedByShader(_ l: CALayer) -> Bool {
         var x = l.superlayer
@@ -3331,6 +3354,12 @@ final class Renderer {
         if e.dirty.contains(.paint), l.shader != nil {
             paintUniforms(e, l)
             return
+        }
+        if e.dirty.contains(.paint) {
+            let s = e.style
+            let bg = theme.colorOrNil(s.background ?? s.foreground)
+            if l.backgroundColor != bg { l.backgroundColor = bg }
+            recolorRenders &+= 1
         }
         if e.dirty.contains(.transform) {
             switch e.kind {

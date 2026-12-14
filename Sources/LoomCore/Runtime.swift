@@ -586,7 +586,7 @@ public final class Element {
         set { storedFrame = newValue }
     }
     var measuredFor: CGSize? = nil
-    var storedUniformPaint = false
+    var storedPaintKinds: UInt8 = 0
     public var awaitsMeasure: Bool { measuredFor == nil }
     var storedTextStamp: UInt32 = .max
     public var textStamp: UInt32 {
@@ -609,9 +609,13 @@ public final class Element {
         set { storedDirty = newValue }
     }
     public var uniformPaint: Bool {
-        get { storedUniformPaint }
-        set { storedUniformPaint = newValue }
+        get { storedPaintKinds == Element.shaderPaint }
+        set { storedPaintKinds = newValue ? Element.shaderPaint : Element.otherPaint }
     }
+    public var backgroundPaint: Bool { storedPaintKinds == Element.backgroundPaint }
+    static let shaderPaint: UInt8 = 1
+    static let backgroundPaint: UInt8 = 2
+    static let otherPaint: UInt8 = 4
     public var touched: Bool {
         get { storedTouched }
         set { storedTouched = newValue }
@@ -3907,11 +3911,11 @@ public final class LoomRuntime {
         }
     }
 
-    private func mark(_ e: Element, _ d: Dirty, parentChange: ParentLayoutChange = .none, sameRowOrder: Bool = false, uniform: Bool = false) {
+    private func mark(_ e: Element, _ d: Dirty, parentChange: ParentLayoutChange = .none, sameRowOrder: Bool = false, paint: UInt8 = Element.otherPaint) {
         #if DEBUG || LOOM_DIAGNOSTICS
         if !d.isEmpty, let trace = diagnostics?.onDirty { trace(LoomDiagnostics.label(e), d) }
         #endif
-        if d.contains(.paint) { e.uniformPaint = uniform && (!e.dirty.contains(.paint) || e.uniformPaint) }
+        if d.contains(.paint) { e.storedPaintKinds = (e.dirty.contains(.paint) ? e.storedPaintKinds : 0) | paint }
         if e.dirty.isSubset(of: .moved) { notePendingChanged(e) }
         e.dirty.formUnion(d)
         e.styleStamp &+= 1
@@ -4533,6 +4537,17 @@ public final class LoomRuntime {
             case .cube:
                 e.updateStyle { $0.apply(key, v) }
                 if !initial { dirty.formUnion(.transform) }
+            case .transform, .rotation3D:
+                let old = key == .transform ? e.style.transform : e.style.rotation3D
+                if !initial {
+                    if old != .null && v != .null && e.kind != .scene3D {
+                        dirty.formUnion(.transform)
+                    } else {
+                        dirty.formUnion(key.affectsLayout ? .paintLayout : .paint)
+                        parentChange.recordBeforeApplying(key, to: e)
+                    }
+                }
+                e.updateStyle { $0.apply(key, v) }
             case .scale, .scaleX, .scaleY, .rotation, .offsetX, .offsetY:
                 e.updateStyle { $0.apply(key, v) }
                 if !initial { dirty.formUnion(key.affectsLayout ? .paintLayout : .transform) }
@@ -4554,7 +4569,7 @@ public final class LoomRuntime {
     private func updateProps(_ e: Element, changed: SlotSet, localsChanged: Bool) {
         let plan = propPlan(Int(e.node)).dynamic
         var dirty = Dirty(rawValue: 0)
-        var uniform = true
+        var paint: UInt8 = 0
         var inherited = false
         var parentChange = ParentLayoutChange.none
         var k = 0
@@ -4581,11 +4596,11 @@ public final class LoomRuntime {
             }
             var step = Dirty(rawValue: 0)
             applyProp(e, i, d.key, v, initial: false, dirty: &step, inherited: &inherited, parentChange: &parentChange)
-            if d.key != .shader && step.contains(.paint) { uniform = false }
+            if step.contains(.paint) { paint |= d.key == .shader ? Element.shaderPaint : d.key == .background ? Element.backgroundPaint : Element.otherPaint }
             dirty.formUnion(step)
         }
         if !dirty.isEmpty {
-            mark(e, dirty, parentChange: parentChange, uniform: uniform)
+            mark(e, dirty, parentChange: parentChange, paint: paint == 0 ? Element.otherPaint : paint)
             if inherited && !e.children.isEmpty {
                 e.forEachDescendant { d in
                     if d.kind == .text || d.kind == .image || d.kind == .textField || d.kind == .svg { mark(d, [.paint, .layout]) }
