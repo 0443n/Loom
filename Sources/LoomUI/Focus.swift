@@ -20,7 +20,16 @@ extension LoomView {
             }
         }
         visit(runtime.root)
-        return out
+        return runtime.hasTabOptOuts ? out.filter { !skipsTab($0) } : out
+    }
+
+    private func skipsTab(_ e: Element) -> Bool {
+        var current: Element? = e
+        while let x = current {
+            if x.style.skipsTab { return true }
+            current = x.parent
+        }
+        return false
     }
 
     private func selectedFocusPage(in pager: Element) -> Element? {

@@ -129,6 +129,16 @@ Without the modifier a handler claims the gesture whatever is above it.
 `takesFocus(false)` on a view keeps a click on it from making the `LoomView` the first responder, so a text field being edited elsewhere keeps its focus. A control drawn above the view still takes focus when it is the one clicked.
 `takesFocus(true)` is the default. Documents that never use the modifier do no extra work on a click.
 
+### focusable
+
+`focusable(false)` (or `focusable(cond)` with a false value) keeps the view and every control inside it out of the Tab and Shift-Tab order: a tappable swatch, a button, a slider or a text field. The mouse, `onTap`, `onDrag`, VoiceOver actions and `ui.focus(id)` still reach it; only keyboard traversal skips it.
+
+    Rect().fill(color).frame(width: 32, height: 32)
+        .onTap { picked = color }
+        .focusable(false)
+
+`focusable()` and `focusable(true)` are the default. Documents that never use the modifier walk the Tab order as before.
+
 ### onSwipe
 
 `onSwipe { actions }`: a horizontal trackpad swipe over the view runs the block when the gesture ends after more than 50 pt, with `direction` 1 (content moved left, next) or -1. Vertical gestures and mouse wheels scroll as usual.
@@ -273,6 +283,7 @@ Host only. `on swipe(direction)` runs on a three-finger swipe anywhere in the wi
 Tab and Shift-Tab move focus through buttons, tappable views, toggles, sliders and enabled text fields in document order, with a focus ring; Space or Return activates the focused control, the arrows move a focused slider, and Escape clears focus. A host can focus a field with `ui.focus(id)`; tests use `focus("id")`.
 
 Inside `ViewThatFits`, Tab and Shift-Tab visit only controls in the chosen alternative.
+`focusable(false)` on a view takes it and everything inside it out of that order, as native controls that are not key views are; see `focusable`.
 Inside a `Pager`, they visit only the selected page, and changing pages clears focus from a control on the outgoing page.
 
 ## Text input

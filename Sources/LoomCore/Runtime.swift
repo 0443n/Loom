@@ -845,6 +845,7 @@ public final class LoomRuntime {
     public let hasBlocksPaging: Bool
     public let hasSwallowsScroll: Bool
     public let hasDragThresholds: Bool
+    public let hasTabOptOuts: Bool
     private var scrollTargetBranches = Set<Int32>()
     package private(set) var hierarchyGeneration = 0
     var storedScrollTargetGeneration = 0
@@ -1996,6 +1997,7 @@ public final class LoomRuntime {
         var hasBlocksPaging = false
         var hasSwallowsScroll = false
         var hasDragThresholds = false
+        var hasTabOptOuts = false
         for node in document.nodes {
             for p in node.props {
                 switch p.key {
@@ -2004,6 +2006,7 @@ public final class LoomRuntime {
                 case .blocksPaging: hasBlocksPaging = true
                 case .swallowsScroll: hasSwallowsScroll = true
                 case .dragThreshold: hasDragThresholds = true
+                case .focusable: hasTabOptOuts = true
                 default: break
                 }
             }
@@ -2013,6 +2016,7 @@ public final class LoomRuntime {
         self.hasBlocksPaging = hasBlocksPaging
         self.hasSwallowsScroll = hasSwallowsScroll
         self.hasDragThresholds = hasDragThresholds
+        self.hasTabOptOuts = hasTabOptOuts
         self.environment = environment
         self.slots = document.state.map { initialState[$0.name] ?? $0.initial }
         if trust < .app { resetSlotLimits() }
