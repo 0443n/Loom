@@ -40,7 +40,7 @@ let package = Package(
         .target(name: "LoomCore", dependencies: ["LoomGeometry", "LoomSIMD", "LoomAtomic", "LoomGame", "LoomWireBytes"]),
         .target(name: "LoomCompiler", dependencies: ["LoomGeometry", "LoomCore", "LoomGame", "LoomTiledImport"], resources: [.copy("Docs")]),
         .target(name: "LoomUI", dependencies: ["LoomSIMD", "LoomCore", "LoomAtomic", "LoomNavigation", "LoomGeometry"]),
-        .target(name: "LoomNavigation", dependencies: ["LoomGeometry"]),
+        .target(name: "LoomNavigation"),
         .target(name: "Loom2DAtomics"),
         .target(name: "LoomDeformables", dependencies: ["LoomSIMD"]),
         .target(name: "Loom2D", dependencies: ["LoomSIMD", "LoomCore", "LoomUI", "Loom2DAtomics", "LoomDeformables", "LoomGame"]),

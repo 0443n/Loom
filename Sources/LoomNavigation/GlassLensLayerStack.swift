@@ -1,5 +1,4 @@
 import AppKit
-import LoomGeometry
 import QuartzCore
 
 public final class LoomGlassLensLayerStack {
