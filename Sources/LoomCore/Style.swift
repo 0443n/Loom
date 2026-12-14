@@ -1,3 +1,4 @@
+import Foundation
 import LoomGeometry
 
 public enum ColorRef: Hashable {
@@ -112,16 +113,56 @@ public enum Align: UInt8 {
     }
 }
 
+public enum LoomFontFeatures {
+    static let limit = 1024
+    private static let lock = NSLock()
+    private static var sets: [String] = [""]
+    private static var index: [String: UInt16] = [:]
+
+    public static func set(of v: Value) -> UInt16 {
+        let tags: [String]
+        switch v {
+        case let .list(items): tags = items.compactMap { $0.asString }
+        case let .string(text): tags = text.split(separator: ",").map { String($0) }
+        default: tags = []
+        }
+        var valid: [String] = []
+        for tag in tags where isTag(tag) && !valid.contains(tag) { valid.append(tag) }
+        guard !valid.isEmpty else { return 0 }
+        let joined = valid.joined(separator: ",")
+        lock.lock()
+        defer { lock.unlock() }
+        if let known = index[joined] { return known }
+        guard sets.count < limit else { return 0 }
+        let set = UInt16(sets.count)
+        sets.append(joined)
+        index[joined] = set
+        return set
+    }
+
+    public static func tags(of set: UInt16) -> String? {
+        guard set != 0 else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        return Int(set) < sets.count ? sets[Int(set)] : nil
+    }
+
+    static func isTag(_ tag: String) -> Bool {
+        tag.utf8.count == 4 && tag.utf8.allSatisfy { (0x30...0x39).contains($0) || (0x41...0x5a).contains($0) || (0x61...0x7a).contains($0) }
+    }
+}
+
 public struct FontSpec: Hashable {
     public var style: String? = nil
     public var size: CGFloat? = nil
+    public var featureSet: UInt16 = 0
     public var weight: String? = nil
     public var monospaced: Bool? = nil
     public var digits: Bool? = nil
     public var lineHeightBits: UInt16 = 0
     public var design: UInt8 = 0
 
-    public init(style: String? = nil, size: CGFloat? = nil, weight: String? = nil, monospaced: Bool? = nil, digits: Bool? = nil, lineHeightBits: UInt16 = 0, design: UInt8 = 0) {
+    public init(style: String? = nil, size: CGFloat? = nil, weight: String? = nil, monospaced: Bool? = nil, digits: Bool? = nil, lineHeightBits: UInt16 = 0, design: UInt8 = 0, features: String? = nil) {
         self.style = style
         self.size = size
         self.weight = weight
@@ -129,11 +170,16 @@ public struct FontSpec: Hashable {
         self.digits = digits
         self.lineHeightBits = lineHeightBits
         self.design = design
+        self.featureSet = features.map { LoomFontFeatures.set(of: .string($0)) } ?? 0
     }
 
     public func merged(with parent: FontSpec) -> FontSpec {
-        FontSpec(style: style ?? parent.style, size: size ?? (style == nil ? parent.size : nil), weight: weight ?? (style == nil ? parent.weight : nil), monospaced: monospaced ?? parent.monospaced, digits: monospaced == nil ? digits ?? parent.digits : digits, lineHeightBits: lineHeightBits != 0 ? lineHeightBits : parent.lineHeightBits, design: design != 0 ? design : parent.design)
+        var merged = FontSpec(style: style ?? parent.style, size: size ?? (style == nil ? parent.size : nil), weight: weight ?? (style == nil ? parent.weight : nil), monospaced: monospaced ?? parent.monospaced, digits: monospaced == nil ? digits ?? parent.digits : digits, lineHeightBits: lineHeightBits != 0 ? lineHeightBits : parent.lineHeightBits, design: design != 0 ? design : parent.design)
+        merged.featureSet = featureSet != 0 ? featureSet : parent.featureSet
+        return merged
     }
+
+    public var features: String? { LoomFontFeatures.tags(of: featureSet) }
 
     public static let designNames = ["default", "rounded", "serif", "monospaced"]
 
@@ -2379,6 +2425,7 @@ public struct Style: Hashable {
         case .fontSize: font.size = v.asDouble.flatMap { Style.fontSize($0) }
         case .fontWeight: font.weight = v == .null ? nil : v.text
         case .fontDesign: font.design = FontSpec.designCode(v)
+        case .fontFeatures: font.featureSet = LoomFontFeatures.set(of: v)
         default:
             if v.asString == "digits" {
                 font.monospaced = false
@@ -2447,7 +2494,7 @@ public struct Style: Hashable {
         case .borderWidth: borderWidth = Style.finite(v) ?? 0
         case .opacity: opacity = Style.finite(v) ?? 1
         case .shadow: shadow = Style.finite(v) ?? 0
-        case .font, .fontSize, .fontWeight, .monospaced, .fontDesign:
+        case .font, .fontSize, .fontWeight, .monospaced, .fontDesign, .fontFeatures:
             fontSet = true
             applyFont(key, v)
         case .lineLimit: lineLimit = max(0, v.asInt ?? 0)

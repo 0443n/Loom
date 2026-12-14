@@ -1133,7 +1133,7 @@ struct Codegen {
 
     static func dedupe(_ props: [Prop]) -> [Prop] {
         guard props.count > 1 else { return props }
-        var seen = SIMD4<UInt64>.zero
+        var seen = SIMD8<UInt64>.zero
         func insert(_ key: PropKey) -> Bool {
             let index = Int(key.rawValue)
             let word = index / 64
@@ -1596,7 +1596,7 @@ struct Codegen {
         }
     }
 
-    static let keptOnTransparent: Set<PropKey> = [.foreground, .font, .fontSize, .fontWeight, .fontDesign, .monospaced, .hidden, .aboveNatives, .belowNatives]
+    static let keptOnTransparent: Set<PropKey> = [.foreground, .font, .fontSize, .fontWeight, .fontDesign, .fontFeatures, .monospaced, .hidden, .aboveNatives, .belowNatives]
 
     static func exitOnly(_ p: Prop) -> Bool {
         guard case let .constant(.string(t)) = p.value else { return false }

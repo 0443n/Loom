@@ -202,7 +202,7 @@ MetalView("atlas", "#007AFF", instances: map(split(amount, ""), (c, i) => ["key"
 | Field | Meaning |
 |---|---|
 | `"glyphs"` | The characters, at most 256 distinct |
-| `"size"`, `"weight"`, `"design"`, `"digits"` | As in `.font(...)` |
+| `"size"`, `"weight"`, `"design"`, `"digits"`, `"features"` | As in `.font(...)`; `"features": ["cv09"]` draws the font's alternate glyphs |
 | `"font"` | A named text style, such as `"title"` |
 | `"outline"` | `true` draws each glyph from its outline into its own tight cell, centred on its advance, with the ink box in `instance.cellBox`, the way a text field's own glyph renderer rasterises it |
 

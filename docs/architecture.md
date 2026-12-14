@@ -13,9 +13,36 @@ Document ──LoomRuntime──▶ Element tree ──LayoutEngine──▶ fra
 ```
 
 - **Compile.** `LoomCompiler.compile(source, prelude:, libraries:, trust:)` parses the language, inlines components, resolves module imports and checks every library call against the document's trust. The result is a `Document`: a tree of nodes with props, an expression table and action bytecode. Literal properties are folded directly. Dynamic properties reuse the emitted instructions when fold analysis found a runtime dependency before evaluation and produced no new helper expressions. A folder build also reuses parsed modules across source files when their bytes match. It records each screen’s dependencies and links each screen separately.
-- **Encode and decode.** `document.encoded()` writes the compact binary `.loomb`; `Document(data:limits:)` reads it back and validates every index, jump target, depth and size against `DecodeLimits`. The binary holds no native code, only data the runtime interprets.
+- **Encode and decode.** `document.encoded()` writes the compact binary `.loomb`; `Document(data:limits:)` reads it back and validates every index, jump target, depth and size against `DecodeLimits`. The binary holds no native code, only data the runtime interprets. Its format version is described in [Format versions](#format-versions).
 - **Run.** `LoomRuntime` holds the state slots, evaluates expressions with dependency tracking, runs actions and handlers, and builds the `Element` tree, including lazy rows.
 - **Lay out and render.** `LayoutEngine` computes frames; `Renderer` maps elements to Core Animation layers. `LoomView` (an `NSView`) hosts the result and owns input, scrolling, native controls and accessibility.
+
+## Format versions
+
+A `.loomb` starts with `LOOM` and a little-endian `UInt16` format version. `Document(data:)` accepts versions 1 to `Document.formatVersion` and refuses a newer one (`unsupported version N`) before it reads anything else. `encoded()` writes the **oldest** version that holds what the document uses, so a document that uses nothing new keeps the same bytes and still loads in older runtimes.
+
+| Version | Needed for |
+|---|---|
+| 1–4 | The base format: strings, state, functions, expressions, actions, nodes, handlers, sources, meta |
+| 5 | Compiled vector drawings (`Svg`) |
+| 6 | Record shapes (records with a fixed key set) |
+| 7 | Timers, `await`, `exclusive` actions, `groupBy` and the version 7 built-ins |
+| 8 | Await groups, `frame` and `store` instructions and the version 8 built-ins |
+| 9 | Properties whose key is above 255, such as `fontFeatures` |
+
+**Property keys.** `PropKey` is a `UInt16`. Each property of a node is written as two bytes and its value:
+- the key's low 8 bits;
+- a tag byte: the value kind in bits 0–1 (`0` constant, `1` expression, `2` binding, `3` action) and the key's high bits in bits 2–7.
+
+A key below 256 has zero high bits, so its bytes are the ones every earlier version wrote. A key from 256 to 16,383 sets the high bits and makes the encoder write version 9. A decoder rejects high bits in a version 8 or older document (`bad prop tag`) and a key it doesn't know (`bad prop key`). Up to 16,384 keys fit; the compiler's duplicate check holds 512, and `PropKeyFormatTests` fails before either is exceeded.
+
+**Adding to the format.** A change that older runtimes can't read takes the next version number:
+1. Bump `Document.formatVersion`.
+2. Set a `requiresVersionN` flag on the `Writer` where the new data is written, and lower the written version only when the flag is off (the chain at the end of `encoded(formatVersion:)`).
+3. Gate the decoder on `version >= N`, so the new data is refused in an older document.
+4. Add a fixture compiled by the previous engine to `Tests/Fixtures/format` and keep `PropKeyFormatTests` decoding it and writing it back byte for byte.
+
+A host that ships compiled documents separately from its app, such as a screen-update channel, should only ship documents built by an engine with the app's own format version, or check the version byte before it installs a document.
 
 ## Modules
 

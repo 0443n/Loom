@@ -4551,7 +4551,7 @@ public final class LoomRuntime {
             case .scale, .scaleX, .scaleY, .rotation, .offsetX, .offsetY:
                 e.updateStyle { $0.apply(key, v) }
                 if !initial { dirty.formUnion(key.affectsLayout ? .paintLayout : .transform) }
-            case .font, .fontSize, .fontWeight, .monospaced, .fontDesign, .foreground:
+            case .font, .fontSize, .fontWeight, .monospaced, .fontDesign, .fontFeatures, .foreground:
                 e.updateStyle { $0.apply(key, v) }
                 if !initial {
                     dirty.formUnion(key.affectsLayout ? .paintLayout : .paint)
@@ -4772,7 +4772,7 @@ public final class LoomRuntime {
             case .scale, .scaleX, .scaleY, .rotation, .offsetX, .offsetY:
                 e.updateStyle { $0.apply(p.key, v) }
                 if !initial { dirty.formUnion(p.key.affectsLayout ? .paintLayout : .transform) }
-            case .font, .fontSize, .fontWeight, .monospaced, .fontDesign, .foreground:
+            case .font, .fontSize, .fontWeight, .monospaced, .fontDesign, .fontFeatures, .foreground:
                 e.updateStyle { $0.apply(p.key, v) }
                 if !initial {
                     dirty.formUnion(p.key.affectsLayout ? .paintLayout : .paint)

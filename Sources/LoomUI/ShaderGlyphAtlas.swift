@@ -4,7 +4,7 @@ import LoomCore
 
 struct LoomGlyphAtlasSpec: Equatable {
     static let maxGlyphs = 256
-    static let fields: Set<String> = ["glyphs", "size", "weight", "design", "font", "digits", "outline", "wrap", "filter"]
+    static let fields: Set<String> = ["glyphs", "size", "weight", "design", "features", "font", "digits", "outline", "wrap", "filter"]
 
     let glyphs: [String]
     let font: FontSpec
@@ -35,6 +35,7 @@ struct LoomGlyphAtlasSpec: Equatable {
             spec.style = s
         }
         if let design = fields["design"] { spec.design = FontSpec.designCode(design) }
+        if let features = fields["features"] { spec.featureSet = LoomFontFeatures.set(of: features) }
         if let digits = fields["digits"] { spec.digits = digits.isTruthy }
         font = spec
         outline = fields["outline"]?.isTruthy ?? false

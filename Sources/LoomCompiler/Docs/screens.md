@@ -7,6 +7,9 @@ How a host ships screens, the state contract, run-time overrides, user component
 ## Bundled screens and overrides
 
 - **Bundled screens.** A host screen is a file `<id>.loom` (for example `settings.main`). The host compiles it with `loomc` when it builds and ships `<id>.loomb`, which loads with no compilation at run time. Ids are 1 to 96 ASCII letters, digits, `.`, `_` and `-`; `components` and ids ending in `.default` are reserved.
+- **Compiled format.** A `.loomb` carries a format version. An engine reads its own version and every older one, and refuses a newer one (`unsupported version N`).
+  - The compiler writes the oldest version a document needs, so a screen that uses nothing new keeps its bytes and loads in older engines. Format 9 is written only for properties added after the first 256, such as `fontFeatures`.
+  - A host that ships compiled screens outside its app build, such as an update channel, ships only documents built by an engine with the app's format version ([format versions](../../../docs/architecture.md#format-versions)).
 - **The contract.** The `state` slots are the contract with the host.
   - The host sets the slots and receives `emit` events.
   - An override must keep every slot of the bundled screen, or it is rejected (`missing state: …`) and the bundled screen is shown. It may add slots of its own. Renaming a slot is removing one.

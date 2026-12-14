@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import LoomCompiler
 @testable import LoomCore
-@testable import LoomUI
+@_spi(LoomTools) @testable import LoomUI
 @testable import LoomTools
 
 final class FontDesignTests: XCTestCase {
@@ -43,6 +43,87 @@ final class FontDesignTests: XCTestCase {
         assertSame(theme.font(t[3].effectiveFont), legacy(.systemFont(ofSize: 14), .serif), "Serif")
         assertSame(theme.font(t[4].effectiveFont), .systemFont(ofSize: 13), "plain")
         XCTAssertNotEqual(theme.font(t[0].effectiveFont).fontName, NSFont.boldSystemFont(ofSize: 20).fontName)
+    }
+
+    private func glyphs(_ lines: [CTLine]) -> [CGGlyph] {
+        var out: [CGGlyph] = []
+        for line in lines {
+            for case let run as CTRun in CTLineGetGlyphRuns(line) as NSArray {
+                var glyphs = [CGGlyph](repeating: 0, count: CTRunGetGlyphCount(run))
+                CTRunGetGlyphs(run, CFRange(location: 0, length: glyphs.count), &glyphs)
+                out += glyphs
+            }
+        }
+        return out
+    }
+
+    private func glyphs(_ text: String, _ font: NSFont) -> [CGGlyph] {
+        glyphs([CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))])
+    }
+
+    func testFontFeaturesTurnOnOpenTypeTagsAndInherit() throws {
+        let t = try texts("""
+        VStack {
+            Text("$5").font(size: 24, weight: .bold, design: .rounded, features: ["cv09"])
+            Text("$6").font(size: 24, weight: .bold, design: .rounded)
+            Text("$7").font(size: 24).fontFeatures(["bad!", "x"])
+            Text("$8").font(size: 24).fontFeatures("cv09,ss01,cv09")
+        }.fontFeatures(["ss01"])
+        """)
+        XCTAssertEqual(t[0].effectiveFont.features, "cv09")
+        XCTAssertEqual(t[1].effectiveFont.features, "ss01")
+        XCTAssertEqual(t[2].effectiveFont.features, "ss01", "a list without a valid tag inherits")
+        XCTAssertEqual(t[3].effectiveFont.features, "cv09,ss01")
+        XCTAssertNil(FontSpec().features)
+        XCTAssertEqual(FontSpec(features: "cv09").featureSet, t[0].effectiveFont.featureSet)
+        let font = LoomTheme.light.font(t[0].effectiveFont)
+        let settings = font.fontDescriptor.object(forKey: .featureSettings) as? [[NSFontDescriptor.FeatureKey: Any]]
+        XCTAssertEqual(settings?.first?[NSFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureTag as String)] as? String, "cv09")
+        XCTAssertEqual(font.pointSize, 24)
+    }
+
+    func testFontFeaturesDrawTheAlternateGlyph() throws {
+        let view = LoomView(document: try LoomCompiler.compile("""
+        state alternate = false
+        Text("$").font(size: 48, weight: .bold, design: .rounded).fontFeatures(alternate ? ["cv09"] : []).id("t")
+        """), frame: NSRect(x: 0, y: 0, width: 80, height: 80))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.contentView = nil }
+        view.updateNow()
+        let e = try XCTUnwrap(view.element(id: "t"))
+        func drawn() throws -> (glyphs: [CGGlyph], pixels: Data) {
+            let box = try XCTUnwrap(e.textLayout as? TextBox)
+            let image = try XCTUnwrap(view.snapshotImage(scale: 2))
+            return (glyphs(box.lines), try XCTUnwrap(image.dataProvider?.data) as Data)
+        }
+        let rounded = legacy(.boldSystemFont(ofSize: 48), .rounded)
+        let tag = NSFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureTag as String)
+        let value = NSFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureValue as String)
+        let alternateFont = try XCTUnwrap(NSFont(descriptor: rounded.fontDescriptor.addingAttributes([.featureSettings: [[tag: "cv09", value: 1]]]), size: 48))
+        XCTAssertNotEqual(glyphs("$", rounded), glyphs("$", alternateFont), "the rounded system font has a cv09 dollar sign")
+
+        let plain = try drawn()
+        XCTAssertEqual(plain.glyphs, glyphs("$", rounded))
+        view.runtime.set("alternate", .bool(true))
+        view.updateNow()
+        let alternate = try drawn()
+        XCTAssertEqual(alternate.glyphs, glyphs("$", alternateFont))
+        XCTAssertNotEqual(alternate.pixels, plain.pixels)
+        view.runtime.set("alternate", .bool(false))
+        view.updateNow()
+        let back = try drawn()
+        XCTAssertEqual(back.glyphs, plain.glyphs)
+        XCTAssertEqual(back.pixels, plain.pixels)
+    }
+
+    func testGlyphAtlasesTakeFontFeatures() throws {
+        let plain = try XCTUnwrap(LoomGlyphAtlasSpec(LoomRecord(["glyphs": .string("$1"), "size": .int(24), "design": .string("rounded")])))
+        let alternate = try XCTUnwrap(LoomGlyphAtlasSpec(LoomRecord(["glyphs": .string("$1"), "size": .int(24), "design": .string("rounded"), "features": .list([.string("cv09")])])))
+        XCTAssertNil(plain.font.features)
+        XCTAssertEqual(alternate.font.features, "cv09")
+        XCTAssertNotEqual(plain, alternate)
     }
 
     func testDesignInheritsAndDefaultResets() throws {

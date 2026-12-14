@@ -677,7 +677,7 @@ final class DecodeOptimizationTests: XCTestCase {
         fixture.payload("animate and set operations", .bytewise) { Document.encode(document.actions[0].ops, &$0) }
         fixture.uint("node count", document.nodes.count)
         fixture.fields("vstack node with one child", [NodeKind.vstack.rawValue, 0, 0, 1, 1])
-        fixture.fields("text node with one expression property", [NodeKind.text.rawValue, 0, 1, PropKey.text.rawValue, 1])
+        fixture.fields("text node with one expression property", [NodeKind.text.rawValue, 0, 1, UInt8(PropKey.text.rawValue), 1])
         let propExpression = fixture.payload("text property expression index", .bytewise) { $0.uint(0) }
         fixture.fields("text child count and root index", [0, 0])
         if current {

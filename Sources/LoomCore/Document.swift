@@ -77,7 +77,7 @@ public enum NodeKind: UInt8, CaseIterable {
     public var isScroll: Bool { self == .scroll || self == .hscroll }
 }
 
-public enum PropKey: UInt8, CaseIterable {
+public enum PropKey: UInt16, CaseIterable {
     case text, spacing, align, padding, paddingH, paddingV, paddingTop, paddingBottom, paddingLeading, paddingTrailing
     case width, height, minWidth, maxWidth, minHeight, maxHeight, grow
     case background, foreground, cornerRadius, borderColor, borderWidth, opacity, shadow
@@ -188,6 +188,8 @@ public enum PropKey: UInt8, CaseIterable {
     case focusable
     case onAccessibilityAdjust
 
+    case fontFeatures
+
     static let byName: [String: PropKey] = {
         var r: [String: PropKey] = [:]
         for k in PropKey.allCases where !k.isSlotTarget && k != .menuPoint && k != .tapPoint { r[String(describing: k)] = k }
@@ -203,6 +205,7 @@ public enum PropKey: UInt8, CaseIterable {
         r["weight"] = .fontWeight
         r["size"] = .fontSize
         r["design"] = .fontDesign
+        r["features"] = .fontFeatures
         r["label"] = .accessibilityLabel
         r["matched"] = .matchedGeometry
         r["min"] = .minValue
@@ -217,6 +220,10 @@ public enum PropKey: UInt8, CaseIterable {
     }()
 
     public static func named(_ name: String) -> PropKey? { byName[name] }
+
+    static let valueTagBits: UInt8 = 2
+    static let valueTagMask: UInt8 = (1 << valueTagBits) - 1
+    static let encodableCount = 1 << (16 - Int(valueTagBits))
 
     public static var aliases: [String: PropKey] { byName.filter { $0.key != String(describing: $0.value) } }
 
@@ -543,7 +550,7 @@ struct LoomDocumentFactsBox: Hashable {
 
 public struct Document: Hashable {
     public static let magic: [UInt8] = Array("LOOM".utf8)
-    public static let formatVersion: UInt16 = 8
+    public static let formatVersion: UInt16 = 9
 
     public var title: String
     public var state: [StateSlot] { didSet { slotIndex = LoomSlotIndex(state) } }

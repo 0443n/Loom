@@ -59,8 +59,17 @@ struct Writer {
     var shaped = true
     var requiresVersion7 = false
     var requiresVersion8 = false
+    var requiresVersion9 = false
 
     mutating func u8(_ v: UInt8) { bytes.append(v) }
+
+    mutating func propKey(_ key: PropKey) -> UInt8 {
+        let raw = key.rawValue
+        u8(UInt8(truncatingIfNeeded: raw))
+        let high = UInt8(truncatingIfNeeded: raw >> 8)
+        if high != 0 { requiresVersion9 = true }
+        return high << PropKey.valueTagBits
+    }
 
     private static func store(_ text: String, index: inout Int, in list: inout [String]) -> Int {
         if index < 0 {
@@ -422,12 +431,12 @@ extension Document {
             body.u8(n.locals)
             body.uint(n.props.count)
             for p in n.props {
-                body.u8(p.key.rawValue)
+                let keyHigh = body.propKey(p.key)
                 switch p.value {
-                case let .constant(v): body.u8(0); body.value(v)
-                case let .expr(e): body.u8(1); body.uint(Int(e))
-                case let .binding(s): body.u8(2); body.uint(Int(s))
-                case let .action(a): body.u8(3); body.uint(Int(a))
+                case let .constant(v): body.u8(keyHigh); body.value(v)
+                case let .expr(e): body.u8(keyHigh | 1); body.uint(Int(e))
+                case let .binding(s): body.u8(keyHigh | 2); body.uint(Int(s))
+                case let .action(a): body.u8(keyHigh | 3); body.uint(Int(a))
                 }
             }
             body.uint(n.children.count)
@@ -446,7 +455,8 @@ extension Document {
             }
             body.value(.record(meta))
         }
-        var written = version == 8 && !body.requiresVersion8 ? 7 : version
+        var written = version == 9 && !body.requiresVersion9 ? 8 : version
+        if written == 8, !body.requiresVersion8 { written = 7 }
         if written == 7, !body.requiresVersion7, !hasAsyncActions { written = 6 }
         if written == 6, body.shapeKeyIndices.isEmpty { written = vectors.isEmpty ? 4 : 5 }
         if written >= 5 {
@@ -714,9 +724,13 @@ extension Document {
                 var decoded: [Prop] = []
                 decoded.reserveCapacity(pc)
                 for _ in 0..<pc {
-                    guard let key = PropKey(rawValue: try r.u8()) else { throw r.fail("bad prop key") }
+                    let keyLow = try r.u8()
+                    let tag = try r.u8()
+                    let keyHigh = tag >> PropKey.valueTagBits
+                    guard keyHigh == 0 || version >= 9 else { throw r.fail("bad prop tag") }
+                    guard let key = PropKey(rawValue: UInt16(keyHigh) << 8 | UInt16(keyLow)) else { throw r.fail("bad prop key") }
                     let value: PropValue
-                    switch try r.u8() {
+                    switch tag & PropKey.valueTagMask {
                     case 0: value = .constant(try r.value())
                     case 1: value = .expr(try r.index32(below: exprCount))
                     case 2: value = .binding(try r.index32(below: stateCount))

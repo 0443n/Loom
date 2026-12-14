@@ -195,7 +195,7 @@ public struct LoomTheme {
     }
 
     func nativeFont(_ spec: FontSpec) -> NSFont? {
-        guard let style = spec.style, spec.digits != true, spec.monospaced != true, spec.designName == nil else { return nil }
+        guard let style = spec.style, spec.digits != true, spec.monospaced != true, spec.designName == nil, spec.featureSet == 0 else { return nil }
         let variant = spec.weight.flatMap { nativeFonts["\(style).\($0)"] }
         if let variant, spec.size.map({ $0 == variant.pointSize }) ?? true { return variant }
         guard let font = nativeFonts[style], spec.size.map({ $0 == font.pointSize }) ?? true else { return nil }
@@ -215,8 +215,17 @@ public struct LoomTheme {
         } else {
             font = NSFont.systemFont(ofSize: size, weight: weight)
         }
-        guard let name = spec.designName else { return font }
-        return LoomTheme.font(font, design: name, size: size)
+        let designed = spec.designName.map { LoomTheme.font(font, design: $0, size: size) } ?? font
+        guard let features = spec.features else { return designed }
+        return LoomTheme.font(designed, features: features, size: size)
+    }
+
+    static func font(_ font: NSFont, features: String, size: CGFloat) -> NSFont {
+        let settings: [[NSFontDescriptor.FeatureKey: Any]] = features.split(separator: ",").map {
+            [NSFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureTag as String): String($0), NSFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureValue as String): 1]
+        }
+        let descriptor = font.fontDescriptor.addingAttributes([.featureSettings: settings])
+        return NSFont(descriptor: descriptor, size: size) ?? font
     }
 
     static func font(_ font: NSFont, design: String, size: CGFloat) -> NSFont {

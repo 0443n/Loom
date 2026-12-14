@@ -195,6 +195,7 @@ final class LoomShaderTextures {
                     key.combine(spec.outline)
                     key.combine(font.fontName)
                     key.combine(font.pointSize)
+                    key.combine(spec.font.featureSet)
                     key.combine(renderer.scale)
                     let atlasKey = key.finalize()
                     if slot.atlas?.key != atlasKey {

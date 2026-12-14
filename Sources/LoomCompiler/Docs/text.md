@@ -24,6 +24,12 @@ Fonts, line height, truncation, alignment, selection, markdown, spans from code 
 
 `fontDesign(.rounded)` (also `font(size: 20, weight: .bold, design: .rounded)`; `.serif`, `.monospaced`, `.default`) sets the system font's design.
 
+### fontFeatures
+
+`fontFeatures(["cv09"])` (also `font(size: 24, weight: .bold, design: .rounded, features: ["cv09"])`) turns on OpenType features by their four-letter tags: a character variant (`cv01`…`cv99`), such as `cv09`, the system font's alternate dollar sign, or a stylistic set (`ss01`…`ss20`). It inherits like `font`.
+
+Tags that aren't four ASCII letters or digits are ignored, and a list with no valid tag inherits the parent's features. A process keeps up to 1,024 distinct feature lists; later new lists are ignored.
+
 ### lineHeight
 
 `lineHeight(1.4)` makes every line box 1.4 × the font size tall, and `lineHeight(points: 20)` (`lineHeightPoints`) 20 pt, with the extra space split above and below the glyphs as in CSS. It inherits like `font`.
