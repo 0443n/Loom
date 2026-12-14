@@ -13,6 +13,7 @@ struct LoomShaderTextureSpec: Equatable {
     let source: Source
     let wrap: MTLSamplerAddressMode
     let filter: MTLSamplerMinMagFilter
+    var mipmapped = false
     var columns = 1
     var rows = 1
 
@@ -35,20 +36,23 @@ struct LoomShaderTextureSpec: Equatable {
         switch fields["filter"]?.asString ?? "linear" {
         case "linear": filter = .linear
         case "nearest": filter = .nearest
+        case "trilinear":
+            filter = .linear
+            mipmapped = true
         default: return nil
         }
         if fields["glyphs"] != nil {
-            guard fields["asset"] == nil, fields["noise"] == nil, fields["element"] == nil, fields["grid"] == nil, let glyphs = LoomGlyphAtlasSpec(fields) else { return nil }
+            guard !mipmapped, fields["asset"] == nil, fields["noise"] == nil, fields["element"] == nil, fields["grid"] == nil, let glyphs = LoomGlyphAtlasSpec(fields) else { return nil }
             source = .glyphs(glyphs)
             return
         }
         switch (fields["asset"], fields["noise"], fields["element"]) {
         case let (.string(name)?, nil, nil) where !name.isEmpty && name.utf8.count <= 200:
             source = .asset(name)
-        case let (nil, nil, .string(id)?) where !id.isEmpty && id.utf8.count <= 200:
+        case let (nil, nil, .string(id)?) where !mipmapped && !id.isEmpty && id.utf8.count <= 200:
             source = .element(id)
         case let (nil, seed?, nil):
-            guard let seed = seed.asDouble.flatMap(UInt32.init(exactly:)),
+            guard !mipmapped, let seed = seed.asDouble.flatMap(UInt32.init(exactly:)),
                   let width = fields["width"]?.asDouble.flatMap(Int.init(exactly:)),
                   let height = fields["height"]?.asDouble.flatMap(Int.init(exactly:)),
                   Self.valid(width, height) else { return nil }
@@ -70,12 +74,12 @@ struct LoomShaderTextureSpec: Equatable {
 
 final class LoomTextureReservation {
     private static let lock = NSLock()
-    private static var allocated = 0
+    private(set) static var allocated = 0
     private let bytes: Int
 
-    init?(width: Int, height: Int) {
+    init?(width: Int, height: Int, mipmapped: Bool = false) {
         guard LoomShaderTextureSpec.valid(width, height) else { return nil }
-        let cost = width * height * 4
+        let cost = width * height * (mipmapped ? 16 : 12) / 3
         Self.lock.lock()
         defer { Self.lock.unlock() }
         guard Self.allocated + cost <= 32 << 20 else { return nil }
@@ -149,6 +153,7 @@ final class LoomShaderTextures {
         init(_ texture: LoomShaderTexture) { self.texture = texture }
     }
     private static var sharedTextures: [Int: SharedTexture] = [:]
+    private static var recentMipmapped: [LoomShaderTexture] = []
     private static var sharedLayouts: [Int: LoomGlyphAtlasLayout] = [:]
     private var scheduled = false
     private var cancelFrames: (() -> Void)?
@@ -275,15 +280,16 @@ final class LoomShaderTextures {
             guard LoomShaderTextureSpec.valid(width, height) else { clear(slot); continue }
             slot.requested = key
             guard !slot.preparing, slot.signature != key else { continue }
-            let sharing = layout.map { _ in Self.sharedKey(key, slot.spec) }
+            let sharing = layout != nil || slot.spec.mipmapped ? Self.sharedKey(key, slot.spec) : nil
             if let sharing, let shared = Self.sharedTextures[sharing]?.texture {
+                if slot.spec.mipmapped { Self.keepRecent(shared) }
                 slot.revision += 1
                 slot.signature = key
                 slot.texture = shared
                 state.inputsChanged()
                 continue
             }
-            guard let reservation = LoomTextureReservation(width: width, height: height) else { clear(slot); continue }
+            guard let reservation = LoomTextureReservation(width: width, height: height, mipmapped: slot.spec.mipmapped) else { clear(slot); continue }
             if let source {
                 guard let ctx = LoomShaderState.context(width, height) else { clear(slot); continue }
                 ctx.translateBy(x: 0, y: CGFloat(height))
@@ -313,7 +319,7 @@ final class LoomShaderTextures {
             #if DEBUG || LOOM_TEST_CLOCK
             if state.usesManualClock { finish(build()); continue }
             #endif
-            if glyphLayout != nil, slot.texture == nil { finish(build()); continue }
+            if glyphLayout != nil || spec.mipmapped, slot.texture == nil { finish(build()); continue }
             Self.worker.async {
                 let result = autoreleasepool(invoking: build)
                 DispatchQueue.main.async { finish(result) }
@@ -332,6 +338,7 @@ final class LoomShaderTextures {
         h.combine(signature)
         h.combine(spec.wrap.rawValue)
         h.combine(spec.filter.rawValue)
+        h.combine(spec.mipmapped)
         h.combine(spec.columns)
         h.combine(spec.rows)
         return h.finalize()
@@ -340,6 +347,13 @@ final class LoomShaderTextures {
     private static func share(_ texture: LoomShaderTexture, key: Int) {
         if sharedTextures.count >= 32 { sharedTextures = sharedTextures.filter { $0.value.texture != nil } }
         sharedTextures[key] = SharedTexture(texture)
+        if texture.texture.mipmapLevelCount > 1 { keepRecent(texture) }
+    }
+
+    private static func keepRecent(_ texture: LoomShaderTexture) {
+        recentMipmapped.removeAll { $0 === texture }
+        recentMipmapped.append(texture)
+        if recentMipmapped.count > 4 { recentMipmapped.removeFirst(recentMipmapped.count - 4) }
     }
 
     private func clear(_ slot: Slot) {
@@ -386,6 +400,7 @@ final class LoomShaderTextures {
         descriptor.tAddressMode = spec.wrap
         descriptor.minFilter = spec.filter
         descriptor.magFilter = spec.filter
+        if spec.mipmapped { descriptor.mipFilter = .linear }
         guard let sampler = device.makeSamplerState(descriptor: descriptor) else { return nil }
         let format: MTLPixelFormat
         let bytes: [UInt8]
@@ -408,11 +423,18 @@ final class LoomShaderTextures {
             stride = raster.bytesPerRow
             bytes = Array(data as Data)
         }
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: false)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: spec.mipmapped)
         d.usage = .shaderRead
         d.storageMode = device.loomUnifiedMemory ? .shared : .managed
         guard let texture = device.makeTexture(descriptor: d) else { return nil }
         texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: bytes, bytesPerRow: stride)
+        if spec.mipmapped, texture.mipmapLevelCount > 1 {
+            guard let queue = LoomShaders.shared.queue, let buffer = queue.makeCommandBuffer(), let blit = buffer.makeBlitCommandEncoder() else { return nil }
+            blit.generateMipmaps(for: texture)
+            blit.endEncoding()
+            buffer.commit()
+            buffer.waitUntilCompleted()
+        }
         let result = LoomShaderTexture(texture: texture, sampler: sampler, reservation: reservation)
         result.columns = spec.columns
         result.rows = spec.rows

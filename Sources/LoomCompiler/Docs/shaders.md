@@ -96,7 +96,9 @@ App documents can pass `textures:` to `MetalView`, `.layerEffect`, `.colorEffect
 | Seeded single-channel noise | `"noise": 7, "width": 256, "height": 256`. The seed is an unsigned 32-bit integer. Sample the red channel. |
 | A layer-backed subtree of this document | `"element": "label"`. The compiler retains referenced stacks as layers. Asynchronous images and text invalidate their capture. Native AppKit views above the document and Metal drawables are outside the layer bitmap. |
 
-Each input has its own `"wrap"` (`"clamp"`, `"repeat"`, `"mirror"`, `"zero"`) and `"filter"` (`"nearest"`, `"linear"`). Defaults are clamp and linear. Missing or protected inputs sample transparent black. Texture dimensions are limited to 2,048 per axis and 1,048,576 pixels per input.
+Each input has its own `"wrap"` (`"clamp"`, `"repeat"`, `"mirror"`, `"zero"`) and `"filter"` (`"nearest"`, `"linear"`, `"trilinear"`). Defaults are clamp and linear. Missing or protected inputs sample transparent black. Texture dimensions are limited to 2,048 per axis and 1,048,576 pixels per input.
+
+`"trilinear"` is for an `"asset"` drawn smaller than its pixels: the texture gets mipmaps and is built on the update that mounts the view, so the first frame already has it, and views that name the same image share one texture. The four most recently used stay alive after their last view goes, so a view that remounts with the same image does not rebuild it. `inputs.sample0(uv, lod)` and `inputs.sample1(uv, lod)` read a chosen mip level, as `log2(texels / pixels)`; the one-argument form lets the GPU pick it.
 
 ```loom
 shader refract """

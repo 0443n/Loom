@@ -297,6 +297,8 @@ struct LoomShaderInputs {
 
     half4 sample0(float2 uv) const { return first.sample(firstSampler, uv); }
     half4 sample1(float2 uv) const { return second.sample(secondSampler, uv); }
+    half4 sample0(float2 uv, float lod) const { return first.sample(firstSampler, uv, level(lod)); }
+    half4 sample1(float2 uv, float lod) const { return second.sample(secondSampler, uv, level(lod)); }
     half4 source(float2 position) const {
         constexpr sampler s(coord::pixel, filter::linear, address::clamp_to_zero);
         return sourceTexture.sample(s, position * sourceScale);

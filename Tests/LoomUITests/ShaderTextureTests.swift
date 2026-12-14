@@ -20,14 +20,22 @@ final class ShaderTextureTests: XCTestCase {
             XCTAssertNil(LoomShaderTextureSpec(value))
         }
         XCTAssertNil(LoomShaderTextureSpec(.record(["asset": .string("a"), "element": .string("b")])))
+        XCTAssertEqual(LoomShaderTextureSpec(.record(["asset": .string("a"), "filter": .string("trilinear")]))?.mipmapped, true)
+        XCTAssertEqual(LoomShaderTextureSpec(.record(["asset": .string("a")]))?.mipmapped, false)
+        XCTAssertNil(LoomShaderTextureSpec(.record(["element": .string("a"), "filter": .string("trilinear")])))
+        XCTAssertNil(LoomShaderTextureSpec(.record(["noise": .int(1), "width": .int(2), "height": .int(2), "filter": .string("trilinear")])))
         XCTAssertFalse(LoomShaderTextureSpec.valid(2048, 2048))
         XCTAssertTrue(LoomShaderTextureSpec.valid(2048, 512))
         var reservations = [LoomTextureReservation]()
-        for _ in 0..<8 { reservations.append(try XCTUnwrap(LoomTextureReservation(width: 1024, height: 1024))) }
-        XCTAssertNil(LoomTextureReservation(width: 1, height: 1))
-        XCTAssertNil(LoomTextureReservation(width: 1, height: 1))
-        reservations.removeLast()
+        let room = (32 << 20) - LoomTextureReservation.allocated
+        for _ in 0..<room / (4 << 20) { reservations.append(try XCTUnwrap(LoomTextureReservation(width: 1024, height: 1024))) }
+        XCTAssertGreaterThanOrEqual(reservations.count, 7)
+        let rest = ((32 << 20) - LoomTextureReservation.allocated) / 4096
+        if rest > 0 { reservations.append(try XCTUnwrap(LoomTextureReservation(width: 1024, height: rest))) }
+        XCTAssertNil(LoomTextureReservation(width: 1024, height: 1))
+        reservations.removeFirst()
         XCTAssertNotNil(LoomTextureReservation(width: 1024, height: 1024))
+        XCTAssertNil(LoomTextureReservation(width: 1024, height: 1024, mipmapped: true), "mip levels count a third more")
     }
 
     #if DEBUG || LOOM_TEST_CLOCK
@@ -103,6 +111,81 @@ final class ShaderTextureTests: XCTestCase {
         view.runtime.set("generated", .bool(true))
         clock.advance()
         XCTAssertEqual(try pixels(), noise)
+    }
+
+    @MainActor func testTrilinearAssetIsMipmappedSharedAndReadyOnMount() throws {
+        guard LoomShaders.isAvailable else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        var document = try LoomCompiler.compile(#"""
+        shader readLevel """
+        LOOM_FILL(readLevel) {
+            float2 uv = position / u.size;
+            return inputs.sample0(uv, loom_arg(u, 0, 0));
+        }
+        """
+        state level = 0
+        state first = true
+        state second = false
+        HStack {
+            if first {
+                MetalView("readLevel", [level], textures: [["asset": "checker", "filter": "trilinear"]]).frame(width: 4, height: 4).id("first")
+            }
+            if second {
+                MetalView("readLevel", [level], textures: [["asset": "checker", "filter": "trilinear"]]).frame(width: 4, height: 4).id("second")
+            }
+        }
+        """#, trust: .app)
+        try LoomShaderBuild.embedLibrary(&document, file: "trilinear.loom")
+        let ctx = try XCTUnwrap(LoomShaderState.context(8, 8))
+        for y in 0..<8 {
+            for x in 0..<8 where (x + y) % 2 == 0 {
+                ctx.setFillColor(NSColor.white.cgColor)
+                ctx.fill(CGRect(x: x, y: y, width: 1, height: 1))
+            }
+        }
+        let checker = try XCTUnwrap(ctx.makeImage())
+        var theme = LoomTheme.light
+        theme.images = { $0 == "checker" ? checker : nil }
+        let view = LoomView(document: document, theme: theme, frame: CGRect(x: 0, y: 0, width: 8, height: 4), trust: .app, rendersInitially: false)
+        let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 60))
+        func binding(_ id: String) -> LoomShaderTexture? {
+            (view.element(id: id)?.renderObject as? LoomLayer)?.shader?.inputs?.bindings.first ?? nil
+        }
+        weak var held: LoomShaderTexture?
+        do {
+            let shader = try XCTUnwrap((view.element(id: "first")?.renderObject as? LoomLayer)?.shader)
+            let texture = try XCTUnwrap(binding("first"))
+            XCTAssertEqual(texture.texture.mipmapLevelCount, 4)
+            let queue = try XCTUnwrap(LoomShaders.shared.queue)
+            let pipeline = try XCTUnwrap(LoomShaders.shared.pipeline("readLevel", library: shader.library))
+            let target = try XCTUnwrap(LoomShaders.shared.makeTexture(width: 4, height: 4, renderTarget: true))
+            var args = [Float](repeating: 0, count: 32)
+            args[0] = 3
+            let uniforms = LoomShaderState.uniforms(size: CGSize(width: 4, height: 4), scale: 1, time: 0, args: args)
+            let buffer = try XCTUnwrap(LoomShaderState.encode(queue: queue, pipeline: pipeline, target: target, uniforms: uniforms, texture: nil, inputs: shader.inputs?.bindings ?? []))
+            if target.storageMode == .managed {
+                let blit = try XCTUnwrap(buffer.makeBlitCommandEncoder())
+                blit.synchronize(resource: target)
+                blit.endEncoding()
+            }
+            buffer.commit()
+            buffer.waitUntilCompleted()
+            var pixels = [UInt8](repeating: 0, count: 64)
+            target.getBytes(&pixels, bytesPerRow: 16, from: MTLRegionMake2D(0, 0, 4, 4), mipmapLevel: 0)
+            XCTAssertEqual(Set(pixels.enumerated().filter { $0.offset % 4 != 3 }.map(\.element)).count, 1)
+            XCTAssertTrue((126...129).contains(pixels[0]))
+            view.runtime.set("second", .bool(true))
+            clock.advance()
+            XCTAssertTrue(binding("second") === texture)
+            held = texture
+        }
+        view.runtime.set("first", .bool(false))
+        view.runtime.set("second", .bool(false))
+        clock.advance()
+        XCTAssertNil(binding("first"))
+        XCTAssertNotNil(held)
+        view.runtime.set("first", .bool(true))
+        clock.advance()
+        XCTAssertTrue(binding("first") === held)
     }
     #endif
 }
