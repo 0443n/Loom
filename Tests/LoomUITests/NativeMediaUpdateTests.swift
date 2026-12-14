@@ -44,7 +44,7 @@ final class NativeMediaUpdateTests: XCTestCase {
         view.runtime.set("x", .double(12))
         view.updateNow()
         let moved = control.updates
-        XCTAssertLessThanOrEqual(moved, created + 1)
+        XCTAssertEqual(moved, created + 1, "a Media element that moves reapplies its control")
         view.runtime.set("name", .string("second"))
         view.updateNow()
         XCTAssertEqual(control.updates, moved + 1, "a changed Media element reapplies its control")

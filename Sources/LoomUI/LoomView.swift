@@ -699,6 +699,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     let followedTargets = NSHashTable<CALayer>.weakObjects()
     var followSuppressed: [ObjectIdentifier: CFTimeInterval] = [:]
     private(set) var nativeStamps: [ObjectIdentifier: NativeStamp] = [:]
+    private var mediaRects: [ObjectIdentifier: CGRect] = [:]
     private(set) var followFast: [ObjectIdentifier: ObjectIdentifier] = [:]
     private var spareWalkedControls = Set<ObjectIdentifier>()
     private var nativeExits: [ObjectIdentifier: LoomNativeMotion] = [:]
@@ -1009,6 +1010,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         natives = [:]
         clipOwners = [:]
         nativeStamps = [:]
+        mediaRects = [:]
         hostSlots = [:]
         followFast.removeAll()
         nativeAppearSuppressed = true
@@ -1075,6 +1077,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         natives = [:]
         clipOwners = [:]
         nativeStamps = [:]
+        mediaRects = [:]
         hostSlots = [:]
         followFast.removeAll()
         renderer.nativeKinds = (context.makeNativeControl != nil ? context.nativeControls : []).union(media != nil ? [.media, .searchField, .tokenField, .timePicker, .colorPicker, .codeField, .keyEntry] : [.searchField, .tokenField, .timePicker, .colorPicker, .codeField, .keyEntry])
@@ -1916,8 +1919,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             let stampSize = layerlessFrame?.size ?? (e.kind == .media ? e.frame.size : .zero)
             let stamp = NativeStamp(style: e.styleStamp, theme: appliedTheme.identity, size: stampSize,
                                     listRow: tracksListMoveRows ? listMoveRowOwner(e) : nil)
-            if created || nativeStamps[id] != stamp || (!resizeOnly && e.kind != .media) {
+            let stale = created || nativeStamps[id] != stamp
+            let placed = e.kind == .media && (stale || !resizeOnly) ? self.rect(of: e) : nil
+            if stale || (!resizeOnly && (placed == nil || mediaRects[id] != placed)) {
                 nativeStamps[id] = stamp
+                if let placed { mediaRects[id] = placed }
                 control.update(e, theme: appliedTheme, animated: !created)
             }
             let frame = control.frame(for: rect)
@@ -2009,6 +2015,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             clipOwners[id] = nil
             followSuppressed[id] = nil
             nativeStamps[id] = nil
+            if !mediaRects.isEmpty { mediaRects[id] = nil }
             if !hostSlots.isEmpty { hostSlots[id] = nil }
             followFast[id] = nil
         }
@@ -4478,6 +4485,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         for (id, stamp) in nativeStamps {
             guard let rowID = stamp.listRow, let move = byRow[rowID], let native = natives.removeValue(forKey: id) else { continue }
             nativeStamps.removeValue(forKey: id)
+            mediaRects.removeValue(forKey: id)
             clipOwners.removeValue(forKey: id)
             nativeExits.removeValue(forKey: id)
             followFast.removeValue(forKey: id)
