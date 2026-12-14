@@ -21,6 +21,8 @@ final class LoomPointerBinding {
     private let rotate: Double
     private let raw: Bool
     let shaderArgument: Int?
+    private let shaderInterval: Double
+    private var shaderElapsed: Double = 0
     private let colors: [CGColor]
     private let colorAxis: Int
     private(set) var pose = SIMD3<Double>.zero
@@ -67,6 +69,8 @@ final class LoomPointerBinding {
         raw = LoomSurfaceValues.field(specification, "raw")?.isTruthy ?? false
         let argument = number("shaderArgument", -1, -1...8)
         shaderArgument = (0..<8).contains(argument) && argument.rounded() == argument ? Int(argument) : nil
+        let shaderFps = number("shaderFps", 0, 0...480)
+        shaderInterval = shaderFps > 0 ? 1 / shaderFps : 0
         self.colors = colors
         colorAxis = number("colorAxis", 0, 0...1) >= 0.5 ? 1 : 0
     }
@@ -109,7 +113,18 @@ final class LoomPointerBinding {
         return true
     }
 
+    func shaderDue(throttled: Bool) -> Bool {
+        guard throttled, shaderInterval > 0, moving else {
+            shaderElapsed = 0
+            return true
+        }
+        guard shaderElapsed + 0.001 >= shaderInterval else { return false }
+        shaderElapsed = min(shaderElapsed - shaderInterval, shaderInterval)
+        return true
+    }
+
     func step(_ dt: Double) {
+        shaderElapsed += dt
         let delta = target - pose
         if target.z == 0 && spring > 0 {
             let omega = 2 * Double.pi / max(0.01, spring)
@@ -322,7 +337,7 @@ final class LoomPointerTransforms {
             CATransaction.setDisableActions(true)
             for binding in bindings.values where binding.moving {
                 binding.step(seconds)
-                apply(binding)
+                apply(binding, throttled: true)
                 if binding.moving { moving = true }
             }
         }
@@ -330,14 +345,14 @@ final class LoomPointerTransforms {
         view.pointerPosesChanged()
     }
 
-    func apply(_ binding: LoomPointerBinding) {
+    func apply(_ binding: LoomPointerBinding, throttled: Bool = false) {
         guard let layer = binding.layer, let element = layer.owner else { return }
         view?.renderer.applyTransform(element, layer, element.style)
         if binding.hidesWithoutShift {
             let opacity: Float = binding.shiftVisible ? Float(element.style.opacity) : 0
             if layer.opacity != opacity { layer.opacity = opacity }
         }
-        if let index = binding.shaderArgument, let shader = layer.shader {
+        if let index = binding.shaderArgument, let shader = layer.shader, binding.shaderDue(throttled: throttled) {
             shader.setPointerArgument(index, binding.argument)
         }
         if let color = binding.color, layer.shader == nil, layer.backgroundColor != color {

@@ -225,6 +225,52 @@ final class PointerTransformTests: XCTestCase {
         XCTAssertNil(shine.backgroundColor)
     }
 
+    @MainActor func testShaderFpsCapsArgumentWritesAndWritesTheSettledPose() throws {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
+        let source = """
+        ZStack {
+            Rect().fill("blue").frame(width: 100, height: 100)
+                .pointerTransform(reference: "card", returnSpring: 0, shaderArgument: 0)
+                .shader("identity", [0, 0, 0, 0]).id("every")
+            Rect().fill("blue").frame(width: 100, height: 100)
+                .pointerTransform(reference: "card", returnSpring: 0, shaderArgument: 0, shaderFps: 60)
+                .shader("identity", [0, 0, 0, 0]).id("capped")
+        }.frame(width: 200, height: 100).id("card")
+        """
+        let document = try Document(data: LoomCompiler.compile(source).encoded())
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app, rendersInitially: false)
+        let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 120))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.close() }
+        let every = try XCTUnwrap(try XCTUnwrap(view.element(id: "every")?.renderObject as? LoomLayer).shader)
+        let capped = try XCTUnwrap(try XCTUnwrap(view.element(id: "capped")?.renderObject as? LoomLayer).shader)
+        view.renderer.pointerTransforms?.move(to: CGPoint(x: 170, y: 20))
+        var everyWrites = 0
+        var cappedWrites = 0
+        var lastEvery = Array(every.args[0..<4])
+        var lastCapped = Array(capped.args[0..<4])
+        for _ in 0..<60 {
+            clock.advance()
+            let nowEvery = Array(every.args[0..<4])
+            let nowCapped = Array(capped.args[0..<4])
+            if nowEvery != lastEvery { everyWrites += 1 }
+            if nowCapped != lastCapped { cappedWrites += 1 }
+            lastEvery = nowEvery
+            lastCapped = nowCapped
+        }
+        XCTAssertGreaterThanOrEqual(everyWrites, 58)
+        XCTAssertGreaterThanOrEqual(cappedWrites, 28)
+        XCTAssertLessThanOrEqual(cappedWrites, 31)
+        for _ in 0..<1200 { clock.advance() }
+        let settled = try XCTUnwrap(view.pointerState(of: "capped"))
+        XCTAssertEqual(settled.hover, 1)
+        XCTAssertEqual(capped.args[0], Float(settled.x), accuracy: 1e-6)
+        XCTAssertEqual(capped.args[1], Float(settled.y), accuracy: 1e-6)
+        XCTAssertEqual(Array(capped.args[0..<4]), Array(every.args[0..<4]))
+    }
+
     @MainActor func testPointerArgumentReachesAShaderPassSlot() throws {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
         let source = """
