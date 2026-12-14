@@ -1,160 +1,6 @@
 import AppKit
+import LoomGeometry
 import LoomCore
-
-enum ProgressCurve: Equatable {
-    case linear, easeOut, easeInOut
-    case hermite(CGFloat, CGFloat)
-
-    func callAsFunction(_ t: CGFloat) -> CGFloat {
-        switch self {
-        case .linear: return t
-        case .easeOut: return 1 - pow(1 - t, 3)
-        case .easeInOut: return t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
-        case let .hermite(a, b):
-            let t2 = t * t, t3 = t2 * t
-            return (t3 - 2 * t2 + t) * a + (-2 * t3 + 3 * t2) + (t3 - t2) * b
-        }
-    }
-}
-
-struct ProgressTrack: Equatable {
-    var from: CGFloat
-    var to: CGFloat
-    var start: CFTimeInterval
-    var delay: Double
-    var duration: Double
-    var curve: ProgressCurve
-
-    func value(at time: CFTimeInterval) -> CGFloat {
-        let t = duration <= 0 ? 1 : min(1, max(0, CGFloat((time - start - delay) / duration)))
-        return from + (to - from) * curve(t)
-    }
-
-    func isFinished(at time: CFTimeInterval) -> Bool { time >= end }
-    var end: CFTimeInterval { start + delay + duration }
-}
-
-struct RadialSegment: Equatable {
-    var from: CGPoint
-    var to: CGPoint
-
-    func interpolated(to o: RadialSegment, _ t: CGFloat) -> RadialSegment {
-        RadialSegment(from: CGPoint(x: from.x + (o.from.x - from.x) * t, y: from.y + (o.from.y - from.y) * t), to: CGPoint(x: to.x + (o.to.x - to.x) * t, y: to.y + (o.to.y - to.y) * t))
-    }
-
-    var length: CGFloat { hypot(to.x - from.x, to.y - from.y) }
-}
-
-struct RadialGlyphGeometry {
-    let stem: RadialSegment
-    let first: RadialSegment
-    let second: RadialSegment
-    let lineWidth: CGFloat
-
-    static func arrow(_ d: CGFloat) -> RadialGlyphGeometry {
-        let f = d / 50
-        let head = 15 * f, length = 18 * f, offset = 1 * f
-        let tip = CGPoint(x: d / 2, y: d / 2 + length / 2 + offset)
-        return RadialGlyphGeometry(
-            stem: RadialSegment(from: CGPoint(x: d / 2, y: d / 2 - length / 2 + offset), to: CGPoint(x: d / 2, y: d / 2 + length / 2 - 1 + offset)),
-            first: RadialSegment(from: CGPoint(x: d / 2 - head / 2, y: d / 2 + length / 2 - head / 2 + offset), to: tip),
-            second: RadialSegment(from: CGPoint(x: d / 2 + head / 2, y: d / 2 + length / 2 - head / 2 + offset), to: tip),
-            lineWidth: d < 24 ? 1.3 : 2)
-    }
-
-    static func ringPathDiameter(_ d: CGFloat, lineWidth: CGFloat, twist: Bool) -> CGFloat {
-        twist ? d - lineWidth - lineWidth * lineWidth : d - lineWidth
-    }
-
-    static func ringInnerRadius(_ d: CGFloat, lineWidth: CGFloat, twist: Bool) -> CGFloat {
-        ringPathDiameter(d, lineWidth: lineWidth, twist: twist) / 2 - lineWidth / 2
-    }
-
-    static func cross(_ d: CGFloat, innerRadius: CGFloat) -> RadialGlyphGeometry {
-        let size = min(d < 40 ? 9 : 14, max(0, innerRadius - 1 - 1) * sqrt(2))
-        let c = CGPoint(x: d / 2, y: d / 2)
-        return RadialGlyphGeometry(
-            stem: RadialSegment(from: c, to: c),
-            first: RadialSegment(from: CGPoint(x: c.x - size / 2, y: c.y - size / 2), to: CGPoint(x: c.x + size / 2, y: c.y + size / 2)),
-            second: RadialSegment(from: CGPoint(x: c.x + size / 2, y: c.y - size / 2), to: CGPoint(x: c.x - size / 2, y: c.y + size / 2)),
-            lineWidth: 2)
-    }
-
-    static func morph(_ d: CGFloat, innerRadius: CGFloat, value: CGFloat) -> RadialGlyphGeometry {
-        let a = arrow(d), x = cross(d, innerRadius: innerRadius)
-        return RadialGlyphGeometry(stem: a.stem.interpolated(to: x.stem, value), first: a.first.interpolated(to: x.first, value), second: a.second.interpolated(to: x.second, value), lineWidth: a.lineWidth + (x.lineWidth - a.lineWidth) * value)
-    }
-
-}
-
-struct RadialFlowPath {
-    let points: [CGPoint]
-    let distances: [CGFloat]
-    let stemLength: CGFloat
-    let entryDistance: CGFloat
-    let entryAngle: CGFloat
-    let radius: CGFloat
-    let arrowLineWidth: CGFloat
-    let diameter: CGFloat
-
-    var handoffProgress: CGFloat { stemLength / (2 * .pi * radius) }
-    var total: CGFloat { distances[distances.count - 1] }
-
-    static func make(diameter d: CGFloat, center rc: CGPoint, radius: CGFloat) -> RadialFlowPath {
-        let f = d / 50
-        let c = CGPoint(x: d / 2, y: d / 2)
-        let arrow = RadialGlyphGeometry.arrow(d)
-        func design(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: c.x + x * f, y: c.y + y * f) }
-        let tip = arrow.first.to
-        let curveStart = design(-18.283, 11.771)
-        var lastControl = design(-19.755, 9.240)
-        var entry = design(-20.299, 7.769)
-        let entryAngle = atan2(entry.y - rc.y, entry.x - rc.x)
-        let projected = CGPoint(x: rc.x + cos(entryAngle) * radius, y: rc.y + sin(entryAngle) * radius)
-        lastControl = CGPoint(x: lastControl.x + projected.x - entry.x, y: lastControl.y + projected.y - entry.y)
-        entry = projected
-        var points: [CGPoint] = [arrow.stem.from, arrow.stem.to, tip]
-        func cubic(_ p0: CGPoint, _ p1: CGPoint, _ p2: CGPoint, _ p3: CGPoint) {
-            for step in 1...48 {
-                let t = CGFloat(step) / 48, u = 1 - t
-                let a = u * u * u, b = 3 * u * u * t, cc = 3 * u * t * t, dd = t * t * t
-                points.append(CGPoint(x: a * p0.x + b * p1.x + cc * p2.x + dd * p3.x, y: a * p0.y + b * p1.y + cc * p2.y + dd * p3.y))
-            }
-        }
-        cubic(tip, design(0, 21.719), design(-12.189, 21.021), curveStart)
-        cubic(curveStart, design(-19.07, 10.577), lastControl, entry)
-        let entryIndex = points.count - 1
-        for step in 1...180 {
-            let a = entryAngle + CGFloat(step) / 180 * 2 * .pi
-            points.append(CGPoint(x: rc.x + cos(a) * radius, y: rc.y + sin(a) * radius))
-        }
-        var distances: [CGFloat] = [0]
-        for i in 1..<points.count { distances.append(distances[i - 1] + hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)) }
-        return RadialFlowPath(points: points, distances: distances, stemLength: arrow.stem.length, entryDistance: distances[entryIndex], entryAngle: entryAngle, radius: radius, arrowLineWidth: arrow.lineWidth, diameter: d)
-    }
-
-    func point(at distance: CGFloat) -> CGPoint {
-        let distance = min(max(0, distance), distances[distances.count - 1])
-        var low = 0, high = distances.count - 1
-        while high - low > 1 {
-            let middle = (low + high) / 2
-            if distances[middle] <= distance { low = middle } else { high = middle }
-        }
-        let span = distances[high] - distances[low]
-        let t = span > 0 ? (distance - distances[low]) / span : 0
-        let a = points[low], b = points[high]
-        return CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
-    }
-
-    func segment(from start: CGFloat, to end: CGFloat) -> [CGPoint] {
-        var result = [point(at: start)]
-        for i in distances.indices where distances[i] > start && distances[i] < end { result.append(points[i]) }
-        result.append(point(at: end))
-        return result
-    }
-
-    func travel(_ value: CGFloat) -> CGFloat { value * entryDistance }
-}
 
 enum RadialGlyph: Hashable {
     case none, remote, fetching, impossible, play, success, icon(String)
@@ -191,17 +37,17 @@ struct RadialProgressModel {
     var state = RadialState(glyph: .none, progress: 0, force: false)
     var targetProgress: CGFloat = 0
     var displayedProgress: CGFloat = 0
-    var progressTrack: ProgressTrack?
+    var progressTrack: RadialProgressTrack?
     var ringAlpha: CGFloat = 0
-    var ringTrack: ProgressTrack?
+    var ringTrack: RadialProgressTrack?
     var morph: CGFloat = 0
-    var morphTrack: ProgressTrack?
+    var morphTrack: RadialProgressTrack?
     var swapFrom: RadialGlyph?
     var swapFromMorph: CGFloat?
-    var swapTrack: ProgressTrack?
+    var swapTrack: RadialProgressTrack?
     var flowValue: CGFloat = 0
-    var flowTrack: ProgressTrack?
-    var flow: RadialFlowPath?
+    var flowTrack: RadialProgressTrack?
+    var flow: RadialProgressFlowPath?
 
     var rotating = false
     var rotationBegin: CFTimeInterval = 0
@@ -212,11 +58,11 @@ struct RadialProgressModel {
     static let morphDuration = 0.3, swapDuration = 0.22, ringDuration = 0.22, progressDuration = 0.2, flowDuration = 0.4
     static let rotationSpeed = CGFloat.pi
 
-    var innerRadius: CGFloat { RadialGlyphGeometry.ringInnerRadius(diameter, lineWidth: lineWidth, twist: twist) }
+    var innerRadius: CGFloat { RadialProgressGlyphGeometry.ringInnerRadius(diameter: diameter, lineWidth: lineWidth, twist: twist) }
     var ringCenter: CGPoint { CGPoint(x: diameter / 2, y: (diameter / 2 * scale).rounded(.down) / scale) }
-    var ringRadius: CGFloat { RadialGlyphGeometry.ringPathDiameter(diameter, lineWidth: lineWidth, twist: twist) / 2 }
+    var ringRadius: CGFloat { RadialProgressGlyphGeometry.ringPathDiameter(diameter: diameter, lineWidth: lineWidth, twist: twist) / 2 }
 
-    mutating func flowPath() -> RadialFlowPath {
+    mutating func flowPath() -> RadialProgressFlowPath {
         if let f = flow, f.diameter == diameter, f.radius == ringRadius { return f }
         let f = RadialRaster.flowPath(diameter: diameter, center: ringCenter, radius: ringRadius)
         flow = f
@@ -251,22 +97,22 @@ struct RadialProgressModel {
             let remaining = 1 - flowValue
             let path = flowPath()
             let endSlope = RadialProgressModel.rotationSpeed * path.radius * CGFloat(RadialProgressModel.flowDuration) / max(1, path.entryDistance)
-            let curve: ProgressCurve = flowValue == 0 ? .hermite(1.2, min(2, endSlope)) : .easeOut
-            flowTrack = ProgressTrack(from: flowValue, to: 1, start: time, delay: 0, duration: RadialProgressModel.flowDuration * Double(max(0.35, remaining)), curve: curve)
+            let curve: RadialProgressCurve = flowValue == 0 ? .hermite(1.2, min(2, endSlope)) : .easeOut
+            flowTrack = RadialProgressTrack(from: flowValue, to: 1, start: time, delay: 0, duration: RadialProgressModel.flowDuration * Double(max(0.35, remaining)), curve: curve)
         } else if animated, !reduce, isFlowing, new.glyph == .remote {
-            flowTrack = ProgressTrack(from: flowValue, to: 0, start: time, delay: 0, duration: RadialProgressModel.flowDuration * Double(max(0.35, flowValue)), curve: .easeOut)
+            flowTrack = RadialProgressTrack(from: flowValue, to: 0, start: time, delay: 0, duration: RadialProgressModel.flowDuration * Double(max(0.35, flowValue)), curve: .easeOut)
         } else if kindChanged {
             flowTrack = nil
             flowValue = 0
         }
         if animated, !reduce, swapTrack == nil, morphValue(previous) != nil, let to = morphValue(new.glyph) {
-            morphTrack = ProgressTrack(from: morph, to: to, start: time, delay: 0, duration: RadialProgressModel.morphDuration * Double(max(0.35, abs(to - morph))), curve: .easeOut)
+            morphTrack = RadialProgressTrack(from: morph, to: to, start: time, delay: 0, duration: RadialProgressModel.morphDuration * Double(max(0.35, abs(to - morph))), curve: .easeOut)
         } else if animated {
             swapFromMorph = morphValue(previous) != nil && swapTrack == nil ? morph : nil
             morphTrack = nil
             morph = morphValue(new.glyph) ?? (new.glyph.isFetching ? 1 : 0)
             swapFrom = previous
-            swapTrack = ProgressTrack(from: 0, to: 1, start: time, delay: 0, duration: RadialProgressModel.swapDuration, curve: .easeOut)
+            swapTrack = RadialProgressTrack(from: 0, to: 1, start: time, delay: 0, duration: RadialProgressModel.swapDuration, curve: .easeOut)
         } else if kindChanged {
             morphTrack = nil
             swapFrom = nil
@@ -290,14 +136,14 @@ struct RadialProgressModel {
                 }
                 let difference = target - displayedProgress
                 if (clockwise && difference > 0) || (!clockwise && difference != 0) {
-                    progressTrack = ProgressTrack(from: displayedProgress, to: target, start: time, delay: 0, duration: RadialProgressModel.progressDuration, curve: .linear)
+                    progressTrack = RadialProgressTrack(from: displayedProgress, to: target, start: time, delay: 0, duration: RadialProgressModel.progressDuration, curve: .linear)
                 } else {
                     progressTrack = nil
                     displayedProgress = target
                 }
                 targetProgress = target
                 if animated && ringAlpha < 1 {
-                    ringTrack = ProgressTrack(from: ringAlpha, to: 1, start: time, delay: 0, duration: RadialProgressModel.ringDuration, curve: .easeOut)
+                    ringTrack = RadialProgressTrack(from: ringAlpha, to: 1, start: time, delay: 0, duration: RadialProgressModel.ringDuration, curve: .easeOut)
                 } else if let r = ringTrack, r.to >= 1 {
                     ringTrack = r
                 } else {
@@ -310,11 +156,11 @@ struct RadialProgressModel {
             targetProgress = 0
             if animated && ringAlpha > 0 {
                 if new.glyph == .remote {
-                    progressTrack = ProgressTrack(from: displayedProgress, to: 0, start: time, delay: 0, duration: RadialProgressModel.morphDuration, curve: .easeOut)
-                    ringTrack = ProgressTrack(from: ringAlpha, to: 0, start: time, delay: 0.08, duration: RadialProgressModel.ringDuration, curve: .easeInOut)
+                    progressTrack = RadialProgressTrack(from: displayedProgress, to: 0, start: time, delay: 0, duration: RadialProgressModel.morphDuration, curve: .easeOut)
+                    ringTrack = RadialProgressTrack(from: ringAlpha, to: 0, start: time, delay: 0.08, duration: RadialProgressModel.ringDuration, curve: .easeInOut)
                 } else {
-                    progressTrack = ProgressTrack(from: displayedProgress, to: 1, start: time, delay: 0, duration: RadialProgressModel.progressDuration, curve: .easeOut)
-                    ringTrack = ProgressTrack(from: ringAlpha, to: 0, start: time, delay: RadialProgressModel.progressDuration * 0.6, duration: RadialProgressModel.ringDuration, curve: .easeInOut)
+                    progressTrack = RadialProgressTrack(from: displayedProgress, to: 1, start: time, delay: 0, duration: RadialProgressModel.progressDuration, curve: .easeOut)
+                    ringTrack = RadialProgressTrack(from: ringAlpha, to: 0, start: time, delay: RadialProgressModel.progressDuration * 0.6, duration: RadialProgressModel.ringDuration, curve: .easeInOut)
                 }
             } else {
                 progressTrack = nil
@@ -350,7 +196,7 @@ struct RadialProgressModel {
         ringAlpha = 1
         displayedProgress = path.handoffProgress
         if abs(targetProgress - path.handoffProgress) > 0.001 {
-            progressTrack = ProgressTrack(from: path.handoffProgress, to: targetProgress, start: time, delay: 0, duration: 0.3, curve: .easeOut)
+            progressTrack = RadialProgressTrack(from: path.handoffProgress, to: targetProgress, start: time, delay: 0, duration: 0.3, curve: .easeOut)
         } else {
             progressTrack = nil
             displayedProgress = targetProgress
@@ -564,7 +410,7 @@ enum RadialRaster {
         ctx.setBlendMode(p.fading(alpha))
         ctx.setAlpha(alpha)
         ctx.setStrokeColor(p.foreground)
-        let pathDiameter = RadialGlyphGeometry.ringPathDiameter(d, lineWidth: p.lineWidth, twist: p.twist)
+        let pathDiameter = RadialProgressGlyphGeometry.ringPathDiameter(diameter: d, lineWidth: p.lineWidth, twist: p.twist)
         ctx.addArc(center: CGPoint(x: d / 2, y: floor(d / 2 * p.scale) / p.scale), radius: pathDiameter / 2, startAngle: 2 * .pi * progress - .pi / 2, endAngle: -.pi / 2, clockwise: p.clockwise)
         ctx.setLineWidth(p.lineWidth)
         ctx.setLineCap(.round)
@@ -607,7 +453,7 @@ enum RadialRaster {
     static func morph(_ ctx: CGContext, _ p: RadialPaint, value: CGFloat, alpha: CGFloat = 1, scale: CGFloat = 1, includeStem: Bool = true) {
         guard alpha > 0.001 else { return }
         let d = p.diameter
-        let g = RadialGlyphGeometry.morph(d, innerRadius: RadialGlyphGeometry.ringInnerRadius(d, lineWidth: p.lineWidth, twist: p.twist), value: value)
+        let g = RadialProgressGlyphGeometry.morph(diameter: d, ringInnerRadius: RadialProgressGlyphGeometry.ringInnerRadius(diameter: d, lineWidth: p.lineWidth, twist: p.twist), value: value)
         ctx.saveGState()
         if alpha < 1 { ctx.setAlpha(alpha) }
         around(ctx, d, scale: scale)
@@ -629,16 +475,16 @@ enum RadialRaster {
         ctx.restoreGState()
     }
 
-    private static var flowPaths: [[CGFloat]: RadialFlowPath] = [:]
+    private static var flowPaths: [[CGFloat]: RadialProgressFlowPath] = [:]
 
-    static func flowPath(_ p: RadialPaint) -> RadialFlowPath {
-        flowPath(diameter: p.diameter, center: CGPoint(x: p.diameter / 2, y: floor(p.diameter / 2 * p.scale) / p.scale), radius: RadialGlyphGeometry.ringPathDiameter(p.diameter, lineWidth: p.lineWidth, twist: p.twist) / 2)
+    static func flowPath(_ p: RadialPaint) -> RadialProgressFlowPath {
+        flowPath(diameter: p.diameter, center: CGPoint(x: p.diameter / 2, y: floor(p.diameter / 2 * p.scale) / p.scale), radius: RadialProgressGlyphGeometry.ringPathDiameter(diameter: p.diameter, lineWidth: p.lineWidth, twist: p.twist) / 2)
     }
 
-    static func flowPath(diameter: CGFloat, center: CGPoint, radius: CGFloat) -> RadialFlowPath {
+    static func flowPath(diameter: CGFloat, center: CGPoint, radius: CGFloat) -> RadialProgressFlowPath {
         let key = [diameter, center.y, radius]
         if let hit = flowPaths[key] { return hit }
-        let made = RadialFlowPath.make(diameter: diameter, center: center, radius: radius)
+        let made = RadialProgressFlowPath.make(diameter: diameter, ringCenter: center, ringRadius: radius)
         if flowPaths.count >= 8 { flowPaths.removeAll() }
         flowPaths[key] = made
         return made
@@ -708,7 +554,7 @@ enum RadialRaster {
                 iconImage(ctx, image, in: p.focus(image), blend: blend)
             } else {
                 ctx.setBlendMode(blend)
-                let cross = RadialGlyphGeometry.cross(d, innerRadius: RadialGlyphGeometry.ringInnerRadius(d, lineWidth: p.lineWidth, twist: p.twist))
+                let cross = RadialProgressGlyphGeometry.cross(diameter: d, ringInnerRadius: RadialProgressGlyphGeometry.ringInnerRadius(diameter: d, lineWidth: p.lineWidth, twist: p.twist))
                 ctx.setStrokeColor(p.foreground)
                 ctx.setLineWidth(cross.lineWidth)
                 ctx.setLineCap(.round)
