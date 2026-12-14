@@ -105,4 +105,37 @@ final class LayerMotionTests: XCTestCase {
         XCTAssertEqual(view.renderer.renders, renders + 1)
         XCTAssertEqual(try layer(view, "box").opacity, 0.5)
     }
+
+    @MainActor func testAnUpdateWithNothingChangedAfterAMotionRenderSkipsTheFullRender() throws {
+        let (view, window) = try host(LayerMotionTests.shine)
+        defer { window.close() }
+        let renders = view.renderer.renders
+        for step in 1...3 {
+            view.runtime.set("angle", .double(0.25 + Double(step) * 0.1))
+            view.runtime.set("tint", .string(step % 2 == 0 ? "#00FF00" : "#0000FF"))
+            view.updateNow()
+            view.updateNow()
+        }
+        XCTAssertEqual(view.renderer.renders, renders)
+        XCTAssertFalse(view.runtime.root.touched)
+        let (fresh, freshWindow) = try host(LayerMotionTests.shine.replacingOccurrences(of: "angle = 0.25", with: "angle = 0.55").replacingOccurrences(of: "tint = \"#FF0000\"", with: "tint = \"#0000FF\""))
+        defer { freshWindow.close() }
+        XCTAssertTrue(CATransform3DEqualToTransform(try layer(view, "box").transform, try layer(fresh, "box").transform))
+        XCTAssertEqual(try layer(view, "shine").backgroundColor, try layer(fresh, "shine").backgroundColor)
+    }
+
+    @MainActor func testAPendingTouchStillGetsTheFullRenderAfterAMotionRender() throws {
+        let (view, window) = try host(LayerMotionTests.shine)
+        defer { window.close() }
+        let renders = view.renderer.renders
+        let text = try XCTUnwrap(view.element(id: "box")?.children.last)
+        var p: Element? = text
+        while let x = p { x.touched = true; p = x.parent }
+        view.runtime.set("tint", .string("#00FF00"))
+        view.updateNow()
+        XCTAssertEqual(view.renderer.renders, renders)
+        view.updateNow()
+        XCTAssertEqual(view.renderer.renders, renders + 1)
+        XCTAssertFalse(view.runtime.root.touched)
+    }
 }

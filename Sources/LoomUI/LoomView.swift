@@ -1401,6 +1401,16 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         }
     }
 
+    private func settleMotionMarks(_ changed: [Element]) {
+        for e in changed {
+            var p = e.parent
+            while let x = p, x.touched {
+                x.touched = false
+                p = x.parent
+            }
+        }
+    }
+
     private func invalidateLayout(_ e: Element) {
         e.forEachDescendant { $0.touched = true }
         e.touched = true
@@ -1632,6 +1642,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             revealLists = nil
         }
         let listGeneration = runtime.lazyListGeneration
+        let settled = !runtime.root.touched && heldUpdate == nil
         var result = runtime.flush()
         if let revealLists, reorderAnimation != nil || runtime.lazyListGeneration != listGeneration || revealLists.contains(where: { $0.0.styleStamp != $0.1 }) {
             recheckPendingMinimalReveal()
@@ -1741,6 +1752,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
                             rootFrame: contentResized ? contentFrame : nil, crossfades: crossfades)
             renderer.holdsRowPlacement = false
             heldPositionMoved = false
+        } else if settled {
+            settleMotionMarks(result.changed)
         }
         if heldScrollsMoveRows { releaseRowMovingHolds() }
         if runtime.dropTargets, !dropRegistered { registerDropTypesIfNeeded() }
