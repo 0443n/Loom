@@ -2118,6 +2118,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
                 if field.placeholderAttributedString != placeholder { field.placeholderAttributedString = placeholder }
                 field.font = font
                 field.textColor = NSColor(cgColor: appliedTheme.color(e.effectiveForeground, default: "text"))
+                let alignment: NSTextAlignment = !e.rightToLeft ? .natural : (e.style.textAlign == .center ? .center : (e.style.textAlign == .start ? .left : .right))
+                if field.alignment != alignment { field.alignment = alignment }
                 if e.style.secretField.isEmpty && field.stringValue != e.style.text && field.currentEditor() == nil { field.stringValue = e.style.text }
             }
             let r: CGRect
@@ -2813,7 +2815,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         let offsets = e.rowOffsets
         guard e.children.count > 8, offsets.count == e.rowCount, !offsets.isEmpty else { return nil }
         let horizontal = e.layoutParentKind == .hlist
-        let pad = (horizontal ? e.layoutParent?.style.padding.leading : e.layoutParent?.style.padding.top) ?? 0
+        let pad = (horizontal ? e.layoutParent?.style.logicalPadding.leading : e.layoutParent?.style.padding.top) ?? 0
         let y = (horizontal ? p.x : p.y) - pad
         var a = 0, b = offsets.count
         while a < b {
@@ -4841,7 +4843,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             guard let list = fe.layoutParent, fe.rowCount > 0, fe.offsetsValid, fe.rowOffsets.count == fe.rowCount else { continue }
             let horizontal = list.kind == .hlist
             guard horizontal, !list.rightToLeft else { continue }
-            var offsetY = horizontal ? list.style.padding.leading : list.style.padding.top
+            var offsetY = horizontal ? list.style.logicalPadding.leading : list.style.padding.top
             var node = list
             var scroller: Element?
             while true {
@@ -4953,7 +4955,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         for fe in lists {
             guard let list = fe.layoutParent, fe.rowCount > 0, fe.rowOffsets.count == fe.rowCount, !list.isInactiveAlternative else { continue }
             let horizontal = list.kind == .hlist
-            var offsetY = horizontal ? list.style.padding.leading : list.style.padding.top
+            var offsetY = horizontal ? list.style.logicalPadding.leading : list.style.padding.top
             var node = list
             var scroller: Element?
             while true {
@@ -4964,7 +4966,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             }
             let viewport = horizontal ? (scroller?.frame.width ?? bounds.width) : (scroller?.frame.height ?? bounds.height)
             var top = (horizontal ? (scroller?.scrollOffset.x ?? 0) : (scroller?.scrollOffset.y ?? 0)) - offsetY
-            if horizontal, list.rightToLeft { top = list.frame.width - 2 * list.style.padding.leading - top - viewport }
+            if horizontal, list.rightToLeft { top = list.frame.width - 2 * list.style.logicalPadding.leading - top - viewport }
             let offsets = fe.rowOffsets
             let grid = fe.isLazyGrid
             func firstIndex(atOrAfter y: CGFloat) -> Int {

@@ -205,6 +205,7 @@ final class SplitTests: XCTestCase {
     func testFolderAccessoryFramesInDualCollapsedAndSingleLayouts() {
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
             for side in [LoomSplitSidebarSide.leading, .trailing] {
+                let rtl = direction == .rightToLeft
                 let split = LoomSplitView(frame: NSRect(x: 0, y: 0, width: 1000, height: 600))
                 let delegate = DragDelegate()
                 let folders = SplitTestPane(width: 90)
@@ -215,30 +216,36 @@ final class SplitTests: XCTestCase {
                 split.delegate = delegate
                 split.insert(pane: folders, proportion: .init(min: 90, max: 90), at: 0)
                 split.setSidebarAccessory(pane: folders, side: side, width: 90, collapsedWidth: 56)
-                let foldersOnRight = (side == .trailing) != (direction == .rightToLeft)
+                let foldersOnRight = (side == .trailing) != rtl
+                let foldersAfterSidebar = side == .trailing
                 folders.insets = .init(top: 8, left: foldersOnRight ? 0 : 8, bottom: 8, right: foldersOnRight ? 8 : 0)
+                func placed(_ rect: NSRect) -> NSRect {
+                    rtl ? NSRect(x: split.bounds.width - rect.maxX, y: rect.minY, width: rect.width, height: rect.height) : rect
+                }
+                func leadingSlot() -> CGFloat { rtl ? delegate.trailing.slot.1 : delegate.trailing.slot.0 }
+                func handleX() -> CGFloat { rtl ? split.bounds.width - split.handleFrame.midX : split.handleFrame.midX }
 
                 split.layout()
                 XCTAssertEqual(split.state, .dual)
-                XCTAssertEqual(folders.view.frame, NSRect(x: foldersOnRight ? 300 : 8, y: 8, width: 82, height: 584))
-                XCTAssertEqual(delegate.leading.view.frame, NSRect(x: foldersOnRight ? 0 : 90, y: 0, width: 300, height: 600))
-                XCTAssertEqual(delegate.trailing.slot.0, 390)
-                XCTAssertEqual(split.handleFrame.midX, 390)
+                XCTAssertEqual(folders.view.frame, placed(NSRect(x: foldersAfterSidebar ? 300 : 8, y: 8, width: 82, height: 584)))
+                XCTAssertEqual(delegate.leading.view.frame, placed(NSRect(x: foldersAfterSidebar ? 0 : 90, y: 0, width: 300, height: 600)))
+                XCTAssertEqual(leadingSlot(), 390)
+                XCTAssertEqual(handleX(), 390)
 
                 split.needMinimisize()
                 split.layout()
                 XCTAssertEqual(split.state, .minimisize)
-                XCTAssertEqual(folders.view.frame, NSRect(x: foldersOnRight ? 90 : 8, y: 8, width: 48, height: 584))
-                XCTAssertEqual(delegate.leading.view.frame, NSRect(x: foldersOnRight ? 0 : 56, y: 0, width: 90, height: 600))
-                XCTAssertEqual(delegate.trailing.slot.0, 146)
-                XCTAssertEqual(split.handleFrame.midX, 146)
+                XCTAssertEqual(folders.view.frame, placed(NSRect(x: foldersAfterSidebar ? 90 : 8, y: 8, width: 48, height: 584)))
+                XCTAssertEqual(delegate.leading.view.frame, placed(NSRect(x: foldersAfterSidebar ? 0 : 56, y: 0, width: 90, height: 600)))
+                XCTAssertEqual(leadingSlot(), 146)
+                XCTAssertEqual(handleX(), 146)
 
                 split.setFrameSize(NSSize(width: 500, height: 600))
                 split.needFullsize()
                 split.layout()
                 XCTAssertEqual(split.state, .single)
-                XCTAssertEqual(folders.view.frame, NSRect(x: foldersOnRight ? 410 : 8, y: 8, width: 82, height: 584))
-                XCTAssertEqual(delegate.trailing.slot.0, foldersOnRight ? 0 : 90)
+                XCTAssertEqual(folders.view.frame, placed(NSRect(x: foldersAfterSidebar ? 410 : 8, y: 8, width: 82, height: 584)))
+                XCTAssertEqual(leadingSlot(), foldersAfterSidebar ? 0 : 90)
                 XCTAssertEqual(delegate.trailing.view.frame.width - delegate.trailing.slot.0 - delegate.trailing.slot.1, 410)
                 XCTAssertEqual(delegate.trailing.view.frame.width, 500)
                 XCTAssertTrue(split.handleFrame.isEmpty)
@@ -512,6 +519,24 @@ final class SplitTests: XCTestCase {
         XCTAssertEqual(main.view.frame.width, 1000)
         XCTAssertEqual(main.slot.0, 370)
         XCTAssertEqual(topics.view.superview?.frame.maxX, 1000)
+    }
+
+    func testRightToLeftMovesTheLeadingSidebarToTheRightAndFollowsTheInterface() throws {
+        defer { LoomView.setInterfaceRightToLeft(false) }
+        let fixture = try DragFixture(fixedLeadingWidth: 70, side: .leading)
+        let main = fixture.delegate.trailing
+        XCTAssertEqual(fixture.handle.midX, 370)
+        LoomView.setInterfaceRightToLeft(true)
+        XCTAssertTrue(fixture.split.needsLayout)
+        fixture.split.layout()
+        XCTAssertEqual(fixture.handle.midX, 700)
+        XCTAssertEqual(fixture.delegate.leading.view.frame.minX, 700)
+        XCTAssertEqual(main.slot.0, 70)
+        XCTAssertEqual(main.slot.1, 300)
+        fixture.split.userInterfaceLayoutDirection = .leftToRight
+        fixture.split.layout()
+        XCTAssertEqual(fixture.handle.midX, 370)
+        XCTAssertEqual(main.slot.0, 370)
     }
 
     func testResizeWithNoTrailingPaneDoesNotScheduleAnotherLayout() throws {

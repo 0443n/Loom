@@ -198,6 +198,19 @@ public final class LoomNavigationStage: NSView {
         CATransaction.commit()
     }
 
+    public static let directionDidChange = Notification.Name("LoomNavigationStageDirectionDidChange")
+
+    public static var rightToLeft = false {
+        didSet {
+            guard rightToLeft != oldValue else { return }
+            NotificationCenter.default.post(name: directionDidChange, object: nil)
+        }
+    }
+
+    public static func pageX(_ x: CGFloat, width: CGFloat, in containerWidth: CGFloat) -> CGFloat {
+        rightToLeft ? containerWidth - x - width : x
+    }
+
     public static func retreat(width: CGFloat, fullSlide: Bool) -> CGFloat {
         fullSlide ? -width : -round(width / 3)
     }

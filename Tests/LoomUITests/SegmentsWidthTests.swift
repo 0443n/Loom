@@ -75,6 +75,31 @@ final class SegmentsWidthTests: XCTestCase {
         XCTAssertEqual(mirrored.release(at: point)?.index, 2)
     }
 
+    func testRightToLeftViewsStartSegmentsAtTheTrailingEdge() throws {
+        let source = """
+        VStack(alignment: .leading) {
+            Segments(titles: ["One", "Two", "Three"], selected: 0).frame(width: 300).id("plain")
+            Segments(titles: ["A", "B"], selected: 0, compact: true, overlapping: true).id("tabs")
+        }
+        """
+        func layers(rtl: Bool) throws -> (SegmentsLayer, SegmentsLayer) {
+            let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }),
+                                frame: NSRect(x: 0, y: 0, width: 400, height: 150))
+            if rtl { view.userInterfaceLayoutDirection = .rightToLeft }
+            view.updateNow()
+            let plain = try XCTUnwrap(view.element(id: "plain")?.renderObject as? SegmentsLayer)
+            let tabs = try XCTUnwrap(view.element(id: "tabs")?.renderObject as? SegmentsLayer)
+            return (plain, tabs)
+        }
+        let (ltr, ltrTabs) = try layers(rtl: false)
+        let (rtl, rtlTabs) = try layers(rtl: true)
+        XCTAssertLessThan(ltr.slotFrames[0].minX, ltr.slotFrames[2].minX)
+        XCTAssertEqual(rtl.slotFrames[0].maxX, rtl.bounds.width - ltr.slotFrames[0].minX)
+        XCTAssertGreaterThan(rtl.slotFrames[0].minX, rtl.slotFrames[2].minX)
+        XCTAssertEqual(rtl.selectionLayer.frame.midX, rtl.bounds.width - ltr.selectionLayer.frame.midX, accuracy: 0.5)
+        XCTAssertEqual(rtlTabs.slotFrames[0].maxX, rtlTabs.bounds.width - ltrTabs.slotFrames[0].minX)
+    }
+
     func testDefaultWidthFitsLongTitlesAndKeepsExplicitWidths() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("loom-segments-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

@@ -173,7 +173,7 @@ scenario "dark" {
 
 ## Screenshots
 
-`loomc shot my.screen.loom [--scenario name] [--dark] out.png` renders at 2×. `loomc shot my.screen.loom --all shots/` renders the default and every scenario in the light and dark themes (a scenario that sets `theme` once) as `my.screen-<scenario>[-dark].png`, so every picture comes from the same sources.
+`loomc shot my.screen.loom [--scenario name] [--dark] [--rtl] out.png` renders at 2×; `--rtl` lays the scenario out right to left. `loomc shot my.screen.loom --all shots/ [--rtl]` renders the default and every scenario in the light and dark themes (a scenario that sets `theme` once) as `my.screen-<scenario>[-dark][-rtl].png`, so every picture comes from the same sources.
 
 - Shots draw Loom's layers and the native controls in the order the app paints them: native views (text fields, search fields) above Loom's layers, except subtrees marked `.aboveNatives()`. A dialog over a text field needs `.aboveNatives()` in the app and in shots.
 - A `TextField` shows its text or placeholder; a `SearchField` its icon and placeholder but not its typed text. Host images and media are not drawn; glass is drawn in software.

@@ -293,6 +293,16 @@ public final class LoomSplitView: NSView {
         }
     }
 
+    private var sidebarOnRightSide: Bool { sidebarSide.isRight(in: userInterfaceLayoutDirection) }
+    private var explicitLayoutDirection: NSUserInterfaceLayoutDirection?
+    public override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        get { explicitLayoutDirection ?? (LoomView.interfaceRightToLeft ? .rightToLeft : .leftToRight) }
+        set {
+            explicitLayoutDirection = newValue
+            needsLayout = true
+        }
+    }
+
     public var collapseToSingle = false {
         didSet {
             if oldValue != collapseToSingle {
@@ -371,6 +381,7 @@ public final class LoomSplitView: NSView {
         autoresizesSubviews = false
         autoresizingMask = [.width, .height]
         _ = makeTrailingContainer()
+        LoomView.liveSplitViews.add(self)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -642,7 +653,7 @@ public final class LoomSplitView: NSView {
         let accessoryPane = accessory?.pane
         let accessoryWidth = Swift.min(Swift.max(0, width), self.accessoryWidth(collapsed: state == .minimisize))
         let accessoryOnRight = accessory?.side.isRight(in: userInterfaceLayoutDirection) ?? false
-        let sidebarOnRight = sidebarIndex != nil && sidebarSide == .trailing
+        let sidebarOnRight = sidebarIndex != nil && sidebarOnRightSide
         let reserveAccessoryOnRight = sidebarOnRight || (sidebarIndex == nil && accessoryOnRight)
         if reserveAccessoryOnRight {
             width -= accessoryWidth
@@ -748,7 +759,7 @@ public final class LoomSplitView: NSView {
 
         if let sidebarIndex, let pane = entries[sidebarIndex].pane {
             let frame = pane.splitPaneView.frame
-            let edge = sidebarEdge ?? (sidebarSide == .trailing ? frame.minX : frame.maxX)
+            let edge = sidebarEdge ?? (sidebarOnRightSide ? frame.minX : frame.maxX)
             let rect = NSRect(x: edge - 5, y: 0, width: 10, height: height)
             if rect != handleFrame {
                 handleFrame = rect
@@ -811,7 +822,7 @@ public final class LoomSplitView: NSView {
     }
 
     private func sidebarResizePoint(_ point: NSPoint) -> NSPoint {
-        guard sidebarSide == .trailing else { return point }
+        guard sidebarOnRightSide else { return point }
         return NSPoint(x: bounds.maxX - point.x + fixedLeadingWidth - accessoryWidth(collapsed: state == .minimisize), y: point.y)
     }
 
@@ -822,9 +833,9 @@ public final class LoomSplitView: NSView {
             if let cursor = delegate?.splitResizeCursor(at: point) {
                 cursor.set()
             } else if state == .minimisize {
-                (sidebarSide == .trailing ? NSCursor.resizeLeft : .resizeRight).set()
+                (sidebarOnRightSide ? NSCursor.resizeLeft : .resizeRight).set()
             } else {
-                (sidebarSide == .trailing ? NSCursor.resizeRight : .resizeLeft).set()
+                (sidebarOnRightSide ? NSCursor.resizeRight : .resizeLeft).set()
             }
         } else {
             NSCursor.arrow.set()

@@ -857,6 +857,10 @@ public final class LoomMenuPresenter {
             rect = NSRect(origin: trigger, size: size)
         }
         rect.origin = NSPoint(x: rect.origin.x - 18, y: rect.origin.y - rect.height + 20)
+        if LoomView.interfaceRightToLeft {
+            let edge = appearMode == .hover ? (view.superview.map { window.convertToScreen($0.convert(view.frame, to: nil)).maxX } ?? trigger.x) : trigger.x
+            rect.origin.x = edge + 18 - rect.width
+        }
         if bottomAnchor { rect.origin.y += rect.height - 40 }
         rect = adjust(rect, parent: nil)
         levels.append(level)
@@ -1512,6 +1516,9 @@ public final class LoomMenuPresenter {
         var point = NSPoint(x: itemScreen.minX + itemRect.width - 5, y: itemScreen.maxY + itemRect.height)
         point.y -= size.height
         point.x -= 20
+        if LoomView.interfaceRightToLeft {
+            point.x = itemScreen.minX + 25 - size.width
+        }
         let rect = adjust(NSRect(origin: point, size: size), parent: level)
         levels.append(child)
         child.frame = rect
@@ -1537,6 +1544,8 @@ public final class LoomMenuPresenter {
         if rect.minX < visible.minX {
             if let parent {
                 rect.origin.x = parent.frame.maxX - 40
+            } else if LoomView.interfaceRightToLeft {
+                rect.origin.x = rect.minX + rect.width - 40
             } else {
                 rect.origin.x = visible.minX + 40
             }

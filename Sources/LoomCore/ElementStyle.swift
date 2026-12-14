@@ -36,7 +36,7 @@ public struct ElementStyle {
         let x = element.storedStyle.offsetX
         return element.storedDirection & Element.directionMirrored == 0 ? x : -x
     }
-    public var flipsForRightToLeft: Bool { element.storedDirection & Element.directionRTL != 0 && element.storedStyle.flipsForRightToLeft }
+    public var flipsForRightToLeft: Bool { element.storedDirection & Element.directionRTL != 0 && (element.storedStyle.flipsForRightToLeft || element.kind == .toggle) }
     public var offsetY: CGFloat { element.storedStyle.offsetY }
     public var scale: CGFloat { element.storedStyle.scale }
     public var scaleX: CGFloat { element.storedStyle.scaleX }
@@ -257,7 +257,12 @@ public struct ElementStyle {
     }
     public var spacing: CGFloat? { element.storedStyle.spacing }
     public var align: Value { element.storedStyle.align }
-    public var padding: Insets { element.storedStyle.padding }
+    public var padding: Insets {
+        let p = element.storedStyle.padding
+        guard element.storedDirection & Element.directionRTL != 0, p.leading != p.trailing else { return p }
+        return Insets(top: p.top, leading: p.trailing, bottom: p.bottom, trailing: p.leading)
+    }
+    public var logicalPadding: Insets { element.storedStyle.padding }
     public var width: CGFloat? { element.storedStyle.width }
     public var height: CGFloat? { element.storedStyle.height }
     public var maxWidth: CGFloat? { element.storedStyle.maxWidth }

@@ -171,6 +171,24 @@ final class DeveloperCommandDiagnosticsTests: XCTestCase {
         XCTAssertTrue(cli.run(["shot", "s.loom", "c.png"]).message.hasSuffix("(200×120, scenario default, theme light)"))
     }
 
+    func testShotRightToLeftMirrorsTheLayout() throws {
+        let folder = try workspace()
+        try write("s.loom", "HStack(spacing: 0) {\n Rect().fill(\"#ff0000\").frame(width: 20, height: 60)\n Spacer()\n}.frame(width: 100, height: 60)\n", to: folder)
+        try write("s.mock.json", "{\"width\": 100, \"height\": 60}\n", to: folder)
+        let cli = LoomDeveloperCommand(currentDirectory: folder)
+        XCTAssertTrue(cli.run(["shot", "s.loom", "ltr.png"]).ok)
+        XCTAssertTrue(cli.run(["shot", "s.loom", "--rtl", "rtl.png"]).ok)
+        func redAt(_ name: String, x: Int) throws -> Bool {
+            let image = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: folder.appendingPathComponent(name))))
+            let color = try XCTUnwrap(image.colorAt(x: x, y: 60))
+            return color.redComponent > 0.9 && color.greenComponent < 0.1 && color.blueComponent < 0.1
+        }
+        XCTAssertTrue(try redAt("ltr.png", x: 10))
+        XCTAssertFalse(try redAt("ltr.png", x: 190))
+        XCTAssertTrue(try redAt("rtl.png", x: 190))
+        XCTAssertFalse(try redAt("rtl.png", x: 10))
+    }
+
     private func darkPixels(_ png: URL) throws -> Int {
         let image = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: png)))
         var count = 0

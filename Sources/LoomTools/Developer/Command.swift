@@ -20,8 +20,8 @@ public struct LoomDeveloperCommand {
     \(program) new <screen|component|plugin> [name]
     \(program) check [screen|file|dir]
     \(program) test <file|dir|screen> [--filter text] [--scenario name]
-    \(program) shot <screen> [--scenario name] [--dark] <out.png>
-    \(program) shot <screen> --all <dir>        every scenario of the mock file, light and dark, into <dir>
+    \(program) shot <screen> [--scenario name] [--dark] [--rtl] <out.png>
+    \(program) shot <screen> --all <dir> [--rtl]  every scenario of the mock file, light and dark, into <dir>
     \(program) tree <screen> [--scenario name]   the element tree: kind, id, frame and text of every view
     \(program) profile <screen> [--scenario name]
     \(program) run <screen> [--scenario name] --journal <out.json>
@@ -66,9 +66,11 @@ public struct LoomDeveloperCommand {
         var values: [String: String] = [:]
         var libraryPaths: [String] = []
         var dark = false
+        var rightToLeft = false
         var args = input.dropFirst()
         while let arg = args.popFirst() {
             if arg == "--dark", command == "shot" { dark = true; continue }
+            if arg == "--rtl", command == "shot" { rightToLeft = true; continue }
             if arg == "--repo" || allowed.contains(arg) {
                 guard values[arg] == nil, let value = args.popFirst(), !value.hasPrefix("--") else {
                     throw LoomToolError("\(arg) requires one value")
@@ -133,11 +135,11 @@ public struct LoomDeveloperCommand {
             if let allDir = values["--all"] {
                 try require(1...1)
                 guard scenario == nil, !dark else { throw LoomToolError("--all renders every scenario in both themes; leave out --scenario and --dark") }
-                return try runShotAll(try screen(positionals[0]), folder: local(allDir), tools: tools)
+                return try runShotAll(try screen(positionals[0]), folder: local(allDir), rightToLeft: rightToLeft, tools: tools)
             }
             try require(2...2)
             let output = local(positionals[1])
-            let report = try tools.shotSummary(screen(positionals[0]), scenario: scenario, dark: dark, to: output)
+            let report = try tools.shotSummary(screen(positionals[0]), scenario: scenario, dark: dark, rightToLeft: rightToLeft, to: output)
             return result("Rendered \(output.path) (\(report.width)×\(report.height), scenario \(report.scenario), theme \(report.theme))", report.dictionary)
         case "tree":
             try require(1...1)
@@ -492,7 +494,7 @@ public struct LoomDeveloperCommand {
         return issues
     }
 
-    private func runShotAll(_ file: URL, folder: URL, tools: LoomDeveloperTools) throws -> Result {
+    private func runShotAll(_ file: URL, folder: URL, rightToLeft: Bool, tools: LoomDeveloperTools) throws -> Result {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let stem = file.deletingPathExtension().lastPathComponent
         let caseSensitive = (try? folder.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]))?.volumeSupportsCaseSensitiveNames != false
@@ -501,9 +503,10 @@ public struct LoomDeveloperCommand {
         var outputs: [(name: String, scenario: LoomScenario, dark: Bool, url: URL)] = []
         var owners: [String: String] = [:]
         for name in scenarios.names {
-            let scenario = try scenarios.resolve(name)
+            var scenario = try scenarios.resolve(name)
+            if rightToLeft { scenario.direction = "rtl" }
             for dark in scenario.theme == nil ? [false, true] : [false] {
-                let output = folder.appendingPathComponent("\(stem)-\(name)\(dark ? "-dark" : "").png")
+                let output = folder.appendingPathComponent("\(stem)-\(name)\(dark ? "-dark" : "")\(rightToLeft ? "-rtl" : "").png")
                 let path = output.standardizedFileURL.path
                 let key = caseSensitive ? path : path.folding(options: [.caseInsensitive], locale: locale)
                 let owner = "scenario \(String(reflecting: name)) (\(dark ? "dark" : scenario.theme ?? "light"))"

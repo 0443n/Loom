@@ -25,26 +25,36 @@ struct LoomTabGroupLayout {
     static let innerInset: CGFloat = 4
 
     let itemFrames: [CGRect]
+    let rightToLeft: Bool
+    private let leadingFrames: [CGRect]
+    private let width: CGFloat
 
-    init(size: CGSize, count: Int, scale: CGFloat) {
-        let width = max(0, size.width - Self.innerInset * 2)
-        itemFrames = (0 ..< max(0, count)).map { index in
-            let left = loomFloorPixels(Self.innerInset + width * CGFloat(index) / CGFloat(count), scale: scale)
-            let right = loomFloorPixels(Self.innerInset + width * CGFloat(index + 1) / CGFloat(count), scale: scale)
+    init(size: CGSize, count: Int, scale: CGFloat, rightToLeft: Bool = false) {
+        let inner = max(0, size.width - Self.innerInset * 2)
+        let frames = (0 ..< max(0, count)).map { index in
+            let left = loomFloorPixels(Self.innerInset + inner * CGFloat(index) / CGFloat(count), scale: scale)
+            let right = loomFloorPixels(Self.innerInset + inner * CGFloat(index + 1) / CGFloat(count), scale: scale)
             return CGRect(x: left, y: Self.innerInset, width: right - left, height: max(0, size.height - Self.innerInset * 2))
         }
+        leadingFrames = frames
+        width = size.width
+        self.rightToLeft = rightToLeft
+        itemFrames = rightToLeft ? frames.map { CGRect(x: size.width - $0.maxX, y: $0.minY, width: $0.width, height: $0.height) } : frames
     }
+
+    var forward: CGFloat { rightToLeft ? -1 : 1 }
 
     func index(at point: CGPoint) -> Int? {
         itemFrames.indices.min(by: { abs(itemFrames[$0].midX - point.x) < abs(itemFrames[$1].midX - point.x) })
     }
 
     func position(at x: CGFloat) -> CGFloat {
-        for index in 0 ..< max(0, itemFrames.count - 1) where x < itemFrames[index + 1].midX {
-            let distance = itemFrames[index + 1].midX - itemFrames[index].midX
-            return CGFloat(index) + min(1, max(0, (x - itemFrames[index].midX) / max(1, distance)))
+        let x = rightToLeft ? width - x : x
+        for index in 0 ..< max(0, leadingFrames.count - 1) where x < leadingFrames[index + 1].midX {
+            let distance = leadingFrames[index + 1].midX - leadingFrames[index].midX
+            return CGFloat(index) + min(1, max(0, (x - leadingFrames[index].midX) / max(1, distance)))
         }
-        return CGFloat(max(0, itemFrames.count - 1))
+        return CGFloat(max(0, leadingFrames.count - 1))
     }
 
     func selectionFrame(at position: CGFloat, lifted: Bool, nativeLens: Bool) -> CGRect {
@@ -169,7 +179,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
 
     private var scale: CGFloat { view?.window?.backingScaleFactor ?? 2 }
 
-    private var layout: LoomTabGroupLayout { LoomTabGroupLayout(size: size, count: items.count, scale: scale) }
+    private var layout: LoomTabGroupLayout { LoomTabGroupLayout(size: size, count: items.count, scale: scale, rightToLeft: view?.layoutEngine.rightToLeft == true) }
 
     private var reduceMotion: Bool { LoomTabGroup.reduceMotion() }
 
@@ -546,7 +556,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
         let position = layout.position(at: x)
         if gesture.reordersTabs {
             let direction: CGFloat = position >= CGFloat(gesture.destination) ? 1 : -1
-            let destination = Int(layout.position(at: x - direction * 4).rounded())
+            let destination = Int(layout.position(at: x - direction * layout.forward * 4).rounded())
             if CGFloat(destination - gesture.destination) * direction > 0 {
                 gesture.destination = destination
             }

@@ -203,6 +203,7 @@ In a right-to-left interface (the host sets the view's `userInterfaceLayoutDirec
 - A horizontal `ScrollView` starts at its trailing (right) edge. A `Pager` keeps its page order; its pages' contents mirror.
 - Gestures report logical values: `onDrag` `dx` and `x`, `onScroll` `dx` and `x`, `onMagnify`/`onRotate` `x` grow towards the left, and `onSwipe` `direction` 1 is a swipe to the right. Row swipe actions reveal `leading` options from the right.
 - `pushFromLeft` and `pushFromRight` content transitions swap.
+- `Segments` and a `meta tabGroup` tab bar put their first item on the right; the selection, clicks and drags follow. A `Toggle` switches on towards the left. A leaf's padding (an image's or a text's) keeps its inset on the leading side.
 
 ### layoutDirection
 

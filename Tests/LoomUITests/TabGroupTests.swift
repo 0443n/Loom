@@ -108,6 +108,23 @@ final class TabGroupTests: XCTestCase {
         XCTAssertEqual(layout.selectionFrame(at: 0, lifted: true, nativeLens: true).width, 130.5)
     }
 
+    func testRightToLeftSlotsStartAtTheTrailingEdgeAndFollowThePointer() throws {
+        let layout = LoomTabGroupLayout(size: CGSize(width: 340, height: 48), count: 3, scale: 2, rightToLeft: true)
+        XCTAssertEqual(layout.itemFrames.map(\.minX), [225.5, 115, 4])
+        XCTAssertEqual(layout.position(at: layout.itemFrames[2].midX), 2)
+        XCTAssertEqual(layout.position(at: layout.itemFrames[0].midX), 0)
+
+        let view = try makeView(reorder: false)
+        view.userInterfaceLayoutDirection = .rightToLeft
+        view.applyLayoutDirection()
+        view.updateNow()
+        let mirrored = CGPoint(x: 400 - item(3).x, y: item(3).y)
+        view.mouseDown(with: event(view, .leftMouseDown, mirrored, at: clock))
+        view.mouseUp(with: event(view, .leftMouseUp, mirrored, at: clock))
+        XCTAssertEqual(plugin(view)?.selectedIndex, 3)
+        XCTAssertEqual(plugin(view)?.selectionFrame.minX ?? 0, 4, accuracy: 0.5)
+    }
+
     func testAClickOnAnotherTabSelectsItAfterPreviewingItOnPress() throws {
         let view = try makeView()
         click(view, 2)

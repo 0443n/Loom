@@ -115,6 +115,39 @@ final class LayoutDirectionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(rtl.element(id: "plain")?.renderObject as? CALayer).transform.m11, 1)
     }
 
+    func testPaddedLeafContentKeepsItsInsetOnTheLeadingSide() throws {
+        let source = """
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                Divider().padding(trailing: 10).frame(width: 30, height: 4).id("d")
+                Spacer()
+            }
+        }
+        """
+        let ltr = try view(source, rtl: false)
+        XCTAssertEqual(try XCTUnwrap(ltr.element(id: "d")?.renderObject as? CALayer).frame.minX, 0)
+        let rtl = try view(source, rtl: true)
+        let divider = try XCTUnwrap(rtl.element(id: "d"))
+        XCTAssertEqual(divider.frame.minX, 70)
+        XCTAssertEqual(try XCTUnwrap(divider.renderObject as? CALayer).frame.minX, 80)
+        XCTAssertEqual(divider.style.padding, Insets(leading: 10))
+        XCTAssertEqual(divider.style.logicalPadding, Insets(trailing: 10))
+    }
+
+    func testTogglesMirrorTheirKnobInRightToLeft() throws {
+        let source = """
+        VStack(alignment: .leading, spacing: 0) {
+            Toggle(value: true).id("t")
+            Toggle(value: true).layoutDirection(.leftToRight).id("kept")
+        }
+        """
+        let ltr = try view(source, rtl: false)
+        XCTAssertEqual(try XCTUnwrap(ltr.element(id: "t")?.renderObject as? CALayer).transform.m11, 1)
+        let rtl = try view(source, rtl: true)
+        XCTAssertEqual(try XCTUnwrap(rtl.element(id: "t")?.renderObject as? CALayer).transform.m11, -1)
+        XCTAssertEqual(try XCTUnwrap(rtl.element(id: "kept")?.renderObject as? CALayer).transform.m11, 1)
+    }
+
     func testDocumentsReadTheDirection() throws {
         let source = """
         VStack { Text(env.rtl ? "right" : "left").id("t") }

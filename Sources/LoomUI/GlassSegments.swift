@@ -432,6 +432,7 @@ final class SegmentsLayer: LoomLayer {
     private var dark = false
     private var textColor: CGColor?
     private(set) var selectedIndex: Int?
+    private var elementRightToLeft = false
     private var requestedAccessibilityID: String?
     var accessibilityTabs: [String: LoomSegmentAccessibilityItem] = [:]
     private var selectionPosition: CGFloat?
@@ -533,6 +534,7 @@ final class SegmentsLayer: LoomLayer {
         }
         compact = s.compact
         compactStyle = nextCompactStyle
+        elementRightToLeft = e.rightToLeft
         inactiveTextColor = nextInactiveTextColor
         overlapping = s.overlapping
         lens.scale = contentsScale
@@ -671,7 +673,7 @@ final class SegmentsLayer: LoomLayer {
     private var slotInset: CGFloat { compactStyle == nil ? LoomSegmentsGeometry.lensInset : 0 }
     private var availableWidth: CGFloat { max(0, bounds.width - slotInset * 2) }
     private var springDuration: TimeInterval { compactStyle?.springDuration ?? 0.4 }
-    private var rightToLeft: Bool { compactStyle?.rightToLeft == true }
+    private var rightToLeft: Bool { elementRightToLeft || compactStyle?.rightToLeft == true }
 
     private var slotWidths: [CGFloat] {
         if let compactStyle { return compactStyle.slotWidths(labelSizes) }
@@ -683,7 +685,8 @@ final class SegmentsLayer: LoomLayer {
 
     var slotFrames: [CGRect] {
         if overlapping {
-            return LoomSegmentsGeometry.overlappingFrames(labelWidths: labelSizes.map(\.width), height: controlHeight)
+            let frames = LoomSegmentsGeometry.overlappingFrames(labelWidths: labelSizes.map(\.width), height: controlHeight)
+            return rightToLeft ? frames.map { CGRect(x: bounds.width - $0.maxX, y: $0.minY, width: $0.width, height: $0.height) } : frames
         }
         var x = slotInset - scrollOffset
         return slotWidths.map { width in

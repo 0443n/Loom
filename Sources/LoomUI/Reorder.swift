@@ -371,7 +371,7 @@ extension LoomView {
         var index = r.hole
         let y = r.horizontal ? p.x - origin.x : p.y - origin.y
         if r.lazy {
-            let local = CGPoint(x: p.x - origin.x - container.style.padding.leading, y: p.y - origin.y - container.style.padding.top)
+            let local = CGPoint(x: p.x - origin.x - container.style.logicalPadding.leading, y: p.y - origin.y - container.style.padding.top)
             guard let i = r.grid ? fe.gridIndex(at: local) : fe.lazyIndex(atMain: r.horizontal ? local.x : local.y) else { return }
             index = i
         } else if r.slots.isEmpty {

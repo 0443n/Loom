@@ -176,8 +176,9 @@ public final class LoomDeveloperTools {
         try shotSummary(screen, scenario: name, dark: dark, to: output).dictionary
     }
 
-    func shotSummary(_ screen: URL, scenario name: String? = nil, dark: Bool = false, to output: URL) throws -> ShotSummary {
-        let scenario = try LoomScenarioFile.load(beside: screen).resolve(name)
+    func shotSummary(_ screen: URL, scenario name: String? = nil, dark: Bool = false, rightToLeft: Bool = false, to output: URL) throws -> ShotSummary {
+        var scenario = try LoomScenarioFile.load(beside: screen).resolve(name)
+        if rightToLeft { scenario.direction = "rtl" }
         let document = try compile(screen)
         return try shotSummary(document, scenario: scenario, name: name ?? "default", dark: dark, to: output)
     }

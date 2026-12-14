@@ -1788,7 +1788,7 @@ final class Renderer {
 
     private func rowRange(_ e: Element, _ v: CGRect, _ margin: CGFloat) -> Range<Int> {
         let horizontal = e.layoutParentKind == .hlist
-        let pad = (horizontal ? e.layoutParent?.style.padding.leading : e.layoutParent?.style.padding.top) ?? 0
+        let pad = (horizontal ? e.layoutParent?.style.logicalPadding.leading : e.layoutParent?.style.padding.top) ?? 0
         let offsets = e.rowOffsets
         func lower(_ y: CGFloat) -> Int {
             var a = 0, b = offsets.count

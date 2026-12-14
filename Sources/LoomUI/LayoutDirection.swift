@@ -1,16 +1,18 @@
 import AppKit
 import LoomCore
+import LoomNavigation
 
 extension LoomView {
     private static let liveViews = NSHashTable<LoomView>.weakObjects()
-    private static var storedInterfaceRightToLeft = false
+    static let liveSplitViews = NSHashTable<LoomSplitView>.weakObjects()
 
-    public static var interfaceRightToLeft: Bool { storedInterfaceRightToLeft }
+    public static var interfaceRightToLeft: Bool { LoomNavigationStage.rightToLeft }
 
     public static func setInterfaceRightToLeft(_ on: Bool) {
-        guard storedInterfaceRightToLeft != on else { return }
-        storedInterfaceRightToLeft = on
+        guard LoomNavigationStage.rightToLeft != on else { return }
+        LoomNavigationStage.rightToLeft = on
         for view in liveViews.allObjects { view.applyLayoutDirection() }
+        for split in liveSplitViews.allObjects { split.needsLayout = true }
     }
 
     func registerLayoutDirection() {
