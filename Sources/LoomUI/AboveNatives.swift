@@ -300,6 +300,10 @@ extension Renderer {
     }
 
     private func unmarkOverMedia(_ s: Element) {
+        if s.kind.isTransparent, !s.isLazy {
+            for c in s.children { unmarkOverMedia(c) }
+            return
+        }
         let id = ObjectIdentifier(s)
         guard overMedia[id]?.element === s else { return }
         overMedia[id] = nil
@@ -326,18 +330,7 @@ extension Renderer {
                     for s in siblings[(index + 1)..<kept] { unmarkOverMedia(s) }
                 }
                 if blocker == nil {
-                    for s in siblings[start...] {
-                        let style = s.style
-                        guard !style.hidden, s.kind != .spacer else { continue }
-                        let frame = s.frame.offsetBy(dx: style.offsetX, dy: style.offsetY)
-                        guard frame.width > 0, frame.height > 0, frame.intersects(rect) else { continue }
-                        let id = ObjectIdentifier(s)
-                        if overMedia[id]?.element === s { continue }
-                        if inScroll == nil { inScroll = Renderer.raisingScroll(media) != nil }
-                        guard inScroll == true else { return }
-                        overMedia[id] = LoomOverMediaMark(s)
-                        s.touched = true
-                    }
+                    for s in siblings[start...] where !markLifted(s, over: rect, media: media, inScroll: &inScroll) { return }
                 }
             }
             if !parent.kind.isTransparent {
@@ -350,6 +343,24 @@ extension Renderer {
             overMedia = overMedia.filter { $0.value.element != nil }
             overMediaPrune = max(256, overMedia.count * 2)
         }
+    }
+
+    private func markLifted(_ s: Element, over rect: CGRect, media: Element, inScroll: inout Bool?) -> Bool {
+        let style = s.style
+        guard !style.hidden, s.kind != .spacer else { return true }
+        if s.kind.isTransparent, !s.isLazy {
+            for c in s.children where !markLifted(c, over: rect, media: media, inScroll: &inScroll) { return false }
+            return true
+        }
+        let frame = s.frame.offsetBy(dx: style.offsetX, dy: style.offsetY)
+        guard frame.width > 0, frame.height > 0, frame.intersects(rect) else { return true }
+        let id = ObjectIdentifier(s)
+        if overMedia[id]?.element === s { return true }
+        if inScroll == nil { inScroll = Renderer.raisingScroll(media) != nil }
+        guard inScroll == true else { return false }
+        overMedia[id] = LoomOverMediaMark(s)
+        s.touched = true
+        return true
     }
 
     @discardableResult

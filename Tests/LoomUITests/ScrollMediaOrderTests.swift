@@ -105,6 +105,26 @@ final class ScrollMediaOrderTests: XCTestCase {
         }
     }
 
+    func testContentWrappedInAConditionalIsLiftedByItsOwnViews() throws {
+        let pill = #"if r != 2 { Rect().frame(width: 40, height: 18).background(.accent).cornerRadius(9).margin(6).id("pill\(r)") }"#
+        for native in [false, true] {
+            let view = try makeView(Self.rows(pill: pill), native: native)
+            let raised = try XCTUnwrap(try document(view).raised, "a later if still lifts what it shows")
+            for r in [1, 3] {
+                let element = try XCTUnwrap(view.element(id: "pill\(r)"))
+                XCTAssertNotNil(view.renderer.overMedia[ObjectIdentifier(element)])
+                XCTAssertTrue(isDescendant(try layer(view, "pill\(r)"), of: raised.content))
+                XCTAssertTrue(view.rect(of: try XCTUnwrap(view.element(id: "m\(r)"))).intersects(view.rect(of: element)))
+            }
+            XCTAssertNil(view.element(id: "pill2"))
+            XCTAssertEqual(view.renderer.scrollRaised.count, 2)
+            view.runtime.set("rows", .list([.int(1)]))
+            view.updateNow()
+            CATransaction.flush()
+            XCTAssertEqual(view.renderer.scrollRaised.count, 1)
+        }
+    }
+
     func testTheLiftedPillKeepsItsLayoutRect() throws {
         let view = try makeView(Self.rows(pill: Self.pill))
         for r in 1...3 {
