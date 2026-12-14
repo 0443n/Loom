@@ -2671,8 +2671,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     }
 
     func hit(_ e: Element, _ p: CGPoint, _ match: (Element) -> Bool) -> (Element, CGPoint)? {
-        if let pointer = pointerHits, e === runtime.root, pointer.point == p {
-            for h in pointer.hits where match(h.0) { return h }
+        if e === runtime.root, pointerHitPoint == p {
+            let hits = pointerHits ?? collectPointerHits(at: p)
+            pointerHits = hits
+            for h in hits where match(h.0) { return h }
             return nil
         }
         if hitTransforms { return walkHitMapped(e, p) { x, _ in match(x) } }
@@ -2811,9 +2813,18 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         return !match(target.0)
     }
 
-    private var pointerHits: (point: CGPoint, hits: [(Element, CGPoint)])?
+    private var pointerHitPoint: CGPoint?
+    private var pointerHits: [(Element, CGPoint)]?
 
     func withPointerHits(at p: CGPoint, _ body: () -> Void) {
+        pointerHitPoint = p
+        pointerHits = nil
+        body()
+        pointerHitPoint = nil
+        pointerHits = nil
+    }
+
+    private func collectPointerHits(at p: CGPoint) -> [(Element, CGPoint)] {
         var hits: [(Element, CGPoint)] = []
         if hitTransforms {
             _ = walkHitMapped(runtime.root, p) { e, local in
@@ -2831,9 +2842,38 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
                 return false
             }
         }
-        pointerHits = (p, hits)
-        body()
-        pointerHits = nil
+        return hits
+    }
+
+    struct PointerCensus: OptionSet {
+        let rawValue: UInt8
+        static let hoverColor = PointerCensus(rawValue: 1)
+        static let cursor = PointerCensus(rawValue: 2)
+        static let markupText = PointerCensus(rawValue: 4)
+        static let selectableText = PointerCensus(rawValue: 8)
+    }
+
+    private var pointerCensusCache: (renders: Int, marks: Int, elements: Int, census: PointerCensus)?
+
+    var pointerCensus: PointerCensus {
+        let renders = renderer.renders, marks = runtime.marks, elements = runtime.liveElements
+        if let cached = pointerCensusCache, cached.renders == renders, cached.marks == marks, cached.elements == elements { return cached.census }
+        var census: PointerCensus = []
+        func visit(_ e: Element) {
+            let style = e.style
+            if style.hoverColor != nil { census.insert(.hoverColor) }
+            if !style.cursor.isEmpty || e.kind == .stepSlider { census.insert(.cursor) }
+            if e.kind == .text {
+                if TextSystem.hasMarkup(e) { census.insert(.markupText) }
+                if style.selectable { census.insert(.selectableText) }
+            }
+            for c in e.children { visit(c) }
+            if let rows = e.lazyRows { for case let row? in rows { visit(row) } }
+            if let pin = e.pinnedRow { visit(pin.row) }
+        }
+        visit(runtime.root)
+        pointerCensusCache = (renders, marks, elements, census)
+        return census
     }
 
     static func lazyHitWindow(_ e: Element, _ p: CGPoint) -> Range<Int>? {
@@ -2969,7 +3009,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         if runtime.hoverHandlers { updateHoverHandler(p) }
         if runtime.scrubHandlers { updateScrubHover(p) }
         updateStateHover(p)
-        guard let p = p, let (e, _) = hit(runtime.root, p, { $0.style.hoverColor != nil && !$0.style.disabled }) else {
+        guard let p = p, pointerCensus.contains(.hoverColor), let (e, _) = hit(runtime.root, p, { $0.style.hoverColor != nil && !$0.style.disabled }) else {
             setHovered(nil)
             return
         }
@@ -3235,7 +3275,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             return (hit.element, hit.target)
         }
         guard !usesNativeParagraphTextInteraction else { return nil }
-        guard let (e, local) = hitTextInteraction(at: p, matching: { $0.kind == .text && !$0.style.disabled && TextSystem.hasMarkup($0) }), let box = e.textLayout as? TextBox, !box.links.isEmpty else { return nil }
+        guard pointerCensus.contains(.markupText), let (e, local) = hitTextInteraction(at: p, matching: { $0.kind == .text && !$0.style.disabled && TextSystem.hasMarkup($0) }), let box = e.textLayout as? TextBox, !box.links.isEmpty else { return nil }
         let inset = e.style.padding
         let content = CGRect(x: inset.leading, y: inset.top, width: e.frame.width - inset.horizontal, height: e.frame.height - inset.vertical)
         let dx: CGFloat
@@ -5814,17 +5854,28 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     }
 
     private func isCoveredByViewAbove(at windowPoint: CGPoint) -> Bool {
+        let content = window?.contentView
         var child: NSView = self
-        while child !== window?.contentView, let parent = child.superview {
-            if let index = parent.subviews.firstIndex(of: child) {
+        while child !== content, let parent = child.superview {
+            let siblings = parent.subviews
+            if let index = siblings.lastIndex(where: { $0 === child }), index + 1 < siblings.count {
                 let pointInParent = parent.convert(windowPoint, from: nil)
-                for sibling in parent.subviews[(index + 1)...] where sibling.hitTest(pointInParent) != nil {
+                for sibling in siblings[(index + 1)...] where sibling.hitTest(pointInParent) != nil {
                     return true
                 }
             }
             child = parent
         }
         return false
+    }
+
+    private var lastPointerMove: (timestamp: TimeInterval, location: CGPoint, number: Int, renders: Int)?
+
+    private func isRepeatedPointerMove(_ event: NSEvent) -> Bool {
+        let move = (timestamp: event.timestamp, location: event.locationInWindow, number: event.eventNumber, renders: renderer.renders)
+        defer { lastPointerMove = move }
+        guard move.timestamp > 0, let last = lastPointerMove else { return false }
+        return last.timestamp == move.timestamp && last.location == move.location && last.number == move.number && last.renders == move.renders
     }
 
     public override func mouseMoved(with event: NSEvent) {
@@ -5834,6 +5885,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             firedOnPress = false
             setPressed(stale, false)
         }
+        guard !isRepeatedPointerMove(event) else { return }
         let windowPoint = event.locationInWindow
         guard trackPointerHover(at: windowPoint) else { return }
         let p = convert(windowPoint, from: nil)

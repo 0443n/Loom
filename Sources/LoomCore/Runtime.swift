@@ -1215,6 +1215,7 @@ public final class LoomRuntime {
         get { storedLiveElements }
         set { storedLiveElements = newValue }
     }
+    public private(set) var marks = 0
     var storedHoverHandlers = false
     var storedScrubHandlers = false
     var storedDropTargets = false
@@ -3937,6 +3938,7 @@ public final class LoomRuntime {
         e.dirty.formUnion(d)
         e.styleStamp &+= 1
         if e.styleStamp == .max { e.styleStamp = 0 }
+        marks &+= 1
         let layout = d.contains(.layout) || d.contains(.children)
         if layout {
             pending.needsLayout = true
