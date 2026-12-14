@@ -1,4 +1,5 @@
 import AppKit
+import IOSurface
 import Metal
 import XCTest
 @testable import LoomCompiler
@@ -22,6 +23,18 @@ final class ShaderStillTests: XCTestCase {
         let ctx = CGContext(data: &out, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: LoomRasterSpace.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         return out
+    }
+
+    private func surface(_ state: LoomShaderState) throws -> IOSurface {
+        try XCTUnwrap(state.stillLayer.contents.map { $0 as! IOSurface })
+    }
+
+    private func pixels(_ surface: IOSurface) throws -> [UInt8] {
+        let device = try XCTUnwrap(LoomShaders.shared.device)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: surface.width, height: surface.height, mipmapped: false)
+        d.usage = .shaderRead
+        let texture = try XCTUnwrap(device.makeTexture(descriptor: d, iosurface: surface, plane: 0))
+        return pixels(try XCTUnwrap(LoomShaders.readBack(texture)))
     }
 
     private func state(_ view: LoomView, _ id: String) throws -> LoomShaderState {
@@ -50,21 +63,22 @@ final class ShaderStillTests: XCTestCase {
         XCTAssertFalse(a.stillLayer.isHidden)
         XCTAssertNil(c.stillLayer.superlayer)
         XCTAssertFalse(c.metal.isHidden)
-        let imageA = try XCTUnwrap(a.stillLayer.contents.map { $0 as! CGImage })
-        XCTAssertTrue(imageA === b.stillLayer.contents.map { $0 as! CGImage })
+        let imageA = try surface(a)
+        XCTAssertTrue(imageA === (try surface(b)))
+        XCTAssertNotNil(imageA.attachment(forKey: kIOSurfaceColorSpace as String))
         let firstKey = try XCTUnwrap(a.stillKey)
         XCTAssertEqual(b.stillKey, firstKey)
         let scale = CGFloat(imageA.width) / 24
         XCTAssertEqual(a.stillLayer.contentsScale, scale)
         let expected = try XCTUnwrap(LoomShaders.renderImage("gradient", content: nil, size: CGSize(width: 24, height: 12), scale: scale, args: [.string("#FF0000"), .string("#0000FF"), .int(0)]))
-        XCTAssertEqual(pixels(imageA), pixels(expected))
+        XCTAssertEqual(try pixels(imageA), pixels(expected))
 
         view.runtime.set("angle", .int(45))
         view.updateNow()
         settle()
-        let turned = try XCTUnwrap(a.stillLayer.contents.map { $0 as! CGImage })
+        let turned = try surface(a)
         XCTAssertFalse(turned === imageA)
-        XCTAssertTrue(turned === b.stillLayer.contents.map { $0 as! CGImage })
+        XCTAssertTrue(turned === (try surface(b)))
         XCTAssertNotEqual(a.stillKey, firstKey)
         XCTAssertTrue(LoomStillShaderCache.shared.acquire(firstKey) === imageA)
         LoomStillShaderCache.shared.release(firstKey)
@@ -94,8 +108,8 @@ final class ShaderStillTests: XCTestCase {
         window.contentView = view
         view.updateNow()
         settle()
-        let sharp = pixels(try XCTUnwrap(try state(view, "sharp").stillLayer.contents.map { $0 as! CGImage }))
-        let soft = pixels(try XCTUnwrap(try state(view, "soft").stillLayer.contents.map { $0 as! CGImage }))
+        let sharp = try pixels(try surface(try state(view, "sharp")))
+        let soft = try pixels(try surface(try state(view, "soft")))
         XCTAssertEqual(sharp.count, soft.count)
         XCTAssertNotEqual(sharp, soft)
         XCTAssertEqual(soft[3], 255)
@@ -104,8 +118,7 @@ final class ShaderStillTests: XCTestCase {
 
     func testCacheKeepsImagesInUseAndBoundsIdleOnes() throws {
         let cache = LoomStillShaderCache()
-        let ctx = try XCTUnwrap(LoomRasterSpace.context(width: 1024, height: 1024))
-        let image = try XCTUnwrap(ctx.makeImage())
+        let image = try XCTUnwrap(IOSurface(properties: [.width: 1024, .height: 1024, .bytesPerElement: 4, .pixelFormat: UInt32(0x4247_5241)]))
         XCTAssertTrue(cache.insert(1, image) === image)
         XCTAssertTrue(cache.acquire(1) === image)
         cache.release(1)

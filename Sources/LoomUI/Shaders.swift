@@ -1,4 +1,5 @@
 import AppKit
+import IOSurface
 import Metal
 import QuartzCore
 import LoomCore
@@ -233,6 +234,19 @@ public final class LoomShaders {
         return device.makeTexture(descriptor: d)
     }
 
+    static let stillColorSpace = LoomRasterSpace.sRGB.copyPropertyList()
+
+    func makeStillTarget(width: Int, height: Int) -> (IOSurface, MTLTexture)? {
+        guard let device = device else { return nil }
+        let properties: [IOSurfacePropertyKey: Any] = [.width: width, .height: height, .bytesPerElement: 4, .pixelFormat: UInt32(0x4247_5241)]
+        guard let surface = IOSurface(properties: properties) else { return nil }
+        if let space = LoomShaders.stillColorSpace { surface.setAttachment(space, forKey: kIOSurfaceColorSpace as String) }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        d.usage = [.shaderRead, .renderTarget]
+        guard let texture = device.makeTexture(descriptor: d, iosurface: surface, plane: 0) else { return nil }
+        return (surface, texture)
+    }
+
     static func readBack(_ texture: MTLTexture?) -> CGImage? {
         guard let t = texture, let queue = shared.queue, let buffer = queue.makeCommandBuffer() else { return nil }
         if t.storageMode == .managed, let blit = buffer.makeBlitCommandEncoder() {
@@ -368,7 +382,7 @@ final class LoomStillShaderCache {
     static let shared = LoomStillShaderCache()
     static let idleLimit = 8 << 20
     private struct Entry {
-        let image: CGImage
+        let surface: IOSurface
         var users: Int
     }
     private var entries: [Int: Entry] = [:]
@@ -376,26 +390,26 @@ final class LoomStillShaderCache {
     private(set) var idleBytes = 0
     private(set) var renders = 0
 
-    static func cost(_ image: CGImage) -> Int { image.bytesPerRow * image.height }
+    static func cost(_ surface: IOSurface) -> Int { surface.allocationSize }
 
     var count: Int { entries.count }
 
-    func acquire(_ key: Int) -> CGImage? {
+    func acquire(_ key: Int) -> IOSurface? {
         guard var entry = entries[key] else { return nil }
         if entry.users == 0, let i = idle.firstIndex(of: key) {
             idle.remove(at: i)
-            idleBytes -= Self.cost(entry.image)
+            idleBytes -= Self.cost(entry.surface)
         }
         entry.users += 1
         entries[key] = entry
-        return entry.image
+        return entry.surface
     }
 
-    func insert(_ key: Int, _ image: CGImage) -> CGImage {
+    func insert(_ key: Int, _ surface: IOSurface) -> IOSurface {
         if let existing = acquire(key) { return existing }
         renders += 1
-        entries[key] = Entry(image: image, users: 1)
-        return image
+        entries[key] = Entry(surface: surface, users: 1)
+        return surface
     }
 
     func release(_ key: Int) {
@@ -407,10 +421,10 @@ final class LoomStillShaderCache {
         }
         entries[key] = entry
         idle.append(key)
-        idleBytes += Self.cost(entry.image)
+        idleBytes += Self.cost(entry.surface)
         while idleBytes > Self.idleLimit, !idle.isEmpty {
             let oldest = idle.removeFirst()
-            if let gone = entries.removeValue(forKey: oldest) { idleBytes -= Self.cost(gone.image) }
+            if let gone = entries.removeValue(forKey: oldest) { idleBytes -= Self.cost(gone.surface) }
         }
     }
 
@@ -973,18 +987,18 @@ final class LoomShaderState {
             placeStill(owner, scale: scale)
             return true
         }
-        var image = shared ? LoomStillShaderCache.shared.acquire(wanted) : nil
-        if image == nil {
-            guard let target = LoomShaders.shared.makeTexture(width: width, height: height, renderTarget: true), let buffer = encode(target) else { return false }
+        var surface = shared ? LoomStillShaderCache.shared.acquire(wanted) : nil
+        if surface == nil {
+            guard let (rendered, target) = LoomShaders.shared.makeStillTarget(width: width, height: height), let buffer = encode(target) else { return false }
             observeGPUTime(buffer)
             buffer.commit()
             buffer.waitUntilCompleted()
-            guard buffer.error == nil, let rendered = LoomShaders.readBack(target) else { return false }
-            image = shared ? LoomStillShaderCache.shared.insert(wanted, rendered) : rendered
+            guard buffer.error == nil else { return false }
+            surface = shared ? LoomStillShaderCache.shared.insert(wanted, rendered) : rendered
         }
         dropStill()
         stillKey = shared ? wanted : nil
-        stillLayer.contents = image
+        stillLayer.contents = surface
         placeStill(owner, scale: scale)
         return true
     }
