@@ -960,7 +960,7 @@ final class RadialProgressLayer: LoomLayer {
         }
         applyRotation(frames, to: p.cutout ? cut : arc)
         let animating = horizon > time && !relayout
-        if animating && body.part != nil {
+        if animating && animated && body.part != nil {
             if wraps { CATransaction.commit() }
             startTicking()
             return
