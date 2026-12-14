@@ -34,6 +34,41 @@ final class LayoutBoundaryTests: XCTestCase {
         }
     }
 
+    func testPixelSharesSplitFreeSpaceAtDevicePixels() throws {
+        let document = try LoomCompiler.compile("""
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Rect().frame(height: 10).grow(0.5).id("lead")
+                Rect().frame(width: 6, height: 10).id("blob")
+                Rect().frame(height: 10).grow(0.5)
+            }.pixelCenter("shares").frame(width: 345)
+            HStack(spacing: 0) {
+                Rect().frame(height: 10).grow(0.5).id("plainLead")
+                Rect().frame(width: 6, height: 10).id("plainBlob")
+                Rect().frame(height: 10).grow(0.5)
+            }.frame(width: 345)
+            HStack(spacing: 0) {
+                Rect().frame(height: 10).grow(0.3478).id("thirdLead")
+                Rect().frame(width: 6, height: 10)
+                Rect().frame(height: 10).grow(0.6522)
+            }.pixelCenter("shares").frame(width: 345)
+        }.frame(width: 345)
+        """)
+        let cases: [(CGFloat, CGFloat, CGFloat)] = [(1, 169, 117), (2, 169.5, 117.5), (3, 169 + 1.0 / 3, 117 + 2.0 / 3)]
+        for (scale, blobX, thirdWidth) in cases {
+            let runtime = LoomRuntime(document: document)
+            let layout = LayoutEngine(measurer: M())
+            layout.scale = scale
+            layout.layout(runtime.root, in: CGSize(width: 345, height: 30))
+            let blob = try XCTUnwrap(LayoutEngine.descendant(of: runtime.root, id: "blob")).frame
+            XCTAssertEqual(blob.minX, blobX, accuracy: 0.001, "scale \(scale)")
+            XCTAssertEqual(try XCTUnwrap(LayoutEngine.descendant(of: runtime.root, id: "lead")).frame.width, blobX, accuracy: 0.001)
+            XCTAssertEqual(try XCTUnwrap(LayoutEngine.descendant(of: runtime.root, id: "plainBlob")).frame.minX, 169, "without the mode shares stay whole points")
+            XCTAssertEqual(try XCTUnwrap(LayoutEngine.descendant(of: runtime.root, id: "thirdLead")).frame.width, thirdWidth, accuracy: 0.001)
+            XCTAssertEqual(blob.width, 6)
+        }
+    }
+
     static let source = """
     state tick = 0
     state wide = false

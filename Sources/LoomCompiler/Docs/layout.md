@@ -144,6 +144,7 @@ A one-line `TextField` stays aligned with its label when its top and bottom marg
 ### pixelCenter, ceilShares
 
 `pixelCenter()` on a stack centres on device pixels instead of whole points; `ceilShares()` gives every flexible child the rounded-up share of the free space. Both are for matching another renderer pixel for pixel (the `metrics` topic).
+`pixelCenter("shares")` also floors each flexible share to device pixels instead of whole points, so `grow(f)` before a fixed view places it at `f` of the free space to the half point (a slider thumb drawn from stacks); `ceilShares()` wins when both are set.
 
 ### pixelSnap
 

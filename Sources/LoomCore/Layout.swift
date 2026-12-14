@@ -862,11 +862,12 @@ public final class LayoutEngine {
             }
             var free = max(0, mainAvail - used + spacers)
             let ceilShares = e.storedStyle.ceilShares
+            let unit: CGFloat = e.storedStyle.pixelShares ? max(1, scale) : 1
             let free0 = free, total0 = total
             for k in 0..<flexCount where total > 0 {
                 let i = indices[k]
                 let w = weight(children[i])
-                let share = ceilShares ? (free0 * w / total0).rounded(.up) : (free * w / total).rounded(.down)
+                let share = ceilShares ? (free0 * w / total0).rounded(.up) : (free * w / total * unit).rounded(.down) / unit
                 let s = size(children[i], proposal(main: share))
                 let m = children[i].kind == .spacer ? share : max(main(s), share)
                 sizes[i] = vertical ? CGSize(width: s.width, height: m) : CGSize(width: m, height: s.height)

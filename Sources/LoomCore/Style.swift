@@ -310,6 +310,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var fractionalFrame: Bool = false
     var roundCenter: Bool = false
     var roundCenterX: Bool = false
+    var pixelShares: Bool = false
     var ceilShares: Bool = false
     var aboveNatives: Bool = false
     var belowNatives: Bool = false
@@ -2016,6 +2017,10 @@ public struct Style: Hashable {
         get { rare?.v.roundCenterX ?? false }
         set { mutateRare { $0.roundCenterX = newValue } }
     }
+    var pixelShares: Bool {
+        get { rare?.v.pixelShares ?? false }
+        set { mutateRare { $0.pixelShares = newValue } }
+    }
     public var ceilShares: Bool {
         get { rare?.v.ceilShares ?? false }
         set { mutateRare { $0.ceilShares = newValue } }
@@ -2686,6 +2691,7 @@ public struct Style: Hashable {
             pixelCenter = v.isTruthy
             roundCenter = v.asString == "round"
             roundCenterX = v.asString == "roundX"
+            pixelShares = v.asString == "shares"
         case .margin:
             let p = Style.finite(v) ?? 0
             margin = p == 0 ? nil : Insets(top: p, leading: p, bottom: p, trailing: p)
