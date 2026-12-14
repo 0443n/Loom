@@ -113,6 +113,7 @@ public enum LoomCaches {
         SpinnerLayer.purgeFrames()
         LoomWallpaperGradient.purgeImages()
         FireTimerPainter.masks.removeAll()
+        LoomShaderSurfacePool.shared.removeAll()
     }
 
     private static var reliefGeneration = 0

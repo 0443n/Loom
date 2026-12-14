@@ -394,8 +394,7 @@ final class LoomShaderFrames {
 
     func next(width: Int, height: Int, space: CGColorSpace) -> (index: Int, surface: IOSurface, texture: MTLTexture)? {
         if width != self.width || height != self.height || space !== self.space {
-            surfaces.removeAll()
-            shown = nil
+            removeAll()
             self.width = width
             self.height = height
             self.space = space
@@ -403,7 +402,8 @@ final class LoomShaderFrames {
         for (i, frame) in surfaces.enumerated() where i != shown && !frame.surface.isInUse {
             return (i, frame.surface, frame.texture)
         }
-        guard surfaces.count < LoomShaderFrames.limit, let made = LoomShaders.shared.makeStillTarget(width: width, height: height, space: space.copyPropertyList()) else { return nil }
+        guard surfaces.count < LoomShaderFrames.limit,
+              let made = LoomShaderSurfacePool.shared.take(width: width, height: height, space: space) ?? LoomShaders.shared.makeStillTarget(width: width, height: height, space: space.copyPropertyList()) else { return nil }
         surfaces.append(made)
         return (surfaces.count - 1, made.0, made.1)
     }
@@ -411,8 +411,57 @@ final class LoomShaderFrames {
     func show(_ index: Int) { shown = index }
 
     func removeAll() {
+        if let space { LoomShaderSurfacePool.shared.put(surfaces, space: space) }
         surfaces.removeAll()
         shown = nil
+    }
+}
+
+final class LoomShaderSurfacePool {
+    static let shared = LoomShaderSurfacePool()
+    static let byteLimit = 8 << 20
+    static let lifetime: TimeInterval = 1
+    private var idle: [(surface: IOSurface, texture: MTLTexture, space: CGColorSpace, since: TimeInterval)] = []
+    private var bytes = 0
+    private var draining = false
+    private(set) var reuses = 0
+    var count: Int { idle.count }
+
+    func take(width: Int, height: Int, space: CGColorSpace) -> (IOSurface, MTLTexture)? {
+        guard let i = idle.firstIndex(where: { $0.texture.width == width && $0.texture.height == height && $0.space === space && !$0.surface.isInUse }) else { return nil }
+        let entry = idle.remove(at: i)
+        bytes -= entry.surface.allocationSize
+        reuses += 1
+        return (entry.surface, entry.texture)
+    }
+
+    func put(_ frames: [(surface: IOSurface, texture: MTLTexture)], space: CGColorSpace) {
+        guard !frames.isEmpty else { return }
+        let now = CACurrentMediaTime()
+        for frame in frames where frame.surface.allocationSize <= LoomShaderSurfacePool.byteLimit {
+            idle.append((frame.surface, frame.texture, space, now))
+            bytes += frame.surface.allocationSize
+        }
+        while bytes > LoomShaderSurfacePool.byteLimit, !idle.isEmpty { bytes -= idle.removeFirst().surface.allocationSize }
+        scheduleDrain()
+    }
+
+    func removeAll() {
+        idle.removeAll()
+        bytes = 0
+    }
+
+    private func scheduleDrain() {
+        guard !draining, !idle.isEmpty else { return }
+        draining = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + LoomShaderSurfacePool.lifetime) { [weak self] in
+            guard let self else { return }
+            self.draining = false
+            let cutoff = CACurrentMediaTime() - LoomShaderSurfacePool.lifetime
+            self.idle.removeAll { $0.since <= cutoff }
+            self.bytes = self.idle.reduce(0) { $0 + $1.surface.allocationSize }
+            self.scheduleDrain()
+        }
     }
 }
 
@@ -477,7 +526,8 @@ final class LoomShaderState {
     let source = LoomShaderSource()
     private let canvas = LoomShaderSource()
     private var renderer: CARenderer?
-    let metal = LoomShaderMetalLayer()
+    private(set) var metalLayer: LoomShaderMetalLayer?
+    private var drawSpace: CGColorSpace = LoomRasterSpace.sRGB
     let stillLayer = LoomShaderStillLayer()
     let frameLayer = LoomShaderStillLayer()
     private let frames = LoomShaderFrames()
@@ -544,15 +594,6 @@ final class LoomShaderState {
         canvas.anchorPoint = .zero
         canvas.isGeometryFlipped = false
         source.isGeometryFlipped = true
-        metal.anchorPoint = .zero
-        metal.pixelFormat = .bgra8Unorm
-        metal.isOpaque = false
-        metal.framebufferOnly = true
-        metal.presentsWithTransaction = true
-        if #available(macOS 10.13.2, *) { metal.maximumDrawableCount = 2 }
-        metal.colorspace = LoomRasterSpace.sRGB
-        metal.device = LoomShaders.shared.device
-        metal.isHidden = true
         stillLayer.anchorPoint = .zero
         stillLayer.contentsGravity = .resize
         stillLayer.isHidden = true
@@ -561,6 +602,30 @@ final class LoomShaderState {
         frameLayer.isHidden = true
         LoomShaders.live += 1
         LoomShaders.shared.states.add(self)
+    }
+
+    var metal: LoomShaderMetalLayer {
+        if let metalLayer { return metalLayer }
+        let made = LoomShaderMetalLayer()
+        made.anchorPoint = .zero
+        made.pixelFormat = .bgra8Unorm
+        made.isOpaque = false
+        made.framebufferOnly = true
+        made.presentsWithTransaction = false
+        if #available(macOS 10.13.2, *) { made.maximumDrawableCount = 3 }
+        made.colorspace = drawSpace
+        made.device = LoomShaders.shared.device
+        made.isHidden = true
+        LoomShaderState.shape(made, like: frameLayer)
+        metalLayer = made
+        return made
+    }
+
+    private static func shape(_ layer: CALayer, like model: CALayer) {
+        guard layer.cornerRadius != model.cornerRadius else { return }
+        layer.cornerRadius = model.cornerRadius
+        layer.loomCopyCornerCurve(from: model)
+        layer.masksToBounds = model.masksToBounds
     }
 
     deinit {
@@ -793,11 +858,6 @@ final class LoomShaderState {
         source.contentsRect = owner.contentsRect
         source.contentsCenter = owner.contentsCenter
         let radius = fill ? owner.cornerRadius : 0
-        if metal.cornerRadius != radius {
-            metal.cornerRadius = radius
-            metal.loomCopyCornerCurve(from: owner)
-            metal.masksToBounds = radius > 0
-        }
         if stillLayer.cornerRadius != radius {
             stillLayer.cornerRadius = radius
             stillLayer.loomCopyCornerCurve(from: owner)
@@ -808,6 +868,7 @@ final class LoomShaderState {
             frameLayer.loomCopyCornerCurve(from: owner)
             frameLayer.masksToBounds = radius > 0
         }
+        if let metalLayer { LoomShaderState.shape(metalLayer, like: frameLayer) }
     }
 
     private func hashOwn(into h: inout Hasher) {
@@ -872,7 +933,10 @@ final class LoomShaderState {
             texture = shaders.makeTexture(width: pw, height: ph, renderTarget: true)
         }
         let space = displaySpace
-        if metal.colorspace !== space { metal.colorspace = space }
+        if drawSpace !== space {
+            drawSpace = space
+            metalLayer?.colorspace = space
+        }
         if renderer == nil || renderer!.bounds.width != CGFloat(pw) || renderer!.bounds.height != CGFloat(ph) || rendererSpace !== space {
             rendererSpace = space
             renderer = texture.map { target in
@@ -935,18 +999,18 @@ final class LoomShaderState {
             LoomShaders.scheduleCaptures()
             return
         }
-        if metal.frame != owner.bounds { metal.frame = owner.bounds }
-        if metal.contentsScale != scale { metal.contentsScale = scale }
-        let drawable = CGSize(width: pw, height: ph)
-        if metal.drawableSize != drawable { metal.drawableSize = drawable }
         #if DEBUG || LOOM_TEST_CLOCK
         let continuous = animated && manualClock == nil
         #else
         let continuous = animated
         #endif
-        if metal.presentsWithTransaction == continuous {
-            metal.presentsWithTransaction = !continuous
-            if #available(macOS 10.13.2, *) { metal.maximumDrawableCount = continuous ? 3 : 2 }
+        if continuous {
+            let metal = self.metal
+            if metal.superlayer !== owner { owner.insertSublayer(metal, at: 0) }
+            if metal.frame != owner.bounds { metal.frame = owner.bounds }
+            if metal.contentsScale != scale { metal.contentsScale = scale }
+            let drawable = CGSize(width: pw, height: ph)
+            if metal.drawableSize != drawable { metal.drawableSize = drawable }
         }
         let bindings = inputs?.bindings ?? []
         _ = s.placeholder
@@ -1004,7 +1068,7 @@ final class LoomShaderState {
                 DispatchQueue.main.async { self?.framesInFlight -= 1 }
             }
         } else {
-            guard let frame = frames.next(width: pw, height: ph, space: metal.colorspace ?? LoomRasterSpace.sRGB) else {
+            guard let frame = frames.next(width: pw, height: ph, space: drawSpace) else {
                 skippedFrames += 1
                 retryDraw()
                 return
@@ -1028,16 +1092,16 @@ final class LoomShaderState {
             texture = nil
             renderer = nil
         }
-        if continuous, metal.isHidden { metal.isHidden = false }
+        if continuous, let metalLayer, metalLayer.isHidden { metalLayer.isHidden = false }
     }
 
     private func showFrame(_ surface: IOSurface, owner: LoomLayer, scale: CGFloat) {
-        if frameLayer.superlayer !== owner { owner.insertSublayer(frameLayer, above: metal) }
+        if frameLayer.superlayer !== owner { owner.addSublayer(frameLayer) }
         if frameLayer.frame != owner.bounds { frameLayer.frame = owner.bounds }
         if frameLayer.contentsScale != scale { frameLayer.contentsScale = scale }
         frameLayer.contents = surface
         if frameLayer.isHidden { frameLayer.isHidden = false }
-        if !metal.isHidden { metal.isHidden = true }
+        if let metalLayer, !metalLayer.isHidden { metalLayer.isHidden = true }
     }
 
     func dropFrames() {
@@ -1097,11 +1161,11 @@ final class LoomShaderState {
     }
 
     private func placeStill(_ owner: LoomLayer, scale: CGFloat) {
-        if stillLayer.superlayer !== owner { owner.insertSublayer(stillLayer, above: metal) }
+        if stillLayer.superlayer !== owner { owner.addSublayer(stillLayer) }
         if stillLayer.frame != owner.bounds { stillLayer.frame = owner.bounds }
         if stillLayer.contentsScale != scale { stillLayer.contentsScale = scale }
         if stillLayer.isHidden { stillLayer.isHidden = false }
-        if !metal.isHidden { metal.isHidden = true }
+        if let metalLayer, !metalLayer.isHidden { metalLayer.isHidden = true }
     }
 
     func dropStill() {
@@ -1281,8 +1345,6 @@ extension LoomLayer {
         s.borderWidth = super.borderWidth
         for sub in sublayers ?? [] { s.source.addSublayer(sub) }
         s.source.frame = bounds
-        s.metal.frame = bounds
-        addSublayer(s.metal)
         shader = s
         super.contents = nil
         super.backgroundColor = nil
@@ -1295,7 +1357,7 @@ extension LoomLayer {
         guard let s = shader else { return }
         shader = nil
         LoomLayerRedirects.unshade(self)
-        s.metal.removeFromSuperlayer()
+        s.metalLayer?.removeFromSuperlayer()
         s.stillLayer.removeFromSuperlayer()
         s.frameLayer.removeFromSuperlayer()
         s.dropStill()

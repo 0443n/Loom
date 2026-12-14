@@ -163,7 +163,7 @@ final class ShaderFastPathTests: XCTestCase {
             view.updateNow()
         }
         XCTAssertLessThanOrEqual(state.frameSurfaces.count, LoomShaderFrames.limit)
-        XCTAssertTrue(state.metal.isHidden)
+        XCTAssertNil(state.metalLayer)
         let held = state.frameSurfaces
         held.forEach { $0.incrementUseCount() }
         while state.frameSurfaces.count < LoomShaderFrames.limit {
@@ -188,5 +188,60 @@ final class ShaderFastPathTests: XCTestCase {
         while state.draws == draws && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
         XCTAssertEqual(state.draws, draws + 1, "the skipped frame is drawn once an image is free")
         XCTAssertEqual(state.instances?.first?.values.first, 50)
+    }
+
+    @MainActor func testAMetalViewThatGoesAwayLendsItsImagesToTheNextOne() throws {
+        guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        LoomShaderSurfacePool.shared.removeAll()
+        let space = LoomRasterSpace.sRGB
+        let first = LoomShaderFrames()
+        let a = try XCTUnwrap(first.next(width: 8, height: 8, space: space))
+        first.show(a.index)
+        let b = try XCTUnwrap(first.next(width: 8, height: 8, space: space))
+        XCTAssertFalse(a.surface === b.surface)
+        first.removeAll()
+        XCTAssertEqual(LoomShaderSurfacePool.shared.count, 2)
+        let reuses = LoomShaderSurfacePool.shared.reuses
+        let second = LoomShaderFrames()
+        XCTAssertNotNil(second.next(width: 12, height: 8, space: space))
+        XCTAssertEqual(LoomShaderSurfacePool.shared.reuses, reuses, "a different size never takes a pooled image")
+        let third = LoomShaderFrames()
+        a.surface.incrementUseCount()
+        b.surface.incrementUseCount()
+        let fresh = try XCTUnwrap(third.next(width: 8, height: 8, space: space))
+        XCTAssertFalse(fresh.surface === a.surface || fresh.surface === b.surface, "an image the window server still shows is never handed out")
+        a.surface.decrementUseCount()
+        b.surface.decrementUseCount()
+        third.show(fresh.index)
+        let reused = try XCTUnwrap(third.next(width: 8, height: 8, space: space))
+        XCTAssertTrue(reused.surface === a.surface || reused.surface === b.surface)
+        XCTAssertEqual(LoomShaderSurfacePool.shared.reuses, reuses + 1)
+        LoomShaderSurfacePool.shared.removeAll()
+        XCTAssertEqual(LoomShaderSurfacePool.shared.count, 0)
+
+        let (view, window) = try host(##"""
+        state x = 0
+        state second = false
+        ZStack {
+            if second {
+                MetalView("quad", "#00FF00", instances: [["x": x, "y": 4, "width": 4, "height": 4]]).frame(width: 16, height: 16).id("b")
+            } else {
+                MetalView("quad", "#FF0000", instances: [["x": x, "y": 4, "width": 4, "height": 4]]).frame(width: 16, height: 16).id("a")
+            }
+        }
+        """##)
+        defer { window.close() }
+        for step in 1...3 {
+            view.runtime.set("x", .int(step))
+            view.updateNow()
+        }
+        let images = try shader(view, "a").frameSurfaces
+        XCTAssertGreaterThan(images.count, 1)
+        let before = LoomShaderSurfacePool.shared.reuses
+        view.runtime.set("second", .bool(true))
+        view.updateNow()
+        XCTAssertNotNil(try shader(view, "b").frameSurfaces.first)
+        XCTAssertGreaterThan(LoomShaderSurfacePool.shared.count + LoomShaderSurfacePool.shared.reuses - before, 0, "the replaced view's images go to the pool")
+        LoomShaderSurfacePool.shared.removeAll()
     }
 }
