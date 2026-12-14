@@ -52,10 +52,10 @@ extension LoomCurve {
         return delay > 0 ? LoomCurve.afterCommit(a, delay: delay) : a
     }
 
-    static func afterCommit(_ a: CAAnimation, delay: Double) -> CAAnimation {
+    static func afterCommit(_ a: CAAnimation, delay: Double, layer: CALayer? = nil) -> CAAnimation {
         let total = delay + a.duration * (a.autoreverses ? 2 : 1) * Double(max(1, a.repeatCount)) / Double(a.speed)
         guard total.isFinite, total < 86_400 else {
-            a.beginTime = CACurrentMediaTime() + delay
+            a.beginTime = (layer?.convertTime(CACurrentMediaTime(), from: nil) ?? CACurrentMediaTime()) + delay
             a.fillMode = .backwards
             return a
         }
@@ -200,7 +200,7 @@ extension Renderer {
                 a.fillMode = .backwards
                 return a
             }
-            return delay > 0 ? LoomCurve.afterCommit(a, delay: delay) : a
+            return delay > 0 ? LoomCurve.afterCommit(a, delay: delay, layer: l) : a
         }
         let anchored = e.style.anchor != .null
         var shapes: [CAShapeLayer]?

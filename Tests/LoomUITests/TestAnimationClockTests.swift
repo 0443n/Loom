@@ -55,6 +55,30 @@ final class TestAnimationClockTests: XCTestCase {
         XCTAssertTrue(try sequence() == reference)
     }
 
+    @MainActor func testDelayedRepeatingKeyframesStartOnTheViewClock() throws {
+        guard #available(macOS 10.15, *) else { throw XCTSkip("Metal readback requires macOS 10.15") }
+        let document = try LoomCompiler.compile("""
+        Rect().frame(width: 8, height: 8).fill("black").keyframes(opacity: [1, 0, 1], duration: 1, delay: 0.5, repeat: true, curve: "linear")
+        """)
+        let size = CGSize(width: 8, height: 8)
+        let view = LoomView(document: document, frame: CGRect(origin: .zero, size: size), trust: .app, rendersInitially: false)
+        let probe = try SurfacePixelProbe(size: size, scale: 1)
+        probe.root.addSublayer(try XCTUnwrap(view.layer))
+        let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 60))
+        func opacity() throws -> Double {
+            let pixels = try probe.pixels()
+            return 1 - Double(pixels[(4 * 8 + 4) * 4]) / 255
+        }
+        for _ in 0..<12 { clock.advance() }
+        XCTAssertEqual(try opacity(), 1, accuracy: 0.02)
+        for _ in 0..<48 { clock.advance() }
+        XCTAssertEqual(try opacity(), 0, accuracy: 0.02)
+        for _ in 0..<15 { clock.advance() }
+        XCTAssertEqual(try opacity(), 0.5, accuracy: 0.03)
+        for _ in 0..<60 { clock.advance() }
+        XCTAssertEqual(try opacity(), 0.5, accuracy: 0.03)
+    }
+
     @MainActor func testShaderPhaseStartsWhenCreated() throws {
         let view = LoomView(document: try LoomCompiler.compile("Rect()"), rendersInitially: false)
         let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 60))
