@@ -23,6 +23,7 @@ final class LoomPointerBinding {
     let shaderArgument: Int?
     private let shaderInterval: Double
     private var shaderElapsed: Double = 0
+    var rollPending = false
     private let colors: [CGColor]
     private let colorAxis: Int
     private(set) var pose = SIMD3<Double>.zero
@@ -260,6 +261,10 @@ final class LoomPointerTransforms {
             if binding.setRoll(roll) { changed.append(binding) }
         }
         guard !changed.isEmpty else { return }
+        if cancel != nil {
+            for binding in changed { binding.rollPending = true }
+            return
+        }
         LoomFrameCommit.frame(bracket: true) {
             CATransaction.setDisableActions(true)
             for binding in changed {
@@ -315,6 +320,17 @@ final class LoomPointerTransforms {
         let old = cancel
         cancel = nil
         old?()
+        let pending = bindings.values.filter { $0.rollPending }
+        guard !pending.isEmpty else { return }
+        LoomFrameCommit.frame(bracket: true) {
+            CATransaction.setDisableActions(true)
+            for binding in pending {
+                binding.rollPending = false
+                binding.compose()
+                apply(binding)
+            }
+        }
+        view?.pointerPosesChanged()
     }
 
     func reset() {
@@ -335,8 +351,13 @@ final class LoomPointerTransforms {
         var moving = false
         LoomFrameCommit.frame(bracket: true) {
             CATransaction.setDisableActions(true)
-            for binding in bindings.values where binding.moving {
-                binding.step(seconds)
+            for binding in bindings.values where binding.moving || binding.rollPending {
+                binding.rollPending = false
+                if binding.moving {
+                    binding.step(seconds)
+                } else {
+                    binding.compose()
+                }
                 apply(binding, throttled: true)
                 if binding.moving { moving = true }
             }

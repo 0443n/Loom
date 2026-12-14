@@ -173,9 +173,12 @@ final class PointerTransformTests: XCTestCase {
         let expected = CATransform3DConcat(CATransform3DMakeRotation(60 * .pi / 180 * rawX, 0, 0, 1), CATransform3DMakeScale(1, 1.65, 1))
         XCTAssertTrue(CATransform3DEqualToTransform(shine.transform, expected))
         view.setPointerRoll(0.02, reference: "card")
+        XCTAssertEqual(try XCTUnwrap(shine.shader).args[3], 0, accuracy: 1e-6)
+        clock.advance()
+        let rolled = try XCTUnwrap(view.pointerState(of: "shine"))
         let arguments = try XCTUnwrap(shine.shader).args
-        XCTAssertEqual(arguments[0], Float(rawX), accuracy: 1e-6)
-        XCTAssertEqual(arguments[2], Float(state.hover), accuracy: 1e-6)
+        XCTAssertEqual(arguments[0], Float(rolled.hover > 0 ? rolled.x / rolled.hover : 0), accuracy: 1e-6)
+        XCTAssertEqual(arguments[2], Float(rolled.hover), accuracy: 1e-6)
         XCTAssertEqual(arguments[3], 0.02, accuracy: 1e-6)
     }
 
@@ -271,6 +274,56 @@ final class PointerTransformTests: XCTestCase {
         XCTAssertEqual(Array(capped.args[0..<4]), Array(every.args[0..<4]))
     }
 
+    @MainActor func testARollWhileThePointerMovesWaitsForTheNextFrameAndKeepsTheShaderCap() throws {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
+        let source = """
+        ZStack {
+            Rect().fill("blue").frame(width: 100, height: 100)
+                .pointerTransform(reference: "card", pitch: 10, yaw: 10, returnSpring: 0, shaderArgument: 0, shaderFps: 60)
+                .shader("identity", [0, 0, 0, 0]).id("capped")
+        }.frame(width: 200, height: 100).id("card")
+        """
+        let document = try Document(data: LoomCompiler.compile(source).encoded())
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app, rendersInitially: false)
+        let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 120))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.close() }
+        let layer = try XCTUnwrap(view.element(id: "capped")?.renderObject as? LoomLayer)
+        let shader = try XCTUnwrap(layer.shader)
+        var notifications = 0
+        let stopObserving = view.observePointer { notifications += 1 }
+        defer { stopObserving() }
+        view.renderer.pointerTransforms?.move(to: CGPoint(x: 170, y: 20))
+        clock.advance()
+        var writes = 0
+        var last = Array(shader.args[0..<4])
+        notifications = 0
+        for frame in 0..<60 {
+            let roll = 0.2 * sin(Double(frame) / 10)
+            view.setPointerRoll(roll, reference: "card")
+            XCTAssertEqual(notifications, frame)
+            clock.advance()
+            XCTAssertEqual(notifications, frame + 1)
+            XCTAssertEqual(try XCTUnwrap(view.pointerState(of: "capped")).roll, roll, accuracy: 1e-9)
+            let now = Array(shader.args[0..<4])
+            if now != last { writes += 1 }
+            last = now
+        }
+        XCTAssertGreaterThanOrEqual(writes, 28)
+        XCTAssertLessThanOrEqual(writes, 31)
+        let transform = layer.transform
+        view.setPointerRoll(0.3, reference: "card")
+        XCTAssertTrue(CATransform3DEqualToTransform(layer.transform, transform))
+        clock.advance()
+        XCTAssertFalse(CATransform3DEqualToTransform(layer.transform, transform))
+        for _ in 0..<1200 { clock.advance() }
+        XCTAssertEqual(shader.args[3], 0.3, accuracy: 1e-6)
+        view.setPointerRoll(-0.3, reference: "card")
+        XCTAssertEqual(shader.args[3], -0.3, accuracy: 1e-6)
+    }
+
     @MainActor func testPointerArgumentReachesAShaderPassSlot() throws {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
         let source = """
@@ -303,6 +356,7 @@ final class PointerTransformTests: XCTestCase {
         XCTAssertEqual(updated.args[0], 0.25)
         XCTAssertEqual(updated.args[4], Float(rawX), accuracy: 1e-6)
         view.setPointerRoll(0.03, reference: "card")
+        clock.advance()
         XCTAssertEqual(try XCTUnwrap(bevel.shader?.passes.first).args[7], 0.03, accuracy: 1e-6)
     }
 
