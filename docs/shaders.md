@@ -89,6 +89,10 @@ Input preparation shares a serial worker. Each consumer retains its textures unt
 - **Budget.** The watchdog times the whole chain: 8 ms at app trust and 2 ms below it, three frames in a row, switch it off.
 - **Cost.** A shader without `passes:` encodes exactly as before; the only addition to every shaded draw is binding the content texture a second time at `texture(3)` for `inputs.source`. Documents without shaders don't reach this code.
 
+## Still MetalViews
+
+`MetalView(..., still: true)` renders into a shared-storage texture, waits for the GPU, reads it back into a `CGImage` (sRGB, premultiplied BGRA, the same bytes the drawable would hold) and sets it as the contents of a plain sublayer inserted above the hidden `CAMetalLayer`, which then never asks for a drawable. Images are cached process-wide under a hash of the shader name, library, packed arguments, passes, instances, pixel size and scale, with a use count: views showing the same key share one image, and an image no view shows stays idle until 8 MiB of idle images push it out (`LoomStillShaderCache`). Views with texture inputs render their own image and skip the cache. The time uniform is 0 so a cached image doesn't depend on when it was drawn; `animated: true` takes the drawable path. Under a 3D transform the image is sampled by Core Animation like any layer contents.
+
 ## Instances
 
 `MetalView(name, instances: [...])` draws one quad per record in a single instanced draw call (`drawPrimitives(…, instanceCount:)`) with premultiplied source-over blending. The [authoring guide](../Sources/LoomCompiler/Docs/shaders.md#instances) has the fields.

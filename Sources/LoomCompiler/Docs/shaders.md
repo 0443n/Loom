@@ -150,6 +150,16 @@ Text("Gram").font(size: 28, weight: "bold").padding(16)
     .layerEffect("identity", passes: [["blur": 6, "scale": 0.5], ["shader": "halo", "args": [0.8]]])
 ```
 
+## Still MetalViews
+
+`MetalView(name, ..., still: true)` renders the shader once into an image and shows it as plain layer contents instead of keeping a Metal drawable. Views with the same shader, arguments, passes, instances and pixel size share one image, so a mask or texture repeated on every card of a list costs its pixels once. Use it for output that changes rarely: an argument change renders a new image (a GPU render and a read-back on the main thread), so keep per-frame arguments on a normal `MetalView`.
+
+```loom
+MetalView("gradient", "#5E5CE6", "#BF5AF2", 45, still: true, passes: [["blur": 4]]).frame(width: 120, height: 80)
+```
+
+The shader's `u.time` is 0. `still:` is ignored while `animated: true`.
+
 ## Instances
 
 `MetalView(name, instances: list)` draws one quad per record in one GPU draw call. Change the list in state to move them: nothing relayouts.

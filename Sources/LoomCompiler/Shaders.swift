@@ -124,6 +124,9 @@ extension Codegen {
                 fields.append(("textures", e))
             case "animated":
                 fields.append(("animated", e))
+            case "still":
+                guard fill else { throw error("still: belongs to MetalView", loc) }
+                fields.append(("still", e))
             case "passes":
                 try checkShaderPasses(e, loc: loc)
                 fields.append(("passes", e))

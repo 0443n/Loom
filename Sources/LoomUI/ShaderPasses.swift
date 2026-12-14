@@ -2,7 +2,7 @@ import AppKit
 import Metal
 import LoomCore
 
-struct LoomShaderPass: Equatable {
+struct LoomShaderPass: Hashable {
     var name: String?
     var radius: Float
     var radiusY: Float

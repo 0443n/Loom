@@ -360,11 +360,75 @@ final class LoomShaderSource: CALayer {
     override func action(forKey event: String) -> CAAction? { NSNull() }
 }
 
+final class LoomShaderStillLayer: CALayer {
+    override func action(forKey event: String) -> CAAction? { NSNull() }
+}
+
+final class LoomStillShaderCache {
+    static let shared = LoomStillShaderCache()
+    static let idleLimit = 8 << 20
+    private struct Entry {
+        let image: CGImage
+        var users: Int
+    }
+    private var entries: [Int: Entry] = [:]
+    private var idle: [Int] = []
+    private(set) var idleBytes = 0
+    private(set) var renders = 0
+
+    static func cost(_ image: CGImage) -> Int { image.bytesPerRow * image.height }
+
+    var count: Int { entries.count }
+
+    func acquire(_ key: Int) -> CGImage? {
+        guard var entry = entries[key] else { return nil }
+        if entry.users == 0, let i = idle.firstIndex(of: key) {
+            idle.remove(at: i)
+            idleBytes -= Self.cost(entry.image)
+        }
+        entry.users += 1
+        entries[key] = entry
+        return entry.image
+    }
+
+    func insert(_ key: Int, _ image: CGImage) -> CGImage {
+        if let existing = acquire(key) { return existing }
+        renders += 1
+        entries[key] = Entry(image: image, users: 1)
+        return image
+    }
+
+    func release(_ key: Int) {
+        guard var entry = entries[key], entry.users > 0 else { return }
+        entry.users -= 1
+        guard entry.users == 0 else {
+            entries[key] = entry
+            return
+        }
+        entries[key] = entry
+        idle.append(key)
+        idleBytes += Self.cost(entry.image)
+        while idleBytes > Self.idleLimit, !idle.isEmpty {
+            let oldest = idle.removeFirst()
+            if let gone = entries.removeValue(forKey: oldest) { idleBytes -= Self.cost(gone.image) }
+        }
+    }
+
+    func drain() {
+        for key in idle { entries[key] = nil }
+        idle.removeAll()
+        idleBytes = 0
+    }
+}
+
 final class LoomShaderState {
     let source = LoomShaderSource()
     private let canvas = LoomShaderSource()
     private var renderer: CARenderer?
     let metal = LoomShaderMetalLayer()
+    let stillLayer = LoomShaderStillLayer()
+    var still = false
+    private(set) var stillKey: Int?
     weak var owner: LoomLayer?
     var name = ""
     var library: Int?
@@ -431,6 +495,9 @@ final class LoomShaderState {
         metal.colorspace = LoomRasterSpace.sRGB
         metal.device = LoomShaders.shared.device
         metal.isHidden = true
+        stillLayer.anchorPoint = .zero
+        stillLayer.contentsGravity = .resize
+        stillLayer.isHidden = true
         LoomShaders.live += 1
         LoomShaders.shared.states.add(self)
     }
@@ -438,6 +505,7 @@ final class LoomShaderState {
     deinit {
         LoomShaders.live -= 1
         LoomShaders.shared.states.remove(self)
+        if let stillKey { LoomStillShaderCache.shared.release(stillKey) }
         LoomShaderTicker.shared.remove(self)
         stopMotionFrames?()
         if !passes.isEmpty { LoomShaderState.releasePassUser() }
@@ -557,6 +625,7 @@ final class LoomShaderState {
         var fill = false
         var passValue: Value?
         var instanceValue: Value?
+        var still = false
         switch v {
         case let .string(s): name = s
         case let .record(r):
@@ -566,6 +635,7 @@ final class LoomShaderState {
             fill = r["fill"]?.isTruthy ?? false
             passValue = r["passes"]
             instanceValue = r["instances"]
+            still = r["still"]?.isTruthy ?? false
         default: break
         }
         let space = fill ? LoomRasterSpace.sRGB : displaySpace
@@ -599,6 +669,10 @@ final class LoomShaderState {
             self.args = packed
             if fill != self.fill { signature = nil }
             self.fill = fill
+            needsDraw = true
+        }
+        if still != self.still {
+            self.still = still
             needsDraw = true
         }
         if animated != self.animated {
@@ -661,6 +735,11 @@ final class LoomShaderState {
             metal.cornerRadius = radius
             metal.loomCopyCornerCurve(from: owner)
             metal.masksToBounds = radius > 0
+        }
+        if stillLayer.cornerRadius != radius {
+            stillLayer.cornerRadius = radius
+            stillLayer.loomCopyCornerCurve(from: owner)
+            stillLayer.masksToBounds = radius > 0
         }
     }
 
@@ -814,7 +893,7 @@ final class LoomShaderState {
             steps = resolved
             builtins = b
         }
-        let uniforms = LoomShaderState.uniforms(size: size, scale: scale, time: Float(time.truncatingRemainder(dividingBy: 3600)), args: args)
+        let uniforms = LoomShaderState.uniforms(size: size, scale: scale, time: still && !continuous ? 0 : Float(time.truncatingRemainder(dividingBy: 3600)), args: args)
         let fragmentTexture = fill ? s.placeholder : (texture ?? s.placeholder)
         let ownContent = fill ? nil : texture
         let time = uniforms[2]
@@ -836,7 +915,10 @@ final class LoomShaderState {
             if plain { return LoomShaderState.encode(queue: queue, pipeline: pipeline, target: target, uniforms: uniforms, texture: fragmentTexture, inputs: bindings) }
             return LoomShaderChain.encode(queue: queue, builtins: builtins, target: target, size: size, scale: scale, time: time, source: ownContent, inputs: bindings, steps: steps, first: first)
         }
-        if continuous {
+        if still && !continuous {
+            guard drawStill(width: pw, height: ph, scale: scale, encode: encode) else { return }
+        } else if continuous {
+            dropStill()
             if framesInFlight > 0 {
                 needsDraw = true
                 return
@@ -852,6 +934,7 @@ final class LoomShaderState {
                 DispatchQueue.main.async { self?.framesInFlight -= 1 }
             }
         } else {
+            dropStill()
             guard let next = metal.nextDrawable(), let buffer = encode(next.texture) else { return }
             observeGPUTime(buffer)
             buffer.commit()
@@ -869,7 +952,58 @@ final class LoomShaderState {
             texture = nil
             renderer = nil
         }
-        if metal.isHidden { metal.isHidden = false }
+        if !(still && !continuous), metal.isHidden { metal.isHidden = false }
+    }
+
+    private func drawStill(width: Int, height: Int, scale: CGFloat, encode: (MTLTexture) -> MTLCommandBuffer?) -> Bool {
+        guard let owner else { return false }
+        let bindings = inputs?.bindings ?? []
+        let shared = bindings.allSatisfy { $0 == nil }
+        var key = Hasher()
+        key.combine(name)
+        key.combine(library)
+        key.combine(args)
+        key.combine(shownPasses)
+        key.combine(shownInstances)
+        key.combine(width)
+        key.combine(height)
+        key.combine(scale)
+        let wanted = key.finalize()
+        if shared, stillKey == wanted, stillLayer.contents != nil {
+            placeStill(owner, scale: scale)
+            return true
+        }
+        var image = shared ? LoomStillShaderCache.shared.acquire(wanted) : nil
+        if image == nil {
+            guard let target = LoomShaders.shared.makeTexture(width: width, height: height, renderTarget: true), let buffer = encode(target) else { return false }
+            observeGPUTime(buffer)
+            buffer.commit()
+            buffer.waitUntilCompleted()
+            guard buffer.error == nil, let rendered = LoomShaders.readBack(target) else { return false }
+            image = shared ? LoomStillShaderCache.shared.insert(wanted, rendered) : rendered
+        }
+        dropStill()
+        stillKey = shared ? wanted : nil
+        stillLayer.contents = image
+        placeStill(owner, scale: scale)
+        return true
+    }
+
+    private func placeStill(_ owner: LoomLayer, scale: CGFloat) {
+        if stillLayer.superlayer !== owner { owner.insertSublayer(stillLayer, above: metal) }
+        if stillLayer.frame != owner.bounds { stillLayer.frame = owner.bounds }
+        if stillLayer.contentsScale != scale { stillLayer.contentsScale = scale }
+        if stillLayer.isHidden { stillLayer.isHidden = false }
+        if !metal.isHidden { metal.isHidden = true }
+    }
+
+    func dropStill() {
+        if let stillKey {
+            LoomStillShaderCache.shared.release(stillKey)
+            self.stillKey = nil
+        }
+        if stillLayer.contents != nil { stillLayer.contents = nil }
+        if !stillLayer.isHidden { stillLayer.isHidden = true }
     }
 
     static let renderQueue = DispatchQueue(label: "loom.shader.render", qos: .userInteractive)
@@ -1055,6 +1189,8 @@ extension LoomLayer {
         shader = nil
         LoomLayerRedirects.unshade(self)
         s.metal.removeFromSuperlayer()
+        s.stillLayer.removeFromSuperlayer()
+        s.dropStill()
         for sub in s.source.sublayers ?? [] { addSublayer(sub) }
         super.contents = s.contents
         super.backgroundColor = s.background
