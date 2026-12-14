@@ -1916,7 +1916,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             let stampSize = layerlessFrame?.size ?? (e.kind == .media ? e.frame.size : .zero)
             let stamp = NativeStamp(style: e.styleStamp, theme: appliedTheme.identity, size: stampSize,
                                     listRow: tracksListMoveRows ? listMoveRowOwner(e) : nil)
-            if created || !resizeOnly || nativeStamps[id] != stamp {
+            if created || nativeStamps[id] != stamp || (!resizeOnly && e.kind != .media) {
                 nativeStamps[id] = stamp
                 control.update(e, theme: appliedTheme, animated: !created)
             }
