@@ -81,6 +81,7 @@ the incoming face turned in from the side about its trailing edge, the faces' op
 - App-trusted documents can pass `clamp: false` on uniform layer corners to keep the Core Animation radius when the frame is smaller than twice that radius.
 
 `cornerRadius(n, curve: "drawn")` draws a solid-colour box with Core Graphics (tangent arcs) into its own layer at its laid-out size instead of using a Core Animation corner. While its size animates, the bitmap keeps its size, pinned to the leading edge and cropped by the bounds, with transparent texels around it so fractional positions blend the edges like a view backing store.
+A background that arrives or changes after the first render (state, theme) repaints that bitmap; the layer never falls back to a square colour.
 - Such a view is not flattened, except when it holds only text (through `if`/`for` groups), has one radius for all corners, opacity 1, no border and no effect but its shape. Then the fill and the glyphs are drawn into one bitmap in the window's colour space, and boxes with the same colour, radius, size, scale and texts share that bitmap (a 2 MB cache).
 - Otherwise boxes with the same colour, radii, size and scale share one fill bitmap (a 2 MB cache) and the text is a layer over it, so a list of count badges costs one image per distinct badge.
 - Use it for count badges (`cornerRadius(height / 2, curve: "drawn")`) and other boxes whose edges must match a filled Core Graphics path: a Core Animation corner differs from it by up to 26/255 on the edge.

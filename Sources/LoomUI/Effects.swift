@@ -366,6 +366,28 @@ extension Renderer {
         if let band = fx.band { finishShimmer(l, s, band) }
     }
 
+    func repaintDrawnBox(_ l: LoomLayer, _ s: ElementStyle) {
+        guard case .record = s.corners, s.hasBoxShape, s.pathData.isEmpty, !(l is FlatLayer), l.drawnBox != nil || l.contents == nil,
+              let r = LoomCornerRadii(s.corners, fallback: s.cornerRadius), r.drawn else { return }
+        if l.cornerRadius != 0 { l.cornerRadius = 0 }
+        guard let bg = l.backgroundColor else {
+            if l.drawnBox != nil {
+                l.drawnBox = nil
+                l.contents = nil
+            }
+            return
+        }
+        l.backgroundColor = nil
+        let key = LoomDrawnBox(color: bg, radii: r, size: l.bounds.size, scale: l.contentsScale, space: l.rasterSpace)
+        if l.drawnBox != key {
+            l.drawnBox = key
+            l.contents = key.image()
+            l.contentsRect = key.contentsRect
+            if l.contentsGravity != .left { l.contentsGravity = .left }
+            if !l.masksToBounds { l.masksToBounds = true }
+        }
+    }
+
     func applyBox(_ l: LoomLayer, _ e: Element, _ fx: LoomEffectSublayers, _ s: ElementStyle) {
         let fill = fx.fill
         let border = fx.border

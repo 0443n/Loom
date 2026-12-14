@@ -3099,6 +3099,7 @@ final class Renderer {
         case .rect:
             l.backgroundColor = theme.colorOrNil(s.background ?? s.foreground)
             l.cornerRadius = min(s.cornerRadius, min(l.bounds.width, l.bounds.height) / 2)
+            repaintDrawnBox(l, s)
             if let r = s.background ?? s.foreground, !r.isLiteral { bits.insert(.base) }
         case .textField where hostsNative(.textField):
             l.backgroundColor = nil
@@ -3127,6 +3128,7 @@ final class Renderer {
             if (l.shader.map { $0.background } ?? l.backgroundColor) != bg { l.backgroundColor = bg }
             let radius = min(s.cornerRadius, min(l.bounds.width, l.bounds.height) / 2)
             if l.modelCornerRadius != radius { l.cornerRadius = radius }
+            repaintDrawnBox(l, s)
             if let r = s.background, !r.isLiteral { bits.insert(.base) } else if l.groupBackground != nil { bits.insert(.base) }
         }
         if (l.shader?.borderWidth ?? l.borderWidth) != s.borderWidth { l.borderWidth = s.borderWidth }
@@ -3252,13 +3254,17 @@ final class Renderer {
             switch e.kind {
             case .divider:
                 l.backgroundColor = theme.color(s.foreground ?? s.background, default: "separator")
-            case .circle, .rect:
+            case .circle:
                 l.backgroundColor = theme.colorOrNil(s.background ?? s.foreground)
+            case .rect:
+                l.backgroundColor = theme.colorOrNil(s.background ?? s.foreground)
+                repaintDrawnBox(l, s)
             case .textField:
                 l.backgroundColor = theme.color(s.background, default: "surface")
             default:
                 let bg = theme.colorOrNil(s.background) ?? l.groupBackground
                 if (l.shader.map { $0.background } ?? l.backgroundColor) != bg { l.backgroundColor = bg }
+                repaintDrawnBox(l, s)
             }
         }
         if bits.contains(.border) { l.borderColor = theme.color(s.borderColor, default: "separator") }
@@ -3363,6 +3369,7 @@ final class Renderer {
             let s = e.style
             let bg = theme.colorOrNil(s.background ?? s.foreground)
             if l.backgroundColor != bg { l.backgroundColor = bg }
+            repaintDrawnBox(l, s)
             recolorRenders &+= 1
         }
         if e.dirty.contains(.transform) {
