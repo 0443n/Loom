@@ -200,7 +200,7 @@ In a right-to-left interface (the host sets the view's `userInterfaceLayoutDirec
 
 - An `HStack`, `Grid`, `Wrap` and a horizontal `List` run from the right; `leading`/`trailing` alignment, padding, margins, `alignSelf` and `offset(x:)` flip; `x` keyframes and the `slideLeading` appearance come from the right.
 - `Text` aligned `.leading` (the default) aligns right and `.trailing` aligns left; `.natural` keeps following each line's own script.
-- A horizontal `ScrollView` starts at its trailing (right) edge. A `Pager` keeps its page order; its pages' contents mirror.
+- A horizontal `ScrollView` starts at its trailing (right) edge. A `Pager` puts its first page on the right: the next page comes from the left, a swipe to the right shows it, and `onPage` positions stay logical.
 - Gestures report logical values: `onDrag` `dx` and `x`, `onScroll` `dx` and `x`, `onMagnify`/`onRotate` `x` grow towards the left, and `onSwipe` `direction` 1 is a swipe to the right. Row swipe actions reveal `leading` options from the right.
 - `pushFromLeft` and `pushFromRight` content transitions swap.
 - `Segments` and a `meta tabGroup` tab bar put their first item on the right; the selection, clicks and drags follow. A `Toggle` switches on towards the left. A leaf's padding (an image's or a text's) keeps its inset on the leading side.

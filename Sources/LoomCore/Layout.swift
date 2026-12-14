@@ -652,6 +652,14 @@ public final class LayoutEngine {
         selected + max(-1, min(1, page - selected))
     }
 
+    public static func pagerRest(_ e: Element, page: Int, width: CGFloat) -> CGFloat {
+        CGFloat(e.rightToLeft ? max(0, e.pageCount - 1 - page) : page) * width
+    }
+
+    public static func pagerScroll(_ e: Element, page: Int, offset: CGFloat, width: CGFloat) -> CGFloat {
+        e.rightToLeft ? pagerRest(e, page: page, width: width) + offset : CGFloat(page) * width - offset
+    }
+
     private func pager(_ e: Element, _ inner: CGSize, place: Bool, origin: CGPoint) -> CGSize {
         let pages = e.layoutChildren
         var natural = CGSize.zero
@@ -676,14 +684,16 @@ public final class LayoutEngine {
         guard !pages.isEmpty else { return CGSize(width: w, height: h) }
         let selected = e.selectedPage
         let shown = e.pagerShown
+        let rtl = e.rightToLeft
+        let last = pages.count - 1
         if shown >= 0, shown != selected {
             let slot = LayoutEngine.pageSlot(shown, selected: selected)
             if e.revealAnimationFrom.isNaN {
-                let from = CGFloat(slot) * w - e.pagerOffset
+                let from = rtl ? CGFloat(last - slot) * w + e.pagerOffset : CGFloat(slot) * w - e.pagerOffset
                 e.revealAnimationFrom = from
                 e.setPagerShift(from - e.scrollOffset.x)
             } else {
-                let shift = CGFloat(slot - shown) * w
+                let shift = CGFloat(rtl ? shown - slot : slot - shown) * w
                 e.revealAnimationFrom += shift
                 e.setPagerShift(shift)
             }
@@ -693,14 +703,15 @@ public final class LayoutEngine {
         e.pagerShown = selected
         let proposal = CGSize(width: w, height: h)
         for (i, c) in pages.enumerated() {
-            let slot = CGRect(origin: CGPoint(x: origin.x + CGFloat(LayoutEngine.pageSlot(i, selected: selected)) * w, y: origin.y), size: proposal)
+            let index = LayoutEngine.pageSlot(i, selected: selected)
+            let slot = CGRect(origin: CGPoint(x: origin.x + CGFloat(rtl ? last - index : index) * w, y: origin.y), size: proposal)
             if visibleResizeOnly, !e.pageAttached(c), deferDetachedPage(c, slot) { continue }
             _ = size(c, proposal)
             self.place(c, slot)
         }
         e.contentSize = CGSize(width: CGFloat(pages.count) * w + e.storedStyle.padding.horizontal, height: h + e.storedStyle.padding.vertical)
         let maxX = max(0, e.contentSize.width - e.frame.width)
-        e.scrollOffset = CGPoint(x: min(max(0, CGFloat(selected) * w - e.pagerOffset), maxX), y: 0)
+        e.scrollOffset = CGPoint(x: min(max(0, LayoutEngine.pagerScroll(e, page: selected, offset: e.pagerOffset, width: w)), maxX), y: 0)
         return CGSize(width: w, height: h)
     }
 

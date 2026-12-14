@@ -34,10 +34,11 @@ final class PagerTests: XCTestCase {
         super.tearDown()
     }
 
-    func make(native: Bool = false, source: String = PagerTests.source, media: LoomNativeControlFactory? = nil, shown: Bool = false) throws -> LoomView {
+    func make(native: Bool = false, source: String = PagerTests.source, media: LoomNativeControlFactory? = nil, shown: Bool = false, rtl: Bool = false) throws -> LoomView {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 330), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let view = LoomView(document: try LoomCompiler.compile(source), frame: NSRect(x: 0, y: 0, width: 400, height: 330), media: media)
+        if rtl { view.userInterfaceLayoutDirection = .rightToLeft }
         view.hostedViewsFollowScroll = native
         window.contentView = view
         self.window = window
@@ -225,6 +226,52 @@ final class PagerTests: XCTestCase {
         XCTAssertEqual(pager.pagerOffset, 0)
         XCTAssertNil(p1.renderObject)
         XCTAssertFalse(view.pagerBlocksSwipeBack, "the first page leaves the back swipe to navigation")
+    }
+
+    func testRightToLeftPutsTheNextPageOnTheLeftAndATabSlidesTowardsIt() throws {
+        let view = try make(rtl: true)
+        let pager = try element(view, "pager"), p0 = try element(view, "p0"), p1 = try element(view, "p1")
+        XCTAssertEqual(pager.scrollOffset.x, 800, "the first page sits at the right end of the strip")
+        XCTAssertEqual(p0.frame.minX, 800)
+        XCTAssertTrue(view.handle("key", [.string("tab")]))
+        XCTAssertEqual(int(view, "page"), 1)
+        XCTAssertEqual(pager.scrollOffset.x, 400)
+        XCTAssertEqual(p1.frame.minX, 400, "the next page is to the left of the first")
+        XCTAssertEqual(p0.frame.minX, 800)
+        XCTAssertEqual(spring(pager)?.fromValue as? CGFloat, -800)
+        XCTAssertEqual(spring(pager)?.toValue as? CGFloat, -400)
+        waitUntil { p0.renderObject == nil }
+        XCTAssertTrue(view.handle("key", [.string("tab")]))
+        XCTAssertEqual(pager.scrollOffset.x, 0)
+    }
+
+    func testRightToLeftFingerMovingRightRevealsTheNextPageAndReleaseSwitches() throws {
+        let view = try make(rtl: true)
+        let pager = try element(view, "pager"), p1 = try element(view, "p1")
+        drag(view, [(0, PagerTests.began, 0), (60, PagerTests.changed, 16), (60, PagerTests.changed, 32), (60, PagerTests.changed, 48)])
+        XCTAssertTrue(p1.rendered)
+        XCTAssertEqual(pager.scrollOffset.x, 620)
+        XCTAssertEqual((pager.renderObject as? ScrollLayer)?.content.position.x, -620)
+        XCTAssertEqual(double(view, "pos"), 0.45, accuracy: 0.0001)
+        drag(view, [(0, PagerTests.ended, 600)])
+        XCTAssertEqual(int(view, "page"), 1)
+        XCTAssertEqual(pager.scrollOffset.x, 400)
+        XCTAssertEqual(spring(pager)?.fromValue as? CGFloat, -620)
+        XCTAssertTrue(view.pagerBlocksSwipeBack)
+    }
+
+    func testRightToLeftNoPagingTowardsAMissingNeighbourAndAShortDragSettlesBack() throws {
+        let view = try make(rtl: true)
+        let pager = try element(view, "pager"), p1 = try element(view, "p1")
+        drag(view, [(0, PagerTests.began, 0), (-30, PagerTests.changed, 16), (-30, PagerTests.changed, 32), (0, PagerTests.ended, 600)])
+        XCTAssertEqual(pager.pagerOffset, 0)
+        XCTAssertNil(p1.renderObject)
+        XCTAssertEqual(pager.scrollOffset.x, 800)
+        waitUntil { self.spring(pager) == nil && pager.pagerKeep == -1 }
+        drag(view, [(0, PagerTests.began, 1000), (30, PagerTests.changed, 1016), (30, PagerTests.changed, 1032), (30, PagerTests.changed, 1048), (0, PagerTests.ended, 1600)])
+        XCTAssertEqual(int(view, "page"), 0)
+        XCTAssertEqual(pager.scrollOffset.x, 800)
+        XCTAssertEqual(spring(pager)?.fromValue as? CGFloat, -710)
     }
 
     func testSelectionFromTheScreenAndTabSettleOnTheSameSpring() throws {

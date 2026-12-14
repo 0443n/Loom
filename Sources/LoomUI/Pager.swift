@@ -42,19 +42,20 @@ extension LoomView {
         guard runtime.hasPagers else { return false }
         if event.phase.contains(.began) || event.phase.contains(.mayBegin) { pagerTarget = pager(at: p) }
         let target = pagerTarget
+        let sign: CGFloat = target?.rightToLeft == true ? -1 : 1
         let (consumed, step) = paging.handle(event) { delta in
             guard let e = target else { return false }
-            return canBeginPaging(e, towards: delta, at: p)
+            return canBeginPaging(e, towards: delta * sign, at: p)
         }
         guard let e = target else { return consumed }
         switch step {
         case .none: break
         case let .begin(delta):
             catchPagerSettle(e)
-            trackPager(e, delta)
-        case let .track(delta): trackPager(e, delta)
+            trackPager(e, delta * sign)
+        case let .track(delta): trackPager(e, delta * sign)
         case .cancel: settlePager(e, to: e.selectedPage)
-        case let .release(velocity): settlePager(e, to: LoomPaging.target(selected: e.selectedPage, offset: e.pagerOffset, width: pageWidth(e), velocity: velocity))
+        case let .release(velocity): settlePager(e, to: LoomPaging.target(selected: e.selectedPage, offset: e.pagerOffset, width: pageWidth(e), velocity: velocity * sign))
         }
         return consumed
     }
@@ -89,7 +90,7 @@ extension LoomView {
         guard let s = e.renderObject as? ScrollLayer, s.content.animation(forKey: LoomView.revealKey) != nil, let presented = s.content.presentation() else { return }
         let x = -presented.position.x
         s.cancelReveal()
-        e.pagerOffset = CGFloat(e.selectedPage) * pageWidth(e) - x
+        e.pagerOffset = e.rightToLeft ? x - LayoutEngine.pagerRest(e, page: e.selectedPage, width: pageWidth(e)) : CGFloat(e.selectedPage) * pageWidth(e) - x
         e.scrollOffset.x = x
         applyScroll(e)
     }
@@ -124,7 +125,7 @@ extension LoomView {
                 return
             }
         }
-        e.scrollOffset.x = CGFloat(selected) * width - e.pagerOffset
+        e.scrollOffset.x = LayoutEngine.pagerScroll(e, page: selected, offset: e.pagerOffset, width: width)
         applyScroll(e)
         firePage(e, position: CGFloat(selected) - e.pagerOffset / width, animated: false)
     }
@@ -148,7 +149,7 @@ extension LoomView {
         } else {
             firePage(e, position: CGFloat(selected), animated: true)
         }
-        let rest = CGFloat(e.selectedPage) * width
+        let rest = LayoutEngine.pagerRest(e, page: e.selectedPage, width: width)
         if rest == from {
             e.revealAnimationFrom = .nan
             pagerSettled(e)
@@ -174,7 +175,7 @@ extension LoomView {
         e.revealAnimationFrom = .nan
         e.pagerOffset = 0
         e.pagerKeep = -1
-        e.scrollOffset.x = CGFloat(e.selectedPage) * pageWidth(e)
+        e.scrollOffset.x = LayoutEngine.pagerRest(e, page: e.selectedPage, width: pageWidth(e))
         touchPages(e)
         applyScroll(e)
         firePage(e, position: CGFloat(e.selectedPage), animated: false)
