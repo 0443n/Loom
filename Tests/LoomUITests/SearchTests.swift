@@ -269,6 +269,7 @@ final class SearchTests: XCTestCase {
         input.paste(nil)
         XCTAssertEqual(v.query, "ax yd")
         XCTAssertEqual(texts.last, "ax yd")
+        XCTAssertEqual(input.selectedRange(), NSRange(location: 4, length: 0))
         w.close()
     }
 
@@ -344,6 +345,40 @@ final class SearchTests: XCTestCase {
         XCTAssertTrue(clear.accessibilityPerformPress())
         XCTAssertEqual(v.query, "")
         v.isClearHidden = true
+        XCTAssertFalse((v.accessibilityChildren() ?? []).contains { $0 is LoomSearchClearElement })
+        w.close()
+    }
+
+    func testTheInputLabelFollowsThePlaceholder() throws {
+        let (w, v) = make()
+        let input = try XCTUnwrap(v.input)
+        XCTAssertEqual(input.accessibilityLabel(), "Search")
+        var style = v.style
+        style.placeholder = "Suche"
+        v.style = style
+        XCTAssertEqual(input.accessibilityLabel(), "Suche")
+        XCTAssertEqual(input.accessibilityPlaceholderValue(), "Suche")
+        XCTAssertEqual(v.accessibilityLabel(), "Suche")
+        w.close()
+    }
+
+    func testWhileLoadingTheClearElementCoversTheSpinnerAndCancels() throws {
+        let (w, v) = make()
+        v.clearAccessibilityLabel = "Clear"
+        v.change(state: .focus, animated: false)
+        v.setString("hello")
+        v.isLoading = true
+        XCTAssertTrue(v.clear.isHidden)
+        XCTAssertFalse(v.spinner.isHidden)
+        let clear = try XCTUnwrap((v.accessibilityChildren() ?? []).compactMap { $0 as? LoomSearchClearElement }.first)
+        XCTAssertEqual(clear.accessibilityLabel(), "Clear")
+        XCTAssertEqual(clear.accessibilityFrame().size, v.spinner.frame.size)
+        var cancels = 0
+        v.onCancel = { cancels += 1 }
+        XCTAssertTrue(clear.accessibilityPerformPress())
+        XCTAssertEqual(cancels, 1)
+        v.isLoading = false
+        v.cancel(false)
         XCTAssertFalse((v.accessibilityChildren() ?? []).contains { $0 is LoomSearchClearElement })
         w.close()
     }

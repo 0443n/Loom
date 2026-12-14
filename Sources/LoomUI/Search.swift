@@ -154,6 +154,8 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         clearSize = NSSize(width: CGFloat(style.clearImage.width) / imageScale, height: CGFloat(style.clearImage.height) / imageScale)
         input?.textColor = style.textColor
         input?.insertionPointColor = style.textColor
+        input?.setAccessibilityLabel(style.placeholder)
+        input?.setAccessibilityPlaceholderValue(style.placeholder)
         spinnerKey = nil
         updateLoading()
         layoutParts(animated: false)
@@ -600,13 +602,13 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
 
     public override func accessibilityChildren() -> [Any]? {
         let children = super.accessibilityChildren() ?? []
-        guard clearAccessibilityLabel != nil, !clear.isHidden else { return children }
+        guard clearAccessibilityLabel != nil, !clear.isHidden || showsSpinner else { return children }
         return children + [clearElement]
     }
 
     var clearScreenFrame: NSRect {
         guard let window else { return .zero }
-        return window.convertToScreen(convert(clear.frame, to: nil))
+        return window.convertToScreen(convert(showsSpinner ? spinner.frame : clear.frame, to: nil))
     }
 
     func pressClear() {
@@ -659,7 +661,9 @@ public final class LoomSearchInput: NSTextView {
         let range = selectedRange()
         let current = string as NSString
         guard range.location != NSNotFound, NSMaxRange(range) <= current.length else { return }
-        string = current.replacingCharacters(in: range, with: text.replacingOccurrences(of: "\n", with: " "))
+        let pasted = text.replacingOccurrences(of: "\n", with: " ")
+        string = current.replacingCharacters(in: range, with: pasted)
+        setSelectedRange(NSRange(location: range.location + (pasted as NSString).length, length: 0))
         delegate?.textDidChange?(Notification(name: NSText.didChangeNotification, object: self))
     }
 
