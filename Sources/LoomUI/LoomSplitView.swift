@@ -722,7 +722,8 @@ public final class LoomSplitView: NSView {
                 lastLayoutOverlay = overlayActive
                 lastPaneMaxX = width
                 rect = NSRect(x: 0, y: insets.top, width: width + occupied, height: Swift.max(0, height - insets.top - insets.bottom))
-                pane.splitPaneSetSlot(leading: x, trailing: (overlayActive ? 0 : reserved) + occupied, relayout: view.frame.size == rect.size)
+                let slot = lastPaneSlot(reserved: reserved, overlay: overlayActive)
+                pane.splitPaneSetSlot(leading: slot.leading, trailing: slot.trailing, relayout: view.frame.size == rect.size)
             } else {
                 var origin = movesToTrailing ? width - paneWidth : x
                 if isSidebar, accessoryPane != nil {
@@ -1138,10 +1139,19 @@ public final class LoomSplitView: NSView {
         if !trailingSuspended, let owner = trailingOwner {
             _ = owner.splitTrailingHost(reservedWidth: trailingHostWidth(reserved: reserved, overlay: overlay))
         }
-        pane.splitPaneSetSlot(leading: lastLayoutLeading, trailing: (overlay ? 0 : reserved) + lastTrailingOccupied, relayout: true)
+        let slot = lastPaneSlot(reserved: reserved, overlay: overlay)
+        pane.splitPaneSetSlot(leading: slot.leading, trailing: slot.trailing, relayout: true)
         layoutBackdrop(overlay: overlay, shown: reserved)
         layoutTrailing(reserved: reserved, overlay: overlay)
         orderSubviews()
+    }
+
+    private var trailingPaneOnLeft: Bool { userInterfaceLayoutDirection == .rightToLeft }
+
+    private func lastPaneSlot(reserved: CGFloat, overlay: Bool) -> (leading: CGFloat, trailing: CGFloat) {
+        let shown = overlay ? 0 : reserved
+        guard trailingPaneOnLeft else { return (lastLayoutLeading, shown + lastTrailingOccupied) }
+        return (lastLayoutLeading + shown, lastTrailingOccupied)
     }
 
     private func trailingHostWidth(reserved: CGFloat, overlay: Bool) -> CGFloat? {
@@ -1168,7 +1178,7 @@ public final class LoomSplitView: NSView {
             }
             backdrop = view
         }
-        setFrame(view, NSRect(x: 0, y: 0, width: lastPaneMaxX, height: bounds.height))
+        setFrame(view, trailingPaneOnLeft ? NSRect(x: lastLayoutLeading, y: 0, width: Swift.max(0, bounds.width - lastLayoutLeading), height: bounds.height) : NSRect(x: 0, y: 0, width: lastPaneMaxX, height: bounds.height))
         let width = trailingContentWidth(available: lastPaneAvailableWidth, overlay: true)
         let opacity = Float(Swift.min(1, shown / Swift.max(1, width)))
         if let layer = view.layer, layer.opacity != opacity {
@@ -1221,8 +1231,10 @@ public final class LoomSplitView: NSView {
         }
         let top = host === self ? insets.top : Swift.max(0, insets.top - (trailingOwner?.splitOwnerNavigationMinY ?? 0))
         let hostWidth = host === self ? lastPaneMaxX : host.bounds.width - lastTrailingOccupied
-        let rect = NSRect(x: hostWidth - reserved + insets.left, y: top, width: Swift.max(0, contentWidth - insets.left - insets.right), height: Swift.max(0, host.bounds.height - top - insets.bottom))
+        let x = trailingPaneOnLeft ? lastLayoutLeading + reserved - contentWidth + insets.right : hostWidth - reserved + insets.left
+        let rect = NSRect(x: x, y: top, width: Swift.max(0, contentWidth - insets.left - insets.right), height: Swift.max(0, host.bounds.height - top - insets.bottom))
         let container = makeTrailingContainer()
+        container.autoresizingMask = trailingPaneOnLeft ? [.maxXMargin, .height] : [.minXMargin, .height]
         setFrame(container, rect)
         if container.superview !== host {
             container.removeFromSuperview()
@@ -1261,7 +1273,7 @@ public final class LoomSplitView: NSView {
     private func layoutTrailingReplacement() {
         guard let pane = trailingPane ?? trailingHiding, let container = trailingContainer else { return }
         let bounds = container.bounds
-        let width = bounds.width
+        let width = trailingPaneOnLeft ? -container.bounds.width : container.bounds.width
         let progress = trailingReplacementProgress
         if inTrailing(pane) {
             setFrame(pane.splitPaneView, bounds.offsetBy(dx: trailingOutgoing == nil ? 0 : (trailingReplacementIsPop ? -0.3 : 1) * (1 - progress) * width, dy: 0))

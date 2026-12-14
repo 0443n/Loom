@@ -622,6 +622,73 @@ final class SplitTests: XCTestCase {
         XCTAssertEqual(split.additionalWidthForTrailing(width: 358, minimumLeadingWidth: 380), 238)
     }
 
+    func testRightToLeftPutsTheTrailingPaneOnTheLeftAndReservesItThere() {
+        let (split, main, window, _) = trailingSplit(width: 1100)
+        defer { window.close() }
+        split.userInterfaceLayoutDirection = .rightToLeft
+        let pane = SplitTestPane()
+        split.setTrailing(pane: pane, width: 358, minimumLeadingWidth: 380, overlayWhenNarrow: true)
+        split.layoutSubtreeIfNeeded()
+        XCTAssertEqual(main.slot.0, 358, "the reserved width is on the left")
+        XCTAssertEqual(main.slot.1, 0)
+        XCTAssertEqual(pane.view.superview?.frame, NSRect(x: 0, y: 0, width: 358, height: 650))
+        XCTAssertEqual(pane.view.superview?.autoresizingMask, [.maxXMargin, .height])
+        split.setFrameSize(NSSize(width: 500, height: 650))
+        split.layoutSubtreeIfNeeded()
+        XCTAssertTrue(pane.overlay)
+        XCTAssertEqual(main.slot.0, 0)
+        XCTAssertEqual(main.slot.1, 0)
+        XCTAssertEqual(pane.view.superview?.frame, NSRect(x: 0, y: 0, width: 358, height: 650))
+        let backdrop = split.subviews.first { $0.layer?.backgroundColor == NSColor.black.withAlphaComponent(0.22).cgColor }
+        XCTAssertEqual(backdrop?.frame, NSRect(x: 0, y: 0, width: 500, height: 650))
+        split.userInterfaceLayoutDirection = .leftToRight
+        split.setFrameSize(NSSize(width: 1100, height: 650))
+        split.layoutSubtreeIfNeeded()
+        XCTAssertEqual(main.slot.0, 0)
+        XCTAssertEqual(main.slot.1, 358)
+        XCTAssertEqual(pane.view.superview?.frame, NSRect(x: 742, y: 0, width: 358, height: 650))
+    }
+
+    func testRightToLeftTrailingPaneSlidesInFromTheLeftAndAReplacementEntersFromTheLeft() {
+        let (split, main, window, _) = trailingSplit(width: 1100)
+        defer { window.close() }
+        split.userInterfaceLayoutDirection = .rightToLeft
+        var time: CFTimeInterval = 50
+        split.clockNow = { time }
+        let first = SplitTestPane()
+        split.setTrailing(pane: first, width: 358, minimumLeadingWidth: 380, animated: true)
+        split.layoutSubtreeIfNeeded()
+        time = 50.1
+        split.stepAnimations()
+        split.layoutSubtreeIfNeeded()
+        let container = first.view.superview
+        XCTAssertGreaterThan(main.slot.0, 358 * 0.5)
+        XCTAssertLessThan(main.slot.0, 358)
+        XCTAssertEqual(container?.frame.maxX ?? 0, main.slot.0, accuracy: 0.001, "the pane's right edge follows the reveal from the left")
+        time = 50.2
+        split.stepAnimations()
+        split.layoutSubtreeIfNeeded()
+        XCTAssertEqual(container?.frame, NSRect(x: 0, y: 0, width: 358, height: 650))
+        let second = SplitTestPane()
+        split.setTrailing(pane: second, width: 358, minimumLeadingWidth: 380, animated: true)
+        split.layoutSubtreeIfNeeded()
+        XCTAssertEqual(second.view.frame.minX, -358, "a pushed pane enters from the left")
+        XCTAssertEqual(first.view.frame.minX, 0)
+    }
+
+    func testRightToLeftTrailingPaneSitsBesideTheRailWhenTheSidebarMovesRight() throws {
+        defer { LoomView.setInterfaceRightToLeft(false) }
+        let fixture = try DragFixture(fixedLeadingWidth: 70, side: .leading)
+        LoomView.setInterfaceRightToLeft(true)
+        fixture.split.layout()
+        let topics = SplitTestPane()
+        fixture.split.setTrailing(pane: topics, width: 400, minimumLeadingWidth: 380, overlayWhenNarrow: true)
+        fixture.split.layout()
+        XCTAssertTrue(topics.overlay)
+        XCTAssertEqual(topics.view.superview?.frame.minX, 70)
+        XCTAssertLessThanOrEqual(topics.view.superview?.frame.maxX ?? .infinity, fixture.handle.midX)
+    }
+
     func testTrailingShowHideFollowsEaseOutOverTwoTenths() {
         let (split, main, window, _) = trailingSplit(width: 1100)
         defer { window.close() }
