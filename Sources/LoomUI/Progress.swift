@@ -658,7 +658,8 @@ final class RadialProgressLayer: LoomLayer {
         images = theme.images
         model.finishRingFadeOnUpdate = s.finishRingFadeOnUpdate
         let state = RadialState(glyph: RadialGlyph(s.text, icon: s.image), progress: CGFloat(max(0, min(1, s.progress ?? s.value))), force: s.force)
-        let key: [AnyHashable] = [s.text, s.image, Double(state.progress), s.force]
+        var key: [AnyHashable] = [s.text, s.image, Double(state.progress), s.force]
+        if let updateID = s.progressUpdateID { key.append(updateID) }
         let next = makePaint(s, theme: theme, diameter: bounds.width)
         let paintChanged = next != paint
         if configured && key == lastKey && !paintChanged { return }

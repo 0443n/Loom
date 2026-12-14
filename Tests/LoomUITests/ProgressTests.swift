@@ -169,6 +169,28 @@ final class ProgressTests: XCTestCase {
         XCTAssertEqual(immediate.model.ring.displayedProgress, normal.model.ring.displayedProgress)
     }
 
+    func testRadialProgressCanReplayAnIdenticalStatus() throws {
+        let v = try view("""
+        state glyph = "remote"
+        state updateID = 0
+        HStack {
+            RadialProgress(glyph, progress: ["value": 0.4, "finishFadeOnUpdate": true]).frame(width: 40, height: 40).id("deduplicated")
+            RadialProgress(glyph, progress: ["value": 0.4, "finishFadeOnUpdate": true, "updateID": updateID]).frame(width: 40, height: 40).id("replayed")
+        }
+        """)
+        let deduplicated = try XCTUnwrap(v.element(id: "deduplicated")?.renderObject as? RadialProgressLayer)
+        let replayed = try XCTUnwrap(v.element(id: "replayed")?.renderObject as? RadialProgressLayer)
+        v.runtime.set("glyph", .string("impossible"))
+        v.updateNow()
+        XCTAssertNotNil(deduplicated.model.ring.alphaTrack)
+        XCTAssertNotNil(replayed.model.ring.alphaTrack)
+        v.runtime.set("updateID", .int(1))
+        v.updateNow()
+        XCTAssertNotNil(deduplicated.model.ring.alphaTrack)
+        XCTAssertNil(replayed.model.ring.alphaTrack)
+        XCTAssertEqual(replayed.model.ring.alpha, 1)
+    }
+
     func testRadialProgressCutoutMasksTheDisc() throws {
         let v = try view("""
         state s = "fetching"

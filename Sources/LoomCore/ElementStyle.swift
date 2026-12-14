@@ -211,6 +211,7 @@ public struct ElementStyle {
     public var badge: CGRect? { element.storedStyle.badge }
     public var animated: Bool { element.storedStyle.animated }
     public var force: Bool { element.storedStyle.force }
+    public var progressUpdateID: Int? { element.storedStyle.progressUpdateID }
     public var finishRingFadeOnUpdate: Bool { element.storedStyle.finishRingFadeOnUpdate }
     public var loading: Bool { element.storedStyle.loading }
     public var chartType: String { element.storedStyle.chartType }

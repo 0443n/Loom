@@ -10,7 +10,7 @@ Views for particular products: radial and arc progress, voice and audio visualis
 
 `RadialProgress("fetching", progress: p)`
 
-Pass `progress: ["value": p, "finishFadeOnUpdate": true]` to finish the ring's fade-in when its progress changes. Numeric progress values keep the fade-in running.
+Pass `progress: ["value": p, "finishFadeOnUpdate": true]` to finish the ring's fade-in when its progress changes. Numeric progress values keep the fade-in running. Set the optional integer `updateID` in the progress record to replay a status update even when its glyph and progress value are unchanged.
 
 A round progress control drawn with Core Graphics into two rasters (disc and glyph; the ring, rotated by Core Animation). States: `"remote"` (download arrow), `"fetching"` (cancel cross and ring), `"impossible"` (ring only), `"play"`, `"success"` (check), `"icon"` (with `image:`), `"none"`.
 Changes after the first state animate: arrow/cross morph 0.3 s, the arrow flowing into the ring 0.4 s, glyph swap 0.22 s (fade and 0.6 scale), ring fade 0.22 s, progress 0.2 s linear, 2 s ring rotation. Only a layer whose picture changes is redrawn, once per display frame while the transition runs (the view's frame clock, paused while the window is hidden);

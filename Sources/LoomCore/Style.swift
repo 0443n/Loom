@@ -764,6 +764,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { control?.v.progress ?? nil }
         set { mutateControl { $0.progress = newValue } }
     }
+    var progressUpdateID: Int? {
+        get { control?.v.progressUpdateID ?? nil }
+        set { mutateControl { $0.progressUpdateID = newValue } }
+    }
     var finishRingFadeOnUpdate: Bool {
         get { control?.v.finishRingFadeOnUpdate ?? false }
         set { mutateControl { $0.finishRingFadeOnUpdate = newValue } }
@@ -1162,6 +1166,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var steps: Value = .null
     @usableFromInline var markers: Value = .null
     @usableFromInline var progress: Double? = nil
+    @usableFromInline var progressUpdateID: Int? = nil
     @usableFromInline var finishRingFadeOnUpdate: Bool = false
     @usableFromInline var pager: Bool = false
     @usableFromInline var elastic: LoomElastic = .both
@@ -2062,6 +2067,10 @@ public struct Style: Hashable {
         get { rare?.v.control?.v.progress }
         set { mutateRare { $0.progress = newValue } }
     }
+    public var progressUpdateID: Int? {
+        get { rare?.v.control?.v.progressUpdateID }
+        set { mutateRare { $0.progressUpdateID = newValue } }
+    }
     public var finishRingFadeOnUpdate: Bool {
         get { rare?.v.control?.v.finishRingFadeOnUpdate ?? false }
         set { mutateRare { $0.finishRingFadeOnUpdate = newValue } }
@@ -2540,9 +2549,11 @@ public struct Style: Hashable {
         case .progress:
             if case let .record(options) = v, let value = options["value"]?.asDouble {
                 progress = value
+                progressUpdateID = options["updateID"]?.asInt
                 finishRingFadeOnUpdate = options["finishFadeOnUpdate"] == .bool(true)
             } else {
                 progress = v.asDouble
+                if progressUpdateID != nil { progressUpdateID = nil }
                 if finishRingFadeOnUpdate { finishRingFadeOnUpdate = false }
             }
         case .pager: pager = v.isTruthy
