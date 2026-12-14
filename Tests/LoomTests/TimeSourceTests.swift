@@ -222,6 +222,19 @@ final class SourceRestartTests: XCTestCase {
         XCTAssertEqual(host.cancelled, 3)
     }
 
+    func testExactFrameSourceKeepsFractionalMilliseconds() throws {
+        let doc = try LoomCompiler.compile("import time\nstate ms = 0 from time.frame(0, 0, true, true)\nText(\"\\(ms)\")", libraries: .standard, trust: .untrusted)
+        let host = FrameHost()
+        let r = LoomRuntime(document: doc, libraries: .standard, trust: .untrusted)
+        r.delegate = host
+        r.activateSources()
+        host.ticks[0](1.0 / 120)
+        host.ticks[0](1.0 / 120)
+        _ = r.flush()
+        XCTAssertEqual(r.value(of: "ms")?.asDouble ?? 0, 2000.0 / 120, accuracy: 1e-9)
+        r.stopSources()
+    }
+
     func testFrameSourceWithoutDriverStaysIdle() throws {
         let doc = try LoomCompiler.compile("import time\nstate ms = 5 from time.frame()\nText(\"\\(ms)\")", libraries: .standard, trust: .untrusted)
         let r = LoomRuntime(document: doc, libraries: .standard, trust: .untrusted)

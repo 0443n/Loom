@@ -50,6 +50,7 @@ struct LoomInstanceData {
     float cell;
     float4 cellRect;
     float4 args;
+    float4 cellBox;
 };
 
 struct LoomInstanceVertex {
@@ -60,6 +61,8 @@ struct LoomInstanceVertex {
     float cell [[flat]];
     float index [[flat]];
     float4 args [[flat]];
+    float4 cellRect [[flat]];
+    float4 cellBox [[flat]];
 };
 
 struct LoomInstance {
@@ -69,6 +72,8 @@ struct LoomInstance {
     float cell;
     float index;
     float4 args;
+    float4 cellRect;
+    float4 cellBox;
 };
 
 struct LoomSceneVertex {
@@ -150,7 +155,7 @@ static half4 NAME##_body(float2 position, constant LoomUniforms &u, LoomShaderIn
 #define LOOM_INSTANCE(NAME) \
 static half4 NAME##_body(float2 position, LoomInstance instance, constant LoomUniforms &u, LoomShaderInputs inputs); \
 fragment half4 NAME(LoomInstanceVertex loom_in [[stage_in]], constant LoomUniforms &u [[buffer(0)]], texture2d<half> loom_first [[texture(1)]], texture2d<half> loom_second [[texture(2)]], texture2d<half> loom_source [[texture(3)]], sampler loom_sampler0 [[sampler(0)]], sampler loom_sampler1 [[sampler(1)]]) { \
-    LoomInstance i = { loom_in.uv, loom_in.cellUV, loom_in.opacity, loom_in.cell, loom_in.index, loom_in.args }; \
+    LoomInstance i = { loom_in.uv, loom_in.cellUV, loom_in.opacity, loom_in.cell, loom_in.index, loom_in.args, loom_in.cellRect, loom_in.cellBox }; \
     return NAME##_body(loom_in.position.xy / u.scale, i, u, LOOM_INPUTS); \
 } \
 static half4 NAME##_body(float2 position, LoomInstance instance, constant LoomUniforms &u, LoomShaderInputs inputs)

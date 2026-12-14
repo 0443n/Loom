@@ -189,12 +189,13 @@ final class LoomShaderTextures {
                 let font = renderer.theme.font(spec.font)
                 var key = Hasher()
                 key.combine(spec.glyphs)
+                key.combine(spec.outline)
                 key.combine(font.fontName)
                 key.combine(font.pointSize)
                 key.combine(renderer.scale)
                 let atlasKey = key.finalize()
                 if slot.atlas?.key != atlasKey {
-                    guard let made = LoomGlyphAtlasLayout(glyphs: spec.glyphs, font: font, scale: renderer.scale) else { clear(slot); continue }
+                    guard let made = spec.outline ? LoomGlyphAtlasLayout(outlines: spec.glyphs, font: font, scale: renderer.scale) : LoomGlyphAtlasLayout(glyphs: spec.glyphs, font: font, scale: renderer.scale) else { clear(slot); continue }
                     slot.atlas = (atlasKey, made)
                 }
                 guard let made = slot.atlas?.layout else { clear(slot); continue }

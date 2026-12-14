@@ -179,11 +179,12 @@ MetalView("quad", "#34C759", instances: map(bars, (h, i) => ["key": i, "x": 12 +
 | `"scale"`, `"rotation"` | Scale and rotation in degrees about the centre | 1, 0 |
 | `"opacity"` | 0…1 | 1 |
 | `"cell"`, `"glyph"` | Atlas cell of texture input 0, by number (`"grid"`) or by glyph | 0 |
-| `"args"` | Up to 4 numbers, `instance.args` in the shader | none |
+| `"args"` | Up to 4 numbers, `instance.args` in the shader; each within ±16,777,216, so a whole number such as a packed 24-bit colour arrives exactly (the other fields stay within ±1,000,000) | none |
 | `"key"` | Identity for animation | position in the list |
 
 - Built-ins: `quad` fills each instance with its colour argument; `atlas` draws texture input 0 at the instance's cell, tinted by an optional colour argument. Give a texture input `"grid": [columns, rows]` to number its cells.
-- Your own (app trust): `LOOM_INSTANCE(name) { … }` with `position`, `instance` (`uv`, `cellUV`, `opacity`, `cell`, `index`, `args`), `u` and `inputs`.
+- Your own (app trust): `LOOM_INSTANCE(name) { … }` with `position`, `instance` (`uv`, `cellUV`, `opacity`, `cell`, `index`, `args`, `cellRect`, `cellBox`), `u` and `inputs`. `cellRect` is the cell's texture rectangle (x, y, width, height in 0…1) and `cellBox` its box in points around the instance's origin (x, y, width, height), so a shader can place and sample a glyph exactly.
+- A shader the app registers with `LoomShaders.register(bundle:)` may be named here too: the compiler can't see it and doesn't check its kind.
 - Under `.animation`, instances move to their new values; with a spring an instance re-aimed in flight keeps its speed.
 - At most 512 instances (16,384 in app documents).
 
@@ -203,6 +204,7 @@ MetalView("atlas", "#007AFF", instances: map(split(amount, ""), (c, i) => ["key"
 | `"glyphs"` | The characters, at most 256 distinct |
 | `"size"`, `"weight"`, `"design"`, `"digits"` | As in `.font(...)` |
 | `"font"` | A named text style, such as `"title"` |
+| `"outline"` | `true` draws each glyph from its outline into its own tight cell, centred on its advance, with the ink box in `instance.cellBox`, the way a text field's own glyph renderer rasterises it |
 
 - Glyphs are white with antialiased alpha; tint them with the `atlas` colour argument or in your own `LOOM_INSTANCE` shader (`inputs.sample0(instance.cellUV)`).
 - All cells share one size and baseline, so digits line up. Positions come from your layout: fixed steps for tabular digits, or the host's text layout.

@@ -164,6 +164,8 @@ vertex LoomInstanceVertex loom_instance_vertex(uint vid [[vertex_id]], uint iid 
     out.cell = d.cell;
     out.index = float(iid);
     out.args = d.args;
+    out.cellRect = d.cellRect;
+    out.cellBox = d.cellBox;
     return out;
 }
 

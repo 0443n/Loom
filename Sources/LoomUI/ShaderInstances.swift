@@ -5,9 +5,10 @@ import LoomCore
 struct LoomShaderInstance: Equatable {
     static let numericFields = ["x", "y", "width", "height", "scale", "rotation", "opacity"]
     static let fieldCount = 11
-    static let floatsPerInstance = 16
+    static let floatsPerInstance = 20
     static let defaults: [Float] = [0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0]
     static let limit: Float = 1_000_000
+    static let argumentLimit: Float = 16_777_216
 
     var key: String?
     var values: [Float]
@@ -34,7 +35,7 @@ struct LoomShaderInstance: Equatable {
             guard let list = args.asList, list.count <= 4 else { return nil }
             for (j, a) in list.enumerated() {
                 guard let d = a.asDouble, d.isFinite else { return nil }
-                v[7 + j] = Float(max(-Double(LoomShaderInstance.limit), min(Double(LoomShaderInstance.limit), d)))
+                v[7 + j] = Float(max(-Double(LoomShaderInstance.argumentLimit), min(Double(LoomShaderInstance.argumentLimit), d)))
             }
         }
         values = v
@@ -74,8 +75,10 @@ struct LoomShaderInstance: Equatable {
             let v = i < shown.count ? shown[i] : instance.values
             var x = v[0], y = v[1], w = v[2], h = v[3]
             var rect: [Float] = [0, 0, 1, 1]
+            var box: [Float] = [0, 0, 0, 0]
             if let atlas, let cell = atlas.cell(index: instance.cell, glyph: instance.glyph) {
                 rect = cell.uv
+                box = [cell.offset.0 - cell.size.0 / 2, cell.offset.1 - cell.size.1 / 2, cell.size.0, cell.size.1]
                 if w == 0 && h == 0 {
                     w = cell.size.0
                     h = cell.size.1
@@ -93,6 +96,7 @@ struct LoomShaderInstance: Equatable {
             out.append(Float(instance.cell))
             out.append(contentsOf: rect)
             out.append(contentsOf: v[7..<11])
+            out.append(contentsOf: box)
         }
         return out
     }

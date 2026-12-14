@@ -23,6 +23,9 @@ final class ShaderInstanceTests: XCTestCase {
         """
         MetalView("dot", instances: [["x": 1, "width": 1, "height": 1]])
         """#, trust: .app))
+        XCTAssertNoThrow(try LoomCompiler.compile(#"MetalView("appGlyph", instances: [["x": 1, "width": 1, "height": 1]])"#, trust: .app), "an app-registered instance shader is unknown to the compiler")
+        XCTAssertThrowsError(try LoomCompiler.compile(#"MetalView("appGlyph", instances: [["x": 1]])"#, trust: .user))
+        XCTAssertThrowsError(try LoomCompiler.compile(#"MetalView("noise", instances: [["x": 1]])"#, trust: .app))
         let many = Array(repeating: #"["x": 1]"#, count: LoomShaderCode.maxInstances + 1).joined(separator: ", ")
         XCTAssertThrowsError(try LoomCompiler.compile(#"MetalView("quad", instances: [\#(many)])"#, trust: .user))
         XCTAssertNoThrow(try LoomCompiler.compile(#"MetalView("quad", instances: [\#(many)])"#, trust: .app))
@@ -135,6 +138,16 @@ final class ShaderInstanceTests: XCTestCase {
         XCTAssertEqual(Array(p[(1 * 8 + 1) * 4 ..< (1 * 8 + 1) * 4 + 4]), [255, 0, 0, 255])
         XCTAssertEqual(Array(p[(1 * 8 + 6) * 4 ..< (1 * 8 + 6) * 4 + 4]), [0, 0, 255, 255])
         XCTAssertNil(LoomShaderTextureSpec(.record(["asset": .string("pair"), "grid": .list([.int(0), .int(1)])])))
+    }
+
+    func testArgumentsKeepWholeNumbersUpTo24Bits() throws {
+        let packed = 33.0 * 65536 + 153 * 256 + 73
+        let instance = try XCTUnwrap(LoomShaderInstance(.record(["x": .double(2_000_000), "args": .list([.double(packed), .double(-20_000_000), .double(0.5)])])))
+        XCTAssertEqual(instance.values[0], 1_000_000)
+        XCTAssertEqual(instance.values[7], Float(packed))
+        XCTAssertEqual(Int(instance.values[7]), 2_201_929)
+        XCTAssertEqual(instance.values[8], -16_777_216)
+        XCTAssertEqual(instance.values[9], 0.5)
     }
 
     func testKeyedSpringsAreReaimedWithoutJumps() {

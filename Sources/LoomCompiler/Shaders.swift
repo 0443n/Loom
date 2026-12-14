@@ -29,7 +29,8 @@ extension Codegen {
             if trust < .app && !LoomShaderCode.curated.contains(n) {
                 throw error("shader \(n) is not one of the built-in shaders (\(LoomShaderCode.curated.sorted().joined(separator: ", "))) that a \(trust.name) document may use", loc)
             }
-            if LoomShaderCode.instanced.contains(n) != instanced {
+            let builtIn = LoomShaderCode.curated.contains(n)
+            if LoomShaderCode.instanced.contains(n) != instanced && (builtIn || !instanced) {
                 throw error(instanced ? "MetalView(instances:) needs a LOOM_INSTANCE shader such as atlas or quad; \(n) is not one" : "\(n) is an instanced shader; use it with MetalView(\"\(n)\", instances: ...)", loc)
             }
             return

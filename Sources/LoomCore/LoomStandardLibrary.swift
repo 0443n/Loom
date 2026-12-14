@@ -23,7 +23,7 @@ public enum LoomStandardLibrary {
     public static let time = LoomLibrary(name: "time", summary: "A clock for live documents (countdowns, typewriters, tickers) and async delays. Public: tick and now are main-queue timers that fire at most every 33 ms, frame follows the display, and sleep suspends an action; all stop when the screen closes. A source restarts when one of its arguments changes value. Motion belongs in animation and keyframes; use these only for content that changes with time.", functions: [
         LoomFunction("tick", ["intervalMs", "limit", "restart", "running"], parameterTypes: ["number", "int", "any", "bool"], optional: 3, kind: .source, returnType: "int", example: "state t = 0 from time.tick(500)", summary: "Counts 0, 1, 2, … every intervalMs (at least 33): state t = 0 from time.tick(500). With limit > 0 it stops after reaching limit, so a finished sequence costs nothing: time.tick(28, 300). A new restart value starts again from 0 (time.tick(33, 125, run) with run += 1 in a Replay button); running false pauses it with no timer, true resumes from the current count."),
         LoomFunction("now", ["intervalMs", "running"], parameterTypes: ["number", "bool"], optional: 2, kind: .source, returnType: "double", example: "state now = 0 from time.now(1000)", summary: "The current time in seconds since 1970, updated every intervalMs (default 1000, at least 33) on multiples of the interval, so a clock flips on the second: state now = 0 from time.now(1000). running false stops it."),
-        LoomFunction("frame", ["maxFps", "restart", "running"], parameterTypes: ["number", "any", "bool"], optional: 3, kind: .source, returnType: "int", example: "state ms = 0 from time.frame()", summary: "Milliseconds of visible time since it started, once per display frame: state ms = 0 from time.frame(). It runs only while the view is on screen (not hidden, occluded or minimised) and pauses otherwise; maxFps caps the rate (0 = the display's; untrusted documents at most 30). restart and running work as in tick. Prefer keyframes and animation: they cost no main-thread time."),
+        LoomFunction("frame", ["maxFps", "restart", "running", "exact"], parameterTypes: ["number", "any", "bool", "bool"], optional: 4, kind: .source, returnType: "number", example: "state ms = 0 from time.frame()", summary: "Milliseconds of visible time since it started, once per display frame: state ms = 0 from time.frame(). It runs only while the view is on screen (not hidden, occluded or minimised) and pauses otherwise; maxFps caps the rate (0 = the display's; untrusted documents at most 30). restart and running work as in tick. exact: true gives fractional milliseconds instead of whole ones, for motion computed in the document. Prefer keyframes and animation: they cost no main-thread time."),
         LoomFunction("sleep", ["ms"], parameterTypes: ["number"], kind: .async, returnType: "bool", example: "await time.sleep(500)", summary: "Suspends an action for ms milliseconds (clamped to 0…3600000) and resolves to true. Cancelled immediately when the screen closes or the await times out."),
         LoomFunction("cancelAwaits", kind: .action, example: "time.cancelAwaits()", summary: "Cancels all suspended actions in the current runtime."),
         LoomFunction("tzOffset", ["timestamp"], parameterTypes: ["number"], optional: 1, returnType: "int", example: "time.tzOffset()", summary: "Local time zone offset from UTC in seconds at the given epoch timestamp (default now)."),
@@ -602,11 +602,12 @@ public enum LoomStandardLibrary {
             let resume = resumes(args, call, restartIndex: 1)
             var elapsed = resume ? max(0, call.current.asDouble ?? 0) : 0
             if !resume { emit(.int(0)) }
+            let exact = args.count > 3 ? args[3].isTruthy : false
             guard running, let driver = call.origin as? LoomFrameDriver else { return {} }
             return driver.loomFrames(maxFps: args.first?.asDouble ?? 0) { dt in
                 guard dt > 0 else { return }
                 elapsed += min(dt, 0.25) * 1000
-                emit(.int(Int(elapsed.rounded())))
+                emit(exact ? .double(elapsed) : .int(Int(elapsed.rounded())))
             }
         }
         l.implement("format.dateTime") { args in

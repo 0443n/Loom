@@ -48,6 +48,27 @@ final class ShaderGlyphAtlasTests: XCTestCase {
         }
     }
 
+    func testOutlineCellsAreTightAroundTheInkAndCentredOnTheAdvance() throws {
+        let font = NSFont.systemFont(ofSize: 34, weight: .bold)
+        XCTAssertNotNil(LoomShaderTextureSpec(.record(["glyphs": .string("12"), "outline": .bool(true)])))
+        let layout = try XCTUnwrap(LoomGlyphAtlasLayout(outlines: ["1", "8", "."], font: font, scale: 2))
+        let cells = layout.cells()
+        for glyph in ["1", "8", "."] {
+            let cell = try XCTUnwrap(cells.byGlyph[glyph])
+            let outline = try XCTUnwrap(LoomGlyphOutlineCell(glyph: glyph, font: font, scale: 2))
+            XCTAssertEqual(Double(cell.size.0), Double(outline.rect.width), accuracy: 0.001, glyph)
+            XCTAssertEqual(Double(cell.size.1), Double(outline.rect.height), accuracy: 0.001, glyph)
+            XCTAssertEqual(Double(cell.offset.0), Double(outline.rect.midX), accuracy: 0.001, glyph)
+            let advance = (glyph as NSString).size(withAttributes: [.font: font]).width
+            let ink = outline.path.boundingBoxOfPath
+            XCTAssertTrue(outline.rect.contains(ink), glyph)
+            XCTAssertLessThan(abs(ink.midX), advance / 2, glyph)
+            XCTAssertLessThan(ink.maxY, 1, "the outline's origin is the baseline")
+        }
+        let image = try XCTUnwrap(layout.render())
+        XCTAssertGreaterThan(Set(Array(try XCTUnwrap(image.dataProvider?.data) as Data)).count, 8)
+    }
+
     #if DEBUG || LOOM_TEST_CLOCK
     @MainActor func testInstancedGlyphsMatchCoreText() throws {
         guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("atlas") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
