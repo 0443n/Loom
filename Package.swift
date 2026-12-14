@@ -10,7 +10,7 @@ let package = Package(
         .library(name: "LoomCompiler", targets: ["LoomCompiler"]),
         .library(name: "LoomUI", targets: ["LoomUI"]),
         .library(name: "LoomNavigation", targets: ["LoomNavigation"]),
-        .library(name: "LoomGeometry", targets: ["LoomGeometry"]),
+        .library(name: "LoomGeometry", type: .static, targets: ["LoomGeometry"]),
         .library(name: "LoomTools", targets: ["LoomTools"]),
         .library(name: "LoomGalleryDemos", targets: ["LoomGalleryDemos"]),
         .library(name: "LoomCommandLine", targets: ["LoomCommandLine"]),
