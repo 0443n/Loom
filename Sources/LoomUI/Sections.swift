@@ -22,7 +22,30 @@ public final class LoomSectionView: NSView {
         self.selectedIndex = max(0, min(selected, pages.count - 1))
         super.init(frame: frame)
         wantsLayer = true
+        laidOutRightToLeft = rightToLeft
         attach(selectedIndex)
+        LoomView.liveSectionViews.add(self)
+    }
+
+    private var explicitLayoutDirection: NSUserInterfaceLayoutDirection?
+    public override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        get { explicitLayoutDirection ?? (LoomView.interfaceRightToLeft ? .rightToLeft : .leftToRight) }
+        set {
+            explicitLayoutDirection = newValue
+            needsLayout = true
+        }
+    }
+
+    private var rightToLeft: Bool { userInterfaceLayoutDirection == .rightToLeft }
+    private var laidOutRightToLeft = false
+
+    public override func layout() {
+        super.layout()
+        guard laidOutRightToLeft != rightToLeft else { return }
+        laidOutRightToLeft = rightToLeft
+        paging.reset()
+        for i in attached { pages[i].layer?.removeAnimation(forKey: "position") }
+        settle(to: selectedIndex, animated: false)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -61,7 +84,8 @@ public final class LoomSectionView: NSView {
 
     private func pageFrame(_ index: Int) -> NSRect {
         let position = CGFloat(max(-1, min(1, index - selectedIndex)))
-        return NSRect(x: position * bounds.width + offset, y: 0, width: bounds.width, height: bounds.height)
+        let x = position * bounds.width + offset
+        return NSRect(x: rightToLeft ? -x : x, y: 0, width: bounds.width, height: bounds.height)
     }
 
     private func layoutPages() {
@@ -110,7 +134,7 @@ public final class LoomSectionView: NSView {
         generation += 1
         parkedIndex = nil
         if let layer = pages[selectedIndex].layer, layer.animation(forKey: "position") != nil, let p = layer.presentation() {
-            offset = p.frame.minX
+            offset = rightToLeft ? -p.frame.minX : p.frame.minX
         }
         for i in attached { pages[i].layer?.removeAnimation(forKey: "position") }
         for i in attached where abs(i - selectedIndex) > 1 { detach(i) }
@@ -168,15 +192,16 @@ public final class LoomSectionView: NSView {
 
     @discardableResult
     public func handleScrollEvent(_ event: NSEvent) -> Bool {
-        let (consumed, step) = paging.handle(event) { canBeginPaging(towards: $0) }
+        let sign: CGFloat = rightToLeft ? -1 : 1
+        let (consumed, step) = paging.handle(event) { canBeginPaging(towards: $0 * sign) }
         switch step {
         case .none: break
         case let .begin(delta):
             catchSettle()
-            track(delta)
-        case let .track(delta): track(delta)
+            track(delta * sign)
+        case let .track(delta): track(delta * sign)
         case .cancel: settle(to: selectedIndex, animated: true)
-        case let .release(velocity): settle(to: LoomPaging.target(selected: selectedIndex, offset: offset, width: bounds.width, velocity: velocity), animated: true)
+        case let .release(velocity): settle(to: LoomPaging.target(selected: selectedIndex, offset: offset, width: bounds.width, velocity: velocity * sign), animated: true)
         }
         return consumed
     }
