@@ -146,11 +146,12 @@ extension LoomView {
                 activate(e, flipping: e, directInput: !event.isARepeat)
             } else if let e = focused { activate(e, directInput: !event.isARepeat) } else { super.keyDown(with: event) }
         case 123, 124:
+            let towardsMaximum = (event.keyCode == 124) != (focused?.style.flipsForRightToLeft == true)
             if let e = focused, e.kind == .slider {
                 let step = sliderStep(e)
-                setSlider(e, max(e.style.minValue, min(e.style.maxValue, e.style.value + (event.keyCode == 124 ? step : -step))))
+                setSlider(e, max(e.style.minValue, min(e.style.maxValue, e.style.value + (towardsMaximum ? step : -step))))
             } else if let e = focused, e.kind == .stepSlider {
-                stepSlider(e, by: event.keyCode == 124 ? 1 : -1)
+                stepSlider(e, by: towardsMaximum ? 1 : -1)
             } else { super.keyDown(with: event) }
         case 53:
             focus(nil)

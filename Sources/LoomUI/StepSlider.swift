@@ -205,6 +205,8 @@ final class StepSliderLayer: LoomLayer {
     private var images: ((String) -> CGImage?)?
     private var rendered: (serial: [UInt64], colors: [CGColor], scale: CGFloat, images: [String])?
     private var configured = false
+    private var mirrored = false
+    private var textsMirrored = false
     var now: () -> CFTimeInterval = { CACurrentMediaTime() }
     var schedule: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
     var lensEnabled: () -> Bool = { LoomControlLens.enabled() && LoomLensRuntime.shared != nil }
@@ -244,7 +246,9 @@ final class StepSliderLayer: LoomLayer {
         let read = LoomStepOption.read(e.style.steps)
         let nextColors = (accent: theme.color(nil, default: "accent"), gray: theme.color(nil, default: "secondary"), text: theme.color(nil, default: "text"), card: theme.color(nil, default: "card"), border: theme.color(nil, default: "separator"))
         let nextBox = e.textLayout as? StepSliderBox
-        let changed = read.options != options || read.titled != titled || insets != e.style.padding || box !== nextBox || !sameColors(nextColors)
+        let nextMirrored = e.style.flipsForRightToLeft
+        let changed = read.options != options || read.titled != titled || insets != e.style.padding || box !== nextBox || !sameColors(nextColors) || nextMirrored != mirrored
+        mirrored = nextMirrored
         options = read.options
         titled = read.titled
         insets = e.style.padding
@@ -319,6 +323,7 @@ final class StepSliderLayer: LoomLayer {
             dots[i].cornerRadius = 2
         }
         layoutTexts(g, colors: colors)
+        counterMirrorTexts()
         apply(position: renderedPosition, animatedFrom: nil)
         CATransaction.commit()
         updateLens(from: nil, animation: .immediate)
@@ -377,6 +382,15 @@ final class StepSliderLayer: LoomLayer {
                 rect.origin.x += 6
             }
             titleLayers[i].frame = rect
+        }
+    }
+
+    private func counterMirrorTexts() {
+        guard mirrored || textsMirrored else { return }
+        textsMirrored = mirrored
+        let transform = mirrored ? CATransform3DMakeScale(-1, 1, 1) : CATransform3DIdentity
+        for layer in markerLayers + titleLayers + imageLayers where !CATransform3DEqualToTransform(layer.transform, transform) {
+            layer.transform = transform
         }
     }
 
