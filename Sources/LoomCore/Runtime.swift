@@ -1208,6 +1208,9 @@ public final class LoomRuntime {
         let emptyActions = [(([Value], LoomCall) -> Void)?](repeating: nil, count: count)
         let emptySources = [(([Value], LoomCall, @escaping (Value) -> Void) -> () -> Void)?](repeating: nil, count: count)
         var bindings = libraries?.resolve(document, trust: trust) ?? (pure: emptyPure, actions: emptyActions, asyncActions: emptyActions, asyncAllowed: [Bool](repeating: false, count: count), sources: emptySources)
+        #if DEBUG
+        if let libraries { bindings = libraries.fillingStubs(bindings, document: document, trust: trust) }
+        #endif
         if !LoomStandardLibrary.scopedPluginQueries.isEmpty {
             for (index, name) in document.functions.enumerated() where bindings.pure[index] != nil {
                 guard let query = LoomStandardLibrary.scopedPluginQueries[name] else { continue }

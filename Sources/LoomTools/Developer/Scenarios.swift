@@ -347,7 +347,7 @@ final class LoomMockSession {
         return libraries
     }
 
-    private struct Response {
+    struct Response {
         var value: Value?
         var failure: Value?
         var replies: [[String: Value]] = []
@@ -370,6 +370,10 @@ final class LoomMockSession {
             value = replies[index]
             cursors[name] = index + 1
         }
+        return Self.parse(value)
+    }
+
+    static func parse(_ value: Value) -> Response {
         guard case let .record(fields) = value else { return Response(value: value) }
         let failure = fields["error"]
         let result = fields["value"]
