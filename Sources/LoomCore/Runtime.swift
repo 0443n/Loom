@@ -1613,7 +1613,7 @@ public final class LoomRuntime {
         projectionDocument.nodes.append(Node(kind: .list, props: [Prop(.spacing, .constant(.int(0)))]))
         projectionDocument.root = Int32(projectionDocument.nodes.count - 1)
         let initialState = Dictionary(uniqueKeysWithValues: zip(document.state.map(\.name), slots))
-        let projection = LoomRuntime(document: projectionDocument, initialState: initialState, lazy: false, trust: .user, maximumElements: maximumElements)
+        let projection = LoomRuntime(document: projectionDocument, initialState: initialState, lazy: false, trust: .user, sharesStaticStyles: true, sharesDocument: false, maximumElements: maximumElements)
         guard projection.exceeded == nil else { return nil }
         projection.hostEnvironment = nil
         projection.environment = environment
@@ -1846,6 +1846,8 @@ public final class LoomRuntime {
     private static let treeAfter: UInt8 = 8
     private static let treeReady: UInt8 = 254
     private static let treeNone: UInt8 = 255
+    private let prepared: LoomPreparedDocument?
+    private let sharedKernels: [LoomPreparedDocument.CachedKernel?]
     private var kernelState: [UInt8] = []
     private var kernels: [Kernel?] = []
     private static let kernelAfter: UInt8 = 16
@@ -1859,6 +1861,7 @@ public final class LoomRuntime {
         let state = kernelState[i]
         if state == LoomRuntime.kernelSpeculative || state == LoomRuntime.kernelPlain { return i < kernels.count ? kernels[i] : nil }
         if state >= LoomRuntime.treeNone { return nil }
+        if state == 0, storedTrust == .app, i < sharedKernels.count, let cached = sharedKernels[i] { return adoptKernel(i, cached) }
         if state + 1 < LoomRuntime.kernelAfter {
             kernelState[i] = state + 1
             return nil
@@ -1867,9 +1870,33 @@ public final class LoomRuntime {
     }
 
     @inline(never)
+    private func adoptKernel(_ i: Int, _ cached: LoomPreparedDocument.CachedKernel) -> Kernel? {
+        guard case let .built(template) = cached else {
+            kernelState[i] = LoomRuntime.treeNone
+            return nil
+        }
+        let k = template.instance()
+        if kernels.count != exprs.count { kernels = [Kernel?](repeating: nil, count: exprs.count) }
+        kernels[i] = k
+        kernelState[i] = LoomRuntime.kernelSpeculative
+        adoptedKernels += 1
+        prepared?.noteAdopted()
+        return k
+    }
+
+    private(set) var adoptedKernels = 0
+    var compiledKernelCount: Int { kernels.reduce(0) { $0 + ($1 == nil ? 0 : 1) } }
+
+    @inline(never)
     private func buildKernel(_ i: Int, speculate: Bool) -> Kernel? {
         kernelState[i] = LoomRuntime.treeNone
-        guard let k = Kernel.build(i, exprs, speculate: speculate) else { return nil }
+        let built: Kernel?
+        if let prepared {
+            built = prepared.kernel(i, exprs, speculate: speculate)
+        } else {
+            built = Kernel.build(i, exprs, speculate: speculate)
+        }
+        guard let k = built else { return nil }
         if kernels.count != exprs.count { kernels = [Kernel?](repeating: nil, count: exprs.count) }
         kernels[i] = k
         kernelState[i] = speculate ? LoomRuntime.kernelSpeculative : LoomRuntime.kernelPlain
@@ -2043,7 +2070,10 @@ public final class LoomRuntime {
         self.init(document: document, environment: environment, initialState: initialState, lazy: lazy, libraries: libraries, trust: trust, sharesStaticStyles: true, maximumElements: maximumElements, profiler: profiler)
     }
 
-    init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, sharesStaticStyles: Bool, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil) {
+    init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, sharesStaticStyles: Bool, sharesDocument: Bool = true, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil) {
+        let prepared = sharesDocument ? LoomDocumentCache.prepared(document) : nil
+        self.prepared = prepared
+        sharedKernels = prepared?.speculativeKernels() ?? []
         self.maximumElements = min(max(1, maximumElements), LoomRuntimeLimits.elements)
         self.profiler = profiler
         self.sharesStaticStyles = sharesStaticStyles
@@ -2059,36 +2089,16 @@ public final class LoomRuntime {
         self.lazyAllowed = lazy
         self.exprs = document.exprs
         self.nodes = document.nodes
-        self.hasPagers = document.nodes.contains { $0.kind == .hscroll && $0.prop(.pager) != nil }
-        self.declinesFocus = document.nodes.contains { $0.prop(.takesFocus) != nil }
-        var hasLoadMore = false
-        var hasGeometryBindings = false
-        var hasBlocksPaging = false
-        var hasSwallowsScroll = false
-        var hasDragThresholds = false
-        var hasTabOptOuts = false
-        var hasAdjustables = false
-        for node in document.nodes {
-            for p in node.props {
-                switch p.key {
-                case .loadMore: hasLoadMore = true
-                case .scrollBinding, .geometryBinding: hasGeometryBindings = true
-                case .blocksPaging: hasBlocksPaging = true
-                case .swallowsScroll: hasSwallowsScroll = true
-                case .dragThreshold: hasDragThresholds = true
-                case .focusable: hasTabOptOuts = true
-                case .onAccessibilityAdjust: hasAdjustables = true
-                default: break
-                }
-            }
-        }
-        self.hasLoadMore = hasLoadMore
-        self.hasGeometryBindings = hasGeometryBindings
-        self.hasBlocksPaging = hasBlocksPaging
-        self.hasSwallowsScroll = hasSwallowsScroll
-        self.hasDragThresholds = hasDragThresholds
-        self.hasTabOptOuts = hasTabOptOuts
-        self.hasAdjustables = hasAdjustables
+        let scan = prepared?.scan ?? LoomDocumentScan(document)
+        self.hasPagers = scan.hasPagers
+        self.declinesFocus = scan.declinesFocus
+        self.hasLoadMore = scan.hasLoadMore
+        self.hasGeometryBindings = scan.hasGeometryBindings
+        self.hasBlocksPaging = scan.hasBlocksPaging
+        self.hasSwallowsScroll = scan.hasSwallowsScroll
+        self.hasDragThresholds = scan.hasDragThresholds
+        self.hasTabOptOuts = scan.hasTabOptOuts
+        self.hasAdjustables = scan.hasAdjustables
         self.environment = environment
         self.slots = document.state.map { initialState[$0.name] ?? $0.initial }
         if trust < .app { resetSlotLimits() }

@@ -323,6 +323,39 @@ final class Kernel {
         spare = makeRegs(generation: 1)
     }
 
+    private init(sharing kernel: Kernel, makesRegisters: Bool) {
+        code = kernel.code
+        columnCount = kernel.columnCount
+        memoCount = kernel.memoCount
+        consts = kernel.consts
+        names = kernel.names
+        caches = kernel.caches
+        shapes = kernel.shapes
+        operands = kernel.operands
+        callees = kernel.callees
+        sInit = kernel.sInit
+        values = kernel.values
+        lists = kernel.lists
+        result = kernel.result
+        baseCost = kernel.baseCost
+        usesEnvironment = kernel.usesEnvironment
+        inPlaceList = kernel.inPlaceList
+        if makesRegisters { spare = makeRegs(generation: 1) }
+    }
+
+    func template() -> Kernel { Kernel(sharing: self, makesRegisters: false) }
+
+    func instance() -> Kernel { Kernel(sharing: self, makesRegisters: true) }
+
+    var retainedBytes: Int {
+        var bytes = 160 + 7 * 32 + code.capacity * MemoryLayout<KI>.stride + consts.capacity * MemoryLayout<Value>.stride
+        bytes += operands.capacity * MemoryLayout<Int32>.stride + sInit.capacity * MemoryLayout<KS>.stride
+        bytes += callees.capacity * MemoryLayout<Expr>.stride + shapes.capacity * MemoryLayout<LoomShape>.stride
+        bytes += names.capacity * MemoryLayout<String>.stride
+        for name in names where name.utf8.count > 15 { bytes += 32 + name.utf8.count }
+        return bytes
+    }
+
     static func valid(_ code: [KI], consts: Int, names: Int, caches: Int, shapes: [LoomShape], operands: [Int32], s: Int, v: Int, l: Int, columns: Int, memos: Int = 0) -> Bool {
         func S(_ x: Int32) -> Bool { x >= 0 && Int(x) < s }
         func V(_ x: Int32) -> Bool { x >= 0 && Int(x) < v }

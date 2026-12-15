@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 
 final class LoomImageCache<Key: Hashable> {
     private struct Entry {
@@ -114,6 +115,7 @@ public enum LoomCaches {
         LoomWallpaperGradient.purgeImages()
         FireTimerPainter.masks.removeAll()
         LoomShaderSurfacePool.shared.removeAll()
+        LoomDocumentCache.purge()
     }
 
     private static var reliefGeneration = 0
