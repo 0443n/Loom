@@ -1439,9 +1439,10 @@ final class Renderer {
         return (layer, needsPrefetch)
     }
 
-    func scopedScrollHost(_ scroll: Element) -> CALayer? {
+    func scopedScrollHost(_ scroll: Element) -> (host: CALayer, offset: CGPoint)? {
         guard !initial, lifted == nil, !pagers, activePresentation == nil, LoomShaders.live == 0,
               let layer = scroll.renderObject as? ScrollLayer, layer.owner === scroll, let host = layer.superlayer else { return nil }
+        var stacks: [Element] = []
         var node = scroll.parent
         while let x = node {
             if let l = x.renderObject as? LoomLayer {
@@ -1451,19 +1452,39 @@ final class Renderer {
                     if a.renderObject is ScrollLayer { return nil }
                     above = a.parent
                 }
-                return host
+                return (host, placedOffset(stacks))
             }
-            guard x.renderObject == nil, x.kind.isTransparent else { return nil }
+            guard x.renderObject == nil else { return nil }
+            if !x.kind.isTransparent {
+                guard placesScopedScroll(x) else { return nil }
+                stacks.append(x)
+            }
             node = x.parent
         }
-        return host === root ? host : nil
+        return host === root ? (host, placedOffset(stacks)) : nil
+    }
+
+    private func placesScopedScroll(_ e: Element) -> Bool {
+        guard e.kind == .vstack || e.kind == .hstack || e.kind == .zstack, !e.style.hidden, !e.style.aboveNatives, !e.style.belowNatives else { return false }
+        let id = ObjectIdentifier(e)
+        return presentations[id] == nil && lowered[id] == nil && raised[id] == nil && scrollRaised[id] == nil && overMedia[id] == nil
+    }
+
+    private func placedOffset(_ innerFirst: [Element]) -> CGPoint {
+        var offset = CGPoint.zero
+        for e in innerFirst.reversed() {
+            let layoutFrame = e.frame.offsetBy(dx: offset.x, dy: offset.y)
+            let fractional = (fractionalFrames && e.style.fractionalFrame) || (!fractionalLayerFrameIDs.isEmpty && fractionalLayerFrameIDs.contains(e.style.id))
+            offset = (fractional && LoomRuntimeLimits.isSane(layoutFrame) ? layoutFrame : snap(layoutFrame)).origin
+        }
+        return offset
     }
 
     func detachesInPlace(_ removed: [Element]) -> Bool {
         removed.allSatisfy { transitionHost($0) == nil }
     }
 
-    func renderScroll(_ scroll: Element, host: CALayer, removed: [Element] = [], asyncText: Bool) {
+    func renderScroll(_ scroll: Element, host: CALayer, offset: CGPoint = .zero, removed: [Element] = [], asyncText: Bool) {
         (hostView as? LoomView)?.invalidateRenderedText()
         scopedRenders &+= 1
         if !shiftedLayers.isEmpty {
@@ -1486,7 +1507,7 @@ final class Renderer {
         TextRasterizer.shared.beginSync()
         FlatRasterizer.shared.beginSync()
         glassMotionPassStart = glassPlacementClock()
-        walk(scroll, host: host, offset: .zero, forced: false, visible: nil)
+        walk(scroll, host: host, offset: offset, forced: false, visible: nil)
         FlatRasterizer.shared.endSync()
         TextRasterizer.shared.endSync()
         TextRasterizer.shared.flushBatch()

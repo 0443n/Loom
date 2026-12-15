@@ -4210,12 +4210,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         if let glide, !compensated, !runtime.hasPendingChanges, prefetchNear || layersPending || removed.contains(where: hasRowProjection),
            renderer.detachesInPlace(removed),
            let layer = glide.scroll.renderObject as? ScrollLayer, layer.glideTrack != nil,
-           onlyScrollTouched(glide.scroll, glide.path), let host = renderer.scopedScrollHost(glide.scroll) {
+           onlyScrollTouched(glide.scroll, glide.path), let scoped = renderer.scopedScrollHost(glide.scroll) {
             listScrollWindow = nil
             layersPending = false
             metrics.idleRenders += 1
             let r0 = CACurrentMediaTime()
-            renderGlideScroll(glide.scroll, layer, host: host, path: glide.path, removed: removed, asyncText: true)
+            renderGlideScroll(glide.scroll, layer, host: scoped.host, offset: scoped.offset, path: glide.path, removed: removed, asyncText: true)
             metrics.idleRender += (CACurrentMediaTime() - r0) * 1000
             if coalescesListScrollUpdates, listWindowEligible, let offsets = listScrollOffsets(glide.scroll) {
                 listScrollWindow = (ObjectIdentifier(glide.scroll), offsets)
@@ -4223,12 +4223,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         } else if !compensated, !runtime.hasPendingChanges, prefetchNear || layersPending || removed.contains(where: hasRowProjection),
                   let plain = glideScrollPath(requiresGlide: false), renderer.detachesInPlace(removed),
                   let layer = plain.scroll.renderObject as? ScrollLayer,
-                  onlyScrollTouched(plain.scroll, plain.path), let host = renderer.scopedScrollHost(plain.scroll) {
+                  onlyScrollTouched(plain.scroll, plain.path), let scoped = renderer.scopedScrollHost(plain.scroll) {
             listScrollWindow = nil
             layersPending = false
             metrics.idleRenders += 1
             let r0 = CACurrentMediaTime()
-            renderGlideScroll(plain.scroll, layer, host: host, path: plain.path, removed: removed, asyncText: true)
+            renderGlideScroll(plain.scroll, layer, host: scoped.host, offset: scoped.offset, path: plain.path, removed: removed, asyncText: true)
             metrics.idleRender += (CACurrentMediaTime() - r0) * 1000
             if coalescesListScrollUpdates, listWindowEligible, let offsets = listScrollOffsets(plain.scroll) {
                 listScrollWindow = (ObjectIdentifier(plain.scroll), offsets)
@@ -5545,7 +5545,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     static let glideRowsPerFrame = 4
 
     private func realizeGlideRows(_ e: Element, path: [(Element, CGRect)], removed: inout [Element]) -> Bool {
-        guard let layer = e.renderObject as? ScrollLayer, let host = renderer.scopedScrollHost(e) else { return false }
+        guard let layer = e.renderObject as? ScrollLayer, let scoped = renderer.scopedScrollHost(e) else { return false }
         let lists = lazyLists(in: e)
         guard onlyScrollTouched(e, path), lists.count == 1, let fe = lists.first, !fe.isLazyGrid, fe.stickyRows == nil,
               fe.rowCount > 0, fe.rowOffsets.count == fe.rowCount, fe.rowHeightList.contains(where: LayoutEngine.measured),
@@ -5586,7 +5586,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         let keepLo = min(needLo, top - viewport * max(0.25, lazyKeep + 0.5))
         let keepHi = max(needHi, top + viewport * max(1.25, 1 + lazyKeep + 0.5))
         if !staleRows(fe, offsets, keepLo: keepLo, keepHi: keepHi, pinned: -1, retained: -1, limit: 1).isEmpty { prefetchPending = true }
-        renderGlideScroll(e, layer, host: host, path: path, asyncText: false)
+        renderGlideScroll(e, layer, host: scoped.host, offset: scoped.offset, path: path, asyncText: false)
         return true
     }
 
@@ -5611,11 +5611,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         return (scroll, path)
     }
 
-    private func renderGlideScroll(_ e: Element, _ layer: ScrollLayer, host: CALayer, path: [(Element, CGRect)], removed: [Element] = [], asyncText: Bool) {
+    private func renderGlideScroll(_ e: Element, _ layer: ScrollLayer, host: CALayer, offset: CGPoint, path: [(Element, CGRect)], removed: [Element] = [], asyncText: Bool) {
         let controls = renderer.controls.count
         let raised = renderer.scrollRaised.count
         e.touched = true
-        renderer.renderScroll(e, host: host, removed: removed, asyncText: asyncText)
+        renderer.renderScroll(e, host: host, offset: offset, removed: removed, asyncText: asyncText)
         for (ancestor, _) in path { ancestor.touched = false }
         if renderer.controls.count != controls || renderer.scrollRaised.count != raised || !renderer.walkedControls.isEmpty {
             syncFields(resizeOnly: !updatesNativeContentOnScroll, allowFollowedMediaSkip: true)

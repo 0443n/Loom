@@ -267,6 +267,61 @@ final class LayerScrollPhysicsTests: XCTestCase {
         XCTAssertFalse(steps.contains { $0 < 0 }, "no frame moves against the fling")
     }
 
+    func testAGlideRendersAScrollInsidePlainStacksWhereAFullRenderPutsIt() throws {
+        let source = """
+        ZStack(alignment: .topLeading) {
+            VStack(spacing: 0) {
+                Rect().fill("#cc3366").frame(height: 13.5).fillWidth()
+                ScrollView {
+                    List(spacing: 0) {
+                        for i in range(3000) { Text("Row \\(i)").frame(height: 44).fillWidth() }
+                    }
+                }
+            }.margin(leading: 7.25, top: 21.5)
+        }
+        """
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let view = LoomView(document: try LoomCompiler.compile(source), frame: NSRect(x: 0, y: 0, width: 300, height: 400))
+        view.hostedViewsFollowScroll = true
+        window.contentView = view
+        view.updateNow()
+        view.layerScrollMotion.glide.now = { [unowned self] in self.clock }
+        let scroll = try XCTUnwrap(view.firstScroll())
+        let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer)
+        view.scroll(scroll, toOffset: 2000, animated: false)
+        let scoped = view.renderer.scopedRenders
+        try flick(view, speed: 6000)
+        XCTAssertTrue(view.layerScrollMotion.glide.owned)
+        for _ in 0..<120 { advance(view) }
+        XCTAssertGreaterThan(view.renderer.scopedRenders, scoped, "the glide renders only the scroll")
+        func rows() -> [Int: CGRect] {
+            guard let list = view.runtime.lazyForEaches.first else { return [:] }
+            var frames: [Int: CGRect] = [:]
+            for row in list.children {
+                guard let i = row.locals.last?.asInt else { continue }
+                for c in row.layoutChildren {
+                    if let l = c.renderObject as? CALayer, l.superlayer != nil { frames[i] = l.frame }
+                }
+            }
+            return frames
+        }
+        let top = scroll.scrollOffset.y
+        let placed = layer.frame
+        let glided = rows()
+        view.runtime.invalidateAllLayout()
+        view.updateNow()
+        XCTAssertEqual(scroll.scrollOffset.y, top)
+        XCTAssertEqual(layer.frame, placed, "the scroll stays where a full render puts it")
+        var compared = 0
+        for (i, f) in rows() where f.maxY > top && f.minY < top + 400 {
+            XCTAssertEqual(glided[i], f, "visible row \(i) layer")
+            compared += 1
+        }
+        XCTAssertGreaterThan(compared, 0)
+    }
+
     func testSystemMomentumDeltasNeverMoveTheContent() throws {
         let (view, _, scroll, _) = try make()
         view.scroll(scroll, toOffset: 2000, animated: false)
