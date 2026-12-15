@@ -62,13 +62,19 @@ extension Renderer {
         let previous = layer.surface?.morphology
         if let previous, previous.value == value, previous.tint == tint, previous.limit == limit { return }
         let next = LoomAlphaMorphology(value: value, tint: tint, limit: limit)
-        if next == nil && previous == nil { return }
+        if next == nil && previous == nil {
+            if layer.shouldRasterize { layer.shouldRasterize = false }
+            return
+        }
         let blur = layer.hasFilters ? layer.filters?.last : nil
         let surface = layer.surfaceIfNeeded()
         surface.morphology = next
         var filters: [Any] = next?.filters ?? []
         if let blur { filters.append(blur) }
         layer.filters = filters.isEmpty ? nil : filters
+        let rasterizes = next != nil
+        if layer.shouldRasterize != rasterizes { layer.shouldRasterize = rasterizes }
+        if rasterizes, layer.rasterizationScale != layer.contentsScale { layer.rasterizationScale = layer.contentsScale }
         if surface.isEmpty { layer.surface = nil }
     }
 }

@@ -101,6 +101,7 @@ Built-ins: `identity`, `grayscale(amount)`, `tint(color, amount)`, `shimmer(colo
 - `blur`: Gaussian radius in points, applied after the radius.
 - `threshold` (optional) and `softness`: the coverage cut and the width of its linear ramp (default one 8-bit level).
 - `invert: true` reverses the coverage within the filtered extent.
+- The element is rasterized: Core Animation keeps the filtered silhouette as a bitmap while only transforms change (its own or an ancestor's, as a pointer tilt or parallax), and redraws it when something inside changes.
 - Leave padding around the artwork for the growing edge, and place the original artwork above the silhouette for a selection outline. `.shadow(..., path: false)` adds an alpha-derived shadow.
 
 ```loom
