@@ -21,6 +21,12 @@ extension NSEvent {
 }
 
 extension LoomLayerScrollMotion {
+    func traceInput(_ event: NSEvent) {
+        let sample = event.loomTrackpadSample
+        let now = CACurrentMediaTime()
+        LoomGlideTrace.log("input phase=\(sample.phase.rawValue) momentum=\(sample.momentumPhase.rawValue) dy=\(LoomGlideTrace.f(CGFloat(-sample.acceleratedDeltaY))) raw=\(LoomGlideTrace.f(CGFloat(-sample.unacceleratedDeltaY))) count=\(sample.scrollCount) precise=\(event.hasPreciseScrollingDeltas ? 1 : 0) t=\(String(format: "%.4f", sample.timestamp - LoomTraceClock.origin)) age=\(String(format: "%.1f", (now - sample.timestamp) * 1000)) touched=\(touchedScroll == nil ? 0 : 1) glide=\(glide.owned ? 1 : 0)")
+    }
+
     func absorbSystemMomentum(_ event: NSEvent) -> Bool {
         let momentum = event.momentumPhase
         guard event.phase.isEmpty, !momentum.isEmpty else { return false }

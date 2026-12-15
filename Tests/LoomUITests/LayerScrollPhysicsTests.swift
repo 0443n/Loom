@@ -645,4 +645,73 @@ final class LayerScrollPhysicsTests: XCTestCase {
         XCTAssertFalse(motion.glide.owned)
         XCTAssertEqual(scroll.scrollOffset.y, 0)
     }
+
+    func testTheTouchStateFollowsTheFingersNotTheMotion() throws {
+        let (view, window, scroll, _) = try make()
+        view.scroll(scroll, toOffset: 2000, animated: false)
+        XCTAssertFalse(view.isScrollTouched(scroll))
+        try send(view, 0, phase: 128)
+        XCTAssertTrue(view.isScrollTouched(scroll), "fingers resting on the trackpad touch the scroll before it moves")
+        clock += frame
+        try send(view, -20, phase: 1)
+        for _ in 0..<5 {
+            clock += frame
+            try send(view, -20, phase: 2)
+            advance(view)
+        }
+        advance(view, frames: 60)
+        XCTAssertTrue(view.isScrollTouched(scroll), "a paused drag still holds the scroll")
+        clock += frame
+        try send(view, 0, phase: 4)
+        XCTAssertFalse(view.isScrollTouched(scroll), "the lift releases it, even while the glide runs")
+        advance(view, frames: 400)
+        try send(view, 0, phase: 128)
+        XCTAssertTrue(view.isScrollTouched(scroll))
+        try send(view, 0, phase: 8)
+        XCTAssertFalse(view.isScrollTouched(scroll), "fingers that lift without scrolling cancel the touch")
+        try send(view, 0, phase: 128)
+        let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -1, wheel2: 0, wheel3: 0))
+        view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: cg)), at: CGPoint(x: 100, y: 100))
+        XCTAssertFalse(view.isScrollTouched(scroll), "a mouse wheel notch means no fingers are on a trackpad gesture")
+        try send(view, 0, phase: 128)
+        XCTAssertTrue(view.isScrollTouched(scroll))
+        try send(view, 0, momentum: 3)
+        XCTAssertTrue(view.isScrollTouched(scroll), "the end of an earlier momentum stream does not lift the new touch")
+        window.contentView = nil
+        XCTAssertFalse(view.isScrollTouched(scroll), "a view that leaves its window drops the touch")
+    }
+
+    func testAContentShiftUnderTheFingersNeitherFeedsTheReleaseVelocityNorMovesTheGlideStart() throws {
+        func release(shift: CGFloat) throws -> (velocity: CGFloat, anchor: CGFloat, first: CGFloat, rest: CGFloat) {
+            clock = 1000
+            let (view, _, scroll, layer) = try make(rows: 3000)
+            view.scroll(scroll, toOffset: 2000, animated: false)
+            let step: CGFloat = -3000 * CGFloat(frame)
+            try send(view, 0, phase: 128)
+            clock += frame
+            try send(view, step, phase: 1)
+            view.layerScrollMotion.tick(frame)
+            for index in 1..<10 {
+                if index == 5, shift != 0 {
+                    scroll.scrollOffset.y += shift
+                    view.updateNow()
+                }
+                clock += frame
+                try send(view, step, phase: 2)
+                view.layerScrollMotion.tick(frame)
+            }
+            clock += frame
+            try send(view, 0, phase: 4)
+            let plan = try XCTUnwrap(view.layerScrollMotion.glide.plan)
+            let track = try XCTUnwrap(layer.glideTrack)
+            let first = track.offset(at: layer.content.convertTime(plan.anchorTime, from: nil)) + track.position - layer.content.position.y
+            return (CGFloat(plan.momentum.initialVelocity), plan.anchor, first, plan.rest)
+        }
+        let plain = try release(shift: 0)
+        let shifted = try release(shift: 9000)
+        XCTAssertEqual(shifted.velocity, plain.velocity, accuracy: 0.001, "the release velocity comes from the gesture's own deltas, so a merge that moves the offset under the fingers cannot inflate it")
+        XCTAssertEqual(shifted.anchor, plain.anchor + 9000, accuracy: 0.5, "the glide starts where the shifted content is")
+        XCTAssertEqual(shifted.first, shifted.anchor, accuracy: 0.5, "the first glide frame shows the release origin, so the glide continues the drag without a step")
+        XCTAssertEqual(shifted.rest - shifted.anchor, plain.rest - plain.anchor, accuracy: 0.5)
+    }
 }

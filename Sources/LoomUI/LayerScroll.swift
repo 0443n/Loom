@@ -65,6 +65,7 @@ final class LoomLayerScrollMotion {
     let glide = LoomLayerGlide()
     var trackpad: ScrollTrackpadGestureModel?
     weak var trackpadElement: Element?
+    weak var touchedScroll: Element?
     var trackpadDirty = false
     var scheduleLiveEndWork: (Double, DispatchWorkItem) -> Void = {
         DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1)
@@ -105,6 +106,8 @@ final class LoomLayerScrollMotion {
     }
 
     func wheel(_ event: NSEvent, at p: CGPoint, scrolling target: Element?) -> Bool {
+        if LoomGlideTrace.enabled { traceInput(event) }
+        if event.phase.isEmpty, event.momentumPhase.isEmpty { touchedScroll = nil }
         if absorbSystemMomentum(event) { return true }
         let gesture = event.hasPreciseScrollingDeltas && !event.phase.isEmpty
         if !gesture, glide.owned { stopGlide(touching: false, reason: "wheel") }
@@ -161,6 +164,7 @@ final class LoomLayerScrollMotion {
     private func gestureStep(_ event: NSEvent, at p: CGPoint, scrolling target: Element?) -> Bool {
         guard let view else { return false }
         let phase = event.phase
+        if phase.contains(.ended) || phase.contains(.cancelled) { touchedScroll = nil }
         let bouncing = view.scrollElasticity != .none
         if phase.contains(.began) || phase.contains(.mayBegin) {
             latched = target ?? view.layerScrollTarget(at: p, bouncing: bouncing)
@@ -169,7 +173,10 @@ final class LoomLayerScrollMotion {
         let lifted = phase.contains(.ended) || phase.contains(.cancelled)
         let touchDown = phase.contains(.mayBegin) || phase.contains(.began)
         let deferredStart = phase == .began && view.canDeferToFrames && defersGestureStart
-        if touchDown, !lifted { holdGestureRate(e) }
+        if touchDown, !lifted {
+            touchedScroll = e
+            holdGestureRate(e)
+        }
         if glide.owned { stopGlide(touching: true, reason: "gesture phase=\(phase.rawValue)") }
         let s = state(e)
         lastInput = CACurrentMediaTime()
@@ -467,6 +474,11 @@ extension LoomView {
 
     public func removeLiveScrollObserver(_ id: Int) {
         liveScrollObservers.removeAll { $0.id == id }
+    }
+
+    public func isScrollTouched(_ e: Element) -> Bool {
+        guard let touched = layerScroll?.touchedScroll else { return false }
+        return touched === e
     }
 
     public func autoscroll(_ e: Element, with event: NSEvent) {
