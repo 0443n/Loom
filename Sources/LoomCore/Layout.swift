@@ -24,11 +24,16 @@ public final class LayoutEngine {
         get { storedMeasureCount }
         set { storedMeasureCount = newValue }
     }
-    public private(set) var placeCount = 0
-    public private(set) var arrangeCount = 0
+    private var storedPlaceCount = 0
+    private var storedArrangeCount = 0
+    public var placeCount: Int { storedPlaceCount }
+    public var arrangeCount: Int { storedArrangeCount }
     public var scale: CGFloat = 2
     public var fractionalFrames = false
-    public var visibleResizeOnly = false
+    public var visibleResizeOnly = false {
+        didSet { bandsStacks = visibleResizeOnly }
+    }
+    private var bandsStacks = false
     public var resizeMargin: CGFloat = 250
     public var rightToLeft = false
     private var activeScrollV: (scroll: Element, viewport: CGFloat)? = nil
@@ -462,7 +467,7 @@ public final class LayoutEngine {
     public func place(_ e: Element, _ frame: CGRect) {
         var frame = e.storedStyle.margin.map { m in CGRect(x: frame.minX + m.leading, y: frame.minY + m.top, width: max(0, frame.width - m.horizontal), height: max(0, frame.height - m.vertical)) } ?? frame
         if rightToLeft || e.storedDirection != 0 { frame = directed(e, frame) }
-        placeCount += 1
+        storedPlaceCount &+= 1
         if e.frame != frame {
             if e.frame != .zero, e.layoutParentKind == .list || e.layoutParentKind == .hlist { rowsResized = true }
             noteMove(e)
@@ -484,7 +489,7 @@ public final class LayoutEngine {
         if e.kind == .text {
             if e.textMeasureWidth != LayoutEngine.textWidthKey(inner.width) { _ = measureText(e, inner.width) }
         } else {
-            arrangeCount += 1
+            storedArrangeCount &+= 1
             _ = arrange(e, inner, place: true)
         }
         e.needsLayout = false
@@ -995,7 +1000,6 @@ public final class LayoutEngine {
     }
 
     private func columnBand(_ e: Element, _ children: [Element]) -> (lo: CGFloat, hi: CGFloat)? {
-        guard visibleResizeOnly else { return nil }
         let s = e.storedStyle
         guard s.height == nil, s.minHeight == nil, s.maxHeight == nil, s.layoutBox?.height == nil, s.aspect == nil, let band = visibleBand(e, horizontal: false) else { return nil }
         for c in children where c.storedStyle.layoutBox?.height != nil || isFlexible(c, vertical: true) { return nil }
@@ -1027,36 +1031,48 @@ public final class LayoutEngine {
         func main(_ s: CGSize) -> CGFloat { vertical ? s.height : s.width }
 
         let count = children.count
-        let band = vertical ? columnBand(e, children) : nil
+        let band = vertical && bandsStacks ? columnBand(e, children) : nil
         var deferred: [Bool] = []
         var anyDeferred = false
         if vertical || !mainAvail.isFinite {
-            if band != nil { deferred = [Bool](repeating: false, count: count) }
             var i = 0
-            var y: CGFloat = 0
-            Element.withEach(children) { c in
-                defer { i += 1 }
-                if isFlexible(c, vertical: vertical) && mainAvail.isFinite { indices[flexCount] = i; flexCount += 1; return }
-                if let b = band, c.frame != .zero, c.kind != .spacer {
-                    let margin = c.storedStyle.margin
-                    let length = c.frame.height + (margin?.vertical ?? 0)
-                    if y + length < b.lo || y > b.hi {
-                        sizes[i] = CGSize(width: min(c.frame.width + (margin?.horizontal ?? 0), crossAvail), height: length)
-                        deferred[i] = true
-                        anyDeferred = true
-                        used += length
-                        y += length + spacing
-                        return
+            if let b = band {
+                deferred = [Bool](repeating: false, count: count)
+                var y: CGFloat = 0
+                Element.withEach(children) { c in
+                    defer { i += 1 }
+                    if isFlexible(c, vertical: vertical) && mainAvail.isFinite { indices[flexCount] = i; flexCount += 1; return }
+                    if c.frame != .zero, c.kind != .spacer {
+                        let margin = c.storedStyle.margin
+                        let length = c.frame.height + (margin?.vertical ?? 0)
+                        if y + length < b.lo || y > b.hi {
+                            sizes[i] = CGSize(width: min(c.frame.width + (margin?.horizontal ?? 0), crossAvail), height: length)
+                            deferred[i] = true
+                            anyDeferred = true
+                            used += length
+                            y += length + spacing
+                            return
+                        }
                     }
+                    let pm = percentMain(c, vertical: vertical, mainAvail)
+                    if pm.isFinite { percentFill = true }
+                    sizes[i] = size(c, proposal(main: pm))
+                    if c.kind == .spacer && !isFixedSpacer(c, vertical: vertical) { indices[flexCount] = i; flexCount += 1 }
+                    used += main(sizes[i])
+                    y += main(sizes[i]) + spacing
                 }
-                let pm = percentMain(c, vertical: vertical, mainAvail)
-                if pm.isFinite { percentFill = true }
-                sizes[i] = size(c, proposal(main: pm))
-                if c.kind == .spacer && !isFixedSpacer(c, vertical: vertical) { indices[flexCount] = i; flexCount += 1 }
-                used += main(sizes[i])
-                y += main(sizes[i]) + spacing
+                if anyDeferred { markDeferred(e) }
+            } else {
+                Element.withEach(children) { c in
+                    defer { i += 1 }
+                    if isFlexible(c, vertical: vertical) && mainAvail.isFinite { indices[flexCount] = i; flexCount += 1; return }
+                    let pm = percentMain(c, vertical: vertical, mainAvail)
+                    if pm.isFinite { percentFill = true }
+                    sizes[i] = size(c, proposal(main: pm))
+                    if c.kind == .spacer && !isFixedSpacer(c, vertical: vertical) { indices[flexCount] = i; flexCount += 1 }
+                    used += main(sizes[i])
+                }
             }
-            if anyDeferred { markDeferred(e) }
         } else {
             var shrinkCount = 0
             func shrinkable(_ k: Int) -> Int { indices[count - 1 - k] }
