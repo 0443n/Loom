@@ -397,6 +397,16 @@ public final class LoomLibraries {
 
     public func callPure(_ name: String, _ args: [Value]) -> Value { pure[name]?(args) ?? .null }
 
+    public func invokeAsync(_ name: String, _ args: [Value], _ call: LoomCall) -> String? {
+        guard let f = asyncFunctions[name] else { return "unknown function \(name)" }
+        guard call.trust.allows(f.access) else { return "\(name) needs \(f.access.name) access; this screen is \(call.trust.name)" }
+        if let refused = refusal(name, f) { return refused }
+        guard f.arity.contains(args.count) else { return "\(name) takes \(f.arity.lowerBound == f.arity.upperBound ? "\(f.arity.lowerBound)" : "\(f.arity.lowerBound)...\(f.arity.upperBound)") arguments, not \(args.count)" }
+        guard let body = asyncActions[name] else { return "unimplemented" }
+        body(args, call)
+        return nil
+    }
+
     public var unimplemented: [String] {
         var names = Set<String>()
         for f in functions.values where f.kind != .async {

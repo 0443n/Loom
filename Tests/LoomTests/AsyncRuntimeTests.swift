@@ -770,6 +770,34 @@ final class AsyncRuntimeTests: XCTestCase {
         XCTAssertEqual(rt.value(of: "cancelled"), .bool(true))
         XCTAssertEqual(rt.pendingAwaitCount, 0)
     }
+
+    func testHostInvokesAsyncFunctionsByNameUnderTheCallersTrust() {
+        var calls: [[Value]] = []
+        let libs = makeLibraries(onFetch: { args, call in
+            calls.append(args)
+            call.reply(.string("got \(args[0].text)"))
+        }, onSend: { args, call in
+            calls.append(args)
+            call.reply(.null)
+        })
+        var results: [Result<Value, LoomCallError>] = []
+        func call(_ trust: LoomTrust) -> LoomCall {
+            LoomCall(trust: trust, token: LoomCallToken { results.append($0) }, send: { _, _ in })
+        }
+
+        XCTAssertNil(libs.invokeAsync("api.fetch", [.int(7)], call(.untrusted)))
+        XCTAssertEqual(calls, [[.int(7)]])
+        if case let .success(value) = results.last { XCTAssertEqual(value, .string("got 7")) } else { XCTFail("no reply") }
+
+        XCTAssertEqual(libs.invokeAsync("api.send", [.int(1)], call(.untrusted)), "api.send needs user access; this screen is untrusted")
+        XCTAssertNil(libs.invokeAsync("api.send", [.int(1)], call(.user)))
+        XCTAssertEqual(libs.invokeAsync("api.nothing", [], call(.app)), "unknown function api.nothing")
+        XCTAssertEqual(libs.invokeAsync("api.missing", [], call(.app)), "unimplemented")
+        XCTAssertEqual(libs.invokeAsync("api.fetch", [], call(.app)), "api.fetch takes 1 arguments, not 0")
+        XCTAssertEqual(libs.invokeAsync("format.number", [.int(1)], call(.app)), "unknown function format.number")
+        XCTAssertEqual(calls.count, 2)
+        XCTAssertEqual(results.count, 2)
+    }
 }
 
 #if !canImport(ObjectiveC)
