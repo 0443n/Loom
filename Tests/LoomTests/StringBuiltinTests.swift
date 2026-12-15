@@ -141,11 +141,13 @@ final class StringBuiltinTests: XCTestCase {
         var texts = Self.corpus + Self.randomTexts()
         for byte in 0..<128 {
             let c = String(UnicodeScalar(UInt8(byte)))
-            texts += [c, c + "x" + c, "x" + c + "y", c + c + "ab" + c, " " + c, c + " x"]
+            let around: [String] = [c, "\(c)x\(c)", "x\(c)y", "\(c)\(c)ab\(c)", " \(c)", "\(c) x"]
+            texts += around
         }
         for scalar in [0x85, 0xA0, 0x1680, 0x2000, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0x200B, 0xFEFF, 0x180E] {
             let c = String(UnicodeScalar(scalar)!)
-            texts += [c + "x" + c, "x" + c, c]
+            let around: [String] = ["\(c)x\(c)", "x\(c)", c]
+            texts += around
         }
         for text in texts {
             assertSame(call(.trim, .string(text)), VM.string(text.trimmingCharacters(in: .whitespacesAndNewlines)), "trim \(text.debugDescription)")
@@ -218,12 +220,12 @@ final class StringBuiltinTests: XCTestCase {
         XCTAssertEqual(lowers.map { kernel.code[$0].e }, [0, 1])
         let peopleSlot = try XCTUnwrap(doc.slot(named: "people"))
         let querySlot = try XCTUnwrap(doc.slot(named: "query"))
-        let first = ["Anna", "Boris", "Carla", "Dmitri", "\u{C9}lodie", "\u{41A}\u{438}\u{440}\u{438}\u{43B}\u{43B}", "\u{5E9}\u{5E8}\u{5D4}"]
-        let last = ["Ivanova", "Lopez", "Chen", "\u{212A}ELVIN"]
-        var rows = (0..<200).map { i in Self.person(i, first[i % 7] + " " + last[i % 4] + " \(i)") }
-        let queries = ["", "a", "an", "ann", "anna", "c", "ch", "chen", "chen 1", "chen 12", "\u{E9}", "e\u{301}", "\u{E9}lo", "\u{43A}", "\u{43A}\u{438}\u{440}",
+        let first: [String] = ["Anna", "Boris", "Carla", "Dmitri", "\u{C9}lodie", "\u{41A}\u{438}\u{440}\u{438}\u{43B}\u{43B}", "\u{5E9}\u{5E8}\u{5D4}"]
+        let last: [String] = ["Ivanova", "Lopez", "Chen", "\u{212A}ELVIN"]
+        var rows: [Value] = (0..<200).map { (i: Int) -> Value in Self.person(i, "\(first[i % 7]) \(last[i % 4]) \(i)") }
+        let queries: [String] = ["", "a", "an", "ann", "anna", "c", "ch", "chen", "chen 1", "chen 12", "\u{E9}", "e\u{301}", "\u{E9}lo", "\u{43A}", "\u{43A}\u{438}\u{440}",
                        "\u{5E9}", "k", "kelvin", "\u{212A}", "\u{212A}E", "KELVIN", "zzz", "Anna"]
-        let names = ["CAFE\u{301} 1", "Caf\u{E9} 2", "\u{212A}elvin", "Kelvin", "ANNA CHEN", "anna chen", "\u{130}stanbul", "a\r\nb chen"]
+        let names: [String] = ["CAFE\u{301} 1", "Caf\u{E9} 2", "\u{212A}elvin", "Kelvin", "ANNA CHEN", "anna chen", "\u{130}stanbul", "a\r\nb chen"]
         var renames = 0
         var slots = [Value](repeating: .null, count: doc.state.count)
         for round in 0..<3 {
