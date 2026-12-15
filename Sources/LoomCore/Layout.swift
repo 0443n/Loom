@@ -126,19 +126,10 @@ public final class LayoutEngine {
 
     public func size(_ e: Element, _ p: CGSize) -> CGSize {
         if rightToLeft || e.storedDirection != 0 { resolveDirection(e) }
-        if let m = e.measuredFor {
-            if m == p { return e.measured }
-            if LayoutEngine.sameAnswer(e, m, p) { return e.measured }
-            if e.kind == .text {
-                if m.height == p.height {
-                    if m.width == .infinity, p.width >= e.measured.width, LayoutEngine.naturalText(e) { return e.measured }
-                } else if LayoutEngine.heightFree(e) {
-                    if m.width == p.width { return e.measured }
-                    if m.width == .infinity, p.width >= e.measured.width, LayoutEngine.naturalText(e) { return e.measured }
-                }
-            } else if e.kind == .zstack, m.width == .infinity, p.width >= e.measured.width, LayoutEngine.intrinsic(e, depth: 0) {
-                return e.measured
-            }
+        if e.bit(Element.measuredBit) {
+            let m = e.storedProposal
+            if m == p || LayoutEngine.answers(e, m, e.measured, p) { return e.measured }
+            if let memo = e.measureMemo, memo.count > 0, memo.recall(e, p) { return e.measured }
         }
         measureCount += 1
         let r: CGSize
@@ -147,9 +138,34 @@ public final class LayoutEngine {
         } else {
             r = sizeIn(e, p)
         }
-        e.measuredFor = p
-        e.measured = r
+        e.remember(p, r)
         return r
+    }
+
+    @inline(__always)
+    static func answers(_ e: Element, _ m: CGSize, _ a: CGSize, _ p: CGSize) -> Bool {
+        if sameAnswer(e, m, p) { return true }
+        if e.kind == .text {
+            if m.height == p.height {
+                return m.width == .infinity && p.width >= a.width && naturalText(e)
+            }
+            guard heightFree(e) else { return false }
+            return m.width == p.width || (m.width == .infinity && p.width >= a.width && naturalText(e))
+        }
+        return e.kind == .zstack && m.width == .infinity && p.width >= a.width && intrinsic(e, depth: 0)
+    }
+
+    @inline(__always)
+    private func measureText(_ e: Element, _ maxWidth: CGFloat) -> CGSize {
+        e.textMeasureWidth = -.infinity
+        let r = measurer.measureText(e, maxWidth: maxWidth)
+        e.textMeasureWidth = e.textMeasureWidth == -.infinity ? LayoutEngine.textWidthKey(maxWidth) : .nan
+        return r
+    }
+
+    @inline(__always)
+    static func textWidthKey(_ width: CGFloat) -> Float {
+        Float(exactly: Double(width)) ?? .nan
     }
 
     private func boxSize(_ e: Element, _ p: CGSize, _ box: (margin: Insets?, width: CGFloat?, height: CGFloat?)) -> CGSize {
@@ -280,7 +296,7 @@ public final class LayoutEngine {
         let padding = e.storedStyle.padding
         let inner = CGSize(width: max(0, frame.width - padding.horizontal), height: max(0, frame.height - padding.vertical))
         if e.kind == .text {
-            _ = measurer.measureText(e, maxWidth: inner.width)
+            if e.textMeasureWidth != LayoutEngine.textWidthKey(inner.width) { _ = measureText(e, inner.width) }
         } else {
             _ = arrange(e, inner, place: true)
         }
@@ -531,7 +547,7 @@ public final class LayoutEngine {
         case .wrap:
             return wrap(e, inner, place: place, origin: origin)
         case .text:
-            return measurer.measureText(e, maxWidth: inner.width)
+            return measureText(e, inner.width)
         case .image:
             return measurer.imageSize(e)
         case .media:
@@ -1508,5 +1524,60 @@ extension Align {
         case "bottomTrailing": return .end
         default: return nil
         }
+    }
+}
+
+final class MeasureMemo {
+    var count = 0
+    var proposal1 = CGSize.zero
+    var answer1 = CGSize.zero
+    var proposal2 = CGSize.zero
+    var answer2 = CGSize.zero
+
+    @inline(__always)
+    func push(_ p: CGSize, _ a: CGSize) {
+        proposal2 = proposal1
+        answer2 = answer1
+        proposal1 = p
+        answer1 = a
+        if count < 2 { count += 1 }
+    }
+
+    func recall(_ e: Element, _ p: CGSize) -> Bool {
+        let p0 = e.storedProposal, a0 = e.measured
+        if proposal1 == p || LayoutEngine.answers(e, proposal1, answer1, p) {
+            e.storedProposal = proposal1
+            e.measured = answer1
+            proposal1 = p0
+            answer1 = a0
+            return true
+        }
+        guard count > 1, proposal2 == p || LayoutEngine.answers(e, proposal2, answer2, p) else { return false }
+        e.storedProposal = proposal2
+        e.measured = answer2
+        proposal2 = proposal1
+        answer2 = answer1
+        proposal1 = p0
+        answer1 = a0
+        return true
+    }
+}
+
+extension Element {
+    @inline(__always)
+    func remember(_ p: CGSize, _ r: CGSize) {
+        if bit(Element.measuredBit) {
+            let memo: MeasureMemo
+            if let m = measureMemo {
+                memo = m
+            } else {
+                memo = MeasureMemo()
+                measureMemo = memo
+            }
+            memo.push(storedProposal, measured)
+        }
+        storedProposal = p
+        measured = r
+        storedBits |= Element.measuredBit
     }
 }

@@ -523,6 +523,9 @@ public final class Element {
 
     public let node: Int32
     public let kind: NodeKind
+    var storedHitFlags: UInt8 = 0
+    var storedPaintKinds: UInt8 = 0
+    private var cachedLayoutParentKind: NodeKind??
     var storedStyle = Style()
     @inlinable public var style: ElementStyle { ElementStyle(self) }
 
@@ -544,6 +547,10 @@ public final class Element {
         set { storedParent = newValue.map(UnownedElement.init) }
     }
     var storedKey: Value = .null
+    var textBoundarySkips: UInt8 = 0
+    var storedDirty: Dirty = [.created]
+    var storedBits: UInt8 = Element.touchedBit
+    var storedStyleStamp: UInt32 = 0
     public internal(set) var key: Value {
         get { storedKey }
         set {
@@ -565,9 +572,29 @@ public final class Element {
     var selectorKeys: [(slot: Int, key: Value)] = []
     var deps = SlotSet()
     var subtreeDeps = SlotSet()
-    var usesLocals = false
-    var subtreeUsesLocals = false
-    var textBoundarySkips: UInt8 = 0
+    static let touchedBit: UInt8 = 0x01
+    static let renderedBit: UInt8 = 0x02
+    static let mayPaintBit: UInt8 = 0x04
+    static let usesLocalsBit: UInt8 = 0x08
+    static let subtreeUsesLocalsBit: UInt8 = 0x10
+    static let measuredBit: UInt8 = 0x20
+
+    @inline(__always)
+    func bit(_ mask: UInt8) -> Bool { storedBits & mask != 0 }
+
+    @inline(__always)
+    func setBit(_ mask: UInt8, _ on: Bool) {
+        if on { storedBits |= mask } else { storedBits &= ~mask }
+    }
+
+    var usesLocals: Bool {
+        get { bit(Element.usesLocalsBit) }
+        set { setBit(Element.usesLocalsBit, newValue) }
+    }
+    var subtreeUsesLocals: Bool {
+        get { bit(Element.subtreeUsesLocalsBit) }
+        set { setBit(Element.subtreeUsesLocalsBit, newValue) }
+    }
     static let directionRTL: UInt8 = 0x10
     static let directionMirrored: UInt8 = 0x20
     static let directionMask: UInt8 = 0x30
@@ -577,11 +604,12 @@ public final class Element {
     }
     public var rightToLeft: Bool { storedDirection & Element.directionRTL != 0 }
     public var mirroredInParent: Bool { storedDirection & Element.directionMirrored != 0 }
-    var storedHitFlags: UInt8 = 0
-    var storedStyleStamp: UInt32 = 0
     public internal(set) var styleStamp: UInt32 {
         get { storedStyleStamp }
-        set { storedStyleStamp = newValue }
+        set {
+            storedStyleStamp = newValue
+            textMeasureWidth = .nan
+        }
     }
 
     public var hitFlags: UInt8 {
@@ -594,23 +622,26 @@ public final class Element {
         get { storedFrame }
         set { storedFrame = newValue }
     }
-    var measuredFor: CGSize? = nil
-    var storedPaintKinds: UInt8 = 0
-    public var awaitsMeasure: Bool { measuredFor == nil }
-    var storedTextStamp: UInt32 = .max
+    var storedProposal = CGSize.zero
+    var measured = CGSize.zero
+    var measuredFor: CGSize? {
+        get { bit(Element.measuredBit) ? storedProposal : nil }
+        set {
+            if let p = newValue {
+                storedProposal = p
+                storedBits |= Element.measuredBit
+            } else {
+                storedBits &= ~Element.measuredBit
+            }
+            measureMemo?.count = 0
+            textMeasureWidth = .nan
+        }
+    }
+    public var awaitsMeasure: Bool { !bit(Element.measuredBit) }
     public var textStamp: UInt32 {
         get { storedTextStamp }
         set { storedTextStamp = newValue }
     }
-    var measured = CGSize.zero
-    var needsLayout = true
-    var subtreeNeedsLayout = true
-
-    var storedDirty: Dirty = [.created]
-    var storedTouched = true
-    var storedRendered = false
-    var storedMayPaint = false
-    var storedCullPlain: UInt16 = 0
     var storedRenderObject: AnyObject?
     var storedTextLayout: AnyObject?
     public var dirty: Dirty {
@@ -626,16 +657,16 @@ public final class Element {
     static let backgroundPaint: UInt8 = 2
     static let otherPaint: UInt8 = 4
     public var touched: Bool {
-        get { storedTouched }
-        set { storedTouched = newValue }
+        get { bit(Element.touchedBit) }
+        set { setBit(Element.touchedBit, newValue) }
     }
     public var rendered: Bool {
-        get { storedRendered }
-        set { storedRendered = newValue }
+        get { bit(Element.renderedBit) }
+        set { setBit(Element.renderedBit, newValue) }
     }
     public internal(set) var mayPaint: Bool {
-        get { storedMayPaint }
-        set { storedMayPaint = newValue }
+        get { bit(Element.mayPaintBit) }
+        set { setBit(Element.mayPaintBit, newValue) }
     }
     public var cullPlain: UInt16 {
         get { storedCullPlain }
@@ -760,8 +791,13 @@ public final class Element {
         return nil
     }
 
-    private var cachedLayoutParentKind: NodeKind??
+    var measureMemo: MeasureMemo?
+    var storedTextStamp: UInt32 = .max
     var markStamp: UInt32 = 0
+    var textMeasureWidth: Float = .nan
+    var storedCullPlain: UInt16 = 0
+    var needsLayout = true
+    var subtreeNeedsLayout = true
 
     public var layoutParentKind: NodeKind? {
         if let k = cachedLayoutParentKind { return k }
@@ -3988,6 +4024,7 @@ public final class LoomRuntime {
             if stamp == full || stamp == want { break }
             x.touched = true
             x.cullPlain = 0
+            x.measureMemo?.count = 0
             if layout {
                 x.measuredFor = nil
                 x.subtreeNeedsLayout = true
@@ -4054,6 +4091,7 @@ public final class LoomRuntime {
         while true {
             y.touched = true
             y.markStamp = touchedOnly
+            y.measureMemo?.count = 0
             if y === h { break }
             y = y.parent!
         }
@@ -4074,6 +4112,7 @@ public final class LoomRuntime {
             if cached && y === boundaryVia { return boundaryAllowed(c) }
             guard let up = y.parent else { return false }
             y.touched = true
+            y.measureMemo?.count = 0
             via = y
             y = up
         }
@@ -4092,6 +4131,7 @@ public final class LoomRuntime {
             if st == full || st == touchedOnly { break }
             z.touched = true
             z.markStamp = touchedOnly
+            z.measureMemo?.count = 0
             u = z.parent
         }
         return true
