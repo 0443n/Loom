@@ -167,6 +167,15 @@ extension VM {
                 return .double(d)
             default: return .null
             }
+        case .oklch:
+            guard let rgb = colorComponents(first) else { return .null }
+            return .list(oklch(rgb).map(Value.double))
+        case .oklchToRGB:
+            guard let lch = colorComponents(first) else { return .null }
+            let steps = args.count > 1 ? Swift.min(Swift.max(args[1].asInt ?? -1, -1), 64) : 40
+            let factor = args.count > 2 ? args[2].asDouble ?? -1 : 0.95
+            guard steps >= 0, factor > 0, factor < 1 else { return .null }
+            return .list(oklchToSRGB(lch, steps: steps, factor: factor).map(Value.double))
         case .indexOf:
             let start = args.count > 2 ? Swift.max(0, args[2].asInt ?? 0) : 0
             switch first {
@@ -312,6 +321,52 @@ extension VM {
             index += 1
         }
         return -1
+    }
+
+    private static func colorComponents(_ value: Value) -> [Double]? {
+        guard let items = value.asList, items.count == 3 else { return nil }
+        let numbers = items.compactMap(\.asDouble)
+        guard numbers.count == 3, numbers.allSatisfy(\.isFinite) else { return nil }
+        return numbers
+    }
+
+    private static func oklch(_ rgb: [Double]) -> [Double] {
+        let linear = rgb.map { value -> Double in
+            let c = Swift.min(Swift.max(value, 0), 1)
+            return c <= 0.04045 ? c / 12.92 : Foundation.pow((c + 0.055) / 1.055, 2.4)
+        }
+        let l = cbrt(0.4122214708 * linear[0] + 0.5363325363 * linear[1] + 0.0514459929 * linear[2])
+        let m = cbrt(0.2119034982 * linear[0] + 0.6806995451 * linear[1] + 0.1073969566 * linear[2])
+        let s = cbrt(0.0883024619 * linear[0] + 0.2817188376 * linear[1] + 0.6299787005 * linear[2])
+        let a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s
+        let b = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+        return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, hypot(a, b), atan2(b, a)]
+    }
+
+    private static func oklabLinear(_ lightness: Double, _ chroma: Double, _ hue: Double) -> [Double] {
+        let a = chroma * cos(hue), b = chroma * sin(hue)
+        let l = lightness + 0.3963377774 * a + 0.2158037573 * b
+        let m = lightness - 0.1055613458 * a - 0.0638541728 * b
+        let s = lightness - 0.0894841775 * a - 1.2914855480 * b
+        let l3 = l * l * l, m3 = m * m * m, s3 = s * s * s
+        return [4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
+                -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
+                -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3]
+    }
+
+    private static func oklchToSRGB(_ lch: [Double], steps: Int, factor: Double) -> [Double] {
+        var chroma = lch[1]
+        var linear = oklabLinear(lch[0], chroma, lch[2])
+        var tries = 0
+        while linear.contains(where: { $0 < -0.001 || $0 > 1.001 }), tries < steps {
+            chroma *= factor
+            linear = oklabLinear(lch[0], chroma, lch[2])
+            tries += 1
+        }
+        return linear.map { value -> Double in
+            let y = Swift.min(Swift.max(value, 0), 1)
+            return y <= 0.0031308 ? 12.92 * y : 1.055 * Foundation.pow(y, 1 / 2.4) - 0.055
+        }
     }
 
     private static func sha256(_ text: String) -> [UInt8] {

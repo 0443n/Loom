@@ -350,6 +350,8 @@ extension Codegen {
             case "parseDouble": return .optional(.named("double"))
             case "dateDayRange": return .optional(.list(.named("date")))
             case "indexOf" where pureDeclaration(symbol) == nil: return .named("int")
+            case "oklch" where pureDeclaration(symbol) == nil: return .optional(.list(.named("double")))
+            case "oklchToRGB" where pureDeclaration(symbol) == nil: return .optional(.list(.named("double")))
             case "removeAt" where pureDeclaration(symbol) == nil:
                 return arguments.first.map(infer) ?? .unknown
             case "filter", "sort", "sortBy", "reverse", "slice", "unique":

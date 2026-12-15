@@ -12,7 +12,7 @@ public enum Builtin: UInt8, CaseIterable {
     case sha256, uuid, base64, base64Decode, formatNumber, formatCurrency, formatDate, relativeDate, formatFileSize, formatDuration, l10nPlural
     case jsonParse, jsonEncode, jsonDecode, dateParse, dateFormat, dateDayRange
     case mergeRecord, regexExtract, regexFindAll, parseInt, parseDouble
-    case removeAt, indexOf
+    case removeAt, indexOf, oklch, oklchToRGB
 
     public static func named(_ name: String) -> Builtin? {
         switch name {

@@ -2542,6 +2542,8 @@ struct Codegen {
         if fn == .mergeRecord, !(1...16).contains(args.count) { throw error("mergeRecord takes 1…16 records", l) }
         if fn == .indexOf, !(2...3).contains(args.count) { throw error("indexOf takes a text or a list, the part to find and an optional start index", l) }
         if fn == .removeAt, args.count != 2 { throw error("removeAt takes a list and an index", l) }
+        if fn == .oklch, args.count != 1 { throw error("oklch takes an sRGB colour [r, g, b]", l) }
+        if fn == .oklchToRGB, !(1...3).contains(args.count) { throw error("oklchToRGB takes an OKLCH colour [l, c, h], optional steps and an optional chroma factor", l) }
         for a in args { try emit(a, scope, &code) }
         code.append(.call(fn, UInt8(clamping: args.count)))
     }

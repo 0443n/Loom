@@ -23,6 +23,33 @@ final class StandardLibraryTests: XCTestCase {
         return runtime.value(of: "out") ?? .null
     }
 
+    func testOklchConvertsSRGBBothWaysAndFitsChromaIntoTheGamut() throws {
+        func numbers(_ value: Value) -> [Double] { value.asList?.compactMap(\.asDouble) ?? [] }
+        let white = numbers(try eval("oklch([1, 1, 1])"))
+        XCTAssertEqual(white.count, 3)
+        XCTAssertEqual(white[0], 1, accuracy: 0.0001)
+        XCTAssertEqual(white[1], 0, accuracy: 0.0001)
+        let blue = numbers(try eval("oklch([0, 136 / 255.0, 1])"))
+        XCTAssertEqual(blue[0], 0.632054, accuracy: 0.000001)
+        XCTAssertEqual(blue[1], 0.201787, accuracy: 0.000001)
+        XCTAssertEqual(blue[2], -1.848515, accuracy: 0.000001)
+        for (index, channel) in numbers(try eval("oklchToRGB(oklch([0.2, 0.5, 1]))")).enumerated() {
+            XCTAssertEqual(channel, [0.2, 0.5, 1][index], accuracy: 0.000001)
+        }
+        let fitted = numbers(try eval("oklchToRGB([0.7, 0.4, 2.5])"))
+        XCTAssertEqual(fitted.count, 3)
+        XCTAssertTrue(fitted.allSatisfy { (0 ... 1).contains($0) })
+        XCTAssertNotEqual(fitted, numbers(try eval("oklchToRGB([0.7, 0.4, 2.5], 0)")))
+        XCTAssertNotEqual(numbers(try eval("oklchToRGB([0.7, 0.4, 2.5], 12, 0.85)")), fitted)
+        XCTAssertEqual(try eval("oklch([1, 1])"), .null)
+        XCTAssertEqual(try eval("oklch([1, \"a\", 1])"), .null)
+        XCTAssertEqual(try eval("oklch(1 / 0)"), .null)
+        XCTAssertEqual(try eval("oklchToRGB([0.5, 0.1, 1], 12, 1)"), .null)
+        XCTAssertEqual(try eval("oklchToRGB([0.5, 0.1, 1], -1)"), .null)
+        XCTAssertThrowsError(try LoomCompiler.compile("Text(str(oklch([1, 1, 1], 2)))"))
+        XCTAssertThrowsError(try LoomCompiler.compile("Text(str(oklchToRGB()))"))
+    }
+
     func testFormatNumberAndFormatCurrency() throws {
         let en = FixedEnvironment(locale: "en_US", timeZoneSeconds: 0)
         let de = FixedEnvironment(locale: "de_DE", timeZoneSeconds: 0)
