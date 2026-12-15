@@ -1380,8 +1380,8 @@ public enum VM {
             }
         case .utf16: return .int(a0.text.utf16.count)
         case .str: return string(a0.text)
-        case .upper: return string(a0.text.uppercased())
-        case .lower: return string(a0.text.lowercased())
+        case .upper: return LoomText.upper(a0)
+        case .lower: return LoomText.lower(a0)
         case .min:
             let vs = args.count == 1 ? (a0.asList ?? []) : Array(args)
             return vs.min { (compare($0, $1) ?? 0) < 0 } ?? .null
@@ -1401,8 +1401,7 @@ public enum VM {
             switch a0 {
             case let .list(l): return .bool(l.contains { equal($0, a1) })
             case let .string(s):
-                let part = a1.text
-                return .bool(part.isEmpty || s.contains(part))
+                return .bool(LoomText.contains(s, a1.text))
             case let .record(r): return .bool(r[a1.text] != nil)
             default: return .bool(false)
             }
@@ -1522,7 +1521,7 @@ public enum VM {
         case .keys:
             if case let .record(r) = a0 { return .list(r.keys.map { .string($0) }) }
             return .list([])
-        case .trim: return string(a0.text.trimmingCharacters(in: .whitespacesAndNewlines))
+        case .trim: return LoomText.trim(a0)
         case .isEmpty: return .bool(!a0.isTruthy)
         case .hex:
             let i = a0.asInt ?? 0
