@@ -169,16 +169,19 @@ final class AttributedParagraphTests: XCTestCase {
         XCTAssertEqual(shape.coverRects(for: NSRange(location: 6, length: 12)).map(\.rect), rects.map(\.rect))
     }
 
-    func testPreparedParagraphMatchesFreshShapingAcrossWidthsAndThreads() {
+    func testPreparedParagraphMatchesFreshShapingAcrossWidthsAndQueues() {
         let content = text("one two three four five שלום six seven\neight nine ten eleven twelve thirteen fourteen")
         content.addAttribute(.strikethroughStyle, value: 1, range: NSRange(location: 4, length: 30))
         func summary(_ shape: Shape) -> [CGRect] { [CGRect(origin: .zero, size: shape.size)] + shape.lines.map(\.frame) + shape.decorations.map(\.frame) }
         let widths: [CGFloat] = [300, 120, 77, 40, 300]
         let expected = widths.map { summary(Paragraph(content).shape(width: $0, options: options())) }
+        let prepared = Paragraph(content)
+        for (width, frames) in zip(widths, expected) {
+            DispatchQueue(label: "paragraph").sync { XCTAssertEqual(summary(prepared.shape(width: width, options: options())), frames) }
+        }
         let source = content.copy() as! NSAttributedString
         DispatchQueue.concurrentPerform(iterations: 8) { _ in
-            let prepared = Paragraph(source)
-            XCTAssertEqual(widths.map { summary(prepared.shape(width: $0, options: options())) }, expected)
+            XCTAssertEqual(widths.map { summary(Paragraph(source).shape(width: $0, options: options())) }, expected)
         }
     }
 
