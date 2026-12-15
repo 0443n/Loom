@@ -507,6 +507,59 @@ final class AsyncRuntimeTests: XCTestCase {
         XCTAssertEqual(rt.pendingAwaitCount, 0)
     }
 
+    func testWaivedTimeoutWaitsAtAppTrustOnly() throws {
+        var held: [LoomCall] = []
+        let libs = makeLibraries(onFetch: { _, call in
+            call.waiveTimeout()
+            held.append(call)
+        })
+        let source = """
+        import api
+        state status = ""
+        on go() {
+            try {
+                let v = await api.fetch(1)
+                status = "ok:" + str(v)
+            } catch err {
+                status = "err:" + str(err)
+            }
+        }
+        on both() {
+            try {
+                let v = await all(api.fetch(1), api.fetch(2))
+                status = "all:" + str(v[0]) + str(v[1])
+            } catch err {
+                status = "err:" + str(err)
+            }
+        }
+        Text(status)
+        """
+        let rt = LoomRuntime(document: try LoomCompiler.compile(source, libraries: libs, trust: .app), libraries: libs, trust: .app)
+        rt.defaultAwaitTimeout = 0.04
+        rt.handle("go")
+        spin(0.2)
+        XCTAssertEqual(rt.value(of: "status"), .string(""))
+        XCTAssertEqual(rt.pendingAwaitCount, 1)
+        held[0].reply(.string("late"))
+        spin(0.2) { rt.value(of: "status") == .string("ok:late") }
+        XCTAssertEqual(rt.value(of: "status"), .string("ok:late"))
+
+        rt.handle("both")
+        spin(0.2)
+        XCTAssertEqual(rt.pendingAwaitCount, 2)
+        held[1].reply(.string("a"))
+        held[2].reply(.string("b"))
+        spin(0.2) { rt.value(of: "status") == .string("all:ab") }
+        XCTAssertEqual(rt.value(of: "status"), .string("all:ab"))
+
+        let user = LoomRuntime(document: try LoomCompiler.compile(source, libraries: libs, trust: .user), libraries: libs, trust: .user)
+        user.defaultAwaitTimeout = 0.04
+        user.handle("go")
+        spin(0.5) { user.value(of: "status") == .string("err:timeout") }
+        XCTAssertEqual(user.value(of: "status"), .string("err:timeout"))
+        XCTAssertTrue(held[3].isCancelled)
+    }
+
     func testDoubleReplyIsIgnored() throws {
         var call: LoomCall?
         let libs = makeLibraries(onFetch: { _, c in call = c })

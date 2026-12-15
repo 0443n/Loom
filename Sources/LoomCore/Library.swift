@@ -141,6 +141,8 @@ public final class LoomCallToken {
     private var completed = false
     private var cancelled = false
     private var cancelHandlers: [() -> Void] = []
+    private var timeoutWaived = false
+    weak var timeoutOwner: LoomCallToken?
     private let deliver: (Result<Value, LoomCallError>) -> Void
 
     public init(deliver: @escaping (Result<Value, LoomCallError>) -> Void) {
@@ -159,6 +161,19 @@ public final class LoomCallToken {
 
     public func fail(_ error: Value) {
         complete(.failure(LoomCallError(value: error)))
+    }
+
+    public var waivesTimeout: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return timeoutWaived
+    }
+
+    public func waiveTimeout() {
+        if let timeoutOwner { return timeoutOwner.waiveTimeout() }
+        lock.lock()
+        timeoutWaived = true
+        lock.unlock()
     }
 
     @discardableResult
@@ -243,6 +258,10 @@ public struct LoomCall {
 
     public func onCancel(_ handler: @escaping () -> Void) {
         token?.onCancel(handler)
+    }
+
+    public func waiveTimeout() {
+        token?.waiveTimeout()
     }
 
     func cancelPendingAwaits() { cancelAwaits?() }

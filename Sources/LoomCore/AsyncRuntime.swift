@@ -124,9 +124,11 @@ final class LoomAsyncGroup {
         self.remaining = count
         self.results = Array(repeating: .null, count: count)
         for index in 0..<count {
-            tokens.append(LoomCallToken { [weak self] result in
+            let token = LoomCallToken { [weak self] result in
                 DispatchQueue.main.async { [weak self] in self?.complete(index, with: result) }
-            })
+            }
+            token.timeoutOwner = parent
+            tokens.append(token)
         }
         parent.onCancel { self.cancel() }
     }

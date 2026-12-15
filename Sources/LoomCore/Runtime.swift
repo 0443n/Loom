@@ -3759,9 +3759,10 @@ public final class LoomRuntime {
         )
         let timer = DispatchSource.makeTimerSource(queue: .main)
         let ns = UInt64(min(seconds, 3600.0) * 1_000_000_000)
+        let waivable = trust >= .app
         timer.schedule(deadline: .now() + .nanoseconds(Int(min(ns, UInt64(Int.max)))))
         timer.setEventHandler { [weak self, weak token] in
-            guard let self, let token, token.claimTimeout() else { return }
+            guard let self, let token, !(waivable && token.waivesTimeout), token.claimTimeout() else { return }
             self.enqueueAsyncCompletion(id: callId, result: .failure(LoomCallError(value: .string("timeout"))), immediateOnMain: true)
         }
         cont.timer = timer
