@@ -40,8 +40,8 @@ extension TextSystem {
 
     public struct AttributedParagraph {
         public let text: NSAttributedString
-        let typesetter: CTTypesetter
-        let blocks: [AttributedParagraphBlock]
+        let shapedText: NSAttributedString
+        let blocks: AttributedParagraphBlocks
         let embeddedRanges: [NSRange]
         let underlineRanges: [NSRange]
         let undecoratedRanges: [NSRange]
@@ -51,10 +51,10 @@ extension TextSystem {
                     underlineRanges: [NSRange] = [], undecoratedRanges: [NSRange] = []) {
             let text = Self.hidingEmbeddedGlyphs(in: source, ranges: embeddedRanges)
             let hasStrikethrough = Self.contains(.strikethroughStyle, in: text)
-            typesetter = CTTypesetterCreateWithAttributedString(hasStrikethrough ? Self.removingStrikethrough(from: text) : text)
+            shapedText = hasStrikethrough ? Self.removingStrikethrough(from: text) : text
             hasDecorations = hasStrikethrough || !embeddedRanges.isEmpty || !underlineRanges.isEmpty || Self.contains(.underlineStyle, in: text)
             self.text = text
-            self.blocks = blocks
+            self.blocks = AttributedParagraphBlocks(blocks)
             self.embeddedRanges = embeddedRanges
             self.underlineRanges = underlineRanges
             self.undecoratedRanges = undecoratedRanges
@@ -62,8 +62,8 @@ extension TextSystem {
 
         init(unmodified text: NSAttributedString, blocks: [AttributedParagraphBlock]) {
             self.text = text
-            self.blocks = blocks
-            typesetter = CTTypesetterCreateWithAttributedString(text)
+            self.blocks = AttributedParagraphBlocks(blocks)
+            shapedText = text
             embeddedRanges = []
             underlineRanges = []
             undecoratedRanges = []
@@ -81,10 +81,6 @@ extension TextSystem {
             return shaper.shape()
         }
 
-        func block(at location: Int) -> AttributedParagraphBlock? {
-            blocks.first { NSLocationInRange(location, $0.range) }
-        }
-
         private static func contains(_ key: NSAttributedString.Key, in text: NSAttributedString) -> Bool {
             var found = false
             text.enumerateAttribute(key, in: NSRange(location: 0, length: text.length), options: .longestEffectiveRangeNotRequired) { value, _, stop in
@@ -99,13 +95,13 @@ extension TextSystem {
             guard !ranges.isEmpty else { return source.copy() as! NSAttributedString }
             let text = NSMutableAttributedString(attributedString: source)
             for range in ranges { text.addAttribute(.foregroundColor, value: NSColor.clear, range: range) }
-            return text
+            return NSAttributedString(attributedString: text)
         }
 
         private static func removingStrikethrough(from text: NSAttributedString) -> NSAttributedString {
             let result = NSMutableAttributedString(attributedString: text)
             result.removeAttribute(.strikethroughStyle, range: NSRange(location: 0, length: result.length))
-            return result
+            return NSAttributedString(attributedString: result)
         }
     }
 }

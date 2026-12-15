@@ -87,11 +87,9 @@ extension TextSystem {
 extension TextSystem.AttributedParagraphShape {
     public func glyphOrigins(drawingSize: CGSize? = nil) -> [CGPoint] {
         let drawing = drawingSize ?? size
-        let centeredX = round((drawing.width - size.width) / 2)
         let top = round((drawing.height - size.height) / 2)
         return lines.map { line in
             var pen = CGFloat(CTLineGetPenOffsetForFlush(line.line, line.flush, Double(drawing.width)))
-            if options.penFlush == 0.5, line.flush != 0.5 { pen = centeredX }
             if line.flush == 1, let cutout = options.cutouts.topTrailing, line.frame.maxY <= cutout.height { pen -= cutout.width }
             if line.isRightToLeft, blocks.contains(where: { $0.frame.contains(line.frame.origin) }) { pen -= options.rightToLeftBlockInset }
             return CGPoint(x: pen + line.frame.minX, y: top + line.frame.minY + options.glyphOffset)

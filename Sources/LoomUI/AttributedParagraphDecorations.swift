@@ -47,7 +47,7 @@ struct AttributedParagraphDecorations {
     }
 
     private mutating func appendEmbeddedItems(_ ranges: [NSRange], in range: NSRange, line: CTLine, at lineIndex: Int) -> Bool {
-        var index = Self.firstIndex(endingAfter: range.location, in: ranges)
+        var index = ranges.orderedFirstIndex { NSMaxRange($0) > range.location }
         var found = false
         while index < ranges.count, ranges[index].location < NSMaxRange(range) {
             let part = NSIntersectionRange(ranges[index], range)
@@ -120,17 +120,7 @@ struct AttributedParagraphDecorations {
     }
 
     private static func contains(_ location: Int, in ranges: [NSRange]) -> Bool {
-        let index = firstIndex(endingAfter: location, in: ranges)
+        let index = ranges.orderedFirstIndex { NSMaxRange($0) > location }
         return index < ranges.count && NSLocationInRange(location, ranges[index])
-    }
-
-    private static func firstIndex(endingAfter location: Int, in ranges: [NSRange]) -> Int {
-        var low = 0
-        var high = ranges.count
-        while low < high {
-            let middle = (low + high) / 2
-            if NSMaxRange(ranges[middle]) <= location { low = middle + 1 } else { high = middle }
-        }
-        return low
     }
 }
