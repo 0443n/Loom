@@ -216,7 +216,7 @@ public final class LayoutEngine {
     }
 
     /// A text keeps the layout of its last measure. When that layout may not break lines as the text's
-    /// current frame does, flag the path down to it, so placing it again at the same frame doesn't skip it.
+    /// current frame does, mark the path down to it for layout, so placing it at the same frame doesn't skip it.
     private func keepTextPlaceable(_ e: Element, _ r: CGSize, _ width: CGFloat) {
         let padding = e.storedStyle.padding
         let fw = max(0, e.frame.width - padding.horizontal)
@@ -225,8 +225,8 @@ public final class LayoutEngine {
         while let y = x {
             x = y.parent
             if y.kind.isTransparent { continue }
-            if y.bit(Element.probedBit) || y.needsLayout || y.subtreeNeedsLayout { return }
-            y.storedBits |= Element.probedBit
+            if y.needsLayout || y.subtreeNeedsLayout { return }
+            y.subtreeNeedsLayout = true
         }
     }
 
@@ -339,7 +339,7 @@ public final class LayoutEngine {
 
     @inline(__always)
     static func settled(_ e: Element, _ frame: CGRect) -> Bool {
-        !e.needsLayout && !e.subtreeNeedsLayout && !e.bit(Element.probedBit) && e.frame == frame && e.storedStyle.layoutBox == nil
+        !e.needsLayout && !e.subtreeNeedsLayout && e.frame == frame && e.storedStyle.layoutBox == nil
     }
 
     public func place(_ e: Element, _ frame: CGRect) {
@@ -355,11 +355,10 @@ public final class LayoutEngine {
                 p = x.parent
             }
         }
-        if !e.subtreeNeedsLayout && !e.needsLayout && !e.bit(Element.probedBit) && e.frame.size == frame.size {
+        if !e.subtreeNeedsLayout && !e.needsLayout && e.frame.size == frame.size {
             e.frame = frame
             return
         }
-        e.storedBits &= ~Element.probedBit
         e.frame = frame
         let padding = e.storedStyle.padding
         let inner = CGSize(width: max(0, frame.width - padding.horizontal), height: max(0, frame.height - padding.vertical))

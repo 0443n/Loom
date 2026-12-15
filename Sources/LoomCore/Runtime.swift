@@ -578,7 +578,6 @@ public final class Element {
     static let subtreeUsesLocalsBit: UInt8 = 0x10
     static let measuredBit: UInt8 = 0x20
     static let widenedBit: UInt8 = 0x40
-    static let probedBit: UInt8 = 0x80
 
     @inline(__always)
     func bit(_ mask: UInt8) -> Bool { storedBits & mask != 0 }
