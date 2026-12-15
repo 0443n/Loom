@@ -103,4 +103,46 @@ final class MeasureCacheTextTests: XCTestCase {
             if a != b { break }
         }
     }
+
+    static let morph = """
+    state w = 120
+    VStack(align: .leading) {
+        VStack(spacing: 4) {
+            for i in range(0, 20) {
+                Text("Item \\(i)").frame(maxWidth: .infinity)
+            }
+        }
+        .padding(12)
+        .frame(width: w, height: 600)
+    }
+    """
+
+    func testAMorphingPanelShapesNoTextAfterItsFirstFrame() throws {
+        let document = try LoomCompiler.compile(MeasureCacheTextTests.morph)
+        let runtime = LoomRuntime(document: document)
+        let system = textSystem()
+        let engine = LayoutEngine(measurer: system)
+        let size = CGSize(width: 400, height: 800)
+        engine.layout(runtime.root, in: size)
+        let layouts = system.layouts
+        XCTAssertGreaterThanOrEqual(layouts, 20)
+        var placed = 0
+        var widths: [Double] = []
+        for step in 0...40 { widths.append(120 + 6 * Double(step)) }
+        let sweep: [Double] = widths + Array(widths.reversed()) + widths
+        for width in sweep {
+            runtime.set("w", .double(width))
+            _ = runtime.flush()
+            engine.layout(runtime.root, in: size)
+            var mine: [Element] = []
+            texts(runtime.root, &mine)
+            for text in mine {
+                let box = try XCTUnwrap(text.textLayout as? TextBox)
+                XCTAssertTrue(box.serves(max(0, text.frame.width.rounded(.down))), "\(text.style.text) at \(text.frame.width)")
+                placed += 1
+            }
+        }
+        XCTAssertEqual(placed, 20 * 123)
+        XCTAssertEqual(system.layouts, layouts)
+    }
 }
