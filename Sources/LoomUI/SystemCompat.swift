@@ -84,6 +84,7 @@ public extension ProcessInfo {
 
 public extension NSScreen {
     var loomMaximumFramesPerSecond: Int {
+        if let rate = LoomFrameClock.benchRate { return rate }
         if #available(macOS 12.0, *) { return maximumFramesPerSecond }
         return 60
     }

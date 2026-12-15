@@ -181,6 +181,17 @@ struct LoomGlidePlan {
     }
 }
 
+@_spi(LoomBench) public struct LoomGlidePlanProbe {
+    let plan: LoomGlidePlan
+    public let shifted: CGFloat
+
+    public var phase: CFTimeInterval { plan.frames.phase }
+    public var period: CFTimeInterval { plan.frames.period }
+    public var anchorTime: CFTimeInterval { plan.anchorTime }
+    public var finish: CFTimeInterval { plan.finish }
+    public func offset(at t: CFTimeInterval) -> CGFloat { plan.offset(at: t) }
+}
+
 public struct LoomGlidePath {
     public let times: [CFTimeInterval]
     public let offsets: [CGFloat]
@@ -616,6 +627,11 @@ extension LoomView {
         guard let blend = layer.trackingBlend, layer.content.convertTime(CACurrentMediaTime(), from: nil) < blend.end else { return nil }
         return LoomGlidePath(times: [blend.begin, blend.end], offsets: [-layer.glideLead - blend.from, -layer.glideLead], content: layer.content)
     }
+    @_spi(LoomBench) public func glidePlanProbe(_ e: Element) -> LoomGlidePlanProbe? {
+        guard let glide = layerScroll?.glide, glide.owned, glide.element === e, let plan = glide.plan else { return nil }
+        return LoomGlidePlanProbe(plan: plan, shifted: glide.shifted)
+    }
+
     public var glideIssues: Int { layerScroll?.glide.issues ?? 0 }
     public var glideShifted: CGFloat { layerScroll?.glide.shifted ?? 0 }
 }

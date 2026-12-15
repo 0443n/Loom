@@ -64,6 +64,8 @@ final class LoomFrameClock: NSObject {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
+    static var benchRate: Int?
+
     var isRunning: Bool { link != nil || timer != nil }
     var subscriberCount: Int { subscribers.count }
 
@@ -228,7 +230,7 @@ final class LoomFrameClock: NSObject {
         LoomFramePacing.observeSystem()
         pacer.resume(at: CACurrentMediaTime())
         extraWork = 0
-        if #available(macOS 14.0, *), let view = view {
+        if LoomFrameClock.benchRate == nil, #available(macOS 14.0, *), let view = view {
             let link = view.displayLink(target: self, selector: #selector(step(_:)))
             link.add(to: .main, forMode: .common)
             self.link = link
@@ -387,6 +389,11 @@ extension LoomView: LoomFrameDriver {
     public static var frameRateMode: LoomFrameRateMode {
         get { LoomFramePacing.mode }
         set { LoomFramePacing.mode = newValue }
+    }
+
+    @_spi(LoomBench) public static var benchFrameRate: Int? {
+        get { LoomFrameClock.benchRate }
+        set { LoomFrameClock.benchRate = newValue.map { min(max($0, 1), 240) } }
     }
 
     public static var frameClockProbe: ((LoomFrameSample) -> Void)? {
