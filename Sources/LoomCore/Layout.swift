@@ -290,10 +290,10 @@ public final class LayoutEngine {
 
     private func resolveDirection(_ e: Element) {
         let parent = e.layoutParent
-        let inherited = parent.map { $0.storedDirection & Element.directionRTL != 0 } ?? rightToLeft
+        let inherited: Bool = parent.map { $0.storedDirection & Element.directionRTL != 0 } ?? rightToLeft
         let own = e.storedStyle.layoutDirection
         let rtl = rightToLeft && (own == Style.inheritedDirection ? inherited : own == Style.rightToLeftDirection)
-        let pages = parent.map { $0.kind == .hscroll && $0.storedStyle.pager } ?? false
+        let pages: Bool = parent.map { $0.kind == .hscroll && $0.storedStyle.pager } ?? false
         let bits = (rtl ? Element.directionRTL : 0) | (parent != nil && inherited && !pages ? Element.directionMirrored : 0)
         guard e.storedDirection != bits else { return }
         let ownChanged = (e.storedDirection ^ bits) & Element.directionRTL != 0
