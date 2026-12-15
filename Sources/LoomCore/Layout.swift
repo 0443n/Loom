@@ -67,6 +67,17 @@ public final class LayoutEngine {
 
     public func takeDeferredResize() -> Bool {
         guard !deferredResize.isEmpty else { return false }
+        for e in deferredResize where e.kind == .vstack {
+            guard let anchor = LayoutEngine.resizeAnchor(in: e) else { continue }
+            if let k = resizeAnchors.firstIndex(where: { $0.scroll === anchor.scroll }) {
+                if anchor.depth < resizeAnchors[k].depth { resizeAnchors[k] = anchor }
+            } else {
+                resizeAnchors.append(anchor)
+            }
+        }
+        for e in deferredResize where e.kind == .vstack && !LayoutEngine.belowDeferredStack(e) {
+            e.invalidateSubtreeLayout()
+        }
         for e in deferredResize {
             e.resizeDeferred = false
             if e.lazyRows != nil { e.lazyState.rowsPlaced = false }
@@ -74,6 +85,84 @@ public final class LayoutEngine {
         }
         deferredResize.removeAll(keepingCapacity: true)
         return true
+    }
+
+    static func belowDeferredStack(_ e: Element) -> Bool {
+        var p = e.parent
+        while let a = p {
+            if a.resizeDeferred && a.kind == .vstack { return true }
+            p = a.parent
+        }
+        return false
+    }
+
+    private func revisitDeferredStacks() {
+        for e in deferredResize where e.kind == .vstack && !e.needsLayout {
+            e.needsLayout = true
+            var p = e.parent
+            while let a = p, !a.subtreeNeedsLayout {
+                a.subtreeNeedsLayout = true
+                p = a.parent
+            }
+        }
+    }
+
+    struct ResizeAnchor {
+        let scroll: Element
+        let stack: Element
+        let child: Element
+        let y: CGFloat
+        let offset: CGFloat
+        let depth: Int
+    }
+
+    private var resizeAnchors: [ResizeAnchor] = []
+
+    static func contentTop(_ e: Element) -> (scroll: Element, y: CGFloat, depth: Int)? {
+        var y: CGFloat = 0
+        var depth = 0
+        var node = e
+        while let p = node.layoutParent {
+            y += node.frame.minY
+            if p.kind == .scroll { return (p, y, depth) }
+            if p.kind == .hscroll { return nil }
+            node = p
+            depth += 1
+        }
+        return nil
+    }
+
+    static func resizeAnchor(in deferred: Element) -> ResizeAnchor? {
+        var stack = deferred
+        var node = deferred
+        while let p = node.layoutParent, p.kind != .scroll {
+            if p.kind == .hscroll { return nil }
+            if p.kind == .vstack { stack = p }
+            node = p
+        }
+        guard let (scroll, top, depth) = contentTop(stack), !scroll.anchorsBottom else { return nil }
+        let offset = scroll.scrollOffset.y
+        guard offset > 0.5 else { return nil }
+        for c in stack.layoutChildren where !c.needsLayout && c.frame != .zero && top + c.frame.maxY > offset {
+            return ResizeAnchor(scroll: scroll, stack: stack, child: c, y: top + c.frame.minY, offset: offset, depth: depth)
+        }
+        return nil
+    }
+
+    private func restoreResizeAnchors() {
+        var anchors: [ResizeAnchor] = []
+        swap(&anchors, &resizeAnchors)
+        for a in anchors {
+            guard a.child.layoutParent === a.stack, let (scroll, top, _) = LayoutEngine.contentTop(a.stack), scroll === a.scroll else { continue }
+            let target = min(max(0, a.offset + top + a.child.frame.minY - a.y), scroll.maxScrollOffset)
+            guard target != scroll.scrollOffset.y else { continue }
+            scroll.scrollOffset.y = target
+            var q: Element? = scroll
+            while let y = q {
+                y.touched = true
+                q = y.parent
+            }
+        }
     }
 
     func visibleBand(_ list: Element, horizontal: Bool) -> (lo: CGFloat, hi: CGFloat)? {
@@ -98,9 +187,11 @@ public final class LayoutEngine {
     public init(measurer: TextMeasurer) { self.measurer = measurer }
 
     public func layout(_ root: Element, in size: CGSize) {
+        if visibleResizeOnly, !deferredResize.isEmpty { revisitDeferredStacks() }
         if root.boundaryCount > 0 { relayoutBoundaries(root) }
         let s = self.size(root, size)
         place(root, CGRect(origin: .zero, size: CGSize(width: size.width.isFinite ? size.width : s.width, height: size.height.isFinite ? size.height : s.height)))
+        if !resizeAnchors.isEmpty { restoreResizeAnchors() }
     }
 
     public static let panel3DWidth: CGFloat = 320
@@ -899,6 +990,14 @@ public final class LayoutEngine {
         }
     }
 
+    private func columnBand(_ e: Element, _ children: [Element]) -> (lo: CGFloat, hi: CGFloat)? {
+        guard visibleResizeOnly else { return nil }
+        let s = e.storedStyle
+        guard s.height == nil, s.minHeight == nil, s.maxHeight == nil, s.layoutBox?.height == nil, s.aspect == nil, let band = visibleBand(e, horizontal: false) else { return nil }
+        for c in children where c.storedStyle.layoutBox?.height != nil || isFlexible(c, vertical: true) { return nil }
+        return band
+    }
+
     private func stack(_ e: Element, _ inner: CGSize, vertical: Bool, spacing: CGFloat, place: Bool, origin: CGPoint) -> CGSize {
         let children = e.layoutChildren
         guard !children.isEmpty else { return .zero }
@@ -924,17 +1023,36 @@ public final class LayoutEngine {
         func main(_ s: CGSize) -> CGFloat { vertical ? s.height : s.width }
 
         let count = children.count
+        let band = vertical ? columnBand(e, children) : nil
+        var deferred: [Bool] = []
+        var anyDeferred = false
         if vertical || !mainAvail.isFinite {
+            if band != nil { deferred = [Bool](repeating: false, count: count) }
             var i = 0
+            var y: CGFloat = 0
             Element.withEach(children) { c in
                 defer { i += 1 }
                 if isFlexible(c, vertical: vertical) && mainAvail.isFinite { indices[flexCount] = i; flexCount += 1; return }
+                if let b = band, c.frame != .zero, c.kind != .spacer {
+                    let margin = c.storedStyle.margin
+                    let length = c.frame.height + (margin?.vertical ?? 0)
+                    if y + length < b.lo || y > b.hi {
+                        sizes[i] = CGSize(width: min(c.frame.width + (margin?.horizontal ?? 0), crossAvail), height: length)
+                        deferred[i] = true
+                        anyDeferred = true
+                        used += length
+                        y += length + spacing
+                        return
+                    }
+                }
                 let pm = percentMain(c, vertical: vertical, mainAvail)
                 if pm.isFinite { percentFill = true }
                 sizes[i] = size(c, proposal(main: pm))
                 if c.kind == .spacer && !isFixedSpacer(c, vertical: vertical) { indices[flexCount] = i; flexCount += 1 }
                 used += main(sizes[i])
+                y += main(sizes[i]) + spacing
             }
+            if anyDeferred { markDeferred(e) }
         } else {
             var shrinkCount = 0
             func shrinkable(_ k: Int) -> Int { indices[count - 1 - k] }
@@ -1079,7 +1197,7 @@ public final class LayoutEngine {
             let free = mainAvail.isFinite ? mainAvail - used : 0
             var pos: CGFloat = 0
             var gap = spacing
-            if free > 0.5 && flexCount == 0 {
+            if free > 0.5 && flexCount == 0 && band == nil {
                 switch e.storedStyle.justify {
                 case "start", "top", "leading": pos = 0
                 case "end", "bottom", "trailing": pos = free
@@ -1093,6 +1211,12 @@ public final class LayoutEngine {
             Element.withEach(children) { c in
                 var s = sizes[i]
                 i += 1
+                if anyDeferred, deferred[i - 1] {
+                    c.needsLayout = true
+                    c.subtreeNeedsLayout = true
+                    pos += s.height + gap
+                    return
+                }
                 let own = c.storedStyle.alignSelfValue.map { Align($0, axis: vertical ? 0 : 1) } ?? align
                 let fill = own == .stretch || (vertical ? c.storedStyle.maxWidth : c.storedStyle.maxHeight) == .infinity || c.kind == .divider
                 if vertical {

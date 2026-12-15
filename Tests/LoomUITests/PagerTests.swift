@@ -511,7 +511,7 @@ final class PagerTests: XCTestCase {
             view.setFrameSize(NSSize(width: w, height: 330))
         }
         XCTAssertEqual(p0.frame, CGRect(x: 0, y: 0, width: 340, height: 330))
-        XCTAssertLessThanOrEqual(texts(p0).map(\.frame.maxX).max() ?? .infinity, 340)
+        XCTAssertLessThanOrEqual(texts(p0).filter { $0.frame.minY < 330 }.map(\.frame.maxX).max() ?? .infinity, 340)
         XCTAssertEqual(p1.frame.minX, 340, "the detached page waits in its slot")
         XCTAssertEqual(p1.frame.width, 400, "with the layout it had before the resize")
         for (e, measured) in detached {
@@ -521,6 +521,7 @@ final class PagerTests: XCTestCase {
 
         view.viewDidEndLiveResize()
         XCTAssertFalse(view.layoutEngine.hasDeferredResize)
+        XCTAssertLessThanOrEqual(texts(p0).map(\.frame.maxX).max() ?? .infinity, 340)
         XCTAssertEqual(p1.frame, CGRect(x: 340, y: 0, width: 340, height: 330))
         XCTAssertEqual(texts(p1).map(\.frame), texts(p0).map(\.frame), "the detached page settles exactly like the shown one")
 
