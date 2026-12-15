@@ -4436,7 +4436,7 @@ public final class LoomRuntime {
     private func rowKey(_ node: Node, locals: [Value], item: Value) -> Value {
         guard let p = node.prop(.key) else { return item }
         switch p {
-        case let .expr(x): return eval(x, locals)
+        case let .expr(x): return plainRowKey(node, x, item) ?? eval(x, locals)
         case let .constant(v): return v
         default: return item
         }
@@ -4445,9 +4445,26 @@ public final class LoomRuntime {
     private func rowKey(_ node: Node, scope: LocalScope, item: Value) -> Value {
         guard let p = node.prop(.key) else { return item }
         switch p {
-        case let .expr(x): return eval(x, scope)
+        case let .expr(x): return plainRowKey(node, x, item) ?? eval(x, scope)
         case let .constant(v): return v
         default: return item
+        }
+    }
+
+    /// A key that is the row's item or one field of it, read as eval's fast path reads it, without running eval.
+    /// Only for app documents: untrusted ones count every evaluation against their limits.
+    @inline(__always)
+    private func plainRowKey(_ node: Node, _ x: Int32, _ item: Value) -> Value? {
+        guard trust >= .app, profiler == nil, x >= 0, Int(x) < exprs.count else { return nil }
+        switch exprs[Int(x)].fast {
+        case let .operand(.local(l)) where l == Int(node.locals):
+            return item
+        case let .operand(.localField(l, site)) where l == Int(node.locals):
+            if let v = site.read(value: item) { return v }
+            var steps = 0
+            return VM.chargedField(item, site, &steps)
+        default:
+            return nil
         }
     }
 
@@ -6034,38 +6051,14 @@ public final class LoomRuntime {
         return true
     }
 
-    private struct LazyRowQueue<Metadata> {
-        private var first: (Element, Metadata)?
-        private var rest: ArraySlice<(Element, Metadata)> = []
-
-        mutating func append(_ row: Element, _ metadata: Metadata) {
-            if first == nil {
-                first = (row, metadata)
-            } else {
-                rest.append((row, metadata))
-            }
-        }
-
-        mutating func popFirst() -> (Element, Metadata)? {
-            guard let first else { return nil }
-            self.first = rest.popFirst()
-            return first
-        }
-
-        func forEachRemaining(_ visit: (Element) -> Void) {
-            if let first { visit(first.0) }
-            for (row, _) in rest { visit(row) }
-        }
-    }
-
     private func reconcileLazy(_ e: Element, node: Node, items: [Value], changed: SlotSet) {
-        var old: [Value: LazyRowQueue<CGFloat>] = [:]
+        var old = RowKeyQueues<(Element, CGFloat)>(capacity: e.children.count)
         var reusableCount = 0
         var oldFirst = Int.max, oldLast = -1
         let oldCount = e.rowCount
         for (i, r) in (e.lazyRows ?? []).enumerated() {
             if let row = r {
-                old[row.key, default: LazyRowQueue()].append(row, e.rowHeights[i])
+                old.append(row.key, (row, e.rowHeights[i]))
                 reusableCount += 1
                 oldFirst = min(oldFirst, i)
                 oldLast = i
@@ -6085,10 +6078,11 @@ public final class LoomRuntime {
                 locals[itemSlot] = item
                 locals[itemSlot + 1] = .int(i)
                 let key = rowKey(node, locals: locals, item: item)
-                guard let index = old.index(forKey: key), let (row, h) = old.values[index].popFirst() else {
+                guard let index = old.popFirst(key) else {
                     inserted = true
                     continue
                 }
+                let (row, h) = old.payloads[index]
                 let before = stats.evaluations
                 let rowChanged = updateMatchedRow(row, template: template, locals: locals, outer: &outer, changed: changed)
                 if stats.evaluations != before { stats.rowUpdates += 1 }
@@ -6110,7 +6104,7 @@ public final class LoomRuntime {
                 e.insertedSpan = lower <= upper ? lower...upper : nil
             }
         }
-        for queue in old.values { queue.forEachRemaining(remove) }
+        old.forEachRemaining { remove($0.0) }
         e.lazyRows = rows
         e.rowHeights = heights
         e.children = children
@@ -6613,7 +6607,7 @@ public final class LoomRuntime {
         let keyNeedsEval = rowKeyNeedsEval(node)
         var kept: [(row: Element, from: Int, to: Int)] = []
         kept.reserveCapacity(e.children.count)
-        var middle: [Value: LazyRowQueue<Int>] = [:]
+        var middle = RowKeyQueues<(Element, Int)>(capacity: max(0, min(e.children.count, oldEnd - p)))
         var oldFirst = Int.max, oldLast = -1
         var locals = rowLocals(e, node: node, item: .null, index: 0)
         for row in e.children {
@@ -6621,7 +6615,7 @@ public final class LoomRuntime {
             oldFirst = min(oldFirst, i)
             oldLast = max(oldLast, i)
             if i >= p && i < oldEnd {
-                middle[row.key, default: LazyRowQueue()].append(row, i)
+                middle.append(row.key, (row, i))
                 continue
             }
             let j = i < p ? i : i + delta
@@ -6645,11 +6639,12 @@ public final class LoomRuntime {
                     locals[itemSlot] = items[j]
                     locals[indexSlot] = .int(j)
                     let key = rowKey(node, locals: locals, item: items[j])
-                    guard let index = middle.index(forKey: key), let (row, i) = middle.values[index].popFirst() else {
+                    guard let index = middle.popFirst(key) else {
                         inserted = true
                         middleHeights[j - p] = hintedHeight(e, items[j])
                         continue
                     }
+                    let (row, i) = middle.payloads[index]
                     kept.append((row, i, j))
                     middleRows[j - p] = row
                     let hinted = rowHeightHint != nil && !LazyEdit.same(row.locals[itemSlot], items[j]) ? hintedHeight(e, items[j]) : 0
@@ -6657,7 +6652,7 @@ public final class LoomRuntime {
                 }
             }
         }
-        for queue in middle.values { queue.forEachRemaining(remove) }
+        middle.forEachRemaining { remove($0.0) }
         var firstMatched = Int.max, lastMatched = -1
         var children: [Element] = []
         children.reserveCapacity(kept.count)
@@ -6872,8 +6867,7 @@ public final class LoomRuntime {
         var next: [Element] = []
         next.reserveCapacity(items.count)
         var structural = items.count != current.count
-        var first: [Value: Element] = [:]
-        var duplicates: [Value: [Element]] = [:]
+        var waiting = RowKeyQueues<Element>(capacity: 0)
         var inOrder = true
         var locals = rowLocals(e, node: node, item: .null, index: 0)
         let itemSlot = locals.count - 2
@@ -6889,18 +6883,12 @@ public final class LoomRuntime {
                     match = current[i]
                 } else {
                     inOrder = false
-                    for row in current[i...].reversed() {
-                        if let later = first.updateValue(row, forKey: row.key) {
-                            duplicates[row.key, default: []].append(later)
-                        }
-                    }
+                    waiting = RowKeyQueues(capacity: current.count - min(i, current.count))
+                    for row in current[min(i, current.count)...] { waiting.append(row.key, row) }
                 }
             }
-            if !inOrder {
-                match = first.removeValue(forKey: key)
-                if !duplicates.isEmpty, let later = duplicates[key]?.popLast() {
-                    first[key] = later
-                }
+            if !inOrder, let index = waiting.popFirst(key) {
+                match = waiting.payloads[index]
             }
             if let row = match {
                 if !structural && (i >= current.count || current[i] !== row) { structural = true }
@@ -6917,12 +6905,7 @@ public final class LoomRuntime {
         if inOrder {
             for row in current[min(items.count, current.count)...] { remove(row) }
         } else {
-            for (key, row) in first {
-                remove(row)
-                if let rest = duplicates[key] {
-                    for other in rest.reversed() { remove(other) }
-                }
-            }
+            waiting.forEachRemaining(remove)
         }
         e.children = next
         if structural { mark(e, .children) }
