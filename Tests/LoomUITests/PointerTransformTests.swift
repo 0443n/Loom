@@ -514,6 +514,44 @@ final class PointerTransformTests: XCTestCase {
         XCTAssertEqual(resumed.hover, 1, accuracy: 0.01)
     }
 
+    @MainActor func testABindingMountedUnderAHoveringPointerTakesThePoseOfItsReference() throws {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
+        let source = """
+        state extra = false
+        state amount = 4
+        ZStack(alignment: .topLeading) {
+            Rect().fill("blue").frame(width: 200, height: 120)
+                .pointerTransform(reference: "card", pitch: 6.5, yaw: 6.5, perspective: 800, returnSpring: 0).id("face")
+            if extra {
+                Rect().fill("red").frame(width: 20, height: 20)
+                    .pointerTransform(reference: "card", parallaxX: amount, parallaxY: amount, returnSpring: 0).id("late")
+            }
+        }.frame(width: 200, height: 120).id("card")
+        """
+        let document = try Document(data: LoomCompiler.compile(source).encoded())
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 120), trust: .app, rendersInitially: false)
+        let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 120))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.close() }
+        let driver = try XCTUnwrap(view.renderer.pointerTransforms)
+        driver.move(to: CGPoint(x: 190, y: 10))
+        for _ in 0..<240 { clock.advance() }
+        let face = try XCTUnwrap(view.pointerState(of: "face"))
+        XCTAssertEqual(face.hover, 1, accuracy: 0.01)
+        view.runtime.set("extra", .bool(true))
+        clock.advance()
+        let late = try XCTUnwrap(view.pointerState(of: "late"))
+        XCTAssertEqual(late.x, face.x, accuracy: 0.01)
+        XCTAssertEqual(late.y, face.y, accuracy: 0.01)
+        XCTAssertEqual(late.hover, face.hover, accuracy: 0.01)
+        view.runtime.set("amount", .double(6))
+        clock.advance()
+        let respecified = try XCTUnwrap(view.pointerState(of: "late"))
+        XCTAssertEqual(respecified.x, face.x, accuracy: 0.01, "a changed specification keeps the pose")
+    }
+
     @MainActor func testPointerFramesReplayBitForBit() throws {
         guard #available(macOS 10.15, *) else { throw XCTSkip("Metal readback requires macOS 10.15") }
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }

@@ -106,6 +106,11 @@ final class LoomPointerBinding {
         compose()
     }
 
+    func adopt(_ other: LoomPointerBinding) {
+        pose = other.pose
+        velocity = other.velocity
+    }
+
     @discardableResult
     func setRoll(_ value: Double) -> Bool {
         let value = value.isFinite ? min(.pi, max(-.pi, value)) : 0
@@ -246,6 +251,11 @@ final class LoomPointerTransforms {
 
     func bind(_ binding: LoomPointerBinding, to layer: LoomLayer) {
         guard let view else { return }
+        let reference = binding.referenceId
+        let previous = bindings[ObjectIdentifier(layer)]
+        if let peer = previous.flatMap({ $0.referenceId == reference ? $0 : nil }) ?? bindings.values.first(where: { reference != nil && $0.referenceId == reference }) {
+            binding.adopt(peer)
+        }
         bindings[ObjectIdentifier(layer)] = binding
         layer.surfaceIfNeeded().pointer = binding
         if let id = binding.referenceId, let roll = rolls[id] { binding.setRoll(roll) }
