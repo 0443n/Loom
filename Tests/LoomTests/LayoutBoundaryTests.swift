@@ -649,7 +649,7 @@ final class LayoutBoundaryTests: XCTestCase {
         XCTAssertFalse(text.needsLayout || text.subtreeNeedsLayout || row.subtreeNeedsLayout)
     }
 
-    func testTextThatChangedSizeRelaysItsRowAndBacksOff() throws {
+    func testTextThatChangedSizeRelaysOnlyItsRow() throws {
         let doc = try LoomCompiler.compile("""
         state t = "1"
         VStack(spacing: 2) {
@@ -677,12 +677,13 @@ final class LayoutBoundaryTests: XCTestCase {
         XCTAssertEqual(text.frame.width, 28)
         XCTAssertEqual(text.frame.maxX, 200)
         XCTAssertEqual(below.frame, belowFrame)
-        XCTAssertEqual(text.textBoundarySkips, LayoutEngine.textBoundaryBackoff)
-        for k in 0..<Int(LayoutEngine.textBoundaryBackoff) {
+        for k in 0..<3 {
             rt.set("t", .string(k % 2 == 0 ? "12" : "1234"))
             _ = rt.flush()
-            XCTAssertTrue(rt.root.pendingBoundaries.first === row)
+            XCTAssertTrue(rt.root.pendingBoundaries.first === text)
             le.layout(rt.root, in: size)
+            XCTAssertEqual(text.frame.maxX, 200)
+            XCTAssertEqual(below.frame, belowFrame)
         }
         rt.set("t", .string("4321"))
         _ = rt.flush()

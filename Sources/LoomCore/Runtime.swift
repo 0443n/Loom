@@ -134,7 +134,7 @@ struct LayoutBoundary {
     static let limit = 8192
     static let keptCapacity = 256
     let element: Element
-    let proposal: CGSize
+    let saved: SavedMeasures
 }
 
 struct UnownedElement {
@@ -547,7 +547,6 @@ public final class Element {
         set { storedParent = newValue.map(UnownedElement.init) }
     }
     var storedKey: Value = .null
-    var textBoundarySkips: UInt8 = 0
     var storedDirty: Dirty = [.created]
     var storedBits: UInt8 = Element.touchedBit
     var storedStyleStamp: UInt32 = 0
@@ -578,6 +577,8 @@ public final class Element {
     static let usesLocalsBit: UInt8 = 0x08
     static let subtreeUsesLocalsBit: UInt8 = 0x10
     static let measuredBit: UInt8 = 0x20
+    static let widenedBit: UInt8 = 0x40
+    static let probedBit: UInt8 = 0x80
 
     @inline(__always)
     func bit(_ mask: UInt8) -> Bool { storedBits & mask != 0 }
@@ -631,7 +632,7 @@ public final class Element {
                 storedProposal = p
                 storedBits |= Element.measuredBit
             } else {
-                storedBits &= ~Element.measuredBit
+                storedBits &= ~(Element.measuredBit | Element.widenedBit)
             }
             measureMemo?.count = 0
             textMeasureWidth = .nan
@@ -3954,11 +3955,11 @@ public final class LoomRuntime {
             case .hidden:
                 self = .visibility
             case .alignSelf, .grow, .priority, .maxWidth, .maxHeight,
-                 .margin, .marginH, .marginV, .marginTop, .marginBottom, .marginLeading, .marginTrailing:
+                 .margin, .marginH, .marginV, .marginTop, .marginBottom, .marginLeading, .marginTrailing,
+                 .width, .height, .maskContent, .pixelSnap, .counter:
                 if self == .none { self = .placement }
-            case .height where element.kind == .spacer || element.storedStyle.heightPercent != nil,
-                 .width where element.kind == .text && element.storedStyle.width != nil:
-                if self == .none { self = .placement }
+            case .minWidth, .minHeight:
+                if element.layoutParentKind != .vstack, self == .none { self = .placement }
             default:
                 break
             }
@@ -4024,7 +4025,6 @@ public final class LoomRuntime {
             if stamp == full || stamp == want { break }
             x.touched = true
             x.cullPlain = 0
-            x.measureMemo?.count = 0
             if layout {
                 x.measuredFor = nil
                 x.subtreeNeedsLayout = true
@@ -4041,66 +4041,44 @@ public final class LoomRuntime {
             if x.markStamp == full && !skip { return }
             x.touched = true
             x.cullPlain = 0
-            let proposal = x.measuredFor
-            let candidate = !skip && proposal != nil && LoomRuntime.mayBeLayoutBoundary(x)
-            let textCandidate = !skip && !candidate && x.kind == .text && proposal?.width == .infinity
+            let saved = !skip && LoomRuntime.mayBeLayoutBoundary(x) ? SavedMeasures(x) : nil
             x.measuredFor = nil
             x.subtreeNeedsLayout = true
             x.markStamp = full
             skip = false
             guard let up = x.parent else { return }
-            if candidate, acceptBoundary(x, above: up, full: full) {
-                boundaries.append(LayoutBoundary(element: x, proposal: proposal!))
-                return
-            }
-            if textCandidate, acceptTextBoundary(x, above: up, full: full) {
-                boundaries.append(LayoutBoundary(element: x, proposal: proposal!))
+            if let saved, acceptBoundary(x, above: up, full: full) {
+                boundaries.append(LayoutBoundary(element: x, saved: saved))
                 return
             }
             x = up
         }
     }
 
-    private func acceptTextBoundary(_ t: Element, above: Element, full: UInt32) -> Bool {
-        if t.textBoundarySkips > 0 {
-            t.textBoundarySkips -= 1
-            return false
+    @inline(__always)
+    static func mayBeLayoutBoundary(_ x: Element) -> Bool {
+        guard !x.needsLayout, !x.kind.isTransparent, !x.storedStyle.hidden, x.storedStyle.layoutBox == nil, x.kind != .fits, !x.bit(Element.widenedBit) else { return false }
+        switch x.layoutParentKind {
+        case .vstack?, .hstack?, .button?: return true
+        case .zstack?: return !belowWidenedZStack(x) || LayoutEngine.intrinsic(x, depth: 0)
+        default: return false
         }
-        let lp = t.layoutParentKind
-        guard lp == .hstack || lp == .zstack, !t.needsLayout, !t.storedStyle.hidden, t.frame.size == t.measured, LayoutEngine.naturalText(t), LayoutEngine.heightFree(t) else { return false }
-        var h = above
-        while h.kind.isTransparent {
-            if h.markStamp == full { return false }
-            guard let up = h.parent else { return false }
-            h = up
+    }
+
+    static func belowWidenedZStack(_ x: Element) -> Bool {
+        var p = x.layoutParent
+        var depth = 0
+        while let z = p, z.kind == .zstack, depth < 4 {
+            if z.bit(Element.widenedBit) { return true }
+            p = z.layoutParent
+            depth += 1
         }
-        if lp == .zstack {
-            guard h.markStamp != full, !h.needsLayout, !h.storedStyle.hidden, h.measuredFor != nil, var z = h.parent else { return false }
-            while z.kind.isTransparent {
-                if z.markStamp == full { return false }
-                guard let up = z.parent else { return false }
-                z = up
-            }
-            guard z.kind == .hstack else { return false }
-            h = z
-        }
-        guard h.markStamp != full, h.measuredFor != nil, LoomRuntime.mayBeLayoutBoundary(h), !h.baselineAligned, let up = h.parent else { return false }
-        guard acceptBoundary(h, above: up, full: full) else { return false }
-        let touchedOnly = full & ~1
-        var y = above
-        while true {
-            y.touched = true
-            y.markStamp = touchedOnly
-            y.measureMemo?.count = 0
-            if y === h { break }
-            y = y.parent!
-        }
-        return true
+        return false
     }
 
     @inline(__always)
-    static func mayBeLayoutBoundary(_ x: Element) -> Bool {
-        !x.needsLayout && !x.kind.isTransparent && !x.storedStyle.hidden && x.storedStyle.layoutBox == nil && x.layoutParentKind == .vstack && x.kind != .fits
+    static func readsBaselines(_ p: Element) -> Bool {
+        (p.kind == .hstack || p.kind == .hlist || p.kind == .button) && p.baselineAligned
     }
 
     private func acceptBoundary(_ c: Element, above: Element, full: UInt32) -> Bool {
@@ -4112,14 +4090,13 @@ public final class LoomRuntime {
             if cached && y === boundaryVia { return boundaryAllowed(c) }
             guard let up = y.parent else { return false }
             y.touched = true
-            y.measureMemo?.count = 0
             via = y
             y = up
         }
         if cached && y === boundaryParent { return boundaryAllowed(c) }
         guard !y.needsLayout, y.measuredFor != nil, y.markStamp != full else { return false }
         let first = y.layoutChildren.first
-        if first === c && LoomRuntime.baselineReachable(y) { return false }
+        if LoomRuntime.readsBaselines(y) || (first === c && LoomRuntime.baselineReachable(y)) { return false }
         boundaryEpoch = full
         boundaryParent = y
         boundaryVia = via
@@ -4131,7 +4108,6 @@ public final class LoomRuntime {
             if st == full || st == touchedOnly { break }
             z.touched = true
             z.markStamp = touchedOnly
-            z.measureMemo?.count = 0
             u = z.parent
         }
         return true

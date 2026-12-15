@@ -79,49 +79,99 @@ public final class LayoutEngine {
         place(root, CGRect(origin: .zero, size: CGSize(width: size.width.isFinite ? size.width : s.width, height: size.height.isFinite ? size.height : s.height)))
     }
 
-    static let textBoundaryBackoff: UInt8 = 3
     public static let panel3DWidth: CGFloat = 320
+
+    private struct Settling {
+        let element: Element
+        let saved: SavedMeasures
+        let depth: Int
+    }
 
     private func relayoutBoundaries(_ root: Element) {
         var list: [LayoutBoundary] = []
         root.takeBoundaries(&list)
-        var i = 0
-        while i < list.count {
-            let x = list[i].element
-            let proposal = list[i].proposal
-            i += 1
-            guard x.measuredFor == nil, x.parent != nil, !x.storedStyle.hidden else { continue }
-            let old = x.measured
-            if size(x, proposal) == old {
-                place(x, logicalFrame(x))
-                continue
+        var queued = Set<ObjectIdentifier>()
+        if list.count == 1 {
+            var next = list[0].element.measuredFor == nil ? settle(list[0].element, list[0].saved, depth: 0, queued: &queued) : nil
+            while let s = next { next = settle(s.element, s.saved, depth: s.depth, queued: &queued) }
+        } else {
+            var items: [Settling] = []
+            items.reserveCapacity(list.count)
+            for b in list {
+                guard b.element.measuredFor == nil, let d = LayoutEngine.depth(b.element, under: root) else { continue }
+                items.append(Settling(element: b.element, saved: b.saved, depth: d))
             }
-            var p = x.parent
-            if x.kind == .text, x.layoutParentKind == .hstack || x.layoutParentKind == .zstack {
-                x.textBoundarySkips = LayoutEngine.textBoundaryBackoff
-                while let a = p, a.kind.isTransparent || a.kind == .zstack {
-                    a.measuredFor = nil
-                    a.subtreeNeedsLayout = true
-                    p = a.parent
+            items.sort { $0.depth > $1.depth }
+            var raised: [Settling] = []
+            var i = 0, r = 0
+            while i < items.count || r < raised.count {
+                let s: Settling
+                if r < raised.count, i >= items.count || raised[r].depth >= items[i].depth {
+                    s = raised[r]
+                    r += 1
+                } else {
+                    s = items[i]
+                    i += 1
+                    guard s.element.measuredFor == nil else { continue }
                 }
-                if let h = p, h.kind == .hstack, let hp = h.measuredFor {
-                    let hm = h.measured
-                    h.measuredFor = nil
-                    h.subtreeNeedsLayout = true
-                    if size(h, hp) == hm {
-                        place(h, logicalFrame(h))
-                        continue
-                    }
-                    p = h.parent
+                if let up = settle(s.element, s.saved, depth: s.depth, queued: &queued) {
+                    queued.insert(ObjectIdentifier(up.element))
+                    raised.append(up)
                 }
-            }
-            while let a = p {
-                a.measuredFor = nil
-                a.subtreeNeedsLayout = true
-                p = a.parent
             }
         }
         root.returnBoundaries(&list)
+    }
+
+    static func depth(_ e: Element, under root: Element) -> Int? {
+        var d = 0
+        var x = e
+        while let p = x.parent {
+            d += 1
+            x = p
+        }
+        return x === root ? d : nil
+    }
+
+    private func settle(_ x: Element, _ saved: SavedMeasures, depth: Int, queued: inout Set<ObjectIdentifier>) -> Settling? {
+        guard let first = x.parent else { return nil }
+        if !x.storedStyle.hidden, answersAsBefore(x, saved) {
+            place(x, logicalFrame(x))
+            return nil
+        }
+        var p: Element? = first
+        var d = depth - 1
+        while let a = p {
+            if a.kind.isTransparent {
+                a.measuredFor = nil
+                a.subtreeNeedsLayout = true
+                p = a.parent
+                d -= 1
+                continue
+            }
+            guard a.bit(Element.measuredBit) else {
+                a.subtreeNeedsLayout = true
+                if queued.contains(ObjectIdentifier(a)) { return nil }
+                p = a.parent
+                d -= 1
+                continue
+            }
+            let checked = !visibleResizeOnly && a.parent != nil && LoomRuntime.mayBeLayoutBoundary(a) && !LoomRuntime.baselineReachable(a) ? SavedMeasures(a) : nil
+            a.measuredFor = nil
+            a.subtreeNeedsLayout = true
+            if let checked { return Settling(element: a, saved: checked, depth: d) }
+            p = a.parent
+            d -= 1
+        }
+        return nil
+    }
+
+    private func answersAsBefore(_ x: Element, _ saved: SavedMeasures) -> Bool {
+        if size(x, saved.p0) != saved.a0 { return false }
+        if saved.count > 1, size(x, saved.p1) != saved.a1 { return false }
+        if saved.count > 2, size(x, saved.p2) != saved.a2 { return false }
+        if saved.count > 1 { _ = size(x, saved.p0) }
+        return true
     }
 
     public func size(_ e: Element, _ p: CGSize) -> CGSize {
@@ -152,7 +202,9 @@ public final class LayoutEngine {
             guard heightFree(e) else { return false }
             return m.width == p.width || (m.width == .infinity && p.width >= a.width && naturalText(e))
         }
-        return e.kind == .zstack && m.width == .infinity && p.width >= a.width && intrinsic(e, depth: 0)
+        guard e.kind == .zstack, m.width == .infinity, p.width >= a.width, intrinsic(e, depth: 0) else { return false }
+        e.storedBits |= Element.widenedBit
+        return true
     }
 
     @inline(__always)
@@ -161,6 +213,21 @@ public final class LayoutEngine {
         let r = measurer.measureText(e, maxWidth: maxWidth)
         e.textMeasureWidth = e.textMeasureWidth == -.infinity ? LayoutEngine.textWidthKey(maxWidth) : .nan
         return r
+    }
+
+    /// A text keeps the layout of its last measure. When that layout may not break lines as the text's
+    /// current frame does, flag the path down to it, so placing it again at the same frame doesn't skip it.
+    private func keepTextPlaceable(_ e: Element, _ r: CGSize, _ width: CGFloat) {
+        let padding = e.storedStyle.padding
+        let fw = max(0, e.frame.width - padding.horizontal)
+        if r.width == fw && r.height == max(0, e.frame.height - padding.vertical) && width >= fw { return }
+        var x: Element? = e
+        while let y = x {
+            x = y.parent
+            if y.kind.isTransparent { continue }
+            if y.bit(Element.probedBit) || y.needsLayout || y.subtreeNeedsLayout { return }
+            y.storedBits |= Element.probedBit
+        }
     }
 
     @inline(__always)
@@ -272,7 +339,7 @@ public final class LayoutEngine {
 
     @inline(__always)
     static func settled(_ e: Element, _ frame: CGRect) -> Bool {
-        !e.needsLayout && !e.subtreeNeedsLayout && e.frame == frame && e.storedStyle.layoutBox == nil
+        !e.needsLayout && !e.subtreeNeedsLayout && !e.bit(Element.probedBit) && e.frame == frame && e.storedStyle.layoutBox == nil
     }
 
     public func place(_ e: Element, _ frame: CGRect) {
@@ -288,10 +355,11 @@ public final class LayoutEngine {
                 p = x.parent
             }
         }
-        if !e.subtreeNeedsLayout && !e.needsLayout && e.frame.size == frame.size {
+        if !e.subtreeNeedsLayout && !e.needsLayout && !e.bit(Element.probedBit) && e.frame.size == frame.size {
             e.frame = frame
             return
         }
+        e.storedBits &= ~Element.probedBit
         e.frame = frame
         let padding = e.storedStyle.padding
         let inner = CGSize(width: max(0, frame.width - padding.horizontal), height: max(0, frame.height - padding.vertical))
@@ -547,7 +615,9 @@ public final class LayoutEngine {
         case .wrap:
             return wrap(e, inner, place: place, origin: origin)
         case .text:
-            return measureText(e, inner.width)
+            let r = measureText(e, inner.width)
+            if !e.needsLayout && !e.subtreeNeedsLayout { keepTextPlaceable(e, r, inner.width) }
+            return r
         case .image:
             return measurer.imageSize(e)
         case .media:
@@ -1534,13 +1604,15 @@ final class MeasureMemo {
     var proposal2 = CGSize.zero
     var answer2 = CGSize.zero
 
+    static let overflowed = 3
+
     @inline(__always)
     func push(_ p: CGSize, _ a: CGSize) {
         proposal2 = proposal1
         answer2 = answer1
         proposal1 = p
         answer1 = a
-        if count < 2 { count += 1 }
+        count = count < 2 ? count + 1 : MeasureMemo.overflowed
     }
 
     func recall(_ e: Element, _ p: CGSize) -> Bool {
@@ -1560,6 +1632,29 @@ final class MeasureMemo {
         proposal1 = p0
         answer1 = a0
         return true
+    }
+}
+
+struct SavedMeasures {
+    var p0 = CGSize.zero, a0 = CGSize.zero
+    var p1 = CGSize.zero, a1 = CGSize.zero
+    var p2 = CGSize.zero, a2 = CGSize.zero
+    var count = 0
+
+    init?(_ e: Element) {
+        guard e.bit(Element.measuredBit) else { return nil }
+        p0 = e.storedProposal
+        a0 = e.measured
+        count = 1
+        guard let m = e.measureMemo, m.count > 0 else { return }
+        guard m.count < MeasureMemo.overflowed else { return nil }
+        p1 = m.proposal1
+        a1 = m.answer1
+        count = 2
+        guard m.count > 1 else { return }
+        p2 = m.proposal2
+        a2 = m.answer2
+        count = 3
     }
 }
 
