@@ -107,6 +107,7 @@ final class Renderer {
     private(set) var liveLayers = 0
     private(set) var createdLayers = 0
     var counters = LoomRenderCounters()
+    static var skipsUnchangedRevisits = true
     private var pool: [ObjectIdentifier: [LoomLayer]] = [:]
     var captureMasks: [LoomCaptureMask] = []
     var slicedMasks: [LoomSlicedImageMask] = []
@@ -2230,9 +2231,14 @@ final class Renderer {
             let id = ObjectIdentifier(e)
             if e.renderObject != nil || !e.children.isEmpty || (e.kind == .media && mediaFrames[id] != nil) { detach(e, preserveBlendingGlassContext: true) }
             e.dirty = []
+            e.walkStatic = true
             return
         }
         if e.kind.isTransparent {
+            if !e.isLazy, skipsRevisit(e, forced: forced, revisit: revisit, cull: cull) {
+                counters.skippedRevisits &+= 1
+                return
+            }
             var pin: (row: Element, dy: CGFloat)?
             if e.isLazy, let v = visible, e.rowOffsets.count == e.rowCount {
                 let keep = rowRange(e, v, keepMargin)
@@ -2293,6 +2299,7 @@ final class Renderer {
                 trackCreated(e, v, revisit: false, crossVisible: crossVisible)
             }
             if forced || e.touched || revisit {
+                e.walkStatic = false
                 let children = e.children
                 let pinned = pin?.row
                 let restack = !initial && !e.isLazy && e.kind == .forEach && e.dirty.contains(.children) && children.count > 1
@@ -2305,6 +2312,7 @@ final class Renderer {
                 if restack { Renderer.restack(children, in: host) }
                 e.touched = false
                 e.dirty = Dirty(rawValue: 0)
+                e.walkStatic = !e.isLazy && pin == nil && staticSelf(e) && staticChildren(e)
             }
             if pin != nil || e.pinnedRow != nil, let v = visible { applyPin(e, pin, host: host, offset: offset, visible: v, forced: forced) }
             return
@@ -2357,10 +2365,16 @@ final class Renderer {
             insideRow = savedInsideRow
             if e.style.mask == LoomRasterSpace.group, let group = l as? LoomLayer { applyGroup(e, group) }
             e.touched = false
+            e.walkStatic = !candidate && staticSelf(e) && staticChildren(e)
             return
         }
         if candidate && revisit && !forced && !e.touched && (e.layoutParentKind == .list || e.layoutParentKind == .hlist) && !nestedWindowMoves(e, visible) { return }
+        if !candidate, e.rendered, skipsRevisit(e, forced: forced, revisit: revisit, cull: cull) {
+            counters.skippedRevisits &+= 1
+            return
+        }
         counters.walked &+= 1
+        e.walkStatic = false
         let layoutFrame = e.frame.offsetBy(dx: offset.x, dy: offset.y)
         let preservesFractionalFrame = (fractionalFrames && e.style.fractionalFrame) || (!fractionalLayerFrameIDs.isEmpty && fractionalLayerFrameIDs.contains(e.style.id))
         let frame = preservesFractionalFrame && LoomRuntimeLimits.isSane(layoutFrame) ? layoutFrame : snap(layoutFrame)
@@ -2669,6 +2683,38 @@ final class Renderer {
         e.touched = false
         e.dirty = Dirty(rawValue: 0)
         e.rendered = true
+        e.walkStatic = !candidate && staticSelf(e) && staticChildren(e)
+    }
+
+    private func skipsRevisit(_ e: Element, forced: Bool, revisit: Bool, cull: Bool) -> Bool {
+        revisit && !forced && !cull && e.walkStatic && !e.touched && e.dirty.rawValue == 0 && Renderer.skipsUnchangedRevisits
+            && !rowLevel && composer == nil && activePresentation == nil && lifted == nil && !walkingLifted && !walkingPin && !pinning && !pagers
+            && !routesRaised && lowered.isEmpty && presentations.isEmpty
+    }
+
+    private func staticSelf(_ e: Element) -> Bool {
+        switch e.kind {
+        case .vstack, .hstack, .zstack, .text, .image, .spacer, .divider, .rect, .circle, .grid, .wrap, .svg, .button, .conditional, .forEach, .group, .bind:
+            break
+        default:
+            return false
+        }
+        if e.isLazy || e.pinnedRow != nil || e.stickyRows != nil { return false }
+        let s = e.style
+        if s.aboveNatives || s.belowNatives || s.zIndex != 0 || s.keyframes != nil || s.cube != .null || s.glassGroup >= 0 || s.hasSurface || s.maskContent
+            || !s.blend.isEmpty || !s.contentTransition.isEmpty || s.mask != .null { return false }
+        if let l = e.renderObject as? LoomLayer, l.surface != nil || l.zIndexed || l.keyframes != nil || l.shader != nil { return false }
+        return true
+    }
+
+    private func staticChildren(_ e: Element) -> Bool {
+        let children = e.children
+        var i = 0
+        while i < children.count {
+            if !children[i].walkStatic { return false }
+            i += 1
+        }
+        return true
     }
 
     private func applyGroup(_ e: Element, _ l: LoomLayer) {

@@ -31,6 +31,7 @@ public struct LoomRenderCounters: Equatable {
     public var flatPainted = 0
     public var textRasterized = 0
     public var liveTextDrawn = 0
+    public var skippedRevisits = 0
     public init() {}
 }
 
@@ -95,6 +96,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         get { storedMetrics }
         set { storedMetrics = newValue }
     }
+    @_spi(LoomTools) public static var skipsUnchangedRevisits: Bool {
+        get { Renderer.skipsUnchangedRevisits }
+        set { Renderer.skipsUnchangedRevisits = newValue }
+    }
+
     public var renderCounters: LoomRenderCounters {
         var counters = renderer.counters
         counters.textRasterized = TextRasterizer.shared.rendered

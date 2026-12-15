@@ -9,6 +9,7 @@ final class RenderCountTests: XCTestCase {
 
     override func tearDown() {
         closeWindows()
+        Renderer.skipsUnchangedRevisits = true
         LoomCaches.purge()
         super.tearDown()
     }
@@ -79,7 +80,7 @@ final class RenderCountTests: XCTestCase {
     }
 
     private struct Delta: Equatable, CustomStringConvertible {
-        var walked = 0, painted = 0, moved = 0, flatPainted = 0, liveText = 0
+        var walked = 0, painted = 0, moved = 0, flatPainted = 0, liveText = 0, skipped = 0
 
         init(_ a: LoomRenderCounters, _ b: LoomRenderCounters) {
             walked = b.walked - a.walked
@@ -87,10 +88,20 @@ final class RenderCountTests: XCTestCase {
             moved = b.moved - a.moved
             flatPainted = b.flatPainted - a.flatPainted
             liveText = b.liveTextDrawn - a.liveTextDrawn
+            skipped = b.skippedRevisits - a.skippedRevisits
+        }
+
+        init(walked: Int, painted: Int, moved: Int, flatPainted: Int = 0, liveText: Int, skipped: Int = 0) {
+            self.walked = walked
+            self.painted = painted
+            self.moved = moved
+            self.flatPainted = flatPainted
+            self.liveText = liveText
+            self.skipped = skipped
         }
 
         var description: String {
-            "walked \(walked) painted \(painted) moved \(moved) flatPainted \(flatPainted) liveText \(liveText)"
+            "walked \(walked) painted \(painted) moved \(moved) flatPainted \(flatPainted) liveText \(liveText) skipped \(skipped)"
         }
     }
 
@@ -140,50 +151,121 @@ final class RenderCountTests: XCTestCase {
         return Delta(before, view.renderCounters)
     }
 
+    @MainActor private func layers(_ view: LoomView) -> [String] {
+        var out: [String] = []
+        func visit(_ l: CALayer, _ depth: Int) {
+            var line = "\(depth) \(type(of: l)) \(l.frame) \(l.bounds.size) \(l.opacity) \(l.isHidden) \(l.contents != nil) \(l.cornerRadius) \(l.zPosition)"
+            if let text = l as? TextLayer { line += " text \(text.box?.string ?? "-") \(text.hasGlyphs)" }
+            out.append(line)
+            for s in l.sublayers ?? [] { visit(s, depth + 1) }
+        }
+        visit(view.renderer.root, 0)
+        return out
+    }
+
+    @MainActor private func pixels(_ view: LoomView) throws -> Data {
+        let scale: CGFloat = 2
+        let size = view.bounds.size
+        let context = try XCTUnwrap(CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.translateBy(x: 0, y: size.height * scale)
+        context.scaleBy(x: scale, y: -scale)
+        view.renderer.root.render(in: context)
+        let image = try XCTUnwrap(context.makeImage())
+        return try XCTUnwrap(image.dataProvider?.data as Data?)
+    }
+
+    private struct Shot {
+        let layers: [String]
+        let pixels: Data
+        let delta: Delta
+    }
+
+    @MainActor private func record(boxed: Bool, flat: Bool, rtl: Bool, skips: Bool, _ steps: [Step]) throws -> [Shot] {
+        Renderer.skipsUnchangedRevisits = skips
+        LoomCaches.purge()
+        defer { closeWindows(); LoomCaches.purge() }
+        var rows = RenderCountTests.rows(60)
+        let view = try host(boxed: boxed, flat: flat, rtl: rtl, rows: rows)
+        var shots: [Shot] = []
+        for step in steps {
+            let delta = try measure(view, &rows, step)
+            view.layoutSubtreeIfNeeded()
+            view.updateNow()
+            shots.append(Shot(layers: layers(view), pixels: try pixels(view), delta: delta))
+        }
+        return shots
+    }
+
     private static let steps: [Step] = [
         .badge(row: 4, to: "7"), .badge(row: 4, to: ""), .badge(row: 4, to: "12"), .title(row: 2, to: "A much longer chat title that truncates"),
         .insertAbove(id: 1000), .moveToTop(row: 6), .removeFirst, .scroll(37), .scroll(300), .moveToTop(row: 12), .scroll(-120), .width(300), .width(320),
     ]
 
-    @MainActor private func counts(boxed: Bool, flat: Bool) throws -> [String] {
-        var rows = RenderCountTests.rows(60)
-        let view = try host(boxed: boxed, flat: flat, rows: rows)
-        return try RenderCountTests.steps.map { try measure(view, &rows, $0).description }
+    @MainActor private func compareSkipping(boxed: Bool, flat: Bool, rtl: Bool, file: StaticString = #filePath, line: UInt = #line) throws -> [Delta] {
+        let fast = try record(boxed: boxed, flat: flat, rtl: rtl, skips: true, RenderCountTests.steps)
+        let full = try record(boxed: boxed, flat: flat, rtl: rtl, skips: false, RenderCountTests.steps)
+        XCTAssertEqual(fast.count, full.count, file: file, line: line)
+        for (i, (a, b)) in zip(fast, full).enumerated() {
+            let note = "\(RenderCountTests.steps[i]) boxed \(boxed) flat \(flat) rtl \(rtl)"
+            XCTAssertEqual(a.layers, b.layers, "layers, " + note, file: file, line: line)
+            XCTAssertTrue(a.pixels == b.pixels, "pixels, " + note, file: file, line: line)
+            XCTAssertEqual(b.delta.skipped, 0, "the full walk skipped, " + note, file: file, line: line)
+            XCTAssertEqual(a.delta.painted, b.delta.painted, "painted, " + note, file: file, line: line)
+            XCTAssertEqual(a.delta.moved, b.delta.moved, "moved, " + note, file: file, line: line)
+            XCTAssertEqual(a.delta.liveText, b.delta.liveText, "live text, " + note, file: file, line: line)
+            XCTAssertEqual(a.delta.flatPainted, b.delta.flatPainted, "flat rows, " + note, file: file, line: line)
+            if a.layers != b.layers || a.pixels != b.pixels { break }
+        }
+        for (step, (a, b)) in zip(RenderCountTests.steps, zip(fast, full)) {
+            print("render-count boxed \(boxed) flat \(flat) rtl \(rtl) \(step): skipping \(a.delta) | full \(b.delta)")
+        }
+        return fast.map(\.delta)
+    }
+
+    @MainActor func testSkippingUnchangedRowContentKeepsLayersAndPixels() throws {
+        for rtl in [false, true] {
+            for (boxed, flat) in [(true, false), (false, false), (true, true), (false, true)] {
+                _ = try compareSkipping(boxed: boxed, flat: flat, rtl: rtl)
+            }
+        }
     }
 
     @MainActor func testCountsPerEventInALayerBackedListWithRowLayers() throws {
-        XCTAssertEqual(try counts(boxed: true, flat: false), [
-            "walked 15 painted 1 moved 0 flatPainted 0 liveText 1",
-            "walked 159 painted 1 moved 12 flatPainted 0 liveText 0",
-            "walked 161 painted 3 moved 14 flatPainted 0 liveText 1",
-            "walked 15 painted 1 moved 3 flatPainted 0 liveText 1",
-            "walked 174 painted 7 moved 20 flatPainted 0 liveText 3",
-            "walked 89 painted 0 moved 7 flatPainted 0 liveText 0",
-            "walked 161 painted 0 moved 13 flatPainted 0 liveText 0",
-            "walked 2 painted 0 moved 0 flatPainted 0 liveText 0",
-            "walked 248 painted 45 moved 44 flatPainted 0 liveText 23",
-            "walked 248 painted 0 moved 13 flatPainted 0 liveText 0",
-            "walked 2 painted 0 moved 0 flatPainted 0 liveText 0",
-            "walked 248 painted 22 moved 24 flatPainted 0 liveText 1",
-            "walked 248 painted 22 moved 24 flatPainted 0 liveText 1",
+        let deltas = try compareSkipping(boxed: true, flat: false, rtl: false)
+        XCTAssertEqual(deltas.map(\.description), [
+            "walked 8 painted 1 moved 0 flatPainted 0 liveText 1 skipped 4",
+            "walked 25 painted 1 moved 12 flatPainted 0 liveText 0 skipped 12",
+            "walked 27 painted 3 moved 14 flatPainted 0 liveText 1 skipped 12",
+            "walked 14 painted 1 moved 3 flatPainted 0 liveText 1 skipped 1",
+            "walked 28 painted 7 moved 20 flatPainted 0 liveText 3 skipped 13",
+            "walked 9 painted 0 moved 7 flatPainted 0 liveText 0 skipped 7",
+            "walked 15 painted 0 moved 13 flatPainted 0 liveText 0 skipped 13",
+            "walked 2 painted 0 moved 0 flatPainted 0 liveText 0 skipped 0",
+            "walked 102 painted 45 moved 44 flatPainted 0 liveText 23 skipped 13",
+            "walked 22 painted 0 moved 13 flatPainted 0 liveText 0 skipped 20",
+            "walked 2 painted 0 moved 0 flatPainted 0 liveText 0 skipped 0",
+            "walked 33 painted 22 moved 24 flatPainted 0 liveText 1 skipped 20",
+            "walked 33 painted 22 moved 24 flatPainted 0 liveText 1 skipped 20",
         ])
     }
 
     @MainActor func testCountsPerEventInAFlatList() throws {
-        XCTAssertEqual(try counts(boxed: true, flat: true), [
-            "walked 3 painted 0 moved 0 flatPainted 1 liveText 0",
-            "walked 15 painted 0 moved 9 flatPainted 1 liveText 0",
-            "walked 15 painted 0 moved 9 flatPainted 1 liveText 0",
-            "walked 3 painted 0 moved 0 flatPainted 1 liveText 0",
-            "walked 16 painted 0 moved 14 flatPainted 1 liveText 0",
-            "walked 9 painted 0 moved 7 flatPainted 0 liveText 0",
-            "walked 15 painted 0 moved 13 flatPainted 0 liveText 0",
-            "walked 2 painted 0 moved 0 flatPainted 0 liveText 0",
-            "walked 22 painted 0 moved 7 flatPainted 7 liveText 0",
-            "walked 22 painted 0 moved 13 flatPainted 0 liveText 0",
-            "walked 2 painted 0 moved 0 flatPainted 0 liveText 0",
-            "walked 22 painted 1 moved 21 flatPainted 20 liveText 0",
-            "walked 22 painted 1 moved 21 flatPainted 20 liveText 0",
+        let deltas = try compareSkipping(boxed: true, flat: true, rtl: false)
+        XCTAssertEqual(deltas.map(\.description), [
+            "walked 3 painted 0 moved 0 flatPainted 1 liveText 0 skipped 0",
+            "walked 15 painted 0 moved 9 flatPainted 1 liveText 0 skipped 0",
+            "walked 15 painted 0 moved 9 flatPainted 1 liveText 0 skipped 0",
+            "walked 3 painted 0 moved 0 flatPainted 1 liveText 0 skipped 0",
+            "walked 16 painted 0 moved 14 flatPainted 1 liveText 0 skipped 0",
+            "walked 9 painted 0 moved 7 flatPainted 0 liveText 0 skipped 0",
+            "walked 15 painted 0 moved 13 flatPainted 0 liveText 0 skipped 0",
+            "walked 2 painted 0 moved 0 flatPainted 0 liveText 0 skipped 0",
+            "walked 22 painted 0 moved 7 flatPainted 7 liveText 0 skipped 0",
+            "walked 22 painted 0 moved 13 flatPainted 0 liveText 0 skipped 0",
+            "walked 2 painted 0 moved 0 flatPainted 0 liveText 0 skipped 0",
+            "walked 22 painted 1 moved 21 flatPainted 20 liveText 0 skipped 0",
+            "walked 22 painted 1 moved 21 flatPainted 20 liveText 0 skipped 0",
         ])
     }
 }

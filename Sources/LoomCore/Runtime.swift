@@ -578,6 +578,7 @@ public final class Element {
     static let subtreeUsesLocalsBit: UInt8 = 0x10
     static let measuredBit: UInt8 = 0x20
     static let widenedBit: UInt8 = 0x40
+    static let walkStaticBit: UInt8 = 0x80
 
     @inline(__always)
     func bit(_ mask: UInt8) -> Bool { storedBits & mask != 0 }
@@ -665,6 +666,10 @@ public final class Element {
     public var rendered: Bool {
         get { bit(Element.renderedBit) }
         set { setBit(Element.renderedBit, newValue) }
+    }
+    public var walkStatic: Bool {
+        get { bit(Element.walkStaticBit) }
+        set { setBit(Element.walkStaticBit, newValue) }
     }
     public internal(set) var mayPaint: Bool {
         get { bit(Element.mayPaintBit) }
