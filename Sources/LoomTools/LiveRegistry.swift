@@ -113,6 +113,28 @@ public final class LoomLiveRegistry {
         let document: Document
     }
 
+    private static let compileStackSize = 16 << 20
+
+    private final class CompileOutcome {
+        var result: Result<Document, Error>?
+    }
+
+    private static func onCompileThread(_ compile: @escaping () throws -> Document) throws -> Document {
+        let outcome = CompileOutcome()
+        let done = DispatchSemaphore(value: 0)
+        let thread = Thread {
+            outcome.result = autoreleasepool { Result(catching: compile) }
+            done.signal()
+        }
+        thread.name = "loom.checkout.compile"
+        thread.stackSize = compileStackSize
+        thread.qualityOfService = .userInitiated
+        thread.start()
+        done.wait()
+        guard let result = outcome.result else { throw LoomCompilation.Failure(message: "the compile thread returned nothing", transient: true) }
+        return try result.get()
+    }
+
     private final class ModuleRecorder {
         private let lock = NSLock()
         private var loaded: [String: Data] = [:]
@@ -537,9 +559,11 @@ public final class LoomLiveRegistry {
                 compileCounts[id, default: 0] += 1
                 let modules = LoomModules.fileResolver(root: path.deletingLastPathComponent(), validate: recorder.record)
                 let sourceID = Self.canonicalURL(path).path
-                let document = compilesInProcess
-                    ? try LoomCompilation.inProcess(source, prelude: prelude, libraries: libraries, trust: .app, modules: modules, sourceID: sourceID).document
-                    : try LoomCompilation.document(source, prelude: prelude, libraries: libraries, trust: .app, modules: modules, sourceID: sourceID)
+                let document = try Self.onCompileThread {
+                    compilesInProcess
+                        ? try LoomCompilation.inProcess(source, prelude: prelude, libraries: libraries, trust: .app, modules: modules, sourceID: sourceID).document
+                        : try LoomCompilation.document(source, prelude: prelude, libraries: libraries, trust: .app, modules: modules, sourceID: sourceID)
+                }
                 if let bundled, let baseline = baseline(id: id, bundledSource: bundled) {
                     if let problem = LoomScreenResolver.contractViolation(document, against: baseline) { throw LoomOverrideError(problem) }
                     if baseline.meta["sensitive"]?.isTruthy == true, document.meta["sensitive"]?.isTruthy != true {
