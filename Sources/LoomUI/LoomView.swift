@@ -22,6 +22,18 @@ public struct LoomMetrics {
     public var evaluations = 0
 }
 
+public struct LoomRenderCounters: Equatable {
+    public var walked = 0
+    public var painted = 0
+    public var motionPainted = 0
+    public var moved = 0
+    public var flatPlanned = 0
+    public var flatPainted = 0
+    public var textRasterized = 0
+    public var liveTextDrawn = 0
+    public init() {}
+}
+
 public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     private var storedRuntime: LoomRuntime
     public private(set) var runtime: LoomRuntime {
@@ -82,6 +94,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     public private(set) var metrics: LoomMetrics {
         get { storedMetrics }
         set { storedMetrics = newValue }
+    }
+    public var renderCounters: LoomRenderCounters {
+        var counters = renderer.counters
+        counters.textRasterized = TextRasterizer.shared.rendered
+        return counters
     }
     var storedOnUpdate: ((LoomMetrics) -> Void)?
     public var onUpdate: ((LoomMetrics) -> Void)? {

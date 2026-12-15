@@ -850,6 +850,7 @@ final class TextLayer: LoomLayer {
         l.color = color
         l.offset = spec.offset
         l.version &+= 1
+        renderer?.counters.liveTextDrawn &+= 1
         l.setNeedsDisplay()
         if displayedBox !== box {
             displayedBox = box

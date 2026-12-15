@@ -106,6 +106,7 @@ final class Renderer {
     private var activeCreateMargin: CGFloat = 300
     private(set) var liveLayers = 0
     private(set) var createdLayers = 0
+    var counters = LoomRenderCounters()
     private var pool: [ObjectIdentifier: [LoomLayer]] = [:]
     var captureMasks: [LoomCaptureMask] = []
     var slicedMasks: [LoomSlicedImageMask] = []
@@ -2340,6 +2341,7 @@ final class Renderer {
         }
         guard forced || e.touched || revisit else { return }
         if !forced && !revisit && e.dirty.rawValue == 0, passesThrough(e, host: host) {
+            counters.walked &+= 1
             let children = e.children
             let childVisible = visible.map { $0.offsetBy(dx: -e.frame.minX, dy: -e.frame.minY) }
             var childCull = false
@@ -2358,6 +2360,7 @@ final class Renderer {
             return
         }
         if candidate && revisit && !forced && !e.touched && (e.layoutParentKind == .list || e.layoutParentKind == .hlist) && !nestedWindowMoves(e, visible) { return }
+        counters.walked &+= 1
         let layoutFrame = e.frame.offsetBy(dx: offset.x, dy: offset.y)
         let preservesFractionalFrame = (fractionalFrames && e.style.fractionalFrame) || (!fractionalLayerFrameIDs.isEmpty && fractionalLayerFrameIDs.contains(e.style.id))
         let frame = preservesFractionalFrame && LoomRuntimeLimits.isSane(layoutFrame) ? layoutFrame : snap(layoutFrame)
@@ -2506,6 +2509,7 @@ final class Renderer {
                 }
             }
             if l.position != center {
+                counters.moved &+= 1
                 LoomLayer.geometryGeneration &+= 1
                 if slide, let curve = slideCurve { slideAdditively(l, from: CGPoint(x: l.position.x, y: l.position.y + shift), to: center, curve: curve) }
                 l.position = center
@@ -2885,6 +2889,7 @@ final class Renderer {
             }
         }
         if l.position != center {
+            counters.moved &+= 1
             l.position = center
             if e.hitFlags & LoomView.hitPosed != 0 { LoomView.noteEscape(e) }
         }
@@ -2902,6 +2907,7 @@ final class Renderer {
         let radius = clip ? min(e.style.cornerRadius, min(frame.width, frame.height) / 2) : 0
         if l.modelCornerRadius != radius { l.cornerRadius = radius }
         if sizeChanged || l.paintedContents == nil || !e.dirty.isSubset(of: [.moved, .opacity]) || e.children.contains(where: { $0.touched }) {
+            counters.flatPlanned &+= 1
             let plan = Flattener.plan(e, theme: theme, scale: scale, text: textSystem, lift: isSourceImage)
             if cached, plan.overlays.isEmpty, let key = FlatImageKey(plan.ops, size: frame.size, scale: scale, space: l.rasterSpace) {
                 l.clearOverlays()
@@ -2912,6 +2918,7 @@ final class Renderer {
             } else {
                 let prefetch = activeCreateMargin > createMargin
                 let repaint = !prefetch && l.paintedContents != nil && !sizeChanged
+                counters.flatPainted &+= 1
                 l.paint(plan, size: frame.size, scale: scale, async: prefetch || repaint, repaint: repaint)
             }
         }
@@ -3209,6 +3216,7 @@ final class Renderer {
     }
 
     private func paint(_ e: Element, _ l: LoomLayer) {
+        counters.painted &+= 1
         let s = e.style
         var bits: ThemeBits = []
         switch e.kind {
@@ -3488,6 +3496,7 @@ final class Renderer {
     }
 
     private func paintMotion(_ e: Element, _ l: LoomLayer) {
+        counters.motionPainted &+= 1
         if e.dirty.contains(.paint), l.shader != nil {
             paintUniforms(e, l)
             return
