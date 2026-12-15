@@ -35,6 +35,30 @@ public final class LayoutEngine {
 
     public var hasDeferredResize: Bool { !deferredResize.isEmpty }
 
+    static let movedLimit = 32
+    private var movesRecorded = false
+    private var movesOverflowed = false
+    private var movedElements: [Element] = []
+
+    public func recordMoves() {
+        movesRecorded = true
+        movesOverflowed = false
+        movedElements.removeAll(keepingCapacity: true)
+    }
+
+    public func takeMoves() -> [Element]? {
+        movesRecorded = false
+        var moved: [Element] = []
+        swap(&moved, &movedElements)
+        return movesOverflowed ? nil : moved
+    }
+
+    @inline(__always)
+    private func noteMove(_ e: Element) {
+        guard movesRecorded else { return }
+        if movedElements.count < LayoutEngine.movedLimit { movedElements.append(e) } else { movesOverflowed = true }
+    }
+
     func markDeferred(_ target: Element) {
         guard !target.resizeDeferred else { return }
         target.resizeDeferred = true
@@ -347,6 +371,7 @@ public final class LayoutEngine {
         if rightToLeft || e.storedDirection != 0 { frame = directed(e, frame) }
         if e.frame != frame {
             if e.frame != .zero, e.layoutParentKind == .list || e.layoutParentKind == .hlist { rowsResized = true }
+            noteMove(e)
             e.touched = true
             e.dirty.insert(.moved)
             var p = e.parent
@@ -805,6 +830,7 @@ public final class LayoutEngine {
         guard c.frame.size != .zero, c.frame.size != target.size else { return false }
         markDeferred(c)
         if c.frame.origin != target.origin {
+            noteMove(c)
             c.frame.origin = target.origin
             c.touched = true
             c.dirty.insert(.moved)

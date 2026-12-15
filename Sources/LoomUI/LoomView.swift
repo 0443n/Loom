@@ -1683,6 +1683,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             result = merged
         }
         if runtime.mergeLazyRowRemovals(into: &result.removed) { result.needsLayout = true }
+        let textsAlone = result.needsLayout && !force && !offMainShaping && pendingHostTextLayout.isEmpty && result.removed.isEmpty
+            && result.changed.contains { $0.textPaint && $0.dirty.contains(.paint) }
         if !pendingHostTextLayout.isEmpty {
             for e in pendingHostTextLayout.values {
                 e.invalidateLayout()
@@ -1706,6 +1708,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         let listMoves = captureListMoves(result.lazyRowMoves)
         layoutEngine.rowsResized = false
         if result.needsLayout || force || insetsChanged || contentResized {
+            if textsAlone { layoutEngine.recordMoves() }
             realizeRevealedRows()
             layoutShapingInParallel(CGSize(width: size.width, height: size.height))
             applyPins(pins, keep: true, excluding: movedRows)
@@ -1744,6 +1747,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
                 runtime.mergeLazyRowRemovals(into: &removed)
             }
         }
+        let moved = textsAlone ? layoutEngine.takeMoves() : nil
         recordShifts(pins)
         defer {
             renderer.clearRowShifts()
@@ -1760,7 +1764,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         if liftsMoves { CATransaction.begin() }
         renderer.slideCurve = curve
         for r in resumes { renderer.setPinOffset(ObjectIdentifier(r.scroll), resumeTarget(r)) }
-        if force || contentResized || result.needsLayout || insetsChanged || !removed.isEmpty || structural || grew || animation > 0 || curve != nil || !renderer.renderMotion(result.changed, root: runtime.root) {
+        let textsPlaced = moved != nil && !insetsChanged && !contentResized && !layoutEngine.hasDeferredResize
+        if force || contentResized || (result.needsLayout && !textsPlaced) || insetsChanged || !removed.isEmpty || structural || grew || animation > 0 || curve != nil
+            || !renderer.renderMotion(result.changed, root: runtime.root, moved: textsPlaced ? moved : nil) {
             #if DEBUG || LOOM_DIAGNOSTICS
             if let trace = runtime.diagnostics?.onRender {
                 if force { trace("initial or forced") }
@@ -1778,6 +1784,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             heldPositionMoved = false
         } else if settled {
             settleMotionMarks(result.changed)
+            if textsPlaced, let moved { settleMotionMarks(moved) }
             LoomShaders.refreshElementInputs(after: renderer)
         }
         if heldScrollsMoveRows { releaseRowMovingHolds() }

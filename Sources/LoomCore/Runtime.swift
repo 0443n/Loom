@@ -653,9 +653,11 @@ public final class Element {
         set { storedPaintKinds = newValue ? Element.shaderPaint : Element.otherPaint }
     }
     public var backgroundPaint: Bool { storedPaintKinds == Element.backgroundPaint }
+    public var textPaint: Bool { storedPaintKinds == Element.textPaint }
     static let shaderPaint: UInt8 = 1
     static let backgroundPaint: UInt8 = 2
     static let otherPaint: UInt8 = 4
+    static let textPaint: UInt8 = 8
     public var touched: Bool {
         get { bit(Element.touchedBit) }
         set { setBit(Element.touchedBit, newValue) }
@@ -4651,7 +4653,7 @@ public final class LoomRuntime {
             }
             var step = Dirty(rawValue: 0)
             applyProp(e, i, d.key, v, initial: false, dirty: &step, inherited: &inherited, parentChange: &parentChange)
-            if step.contains(.paint) { paint |= d.key == .shader ? Element.shaderPaint : d.key == .background ? Element.backgroundPaint : Element.otherPaint }
+            if step.contains(.paint) { paint |= d.key == .shader ? Element.shaderPaint : d.key == .background ? Element.backgroundPaint : d.key == .text && e.kind == .text ? Element.textPaint : Element.otherPaint }
             dirty.formUnion(step)
         }
         if !dirty.isEmpty {

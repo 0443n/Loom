@@ -86,6 +86,7 @@ final class Renderer {
     private(set) var motionRenders = 0
     private(set) var uniformRenders = 0
     private(set) var recolorRenders = 0
+    private(set) var textRepaints = 0
     private(set) var walkedRows = 0
     var imagesReleased = false
     private(set) var scopedRenders = 0
@@ -1648,14 +1649,29 @@ final class Renderer {
         initial = false
     }
 
-    func renderMotion(_ changed: [Element], root element: Element) -> Bool {
+    func renderMotion(_ changed: [Element], root element: Element, moved: [Element]? = nil) -> Bool {
         guard !initial, !presentationRoutesChanged, lifted == nil else { return false }
         if changed.isEmpty {
-            return !element.touched && !hasPendingImagePriorities && liveGlassGroups.isEmpty && mediaDust.count == 0
+            return moved == nil && !element.touched && !hasPendingImagePriorities && liveGlassGroups.isEmpty && mediaDust.count == 0
         }
         let shaded = LoomShaders.live > 0
+        var texts: [Element] = []
         var outer = false
+        if let moved {
+            guard placesTextsAlone else { return false }
+            for e in moved {
+                if e.kind == .spacer, e.renderObject == nil, e.children.isEmpty { continue }
+                guard e.dirty.isSubset(of: Renderer.textDirt), !e.dirty.contains(.paint) || e.textPaint, placesTextAlone(e, shaded) else { return false }
+                texts.append(e)
+            }
+            outer = true
+        }
         for e in changed {
+            if moved != nil, e.textPaint, e.dirty.contains(.paint), e.dirty.isSubset(of: Renderer.textDirt) {
+                guard placesTextAlone(e, shaded) else { return false }
+                if !texts.contains(where: { $0 === e }) { texts.append(e) }
+                continue
+            }
             let painted = e.dirty.contains(.paint)
             guard e.rendered, e.dirty.rawValue != 0, e.dirty.isSubset(of: painted ? Renderer.uniformDirt : Dirty.motion),
                   let l = e.renderObject as? LoomLayer, l.owner === e,
@@ -1674,7 +1690,22 @@ final class Renderer {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
         }
-        for e in changed {
+        if let moved {
+            TextRasterizer.shared.beginSync()
+            for e in texts {
+                if !e.dirty.isSubset(of: .moved) { observeBlendingGlassChange(e) }
+                placeTextAlone(e, e.renderObject as! TextLayer)
+                e.dirty = Dirty(rawValue: 0)
+                e.touched = false
+            }
+            TextRasterizer.shared.endSync()
+            TextRasterizer.shared.flushBatch()
+            for e in moved where e.kind == .spacer && e.renderObject == nil {
+                e.dirty = Dirty(rawValue: 0)
+                e.touched = false
+            }
+        }
+        for e in changed where e.dirty.rawValue != 0 {
             observeBlendingGlassChange(e)
             let l = e.renderObject as! LoomLayer
             let duration = e.style.animation
@@ -1720,6 +1751,67 @@ final class Renderer {
     }
 
     static let uniformDirt: Dirty = [.paint, .opacity, .transform]
+    static let textDirt: Dirty = [.paint, .layout, .moved]
+
+    var repaintsTextAlone = true
+
+    private var placesTextsAlone: Bool {
+        repaintsTextAlone && !tracking && composer == nil && !routesRaised && lowered.isEmpty && presentations.isEmpty && activePresentation == nil
+            && rowShifts.isEmpty && pinOffsets.isEmpty && rowMotionOrigins.isEmpty && contentResiduals.isEmpty && slideCurve == nil && !holdsRowPlacement
+    }
+
+    private func placesTextAlone(_ e: Element, _ shaded: Bool) -> Bool {
+        guard e.kind == .text, e.rendered, e.children.isEmpty, let t = e.renderObject as? TextLayer, t.owner === e, t.placedAlone,
+              t.superlayer != nil, LoomLayerRedirects.isClass(t, TextLayer.self), Renderer.showsTextAlone(e, t), !Renderer.moving(t),
+              !shaded || !Renderer.capturedByShader(t) else { return false }
+        var p = e.parent
+        while let x = p {
+            if let scroll = x.renderObject as? ScrollLayer, scroll.owner === x, scroll.lastOffset != x.scrollOffset || scroll.lastContentSize != x.contentSize { return false }
+            p = x.parent
+        }
+        return true
+    }
+
+    static func showsTextAlone(_ e: Element, _ l: TextLayer) -> Bool {
+        let s = e.style
+        guard s.counter.isEmpty, !s.hidden, s.background == nil, !s.clip, s.borderWidth == 0, s.shadow == 0, s.cornerRadius == 0, s.animation == 0,
+              s.hoverColor == nil, s.pressColor == nil, s.pressScale == 1, s.colorCurve == nil, s.keyframes == nil, s.transition.isEmpty || s.transition == "none",
+              s.matchedGeometry.isEmpty, s.zIndex == 0, s.contentTransition.isEmpty, s.glassGroup < 0, s.reveal == .null, !s.hasEffects, !s.hasSurface,
+              !s.hasStateContent, s.transform == .null, s.rotation3D == .null, s.pointerTransform == .null, s.cube == .null, s.mask == .null, s.roll == .null,
+              !s.aboveNatives, !s.belowNatives, !s.maskContent, s.shadowStyle == .null, s.shader == .null, s.backdrop == .null,
+              e.parent.map({ $0.style.cube == .null }) ?? true else { return false }
+        return l.shader == nil && l.surface == nil && l.hosted == nil && !l.hasEffectSublayers && l.keyframes == nil && !l.zIndexed && l.pressTransform == nil
+            && l.groupBackground == nil && l.mask == nil && !l.mayMove && !l.animating && !l.hasState && !l.customTiming && l.letters == nil && l.morph == nil
+            && l.roll == nil && l.themeBits.isSubset(of: .configure) && l.backgroundColor == nil && l.modelCornerRadius == 0 && l.borderWidth == 0
+            && l.modelShadowOpacity == 0 && !l.modelMasksToBounds
+    }
+
+    private func placeTextAlone(_ e: Element, _ t: TextLayer) {
+        let s = e.style
+        let layoutFrame = e.frame.offsetBy(dx: t.placedOffset.x, dy: t.placedOffset.y)
+        let fractional = (fractionalFrames && s.fractionalFrame) || (!fractionalLayerFrameIDs.isEmpty && fractionalLayerFrameIDs.contains(s.id))
+        let box = fractional && LoomRuntimeLimits.isSane(layoutFrame) ? layoutFrame : snap(layoutFrame)
+        let sizeChanged = t.bounds.size != box.size
+        if sizeChanged {
+            t.bounds = CGRect(origin: .zero, size: box.size)
+            LoomLayer.geometryGeneration &+= 1
+        }
+        let anchor = s.anchor == .null ? CGPoint(x: 0.5, y: 0.5) : Renderer.anchorPoint(e)
+        let center = CGPoint(x: box.minX + box.width * anchor.x, y: box.minY + box.height * anchor.y)
+        if t.position != center {
+            LoomLayer.geometryGeneration &+= 1
+            t.position = center
+            if e.hitFlags & LoomView.hitPosed != 0 { LoomView.noteEscape(e) }
+        }
+        if sizeChanged || !e.dirty.isSubset(of: Dirty.unpainted) {
+            if t.renderer !== self { t.renderer = self }
+            if e.textStamp != e.styleStamp { textSystem?.refreshPaintOnly(e) }
+            t.configure(e, theme: theme)
+            textRepaints &+= 1
+        }
+        _ = t.consumeHostChange()
+        if sizeChanged { t.layoutAttachments() }
+    }
 
     static func recolorsInPlace(_ e: Element, _ l: LoomLayer) -> Bool {
         let s = e.style
@@ -2312,6 +2404,10 @@ final class Renderer {
             }
             let l = layer!
             let s = e.style
+            if let t = l as? TextLayer {
+                t.placedOffset = offset
+                t.placedAlone = !rowLevel && !walkingLifted && !walkingPin && !pinning && activePresentation == nil && (visible == nil || (!cull && !isCullCandidate(e)))
+            }
             let flip = s.contentTransition == "flipOrFade" && l.superlayer !== host ? LoomCardFlip.running(on: l) : nil
             let keepsFlip = flip?.containsHost(in: host, frame: frame) == true
             if !keepsFlip { flip?.finish() }

@@ -599,6 +599,8 @@ final class TextLayer: LoomLayer {
     var align: Align = .start
     var renderedKey: TextRasterizer.Key?
     var generation = 0
+    var placedOffset = CGPoint.zero
+    var placedAlone = false
     var selection: (range: NSRange, color: CGColor)? {
         didSet {
             if let selection, let oldValue, selection.range == oldValue.range, selection.color == oldValue.color, image != nil || hasTiles { return }
@@ -881,6 +883,7 @@ final class TextLayer: LoomLayer {
         textChanges = 0
         configured = false
         syncOnce = false
+        placedAlone = false
         glyphs?.removeFromSuperlayer()
         glyphs = nil
         if revealed { (renderer?.hostView as? LoomView)?.textVisibilityGeneration &+= 1 }
