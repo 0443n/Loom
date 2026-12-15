@@ -24,6 +24,8 @@ public final class LayoutEngine {
         get { storedMeasureCount }
         set { storedMeasureCount = newValue }
     }
+    public private(set) var placeCount = 0
+    public private(set) var arrangeCount = 0
     public var scale: CGFloat = 2
     public var fractionalFrames = false
     public var visibleResizeOnly = false
@@ -460,6 +462,7 @@ public final class LayoutEngine {
     public func place(_ e: Element, _ frame: CGRect) {
         var frame = e.storedStyle.margin.map { m in CGRect(x: frame.minX + m.leading, y: frame.minY + m.top, width: max(0, frame.width - m.horizontal), height: max(0, frame.height - m.vertical)) } ?? frame
         if rightToLeft || e.storedDirection != 0 { frame = directed(e, frame) }
+        placeCount += 1
         if e.frame != frame {
             if e.frame != .zero, e.layoutParentKind == .list || e.layoutParentKind == .hlist { rowsResized = true }
             noteMove(e)
@@ -481,6 +484,7 @@ public final class LayoutEngine {
         if e.kind == .text {
             if e.textMeasureWidth != LayoutEngine.textWidthKey(inner.width) { _ = measureText(e, inner.width) }
         } else {
+            arrangeCount += 1
             _ = arrange(e, inner, place: true)
         }
         e.needsLayout = false
