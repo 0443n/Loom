@@ -859,8 +859,10 @@ struct KCompiler {
     }
 
     private mutating func each(_ op: EachOp, _ f: Int32, _ base: Int, _ source: KV, _ initial: KV?, _ env: KEnv) throws -> KV {
-        guard f >= 0, Int(f) < program.count, op != .sortBy, op != .groupBy else { throw KFail() }
+        guard f >= 0, Int(f) < program.count, op != .groupBy else { throw KFail() }
         guard depth + 1 < VM.callDepthLimit else { throw KFail() }
+        // sortBy collects the keys like map, then sorts the loaded source list by them (`sortList`), so it needs that list.
+        if op == .sortBy, case .range = source { throw KFail() }
         let i = try newS()
         let n = try newS()
         var lo: Int32 = -1
@@ -1041,7 +1043,16 @@ struct KCompiler {
                 try emit(KI(op: .vmov, d: acc, a: try toBox(r)))
                 result = .v(acc)
             }
-        case .sortBy, .groupBy:
+        case .sortBy:
+            out = try newL()
+            setup.append(KI(op: .listReserve, d: out, a: n))
+            if case .c = r {
+                try emit(KI(op: .listAppend, d: out, a: try operand(r)))
+            } else {
+                try emit(KI(op: .listAppend, d: out, a: try operand(r), c: aggregate(r) && !scalarish(r) ? 1 : 0))
+            }
+            result = .v(try newV())
+        case .groupBy:
             throw KFail()
         }
         let body = code
@@ -1061,6 +1072,10 @@ struct KCompiler {
         code[head].a = Int32(code.count)
         if op == .map || op == .filter, case let .v(d) = result {
             try emit(KI(op: .listFinish, d: d, a: out))
+        }
+        if op == .sortBy, case let .v(d) = result {
+            guard list >= 0 else { throw KFail() }
+            try emit(KI(op: .sortList, d: d, a: list, b: out))
         }
         if takeIn { try emit(KI(op: .putList, d: list)) }
         return result

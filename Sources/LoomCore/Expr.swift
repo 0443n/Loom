@@ -912,7 +912,7 @@ public enum VM {
         return stack.count > bottom ? stack[stack.count - 1] : .null
     }
 
-    private static func sortedItems(_ items: [Value], by keys: [Value]) -> Value {
+    static func sortedItems(_ items: [Value], by keys: [Value]) -> Value {
         if case .int = keys.first, case .int = keys.last {
             var ranks: [(Int, Int)] = []
             ranks.reserveCapacity(keys.count)

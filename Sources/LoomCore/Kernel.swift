@@ -102,7 +102,7 @@ enum KOp: UInt8 {
     case binV, binVS, callV, hostV, applyV, concat, mkList, mkRecord
     case jmp, jmpF, jmpFV, jmpT, jmpTV
     case listLoad, listCount, rangeInit, loopTest, loopNext, rangeItem
-    case listReserve, listAppend, listAppendItem, listFinish, sinc, minmax, sumV
+    case listReserve, listAppend, listAppendItem, listFinish, sinc, minmax, sumV, sortList
     case slotIndexV, slotElemFieldV, slotElemFieldS, stIndex, stField, astep, lhead, listIndexV, listIndexS
     case elemColS, cltF, cleF, cgtF, cgeF
     case mulAddL, mulAddR, mulSubL, mulSubR, subMulL, subMulR, addMulL, addMulR, mulMulL, mulMulR, smov2, smovJ
@@ -391,6 +391,7 @@ final class Kernel {
             case .listAppend: ok = L(i.d) && (i.c != 0 ? V(i.a) : O(i.a))
             case .listAppendItem: ok = L(i.d) && S(i.b) && (i.c >= 0 ? L(i.c) : S(i.e))
             case .listFinish: ok = V(i.d) && L(i.a)
+            case .sortList: ok = V(i.d) && L(i.a) && L(i.b) && i.a != i.b
             case .minmax: ok = V(i.d) && O(i.a) && V(i.b) && O(i.e)
             case .sumV: ok = V(i.d) && O(i.a)
             case .slotIndexV: ok = V(i.d) && O(i.b)
@@ -1156,6 +1157,12 @@ final class Kernel {
             swap(&items, &l[Int(i.a)])
             KArr.loaded(Int(i.a), &g, &f)
             v[d] = .list(items)
+        case .sortList:
+            var keys: [Value] = []
+            swap(&keys, &l[Int(i.b)])
+            KArr.loaded(Int(i.b), &g, &f)
+            guard keys.count == l[Int(i.a)].count else { return false }
+            v[d] = VM.sortedItems(l[Int(i.a)], by: keys)
         case .minmax:
             let r = KArr.operand(i.a, s, v)
             let best = v[d]
