@@ -3,6 +3,7 @@ import LoomCore
 
 public enum LoomScreenOrigin: Equatable {
     case bundled
+    case skin
     case override(URL)
     case rejectedOverride(URL, String)
     case userPrelude(URL)
@@ -13,7 +14,7 @@ public enum LoomScreenOrigin: Equatable {
     public var userChangeURL: URL? {
         switch self {
         case let .override(url), let .userPrelude(url): return url
-        case .bundled, .rejectedOverride, .userPreludeFallback: return nil
+        case .bundled, .skin, .rejectedOverride, .userPreludeFallback: return nil
         }
     }
 }
@@ -66,6 +67,23 @@ public struct LoomScreenResolver {
     #if DEBUG
     public static var developmentPrelude: (() -> String?)?
     #endif
+    public struct Skin {
+        public let prelude: String?
+        public let source: URL
+        public let isLocked: (String) -> Bool
+        public let replacement: (String) -> Document?
+        public let failed: (String) -> Bool
+
+        public init(prelude: String?, source: URL, isLocked: @escaping (String) -> Bool, replacement: @escaping (String) -> Document?, failed: @escaping (String) -> Bool) {
+            self.prelude = prelude
+            self.source = source
+            self.isLocked = isLocked
+            self.replacement = replacement
+            self.failed = failed
+        }
+    }
+
+    public static var activeSkin: (() -> Skin?)?
     public static var lockedScreen: ((String) -> Bool)?
     public static var versioning: LoomOverrideVersioning?
 
@@ -373,6 +391,16 @@ public struct LoomScreenResolver {
         }
         guard let url = overrideURL(id: id) else {
             if let changed = moduleOverridden(id: id, bundled: bundled) { return changed }
+            if let skin = Self.activeSkin?() {
+                guard !skin.isLocked(id), Self.lockedScreen?(id) != true, bundled.meta["sensitive"]?.isTruthy != true,
+                      !skin.failed(id) else { return (bundled, .bundled) }
+                if var candidate = skin.replacement(id) {
+                    guard LoomScreenContract(bundled).accepts(LoomScreenContract(candidate)) else { return (bundled, .bundled) }
+                    candidate.meta = bundled.meta
+                    candidate.title = bundled.title
+                    return (candidate, .skin)
+                }
+            }
             return userPrelude?.lookup(id: id, bundled: bundled, resolver: self) ?? (bundled, .bundled)
         }
         guard LoomFile.canOpen(fileName: url.lastPathComponent) else {

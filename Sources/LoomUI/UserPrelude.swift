@@ -286,10 +286,14 @@ public final class LoomUserPrelude {
         if let problem = resolver.overrideLibraries.violation(document, trust: resolver.documentTrust) ?? LoomScreenResolver.contractViolation(document, against: bundled) {
             return (bundled, .userPreludeFallback(url, problem))
         }
+        if let skin = LoomScreenResolver.activeSkin?(), skin.source == url,
+           !LoomScreenContract(bundled).accepts(LoomScreenContract(document)) {
+            return (bundled, .userPreludeFallback(url, "screen contract changed"))
+        }
         return (document, .userPrelude(url))
     }
 
-    func componentsChanged() {
+    public func componentsChanged() {
         lock.lock()
         guard let host else {
             lock.unlock()
@@ -341,7 +345,9 @@ public final class LoomUserPrelude {
     private func begin(_ requested: Set<String>?, generation requestedGeneration: Int?) {
         guard let host = locked({ self.host }) else { return finish() }
         if let requestedGeneration, !isCurrent(requestedGeneration) { return finish() }
-        guard let user = host.resolver.userComponents() else {
+        let skin = LoomScreenResolver.activeSkin?()
+        let layout = skin.flatMap { skin in skin.prelude.map { (url: skin.source, source: "", prelude: $0) } }
+        guard let user = host.resolver.userComponents() ?? layout else {
             deactivate()
             return finish()
         }
