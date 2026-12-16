@@ -31,8 +31,17 @@ final class LoomBitmap {
     }
 
     private static let lock = NSLock()
-    private static var pool: [Key: CGContext] = [:]
-    private let key: Key?
+    private final class Slot {
+        let key: Key
+        var context: CGContext?
+
+        init(_ key: Key) { self.key = key }
+    }
+
+    private static var pool: [Key: Slot] = [:]
+    private static var recent: Slot?
+    private let slot: Slot?
+    private var key: Key? { slot?.key }
     private var consumed = false
 
     static func draw(width: Int, height: Int, space: CGColorSpace, _ paint: (CGContext) -> Void) -> CGImage? {
@@ -53,12 +62,25 @@ final class LoomBitmap {
         var cached: CGContext?
         if total < LoomBitmap.ownedLimit {
             let key = Key(width: width, height: height, bits: bitsPerComponent, format: bitmapInfo, space: ObjectIdentifier(space))
-            self.key = key
             Self.lock.lock()
-            cached = Self.pool.removeValue(forKey: key)
+            let entry: Slot
+            if let recent = Self.recent, recent.key == key {
+                entry = recent
+            } else if let other = Self.pool[key] {
+                entry = other
+                Self.recent = other
+            } else {
+                if Self.pool.count >= 64 { Self.pool.removeAll(keepingCapacity: true) }
+                entry = Slot(key)
+                Self.pool[key] = entry
+                Self.recent = entry
+            }
+            cached = entry.context
+            entry.context = nil
             Self.lock.unlock()
+            slot = entry
         } else {
-            key = nil
+            slot = nil
         }
         guard let ctx = cached ?? CGContext(data: nil, width: width, height: height, bitsPerComponent: bitsPerComponent, bytesPerRow: row, space: space, bitmapInfo: bitmapInfo) else { return nil }
         self.context = ctx
@@ -68,7 +90,7 @@ final class LoomBitmap {
     }
 
     private func recycle() {
-        guard let key else { return }
+        guard let slot else { return }
         context.restoreGState()
         context.setAllowsAntialiasing(true)
         context.setAllowsFontSmoothing(true)
@@ -78,8 +100,7 @@ final class LoomBitmap {
         context.textPosition = .zero
         context.clear(CGRect(x: 0, y: 0, width: width, height: height))
         Self.lock.lock()
-        if Self.pool.count >= 64 { Self.pool.removeAll(keepingCapacity: true) }
-        Self.pool[key] = context
+        slot.context = context
         Self.lock.unlock()
     }
 
