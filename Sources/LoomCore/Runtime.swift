@@ -526,7 +526,12 @@ public final class Element {
     private var storedHitFlags: UInt8 = 0
     var storedPaintKinds: UInt8 = 0
     private var cachedLayoutParentKind: NodeKind??
-    var storedStyle = Style()
+    private var styleValue = Style()
+    var storedStyle: Style {
+        get { styleValue }
+        set { styleValue = newValue }
+    }
+    var layoutPriority: CGFloat { styleValue.priority }
     @inlinable public var style: ElementStyle { ElementStyle(self) }
 
     @inline(__always)
@@ -726,7 +731,7 @@ public final class Element {
         return link
     }
 
-    var cachedLayoutChildren: [Element]?
+    fileprivate(set) var cachedLayoutChildren: [Element]?
     public var isLazy: Bool { lazyRows != nil }
     public var rowHeightEstimate: CGFloat { estimatedRowHeight > 0 ? estimatedRowHeight : 44 }
     public var rowCount: Int { lazyRows?.count ?? 0 }

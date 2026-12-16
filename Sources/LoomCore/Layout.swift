@@ -1203,11 +1203,11 @@ public final class LayoutEngine {
             } else {
                 var remaining = left
                 let order = (0..<shrinkCount).sorted {
-                    let a = children[shrinkable($0)].storedStyle.priority, b = children[shrinkable($1)].storedStyle.priority
+                    let a = children[shrinkable($0)].layoutPriority, b = children[shrinkable($1)].layoutPriority
                     return a != b ? a > b : sizes[shrinkable($0)].width < sizes[shrinkable($1)].width
                 }
                 var count = order.count
-                func priorityAt(_ position: Int) -> CGFloat { children[shrinkable(order[position])].storedStyle.priority }
+                func priorityAt(_ position: Int) -> CGFloat { children[shrinkable(order[position])].layoutPriority }
                 var grouped = true
                 var position = 0
                 while grouped && position < order.count {
@@ -1221,7 +1221,7 @@ public final class LayoutEngine {
                 for k in order {
                     defer { position += 1 }
                     let i = shrinkable(k)
-                    let priority = children[i].storedStyle.priority
+                    let priority = children[i].layoutPriority
                     let lowerRest: Int
                     if grouped {
                         if position == groupEnd {
