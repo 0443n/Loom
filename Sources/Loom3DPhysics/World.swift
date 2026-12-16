@@ -1,3 +1,4 @@
+import LoomWorkers
 import Foundation
 import LoomSIMD
 
@@ -216,6 +217,8 @@ struct P3Contact {
     var sat = P3SatCache()
 }
 
+let p3Workers = WorkerPool(name: "Loom3DPhysics")
+
 public final class P3World {
     public var def: P3WorldDef {
         didSet { def = def.validated }
@@ -261,9 +264,8 @@ public final class P3World {
         var collision = P3Scratch()
     }
 
-    private let workerScratch = (0..<P3WorkerPool.shared.maxWorkers).map { _ in WorkerScratch() }
-    var stageClaims = P3Buffer<Int32>(capacity: 4)
-    var stageDone = P3Buffer<Int32>(capacity: 4)
+    private let workerScratch = (0..<p3Workers.maxWorkers).map { _ in WorkerScratch() }
+    let stages = StageSync()
     var bundles = P3Buffer<P3Bundle>(capacity: 64)
     var bundlePoints = P3Buffer<P3PointW>(capacity: 64)
     var bundleMeta = P3Buffer<Int32>(capacity: 64)
@@ -304,7 +306,7 @@ public final class P3World {
         states.free(); sims.free(); freeBodies.free(); shapes.free(); freeShapes.free()
         polys.free(); polyLocalBox.free()
         contacts.free(); staticTree.free(); dynamicTree.free(); moveBuffer.free(); awake.free(); fast.free()
-        collideResults.free(); finalizeResults.free(); sweepResults.free(); stageClaims.free(); stageDone.free()
+        collideResults.free(); finalizeResults.free(); sweepResults.free()
         bundles.free(); bundlePoints.free(); bundleMeta.free(); colorCounts.free(); colorStart.free(); slots.free()
         joints.free(); freeJoints.free(); activeJoints.free(); islandParent.free(); islandMin.free(); islandAwake.free()
     }
@@ -332,22 +334,6 @@ public final class P3World {
     }
 
     public var memoryBytes: Int { memoryReport.reduce(0) { $0 + $1.1 } }
-
-    func stageSync(_ stages: Int) -> P3StageSync {
-        if stageClaims.count < stages {
-            stageClaims.resize(stages, 0)
-            stageDone.resize(stages, 0)
-        }
-        return P3StageSync(claim: stageClaims.base, done: stageDone.base)
-    }
-
-    func resetStages(_ n: Int) {
-        guard n > 0 else { return }
-        for i in 0..<n {
-            stageClaims[i] = 0
-            stageDone[i] = 0
-        }
-    }
 
     public var contactCount: Int { contacts.count }
     public var touchingContactCount: Int {
@@ -1023,7 +1009,7 @@ public final class P3World {
     func updatePairs() {
         let n = moveBuffer.count
         guard n > 0 else { return }
-        let workers = n >= 256 ? max(1, min(def.workers, P3WorkerPool.shared.maxWorkers)) : 1
+        let workers = n >= 256 ? max(1, min(def.workers, p3Workers.maxWorkers)) : 1
         let blocks = workers
         let moves = moveBuffer
         let sh = shapes
@@ -1052,12 +1038,12 @@ public final class P3World {
             collect(lo, hi, &scratch.pairs, &scratch.stack)
         }
         if workers > 1 {
-            let sync = stageSync(1)
-            P3WorkerPool.shared.run(workers: workers) { worker in
-                var r = P3StageRunner(sync: sync, worker: worker, workers: workers)
+            let sync = stages.prepare(1)
+            p3Workers.run(workers: workers) { worker in
+                var r = StageRunner(sync: sync, worker: worker, workers: workers)
                 r.parallel(n, block: blockSize) { lo, hi in find(lo, hi) }
             }
-            resetStages(1)
+            stages.reset(1)
         } else {
             find(0, n)
         }
@@ -1200,19 +1186,19 @@ public final class P3World {
                 results[i] = flags & P3BodyFlags.awake == 0 ? 0 : updateContact(i, rows, &scratch)
             }
         }
-        let workers = count >= 256 ? max(1, min(def.workers, P3WorkerPool.shared.maxWorkers)) : 1
+        let workers = count >= 256 ? max(1, min(def.workers, p3Workers.maxWorkers)) : 1
         if workers > 1 {
-            let sync = stageSync(1)
+            let sync = stages.prepare(1)
             let scratches = workerScratch
-            P3WorkerPool.shared.run(workers: workers) { worker in
+            p3Workers.run(workers: workers) { worker in
                 if worker == workers - 1 { self.dynamicTree.rebuild() }
                 let sc = scratches[worker]
-                var r = P3StageRunner(sync: sync, worker: worker, workers: workers)
+                var r = StageRunner(sync: sync, worker: worker, workers: workers)
                 r.parallel(count, block: 32) { lo, hi in
                     run(lo, hi, &sc.collision)
                 }
             }
-            resetStages(1)
+            stages.reset(1)
         } else {
             dynamicTree.rebuild()
             run(0, count, &workerScratch[0].collision)
@@ -1302,14 +1288,14 @@ public final class P3World {
                 results[k] = moved
             }
         }
-        let workers = count >= 4096 ? max(1, min(def.workers, P3WorkerPool.shared.maxWorkers)) : 1
+        let workers = count >= 4096 ? max(1, min(def.workers, p3Workers.maxWorkers)) : 1
         if workers > 1 {
-            let sync = stageSync(1)
-            P3WorkerPool.shared.run(workers: workers) { worker in
-                var r = P3StageRunner(sync: sync, worker: worker, workers: workers)
+            let sync = stages.prepare(1)
+            p3Workers.run(workers: workers) { worker in
+                var r = StageRunner(sync: sync, worker: worker, workers: workers)
                 r.parallel(count, block: 128) { lo, hi in run(lo, hi) }
             }
-            resetStages(1)
+            stages.reset(1)
         } else {
             run(0, count)
         }
@@ -1402,16 +1388,16 @@ public final class P3World {
         sweepResults.resize(count, 0)
         let results = sweepResults
         let list = fast
-        let workers = count >= 32 ? max(1, min(def.workers, P3WorkerPool.shared.maxWorkers)) : 1
+        let workers = count >= 32 ? max(1, min(def.workers, p3Workers.maxWorkers)) : 1
         if workers > 1 {
-            let sync = stageSync(1)
-            P3WorkerPool.shared.run(workers: workers) { worker in
-                var r = P3StageRunner(sync: sync, worker: worker, workers: workers)
+            let sync = stages.prepare(1)
+            p3Workers.run(workers: workers) { worker in
+                var r = StageRunner(sync: sync, worker: worker, workers: workers)
                 r.parallel(count, block: 8) { lo, hi in
                     for k in lo..<hi { results[k] = self.sweep(list[k], stack: &self.workerScratch[worker].stack) }
                 }
             }
-            resetStages(1)
+            stages.reset(1)
         } else {
             for k in 0..<count { results[k] = sweep(list[k], stack: &workerScratch[0].stack) }
         }

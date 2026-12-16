@@ -1,3 +1,4 @@
+import LoomWorkers
 import Foundation
 import LoomSIMD
 
@@ -519,8 +520,8 @@ extension P3World {
         colorContacts()
         let bundleCount = bundles.count
         let awakeCount = awake.count
-        let workers = bundleCount >= def.parallelSolveBundles ? max(1, min(def.workers, P3WorkerPool.shared.maxWorkers)) : 1
-        let sync = stageSync(workers > 1 ? p3MaxStages(substeps) : 0)
+        let workers = bundleCount >= def.parallelSolveBundles ? max(1, min(def.workers, p3Workers.maxWorkers)) : 1
+        let sync = stages.prepare(workers > 1 ? p3MaxStages(substeps) : 0)
         let kernels = P3ContactKernels(st: states, bundles: bundles, points: bundlePoints)
         let awakeList = awake
         let maxAngular = 0.25 * Float.pi * invH
@@ -530,8 +531,8 @@ extension P3World {
         let starts = colorStart
         let overflowStart = Int(starts[p3OverflowColor * p3PointClasses]), overflowEnd = Int(starts[(p3OverflowColor + 1) * p3PointClasses])
         var usedStages = 0
-        P3WorkerPool.shared.run(workers: workers) { worker in
-            var r = P3StageRunner(sync: sync, worker: worker, workers: workers)
+        p3Workers.run(workers: workers) { worker in
+            var r = StageRunner(sync: sync, worker: worker, workers: workers)
             @inline(__always) func colors(_ serialFirst: () -> Void, _ body: (Int) -> Void) {
                 if workers == 1 {
                     serialFirst()
@@ -589,7 +590,7 @@ extension P3World {
             if worker == 0 { usedStages = r.index }
         }
         velocitySteps = steps
-        resetStages(usedStages)
+        stages.reset(usedStages)
         storeJointImpulses()
     }
 }
