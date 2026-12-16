@@ -24,17 +24,16 @@ public final class DevInspectorServer {
 
     public func start() throws {
         guard listener < 0 else { return }
+        let bytes = socketPath.utf8
+        guard !bytes.isEmpty, bytes.count < MemoryLayout.size(ofValue: sockaddr_un().sun_path), !bytes.contains(0) else {
+            throw DevInspectorError("path_too_long", socketPath)
+        }
         let directory = (socketPath as NSString).deletingLastPathComponent
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         chmod(directory, 0o700)
         unlink(socketPath)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw posixError("socket") }
-        let bytes = socketPath.utf8
-        guard bytes.count < MemoryLayout.size(ofValue: sockaddr_un().sun_path), !bytes.contains(0) else {
-            close(fd)
-            throw DevInspectorError("path_too_long", socketPath)
-        }
         guard let socket = CFSocketCreateWithNative(nil, fd, 0, nil, nil) else {
             close(fd)
             throw posixError("socket")
@@ -63,6 +62,7 @@ public final class DevInspectorServer {
     }
 
     public func stop() {
+        guard listener >= 0 else { return }
         source?.cancel()
         source = nil
         listener = -1
