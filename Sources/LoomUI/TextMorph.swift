@@ -84,12 +84,25 @@ enum TextMorphDiff {
         return out
     }
 
+    private static func isWordUnit(_ c: unichar) -> Bool {
+        (48...57).contains(c) || (65...90).contains(c) || (97...122).contains(c)
+    }
+
     static func window(_ a: NSString, _ b: NSString, expandToSpace: Bool = false) -> Window {
         let lenA = a.length, lenB = b.length
         let minLen = min(lenA, lenB)
         let chunk = min(256, minLen)
         var pa = [unichar](repeating: 0, count: chunk)
         var pb = [unichar](repeating: 0, count: chunk)
+        func plainBreak(_ count: Int, at i: Int, preceding: Bool) -> Bool {
+            guard i >= 5, i + 1 < count else { return false }
+            let c = pa[preceding ? i - 1 : i]
+            guard c == 32 || (!expandToSpace && !Self.isWordUnit(c)) else { return false }
+            for j in (i - 5)...(i + 1) where pa[j] &- 32 > 94 || pb[j] &- 32 > 94 { return false }
+            return true
+        }
+        var prefixBreak = false
+        var suffixBreak = false
         var prefix = 0
         while prefix < minLen {
             let n = min(chunk, minLen - prefix)
@@ -100,7 +113,10 @@ enum TextMorphDiff {
             var k = 0
             while k < n, pa[k] == pb[k] { k += 1 }
             prefix += k
-            if k < n { break }
+            if k < n {
+                prefixBreak = plainBreak(n, at: k, preceding: true)
+                break
+            }
         }
         if prefix == lenA && prefix == lenB {
             return Window(a: NSRange(location: lenA, length: 0), b: NSRange(location: lenB, length: 0))
@@ -115,7 +131,10 @@ enum TextMorphDiff {
             var k = n
             while k > 0, pa[k - 1] == pb[k - 1] { k -= 1 }
             suffix += n - k
-            if k > 0 { break }
+            if k > 0 {
+                suffixBreak = plainBreak(n, at: k, preceding: false)
+                break
+            }
         }
         var start = prefix
         var endA = lenA - suffix
@@ -128,7 +147,7 @@ enum TextMorphDiff {
             }
             return NSRange(location: index, length: 1)
         }
-        while start > 0 {
+        while !prefixBreak && start > 0 {
             var next = start
             if start < lenA { next = min(next, cluster(a, start).location) }
             if start < lenB { next = min(next, cluster(b, start).location) }
@@ -139,7 +158,7 @@ enum TextMorphDiff {
             if next == start { break }
             start = next
         }
-        while endA < lenA && endB < lenB {
+        while !suffixBreak && endA < lenA && endB < lenB {
             var step = 0
             let ra = cluster(a, endA)
             if ra.location < endA { step = max(step, NSMaxRange(ra) - endA) }
@@ -164,13 +183,13 @@ enum TextMorphDiff {
                 let c = s.character(at: range.location)
                 if c < 0x80 {
                     if expandToSpace { return !isSpaceUnit(s, at: range.location) }
-                    return (48...57).contains(c) || (65...90).contains(c) || (97...122).contains(c)
+                    return Self.isWordUnit(c)
                 }
             }
             let k = kind(s.substring(with: range))
             return expandToSpace ? k != .space : k == .word
         }
-        if start > 0 {
+        if !prefixBreak && start > 0 {
             let prev = cluster(a, start - 1)
             if belongs(a, range: prev) {
                 let touchA = start < lenA && belongs(a, range: cluster(a, start))
@@ -186,7 +205,7 @@ enum TextMorphDiff {
                 }
             }
         }
-        if endA < lenA && endB < lenB {
+        if !suffixBreak && endA < lenA && endB < lenB {
             let next = cluster(a, endA)
             if belongs(a, range: next) {
                 let touchA = endA > start && belongs(a, range: cluster(a, endA - 1))
