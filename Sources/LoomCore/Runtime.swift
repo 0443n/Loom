@@ -6945,7 +6945,6 @@ public final class LoomRuntime {
         }
         let current = e.children
         var next: [Element] = []
-        next.reserveCapacity(items.count)
         var structural = items.count != current.count
         var waiting = RowKeyQueues<Element>(capacity: 0)
         var inOrder = true
@@ -6960,9 +6959,17 @@ public final class LoomRuntime {
             var match: Element? = nil
             if inOrder {
                 if i < current.count && current[i].key == key {
-                    match = current[i]
+                    let row = current[i]
+                    if itemSlot == 0, !refreshing, !row.subtreeDeps.intersects(changed),
+                       row.scope.count == 2, row.scope[1] == .int(i), LazyEdit.same(row.scope[0], item) {
+                        if !LazyEdit.identical(row.scope[0], item) { row.scope.set(0, item) }
+                        continue
+                    }
+                    match = row
                 } else {
                     inOrder = false
+                    next.reserveCapacity(items.count)
+                    next.append(contentsOf: current.prefix(i))
                     waiting = RowKeyQueues(capacity: current.count - min(i, current.count))
                     for row in current[min(i, current.count)...] { waiting.append(row.key, row) }
                 }
@@ -6976,18 +6983,21 @@ public final class LoomRuntime {
                 updateMatchedRow(row, template: template, locals: locals, outer: &outer, changed: changed)
                 if stats.evaluations != before { stats.rowUpdates += 1 }
                 recomputeSubtree(row)
-                next.append(row)
+                if !inOrder { next.append(row) }
             } else if canAddElement() {
                 structural = true
                 next.append(makeRow(e, node: node, item: item, index: i))
             }
         }
         if inOrder {
-            for row in current[min(items.count, current.count)...] { remove(row) }
+            if items.count < current.count {
+                for row in current[items.count...] { remove(row) }
+                e.children = Array(current.prefix(items.count))
+            }
         } else {
             waiting.forEachRemaining(remove)
+            e.children = next
         }
-        e.children = next
         if structural { mark(e, .children) }
     }
 }
