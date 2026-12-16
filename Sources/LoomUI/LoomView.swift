@@ -35,6 +35,11 @@ public struct LoomRenderCounters: Equatable {
     public init() {}
 }
 
+public enum LoomWindowChange {
+    case attachment(NSWindow?)
+    case backingProperties(NSWindow)
+}
+
 public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     private var storedRuntime: LoomRuntime
     public private(set) var runtime: LoomRuntime {
@@ -1343,6 +1348,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
 
     public override func makeBackingLayer() -> CALayer { LoomRootLayer() }
 
+    public var onWindowChange: ((LoomWindowChange) -> Void)?
+
     public override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         let s = window?.backingScaleFactor ?? renderer.scale
@@ -1359,6 +1366,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             renderer.space = space
             renderer.respace(runtime.root)
         }
+        if let window { onWindowChange?(.backingProperties(window)) }
     }
 
     @_spi(LoomTools) public func setDeveloperRasterScale(_ factor: CGFloat?) {
@@ -5923,6 +5931,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             refreshInlinePlayback()
             refreshFireTimers()
         }
+        onWindowChange?(.attachment(window))
     }
 
     public override func viewDidHide() {
