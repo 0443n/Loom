@@ -635,7 +635,6 @@ public final class Element {
     var measured: CGSize { measuredSize }
     var widthRange: MeasureWidthRange { measuredRange }
 
-    // A memo hit must restore the coverage that belongs to that exact answer.
     @inline(__always)
     func setMeasurement(_ proposal: CGSize, _ answer: CGSize, _ range: MeasureWidthRange) {
         measuredProposal = proposal

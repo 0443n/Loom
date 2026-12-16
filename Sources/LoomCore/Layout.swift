@@ -2,7 +2,6 @@ import LoomGeometry
 
 public protocol TextMeasurer: AnyObject {
     func measureText(_ element: Element, maxWidth: CGFloat) -> CGSize
-    /// Report wrapping or truncation of the last measurement. Return nil if narrowing is unproven.
     func textBrokeLines(_ element: Element) -> Bool?
     func imageSize(_ element: Element) -> CGSize
     func measureControl(_ element: Element, maxWidth: CGFloat) -> CGSize?
@@ -297,8 +296,6 @@ public final class LayoutEngine {
     }
 
     private func answersAsBefore(_ x: Element, _ saved: SavedMeasures) -> Bool {
-        // A parent may have reused this answer at widths absent from the memo.
-        // A boundary must preserve the range as well as the size at the original proposal.
         if size(x, saved.p0) != saved.a0 || x.widthRange != saved.range0 { return false }
         if saved.count > 1, size(x, saved.p1) != saved.a1 || x.widthRange != saved.range1 { return false }
         if saved.count > 2, size(x, saved.p2) != saved.a2 || x.widthRange != saved.range2 { return false }
@@ -316,7 +313,6 @@ public final class LayoutEngine {
         return measure(e, p)
     }
 
-    // Keep the miss path and its temporary storage out of exact cache hits.
     @inline(never)
     private func measure(_ e: Element, _ p: CGSize) -> CGSize {
         measureCount += 1
@@ -420,7 +416,6 @@ public final class LayoutEngine {
         if let m = maxWidth, m.isFinite { w = min(w, m) }
         if let m = e.storedStyle.minHeight { h = max(h, m) }
         if let m = maxHeight, m.isFinite { h = min(h, m) }
-        // Inverting padding must leave enough space even after floating point rounding.
         if range != .exact, max(0, w - padding.horizontal) < content.width || !p.width.isFinite {
             range = .exact
         }
@@ -616,8 +611,6 @@ public final class LayoutEngine {
             let children = e.layoutChildren
             guard var c = children.first else { return nil }
             var childSize = c.measured
-            // The last placement may have used another width or another alternative.
-            // Resolve the child in the box whose baseline is being requested.
             let inner = CGSize(width: max(0, size.width - (margin?.horizontal ?? 0) - e.storedStyle.padding.horizontal),
                                height: max(0, size.height - (margin?.vertical ?? 0) - e.storedStyle.padding.vertical))
             switch e.kind {
@@ -1060,8 +1053,6 @@ public final class LayoutEngine {
         return band
     }
 
-    // Check the outer box before querying the text provider or walking children.
-    // A fixed or constrained width uses the existing exact and natural-size rules.
     private static func acceptsRange(_ e: Element) -> Bool {
         e.storedStyle.width == nil && e.storedStyle.maxWidth == nil &&
         e.storedStyle.aspect == nil && e.storedStyle.layoutBox == nil
@@ -1069,8 +1060,6 @@ public final class LayoutEngine {
 
     private static func canNarrowBox(_ e: Element, _ children: [Element], _ innerWidth: CGFloat) -> Bool {
         guard acceptsRange(e) else { return false }
-        // After a same-width edit the root has no parent relying on its coverage.
-        // Skip a second pass over the rows until the viewport changes again.
         if !e.bit(Element.measuredBit), e.frame.width - e.storedStyle.padding.horizontal == innerWidth,
            e.parent == nil { return false }
         return children.allSatisfy { child in
@@ -1281,9 +1270,6 @@ public final class LayoutEngine {
             cross = max(cross, vertical ? sizes[j].width : sizes[j].height)
             j += 1
         }
-        // On the ideal path, every child receives the same proposals for *any*
-        // finite width that still fits. Recheck with the original subtraction:
-        // the final sum may differ from the sum of ideal widths.
         if let fit = idealFitsAt, fit.ideal <= max(0, used - fit.fixed) {
             range = .idealRow
         } else if vertical, !place, band == nil, cross < crossAvail, crossAvail.isFinite,
@@ -1837,8 +1823,6 @@ final class MeasureMemo {
 
     @inline(__always)
     func push(_ p: CGSize, _ a: CGSize, _ range: MeasureWidthRange) {
-        // A run of shrinking proposals should not evict the answer for every
-        // width at which the row fits. Keep it in the last slot until recalled.
         if count < 2 || range2 != .idealRow || range1 == .idealRow || proposal2.height != p.height {
             range2 = range1
             proposal2 = proposal1
