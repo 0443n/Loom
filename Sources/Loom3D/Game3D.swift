@@ -156,7 +156,13 @@ extension LoomScenePlugin {
         let box = MeshLibrary.primitive("box"), plane = MeshLibrary.primitive("plane")
         for n in nodes where n.hasBounds {
             count += 1
-            withUnsafeBytes(of: n.instance) { hasher.combine(bytes: $0) }
+            for column in 0..<4 {
+                let v = n.instance[column]
+                hasher.combine(v.x.bitPattern)
+                hasher.combine(v.y.bitPattern)
+                hasher.combine(v.z.bitPattern)
+                hasher.combine(v.w.bitPattern)
+            }
         }
         hasher.combine(count)
         let signature = hasher.finalize()

@@ -1067,7 +1067,7 @@ public final class Scene3DModel {
         return x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2
     }
 
-    private func ancestorModel(_ parentIdx: Int, buf: UnsafeBufferPointer<Node3D>) -> Node3D? {
+    private func ancestorModel(_ parentIdx: Int, buf: [Node3D]) -> Node3D? {
         var cursor = parentIdx
         while cursor >= 0 {
             let candidate = buf[cursor]
@@ -1081,7 +1081,7 @@ public final class Scene3DModel {
         let dt = dt.isFinite ? max(0, min(dt, 1)) : 0
         var anyMoving = false, anyTween = false, anyModelAnim = false
         let t = Float(time)
-        func updateNodes(_ active: UnsafeBufferPointer<Node3D>, in buf: UnsafeBufferPointer<Node3D>) {
+        func updateNodes(_ active: [Node3D], in buf: [Node3D]) {
             let count = active.count
             for i in 0..<count {
                 let n = active[i]
@@ -1272,12 +1272,10 @@ public final class Scene3DModel {
         }
         stepSway(dt)
         stepLive(dt)
-        nodes.withUnsafeBufferPointer { all in
-            if !hasCrossAttachments, let nodesWithoutTerrainChunks {
-                nodesWithoutTerrainChunks.withUnsafeBufferPointer { updateNodes($0, in: all) }
-            } else {
-                updateNodes(all, in: all)
-            }
+        if !hasCrossAttachments, let nodesWithoutTerrainChunks {
+            updateNodes(nodesWithoutTerrainChunks, in: nodes)
+        } else {
+            updateNodes(nodes, in: nodes)
         }
         moving = anyMoving
         tweening = anyTween

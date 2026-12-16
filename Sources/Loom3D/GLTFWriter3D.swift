@@ -1,3 +1,4 @@
+import LoomWireBytes
 import Foundation
 
 public struct GLTFWriter {
@@ -28,7 +29,7 @@ public struct GLTFWriter {
     public mutating func floats(_ values: [Float], type: String, minMax: Bool = false) -> Int {
         let comps = GLTFWriter.components(type)
         var data = Data(capacity: values.count * 4)
-        for v in values { withUnsafeBytes(of: v.bitPattern.littleEndian) { data.append(contentsOf: $0) } }
+        LoomWireBytes.appendWords(values, to: &data)
         let vi = view(data, target: minMax ? 34962 : nil)
         var a: [String: Any] = ["bufferView": vi, "componentType": 5126, "count": values.count / comps, "type": type]
         if minMax, !values.isEmpty {
@@ -47,7 +48,7 @@ public struct GLTFWriter {
 
     public mutating func uint16(_ values: [UInt16], type: String, target: Int? = nil) -> Int {
         var data = Data(capacity: values.count * 2)
-        for v in values { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+        LoomWireBytes.appendWords(values, to: &data)
         let vi = view(data, target: target)
         accessors.append(["bufferView": vi, "componentType": 5123, "count": values.count / GLTFWriter.components(type), "type": type])
         return accessors.count - 1
@@ -55,7 +56,7 @@ public struct GLTFWriter {
 
     public mutating func uint32(_ values: [UInt32], type: String, target: Int? = nil) -> Int {
         var data = Data(capacity: values.count * 4)
-        for v in values { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+        LoomWireBytes.appendWords(values, to: &data)
         let vi = view(data, target: target)
         accessors.append(["bufferView": vi, "componentType": 5125, "count": values.count / GLTFWriter.components(type), "type": type])
         return accessors.count - 1
@@ -123,7 +124,7 @@ public struct GLTFWriter {
         var body = bin
         while body.count % 4 != 0 { body.append(0) }
         var out = Data()
-        func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { out.append(contentsOf: $0) } }
+        func u32(_ v: UInt32) { LoomWireBytes.append(v, to: &out) }
         let total = 12 + 8 + json.count + (body.isEmpty ? 0 : 8 + body.count)
         u32(0x4654_6C67)
         u32(2)

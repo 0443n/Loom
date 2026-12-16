@@ -200,6 +200,10 @@ public enum LoomFuzz {
         0x3f80_0000, 0xbf80_0000, 0x7f80_0000, 0xff80_0000, 0x7fc0_0000
     ]
 
+    static func writeWord(_ word: UInt32, to bytes: inout [UInt8], at offset: Int) {
+        for k in 0..<4 { bytes[offset + k] = UInt8(truncatingIfNeeded: word >> (8 * k)) }
+    }
+
     static func mutateModelPayload(_ rng: inout LoomFuzzRng) -> Data {
         if rng.chance(8) {
             let len = rng.below(512)
@@ -221,18 +225,12 @@ public enum LoomFuzz {
             case 2:
                 if bytes.count >= 4 {
                     let at = rng.chance(60) ? (rng.below(bytes.count / 4) * 4) : rng.below(bytes.count - 3)
-                    var v = rng.pick(extremeU32).littleEndian
-                    withUnsafeBytes(of: &v) { raw in
-                        for k in 0 ..< 4 { bytes[at + k] = raw[k] }
-                    }
+                    writeWord(rng.pick(extremeU32), to: &bytes, at: at)
                 }
             case 3:
                 if bytes.count >= 32 {
                     let headerField = rng.below(8) * 4
-                    var v = rng.pick(extremeU32).littleEndian
-                    withUnsafeBytes(of: &v) { raw in
-                        for k in 0 ..< 4 { bytes[headerField + k] = raw[k] }
-                    }
+                    writeWord(rng.pick(extremeU32), to: &bytes, at: headerField)
                 }
             case 4:
                 if bytes.count > 4 {

@@ -1,3 +1,4 @@
+import LoomWireBytes
 import Foundation
 import LoomSIMD
 import LoomModelPayload
@@ -34,7 +35,7 @@ extension LoomFuzz {
         var j = json
         while j.count % 4 != 0 { j.append(0x20) }
         var out = Data()
-        func u32(_ v: Int) { withUnsafeBytes(of: UInt32(truncatingIfNeeded: v).littleEndian) { out.append(contentsOf: $0) } }
+        func u32(_ v: Int) { LoomWireBytes.append(UInt32(truncatingIfNeeded: v), to: &out) }
         u32(0x4654_6C67); u32(2); u32(12 + 8 + j.count + (bin.isEmpty ? 0 : 8 + bin.count))
         u32(j.count); u32(0x4E4F_534A); out.append(j)
         if !bin.isEmpty { u32(bin.count); u32(0x004E_4942); out.append(bin) }
@@ -88,8 +89,7 @@ extension LoomFuzz {
             case 2:
                 if bytes.count >= 4 {
                     let at = rng.below(bytes.count / 4) * 4
-                    var v = rng.pick(extremeU32).littleEndian
-                    withUnsafeBytes(of: &v) { raw in for k in 0 ..< 4 { bytes[at + k] = raw[k] } }
+                    writeWord(rng.pick(extremeU32), to: &bytes, at: at)
                 }
             case 3: bytes.removeSubrange(rng.below(bytes.count) ..< bytes.count)
             case 4:

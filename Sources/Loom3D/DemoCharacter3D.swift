@@ -119,26 +119,23 @@ public enum DemoCharacter3D {
         addBox(positions: &positions, normals: &normals, texcoords: &texcoords, indices: &indices, jointIndices: &jointIndices, jointWeights: &jointWeights, center: SIMD3(0.12, 0.22, 0.02), size: SIMD3(0.14, 0.42, 0.18), uv: gold, bone: blendY(12, 11, 0.36, 0.46))
 
         let texSize = 64
-        var pixels = Data(count: texSize * texSize * 4)
-        pixels.withUnsafeMutableBytes { raw in
-            let ptr = raw.bindMemory(to: UInt8.self)
-            for y in 0 ..< texSize {
-                let v = 1.0 - Float(y) / Float(texSize)
-                for x in 0 ..< texSize {
-                    let u = Float(x) / Float(texSize)
-                    let o = (y * texSize + x) * 4
-                    if u < 0.5 && v < 0.5 {
-                        ptr[o] = 46; ptr[o + 1] = 62; ptr[o + 2] = 94; ptr[o + 3] = 255
-                    } else if u >= 0.5 && v < 0.5 {
-                        ptr[o] = 54; ptr[o + 1] = 134; ptr[o + 2] = 245; ptr[o + 3] = 255
-                    } else if u < 0.5 && v >= 0.5 {
-                        ptr[o] = 245; ptr[o + 1] = 206; ptr[o + 2] = 172; ptr[o + 3] = 255
-                    } else {
-                        ptr[o] = 248; ptr[o + 1] = 168; ptr[o + 2] = 52; ptr[o + 3] = 255
-                    }
+        var texels = [UInt8](repeating: 255, count: texSize * texSize * 4)
+        for y in 0..<texSize {
+            let lower = y > texSize / 2
+            for x in 0..<texSize {
+                let color: SIMD3<UInt8>
+                if x < texSize / 2 {
+                    color = lower ? SIMD3(46, 62, 94) : SIMD3(245, 206, 172)
+                } else {
+                    color = lower ? SIMD3(54, 134, 245) : SIMD3(248, 168, 52)
                 }
+                let offset = (y * texSize + x) * 4
+                texels[offset] = color.x
+                texels[offset + 1] = color.y
+                texels[offset + 2] = color.z
             }
         }
+        let pixels = Data(texels)
 
         let baseT = defs.map(\.3)
         let identQ = SIMD4<Float>(0, 0, 0, 1)
