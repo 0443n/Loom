@@ -1096,15 +1096,20 @@ public final class LayoutEngine {
         return scratch
     }
 
+    @inline(never)
     private func stack(_ e: Element, _ inner: CGSize, vertical: Bool, spacing: CGFloat, place: Bool, origin: CGPoint, range: inout MeasureWidthRange) -> CGSize {
         let children = e.layoutChildren
         guard !children.isEmpty else { return .zero }
         var scratch = takeScratch(children.count)
         defer { scratchBuffers.append(scratch) }
         if scratch.indices.count < children.count { scratch.indices = Array(repeating: 0, count: children.count) }
-        return stack(e, children, inner, vertical: vertical, spacing: spacing, place: place, origin: origin, range: &range, sizes: &scratch.sizes, indices: &scratch.indices)
+        if vertical {
+            return stack(e, children, inner, vertical: true, spacing: spacing, place: place, origin: origin, range: &range, sizes: &scratch.sizes, indices: &scratch.indices)
+        }
+        return stack(e, children, inner, vertical: false, spacing: spacing, place: place, origin: origin, range: &range, sizes: &scratch.sizes, indices: &scratch.indices)
     }
 
+    @inline(__always)
     private func stack(_ e: Element, _ children: [Element], _ inner: CGSize, vertical: Bool, spacing: CGFloat, place: Bool, origin: CGPoint, range: inout MeasureWidthRange, sizes: inout [CGSize], indices: inout [Int]) -> CGSize {
         let mainAvail = vertical ? inner.height : inner.width
         let crossAvail = vertical ? inner.width : inner.height
@@ -1543,6 +1548,10 @@ public final class LayoutEngine {
         var changed: [(Int, CGFloat)] = []
         var firstRow: (Int, CGFloat) = (Int.max, 0)
         var processed: [Element] = []
+        if place && full {
+            placements.reserveCapacity(c.children.count)
+            processed.reserveCapacity(c.children.count)
+        }
         let estimate = c.estimatedRowHeight > 0 ? c.estimatedRowHeight : 44
         for row in c.children {
             if !full && !row.subtreeNeedsLayout { continue }
@@ -1565,7 +1574,7 @@ public final class LayoutEngine {
             for rc in row.layoutChildren {
                 let sz = size(rc, proposal)
                 let main = horizontal ? sz.width : sz.height
-                placements.append((rc, i, h, main))
+                if place { placements.append((rc, i, h, main)) }
                 h += main
             }
             let old = s.rowHeights[i]
