@@ -3,6 +3,30 @@ import LoomUI
 import QuartzCore
 import LoomSIMD
 
+struct LoomAudioInputs {
+    private var free: [AVAudioNodeBus]
+    private var count: Int
+
+    init(count: Int) {
+        free = Array(0..<count)
+        self.count = count
+    }
+
+    var isFull: Bool { free.isEmpty }
+
+    mutating func takeHighest() -> AVAudioNodeBus {
+        if free.isEmpty {
+            free = Array(count..<count * 2)
+            count *= 2
+        }
+        return free.removeLast()
+    }
+
+    mutating func giveBack(_ bus: AVAudioNodeBus) {
+        free.append(bus)
+    }
+}
+
 public final class LoomAudioEngine {
     public static let sampleRate = 48000.0
     static let stereoFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2)!
@@ -21,14 +45,14 @@ public final class LoomAudioEngine {
     private var renderBuffer: AVAudioPCMBuffer?
     var configurationChanged: [() -> Void] = []
     var failed = false
-    private var freeBuses: [AVAudioNodeBus] = []
-    private var nextBus: AVAudioNodeBus = 0
+    private var mainInputs = LoomAudioInputs(count: LoomAudioEngine.mainInputCount)
     private var serviced: [ObjectIdentifier: () -> Void] = [:]
     private var renderBaseline: UInt64?
     private var pendingStarts: [(player: AVAudioPlayerNode, wanted: () -> Bool)] = []
     private var startPoll: DispatchSourceTimer?
     private var startPollBegan = 0.0
     public private(set) var droppedStarts = 0
+    static let mainInputCount = 32
     static let offlineChunk = 1024
     static let renderStallSeconds = 0.25
     static let startWaitSeconds = 2.0
@@ -46,14 +70,17 @@ public final class LoomAudioEngine {
         for service in serviced.values { service() }
     }
 
-    func takeBus() -> AVAudioNodeBus {
-        if let b = freeBuses.popLast() { return b }
-        nextBus += 1
-        return nextBus - 1
+    func connectToMain(_ mixer: AVAudioMixerNode) -> AVAudioNodeBus {
+        let growsWhileRendering = mainInputs.isFull && !offline && engine.isRunning
+        if growsWhileRendering { engine.pause() }
+        let bus = mainInputs.takeHighest()
+        engine.connect(mixer, to: engine.mainMixerNode, fromBus: 0, toBus: bus, format: Self.stereoFormat)
+        if growsWhileRendering { ensureRunning() }
+        return bus
     }
 
-    func returnBus(_ bus: AVAudioNodeBus) {
-        freeBuses.append(bus)
+    func releaseMainBus(_ bus: AVAudioNodeBus) {
+        mainInputs.giveBack(bus)
     }
 
     public init(offline: Bool) {
@@ -65,7 +92,7 @@ public final class LoomAudioEngine {
                 failed = true
             }
         }
-        nextBus = engine.mainMixerNode.nextAvailableInputBus
+        _ = engine.mainMixerNode
         if !offline {
             observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
                 self?.reconfigure()
@@ -312,9 +339,12 @@ public final class LoomAudioSession {
     var mixerLinked = false
     var effectsLinked = false
     var musicLinked = false
-    var effectsBuses: AVAudioNodeBus = 0
-    var musicBuses: AVAudioNodeBus = 0
-    var environmentBuses: AVAudioNodeBus = 0
+    static let voiceLimit = 32
+    static let deckCount = 2
+    private var mixerInputs = LoomAudioInputs(count: 2)
+    private var effectsInputs = LoomAudioInputs(count: LoomAudioSession.voiceLimit + 1)
+    private var musicInputs = LoomAudioInputs(count: LoomAudioSession.deckCount)
+    private var environmentInputs = LoomAudioInputs(count: LoomAudioSession.voiceLimit)
     var pausedAt = 0.0
     public var position: ((AnyObject) -> SIMD3<Float>?)?
     public var is3D: ((AnyObject) -> Bool)?
@@ -367,7 +397,7 @@ public final class LoomAudioSession {
         e.detach(effects)
         e.detach(musicMixer)
         e.detach(mixer)
-        if mixerLinked { engine.returnBus(mainBus) }
+        if mixerLinked { engine.releaseMainBus(mainBus) }
         voices.removeAll()
         decks.removeAll()
         attached = false
@@ -390,22 +420,21 @@ public final class LoomAudioSession {
     private func linkEffects() {
         guard !effectsLinked else { return }
         effectsLinked = true
-        engine.engine.connect(effects, to: mixer, fromBus: 0, toBus: 0, format: LoomAudioEngine.stereoFormat)
+        engine.engine.connect(effects, to: mixer, fromBus: 0, toBus: mixerInputs.takeHighest(), format: LoomAudioEngine.stereoFormat)
         linkMixer()
     }
 
     private func linkMusic() {
         guard !musicLinked else { return }
         musicLinked = true
-        engine.engine.connect(musicMixer, to: mixer, fromBus: 0, toBus: 1, format: LoomAudioEngine.stereoFormat)
+        engine.engine.connect(musicMixer, to: mixer, fromBus: 0, toBus: mixerInputs.takeHighest(), format: LoomAudioEngine.stereoFormat)
         linkMixer()
     }
 
     private func linkMixer() {
         guard !mixerLinked else { return }
         mixerLinked = true
-        mainBus = engine.takeBus()
-        engine.engine.connect(mixer, to: engine.engine.mainMixerNode, fromBus: 0, toBus: mainBus, format: LoomAudioEngine.stereoFormat)
+        mainBus = engine.connectToMain(mixer)
     }
 
     func applyVolumes() {
@@ -436,16 +465,13 @@ public final class LoomAudioSession {
     private func connectSpatial(_ player: AVAudioPlayerNode) {
         let e = engine.engine
         if let environment {
-            environmentBuses += 1
-            e.connect(player, to: environment, fromBus: 0, toBus: environmentBuses - 1, format: LoomAudioEngine.monoFormat)
+            e.connect(player, to: environment, fromBus: 0, toBus: environmentInputs.takeHighest(), format: LoomAudioEngine.monoFormat)
             return
         }
         let env = AVAudioEnvironmentNode()
         e.attach(env)
-        e.connect(player, to: env, fromBus: 0, toBus: 0, format: LoomAudioEngine.monoFormat)
-        environmentBuses = 1
-        effectsBuses += 1
-        e.connect(env, to: effects, fromBus: 0, toBus: effectsBuses - 1, format: LoomAudioEngine.stereoFormat)
+        e.connect(player, to: env, fromBus: 0, toBus: environmentInputs.takeHighest(), format: LoomAudioEngine.monoFormat)
+        e.connect(env, to: effects, fromBus: 0, toBus: effectsInputs.takeHighest(), format: LoomAudioEngine.stereoFormat)
         linkEffects()
         configure(env)
         environment = env
@@ -460,8 +486,7 @@ public final class LoomAudioSession {
             connectSpatial(v.player)
             v.player.renderingAlgorithm = .equalPowerPanning
         } else {
-            effectsBuses += 1
-            e.connect(v.player, to: effects, fromBus: 0, toBus: effectsBuses - 1, format: LoomAudioEngine.stereoFormat)
+            e.connect(v.player, to: effects, fromBus: 0, toBus: effectsInputs.takeHighest(), format: LoomAudioEngine.stereoFormat)
             linkEffects()
         }
         voices.append(v)
@@ -504,8 +529,9 @@ public final class LoomAudioSession {
             victim.active = false
         }
         if let free { return free }
-        if voices.count < settings.maxVoices { return makeVoice(spatial: spatial) }
-        if active >= settings.maxVoices || free == nil {
+        let maxVoices = min(settings.maxVoices, Self.voiceLimit)
+        if voices.count < maxVoices { return makeVoice(spatial: spatial) }
+        if active >= maxVoices || free == nil {
             if let victim = oldestOneShot {
                 stats.steals += 1
                 return victim
@@ -726,8 +752,7 @@ public final class LoomAudioSession {
     private func makeDeck() -> LoomAudioVoice {
         let v = LoomAudioVoice(spatial: true, format: LoomAudioEngine.stereoFormat, offline: engine.offline)
         engine.engine.attach(v.player)
-        musicBuses += 1
-        engine.engine.connect(v.player, to: musicMixer, fromBus: 0, toBus: musicBuses - 1, format: LoomAudioEngine.stereoFormat)
+        engine.engine.connect(v.player, to: musicMixer, fromBus: 0, toBus: musicInputs.takeHighest(), format: LoomAudioEngine.stereoFormat)
         linkMusic()
         decks.append(v)
         return v
@@ -743,7 +768,7 @@ public final class LoomAudioSession {
         }
         guard attach() || engine.offline else { return }
         engine.noteBusy()
-        while decks.count < 2 { _ = makeDeck() }
+        while decks.count < Self.deckCount { _ = makeDeck() }
         let now = engine.now
         let next = decks[deck].active ? 1 - deck : deck
         let incoming = decks[next]
