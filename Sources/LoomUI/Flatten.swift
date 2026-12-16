@@ -338,7 +338,9 @@ enum Flattener {
                 ctx.addPath(CGPath(roundedRect: rr, cornerWidth: min(radius, rr.width / 2), cornerHeight: min(radius, rr.height / 2), transform: nil))
                 ctx.strokePath()
             case let .text(r, box, c, inset, align):
+                ctx.saveGState()
                 TextLayer.drawText(box, in: ctx, bounds: r, color: c, inset: inset, align: align, backingScale: scale)
+                ctx.restoreGState()
             case let .vector(r, v, prepared, current, tint):
                 LoomVectorRender.draw(v, prepared, in: ctx, rect: r, current: current, tint: tint)
             case let .image(r, img, mode, imgScale, alpha, radius):

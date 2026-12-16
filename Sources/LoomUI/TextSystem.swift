@@ -435,7 +435,7 @@ final class TextBox {
         return self
     }
 
-    func draw(in ctx: CGContext, color: CGColor, height: CGFloat, backingScale: CGFloat = 1, selection: (range: NSRange, color: CGColor)? = nil, spoiler: SpoilerMode = .hidden) {
+    func draw(in ctx: CGContext, color: CGColor, height: CGFloat, backingScale: CGFloat = 1, selection: (range: NSRange, color: CGColor)? = nil, spoiler: SpoilerMode = .hidden, isolated: Bool = false) {
         if key.host != nil {
             drawHost(in: ctx, color: color, backingScale: backingScale, selection: selection, spoiler: spoiler)
             return
@@ -443,7 +443,8 @@ final class TextBox {
         drawSelection(selection, in: ctx)
         if !quotes.isEmpty { drawQuotes(in: ctx) }
         if !backgrounds.isEmpty { drawBackgrounds(in: ctx) }
-        ctx.saveGState()
+        let restore = !isolated || !images.isEmpty
+        if restore { ctx.saveGState() }
         if !spoilers.isEmpty, spoiler != .shown {
             let rects = spoilerRects()
             if spoiler == .only {
@@ -477,7 +478,7 @@ final class TextBox {
             ctx.scaleBy(x: 1, y: -1)
             for (line, o) in zip(lines, origins) { drawUnderlines(line, at: o, height: height, color: color, in: ctx) }
         }
-        ctx.restoreGState()
+        if restore { ctx.restoreGState() }
         if !images.isEmpty { drawImages(in: ctx, spoiler: spoiler) }
     }
 
