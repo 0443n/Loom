@@ -42,11 +42,11 @@ final class ImageTintTests: XCTestCase {
     }
 
     private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
-        var bytes = [UInt8](repeating: 0, count: 4)
-        let context = CGContext(data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
                                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.draw(image, in: CGRect(x: -x, y: -(image.height - 1 - y), width: image.width, height: image.height))
-        return bytes
+        guard let data = context.makeImage()?.dataProvider?.data as Data? else { return [] }
+        return Array(data.prefix(4))
     }
 
     private func assertColour(_ image: CGImage, x: Int, y: Int, _ expected: [UInt8], file: StaticString = #filePath, line: UInt = #line) {
