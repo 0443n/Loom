@@ -159,7 +159,7 @@ Pair it with `exclusive on` (the `state` topic) so the handler itself ignores a 
 
 ### onMenu
 
-`onMenu { actions }`: runs on right click, Control-click and VoiceOver "show menu"; the nearest view with one wins, and Control-click never taps. `x`, `y` are the pointer in the view and `rootX`, `rootY` in the whole document, so a menu drawn by the document opens at the pointer (the `overlays` topic).
+`onMenu { actions }`: runs on right click, Control-click and VoiceOver "show menu"; the nearest view with one wins, and Control-click never taps. `x`, `y` are the pointer in the view and `rootX`, `rootY` in the whole document, so a menu drawn by the document opens at the pointer (the `overlays` topic). On a `Segments`, `segment` is the index of the segment under the pointer (-1 outside them).
 A name the document already defines (a state `x`) keeps its meaning. Tests: `menu("id")` at the centre, `menu("id", x: 30, y: 10)`. In a host, `ui.menu` opens at the click.
 
 ### onLink

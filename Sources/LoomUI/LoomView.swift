@@ -320,6 +320,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     private var stripUndecided = false
     var bufferedStripEvents: [NSEvent] = []
     var releasedStripEvents: [NSEvent] = []
+    private var segmentsWheel: SegmentsWheelLatch?
     private weak var stripsChecked: LoomRuntime?
     private var hasStrips = false
     var tooltipNodes: Set<Int32>?
@@ -3955,7 +3956,66 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         if verticalSliderWheel(event, at: p) { return }
         if swipeScrollWheel(event, at: p) { return }
         if pagerScrollWheel(event, at: p) { return }
-        if renderer.segmentsCount > 0, let (e, _) = hit(runtime.root, p, { $0.kind == .segments }), let l = e.renderObject as? SegmentsLayer, l.scrollWheel(deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY, shift: event.modifierFlags.contains(.shift)) { return }
+        if segmentsScrollWheel(event, at: p) { return }
+        scrollWheelPastSegments(event, at: p)
+    }
+
+    private func segmentsLayer(at p: CGPoint) -> SegmentsLayer? {
+        guard renderer.segmentsCount > 0, let (e, _) = hit(runtime.root, p, { $0.kind == .segments }) else { return nil }
+        return e.renderObject as? SegmentsLayer
+    }
+
+    private func segmentsScrollWheel(_ event: NSEvent, at p: CGPoint) -> Bool {
+        let phase = event.phase, momentum = event.momentumPhase
+        let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
+        if phase.isEmpty && momentum.isEmpty {
+            segmentsWheel = nil
+            return segmentsLayer(at: p)?.scrollWheel(deltaX: dx, deltaY: dy, shift: event.modifierFlags.contains(.shift)) ?? false
+        }
+        if phase.contains(.began) || phase.contains(.mayBegin) {
+            let continuing = phase.contains(.began) && segmentsWheel?.axis == nil && segmentsWheel?.layer != nil
+            if !continuing {
+                segmentsWheel = segmentsLayer(at: p).flatMap { $0.maximumScrollOffset > 0 ? SegmentsWheelLatch(layer: $0) : nil }
+            }
+        }
+        guard var wheel = segmentsWheel, let layer = wheel.layer else {
+            segmentsWheel = nil
+            return false
+        }
+        defer {
+            if momentum.contains(.ended) || phase.contains(.cancelled) { segmentsWheel = nil }
+        }
+        switch wheel.axis {
+        case .horizontal?:
+            _ = layer.scrollWheel(deltaX: dx, deltaY: 0, shift: false)
+            return true
+        case .vertical?:
+            return false
+        case nil:
+            wheel.buffered.append(event)
+            wheel.travel.x += abs(dx)
+            wheel.travel.y += abs(dy)
+            let ended = phase.contains(.ended) || phase.contains(.cancelled) || !momentum.isEmpty
+            guard max(wheel.travel.x, wheel.travel.y) >= SegmentsWheelLatch.decision || ended else {
+                segmentsWheel = wheel
+                return true
+            }
+            if wheel.travel.x > wheel.travel.y {
+                wheel.axis = .horizontal
+                segmentsWheel = wheel
+                _ = layer.scrollWheel(deltaX: wheel.buffered.reduce(0) { $0 + $1.scrollingDeltaX }, deltaY: 0, shift: false)
+                return true
+            }
+            wheel.axis = .vertical
+            let earlier = wheel.buffered.dropLast()
+            wheel.buffered.removeAll()
+            segmentsWheel = wheel
+            for buffered in earlier { scrollWheelPastSegments(buffered, at: p) }
+            return false
+        }
+    }
+
+    private func scrollWheelPastSegments(_ event: NSEvent, at p: CGPoint) {
         if let strip = horizontalTarget(event, at: p) {
             guard shouldScroll?(event) ?? true else { return }
             let delta = strip.style.stripWheel || event.scrollingDeltaY == 0 ? event.scrollingDeltaX : event.scrollingDeltaY

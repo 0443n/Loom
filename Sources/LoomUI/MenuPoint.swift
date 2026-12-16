@@ -5,7 +5,13 @@ extension LoomView {
     func menuPointArguments(_ e: Element, _ event: NSEvent) -> [Value] {
         let point = convert(event.locationInWindow, from: nil)
         let frame = absoluteFrame(e)
-        return [.double(Double(point.x - frame.minX)), .double(Double(point.y - frame.minY)), .double(Double(point.x)), .double(Double(point.y))]
+        return [.double(Double(point.x - frame.minX)), .double(Double(point.y - frame.minY)), .double(Double(point.x)), .double(Double(point.y)), .int(segmentIndex(e, at: point))]
+    }
+
+    func segmentIndex(_ e: Element, at point: CGPoint) -> Int {
+        guard e.kind == .segments, let layer = e.renderObject as? SegmentsLayer else { return -1 }
+        let local = layer.convert(point, from: content)
+        return layer.slotFrames.firstIndex { local.x >= $0.minX && local.x < $0.maxX } ?? -1
     }
 
     func tapPointArguments(_ e: Element, _ local: CGPoint?) -> [Value] {

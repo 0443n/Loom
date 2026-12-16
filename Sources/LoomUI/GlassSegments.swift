@@ -36,7 +36,7 @@ public struct LoomCompactSegmentStyle: Equatable {
 final class SegmentsBox {
     struct Key: Equatable {
         let titles: [String]
-        let icons: [String]
+        let icons: [[String]]
         let compact: Bool
         let compactStyle: LoomCompactSegmentStyle?
     }
@@ -56,7 +56,7 @@ final class SegmentsBox {
         self.key = key
         self.boxes = boxes
         self.sizes = boxes.enumerated().map { index, box in
-            LoomSegmentsGeometry.itemSize(text: box.size, hasIcon: key.icons.indices.contains(index) && !key.icons[index].isEmpty)
+            LoomSegmentsGeometry.itemSize(text: box.size, iconCount: key.icons.indices.contains(index) ? key.icons[index].count : 0)
         }
     }
 }
@@ -65,9 +65,9 @@ extension TextSystem {
     func segmentsBox(_ e: Element) -> SegmentsBox {
         let options = LoomSegmentOption.read(e.style.steps)
         let style = e.style
-        let compactStyle = style.compact && !style.overlapping && style.backdrop == .null && options.allSatisfy(\.icon.isEmpty)
+        let compactStyle = style.compact && !style.overlapping && style.backdrop == .null && options.allSatisfy(\.icons.isEmpty)
             ? theme.compactSegmentStyle : nil
-        let key = SegmentsBox.Key(titles: options.map(\.title), icons: options.map(\.icon), compact: style.compact, compactStyle: compactStyle)
+        let key = SegmentsBox.Key(titles: options.map(\.title), icons: options.map(\.icons), compact: style.compact, compactStyle: compactStyle)
         if let b = e.textLayout as? SegmentsBox, b.key == key { return b }
         var font = e.effectiveFont
         font.style = nil
@@ -92,11 +92,20 @@ enum LoomSegmentsGeometry {
     static let itemOverlap: CGFloat = 8
     static let iconSize: CGFloat = 18
     static let iconTitleSpacing: CGFloat = 2
-    static let iconExtent: CGFloat = iconTitleSpacing + iconSize
+    static let iconSpacing: CGFloat = 1
 
-    static func itemSize(text: CGSize, hasIcon: Bool) -> CGSize {
-        guard hasIcon else { return text }
-        return CGSize(width: text.width + iconExtent, height: max(text.height, iconSize))
+    static func iconsExtent(_ count: Int) -> CGFloat {
+        guard count > 0 else { return 0 }
+        return iconTitleSpacing + CGFloat(count) * iconSize + CGFloat(count - 1) * iconSpacing
+    }
+
+    static func iconX(textWidth: CGFloat, index: Int) -> CGFloat {
+        textWidth + iconTitleSpacing + CGFloat(index) * (iconSize + iconSpacing)
+    }
+
+    static func itemSize(text: CGSize, iconCount: Int) -> CGSize {
+        guard iconCount > 0 else { return text }
+        return CGSize(width: text.width + iconsExtent(iconCount), height: max(text.height, iconSize))
     }
 
     static func overlappingFrames(labelWidths: [CGFloat], height: CGFloat) -> [CGRect] {
@@ -142,6 +151,11 @@ enum LoomSegmentsGeometry {
             edge = nextEdge
         }
         return slotWidths
+    }
+
+    static func isTinted(_ backdrop: Value) -> Bool {
+        guard let tint = LoomSurfaceValues.field(backdrop, "tint") else { return false }
+        return tint != .null
     }
 
     static func glass(_ v: Value) -> Value {
@@ -350,20 +364,55 @@ final class LoomSelectionLens {
     }
 }
 
+struct SegmentsWheelLatch {
+    enum Axis {
+        case horizontal
+        case vertical
+    }
+
+    static let decision: CGFloat = 4
+    weak var layer: SegmentsLayer?
+    var axis: Axis?
+    var travel: CGPoint = .zero
+    var buffered: [NSEvent] = []
+
+    init(layer: SegmentsLayer) {
+        self.layer = layer
+    }
+}
+
 final class SegmentsLayer: LoomLayer {
     final class Accessory {
+        final class Icon {
+            let layer = LoomLensLayers.plain()
+            let name: String
+            var scale: CGFloat = 0
+            var generation = 0
+            var request: LoomImageRequest?
+            var animatesIn = false
+
+            init(name: String) {
+                self.name = name
+                layer.contentsGravity = .resizeAspect
+                layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+            }
+
+            func cancel() {
+                generation += 1
+                request?.cancel()
+                request = nil
+            }
+
+            deinit {
+                request?.cancel()
+            }
+        }
+
         let text = LoomLensLayers.plain()
-        let icon = LoomLensLayers.plain()
-        var name = ""
-        var scale: CGFloat = 0
-        var generation = 0
-        var request: LoomImageRequest?
-        var animatesIn = false
+        var icons: [Icon] = []
 
         init() {
             text.contentsGravity = .center
-            icon.contentsGravity = .resizeAspect
-            icon.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         }
 
         static func pop(_ layer: CALayer, from: Float, to: Float, duration: CFTimeInterval) {
@@ -380,41 +429,35 @@ final class SegmentsLayer: LoomLayer {
             layer.add(group, forKey: "pop")
         }
 
-        func cancel() {
-            generation += 1
-            request?.cancel()
-            request = nil
-        }
-
-        func remove(animated: Bool = false) {
-            cancel()
-            name = ""
-            text.contents = nil
-            text.removeFromSuperlayer()
-            let icon = self.icon
-            guard animated, icon.superlayer != nil, icon.contents != nil else {
-                icon.contents = nil
-                icon.removeFromSuperlayer()
+        static func drop(_ icon: Icon, animated: Bool) {
+            icon.cancel()
+            let layer = icon.layer
+            guard animated, layer.superlayer != nil, layer.contents != nil else {
+                layer.contents = nil
+                layer.removeFromSuperlayer()
                 return
             }
             CATransaction.begin()
             CATransaction.setCompletionBlock {
-                icon.contents = nil
-                icon.removeFromSuperlayer()
+                layer.contents = nil
+                layer.removeFromSuperlayer()
             }
-            Accessory.pop(icon, from: 1, to: 0, duration: 0.25)
-            icon.opacity = 0
+            Accessory.pop(layer, from: 1, to: 0, duration: 0.25)
+            layer.opacity = 0
             CATransaction.commit()
         }
 
-        deinit {
-            request?.cancel()
+        func remove(animated: Bool = false) {
+            text.contents = nil
+            text.removeFromSuperlayer()
+            for icon in icons { Accessory.drop(icon, animated: animated) }
+            icons = []
         }
     }
 
     weak var images: LoomImageSource?
     private(set) var accessories: [Accessory?] = []
-    private var iconNames: [String] = []
+    private var iconNames: [[String]] = []
     private var textSizes: [CGSize] = []
     private let viewport = LoomLensLayers.plain()
     private let selection = LoomLensLayers.plain()
@@ -502,7 +545,8 @@ final class SegmentsLayer: LoomLayer {
         let box = e.textLayout as? SegmentsBox
         let options = box == nil ? LoomSegmentOption.read(s.steps) : []
         let nextTitles = box?.key.titles ?? options.map(\.title)
-        let nextIcons = (box?.key.icons ?? options.map(\.icon)).contains { !$0.isEmpty } ? (box?.key.icons ?? options.map(\.icon)) : []
+        let optionIcons = box?.key.icons ?? options.map(\.icons)
+        let nextIcons = optionIcons.contains { !$0.isEmpty } ? optionIcons : []
         let index: Int?
         if s.overlapping {
             index = Int(exactly: s.value.rounded(.towardZero)).flatMap {
@@ -515,8 +559,9 @@ final class SegmentsLayer: LoomLayer {
             index = nil
         }
         dark = LoomSurfaceValues.field(s.backdrop, "appearance")?.text == "dark"
-        let color = dark ? LoomTheme.rgb(0xFFFFFF) : theme.color(.token("text"), default: "text")
-        let tint = color.copy(alpha: dark || theme.isDark ? 0.1 : 0.075) ?? color
+        let tinted = LoomSegmentsGeometry.isTinted(s.backdrop)
+        let color = dark || tinted ? LoomTheme.rgb(0xFFFFFF) : theme.color(.token("text"), default: "text")
+        let tint = color.copy(alpha: tinted ? 0.15 : dark || theme.isDark ? 0.1 : 0.075) ?? color
         let nextCompactStyle = box?.key.compactStyle
         let nextInactiveTextColor = nextCompactStyle.map { theme.color($0.inactiveText, default: "secondary") }
         let compactChanged = compact != s.compact || compactStyle != nextCompactStyle || inactiveTextColor != nextInactiveTextColor
@@ -586,8 +631,8 @@ final class SegmentsLayer: LoomLayer {
         }
         CATransaction.commit()
         if !iconNames.isEmpty {
-            for (i, accessory) in accessories.enumerated() {
-                if let accessory, accessory.scale != contentsScale, i < iconNames.count { loadIcon(iconNames[i], into: accessory) }
+            for accessory in accessories {
+                for icon in accessory?.icons ?? [] where icon.scale != contentsScale { loadIcon(icon) }
             }
         }
         let disabledOpacity = s.disabled ? Float(0.45 * s.opacity) : Float(s.opacity)
@@ -595,12 +640,14 @@ final class SegmentsLayer: LoomLayer {
         let resetOverlappingSelection = overlapping && (optionsChanged || layoutChanged)
         if tracking == nil, index != selectedIndex || resetOverlappingSelection, overlapping || index != nil {
             let animated = selectedIndex != nil
+            let movedPosition = s.position.flatMap { $0 != appliedPosition ? min(max(CGFloat($0), 0), CGFloat(max(0, titles.count - 1))) : nil }
             selectedIndex = index
             requestedAccessibilityID = nil
             appliedPosition = s.position
             if let index {
-                revealSegment(at: index)
-                setSelection(position: CGFloat(index), animated: animated)
+                let target = movedPosition ?? CGFloat(index)
+                revealSelection(at: target)
+                setSelection(position: target, animated: animated && target == CGFloat(index))
             } else {
                 selectionPosition = nil
                 updateLayout(.immediate)
@@ -608,20 +655,26 @@ final class SegmentsLayer: LoomLayer {
         } else if tracking == nil, let index, let position = s.position, position != appliedPosition {
             appliedPosition = position
             let target = min(max(CGFloat(position), 0), CGFloat(titles.count - 1))
-            if target != selectionPosition { setSelection(position: target, animated: target == CGFloat(index)) } else { updateLayout(.immediate) }
+            if target != selectionPosition {
+                revealSelection(at: target)
+                setSelection(position: target, animated: target == CGFloat(index))
+            } else {
+                updateLayout(.immediate)
+            }
         } else {
             updateLayout(.immediate)
         }
     }
 
-    private func syncAccessories(_ names: [String], hasBox: Bool) {
+    private func syncAccessories(_ names: [[String]], hasBox: Bool) {
         while accessories.count > labels.count { accessories.removeLast()?.remove() }
         while accessories.count < labels.count { accessories.append(nil) }
+        let animated = selectedIndex != nil
         for (i, label) in labels.enumerated() {
-            let name = hasBox && i < names.count ? names[i] : ""
-            guard !name.isEmpty else {
+            let wanted = hasBox && i < names.count ? names[i] : []
+            guard !wanted.isEmpty else {
                 if let accessory = accessories[i] {
-                    accessory.remove(animated: selectedIndex != nil)
+                    accessory.remove(animated: animated)
                     accessories[i] = nil
                 }
                 continue
@@ -631,36 +684,47 @@ final class SegmentsLayer: LoomLayer {
                 accessory = existing
             } else {
                 accessory = Accessory()
-                accessory.animatesIn = selectedIndex != nil
                 accessories[i] = accessory
                 label.contents = nil
                 label.addSublayer(accessory.text)
-                label.addSublayer(accessory.icon)
             }
-            loadIcon(name, into: accessory)
+            var unused = accessory.icons
+            var next: [Accessory.Icon] = []
+            for name in wanted {
+                if let index = unused.firstIndex(where: { $0.name == name }) {
+                    next.append(unused.remove(at: index))
+                } else {
+                    let icon = Accessory.Icon(name: name)
+                    icon.animatesIn = animated
+                    label.addSublayer(icon.layer)
+                    next.append(icon)
+                }
+            }
+            for icon in unused { Accessory.drop(icon, animated: animated) }
+            accessory.icons = next
+            for icon in next { loadIcon(icon) }
         }
     }
 
-    private func loadIcon(_ name: String, into accessory: Accessory) {
-        guard accessory.name != name || accessory.scale != contentsScale else { return }
-        accessory.cancel()
-        accessory.name = name
-        accessory.scale = contentsScale
-        accessory.icon.contentsScale = contentsScale
-        accessory.icon.contents = nil
-        guard let images, images.handles(name) else { return }
-        let generation = accessory.generation
+    private func loadIcon(_ icon: Accessory.Icon) {
+        guard icon.scale != contentsScale else { return }
+        icon.cancel()
+        icon.scale = contentsScale
+        icon.layer.contentsScale = contentsScale
+        icon.layer.contents = nil
+        guard let images, images.handles(icon.name) else { return }
+        let generation = icon.generation
         let size = CGSize(width: LoomSegmentsGeometry.iconSize, height: LoomSegmentsGeometry.iconSize)
-        accessory.request = images.loadImage(name, size: size, scale: contentsScale) { [weak accessory] image, _ in
-            guard let accessory, accessory.generation == generation else { return }
-            LoomFrameCommit.perform { [weak accessory] in
-                guard let accessory, accessory.generation == generation else { return }
-                let appears = accessory.icon.contents == nil && image != nil && accessory.animatesIn
+        icon.request = images.loadImage(icon.name, size: size, scale: contentsScale) { [weak icon] image, _ in
+            guard let icon, icon.generation == generation else { return }
+            LoomFrameCommit.perform { [weak icon] in
+                guard let icon, icon.generation == generation else { return }
+                let appears = icon.layer.contents == nil && image != nil && icon.animatesIn
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
-                accessory.icon.contents = image
+                icon.layer.contents = image
                 CATransaction.commit()
-                if appears { Accessory.pop(accessory.icon, from: 0, to: 1, duration: 0.2) }
+                if appears { Accessory.pop(icon.layer, from: 0, to: 1, duration: 0.2) }
             }
         }
     }
@@ -698,10 +762,15 @@ final class SegmentsLayer: LoomLayer {
     }
 
     private func revealSegment(at index: Int) {
+        guard slotFrames.indices.contains(index) else { return }
+        revealSelection(at: CGFloat(index))
+    }
+
+    private func revealSelection(at position: CGFloat) {
         guard !overlapping else { return }
         let slots = slotFrames
-        guard slots.indices.contains(index) else { return }
-        let slot = slots[index]
+        guard !slots.isEmpty else { return }
+        let slot = LoomSegmentsGeometry.selectionFrame(at: position, slots: slots)
         let leading = rightToLeft ? bounds.width - slot.maxX : slot.minX
         if leading < slotInset || slot.width > availableWidth {
             scrollOffset += leading - slotInset
@@ -775,8 +844,14 @@ final class SegmentsLayer: LoomLayer {
                              y: loomFloorPixels((size.height - ls.height) / 2, scale: labelScale), width: ls.width, height: ls.height)
             if i < accessories.count, let accessory = accessories[i], i < textSizes.count {
                 let ts = textSizes[i]
-                accessory.text.frame = CGRect(x: 0, y: loomFloorPixels((ls.height - ts.height) / 2, scale: contentsScale), width: ts.width, height: ts.height)
-                accessory.icon.frame = CGRect(x: ts.width + LoomSegmentsGeometry.iconTitleSpacing, y: loomFloorPixels((ls.height - LoomSegmentsGeometry.iconSize) / 2, scale: contentsScale), width: LoomSegmentsGeometry.iconSize, height: LoomSegmentsGeometry.iconSize)
+                let mirrored = rightToLeft
+                func place(_ x: CGFloat, _ width: CGFloat) -> CGFloat { mirrored ? ls.width - x - width : x }
+                accessory.text.frame = CGRect(x: place(0, ts.width), y: loomFloorPixels((ls.height - ts.height) / 2, scale: contentsScale), width: ts.width, height: ts.height)
+                let iconY = loomFloorPixels((ls.height - LoomSegmentsGeometry.iconSize) / 2, scale: contentsScale)
+                for (k, icon) in accessory.icons.enumerated() {
+                    let x = place(LoomSegmentsGeometry.iconX(textWidth: ts.width, index: k), LoomSegmentsGeometry.iconSize)
+                    icon.layer.frame = CGRect(x: x, y: iconY, width: LoomSegmentsGeometry.iconSize, height: LoomSegmentsGeometry.iconSize)
+                }
             }
         }
         var frame: CGRect?

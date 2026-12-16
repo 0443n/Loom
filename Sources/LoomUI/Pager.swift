@@ -29,6 +29,7 @@ extension LoomView {
         let p = convert(windowPoint, from: nil)
         if revealSession != nil { return true }
         if hit(runtime.root, p, { $0.kind == .hscroll && !$0.style.pager && $0.contentSize.width > $0.frame.width }) != nil { return true }
+        if renderer.segmentsCount > 0, hit(runtime.root, p, { ($0.renderObject as? SegmentsLayer)?.maximumScrollOffset ?? 0 > 0 }) != nil { return true }
         guard let (row, local) = hit(runtime.root, p, { $0.style.reveal != .null }) else { return false }
         let zone = edgeZone(row.frame.width)
         return local.x <= zone || local.x >= row.frame.width - zone

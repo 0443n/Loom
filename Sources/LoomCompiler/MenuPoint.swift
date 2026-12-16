@@ -2,16 +2,22 @@ import LoomCore
 
 extension Codegen {
     static let menuPointNames = ["x", "y", "rootX", "rootY"]
+    static let menuOnlyNames = ["segment"]
+
+    static func pointNames(_ key: PropKey) -> [String] {
+        key == .onMenu ? menuPointNames + menuOnlyNames : menuPointNames
+    }
 
     mutating func actionProp(_ key: PropKey, _ stmts: [StmtAST], scope: Scope, exclusive: Bool, props: inout [Prop]) throws {
-        let free = key == .onMenu || key == .onTap ? try freeMenuPointNames(stmts, scope) : []
+        let free = key == .onMenu || key == .onTap ? try freeMenuPointNames(stmts, scope, names: Codegen.pointNames(key)) : []
         guard !free.isEmpty else {
             props.append(Prop(key, .action(try action(stmts, actionScope(key, scope), exclusive: exclusive))))
             return
         }
         let inner = Scope(parent: scope)
-        for (i, name) in Codegen.menuPointNames.enumerated() where free.contains(name) { inner.locals[name] = scope.localCount + Int32(i) }
-        inner.localCount = scope.localCount + Int32(Codegen.menuPointNames.count)
+        let names = Codegen.pointNames(key)
+        for (i, name) in names.enumerated() where free.contains(name) { inner.locals[name] = scope.localCount + Int32(i) }
+        inner.localCount = scope.localCount + Int32(names.count)
         props.append(Prop(key, .action(try action(stmts, inner, exclusive: exclusive))))
         props.append(Prop(key == .onMenu ? .menuPoint : .tapPoint, .constant(true)))
     }
@@ -52,9 +58,9 @@ extension Codegen {
         return dedupe(props)
     }
 
-    mutating func freeMenuPointNames(_ stmts: [StmtAST], _ scope: Scope) throws -> Set<String> {
+    mutating func freeMenuPointNames(_ stmts: [StmtAST], _ scope: Scope, names: [String]) throws -> Set<String> {
         var found = Set<String>()
-        Codegen.collectFree(Set(Codegen.menuPointNames), stmts, bound: [], into: &found)
+        Codegen.collectFree(Set(names), stmts, bound: [], into: &found)
         var free = Set<String>()
         for name in found {
             if scope.lookupReference(name) != nil { continue }

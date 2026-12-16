@@ -1431,9 +1431,10 @@ public final class TextSystem: TextMeasurer {
             let segments = segmentsBox(element)
             let needed = segments.sizes.reduce(LoomSegmentsGeometry.lensInset * 2) { $0 + ceil($1.width) + LoomSegmentsGeometry.itemInset * 2 }
             let standard = CGFloat(max(1, segments.boxes.count)) * 68 + 6
-            if needed > standard || segments.hasIcons {
+            let fits = segments.hasIcons || element.style.fit
+            if needed > standard || fits {
                 let height = element.style.compact ? LoomSegmentsGeometry.compactHeight : LoomSegmentsGeometry.height
-                return CGSize(width: maxWidth.isFinite ? min(needed, segments.hasIcons ? maxWidth : max(standard, maxWidth)) : needed, height: height)
+                return CGSize(width: maxWidth.isFinite ? min(needed, fits ? maxWidth : max(standard, maxWidth)) : needed, height: height)
             }
         }
         if element.kind == .textField, LoomMultilineField.applies(element) {

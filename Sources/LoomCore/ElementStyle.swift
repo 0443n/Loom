@@ -184,6 +184,7 @@ public struct ElementStyle {
     public var swallowsScroll: Bool { element.storedStyle.swallowsScroll }
     public var controlled: Bool { element.storedStyle.controlled }
     public var overlapping: Bool { element.storedStyle.overlapping }
+    public var fit: Bool { element.storedStyle.fit }
     public var compact: Bool { element.storedStyle.compact }
     public var margin: Insets? { element.storedStyle.margin }
     public var widthPercent: CGFloat? { element.storedStyle.widthPercent }

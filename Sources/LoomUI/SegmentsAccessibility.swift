@@ -4,17 +4,25 @@ import LoomCore
 struct LoomSegmentOption {
     let id: String
     let title: String
-    let icon: String
+    let icons: [String]
 
     static func read(_ value: Value) -> [LoomSegmentOption] {
         let values: [Value] = value.asList ?? []
         return values.enumerated().map { index, option in
             if case let .record(fields) = option,
                let id = fields["id"]?.asString, let title = fields["title"]?.asString {
-                return LoomSegmentOption(id: id, title: title, icon: fields["icon"]?.asString ?? "")
+                return LoomSegmentOption(id: id, title: title, icons: icons(fields))
             }
-            return LoomSegmentOption(id: String(index), title: option.text, icon: "")
+            return LoomSegmentOption(id: String(index), title: option.text, icons: [])
         }
+    }
+
+    private static func icons(_ fields: LoomRecord) -> [String] {
+        if let list = fields["icons"]?.asList {
+            return list.compactMap { $0.asString }.filter { !$0.isEmpty }
+        }
+        guard let icon = fields["icon"]?.asString, !icon.isEmpty else { return [] }
+        return [icon]
     }
 }
 
@@ -81,5 +89,23 @@ final class LoomSegmentAccessibilityItem: NSAccessibilityElement {
               let layer = element.renderObject as? SegmentsLayer else { return false }
         view.pickSegment(element, index, changed: index != layer.selectedIndex)
         return true
+    }
+
+    override func accessibilityPerformShowMenu() -> Bool {
+        guard isAccessibilityEnabled(), let view, let element, let index else { return false }
+        return view.openSegmentMenu(element, index: index)
+    }
+}
+
+extension LoomView {
+    func openSegmentMenu(_ element: Element, index: Int) -> Bool {
+        guard let target = menuTarget(element), let window, let layer = element.renderObject as? SegmentsLayer else { return false }
+        let slots = layer.slotFrames
+        guard slots.indices.contains(index) else { return false }
+        let center = content.convert(CGPoint(x: slots[index].midX, y: slots[index].midY), from: layer)
+        let location = convert(center, to: nil)
+        guard let event = NSEvent.mouseEvent(with: .rightMouseDown, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return false }
+        return openMenu(target, event: event)
     }
 }

@@ -104,6 +104,16 @@ The arrow keys step a focused slider, and VoiceOver sees a slider whose incremen
 
 A segmented control with a sliding selection pill. `onChange` (or the binding) gets the index as `newValue`; `.onTap` runs on every pick, also of the selected segment. Without a width it is 68 pt per title plus 6, or as wide as its titles (each + 32, plus 6) when they are longer, up to the space it gets; `.fillWidth()` or a frame sets it.
 A title is a string or a record `["id": key, "title": label, "icon": "image.name"]`. The `icon` is loaded through the host's image source at 18 x 18 pt (frames may animate) and drawn 2 pt after the title, widening its slot by 20 pt.
+
+`"icons": [names]` draws several, 1 pt apart (each further icon widens the slot by 19 pt). An icon that joins or leaves a shown control pops in over 0.2 s and out over 0.25 s, and keeps its layer while its name stays in the list. In right-to-left layout the icons sit before the title.
+
+`fit: true` sizes the control as an icon does: as wide as its titles (each + 32, plus 6) up to the space it gets, then it scrolls, without the 68 pt minimum. On a tinted glass (`.glass(tint: …)`) the titles are white and the pill is white at 0.15.
+
+`.onMenu` on a `Segments` gets `segment`, the index of the segment under the pointer (-1 outside them), and VoiceOver "show menu" on a segment's radio button opens it for that segment. A `Segments` whose titles don't fit claims horizontal swipes over it (`LoomView.ownsHorizontalSwipe`), so a host's swipe-back doesn't start there.
+
+A trackpad gesture over such a `Segments` waits for 4 pt of travel, then keeps the axis it chose: horizontal moves the titles and is consumed even at their ends, vertical goes to the scroll view behind with its first events replayed. A mouse wheel decides per event.
+
+`position:` may be fractional (a page swipe); the titles scroll only far enough to keep the pill inside, and a `position:` given with a new `selected:` places the pill there.
 A `Segments` with an icon is as wide as its content, up to the space it gets, then it scrolls, without the 68 pt per title minimum.
 An `HStack` offers unbounded width, so a `Segments` with icons or long titles inside one takes the sum of its tabs: put it in a `VStack(alignment: .center)` or give it a width.
 `compact: true` is 30 pt high instead of 40; `selected: -1` shows no selection; `position: p` follows a `Pager`'s fractional position. Tests pick a segment with `select("filter", 1)`; `tap` does not say which segment.
