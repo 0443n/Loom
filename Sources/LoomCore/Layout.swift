@@ -339,6 +339,11 @@ public final class LayoutEngine {
             guard heightFree(e) else { return false }
             return m.width == p.width || (m.width == .infinity && p.width >= a.width && naturalText(e))
         }
+        if e.kind == .spacer || (e.kind == .media && e.storedStyle.height != nil) {
+            return e.storedStyle.layoutBox == nil &&
+                e.storedStyle.width?.isFinite != false && e.storedStyle.maxWidth != .infinity &&
+                e.storedStyle.height?.isFinite != false && e.storedStyle.maxHeight != .infinity
+        }
         guard e.kind == .zstack, m.width == .infinity, p.width >= a.width, intrinsic(e, depth: 0) else { return false }
         e.setBit(Element.widenedBit, true)
         return true
@@ -1155,10 +1160,9 @@ public final class LayoutEngine {
             var shrinkCount = 0
             func shrinkable(_ k: Int) -> Int { indices[count - 1 - k] }
             var i = 0
-            while i < count {
-                let c = children[i]
+            Element.withEach(children) { c in
                 defer { i += 1 }
-                if isFlexible(c, vertical: false) { addFlexible(i); continue }
+                if isFlexible(c, vertical: false) { addFlexible(i); return }
                 if isRigid(c) {
                     let pm = percentMain(c, vertical: false, mainAvail)
                     if pm.isFinite { percentFill = true }
@@ -1190,6 +1194,17 @@ public final class LayoutEngine {
                 let i = shrinkable(0)
                 sizes[i] = size(children[i], proposal(main: min(sizes[i].width, left.rounded(.down))))
                 used += sizes[i].width
+            } else if shrinkCount == 2 {
+                let a = shrinkable(0), b = shrinkable(1)
+                let pa = children[a].layoutPriority, pb = children[b].layoutPriority
+                let reversed = pa != pb ? pb > pa : sizes[b].width < sizes[a].width
+                let first = reversed ? b : a, second = reversed ? a : b
+                let share = pa > pb || pb > pa ? left : (left / 2).rounded(.down)
+                sizes[first] = size(children[first], proposal(main: min(sizes[first].width, share)))
+                used += sizes[first].width
+                let rest = (left - sizes[first].width).rounded(.down)
+                sizes[second] = size(children[second], proposal(main: min(sizes[second].width, rest)))
+                used += sizes[second].width
             } else {
                 var remaining = left
                 let order = (0..<shrinkCount).sorted {
@@ -1238,7 +1253,7 @@ public final class LayoutEngine {
             }
         }
 
-        if mainAvail.isFinite {
+        if mainAvail.isFinite && flexCount > 0 {
             func weight(_ c: Element) -> CGFloat { max(c.storedStyle.grow, c.kind == .spacer || c.storedStyle.grow == 0 ? 1 : 0) }
             var total: CGFloat = 0
             for k in 0..<flexCount { total += weight(children[indices[k]]) }
@@ -1256,21 +1271,17 @@ public final class LayoutEngine {
                 free = max(0, free - m)
                 total -= w
             }
-            var sum: CGFloat = 0
-            var k = 0
-            while k < count {
-                sum += main(sizes[k])
-                k += 1
-            }
-            used = totalSpacing + sum
         }
 
+        var sum: CGFloat = 0
         var cross: CGFloat = 0
         var j = 0
         while j < count {
+            sum += main(sizes[j])
             cross = max(cross, vertical ? sizes[j].width : sizes[j].height)
             j += 1
         }
+        if mainAvail.isFinite { used = totalSpacing + sum }
         if let fit = idealFitsAt, fit.ideal <= max(0, used - fit.fixed) {
             range = .idealRow
         } else if vertical, !place, band == nil, cross < crossAvail, crossAvail.isFinite,
