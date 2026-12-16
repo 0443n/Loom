@@ -521,7 +521,6 @@ extension P3World {
         let bundleCount = bundles.count
         let awakeCount = awake.count
         let workers = bundleCount >= def.parallelSolveBundles ? max(1, min(def.workers, p3Workers.maxWorkers)) : 1
-        let sync = stages.prepare(workers > 1 ? p3MaxStages(substeps) : 0)
         let kernels = P3ContactKernels(st: states, bundles: bundles, points: bundlePoints)
         let awakeList = awake
         let maxAngular = 0.25 * Float.pi * invH
@@ -530,8 +529,7 @@ extension P3World {
         let threshold = def.restitutionThreshold
         let starts = colorStart
         let overflowStart = Int(starts[p3OverflowColor * p3PointClasses]), overflowEnd = Int(starts[(p3OverflowColor + 1) * p3PointClasses])
-        var usedStages = 0
-        p3Workers.run(workers: workers) { worker in
+        p3Workers.run(workers: workers) { worker, sync in
             var r = StageRunner(sync: sync, worker: worker, workers: workers)
             @inline(__always) func colors(_ serialFirst: () -> Void, _ body: (Int) -> Void) {
                 if workers == 1 {
@@ -587,12 +585,8 @@ extension P3World {
             r.parallel(bundleCount, block: 32) { lo, hi in
                 self.storeBundles(lo..<hi)
             }
-            if worker == 0 { usedStages = r.index }
         }
         velocitySteps = steps
-        stages.reset(usedStages)
         storeJointImpulses()
     }
 }
-
-func p3MaxStages(_ substeps: Int) -> Int { 4 + substeps * (2 + 3 * (p3ColorCount + 1)) + p3ColorCount + 1 }

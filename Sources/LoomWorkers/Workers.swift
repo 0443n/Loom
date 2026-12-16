@@ -10,6 +10,7 @@ package final class WorkerPool {
     private var threads: [Thread] = []
     private var job: ((Int) -> Void)?
     private let exited = makeCounter()
+    private let stages = StageSync()
 
     package init(name: String) {
         self.name = name
@@ -35,20 +36,21 @@ package final class WorkerPool {
         }
     }
 
-    package func run(workers requested: Int, _ body: (Int) -> Void) {
+    package func run(workers requested: Int, _ body: (Int, StageSync) -> Void) {
         let workers = min(requested, maxWorkers)
         if workers <= 1 {
-            body(0)
+            body(0, stages)
             return
         }
         lock.lock()
         defer { lock.unlock() }
         startIfNeeded()
         withoutActuallyEscaping(body) { b in
-            job = b
+            stages.reset()
+            job = { b($0, self.stages) }
             exited.reset()
             for i in 1..<workers { wake[i - 1].signal() }
-            b(0)
+            b(0, stages)
             var spins = 0
             while exited.load() < Int32(workers - 1) {
                 spins += 1
@@ -105,40 +107,22 @@ private func makeCounter() -> Counter {
 }
 
 package final class StageSync {
-    private var claims: [Counter] = []
-    private var completions: [Counter] = []
+    private let next = makeCounter()
+    private let completed = makeCounter()
 
-    package init() {}
-
-    package var bytes: Int {
-        (claims.capacity + completions.capacity) * MemoryLayout<Counter>.stride + claims.count * 2 * MemoryLayout<Int32>.stride
+    fileprivate func reset() {
+        next.reset()
+        completed.reset()
     }
 
-    package func prepare(_ stages: Int) -> StageSync {
-        while claims.count < stages {
-            claims.append(makeCounter())
-            completions.append(makeCounter())
-        }
-        return self
+    package func claim() -> Int {
+        Int(next.increment())
     }
 
-    package func reset(_ count: Int) {
-        for i in 0..<count {
-            claims[i].reset()
-            completions[i].reset()
-        }
-    }
-
-    package func claim(_ stage: Int) -> Int {
-        Int(claims[stage].increment())
-    }
-
-    package func barrier(_ stage: Int, workers: Int) {
-        let done = completions[stage]
-        let target = Int32(workers)
-        if done.increment() == target - 1 { return }
+    package func barrier(target: Int32) {
+        if completed.increment() == target - 1 { return }
         var spins = 0
-        while done.load() < target {
+        while completed.load() < target {
             spins += 1
             if spins < 256 { l2d_pause() } else { sched_yield() }
         }
@@ -149,7 +133,7 @@ package struct StageRunner {
     @usableFromInline let sync: StageSync
     @usableFromInline let worker: Int
     @usableFromInline let workers: Int
-    package var index = 0
+    @usableFromInline var target: Int32 = 0
 
     package init(sync: StageSync, worker: Int, workers: Int) {
         self.sync = sync
@@ -162,25 +146,30 @@ package struct StageRunner {
             if n > 0 { work(0, n) }
             return
         }
-        let s = index
-        index += 1
         let blocks = (n + block - 1) / block
-        while true {
-            let b = sync.claim(s)
-            if b >= blocks { break }
+        var b = worker
+        while b < blocks {
             work(b * block, min(n, (b + 1) * block))
+            b += workers
         }
-        sync.barrier(s, workers: workers)
+        target += Int32(workers)
+        sync.barrier(target: target)
     }
 
     @inlinable @inline(__always) package mutating func serial(_ work: () -> Void) {
-        if workers == 1 {
-            work()
-            return
-        }
-        let s = index
-        index += 1
         if worker == 0 { work() }
-        sync.barrier(s, workers: workers)
+        if workers > 1 {
+            target += Int32(workers)
+            sync.barrier(target: target)
+        }
+    }
+
+    @inlinable @inline(__always) package func distribute(_ n: Int, block: Int, _ work: (Int, Int) -> Void) {
+        let blocks = (n + block - 1) / block
+        while true {
+            let b = sync.claim()
+            if b >= blocks { return }
+            work(b * block, min(n, (b + 1) * block))
+        }
     }
 }

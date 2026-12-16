@@ -265,7 +265,6 @@ public final class P3World {
     }
 
     private let workerScratch = (0..<p3Workers.maxWorkers).map { _ in WorkerScratch() }
-    let stages = StageSync()
     var bundles = P3Buffer<P3Bundle>(capacity: 64)
     var bundlePoints = P3Buffer<P3PointW>(capacity: 64)
     var bundleMeta = P3Buffer<Int32>(capacity: 64)
@@ -1038,12 +1037,10 @@ public final class P3World {
             collect(lo, hi, &scratch.pairs, &scratch.stack)
         }
         if workers > 1 {
-            let sync = stages.prepare(1)
-            p3Workers.run(workers: workers) { worker in
-                var r = StageRunner(sync: sync, worker: worker, workers: workers)
-                r.parallel(n, block: blockSize) { lo, hi in find(lo, hi) }
+            p3Workers.run(workers: workers) { worker, sync in
+                let r = StageRunner(sync: sync, worker: worker, workers: workers)
+                r.distribute(n, block: blockSize) { lo, hi in find(lo, hi) }
             }
-            stages.reset(1)
         } else {
             find(0, n)
         }
@@ -1188,17 +1185,15 @@ public final class P3World {
         }
         let workers = count >= 256 ? max(1, min(def.workers, p3Workers.maxWorkers)) : 1
         if workers > 1 {
-            let sync = stages.prepare(1)
             let scratches = workerScratch
-            p3Workers.run(workers: workers) { worker in
+            p3Workers.run(workers: workers) { worker, sync in
                 if worker == workers - 1 { self.dynamicTree.rebuild() }
                 let sc = scratches[worker]
-                var r = StageRunner(sync: sync, worker: worker, workers: workers)
-                r.parallel(count, block: 32) { lo, hi in
+                let r = StageRunner(sync: sync, worker: worker, workers: workers)
+                r.distribute(count, block: 32) { lo, hi in
                     run(lo, hi, &sc.collision)
                 }
             }
-            stages.reset(1)
         } else {
             dynamicTree.rebuild()
             run(0, count, &workerScratch[0].collision)
@@ -1290,12 +1285,10 @@ public final class P3World {
         }
         let workers = count >= 4096 ? max(1, min(def.workers, p3Workers.maxWorkers)) : 1
         if workers > 1 {
-            let sync = stages.prepare(1)
-            p3Workers.run(workers: workers) { worker in
-                var r = StageRunner(sync: sync, worker: worker, workers: workers)
-                r.parallel(count, block: 128) { lo, hi in run(lo, hi) }
+            p3Workers.run(workers: workers) { worker, sync in
+                let r = StageRunner(sync: sync, worker: worker, workers: workers)
+                r.distribute(count, block: 128) { lo, hi in run(lo, hi) }
             }
-            stages.reset(1)
         } else {
             run(0, count)
         }
@@ -1390,14 +1383,12 @@ public final class P3World {
         let list = fast
         let workers = count >= 32 ? max(1, min(def.workers, p3Workers.maxWorkers)) : 1
         if workers > 1 {
-            let sync = stages.prepare(1)
-            p3Workers.run(workers: workers) { worker in
-                var r = StageRunner(sync: sync, worker: worker, workers: workers)
-                r.parallel(count, block: 8) { lo, hi in
+            p3Workers.run(workers: workers) { worker, sync in
+                let r = StageRunner(sync: sync, worker: worker, workers: workers)
+                r.distribute(count, block: 8) { lo, hi in
                     for k in lo..<hi { results[k] = self.sweep(list[k], stack: &self.workerScratch[worker].stack) }
                 }
             }
-            stages.reset(1)
         } else {
             for k in 0..<count { results[k] = sweep(list[k], stack: &workerScratch[0].stack) }
         }

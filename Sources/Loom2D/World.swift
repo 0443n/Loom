@@ -199,7 +199,6 @@ public struct P2Profile {
 }
 
 let p2Workers = WorkerPool(name: "Loom2D")
-let p2MaxStages = 4 + 16 * (2 + 3 * (p2ColorCount + 1)) + p2ColorCount + 1
 
 public final class P2World {
     public var def: P2WorldDef {
@@ -245,7 +244,6 @@ public final class P2World {
     }
 
     private let broadPhase = (0..<p2Workers.maxWorkers).map { _ in BroadPhaseScratch() }
-    let stages = StageSync()
     var joints = P2Buffer<P2Joint>(capacity: 16)
     var freeJoints = P2Buffer<Int32>(capacity: 4)
     var activeJoints = P2Buffer<Int32>(capacity: 16)
@@ -305,7 +303,6 @@ public final class P2World {
             ("collideResults", collideResults.bytes),
             ("finalizeResults", finalizeResults.bytes),
             ("sweepResults", sweepResults.bytes),
-            ("workerStages", stages.bytes),
             ("joints", joints.bytes),
             ("activeJoints", activeJoints.bytes),
             ("islandParent", islandParent.bytes),
@@ -822,12 +819,10 @@ public final class P2World {
             collect(lo, hi, &scratch.pairs, &scratch.stack)
         }
         if workers > 1 {
-            let sync = stages.prepare(1)
-            p2Workers.run(workers: workers) { worker in
-                var r = StageRunner(sync: sync, worker: worker, workers: workers)
-                r.parallel(n, block: blockSize) { lo, hi in find(lo, hi) }
+            p2Workers.run(workers: workers) { worker, sync in
+                let r = StageRunner(sync: sync, worker: worker, workers: workers)
+                r.distribute(n, block: blockSize) { lo, hi in find(lo, hi) }
             }
-            stages.reset(1)
         } else {
             find(0, n)
         }
@@ -927,15 +922,13 @@ public final class P2World {
         let polygons = self.polygons
         let workers = count >= 2048 ? max(1, min(def.workers, p2Workers.maxWorkers)) : 1
         if workers > 1 {
-            let sync = stages.prepare(1)
-            p2Workers.run(workers: workers) { worker in
+            p2Workers.run(workers: workers) { worker, sync in
                 if worker == workers - 1 { self.dynamicTree.rebuild() }
-                var r = StageRunner(sync: sync, worker: worker, workers: workers)
-                r.parallel(count, block: 64) { lo, hi in
+                let r = StageRunner(sync: sync, worker: worker, workers: workers)
+                r.distribute(count, block: 64) { lo, hi in
                     for i in lo..<hi { results[i] = self.updateContact(i, polygons) }
                 }
             }
-            stages.reset(1)
         } else {
             dynamicTree.rebuild()
             for i in 0..<count { results[i] = updateContact(i, polygons) }
@@ -1039,7 +1032,6 @@ public final class P2World {
         let bundleCount = bundles.count
         let awakeCount = awake.count
         let workers = bundleCount >= 512 ? max(1, min(def.workers, p2Workers.maxWorkers)) : 1
-        let sync = stages.prepare(workers > 1 ? p2MaxStages : 0)
         let kernels = P2ContactKernels(st: states, bundles: bundles, points: bundlePoints)
         let awakeList = awake
         let maxAngular = 0.25 * Float.pi * invH
@@ -1048,8 +1040,7 @@ public final class P2World {
         let threshold = def.restitutionThreshold
         let starts = colorStart
         let overflowStart = Int(starts[2 * p2OverflowColor]), overflowEnd = Int(starts[2 * p2OverflowColor + 2])
-        var usedStages = 0
-        p2Workers.run(workers: workers) { worker in
+        p2Workers.run(workers: workers) { worker, sync in
             var r = StageRunner(sync: sync, worker: worker, workers: workers)
             @inline(__always) func colors(_ serialFirst: () -> Void, _ body: (Int) -> Void) {
                 if workers == 1 {
@@ -1103,10 +1094,8 @@ public final class P2World {
             r.parallel(bundleCount, block: 64) { lo, hi in
                 self.storeBundles(lo..<hi)
             }
-            if worker == 0 { usedStages = r.index }
         }
         velocitySteps = steps
-        stages.reset(usedStages)
         storeJointImpulses()
     }
 
@@ -1158,12 +1147,10 @@ public final class P2World {
         }
         let workers = count >= 1024 ? max(1, min(def.workers, p2Workers.maxWorkers)) : 1
         if workers > 1 {
-            let sync = stages.prepare(1)
-            p2Workers.run(workers: workers) { worker in
-                var r = StageRunner(sync: sync, worker: worker, workers: workers)
-                r.parallel(count, block: 256) { lo, hi in run(lo, hi) }
+            p2Workers.run(workers: workers) { worker, sync in
+                let r = StageRunner(sync: sync, worker: worker, workers: workers)
+                r.distribute(count, block: 256) { lo, hi in run(lo, hi) }
             }
-            stages.reset(1)
         } else {
             run(0, count)
         }
@@ -1243,14 +1230,12 @@ public final class P2World {
         let list = fast
         let workers = count >= 64 ? max(1, min(def.workers, p2Workers.maxWorkers)) : 1
         if workers > 1 {
-            let sync = stages.prepare(1)
-            p2Workers.run(workers: workers) { worker in
-                var r = StageRunner(sync: sync, worker: worker, workers: workers)
-                r.parallel(count, block: 16) { lo, hi in
+            p2Workers.run(workers: workers) { worker, sync in
+                let r = StageRunner(sync: sync, worker: worker, workers: workers)
+                r.distribute(count, block: 16) { lo, hi in
                     for k in lo..<hi { results[k] = self.sweep(list[k], stack: &self.broadPhase[worker].stack) }
                 }
             }
-            stages.reset(1)
         } else {
             for k in 0..<count { results[k] = sweep(list[k], stack: &broadPhase[0].stack) }
         }
