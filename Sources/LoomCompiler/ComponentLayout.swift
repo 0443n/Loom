@@ -1,3 +1,4 @@
+import Foundation
 import LoomCore
 
 public enum LoomComponentLayout {
@@ -17,6 +18,14 @@ public enum LoomComponentLayout {
               file.types.isEmpty, file.state.isEmpty, file.meta.isEmpty, file.shaders.isEmpty,
               file.handlers.isEmpty, file.functions.isEmpty, file.actionFunctions.isEmpty,
               file.gameAssets.isEmpty, file.voxels.isEmpty else { throw failure("Expected one layout component") }
+        if source.contains("BuiltIn()") {
+            guard source.components(separatedBy: "BuiltIn").count == 2,
+                  try wrapsOriginal(component.body),
+                  let start = definition.firstIndex(of: "{"), let end = definition.lastIndex(of: "}"), start < end else {
+                throw failure("Wrap exactly one BuiltIn() in layout containers")
+            }
+            return source.replacingOccurrences(of: "BuiltIn()", with: String(definition[definition.index(after: start)..<end]))
+        }
         try validate(component.body)
         var originalParser = Parser(base)
         let originalFile = try originalParser.file()
@@ -25,6 +34,19 @@ public enum LoomComponentLayout {
             throw failure("Preserve content and named slots")
         }
         return source
+    }
+
+    private static func wrapsOriginal(_ body: [ViewAST]) throws -> Bool {
+        guard body.count == 1, case let .call(name, args, children, action, modifiers, _) = body[0],
+              action == nil else { return false }
+        if name == "BuiltIn" { return args.isEmpty && children == nil && modifiers.isEmpty }
+        guard ["VStack", "HStack", "ZStack", "Group"].contains(name), let children else { return false }
+        try validate(args)
+        for modifier in modifiers {
+            guard styles.contains(modifier.name), modifier.views == nil, modifier.name != "id" else { return false }
+            try validate(modifier.args)
+        }
+        return try wrapsOriginal(children)
     }
 
     private static func failure(_ message: String) -> CompileError {
