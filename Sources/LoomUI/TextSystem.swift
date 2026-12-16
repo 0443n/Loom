@@ -1093,6 +1093,40 @@ public struct LoomMarkdown {
     }
 }
 
+private struct TextBoxIndex {
+    private var first: [Int: Int32] = [:]
+    private var next: [Int32: Int32] = [:]
+
+    func find(_ hash: Int, matching: (Int) -> Bool) -> Int32? {
+        var slot = first[hash]
+        while let i = slot {
+            if matching(Int(i)) { return i }
+            slot = next[i]
+        }
+        return nil
+    }
+
+    mutating func insert(_ i: Int32, hash: Int) {
+        if let previous = first.updateValue(i, forKey: hash) { next[i] = previous }
+    }
+
+    mutating func remove(_ i: Int32, hash: Int) {
+        guard var slot = first[hash] else { return }
+        if slot == i {
+            first[hash] = next.isEmpty ? nil : next.removeValue(forKey: i)
+            return
+        }
+        while let following = next[slot] {
+            if following == i {
+                let successor = next.removeValue(forKey: i)
+                next[slot] = successor
+                return
+            }
+            slot = following
+        }
+    }
+}
+
 public final class TextSystem: TextMeasurer {
     public var theme: LoomTheme {
         get {
@@ -1183,14 +1217,13 @@ public final class TextSystem: TextMeasurer {
         hostTrust >= .app && (!mainThreadHostText || Thread.isMainThread)
     }
     private struct Entry {
-        var key: TextKey?
         var boxes: [TextBox]
         var older: Int32
         var newer: Int32
         var units: Int = 0
     }
     private struct BoxCache {
-        var index: [TextKey: Int32] = [:]
+        var index = TextBoxIndex()
         var entries: [Entry] = []
         var freeSlots: [Int32] = []
         var oldest: Int32 = -1
@@ -1200,6 +1233,17 @@ public final class TextSystem: TextMeasurer {
             let older = entries[Int(i)].older, newer = entries[Int(i)].newer
             if older >= 0 { entries[Int(older)].newer = newer } else { oldest = newer }
             if newer >= 0 { entries[Int(newer)].older = older } else { newest = older }
+        }
+
+        func find(_ key: TextKey) -> Int32? {
+            index.find(key.hashValue) { entries[$0].boxes[0].key == key }
+        }
+
+        mutating func remove(_ i: Int32) {
+            unlink(i)
+            index.remove(i, hash: entries[Int(i)].boxes[0].key.hashValue)
+            entries[Int(i)].boxes = []
+            freeSlots.append(i)
         }
 
         mutating func linkNewest(_ i: Int32) {
@@ -1497,7 +1541,7 @@ public final class TextSystem: TextMeasurer {
         lock.lock()
         defer { lock.unlock() }
         let cache = boxCache
-        guard let i = cache.index[k] else { return [] }
+        guard let i = cache.find(k) else { return [] }
         return cache.entries[Int(i)].boxes.map { $0.width }
     }
 
@@ -1507,18 +1551,14 @@ public final class TextSystem: TextMeasurer {
         var c = BoxCache()
         swap(&c, &boxCache)
         defer { swap(&c, &boxCache) }
-        for i in c.entries.indices where c.entries[i].key != nil {
+        for i in c.entries.indices where !c.entries[i].boxes.isEmpty {
             let boxes = c.entries[i].boxes
             let kept = boxes.filter { $0.width == .greatestFiniteMagnitude }
             guard kept.count != boxes.count else { continue }
             cacheCount -= boxes.count - kept.count
             cacheUnits -= (boxes.count - kept.count) * c.entries[i].units
             if kept.isEmpty {
-                c.unlink(Int32(i))
-                if let k = c.entries[i].key { c.index[k] = nil }
-                c.entries[i].key = nil
-                c.entries[i].boxes = []
-                c.freeSlots.append(Int32(i))
+                c.remove(Int32(i))
             } else {
                 c.entries[i].boxes = kept
             }
@@ -1878,10 +1918,14 @@ public final class TextSystem: TextMeasurer {
         var c = BoxCache()
         swap(&c, &boxCache)
         defer { swap(&c, &boxCache) }
-        guard g == nil || g == generation, let i = c.index[k], let j = c.entries[Int(i)].boxes.firstIndex(where: { $0.serves(width) }) else { return nil }
+        guard g == nil || g == generation, let i = c.find(k), let j = c.entries[Int(i)].boxes.firstIndex(where: { $0.serves(width) }) else { return nil }
         let b = c.entries[Int(i)].boxes[j]
         guard adoptLocked(b) else {
-            c.entries[Int(i)].boxes.remove(at: j)
+            if c.entries[Int(i)].boxes.count == 1 {
+                c.remove(i)
+            } else {
+                c.entries[Int(i)].boxes.remove(at: j)
+            }
             cacheCount -= 1
             cacheUnits -= c.entries[Int(i)].units
             return nil
@@ -1919,7 +1963,7 @@ public final class TextSystem: TextMeasurer {
         var c = BoxCache()
         swap(&c, &boxCache)
         defer { swap(&c, &boxCache) }
-        if let i = c.index[b.key] {
+        if let i = c.find(b.key) {
             if b.width == .greatestFiniteMagnitude {
                 if c.entries[Int(i)].boxes.contains(where: { $0.width == .greatestFiniteMagnitude }) {
                     c.touch(i)
@@ -1953,27 +1997,22 @@ public final class TextSystem: TextMeasurer {
             let units = TextSystem.cacheUnits(b.key)
             if let slot = c.freeSlots.popLast() {
                 i = slot
-                c.entries[Int(i)].key = b.key
                 c.entries[Int(i)].boxes = [b]
                 c.entries[Int(i)].units = units
             } else {
                 i = Int32(c.entries.count)
-                c.entries.append(Entry(key: b.key, boxes: [b], older: -1, newer: -1, units: units))
+                c.entries.append(Entry(boxes: [b], older: -1, newer: -1, units: units))
             }
-            c.index[b.key] = i
+            c.index.insert(i, hash: b.key.hashValue)
             c.linkNewest(i)
             cacheUnits += units
         }
         cacheCount += 1
         while c.oldest >= 0 && (cacheCount > cacheLimit || (cacheUnits > cacheUnitLimit && c.oldest != c.newest)) {
             let i = c.oldest
-            c.unlink(i)
-            if let k = c.entries[Int(i)].key { c.index[k] = nil }
             cacheCount -= c.entries[Int(i)].boxes.count
             cacheUnits -= c.entries[Int(i)].boxes.count * c.entries[Int(i)].units
-            c.entries[Int(i)].key = nil
-            c.entries[Int(i)].boxes = []
-            c.freeSlots.append(i)
+            c.remove(i)
             evictionCount += 1
         }
     }
@@ -2119,7 +2158,7 @@ public final class TextSystem: TextMeasurer {
     private func localNaturalBox(_ key: TextKey, palette: Int) -> TextBox? {
         lock.lock()
         defer { lock.unlock() }
-        guard let i = boxCache.index[key] else { return nil }
+        guard let i = boxCache.find(key) else { return nil }
         return boxCache.entries[Int(i)].boxes.first { $0.width == .greatestFiniteMagnitude && $0.paletteIdentity == palette }
     }
 
@@ -2700,11 +2739,14 @@ final class LoomSharedTextBoxes {
     static let shared = LoomSharedTextBoxes(limit: 1024)
 
     private let limit: Int
-    private struct WeakBox {
+    private struct Entry {
+        let hash: Int
+        let palette: Int
+        let width: CGFloat
         weak var box: TextBox?
     }
-    private var boxes: [Key: WeakBox] = [:]
-    private var order: [Key] = []
+    private var index = TextBoxIndex()
+    private var entries: [Entry] = []
     private var head = 0
     private let lock = NSLock()
 
@@ -2713,33 +2755,63 @@ final class LoomSharedTextBoxes {
     var count: Int {
         lock.lock()
         defer { lock.unlock() }
-        return boxes.count
+        return entries.count
+    }
+
+    private func match(_ key: Key, hash: Int) -> Int32? {
+        index.find(hash) { i in
+            guard entries[i].palette == key.palette, entries[i].width == key.width, let box = entries[i].box else { return false }
+            return box.key == key.text
+        }
     }
 
     func get(_ key: Key) -> TextBox? {
+        let hash = key.hashValue
         lock.lock()
         defer { lock.unlock() }
-        return boxes[key]?.box
+        guard let i = match(key, hash: hash) else { return nil }
+        return entries[Int(i)].box
     }
 
     func set(_ key: Key, _ box: TextBox) {
+        let hash = key.hashValue
         lock.lock()
         defer { lock.unlock() }
-        guard boxes.updateValue(WeakBox(box: box), forKey: key) == nil else { return }
-        if order.count < limit {
-            order.append(key)
+        guard limit > 0 else { return }
+        let entry = Entry(hash: hash, palette: key.palette, width: key.width, box: box)
+        var vacant: Int?
+        if let i = index.find(hash, matching: { i in
+            guard let current = entries[i].box else {
+                vacant = i
+                return false
+            }
+            return entries[i].palette == key.palette && entries[i].width == key.width && current.key == key.text
+        }) {
+            entries[Int(i)].box = box
+            return
+        }
+        if let vacant {
+            entries[vacant] = entry
+            return
+        }
+        let i: Int
+        if entries.count < limit {
+            i = entries.count
+            entries.append(entry)
         } else {
-            boxes[order[head]] = nil
-            order[head] = key
+            i = head
+            index.remove(Int32(i), hash: entries[i].hash)
+            entries[i] = entry
             head = (head + 1) % limit
         }
+        index.insert(Int32(i), hash: hash)
     }
 
     func removeAll() {
         lock.lock()
         defer { lock.unlock() }
-        boxes.removeAll()
-        order.removeAll()
+        index = TextBoxIndex()
+        entries.removeAll()
         head = 0
     }
 

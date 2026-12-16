@@ -253,6 +253,50 @@ final class SharedTextBoxTests: XCTestCase {
         XCTAssertEqual(LoomSharedTextBoxes.shared.count, 0)
     }
 
+    func testLocalCacheEvictsOneOfSeveralStylesOfTheSameLabel() {
+        let system = TextSystem(theme: .light)
+        system.sharedBoxes = nil
+        system.cacheLimit = 2
+        let plain = TextKey(text: "Label", font: FontSpec(), lineLimit: 0, align: .start, strike: false, underline: false)
+        var underlined = plain
+        underlined.underline = true
+        var struck = plain
+        struck.strike = true
+        let first = system.box(for: plain)
+        let second = system.box(for: underlined)
+        XCTAssertFalse(first === second)
+        let third = system.box(for: struck)
+        XCTAssertNil(system.cachedBox(plain, width: .greatestFiniteMagnitude))
+        XCTAssertTrue(system.box(for: struck) === third)
+        XCTAssertTrue(system.box(for: underlined) === second)
+        XCTAssertFalse(system.box(for: plain) === first)
+        XCTAssertNil(system.cachedBox(struck, width: .greatestFiniteMagnitude))
+        XCTAssertTrue(system.box(for: underlined) === second)
+    }
+
+    func testThePoolChecksTextStylesWhenHashesMatch() {
+        let pool = LoomSharedTextBoxes(limit: 2)
+        let plain = TextKey(text: "Label", font: FontSpec(), lineLimit: 0, align: .start, strike: false, underline: false)
+        var decorated = plain
+        decorated.underline = true
+        let first = LoomSharedTextBoxes.Key(palette: 1, text: plain, width: 60)
+        let second = LoomSharedTextBoxes.Key(palette: 1, text: decorated, width: 60)
+        let box = TextBox(key: plain, width: 60, lines: [], origins: [], size: .zero)
+        pool.set(first, box)
+        XCTAssertTrue(pool.get(first) === box)
+        XCTAssertNil(pool.get(second))
+        let other = TextBox(key: decorated, width: 60, lines: [], origins: [], size: .zero)
+        pool.set(second, other)
+        XCTAssertTrue(pool.get(second) === other)
+        XCTAssertTrue(pool.get(first) === box)
+        XCTAssertEqual(pool.count, 2)
+        let third = LoomSharedTextBoxes.Key(palette: 2, text: plain, width: 60)
+        pool.set(third, box)
+        XCTAssertNil(pool.get(first))
+        XCTAssertTrue(pool.get(second) === other)
+        XCTAssertTrue(pool.get(third) === box)
+    }
+
     func testThePoolDoesNotKeepReleasedBoxes() {
         let pool = LoomSharedTextBoxes(limit: 8)
         let key = LoomSharedTextBoxes.Key(palette: 1, text: TextKey(text: "gone", font: FontSpec(), lineLimit: 0, align: .start, strike: false, underline: false), width: 10)
@@ -261,5 +305,9 @@ final class SharedTextBoxTests: XCTestCase {
         XCTAssertTrue(pool.get(key) === box)
         box = nil
         XCTAssertNil(pool.get(key))
+        let replacement = TextBox(key: key.text, width: 10, lines: [], origins: [], size: .zero)
+        pool.set(key, replacement)
+        XCTAssertEqual(pool.count, 1)
+        XCTAssertTrue(pool.get(key) === replacement)
     }
 }
