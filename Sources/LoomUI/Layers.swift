@@ -1627,7 +1627,7 @@ final class LiveTextLayer: CALayer {
             let image: CGImage?
             let bytes = LoomBitmap.rowBytes(size.width) * size.height
             if bytes >= 16 << 10 && bytes < LoomBitmap.ownedLimit {
-                image = LoomBitmap.draw(width: size.width, height: size.height, space: space, paint)
+                image = LoomBitmap.draw(width: size.width, height: size.height, space: space, shareStride: true, paint)
             } else if let ctx = LoomRasterSpace.context(width: size.width, height: size.height, space: space) {
                 paint(ctx)
                 image = ctx.makeImage()
