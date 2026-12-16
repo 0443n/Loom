@@ -129,48 +129,49 @@ public enum LoomWireBytes {
     }
 
     @inlinable
-    @safe public static func append(_ value: UInt32, to data: inout Data) {
-        #if compiler(>=6.4)
-        withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
-        #else
-        unsafe withUnsafeBytes(of: value.littleEndian) { unsafe data.append(contentsOf: $0) }
-        #endif
+    public static func append(_ value: UInt32, to data: inout Data) {
+        data.append(contentsOf: [
+            UInt8(truncatingIfNeeded: value),
+            UInt8(truncatingIfNeeded: value >> 8),
+            UInt8(truncatingIfNeeded: value >> 16),
+            UInt8(truncatingIfNeeded: value >> 24)
+        ])
     }
 
     @inlinable
     public static func appendWords(_ values: [Float], to data: inout Data) {
-        #if _endian(little)
-        appendNativeWords(values, to: &data)
-        #else
-        for value in values { append(value.bitPattern, to: &data) }
-        #endif
+        appendWords(values, to: &data) { $0.bitPattern }
     }
 
     @inlinable
     public static func appendWords(_ values: [UInt16], to data: inout Data) {
-        #if _endian(little)
-        appendNativeWords(values, to: &data)
-        #else
-        for value in values { append(value, to: &data) }
-        #endif
+        appendWords(values, to: &data) { $0 }
     }
 
     @inlinable
     public static func appendWords(_ values: [UInt32], to data: inout Data) {
-        #if _endian(little)
-        appendNativeWords(values, to: &data)
-        #else
-        for value in values { append(value, to: &data) }
-        #endif
+        appendWords(values, to: &data) { $0 }
     }
 
     @inlinable
-    @safe static func appendNativeWords<Word: BitwiseCopyable>(_ values: [Word], to data: inout Data) {
+    static func appendWords<Element, Word: FixedWidthInteger & UnsignedInteger>(
+        _ values: [Element], to data: inout Data, convert: (Element) -> Word
+    ) {
         guard !values.isEmpty else { return }
-        #if compiler(>=6.4)
-        values.withUnsafeBufferPointer { data.append($0) }
-        #else
-        unsafe values.withUnsafeBufferPointer { unsafe data.append($0) }
-        #endif
+        if #available(macOS 10.14.4, *) {
+            let width = MemoryLayout<Word>.size
+            var offset = data.count
+            data.count += values.count * width
+            var bytes = data.mutableSpan
+            for value in values {
+                let word = convert(value)
+                for byte in 0..<width {
+                    bytes[offset + byte] = UInt8(truncatingIfNeeded: word >> (8 * byte))
+                }
+                offset += width
+            }
+        } else {
+            for value in values { append(convert(value), to: &data) }
+        }
     }
 }
