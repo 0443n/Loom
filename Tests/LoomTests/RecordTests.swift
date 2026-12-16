@@ -153,6 +153,29 @@ final class RecordTests: XCTestCase {
         XCTAssertNil(r["zz"])
     }
 
+    func testFieldSiteDoesNotReuseIndicesBetweenDetachedShapes() {
+        let site = LoomFieldSite.make("name")
+        let left = LoomRecord(shape: .detached(sorted: ["name"]), values: ["left"])
+        let right = LoomRecord(shape: .detached(sorted: ["id", "name"]), values: [1, "right"])
+        XCTAssertEqual(site.read(left), "left")
+        XCTAssertEqual(site.read(value: .record(right)), "right")
+        XCTAssertEqual(site.read(left), "left")
+    }
+
+    func testIdentityChecksPreserveValueRepresentation() {
+        XCTAssertFalse(LazyEdit.identical(.double(-0.0), .double(0.0)))
+        XCTAssertTrue(LazyEdit.identical(.double(.nan), .double(.nan)))
+        XCTAssertFalse(LazyEdit.identical(.string("é"), .string("e\u{301}")))
+        XCTAssertTrue(LazyEdit.same(.string("é"), .string("e\u{301}")))
+        let items: [Value] = [1, 2]
+        var copy = items
+        if #available(macOS 10.14.4, *) {
+            XCTAssertTrue(LazyEdit.identical(.list(items), .list(copy)))
+        }
+        copy[0] = 3
+        XCTAssertFalse(LazyEdit.identical(.list(items), .list(copy)))
+    }
+
     func testFieldSiteCacheFollowsShapeChanges() {
         let site = LoomFieldSite.make("name")
         let p = LoomRecord(["name": "p", "id": 1])

@@ -20,7 +20,7 @@ Outside the engine's guarantee: the implementations of host library functions; M
 ## Guarantees
 
 1. **External input is source.** Hosts compile `.loom` text; compiled `.loomb` bytes are loaded only when the host built them. The decoder validates every index, jump, size and depth it reads ([security.md](security.md#decoding)).
-2. **Document execution is bounds-checked Swift.** The compiler, the `.loomb` decoder, the interpreter, the kernel tier, actions, values, records, the standard library and the data parsers documents reach (JSON, regex, dates, rich text) use checked storage. The only pointer-shaped APIs on these paths are the two helpers listed under [Document execution](#document-execution), and none of them indexes memory with a document value.
+2. **Document execution is bounds-checked Swift.** The compiler, the `.loomb` decoder, the interpreter, the kernel tier, actions, values, records, the standard library and the data parsers documents reach (JSON, regex, dates, rich text) use checked storage. See [Document execution](#document-execution) for the field cache and identity comparisons.
 3. **No unchecked exclusivity or unchecked builds.** No module uses `@exclusivity(unchecked)`, `-enforce-exclusivity=unchecked`, `unsafeFlags` or `-Ounchecked`.
 4. **Raw pointers left in the engine address engine-owned storage.** Every index they use is produced by the engine; every value from a document, a payload or a public API is checked or clamped where it enters (the admission point), not inside the loop.
 5. **Untrusted file formats are read by checked Swift or in a sandboxed helper.** Payload decoders use checked byte readers; archives, metadata and signatures are parsed by service modules meant to run in an App Sandbox helper, and the host re-checks their bounded replies.
@@ -34,7 +34,6 @@ Lines of Swift in `Sources/` that use an unsafe API or touch a raw base address,
 | `Loom3DPhysics` | 81 | Solver, collision and broad-phase loops over engine buffers ([below](#physics-2d-game-and-3d)) |
 | `LoomUI` | 85 | System API interop and pixel loops over bitmaps the engine allocates ([below](#loomui)) |
 | `Loom2D` | 64 | Solver, collision and particle loops over engine buffers |
-| `LoomCore` | 15 | The field-access cache word, identity tests ([below](#document-execution)) |
 | `LoomGame` | 43 | Tile collider, blocked-grid and A* loops |
 | `Loom3D` | 24 | Metal buffer uploads and writes, frustum planes, the node walk, the glTF writer |
 | `LoomTools` | 12 | The live-reload file-event callback context and the developer inspector's Unix socket |
@@ -43,18 +42,13 @@ Lines of Swift in `Sources/` that use an unsafe API or touch a raw base address,
 | `LoomCMSVerifierServer` | 2 | Passing signature bytes to the Security framework |
 | `LoomFuzz`, `LoomBenchSupport`, benches | 4 + 5 + 8 | Test and benchmark harnesses |
 
-No unsafe API is used in `LoomAudio`, `LoomCompiler`, `LoomGLTF`, `LoomModelPayload`, `LoomAudioPayload`, `LoomAssetClient`, `LoomAssetWire`, `LoomPayloadTransport`, `LoomServiceSandbox`, `LoomNavigation`, `LoomDeformables`, `LoomCommandLine` or `loomc`.
+No unsafe API is used in `LoomCore`, `LoomAudio`, `LoomCompiler`, `LoomGLTF`, `LoomModelPayload`, `LoomAudioPayload`, `LoomAssetClient`, `LoomAssetWire`, `LoomPayloadTransport`, `LoomServiceSandbox`, `LoomNavigation`, `LoomDeformables`, `LoomCommandLine` or `loomc`.
 
 ## Document execution
 
 The interpreter keeps its operand stack, frames and locals in `ContiguousArray` storage behind `SafeBuffer` and `VMValues` (`Sources/LoomCore/VMStack.swift`). Every access is range-checked, and an out-of-range stack, local or operand read yields `null` instead of touching memory. Calls are limited to depth 32 (96 for tail calls), and every evaluation has a step budget (100,000 steps; 4,000,000 in app documents) after which it returns `null`. The kernel tier compiles expressions to register code over `ContiguousArray` registers; `Kernel.build` returns nil for any expression it does not support, and that expression runs in the interpreter.
 
-Two helpers on these paths use pointer-shaped APIs without indexing by document values:
-
-| Helper | Construct | Why it is safe |
-|---|---|---|
-| `LoomFieldSite`, the field inline cache (`Record.swift`) | `ManagedBuffer` element pointer, relaxed C atomics | The buffer holds exactly one initialised `UInt64`; the pointer never leaves the closure; the cached field index is used through a checked subscript (`i < values.count`) |
-| Record and list identity (`Record.swift`, `LazyEdit.swift`) | `unsafeBitCast` of an array to a word, base-address comparison, `memcmp` of two `Value`s | Bit patterns are compared and never dereferenced; `memcmp` reads exactly `MemoryLayout<Value>.size` bytes of two local copies |
+The field cache packs a shape id and index into one Swift atomic word on macOS 15 and later. Older systems look up the field by name. Record and list identity use checked span identity on macOS 10.14.4 and later. On older systems nonempty arrays skip this shortcut. Value comparisons check the enum case and payload, including floating-point bit patterns and exact UTF-8 for strings.
 
 The keyframe parse memo is protected by a lock. Chart extrema and decimation use checked array indices. SHA-256 passes an array of UTF-8 bytes and a fixed-size digest array to CommonCrypto for one call.
 

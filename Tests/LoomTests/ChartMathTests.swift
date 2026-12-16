@@ -124,6 +124,12 @@ final class ChartMathTests: XCTestCase {
         XCTAssertEqual(samples, [2, 3, 4])
     }
 
+    func testLineDecimationClipsUnequalArraysWithExtremeBucketCounts() {
+        let points = ChartMath.decimateLine(x: [0, 1, 2], y: [3, 4], window: Int.min..<Int.max, maxBuckets: Int.max)
+        XCTAssertEqual(points.map(\.x), [0, 1])
+        XCTAssertEqual(points.map(\.y), [3, 4])
+    }
+
     func testLineDecimationPreservesExtremaAndBoundsPointCount() {
         let count = 20_000
         var xs: [Double] = []

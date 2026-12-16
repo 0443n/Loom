@@ -21,27 +21,31 @@ struct LazyEdit: Equatable {
 
     @inline(__always)
     static func identical(_ a: Value, _ b: Value) -> Bool {
-        withUnsafeBytes(of: a) { pa in withUnsafeBytes(of: b) { pb in memcmp(pa.baseAddress!, pb.baseAddress!, MemoryLayout<Value>.size) == 0 } }
+        switch (a, b) {
+        case let (.record(x), .record(y)): return x.sameStorage(as: y)
+        case let (.list(x), .list(y)): return sameListStorage(x, y)
+        case let (.spans(x), .spans(y)): return x === y
+        case let (.int(x), .int(y)): return x == y
+        case let (.double(x), .double(y)): return x.bitPattern == y.bitPattern
+        case let (.bool(x), .bool(y)): return x == y
+        case let (.string(x), .string(y)): return x.utf8.elementsEqual(y.utf8)
+        case (.null, .null): return true
+        default: return false
+        }
     }
 
     @inline(__always)
     static func sameListStorage(_ a: [Value], _ b: [Value]) -> Bool {
-        if MemoryLayout<[Value]>.size == MemoryLayout<UInt>.size {
-            if unsafeBitCast(a, to: UInt.self) == unsafeBitCast(b, to: UInt.self) { return true }
-            return a.isEmpty && b.isEmpty
+        if #available(macOS 10.14.4, *) {
+            let lhs = a[...], rhs = b[...]
+            if lhs.span.isIdentical(to: rhs.span) { return true }
         }
-        guard a.count == b.count else { return false }
-        if a.isEmpty { return true }
-        return a.withUnsafeBufferPointer { pa in
-            b.withUnsafeBufferPointer { pb in pa.baseAddress == pb.baseAddress }
-        }
+        return a.isEmpty && b.isEmpty
     }
 
     @inline(__always)
     static func same(_ a: Value, _ b: Value) -> Bool {
-        if identical(a, b) { return true }
-        if case let .list(la) = a, case let .list(lb) = b { return sameListStorage(la, lb) || la == lb }
-        return a == b
+        identical(a, b) || a == b
     }
 
     func forEachAlignedChange(_ old: [Value], _ new: [Value], _ visit: (Int) -> Void) {
@@ -63,7 +67,7 @@ struct LazyEdit: Equatable {
             new.withBuffer { nb in
                 if m == n && sameListStorage(ob, nb) { return LazyEdit(start: m, oldEnd: m, newEnd: m) }
                 func same(_ i: Int, _ j: Int) -> Bool {
-                    identical(ob[i], nb[j]) || ob[i] == nb[j]
+                    Self.same(ob[i], nb[j])
                 }
                 var front = 0, back = 0
                 var frontMiss = false, backMiss = false

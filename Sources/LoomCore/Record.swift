@@ -1,5 +1,5 @@
 import Foundation
-import LoomAtomic
+import Synchronization
 
 public final class LoomShape {
     public let id: UInt32
@@ -189,18 +189,26 @@ public final class LoomRecordLiteral: Hashable {
     public func hash(into h: inout Hasher) { h.combine(keys) }
 }
 
-public final class LoomFieldSite: ManagedBuffer<String, UInt64>, Hashable {
-    public static func make(_ name: String) -> LoomFieldSite {
-        let site = unsafeDowncast(LoomFieldSite.create(minimumCapacity: 1) { _ in name }, to: LoomFieldSite.self)
-        site.withUnsafeMutablePointerToElements { $0.initialize(to: 0) }
-        return site
+public class LoomFieldSite: Hashable {
+    public let name: String
+
+    fileprivate init(_ name: String) {
+        self.name = name
     }
 
-    public var name: String { header }
+    public static func make(_ name: String) -> LoomFieldSite {
+        if #available(macOS 15, *) { return CachedFieldSite(name) }
+        return LoomFieldSite(name)
+    }
+
+    fileprivate var cache: UInt64 {
+        get { 0 }
+        set {}
+    }
 
     @inline(__always)
     public func read(_ r: LoomRecord) -> Value {
-        let c = withUnsafeMutablePointerToElements { loom_atomic_load_relaxed($0) }
+        let c = cache
         if UInt32(truncatingIfNeeded: c >> 32) == r.shape.id {
             let i = Int(UInt32(truncatingIfNeeded: c))
             return i < r.values.count ? r.values[i] : .null
@@ -210,7 +218,7 @@ public final class LoomFieldSite: ManagedBuffer<String, UInt64>, Hashable {
 
     @inline(__always)
     func read(value: Value) -> Value? {
-        let c = withUnsafeMutablePointerToElements { loom_atomic_load_relaxed($0) }
+        let c = cache
         guard let id = value.recordShapeID else { return nil }
         if UInt32(truncatingIfNeeded: c >> 32) == id { return value.recordField(Int(UInt32(truncatingIfNeeded: c))) }
         guard case let .record(r) = value else { return nil }
@@ -219,16 +227,26 @@ public final class LoomFieldSite: ManagedBuffer<String, UInt64>, Hashable {
 
     private func miss(_ r: LoomRecord) -> Value {
         let shape = r.shape
-        guard let i = shape.index(of: header) else {
-            withUnsafeMutablePointerToElements { loom_atomic_store_relaxed($0, UInt64(shape.id) << 32 | UInt64(UInt32.max)) }
-            return .null
+        let index = shape.index(of: name)
+        if shape.id != UInt32.max {
+            cache = UInt64(shape.id) << 32 | UInt64(index.map(UInt32.init) ?? UInt32.max)
         }
-        withUnsafeMutablePointerToElements { loom_atomic_store_relaxed($0, UInt64(shape.id) << 32 | UInt64(i)) }
-        return r.values[i]
+        guard let index else { return .null }
+        return r.values[index]
     }
 
-    public static func == (a: LoomFieldSite, b: LoomFieldSite) -> Bool { a.header == b.header }
-    public func hash(into h: inout Hasher) { h.combine(header) }
+    public static func == (a: LoomFieldSite, b: LoomFieldSite) -> Bool { a.name == b.name }
+    public func hash(into h: inout Hasher) { h.combine(name) }
+}
+
+@available(macOS 15, *)
+private final class CachedFieldSite: LoomFieldSite {
+    private let word = Atomic<UInt64>(0)
+
+    override var cache: UInt64 {
+        get { word.load(ordering: .relaxed) }
+        set { word.store(newValue, ordering: .relaxed) }
+    }
 }
 
 public struct LoomRecord: Hashable, Sequence {
@@ -400,27 +418,11 @@ public struct LoomRecord: Hashable, Sequence {
 
     @inline(__always)
     public func sameStorage(as other: LoomRecord) -> Bool {
-        guard shape === other.shape else { return false }
-        if MemoryLayout<[Value]>.size == MemoryLayout<UInt>.size {
-            if unsafeBitCast(values, to: UInt.self) == unsafeBitCast(other.values, to: UInt.self) { return true }
-            return values.isEmpty && other.values.isEmpty
-        }
-        guard values.count == other.values.count else { return false }
-        if values.isEmpty { return true }
-        return values.withUnsafeBufferPointer { a in
-            other.values.withUnsafeBufferPointer { b in a.baseAddress == b.baseAddress }
-        }
+        shape === other.shape && LazyEdit.sameListStorage(values, other.values)
     }
 
     public static func == (a: LoomRecord, b: LoomRecord) -> Bool {
-        if a.shape === b.shape {
-            if MemoryLayout<[Value]>.size == MemoryLayout<UInt>.size,
-               unsafeBitCast(a.values, to: UInt.self) == unsafeBitCast(b.values, to: UInt.self) {
-                return true
-            }
-            return a.values == b.values
-        }
-        guard a.shape.id == b.shape.id || a.shape.keys == b.shape.keys else { return false }
+        guard a.shape === b.shape || a.shape.id == b.shape.id || a.shape.keys == b.shape.keys else { return false }
         return a.values == b.values
     }
 
