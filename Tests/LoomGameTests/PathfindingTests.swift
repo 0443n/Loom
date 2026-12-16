@@ -348,12 +348,10 @@ final class PathfindingTests: XCTestCase {
             cells = maze(size: size, seed: seed)
         }
         var times: [Double] = []
-        cells.withUnsafeBufferPointer { buffer in
-            for _ in 0..<100 {
-                let start = DispatchTime.now().uptimeNanoseconds
-                _ = finder.findPath(width: size, height: size, blocked: buffer, from: [0, 0], to: [255, 255], diagonal: true, smooth: false, maxExpanded: LoomGridPathfinder.maxCells, into: &path)
-                times.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
-            }
+        for _ in 0..<100 {
+            let start = DispatchTime.now().uptimeNanoseconds
+            _ = finder.findPath(width: size, height: size, blocked: cells, from: [0, 0], to: [255, 255], diagonal: true, smooth: false, maxExpanded: LoomGridPathfinder.maxCells, into: &path)
+            times.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
         }
         times.sort()
         print("LoomGridPathfinder 256x256 maze median \(times[50]) ms, expanded \(finder.lastExpanded), path \(path.count)")

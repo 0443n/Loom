@@ -37,7 +37,7 @@ public final class LoomNavMesh {
     private var gridFirst: [Int32] = [0, 0]
     private var gridPolygons: [Int32] = []
 
-    private var heap: LoomPathHeap
+    private var heap = LoomPathHeap()
     private var gScores: [Float] = []
     private var parentLinks: [Int32] = []
     private var entryPoints: [SIMD3<Float>] = []
@@ -55,7 +55,6 @@ public final class LoomNavMesh {
     public init(polygons: [[SIMD3<Float>]], climb: Float = 0.35, weld: Float = 0.01) {
         self.climb = climb.isFinite ? max(0, min(climb, 1e6)) : 0.35
         self.weld = weld.isFinite ? max(0, min(weld, 1e3)) : 0.01
-        heap = LoomPathHeap(capacity: 16)
         addPolygons(polygons)
         buildGrid()
         buildLinks()
@@ -71,10 +70,6 @@ public final class LoomNavMesh {
         portalLefts.reserveCapacity(count + 2)
         portalRights.reserveCapacity(count + 2)
         heap.reserve(linkTarget.count + 16)
-    }
-
-    deinit {
-        heap.deallocate()
     }
 
     var scratchCapacities: [Int] {
@@ -605,7 +600,8 @@ public final class LoomNavMesh {
         let stamp = searchGeneration
         var g = gScores, parent = parentLinks, entry = entryPoints, open = openStamps, closed = closedStamps
         gScores = []; parentLinks = []; entryPoints = []; openStamps = []; closedStamps = []
-        var queue = heap
+        var queue = LoomPathHeap()
+        swap(&queue, &heap)
         defer {
             gScores = g; parentLinks = parent; entryPoints = entry; openStamps = open; closedStamps = closed
             heap = queue
@@ -617,7 +613,7 @@ public final class LoomNavMesh {
         open[startPolygon] = stamp
         queue.push(node: Int32(startPolygon), score: simd_distance(startPoint, goalPoint), cost: 0)
         var found = false
-        while queue.count > 0 {
+        while !queue.isEmpty {
             let (node, nodeCost) = queue.pop()
             let current = Int(node)
             if closed[current] == stamp || nodeCost > g[current] { continue }

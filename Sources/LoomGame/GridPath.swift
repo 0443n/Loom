@@ -1,101 +1,63 @@
 import Foundation
 
 struct LoomPathHeap {
-    private(set) var nodes: UnsafeMutablePointer<Int32>
-    private(set) var scores: UnsafeMutablePointer<Float>
-    private(set) var costs: UnsafeMutablePointer<Float>
-    private(set) var count = 0
-    private(set) var capacity: Int
+    private struct Entry {
+        let node: Int32
+        let priority: UInt64
 
-    init(capacity requested: Int) {
-        let size = max(16, requested)
-        nodes = .allocate(capacity: size)
-        scores = .allocate(capacity: size)
-        costs = .allocate(capacity: size)
-        capacity = size
+        init(node: Int32, score: Float, cost: Float) {
+            self.node = node
+            priority = UInt64(score.bitPattern) << 32 | UInt64(~cost.bitPattern)
+        }
+
+        var cost: Float { Float(bitPattern: ~UInt32(truncatingIfNeeded: priority)) }
+
+        @inline(__always) func precedes(_ other: Entry) -> Bool {
+            priority == other.priority ? node < other.node : priority < other.priority
+        }
     }
 
-    func deallocate() {
-        nodes.deallocate()
-        scores.deallocate()
-        costs.deallocate()
-    }
+    private var entries: [Entry] = []
 
-    @inline(__always)
-    mutating func removeAll() {
-        count = 0
-    }
+    var capacity: Int { entries.capacity }
+    var isEmpty: Bool { entries.isEmpty }
 
-    mutating func reserve(_ needed: Int) {
-        guard needed > capacity else { return }
-        let size = max(needed, capacity * 2)
-        let newNodes = UnsafeMutablePointer<Int32>.allocate(capacity: size)
-        let newScores = UnsafeMutablePointer<Float>.allocate(capacity: size)
-        let newCosts = UnsafeMutablePointer<Float>.allocate(capacity: size)
-        newNodes.update(from: nodes, count: count)
-        newScores.update(from: scores, count: count)
-        newCosts.update(from: costs, count: count)
-        deallocate()
-        nodes = newNodes
-        scores = newScores
-        costs = newCosts
-        capacity = size
-    }
+    mutating func reserve(_ needed: Int) { entries.reserveCapacity(needed) }
 
-    @inline(__always)
-    private static func precedes(_ scoreA: Float, _ costA: Float, _ nodeA: Int32, _ scoreB: Float, _ costB: Float, _ nodeB: Int32) -> Bool {
-        if scoreA != scoreB { return scoreA < scoreB }
-        if costA != costB { return costA > costB }
-        return nodeA < nodeB
-    }
+    @inline(__always) mutating func removeAll() { entries.removeAll(keepingCapacity: true) }
 
-    @inline(__always)
-    mutating func push(node: Int32, score: Float, cost: Float) {
-        if count == capacity { reserve(count + 1) }
-        var index = count
-        count += 1
+    @inline(__always) mutating func push(node: Int32, score: Float, cost: Float) {
+        let item = Entry(node: node, score: score, cost: cost)
+        var index = entries.count
+        entries.append(item)
         while index > 0 {
             let parent = (index - 1) >> 1
-            if !Self.precedes(score, cost, node, scores[parent], costs[parent], nodes[parent]) { break }
-            nodes[index] = nodes[parent]
-            scores[index] = scores[parent]
-            costs[index] = costs[parent]
+            let prior = entries[parent]
+            if !item.precedes(prior) { break }
+            entries[index] = prior
             index = parent
         }
-        nodes[index] = node
-        scores[index] = score
-        costs[index] = cost
+        entries[index] = item
     }
 
-    @inline(__always)
-    mutating func pop() -> (node: Int32, cost: Float) {
-        let topNode = nodes[0]
-        let topCost = costs[0]
-        count -= 1
+    @inline(__always) mutating func pop() -> (node: Int32, cost: Float) {
+        let first = entries[0]
+        let item = entries.removeLast()
+        let count = entries.count
         if count > 0 {
-            let node = nodes[count]
-            let score = scores[count]
-            let cost = costs[count]
             var index = 0
-            while true {
+            while index < count / 2 {
                 let left = index * 2 + 1
-                if left >= count { break }
-                var child = left
                 let right = left + 1
-                if right < count && Self.precedes(scores[right], costs[right], nodes[right], scores[left], costs[left], nodes[left]) {
-                    child = right
-                }
-                if !Self.precedes(scores[child], costs[child], nodes[child], score, cost, node) { break }
-                nodes[index] = nodes[child]
-                scores[index] = scores[child]
-                costs[index] = costs[child]
+                let child = right < count && entries[right].precedes(entries[left]) ? right : left
+                let next = entries[child]
+                if !next.precedes(item) { break }
+                entries[index] = next
                 index = child
             }
-            nodes[index] = node
-            scores[index] = score
-            costs[index] = cost
+            entries[index] = item
         }
-        return (topNode, topCost)
+        return (first.node, first.cost)
     }
 }
 
@@ -105,56 +67,25 @@ public final class LoomGridPathfinder {
 
     public private(set) var lastExpanded: Int = 0
 
-    private var cellCapacity = 0
-    private var gScores: UnsafeMutablePointer<Float>
-    private var parents: UnsafeMutablePointer<Int32>
-    private var openStamps: UnsafeMutablePointer<UInt32>
-    private var closedStamps: UnsafeMutablePointer<UInt32>
-    private var generation: UInt32 = 0
-    private var heap: LoomPathHeap
-
-    public init() {
-        gScores = .allocate(capacity: 1)
-        parents = .allocate(capacity: 1)
-        openStamps = .allocate(capacity: 1)
-        closedStamps = .allocate(capacity: 1)
-        heap = LoomPathHeap(capacity: 64)
+    private struct Cell {
+        var cost: Float = 0
+        var parent: Int32 = -1
+        var generation: Int32 = 0
     }
 
-    deinit {
-        gScores.deallocate()
-        parents.deallocate()
-        openStamps.deallocate()
-        closedStamps.deallocate()
-        heap.deallocate()
-    }
+    private var records: [Cell] = []
+    private var generation: Int32 = 0
+    private var heap = LoomPathHeap()
 
-    var scratchCapacities: [Int] {
-        [cellCapacity, heap.capacity]
-    }
+    public init() {}
 
-    private func ensureCells(_ cellCount: Int) {
-        guard cellCount > cellCapacity else { return }
-        gScores.deallocate()
-        parents.deallocate()
-        openStamps.deallocate()
-        closedStamps.deallocate()
-        gScores = .allocate(capacity: cellCount)
-        parents = .allocate(capacity: cellCount)
-        openStamps = .allocate(capacity: cellCount)
-        closedStamps = .allocate(capacity: cellCount)
-        openStamps.initialize(repeating: 0, count: cellCount)
-        closedStamps.initialize(repeating: 0, count: cellCount)
-        cellCapacity = cellCount
-        generation = 0
-        heap.reserve(min(cellCount * 2, 1 << 16))
-    }
+    var scratchCapacities: [Int] { [records.count, heap.capacity] }
 
-    private func nextGeneration() -> UInt32 {
-        if generation == UInt32.max {
-            openStamps.update(repeating: 0, count: cellCapacity)
-            closedStamps.update(repeating: 0, count: cellCapacity)
+    private func nextGeneration(_ count: Int) -> Int32 {
+        if count > records.count || generation == .max {
+            records = Array(repeating: Cell(), count: max(count, records.count))
             generation = 0
+            heap.reserve(min(count * 2, 1 << 16))
         }
         generation += 1
         return generation
@@ -167,15 +98,10 @@ public final class LoomGridPathfinder {
     }
 
     public func findPath(width: Int, height: Int, blocked: [UInt8], from: SIMD2<Int32>, to: SIMD2<Int32>, diagonal: Bool = true, smooth: Bool = false, maxExpanded: Int = 1 << 20, into path: inout [SIMD2<Int32>]) -> Bool {
-        blocked.withUnsafeBufferPointer { buffer in
-            findPath(width: width, height: height, blocked: buffer, from: from, to: to, diagonal: diagonal, smooth: smooth, maxExpanded: maxExpanded, into: &path)
-        }
-    }
-
-    package func findPath(width: Int, height: Int, blocked: UnsafeBufferPointer<UInt8>, from: SIMD2<Int32>, to: SIMD2<Int32>, diagonal: Bool, smooth: Bool, maxExpanded: Int, into path: inout [SIMD2<Int32>]) -> Bool {
+        let cells = blocked
         path.removeAll(keepingCapacity: true)
         lastExpanded = 0
-        guard Self.validGrid(width: width, height: height, count: blocked.count), let cells = blocked.baseAddress else { return false }
+        guard Self.validGrid(width: width, height: height, count: blocked.count) else { return false }
         let startX = Int(from.x), startY = Int(from.y), goalX = Int(to.x), goalY = Int(to.y)
         guard startX >= 0, startX < width, startY >= 0, startY < height else { return false }
         guard goalX >= 0, goalX < width, goalY >= 0, goalY < height else { return false }
@@ -188,17 +114,23 @@ public final class LoomGridPathfinder {
         }
 
         let cellCount = width * height
-        ensureCells(cellCount)
-        let stamp = nextGeneration()
-        let g = gScores, parent = parents, open = openStamps, closed = closedStamps
-        var queue = heap
-        defer { heap = queue }
+        let stamp = nextGeneration(cellCount)
+        return Self.search(width: width, height: height, cells: cells, from: from, start: start, goal: goal,
+                           diagonal: diagonal, smooth: smooth, maxExpanded: maxExpanded, stamp: stamp,
+                           records: &records, queue: &heap, expanded: &lastExpanded, into: &path)
+    }
+
+    private static func search(width: Int, height: Int, cells: [UInt8], from: SIMD2<Int32>, start: Int, goal: Int,
+                               diagonal: Bool, smooth: Bool, maxExpanded: Int, stamp: Int32,
+                               records: inout [Cell], queue: inout LoomPathHeap, expanded: inout Int, into path: inout [SIMD2<Int32>]) -> Bool {
+        let cellCount = cells.count
+        let startX = Int(from.x), startY = Int(from.y)
+        let goalX = goal % width, goalY = goal / width
         queue.removeAll()
 
         let diagonalStep: Float = 1.4142135
         let diagonalExtra: Float = diagonalStep - 1
         let limit = max(0, maxExpanded)
-        let directions = diagonal ? 8 : 4
 
         @inline(__always) func heuristic(_ x: Int, _ y: Int) -> Float {
             let dx = abs(x - goalX), dy = abs(y - goalY)
@@ -208,18 +140,15 @@ public final class LoomGridPathfinder {
             return Float(dx + dy)
         }
 
-        g[start] = 0
-        parent[start] = -1
-        open[start] = stamp
+        records[start] = Cell(generation: stamp)
         queue.push(node: Int32(start), score: heuristic(startX, startY), cost: 0)
-        var expanded = 0
         var found = false
 
-        while queue.count > 0 {
+        while !queue.isEmpty {
             let (node, nodeCost) = queue.pop()
             let current = Int(node)
-            if closed[current] == stamp || nodeCost > g[current] { continue }
-            closed[current] = stamp
+            if records[current].generation == -stamp || nodeCost > records[current].cost { continue }
+            records[current].generation = -stamp
             expanded += 1
             if expanded > limit { break }
             if current == goal {
@@ -228,38 +157,30 @@ public final class LoomGridPathfinder {
             }
             let y = current / width
             let x = current - y * width
-            for direction in 0..<directions {
-                let offsetX: Int, offsetY: Int
-                switch direction {
-                case 0: offsetX = 1; offsetY = 0
-                case 1: offsetX = -1; offsetY = 0
-                case 2: offsetX = 0; offsetY = 1
-                case 3: offsetX = 0; offsetY = -1
-                case 4: offsetX = 1; offsetY = 1
-                case 5: offsetX = -1; offsetY = 1
-                case 6: offsetX = 1; offsetY = -1
-                default: offsetX = -1; offsetY = -1
-                }
-                let nx = x + offsetX, ny = y + offsetY
-                if nx < 0 || nx >= width || ny < 0 || ny >= height { continue }
-                let next = ny * width + nx
+            @inline(__always) func visit(_ next: Int, _ nx: Int, _ ny: Int, _ step: Float) {
                 let value = cells[next]
-                if value == Self.blockedValue || closed[next] == stamp { continue }
-                var step: Float = 1
-                if direction >= 4 {
-                    if cells[y * width + nx] == Self.blockedValue || cells[ny * width + x] == Self.blockedValue { continue }
-                    step = diagonalStep
-                }
+                if value == Self.blockedValue || records[next].generation == -stamp { return }
                 let nextCost = nodeCost + step * (1 + Float(value) * 0.0625)
-                if open[next] != stamp || nextCost < g[next] {
-                    open[next] = stamp
-                    g[next] = nextCost
-                    parent[next] = node
+                if records[next].generation != stamp || nextCost < records[next].cost {
+                    records[next] = Cell(cost: nextCost, parent: node, generation: stamp)
                     queue.push(node: Int32(next), score: nextCost + heuristic(nx, ny), cost: nextCost)
                 }
             }
+            let right = x + 1 < width && cells[current + 1] != blockedValue
+            let left = x > 0 && cells[current - 1] != blockedValue
+            let down = y + 1 < height && cells[current + width] != blockedValue
+            let up = y > 0 && cells[current - width] != blockedValue
+            if right { visit(current + 1, x + 1, y, 1) }
+            if left { visit(current - 1, x - 1, y, 1) }
+            if down { visit(current + width, x, y + 1, 1) }
+            if up { visit(current - width, x, y - 1, 1) }
+            if diagonal {
+                if right && down { visit(current + width + 1, x + 1, y + 1, diagonalStep) }
+                if left && down { visit(current + width - 1, x - 1, y + 1, diagonalStep) }
+                if right && up { visit(current - width + 1, x + 1, y - 1, diagonalStep) }
+                if left && up { visit(current - width - 1, x - 1, y - 1, diagonalStep) }
+            }
         }
-        lastExpanded = expanded
         guard found else { return false }
 
         var current = goal
@@ -267,7 +188,7 @@ public final class LoomGridPathfinder {
         while current >= 0 && current < cellCount && steps < cellCount {
             let y = current / width
             path.append(SIMD2<Int32>(Int32(current - y * width), Int32(y)))
-            current = Int(parent[current])
+            current = Int(records[current].parent)
             steps += 1
         }
         guard path.last == from else {
@@ -301,7 +222,7 @@ public final class LoomGridPathfinder {
         return true
     }
 
-    static func lineIsClear(cells: UnsafePointer<UInt8>, width: Int, height: Int, from: SIMD2<Int32>, to: SIMD2<Int32>) -> Bool {
+    static func lineIsClear(cells: [UInt8], width: Int, height: Int, from: SIMD2<Int32>, to: SIMD2<Int32>) -> Bool {
         var x = Int(from.x), y = Int(from.y)
         let endX = Int(to.x), endY = Int(to.y)
         @inline(__always) func walkable(_ cx: Int, _ cy: Int) -> Bool {
@@ -310,7 +231,7 @@ public final class LoomGridPathfinder {
         guard (0..<width).contains(endX), (0..<height).contains(endY), walkable(x, y) else { return false }
         if y == endY {
             let first = y * width + min(x, endX)
-            return memchr(cells + first, Int32(blockedValue), abs(endX - x) + 1) == nil
+            return !cells[first...(first + abs(endX - x))].contains(blockedValue)
         }
         if x == endX {
             let first = min(y, endY) * width + x
@@ -345,9 +266,6 @@ public final class LoomGridPathfinder {
 
     public static func lineIsClear(width: Int, height: Int, blocked: [UInt8], from: SIMD2<Int32>, to: SIMD2<Int32>) -> Bool {
         guard validGrid(width: width, height: height, count: blocked.count) else { return false }
-        return blocked.withUnsafeBufferPointer { buffer in
-            guard let base = buffer.baseAddress else { return false }
-            return lineIsClear(cells: base, width: width, height: height, from: from, to: to)
-        }
+        return lineIsClear(cells: blocked, width: width, height: height, from: from, to: to)
     }
 }
