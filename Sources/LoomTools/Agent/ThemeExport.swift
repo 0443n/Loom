@@ -68,10 +68,29 @@ extension LoomTheme {
             cache[name] = image
             return image
         }
+        let systemSymbols = ProcessInfo.processInfo.environment["LOOM_SHOT_SYMBOLS"] == "1"
         let order = json["order"] as? [String] ?? json.keys.sorted()
         return order.compactMap { name in
             guard var theme = (json[name] as? [String: Any]).flatMap({ LoomTheme(exported: $0) }) else { return nil }
-            theme.images = lookup
+            let colors = theme.colors
+            var symbols = [String: CGImage]()
+            theme.images = { key in
+                guard systemSymbols, key.hasPrefix("symbol:"), key.utf8.count <= 128 else { return lookup(key) }
+                if let existing = symbols[key] { return existing }
+                let parts = key.split(separator: ":")
+                guard #available(macOS 11.0, *), parts.count == 4, let size = Double(parts[2]), (1...128).contains(size),
+                      let image = NSImage(systemSymbolName: String(parts[1]), accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: .regular)) else { return lookup(key) }
+                let color = colors[parts[3] == "gray" ? "secondary" : String(parts[3])].flatMap(NSColor.init(cgColor:)) ?? .gray
+                let tinted = NSImage(size: image.size, flipped: false) { rect in
+                    image.draw(in: rect)
+                    color.setFill()
+                    rect.fill(using: .sourceIn)
+                    return true
+                }
+                let result = tinted.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                symbols[key] = result
+                return result
+            }
             return (name, theme)
         }
     }
