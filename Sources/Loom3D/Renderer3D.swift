@@ -590,7 +590,10 @@ final class Metal3D {
         d.usage = .shaderRead
         d.storageMode = .shared
         guard let tex = device.makeTexture(descriptor: d) else { return nil }
-        tex.replace(region: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0, withBytes: Array(t.pixels), bytesPerRow: t.width * 4)
+        t.pixels.withUnsafeBytes { raw in
+            guard let ptr = raw.baseAddress else { return }
+            tex.replace(region: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0, withBytes: ptr, bytesPerRow: t.width * 4)
+        }
         t.gpu = tex
         return tex
     }

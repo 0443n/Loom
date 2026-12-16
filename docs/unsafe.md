@@ -33,7 +33,7 @@ Lines of Swift in `Sources/` that use an unsafe API or touch a raw base address,
 |---|---:|---|
 | `LoomUI` | 85 | System API interop and pixel loops over bitmaps the engine allocates ([below](#loomui)) |
 | `LoomCore` | 46 | The field-access cache word, identity tests, layout scratch and `vDSP`, chart min/max, SHA-256 ([below](#document-execution)) |
-| `Loom3D` | 15 | Mapped Metal buffers, node traversal, instance hashing, demo textures and the glTF writer |
+| `Loom3D` | 17 | Mapped Metal buffers, model texture uploads, node traversal, instance hashing, demo textures and the glTF writer |
 | `LoomTools` | 12 | The live-reload file-event callback context and the developer inspector's Unix socket |
 | `Loom2D` | 7 | World storage, worker synchronization and the particle instance buffer |
 | `Loom3DPhysics` | 6 | World storage and worker synchronization ([below](#physics-2d-game-and-3d)) |
