@@ -112,6 +112,22 @@ final class ControlYieldTests: XCTestCase {
         XCTAssertEqual(number(view, "cancels"), 1, accuracy: 0.0001)
     }
 
+    func testAMenuSurfaceYieldsToAControlWithoutAMenuAndKeepsTheControlsOwnMenu() throws {
+        let source = """
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 400, height: 300).onMenu { }.yieldsToControls(YIELDS).id("surface")
+            Rect().frame(width: 80, height: 60).margin(leading: 100, top: 50).onTap { }.id("control")
+            Rect().frame(width: 80, height: 60).margin(leading: 250, top: 50).onTap { }.onMenu { }.id("menuControl")
+        }
+        """
+        let view = try makeView(source.replacingOccurrences(of: "YIELDS", with: "true"))
+        XCTAssertNil(view.contextMenuElement(at: control))
+        XCTAssertEqual(view.contextMenuElement(at: CGPoint(x: 280, y: 70))?.style.id, "menuControl")
+        XCTAssertEqual(view.contextMenuElement(at: empty)?.style.id, "surface")
+        let plain = try makeView(source.replacingOccurrences(of: "YIELDS", with: "false"))
+        XCTAssertEqual(plain.contextMenuElement(at: control)?.style.id, "surface")
+    }
+
     func testAnElementCanDeclineKeyboardFocusForPressesOnIt() throws {
         let view = try makeView("""
         ZStack(alignment: .topLeading) {

@@ -50,10 +50,12 @@ extension LoomView {
         return e.style.selectable ? .linksOrSelection : nil
     }
 
-    private func contextMenuElement(at point: CGPoint) -> Element? {
+    func contextMenuElement(at point: CGPoint) -> Element? {
         let explicitMenu: (Element) -> Bool = { $0.style.onMenu != nil }
-        return hitTextInteraction(at: point, matching: { explicitMenu($0) || (self.textMenu != nil && self.textMenuKind($0) != nil) },
-                                  whenOccluded: explicitMenu)?.0
+        guard let found = hitTextInteraction(at: point, matching: { explicitMenu($0) || (self.textMenu != nil && self.textMenuKind($0) != nil) },
+                                             whenOccluded: explicitMenu)?.0 else { return nil }
+        if found.style.onMenu != nil, found.style.yieldsToControls, controlAbove(found, at: point, scrollOnly: false) { return nil }
+        return found
     }
 
     func preservesResponderForSelectionOnlyMenu(at point: CGPoint, passiveOnly: Bool = false) -> Bool {

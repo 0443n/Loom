@@ -117,9 +117,9 @@ A document cannot lock the pointer from a timer, an action or a key: only a clic
 
 ### yieldsToControls
 
-`yieldsToControls()` (or `yieldsToControls(cond)`) on a view with `onDrag`, `onPress`, `onScroll`, `onMagnify` or `onRotate` makes that handler step aside when a control draws above the view at the pointer.
+`yieldsToControls()` (or `yieldsToControls(cond)`) on a view with `onDrag`, `onPress`, `onMenu`, `onScroll`, `onMagnify` or `onRotate` makes that handler step aside when a control draws above the view at the pointer.
 A control is a button, a view with `onTap`, `onLongPress` or `onPress`, a slider, a segmented control, a toggle, a text field or a scroll view or list. A control inside the view does not count.
-A drag, press, pinch or rotation that starts over such a control is not armed, so the control tracks it as usual. For `onScroll` only a scroll view or list above the view counts, and the event then scrolls it normally.
+A drag, press, pinch or rotation that starts over such a control is not armed, so the control tracks it as usual, and a right click or Control-click over it doesn't open the view's `onMenu` (a control with its own `onMenu` opens that one). For `onScroll` only a scroll view or list above the view counts, and the event then scrolls it normally.
 "Above" means later in document order; inside a depth-ordered container `zIndex` is honoured, and elements in a `belowNatives()` plane are still compared by document order.
 A disabled control without onTap does not count; a disabled view with onTap, a text field, a scroll view or a list still does.
 Without the modifier a handler claims the gesture whatever is above it.
