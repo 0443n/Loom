@@ -844,7 +844,7 @@ final class TextLayer: LoomLayer {
         l.offset = spec.offset
         l.version &+= 1
         renderer?.counters.liveTextDrawn &+= 1
-        l.setNeedsDisplay()
+        l.prepareContents(space: rasterSpace)
         if displayedBox !== box {
             displayedBox = box
             (renderer?.hostView as? LoomView)?.invalidateRenderedText()
@@ -1616,12 +1616,34 @@ final class LiveTextLayer: CALayer {
         if isHidden { isHidden = false }
     }
 
+    func prepareContents(space: CGColorSpace) {
+        let scale = contentsScale
+        if space === LoomRasterSpace.sRGB, let box, box.key.host == nil, TextLayer.storable(box),
+           let size = LoomRuntimeLimits.bitmap(width: bounds.width, height: bounds.height, scale: scale),
+           CGFloat(size.width) == bounds.width * scale, CGFloat(size.height) == bounds.height * scale,
+           let ctx = CGContext(data: nil, width: size.width, height: size.height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: LoomBitmap.bgra) {
+            ctx.translateBy(x: 0, y: CGFloat(size.height))
+            ctx.scaleBy(x: scale, y: -scale)
+            drawBox(box, in: ctx)
+            if let image = ctx.makeImage() {
+                contents = image
+                return
+            }
+        }
+        setNeedsDisplay()
+        displayIfNeeded()
+    }
+
     override func draw(in ctx: CGContext) {
         guard let box = box else { return }
         if !contentsAreFlipped() {
             ctx.translateBy(x: 0, y: bounds.height)
             ctx.scaleBy(x: 1, y: -1)
         }
+        drawBox(box, in: ctx)
+    }
+
+    private func drawBox(_ box: TextBox, in ctx: CGContext) {
         ctx.translateBy(x: offset.x, y: offset.y)
         TextLayer.drawText(box, in: ctx, bounds: CGRect(origin: .zero, size: box.size), color: color, inset: Insets(), align: .start, backingScale: contentsScale)
     }
