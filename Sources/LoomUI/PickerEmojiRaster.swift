@@ -53,15 +53,14 @@ enum PickerEmojiRaster {
 
         let dx = scale == 2 ? 2 : 1
         let dy = scale == 2 ? 5 : 2
-        guard let bitmap = LoomBitmap(width: width - 2 * dx, height: height - 2 * dy, space: space) else { return nil }
-        let ctx = bitmap.context
-        let outset = TextLayer.outset
-        ctx.translateBy(x: outset.width * scale - CGFloat(dx), y: CGFloat(height - dy) - outset.height * scale)
-        ctx.scaleBy(x: scale, y: -scale)
-        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        ctx.textPosition = box.origins[0]
-        ctx.setFillColor(color)
-        CTFontDrawGlyphs(run.font, run.glyphs, run.positions, run.glyphs.count, ctx)
-        return bitmap.makeImage()
+        return LoomBitmap.draw(width: width - 2 * dx, height: height - 2 * dy, space: space) { ctx in
+            let outset = TextLayer.outset
+            ctx.translateBy(x: outset.width * scale - CGFloat(dx), y: CGFloat(height - dy) - outset.height * scale)
+            ctx.scaleBy(x: scale, y: -scale)
+            ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+            ctx.textPosition = box.origins[0]
+            ctx.setFillColor(color)
+            CTFontDrawGlyphs(run.font, run.glyphs, run.positions, run.glyphs.count, ctx)
+        }
     }
 }

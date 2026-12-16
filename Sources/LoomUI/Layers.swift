@@ -354,13 +354,12 @@ final class TextRasterizer {
         guard size.width > 0, size.height > 0, let (bw, bh) = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale) else { return nil }
         let pw = bw + Int(o.width * 2 * scale), ph = bh + Int(o.height * 2 * scale)
         guard pw <= LoomRuntimeLimits.bitmapSide, ph <= LoomRuntimeLimits.bitmapSide, pw * ph <= LoomRuntimeLimits.bitmapPixels else { return nil }
-        guard let bitmap = LoomBitmap(width: pw, height: ph, space: space) else { return nil }
-        let ctx = bitmap.context
-        ctx.translateBy(x: 0, y: CGFloat(ph))
-        ctx.scaleBy(x: scale, y: -scale)
-        ctx.translateBy(x: o.width, y: o.height)
-        TextLayer.drawText(box, in: ctx, bounds: CGRect(origin: .zero, size: size), color: color, inset: inset, align: align, backingScale: scale, selection: selection, spoiler: spoiler)
-        return bitmap.makeImage()
+        return LoomBitmap.draw(width: pw, height: ph, space: space) { ctx in
+            ctx.translateBy(x: 0, y: CGFloat(ph))
+            ctx.scaleBy(x: scale, y: -scale)
+            ctx.translateBy(x: o.width, y: o.height)
+            TextLayer.drawText(box, in: ctx, bounds: CGRect(origin: .zero, size: size), color: color, inset: inset, align: align, backingScale: scale, selection: selection, spoiler: spoiler)
+        }
     }
 
     static func tallBitmap(size: CGSize, scale: CGFloat) -> (width: Int, height: Int)? {
@@ -426,13 +425,12 @@ final class TextRasterizer {
         guard let c = crop(box, size: size, scale: scale, inset: inset, align: align, pw: pw, ph: ph) else {
             return draw(box, color: color, size: size, scale: scale, inset: inset, align: align, space: space)
         }
-        guard let bitmap = LoomBitmap(width: pw - 2 * c.x, height: ph - 2 * c.y, space: space) else { return nil }
-        let ctx = bitmap.context
-        ctx.translateBy(x: CGFloat(-c.x), y: CGFloat(ph - c.y))
-        ctx.scaleBy(x: scale, y: -scale)
-        ctx.translateBy(x: o.width, y: o.height)
-        TextLayer.drawText(box, in: ctx, bounds: CGRect(origin: .zero, size: size), color: color, inset: inset, align: align, backingScale: scale)
-        return bitmap.makeImage()
+        return LoomBitmap.draw(width: pw - 2 * c.x, height: ph - 2 * c.y, space: space) { ctx in
+            ctx.translateBy(x: CGFloat(-c.x), y: CGFloat(ph - c.y))
+            ctx.scaleBy(x: scale, y: -scale)
+            ctx.translateBy(x: o.width, y: o.height)
+            TextLayer.drawText(box, in: ctx, bounds: CGRect(origin: .zero, size: size), color: color, inset: inset, align: align, backingScale: scale)
+        }
     }
 
     static func raster(_ plan: Plan, box: TextBox, color: CGColor, scale: CGFloat) -> CGImage? {
@@ -452,13 +450,12 @@ final class TextRasterizer {
             let candidate = max(0, min(minY, ph - maxY))
             if candidate > 0, ph - 2 * candidate > 0 { my = candidate }
         }
-        guard let bitmap = LoomBitmap(width: pw, height: ph - 2 * my, space: plan.key.space) else { return nil }
-        let ctx = bitmap.context
-        ctx.translateBy(x: 0, y: CGFloat(ph - my))
-        ctx.scaleBy(x: scale, y: -scale)
-        ctx.translateBy(x: 0, y: o.height)
-        TextLayer.drawText(box, in: ctx, bounds: CGRect(origin: .zero, size: plan.size), color: color, inset: plan.inset, align: plan.align, backingScale: scale)
-        return bitmap.makeImage()
+        return LoomBitmap.draw(width: pw, height: ph - 2 * my, space: plan.key.space) { ctx in
+            ctx.translateBy(x: 0, y: CGFloat(ph - my))
+            ctx.scaleBy(x: scale, y: -scale)
+            ctx.translateBy(x: 0, y: o.height)
+            TextLayer.drawText(box, in: ctx, bounds: CGRect(origin: .zero, size: plan.size), color: color, inset: plan.inset, align: plan.align, backingScale: scale)
+        }
     }
 
     private struct Job {

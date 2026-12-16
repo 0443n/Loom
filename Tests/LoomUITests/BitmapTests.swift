@@ -99,6 +99,21 @@ final class BitmapTests: XCTestCase {
         XCTAssertEqual(Array(px[(px.count - 4)...]), [255, 0, 0, 255])
     }
 
+    func testSmallSnapshotsStayIndependentAndStartClear() throws {
+        let first = try XCTUnwrap(LoomBitmap.draw(width: 37, height: 23, space: LoomRasterSpace.sRGB) { ctx in
+            ctx.translateBy(x: 1, y: 2)
+            ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: 36, height: 21))
+        })
+        let previous = Self.pixels(first)
+        let next = try XCTUnwrap(LoomBitmap.draw(width: 37, height: 23, space: LoomRasterSpace.sRGB) { ctx in
+            XCTAssertEqual(ctx.ctm, .identity)
+        })
+        XCTAssertTrue(Self.pixels(next).allSatisfy { $0 == 0 })
+        XCTAssertTrue(previous.contains(255))
+        XCTAssertEqual(Self.pixels(first), previous)
+    }
+
     func testRejectsEmptyAndOverflowingSizes() {
         XCTAssertNil(LoomBitmap(width: 0, height: 10, space: LoomRasterSpace.sRGB))
         XCTAssertNil(LoomBitmap(width: 10, height: 0, space: LoomRasterSpace.sRGB))
