@@ -8,6 +8,7 @@ final class WaveformLayer: LoomLayer {
         var minHeight: CGFloat = 2
         var maxHeight: CGFloat = 11
         var radius: CGFloat = 1
+        var alignsToBottom = false
 
         init() {}
 
@@ -18,6 +19,7 @@ final class WaveformLayer: LoomLayer {
             if let x = r["min"]?.asDouble { minHeight = max(0, CGFloat(x)) }
             if let x = r["max"]?.asDouble { maxHeight = max(0, CGFloat(x)) }
             if let x = r["radius"]?.asDouble { radius = max(0, CGFloat(x)) }
+            alignsToBottom = r["alignment"]?.asString == "bottom"
         }
     }
 
@@ -140,7 +142,8 @@ final class WaveformLayer: LoomLayer {
             let x = CGFloat(i) * step
             let h = min(m.maxHeight, max(m.minHeight, d.peaks[i] * m.maxHeight))
             let radius = min(m.radius, m.bar / 2, h / 2)
-            let rect = CGRect(x: x, y: (height - h) / 2, width: m.bar, height: h)
+            let y = m.alignsToBottom ? height - h : (height - h) / 2
+            let rect = CGRect(x: x, y: y, width: m.bar, height: h)
             let path = d.trim.contains(x + m.bar / 2) ? inside : outside
             path.addRoundedRect(in: rect, cornerWidth: radius, cornerHeight: radius)
         }

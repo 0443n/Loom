@@ -40,6 +40,21 @@ final class WaveformTests: XCTestCase {
         return (view, layer)
     }
 
+    func testBottomAlignedWaveformKeepsEveryBarOnTheSameBaseline() {
+        var drawing = WaveformLayer.Drawing()
+        drawing.peaks = [1, 0.5]
+        drawing.metrics = WaveformLayer.Metrics(.record(["width": .int(2), "gap": .int(2), "max": .int(10), "alignment": .string("bottom")]))
+        drawing.trim = 0 ..< 4
+        let bottom = WaveformLayer.bars(drawing, height: 20, width: 8)
+        XCTAssertEqual(bottom.inside.boundingBox, CGRect(x: 0, y: 10, width: 2, height: 10))
+        XCTAssertEqual(bottom.outside.boundingBox, CGRect(x: 4, y: 15, width: 2, height: 5))
+
+        drawing.metrics.alignsToBottom = false
+        let center = WaveformLayer.bars(drawing, height: 20, width: 8)
+        XCTAssertEqual(center.inside.boundingBox, CGRect(x: 0, y: 5, width: 2, height: 10))
+        XCTAssertEqual(center.outside.boundingBox, CGRect(x: 4, y: 7.5, width: 2, height: 5))
+    }
+
     private func pixel(_ layer: CALayer, _ x: CGFloat, _ y: CGFloat) -> [UInt8] {
         let scale: CGFloat = 2
         let w = Int(layer.bounds.width * scale), h = Int(layer.bounds.height * scale)
