@@ -1,3 +1,4 @@
+import LoomBenchSupport
 import Foundation
 import Loom3DPhysics
 
@@ -22,14 +23,6 @@ func blocks() -> Int {
     var s = malloc_statistics_t()
     malloc_zone_statistics(nil, &s)
     return Int(s.blocks_in_use)
-}
-
-func instructions() -> UInt64 {
-    var info = rusage_info_v4()
-    let r = withUnsafeMutablePointer(to: &info) { p in
-        p.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
-    }
-    return r == 0 ? info.ri_instructions : 0
 }
 
 func mixedWorld(_ n: Int, heightfield: Bool) -> (P3World, [Int32]) {
@@ -93,7 +86,7 @@ func run(_ name: String, _ make: () -> (P3World, [Int32]), steps: Int, hz: Float
     var startBlocks = 0, halfBlocks = 0
     var startInstructions: UInt64 = 0
     for s in 0..<steps {
-        if s == warm { startBlocks = blocks(); startInstructions = instructions() }
+        if s == warm { startBlocks = blocks(); startInstructions = LoomBenchCounters.processInstructions() }
         if s == (warm + steps) / 2 { halfBlocks = blocks() }
         let t0 = DispatchTime.now().uptimeNanoseconds
         w.step(dt, substeps: 4)
@@ -112,7 +105,7 @@ func run(_ name: String, _ make: () -> (P3World, [Int32]), steps: Int, hz: Float
         print("  " + w.memoryReport.filter { $0.1 > 4096 }.sorted { $0.1 > $1.1 }.map { "\($0.0) \($0.1 / 1024)K" }.joined(separator: ", "))
     }
     let endBlocks = blocks()
-    let instr = Double(instructions() - startInstructions) / Double(steps - warm)
+    let instr = Double(LoomBenchCounters.processInstructions() - startInstructions) / Double(steps - warm)
     let sorted = times[warm...].sorted()
     let avg = times[warm...].reduce(0, +) / Double(steps - warm)
     return Result(name: name, bodies: w.bodyCount, steps: steps, avg: avg, median: sorted[sorted.count / 2], p95: sorted[Int(Double(sorted.count) * 0.95)], maxStep: sorted.last ?? 0,

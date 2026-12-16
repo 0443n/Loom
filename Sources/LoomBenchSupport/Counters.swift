@@ -1,22 +1,47 @@
 import Darwin
+import LoomBenchDarwin
 
 public enum LoomBenchCounters {
-    public static func footprintKB() -> Double {
-        var info = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
-        let kr = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+    private struct TaskInfo {
+        let words: ArraySlice<integer_t>
+
+        init(_ flavor: Int32, size: Int) {
+            var count = mach_msg_type_number_t(size / MemoryLayout<integer_t>.stride)
+            var buffer = [integer_t](repeating: 0, count: Int(count))
+            let result = task_info(mach_task_self_, task_flavor_t(flavor), &buffer, &count)
+            words = result == KERN_SUCCESS ? buffer.prefix(Int(count)) : []
         }
-        return kr == KERN_SUCCESS ? Double(info.phys_footprint) / 1024 : 0
+
+        func value(at offset: Int?) -> UInt64 {
+            guard let offset, offset % 4 == 0 else { return 0 }
+            let index = offset / 4
+            guard index >= 0, index + 1 < words.count else { return 0 }
+            return UInt64(UInt32(bitPattern: words[index])) | (UInt64(UInt32(bitPattern: words[index + 1])) << 32)
+        }
     }
 
-    private typealias SelfCounts = @convention(c) (Int32, UnsafeMutableRawPointer, Int) -> Int32
-    private static let selfCounts: SelfCounts? = dlopen(nil, RTLD_NOW).flatMap { dlsym($0, "thread_selfcounts") }.map { unsafeBitCast($0, to: SelfCounts.self) }
+    package static func footprint() -> UInt64 {
+        let info = TaskInfo(TASK_VM_INFO, size: MemoryLayout<task_vm_info_data_t>.size)
+        return info.value(at: MemoryLayout<task_vm_info_data_t>.offset(of: \.phys_footprint))
+    }
+
+    public static func footprintKB() -> Double {
+        Double(footprint()) / 1024
+    }
+
+    package static func power() -> (gpu: UInt64, interrupts: UInt64, idleWakeups: UInt64) {
+        let info = TaskInfo(TASK_POWER_INFO_V2, size: MemoryLayout<task_power_info_v2>.size)
+        return (info.value(at: MemoryLayout<task_power_info_v2>.offset(of: \.gpu_energy.task_gpu_utilisation)),
+                info.value(at: MemoryLayout<task_power_info_v2>.offset(of: \.cpu_energy.task_interrupt_wakeups)),
+                info.value(at: MemoryLayout<task_power_info_v2>.offset(of: \.cpu_energy.task_platform_idle_wakeups)))
+    }
+
+    package static func processInstructions() -> UInt64 {
+        loom_process_instructions()
+    }
 
     public static func counters() -> (instructions: UInt64, cycles: UInt64)? {
-        guard let f = selfCounts else { return nil }
-        var buf: (UInt64, UInt64) = (0, 0)
-        let r = withUnsafeMutableBytes(of: &buf) { f(1, $0.baseAddress!, 16) }
-        return r == 0 ? (buf.0, buf.1) : nil
+        let sample = loom_thread_sample()
+        return sample.available ? (sample.instructions, sample.cycles) : nil
     }
 }

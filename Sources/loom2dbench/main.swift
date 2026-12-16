@@ -1,3 +1,4 @@
+import LoomBenchSupport
 import Foundation
 import Loom2D
 
@@ -110,14 +111,6 @@ func blocks() -> Int {
     return Int(s.blocks_in_use)
 }
 
-func instructions() -> UInt64 {
-    var info = rusage_info_v4()
-    let r = withUnsafeMutablePointer(to: &info) { p in
-        p.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
-    }
-    return r == 0 ? info.ri_instructions : 0
-}
-
 func run(_ name: String, _ make: () -> P2World, steps: Int, hz: Float, substeps: Int) -> Result {
     let w = make()
     w.def.workers = workers
@@ -132,7 +125,7 @@ func run(_ name: String, _ make: () -> P2World, steps: Int, hz: Float, substeps:
     var awakeSum = 0
     var halfBlocks = 0
     for s in 0..<steps {
-        if s == warm { startBlocks = blocks(); startInstructions = instructions() }
+        if s == warm { startBlocks = blocks(); startInstructions = LoomBenchCounters.processInstructions() }
         if s == (warm + steps) / 2 { halfBlocks = blocks() }
         if s >= warm { awakeSum += w.awakeBodyCount }
         let t0 = DispatchTime.now().uptimeNanoseconds
@@ -159,10 +152,10 @@ func run(_ name: String, _ make: () -> P2World, steps: Int, hz: Float, substeps:
     let endBlocks = blocks()
     let allocations = max(0, endBlocks - startBlocks)
     let steadyAllocations = max(0, endBlocks - halfBlocks)
-    let instr = Double(instructions() - startInstructions) / Double(steps - warm)
+    let instr = Double(LoomBenchCounters.processInstructions() - startInstructions) / Double(steps - warm)
     let sorted = times.sorted()
     let avg = times.reduce(0, +) / Double(times.count)
-    return Result(name: name, bodies: w.bodyCount, steps: steps, avg: avg, median: sorted[sorted.count / 2], minStep: sorted[0], instructions: instr, p95: sorted[Int(Double(sorted.count) * 0.95)], maxStep: sorted.last ?? 0, awake: w.awakeBodyCount, allocations: allocations, bytesPerBody: w.memoryBytes / max(1, w.bodyCount), steadyAllocations: steadyAllocations, perAwake: awakeSum > 0 ? (instructions() > 0 ? instr * Double(steps - warm) / Double(awakeSum) : 0) : 0)
+    return Result(name: name, bodies: w.bodyCount, steps: steps, avg: avg, median: sorted[sorted.count / 2], minStep: sorted[0], instructions: instr, p95: sorted[Int(Double(sorted.count) * 0.95)], maxStep: sorted.last ?? 0, awake: w.awakeBodyCount, allocations: allocations, bytesPerBody: w.memoryBytes / max(1, w.bodyCount), steadyAllocations: steadyAllocations, perAwake: awakeSum > 0 ? (LoomBenchCounters.processInstructions() > 0 ? instr * Double(steps - warm) / Double(awakeSum) : 0) : 0)
 }
 
 let args = CommandLine.arguments

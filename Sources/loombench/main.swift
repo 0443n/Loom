@@ -16,13 +16,8 @@ struct Sample {
         var usage = rusage()
         getrusage(RUSAGE_SELF, &usage)
         let cpu = Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1000 + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1000
-        var power = task_power_info_v2()
-        var count = mach_msg_type_number_t(MemoryLayout<task_power_info_v2>.size / MemoryLayout<integer_t>.size)
-        _ = withUnsafeMutablePointer(to: &power) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_POWER_INFO_V2), $0, &count) } }
-        var vm = task_vm_info_data_t()
-        var vmCount = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
-        _ = withUnsafeMutablePointer(to: &vm) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(vmCount)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &vmCount) } }
-        return Sample(cpu: cpu, gpu: power.gpu_energy.task_gpu_utilisation, interrupts: power.cpu_energy.task_interrupt_wakeups, idleWakeups: power.cpu_energy.task_platform_idle_wakeups, footprint: UInt64(vm.phys_footprint))
+        let power = LoomBenchCounters.power()
+        return Sample(cpu: cpu, gpu: power.gpu, interrupts: power.interrupts, idleWakeups: power.idleWakeups, footprint: LoomBenchCounters.footprint())
     }
 }
 
