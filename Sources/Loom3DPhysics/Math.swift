@@ -136,26 +136,23 @@ struct P3Buffer<T> {
     func free() { base.deallocate() }
 
     subscript(i: Int) -> T {
-        @inline(__always) unsafeAddress { UnsafePointer(base + i) }
-        @inline(__always) nonmutating unsafeMutableAddress { base + i }
+        @inline(__always) get {
+            precondition(UInt(bitPattern: i) < UInt(count))
+            return base[i]
+        }
+        @inline(__always) nonmutating _modify {
+            precondition(UInt(bitPattern: i) < UInt(count))
+            yield &base[i]
+        }
     }
 
     subscript(i: Int32) -> T {
-        @inline(__always) unsafeAddress { UnsafePointer(base + Int(i)) }
-        @inline(__always) nonmutating unsafeMutableAddress { base + Int(i) }
+        @inline(__always) get { self[Int(i)] }
+        @inline(__always) nonmutating _modify { yield &self[Int(i)] }
     }
 
     @inline(__always) mutating func append(_ x: T) {
         if count == capacity { grow(capacity * 2) }
-        (base + count).initialize(to: x)
-        count += 1
-    }
-
-    @inline(__always) mutating func append(_ x: T, limit: Int) {
-        if count == capacity {
-            guard count < limit else { return }
-            grow(min(limit, capacity * 2))
-        }
         (base + count).initialize(to: x)
         count += 1
     }
@@ -169,11 +166,6 @@ struct P3Buffer<T> {
     }
 
     @inline(__always) mutating func removeAll() { count = 0 }
-
-    mutating func resizeUninitialized(_ n: Int) {
-        reserve(n)
-        count = n
-    }
 
     @inline(__always) mutating func removeLast() { count -= 1 }
 
@@ -194,8 +186,8 @@ struct P3Buffer<T> {
 }
 
 struct P3PairMap {
-    private var keys: UnsafeMutablePointer<UInt64>
-    private var values: UnsafeMutablePointer<Int32>
+    private var keys: [UInt64]
+    private var values: [Int32]
     private var mask: Int
     private(set) var count = 0
     static let empty = UInt64.max
@@ -203,14 +195,10 @@ struct P3PairMap {
     init(capacity: Int = 256) {
         var n = 16
         while n < capacity * 2 { n <<= 1 }
-        keys = .allocate(capacity: n)
-        keys.initialize(repeating: P3PairMap.empty, count: n)
-        values = .allocate(capacity: n)
-        values.initialize(repeating: -1, count: n)
+        keys = Array(repeating: P3PairMap.empty, count: n)
+        values = Array(repeating: -1, count: n)
         mask = n - 1
     }
-
-    func free() { keys.deallocate(); values.deallocate() }
 
     var bytes: Int { (mask + 1) * 12 }
 
@@ -239,7 +227,7 @@ struct P3PairMap {
         values[i] = v
     }
 
-    @inline(__always) func update(_ k: UInt64, _ v: Int32) {
+    @inline(__always) mutating func update(_ k: UInt64, _ v: Int32) {
         var i = P3PairMap.hash(k) & mask
         while keys[i] != k {
             if keys[i] == P3PairMap.empty { return }
@@ -272,15 +260,11 @@ struct P3PairMap {
 
     private mutating func rehash(_ n: Int) {
         let oldKeys = keys, oldValues = values, oldSize = mask + 1
-        keys = .allocate(capacity: n)
-        keys.initialize(repeating: P3PairMap.empty, count: n)
-        values = .allocate(capacity: n)
-        values.initialize(repeating: -1, count: n)
+        keys = Array(repeating: P3PairMap.empty, count: n)
+        values = Array(repeating: -1, count: n)
         mask = n - 1
         count = 0
         for i in 0..<oldSize where oldKeys[i] != P3PairMap.empty { insert(oldKeys[i], oldValues[i]) }
-        oldKeys.deallocate()
-        oldValues.deallocate()
     }
 }
 

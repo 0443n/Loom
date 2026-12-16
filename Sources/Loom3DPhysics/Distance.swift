@@ -2,7 +2,7 @@ import Foundation
 import LoomSIMD
 
 struct P3Proxy {
-    var verts: UnsafePointer<V3>?
+    var verts: P3Rows<V3>?
     private let vertexCount: Int32
     let radius: Float
     private let p0: V3
@@ -28,7 +28,16 @@ struct P3Proxy {
         radius = 0
     }
 
-    init(verts: UnsafePointer<V3>, count: Int, radius: Float) {
+    init(box halfExtents: V3) {
+        verts = nil
+        vertexCount = 8
+        p0 = halfExtents
+        p1 = .zero
+        p2 = .zero
+        radius = 0
+    }
+
+    init(verts: P3Rows<V3>, count: Int, radius: Float) {
         self.verts = verts
         vertexCount = Int32(count)
         self.radius = radius
@@ -39,6 +48,9 @@ struct P3Proxy {
 
     @inline(__always) func vertex(_ i: Int) -> V3 {
         if let v = verts { return v[i] }
+        if vertexCount == 8 {
+            return V3(i & 4 == 0 ? -p0.x : p0.x, i & 2 == 0 ? -p0.y : p0.y, i & 1 == 0 ? -p0.z : p0.z)
+        }
         switch i {
         case 0: return p0
         case 2: return p2
@@ -52,6 +64,15 @@ struct P3Proxy {
             var bestValue = dot3(v[0], d)
             for i in 1..<count {
                 let s = dot3(v[i], d)
+                if s > bestValue { best = i; bestValue = s }
+            }
+            return best
+        }
+        if vertexCount == 8 {
+            var best = 0
+            var bestValue = dot3(vertex(0), d)
+            for i in 1..<8 {
+                let s = dot3(vertex(i), d)
                 if s > bestValue { best = i; bestValue = s }
             }
             return best

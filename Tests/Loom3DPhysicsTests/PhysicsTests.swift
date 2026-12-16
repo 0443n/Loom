@@ -125,11 +125,11 @@ final class Loom3DPhysicsTests: XCTestCase {
         ]))
         let rotation = simd_quatf(angle: 0.81, axis: simd_normalize(V3(0.5, 1, 2)))
         let transform = P3Transform(p: V3(0.2, 0.2, 0.4), q: rotation)
-        let a = w.polyView(w.shapes[box].poly), b = w.polyView(w.shapes[hull].poly)
-        let scratch = P3Scratch()
+        let a = w.polys[w.shapes[box].poly], b = w.polys[w.shapes[hull].poly]
+        var scratch = P3Scratch()
         var cache = P3SatCache()
         for _ in 0..<2 {
-            let manifold = P3Collide.polys(a, b, transform, scratch, &cache)
+            let manifold = P3Collide.polys(a, b, w.geometryRows, transform, &scratch, &cache)
             XCTAssertEqual(manifold.count, 1)
             XCTAssertEqual(manifold.p0.id, 0x8000_2000)
             XCTAssertEqual(manifold.p0.separation, -0.120826, accuracy: 1e-5)
@@ -159,7 +159,7 @@ final class Loom3DPhysicsTests: XCTestCase {
         }
         let hulls = [w.addShape(moving, .box(halfExtents: V3(0.3, 0.4, 0.2))),
                      w.addShape(moving, .hull(points: (0..<15).map { _ in vector(0.5) }))]
-        let scratch = P3Scratch()
+        var scratch = P3Scratch()
         var contacts = 0
         for offset in [V3.zero, V3(32, -4, 16), V3(8192, 0, 4096)] {
             for width: Float in [0.01, 0.2, 1.25, 10, 100] {
@@ -167,16 +167,17 @@ final class Loom3DPhysicsTests: XCTestCase {
                 let b = offset + V3(-width, width * 0.7, width)
                 let c = offset + V3(width, -width * 0.2, -width)
                 let shape = w.addTriangle(ground, a, b, c, P3ShapeDef())
-                let triangle = w.polyView(w.shapes[shape].poly)
+                let triangle = w.polys[w.shapes[shape].poly]
                 for id in hulls {
                     let index = w.shapes[id].poly
-                    let hull = w.polyView(index)
+                    let hull = w.polys[index]
                     for _ in 0..<500 {
                         let rotation = simd_quatf(angle: random.range(-3, 3), axis: simd_normalize(vector(1)))
                         let xf = P3Transform(p: vector(0.5) - rotate(rotation, offset), q: rotation)
                         var first = P3SatCache(), second = P3SatCache()
-                        let reference = P3Collide.polys(hull, triangle, xf, scratch, &first)
-                        let result = P3Collide.polys(hull, triangle, xf, scratch, &second, terrainHull: w.polys[index])
+                        let reference = P3Collide.polys(hull, triangle, w.geometryRows, xf, &scratch, &first)
+                        scratch.transformTriangle(a, b, c, w.polyPlanes[Int(triangle.planeStart)], xf)
+                        let result = P3Collide.polys(hull, triangle, w.geometryRows, xf, &scratch, &second, terrain: true)
                         guard reference.count == result.count else { return XCTFail("contact count at width \(width)") }
                         if result.count == 0 { continue }
                         contacts += 1

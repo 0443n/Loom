@@ -186,6 +186,7 @@ struct P3ShapeData {
     var mask: UInt32
     var proxy: Int32
     var fat: P3AABB
+    var worldTransform = P3Transform()
     var tight: P3AABB
     var userData: Int32
 }
@@ -228,11 +229,11 @@ public final class P3World {
     var freeShapes = P3Buffer<Int32>(capacity: 16)
     var polys = P3Buffer<P3PolyData>(capacity: 16)
     var polyLocalBox = P3Buffer<P3AABB>(capacity: 16)
-    var polyVerts = P3Buffer<V3>(capacity: 64)
-    var polyPlanes = P3Buffer<SIMD4<Float>>(capacity: 64)
-    var polyFaces = P3Buffer<P3Face>(capacity: 64)
-    var polyFaceVerts = P3Buffer<Int32>(capacity: 256)
-    var polyEdges = P3Buffer<P3Edge>(capacity: 64)
+    var polyVerts = ContiguousArray<V3>()
+    var polyPlanes = ContiguousArray<SIMD4<Float>>()
+    var polyFaces = ContiguousArray<P3Face>()
+    var polyFaceVerts = ContiguousArray<Int32>()
+    var polyEdges = ContiguousArray<P3Edge>()
     private var recentBox: (halfExtents: V3, poly: Int32) = (.zero, -1)
     var heightfields: [P3HeightfieldPatch?] = []
     var freeHeightfields: [Int32] = []
@@ -254,7 +255,13 @@ public final class P3World {
     var collideResults = P3Buffer<UInt8>(capacity: 256)
     var finalizeResults = P3Buffer<UInt8>(capacity: 64)
     var sweepResults = P3Buffer<Float>(capacity: 16)
-    var pairOut: [P3Buffer<SIMD2<Int32>>] = []
+    private final class WorkerScratch {
+        var pairs: [SIMD2<Int32>] = []
+        var stack = [Int32](repeating: 0, count: 256)
+        var collision = P3Scratch()
+    }
+
+    private let workerScratch = (0..<P3WorkerPool.shared.maxWorkers).map { _ in WorkerScratch() }
     var stageClaims = P3Buffer<Int32>(capacity: 4)
     var stageDone = P3Buffer<Int32>(capacity: 4)
     var bundles = P3Buffer<P3Bundle>(capacity: 64)
@@ -270,11 +277,10 @@ public final class P3World {
     var islandParent = P3Buffer<Int32>(capacity: 64)
     var islandMin = P3Buffer<Float>(capacity: 64)
     var islandAwake = P3Buffer<UInt8>(capacity: 64)
-    var beginEvents = P3Buffer<P3ContactEvent>(capacity: 32)
-    var endEvents = P3Buffer<P3ContactEvent>(capacity: 32)
-    var sensorBeginEvents = P3Buffer<P3ContactEvent>(capacity: 16)
-    var sensorEndEvents = P3Buffer<P3ContactEvent>(capacity: 16)
-    var scratch: [P3Scratch] = []
+    var beginEvents = [P3ContactEvent]()
+    var endEvents = [P3ContactEvent]()
+    var sensorBeginEvents = [P3ContactEvent]()
+    var sensorEndEvents = [P3ContactEvent]()
     public private(set) var stepCount = 0
     public private(set) var awakeBodyCount = 0
     public private(set) var lastAdmissionError: String?
@@ -292,18 +298,15 @@ public final class P3World {
         }
         triangleEdgeStart = Int32(polyEdges.count)
         for e in t.edges { polyEdges.append(e) }
-        for _ in 0..<max(1, P3WorkerPool.shared.maxWorkers) { scratch.append(P3Scratch()) }
     }
 
     deinit {
         states.free(); sims.free(); freeBodies.free(); shapes.free(); freeShapes.free()
-        polys.free(); polyLocalBox.free(); polyVerts.free(); polyPlanes.free(); polyFaces.free(); polyFaceVerts.free(); polyEdges.free()
-        contacts.free(); pairs.free(); staticTree.free(); dynamicTree.free(); moveBuffer.free(); awake.free(); fast.free()
+        polys.free(); polyLocalBox.free()
+        contacts.free(); staticTree.free(); dynamicTree.free(); moveBuffer.free(); awake.free(); fast.free()
         collideResults.free(); finalizeResults.free(); sweepResults.free(); stageClaims.free(); stageDone.free()
-        for o in pairOut { o.free() }
         bundles.free(); bundlePoints.free(); bundleMeta.free(); colorCounts.free(); colorStart.free(); slots.free()
         joints.free(); freeJoints.free(); activeJoints.free(); islandParent.free(); islandMin.free(); islandAwake.free()
-        beginEvents.free(); endEvents.free(); sensorBeginEvents.free(); sensorEndEvents.free()
     }
 
     public var memoryReport: [(String, Int)] {
@@ -315,12 +318,12 @@ public final class P3World {
         return [
             ("heightfields", fieldBytes),
             ("states", states.bytes), ("sims", sims.bytes), ("shapes", shapes.bytes),
-            ("polys", polys.bytes + polyLocalBox.bytes + polyVerts.bytes + polyPlanes.bytes + polyFaces.bytes + polyFaceVerts.bytes + polyEdges.bytes),
+            ("polys", polys.bytes + polyLocalBox.bytes + polyVerts.capacity * MemoryLayout<V3>.stride + polyPlanes.capacity * MemoryLayout<SIMD4<Float>>.stride + polyFaces.capacity * MemoryLayout<P3Face>.stride + polyFaceVerts.capacity * MemoryLayout<Int32>.stride + polyEdges.capacity * MemoryLayout<P3Edge>.stride),
             ("contacts", contacts.bytes), ("pairs", pairs.bytes), ("staticTree", staticTree.bytes), ("dynamicTree", dynamicTree.bytes),
             ("velocitySteps", velocitySteps.capacity * MemoryLayout<VelocityStep>.stride),
             ("moveBuffer", moveBuffer.bytes), ("awake", awake.bytes), ("fast", fast.bytes),
             ("collideResults", collideResults.bytes), ("finalizeResults", finalizeResults.bytes), ("sweepResults", sweepResults.bytes),
-            ("pairOut", pairOut.reduce(0) { $0 + $1.bytes }),
+            ("pairOut", workerScratch.reduce(0) { $0 + $1.pairs.capacity * MemoryLayout<SIMD2<Int32>>.stride + $1.stack.capacity * MemoryLayout<Int32>.stride }),
             ("bundles", bundles.bytes), ("bundlePoints", bundlePoints.bytes), ("bundleMeta", bundleMeta.bytes),
             ("colorBits", colorBits.capacity * MemoryLayout<UInt32>.stride), ("slots", slots.bytes),
             ("joints", joints.bytes + activeJoints.bytes), ("islands", islandParent.bytes + islandMin.bytes + islandAwake.bytes),
@@ -340,8 +343,10 @@ public final class P3World {
 
     func resetStages(_ n: Int) {
         guard n > 0 else { return }
-        stageClaims.base.update(repeating: 0, count: n)
-        stageDone.base.update(repeating: 0, count: n)
+        for i in 0..<n {
+            stageClaims[i] = 0
+            stageDone[i] = 0
+        }
     }
 
     public var contactCount: Int { contacts.count }
@@ -652,11 +657,11 @@ public final class P3World {
         if let recycled = freeTrianglePolys.popLast() {
             index = recycled
             let data = polys[index]
-            polyVerts[data.vStart] = a
-            polyVerts[data.vStart + 1] = b
-            polyVerts[data.vStart + 2] = c
-            polyPlanes[data.planeStart] = front
-            polyPlanes[data.planeStart + 1] = -front
+            polyVerts[Int(data.vStart)] = a
+            polyVerts[Int(data.vStart) + 1] = b
+            polyVerts[Int(data.vStart) + 2] = c
+            polyPlanes[Int(data.planeStart)] = front
+            polyPlanes[Int(data.planeStart) + 1] = -front
             polys[index].centerAndRadius = SIMD4(centroid, 0)
             polyLocalBox[index] = box
         } else {
@@ -706,10 +711,9 @@ public final class P3World {
             shapes.append(data)
         }
         sims[body].firstShape = index
-        let box = shapeAABB(index, sims[body].transform)
+        let box = refreshBounds(index, sims[body].transform)
         let fat = isStatic ? box : box.inflated(p3AABBMargin)
         shapes[index].fat = fat
-        shapes[index].tight = box
         if isStatic {
             shapes[index].proxy = staticTree.insert(fat, data: index)
         } else {
@@ -806,7 +810,7 @@ public final class P3World {
             let e = shapeExtent(s, sim.localCenter)
             sim.minExtent = min(sim.minExtent, e.0)
             sim.maxExtent = max(sim.maxExtent, e.1)
-            shapes[s].tight = shapeAABB(s, transform)
+            refreshBounds(s, transform)
             s = shapes[s].next
         }
         if sim.minExtent == p3Huge { sim.minExtent = 0 }
@@ -852,19 +856,30 @@ public final class P3World {
     }
 
     @inline(__always) func shapeAABB(_ s: Int32, _ bodyXf: P3Transform) -> P3AABB {
-        let sh = shapes.base + Int(s)
-        let xf = bodyXf.mul(sh.pointee.local)
-        switch sh.pointee.kind {
+        bounds(shapes[s], shapeTransform(s, bodyXf))
+    }
+
+    @discardableResult
+    @inline(__always) func refreshBounds(_ s: Int32, _ bodyXf: P3Transform) -> P3AABB {
+        let xf = shapeTransform(s, bodyXf)
+        let box = bounds(shapes[s], xf)
+        shapes[s].worldTransform = xf
+        shapes[s].tight = box
+        return box
+    }
+
+    @inline(__always) private func bounds(_ sh: P3ShapeData, _ xf: P3Transform) -> P3AABB {
+        switch sh.kind {
         case .sphere:
-            let r = V3(repeating: sh.pointee.radius)
+            let r = V3(repeating: sh.radius)
             return P3AABB(lower: xf.p - r, upper: xf.p + r)
         case .capsule:
-            let axis = rotate(xf.q, V3(0, sh.pointee.halfHeight, 0))
+            let axis = rotate(xf.q, V3(0, sh.halfHeight, 0))
             let a = xf.p + axis, b = xf.p - axis
-            let r = V3(repeating: sh.pointee.radius)
+            let r = V3(repeating: sh.radius)
             return P3AABB(lower: vmin3(a, b) - r, upper: vmax3(a, b) + r)
         case .poly, .triangle, .heightfield:
-            let box = localBounds(kind: sh.pointee.kind, poly: sh.pointee.poly)
+            let box = localBounds(kind: sh.kind, poly: sh.poly)
             let c = xf.apply(box.center)
             let e = box.extents
             let m = M3(xf.q)
@@ -873,12 +888,11 @@ public final class P3World {
         }
     }
 
-    @inline(__always) func polyView(_ p: Int32) -> P3PolyView {
-        let d = polys[p]
-        return P3PolyView(verts: UnsafePointer(polyVerts.base + Int(d.vStart)), planes: UnsafePointer(polyPlanes.base + Int(d.planeStart)),
-                          faces: UnsafePointer(polyFaces.base + Int(d.faceStart)), faceVerts: UnsafePointer(polyFaceVerts.base),
-                          edges: UnsafePointer(polyEdges.base + Int(d.eStart)), vCount: Int(d.vCount), fCount: Int(d.fCount), eCount: Int(d.eCount), flat: d.flat, centroid: d.centroid)
+    var geometryRows: P3GeometryRows {
+        P3GeometryRows(verts: polyVerts, planes: polyPlanes, faces: polyFaces, faceVerts: polyFaceVerts, edges: polyEdges)
     }
+
+    @inline(__always) func polyView(_ p: Int32) -> P3PolyView { geometryRows.view(polys[p]) }
 
     public func contactImpulse(_ event: P3ContactEvent) -> Float {
         guard isLiveShape(event.shapeA), isLiveShape(event.shapeB) else { return 0 }
@@ -941,20 +955,20 @@ public final class P3World {
         }
     }
 
-    public var beginContactEvents: [P3ContactEvent] { Array(UnsafeBufferPointer(start: beginEvents.base, count: beginEvents.count)) }
-    public var endContactEvents: [P3ContactEvent] { Array(UnsafeBufferPointer(start: endEvents.base, count: endEvents.count)) }
-    public var sensorBeginEventsList: [P3ContactEvent] { Array(UnsafeBufferPointer(start: sensorBeginEvents.base, count: sensorBeginEvents.count)) }
-    public var sensorEndEventsList: [P3ContactEvent] { Array(UnsafeBufferPointer(start: sensorEndEvents.base, count: sensorEndEvents.count)) }
+    public var beginContactEvents: [P3ContactEvent] { beginEvents }
+    public var endContactEvents: [P3ContactEvent] { endEvents }
+    public var sensorBeginEventsList: [P3ContactEvent] { sensorBeginEvents }
+    public var sensorEndEventsList: [P3ContactEvent] { sensorEndEvents }
 
     // MARK: step
 
     @inline(__always) func now() -> UInt64 { profiling ? DispatchTime.now().uptimeNanoseconds : 0 }
 
     public func step(_ dt: Float, substeps: Int = 4) {
-        beginEvents.removeAll()
-        endEvents.removeAll()
-        sensorBeginEvents.removeAll()
-        sensorEndEvents.removeAll()
+        beginEvents.removeAll(keepingCapacity: true)
+        endEvents.removeAll(keepingCapacity: true)
+        sensorBeginEvents.removeAll(keepingCapacity: true)
+        sensorEndEvents.removeAll(keepingCapacity: true)
         guard dt >= 1e-7, dt <= 1, !watchdog.paused else { return }
         let start = watchdog.enabled ? DispatchTime.now().uptimeNanoseconds : 0
         stepCount += 1
@@ -1011,47 +1025,45 @@ public final class P3World {
         guard n > 0 else { return }
         let workers = n >= 256 ? max(1, min(def.workers, P3WorkerPool.shared.maxWorkers)) : 1
         let blocks = workers
-        while pairOut.count < blocks { pairOut.append(P3Buffer<SIMD2<Int32>>(capacity: 64)) }
-        let moves = moveBuffer.base
-        let sh = shapes.base
-        let sm = sims.base
+        let moves = moveBuffer
+        let sh = shapes
+        let sm = sims
         let blockSize = (n + blocks - 1) / blocks
-        pairOut.withUnsafeMutableBufferPointer { outs in
-            let out = outs.baseAddress!
-            for b in 0..<blocks { out[b].removeAll() }
-            @inline(__always) func find(_ lo: Int, _ hi: Int) {
-                let o = out + lo / blockSize
-                for m in lo..<hi {
-                    let s = moves[m]
-                    guard sh[Int(s)].flags & P3ShapeFlags.alive != 0 else { continue }
-                    let box = sh[Int(s)].fat
-                    @inline(__always) func candidate(_ t: Int32) {
-                        if t == s { return }
-                        if sh[Int(t)].flags & P3ShapeFlags.moved != 0 && t < s && sh[Int(t)].tree == 1 { return }
-                        if self.pairs.find(pairKey(s, t)) != -1 { return }
-                        guard self.shouldCollide(s, t) else { return }
-                        o.pointee.append(SIMD2(s, t), limit: p3MaxContacts)
-                    }
-                    dynamicTree.visit(box) { candidate($0) }
-                    if sh[Int(s)].tree != 0 && sm[Int(sh[Int(s)].body)].type != .static { staticTree.visit(box) { candidate($0) } }
+        let existing = pairs
+        @inline(__always) func collect(_ lo: Int, _ hi: Int, _ output: inout [SIMD2<Int32>], _ stack: inout [Int32]) {
+            output.removeAll(keepingCapacity: true)
+            for m in lo..<hi {
+                let s = moves[m]
+                guard sh[Int(s)].flags & P3ShapeFlags.alive != 0 else { continue }
+                let box = sh[Int(s)].fat
+                @inline(__always) func candidate(_ t: Int32) {
+                    if t == s { return }
+                    if sh[Int(t)].flags & P3ShapeFlags.moved != 0 && t < s && sh[Int(t)].tree == 1 { return }
+                    if existing.find(pairKey(s, t)) != -1 { return }
+                    guard self.shouldCollide(s, t) else { return }
+                    if output.count < p3MaxContacts { output.append(SIMD2(s, t)) }
                 }
+                dynamicTree.visit(box, stack: &stack) { candidate($0) }
+                if sh[Int(s)].tree != 0 && sm[Int(sh[Int(s)].body)].type != .static { staticTree.visit(box, stack: &stack) { candidate($0) } }
             }
-            if workers > 1 {
-                let sync = stageSync(1)
-                P3WorkerPool.shared.run(workers: workers) { worker in
-                    var r = P3StageRunner(sync: sync, worker: worker, workers: workers)
-                    r.parallel(n, block: blockSize) { lo, hi in find(lo, hi) }
-                }
-                resetStages(1)
-            } else {
-                find(0, n)
+        }
+        @inline(__always) func find(_ lo: Int, _ hi: Int) {
+            let scratch = workerScratch[lo / blockSize]
+            collect(lo, hi, &scratch.pairs, &scratch.stack)
+        }
+        if workers > 1 {
+            let sync = stageSync(1)
+            P3WorkerPool.shared.run(workers: workers) { worker in
+                var r = P3StageRunner(sync: sync, worker: worker, workers: workers)
+                r.parallel(n, block: blockSize) { lo, hi in find(lo, hi) }
             }
+            resetStages(1)
+        } else {
+            find(0, n)
         }
         for m in 0..<n { shapes[moves[m]].flags &= ~P3ShapeFlags.moved }
         for b in 0..<blocks {
-            let o = pairOut[b]
-            for k in 0..<o.count {
-                let p = o[k]
+            for p in workerScratch[b].pairs {
                 let key = pairKey(p.x, p.y)
                 if pairs.find(key) != -1 { continue }
                 createContact(p.x, p.y, key)
@@ -1088,52 +1100,50 @@ public final class P3World {
         contacts.swapRemove(i)
     }
 
-    func localManifold(_ a: Int32, _ xfA: P3Transform, _ b: Int32, _ xfB: P3Transform, _ scratch: P3Scratch, _ cache: UnsafeMutablePointer<P3SatCache>) -> P3LocalManifold {
-        let sa = shapes.base + Int(a), sb = shapes.base + Int(b)
+    func localManifold(_ a: Int32, _ xfA: P3Transform, _ b: Int32, _ xfB: P3Transform, _ rows: P3GeometryRows, _ scratch: inout P3Scratch, _ cache: inout P3SatCache) -> P3LocalManifold {
+        let sa = shapes[a], sb = shapes[b]
         let xf = xfA.invMul(xfB)
-        switch (sa.pointee.kind, sb.pointee.kind) {
+        switch (sa.kind, sb.kind) {
         case (_, .heightfield):
-            guard let patch = heightfieldPatch(sb.pointee.poly) else { return P3LocalManifold() }
-            return heightfieldManifold(a, patch, xf, xfB.invMul(xfA), scratch)
+            guard let patch = heightfieldPatch(sb.poly) else { return P3LocalManifold() }
+            return heightfieldManifold(a, patch, xf, xfB.invMul(xfA), rows, &scratch)
         case (.sphere, .sphere):
-            return P3Collide.spheres(sa.pointee.radius, xf.p, sb.pointee.radius)
+            return P3Collide.spheres(sa.radius, xf.p, sb.radius)
         case (.sphere, .capsule):
-            let axis = rotate(xf.q, V3(0, sb.pointee.halfHeight, 0))
-            return P3Collide.sphereSegment(sa.pointee.radius, xf.p + axis, xf.p - axis, sb.pointee.radius)
+            let axis = rotate(xf.q, V3(0, sb.halfHeight, 0))
+            return P3Collide.sphereSegment(sa.radius, xf.p + axis, xf.p - axis, sb.radius)
         case (.sphere, .poly), (.sphere, .triangle):
-            return P3Collide.spherePoly(sa.pointee.radius, polyView(sb.pointee.poly), xf)
+            let hull = rows.view(polys[sb.poly])
+            let proxy = P3Proxy(verts: hull.verts, count: hull.vCount, radius: 0)
+            return P3Collide.spherePoly(sa.radius, proxy, xf, hull.fCount) { hull.planes[$0] }
         case (.capsule, .capsule):
-            let axis = rotate(xf.q, V3(0, sb.pointee.halfHeight, 0))
-            let ha = V3(0, sa.pointee.halfHeight, 0)
-            return P3Collide.segments(ha, -ha, sa.pointee.radius, xf.p + axis, xf.p - axis, sb.pointee.radius)
+            let axis = rotate(xf.q, V3(0, sb.halfHeight, 0))
+            let ha = V3(0, sa.halfHeight, 0)
+            return P3Collide.segments(ha, -ha, sa.radius, xf.p + axis, xf.p - axis, sb.radius)
         case (.capsule, .poly), (.capsule, .triangle):
-            let ha = V3(0, sa.pointee.halfHeight, 0)
-            return P3Collide.segmentPoly(ha, -ha, sa.pointee.radius, polyView(sb.pointee.poly), xf, scratch)
+            let ha = V3(0, sa.halfHeight, 0)
+            return P3Collide.segmentPoly(ha, -ha, sa.radius, rows.view(polys[sb.poly]), xf, &scratch)
         case (.poly, .poly), (.poly, .triangle):
-            return P3Collide.polys(polyView(sa.pointee.poly), polyView(sb.pointee.poly), xf, scratch, cache)
+            return P3Collide.polys(polys[sa.poly], polys[sb.poly], rows, xf, &scratch, &cache)
         default:
             return P3LocalManifold()
         }
     }
 
-    func updateContact(_ i: Int, _ scratch: P3Scratch) -> UInt8 {
-        let cp = contacts.base + i
-        let c = cp.pointee
-        let st = states.base
-        if (st[Int(c.bodyA)].flags | st[Int(c.bodyB)].flags) & P3BodyFlags.awake == 0 { return 0 }
-        let sh = shapes.base
+    func updateContact(_ i: Int, _ rows: P3GeometryRows, _ scratch: inout P3Scratch) -> UInt8 {
+        let c = contacts[i]
+        let sh = shapes
         if !sh[Int(c.shapeA)].fat.overlaps(sh[Int(c.shapeB)].fat) { return P3Collided.processed | P3Collided.disjoint }
-        let sm = sims.base
+        let sm = sims
         let near = sh[Int(c.shapeA)].tight.inflated(p3SpeculativeDistance).overlaps(sh[Int(c.shapeB)].tight)
-        let xfA: P3Transform, lm: P3LocalManifold
-        if near {
-            xfA = sm[Int(c.bodyA)].transform.mul(sh[Int(c.shapeA)].local)
-            let xfB = sm[Int(c.bodyB)].transform.mul(sh[Int(c.shapeB)].local)
-            lm = localManifold(c.shapeA, xfA, c.shapeB, xfB, scratch, &cp.pointee.sat)
-        } else {
-            xfA = P3Transform()
-            lm = P3LocalManifold()
+        guard near else {
+            if c.manifold.count != 0 { contacts[i].manifold = P3Manifold() }
+            return P3Collided.processed
         }
+        let xfA = sh[c.shapeA].worldTransform
+        let xfB = sh[c.shapeB].worldTransform
+        let lm = localManifold(c.shapeA, xfA, c.shapeB, xfB, rows, &scratch, &contacts[i].sat)
+        if lm.count == 0 && c.manifold.count == 0 { return P3Collided.processed }
         if c.flags & P3ContactFlags.sensor != 0 {
             var touching = false
             for k in 0..<lm.count where lm.point(k).separation <= 0 { touching = true }
@@ -1174,31 +1184,38 @@ public final class P3World {
                 m.twistImpulse = old.twistImpulse
             }
         }
-        cp.pointee.manifold = m
+        contacts[i].manifold = m
         return P3Collided.processed | (m.count > 0 ? P3Collided.touching : 0)
     }
 
     func collide() {
         let count = contacts.count
-        collideResults.resizeUninitialized(count)
-        let results = collideResults.base
+        collideResults.resize(count, 0)
+        let results = collideResults
+        let rows = geometryRows
+        @inline(__always) func run(_ lo: Int, _ hi: Int, _ scratch: inout P3Scratch) {
+            let cs = contacts, st = states
+            for i in lo..<hi {
+                let flags = st[cs[i].bodyA].flags | st[cs[i].bodyB].flags
+                results[i] = flags & P3BodyFlags.awake == 0 ? 0 : updateContact(i, rows, &scratch)
+            }
+        }
         let workers = count >= 256 ? max(1, min(def.workers, P3WorkerPool.shared.maxWorkers)) : 1
         if workers > 1 {
             let sync = stageSync(1)
-            let scratches = scratch
+            let scratches = workerScratch
             P3WorkerPool.shared.run(workers: workers) { worker in
                 if worker == workers - 1 { self.dynamicTree.rebuild() }
                 let sc = scratches[worker]
                 var r = P3StageRunner(sync: sync, worker: worker, workers: workers)
                 r.parallel(count, block: 32) { lo, hi in
-                    for i in lo..<hi { results[i] = self.updateContact(i, sc) }
+                    run(lo, hi, &sc.collision)
                 }
             }
             resetStages(1)
         } else {
             dynamicTree.rebuild()
-            let sc = scratch[0]
-            for i in 0..<count { results[i] = updateContact(i, sc) }
+            run(0, count, &workerScratch[0].collision)
         }
         var i = count - 1
         while i >= 0 {
@@ -1243,15 +1260,15 @@ public final class P3World {
     // MARK: finalize, continuous, sleep
 
     func finalize(_ dt: Float) {
-        let st = states.base
-        let sm = sims.base
-        let sh = shapes.base
+        let st = states
+        let sm = sims
+        let sh = shapes
         let threshold = def.sleepThreshold
         let continuousOn = def.enableContinuous
-        let awakeList = awake.base
+        let awakeList = awake
         let count = awake.count
-        finalizeResults.resizeUninitialized(count)
-        let results = finalizeResults.base
+        finalizeResults.resize(count, 0)
+        let results = finalizeResults
         @inline(__always) func run(_ lo: Int, _ hi: Int) {
             for k in lo..<hi {
                 let i = Int(awakeList[k])
@@ -1278,8 +1295,7 @@ public final class P3World {
                 var moved: UInt8 = 0
                 var s = sm[i].firstShape
                 while s != -1 {
-                    let box = shapeAABB(s, xf)
-                    sh[Int(s)].tight = box
+                    let box = refreshBounds(s, xf)
                     if !sh[Int(s)].fat.contains(box) { moved = 1 }
                     s = sh[Int(s)].next
                 }
@@ -1314,8 +1330,7 @@ public final class P3World {
         let isStatic = sims[body].type == .static
         var s = sims[body].firstShape
         while s != -1 {
-            let box = reuseTight ? shapes[s].tight : shapeAABB(s, xf)
-            if !reuseTight { shapes[s].tight = box }
+            let box = reuseTight ? shapes[s].tight : refreshBounds(s, xf)
             if force || !shapes[s].fat.contains(box) {
                 if isStatic {
                     shapes[s].fat = box
@@ -1341,11 +1356,11 @@ public final class P3World {
         case .capsule: return P3Proxy(segment: V3(0, sh.halfHeight, 0), V3(0, -sh.halfHeight, 0), radius: sh.radius)
         case .poly, .triangle:
             let p = polys[sh.poly]
-            return P3Proxy(verts: UnsafePointer(polyVerts.base + Int(p.vStart)), count: Int(p.vCount), radius: 0)
+            return P3Proxy(verts: P3Rows(polyVerts, from: p.vStart), count: Int(p.vCount), radius: 0)
         }
     }
 
-    func sweep(_ body: Int32) -> Float {
+    func sweep(_ body: Int32, stack: inout [Int32]) -> Float {
         let isBullet = states[body].flags & P3BodyFlags.bullet != 0
         let s0 = sims[body]
         let xf1 = P3Transform(p: s0.c0 - rotate(s0.q0, s0.localCenter), q: s0.q0)
@@ -1377,28 +1392,28 @@ public final class P3World {
                 s = shapes[s].next
             }
         }
-        staticTree.visit(box) { visit($0) }
-        if isBullet { dynamicTree.visit(box) { visit($0) } }
+        staticTree.visit(box, stack: &stack) { visit($0) }
+        if isBullet { dynamicTree.visit(box, stack: &stack) { visit($0) } }
         return tMin
     }
 
     func continuous() {
         let count = fast.count
-        sweepResults.resizeUninitialized(count)
-        let results = sweepResults.base
-        let list = fast.base
+        sweepResults.resize(count, 0)
+        let results = sweepResults
+        let list = fast
         let workers = count >= 32 ? max(1, min(def.workers, P3WorkerPool.shared.maxWorkers)) : 1
         if workers > 1 {
             let sync = stageSync(1)
             P3WorkerPool.shared.run(workers: workers) { worker in
                 var r = P3StageRunner(sync: sync, worker: worker, workers: workers)
                 r.parallel(count, block: 8) { lo, hi in
-                    for k in lo..<hi { results[k] = self.sweep(list[k]) }
+                    for k in lo..<hi { results[k] = self.sweep(list[k], stack: &self.workerScratch[worker].stack) }
                 }
             }
             resetStages(1)
         } else {
-            for k in 0..<count { results[k] = sweep(list[k]) }
+            for k in 0..<count { results[k] = sweep(list[k], stack: &workerScratch[0].stack) }
         }
         for k in 0..<count {
             let body = list[k]
@@ -1458,9 +1473,9 @@ public final class P3World {
         islandMin.resize(n, Float.infinity)
         islandAwake.removeAll()
         islandAwake.resize(n, 0)
-        let st = states.base
-        let sm = sims.base
-        let parent = islandParent.base
+        let st = states
+        let sm = sims
+        let parent = islandParent
         for i in 0..<n where st[i].flags & (P3BodyFlags.alive | P3BodyFlags.dynamic) == (P3BodyFlags.alive | P3BodyFlags.dynamic) { parent[i] = Int32(i) }
         @inline(__always) func find(_ x: Int32) -> Int32 {
             var r = x

@@ -92,7 +92,7 @@ struct P3Tree {
     }
 
     private mutating func build(_ lo: Int, _ hi: Int, _ parent: Int32) -> Int32 {
-        let u = units.base
+        let u = units
         if hi - lo == 1 {
             nodes[u[lo]].parent = parent
             nodes[u[lo]].enlarged = false
@@ -264,23 +264,25 @@ struct P3Tree {
     }
 
     @inline(__always) func visit(_ box: P3AABB, _ body: (Int32) -> Void) {
+        var stack = [Int32](repeating: 0, count: 256)
+        visit(box, stack: &stack, body)
+    }
+
+    @inline(__always) func visit(_ box: P3AABB, stack: inout [Int32], _ body: (Int32) -> Void) {
         guard root != -1 else { return }
-        withUnsafeTemporaryAllocation(of: Int32.self, capacity: 256) { stack in
-            var top = 0
-            stack[0] = root
-            top = 1
-            let nodes = self.nodes.base
-            while top > 0 {
-                top -= 1
-                let i = Int(stack[top])
-                guard nodes[i].box.overlaps(box) else { continue }
-                if nodes[i].child1 == -1 {
-                    body(nodes[i].data)
-                } else if top + 2 <= 256 {
-                    stack[top] = nodes[i].child1
-                    stack[top + 1] = nodes[i].child2
-                    top += 2
-                }
+        var top = 1
+        stack[0] = root
+        let nodes = self.nodes
+        while top > 0 {
+            top -= 1
+            let i = Int(stack[top])
+            guard nodes[i].box.overlaps(box) else { continue }
+            if nodes[i].child1 == -1 {
+                body(nodes[i].data)
+            } else if top + 2 <= 256 {
+                stack[top] = nodes[i].child1
+                stack[top + 1] = nodes[i].child2
+                top += 2
             }
         }
     }
@@ -291,30 +293,29 @@ struct P3Tree {
         let parallel = d .== V3.zero
         let inv = 1 / d.replacing(with: V3(repeating: 1), where: parallel)
         var maxF = maxFraction
-        withUnsafeTemporaryAllocation(of: Int32.self, capacity: 256) { stack in
-            var top = 1
-            stack[0] = root
-            let nodes = self.nodes.base
-            while top > 0 {
-                top -= 1
-                let i = Int(stack[top])
-                let b = nodes[i].box
-                if any(parallel .& ((p1 .< b.lower) .| (p1 .> b.upper))) { continue }
-                let t1 = (b.lower - p1) * inv, t2 = (b.upper - p1) * inv
-                let tmin = simd_min(t1, t2).replacing(with: V3(repeating: -.infinity), where: parallel)
-                let tmax = simd_max(t1, t2).replacing(with: V3(repeating: .infinity), where: parallel)
-                let enter = max(max(tmin.x, tmin.y), max(tmin.z, 0))
-                let exit = min(min(tmax.x, tmax.y), min(tmax.z, maxF))
-                if enter > exit { continue }
-                if nodes[i].child1 == -1 {
-                    let f = visit(nodes[i].data, maxF)
-                    if f == 0 { return }
-                    if f > 0 && f < maxF { maxF = f }
-                } else if top + 2 <= 256 {
-                    stack[top] = nodes[i].child1
-                    stack[top + 1] = nodes[i].child2
-                    top += 2
-                }
+        var stack = [Int32](repeating: 0, count: 256)
+        var top = 1
+        stack[0] = root
+        let nodes = self.nodes
+        while top > 0 {
+            top -= 1
+            let i = Int(stack[top])
+            let b = nodes[i].box
+            if any(parallel .& ((p1 .< b.lower) .| (p1 .> b.upper))) { continue }
+            let t1 = (b.lower - p1) * inv, t2 = (b.upper - p1) * inv
+            let tmin = simd_min(t1, t2).replacing(with: V3(repeating: -.infinity), where: parallel)
+            let tmax = simd_max(t1, t2).replacing(with: V3(repeating: .infinity), where: parallel)
+            let enter = max(max(tmin.x, tmin.y), max(tmin.z, 0))
+            let exit = min(min(tmax.x, tmax.y), min(tmax.z, maxF))
+            if enter > exit { continue }
+            if nodes[i].child1 == -1 {
+                let f = visit(nodes[i].data, maxF)
+                if f == 0 { return }
+                if f > 0 && f < maxF { maxF = f }
+            } else if top + 2 <= 256 {
+                stack[top] = nodes[i].child1
+                stack[top + 1] = nodes[i].child2
+                top += 2
             }
         }
     }

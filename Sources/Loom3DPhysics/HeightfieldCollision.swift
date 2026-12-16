@@ -40,8 +40,7 @@ extension P3World {
         let index = Int(shape.poly)
         guard index >= 0, index < heightfields.count, heightfields[index] != nil else { return }
         heightfields[index]?.refit()
-        let box = shapeAABB(id, sims[shape.body].transform)
-        shapes[id].tight = box
+        let box = refreshBounds(id, sims[shape.body].transform)
         if box != shape.fat {
             staticTree.move(shape.proxy, box)
             shapes[id].fat = box
@@ -64,33 +63,38 @@ extension P3World {
         }
     }
 
-    func heightfieldManifold(_ s: Int32, _ patch: P3HeightfieldPatch, _ xf: P3Transform, _ inverse: P3Transform, _ scratch: P3Scratch) -> P3LocalManifold {
+    func heightfieldManifold(_ s: Int32, _ patch: P3HeightfieldPatch, _ xf: P3Transform, _ inverse: P3Transform, _ rows: P3GeometryRows, _ scratch: inout P3Scratch) -> P3LocalManifold {
         let shape = shapes[s]
-        let proxy = shapeProxy(s)
+        let hull = shape.kind == .poly ? polys[shape.poly] : nil
+        let countVertices = hull.map { Int($0.vCount) } ?? (shape.kind == .capsule ? 2 : 1)
+        @inline(__always) func vertex(_ i: Int) -> V3 {
+            if let hull { return rows.verts[Int(hull.vStart) + i] }
+            return V3(0, i == 0 ? shape.halfHeight : -shape.halfHeight, 0)
+        }
         let diagonal = V3(1 / patch.cell.x, 0, 1 / patch.cell.z)
-        var lo = inverse.apply(proxy.vertex(0)), hi = lo
+        var lo = inverse.apply(vertex(0)), hi = lo
         var near = dot3(lo, diagonal), far = near
-        for i in 1..<proxy.count {
-            let vertex = inverse.apply(proxy.vertex(i))
+        for i in 1..<countVertices {
+            let vertex = inverse.apply(vertex(i))
             lo = vmin3(lo, vertex)
             hi = vmax3(hi, vertex)
             let projection = dot3(vertex, diagonal)
             near = min(near, projection)
             far = max(far, projection)
         }
-        let margin = (proxy.radius + p3SpeculativeDistance) * len3(diagonal) + 1e-4 * (1 + max(abs(near), abs(far)))
+        let margin = (shape.radius + p3SpeculativeDistance) * len3(diagonal) + 1e-4 * (1 + max(abs(near), abs(far)))
         near -= margin
         far += margin
-        let box = P3AABB(lower: lo, upper: hi).inflated(proxy.radius).inflated(p3SpeculativeDistance)
+        let box = P3AABB(lower: lo, upper: hi).inflated(shape.radius).inflated(p3SpeculativeDistance)
         var best = P3LocalManifold()
         var deepest = Float.infinity
-        var points: [P3ClipVertex] = []
+        var points: ContiguousArray<P3ClipVertex> = []
         swap(&points, &scratch.terrainPoints)
         defer { swap(&points, &scratch.terrainPoints) }
         var count = 0
         func reduce() {
             var m = P3LocalManifold()
-            P3Collide.reduce(&points, count, best.normal, &m)
+            P3Collide.reduce(points, count, best.normal, &m)
             count = m.count
             for i in 0..<count {
                 let p = m.point(i)
@@ -106,26 +110,25 @@ extension P3World {
                 let reach = shape.radius + min(deepest, p3SpeculativeDistance)
                 if lenSq3(nearest - center) > reach * reach { return }
             }
-            let verts = scratch.triVerts, planes = scratch.triPlanes
-            verts[0] = a
-            verts[1] = b
-            verts[2] = c
             let n = norm3(cross3(b - a, c - a))
-            planes[0] = SIMD4(n, dot3(n, a))
-            planes[1] = -planes[0]
-            let tri = P3PolyView(verts: UnsafePointer(verts), planes: UnsafePointer(planes), faces: UnsafePointer(polyFaces.base + Int(triangleFaceStart)),
-                                 faceVerts: UnsafePointer(polyFaceVerts.base), edges: UnsafePointer(polyEdges.base + Int(triangleEdgeStart)),
-                                 vCount: 3, fCount: 2, eCount: 3, flat: true, centroid: (a + b + c) / 3)
+            let front = SIMD4(n, dot3(n, a))
             let m: P3LocalManifold
-            switch shape.kind {
-            case .sphere: m = P3Collide.spherePoly(shape.radius, tri, xf)
-            case .capsule:
-                let h = V3(0, shape.halfHeight, 0)
-                m = P3Collide.segmentPoly(h, -h, shape.radius, tri, xf, scratch)
-            case .poly:
-                var cache = P3SatCache()
-                m = P3Collide.polys(polyView(shape.poly), tri, xf, scratch, &cache, terrainHull: polys[shape.poly])
-            default: return
+            if shape.kind == .sphere {
+                m = P3Collide.spherePoly(shape.radius, P3Proxy(triangle: a, b, c), xf, 2) { $0 == 0 ? front : -front }
+            } else {
+                scratch.transformTriangle(a, b, c, front, xf)
+                let tri = P3PolyData(vStart: 0, vCount: 3, planeStart: 0, fCount: 2, faceStart: triangleFaceStart, eStart: triangleEdgeStart,
+                                     eCount: 3, flat: true, centerAndRadius: SIMD4((a + b + c) / 3, 0))
+                switch shape.kind {
+                case .capsule:
+                    let h = V3(0, shape.halfHeight, 0)
+                    m = P3Collide.segmentPoly(h, -h, shape.radius, rows.view(tri), xf, &scratch, terrain: true)
+                case .poly:
+                    var cache = P3SatCache()
+                    guard let hull else { return }
+                    m = P3Collide.polys(hull, tri, rows, xf, &scratch, &cache, terrain: true)
+                default: return
+                }
             }
             for i in 0..<m.count {
                 let p = m.point(i)
@@ -148,8 +151,18 @@ extension P3World {
                 }
             }
         }
-        if count > 0 { P3Collide.reduce(&points, count, best.normal, &best) }
+        if count > 0 { P3Collide.reduce(points, count, best.normal, &best) }
         return best
+    }
+}
+
+extension P3Scratch {
+    @inline(__always) mutating func transformTriangle(_ a: V3, _ b: V3, _ c: V3, _ front: SIMD4<Float>, _ xf: P3Transform) {
+        verts[0] = xf.apply(a)
+        verts[1] = xf.apply(b)
+        verts[2] = xf.apply(c)
+        planes[0] = P3Collide.transformPlane(front, xf)
+        planes[1] = P3Collide.transformPlane(-front, xf)
     }
 }
 
@@ -173,17 +186,19 @@ extension P3Collide {
         return inside(a, b) && inside(b, c) && inside(c, a)
     }
 
-    static func triangleEdges(_ hull: P3PolyView, _ p: V3, _ q: V3, _ r: V3, _ center: V3, _ geometry: P3PolyData, _ faceSep: Float) -> (sep: Float, axis: V3, i: Int, j: Int) {
+    static func triangleEdges(_ rows: P3GeometryRows, _ p: V3, _ q: V3, _ r: V3, _ center: V3, _ geometry: P3PolyData, _ faceSep: Float) -> (sep: Float, axis: V3, i: Int, j: Int) {
         let d0 = q - p, d1 = r - q, d2 = p - r
         let lengths = V3(len3(d0), len3(d1), len3(d2))
-        let delta = center - hull.centroid
+        let verts = P3Rows(rows.verts, from: geometry.vStart)
+        let edges = P3Rows(rows.edges, from: geometry.eStart)
+        let delta = center - geometry.centroid
         var best = -Float.infinity, normal = V3.zero, edge = -1, side = -1
         let threshold = min(p3SpeculativeDistance, max(faceSep, 1.05 * faceSep) + 0.1 * p3LinearSlop)
         let radius = geometry.interiorRadius - 1e-4 * (1 + len3(center) + len3(p) + len3(q) + len3(r) + geometry.interiorRadius)
-        for step in 0..<(geometry.isBox ? 3 : hull.eCount) {
+        for step in 0..<(geometry.isBox ? 3 : Int(geometry.eCount)) {
             let i = geometry.isBox ? P3HullBuilder.boxEdgeDirections[step] : step
-            let e = hull.edges[i]
-            let d = hull.verts[Int(e.v2)] - hull.verts[Int(e.v1)]
+            let e = edges[i]
+            let d = verts[Int(e.v2)] - verts[Int(e.v1)]
             let a = cross3(d, d0), b = cross3(d, d1), c = cross3(d, d2)
             let l = V3(len3(a), len3(b), len3(c))
             let valid = l .>= lengths * (1e-5 * len3(d)) + 1e-9
@@ -194,12 +209,12 @@ extension P3Collide {
             func project(_ v: V3) -> V3 { x * v.x + y * v.y + z * v.z }
             let p0 = project(p), p1 = project(q), p2 = project(r)
             let loB = vmin3(p0, vmin3(p1, p2)), hiB = vmax3(p0, vmax3(p1, p2))
-            let origin = project(hull.centroid)
+            let origin = project(geometry.centroid)
             let bound = vmax3(loB - origin, origin - hiB) - radius
             if !any(bound .> V3(repeating: max(best, threshold))) { continue }
-            var lo = project(hull.verts[0]), hi = lo
-            for k in 1..<hull.vCount {
-                let v = project(hull.verts[k])
+            var lo = project(verts[0]), hi = lo
+            for k in 1..<Int(geometry.vCount) {
+                let v = project(verts[k])
                 lo = vmin3(lo, v)
                 hi = vmax3(hi, v)
             }

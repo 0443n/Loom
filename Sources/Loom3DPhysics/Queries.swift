@@ -147,38 +147,33 @@ extension P3World {
 
     @inline(__always) func V2C(_ x: Float, _ y: Float) -> SIMD2<Float> { SIMD2(x, y) }
 
-    func queryProxy(_ q: P3QueryShape, _ storage: UnsafeMutablePointer<V3>) -> P3Proxy {
+    func queryProxy(_ q: P3QueryShape) -> P3Proxy {
         switch q {
         case let .sphere(r): return P3Proxy(point: .zero, radius: max(0, r))
         case let .capsule(hh, r): return P3Proxy(segment: V3(0, hh, 0), V3(0, -hh, 0), radius: max(0, r))
-        case let .box(h):
-            var k = 0
-            for x in [-h.x, h.x] { for y in [-h.y, h.y] { for z in [-h.z, h.z] { storage[k] = V3(x, y, z); k += 1 } } }
-            return P3Proxy(verts: UnsafePointer(storage), count: 8, radius: 0)
+        case let .box(h): return P3Proxy(box: h)
         }
     }
 
     public func overlap(_ shape: P3QueryShape, at xf: P3Transform, mask: UInt32 = 0xFFFF_FFFF, _ results: inout [Int32]) {
         results.removeAll(keepingCapacity: true)
         guard shape.isValid, p3Valid(xf.p), p3Valid(xf.q) else { return }
-        withUnsafeTemporaryAllocation(of: V3.self, capacity: 8) { storage in
-            let proxy = queryProxy(shape, storage.baseAddress!)
-            let box = proxy.bounds(in: xf)
-            @inline(__always) func visit(_ s: Int32) {
-                guard shapes[s].category & mask != 0 else { return }
-                let other = shapeTransform(s, sims[shapes[s].body].transform)
-                var overlaps = false
-                visitProxies(s, bounds: proxy.bounds(in: other.invMul(xf))) { target in
-                    guard !overlaps else { return }
-                    let out = p3Distance(proxy, target, xf.invMul(other))
-                    overlaps = out.overlap || out.distance <= 0
-                }
-                if overlaps { results.append(s) }
+        let proxy = queryProxy(shape)
+        let box = proxy.bounds(in: xf)
+        @inline(__always) func visit(_ s: Int32) {
+            guard shapes[s].category & mask != 0 else { return }
+            let other = shapeTransform(s, sims[shapes[s].body].transform)
+            var overlaps = false
+            visitProxies(s, bounds: proxy.bounds(in: other.invMul(xf))) { target in
+                guard !overlaps else { return }
+                let out = p3Distance(proxy, target, xf.invMul(other))
+                overlaps = out.overlap || out.distance <= 0
             }
-            staticTree.visit(box) { visit($0) }
-            dynamicTree.visit(box) { visit($0) }
-            results.sort()
+            if overlaps { results.append(s) }
         }
+        staticTree.visit(box) { visit($0) }
+        dynamicTree.visit(box) { visit($0) }
+        results.sort()
     }
 
     public func shapeCast(_ shape: P3QueryShape, from xf: P3Transform, translation: V3, mask: UInt32 = 0xFFFF_FFFF) -> P3ShapeCastHit? {
@@ -187,43 +182,41 @@ extension P3World {
 
     package func shapeCast(_ shape: P3QueryShape, from xf: P3Transform, translation: V3, mask: UInt32, ignoringSeparatingInitialHits: Bool) -> P3ShapeCastHit? {
         guard p3Valid(translation), p3Valid(xf.p), p3Valid(xf.q), shape.isValid else { return nil }
-        return withUnsafeTemporaryAllocation(of: V3.self, capacity: 8) { storage in
-            let proxy = queryProxy(shape, storage.baseAddress!)
-            let start = proxy.bounds(in: xf)
-            let box = start.union(P3AABB(lower: start.lower + translation, upper: start.upper + translation))
-            var best: P3ShapeCastHit?
-            let len = len3(translation)
-            guard len > 1e-9 else { return nil }
-            @inline(__always) func visit(_ s: Int32) {
-                guard shapes[s].category & mask != 0, shapes[s].flags & P3ShapeFlags.sensor == 0 else { return }
-                let other = shapeTransform(s, sims[shapes[s].body].transform)
-                visitProxies(s, bounds: proxy.bounds(in: other.invMul(xf)).inflated(p3LinearSlop),
-                             translation: invRotate(other.q, translation)) { otherProxy in
-                    var t: Float = 0
-                    let limit = best?.fraction ?? 1
-                    for _ in 0..<30 {
-                        let cur = P3Transform(p: xf.p + translation * t, q: xf.q)
-                        let out = p3Distance(proxy, otherProxy, cur.invMul(other))
-                        if out.overlap || out.distance <= p3LinearSlop {
-                            if t <= limit {
-                                let n = rotate(cur.q, out.normal)
-                                if t == 0 && ignoringSeparatingInitialHits && dot3(translation, n) <= 1e-5 * len { return }
-                                best = P3ShapeCastHit(shape: s, body: shapes[s].body, point: cur.apply(out.pointB), normal: -n, fraction: t)
-                            }
-                            return
+        let proxy = queryProxy(shape)
+        let start = proxy.bounds(in: xf)
+        let box = start.union(P3AABB(lower: start.lower + translation, upper: start.upper + translation))
+        var best: P3ShapeCastHit?
+        let len = len3(translation)
+        guard len > 1e-9 else { return nil }
+        @inline(__always) func visit(_ s: Int32) {
+            guard shapes[s].category & mask != 0, shapes[s].flags & P3ShapeFlags.sensor == 0 else { return }
+            let other = shapeTransform(s, sims[shapes[s].body].transform)
+            visitProxies(s, bounds: proxy.bounds(in: other.invMul(xf)).inflated(p3LinearSlop),
+                         translation: invRotate(other.q, translation)) { otherProxy in
+                var t: Float = 0
+                let limit = best?.fraction ?? 1
+                for _ in 0..<30 {
+                    let cur = P3Transform(p: xf.p + translation * t, q: xf.q)
+                    let out = p3Distance(proxy, otherProxy, cur.invMul(other))
+                    if out.overlap || out.distance <= p3LinearSlop {
+                        if t <= limit {
+                            let n = rotate(cur.q, out.normal)
+                            if t == 0 && ignoringSeparatingInitialHits && dot3(translation, n) <= 1e-5 * len { return }
+                            best = P3ShapeCastHit(shape: s, body: shapes[s].body, point: cur.apply(out.pointB), normal: -n, fraction: t)
                         }
-                        let n = rotate(cur.q, out.normal)
-                        let approach = dot3(translation, n)
-                        if approach <= 1e-9 { return }
-                        t += (out.distance - 0.5 * p3LinearSlop) / approach
-                        if t > limit { return }
+                        return
                     }
+                    let n = rotate(cur.q, out.normal)
+                    let approach = dot3(translation, n)
+                    if approach <= 1e-9 { return }
+                    t += (out.distance - 0.5 * p3LinearSlop) / approach
+                    if t > limit { return }
                 }
             }
-            staticTree.visit(box) { visit($0) }
-            dynamicTree.visit(box) { visit($0) }
-            return best
         }
+        staticTree.visit(box) { visit($0) }
+        dynamicTree.visit(box) { visit($0) }
+        return best
     }
 }
 
