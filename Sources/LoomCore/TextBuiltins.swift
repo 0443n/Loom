@@ -47,23 +47,12 @@ enum LoomText {
 
     @available(macOS 26, *)
     static func isPlain(_ bytes: Span<UInt8>) -> Bool {
-        // ASCII other than CR can be searched bytewise. XOR makes CR zero,
-        // then subtracting one per byte sets a high bit at the first zero.
-        // Non-ASCII bytes already have a high bit in the original word.
-        let raw = RawSpan(elements: bytes)
-        var i = 0
-        while i <= bytes.count - 8 {
-            let word = raw.load(fromByteOffset: i, as: UInt64.self)
-            let delta = word ^ 0x0D0D_0D0D_0D0D_0D0D
-            if (word | (delta &- 0x0101_0101_0101_0101)) & 0x8080_8080_8080_8080 != 0 { return false }
-            i += 8
-        }
-        while i < bytes.count {
+        var flags: UInt8 = 0
+        for i in bytes.indices {
             let byte = bytes[i]
-            if byte >= 0x80 || byte == 13 { return false }
-            i += 1
+            flags |= byte | (byte == 13 ? 0x80 : 0)
         }
-        return true
+        return flags < 0x80
     }
 
     static func isASCII(_ text: String) -> Bool {
@@ -92,7 +81,15 @@ enum LoomText {
 
     static func contains(_ text: String, _ part: String) -> Bool {
         if part.isEmpty { return true }
-        if isPlain(part), isPlain(text) { return search(text, part) }
+        if #available(macOS 26, *) {
+            let needle = part.utf8.span
+            if isPlain(needle) {
+                let bytes = text.utf8.span
+                if isPlain(bytes) { return search(bytes, needle) }
+            }
+        } else if isPlain(part.utf8), isPlain(text.utf8) {
+            return search(text.utf8, part.utf8)
+        }
         return text.contains(part)
     }
 
