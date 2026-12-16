@@ -165,6 +165,20 @@ enum LoomWallpaperGradient {
     }
 
     private static func fill(_ bytes: inout [UInt8], rowBytes: Int, width: Int, height: Int, points: [Point]) {
+        let four = points.count == 4
+        var xs = SIMD4<Float>(), ys = SIMD4<Float>()
+        var reds = SIMD4<Float>(), greens = SIMD4<Float>(), blues = SIMD4<Float>()
+        if four {
+            for i in 0..<4 {
+                let c = points[i]
+                xs[i] = c.x
+                ys[i] = c.y
+                reds[i] = c.red
+                greens[i] = c.green
+                blues[i] = c.blue
+            }
+        }
+        @inline(__always) func sum(_ v: SIMD4<Float>) -> Float { v.x + v.y + v.z + v.w }
         var y = 0
         while y < height {
             let directPixelY = Float(y) / Float(height)
@@ -182,14 +196,25 @@ enum LoomWallpaperGradient {
                 let pixelX = max(0.0, min(1.0, 0.5 + centerDistanceX * cosTheta - centerDistanceY * sinTheta))
                 let pixelY = max(0.0, min(1.0, 0.5 + centerDistanceX * sinTheta + centerDistanceY * cosTheta))
                 var distanceSum: Float = 0, r: Float = 0, g: Float = 0, b: Float = 0
-                for c in points {
-                    let dx = pixelX - c.x, dy = pixelY - c.y
-                    var distance = max(0.0, 0.92 - sqrt(dx * dx + dy * dy))
-                    distance = distance * distance * distance
-                    distanceSum += distance
-                    r += distance * c.red
-                    g += distance * c.green
-                    b += distance * c.blue
+                if four {
+                    let dx = pixelX - xs, dy = pixelY - ys
+                    let falloff = 0.92 - (dx * dx + dy * dy).squareRoot()
+                    let d = falloff.replacing(with: SIMD4<Float>.zero, where: falloff .< 0)
+                    let weights = d * d * d
+                    distanceSum = sum(weights)
+                    r = sum(weights * reds)
+                    g = sum(weights * greens)
+                    b = sum(weights * blues)
+                } else {
+                    for c in points {
+                        let dx = pixelX - c.x, dy = pixelY - c.y
+                        var distance = max(0.0, 0.92 - sqrt(dx * dx + dy * dy))
+                        distance = distance * distance * distance
+                        distanceSum += distance
+                        r += distance * c.red
+                        g += distance * c.green
+                        b += distance * c.blue
+                    }
                 }
                 let p = line + x * 4
                 if distanceSum == 0 { distanceSum = 1 }
