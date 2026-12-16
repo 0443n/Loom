@@ -1128,6 +1128,19 @@ private struct TextBoxIndex {
 }
 
 public final class TextSystem: TextMeasurer {
+    static func prepareGlyphDrawing(emphasized: Bool) {
+        guard let context = LoomRasterSpace.context(width: 16, height: 16) else { return }
+        context.setAllowsFontSmoothing(false)
+        func draw(_ weight: NSFont.Weight) {
+            let font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: weight)
+            let token = NSAttributedString(string: "…", attributes: [.font: font])
+            context.textPosition = CGPoint(x: 0, y: 3)
+            CTLineDraw(CTLineCreateWithAttributedString(token), context)
+        }
+        draw(.regular)
+        if emphasized { draw(.semibold) }
+    }
+
     public var theme: LoomTheme {
         get {
             lock.lock()
