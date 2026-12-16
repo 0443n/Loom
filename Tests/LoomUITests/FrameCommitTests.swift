@@ -11,6 +11,19 @@ final class FrameCommitTests: XCTestCase {
         RunLoop.current.run(mode: .default, before: Date())
     }
 
+    func testOverflowLayerLivesUntilTheNextFrame() {
+        LoomFrameCommit.beginFrames()
+        defer { LoomFrameCommit.endFrames() }
+        weak var held: CALayer?
+        autoreleasepool {
+            let layer = CALayer()
+            held = layer
+            LoomFrameCommit.frame { LoomFrameCommit.retire(layer) }
+        }
+        XCTAssertNotNil(held)
+        LoomFrameCommit.frame { XCTAssertNil(held) }
+    }
+
     func testDeliveriesApplyAtOnceWithoutFrames() {
         let layer = CALayer()
         LoomFrameCommit.deliver { layer.opacity = 0.5 }
