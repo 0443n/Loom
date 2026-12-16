@@ -4,6 +4,7 @@ import LoomCore
 public final class LoomInteractionView: NSView {
     weak var host: LoomView?
     let elementId: String
+    var capturesSnapshot = true
 
     init(host: LoomView, elementId: String) {
         self.host = host
@@ -42,7 +43,7 @@ public final class LoomInteractionView: NSView {
     public override func accessibilityIsIgnored() -> Bool { true }
 
     public var elementSnapshot: CGImage? {
-        host?.snapshot(id: elementId)
+        capturesSnapshot ? host?.snapshot(id: elementId) : nil
     }
 
     public override func copy() -> Any {
@@ -68,6 +69,10 @@ final class LoomInteractionLayer: CALayer {
 
 public extension LoomView {
     func interactionView(id: String) -> NSView? {
+        interactionView(id: id, capturesSnapshot: true)
+    }
+
+    func interactionView(id: String, capturesSnapshot: Bool) -> NSView? {
         guard let e = element(id: id) else {
             dropInteractionProxy(id: id)
             return nil
@@ -85,6 +90,7 @@ public extension LoomView {
             proxy = LoomInteractionView(host: self, elementId: id)
             interactionProxies[id] = proxy
         }
+        proxy.capturesSnapshot = capturesSnapshot
         if proxy.frame != frame { proxy.frame = frame }
         let cornerRadius = (e.renderObject as? CALayer)?.cornerRadius ?? 0
         if proxy.layer?.cornerRadius != cornerRadius { proxy.layer?.cornerRadius = cornerRadius }
