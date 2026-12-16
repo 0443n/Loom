@@ -174,6 +174,12 @@ extension VM {
             let factor = args.count > 2 ? args[2].asDouble ?? -1 : 0.95
             guard steps >= 0, factor > 0, factor < 1 else { return .null }
             return .list(oklchToSRGB(lch, steps: steps, factor: factor).map(Value.double))
+        case .log:
+            guard let value = first.asDouble, value > 0 else { return .null }
+            guard args.count > 1 else { return .double(Foundation.log(value)) }
+            guard let base = second.asDouble, base > 0, base != 1 else { return .null }
+            let result = Foundation.log(value) / Foundation.log(base)
+            return result.isFinite ? .double(result) : .null
         case .indexOf:
             let start = args.count > 2 ? Swift.max(0, args[2].asInt ?? 0) : 0
             switch first {

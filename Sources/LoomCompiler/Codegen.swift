@@ -2581,6 +2581,7 @@ struct Codegen {
         if fn == .removeAt, args.count != 2 { throw error("removeAt takes a list and an index", l) }
         if fn == .oklch, args.count != 1 { throw error("oklch takes an sRGB colour [r, g, b]", l) }
         if fn == .oklchToRGB, !(1...3).contains(args.count) { throw error("oklchToRGB takes an OKLCH colour [l, c, h], optional steps and an optional chroma factor", l) }
+        if fn == .log, !(1...2).contains(args.count) { throw error("log takes a positive number and an optional base", l) }
         for a in args { try emit(a, scope, &code) }
         code.append(.call(fn, UInt8(clamping: args.count)))
     }

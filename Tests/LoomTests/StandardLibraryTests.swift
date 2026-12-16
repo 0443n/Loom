@@ -23,6 +23,22 @@ final class StandardLibraryTests: XCTestCase {
         return runtime.value(of: "out") ?? .null
     }
 
+    func testLogIsNaturalOrInABaseAndNilOutsideItsDomain() throws {
+        XCTAssertEqual(try eval("log(1)"), .double(0))
+        XCTAssertEqual(try eval("log(2.718281828459045)").asDouble ?? .nan, 1, accuracy: 1e-15)
+        XCTAssertEqual(try eval("log(25, 25) * 25").asDouble ?? .nan, 25, accuracy: 1e-12)
+        for delta in [1.0, 6, 59.5, 120, 300] {
+            XCTAssertEqual(try eval("log(\(delta), 25) * 25").asDouble ?? .nan, Foundation.log(delta) / Foundation.log(25) * 25, accuracy: 1e-12)
+        }
+        XCTAssertEqual(try eval("log(8, 2)").asDouble ?? .nan, 3, accuracy: 1e-15)
+        for invalid in ["log(0)", "log(-1)", "log(\"a\")", "log(nil)", "log(8, 1)", "log(8, 0)", "log(8, -2)", "log(8, \"a\")"] {
+            XCTAssertEqual(try eval(invalid), .null, invalid)
+        }
+        XCTAssertThrowsError(try LoomCompiler.compile("Text(str(log()))"))
+        XCTAssertThrowsError(try LoomCompiler.compile("Text(str(log(1, 2, 3)))"))
+        XCTAssertNoThrow(try LoomCompiler.compile("func log(x) = x\nText(str(log(1)))"))
+    }
+
     func testOklchConvertsSRGBBothWaysAndFitsChromaIntoTheGamut() throws {
         func numbers(_ value: Value) -> [Double] { value.asList?.compactMap(\.asDouble) ?? [] }
         let white = numbers(try eval("oklch([1, 1, 1])"))
