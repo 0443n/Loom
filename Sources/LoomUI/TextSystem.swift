@@ -1330,22 +1330,18 @@ public final class TextSystem: TextMeasurer {
     }
 
     private static func attributedTruncationInk(_ text: NSAttributedString, near index: Int) -> Int {
-        var ink: Int?
-        text.enumerateAttribute(TextBox.inkKey, in: NSRange(location: 0, length: index + 1), options: .reverse) { value, _, stop in
-            if let index = value as? Int {
-                ink = index
-                stop.pointee = true
-            }
+        var range = NSRange()
+        var position = index
+        while position >= 0 {
+            if let ink = text.attribute(TextBox.inkKey, at: position, effectiveRange: &range) as? Int { return ink }
+            position = range.location - 1
         }
-        if let ink { return ink }
-        let tail = NSRange(location: index + 1, length: text.length - index - 1)
-        text.enumerateAttribute(TextBox.inkKey, in: tail) { value, _, stop in
-            if let index = value as? Int {
-                ink = index
-                stop.pointee = true
-            }
+        position = index + 1
+        while position < text.length {
+            if let ink = text.attribute(TextBox.inkKey, at: position, effectiveRange: &range) as? Int { return ink }
+            position = NSMaxRange(range)
         }
-        return ink ?? 0
+        return 0
     }
 
     private static func attributedLineContainsRightToLeftRuns(_ line: CTLine) -> Bool {
@@ -2498,14 +2494,12 @@ public final class TextSystem: TextMeasurer {
     }
 
     static func hasStrike(_ string: NSAttributedString) -> Bool {
-        var found = false
-        string.enumerateAttribute(.strikethroughStyle, in: NSRange(location: 0, length: string.length), options: []) { value, _, stop in
-            if value != nil {
-                found = true
-                stop.pointee = true
-            }
+        var range = NSRange()
+        while NSMaxRange(range) < string.length {
+            let index = NSMaxRange(range)
+            if string.attribute(.strikethroughStyle, at: index, effectiveRange: &range) != nil { return true }
         }
-        return found
+        return false
     }
 
     private func richString(_ rich: LoomRichText, _ k: TextKey, _ attrs: [NSAttributedString.Key: Any], _ baseFont: NSFont, theme: LoomTheme) -> (string: NSAttributedString, backgrounds: [(range: NSRange, color: CGColor, ascent: CGFloat, descent: CGFloat, badge: Bool, block: Bool, pad: CGFloat)], backgroundInks: [ColorRef], inks: [TextInk], hiddenBackground: Bool) {
