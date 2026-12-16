@@ -81,7 +81,7 @@ enum M3D {
     }
 
     @inline(__always)
-    static func boxVisible(_ planes: UnsafePointer<F4>, _ lo: F3, _ hi: F3, margin: Float) -> Bool {
+    static func boxVisible(_ planes: [F4], _ lo: F3, _ hi: F3, margin: Float) -> Bool {
         let c = (lo + hi) * 0.5, e = (hi - lo) * 0.5
         for i in 0..<6 {
             let p = planes[i]

@@ -50,8 +50,8 @@ final class GPUSkinnedMesh {
 
     init?(_ submesh: ModelSubmesh3D, device: MTLDevice) {
         guard !submesh.indices.isEmpty, !submesh.vertices.isEmpty,
-              let v = submesh.vertices.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }),
-              let i = submesh.indices.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }) else { return nil }
+              let v = device.makeBuffer(bytes: submesh.vertices, length: submesh.vertices.count * MemoryLayout<ModelVertex3D>.stride, options: .storageModeShared),
+              let i = device.makeBuffer(bytes: submesh.indices, length: submesh.indices.count * MemoryLayout<UInt32>.stride, options: .storageModeShared) else { return nil }
         vertices = v
         indices = i
         indexCount = submesh.indices.count
@@ -584,14 +584,13 @@ final class Metal3D {
 
     func gpu(_ t: ModelTexture3D) -> MTLTexture? {
         if let g = t.gpu { return g }
+        guard t.width > 0, t.height > 0, t.width <= Int.max / 4 / t.height,
+              t.pixels.count == t.width * t.height * 4 else { return nil }
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: t.width, height: t.height, mipmapped: false)
         d.usage = .shaderRead
         d.storageMode = .shared
         guard let tex = device.makeTexture(descriptor: d) else { return nil }
-        t.pixels.withUnsafeBytes { raw in
-            guard let ptr = raw.baseAddress else { return }
-            tex.replace(region: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0, withBytes: ptr, bytesPerRow: t.width * 4)
-        }
+        tex.replace(region: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0, withBytes: Array(t.pixels), bytesPerRow: t.width * 4)
         t.gpu = tex
         return tex
     }
@@ -2086,74 +2085,71 @@ final class SceneRenderer {
         cullCamera = scene.hasCrossAttachments ? nil : uniforms.viewProj
         cullMargin = margin
         guard planes.count == 6 else { return false }
-        planes.withUnsafeBufferPointer { p in
-            let pp = p.baseAddress!
-            for n in nodes where n.hasBounds && n.visible {
-                if n.batch >= 0 {
-                    var fringe = false
-                    if n.meshFlags != 0 {
-                        if !reuseCull || n.terrainVisibility == .unknown {
-                            n.terrainVisibility = TerrainVisibility(planes: planes, lo: n.lo, hi: n.hi, margin: margin)
-                        }
-                        if n.terrainVisibility == .hidden { culled += 1; continue }
-                        fringe = n.terrainVisibility == .shadow
-                    } else if !M3D.boxVisible(pp, n.lo, n.hi, margin: margin) { culled += 1; continue }
-                    let t = scene.batches[n.batch].mesh.triangles
-                    if triangles + t > triangleCap { culled += 1; continue }
-                    triangles += t
-                    scene.batches[n.batch].count += 1
-                    if fringe {
-                        shadowFringe.append(n)
-                        scene.batches[n.batch].mainCount -= 1
-                        fringeTriangles += t
-                    } else {
-                        visiblePrimitives.append(n)
+        for n in nodes where n.hasBounds && n.visible {
+            if n.batch >= 0 {
+                var fringe = false
+                if n.meshFlags != 0 {
+                    if !reuseCull || n.terrainVisibility == .unknown {
+                        n.terrainVisibility = TerrainVisibility(planes: planes, lo: n.lo, hi: n.hi, margin: margin)
                     }
-                    visible += 1
-                } else if n.kind == .model, let asset = n.modelAsset {
-                    if !M3D.boxVisible(pp, n.lo, n.hi, margin: margin) { culled += 1; continue }
-                    let part = n.partName.isEmpty ? nil : n.modelPart
-                    if !n.partName.isEmpty && part == nil { culled += 1; continue }
-                    let t = part?.triangles ?? asset.totalTriangles
-                    let pieces = part?.pieces.count ?? asset.submeshes.count
-                    let jointCount = asset.skeleton?.joints.count ?? 0
-                    guard t <= triangleCap - triangles,
-                          pieces <= Self.maxModelInstances - totalModelInstances,
-                          jointCount <= Self.maxBoneMatrices - totalBones else { culled += 1; continue }
-                    triangles += t
-                    totalModelInstances += pieces
-                    totalBones += jointCount
-                    let id = part.map { ObjectIdentifier($0) } ?? ObjectIdentifier(asset)
-                    let draw: Int
-                    if let index = modelAssetDrawIndex[id] {
-                        draw = index
-                    } else {
-                        draw = modelAssetDraws.count
-                        modelAssetDrawIndex[id] = draw
-                        let start = modelBatches.count
-                        if let part {
-                            for piece in part.pieces where piece.submesh < asset.submeshes.count {
-                                let sub = asset.submeshes[piece.submesh]
-                                let mat = asset.material(at: sub.materialIndex)
-                                let tex = asset.textures.indices.contains(mat.textureIndex) ? asset.textures[mat.textureIndex] : nil
-                                modelBatches.append(ModelBatch(submesh: sub, texture: tex, material: mat, indexStart: piece.indexStart, indexCount: piece.indexCount))
-                            }
-                        } else {
-                            for sub in asset.submeshes {
-                                let mat = asset.material(at: sub.materialIndex)
-                                let tex = asset.textures.indices.contains(mat.textureIndex) ? asset.textures[mat.textureIndex] : nil
-                                modelBatches.append(ModelBatch(submesh: sub, texture: tex, material: mat))
-                            }
-                        }
-                        modelAssetDraws.append(ModelAssetDraw(batches: start..<modelBatches.count))
-                    }
-                    visibleModels.append((n, draw, modelAssetDraws[draw].count))
-                    modelAssetDraws[draw].count += 1
-                } else if n.kind == .grass, let grass = n.grass {
-                    guard M3D.boxVisible(pp, n.lo, n.hi, margin: 0), grass.cards.count <= grassBudget - grassCards else { culled += 1; continue }
-                    grassCards += grass.cards.count
-                    visibleGrass.append(n)
+                    if n.terrainVisibility == .hidden { culled += 1; continue }
+                    fringe = n.terrainVisibility == .shadow
+                } else if !M3D.boxVisible(planes, n.lo, n.hi, margin: margin) { culled += 1; continue }
+                let t = scene.batches[n.batch].mesh.triangles
+                if triangles + t > triangleCap { culled += 1; continue }
+                triangles += t
+                scene.batches[n.batch].count += 1
+                if fringe {
+                    shadowFringe.append(n)
+                    scene.batches[n.batch].mainCount -= 1
+                    fringeTriangles += t
+                } else {
+                    visiblePrimitives.append(n)
                 }
+                visible += 1
+            } else if n.kind == .model, let asset = n.modelAsset {
+                if !M3D.boxVisible(planes, n.lo, n.hi, margin: margin) { culled += 1; continue }
+                let part = n.partName.isEmpty ? nil : n.modelPart
+                if !n.partName.isEmpty && part == nil { culled += 1; continue }
+                let t = part?.triangles ?? asset.totalTriangles
+                let pieces = part?.pieces.count ?? asset.submeshes.count
+                let jointCount = asset.skeleton?.joints.count ?? 0
+                guard t <= triangleCap - triangles,
+                      pieces <= Self.maxModelInstances - totalModelInstances,
+                      jointCount <= Self.maxBoneMatrices - totalBones else { culled += 1; continue }
+                triangles += t
+                totalModelInstances += pieces
+                totalBones += jointCount
+                let id = part.map { ObjectIdentifier($0) } ?? ObjectIdentifier(asset)
+                let draw: Int
+                if let index = modelAssetDrawIndex[id] {
+                    draw = index
+                } else {
+                    draw = modelAssetDraws.count
+                    modelAssetDrawIndex[id] = draw
+                    let start = modelBatches.count
+                    if let part {
+                        for piece in part.pieces where piece.submesh < asset.submeshes.count {
+                            let sub = asset.submeshes[piece.submesh]
+                            let mat = asset.material(at: sub.materialIndex)
+                            let tex = asset.textures.indices.contains(mat.textureIndex) ? asset.textures[mat.textureIndex] : nil
+                            modelBatches.append(ModelBatch(submesh: sub, texture: tex, material: mat, indexStart: piece.indexStart, indexCount: piece.indexCount))
+                        }
+                    } else {
+                        for sub in asset.submeshes {
+                            let mat = asset.material(at: sub.materialIndex)
+                            let tex = asset.textures.indices.contains(mat.textureIndex) ? asset.textures[mat.textureIndex] : nil
+                            modelBatches.append(ModelBatch(submesh: sub, texture: tex, material: mat))
+                        }
+                    }
+                    modelAssetDraws.append(ModelAssetDraw(batches: start..<modelBatches.count))
+                }
+                visibleModels.append((n, draw, modelAssetDraws[draw].count))
+                modelAssetDraws[draw].count += 1
+            } else if n.kind == .grass, let grass = n.grass {
+                guard M3D.boxVisible(planes, n.lo, n.hi, margin: 0), grass.cards.count <= grassBudget - grassCards else { culled += 1; continue }
+                grassCards += grass.cards.count
+                visibleGrass.append(n)
             }
         }
 
@@ -2223,10 +2219,8 @@ final class SceneRenderer {
                 nodeBoneOffset = boneCursor
                 nodeBoneCount = UInt32(jc)
                 if let player = n.animPlayer, player.skinMatrices.count == jc {
-                    player.skinMatrices.withUnsafeBufferPointer { src in
-                        if let srcBase = src.baseAddress {
-                            boneOut.advanced(by: Int(boneCursor)).update(from: srcBase, count: jc)
-                        }
+                    for j in 0..<jc {
+                        boneOut[Int(boneCursor) + j] = player.skinMatrices[j]
                     }
                 } else {
                     for j in 0 ..< jc {
