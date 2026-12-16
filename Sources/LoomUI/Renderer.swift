@@ -747,26 +747,30 @@ final class Renderer {
         if l.edgeAntialiasingMask != edges { l.edgeAntialiasingMask = edges }
         if l.drawnBox != nil { l.drawnBox = nil; l.contents = nil; l.contentsGravity = .resize; l.contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1) }
         resetEffects(l)
-        if id != ObjectIdentifier(LoomLayer.self) {
-            if let t = l as? TextLayer { t.reset() }
-            if let f = l as? FlatLayer {
+        if id != ObjectIdentifier(LoomLayer.self) && id != ObjectIdentifier(ImageLayer.self) {
+            switch l {
+            case let t as TextLayer: t.reset()
+            case let f as FlatLayer:
                 LoomRetiredContents.retire(f)
                 f.contents = nil
                 f.generation += 1
+            case let c as CounterLayer: c.reset()
+            case let s as SpinnerLayer: s.reset()
+            case let t as ToggleLayer: t.reset()
+            case let t as StepSliderLayer: t.reset()
+            case let c as CheckboxLayer: c.reset()
+            case let r as RadialProgressLayer: r.reset()
+            case let r as InfiniteProgressLayer: r.reset()
+            case let v as VoiceBlobLayer: v.reset()
+            case let w as WaveformLayer: w.reset()
+            case let r as StoryRingLayer: r.reset()
+            case let f as FireTimerLayer:
+                f.reset()
+                fireTimers.remove(f)
+            case let r as PieChartLayer: r.reset()
+            case let f as FieldLayer: f.clearPreview()
+            default: break
             }
-            if let c = l as? CounterLayer { c.reset() }
-            if let s = l as? SpinnerLayer { s.reset() }
-            if let t = l as? ToggleLayer { t.reset() }
-            if let t = l as? StepSliderLayer { t.reset() }
-            if let c = l as? CheckboxLayer { c.reset() }
-            if let r = l as? RadialProgressLayer { r.reset() }
-            if let r = l as? InfiniteProgressLayer { r.reset() }
-            if let v = l as? VoiceBlobLayer { v.reset() }
-            if let w = l as? WaveformLayer { w.reset() }
-            if let r = l as? StoryRingLayer { r.reset() }
-            if let f = l as? FireTimerLayer { f.reset(); fireTimers.remove(f) }
-            if let r = l as? PieChartLayer { r.reset() }
-            if let f = l as? FieldLayer { f.clearPreview() }
         }
         var all: [ObjectIdentifier: [LoomLayer]] = [:]
         swap(&all, &pool)

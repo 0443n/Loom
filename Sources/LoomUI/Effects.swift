@@ -1112,7 +1112,11 @@ extension Renderer {
         if !l.isDoubleSided { l.isDoubleSided = true }
         if l.modelHasMask { recycleCaptureMask(l) }
         l.endShading()
-        l.sublayers?.filter { $0 is LoomGradientLayer || $0 is LoomWallpaperLayer || $0 is LoomShimmerLayer || $0 is LoomShimmerBandLayer || $0 is LoomShimmerOutsideLayer || $0 is LoomPathLayer || $0 is LoomBoxFillLayer || $0 is LoomBorderLayer || $0 is LoomVectorLayer }.forEach { $0.removeFromSuperlayer() }
+        if l.hasEffectSublayers || !(l is TextLayer || l is FlatLayer || l is ImageLayer) {
+            for layer in l.sublayers ?? [] where layer is LoomGradientLayer || layer is LoomWallpaperLayer || layer is LoomShimmerLayer || layer is LoomShimmerBandLayer || layer is LoomShimmerOutsideLayer || layer is LoomPathLayer || layer is LoomBoxFillLayer || layer is LoomBorderLayer || layer is LoomVectorLayer {
+                layer.removeFromSuperlayer()
+            }
+        }
         l.setMaskedCorners(LoomCornerRadii.all)
         l.setCornerCurve(continuous: false)
         if l.filters != nil { l.filters = nil }
