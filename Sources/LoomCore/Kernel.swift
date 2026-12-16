@@ -232,19 +232,20 @@ struct KFrame {
     }
 }
 
+@available(macOS 10.14.4, *)
 enum KArr {
     @inline(__always)
-    static func operand(_ o: Int32, _ s: ContiguousArray<KS>, _ v: ContiguousArray<Value>) -> Value {
+    static func operand(_ o: Int32, _ s: borrowing MutableSpan<KS>, _ v: borrowing MutableSpan<Value>) -> Value {
         o >= 0 ? v[Int(o)] : s[Int(-1 - o)].value
     }
 
     @inline(__always)
-    static func loaded(_ n: Int, _ g: inout ContiguousArray<UInt64>, _ f: inout KFrame) {
+    static func loaded(_ n: Int, _ g: inout MutableSpan<UInt64>, _ f: inout KFrame) {
         f.gen &+= 1
         g[n] = f.gen
     }
 
-    static func gather(_ n: Int, _ start: Int, _ operands: [Int32], _ s: ContiguousArray<KS>, _ v: ContiguousArray<Value>, _ nested: inout Bool) -> [Value] {
+    static func gather(_ n: Int, _ start: Int, _ operands: [Int32], _ s: borrowing MutableSpan<KS>, _ v: borrowing MutableSpan<Value>, _ nested: inout Bool) -> [Value] {
         var out: [Value] = []
         out.reserveCapacity(n)
         var j = start
@@ -264,7 +265,7 @@ enum KArr {
     }
 
     @inline(__always)
-    static func hasCollection(_ n: Int, _ start: Int, _ operands: [Int32], _ v: ContiguousArray<Value>) -> Bool {
+    static func hasCollection(_ n: Int, _ start: Int, _ operands: [Int32], _ v: borrowing MutableSpan<Value>) -> Bool {
         var j = start
         let end = start + n
         while j < end {
@@ -634,17 +635,6 @@ final class Kernel {
     private func execute(_ ka: inout ContiguousArray<KI>, _ sa: inout ContiguousArray<KS>, _ va: inout ContiguousArray<Value>, _ la: inout ContiguousArray<[Value]>, _ ga: inout ContiguousArray<UInt64>,
                          _ ca: inout ContiguousArray<UInt64>, _ columns: inout ContiguousArray<KColumn>, _ f: inout KFrame, _ st: inout Int) -> Bool {
         var pc = 0
-        while true {
-            var slow: KI?
-            if let done = dispatch(&pc, &slow, &ka, &sa, &va, &la, &ga, &ca, &columns, &f, &st) { return done }
-            slowSteps &+= 1
-            guard let i = slow, slowStep(i, &sa, &va, &la, &ga, &ca, &f, &st) else { return false }
-        }
-    }
-
-    @available(macOS 10.14.4, *)
-    private func dispatch(_ pc: inout Int, _ slow: inout KI?, _ ka: inout ContiguousArray<KI>, _ sa: inout ContiguousArray<KS>, _ va: inout ContiguousArray<Value>, _ la: inout ContiguousArray<[Value]>,
-                          _ ga: inout ContiguousArray<UInt64>, _ ca: inout ContiguousArray<UInt64>, _ columns: inout ContiguousArray<KColumn>, _ f: inout KFrame, _ st: inout Int) -> Bool? {
         let code = ka.span
         let end = code.count
         var s = sa.mutableSpan
@@ -897,8 +887,8 @@ final class Kernel {
                     j += 1
                 }
                 guard j == start + n, var rec = KLoopStore.takeRecord(&l[d][k], f.shapes[Int(i.c)], n) else {
-                    slow = i
-                    return nil
+                    guard slowStep(i, &s, &v, &l, &g, &cache, &f, &st) else { return false }
+                    continue
                 }
                 var changed = false
                 j = 0
@@ -925,8 +915,8 @@ final class Kernel {
                     j += 1
                 }
                 guard j == start + n else {
-                    slow = i
-                    return nil
+                    guard slowStep(i, &s, &v, &l, &g, &cache, &f, &st) else { return false }
+                    continue
                 }
                 guard p >= 0, p < f.slots.count, case .list = f.slots[p] else { return false }
                 let key = i.b >= 0 ? v[Int(i.b)] : s[Int(-1 - i.b)].value
@@ -944,8 +934,8 @@ final class Kernel {
                 }
                 guard var rec = KLoopStore.takeRecord(&list[k], f.shapes[Int(i.c)], n) else {
                     f.slots[p] = .list(list)
-                    slow = i
-                    return nil
+                    guard slowStep(i, &s, &v, &l, &g, &cache, &f, &st) else { return false }
+                    continue
                 }
                 var changed = false
                 j = 0
@@ -977,7 +967,6 @@ final class Kernel {
             case .vmov:
                 let x = v[Int(i.a)]
                 v[d] = x
-            case .vclear: v[d] = .null
             case .notv: s[d] = .bool(!v[Int(i.a)].isTruthy)
             case .negv:
                 let x = v[Int(i.a)]
@@ -1016,16 +1005,17 @@ final class Kernel {
                 guard let x = KS(VM.binary(op, a, b)) else { return false }
                 s[d] = x
             default:
-                slow = i
-                return nil
+                guard slowStep(i, &s, &v, &l, &g, &cache, &f, &st) else { return false }
             }
         }
         return false
     }
 
+    @available(macOS 10.14.4, *)
     @inline(never)
-    private func slowStep(_ i: KI, _ s: inout ContiguousArray<KS>, _ v: inout ContiguousArray<Value>, _ l: inout ContiguousArray<[Value]>, _ g: inout ContiguousArray<UInt64>,
-                          _ cache: inout ContiguousArray<UInt64>, _ f: inout KFrame, _ st: inout Int) -> Bool {
+    private func slowStep(_ i: KI, _ s: inout MutableSpan<KS>, _ v: inout MutableSpan<Value>, _ l: inout MutableSpan<[Value]>, _ g: inout MutableSpan<UInt64>,
+                          _ cache: inout MutableSpan<UInt64>, _ f: inout KFrame, _ st: inout Int) -> Bool {
+        slowSteps &+= 1
         let d = Int(i.d)
         switch i.op {
         case .localFieldV:
@@ -1057,6 +1047,13 @@ final class Kernel {
             guard let fn = Builtin(rawValue: UInt8(truncatingIfNeeded: i.c)) else { return false }
             let n = Int(i.b)
             let start = Int(i.a)
+            if n == 2, fn == .contains, i.e == 0, case let .string(text) = KArr.operand(f.operands[start], s, v) {
+                let part = KArr.operand(f.operands[start + 1], s, v)
+                st += (text.utf8.count >> 5) + VM.size(part)
+                guard st <= VM.stepLimit else { return false }
+                v[d] = .bool(LoomText.contains(text, part.text))
+                break
+            }
             f.args.removeAll(keepingCapacity: true)
             var j = start
             while j < start + n {

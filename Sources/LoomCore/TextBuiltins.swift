@@ -1,6 +1,10 @@
 import Foundation
 
 enum LoomText {
+    static func changeCase(_ fn: Builtin, _ value: Value) -> Value {
+        fn == .lower ? lower(value) : upper(value)
+    }
+
     static func lower(_ value: Value) -> Value {
         guard case let .string(text) = value else { return VM.string(value.text.lowercased()) }
         return keeps(text, from: 65) ? same(value, text) : VM.string(text.lowercased())
