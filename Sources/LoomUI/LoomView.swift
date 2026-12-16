@@ -1,6 +1,7 @@
 import AppKit
 import CoreText
 import LoomCore
+import LoomNavigation
 
 public struct LoomMetrics {
     public var lastFlush: Double = 0
@@ -40,7 +41,12 @@ public enum LoomWindowChange {
     case backingProperties(NSWindow)
 }
 
-public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
+public enum LoomLiveResizeEvent {
+    case began
+    case ended
+}
+
+public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, LoomHorizontalScrollConsumer {
     private var storedRuntime: LoomRuntime
     public private(set) var runtime: LoomRuntime {
         get { storedRuntime }
@@ -121,6 +127,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     }
     public var onSegmentPick: ((Element, Int) -> Void)?
     public weak var segmentAccessibilityParent: NSView?
+    public var hostedAccessibilityList: LoomHostedAccessibilityList?
     public var structuralAnimation: Double = 0
     public var suppressesRowMotion = false
     public var keepsLayoutOnResize = false
@@ -1350,6 +1357,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
 
     public override func makeBackingLayer() -> CALayer { LoomRootLayer() }
 
+    public var onWindowWillChange: ((NSWindow?) -> Void)?
     public var onWindowChange: ((LoomWindowChange) -> Void)?
     public var onHostLayout: (() -> Void)?
     public var usesAppKitAccessibility = false
@@ -1403,6 +1411,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
 
     private var liveResizing = false
     private var resizedWidthDuringLiveResize = false
+    private var frameSizeUpdateRequiresForce = false
+    public var onFrameSizeChange: ((_ previous: NSSize, _ current: NSSize) -> Void)?
+    public var onLiveResize: ((LoomLiveResizeEvent) -> Void)?
     public var isLiveResizing: Bool { liveResizing || inLiveResize }
 
     public override func viewWillStartLiveResize() {
@@ -1413,11 +1424,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         layoutEngine.visibleResizeOnly = true
         layoutEngine.resizeMargin = max(250, renderer.createMargin + 50)
         textSystem.setLiveResizing(true)
+        onLiveResize?(.began)
     }
 
     public override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
         endLiveResizeState(relayout: true)
+        onLiveResize?(.ended)
     }
 
     private func endLiveResizeState(relayout: Bool) {
@@ -1442,12 +1455,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     }
 
     public override func setFrameSize(_ newSize: NSSize) {
-        let changed = newSize != frame.size
+        let previous = frame.size
         if isLiveResizing {
             layoutEngine.visibleResizeOnly = true
             layoutEngine.resizeMargin = max(250, renderer.createMargin + 50)
         }
-        if newSize.width != frame.width {
+        if newSize.width != previous.width {
             if isLiveResizing {
                 if !resizedWidthDuringLiveResize {
                     resizedWidthDuringLiveResize = true
@@ -1460,7 +1473,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             }
         }
         super.setFrameSize(newSize)
-        if changed {
+        if newSize != previous {
             if renderer.screenWallpapers.count > 0 {
                 for e in renderer.screenWallpapers.allObjects {
                     e.dirty.insert(.paint)
@@ -1476,7 +1489,18 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             if let slot = meta["heightState"]?.asString {
                 runtime.set(slot, .int(Int(newSize.height)))
             }
-            update(force: !keepsLayoutOnResize || !committed)
+            let force = !keepsLayoutOnResize || !committed
+            if let onFrameSizeChange {
+                let passes = renderPasses
+                frameSizeUpdateRequiresForce = frameSizeUpdateRequiresForce || force
+                onFrameSizeChange(previous, newSize)
+                if renderPasses == passes {
+                    update(force: false)
+                }
+                frameSizeUpdateRequiresForce = false
+            } else {
+                update(force: force)
+            }
             frameClock?.refresh()
         }
     }
@@ -1690,8 +1714,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
 
     func updateForReorder(animation: Double, curve: LoomCurve?) { update(force: false, animation: animation, curve: curve) }
 
-    func update(force: Bool, animation reorderAnimation: Double? = nil, curve: LoomCurve? = nil, offMainShaping: Bool = false) {
+    func update(force requestedForce: Bool, animation reorderAnimation: Double? = nil, curve: LoomCurve? = nil, offMainShaping: Bool = false) {
         guard !runtime.isPreparingLazyRowResource, !retiringLazyRuntime else { return }
+        let force = requestedForce || frameSizeUpdateRequiresForce
+        frameSizeUpdateRequiresForce = false
         if presentationUpdate != nil {
             presentationUpdate?.renders = true
             if force { presentationUpdate?.force = true }
@@ -5880,6 +5906,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         return hit(runtime.root, point, isInteractive) == nil && super.mouseDownCanMoveWindow
     }
 
+    public var horizontalScrollClaim: ((NSPoint) -> Bool)?
+
+    public func consumesHorizontalScroll(atWindowPoint windowPoint: NSPoint) -> Bool {
+        horizontalScrollClaim?(windowPoint) == true
+    }
+
     public var onKeyboardFocus: ((Bool) -> Void)?
 
     public override func becomeFirstResponder() -> Bool {
@@ -5901,6 +5933,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
 
     public override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow !== window {
+            onWindowWillChange?(newWindow)
             hostedSubviewPress?.end(in: self)
             renderer.pointerTransforms?.reset()
             cancelPressForReorder()

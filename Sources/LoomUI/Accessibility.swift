@@ -1,6 +1,18 @@
 import AppKit
 import LoomCore
 
+public struct LoomHostedAccessibilityList {
+    public let isEnabled: () -> Bool
+    public let rows: () -> [Any]
+    public let supplementaryViews: () -> [NSView]
+
+    public init(isEnabled: @escaping () -> Bool = { true }, rows: @escaping () -> [Any], supplementaryViews: @escaping () -> [NSView] = { [] }) {
+        self.isEnabled = isEnabled
+        self.rows = rows
+        self.supplementaryViews = supplementaryViews
+    }
+}
+
 struct LoomAccessibilityGroupContext: Equatable {
     let voiceOver: Bool
     let segmentParent: ObjectIdentifier?
@@ -712,7 +724,34 @@ extension LoomView {
 
     public override func accessibilityChildren() -> [Any]? {
         if usesAppKitAccessibility { return super.accessibilityChildren() }
+        if let list = activeHostedAccessibilityList {
+            return list.rows() + NSAccessibility.unignoredChildren(from: list.supplementaryViews())
+        }
         return accessibilityChildren(registeringNative: nil)
+    }
+
+    public override func accessibilityRole() -> NSAccessibility.Role? {
+        activeHostedAccessibilityList == nil ? super.accessibilityRole() : .list
+    }
+
+    public override func accessibilityRows() -> [Any]? {
+        guard let list = activeHostedAccessibilityList else { return super.accessibilityRows() }
+        return list.rows().compactMap { $0 as? NSAccessibilityRow }
+    }
+
+    public override func accessibilityVisibleRows() -> [Any]? {
+        activeHostedAccessibilityList == nil ? super.accessibilityVisibleRows() : accessibilityRows()
+    }
+
+    public override func accessibilitySelectedRows() -> [Any]? {
+        activeHostedAccessibilityList == nil ? super.accessibilitySelectedRows() : []
+    }
+
+    public override func accessibilityParent() -> Any? {
+        if !usesAppKitAccessibility, trust == .app, let hostedAccessibilityList, !hostedAccessibilityList.isEnabled() {
+            return nil
+        }
+        return super.accessibilityParent()
     }
 
     private var currentAccessibilityGroupContext: LoomAccessibilityGroupContext {
@@ -721,7 +760,7 @@ extension LoomView {
 
     func refreshAccessibilityGroupsIfNeeded() {
         if accessibilityRowProxyPolicy != nil || accessibilityGroupContext != currentAccessibilityGroupContext {
-            _ = accessibilityChildren()
+            _ = accessibilityChildren(registeringNative: nil)
         }
     }
 
@@ -839,6 +878,13 @@ extension LoomView {
     public override func accessibilityHitTest(_ point: NSPoint) -> Any? {
         if usesAppKitAccessibility { return super.accessibilityHitTest(point) }
         guard let window else { return self }
+        if let list = activeHostedAccessibilityList {
+            for view in list.supplementaryViews().reversed() where !view.isHiddenOrHasHiddenAncestor && view.accessibilityFrame().contains(point) {
+                if let target = view.accessibilityHitTest(point) as? NSAccessibilityProtocol, target.isAccessibilityElement() {
+                    return target
+                }
+            }
+        }
         var nativeElements: [ObjectIdentifier: Element] = [:]
         let children = accessibilityChildren { native, element in
             nativeElements[ObjectIdentifier(native)] = element
@@ -910,5 +956,10 @@ extension LoomView {
         return super.accessibilityFocusedUIElement
     }
 
-    public override func isAccessibilityElement() -> Bool { false }
+    private var activeHostedAccessibilityList: LoomHostedAccessibilityList? {
+        guard !usesAppKitAccessibility, trust == .app, let hostedAccessibilityList, hostedAccessibilityList.isEnabled() else { return nil }
+        return hostedAccessibilityList
+    }
+
+    public override func isAccessibilityElement() -> Bool { activeHostedAccessibilityList != nil }
 }
