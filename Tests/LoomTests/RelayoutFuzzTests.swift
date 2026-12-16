@@ -5,6 +5,7 @@ import XCTest
 final class RelayoutFuzzTests: XCTestCase {
     final class Measurer: TextMeasurer {
         var calls = 0
+        var lineBreakQueries = 0
         /// The width each text was last laid out at, like the text box LoomUI keeps on the element.
         var laidOut: [ObjectIdentifier: CGFloat] = [:]
 
@@ -15,6 +16,7 @@ final class RelayoutFuzzTests: XCTestCase {
         }
 
         func textBrokeLines(_ element: Element) -> Bool? {
+            lineBreakQueries += 1
             guard let width = laidOut[ObjectIdentifier(element)] else { return nil }
             return Measurer.measure(element, .infinity).width > width
         }
@@ -415,6 +417,47 @@ final class RelayoutFuzzTests: XCTestCase {
             XCTAssertEqual(measure(300), wide, source)
             XCTAssertEqual(engine.measureCount, narrow, source)
         }
+    }
+
+    func testOnlyEligibleTextConsultsTheLineBreakReport() throws {
+        for modifier in ["", ".frame(width: 200)", ".frame(maxWidth: 200)", ".frame(maxWidth: .infinity)",
+                         ".frame(width: \"50%\")", ".margin(4)"] {
+            let document = try LoomCompiler.compile("Text(\"short\")" + modifier)
+            let runtime = LoomRuntime(document: document)
+            let measurer = Measurer()
+            let engine = LayoutEngine(measurer: measurer)
+            let proposal = CGSize(width: 400, height: 500)
+            _ = engine.size(runtime.root, proposal)
+            _ = engine.size(runtime.root, proposal)
+            XCTAssertEqual(measurer.calls, 1, modifier)
+            XCTAssertEqual(measurer.lineBreakQueries, modifier.isEmpty ? 1 : 0, modifier)
+            XCTAssertEqual(runtime.root.widthRange, modifier.isEmpty ? .narrower : .exact, modifier)
+        }
+    }
+
+    func testSameWidthRootEditSkipsChildScanUntilResize() throws {
+        let document = try LoomCompiler.compile("""
+        state label = "one"
+        VStack { Text(label); Text("two") }.padding(4)
+        """)
+        let runtime = LoomRuntime(document: document)
+        let engine = LayoutEngine(measurer: Measurer())
+        let proposal = CGSize(width: 400, height: 500)
+        engine.layout(runtime.root, in: proposal)
+        Self.settle(runtime.root)
+        XCTAssertEqual(runtime.root.widthRange, .narrower)
+
+        runtime.set("label", .string("much longer"))
+        _ = runtime.flush()
+        engine.layout(runtime.root, in: proposal)
+        XCTAssertEqual(runtime.root.widthRange, .exact)
+        XCTAssertTrue(runtime.root.layoutChildren.allSatisfy { $0.widthRange == .narrower })
+
+        engine.layout(runtime.root, in: CGSize(width: 350, height: 500))
+        XCTAssertEqual(runtime.root.widthRange, .narrower)
+        let before = engine.measureCount
+        _ = engine.size(runtime.root, CGSize(width: 300, height: 500))
+        XCTAssertEqual(engine.measureCount, before)
     }
 
     func testWrappedAndTruncatedTextsDoNotCertifyTheirParents() throws {

@@ -523,7 +523,7 @@ public final class Element {
 
     public let node: Int32
     public let kind: NodeKind
-    var storedHitFlags: UInt8 = 0
+    private var storedHitFlags: UInt8 = 0
     var storedPaintKinds: UInt8 = 0
     private var cachedLayoutParentKind: NodeKind??
     var storedStyle = Style()
@@ -537,7 +537,7 @@ public final class Element {
         swap(&s, &storedStyle)
     }
     var storedChildren: [Element] = []
-    var storedParent: UnownedElement?
+    private var storedParent: UnownedElement?
     public internal(set) var children: [Element] {
         get { storedChildren }
         set { storedChildren = newValue }
@@ -548,8 +548,8 @@ public final class Element {
     }
     var storedKey: Value = .null
     var storedDirty: Dirty = [.created]
-    var storedBits: UInt8 = Element.touchedBit
-    var widthRange = MeasureWidthRange.exact
+    private var storedBits: UInt8 = Element.touchedBit
+    private var measuredRange = MeasureWidthRange.exact
     var storedStyleStamp: UInt32 = 0
     public internal(set) var key: Value {
         get { storedKey }
@@ -619,24 +619,37 @@ public final class Element {
         set { storedHitFlags = newValue }
     }
 
-    var storedFrame = CGRect.zero
+    private var storedFrame = CGRect.zero
     public internal(set) var frame: CGRect {
         get { storedFrame }
         set { storedFrame = newValue }
     }
-    var storedProposal = CGSize.zero
-    var measured = CGSize.zero
+    private var measuredProposal = CGSize.zero
+    private var measuredSize = CGSize.zero
+    var storedProposal: CGSize { measuredProposal }
+    var measured: CGSize { measuredSize }
+    var widthRange: MeasureWidthRange { measuredRange }
+
+    // A memo hit must restore the coverage that belongs to that exact answer.
+    @inline(__always)
+    func setMeasurement(_ proposal: CGSize, _ answer: CGSize, _ range: MeasureWidthRange) {
+        measuredProposal = proposal
+        measuredSize = answer
+        measuredRange = range
+        storedBits |= Element.measuredBit
+    }
+
     var measuredFor: CGSize? {
         get { bit(Element.measuredBit) ? storedProposal : nil }
         set {
             if let p = newValue {
-                storedProposal = p
+                measuredProposal = p
                 storedBits |= Element.measuredBit
             } else {
                 storedBits &= ~(Element.measuredBit | Element.widenedBit)
             }
             measureMemo?.count = 0
-            widthRange = .exact
+            measuredRange = .exact
             textMeasureWidth = .nan
         }
     }

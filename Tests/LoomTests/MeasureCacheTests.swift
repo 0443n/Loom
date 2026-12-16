@@ -362,7 +362,7 @@ final class MeasureCacheTests: XCTestCase {
         runtime.set("color", .bool(true))
         _ = runtime.flush()
         XCTAssertTrue(text.textMeasureWidth.isNaN, "a mark forgets the measured width")
-        text.storedFrame.size.height += 1
+        text.frame.size.height += 1
         placed = []
         engine.place(text, CGRect(origin: text.frame.origin, size: CGSize(width: text.frame.width, height: text.frame.height - 1)))
         XCTAssertEqual(placed.count, 1)

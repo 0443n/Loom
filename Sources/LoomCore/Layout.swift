@@ -42,7 +42,11 @@ public final class LayoutEngine {
     }
     private var bandsStacks = false
     public var resizeMargin: CGFloat = 250
-    public var rightToLeft = false
+    private var storedRightToLeft = false
+    public var rightToLeft: Bool {
+        get { storedRightToLeft }
+        set { storedRightToLeft = newValue }
+    }
     private var activeScrollV: (scroll: Element, viewport: CGFloat)? = nil
     private var activeScrollH: (scroll: Element, viewport: CGFloat)? = nil
     private var deferredResize: [Element] = []
@@ -312,6 +316,12 @@ public final class LayoutEngine {
             if m == p || LayoutEngine.answers(e, m, e.measured, e.widthRange, p) { return e.measured }
             if let memo = e.measureMemo, memo.count > 0, memo.recall(e, p) { return e.measured }
         }
+        return measure(e, p)
+    }
+
+    // Keep the miss path and its temporary storage out of exact cache hits.
+    @inline(never)
+    private func measure(_ e: Element, _ p: CGSize) -> CGSize {
         measureCount += 1
         var range = MeasureWidthRange.exact
         let r: CGSize
@@ -337,7 +347,7 @@ public final class LayoutEngine {
             return m.width == p.width || (m.width == .infinity && p.width >= a.width && naturalText(e))
         }
         guard e.kind == .zstack, m.width == .infinity, p.width >= a.width, intrinsic(e, depth: 0) else { return false }
-        e.storedBits |= Element.widenedBit
+        e.setBit(Element.widenedBit, true)
         return true
     }
 
@@ -414,8 +424,7 @@ public final class LayoutEngine {
         if let m = e.storedStyle.minHeight { h = max(h, m) }
         if let m = maxHeight, m.isFinite { h = min(h, m) }
         // Inverting padding must leave enough space even after floating point rounding.
-        if range != .exact, width != nil || maxWidth != nil || e.storedStyle.aspect != nil
-            || max(0, w - padding.horizontal) < content.width || !p.width.isFinite {
+        if range != .exact, max(0, w - padding.horizontal) < content.width || !p.width.isFinite {
             range = .exact
         }
         return CGSize(width: max(0, w), height: max(0, h))
@@ -782,7 +791,7 @@ public final class LayoutEngine {
         case .text:
             let r = measureText(e, inner.width)
             if inner.width.isFinite, r.width < inner.width, !e.textMeasureWidth.isNaN,
-               e.storedStyle.counter.isEmpty, measurer.textBrokeLines(e) == false {
+               LayoutEngine.acceptsRange(e), e.storedStyle.counter.isEmpty, measurer.textBrokeLines(e) == false {
                 range = .narrower
             }
             if !e.needsLayout && !e.subtreeNeedsLayout { keepTextPlaceable(e, r, inner.width) }
@@ -871,7 +880,7 @@ public final class LayoutEngine {
             size.width = max(size.width, cs.width)
             size.height = max(size.height, cs.height)
         }
-        if !place, size.width < inner.width, inner.width.isFinite, children.allSatisfy(LayoutEngine.canNarrow) {
+        if !place, size.width < inner.width, inner.width.isFinite, LayoutEngine.canNarrowBox(e, children, inner.width) {
             range = .narrower
         }
         if place {
@@ -1054,8 +1063,22 @@ public final class LayoutEngine {
         return band
     }
 
-    private static func canNarrow(_ child: Element) -> Bool {
-        child.widthRange != .exact || (child.storedStyle.width?.isFinite == true && child.storedStyle.layoutBox == nil)
+    // Check the outer box before querying the text provider or walking children.
+    // A fixed or constrained width uses the existing exact and natural-size rules.
+    private static func acceptsRange(_ e: Element) -> Bool {
+        e.storedStyle.width == nil && e.storedStyle.maxWidth == nil &&
+        e.storedStyle.aspect == nil && e.storedStyle.layoutBox == nil
+    }
+
+    private static func canNarrowBox(_ e: Element, _ children: [Element], _ innerWidth: CGFloat) -> Bool {
+        guard acceptsRange(e) else { return false }
+        // After a same-width edit the root has no parent relying on its coverage.
+        // Skip a second pass over the rows until the viewport changes again.
+        if !e.bit(Element.measuredBit), e.frame.width - e.storedStyle.padding.horizontal == innerWidth,
+           e.parent == nil { return false }
+        return children.allSatisfy { child in
+            child.widthRange != .exact || (child.storedStyle.width?.isFinite == true && child.storedStyle.layoutBox == nil)
+        }
     }
 
     private func stack(_ e: Element, _ inner: CGSize, vertical: Bool, spacing: CGFloat, place: Bool, origin: CGPoint, range: inout MeasureWidthRange) -> CGSize {
@@ -1153,7 +1176,7 @@ public final class LayoutEngine {
             }
             let left = max(0, mainAvail - used)
             if idealSum <= left {
-                if !place, flexCount == 0, !percentFill, !e.baselineAligned {
+                if !place, flexCount == 0, !percentFill, !e.baselineAligned, LayoutEngine.acceptsRange(e) {
                     idealFitsAt = (used, idealSum)
                 }
                 for k in 0..<shrinkCount {
@@ -1257,7 +1280,7 @@ public final class LayoutEngine {
         if let fit = idealFitsAt, fit.ideal <= max(0, used - fit.fixed) {
             range = .idealRow
         } else if vertical, !place, band == nil, cross < crossAvail, crossAvail.isFinite,
-                  children.allSatisfy(LayoutEngine.canNarrow) {
+                  LayoutEngine.canNarrowBox(e, children, inner.width) {
             range = .narrower
         }
         var contentMain = used
@@ -1860,20 +1883,18 @@ final class MeasureMemo {
     func recall(_ e: Element, _ p: CGSize) -> Bool {
         let p0 = e.storedProposal, a0 = e.measured
         if proposal1 == p || LayoutEngine.answers(e, proposal1, answer1, range1, p) {
-            swap(&e.widthRange, &range1)
-            e.storedProposal = proposal1
-            e.measured = answer1
+            let oldRange = e.widthRange
+            e.setMeasurement(proposal1, answer1, range1)
+            range1 = oldRange
             proposal1 = p0
             answer1 = a0
             return true
         }
         guard count > 1, proposal2 == p || LayoutEngine.answers(e, proposal2, answer2, range2, p) else { return false }
         let oldRange = e.widthRange
-        e.widthRange = range2
+        e.setMeasurement(proposal2, answer2, range2)
         range2 = range1
         range1 = oldRange
-        e.storedProposal = proposal2
-        e.measured = answer2
         proposal2 = proposal1
         answer2 = answer1
         proposal1 = p0
@@ -1924,9 +1945,6 @@ extension Element {
             }
             memo.push(storedProposal, measured, widthRange)
         }
-        widthRange = range
-        storedProposal = p
-        measured = r
-        storedBits |= Element.measuredBit
+        setMeasurement(p, r, range)
     }
 }
