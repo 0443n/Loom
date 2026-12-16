@@ -34,26 +34,6 @@ struct P2Bundle {
     var biasRate = FW(), massScale = FW(), impulseScale = FW()
 }
 
-@inline(__always) func laneValue(_ v: FW, _ i: Int) -> Float {
-    withUnsafeBytes(of: v) { $0.load(fromByteOffset: i &* 4, as: Float.self) }
-}
-
-@inline(__always) func laneValue(_ v: IW, _ i: Int) -> Int32 {
-    withUnsafeBytes(of: v) { $0.load(fromByteOffset: i &* 4, as: Int32.self) }
-}
-
-@inline(__always) func setLane(_ v: inout FW, _ i: Int, _ x: Float) {
-    withUnsafeMutableBytes(of: &v) { $0.storeBytes(of: x, toByteOffset: i &* 4, as: Float.self) }
-}
-
-@inline(__always) func setLane(_ v: inout IW, _ i: Int, _ x: Int32) {
-    withUnsafeMutableBytes(of: &v) { $0.storeBytes(of: x, toByteOffset: i &* 4, as: Int32.self) }
-}
-
-@inline(__always) func bodyRow(_ st: UnsafeMutablePointer<P2BodyState>, _ i: Int32, _ half: Int) -> FW {
-    UnsafeRawPointer(st + Int(i)).loadUnaligned(fromByteOffset: half &* 16, as: FW.self)
-}
-
 @inline(__always) func transpose(_ r0: FW, _ r1: FW, _ r2: FW, _ r3: FW) -> (FW, FW, FW, FW) {
     let t0 = FW(lowHalf: r0.lowHalf, highHalf: r1.lowHalf)
     let t1 = FW(lowHalf: r2.lowHalf, highHalf: r3.lowHalf)
@@ -74,22 +54,22 @@ struct P2DeltaW {
     var dpx: FW, dpy: FW, dqc: FW, dqs: FW
 }
 
-@inline(__always) func gatherVelocities(_ st: UnsafeMutablePointer<P2BodyState>, _ i: IW) -> P2VelW {
-    let (vx, vy, w, flags) = transpose(bodyRow(st, i[0], 0), bodyRow(st, i[1], 0), bodyRow(st, i[2], 0), bodyRow(st, i[3], 0))
+@inline(__always) func gatherVelocities(_ st: P2Buffer<P2BodyState>, _ i: IW) -> P2VelW {
+    let (vx, vy, w, flags) = transpose(st[i[0]].velocity, st[i[1]].velocity, st[i[2]].velocity, st[i[3]].velocity)
     return P2VelW(vx: vx, vy: vy, w: w, flags: flags)
 }
 
-@inline(__always) func gatherDeltas(_ st: UnsafeMutablePointer<P2BodyState>, _ i: IW) -> P2DeltaW {
-    let (dpx, dpy, dqc, dqs) = transpose(bodyRow(st, i[0], 1), bodyRow(st, i[1], 1), bodyRow(st, i[2], 1), bodyRow(st, i[3], 1))
+@inline(__always) func gatherDeltas(_ st: P2Buffer<P2BodyState>, _ i: IW) -> P2DeltaW {
+    let (dpx, dpy, dqc, dqs) = transpose(st[i[0]].delta, st[i[1]].delta, st[i[2]].delta, st[i[3]].delta)
     return P2DeltaW(dpx: dpx, dpy: dpy, dqc: dqc, dqs: dqs)
 }
 
-@inline(__always) func scatterVelocities(_ st: UnsafeMutablePointer<P2BodyState>, _ i: IW, _ mask: UInt32, _ v: P2VelW) {
+@inline(__always) func scatterVelocities(_ st: P2Buffer<P2BodyState>, _ i: IW, _ mask: UInt32, _ v: P2VelW) {
     let (r0, r1, r2, r3) = transpose(v.vx, v.vy, v.w, v.flags)
-    if mask & 1 != 0 { UnsafeMutableRawPointer(st + Int(i[0])).storeBytes(of: r0, as: FW.self) }
-    if mask & 2 != 0 { UnsafeMutableRawPointer(st + Int(i[1])).storeBytes(of: r1, as: FW.self) }
-    if mask & 4 != 0 { UnsafeMutableRawPointer(st + Int(i[2])).storeBytes(of: r2, as: FW.self) }
-    if mask & 8 != 0 { UnsafeMutableRawPointer(st + Int(i[3])).storeBytes(of: r3, as: FW.self) }
+    if mask & 1 != 0 { st[i[0]].velocity = r0 }
+    if mask & 2 != 0 { st[i[1]].velocity = r1 }
+    if mask & 4 != 0 { st[i[2]].velocity = r2 }
+    if mask & 8 != 0 { st[i[3]].velocity = r3 }
 }
 
 @inline(__always) func clampW(_ x: FW, _ lo: FW, _ hi: FW) -> FW { vmin(vmax(x, lo), hi) }
@@ -159,147 +139,147 @@ struct P2Masses {
 }
 
 struct P2ContactKernels {
-    let st: UnsafeMutablePointer<P2BodyState>
-    let bundles: UnsafeMutablePointer<P2Bundle>
-    let points: UnsafeMutablePointer<P2PointW>
+    let st: P2Buffer<P2BodyState>
+    let bundles: P2Buffer<P2Bundle>
+    let points: P2Buffer<P2PointW>
 
-    @inline(__always) func masses(_ c: UnsafeMutablePointer<P2Bundle>) -> P2Masses {
-        P2Masses(mA: c.pointee.mA, iA: c.pointee.iA, mB: c.pointee.mB, iB: c.pointee.iB)
+    @inline(__always) func masses(_ c: P2Bundle) -> P2Masses {
+        P2Masses(mA: c.mA, iA: c.iA, mB: c.mB, iB: c.iB)
     }
 
     @inline(__always) func warmStart(_ k: Int) {
-        let c = bundles + k
-        if c.pointee.flags & BundleFlags.twoPoints != 0 { warmStart(c, two: true) } else { warmStart(c, two: false) }
+        let c = bundles[k]
+        if c.flags & BundleFlags.twoPoints != 0 { warmStart(c, two: true) } else { warmStart(c, two: false) }
     }
 
-    @inline(__always) func warmStart(_ c: UnsafeMutablePointer<P2Bundle>, two: Bool) {
-        var A = gatherVelocities(st, c.pointee.a)
-        var B = gatherVelocities(st, c.pointee.b)
-        let nx = c.pointee.nx, ny = c.pointee.ny
+    @inline(__always) func warmStart(_ c: P2Bundle, two: Bool) {
+        var A = gatherVelocities(st, c.a)
+        var B = gatherVelocities(st, c.b)
+        let nx = c.nx, ny = c.ny
         let m = masses(c)
-        let pts = points + Int(c.pointee.point)
-        let p1 = pts[0]
+        let first = Int(c.point)
+        let p1 = points[first]
         applyImpulse(&A, &B, p1, mad(p1.nImp, nx, p1.tImp * ny), nmad(p1.tImp, nx, p1.nImp * ny), m)
         if two {
-            let p2 = pts[1]
+            let p2 = points[first + 1]
             applyImpulse(&A, &B, p2, mad(p2.nImp, nx, p2.tImp * ny), nmad(p2.tImp, nx, p2.nImp * ny), m)
         }
-        if c.pointee.flags & BundleFlags.rolling != 0 {
-            A.w = nmad(m.iA, c.pointee.rollImp, A.w)
-            B.w = mad(m.iB, c.pointee.rollImp, B.w)
+        if c.flags & BundleFlags.rolling != 0 {
+            A.w = nmad(m.iA, c.rollImp, A.w)
+            B.w = mad(m.iB, c.rollImp, B.w)
         }
-        scatterVelocities(st, c.pointee.a, c.pointee.writeA, A)
-        scatterVelocities(st, c.pointee.b, c.pointee.writeB, B)
+        scatterVelocities(st, c.a, c.writeA, A)
+        scatterVelocities(st, c.b, c.writeB, B)
     }
 
     @inline(__always) func solve(_ k: Int, invH: Float, maxBias: Float, useBias: Bool) {
-        let c = bundles + k
-        if c.pointee.flags & BundleFlags.twoPoints != 0 {
-            solve(c, invH: invH, maxBias: maxBias, useBias: useBias, two: true)
+        let c = bundles[k]
+        if c.flags & BundleFlags.twoPoints != 0 {
+            solve(k, c, invH: invH, maxBias: maxBias, useBias: useBias, two: true)
         } else {
-            solve(c, invH: invH, maxBias: maxBias, useBias: useBias, two: false)
+            solve(k, c, invH: invH, maxBias: maxBias, useBias: useBias, two: false)
         }
     }
 
-    @inline(__always) func solve(_ c: UnsafeMutablePointer<P2Bundle>, invH: Float, maxBias: Float, useBias: Bool, two: Bool) {
-        var A = gatherVelocities(st, c.pointee.a)
-        var B = gatherVelocities(st, c.pointee.b)
-        let dA = gatherDeltas(st, c.pointee.a)
-        let dB = gatherDeltas(st, c.pointee.b)
+    @inline(__always) func solve(_ k: Int, _ c: P2Bundle, invH: Float, maxBias: Float, useBias: Bool, two: Bool) {
+        var A = gatherVelocities(st, c.a)
+        var B = gatherVelocities(st, c.b)
+        let dA = gatherDeltas(st, c.a)
+        let dB = gatherDeltas(st, c.b)
         let dpx = dB.dpx - dA.dpx, dpy = dB.dpy - dA.dpy
-        let nx = c.pointee.nx, ny = c.pointee.ny
+        let nx = c.nx, ny = c.ny
         let m = masses(c)
-        let biasRate = useBias ? c.pointee.biasRate : FW()
-        let massScale = useBias ? c.pointee.massScale : FW(repeating: 1)
-        let impulseScale = useBias ? c.pointee.impulseScale : FW()
+        let biasRate = useBias ? c.biasRate : FW()
+        let massScale = useBias ? c.massScale : FW(repeating: 1)
+        let impulseScale = useBias ? c.impulseScale : FW()
         let negMaxBias = FW(repeating: -maxBias)
         let invHW = FW(repeating: invH)
-        let pts = points + Int(c.pointee.point)
+        let first = Int(c.point)
         var total = FW()
-        solveNormal(&pts[0], &A, &B, dA, dB, dpx, dpy, nx, ny, biasRate, massScale, impulseScale, negMaxBias, invHW, m, &total)
-        if two { solveNormal(&pts[1], &A, &B, dA, dB, dpx, dpy, nx, ny, biasRate, massScale, impulseScale, negMaxBias, invHW, m, &total) }
-        let friction = c.pointee.friction
-        solveTangent(&pts[0], &A, &B, ny, -nx, friction, m)
-        if two { solveTangent(&pts[1], &A, &B, ny, -nx, friction, m) }
-        if c.pointee.flags & BundleFlags.rolling != 0 {
-            let delta = -c.pointee.rollMass * (B.w - A.w)
-            let lambda = c.pointee.rollImp
-            let maxLambda = c.pointee.rollRes * total
+        solveNormal(&points[first], &A, &B, dA, dB, dpx, dpy, nx, ny, biasRate, massScale, impulseScale, negMaxBias, invHW, m, &total)
+        if two { solveNormal(&points[first + 1], &A, &B, dA, dB, dpx, dpy, nx, ny, biasRate, massScale, impulseScale, negMaxBias, invHW, m, &total) }
+        let friction = c.friction
+        solveTangent(&points[first], &A, &B, ny, -nx, friction, m)
+        if two { solveTangent(&points[first + 1], &A, &B, ny, -nx, friction, m) }
+        if c.flags & BundleFlags.rolling != 0 {
+            let delta = -c.rollMass * (B.w - A.w)
+            let lambda = c.rollImp
+            let maxLambda = c.rollRes * total
             let next = clampW(lambda + delta, -maxLambda, maxLambda)
-            c.pointee.rollImp = next
+            bundles[k].rollImp = next
             let applied = next - lambda
             A.w = nmad(m.iA, applied, A.w)
             B.w = mad(m.iB, applied, B.w)
         }
-        scatterVelocities(st, c.pointee.a, c.pointee.writeA, A)
-        scatterVelocities(st, c.pointee.b, c.pointee.writeB, B)
+        scatterVelocities(st, c.a, c.writeA, A)
+        scatterVelocities(st, c.b, c.writeB, B)
     }
 
     @inline(__always) func restitution(_ k: Int, threshold: Float) {
-        let c = bundles + k
-        guard c.pointee.flags & BundleFlags.restitution != 0 else { return }
-        var A = gatherVelocities(st, c.pointee.a)
-        var B = gatherVelocities(st, c.pointee.b)
-        let nx = c.pointee.nx, ny = c.pointee.ny
+        let c = bundles[k]
+        guard c.flags & BundleFlags.restitution != 0 else { return }
+        var A = gatherVelocities(st, c.a)
+        var B = gatherVelocities(st, c.b)
+        let nx = c.nx, ny = c.ny
         let m = masses(c)
-        let e = c.pointee.restitution
+        let e = c.restitution
         let hasE = FW(repeating: 1) - vstep(e, FW())
         let negThreshold = FW(repeating: -threshold)
-        let pts = points + Int(c.pointee.point)
-        solveRestitution(&pts[0], &A, &B, nx, ny, e, hasE, negThreshold, m)
-        if c.pointee.flags & BundleFlags.twoPoints != 0 { solveRestitution(&pts[1], &A, &B, nx, ny, e, hasE, negThreshold, m) }
-        scatterVelocities(st, c.pointee.a, c.pointee.writeA, A)
-        scatterVelocities(st, c.pointee.b, c.pointee.writeB, B)
+        let first = Int(c.point)
+        solveRestitution(&points[first], &A, &B, nx, ny, e, hasE, negThreshold, m)
+        if c.flags & BundleFlags.twoPoints != 0 { solveRestitution(&points[first + 1], &A, &B, nx, ny, e, hasE, negThreshold, m) }
+        scatterVelocities(st, c.a, c.writeA, A)
+        scatterVelocities(st, c.b, c.writeB, B)
     }
 }
 
 extension P2World {
     func colorContacts() {
-        let bodyWords = contacts.count > 0 ? (sims.count + 63) >> 6 : 0
-        colorBits.removeAll()
-        colorBits.resize(bodyWords * p2ColorCount, 0)
+        var bits: [UInt32] = []
+        swap(&bits, &colorBits)
+        defer { swap(&bits, &colorBits) }
+        if contacts.count > 0 {
+            if bits.count < sims.count { bits = Array(repeating: 0, count: sims.count) }
+            else { for i in 0..<sims.count { bits[i] = 0 } }
+        }
         let countSlots = 2 * (p2ColorCount + 1)
         colorCounts.removeAll()
         colorCounts.resize(countSlots, 0)
-        let cs = contacts.base
+        let cs = contacts
         let contactCount = contacts.count
-        let st = states.base
-        let bits = colorBits.base
-        let counts = colorCounts.base
-        @inline(__always) func free(_ color: Int, _ body: Int) -> Bool {
-            bits[color * bodyWords + body >> 6] & (1 << UInt64(body & 63)) == 0
-        }
-        @inline(__always) func take(_ color: Int, _ body: Int) {
-            bits[color * bodyWords + body >> 6] |= 1 << UInt64(body & 63)
-        }
+        let st = states
+        let counts = colorCounts
         for i in 0..<contactCount {
-            let c = cs + i
-            c.pointee.color = p2Uncolored
-            guard c.pointee.flags & (ContactFlags.touching | ContactFlags.sensor) == ContactFlags.touching else { continue }
-            let a = Int(c.pointee.bodyA), b = Int(c.pointee.bodyB)
+            cs[i].color = p2Uncolored
+            guard cs[i].flags & (ContactFlags.touching | ContactFlags.sensor) == ContactFlags.touching else { continue }
+            let a = Int(cs[i].bodyA), b = Int(cs[i].bodyB)
             let fa = st[a].flags, fb = st[b].flags
             guard (fa | fb) & BodyFlags.awake != 0 else { continue }
             let dynA = fa & BodyFlags.dynamic != 0, dynB = fb & BodyFlags.dynamic != 0
             var color = p2OverflowColor
             if dynA && dynB {
-                for k in 0..<p2DynamicColorCount where free(k, a) && free(k, b) {
-                    take(k, a); take(k, b); color = k
-                    break
+                let available = ~(bits[a] | bits[b]) & ((1 << p2DynamicColorCount) - 1)
+                if available != 0 {
+                    color = available.trailingZeroBitCount
+                    let mask: UInt32 = 1 << color
+                    bits[a] |= mask
+                    bits[b] |= mask
                 }
             } else if dynA || dynB {
-                let d = dynA ? a : b
-                for k in 1..<p2ColorCount where free(k, d) {
-                    take(k, d); color = k
-                    break
+                let body = dynA ? a : b
+                let available = ~bits[body] & ((1 << p2ColorCount) - 2)
+                if available != 0 {
+                    color = available.trailingZeroBitCount
+                    bits[body] |= 1 << color
                 }
             }
-            let one = color != p2OverflowColor && c.pointee.manifold.count < 2 ? 1 : 0
+            let one = color != p2OverflowColor && cs[i].manifold.count < 2 ? 1 : 0
             counts[2 * color + one] += 1
-            c.pointee.color = UInt8(color << 1 | one)
+            cs[i].color = UInt8(color << 1 | one)
         }
         colorStart.removeAll()
         colorStart.resize(2 * (p2ColorCount + 1) + 1, 0)
-        let starts = colorStart.base
+        let starts = colorStart
         var total = 0
         var pointTotal = 0
         bundleMeta.removeAll()
@@ -321,7 +301,7 @@ extension P2World {
         slots.resize(total * p2Lanes, -1)
         let fill = counts
         for k in 0..<countSlots { fill[k] = 0 }
-        let sl = slots.base
+        let sl = slots
         for i in 0..<contactCount {
             let key = Int(cs[i].color)
             guard key != Int(p2Uncolored) else { continue }
@@ -330,118 +310,115 @@ extension P2World {
             let index = key >> 1 == p2OverflowColor ? (Int(starts[key]) + n) * p2Lanes : Int(starts[key]) * p2Lanes + n
             sl[index] = Int32(i)
         }
-        bundles.resizeUninitialized(total)
-        bundlePoints.resizeUninitialized(pointTotal)
+        bundles.resize(total, P2Bundle())
+        bundlePoints.resize(pointTotal, P2PointW())
     }
 
     func prepareBundles(_ range: Range<Int>, soft: P2Softness, staticSoft: P2Softness) {
-        let st = states.base
-        let sm = sims.base
-        let sl = slots.base
-        let cs = contacts.base
-        let out = bundles.base
-        let meta = bundleMeta.base
-        let pointBase = bundlePoints.base
+        let st = states
+        let sm = sims
+        let sl = slots
+        let cs = contacts
+        let out = bundles
+        let meta = bundleMeta
+        let pointBase = bundlePoints
         for k in range {
             let base = k * p2Lanes
             let m = Int(meta[k])
             let two = m & 1 != 0
             let point = m >> 1
-            let h = out + k
-            h.initialize(to: P2Bundle())
-            h.pointee.point = Int32(point)
-            let pts = pointBase + point
-            pts.initialize(to: P2PointW())
-            if two { (pts + 1).initialize(to: P2PointW()) }
+            out[k] = P2Bundle()
+            out[k].point = Int32(point)
+            pointBase[point] = P2PointW()
+            if two { pointBase[point + 1] = P2PointW() }
             var flags: UInt32 = two ? BundleFlags.twoPoints : 0
             var writeA: UInt32 = 0, writeB: UInt32 = 0
-            let first = cs + Int(sl[base])
+            let first = cs[Int(sl[base])]
             for j in 0..<p2Lanes {
                 let ci = sl[base + j]
                 guard ci >= 0 else {
-                    setLane(&h.pointee.a, j, first.pointee.bodyA)
-                    setLane(&h.pointee.b, j, first.pointee.bodyB)
+                    out[k].a[j] = first.bodyA
+                    out[k].b[j] = first.bodyB
                     continue
                 }
-                let c = cs + Int(ci)
-                let ia = c.pointee.bodyA, ib = c.pointee.bodyB
+                let c = cs[Int(ci)]
+                let ia = c.bodyA, ib = c.bodyB
                 let a = Int(ia), b = Int(ib)
-                setLane(&h.pointee.a, j, ia)
-                setLane(&h.pointee.b, j, ib)
-                setLane(&h.pointee.contact, j, ci)
+                out[k].a[j] = ia
+                out[k].b[j] = ib
+                out[k].contact[j] = ci
                 if st[a].flags & BodyFlags.dynamic != 0 { writeA |= 1 << UInt32(j) }
                 if st[b].flags & BodyFlags.dynamic != 0 { writeB |= 1 << UInt32(j) }
                 let mA = sm[a].invMass, iA = sm[a].invI, mB = sm[b].invMass, iB = sm[b].invI
-                setLane(&h.pointee.mA, j, mA)
-                setLane(&h.pointee.iA, j, iA)
-                setLane(&h.pointee.mB, j, mB)
-                setLane(&h.pointee.iB, j, iB)
+                out[k].mA[j] = mA
+                out[k].iA[j] = iA
+                out[k].mB[j] = mB
+                out[k].iB[j] = iB
                 let s = (mA == 0 || mB == 0) ? staticSoft : soft
-                setLane(&h.pointee.biasRate, j, s.biasRate)
-                setLane(&h.pointee.massScale, j, s.massScale)
-                setLane(&h.pointee.impulseScale, j, s.impulseScale)
-                let n = c.pointee.manifold.normal, t = rightPerp(n)
-                setLane(&h.pointee.nx, j, n.x)
-                setLane(&h.pointee.ny, j, n.y)
-                setLane(&h.pointee.friction, j, c.pointee.friction)
-                let e = c.pointee.restitution
+                out[k].biasRate[j] = s.biasRate
+                out[k].massScale[j] = s.massScale
+                out[k].impulseScale[j] = s.impulseScale
+                let n = c.manifold.normal, t = rightPerp(n)
+                out[k].nx[j] = n.x
+                out[k].ny[j] = n.y
+                out[k].friction[j] = c.friction
+                let e = c.restitution
                 if e > 0 {
-                    setLane(&h.pointee.restitution, j, e)
+                    out[k].restitution[j] = e
                     flags |= BundleFlags.restitution
                 }
-                let rr = c.pointee.rollingResistance
+                let rr = c.rollingResistance
                 if rr > 0 {
-                    setLane(&h.pointee.rollRes, j, rr)
+                    out[k].rollRes[j] = rr
                     let kr = iA + iB
-                    setLane(&h.pointee.rollMass, j, kr > 0 ? 1 / kr : 0)
+                    out[k].rollMass[j] = kr > 0 ? 1 / kr : 0
                     flags |= BundleFlags.rolling
                 }
                 let vA = st[a].v, wA = st[a].w, vB = st[b].v, wB = st[b].w
-                @inline(__always) func prep(_ mp: P2ManifoldPoint, _ p: UnsafeMutablePointer<P2PointW>) {
+                @inline(__always) func prep(_ mp: P2ManifoldPoint, _ p: inout P2PointW) {
                     let rA = mp.anchorA, rB = mp.anchorB
-                    setLane(&p.pointee.ax, j, rA.x)
-                    setLane(&p.pointee.ay, j, rA.y)
-                    setLane(&p.pointee.bx, j, rB.x)
-                    setLane(&p.pointee.by, j, rB.y)
-                    setLane(&p.pointee.nImp, j, mp.normalImpulse)
-                    setLane(&p.pointee.tImp, j, mp.tangentImpulse)
-                    setLane(&p.pointee.base, j, mp.separation - dot(rB - rA, n))
+                    p.ax[j] = rA.x
+                    p.ay[j] = rA.y
+                    p.bx[j] = rB.x
+                    p.by[j] = rB.y
+                    p.nImp[j] = mp.normalImpulse
+                    p.tImp[j] = mp.tangentImpulse
+                    p.base[j] = mp.separation - dot(rB - rA, n)
                     let rnA = cross(rA, n), rnB = cross(rB, n)
                     let kN = mA + mB + iA * rnA * rnA + iB * rnB * rnB
-                    setLane(&p.pointee.nMass, j, kN > 0 ? 1 / kN : 0)
+                    p.nMass[j] = kN > 0 ? 1 / kN : 0
                     let rtA = cross(rA, t), rtB = cross(rB, t)
                     let kT = mA + mB + iA * rtA * rtA + iB * rtB * rtB
-                    setLane(&p.pointee.tMass, j, kT > 0 ? 1 / kT : 0)
-                    setLane(&p.pointee.relV, j, dot(n, vB + cross(wB, rB) - vA - cross(wA, rA)))
+                    p.tMass[j] = kT > 0 ? 1 / kT : 0
+                    p.relV[j] = dot(n, vB + cross(wB, rB) - vA - cross(wA, rA))
                 }
-                prep(c.pointee.manifold.p0, pts)
-                if two && c.pointee.manifold.count > 1 { prep(c.pointee.manifold.p1, pts + 1) }
+                prep(c.manifold.p0, &pointBase[point])
+                if two && c.manifold.count > 1 { prep(c.manifold.p1, &pointBase[point + 1]) }
             }
-            h.pointee.writeA = writeA
-            h.pointee.writeB = writeB
-            h.pointee.flags = flags
+            out[k].writeA = writeA
+            out[k].writeB = writeB
+            out[k].flags = flags
         }
     }
 
     func storeBundles(_ range: Range<Int>) {
-        let cs = contacts.base
-        let bs = bundles.base
-        let ps = bundlePoints.base
+        let cs = contacts
+        let bs = bundles
+        let ps = bundlePoints
         for k in range {
-            let b = bs + k
-            let pts = ps + Int(b.pointee.point)
-            let two = b.pointee.flags & BundleFlags.twoPoints != 0
+            let b = bs[k]
+            let point = Int(b.point)
+            let two = b.flags & BundleFlags.twoPoints != 0
             for lane in 0..<p2Lanes {
-                let ci = Int(laneValue(b.pointee.contact, lane))
+                let ci = Int(b.contact[lane])
                 if ci < 0 { continue }
-                let c = cs + ci
-                c.pointee.manifold.p0.normalImpulse = laneValue(pts[0].nImp, lane)
-                c.pointee.manifold.p0.tangentImpulse = laneValue(pts[0].tImp, lane)
-                c.pointee.manifold.p0.maxNormalImpulse = laneValue(pts[0].maxN, lane)
-                if two && c.pointee.manifold.count > 1 {
-                    c.pointee.manifold.p1.normalImpulse = laneValue(pts[1].nImp, lane)
-                    c.pointee.manifold.p1.tangentImpulse = laneValue(pts[1].tImp, lane)
-                    c.pointee.manifold.p1.maxNormalImpulse = laneValue(pts[1].maxN, lane)
+                cs[ci].manifold.p0.normalImpulse = ps[point].nImp[lane]
+                cs[ci].manifold.p0.tangentImpulse = ps[point].tImp[lane]
+                cs[ci].manifold.p0.maxNormalImpulse = ps[point].maxN[lane]
+                if two && cs[ci].manifold.count > 1 {
+                    cs[ci].manifold.p1.normalImpulse = ps[point + 1].nImp[lane]
+                    cs[ci].manifold.p1.tangentImpulse = ps[point + 1].tImp[lane]
+                    cs[ci].manifold.p1.maxNormalImpulse = ps[point + 1].maxN[lane]
                 }
             }
         }

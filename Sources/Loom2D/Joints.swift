@@ -225,8 +225,8 @@ extension P2World {
     func prepareJoints(dt: Float, h: Float, soft: P2Softness) {
         activeJoints.removeAll()
         guard joints.count > 0 else { return }
-        let st = states.base
-        let sm = sims.base
+        let st = states
+        let sm = sims
         for i in 0..<joints.count {
             guard joints[i].alive else { continue }
             let a = Int(joints[i].bodyA), b = Int(joints[i].bodyB)
@@ -266,7 +266,7 @@ extension P2World {
     }
 
     func warmStartJoints() {
-        let st = states.base
+        let st = states
         for k in 0..<activeJoints.count {
             let i = Int(activeJoints[k])
             let j = joints[i]
@@ -351,7 +351,7 @@ extension P2World {
     }
 
     private func solveRevolute(_ i: Int, _ useBias: Bool) {
-        let st = states.base
+        let st = states
         var j = joints[i]
         let a = Int(j.bodyA), b = Int(j.bodyB)
         var vA = st[a].v, wA = st[a].w, vB = st[b].v, wB = st[b].w
@@ -400,7 +400,7 @@ extension P2World {
     }
 
     private func solveWeld(_ i: Int, _ useBias: Bool) {
-        let st = states.base
+        let st = states
         var j = joints[i]
         let a = Int(j.bodyA), b = Int(j.bodyB)
         var vA = st[a].v, wA = st[a].w, vB = st[b].v, wB = st[b].w
@@ -425,7 +425,7 @@ extension P2World {
     }
 
     private func solveDistance(_ i: Int, _ useBias: Bool) {
-        let st = states.base
+        let st = states
         var j = joints[i]
         let a = Int(j.bodyA), b = Int(j.bodyB)
         var vA = st[a].v, wA = st[a].w, vB = st[b].v, wB = st[b].w
@@ -488,7 +488,7 @@ extension P2World {
     }
 
     private func solveMouse(_ i: Int) {
-        let st = states.base
+        let st = states
         var j = joints[i]
         let b = Int(j.bodyB)
         var vB = st[b].v, wB = st[b].w
@@ -524,7 +524,7 @@ extension P2World {
     }
 
     private func solveMotor(_ i: Int) {
-        let st = states.base
+        let st = states
         var j = joints[i]
         let a = Int(j.bodyA), b = Int(j.bodyB)
         var vA = st[a].v, wA = st[a].w, vB = st[b].v, wB = st[b].w
@@ -567,7 +567,7 @@ extension P2World {
     }
 
     private func solveAxis(_ i: Int, _ useBias: Bool) {
-        let st = states.base
+        let st = states
         var j = joints[i]
         let a = Int(j.bodyA), b = Int(j.bodyB)
         var vA = st[a].v, wA = st[a].w, vB = st[b].v, wB = st[b].w

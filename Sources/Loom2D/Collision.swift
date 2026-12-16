@@ -4,18 +4,30 @@ let p2LinearSlop: Float = 0.005
 let p2SpeculativeDistance: Float = 4 * p2LinearSlop
 let p2AABBMargin: Float = 0.1
 
-struct P2Poly {
-    var v: UnsafePointer<V2>
-    var n: UnsafePointer<V2>
-    var count: Int
-    var radius: Float
+struct P2Vertices {
+    var x = SIMD8<Float>()
+    var y = SIMD8<Float>()
+
+    subscript(_ i: Int) -> V2 {
+        @inline(__always) get { V2(x[i], y[i]) }
+        @inline(__always) set { x[i] = newValue.x; y[i] = newValue.y }
+    }
+
+    @inline(__always) func rotated(_ q: V2) -> P2Vertices {
+        P2Vertices(x: q.x * x - q.y * y, y: q.y * x + q.x * y)
+    }
+
+    @inline(__always) func transformed(_ xf: P2Transform) -> P2Vertices {
+        let r = rotated(xf.q)
+        return P2Vertices(x: xf.p.x + r.x, y: xf.p.y + r.y)
+    }
 }
 
-struct P2LocalPoly {
-    var v: (V2, V2, V2, V2, V2, V2, V2, V2) = (.zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero)
-    var n: (V2, V2, V2, V2, V2, V2, V2, V2) = (.zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero)
-    var count = 0
-    var radius: Float = 0
+struct P2Poly {
+    var v = P2Vertices()
+    var n = P2Vertices()
+    var count: Int
+    var radius: Float
 }
 
 struct P2ManifoldPoint {
@@ -41,16 +53,8 @@ struct P2Manifold {
 
 @inline(__always) func makeID(_ a: Int, _ b: Int) -> UInt16 { UInt16(truncatingIfNeeded: (a & 0xFF) << 8 | (b & 0xFF)) }
 
-@inline(__always) func withLocal<R>(_ p: inout P2LocalPoly, _ body: (UnsafePointer<V2>, UnsafePointer<V2>) -> R) -> R {
-    withUnsafePointer(to: &p.v) { vp in
-        withUnsafePointer(to: &p.n) { np in
-            body(UnsafeRawPointer(vp).assumingMemoryBound(to: V2.self), UnsafeRawPointer(np).assumingMemoryBound(to: V2.self))
-        }
-    }
-}
-
 enum P2Collide {
-    static func circles(_ a: P2Poly, _ xfA: P2Transform, _ b: P2Poly, _ xfB: P2Transform) -> P2Manifold {
+    @inline(__always) static func circles(_ a: P2Poly, _ xfA: P2Transform, _ b: P2Poly, _ xfB: P2Transform) -> P2Manifold {
         var m = P2Manifold()
         let cA = xfA.apply(a.v[0]), cB = xfB.apply(b.v[0])
         let d = cB - cA
@@ -66,7 +70,7 @@ enum P2Collide {
         return m
     }
 
-    static func polygonCircle(_ a: P2Poly, _ xfA: P2Transform, _ b: P2Poly, _ xfB: P2Transform) -> P2Manifold {
+    @inline(__always) static func polygonCircle(_ a: P2Poly, _ xfA: P2Transform, _ b: P2Poly, _ xfB: P2Transform) -> P2Manifold {
         var m = P2Manifold()
         let c = xfA.invApply(xfB.apply(b.v[0]))
         let rA = a.radius, rB = b.radius
@@ -103,9 +107,25 @@ enum P2Collide {
         return m
     }
 
-    @inline(__always) static func maxSeparation(_ v1: UnsafePointer<V2>, _ n1: UnsafePointer<V2>, _ c1: Int, _ v2: UnsafePointer<V2>, _ c2: Int) -> (Int, Float) {
+    @inline(__always) static func maxSeparation(_ v1: P2Vertices, _ n1: P2Vertices, _ c1: Int, _ v2: P2Vertices, _ c2: Int) -> (Int, Float) {
         var best = 0
         var maxSep = -Float.infinity
+        if (c1 == 4 || c1 == 2) && (c2 == 4 || c2 == 2) {
+            let x = v1.x.lowHalf, y = v1.y.lowHalf
+            let nx = n1.x.lowHalf, ny = n1.y.lowHalf
+            @inline(__always) func project(_ j: Int) -> FW {
+                nx * (v2.x[j] - x) + ny * (v2.y[j] - y)
+            }
+            var sep = vmin(project(0), project(1))
+            if c2 == 4 { sep = vmin(sep, vmin(project(2), project(3))) }
+            maxSep = sep.x
+            if sep.y > maxSep { maxSep = sep.y; best = 1 }
+            if c1 == 4 {
+                if sep.z > maxSep { maxSep = sep.z; best = 2 }
+                if sep.w > maxSep { maxSep = sep.w; best = 3 }
+            }
+            return (best, maxSep)
+        }
         for i in 0..<c1 {
             let n = n1[i], p = v1[i]
             var si = Float.infinity
@@ -115,35 +135,23 @@ enum P2Collide {
         return (best, maxSep)
     }
 
-    static func polygons(_ a: P2Poly, _ xfA: P2Transform, _ b: P2Poly, _ xfB: P2Transform) -> P2Manifold {
+    @inline(__always) static func polygons(_ a: P2Poly, _ xfA: P2Transform, _ b: P2Poly, _ xfB: P2Transform) -> P2Manifold {
         let xf = invMulTransforms(xfA, xfB)
-        var lb = P2LocalPoly()
-        lb.count = b.count
-        lb.radius = b.radius
-        withUnsafeMutablePointer(to: &lb.v) { vp in
-            withUnsafeMutablePointer(to: &lb.n) { np in
-                let lv = UnsafeMutableRawPointer(vp).assumingMemoryBound(to: V2.self)
-                let ln = UnsafeMutableRawPointer(np).assumingMemoryBound(to: V2.self)
-                for i in 0..<b.count {
-                    lv[i] = xf.apply(b.v[i])
-                    ln[i] = rotate(xf.q, b.n[i])
-                }
-            }
-        }
-        return withLocal(&lb) { bv, bn in
-            polygonsLocal(a.v, a.n, a.count, a.radius, bv, bn, b.count, b.radius, xfA)
-        }
+        let bv = b.v.transformed(xf)
+        let bn = b.n.rotated(xf.q)
+        return polygonsLocal(a.v, a.n, a.count, a.radius, bv, bn, b.count, b.radius, xfA)
     }
 
-    @inline(__always) static func polygonsLocal(_ av: UnsafePointer<V2>, _ an: UnsafePointer<V2>, _ ac: Int, _ ar: Float, _ bv: UnsafePointer<V2>, _ bn: UnsafePointer<V2>, _ bc: Int, _ br: Float, _ xfA: P2Transform) -> P2Manifold {
+    @inline(__always) static func polygonsLocal(_ av: P2Vertices, _ an: P2Vertices, _ ac: Int, _ ar: Float, _ bv: P2Vertices, _ bn: P2Vertices, _ bc: Int, _ br: Float, _ xfA: P2Transform) -> P2Manifold {
         var m = P2Manifold()
         let (edgeA, sepA) = maxSeparation(av, an, ac, bv, bc)
-        let (edgeB, sepB) = maxSeparation(bv, bn, bc, av, ac)
         let radius = ar + br
-        if sepA > p2SpeculativeDistance + radius || sepB > p2SpeculativeDistance + radius { return m }
+        if sepA > p2SpeculativeDistance + radius { return m }
+        let (edgeB, sepB) = maxSeparation(bv, bn, bc, av, ac)
+        if sepB > p2SpeculativeDistance + radius { return m }
         let flip: Bool
-        let v1: UnsafePointer<V2>, n1: UnsafePointer<V2>, c1: Int, r1: Float
-        let v2: UnsafePointer<V2>, n2: UnsafePointer<V2>, c2: Int, r2: Float
+        let v1: P2Vertices, n1: P2Vertices, c1: Int, r1: Float
+        let v2: P2Vertices, n2: P2Vertices, c2: Int, r2: Float
         let edge1: Int
         if sepB > 0.1 * p2LinearSlop + sepA {
             flip = true
@@ -190,7 +198,7 @@ enum P2Collide {
         return clip(v1, n1, c1, r1, v2, c2, r2, edge1, edge2, flip, xfA)
     }
 
-    @inline(__always) static func clip(_ v1: UnsafePointer<V2>, _ n1: UnsafePointer<V2>, _ c1: Int, _ r1: Float, _ v2: UnsafePointer<V2>, _ c2: Int, _ r2: Float, _ edge1: Int, _ edge2: Int, _ flip: Bool, _ xfA: P2Transform) -> P2Manifold {
+    @inline(__always) static func clip(_ v1: P2Vertices, _ n1: P2Vertices, _ c1: Int, _ r1: Float, _ v2: P2Vertices, _ c2: Int, _ r2: Float, _ edge1: Int, _ edge2: Int, _ flip: Bool, _ xfA: P2Transform) -> P2Manifold {
         var m = P2Manifold()
         let i11 = edge1, i12 = edge1 + 1 < c1 ? edge1 + 1 : 0
         let i21 = edge2, i22 = edge2 + 1 < c2 ? edge2 + 1 : 0
@@ -283,7 +291,7 @@ struct P2SimplexVertex {
 }
 
 enum P2Distance {
-    @inline(__always) static func support(_ v: UnsafePointer<V2>, _ c: Int, _ d: V2) -> Int {
+    @inline(__always) static func support(_ v: P2Vertices, _ c: Int, _ d: V2) -> Int {
         var best = 0
         var bestValue = dot(v[0], d)
         for i in 1..<max(c, 1) where i < c {
@@ -293,7 +301,7 @@ enum P2Distance {
         return best
     }
 
-    static func distance(_ a: UnsafePointer<V2>, _ ac: Int, _ b: UnsafePointer<V2>, _ bc: Int) -> (pA: V2, pB: V2, distance: Float) {
+    static func distance(_ a: P2Vertices, _ ac: Int, _ b: P2Vertices, _ bc: Int) -> (pA: V2, pB: V2, distance: Float) {
         var s0 = P2SimplexVertex(), s1 = P2SimplexVertex(), s2 = P2SimplexVertex()
         s0.wA = a[0]; s0.wB = b[0]; s0.w = s0.wB - s0.wA; s0.a = 1
         var count = 1

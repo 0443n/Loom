@@ -23,20 +23,19 @@ extension P2World {
             guard sh.body != ignore, sh.flags & ShapeFlags.sensor == 0, sh.category & mask != 0, category & sh.mask != 0 else { continue }
             let isOneWay = sh.flags & ShapeFlags.oneWay != 0
             if isOneWay && !oneWay { continue }
-            var obstacle = worldPoly(s, sims[sh.body].transform)
-            let count = obstacle.count
+            let obstacle = worldPoly(s, sims[sh.body].transform)
+            let count = Int(sh.count)
             var t: Float = 0
             var found = false
             var normal = fallback
             for iteration in 0..<30 {
-                var cast = P2LocalPoly()
-                cast.count = 4
+                var cast = P2Vertices()
                 let c = from + d * t
-                cast.v.0 = c + V2(-halfSize.x, -halfSize.y)
-                cast.v.1 = c + V2(halfSize.x, -halfSize.y)
-                cast.v.2 = c + V2(halfSize.x, halfSize.y)
-                cast.v.3 = c + V2(-halfSize.x, halfSize.y)
-                let r = withLocal(&cast) { av, _ in withLocal(&obstacle) { bv, _ in P2Distance.distance(av, 4, bv, count) } }
+                cast[0] = c + V2(-halfSize.x, -halfSize.y)
+                cast[1] = c + V2(halfSize.x, -halfSize.y)
+                cast[2] = c + V2(halfSize.x, halfSize.y)
+                cast[3] = c + V2(-halfSize.x, halfSize.y)
+                let r = P2Distance.distance(cast, 4, obstacle, count)
                 let gap = r.distance - radius - sh.radius
                 if gap <= p2LinearSlop {
                     if iteration == 0 && isOneWay { break }
