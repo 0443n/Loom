@@ -2564,6 +2564,13 @@ public final class TextSystem: TextMeasurer {
         return (out, backgrounds, backgroundInks, inks, hiddenBackground)
     }
 
+    public func textBrokeLines(_ element: Element) -> Bool? {
+        guard !deferring, element.textStamp == element.styleStamp, let box = element.textLayout as? TextBox,
+              !box.checksHostRegistration, box.quotes.isEmpty, box.key.firstLineIndent == 0,
+              box.key.truncation != TextKey.balance, box.size.width.rounded(.down) == box.size.width else { return nil }
+        return box.truncated || box.lines.count > 1
+    }
+
     public func measureText(_ element: Element, maxWidth: CGFloat) -> CGSize {
         let width = TextSystem.width(maxWidth)
         if let b = current(element, width: width, maxWidth: maxWidth) { hits += 1; return b.size }

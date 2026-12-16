@@ -5,6 +5,8 @@ import LoomGeometry
 
 public protocol TextMeasurer: AnyObject {
     func measureText(_ element: Element, maxWidth: CGFloat) -> CGSize
+    /// Report wrapping or truncation of the last measurement. Return nil if narrowing is unproven.
+    func textBrokeLines(_ element: Element) -> Bool?
     func imageSize(_ element: Element) -> CGSize
     func measureControl(_ element: Element, maxWidth: CGFloat) -> CGSize?
     func firstBaseline(_ element: Element) -> CGFloat?
@@ -12,9 +14,14 @@ public protocol TextMeasurer: AnyObject {
 }
 
 public extension TextMeasurer {
+    func textBrokeLines(_ element: Element) -> Bool? { nil }
     func measureControl(_ element: Element, maxWidth: CGFloat) -> CGSize? { nil }
     func firstBaseline(_ element: Element) -> CGFloat? { nil }
     func fieldBaseline(_ element: Element, height: CGFloat) -> CGFloat? { nil }
+}
+
+enum MeasureWidthRange: UInt8 {
+    case exact, narrower, idealRow
 }
 
 public final class LayoutEngine {
@@ -289,9 +296,11 @@ public final class LayoutEngine {
     }
 
     private func answersAsBefore(_ x: Element, _ saved: SavedMeasures) -> Bool {
-        if size(x, saved.p0) != saved.a0 { return false }
-        if saved.count > 1, size(x, saved.p1) != saved.a1 { return false }
-        if saved.count > 2, size(x, saved.p2) != saved.a2 { return false }
+        // A parent may have reused this answer at widths absent from the memo.
+        // A boundary must preserve the range as well as the size at the original proposal.
+        if size(x, saved.p0) != saved.a0 || x.widthRange != saved.range0 { return false }
+        if saved.count > 1, size(x, saved.p1) != saved.a1 || x.widthRange != saved.range1 { return false }
+        if saved.count > 2, size(x, saved.p2) != saved.a2 || x.widthRange != saved.range2 { return false }
         if saved.count > 1 { _ = size(x, saved.p0) }
         return true
     }
@@ -300,22 +309,25 @@ public final class LayoutEngine {
         if rightToLeft || e.storedDirection != 0 { resolveDirection(e) }
         if e.bit(Element.measuredBit) {
             let m = e.storedProposal
-            if m == p || LayoutEngine.answers(e, m, e.measured, p) { return e.measured }
+            if m == p || LayoutEngine.answers(e, m, e.measured, e.widthRange, p) { return e.measured }
             if let memo = e.measureMemo, memo.count > 0, memo.recall(e, p) { return e.measured }
         }
         measureCount += 1
+        var range = MeasureWidthRange.exact
         let r: CGSize
         if let box = e.storedStyle.layoutBox {
             r = boxSize(e, p, box)
         } else {
-            r = sizeIn(e, p)
+            r = sizeIn(e, p, width: e.storedStyle.width, height: e.storedStyle.height, range: &range)
         }
-        e.remember(p, r)
+        e.remember(p, r, range)
         return r
     }
 
     @inline(__always)
-    static func answers(_ e: Element, _ m: CGSize, _ a: CGSize, _ p: CGSize) -> Bool {
+    static func answers(_ e: Element, _ m: CGSize, _ a: CGSize, _ range: MeasureWidthRange, _ p: CGSize) -> Bool {
+        if range != .exact, p.height == m.height, p.width >= a.width,
+           p.width < m.width || (range == .idealRow && p.width.isFinite) { return true }
         if sameAnswer(e, m, p) { return true }
         if e.kind == .text {
             if m.height == p.height {
@@ -358,6 +370,7 @@ public final class LayoutEngine {
     }
 
     private func boxSize(_ e: Element, _ p: CGSize, _ box: (margin: Insets?, width: CGFloat?, height: CGFloat?)) -> CGSize {
+        var range = MeasureWidthRange.exact
         var proposal = p
         if let m = box.margin {
             proposal.width = max(0, proposal.width - m.horizontal)
@@ -368,9 +381,9 @@ public final class LayoutEngine {
             var width = e.storedStyle.width, height = e.storedStyle.height
             if let w = box.width, p.width.isFinite { width = (p.width * w).rounded(.down) }
             if let h = box.height, p.height.isFinite { height = (p.height * h).rounded(.down) }
-            r = sizeIn(e, proposal, width: width, height: height)
+            r = sizeIn(e, proposal, width: width, height: height, range: &range)
         } else {
-            r = sizeIn(e, proposal)
+            r = sizeIn(e, proposal, width: e.storedStyle.width, height: e.storedStyle.height, range: &range)
         }
         if let m = box.margin {
             r.width = max(0, r.width + m.horizontal)
@@ -379,11 +392,7 @@ public final class LayoutEngine {
         return r
     }
 
-    private func sizeIn(_ e: Element, _ p: CGSize) -> CGSize {
-        sizeIn(e, p, width: e.storedStyle.width, height: e.storedStyle.height)
-    }
-
-    private func sizeIn(_ e: Element, _ p: CGSize, width: CGFloat?, height: CGFloat?) -> CGSize {
+    private func sizeIn(_ e: Element, _ p: CGSize, width: CGFloat?, height: CGFloat?, range: inout MeasureWidthRange) -> CGSize {
         let maxWidth = e.storedStyle.maxWidth, maxHeight = e.storedStyle.maxHeight, padding = e.storedStyle.padding
         var inner = p
         if let w = width, w.isFinite { inner.width = w }
@@ -392,7 +401,7 @@ public final class LayoutEngine {
         if let h = maxHeight, h.isFinite { inner.height = min(inner.height, h) }
         inner.width = max(0, inner.width - padding.horizontal)
         inner.height = max(0, inner.height - padding.vertical)
-        let content = e.kind == .svg ? svgSize(e, inner, width: width, height: height) : arrange(e, inner, place: false)
+        let content = e.kind == .svg ? svgSize(e, inner, width: width, height: height) : arrange(e, inner, place: false, range: &range)
         var w = content.width + padding.horizontal
         var h = content.height + padding.vertical
         if let fw = width { w = fw.isFinite ? fw : (p.width.isFinite ? p.width : w) } else if maxWidth == .infinity, p.width.isFinite { w = max(w, p.width) }
@@ -404,6 +413,11 @@ public final class LayoutEngine {
         if let m = maxWidth, m.isFinite { w = min(w, m) }
         if let m = e.storedStyle.minHeight { h = max(h, m) }
         if let m = maxHeight, m.isFinite { h = min(h, m) }
+        // Inverting padding must leave enough space even after floating point rounding.
+        if range != .exact, width != nil || maxWidth != nil || e.storedStyle.aspect != nil
+            || max(0, w - padding.horizontal) < content.width || !p.width.isFinite {
+            range = .exact
+        }
         return CGSize(width: max(0, w), height: max(0, h))
     }
 
@@ -490,7 +504,8 @@ public final class LayoutEngine {
             if e.textMeasureWidth != LayoutEngine.textWidthKey(inner.width) { _ = measureText(e, inner.width) }
         } else {
             storedArrangeCount &+= 1
-            _ = arrange(e, inner, place: true)
+            var range = MeasureWidthRange.exact
+            _ = arrange(e, inner, place: true, range: &range)
         }
         e.needsLayout = false
         e.subtreeNeedsLayout = false
@@ -608,7 +623,8 @@ public final class LayoutEngine {
                 childSize = self.size(c, inner)
             case .hstack, .button, .vstack:
                 if !e.baselineAligned {
-                    _ = arrange(e, inner, place: false)
+                    var range = MeasureWidthRange.exact
+                    _ = arrange(e, inner, place: false, range: &range)
                     childSize = c.measured
                 }
             default:
@@ -633,18 +649,18 @@ public final class LayoutEngine {
         return mainAvail
     }
 
-    private func arrange(_ e: Element, _ inner: CGSize, place: Bool) -> CGSize {
+    private func arrange(_ e: Element, _ inner: CGSize, place: Bool, range: inout MeasureWidthRange) -> CGSize {
         let padding = e.storedStyle.padding
         let origin = CGPoint(x: padding.leading, y: padding.top)
         switch e.kind {
         case .vstack:
-            return stack(e, inner, vertical: true, spacing: e.storedStyle.spacing ?? 8, place: place, origin: origin)
+            return stack(e, inner, vertical: true, spacing: e.storedStyle.spacing ?? 8, place: place, origin: origin, range: &range)
         case .list:
             return list(e, inner, place: place, origin: origin)
         case .hlist:
             return list(e, inner, place: place, origin: origin, horizontal: true)
         case .hstack, .button:
-            return stack(e, inner, vertical: false, spacing: e.storedStyle.spacing ?? (e.kind == .button ? 6 : 8), place: place, origin: origin)
+            return stack(e, inner, vertical: false, spacing: e.storedStyle.spacing ?? (e.kind == .button ? 6 : 8), place: place, origin: origin, range: &range)
         case .scene3D where e.storedStyle.scene3d != .null:
             if place, e.storedStyle.panel3d != .null {
                 Element.forEachPanel3D(in: e) { p in
@@ -657,7 +673,7 @@ public final class LayoutEngine {
             let children = e.layoutChildren
             guard !children.isEmpty else { return .zero }
             return withUnsafeTemporaryAllocation(of: CGSize.self, capacity: children.count) { sizes in
-                overlay(e, children, inner, place: place, origin: origin, sizes: sizes)
+                overlay(e, children, inner, place: place, origin: origin, range: &range, sizes: sizes)
             }
         case .fits:
             let children = e.layoutChildren
@@ -765,6 +781,10 @@ public final class LayoutEngine {
             return wrap(e, inner, place: place, origin: origin)
         case .text:
             let r = measureText(e, inner.width)
+            if inner.width.isFinite, r.width < inner.width, !e.textMeasureWidth.isNaN,
+               e.storedStyle.counter.isEmpty, measurer.textBrokeLines(e) == false {
+                range = .narrower
+            }
             if !e.needsLayout && !e.subtreeNeedsLayout { keepTextPlaceable(e, r, inner.width) }
             return r
         case .image:
@@ -840,7 +860,7 @@ public final class LayoutEngine {
         }
     }
 
-    private func overlay(_ e: Element, _ children: [Element], _ inner: CGSize, place: Bool, origin: CGPoint, sizes: UnsafeMutableBufferPointer<CGSize>) -> CGSize {
+    private func overlay(_ e: Element, _ children: [Element], _ inner: CGSize, place: Bool, origin: CGPoint, range: inout MeasureWidthRange, sizes: UnsafeMutableBufferPointer<CGSize>) -> CGSize {
         var size = CGSize.zero
         var i = 0
         Element.withEach(children) { c in
@@ -850,6 +870,9 @@ public final class LayoutEngine {
             sizes[i] = cs
             size.width = max(size.width, cs.width)
             size.height = max(size.height, cs.height)
+        }
+        if !place, size.width < inner.width, inner.width.isFinite, children.allSatisfy(LayoutEngine.canNarrow) {
+            range = .narrower
         }
         if place {
             let ax = e.alignment(axis: 0)
@@ -1031,18 +1054,22 @@ public final class LayoutEngine {
         return band
     }
 
-    private func stack(_ e: Element, _ inner: CGSize, vertical: Bool, spacing: CGFloat, place: Bool, origin: CGPoint) -> CGSize {
+    private static func canNarrow(_ child: Element) -> Bool {
+        child.widthRange != .exact || (child.storedStyle.width?.isFinite == true && child.storedStyle.layoutBox == nil)
+    }
+
+    private func stack(_ e: Element, _ inner: CGSize, vertical: Bool, spacing: CGFloat, place: Bool, origin: CGPoint, range: inout MeasureWidthRange) -> CGSize {
         let children = e.layoutChildren
         guard !children.isEmpty else { return .zero }
         return withUnsafeTemporaryAllocation(of: CGSize.self, capacity: children.count) { sizes in
             sizes.initialize(repeating: .zero)
             return withUnsafeTemporaryAllocation(of: Int.self, capacity: children.count) { indices in
-                stack(e, children, inner, vertical: vertical, spacing: spacing, place: place, origin: origin, sizes: sizes, indices: indices)
+                stack(e, children, inner, vertical: vertical, spacing: spacing, place: place, origin: origin, range: &range, sizes: sizes, indices: indices)
             }
         }
     }
 
-    private func stack(_ e: Element, _ children: [Element], _ inner: CGSize, vertical: Bool, spacing: CGFloat, place: Bool, origin: CGPoint, sizes: UnsafeMutableBufferPointer<CGSize>, indices: UnsafeMutableBufferPointer<Int>) -> CGSize {
+    private func stack(_ e: Element, _ children: [Element], _ inner: CGSize, vertical: Bool, spacing: CGFloat, place: Bool, origin: CGPoint, range: inout MeasureWidthRange, sizes: UnsafeMutableBufferPointer<CGSize>, indices: UnsafeMutableBufferPointer<Int>) -> CGSize {
         let mainAvail = vertical ? inner.height : inner.width
         let crossAvail = vertical ? inner.width : inner.height
         let totalSpacing = spacing * CGFloat(children.count - 1)
@@ -1056,6 +1083,7 @@ public final class LayoutEngine {
         func main(_ s: CGSize) -> CGFloat { vertical ? s.height : s.width }
 
         let count = children.count
+        var idealFitsAt: (fixed: CGFloat, ideal: CGFloat)?
         let band = vertical && bandsStacks ? columnBand(e, children) : nil
         var deferred: [Bool] = []
         var anyDeferred = false
@@ -1125,6 +1153,9 @@ public final class LayoutEngine {
             }
             let left = max(0, mainAvail - used)
             if idealSum <= left {
+                if !place, flexCount == 0, !percentFill, !e.baselineAligned {
+                    idealFitsAt = (used, idealSum)
+                }
                 for k in 0..<shrinkCount {
                     let i = shrinkable(k)
                     sizes[i] = size(children[i], proposal(main: sizes[i].width))
@@ -1219,6 +1250,15 @@ public final class LayoutEngine {
         while j < count {
             cross = max(cross, vertical ? sizes[j].width : sizes[j].height)
             j += 1
+        }
+        // On the ideal path, every child receives the same proposals for *any*
+        // finite width that still fits. Recheck with the original subtraction:
+        // the final sum may differ from the sum of ideal widths.
+        if let fit = idealFitsAt, fit.ideal <= max(0, used - fit.fixed) {
+            range = .idealRow
+        } else if vertical, !place, band == nil, cross < crossAvail, crossAvail.isFinite,
+                  children.allSatisfy(LayoutEngine.canNarrow) {
+            range = .narrower
         }
         var contentMain = used
         if percentFill, used < mainAvail { contentMain = mainAvail }
@@ -1792,18 +1832,26 @@ extension Align {
 }
 
 final class MeasureMemo {
-    var count = 0
+    var count: UInt8 = 0
+    var range1 = MeasureWidthRange.exact
+    var range2 = MeasureWidthRange.exact
     var proposal1 = CGSize.zero
     var answer1 = CGSize.zero
     var proposal2 = CGSize.zero
     var answer2 = CGSize.zero
 
-    static let overflowed = 3
+    static let overflowed: UInt8 = 3
 
     @inline(__always)
-    func push(_ p: CGSize, _ a: CGSize) {
-        proposal2 = proposal1
-        answer2 = answer1
+    func push(_ p: CGSize, _ a: CGSize, _ range: MeasureWidthRange) {
+        // A run of shrinking proposals should not evict the answer for every
+        // width at which the row fits. Keep it in the last slot until recalled.
+        if count < 2 || range2 != .idealRow || range1 == .idealRow || proposal2.height != p.height {
+            range2 = range1
+            proposal2 = proposal1
+            answer2 = answer1
+        }
+        range1 = range
         proposal1 = p
         answer1 = a
         count = count < 2 ? count + 1 : MeasureMemo.overflowed
@@ -1811,14 +1859,19 @@ final class MeasureMemo {
 
     func recall(_ e: Element, _ p: CGSize) -> Bool {
         let p0 = e.storedProposal, a0 = e.measured
-        if proposal1 == p || LayoutEngine.answers(e, proposal1, answer1, p) {
+        if proposal1 == p || LayoutEngine.answers(e, proposal1, answer1, range1, p) {
+            swap(&e.widthRange, &range1)
             e.storedProposal = proposal1
             e.measured = answer1
             proposal1 = p0
             answer1 = a0
             return true
         }
-        guard count > 1, proposal2 == p || LayoutEngine.answers(e, proposal2, answer2, p) else { return false }
+        guard count > 1, proposal2 == p || LayoutEngine.answers(e, proposal2, answer2, range2, p) else { return false }
+        let oldRange = e.widthRange
+        e.widthRange = range2
+        range2 = range1
+        range1 = oldRange
         e.storedProposal = proposal2
         e.measured = answer2
         proposal2 = proposal1
@@ -1833,19 +1886,25 @@ struct SavedMeasures {
     var p0 = CGSize.zero, a0 = CGSize.zero
     var p1 = CGSize.zero, a1 = CGSize.zero
     var p2 = CGSize.zero, a2 = CGSize.zero
-    var count = 0
+    var count: UInt8 = 0
+    var range0 = MeasureWidthRange.exact
+    var range1 = MeasureWidthRange.exact
+    var range2 = MeasureWidthRange.exact
 
     init?(_ e: Element) {
         guard e.bit(Element.measuredBit) else { return nil }
+        range0 = e.widthRange
         p0 = e.storedProposal
         a0 = e.measured
         count = 1
         guard let m = e.measureMemo, m.count > 0 else { return }
         guard m.count < MeasureMemo.overflowed else { return nil }
+        range1 = m.range1
         p1 = m.proposal1
         a1 = m.answer1
         count = 2
         guard m.count > 1 else { return }
+        range2 = m.range2
         p2 = m.proposal2
         a2 = m.answer2
         count = 3
@@ -1854,7 +1913,7 @@ struct SavedMeasures {
 
 extension Element {
     @inline(__always)
-    func remember(_ p: CGSize, _ r: CGSize) {
+    func remember(_ p: CGSize, _ r: CGSize, _ range: MeasureWidthRange) {
         if bit(Element.measuredBit) {
             let memo: MeasureMemo
             if let m = measureMemo {
@@ -1863,8 +1922,9 @@ extension Element {
                 memo = MeasureMemo()
                 measureMemo = memo
             }
-            memo.push(storedProposal, measured)
+            memo.push(storedProposal, measured, widthRange)
         }
+        widthRange = range
         storedProposal = p
         measured = r
         storedBits |= Element.measuredBit

@@ -63,6 +63,24 @@ final class MeasureCacheTextTests: XCTestCase {
         return system
     }
 
+    func testTextSystemReportsBreaksAndServesASingleLineStack() throws {
+        let document = try LoomCompiler.compile("""
+        VStack { Text("short words with spaces") }
+        """)
+        let runtime = LoomRuntime(document: document)
+        let system = textSystem()
+        let engine = LayoutEngine(measurer: system)
+        let text = try XCTUnwrap(runtime.root.layoutChildren.first)
+        let wide = engine.size(runtime.root, CGSize(width: 500, height: 600))
+        XCTAssertEqual(system.textBrokeLines(text), false)
+        let before = engine.measureCount
+        XCTAssertEqual(engine.size(runtime.root, CGSize(width: wide.width, height: 600)), wide)
+        XCTAssertEqual(engine.measureCount, before)
+        let narrow = engine.size(runtime.root, CGSize(width: 64, height: 600))
+        XCTAssertGreaterThan(narrow.height, wide.height)
+        XCTAssertEqual(system.textBrokeLines(text), true)
+    }
+
     func testTextBoxesServeTheirFramesLikeAFreshLayout() throws {
         let document = try LoomCompiler.compile(MeasureCacheTextTests.source)
         let runtime = LoomRuntime(document: document)

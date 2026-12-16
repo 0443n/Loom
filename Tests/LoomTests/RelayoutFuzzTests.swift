@@ -14,6 +14,11 @@ final class RelayoutFuzzTests: XCTestCase {
             return Measurer.measure(element, maxWidth)
         }
 
+        func textBrokeLines(_ element: Element) -> Bool? {
+            guard let width = laidOut[ObjectIdentifier(element)] else { return nil }
+            return Measurer.measure(element, .infinity).width > width
+        }
+
         static func measure(_ element: Element, _ maxWidth: CGFloat) -> CGSize {
             let size = element.effectiveFont.size ?? 13
             let advance = (size / 2).rounded(.up)
@@ -385,6 +390,81 @@ final class RelayoutFuzzTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testNarrowerProposalsReuseWholeBoxes() throws {
+        for source in [
+            "VStack { Text(\"one two\"); Text(\"three\") }.padding(4)",
+            "ZStack { Text(\"one two\"); Circle().frame(width: 20, height: 20) }",
+            "HStack { Text(\"one two\"); Text(\"three\") }.padding(4)",
+            "VStack { HStack { Text(\"one\"); Text(\"two\") }; Text(\"three\") }"
+        ] {
+            let runtime = LoomRuntime(document: try LoomCompiler.compile(source))
+            let engine = LayoutEngine(measurer: Measurer())
+            func measure(_ width: CGFloat) -> CGSize {
+                engine.size(runtime.root, CGSize(width: width, height: 800))
+            }
+            let wide = measure(400)
+            let before = engine.measureCount
+            XCTAssertEqual(measure(233.5), wide, source)
+            XCTAssertEqual(measure(wide.width), wide, source)
+            XCTAssertEqual(engine.measureCount, before, source)
+            _ = measure(wide.width - 0.25)
+            XCTAssertGreaterThan(engine.measureCount, before, source)
+            let narrow = engine.measureCount
+            XCTAssertEqual(measure(300), wide, source)
+            XCTAssertEqual(engine.measureCount, narrow, source)
+        }
+    }
+
+    func testWrappedAndTruncatedTextsDoNotCertifyTheirParents() throws {
+        for limit in [1, 2, 0] {
+            let source = "VStack { Text(\"one two three four five six\").lineLimit(\(limit)) }"
+            let runtime = LoomRuntime(document: try LoomCompiler.compile(source))
+            let engine = LayoutEngine(measurer: Measurer())
+            let size = engine.size(runtime.root, CGSize(width: 88, height: 800))
+            XCTAssertLessThan(size.width, 88)
+            let before = engine.measureCount
+            _ = engine.size(runtime.root, CGSize(width: 87, height: 800))
+            XCTAssertGreaterThan(engine.measureCount, before)
+        }
+    }
+
+    func testBoundaryLosesItsRangeWhenTheSameSizeTextTruncates() throws {
+        let document = try LoomCompiler.compile("""
+        state label = "one"
+        VStack { Text(label).lineLimit(1) }
+        """)
+        let runtime = LoomRuntime(document: document)
+        let engine = LayoutEngine(measurer: Measurer())
+        let proposal = CGSize(width: 100, height: 500)
+        engine.layout(runtime.root, in: proposal)
+        Self.settle(runtime.root)
+        let original = runtime.root.measured
+        XCTAssertEqual(runtime.root.widthRange, .narrower)
+
+        runtime.set("label", .string("one longwordwithoutanyspaces"))
+        _ = runtime.flush()
+        engine.layout(runtime.root, in: proposal)
+        XCTAssertEqual(runtime.root.measured, original)
+        XCTAssertEqual(runtime.root.widthRange, .exact)
+    }
+
+    func testIdealRowSurvivesSeveralConstrainedProbes() throws {
+        let document = try LoomCompiler.compile("""
+        HStack { Text("one two three four"); Text("five six seven") }
+        """)
+        let runtime = LoomRuntime(document: document)
+        let engine = LayoutEngine(measurer: Measurer())
+        func measure(_ width: CGFloat) -> CGSize {
+            engine.size(runtime.root, CGSize(width: width, height: 500))
+        }
+        let ideal = measure(500)
+        for width in [100, 90, 80, 70] { _ = measure(CGFloat(width)) }
+        let before = engine.measureCount
+        XCTAssertEqual(measure(350), ideal)
+        XCTAssertEqual(measure(600), ideal)
+        XCTAssertEqual(engine.measureCount, before)
     }
 
     func testRandomTreesAndEditsLayOutLikeAFreshRuntime() {

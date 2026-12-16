@@ -155,7 +155,7 @@ final class LayoutWorkCountTests: XCTestCase {
 
     func testBuiltStackResizeWork() throws {
         let page = try Page(LayoutWorkCountTests.built, size: CGSize(width: 400, height: 800), state: ["chats": LayoutWorkCountTests.chats(300)])
-        XCTAssertEqual(page.work(resizes(page)), Work(measured: 68486, texts: 8258, placed: 44761, arranged: 29979, realized: 0))
+        XCTAssertEqual(page.work(resizes(page)), Work(measured: 56072, texts: 8258, placed: 44761, arranged: 29979, realized: 0))
     }
 
     func testBuiltStackLiveResizeWork() throws {
@@ -164,13 +164,13 @@ final class LayoutWorkCountTests: XCTestCase {
         let drag = page.work(resizes(page))
         page.engine.visibleResizeOnly = false
         let end = page.work { _ = page.engine.takeDeferredResize() }
-        XCTAssertEqual(drag, Work(measured: 3464, texts: 404, placed: 2286, arranged: 1556, realized: 0))
-        XCTAssertEqual(end, Work(measured: 6802, texts: 2800, placed: 3802, arranged: 2402, realized: 0))
+        XCTAssertEqual(drag, Work(measured: 2840, texts: 404, placed: 2286, arranged: 1556, realized: 0))
+        XCTAssertEqual(end, Work(measured: 6502, texts: 2800, placed: 3802, arranged: 2402, realized: 0))
     }
 
     func testListResizeWork() throws {
         let page = try Page(LayoutWorkCountTests.listed, size: CGSize(width: 400, height: 800), state: ["chats": LayoutWorkCountTests.chats(1000)])
-        XCTAssertEqual(page.work(resizes(page)), Work(measured: 7858, texts: 685, placed: 5473, arranged: 3110, realized: 0))
+        XCTAssertEqual(page.work(resizes(page)), Work(measured: 4688, texts: 685, placed: 5473, arranged: 3110, realized: 0))
     }
 
     static let reorder = """

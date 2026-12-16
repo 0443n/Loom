@@ -549,6 +549,7 @@ public final class Element {
     var storedKey: Value = .null
     var storedDirty: Dirty = [.created]
     var storedBits: UInt8 = Element.touchedBit
+    var widthRange = MeasureWidthRange.exact
     var storedStyleStamp: UInt32 = 0
     public internal(set) var key: Value {
         get { storedKey }
@@ -635,6 +636,7 @@ public final class Element {
                 storedBits &= ~(Element.measuredBit | Element.widenedBit)
             }
             measureMemo?.count = 0
+            widthRange = .exact
             textMeasureWidth = .nan
         }
     }
