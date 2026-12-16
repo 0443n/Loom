@@ -780,9 +780,10 @@ public final class LayoutEngine {
             return wrap(e, inner, place: place, origin: origin)
         case .text:
             let r = measureText(e, inner.width)
-            if inner.width.isFinite, r.width < inner.width, !e.textMeasureWidth.isNaN,
+            if r.width < inner.width, !e.textMeasureWidth.isNaN,
                LayoutEngine.acceptsRange(e), e.storedStyle.counter.isEmpty, measurer.textBrokeLines(e) == false {
-                range = .narrower
+                if inner.width.isFinite { range = .narrower }
+                if e.parent != nil, !e.textMeasureWidth.isNaN { e.textMeasureWidth = LayoutEngine.textWidthKey(r.width) }
             }
             if !e.needsLayout && !e.subtreeNeedsLayout { keepTextPlaceable(e, r, inner.width) }
             return r
