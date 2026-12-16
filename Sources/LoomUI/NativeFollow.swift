@@ -449,11 +449,15 @@ extension LoomView {
     func followStaticOpacity(_ control: LoomNativeControl, _ e: Element, _ container: LoomMediaScrollContainer?) {
         let view = control.view
         if view.layer == nil { view.wantsLayer = true }
+        guard runtime.hasOpacity else {
+            resetFollowedOpacity(view)
+            return
+        }
         guard let layer = view.layer else { return }
         var product: Float = 1
         var x: Element? = e
         while let y = x {
-            if let container, mediaContainers[ObjectIdentifier(y)] === container { break }
+            if let container, y.kind == .scroll, mediaContainers[ObjectIdentifier(y)] === container { break }
             product *= Float(y.style.opacity)
             x = y.parent
         }
@@ -551,7 +555,7 @@ extension LoomView {
             if let container = document?.superview as? LoomMediaScrollContainer {
                 var x = e.parent
                 while let y = x {
-                    if mediaContainers[ObjectIdentifier(y)] === container {
+                    if y.kind == .scroll, mediaContainers[ObjectIdentifier(y)] === container {
                         stop = ObjectIdentifier(y)
                         break
                     }
@@ -633,6 +637,7 @@ extension LoomView {
     }
 
     private func followedMotion(shared: inout [ObjectIdentifier: SharedMove], from start: Element, until stop: ObjectIdentifier?, target: CALayer, space: CALayer, own: Element?, appearing: Element?, ownContent: Element?, paths: Set<String>, transforms: Bool, opacity: Bool, moves: Bool = false) -> (animations: [String: CAAnimation], opacity: Float) {
+        let readsOpacity = opacity && runtime.hasOpacity
         var staticOpacity: Float = 1
         var animatedOpacity: Float = 1
         var animatedLayer: ObjectIdentifier?
@@ -641,7 +646,7 @@ extension LoomView {
         while let element = x {
             if let stop, ObjectIdentifier(element) == stop { break }
             x = element.parent
-            let level = opacity ? Float(element.style.opacity) : 1
+            let level = readsOpacity ? Float(element.style.opacity) : 1
             guard let source = element.renderObject as? LoomLayer else {
                 staticOpacity *= level
                 continue

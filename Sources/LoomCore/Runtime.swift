@@ -961,6 +961,7 @@ public final class LoomRuntime {
     public let hasDragThresholds: Bool
     public let hasBusy: Bool
     package let hasTransitions: Bool
+    package let hasOpacity: Bool
     public private(set) var busyGeneration = 0
     public let hasTabOptOuts: Bool
     public let hasAdjustables: Bool
@@ -2165,6 +2166,7 @@ public final class LoomRuntime {
         self.hasDragThresholds = scan.hasDragThresholds
         self.hasBusy = scan.hasBusy
         self.hasTransitions = scan.hasTransitions
+        self.hasOpacity = scan.hasOpacity
         self.hasTabOptOuts = scan.hasTabOptOuts
         self.hasAdjustables = scan.hasAdjustables
         self.environment = environment

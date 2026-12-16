@@ -1942,6 +1942,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         let skipFollowedMedia = allowFollowedMediaSkip && !isLiveResizing
         var live = Set<ObjectIdentifier>()
         var liveNative = Set<ObjectIdentifier>()
+        if !committed, natives.isEmpty, media != nil || makeNative != nil {
+            let count = min(renderer.controls.count, 256)
+            liveNative.reserveCapacity(count)
+            natives.reserveCapacity(count)
+            nativeStamps.reserveCapacity(count)
+            mediaRects.reserveCapacity(count)
+        } else {
+            liveNative.reserveCapacity(natives.count)
+        }
         var placedContainers = Set<ObjectIdentifier>()
         if nativesFollowPaintOrder {
             let order = nativePaintOrder()
