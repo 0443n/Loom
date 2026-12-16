@@ -396,13 +396,12 @@ public final class LoomColorPickerView: NSView {
 final class PlaneBitmap {
     let width: Int
     let height: Int
-    let rowBytes: Int
-    let bytes: Data
+    private let source: CGContext
     let image: CGImage
 
     init?(_ size: CGSize, scale: CGFloat, space: CGColorSpace) {
         let w = Int((size.width * scale).rounded(.up)), h = Int((size.height * scale).rounded(.up))
-        guard w > 0, h > 0, w <= 8192, h <= 8192, let ctx = LoomRasterSpace.context(width: w, height: h, space: space), let data = ctx.data else { return nil }
+        guard w > 0, h > 0, w <= 8192, h <= 8192, let ctx = LoomRasterSpace.context(width: w, height: h, space: space) else { return nil }
         ctx.clear(CGRect(x: 0, y: 0, width: w, height: h))
         ctx.scaleBy(x: scale, y: scale)
         ctx.translateBy(x: 0, y: size.height)
@@ -411,8 +410,7 @@ final class PlaneBitmap {
         guard let image = ctx.makeImage() else { return nil }
         width = w
         height = h
-        rowBytes = ctx.bytesPerRow
-        bytes = Data(bytes: data, count: ctx.bytesPerRow * h)
+        source = ctx
         self.image = image
     }
 
@@ -421,12 +419,13 @@ final class PlaneBitmap {
         if ia == 0 { return image }
         let k = Int16(255 - ia)
         guard let ctx = LoomRasterSpace.context(width: width, height: height, space: space), let out = ctx.data else { return nil }
-        let ok: Bool = bytes.withUnsafeBytes { src in
-            var s = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: src.baseAddress!), height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: rowBytes)
-            var d = vImage_Buffer(data: out, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: ctx.bytesPerRow)
-            let matrix: [Int16] = [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, 0, 0, 0, 255]
-            let bias: [Int32] = [127, 127, 127, 127]
-            return vImageMatrixMultiply_ARGB8888(&s, &d, matrix, 255, nil, bias, vImage_Flags(kvImageNoFlags)) == kvImageNoError
+        guard let input = source.data else { return nil }
+        var s = vImage_Buffer(data: input, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: source.bytesPerRow)
+        var d = vImage_Buffer(data: out, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: ctx.bytesPerRow)
+        let matrix: [Int16] = [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, 0, 0, 0, 255]
+        let bias: [Int32] = [127, 127, 127, 127]
+        let ok = withExtendedLifetime(source) {
+            vImageMatrixMultiply_ARGB8888(&s, &d, matrix, 255, nil, bias, vImage_Flags(kvImageNoFlags)) == kvImageNoError
         }
         return ok ? ctx.makeImage() : nil
     }

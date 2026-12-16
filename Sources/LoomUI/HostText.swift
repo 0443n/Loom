@@ -583,9 +583,9 @@ public final class LoomHostText {
 
 public struct LoomHostTextContentFilter {
     public let id: AnyHashable
-    let applyBGRA: (UnsafeMutableRawPointer, Int, Int, Int) -> Void
+    let applyBGRA: (inout [UInt8], Int, Int, Int) -> Void
 
-    public init(id: AnyHashable, applyBGRA: @escaping (UnsafeMutableRawPointer, Int, Int, Int) -> Void) {
+    public init(id: AnyHashable, applyBGRA: @escaping (inout [UInt8], Int, Int, Int) -> Void) {
         self.id = id
         self.applyBGRA = applyBGRA
     }
@@ -609,8 +609,7 @@ public struct LoomHostTextContentFilter {
         let width = ceil(bounds.width * scale), height = ceil(bounds.height * scale)
         guard !bounds.isNull, width > 0, height > 0, width <= 4096, height <= 4096 else { return false }
         let space = ctx.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? LoomRasterSpace.sRGB
-        guard let offscreen = CGContext(data: nil, width: Int(width), height: Int(height), bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: LoomBitmap.bgra),
-              let pixels = offscreen.data else { return false }
+        guard let offscreen = CGContext(data: nil, width: Int(width), height: Int(height), bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: LoomBitmap.bgra) else { return false }
         offscreen.scaleBy(x: scale, y: scale)
         if ctm.d < 0 {
             offscreen.translateBy(x: 0, y: bounds.height)
@@ -620,8 +619,16 @@ public struct LoomHostTextContentFilter {
         offscreen.textMatrix = ctx.textMatrix
         offscreen.textPosition = ctx.textPosition
         CTRunDraw(run, offscreen, range)
-        applyBGRA(pixels, Int(width), Int(height), offscreen.bytesPerRow)
-        guard let image = offscreen.makeImage() else { return false }
+        guard let data = offscreen.makeImage()?.dataProvider?.data else { return false }
+        let rowBytes = offscreen.bytesPerRow
+        var pixels = Array(data as Data)
+        guard pixels.count == rowBytes * Int(height) else { return false }
+        applyBGRA(&pixels, Int(width), Int(height), rowBytes)
+        guard pixels.count == rowBytes * Int(height),
+              let provider = CGDataProvider(data: Data(pixels) as CFData),
+              let image = CGImage(width: Int(width), height: Int(height), bitsPerComponent: 8, bitsPerPixel: 32,
+                                  bytesPerRow: rowBytes, space: space, bitmapInfo: CGBitmapInfo(rawValue: LoomBitmap.bgra),
+                                  provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return false }
         ctx.saveGState()
         if ctm.d < 0 {
             ctx.translateBy(x: 0, y: bounds.minY + bounds.maxY)

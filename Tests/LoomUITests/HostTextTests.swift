@@ -1102,7 +1102,9 @@ final class HostTextTests: XCTestCase {
         LoomHostText.shared.register(id, host)
         let filter = LegacyHostTextDrawing.monochrome
         var monochrome = LoomTheme.light
-        monochrome.hostTextContentFilter = .init(id: "monochrome", applyBGRA: filter)
+        monochrome.hostTextContentFilter = .init(id: "monochrome") { pixels, width, height, rowBytes in
+            filter(&pixels, width, height, rowBytes)
+        }
         XCTAssertEqual(monochrome.identity, LoomTheme.light.identity)
 
         for smooth in [false, true] {

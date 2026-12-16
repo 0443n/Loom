@@ -495,14 +495,9 @@ final class FlatRasterizer {
         swap(&taken, &batch)
         let jobs = taken
         queue.async {
-            let buffer = UnsafeMutableBufferPointer<CGImage?>.allocate(capacity: jobs.count)
-            buffer.initialize(repeating: nil)
-            DispatchQueue.concurrentPerform(iterations: jobs.count) { i in
-                buffer[i] = Flattener.draw(jobs[i].2, size: jobs[i].3, scale: jobs[i].4, space: jobs[i].5)
+            let images = LoomParallel.map(jobs.count) { i in
+                return Flattener.draw(jobs[i].2, size: jobs[i].3, scale: jobs[i].4, space: jobs[i].5)
             }
-            let images = Array(buffer)
-            buffer.deinitialize()
-            buffer.deallocate()
             DispatchQueue.main.async {
                 LoomFrameCommit.deliver(refreshingShaders: true) {
                     for (job, image) in zip(jobs, images) where job.0.generation == job.1 {
@@ -516,30 +511,29 @@ final class FlatRasterizer {
 }
 
 enum LoomParallel {
+    private final class Slot<T> {
+        var value: T?
+    }
+
     static func mapOnWorkers<T>(_ count: Int, queue: DispatchQueue, _ body: @escaping (Int) -> T?) -> [T?] {
-        Array(unsafeUninitializedCapacity: count) { buffer, initialized in
-            let results = buffer.baseAddress!
-            let group = DispatchGroup()
-            queue.async(group: group) {
-                DispatchQueue.concurrentPerform(iterations: count - 1) { index in
-                    let i = index + 1
-                    results.advanced(by: i).initialize(to: body(i))
-                }
+        guard count > 1 else { return count == 1 ? [body(0)] : [] }
+        let slots = (0..<count).map { _ in Slot<T>() }
+        let group = DispatchGroup()
+        queue.async(group: group) {
+            DispatchQueue.concurrentPerform(iterations: count - 1) { index in
+                let i = index + 1
+                slots[i].value = body(i)
             }
-            results.initialize(to: body(0))
-            group.wait()
-            initialized = count
         }
+        slots[0].value = body(0)
+        group.wait()
+        return slots.map { $0.value }
     }
 
     static func map<T>(_ count: Int, _ body: (Int) -> T?) -> [T?] {
         if count == 1 { return [body(0)] }
-        let buffer = UnsafeMutableBufferPointer<T?>.allocate(capacity: count)
-        buffer.initialize(repeating: nil)
-        DispatchQueue.concurrentPerform(iterations: count) { i in buffer[i] = body(i) }
-        let out = Array(buffer)
-        buffer.deinitialize()
-        buffer.deallocate()
-        return out
+        let slots = (0..<count).map { _ in Slot<T>() }
+        DispatchQueue.concurrentPerform(iterations: count) { i in slots[i].value = body(i) }
+        return slots.map { $0.value }
     }
 }

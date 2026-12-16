@@ -569,15 +569,10 @@ final class TextRasterizer {
         swap(&taken, &batch)
         let jobs = taken
         queue.async {
-            let buffer = UnsafeMutableBufferPointer<CGImage?>.allocate(capacity: jobs.count)
-            buffer.initialize(repeating: nil)
-            DispatchQueue.concurrentPerform(iterations: jobs.count) { i in
+            let images = LoomParallel.map(jobs.count) { i in
                 let j = jobs[i]
-                buffer[i] = TextRasterizer.raster(j.plan, box: j.box, color: j.color, scale: j.scale)
+                return TextRasterizer.raster(j.plan, box: j.box, color: j.color, scale: j.scale)
             }
-            let images = Array(buffer)
-            buffer.deinitialize()
-            buffer.deallocate()
             DispatchQueue.main.async {
                 for (j, image) in zip(jobs, images) {
                     if let image = image { self.store(j.plan.key, image, box: j.box) }

@@ -32,14 +32,11 @@ enum LoomRasterSpace {
 
     static func isChromatic(_ image: CGImage) -> Bool {
         let w = image.width, h = image.height
-        guard w > 0, h > 0, w * h <= 1 << 20 else { return false }
-        var data = [UInt8](repeating: 0, count: w * h * 4)
-        let drawn: Bool = data.withUnsafeMutableBytes { buffer in
-            guard let ctx = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-            return true
-        }
-        guard drawn else { return false }
+        guard w > 0, h > 0, w <= (1 << 20) / h,
+              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let pixels = ctx.makeImage()?.dataProvider?.data else { return false }
+        let data = Array(pixels as Data)
         var i = 0
         while i < data.count {
             let r = Int(data[i]), g = Int(data[i + 1]), b = Int(data[i + 2])

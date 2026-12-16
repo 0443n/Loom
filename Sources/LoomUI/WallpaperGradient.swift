@@ -140,28 +140,37 @@ enum LoomWallpaperGradient {
     }
 
     static func image(size: CGSize, colors: [[Float]], positions: [CGPoint]) -> CGImage? {
-        let width = Int(max(1, size.width)), height = Int(max(1, size.height))
-        guard let ctx = LoomRasterSpace.context(width: width, height: height), let data = ctx.data else { return nil }
+        guard let (width, height) = LoomRuntimeLimits.bitmap(width: max(1, size.width), height: max(1, size.height), scale: 1, rounding: .towardZero) else { return nil }
+        let rowBytes = LoomBitmap.rowBytes(width)
+        var bytes = [UInt8](repeating: 0, count: rowBytes * height)
         let count = min(colors.count, positions.count)
-        var points = [Float](repeating: 0, count: count * 5)
-        for i in 0 ..< count {
-            points[i * 5] = Float(positions[i].x)
-            points[i * 5 + 1] = Float(1.0 - positions[i].y)
-            points[i * 5 + 2] = colors[i].count > 0 ? colors[i][0] : 0
-            points[i * 5 + 3] = colors[i].count > 1 ? colors[i][1] : 0
-            points[i * 5 + 4] = colors[i].count > 2 ? colors[i][2] : 0
+        var points: [Point] = []
+        points.reserveCapacity(count)
+        for i in 0..<count {
+            let color = colors[i]
+            points.append(Point(x: Float(positions[i].x), y: Float(1 - positions[i].y),
+                                red: color.count > 0 ? color[0] : 0,
+                                green: color.count > 1 ? color[1] : 0,
+                                blue: color.count > 2 ? color[2] : 0))
         }
-        points.withUnsafeBufferPointer { fill(data.assumingMemoryBound(to: UInt8.self), rowBytes: ctx.bytesPerRow, width: width, height: height, points: $0.baseAddress!, count: count) }
-        return ctx.makeImage()
+        fill(&bytes, rowBytes: rowBytes, width: width, height: height, points: points)
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                       bytesPerRow: rowBytes, space: LoomRasterSpace.sRGB, bitmapInfo: CGBitmapInfo(rawValue: LoomBitmap.bgra),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
-    private static func fill(_ bytes: UnsafeMutablePointer<UInt8>, rowBytes: Int, width: Int, height: Int, points: UnsafePointer<Float>, count: Int) {
+    private struct Point {
+        let x, y, red, green, blue: Float
+    }
+
+    private static func fill(_ bytes: inout [UInt8], rowBytes: Int, width: Int, height: Int, points: [Point]) {
         var y = 0
         while y < height {
             let directPixelY = Float(y) / Float(height)
             let centerDistanceY = directPixelY - 0.5
             let centerDistanceY2 = centerDistanceY * centerDistanceY
-            let line = bytes.advanced(by: rowBytes * y)
+            let line = rowBytes * y
             var x = 0
             while x < width {
                 let directPixelX = Float(x) / Float(width)
@@ -173,23 +182,21 @@ enum LoomWallpaperGradient {
                 let pixelX = max(0.0, min(1.0, 0.5 + centerDistanceX * cosTheta - centerDistanceY * sinTheta))
                 let pixelY = max(0.0, min(1.0, 0.5 + centerDistanceX * sinTheta + centerDistanceY * cosTheta))
                 var distanceSum: Float = 0, r: Float = 0, g: Float = 0, b: Float = 0
-                var i = 0
-                while i < count {
-                    let c = points + i * 5
-                    let dx = pixelX - c[0], dy = pixelY - c[1]
+                for c in points {
+                    let dx = pixelX - c.x, dy = pixelY - c.y
                     var distance = max(0.0, 0.92 - sqrt(dx * dx + dy * dy))
                     distance = distance * distance * distance
                     distanceSum += distance
-                    r += distance * c[2]
-                    g += distance * c[3]
-                    b += distance * c[4]
-                    i += 1
+                    r += distance * c.red
+                    g += distance * c.green
+                    b += distance * c.blue
                 }
                 let p = line + x * 4
-                p[0] = UInt8(min(b / distanceSum * 255.0, 255))
-                p[1] = UInt8(min(g / distanceSum * 255.0, 255))
-                p[2] = UInt8(min(r / distanceSum * 255.0, 255))
-                p[3] = 0xff
+                if distanceSum == 0 { distanceSum = 1 }
+                bytes[p] = UInt8(min(b / distanceSum * 255.0, 255))
+                bytes[p + 1] = UInt8(min(g / distanceSum * 255.0, 255))
+                bytes[p + 2] = UInt8(min(r / distanceSum * 255.0, 255))
+                bytes[p + 3] = 0xff
                 x += 1
             }
             y += 1
