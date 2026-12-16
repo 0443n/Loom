@@ -711,7 +711,8 @@ extension LoomView {
     }
 
     public override func accessibilityChildren() -> [Any]? {
-        accessibilityChildren(registeringNative: nil)
+        if usesAppKitAccessibility { return super.accessibilityChildren() }
+        return accessibilityChildren(registeringNative: nil)
     }
 
     private var currentAccessibilityGroupContext: LoomAccessibilityGroupContext {
@@ -836,6 +837,7 @@ extension LoomView {
     }
 
     public override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        if usesAppKitAccessibility { return super.accessibilityHitTest(point) }
         guard let window else { return self }
         var nativeElements: [ObjectIdentifier: Element] = [:]
         let children = accessibilityChildren { native, element in

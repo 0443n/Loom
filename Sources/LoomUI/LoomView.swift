@@ -1351,6 +1351,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     public override func makeBackingLayer() -> CALayer { LoomRootLayer() }
 
     public var onWindowChange: ((LoomWindowChange) -> Void)?
+    public var onHostLayout: (() -> Void)?
+    public var usesAppKitAccessibility = false
+
+    public override func layout() {
+        super.layout()
+        onHostLayout?()
+    }
 
     public override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
