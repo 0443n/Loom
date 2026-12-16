@@ -232,20 +232,27 @@ struct KFrame {
     }
 }
 
+#if compiler(>=6.3)
+@available(macOS 10.14.4, *)
+typealias KRegisterBuffer<T> = MutableSpan<T>
+#else
+typealias KRegisterBuffer<T> = ContiguousArray<T>
+#endif
+
 @available(macOS 10.14.4, *)
 enum KArr {
     @inline(__always)
-    static func operand(_ o: Int32, _ s: borrowing MutableSpan<KS>, _ v: borrowing MutableSpan<Value>) -> Value {
+    static func operand(_ o: Int32, _ s: borrowing KRegisterBuffer<KS>, _ v: borrowing KRegisterBuffer<Value>) -> Value {
         o >= 0 ? v[Int(o)] : s[Int(-1 - o)].value
     }
 
     @inline(__always)
-    static func loaded(_ n: Int, _ g: inout MutableSpan<UInt64>, _ f: inout KFrame) {
+    static func loaded(_ n: Int, _ g: inout KRegisterBuffer<UInt64>, _ f: inout KFrame) {
         f.gen &+= 1
         g[n] = f.gen
     }
 
-    static func gather(_ n: Int, _ start: Int, _ operands: [Int32], _ s: borrowing MutableSpan<KS>, _ v: borrowing MutableSpan<Value>, _ nested: inout Bool) -> [Value] {
+    static func gather(_ n: Int, _ start: Int, _ operands: [Int32], _ s: borrowing KRegisterBuffer<KS>, _ v: borrowing KRegisterBuffer<Value>, _ nested: inout Bool) -> [Value] {
         var out: [Value] = []
         out.reserveCapacity(n)
         var j = start
@@ -265,7 +272,7 @@ enum KArr {
     }
 
     @inline(__always)
-    static func hasCollection(_ n: Int, _ start: Int, _ operands: [Int32], _ v: borrowing MutableSpan<Value>) -> Bool {
+    static func hasCollection(_ n: Int, _ start: Int, _ operands: [Int32], _ v: borrowing KRegisterBuffer<Value>) -> Bool {
         var j = start
         let end = start + n
         while j < end {
@@ -632,16 +639,18 @@ final class Kernel {
     }
 
     @available(macOS 10.14.4, *)
-    private func execute(_ ka: inout ContiguousArray<KI>, _ sa: inout ContiguousArray<KS>, _ va: inout ContiguousArray<Value>, _ la: inout ContiguousArray<[Value]>, _ ga: inout ContiguousArray<UInt64>,
-                         _ ca: inout ContiguousArray<UInt64>, _ columns: inout ContiguousArray<KColumn>, _ f: inout KFrame, _ st: inout Int) -> Bool {
+    private func execute(_ ka: inout ContiguousArray<KI>, _ s: inout ContiguousArray<KS>, _ v: inout ContiguousArray<Value>, _ l: inout ContiguousArray<[Value]>, _ g: inout ContiguousArray<UInt64>,
+                         _ cache: inout ContiguousArray<UInt64>, _ columns: inout ContiguousArray<KColumn>, _ f: inout KFrame, _ st: inout Int) -> Bool {
         var pc = 0
         let code = ka.span
         let end = code.count
-        var s = sa.mutableSpan
-        var v = va.mutableSpan
-        var l = la.mutableSpan
-        var g = ga.mutableSpan
-        var cache = ca.mutableSpan
+        #if compiler(>=6.3)
+        var s = s.mutableSpan
+        var v = v.mutableSpan
+        var l = l.mutableSpan
+        var g = g.mutableSpan
+        var cache = cache.mutableSpan
+        #endif
         var cols = columns.mutableSpan
         while pc < end {
             let i = code[pc]
@@ -1013,8 +1022,8 @@ final class Kernel {
 
     @available(macOS 10.14.4, *)
     @inline(never)
-    private func slowStep(_ i: KI, _ s: inout MutableSpan<KS>, _ v: inout MutableSpan<Value>, _ l: inout MutableSpan<[Value]>, _ g: inout MutableSpan<UInt64>,
-                          _ cache: inout MutableSpan<UInt64>, _ f: inout KFrame, _ st: inout Int) -> Bool {
+    private func slowStep(_ i: KI, _ s: inout KRegisterBuffer<KS>, _ v: inout KRegisterBuffer<Value>, _ l: inout KRegisterBuffer<[Value]>, _ g: inout KRegisterBuffer<UInt64>,
+                          _ cache: inout KRegisterBuffer<UInt64>, _ f: inout KFrame, _ st: inout Int) -> Bool {
         slowSteps &+= 1
         let d = Int(i.d)
         switch i.op {

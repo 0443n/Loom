@@ -313,7 +313,7 @@ enum KLoopStore {
 
     @available(macOS 10.14.4, *)
     @inline(never)
-    static func recordInto(_ target: inout Value, _ shape: LoomShape, _ n: Int, _ start: Int, _ operands: [Int32], _ s: borrowing MutableSpan<KS>, _ v: borrowing MutableSpan<Value>, _ k: Int, _ log: inout KLog, slot: Int32 = -1) -> Bool {
+    static func recordInto(_ target: inout Value, _ shape: LoomShape, _ n: Int, _ start: Int, _ operands: [Int32], _ s: borrowing KRegisterBuffer<KS>, _ v: borrowing KRegisterBuffer<Value>, _ k: Int, _ log: inout KLog, slot: Int32 = -1) -> Bool {
         var old = Value.null
         swap(&old, &target)
         guard case var .record(rec) = old else {
@@ -355,7 +355,7 @@ enum KLoopStore {
 
     @available(macOS 10.14.4, *)
     @inline(never)
-    static func storeRecord(_ slots: inout [Value], _ slot: Int32, _ key: Value, _ shape: LoomShape, _ n: Int, _ start: Int, _ operands: [Int32], _ s: borrowing MutableSpan<KS>, _ v: borrowing MutableSpan<Value>, _ log: inout KLog) -> Bool? {
+    static func storeRecord(_ slots: inout [Value], _ slot: Int32, _ key: Value, _ shape: LoomShape, _ n: Int, _ start: Int, _ operands: [Int32], _ s: borrowing KRegisterBuffer<KS>, _ v: borrowing KRegisterBuffer<Value>, _ log: inout KLog) -> Bool? {
         let p = Int(slot)
         guard p >= 0, p < slots.count, case .list = slots[p] else { return false }
         guard let k = key.asInt else { return true }
