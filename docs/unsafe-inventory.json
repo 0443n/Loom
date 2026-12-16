@@ -1,14 +1,7 @@
 {
-  "Loom2D": 7,
-  "Loom3D": 17,
-  "Loom3DPhysics": 6,
-  "LoomAssetServer": 5,
-  "LoomBenchSupport": 5,
-  "LoomCMSVerifierServer": 2,
-  "LoomFuzz": 4,
-  "LoomTools": 8,
-  "LoomUI": 39,
-  "loom2dbench": 2,
-  "loom3dphysbench": 2,
-  "loombench": 4
+  "Loom2D": 4,
+  "Loom3D": 6,
+  "Loom3DPhysics": 3,
+  "LoomTools": 2,
+  "LoomUI": 3
 }

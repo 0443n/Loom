@@ -31,16 +31,13 @@ Lines of Swift in `Sources/` that use an unsafe API or touch a raw base address,
 
 | Module | Lines | What they are |
 |---|---:|---|
-| `LoomUI` | 39 | System API interop and pixel loops over bitmaps the engine allocates ([below](#loomui)) |
-| `Loom3D` | 17 | Mapped Metal buffers, model texture uploads, node traversal, instance hashing, demo textures and the glTF writer |
-| `LoomTools` | 8 | The FSEvents path array and flag buffer in the live-reload callback and the developer inspector's Unix socket |
-| `Loom2D` | 7 | World storage, worker synchronization and the particle instance buffer |
-| `Loom3DPhysics` | 6 | World storage and worker synchronization ([below](#physics-2d-game-and-3d)) |
-| `LoomAssetServer` | 5 | zlib inflate and CRC32 over `Data` buffers |
-| `LoomCMSVerifierServer` | 2 | Passing signature bytes to the Security framework |
-| `LoomFuzz`, `LoomBenchSupport`, benches | 4 + 5 + 8 | Test and benchmark harnesses |
+| `Loom3D` | 6 | Mapped instances, uniforms and bone matrices, RGBA model texture uploads and locked IOSurface panel rasterization |
+| `Loom2D` | 4 | World storage and the particle instance buffer |
+| `LoomUI` | 3 | The synchronous window capture bridge ([below](#loomui)) |
+| `Loom3DPhysics` | 3 | World storage ([below](#physics-2d-game-and-3d)) |
+| `LoomTools` | 2 | FSEvents path array and flags. The queue owns the weak registry context. Only the reported event count is examined. |
 
-No unsafe API is used in `LoomCore`, `LoomWireBytes`, `LoomGame`, `LoomTiledImport`, `LoomAudio`, `LoomCompiler`, `LoomGLTF`, `LoomModelPayload`, `LoomAudioPayload`, `LoomAssetClient`, `LoomAssetWire`, `LoomPayloadTransport`, `LoomServiceSandbox`, `LoomNavigation`, `LoomDeformables`, `LoomCommandLine` or `loomc`.
+All other Swift modules in `Sources/` have zero matches. The scan covers Swift. The Darwin benchmark adapter in `LoomBenchDarwin` requests two 64-bit thread counters from a weak-linked symbol and process counters in a fixed `rusage_info_v4`. Neither call receives document input. Mach task statistics use checked Swift word arrays and the SDK's field offsets.
 
 ## Document execution
 
@@ -54,7 +51,7 @@ The keyframe parse memo is protected by a lock. Chart extrema and decimation use
 
 ## Physics, 2D, game and 3D
 
-`P2Buffer` and `P3Buffer` still allocate raw storage for the world and its workers. Their Swift subscripts check the index against the current count before reading or modifying an element. The worker pools still use pointers for atomic synchronization. The solvers address bodies by index and gather SIMD values from named fields. Geometry, clipping scratch, tree traversal stacks, contact events and pair maps use checked arrays or SIMD values.
+`P2Buffer` and `P3Buffer` still allocate raw storage for the world and its workers. Their Swift subscripts check the index against the current count before reading or modifying an element. The worker pools distribute independent blocks with a shared counter. Solver workers process disjoint blocks within each colour and synchronize between stages. The counters use Swift atomics on macOS 15 and later and locks on earlier systems. The solvers address bodies by index and gather SIMD values from named fields. Geometry, clipping scratch, tree traversal stacks, contact events and pair maps use checked arrays or SIMD values.
 
 `LoomGame` uses checked arrays for the A* heap, cell records, tile colliders and blocked grids. `LoomTiledImport` supplies sized byte arrays to zlib and checks both the compressed byte count consumed and the decompressed length. The renderers still write directly to mapped Metal buffers for instances, uniforms, bones and particles.
 
@@ -65,23 +62,18 @@ Untrusted values reach these loops only through admission points that check or c
 - **Geometry.** 2D polygons take at most 256 points and are reduced to at most 8 hull vertices, the fixed per-shape storage the narrow phase uses. 3D hulls are verified in `addPoly` (3…64 vertices, at most 128 faces, every face, plane and edge index in range) before any row is appended. Meshes need `indices.count % 3 == 0` and every index inside the vertex list. Heightfields need exactly `rows × columns` samples (at most 2M), and heights that are not finite or exceed ±10¹² become 0. Shape, contact and geometry-row totals are capped (2²², 2²² and 2²⁴) so `Int32` ids cannot overflow.
 - **Collision scratch.** Clipping stops at 128 points, inside the 256-entry scratch; SAT reads at most 64 vertices and 128 faces; traversal stacks push only while two more entries fit in 256.
 - **Game data.** Tilemaps are used only with 1…4096 tiles per side, at most 1M cells, 16 layers and 32 tilesets, and only layers whose gid count equals `width × height`; regions are clipped to the map. `LoomGridPathfinder` requires `blocked.count == width × height` and range-checks both ends. Gid streams are decoded with plain `Data` indexing. Atlas rects are computed with overflow checks and checked against the image before cropping.
-- **Rendering.** Mesh uploads check every index against the vertex count and index counts against the buffer length (`MeshData.isValidForUpload`, `ModelPreviewPayload.validate`). Panel textures and drawables are limited to 1…16,384 pixels per side and the trust's texture cap before any conversion to `Int`. Each frame checks instance and bone counts against the actual `MTLBuffer` lengths before writing.
+- **Rendering.** Mesh uploads check every index against the vertex count and index counts against the buffer length (`MeshData.isValidForUpload`, `ModelPreviewPayload.validate`). Panel textures and drawables are limited to 1…16,384 pixels per side and the trust's texture cap before any conversion to `Int`. Each frame checks instance and bone counts against the actual `MTLBuffer` lengths before writing. Particle buffers grow to fit the live instance count. Model uploads check that the source contains exactly four bytes per pixel. Panels check width, height, stride and allocation size and keep the surface locked during drawing.
 - **No escaping pointers.** Contact-event lists are returned as arrays. `visitTouching` and `visitContactImpulses` re-read the contact count on every iteration, so a callback that destroys bodies cannot make the loop read past the end.
 
 `AdmissionFuzzTests` in `Loom3DPhysicsTests`, `Loom2DTests`, `LoomGameTests` and `Loom3DTests` generate about 1.67 million cases per run: random worlds, limits and geometry with malformed counts; extreme ids and numbers (`Int32.min`, ±0, subnormals, ±10¹²…10³⁸, ±∞, NaN); invalid queries; callbacks that destroy bodies mid-iteration; random tilemaps, Tiled documents, gid streams, sprite sheets, grids and navmeshes; and real documents driven with random state and `p2d.*`/`g3d.*` commands at every trust level.
 
 ## LoomUI
 
-`LoomUI` talks to AppKit, Core Animation, Core Text, Core Graphics, vImage, CommonCrypto and Metal. Core Text fills glyph and position arrays sized for the current run. The ink cache and scratch arrays share one lock. Text morphing compares at most 256 UTF-16 units per chunk. Corner masks are read from Core Graphics images. The destination context is copied into owned `Data` for checked pixel updates. The blur keeps both bitmaps alive through the three vImage calls. The remaining unsafe sites fall into these classes:
+`LoomUI` talks to AppKit, Core Animation, Core Text, Core Graphics, vImage, CommonCrypto and Metal. Core Text fills glyph and position arrays sized for the current run. The ink cache and scratch arrays share one lock. Text morphing compares at most 256 UTF-16 units per chunk. Corner masks are read from Core Graphics images. The destination context is copied into owned `Data` for checked pixel updates. The blur keeps both bitmaps alive through the three vImage calls.
 
-| Class | Sites | Invariant |
-|---|---|---|
-| Pixel loops on engine bitmaps | The wallpaper gradient, colour-picker `vImage` buffers, `RasterSpace` readback | The bitmap is allocated by the engine (`LoomBitmap`, `CGContext`); loops run over the context's own width, height and bytes per row, and document sizes only shrink those ranges through `min`/`max` against the bitmap |
-| Parallel rasterisation | `Flatten`, `Layers` | A buffer of exactly the job count, initialised before `concurrentPerform` writes each index once, then copied out and freed |
-| Colour formatting | `ColorHex` | `withUnsafeBytes(of:)` reads a local nine-byte tuple (`#` and eight hex digits) as UTF-8; each digit comes from a checked array lookup of a value in 0…15 |
-| Objective-C and CF interop | `Glass`, `Spoilers`, `ImageSource`, `ModalMorph`, `LoomView` | `IMP`s are cast to their declared C signatures; `ModalMorph.capture` resolves the legacy synchronous window capture function at runtime and consumes its retained result once; CF values are cast after their type is known (`CFGetTypeID`, `CTRun` attributes); `sortSubviews` gets a pointer to a local that outlives the call |
-| Ownership and locks | `LoomBitmap`, `ThemeImages`, `HostText`, `SwipeActions` | `calloc` backing is released once, by the `CGDataProvider` callback; `os_unfair_lock` storage lives as long as its object; a swipe track index is checked against the track count |
-| Signatures required by AppKit | `Tooltips`, `TokenizedInput` | The `userData` pointer parameter is unused |
+Small bitmap snapshots copy the context's known byte count into owned data. The pool retains up to 64 small contexts, keyed by dimensions, colour space and format. Only the scoped text and emoji drawing calls return contexts to the pool. They restore the graphics state and clear the bitmap after copying the snapshot. Raster jobs write independent slots, and host text filters receive a checked array whose size is validated before and after filtering. AppKit tooltip regions retain their string owners.
+
+`LoomModalMorph.capture` is the remaining Swift bridge in the UI. It resolves the synchronous window image function dynamically, uses its C signature, and consumes the retained image once. Both modal capture and the window benchmark use this bridge.
 
 ## Parsers and helper processes
 
@@ -94,6 +86,8 @@ Untrusted values reach these loops only through admission points that check or c
 | CMS signatures | `LoomCMSVerifierServer`, for an XPC helper | Only the signer's signature, algorithm and signed attributes (`LoomCMSSignerRecord`, bounded); the host verifies the signature against its pinned leaf key itself |
 | glTF and GLB | `LoomGLTF`: a nesting-depth scan, Foundation JSON, then checked buffer reads; positions must be finite and within ±10⁹ (`ModelPreviewPayload.maxPositionMagnitude`, the bound Loom3D applies when it loads a payload) | A `ModelPreviewPayload` the host validates again |
 | Tiled maps in `tilemap(tiled:)` | The compiler: Foundation JSON, at most 8 MiB | Tilemap values, checked as in [Game data](#physics-2d-game-and-3d) |
+
+The ZIP reader checks header and name ranges, disallows gaps and overlaps, and enforces the per-file and aggregate limits before decompression. A bounded raw deflate decode supplies the Adler checksum for a zlib wrapper. The second decode requires the entire wrapper to be consumed and exactly the declared length to be produced. The reused output array has space for one extra byte so an overrun of the declared length is detectable. The archive CRC must match the returned bytes.
 
 The service refuses to answer unless it runs in an App Sandbox that cannot open the user's home directory (`LoomServiceSandbox.isActive`). Each operation has an input cap and a reply cap, at most two operations parse at a time, and a watchdog exits the helper when an operation overruns its deadline (2 s for values, 10 s for archives). `LoomAssetClient` refuses calls from the main thread, reserves the reply budget before sending, checks the reply's status, shape and size, every file path (at most 200 bytes, components of `A–Z a–z 0–9 - . _` that do not start with `.`, unique ignoring case), the file count (at most 128), per-file caps (128 KiB per source) and the 16 MiB total, and every value limit, and drops the connection after a malformed reply. Compile third-party source in a sandboxed process too (install the compiler through `LoomCompilation.compile`): the compiler is where Tiled JSON is parsed.
 
