@@ -1789,7 +1789,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         let crossfades = animation > 0 && tracksListMoveRows && reorder == nil ? listMoveCrossfades(listMoves) : []
         retireListMoveNatives(crossfades)
         let liftsMoves = animation > 0 && !crossfadesListMoves && listMoveBackdrop != nil && !result.lazyRowMoves.isEmpty
-        if liftsMoves { CATransaction.begin() }
+        let groupsControls = liftsMoves || !natives.isEmpty
+        if groupsControls { CATransaction.begin() }
         renderer.slideCurve = curve
         renderer.liveResizing = isLiveResizing
         for r in resumes { renderer.setPinOffset(ObjectIdentifier(r.scroll), resumeTarget(r)) }
@@ -1835,7 +1836,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
                 if liftsMoves { liftListMoves(result.lazyRowMoves) }
             }
         }
-        if liftsMoves { CATransaction.commit() }
+        if groupsControls { CATransaction.commit() }
         if reorder != nil { syncReorder() }
         if revealSession != nil || !closingReveals.isEmpty { syncReveal() }
         schedulePrefetch()
@@ -2263,7 +2264,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     private func retire(_ control: AnyObject?) {
         guard let control else { return }
         if retiredControls.isEmpty {
-            DispatchQueue.main.async { [weak self] in self?.releaseRetiredControls() }
+            if !LoomFrameCommit.deferWork({ [weak self] in self?.releaseRetiredControls() }) {
+                DispatchQueue.main.async { [weak self] in self?.releaseRetiredControls() }
+            }
         }
         retiredControls.append(control)
     }
@@ -5505,7 +5508,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     public private(set) var scrollAppliedWithinListWindow = false
 
     func applyScroll(_ e: Element) {
-        LoomFrameCommit.frame(drains: !updating) { applyScrollStep(e) }
+        LoomFrameCommit.frame(bracket: !natives.isEmpty, drains: !updating) { applyScrollStep(e) }
     }
 
     private func applyScrollStep(_ e: Element) {
