@@ -41,6 +41,47 @@ final class AudioEngineTests: XCTestCase {
         return b
     }
 
+    func inputBus(_ node: AVAudioNode) -> AVAudioNodeBus? {
+        engine.engine.outputConnectionPoints(for: node, outputBus: 0).first?.bus
+    }
+
+    func testAMixerInUseNeverGetsAHigherInputBus() {
+        session.settings.maxVoices = 40
+        let clip = tone(0.5)
+        for i in 0..<40 { session.play(clip, pitch: i % 3 == 2 ? 1.3 : 1, loop: true, limit: 40) }
+        session.playMusic(tone(0.5, freq: 220), fade: 0)
+        let other = LoomAudioSession(engine: engine)
+        defer { other.close() }
+        other.playMusic(tone(0.5, freq: 330), fade: 0)
+        other.play(clip, loop: true)
+
+        XCTAssertEqual(session.voices.count, LoomAudioSession.voiceLimit)
+        let flat = session.voices.filter { !$0.spatial }.compactMap { inputBus($0.player) }
+        let spatial = session.voices.filter(\.spatial).compactMap { inputBus($0.player) }
+        let environment = session.environment.flatMap { inputBus($0) }
+        XCTAssertEqual(flat.count + spatial.count, LoomAudioSession.voiceLimit)
+        XCTAssertEqual((flat + [environment].compactMap { $0 }).max(), flat.first)
+        XCTAssertEqual(spatial.max(), spatial.first)
+        for sounding in [session!, other] {
+            let decks = sounding.decks.compactMap { inputBus($0.player) }
+            XCTAssertEqual(decks.count, LoomAudioSession.deckCount)
+            XCTAssertEqual(decks.max(), decks.first)
+        }
+        XCTAssertGreaterThan(inputBus(session.effects)!, inputBus(session.musicMixer)!)
+        XCTAssertGreaterThan(inputBus(other.musicMixer)!, inputBus(other.effects)!)
+        XCTAssertGreaterThan(inputBus(session.mixer)!, inputBus(other.mixer)!)
+    }
+
+    func testInputsHandOutTheHighestBusOfEachBlockFirst() {
+        var inputs = LoomAudioInputs(count: 2)
+        XCTAssertEqual([inputs.takeHighest(), inputs.takeHighest()], [1, 0])
+        XCTAssertTrue(inputs.isFull)
+        XCTAssertEqual([inputs.takeHighest(), inputs.takeHighest()], [3, 2])
+        inputs.giveBack(1)
+        XCTAssertFalse(inputs.isFull)
+        XCTAssertEqual(inputs.takeHighest(), 1)
+    }
+
     func testDurationReadsHostPayloadOnceAndReusesDecodedClip() throws {
         final class Source: LoomAudioAssetSource {
             let audioAssetScope = UUID().uuidString
