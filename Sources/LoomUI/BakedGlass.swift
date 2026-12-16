@@ -115,6 +115,7 @@ extension Renderer {
         if b.superlayer !== l || l.sublayers?.first !== b { l.insertSublayer(b, at: 0) }
         let frame = CGRect(origin: .zero, size: size).insetBy(dx: -LoomBakedGlass.pad, dy: -LoomBakedGlass.pad)
         if b.frame != frame { b.frame = frame }
+        shapeGlass(b, l, e, offset: LoomBakedGlass.pad)
         guard let image = LoomBakedGlass.image(key) else { return }
         if b.contents as CFTypeRef? !== image as CFTypeRef? {
             let side = 2 * (LoomBakedGlass.pad + radius) + 1

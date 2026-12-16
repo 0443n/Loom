@@ -146,6 +146,7 @@ so every shimmer moves in step). Nothing runs on the main thread while it plays.
 - **`interactive: true`.** Mouse down springs the view (glass and children together) to 1 + 4 / its longer side (mass 1.36, stiffness 568, damping 39.7), a drag stretches it toward the pointer (up to 24 pt, scaled by the view's aspect ratio), and mouse up springs back (mass 2, stiffness 460, damping 21.8). The view's own press scale and press dimming are off.
   A blending group sends that press to the container's native glass element.
 - **Clipping.** A glass view never clips its children or its own layer; `clip()` on it is ignored. `clip: true` clips the hosted glass itself to the view's bounds with the glass radius, so its outer rim and refraction stay inside the rounded rect.
+- **Shape.** On a `Path` the glass (hosted, software or baked) is masked to the fitted path, so the app tooltip's bubble and arrow are one glass shape. The software fallback fills the tint along the path instead of a rounded rect, which `loom shot` draws.
 - **`look: "baked"`** hosts no glass view: the glass is one bitmap drawn once per appearance, fill, radius and scale (a rounded rect in the tint over white, or over dark grey when dark, with a dark `appearance` and no `tint` giving translucent black; a top-lit 1 pt rim and a hairline when `border`; a soft drop shadow when `shadow`).
   It is shared by every view with the same key and stretched as a nine-slice, so it costs no per-frame work and no memory per view. Use it for many small static glass shapes (cards, price pills, badges, ribbons).
 
