@@ -22,22 +22,18 @@ public struct ChartSeries: Equatable {
             let count = (values.count + bs - 1) / bs
             var mins = [Double](repeating: .infinity, count: count)
             var maxs = [Double](repeating: -.infinity, count: count)
-            values.withUnsafeBufferPointer { buf in
-                for b in 0..<count {
-                    let lo = b * bs
-                    let hi = Swift.min(values.count, lo + bs)
-                    var mn = Double.infinity
-                    var mx = -Double.infinity
-                    var i = lo
-                    while i < hi {
-                        let v = buf[i]
-                        if v < mn { mn = v }
-                        if v > mx { mx = v }
-                        i += 1
-                    }
-                    mins[b] = mn
-                    maxs[b] = mx
+            for b in 0..<count {
+                let lo = b * bs
+                let hi = Swift.min(values.count, lo + bs)
+                var mn = Double.infinity
+                var mx = -Double.infinity
+                for i in lo..<hi {
+                    let v = values[i]
+                    if v < mn { mn = v }
+                    if v > mx { mx = v }
                 }
+                mins[b] = mn
+                maxs[b] = mx
             }
             self.blockMins = mins
             self.blockMaxs = maxs
@@ -53,54 +49,25 @@ public struct ChartSeries: Equatable {
         guard lo < hi else { return nil }
         var mn = Double.infinity
         var mx = -Double.infinity
+        func scan(_ range: Range<Int>) {
+            for i in range {
+                let v = values[i]
+                if v < mn { mn = v }
+                if v > mx { mx = v }
+            }
+        }
         let bs = ChartSeries.blockSize
-        if !blockMins.isEmpty && (hi - lo) >= bs * 2 {
+        if !blockMins.isEmpty && hi - lo >= bs * 2 {
             let firstBlock = (lo + bs - 1) / bs
             let lastBlock = hi / bs
-            let headEnd = Swift.min(hi, firstBlock * bs)
-            values.withUnsafeBufferPointer { buf in
-                var i = lo
-                while i < headEnd {
-                    let v = buf[i]
-                    if v < mn { mn = v }
-                    if v > mx { mx = v }
-                    i += 1
-                }
+            scan(lo..<(firstBlock * bs))
+            for b in firstBlock..<lastBlock {
+                if blockMins[b] < mn { mn = blockMins[b] }
+                if blockMaxs[b] > mx { mx = blockMaxs[b] }
             }
-            if firstBlock < lastBlock {
-                blockMins.withUnsafeBufferPointer { bMin in
-                    blockMaxs.withUnsafeBufferPointer { bMax in
-                        var b = firstBlock
-                        while b < lastBlock {
-                            let loB = bMin[b]
-                            let hiB = bMax[b]
-                            if loB < mn { mn = loB }
-                            if hiB > mx { mx = hiB }
-                            b += 1
-                        }
-                    }
-                }
-            }
-            let tailStart = Swift.max(headEnd, lastBlock * bs)
-            values.withUnsafeBufferPointer { buf in
-                var i = tailStart
-                while i < hi {
-                    let v = buf[i]
-                    if v < mn { mn = v }
-                    if v > mx { mx = v }
-                    i += 1
-                }
-            }
+            scan((lastBlock * bs)..<hi)
         } else {
-            values.withUnsafeBufferPointer { buf in
-                var i = lo
-                while i < hi {
-                    let v = buf[i]
-                    if v < mn { mn = v }
-                    if v > mx { mx = v }
-                    i += 1
-                }
-            }
+            scan(lo..<hi)
         }
         guard mn.isFinite && mx.isFinite else { return nil }
         return (mn, mx)

@@ -371,13 +371,9 @@ extension VM {
 
     private static func sha256(_ text: String) -> [UInt8] {
         #if canImport(CommonCrypto)
-        var copy = text
+        let input = Array(text.utf8)
         var digest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
-        copy.withUTF8 { input in
-            digest.withUnsafeMutableBufferPointer { output in
-                _ = CC_SHA256(input.baseAddress, CC_LONG(input.count), output.baseAddress)
-            }
-        }
+        _ = CC_SHA256(input, CC_LONG(input.count), &digest)
         return digest
         #else
         return LoomSHA256.digest(Array(text.utf8))

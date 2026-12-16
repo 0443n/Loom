@@ -581,13 +581,13 @@ public enum LoomRichMarkdown {
 
     public static let codeFill = ColorRef.alpha(.token("secondary"), 0.12)
 
-    private static let markers = Array("*~`[\\|".utf8)
-
     public static func parse(_ text: String) -> LoomRichText {
-        var source = text
-        let hasMarker = source.withUTF8 { bytes in
-            guard let start = bytes.baseAddress else { return false }
-            return markers.contains { memchr(start, Int32($0), bytes.count) != nil }
+        let star = UInt16(42), tilde = UInt16(126), tick = UInt16(96), open = UInt16(91), backslash = UInt16(92), pipe = UInt16(124)
+        let hasMarker = text.utf8.contains { byte in
+            switch UInt16(byte) {
+            case star, tilde, tick, open, backslash, pipe: return true
+            default: return false
+            }
         }
         if !hasMarker {
             let runs = text.isEmpty ? [] : [LoomRun(location: 0, length: text.utf16.count)]
@@ -598,7 +598,6 @@ public enum LoomRichMarkdown {
         var runs: [LoomRun] = []
         var searchBudget = min(s.count, 1 << 20) * 8
         var bold = false, strike = false, italic = false, spoiler = false
-        let star = UInt16(42), tilde = UInt16(126), tick = UInt16(96), open = UInt16(91), backslash = UInt16(92), pipe = UInt16(124)
 
         func style() -> LoomRun {
             var r = LoomRun(location: out.count, length: 0)

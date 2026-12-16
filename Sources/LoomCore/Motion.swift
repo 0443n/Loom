@@ -284,7 +284,7 @@ public struct LoomKeyframes: Hashable {
     public var trackCount: Int { values.count + colors.count + lists.count }
 
     private static let memoLock = NSLock()
-    nonisolated(unsafe) private static var memo: (Value, LoomKeyframes?)?
+    private static var memo: (Value, LoomKeyframes?)?
 
     public static func parse(_ v: Value) -> LoomKeyframes? {
         guard case .record = v else { return nil }

@@ -292,22 +292,11 @@ public enum ChartMath {
     public static func decimateLine(x: [Double], y: [Double], window: Range<Int>, maxBuckets: Int) -> [ChartPoint] {
         let lo = Swift.max(0, window.lowerBound)
         let hi = Swift.min(Swift.min(x.count, y.count), window.upperBound)
+        guard hi > lo else { return [] }
         let count = hi - lo
-        guard count > 0 else { return [] }
         let buckets = Swift.max(16, maxBuckets)
-        if count <= buckets * 2 {
-            var out: [ChartPoint] = []
-            out.reserveCapacity(count)
-            x.withUnsafeBufferPointer { xb in
-                y.withUnsafeBufferPointer { yb in
-                    var i = lo
-                    while i < hi {
-                        out.append(ChartPoint(x: xb[i], y: yb[i]))
-                        i += 1
-                    }
-                }
-            }
-            return out
+        if buckets >= (count + 1) / 2 {
+            return (lo..<hi).map { ChartPoint(x: x[$0], y: y[$0]) }
         }
 
         var out: [ChartPoint] = []
@@ -317,64 +306,60 @@ public enum ChartMath {
         let span = xEnd - xStart
         let useXAxis = span > 0 && span.isFinite
 
-        x.withUnsafeBufferPointer { xb in
-            y.withUnsafeBufferPointer { yb in
-                var i = lo
-                var currentBucket = -1
-                var firstIdx = lo
-                var minIdx = lo
-                var maxIdx = lo
-                var lastIdx = lo
-                var minVal = Double.infinity
-                var maxVal = -Double.infinity
+        var i = lo
+        var currentBucket = -1
+        var firstIdx = lo
+        var minIdx = lo
+        var maxIdx = lo
+        var lastIdx = lo
+        var minVal = Double.infinity
+        var maxVal = -Double.infinity
 
-                func flushBucket() {
-                    guard currentBucket >= 0 else { return }
-                    var indices = (firstIdx, minIdx, maxIdx, lastIdx)
-                    if indices.1 > indices.2 { swap(&indices.1, &indices.2) }
-                    out.append(ChartPoint(x: xb[indices.0], y: yb[indices.0]))
-                    var prev = indices.0
-                    if indices.1 != prev {
-                        out.append(ChartPoint(x: xb[indices.1], y: yb[indices.1]))
-                        prev = indices.1
-                    }
-                    if indices.2 != prev {
-                        out.append(ChartPoint(x: xb[indices.2], y: yb[indices.2]))
-                        prev = indices.2
-                    }
-                    if indices.3 != prev {
-                        out.append(ChartPoint(x: xb[indices.3], y: yb[indices.3]))
-                    }
-                }
-
-                while i < hi {
-                    let b: Int
-                    if useXAxis {
-                        let fraction = Swift.max(0, Swift.min(1, (xb[i] - xStart) / span))
-                        b = Swift.min(buckets - 1, Int(fraction * Double(buckets)))
-                    } else {
-                        b = ((i - lo) * buckets) / count
-                    }
-                    let v = yb[i]
-                    if b != currentBucket {
-                        flushBucket()
-                        currentBucket = b
-                        firstIdx = i
-                        minIdx = i
-                        maxIdx = i
-                        lastIdx = i
-                        minVal = v
-                        maxVal = v
-                    } else {
-                        lastIdx = i
-                        if v < minVal { minVal = v; minIdx = i }
-                        if v > maxVal { maxVal = v; maxIdx = i }
-                    }
-                    i += 1
-                }
-                flushBucket()
+        func flushBucket() {
+            guard currentBucket >= 0 else { return }
+            var indices = (firstIdx, minIdx, maxIdx, lastIdx)
+            if indices.1 > indices.2 { swap(&indices.1, &indices.2) }
+            out.append(ChartPoint(x: x[indices.0], y: y[indices.0]))
+            var prev = indices.0
+            if indices.1 != prev {
+                out.append(ChartPoint(x: x[indices.1], y: y[indices.1]))
+                prev = indices.1
+            }
+            if indices.2 != prev {
+                out.append(ChartPoint(x: x[indices.2], y: y[indices.2]))
+                prev = indices.2
+            }
+            if indices.3 != prev {
+                out.append(ChartPoint(x: x[indices.3], y: y[indices.3]))
             }
         }
+
+        while i < hi {
+            let b: Int
+            if useXAxis {
+                let fraction = Swift.max(0, Swift.min(1, (x[i] - xStart) / span))
+                b = Swift.min(buckets - 1, Int(fraction * Double(buckets)))
+            } else {
+                b = ((i - lo) * buckets) / count
+            }
+            let v = y[i]
+            if b != currentBucket {
+                flushBucket()
+                currentBucket = b
+                firstIdx = i
+                minIdx = i
+                maxIdx = i
+                lastIdx = i
+                minVal = v
+                maxVal = v
+            } else {
+                lastIdx = i
+                if v < minVal { minVal = v; minIdx = i }
+                if v > maxVal { maxVal = v; maxIdx = i }
+            }
+            i += 1
+        }
+        flushBucket()
         return out
     }
 
