@@ -329,7 +329,14 @@ struct LoomTiledParser {
         case "":
             raw = bytes
         case "zlib":
-            raw = try inflateZlib(bytes, expected: expected)
+            let inflated = try inflateZlib(bytes, expected: expected)
+            if #available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *) {
+                let source = inflated.span
+                var result = [UInt32](repeating: 0, count: count)
+                for i in result.indices { result[i] = LoomWireBytes.u32(source, at: i * 4) }
+                return result
+            }
+            raw = Data(inflated)
         case "gzip", "zstd":
             throw LoomTilemapError("\(compression) compression is not supported; use zlib or uncompressed base64")
         default:
@@ -339,15 +346,12 @@ struct LoomTiledParser {
         return LoomWireBytes.words32(raw, in: raw.startIndex..<raw.endIndex)
     }
 
-    static func inflateZlib(_ data: Data, expected: Int) throws -> Data {
+    static func inflateZlib(_ data: Data, expected: Int) throws -> [UInt8] {
         guard data.count > 6 else { throw LoomTilemapError("zlib data is truncated") }
         let cmf = data[data.startIndex]
         let flg = data[data.startIndex + 1]
         guard cmf & 0x0F == 8, (Int(cmf) * 256 + Int(flg)) % 31 == 0, flg & 0x20 == 0 else { throw LoomTilemapError("zlib header is invalid") }
-        let capacity = expected + 1
-        var output = Data(count: capacity)
-        guard let written = TiledCompression.inflate(data, into: &output), written == expected else { throw LoomTilemapError("zlib data does not inflate to \(expected) bytes") }
-        output.count = written
+        guard let output = TiledCompression.inflate(data, expected: expected) else { throw LoomTilemapError("zlib data does not inflate to \(expected) bytes") }
         return output
     }
 

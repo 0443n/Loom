@@ -4,30 +4,17 @@ import zlib
 #endif
 
 enum TiledCompression {
-    #if canImport(zlib)
-    static func inflate(_ input: Data, into output: inout Data) -> Int? {
-        guard let inputCount = UInt32(exactly: input.count),
-              let outputCount = UInt32(exactly: output.count), inputCount > 0, outputCount > 0 else { return nil }
-        var stream = z_stream()
-        guard inflateInit_(&stream, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else { return nil }
-        defer { inflateEnd(&stream) }
-        let status = input.withUnsafeBytes { source in
-            output.withUnsafeMutableBytes { destination in
-                guard let inputStart = source.bindMemory(to: UInt8.self).baseAddress,
-                      let outputStart = destination.bindMemory(to: UInt8.self).baseAddress else { return Z_STREAM_ERROR }
-                stream.next_in = UnsafeMutablePointer(mutating: inputStart)
-                stream.avail_in = inputCount
-                stream.next_out = outputStart
-                stream.avail_out = outputCount
-                return zlib.inflate(&stream, Z_FINISH)
-            }
-        }
-        guard status == Z_STREAM_END, stream.total_in == inputCount else { return nil }
-        return Int(stream.total_out)
+    static func inflate(_ input: Data, expected: Int) -> [UInt8]? {
+        #if canImport(zlib)
+        guard !input.isEmpty, expected > 0 else { return nil }
+        var consumed = uLong(input.count)
+        var written = uLongf(expected)
+        var bytes = [UInt8](repeating: 0, count: expected)
+        let status = uncompress2(&bytes, &written, Array(input), &consumed)
+        guard status == Z_OK, consumed == input.count, written == expected else { return nil }
+        return bytes
+        #else
+        return nil
+        #endif
     }
-    #else
-    static func inflate(_ input: Data, into output: inout Data) -> Int? {
-        nil
-    }
-    #endif
 }
