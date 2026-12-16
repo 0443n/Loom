@@ -2884,7 +2884,9 @@ final class ScrollLayer: LoomLayer {
     override var contentHost: CALayer { content }
 
     override func configure(_ e: Element, theme: LoomTheme) {
-        indicator.backgroundColor = theme.color(nil, default: "secondary").copy(alpha: 0.6)
+        let style = LoomScrollIndicator.style
+        indicator.backgroundColor = (theme.isDark ? style?.night : style?.day) ?? theme.color(nil, default: "secondary").copy(alpha: 0.6)
+        if !indicatorExpanded, indicator.cornerRadius != restingRadius { indicator.cornerRadius = restingRadius }
     }
 
     func apply(offset: CGPoint, contentSize: CGSize) {
@@ -2916,13 +2918,17 @@ final class ScrollLayer: LoomLayer {
 
     private(set) var indicatorExpanded = false
 
+    private var restingRadius: CGFloat {
+        LoomScrollIndicator.style.map { min($0.radius, $0.width / 2) } ?? ScrollLayer.knobWidth / 2
+    }
+
     func setIndicatorExpanded(_ expanded: Bool) {
         guard indicatorExpanded != expanded else { return }
         indicatorExpanded = expanded
         let target = knobRect(offset: lastOffset.y, contentSize: lastContentSize)
         let from = indicator.presentation()?.frame ?? indicator.frame
         indicator.frame = target
-        indicator.cornerRadius = target.width / 2
+        indicator.cornerRadius = expanded ? target.width / 2 : restingRadius
         if target != .zero, from != .zero, from != target {
             let bounds = CABasicAnimation(keyPath: "bounds")
             bounds.fromValue = NSValue(rect: CGRect(origin: .zero, size: from.size))
@@ -2951,8 +2957,9 @@ final class ScrollLayer: LoomLayer {
         let full = max(ScrollLayer.minimumKnob, track * h / contentSize.height)
         let ih = (max(ScrollLayer.squeezedKnob, full - over) * s).rounded() / s
         let y = ((scrollerInsets.top + (track - ih) * min(1, max(0, offset / maxY))) * s).rounded() / s
-        let w = indicatorExpanded ? ScrollLayer.expandedKnobWidth : ScrollLayer.knobWidth
-        return CGRect(x: bounds.width - ScrollLayer.knobInset - w, y: y, width: w, height: ih)
+        let style = LoomScrollIndicator.style
+        let w = indicatorExpanded ? max(ScrollLayer.expandedKnobWidth, style?.width ?? 0) : style?.width ?? ScrollLayer.knobWidth
+        return CGRect(x: bounds.width - (style?.inset ?? ScrollLayer.knobInset) - w, y: y, width: w, height: ih)
     }
 
     func showIndicator() {
@@ -3246,3 +3253,22 @@ final class ScrollLayer: LoomLayer {
     static let indicatorFade: CFTimeInterval = 0.3
 }
 
+public enum LoomScrollIndicator {
+    public struct Style: Equatable {
+        public var width: CGFloat
+        public var radius: CGFloat
+        public var inset: CGFloat
+        public var day: CGColor?
+        public var night: CGColor?
+
+        public init(width: CGFloat, radius: CGFloat, inset: CGFloat, day: CGColor?, night: CGColor?) {
+            self.width = width
+            self.radius = radius
+            self.inset = inset
+            self.day = day
+            self.night = night
+        }
+    }
+
+    public static var style: Style?
+}
