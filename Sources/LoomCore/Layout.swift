@@ -559,6 +559,28 @@ public final class LayoutEngine {
         return t == "firstBaseline" || t == "baseline" || t == "lastBaseline"
     }
 
+    private func measureFit(_ e: Element, _ children: [Element], _ inner: CGSize) -> (Int, CGSize) {
+        var choice = children.count - 1
+        var chosen = CGSize.zero
+        for (i, c) in children.enumerated() {
+            let cs = self.size(c, CGSize(width: inner.width, height: .infinity))
+            if i == children.count - 1 || !inner.width.isFinite || cs.width <= inner.width + 0.5 {
+                choice = i
+                chosen = cs
+                break
+            }
+        }
+        if inner.height.isFinite {
+            let c = children[choice]
+            if fillsFitsHeight(c, in: e) {
+                chosen = CGSize(width: self.size(c, CGSize(width: inner.width, height: inner.height)).width, height: inner.height)
+            } else if chosen.height > inner.height + 0.5 {
+                chosen = self.size(c, CGSize(width: inner.width, height: inner.height))
+            }
+        }
+        return (choice, chosen)
+    }
+
     private func firstBaseline(_ e: Element, _ size: CGSize, depth: Int) -> CGFloat? {
         guard depth < 16 else { return nil }
         let margin = e.storedStyle.margin
@@ -571,16 +593,36 @@ public final class LayoutEngine {
             return measurer.fieldBaseline(e, height: frameHeight).map { $0 + (margin?.top ?? 0) }
         case .vstack, .hstack, .zstack, .button, .group, .list, .hlist, .fits:
             let children = e.layoutChildren
-            guard let c = e.kind == .fits ? (e.fitsChoice < children.count ? children[e.fitsChoice] : nil) : children.first, let b = firstBaseline(c, c.measured, depth: depth + 1) else { return nil }
+            guard var c = children.first else { return nil }
+            var childSize = c.measured
+            // The last placement may have used another width or another alternative.
+            // Resolve the child in the box whose baseline is being requested.
+            let inner = CGSize(width: max(0, size.width - (margin?.horizontal ?? 0) - e.storedStyle.padding.horizontal),
+                               height: max(0, size.height - (margin?.vertical ?? 0) - e.storedStyle.padding.vertical))
+            switch e.kind {
+            case .fits:
+                let (choice, chosen) = measureFit(e, children, inner)
+                c = children[choice]
+                childSize = chosen
+            case .zstack:
+                childSize = self.size(c, inner)
+            case .hstack, .button, .vstack:
+                if !e.baselineAligned {
+                    _ = arrange(e, inner, place: false)
+                    childSize = c.measured
+                }
+            default:
+                break
+            }
+            guard let b = firstBaseline(c, childSize, depth: depth + 1) else { return nil }
             if e.kind == .vstack || e.kind == .list || e.kind == .fits { return top + b }
             if e.kind == .hstack || e.kind == .hlist || e.kind == .button, e.baselineAligned {
                 var ascent = max(0, b)
                 for x in children.dropFirst() { ascent = max(ascent, firstBaseline(x, x.measured, depth: depth + 1) ?? x.measured.height) }
                 return top + ascent
             }
-            let inner = size.height - e.storedStyle.padding.vertical - (e.storedStyle.layoutBox?.margin?.vertical ?? 0)
             let a = e.alignment(axis: 1)
-            return top + offset(a, inner - c.measured.height) + b
+            return top + offset(a, inner.height - childSize.height) + b
         default:
             return nil
         }
@@ -620,24 +662,7 @@ public final class LayoutEngine {
         case .fits:
             let children = e.layoutChildren
             guard !children.isEmpty else { return .zero }
-            var choice = children.count - 1
-            var chosen = CGSize.zero
-            for (i, c) in children.enumerated() {
-                let cs = self.size(c, CGSize(width: inner.width, height: .infinity))
-                if i == children.count - 1 || !inner.width.isFinite || cs.width <= inner.width + 0.5 {
-                    choice = i
-                    chosen = cs
-                    break
-                }
-            }
-            if inner.height.isFinite {
-                let c = children[choice]
-                if fillsFitsHeight(c, in: e) {
-                    chosen = CGSize(width: self.size(c, CGSize(width: inner.width, height: inner.height)).width, height: inner.height)
-                } else if chosen.height > inner.height + 0.5 {
-                    chosen = self.size(c, CGSize(width: inner.width, height: inner.height))
-                }
-            }
+            let (choice, chosen) = measureFit(e, children, inner)
             if place {
                 if e.fitsChoice != choice { e.fitsChoice = choice }
                 for (i, c) in children.enumerated() {

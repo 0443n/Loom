@@ -363,12 +363,29 @@ final class RelayoutFuzzTests: XCTestCase {
         return outcome
     }
 
-    /// Seeds that fail on cb5ef303 too (base fails 167 of the 300, 141 of them with stale text boxes).
-    /// 12, 33, 64, 124, 202, 230, 236, 255, 285, 293: a full relayout of the same runtime matches a fresh
-    /// one, so a measure-cache rule answers from history (12: a first-baseline HStack reads a ZStack child's
-    /// last answer). 62, 110, 116, 128, 141, 161, 174, 188, 197: even a full relayout differs from a fresh
-    /// runtime, so the element tree or its state differs.
-    static let knownIssues: Set<Int> = [12, 33, 62, 64, 110, 116, 124, 128, 141, 161, 174, 188, 197, 202, 230, 236, 255, 285, 293]
+    func testRandomWidthsMatchFreshLayout() throws {
+        for seed in 0..<300 {
+            var gen = Generator(state: 0xe8a3_3ad1_024c_137b &+ UInt64(seed) &* 0x9e37_79b9_7f4a_7c15)
+            let source = Self.source(Self.tree(seed: UInt64(seed)))
+            let document = try LoomCompiler.compile(source)
+            let runtime = LoomRuntime(document: document)
+            let measurer = Measurer()
+            let engine = LayoutEngine(measurer: measurer)
+            for step in 0..<32 {
+                let width = CGFloat(gen.next(3200)) / 4
+                let size = CGSize(width: width, height: 800)
+                engine.layout(runtime.root, in: size)
+                Self.settle(runtime.root)
+                var result = Shot()
+                Self.shot(runtime.root, &result, measurer)
+                let expected = Self.fresh(document, [:], size)
+                if result != expected {
+                    XCTFail("seed \(seed), step \(step), width \(width)\n\(source)\n\(result) vs \(expected)")
+                    break
+                }
+            }
+        }
+    }
 
     func testRandomTreesAndEditsLayOutLikeAFreshRuntime() {
         let env = ProcessInfo.processInfo.environment
@@ -396,23 +413,19 @@ final class RelayoutFuzzTests: XCTestCase {
         let seeds = Int(env["RELAYOUT_FUZZ_SEEDS"] ?? "") ?? 300
         let first = Int(env["RELAYOUT_FUZZ_FIRST"] ?? "") ?? 0
         let steps = Int(env["RELAYOUT_FUZZ_STEPS"] ?? "") ?? 120
-        var compiled = 0, failures = 0, known = 0, measures = 0
+        var compiled = 0, failures = 0, measures = 0
         for seed in first..<(first + seeds) {
             let outcome = RelayoutFuzzTests.run(seed: UInt64(seed), steps: steps)
             guard outcome.compiled else { continue }
             compiled += 1
             measures += outcome.measures
             if let failure = outcome.failure {
-                if RelayoutFuzzTests.knownIssues.contains(seed) {
-                    known += 1
-                } else {
-                    failures += 1
-                    if failures <= 3 { XCTFail(failure) }
-                }
+                failures += 1
+                if failures <= 3 { XCTFail(failure) }
                 if env["RELAYOUT_FUZZ_REPORT"] != nil { print("FAIL " + (failure.split(separator: "\n").first.map(String.init) ?? "")) }
             }
         }
-        if env["RELAYOUT_FUZZ_REPORT"] != nil { print("relayout fuzz: \(compiled) trees, \(failures + known) failed, \(known) known, \(measures) measures") }
+        if env["RELAYOUT_FUZZ_REPORT"] != nil { print("relayout fuzz: \(compiled) trees, \(failures) failed, \(measures) measures") }
         XCTAssertGreaterThan(compiled, seeds * 9 / 10)
         XCTAssertEqual(failures, 0)
     }
