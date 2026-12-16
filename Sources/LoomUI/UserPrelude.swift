@@ -352,7 +352,8 @@ public final class LoomUserPrelude {
             deactivate()
             return finish()
         }
-        let key = LoomOverrideRecord.sha256(user.prelude)
+        let usingSkin = skin?.source == user.url
+        let key = LoomOverrideRecord.sha256((usingSkin ? "skin-v2\n" : "") + user.prelude)
         var ids = requested
         let generation: Int = locked {
             if preludeKey != key || components != user.url {
@@ -374,7 +375,7 @@ public final class LoomUserPrelude {
         host.screens { [weak self] list in
             guard let self else { return }
             self.queue.async {
-                self.warm(list, ids: ids, prelude: prelude, preludeKey: key, generation: generation, host: host, started: started)
+                self.warm(list, skin: usingSkin ? skin : nil, ids: ids, prelude: prelude, preludeKey: key, generation: generation, host: host, started: started)
                 self.finish()
             }
         }
@@ -404,7 +405,7 @@ public final class LoomUserPrelude {
         DispatchQueue.main.async { LoomCaches.relieveAllocatorSoon(after: 1) }
     }
 
-    private func warm(_ list: [Screen]?, ids: Set<String>?, prelude: String, preludeKey: String, generation: Int, host: Host, started: Date) {
+    private func warm(_ list: [Screen]?, skin: LoomScreenResolver.Skin?, ids: Set<String>?, prelude: String, preludeKey: String, generation: Int, host: Host, started: Date) {
         guard isCurrent(generation) else { return }
         guard let list else {
             locked { sourcesUnavailable = true }
@@ -425,7 +426,7 @@ public final class LoomUserPrelude {
                 while let screen = work.next() {
                     guard let self else { return }
                     autoreleasepool {
-                        tally.add(self.process(screen, prelude: prelude, preludeKey: preludeKey, generation: generation, host: host))
+                        tally.add(self.process(screen, skin: skin, prelude: prelude, preludeKey: preludeKey, generation: generation, host: host))
                     }
                 }
             }
@@ -453,10 +454,13 @@ public final class LoomUserPrelude {
         if tally.compiled > 0 { relieveAllocator() }
     }
 
-    private func process(_ screen: Screen, prelude: String, preludeKey: String, generation: Int, host: Host) -> Outcome {
+    private func process(_ screen: Screen, skin: LoomScreenResolver.Skin?, prelude: String, preludeKey: String, generation: Int, host: Host) -> Outcome {
         guard isCurrent(generation) else { return .stale }
         let resolver = host.resolver
         guard LoomScreenResolver.isValidScreenId(screen.id), !resolver.isLocked(screen.id) else { return skip(screen.id, generation: generation) }
+        if let skin, skin.isLocked(screen.id) || LoomScreenResolver.lockedScreen?(screen.id) == true || skin.failed(screen.id) {
+            return skip(screen.id, generation: generation)
+        }
         guard let data = screen.source() else {
             record(screen, key: "", .failure(Self.noSourceReason), generation: generation)
             return .failed
@@ -471,6 +475,9 @@ public final class LoomUserPrelude {
         let compiled: Compiled
         do {
             let source = try LoomFile.source(data, fileName: screen.id + ".loom")
+            if skin != nil, source.contains("sensitive"), LoomSourceCatalog.isSensitive(source) {
+                return skip(screen.id, generation: generation)
+            }
             let libraries = resolver.overrideLibraries
             let trust = resolver.documentTrust
             let bytes = try LoomCompilation.encoded(source, prelude: prelude, libraries: libraries, trust: trust, modules: recorder.wrap(screen.modules), sourceID: screen.sourceID)

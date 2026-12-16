@@ -144,6 +144,41 @@ final class UserPreludeTests: XCTestCase {
         XCTAssertEqual(resolver.resolve(id: "settings.main", bundled: bundled).0, plain.resolve(id: "settings.main", bundled: bundled).0)
     }
 
+    func testSkinPreludeExcludesLockedAndSensitiveDocumentsFromCache() throws {
+        let store = LoomUserPrelude()
+        let skin = LoomScreenResolver.Skin(prelude: prelude.replacingOccurrences(of: "20", with: "33"),
+                                           source: directory.appendingPathComponent("layout.tgskin"),
+                                           isLocked: { $0 == "player" }, replacement: { _ in nil }, failed: { _ in false })
+        LoomScreenResolver.activeSkin = { skin }
+        defer { LoomScreenResolver.activeSkin = nil }
+        let resolver = install(store)
+        XCTAssertEqual(store.compiles, 2)
+        XCTAssertEqual(counter.counts.background, 2)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: cacheDirectory.path).filter { $0.hasSuffix(".loomc") }.count, 2)
+        for id in ["settings.locked", "pay.sheet", "player"] {
+            XCTAssertEqual(store.status(id: id), .inactive, id)
+            let original = try bundled(id)
+            let (document, origin) = resolver.resolve(id: id, bundled: original)
+            XCTAssertEqual(origin, .bundled, id)
+            XCTAssertEqual(document, original, id)
+        }
+        XCTAssertEqual(text(resolver.resolve(id: "settings.main", bundled: try bundled("settings.main")).0), "33")
+    }
+
+    func testSkinLayoutCannotInjectExpressionsIntoAnAppDocument() throws {
+        let original = "component Tile() { Text(1) }"
+        for body in ["Text(secret)", "Text(1).onTap { host.logout() }", "VStack { BuiltIn() }.padding(h: secret)",
+                     "VStack { BuiltIn() }.padding(h: host.read())", "VStack { BuiltIn() }.opacity(0)",
+                     "VStack { BuiltIn() }.padding(h: 61)", "slot action(1)", "BuiltIn() } on load() { host.logout()"] {
+            XCTAssertThrowsError(try LoomComponentLayout.replacement("component Tile() { \(body) }", for: original), body)
+        }
+        let layout = try LoomComponentLayout.replacement("component Tile() { VStack { BuiltIn() }.padding(h: 2) } // host.logout()", for: original)
+        XCTAssertFalse(layout.contains("host"))
+        let result = try LoomCompiler.compile("import host\nstate secret = 42\nTile()", prelude: layout, libraries: OverrideAccessTests.libraries(), trust: .app)
+        XCTAssertTrue(result.functions.isEmpty)
+        XCTAssertEqual(text(result), "1")
+    }
+
     func testSkinSwitchCachesEachPreludeAndPreservesUserOverrides() throws {
         let store = LoomUserPrelude()
         let resolver = install(store)
