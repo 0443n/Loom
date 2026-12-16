@@ -325,7 +325,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     var tooltipNodes: Set<Int32>?
     var hasTooltips: Bool { tooltipNodes != nil }
     var tooltipRects: [CGRect] = []
-    var tooltipTexts: [NSView.ToolTipTag: String] = [:]
+    var tooltipOwners: [NSView.ToolTipTag: NSMutableString] = [:]
     var tooltipTags: [NSView.ToolTipTag] = []
     var scrollMotionStep = false
     var tooltipSyncDue: CFTimeInterval = 0

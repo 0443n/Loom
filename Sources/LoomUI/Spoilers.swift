@@ -1,6 +1,10 @@
 import AppKit
 import QuartzCore
 
+@objc private protocol EmitterBehaviorFactory {
+    @objc(behaviorWithType:) func makeEmitterBehavior(_ type: NSString) -> NSObject?
+}
+
 enum SpoilerDust {
     static let hideDuration: Double = 0.2
     static let revealDuration: Double = 0.2
@@ -18,10 +22,8 @@ enum SpoilerDust {
     }()
 
     static func behavior(_ type: String) -> NSObject? {
-        guard let cls = NSClassFromString("CAEmitterBehavior") as? NSObject.Type else { return nil }
-        let selector = NSSelectorFromString("behaviorWithType:")
-        guard cls.responds(to: selector) else { return nil }
-        return cls.perform(selector, with: type as NSString)?.takeUnretainedValue() as? NSObject
+        guard let cls = NSClassFromString("CAEmitterBehavior") else { return nil }
+        return (cls as AnyObject).makeEmitterBehavior?(type as NSString)
     }
 
     static func make() -> CAEmitterLayer {

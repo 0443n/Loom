@@ -214,12 +214,15 @@ final class TooltipTests: XCTestCase {
     func testOwnerAnswersWithTheRegionText() throws {
         let view = try makeView(Self.stack)
         let tag = try XCTUnwrap(view.tooltipTags.first)
-        XCTAssertEqual(view.view(view, stringForToolTip: tag, point: .zero, userData: nil), "row 1")
+        let owner = try XCTUnwrap(view.tooltipOwners[tag])
+        XCTAssertEqual(owner.description, "row 1")
         let tags = view.tooltipTags
         view.runtime.set("rows", .list((1...40).map { .int($0 == 1 ? 99 : $0) }))
         view.updateNow()
         XCTAssertEqual(view.tooltipTags.count, 8)
         XCTAssertTrue(view.tooltipRegions.contains { $0.text == "row 99" })
         XCTAssertEqual(view.tooltipTags, tags)
+        XCTAssertTrue(view.tooltipOwners[tag] === owner)
+        XCTAssertEqual(owner.description, "row 99")
     }
 }

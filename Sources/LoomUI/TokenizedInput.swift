@@ -10,7 +10,7 @@ public struct LoomInputToken: Equatable {
     }
 }
 
-public final class LoomTokenizedView: NSView, NSTextViewDelegate, NSViewToolTipOwner {
+public final class LoomTokenizedView: NSView, NSTextViewDelegate {
     public struct Style {
         public var background: NSColor
         public var grayBackground: NSColor
@@ -51,7 +51,7 @@ public final class LoomTokenizedView: NSView, NSTextViewDelegate, NSViewToolTipO
         var removing = false
         var isSelected = false
         var isFailed = false
-        var toolTip: String?
+        var toolTip: NSString?
 
         init(_ token: LoomInputToken) {
             self.token = token
@@ -478,7 +478,7 @@ public final class LoomTokenizedView: NSView, NSTextViewDelegate, NSViewToolTipO
 
     public func addTooltip(for id: Int64, text: String) {
         guard let t = tokenLayers.first(where: { $0.token.id == id && !$0.removing }) else { return }
-        t.toolTip = text
+        t.toolTip = text as NSString?
         updateToolTips()
     }
 
@@ -488,13 +488,9 @@ public final class LoomTokenizedView: NSView, NSTextViewDelegate, NSViewToolTipO
 
     private func updateToolTips() {
         removeAllToolTips()
-        for t in tokenLayers where !t.removing && t.toolTip != nil {
-            addToolTip(t.frame, owner: self, userData: nil)
+        for t in tokenLayers where !t.removing {
+            if let owner = t.toolTip { addToolTip(t.frame, owner: owner, userData: nil) }
         }
-    }
-
-    public func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
-        tokenLayers.first { !$0.removing && $0.frame.contains(point) }?.toolTip ?? ""
     }
 
     public static func layout(widths: [CGFloat], width mainw: CGFloat) -> (origins: [NSPoint], end: NSPoint, contentHeight: CGFloat) {

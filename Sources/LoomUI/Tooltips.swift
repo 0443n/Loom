@@ -2,13 +2,9 @@ import AppKit
 import QuartzCore
 import LoomCore
 
-extension LoomView: NSViewToolTipOwner {
-    public func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
-        tooltipTexts[tag] ?? ""
-    }
-
+extension LoomView {
     public var tooltipRegions: [(rect: CGRect, text: String)] {
-        zip(tooltipRects, tooltipTags).map { ($0, tooltipTexts[$1] ?? "") }
+        zip(tooltipRects, tooltipTags).map { ($0, tooltipOwners[$1]?.description ?? "") }
     }
 
     func refreshTooltipDocument() {
@@ -85,21 +81,24 @@ extension LoomView: NSViewToolTipOwner {
     private func setTooltips(_ found: [(CGRect, String)]) {
         var prefix = 0
         while prefix < found.count, prefix < tooltipRects.count, found[prefix].0 == tooltipRects[prefix] {
-            tooltipTexts[tooltipTags[prefix]] = found[prefix].1
+            if let owner = tooltipOwners[tooltipTags[prefix]], !owner.isEqual(to: found[prefix].1) {
+                owner.setString(found[prefix].1)
+            }
             prefix += 1
         }
         guard prefix != found.count || prefix != tooltipRects.count else { return }
         for tag in tooltipTags[prefix...] {
             removeToolTip(tag)
-            tooltipTexts.removeValue(forKey: tag)
+            tooltipOwners.removeValue(forKey: tag)
         }
         tooltipTags.removeSubrange(prefix...)
         tooltipRects.removeSubrange(prefix...)
         for (rect, text) in found[prefix...] {
             tooltipRects.append(rect)
-            let tag = addToolTip(rect, owner: self, userData: nil)
+            let owner = NSMutableString(string: text)
+            let tag = addToolTip(rect, owner: owner, userData: nil)
             tooltipTags.append(tag)
-            tooltipTexts[tag] = text
+            tooltipOwners[tag] = owner
         }
     }
 }
