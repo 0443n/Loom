@@ -1226,6 +1226,7 @@ public final class TextSystem: TextMeasurer {
     private var evictionCount = 0
     private var generation = 0
     private var resizeTypesetters: ResizeTypesetters?
+    private var constrainedTypesetters: ResizeTypesetters?
     private var liveResizing: Bool { resizeTypesetters != nil }
     private var learned: [Int32: [CGFloat]] = [:]
     private(set) var learnedVersion = 0
@@ -1458,6 +1459,7 @@ public final class TextSystem: TextMeasurer {
         fonts.removeAll()
         plainEllipsis = nil
         if liveResizing { resizeTypesetters = ResizeTypesetters() }
+        constrainedTypesetters = nil
         var fresh = BoxCache()
         swap(&fresh, &boxCache)
         cacheCount = 0
@@ -2146,7 +2148,15 @@ public final class TextSystem: TextMeasurer {
         layoutCount += 1
         let theme = current
         let known = fonts[k.font]
-        let resize = liveResizing && Thread.isMainThread ? resizeTypesetters : nil
+        var typesetters: ResizeTypesetters?
+        if liveResizing || natural != nil, Thread.isMainThread {
+            if let resizeTypesetters {
+                typesetters = resizeTypesetters
+            } else {
+                if constrainedTypesetters == nil { constrainedTypesetters = ResizeTypesetters() }
+                typesetters = constrainedTypesetters
+            }
+        }
         lock.unlock()
         let usesNativeFont = theme.nativeFont(k.font) != nil
         let nativeTruncationInk = usesNativeFont && !k.spans.isNull ? k.font.style.flatMap(theme.nativeRichTruncationInk) : nil
@@ -2291,7 +2301,7 @@ public final class TextSystem: TextMeasurer {
         if !exceedsWidth, quoteRanges.isEmpty, CGFloat(string.length) * base.0.pointSize * 0.12 <= width - firstLineIndent, !string.string.contains("\n") {
             let line: CTLine
             if CGFloat(string.length) * base.0.pointSize * 0.5 > width - firstLineIndent {
-                let typesetter = resize?.typesetter(for: k, font: base.0, string: string) ?? CTTypesetterCreateWithAttributedString(string)
+                let typesetter = typesetters?.typesetter(for: k, font: base.0, string: string) ?? CTTypesetterCreateWithAttributedString(string)
                 probe = typesetter
                 line = CTTypesetterCreateLine(typesetter, CFRange(location: 0, length: string.length))
                 if limit == 1 { measuredLine = line }
@@ -2324,7 +2334,7 @@ public final class TextSystem: TextMeasurer {
                 return box
             }
         }
-        let typesetter = probe ?? resize?.typesetter(for: k, font: base.0, string: string) ?? CTTypesetterCreateWithAttributedString(string)
+        let typesetter = probe ?? typesetters?.typesetter(for: k, font: base.0, string: string) ?? CTTypesetterCreateWithAttributedString(string)
         let length = string.length
         var lines: [CTLine] = []
         var origins: [CGPoint] = []
