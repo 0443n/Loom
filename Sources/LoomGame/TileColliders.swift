@@ -64,7 +64,7 @@ extension LoomTilemap {
         var collisions = [UInt32](repeating: 0, count: count)
         var winners = [UInt32](repeating: 0, count: count)
         var triggers = [UInt32](repeating: 0, count: count)
-        var anyTrigger = false
+        var firstLayer = true
 
         for layer in layers {
             let columnEnd = min(layer.width, right)
@@ -72,104 +72,82 @@ extension LoomTilemap {
             guard columnEnd > left, rowEnd > top, layer.hasValidExtent else { continue }
             let layerWidth = layer.width
             let collisionMask: UInt32 = layer.collides ? LoomTileCodeTable.collisionBits : 0
-            layer.gids.withUnsafeBufferPointer { gidBuffer in
-                table.dense.withUnsafeBufferPointer { denseBuffer in
-                    collisions.withUnsafeMutableBufferPointer { collisionBuffer in
-                        winners.withUnsafeMutableBufferPointer { winnerBuffer in
-                            triggers.withUnsafeMutableBufferPointer { triggerBuffer in
-                                guard let gids = gidBuffer.baseAddress, let dense = denseBuffer.baseAddress, let cellCollisions = collisionBuffer.baseAddress, let cellWinners = winnerBuffer.baseAddress, let cellTriggers = triggerBuffer.baseAddress else { return }
-                                let denseCount = UInt32(denseBuffer.count)
-                                let hasSparse = !table.sparse.isEmpty
-                                var y = top
-                                while y < rowEnd {
-                                    let source = y * layerWidth
-                                    let target = (y - top) * regionWidth - left
-                                    y += 1
-                                    var x = left
-                                    while x < columnEnd {
-                                        let gid = gids[source + x]
-                                        x += 1
-                                        if gid == 0 { continue }
-                                        let masked = gid & LoomTilemap.gidMask
-                                        let code = masked < denseCount ? dense[Int(masked)] : hasSparse ? table.sparseCode(masked) : 0
-                                        if code == 0 { continue }
-                                        let cell = target + x - 1
-                                        let trigger = code >> 8
-                                        if trigger != 0 && cellTriggers[cell] == 0 {
-                                            cellTriggers[cell] = trigger
-                                            anyTrigger = true
-                                        }
-                                        let collision = code & collisionMask
-                                        if collision & LoomTileCodeTable.strengthBits > cellCollisions[cell] & LoomTileCodeTable.strengthBits {
-                                            cellCollisions[cell] = collision
-                                            cellWinners[cell] = gid
-                                        }
-                                    }
-                                }
-                            }
-                        }
+            let gids = layer.gids
+            for y in top..<rowEnd {
+                let source = y * layerWidth
+                let target = (y - top) * regionWidth - left
+                for x in left..<columnEnd {
+                    let gid = gids[source + x]
+                    let code = table.lookup(gid & LoomTilemap.gidMask)
+                    let cell = target + x
+                    let trigger = code >> 8
+                    let collision = code & collisionMask
+                    if firstLayer || triggers[cell] == 0 { triggers[cell] = trigger }
+                    if firstLayer || collision & LoomTileCodeTable.strengthBits > collisions[cell] & LoomTileCodeTable.strengthBits {
+                        collisions[cell] = collision
+                        winners[cell] = gid
                     }
                 }
             }
+            firstLayer = false
         }
-
-        var visited = [Bool](repeating: false, count: count)
-        var labeled: [(label: UInt32, rect: LoomTileRect)] = []
-        Self.greedyRects(collisions, only: LoomTileCodeTable.code(.solid), width: regionWidth, height: regionHeight, origin: SIMD2(left, top), visited: &visited, into: &labeled)
-        result.solids.reserveCapacity(labeled.count)
-        for entry in labeled { result.solids.append(entry.rect) }
 
         let solid = LoomTileCodeTable.code(.solid)
         let oneWay = LoomTileCodeTable.code(.oneWay)
         let slopeRight = LoomTileCodeTable.code(.slopeRight)
         let slopeLeft = LoomTileCodeTable.code(.slopeLeft)
         let custom = LoomTileCodeTable.code(.custom)
-        collisions.withUnsafeBufferPointer { collisionBuffer in
-            guard let cells = collisionBuffer.baseAddress else { return }
-            var tileCount = 0
-            var y = 0
-            while y < regionHeight {
-                let row = y * regionWidth
+        var tileCount = 0
+        var y = 0
+        while y < regionHeight {
+            let row = y * regionWidth
+            var x = 0
+            while x < regionWidth {
+                let value = collisions[row + x]
+                if value == 0 {
+                    x += 1
+                    continue
+                }
+                if value == solid {
+                    let rect = Self.takeRect(&collisions, label: solid, width: regionWidth, height: regionHeight, x: x, y: y, left: left, top: top)
+                    result.solids.append(rect)
+                    tileCount += rect.width * rect.height
+                    x += rect.width
+                    continue
+                }
+                if value == oneWay {
+                    var end = x + 1
+                    while end < regionWidth && collisions[row + end] == oneWay { end += 1 }
+                    result.oneWays.append(LoomTileRect(x: left + x, y: top + y, width: end - x, height: 1))
+                    tileCount += end - x
+                    x = end
+                    continue
+                }
+                tileCount += 1
+                let gid = winners[row + x]
+                if value == slopeRight || value == slopeLeft {
+                    appendPolygon(value == slopeRight ? Self.slopeRightTriangle : Self.slopeLeftTriangle, gid: gid, x: left + x, y: top + y, into: &result.polygons)
+                } else if value == custom, let info = info(for: gid) {
+                    for shape in info.shapes where shape.points.count >= 3 && shape.points.count <= 8 {
+                        appendPolygon(shape.points, gid: gid, x: left + x, y: top + y, into: &result.polygons)
+                    }
+                }
+                x += 1
+            }
+            y += 1
+        }
+        result.tileCount = tileCount
+
+        if !table.triggerNames.isEmpty {
+            for y in 0..<regionHeight {
                 var x = 0
                 while x < regionWidth {
-                    let value = cells[row + x]
-                    if value == 0 {
-                        x += 1
-                        continue
-                    }
-                    if value == oneWay {
-                        var end = x + 1
-                        while end < regionWidth && cells[row + end] == oneWay { end += 1 }
-                        result.oneWays.append(LoomTileRect(x: left + x, y: top + y, width: end - x, height: 1))
-                        tileCount += end - x
-                        x = end
-                        continue
-                    }
-                    tileCount += 1
-                    if value != solid {
-                        let gid = winners[row + x]
-                        if value == slopeRight || value == slopeLeft {
-                            appendPolygon(value == slopeRight ? Self.slopeRightTriangle : Self.slopeLeftTriangle, gid: gid, x: left + x, y: top + y, into: &result.polygons)
-                        } else if value == custom, let info = info(for: gid) {
-                            for shape in info.shapes where shape.points.count >= 3 && shape.points.count <= 8 {
-                                appendPolygon(shape.points, gid: gid, x: left + x, y: top + y, into: &result.polygons)
-                            }
-                        }
-                    }
-                    x += 1
+                    let label = triggers[y * regionWidth + x]
+                    if label == 0 { x += 1; continue }
+                    let rect = Self.takeRect(&triggers, label: label, width: regionWidth, height: regionHeight, x: x, y: y, left: left, top: top)
+                    x += rect.width
+                    result.triggers.append((table.triggerNames[Int(label) - 1], rect))
                 }
-                y += 1
-            }
-            result.tileCount = tileCount
-        }
-
-        if anyTrigger {
-            visited.withUnsafeMutableBufferPointer { $0.update(repeating: false) }
-            labeled.removeAll(keepingCapacity: true)
-            Self.greedyRects(triggers, only: 0, width: regionWidth, height: regionHeight, origin: SIMD2(left, top), visited: &visited, into: &labeled)
-            result.triggers.reserveCapacity(labeled.count)
-            for entry in labeled {
-                result.triggers.append((table.triggerNames[Int(entry.label) - 1], entry.rect))
             }
         }
         return result
@@ -198,40 +176,17 @@ extension LoomTilemap {
         return area * 0.5
     }
 
-    static func greedyRects(_ labels: [UInt32], only: UInt32, width: Int, height: Int, origin: SIMD2<Int>, visited: inout [Bool], into output: inout [(label: UInt32, rect: LoomTileRect)]) {
-        labels.withUnsafeBufferPointer { labelBuffer in
-            visited.withUnsafeMutableBufferPointer { visitedBuffer in
-                guard let cells = labelBuffer.baseAddress, let seen = visitedBuffer.baseAddress else { return }
-                var y = 0
-                while y < height {
-                    let row = y * width
-                    y += 1
-                    var x = 0
-                    while x < width {
-                        let label = cells[row + x]
-                        if label == 0 || (only != 0 && label != only) || seen[row + x] {
-                            x += 1
-                            continue
-                        }
-                        var end = x + 1
-                        while end < width && cells[row + end] == label && !seen[row + end] { end += 1 }
-                        (seen + row + x).update(repeating: true, count: end - x)
-                        var bottom = y
-                        extend: while bottom < height {
-                            let below = bottom * width
-                            var cell = below + x
-                            while cell < below + end {
-                                if cells[cell] != label || seen[cell] { break extend }
-                                cell += 1
-                            }
-                            (seen + below + x).update(repeating: true, count: end - x)
-                            bottom += 1
-                        }
-                        output.append((label, LoomTileRect(x: origin.x + x, y: origin.y + y - 1, width: end - x, height: bottom - y + 1)))
-                        x = end
-                    }
-                }
-            }
+    @inline(__always) private static func takeRect(_ labels: inout [UInt32], label: UInt32, width: Int, height: Int, x: Int, y: Int, left: Int, top: Int) -> LoomTileRect {
+        let row = y * width
+        var end = x + 1
+        while end < width && labels[row + end] == label { end += 1 }
+        var bottom = y + 1
+        extend: while bottom < height {
+            let below = bottom * width
+            for i in x..<end where labels[below + i] != label { break extend }
+            for i in x..<end { labels[below + i] = 0 }
+            bottom += 1
         }
+        return LoomTileRect(x: left + x, y: top + y, width: end - x, height: bottom - y)
     }
 }

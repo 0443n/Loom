@@ -220,29 +220,14 @@ public struct LoomTilemap: Equatable {
             let rows = min(layer.height, height)
             let layerWidth = layer.width
             let mapWidth = width
-            layer.gids.withUnsafeBufferPointer { gidBuffer in
-                table.dense.withUnsafeBufferPointer { denseBuffer in
-                    grid.withUnsafeMutableBufferPointer { gridBuffer in
-                        guard let gids = gidBuffer.baseAddress, let dense = denseBuffer.baseAddress, let cells = gridBuffer.baseAddress else { return }
-                        let denseCount = UInt32(denseBuffer.count)
-                        let hasSparse = !table.sparse.isEmpty
-                        var y = 0
-                        while y < rows {
-                            let source = y * layerWidth
-                            let target = y * mapWidth
-                            y += 1
-                            var x = 0
-                            while x < columns {
-                                let gid = gids[source + x]
-                                let cell = target + x
-                                x += 1
-                                if gid == 0 || cells[cell] != 0 { continue }
-                                let masked = gid & LoomTilemap.gidMask
-                                let code = masked < denseCount ? dense[Int(masked)] : hasSparse ? table.sparseCode(masked) : 0
-                                if code & LoomTileCodeTable.strengthBits >= threshold { cells[cell] = 1 }
-                            }
-                        }
-                    }
+            let gids = layer.gids
+            for y in 0..<rows {
+                let source = y * layerWidth
+                let target = y * mapWidth
+                for x in 0..<columns {
+                    let gid = gids[source + x] & LoomTilemap.gidMask
+                    let code = table.lookup(gid)
+                    grid[target + x] |= code & LoomTileCodeTable.strengthBits >= threshold ? 1 : 0
                 }
             }
         }
@@ -434,8 +419,9 @@ package struct LoomTileCodeTable {
 
     var isEmpty: Bool { dense.count <= 1 && sparse.isEmpty }
 
-    func sparseCode(_ masked: UInt32) -> UInt32 {
-        sparse.isEmpty ? 0 : sparse[masked] ?? 0
+    @inline(__always) func lookup(_ masked: UInt32) -> UInt32 {
+        if Int(masked) < dense.count { return dense[Int(masked)] }
+        return sparse.isEmpty ? 0 : sparse[masked] ?? 0
     }
 
 
