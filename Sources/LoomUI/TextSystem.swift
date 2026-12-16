@@ -283,11 +283,27 @@ final class TextBox {
     }
 
     var hostGlyphInk: CGRect?
-    private var hostInk: CGRect?
+    private static let inkLock = NSLock()
+    private var cachedInk: CGRect?
+    private var pickerRun: PickerEmojiRaster.Run?
+
+    func emojiRun() -> PickerEmojiRaster.Run? {
+        if let cached = Self.inkLock.withLock({ pickerRun }) { return cached }
+        guard let line = lines.first, let run = PickerEmojiRaster.Run(line) else { return nil }
+        Self.inkLock.withLock { pickerRun = run }
+        return run
+    }
 
     func ink() -> CGRect? {
+        guard key.host != nil || (backgrounds.isEmpty && images.isEmpty && spoilers.isEmpty && quotes.isEmpty) else { return nil }
+        if let cached = Self.inkLock.withLock({ cachedInk }) { return cached }
+        guard let ink = measureInk() else { return nil }
+        Self.inkLock.withLock { cachedInk = ink }
+        return ink
+    }
+
+    private func measureInk() -> CGRect? {
         if key.host != nil {
-            if let hostInk { return hostInk }
             var out = hostGlyphInk ?? TextBox.inkBounds(lines: lines, origins: origins)
             for fill in backgroundFills where !fill.rect.isEmpty { out = out.union(fill.rect) }
             for fill in fills where !fill.rect.isEmpty { out = out.union(fill.rect) }
@@ -295,11 +311,8 @@ final class TextBox {
                 for fill in line where !fill.rect.isEmpty { out = out.union(fill.rect) }
             }
             if let bounds = hostDecoration?.bounds, !bounds.isEmpty { out = out.union(bounds) }
-            let resolved = out.isNull ? .zero : out
-            hostInk = resolved
-            return resolved
+            return out.isNull ? .zero : out
         }
-        guard backgrounds.isEmpty, images.isEmpty, spoilers.isEmpty, quotes.isEmpty else { return nil }
         let decorated = key.underline || key.strike || !key.spans.isNull || key.markdown == LoomRichMarkdown.mode
         var out = CGRect.null
         for (line, o) in zip(lines, origins) {

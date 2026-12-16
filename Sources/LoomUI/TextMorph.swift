@@ -96,6 +96,7 @@ enum TextMorphDiff {
             let range = NSRange(location: prefix, length: n)
             a.getCharacters(&pa, range: range)
             b.getCharacters(&pb, range: range)
+            if pa == pb { prefix += n; continue }
             var k = 0
             while k < n, pa[k] == pb[k] { k += 1 }
             prefix += k
@@ -110,6 +111,7 @@ enum TextMorphDiff {
             let n = min(chunk, maxSuffix - suffix)
             a.getCharacters(&pa, range: NSRange(location: lenA - suffix - n, length: n))
             b.getCharacters(&pb, range: NSRange(location: lenB - suffix - n, length: n))
+            if pa == pb { suffix += n; continue }
             var k = n
             while k > 0, pa[k - 1] == pb[k - 1] { k -= 1 }
             suffix += n - k
@@ -150,6 +152,13 @@ enum TextMorphDiff {
             endB += clamped
         }
         func belongs(_ s: NSString, range: NSRange) -> Bool {
+            if range.length == 1 {
+                let c = s.character(at: range.location)
+                if c < 0x80 {
+                    if expandToSpace { return !isSpaceUnit(s, at: range.location) }
+                    return (48...57).contains(c) || (65...90).contains(c) || (97...122).contains(c)
+                }
+            }
             let k = kind(s.substring(with: range))
             return expandToSpace ? k != .space : k == .word
         }
