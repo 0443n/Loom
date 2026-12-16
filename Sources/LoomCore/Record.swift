@@ -46,6 +46,20 @@ public final class LoomShape {
     static let internLimit = 1 << 14
     private static var recentShapes = [LoomShape?](repeating: nil, count: 16)
 
+    private static var pairOrders = [[Int]](repeating: [], count: linearLimit + 1)
+
+    fileprivate static func recentPairs(_ count: Int) -> (LoomShape?, [Int]) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (recentShapes[count], pairOrders[count])
+    }
+
+    fileprivate static func rememberOrder(_ order: [Int]) {
+        lock.lock()
+        defer { lock.unlock() }
+        pairOrders[order.count] = order
+    }
+
     public static func of(sorted keys: [String]) -> LoomShape {
         if keys.isEmpty { return empty }
         lock.lock()
@@ -294,7 +308,16 @@ public struct LoomRecord: Hashable, Sequence {
             return
         }
         if pairs.count <= LoomShape.linearLimit {
-            if let recent = LoomShape.recent(count: pairs.count), recent.count == pairs.count,
+            let (last, order) = LoomShape.recentPairs(pairs.count)
+            if let recent = last, recent.count == pairs.count, !order.isEmpty {
+                var index = 0
+                while index < order.count, pairs[order[index]].0 == recent.keys[index] { index += 1 }
+                if index == order.count {
+                    self.init(shape: recent, values: order.map { pairs[$0].1 })
+                    return
+                }
+            }
+            if let recent = last, recent.count == pairs.count,
                let first = pairs.firstIndex(where: { $0.0 == recent.keys[0] }) {
                 let keys = recent.keys
                 func index(_ slot: Int) -> Int? {
@@ -321,15 +344,16 @@ public struct LoomRecord: Hashable, Sequence {
                         return
                     }
                 default:
-                    var values: [Value] = []
-                    values.reserveCapacity(pairs.count)
-                    values.append(pairs[first].1)
+                    var indices: [Int] = []
+                    indices.reserveCapacity(pairs.count)
+                    indices.append(first)
                     for key in keys.dropFirst() {
                         guard let index = pairs.firstIndex(where: { $0.0 == key }) else { break }
-                        values.append(pairs[index].1)
+                        indices.append(index)
                     }
-                    if values.count == pairs.count {
-                        self.init(shape: recent, values: values)
+                    if indices.count == pairs.count {
+                        LoomShape.rememberOrder(indices)
+                        self.init(shape: recent, values: indices.map { pairs[$0].1 })
                         return
                     }
                 }
