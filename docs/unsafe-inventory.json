@@ -5,11 +5,9 @@
   "LoomAssetServer": 5,
   "LoomBenchSupport": 5,
   "LoomCMSVerifierServer": 2,
-  "LoomCore": 46,
   "LoomFuzz": 4,
-  "LoomTools": 12,
-  "LoomUI": 85,
-  "LoomWireBytes": 4,
+  "LoomTools": 8,
+  "LoomUI": 39,
   "loom2dbench": 2,
   "loom3dphysbench": 2,
   "loombench": 4

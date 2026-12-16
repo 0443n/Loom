@@ -20,7 +20,7 @@ Outside the engine's guarantee: the implementations of host library functions; M
 ## Guarantees
 
 1. **External input is source.** Hosts compile `.loom` text; compiled `.loomb` bytes are loaded only when the host built them. The decoder validates every index, jump, size and depth it reads ([security.md](security.md#decoding)).
-2. **Document execution is bounds-checked Swift.** The compiler, the `.loomb` decoder, the interpreter, the kernel tier, actions, values, records, the standard library and the data parsers documents reach (JSON, regex, dates, rich text) use checked storage. The only pointer-shaped APIs on these paths are the four helpers listed under [Document execution](#document-execution), and none of them indexes memory with a document value.
+2. **Document execution is bounds-checked Swift.** The compiler, the `.loomb` decoder, the interpreter, the kernel tier, actions, values, records, the standard library and the data parsers documents reach (JSON, regex, dates, rich text) use checked storage. See [Document execution](#document-execution) for the field cache and identity comparisons.
 3. **No unchecked exclusivity or unchecked builds.** No module uses `@exclusivity(unchecked)`, `-enforce-exclusivity=unchecked`, `unsafeFlags` or `-Ounchecked`.
 4. **Raw pointers left in the engine address engine-owned storage.** Every index they use is produced by the engine; every value from a document, a payload or a public API is checked or clamped where it enters (the admission point), not inside the loop.
 5. **Untrusted file formats are read by checked Swift or in a sandboxed helper.** Payload decoders use checked byte readers; archives, metadata and signatures are parsed by service modules meant to run in an App Sandbox helper, and the host re-checks their bounded replies.
@@ -31,37 +31,24 @@ Lines of Swift in `Sources/` that use an unsafe API or touch a raw base address,
 
 | Module | Lines | What they are |
 |---|---:|---|
-| `LoomUI` | 85 | System API interop and pixel loops over bitmaps the engine allocates ([below](#loomui)) |
-| `LoomCore` | 46 | The field-access cache word, identity tests, layout scratch and `vDSP`, chart min/max, SHA-256 ([below](#document-execution)) |
+| `LoomUI` | 39 | System API interop and pixel loops over bitmaps the engine allocates ([below](#loomui)) |
 | `Loom3D` | 17 | Mapped Metal buffers, model texture uploads, node traversal, instance hashing, demo textures and the glTF writer |
-| `LoomTools` | 12 | The live-reload file-event callback context and the developer inspector's Unix socket |
+| `LoomTools` | 8 | The FSEvents path array and flag buffer in the live-reload callback and the developer inspector's Unix socket |
 | `Loom2D` | 7 | World storage, worker synchronization and the particle instance buffer |
 | `Loom3DPhysics` | 6 | World storage and worker synchronization ([below](#physics-2d-game-and-3d)) |
 | `LoomAssetServer` | 5 | zlib inflate and CRC32 over `Data` buffers |
-| `LoomWireBytes` | 4 | Appending integers and word arrays to `Data` (writes only) |
 | `LoomCMSVerifierServer` | 2 | Passing signature bytes to the Security framework |
 | `LoomFuzz`, `LoomBenchSupport`, benches | 4 + 5 + 8 | Test and benchmark harnesses |
 
-No unsafe API is used in `LoomGame`, `LoomTiledImport`, `LoomAudio`, `LoomCompiler`, `LoomGLTF`, `LoomModelPayload`, `LoomAudioPayload`, `LoomAssetClient`, `LoomAssetWire`, `LoomPayloadTransport`, `LoomServiceSandbox`, `LoomNavigation`, `LoomDeformables`, `LoomCommandLine` or `loomc`.
+No unsafe API is used in `LoomCore`, `LoomWireBytes`, `LoomGame`, `LoomTiledImport`, `LoomAudio`, `LoomCompiler`, `LoomGLTF`, `LoomModelPayload`, `LoomAudioPayload`, `LoomAssetClient`, `LoomAssetWire`, `LoomPayloadTransport`, `LoomServiceSandbox`, `LoomNavigation`, `LoomDeformables`, `LoomCommandLine` or `loomc`.
 
 ## Document execution
 
 The interpreter keeps its operand stack, frames and locals in `ContiguousArray` storage behind `SafeBuffer` and `VMValues` (`Sources/LoomCore/VMStack.swift`). Every access is range-checked, and an out-of-range stack, local or operand read yields `null` instead of touching memory. Calls are limited to depth 32 (96 for tail calls), and every evaluation has a step budget (100,000 steps; 4,000,000 in app documents) after which it returns `null`. The kernel tier compiles expressions to register code over `ContiguousArray` registers; `Kernel.build` returns nil for any expression it does not support, and that expression runs in the interpreter.
 
-Four helpers on these paths use pointer-shaped APIs without indexing by document values:
+The field cache packs a shape id and index into one Swift atomic word on macOS 15 and later. Older systems look up the field by name. Record and list identity use checked span identity on macOS 10.14.4 and later. On older systems nonempty arrays skip this shortcut. Value comparisons check the enum case and payload, including floating-point bit patterns and exact UTF-8 for strings.
 
-| Helper | Construct | Why it is safe |
-|---|---|---|
-| `LoomFieldSite`, the field inline cache (`Record.swift`) | `ManagedBuffer` element pointer, relaxed C atomics | The buffer holds exactly one initialised `UInt64`; the pointer never leaves the closure; the cached field index is used through a checked subscript (`i < values.count`) |
-| Record and list identity (`Record.swift`, `LazyEdit.swift`) | `unsafeBitCast` of an array to a word, base-address comparison, `memcmp` of two `Value`s | Bit patterns are compared and never dereferenced; `memcmp` reads exactly `MemoryLayout<Value>.size` bytes of two local copies |
-| The keyframe parse memo (`Motion.swift`) | `nonisolated(unsafe)` static | Every read and write holds `memoLock` |
-| `sha256` in the standard library | `withUTF8` and a mutable buffer pointer into `CC_SHA256` | The input length comes from the string's own UTF-8 buffer and the digest array has exactly `CC_SHA256_DIGEST_LENGTH` (32) bytes |
-
-The other `LoomCore` sites are outside the interpreter:
-
-- layout scratch from `withUnsafeTemporaryAllocation` in the stack and overlay passes, sized to the child count. Sizes are indexed by child; the stack pass's index buffer holds flexible children from the front and shrinkable ones from the back, and the two counts together never exceed the child count. The shrink order is a checked array sorted once by priority, with a binary search per child, so the pass is O(n log n);
-- lazy-row offsets computed with `vDSP` over `CGFloat` storage rebound as `Double` (the same size and alignment), after checking that heights and offsets have the row count and that a reflow range lies inside it;
-- chart min/max and decimation loops whose windows are clamped to `0..<count` of the series.
+The keyframe parse memo is protected by a lock. Chart extrema and decimation use checked array indices. SHA-256 passes an array of UTF-8 bytes and a fixed-size digest array to CommonCrypto for one call.
 
 `VMSafetyTests` runs about 230,000 random programs per run through the interpreter, the kernel tier and loop actions, with random jumps, slots, locals, operand counts and frame sizes, and checks that each one finishes or is rejected.
 
@@ -85,16 +72,14 @@ Untrusted values reach these loops only through admission points that check or c
 
 ## LoomUI
 
-`LoomUI` talks to AppKit, Core Animation, Core Text, Core Graphics, vImage, CommonCrypto and Metal. Its unsafe sites fall into these classes:
+`LoomUI` talks to AppKit, Core Animation, Core Text, Core Graphics, vImage, CommonCrypto and Metal. Core Text fills glyph and position arrays sized for the current run. The ink cache and scratch arrays share one lock. Text morphing compares at most 256 UTF-16 units per chunk. Corner masks are read from Core Graphics images. The destination context is copied into owned `Data` for checked pixel updates. The blur keeps both bitmaps alive through the three vImage calls. The remaining unsafe sites fall into these classes:
 
 | Class | Sites | Invariant |
 |---|---|---|
-| Pixel loops on engine bitmaps | Rounded image corners (`ImagePipeline`), the wallpaper gradient, the modal blank test (`ModalMorph`), colour-picker `vImage` buffers, `RasterSpace` readback | The bitmap is allocated by the engine (`LoomBitmap`, `CGContext`); loops run over the context's own width, height and bytes per row, and document values (corner radii, sizes) only shrink those ranges through `min`/`max` against the bitmap |
-| Glyph buffers | `TextSystem` glyph ink, `PickerEmojiRaster` | Temporary buffers are sized by `CTRunGetGlyphCount` of the same run; the ink cache is 256 slots per font indexed by `glyph & 255`, created, read and purged under one lock |
-| Text comparison | `TextMorph` prefix and suffix | 256-unit scratch filled by `getCharacters` with ranges inside both strings |
+| Pixel loops on engine bitmaps | The wallpaper gradient, colour-picker `vImage` buffers, `RasterSpace` readback | The bitmap is allocated by the engine (`LoomBitmap`, `CGContext`); loops run over the context's own width, height and bytes per row, and document sizes only shrink those ranges through `min`/`max` against the bitmap |
 | Parallel rasterisation | `Flatten`, `Layers` | A buffer of exactly the job count, initialised before `concurrentPerform` writes each index once, then copied out and freed |
 | Colour formatting | `ColorHex` | `withUnsafeBytes(of:)` reads a local nine-byte tuple (`#` and eight hex digits) as UTF-8; each digit comes from a checked array lookup of a value in 0…15 |
-| Objective-C and CF interop | `Glass`, `Spoilers`, `Shaders`, `ImageSource`, `ModalMorph`, `LoomView` | `IMP`s are cast to their declared C signatures; the shader subclass's methods downcast to `LoomLayer` because only `LoomLayer` instances are given that subclass; CF values are cast after their type is known (`CFGetTypeID`, `CTRun` attributes); `sortSubviews` gets a pointer to a local that outlives the call |
+| Objective-C and CF interop | `Glass`, `Spoilers`, `ImageSource`, `ModalMorph`, `LoomView` | `IMP`s are cast to their declared C signatures; `ModalMorph.capture` resolves the legacy synchronous window capture function at runtime and consumes its retained result once; CF values are cast after their type is known (`CFGetTypeID`, `CTRun` attributes); `sortSubviews` gets a pointer to a local that outlives the call |
 | Ownership and locks | `LoomBitmap`, `ThemeImages`, `HostText`, `SwipeActions` | `calloc` backing is released once, by the `CGDataProvider` callback; `os_unfair_lock` storage lives as long as its object; a swipe track index is checked against the track count |
 | Signatures required by AppKit | `Tooltips`, `TokenizedInput` | The `userData` pointer parameter is unused |
 
