@@ -291,57 +291,58 @@ final class LoomMockSession {
         let libraries = LoomLibraries().merged(with: registry)
         let unimplemented = Set(registry.unimplemented)
         for name in document.functions {
-            guard let function = registry.function(name) else { continue }
             let scripted = responses[name]
             let missing = unimplemented.contains(name)
             let isClock = name.hasPrefix("time.") || name == "motion.reduced"
-            switch function.kind {
-            case .pure where scripted != nil || missing:
-                libraries.implement(name) { [weak self] arguments in
-                    self?.response(name, arguments, scripted)?.value ?? .null
-                }
-            case .pure where recordCalls:
-                libraries.implement(name) { [weak self] arguments in
-                    self?.record(name, arguments)
-                    return registry.callPure(name, arguments)
-                }
-            case .action where scripted != nil || missing:
-                libraries.implementAction(name) { [weak self] arguments, call in
-                    guard let self, let response = self.response(name, arguments, scripted) else { return }
-                    for reply in response.replies {
-                        guard let handler = reply["handler"]?.asString, !handler.isEmpty,
-                              let delay = self.delay(reply["delayMs"], name) else {
-                            self.errors.append("\(name): reply requires a handler and a valid delay")
-                            continue
+            for function in registry.functions(named: name) {
+                switch function.kind {
+                case .pure where scripted != nil || missing:
+                    libraries.implement(name) { [weak self] arguments in
+                        self?.response(name, arguments, scripted)?.value ?? .null
+                    }
+                case .pure where recordCalls:
+                    libraries.implement(name) { [weak self] arguments in
+                        self?.record(name, arguments)
+                        return registry.callPure(name, arguments)
+                    }
+                case .action where scripted != nil || missing:
+                    libraries.implementAction(name) { [weak self] arguments, call in
+                        guard let self, let response = self.response(name, arguments, scripted) else { return }
+                        for reply in response.replies {
+                            guard let handler = reply["handler"]?.asString, !handler.isEmpty,
+                                  let delay = self.delay(reply["delayMs"], name) else {
+                                self.errors.append("\(name): reply requires a handler and a valid delay")
+                                continue
+                            }
+                            let args = reply["args"]?.asList ?? []
+                            self.schedule(delay) { call.send(handler == "$event" ? arguments.first?.text ?? "" : handler, args) }
                         }
-                        let args = reply["args"]?.asList ?? []
-                        self.schedule(delay) { call.send(handler == "$event" ? arguments.first?.text ?? "" : handler, args) }
                     }
-                }
-            case .source where scripted != nil || missing || isClock:
-                libraries.implementSource(name) { [weak self] arguments, _, emit in
-                    let subscription = Subscription()
-                    guard let self, let response = self.response(name, arguments, scripted) else { return {} }
-                    if let value = response.value { emit(value) }
-                    for publication in response.publications {
-                        guard let value = publication["value"], let delay = self.delay(publication["delayMs"], name) else {
-                            self.errors.append("\(name): publication requires a value and a valid delay")
-                            continue
+                case .source where scripted != nil || missing || isClock:
+                    libraries.implementSource(name) { [weak self] arguments, _, emit in
+                        let subscription = Subscription()
+                        guard let self, let response = self.response(name, arguments, scripted) else { return {} }
+                        if let value = response.value { emit(value) }
+                        for publication in response.publications {
+                            guard let value = publication["value"], let delay = self.delay(publication["delayMs"], name) else {
+                                self.errors.append("\(name): publication requires a value and a valid delay")
+                                continue
+                            }
+                            self.schedule(delay) { if !subscription.cancelled { emit(value) } }
                         }
-                        self.schedule(delay) { if !subscription.cancelled { emit(value) } }
+                        return { subscription.cancelled = true }
                     }
-                    return { subscription.cancelled = true }
-                }
-            case .async where scripted != nil || missing:
-                libraries.implementAsync(name) { [weak self] arguments, call in
-                    guard let self else { return }
-                    let response = self.response(name, arguments, scripted)
-                    self.schedule(0) {
-                        if let failure = response?.failure { call.fail(failure) } else { call.reply(response?.value ?? .null) }
+                case .async where scripted != nil || missing:
+                    libraries.implementAsync(name) { [weak self] arguments, call in
+                        guard let self else { return }
+                        let response = self.response(name, arguments, scripted)
+                        self.schedule(0) {
+                            if let failure = response?.failure { call.fail(failure) } else { call.reply(response?.value ?? .null) }
+                        }
                     }
+                default:
+                    break
                 }
-            default:
-                break
             }
         }
         return libraries
