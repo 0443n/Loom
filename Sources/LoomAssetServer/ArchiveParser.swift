@@ -1,3 +1,4 @@
+import Compression
 import Foundation
 import LoomAssetWire
 import LoomWireBytes
@@ -48,11 +49,11 @@ public enum LoomAssetArchiveParser {
                   let name = String(data: nameBytes, encoding: .utf8),
                   LoomAssetArchivePayload.validPath(name), names.insert(name.lowercased()).inserted,
                   size <= LoomAssetArchivePayload.byteLimit(for: name) else { throw failure }
-            let payload = Data(data[body..<(body + packed)])
+            let payload = data[body..<(body + packed)]
             let value: Data
             if method == 0 {
                 guard packed == size else { throw failure }
-                value = payload
+                value = Data(payload)
             } else {
                 guard let inflated = ArchiveCompression.inflateRaw(payload, length: size) else { throw failure }
                 value = inflated
@@ -84,26 +85,26 @@ public enum LoomAssetArchiveParser {
 
 private enum ArchiveCompression {
     static func checksum(_ data: Data) -> Int {
-        data.withUnsafeBytes { Int(crc32(0, $0.bindMemory(to: UInt8.self).baseAddress, UInt32(data.count))) }
+        Int(crc32(0, Array(data), UInt32(data.count)))
     }
 
     static func inflateRaw(_ input: Data, length: Int) -> Data? {
-        var stream = z_stream()
-        guard inflateInit2_(&stream, -MAX_WBITS, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else { return nil }
-        defer { inflateEnd(&stream) }
-        var output = Data(count: length + 1)
-        let result = input.withUnsafeBytes { source in
-            output.withUnsafeMutableBytes { destination in
-                stream.next_in = UnsafeMutablePointer(mutating: source.bindMemory(to: UInt8.self).baseAddress)
-                stream.avail_in = UInt32(input.count)
-                stream.next_out = destination.bindMemory(to: UInt8.self).baseAddress
-                stream.avail_out = UInt32(destination.count)
-                return inflate(&stream, Z_FINISH)
-            }
-        }
-        guard result == Z_STREAM_END, stream.total_out == length, stream.total_in == input.count else { return nil }
-        output.count = length
-        return output
+        guard !input.isEmpty, input.count <= LoomAssetArchivePayload.maximumInputBytes,
+              (0...LoomAssetArchivePayload.maximumInputBytes).contains(length) else { return nil }
+        var output = [UInt8](repeating: 0, count: length + 1)
+        let decoded = compression_decode_buffer(&output, length + 1, Array(input), input.count, nil, COMPRESSION_ZLIB)
+        guard decoded == length else { return nil }
+
+        let sum = adler32(1, output, UInt32(length))
+        var wrapped: [UInt8] = [0x78, 0x01]
+        wrapped.reserveCapacity(input.count + 6)
+        wrapped.append(contentsOf: input)
+        for shift in [24, 16, 8, 0] { wrapped.append(UInt8(truncatingIfNeeded: sum >> shift)) }
+        var consumed = uLong(wrapped.count)
+        var written = uLongf(output.count)
+        let result = uncompress2(&output, &written, wrapped, &consumed)
+        guard result == Z_OK, consumed == wrapped.count, written == length else { return nil }
+        return Data(output.prefix(length))
     }
 }
 

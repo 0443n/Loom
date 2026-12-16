@@ -11,6 +11,25 @@ final class AssetArchiveTests: XCTestCase {
         "documents/main.loom": Data(#"Text("Hello")"#.utf8)
     ]
 
+    func testDeflateRequiresExactInputAndOutputLengths() {
+        for size in [11, 13] {
+            var changed = archive
+            changed[22] = UInt8(size)
+            changed[119 + 24] = UInt8(size)
+            XCTAssertThrowsError(try LoomAssetArchiveParser.files(changed))
+        }
+        var trailing = archive
+        trailing[18] = 15
+        trailing[119 + 20] = 15
+        trailing[119 + 46 + 11 + 42] = 56
+        trailing[archive.count - 6] = 120
+        trailing.insert(0, at: 55)
+        XCTAssertThrowsError(try LoomAssetArchiveParser.files(trailing))
+        for length in 0..<archive.count {
+            XCTAssertThrowsError(try LoomAssetArchiveParser.files(archive.prefix(length)))
+        }
+    }
+
     func testDeflatedArchiveAndLegacyInstalledPackage() throws {
         let framed = Data([7, 8, 9]) + archive + Data([10])
         XCTAssertEqual(try LoomAssetArchiveParser.files(framed.dropFirst(3).dropLast()), files)

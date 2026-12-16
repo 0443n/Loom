@@ -65,10 +65,7 @@ public final class LoomCMSVerifier: NSObject, NSXPCListenerDelegate, LoomCMSVeri
         guard LoomCMSVerifierInterface.acceptable(signature, digest: digest, certificate: certificate) else { return false }
         var decoder: CMSDecoder?
         guard CMSDecoderCreate(&decoder) == errSecSuccess, let decoder,
-              signature.withUnsafeBytes({ bytes in
-                  guard let address = bytes.baseAddress else { return errSecParam }
-                  return CMSDecoderUpdateMessage(decoder, address, bytes.count)
-              }) == errSecSuccess,
+              CMSDecoderUpdateMessage(decoder, Array(signature), signature.count) == errSecSuccess,
               CMSDecoderFinalizeMessage(decoder) == errSecSuccess else { return false }
         var count = 0
         var content: CFData?
