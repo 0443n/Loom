@@ -135,6 +135,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     var imageReleaseGeneration = 0
     var pendingImageRelease: [(layer: ImageLayer, image: CGImage)] = []
     public var passesThroughUnpainted = false
+    public var hitTestRegions: [CGRect]?
     public var passesThroughNonInteractive = false
     public var bypassesLoomParentResponder = false
     public var hostedSubviewPressRegions: [LoomHostedSubviewPressRegion] = []

@@ -3,6 +3,11 @@ import LoomCore
 
 extension LoomView {
     public override func hitTest(_ point: NSPoint) -> NSView? {
+        if let hitTestRegions {
+            guard let superview, !isHidden else { return nil }
+            let local = convert(point, from: superview)
+            guard hitTestRegions.contains(where: { $0.contains(local) }) else { return nil }
+        }
         if passesThroughNonInteractive {
             guard !isHiddenOrHasHiddenAncestor else { return nil }
             let local = convert(point, from: superview)
