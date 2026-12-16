@@ -1912,7 +1912,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
               CATransform3DIsIdentity(layer.transform), layer.pressTransform == nil,
               composer?.hasTween(for: id) != true, revealSession?.row !== layer,
               !closingReveals.contains(where: { $0.row === layer }) else { return false }
-        return layer.animation(forKey: LoomGlassTouch.key) == nil
+        return layer.animationKeys() == nil || layer.animation(forKey: LoomGlassTouch.key) == nil
     }
 
     private func syncFields(animation: Double = 0, resizeOnly: Bool = false, allowFollowedMediaSkip: Bool = false) {
@@ -2069,10 +2069,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             }
             if e.kind == .media || e.kind == .colorPicker, container == nil || !mediaFollowsScroll { clipToRoundedAncestor(control.view, e, frame, in: presentationHost?.layer ?? container?.content, followsScroll: container != nil, unposed: followsTransforms) }
             if e.kind == .media, mediaFollowsScroll, raisedView == nil, scrollRaisedViews.isEmpty, let container,
-               control.view.superview === container.view.document, hasStableFollowedMediaGeometry(e, id: id) {
+               control.view.superview === container.view.document {
                 var ancestor = e.parent
                 while let parent = ancestor, parent.kind != .scroll, parent.renderObject == nil { ancestor = parent.parent }
-                if let scroll = ancestor, scroll.kind == .scroll, mediaContainers[ObjectIdentifier(scroll)] === container.view {
+                if let scroll = ancestor, scroll.kind == .scroll, mediaContainers[ObjectIdentifier(scroll)] === container.view,
+                   hasStableFollowedMediaGeometry(e, id: id) {
                     followFast[id] = ObjectIdentifier(scroll)
                     continue
                 }

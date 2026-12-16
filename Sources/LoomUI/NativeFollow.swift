@@ -410,7 +410,7 @@ extension ScrollLayer {
 
 extension LoomView {
     static func drawsAppear(_ e: Element) -> Bool {
-        guard let layer = e.renderObject as? LoomLayer else { return false }
+        guard let layer = e.renderObject as? LoomLayer, layer.animationKeys() != nil else { return false }
         return layer.animation(forKey: "appear") != nil || layer.animation(forKey: "appearOpacity") != nil
     }
 
@@ -679,7 +679,11 @@ extension LoomView {
                        cached.position == positionStamp?.serial, cached.bounds == boundsStamp?.serial,
                        CACurrentMediaTime() - timing.at <= LoomNativeFollow.lateAge {
                         if cached.key == key {
-                            for (name, mirror) in cached.animations { desired[name] = mirror }
+                            if desired.isEmpty {
+                                desired = cached.animations
+                            } else {
+                                for (name, mirror) in cached.animations { desired[name] = mirror }
+                            }
                         }
                         continue
                     }
@@ -702,7 +706,11 @@ extension LoomView {
                     var named: [String: CAAnimation] = [:]
                     for (suffix, mirror) in mirrors { named[prefix + suffix] = mirror }
                     shared[ObjectIdentifier(source)] = SharedMove(space: ObjectIdentifier(space), position: source.followStamps["position"]?.serial, bounds: source.followStamps["bounds"]?.serial, key: key, animations: named)
-                    for (name, mirror) in named { desired[name] = mirror }
+                    if desired.isEmpty {
+                        desired = named
+                    } else {
+                        for (name, mirror) in named { desired[name] = mirror }
+                    }
                 } else {
                     for (suffix, mirror) in mirrors { desired[prefix + suffix] = mirror }
                 }
