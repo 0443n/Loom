@@ -52,39 +52,33 @@ public final class LoomModalMorph {
     }
 
     public static func controlImage(_ view: NSView) -> CGImage? {
-        guard let window = view.window, view.bounds.width >= 1, view.bounds.height >= 1 else {
+        guard view.window != nil, view.bounds.width >= 1, view.bounds.height >= 1 else {
             return nil
         }
         if view.subviews.isEmpty, let contents = view.layer?.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID {
             return (contents as! CGImage)
         }
-        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else {
-            return nil
-        }
-        typealias Fn = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-        let create = unsafeBitCast(symbol, to: Fn.self)
-        let ns = window.convertToScreen(view.convert(displayedBounds(view), to: nil))
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? ns.maxY
-        let cg = CGRect(x: ns.minX, y: primaryHeight - ns.maxY, width: ns.width, height: ns.height)
-        guard let image = create(cg, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue(), image.width > 0 else {
-            return nil
-        }
-        return image
+        return controlImage(view, rect: displayedBounds(view))
     }
 
     public static func controlImage(_ view: NSView, rect: NSRect) -> CGImage? {
         guard let window = view.window, rect.width >= 1, rect.height >= 1 else {
             return nil
         }
+        let ns = window.convertToScreen(view.convert(rect, to: nil))
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? ns.maxY
+        let cg = CGRect(x: ns.minX, y: primaryHeight - ns.maxY, width: ns.width, height: ns.height)
+        guard let id = UInt32(exactly: window.windowNumber) else { return nil }
+        return capture(cg, window: id)
+    }
+
+    private static func capture(_ cg: CGRect, window: UInt32) -> CGImage? {
         guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else {
             return nil
         }
         typealias Fn = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
         let create = unsafeBitCast(symbol, to: Fn.self)
-        let ns = window.convertToScreen(view.convert(rect, to: nil))
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? ns.maxY
-        let cg = CGRect(x: ns.minX, y: primaryHeight - ns.maxY, width: ns.width, height: ns.height)
-        guard let image = create(cg, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue(), image.width > 0 else {
+        guard let image = create(cg, 8, window, 1)?.takeRetainedValue(), image.width > 0 else {
             return nil
         }
         return image
@@ -135,15 +129,13 @@ public final class LoomModalMorph {
             return false
         }
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
-        guard let data = ctx.data else {
-            return false
+        guard let sample = ctx.makeImage(), let data = sample.dataProvider?.data else { return false }
+        let pixels = data as Data
+        for row in 0..<side {
+            let start = row * sample.bytesPerRow
+            for col in 0..<side where pixels[start + col * 4 + 3] >= 8 { return false }
         }
-        let ptr = data.bindMemory(to: UInt8.self, capacity: side * side * 4)
-        var maxAlpha: UInt8 = 0
-        for pixel in 0 ..< (side * side) {
-            maxAlpha = max(maxAlpha, ptr[pixel * 4 + 3])
-        }
-        return maxAlpha < 8
+        return true
     }
 
     public func cancel() {

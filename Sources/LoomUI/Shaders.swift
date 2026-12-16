@@ -110,7 +110,8 @@ public final class LoomShaders {
             return key
         }
         if let encoded = meta["shaderLibrary"]?.text, let data = Data(base64Encoded: encoded) {
-            let dispatch = data.withUnsafeBytes { DispatchData(bytes: $0) }
+            var dispatch = DispatchData.empty
+            dispatch.append(Array(data), count: data.count)
             if let library = try? device.makeLibrary(data: dispatch as __DispatchData) {
                 s.documentLibraries[key] = library
                 return key
@@ -1327,39 +1328,19 @@ enum LoomLayerRedirects {
 
     private static func subclass(of cls: AnyClass) -> AnyClass? {
         if let sub = subclasses[ObjectIdentifier(cls)] { return sub }
-        typealias SetObject = @convention(c) (AnyObject, Selector, AnyObject?) -> Void
-        typealias SetColor = @convention(c) (AnyObject, Selector, CGColor?) -> Void
-        typealias SetFloat = @convention(c) (AnyObject, Selector, CGFloat) -> Void
         let contents = #selector(setter: CALayer.contents)
         let background = #selector(setter: CALayer.backgroundColor)
         let border = #selector(setter: CALayer.borderWidth)
         let classSelector = NSSelectorFromString("class")
-        guard let c = class_getMethodImplementation(cls, contents), let b = class_getMethodImplementation(cls, background), let w = class_getMethodImplementation(cls, border),
-              let sub = objc_allocateClassPair(cls, "LoomShaded_\(NSStringFromClass(cls))", 0) else { return nil }
-        let setContents = unsafeBitCast(c, to: SetObject.self)
-        let setBackground = unsafeBitCast(b, to: SetColor.self)
-        let setBorder = unsafeBitCast(w, to: SetFloat.self)
-        let contentsBlock: @convention(block) (AnyObject, AnyObject?) -> Void = { object, value in
-            guard let s = unsafeDowncast(object, to: LoomLayer.self).shader else {
-                setContents(object, contents, value)
-                return
-            }
-            s.contents = value
-            LoomShaders.contentsChanged()
+        guard let sub = objc_allocateClassPair(cls, "LoomShaded_\(NSStringFromClass(cls))", 0) else { return nil }
+        let contentsBlock: @convention(block) (LoomLayer, AnyObject?) -> Void = { layer, value in
+            layer.redirectContents(value)
         }
-        let backgroundBlock: @convention(block) (AnyObject, CGColor?) -> Void = { object, value in
-            guard let s = unsafeDowncast(object, to: LoomLayer.self).shader else {
-                setBackground(object, background, value)
-                return
-            }
-            s.background = value
+        let backgroundBlock: @convention(block) (LoomLayer, CGColor?) -> Void = { layer, value in
+            layer.redirectBackground(value)
         }
-        let borderBlock: @convention(block) (AnyObject, CGFloat) -> Void = { object, value in
-            guard let s = unsafeDowncast(object, to: LoomLayer.self).shader else {
-                setBorder(object, border, value)
-                return
-            }
-            s.borderWidth = value
+        let borderBlock: @convention(block) (LoomLayer, CGFloat) -> Void = { layer, value in
+            layer.redirectBorder(value)
         }
         let classBlock: @convention(block) (AnyObject) -> AnyClass = { _ in cls }
         for (selector, block) in [(contents, contentsBlock as Any), (background, backgroundBlock as Any), (border, borderBlock as Any), (classSelector, classBlock as Any)] {
@@ -1375,6 +1356,22 @@ enum LoomLayerRedirects {
 }
 
 extension LoomLayer {
+    fileprivate func redirectContents(_ value: AnyObject?) {
+        guard let shader else { super.contents = value; return }
+        shader.contents = value
+        LoomShaders.contentsChanged()
+    }
+
+    fileprivate func redirectBackground(_ value: CGColor?) {
+        guard let shader else { super.backgroundColor = value; return }
+        shader.background = value
+    }
+
+    fileprivate func redirectBorder(_ value: CGFloat) {
+        guard let shader else { super.borderWidth = value; return }
+        shader.borderWidth = value
+    }
+
     var paintHost: CALayer { shader?.source ?? self }
 
     var paintedContents: Any? { shader.map { $0.contents } ?? super.contents }
