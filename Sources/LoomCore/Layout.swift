@@ -354,6 +354,13 @@ public final class LayoutEngine {
         e.textMeasureWidth = -.infinity
         let r = measurer.measureText(e, maxWidth: maxWidth)
         e.textMeasureWidth = e.textMeasureWidth == -.infinity ? LayoutEngine.textWidthKey(maxWidth) : .nan
+        if let memo = e.measureMemo {
+            memo.textFloor = .nan
+            if e.storedStyle.maxWidth == .infinity, r.width < maxWidth, !e.textMeasureWidth.isNaN,
+               e.storedStyle.counter.isEmpty, measurer.textBrokeLines(e) == false {
+                memo.textFloor = LayoutEngine.textWidthKey(r.width)
+            }
+        }
         return r
     }
 
@@ -507,7 +514,10 @@ public final class LayoutEngine {
         let padding = e.storedStyle.padding
         let inner = CGSize(width: max(0, frame.width - padding.horizontal), height: max(0, frame.height - padding.vertical))
         if e.kind == .text {
-            if e.textMeasureWidth != LayoutEngine.textWidthKey(inner.width) { _ = measureText(e, inner.width) }
+            let width = LayoutEngine.textWidthKey(inner.width)
+            if e.textMeasureWidth != width && !(width < e.textMeasureWidth && width >= (e.measureMemo?.textFloor ?? .nan)) {
+                _ = measureText(e, inner.width)
+            }
         } else {
             storedArrangeCount &+= 1
             var range = MeasureWidthRange.exact
@@ -1824,6 +1834,7 @@ final class MeasureMemo {
     private(set) var count: UInt8 = 0
     fileprivate var range1 = MeasureWidthRange.exact
     fileprivate var range2 = MeasureWidthRange.exact
+    fileprivate var textFloor = Float.nan
     fileprivate var proposal1 = CGSize.zero
     fileprivate var answer1 = CGSize.zero
     fileprivate var proposal2 = CGSize.zero

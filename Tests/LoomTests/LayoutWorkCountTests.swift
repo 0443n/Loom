@@ -237,7 +237,7 @@ final class LayoutWorkCountTests: XCTestCase {
     func testInterruptedToggleWork() throws {
         let page = try Page(LayoutWorkCountTests.interrupted, size: CGSize(width: 400, height: 800))
         let events = (0..<20).map { _ in { _ = page.runtime.handle("toggle") } }
-        XCTAssertEqual(page.work(events), Work(measured: 60, texts: 400, placed: 440, arranged: 40, realized: 0))
+        XCTAssertEqual(page.work(events), Work(measured: 60, texts: 60, placed: 440, arranged: 40, realized: 0))
     }
 
     static let feed = """
