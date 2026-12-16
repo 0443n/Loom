@@ -1,13 +1,15 @@
 #include "LoomBenchDarwin.h"
+#include <dlfcn.h>
 #include <libproc.h>
 #include <sys/resource.h>
 #include <unistd.h>
 
-extern int thread_selfcounts(int, void *, size_t) __attribute__((weak_import));
+typedef int (*LoomSelfCounts)(int, void *, size_t);
 
 LoomThreadSample loom_thread_sample(void) {
+    LoomSelfCounts selfCounts = (LoomSelfCounts)dlsym(RTLD_DEFAULT, "thread_selfcounts");
     uint64_t words[2] = {0};
-    if (!thread_selfcounts || thread_selfcounts(1, words, sizeof(words)) != 0) {
+    if (!selfCounts || selfCounts(1, words, sizeof(words)) != 0) {
         return (LoomThreadSample){0};
     }
     return (LoomThreadSample){words[0], words[1], true};
