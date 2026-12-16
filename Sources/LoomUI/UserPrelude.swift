@@ -162,6 +162,7 @@ public final class LoomUserPrelude {
     private var sourcesUnavailable = false
     private var generation = 0
     private var entries: [String: Entry] = [:]
+    private var recentSkinKeys: [(String, Set<String>)] = []
     private var ineligible: Set<String> = []
     private var rewarming: Set<String> = []
     private var retries = 0
@@ -609,7 +610,25 @@ public final class LoomUserPrelude {
 
     private func prune(_ host: Host) {
         guard let directory = resolved(host).cacheDirectory else { return }
-        let keep: Set<String> = locked { Set(entries.values.map { $0.key }) }
+        let skin = LoomScreenResolver.activeSkin?()
+        let active = locked { (components, preludeKey, Set(entries.values.map { $0.key })) }
+        var keep = active.2
+        if let skin, skin.source == active.0, let key = active.1 {
+            recentSkinKeys.removeAll { $0.0 == key }
+            recentSkinKeys.insert((key, keep), at: 0)
+            recentSkinKeys = Array(recentSkinKeys.prefix(3))
+        }
+        var budget = 32 << 20
+        for (_, keys) in recentSkinKeys {
+            for key in keys where !keep.contains(key) {
+                let file = directory.appendingPathComponent(key + "." + Self.cacheExtension)
+                guard let info = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]),
+                      info.isRegularFile == true, info.isSymbolicLink != true,
+                      let size = info.fileSize, size > 0, size <= budget else { continue }
+                keep.insert(key)
+                budget -= size
+            }
+        }
         let suffix = "." + Self.cacheExtension
         for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] {
             let base = name.hasSuffix(".sig") ? String(name.dropLast(4)) : name

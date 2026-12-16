@@ -144,6 +144,43 @@ final class UserPreludeTests: XCTestCase {
         XCTAssertEqual(resolver.resolve(id: "settings.main", bundled: bundled).0, plain.resolve(id: "settings.main", bundled: bundled).0)
     }
 
+    func testSkinSwitchCachesEachPreludeAndPreservesUserOverrides() throws {
+        let store = LoomUserPrelude()
+        let resolver = install(store)
+        let source = directory.appendingPathComponent("test.tgskin")
+        let baseline = try bundled("settings.main")
+        defer { LoomScreenResolver.activeSkin = nil }
+        func apply(_ inset: Int) {
+            let text = prelude.replacingOccurrences(of: "pageInset = 20", with: "pageInset = \(inset)")
+            LoomScreenResolver.activeSkin = {
+                LoomScreenResolver.Skin(prelude: text, source: source, isLocked: { $0 == "player" }, replacement: { _ in nil }, failed: { _ in false })
+            }
+            store.componentsChanged()
+            XCTAssertTrue(store.waitUntilIdle())
+        }
+        apply(23)
+        XCTAssertEqual(text(resolver.resolve(id: "settings.main", bundled: baseline).0), "23")
+        for id in ["settings.locked", "pay.sheet", "player"] {
+            XCTAssertEqual(resolver.resolve(id: id, bundled: try bundled(id)).1, .bundled)
+        }
+        apply(16)
+        XCTAssertEqual(text(resolver.resolve(id: "settings.main", bundled: baseline).0), "16")
+        let count = store.compiles
+        apply(23)
+        XCTAssertEqual(store.compiles, count)
+        XCTAssertEqual(text(resolver.resolve(id: "settings.main", bundled: baseline).0), "23")
+        try writeComponents("let pageInset = 35")
+        store.componentsChanged()
+        XCTAssertTrue(store.waitUntilIdle())
+        XCTAssertEqual(text(resolver.resolve(id: "settings.main", bundled: baseline).0), "35")
+        try FileManager.default.removeItem(at: directory.appendingPathComponent("components.loom"))
+        LoomScreenResolver.activeSkin = nil
+        store.componentsChanged()
+        XCTAssertTrue(store.waitUntilIdle())
+        XCTAssertEqual(resolver.resolve(id: "settings.main", bundled: baseline).0, baseline)
+        XCTAssertFalse(store.isActive)
+    }
+
     func testAConstantOverrideRecompilesTheScreenWithTheNewValue() throws {
         try writeComponents("let pageInset = 40")
         let store = LoomUserPrelude()
