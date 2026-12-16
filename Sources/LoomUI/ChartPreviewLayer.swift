@@ -13,33 +13,6 @@ final class ChartPreviewLayer: LoomLayer {
         case pan(initialRange: ClosedRange<Double>, anchorFraction: Double)
     }
 
-    private final class MiniPlotLayer: CALayer {
-        private struct Drawing {
-            let input: ChartPlotInput
-            let colors: [CGColor]
-            let space: CGColorSpace
-        }
-
-        private var drawing: Drawing?
-
-        func update(_ input: ChartPlotInput, colors: [CGColor], space: CGColorSpace) {
-            drawing = Drawing(input: input, colors: colors, space: space)
-            setNeedsDisplay()
-        }
-
-        override func display() {
-            guard let drawing else { return }
-            self.drawing = nil
-            contentsScale = drawing.input.scale
-            contents = ChartPlotGeometry().preview(drawing.input, colors: drawing.colors, space: drawing.space)
-        }
-
-        func clear() {
-            drawing = nil
-            contents = nil
-        }
-    }
-
     private let dataCache = ChartDataCache()
     weak var chartRenderer: Renderer?
     private(set) var data: ChartData = .empty
@@ -58,7 +31,7 @@ final class ChartPreviewLayer: LoomLayer {
     private var dragMode: DragMode?
 
     private let clipLayer = CALayer()
-    private let miniPlotLayer = MiniPlotLayer()
+    private let miniPlotLayer = CALayer()
     private let leftTintLayer = CALayer()
     private let rightTintLayer = CALayer()
     private let frameLayer = CALayer()
@@ -123,7 +96,7 @@ final class ChartPreviewLayer: LoomLayer {
         lastMiniKey = nil
         lastHandleKey = nil
         miniRedraws = 0
-        miniPlotLayer.clear()
+        miniPlotLayer.contents = nil
         leftHandleLayer.contents = nil
         rightHandleLayer.contents = nil
     }
@@ -249,7 +222,7 @@ final class ChartPreviewLayer: LoomLayer {
         let chartType: ChartType = isPieZoomed ? .stackedBars : self.chartType
         let series = data.series
         guard !data.isEmpty, pr.width > 1, pr.height > 1 else {
-            miniPlotLayer.clear()
+            miniPlotLayer.contents = nil
             lastMiniKey = nil
             return
         }
@@ -267,7 +240,8 @@ final class ChartPreviewLayer: LoomLayer {
         let input = ChartPlotInput(data: data, type: type, size: pr.size, scale: scale, range: 0...1,
                                    left: yBounds.left, right: yBounds.right, weights: weights, preview: true)
         miniPlotLayer.frame = CGRect(origin: .zero, size: pr.size)
-        miniPlotLayer.update(input, colors: colors, space: rasterSpace)
+        miniPlotLayer.contentsScale = input.scale
+        miniPlotLayer.contents = ChartPlotGeometry().preview(input, colors: colors, space: rasterSpace)
     }
 
     private func updateChromeStyle() {

@@ -117,6 +117,8 @@ final class WaveformLayer: LoomLayer {
         let lo = drawing.trim.lowerBound.isFinite ? drawing.trim.lowerBound : 0
         playedClip.frame = CGRect(x: lo, y: 0, width: width, height: bounds.height)
         playedContent.frame = CGRect(x: -lo, y: 0, width: bounds.width, height: bounds.height)
+        displayIfNeeded()
+        if width > 0 { playedContent.displayIfNeeded() }
         CATransaction.commit()
     }
 

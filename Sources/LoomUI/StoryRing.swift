@@ -396,6 +396,7 @@ final class StoryRingLayer: LoomLayer {
             if ring.frame != bounds { ring.frame = bounds }
             ring.contentsScale = contentsScale
             ring.setNeedsDisplay()
+            ring.displayIfNeeded()
             draws += 1
         }
         layoutRing(next, animated: animated && previous?.upload != nil && next.upload != nil && previous?.upload != next.upload && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
@@ -409,6 +410,7 @@ final class StoryRingLayer: LoomLayer {
         if ring.frame != bounds {
             ring.frame = bounds
             ring.setNeedsDisplay()
+            ring.displayIfNeeded()
         }
         guard m.showsProgress else { return }
         let colorLayer: StoryRingQuietGradient
