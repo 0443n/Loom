@@ -10,6 +10,7 @@ private final class FlippedContainer: NSView {
 
 private final class Box: LoomNativeControl {
     let view = NSView()
+    var followsAncestorMotion = false
     func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
 }
 
@@ -104,6 +105,133 @@ final class PassThroughTests: XCTestCase {
         XCTAssertTrue(hit(container, CGPoint(x: 190, y: 30)) === native?.view, Self.behaviors[5])
         XCTAssertTrue(view.takesClick(at: CGPoint(x: 30, y: 30)))
         XCTAssertFalse(view.takesClick(at: CGPoint(x: 290, y: 100)))
+    }
+
+    func testInteractionOnlyOverlayRoutesNativeMediaThroughItsLoomTarget() throws {
+        let (view, below, container) = try makeView("""
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 40, height: 40).background("#FF0000").margin(leading: 10, top: 10)
+            Media("unclaimed").frame(width: 40, height: 40).margin(leading: 60, top: 10)
+            ZStack {
+                Media("claimed").frame(width: 40, height: 40)
+            }.frame(width: 40, height: 40).margin(leading: 120, top: 10).onTap { emit("tap") }
+        }.frame(width: 300, height: 200)
+        """, media: { _, _ in Box() }, configure: {
+            $0.passesThroughNonInteractive = true
+        })
+
+        XCTAssertTrue(hit(container, CGPoint(x: 30, y: 30)) === below)
+        XCTAssertTrue(hit(container, CGPoint(x: 80, y: 30)) === below)
+        XCTAssertTrue(hit(container, CGPoint(x: 140, y: 30)) === view)
+        XCTAssertTrue(hit(container, CGPoint(x: 28, y: 178)) === below)
+    }
+
+    func testDirectOverlayCanForwardUnhandledEventsPastItsLoomParent() throws {
+        let document = try LoomCompiler.compile("Rect()")
+        let owner = NSView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        let parent = LoomView(document: document, frame: owner.bounds)
+        let overlay = LoomView(document: document, frame: owner.bounds)
+        owner.addSubview(parent)
+        parent.addSubview(overlay)
+
+        XCTAssertTrue(overlay.nextResponder === parent)
+        overlay.bypassesLoomParentResponder = true
+        XCTAssertTrue(overlay.nextResponder === owner)
+        overlay.bypassesLoomParentResponder = false
+        XCTAssertTrue(overlay.nextResponder === parent)
+    }
+
+    func testPointerTrackingRectanglesReplaceOnlyTheOwnedAreas() throws {
+        let (view, _, _) = try makeView(Self.shapes, media: { _, _ in Box() })
+        let unrelated = NSTrackingArea(rect: CGRect(x: 0, y: 10, width: 9, height: 8), options: [.mouseMoved, .activeInKeyWindow], owner: self, userInfo: nil)
+        view.addTrackingArea(unrelated)
+        func owned() -> [NSTrackingArea] {
+            view.trackingAreas.filter { ($0.owner as AnyObject?) === view }
+        }
+        view.updateTrackingAreas()
+        XCTAssertEqual(owned().count, 1)
+        XCTAssertTrue(owned()[0].options.contains(.inVisibleRect))
+
+        let rects = [CGRect(x: 10, y: 20, width: 30, height: 40), CGRect(x: 70, y: 80, width: 20, height: 20)]
+        view.pointerTrackingRects = rects
+        view.updateTrackingAreas()
+        XCTAssertEqual(owned().map(\.rect), rects)
+        XCTAssertTrue(owned().allSatisfy { !$0.options.contains(.inVisibleRect) && $0.options.contains(.activeInKeyWindow) })
+        view.pointerTrackingRects = []
+        XCTAssertTrue(owned().isEmpty)
+        XCTAssertTrue(view.trackingAreas.contains { $0 === unrelated })
+        view.pointerTrackingRects = nil
+        XCTAssertEqual(owned().count, 1)
+        XCTAssertTrue(owned()[0].options.contains(.inVisibleRect))
+    }
+
+    func testNestedButtonPressAlsoAnimatesMediaWithinThePanel() throws {
+        let (view, _, _) = try makeView("""
+        state tapped = ""
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                Media("thumb").frame(width: 20, height: 20).margin(leading: 8, top: 10).id("thumb")
+                Rect().frame(width: 40, height: 25).margin(leading: 90, top: 12).pressScale(1.03).onTap { tapped = "action" }.id("action")
+            }.frame(width: 150, height: 50).margin(leading: 20, top: 20).pressScale(1.03).onTap { tapped = "body" }.id("panel")
+            Media("outside").frame(width: 20, height: 20).margin(leading: 200, top: 30).id("outside")
+        }.frame(width: 300, height: 200)
+        """, media: { _, _ in
+            let box = Box()
+            box.followsAncestorMotion = true
+            box.view.wantsLayer = true
+            return box
+        }, configure: { $0.passesThroughNonInteractive = true })
+
+        let panel = view.rect(of: try XCTUnwrap(view.element(id: "panel")))
+        let action = try XCTUnwrap(view.element(id: "action"))
+        let actionFrame = view.rect(of: action)
+        let actionLayer = try XCTUnwrap(action.renderObject as? CALayer)
+        let media = try XCTUnwrap(view.nativeView(for: try XCTUnwrap(view.element(id: "thumb")))?.layer)
+        let outside = try XCTUnwrap(view.nativeView(for: try XCTUnwrap(view.element(id: "outside")))?.layer)
+        let key = LoomHostedSubviewPress.animationKey
+        view.hostedSubviewPressRegions = [LoomHostedSubviewPressRegion(rect: panel, scale: 1.03)]
+        let actionPoint = CGPoint(x: actionFrame.midX, y: actionFrame.midY)
+        let bodyPoint = CGPoint(x: panel.minX + 45, y: panel.midY)
+        let outsidePoint = CGPoint(x: panel.maxX + 2, y: panel.maxY + 2)
+        func event(_ type: NSEvent.EventType, _ point: CGPoint) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: view.window?.windowNumber ?? 0,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+
+        view.mouseDown(with: try event(.leftMouseDown, actionPoint))
+        let spring = try XCTUnwrap(media.animation(forKey: key) as? CASpringAnimation)
+        let target = try XCTUnwrap((spring.toValue as? NSValue)?.caTransform3DValue)
+        let center = view.convertToLayer(CGPoint(x: panel.midX, y: panel.midY))
+        XCTAssertEqual(target.m11, 1.03, accuracy: 0.0001)
+        XCTAssertEqual(target.m41, (center.x - media.position.x) * (1 - 1.03), accuracy: 0.0001)
+        XCTAssertEqual(target.m42, (center.y - media.position.y) * (1 - 1.03), accuracy: 0.0001)
+        XCTAssertEqual(spring.duration / Double(spring.speed), 0.3, accuracy: 0.0001)
+        XCTAssertEqual(spring.keyPath, "transform")
+        XCTAssertFalse(spring.isAdditive)
+        XCTAssertFalse(spring.isRemovedOnCompletion)
+        XCTAssertEqual(actionLayer.animation(forKey: LoomView.pressScaleKey)?.isRemovedOnCompletion, false)
+        XCTAssertNil(media.animation(forKey: LoomView.pressFollowKey))
+        XCTAssertNil(outside.animation(forKey: key))
+
+        view.mouseDragged(with: try event(.leftMouseDragged, bodyPoint))
+        XCTAssertEqual(media.animation(forKey: key)?.isRemovedOnCompletion, false)
+        XCTAssertEqual(actionLayer.animation(forKey: LoomView.pressScaleKey)?.isRemovedOnCompletion, true)
+        view.mouseDragged(with: try event(.leftMouseDragged, outsidePoint))
+        XCTAssertEqual(media.animation(forKey: key)?.isRemovedOnCompletion, true)
+        view.mouseDragged(with: try event(.leftMouseDragged, actionPoint))
+        XCTAssertEqual(media.animation(forKey: key)?.isRemovedOnCompletion, false)
+        view.mouseUp(with: try event(.leftMouseUp, actionPoint))
+        XCTAssertEqual(media.animation(forKey: key)?.isRemovedOnCompletion, true)
+
+        view.mouseDown(with: try event(.leftMouseDown, actionPoint))
+        view.mouseUp(with: try event(.leftMouseUp, actionPoint))
+        XCTAssertEqual(view.runtime.value(of: "tapped"), .string("action"))
+        view.mouseDown(with: try event(.leftMouseDown, bodyPoint))
+        XCTAssertEqual((media.animation(forKey: LoomView.pressFollowKey) as? CABasicAnimation)?.isAdditive, true)
+        XCTAssertEqual((media.animation(forKey: key) as? CABasicAnimation)?.isAdditive, false)
+        view.mouseUp(with: try event(.leftMouseUp, bodyPoint))
+        XCTAssertEqual(view.runtime.value(of: "tapped"), .string("body"))
     }
 
     func testAPaintedBackgroundKeepsEveryClick() throws {

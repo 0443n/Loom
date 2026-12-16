@@ -130,6 +130,25 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     var imageReleaseGeneration = 0
     var pendingImageRelease: [(layer: ImageLayer, image: CGImage)] = []
     public var passesThroughUnpainted = false
+    public var passesThroughNonInteractive = false
+    public var bypassesLoomParentResponder = false
+    public var hostedSubviewPressRegions: [LoomHostedSubviewPressRegion] = []
+    private var hostedSubviewPress: LoomHostedSubviewPress?
+    public var pointerTrackingRects: [CGRect]? {
+        didSet {
+            if pointerTrackingRects != oldValue { installPointerTrackingAreas() }
+        }
+    }
+
+    public override var nextResponder: NSResponder? {
+        get {
+            if bypassesLoomParentResponder, let parent = superview as? LoomView, let owner = parent.superview {
+                return owner
+            }
+            return super.nextResponder
+        }
+        set { super.nextResponder = newValue }
+    }
     private var hitTestDepthContainerID: String?
     private var hitDepthOrder: (depths: [Double], indices: [Int])?
     private var textInteractionOccluderID: String?
@@ -3191,13 +3210,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         let down = current.map { !$0.isRemovedOnCompletion } ?? false
         if on == down || (!on && current == nil) { return false }
         if l.edgeAntialiasingMask != [] { l.edgeAntialiasingMask = [] }
-        let a = CASpringAnimation(keyPath: hostBackingScale == nil ? "transform.scale" : "transform")
-        a.mass = 5
-        a.stiffness = 900
-        a.damping = 88
-        a.duration = a.settlingDuration
-        a.timingFunction = CAMediaTimingFunction(name: .linear)
-        a.speed = Float(a.duration / 0.3)
+        let a = pressSpring(keyPath: hostBackingScale == nil ? "transform.scale" : "transform", on: on)
         let from = on ? 1 : scale
         let to = on ? scale : 1
         if let hostBackingScale {
@@ -3216,8 +3229,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             a.fromValue = from
             a.toValue = to
         }
-        a.isRemovedOnCompletion = !on
-        a.fillMode = .forwards
         l.add(a, forKey: pressScaleKey)
         return true
     }
@@ -3372,6 +3383,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     }
 
     public override func mouseDown(with event: NSEvent) {
+        if !hostedSubviewPressRegions.isEmpty {
+            let point = convert(event.locationInWindow, from: nil)
+            let press = hostedSubviewPress ?? LoomHostedSubviewPress()
+            hostedSubviewPress = press
+            press.begin(at: point, in: self)
+        }
         windowPointerPress = nil
         if onKeyboardFocus != nil, window?.firstResponder !== self { window?.makeFirstResponder(self) }
         let p = convert(event.locationInWindow, from: nil)
@@ -3536,6 +3553,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     }
 
     public override func mouseDragged(with event: NSEvent) {
+        if let hostedSubviewPress, hostedSubviewPress.isTracking {
+            hostedSubviewPress.move(to: convert(event.locationInWindow, from: nil), in: self)
+        }
         if pointerLockState != nil, routeCapturedPointer(event) { return }
         if LoomOpeningPress.consume(event, from: self) { return }
         windowPointerPress?.trackDrag(to: event.locationInWindow, threshold: pressSlop)
@@ -3606,6 +3626,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     }
 
     public override func mouseUp(with event: NSEvent) {
+        hostedSubviewPress?.end(in: self)
         if LoomOpeningPress.consume(event, from: self) { return }
         let windowPress = windowPointerPress
         windowPointerPress = nil
@@ -5863,6 +5884,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
 
     public override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow !== window {
+            hostedSubviewPress?.end(in: self)
             renderer.pointerTransforms?.reset()
             cancelPressForReorder()
             releasePointerLock()
@@ -5905,6 +5927,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
 
     public override func viewDidHide() {
         super.viewDidHide()
+        hostedSubviewPress?.end(in: self)
         renderer.pointerTransforms?.reset()
         noteImageVisibility()
         plugin(LoomTabGroupPlugin.self)?.cancelSelection(animated: false)
@@ -5933,15 +5956,25 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         return super.responds(to: aSelector)
     }
 
-    private var trackingArea: NSTrackingArea?
+    private var pointerTrackingAreas: [NSTrackingArea] = []
     private var hasPointerHover = false
 
     public override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        guard trackingArea == nil else { return }
-        let t = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil)
-        addTrackingArea(t)
-        trackingArea = t
+        if pointerTrackingRects != nil || pointerTrackingAreas.isEmpty {
+            installPointerTrackingAreas()
+        }
+    }
+
+    private func installPointerTrackingAreas() {
+        for area in pointerTrackingAreas { removeTrackingArea(area) }
+        let options: NSTrackingArea.Options = [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow]
+        if let pointerTrackingRects {
+            pointerTrackingAreas = pointerTrackingRects.map { NSTrackingArea(rect: $0, options: options, owner: self, userInfo: nil) }
+        } else {
+            pointerTrackingAreas = [NSTrackingArea(rect: .zero, options: options.union(.inVisibleRect), owner: self, userInfo: nil)]
+        }
+        for area in pointerTrackingAreas { addTrackingArea(area) }
     }
 
     static var primaryButtonDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
