@@ -40,7 +40,7 @@ public final class DevInspectorServer {
             throw posixError("socket")
         }
         CFSocketSetSocketFlags(socket, CFSocketGetSocketFlags(socket) & ~CFOptionFlags(kCFSocketCloseOnInvalidate))
-        var address = Data([UInt8(MemoryLayout<sockaddr_un>.size), UInt8(AF_UNIX)])
+        var address = Data([UInt8(2 + bytes.count), UInt8(AF_UNIX)])
         address.append(contentsOf: bytes)
         address.count = MemoryLayout<sockaddr_un>.size
         let previous = umask(0o177)
