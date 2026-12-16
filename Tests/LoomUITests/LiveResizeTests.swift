@@ -731,4 +731,82 @@ final class LiveResizeTests: XCTestCase {
         XCTAssertEqual(field.updates, 1)
         view.viewDidEndLiveResize()
     }
+
+    #if DEBUG || LOOM_TEST_CLOCK
+    @MainActor func testAnimatedChipAndItsHostedMediaStayTogetherThroughALiveResize() throws {
+        final class FollowingMedia: LoomNativeControl {
+            let view: NSView = {
+                let view = NSView()
+                view.wantsLayer = true
+                return view
+            }()
+            var followsAncestorOpacity: Bool { true }
+            var followsAncestorMotion: Bool { true }
+            func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+        }
+        let source = """
+        state video = 180.0
+        component Chip(c) {
+            ZStack(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    Rect().fill("#2a5db0").frame(width: 64, height: 28)
+                    HStack(spacing: 0, alignment: .center) {
+                        ZStack(alignment: .center) {
+                            Media("emoji:\\(c)").frame(width: 20, height: 20).id("emoji_\\(c)")
+                        }.frame(width: 20, height: 20)
+                        Text("75").font(size: 13).counter().lineLimit(1).margin(leading: 6)
+                    }.pixelCenter().padding(leading: 9, trailing: 11).frame(width: 64, height: 28)
+                }.frame(width: 64, height: 28).cornerRadius(14).clip()
+            }.frame(width: 64, height: 28)
+                .pressScale(0.96).pressOpacity(1).onTap { }
+                .transition("springGrow@0.2/0.2|shrink@0.1/0.2").animation(0.2).id("chip_\\(c)")
+        }
+        ScrollView {
+            List(spacing: 0) {
+                for k in [1] key k {
+                    ZStack(alignment: .topLeading) {
+                        Rect().fill("#202020").frame(height: video).fillWidth()
+                        Wrap(spacing: 6) {
+                            for c in ["heart", "fire"] key c { Chip(c: c) }
+                        }.frame(width: 200).margin(leading: 52, top: video + 8)
+                    }.fillWidth().frame(height: video + 48)
+                }
+            }
+        }.fillWidth().fillHeight()
+        """
+        let doc = try Document(data: LoomCompiler.compile(source).encoded())
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 320, height: 480), media: { _, _ in FollowingMedia() }, rendersInitially: false)
+        view.hostedViewsFollowScroll = true
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        windows.append(window)
+        let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 120))
+        let chip = try XCTUnwrap(view.element(id: "chip_heart")?.renderObject as? CALayer)
+        let emoji = try XCTUnwrap(view.nativeView(for: try XCTUnwrap(view.element(id: "emoji_heart")))?.layer)
+        func shownMidY(_ layer: CALayer) throws -> CGFloat {
+            let root = try XCTUnwrap(view.layer?.presentation())
+            let shown = try XCTUnwrap(layer.presentation())
+            return shown.convert(shown.bounds, to: root).midY
+        }
+        let rest = try shownMidY(emoji) - shownMidY(chip)
+
+        view.viewWillStartLiveResize()
+        var drift: [CGFloat] = []
+        for step in 1...36 {
+            let width = 320 + CGFloat(step) * 8
+            view.setFrameSize(NSSize(width: width, height: 480))
+            view.runtime.set("video", .double(Double(width) * 0.5625))
+            clock.advance()
+            drift.append((try shownMidY(emoji) - shownMidY(chip) - rest).rounded())
+        }
+        view.viewDidEndLiveResize()
+        XCTAssertEqual(drift.map(abs).max() ?? 0, 0, "emoji offset from its chip per frame: \(drift)")
+        XCTAssertNil(chip.animation(forKey: "position"))
+
+        view.runtime.set("video", .double(120))
+        view.updateNow()
+        XCTAssertNotNil(chip.animation(forKey: "position"), "outside a live resize the chip keeps its own animation")
+    }
+    #endif
 }

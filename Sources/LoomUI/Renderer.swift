@@ -141,6 +141,7 @@ final class Renderer {
     private(set) var flushCurve: LoomCurve?
     private var animatesEverything = false
     var tracking = false
+    var liveResizing = false
     var trust: LoomTrust = .untrusted
     var effectBudget: LoomEffectBudget?
     var emitterGate = LoomUserActionGate(runsPerAction: LoomEffectBudget.plugin.emitters)
@@ -1732,7 +1733,7 @@ final class Renderer {
             observeBlendingGlassChange(e)
             let l = e.renderObject as! LoomLayer
             let duration = e.style.animation
-            let animate = duration > 0 && !tracking
+            let animate = duration > 0 && !tracking && !liveResizing
             let recolor = !tracking ? e.style.colorCurve : nil
             if !animate, recolor == nil, !l.animating, !l.pixelSteps {
                 paintMotion(e, l)
@@ -2463,7 +2464,7 @@ final class Renderer {
             if e.kind == .divider, l.isHidden != walkingLifted { l.isHidden = walkingLifted }
             let rehosted = !moved && !created
             if rehosted { l.removeAnimation(forKey: "position") }
-            let animate = s.animation > 0 && (!created || promotedFrom != nil) && !tracking && !rehosted
+            let animate = s.animation > 0 && (!created || promotedFrom != nil) && !tracking && !liveResizing && !rehosted
             let structural = !animate && !created && !tracking && animation > 0 && moved && !still && !holdsRowContent && !(holdsRowPlacement && rowLevel)
             let slide = structural && slideCurve != nil
             let compensating = compensateShifts && animation == 0 && rowLevel && moved && !created && !(pinning && navigating) && (shift != 0 || contentMoving || Renderer.moving(l))

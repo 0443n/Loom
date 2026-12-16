@@ -1371,6 +1371,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     public override func viewWillStartLiveResize() {
         super.viewWillStartLiveResize()
         liveResizing = true
+        renderer.liveResizing = true
         resizedWidthDuringLiveResize = false
         layoutEngine.visibleResizeOnly = true
         layoutEngine.resizeMargin = max(250, renderer.createMargin + 50)
@@ -1384,6 +1385,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
 
     private func endLiveResizeState(relayout: Bool) {
         liveResizing = false
+        renderer.liveResizing = false
         layoutEngine.visibleResizeOnly = false
         textSystem.setLiveResizing(false)
         let hadDeferred = layoutEngine.takeDeferredResize()
@@ -1788,6 +1790,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         let liftsMoves = animation > 0 && !crossfadesListMoves && listMoveBackdrop != nil && !result.lazyRowMoves.isEmpty
         if liftsMoves { CATransaction.begin() }
         renderer.slideCurve = curve
+        renderer.liveResizing = isLiveResizing
         for r in resumes { renderer.setPinOffset(ObjectIdentifier(r.scroll), resumeTarget(r)) }
         let textsPlaced = moved != nil && !insetsChanged && !contentResized && !layoutEngine.hasDeferredResize
         if force || contentResized || (result.needsLayout && !textsPlaced) || insetsChanged || !removed.isEmpty || structural || grew || animation > 0 || curve != nil

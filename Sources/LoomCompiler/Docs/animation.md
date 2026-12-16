@@ -9,7 +9,7 @@ How changes animate: the model, curves and timing, enter and exit transitions, l
 
 1. Nothing animates implicitly. A change outside the three sources below lands at once: a resize, a value from a source, a row reused for another item.
 2. **An animated update:** `withAnimation(0.3) { … }` in an action animates every change the block makes, on every view that shows it.
-3. **A view's animation:** `.animation(…)` on a view animates every change of that view, also changes the host makes. It wins over the update's curve for that view.
+3. **A view's animation:** `.animation(…)` on a view animates every change of that view, also changes the host makes. It wins over the update's curve for that view. While the window is live-resizing it doesn't run: the view lands at once, so it tracks the window edge together with its siblings and its hosted `Media`.
 4. **Enter and exit:** `.transition(…)` on a view inside an `if` or a keyed `for` animates its appearance and removal. It plays when the update is animated or the view has its own `.animation`; otherwise the view appears at once.
 5. Frame, position, size, opacity, transforms, colours, corner radius, border, shadow and blur animate. A change of text needs `contentTransition`; a change of structure needs a `transition`; a timeline needs `keyframes`.
 6. Animations start from what is on screen, so an interrupted change stays continuous.
