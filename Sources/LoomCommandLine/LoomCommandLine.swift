@@ -238,15 +238,15 @@ public struct LoomCommandLine {
             break
         }
 
-        let outputFlags = args.dropFirst(2).indices.filter { args[$0] == "-o" }
+        let outputFlags = self.args.dropFirst(2).indices.filter { self.args[$0] == "-o" }
         let output: URL?
         if let index = outputFlags.first {
-            guard outputFlags.count == 1, index + 1 < args.count, !args[index + 1].isEmpty,
-                  !args[index + 1].hasPrefix("-") else {
+            guard outputFlags.count == 1, index + 1 < self.args.count, !self.args[index + 1].isEmpty,
+                  !self.args[index + 1].hasPrefix("-") else {
                 FileHandle.standardError.write(Data("-o requires exactly one output path\n".utf8))
                 exit(2)
             }
-            output = URL(fileURLWithPath: args[index + 1])
+            output = URL(fileURLWithPath: self.args[index + 1])
         } else {
             output = nil
         }
