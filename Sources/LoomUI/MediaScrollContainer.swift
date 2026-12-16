@@ -133,6 +133,11 @@ final class LoomMediaScrollContainer: NSView {
 }
 
 extension LoomView {
+    public func mountedMediaDocument(for scroll: Element) -> NSView? {
+        guard let container = mediaContainers[ObjectIdentifier(scroll)], container.superview === self else { return nil }
+        return container.document
+    }
+
     func mediaContainer(for e: Element, placed: inout Set<ObjectIdentifier>) -> (view: LoomMediaScrollContainer, content: CALayer)? {
         guard e.kind == .media || hostedViewsFollowScroll else { return nil }
         var p = e.parent

@@ -839,6 +839,29 @@ final class MediaFollowsScrollTests: XCTestCase {
     }
 
 
+    func testMountedMediaDocumentReusesTheExistingNativeScrollSpace() throws {
+        let followed = try makeView(follow: true, native: true)
+        let followScroll = try XCTUnwrap(followed.firstScroll())
+        let row = try XCTUnwrap(rows(followed).first?.1)
+        let container = try XCTUnwrap(row.superview)
+        let count = container.subviews.count
+        let document = try XCTUnwrap(followed.mountedMediaDocument(for: followScroll))
+        XCTAssertTrue(document === container)
+        XCTAssertTrue(document.isFlipped)
+        XCTAssertFalse(document.isAccessibilityElement())
+        XCTAssertEqual(document.subviews.count, count)
+        let before = document.convert(NSPoint(x: 10, y: 10), to: followed)
+        followed.scroll(followScroll, by: -600)
+        XCTAssertTrue(followed.mountedMediaDocument(for: followScroll) === document)
+        XCTAssertNotEqual(document.convert(NSPoint(x: 10, y: 10), to: followed).y, before.y)
+
+        let unfollowed = try makeView(follow: false, native: false)
+        let flatScroll = try XCTUnwrap(unfollowed.firstScroll())
+        let subviewCount = unfollowed.subviews.count
+        XCTAssertNil(unfollowed.mountedMediaDocument(for: flatScroll))
+        XCTAssertEqual(unfollowed.subviews.count, subviewCount)
+    }
+
     func testScrollOverlayStaysAboveFollowedMediaAndMovesWithTheContent() throws {
         for native in [false, true] {
             let view = try makeView(follow: true, native: native)
