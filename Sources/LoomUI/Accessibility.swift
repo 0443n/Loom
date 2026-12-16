@@ -929,7 +929,7 @@ extension LoomView {
             }
             return nil
         }
-        return hit(children) ?? self
+        return hit(children) ?? accessibilityHitFallback?(point) ?? self
     }
 
     fileprivate var usesAccessibilityLinkFrames: Bool {
