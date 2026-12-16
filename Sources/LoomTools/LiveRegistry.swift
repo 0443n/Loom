@@ -94,7 +94,7 @@ public final class LoomLiveRegistry {
             nanoseconds = info.st_mtimespec.tv_nsec
         }
     }
-    private let eventContext = EventContext()
+    private static let eventKey = DispatchSpecificKey<EventContext>()
 
     private final class EventContext {
         weak var registry: LoomLiveRegistry?
@@ -170,26 +170,22 @@ public final class LoomLiveRegistry {
         self.librariesPath = librariesPath
         self.readLibraries = readLibraries
 
+        let eventContext = EventContext()
         eventContext.registry = self
-        let callback: FSEventStreamCallback = { _, info, count, paths, flags, _ in
+        queue.setSpecific(key: Self.eventKey, value: eventContext)
+        let callback: FSEventStreamCallback = { _, _, count, paths, flags, _ in
+            let info = DispatchQueue.getSpecific(key: LoomLiveRegistry.eventKey)
             guard let info, let paths = unsafeBitCast(paths, to: CFArray.self) as? [String] else { return }
             let rescan = UnsafeBufferPointer(start: flags, count: count).contains {
                 $0 & FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs) != 0
             }
-            Unmanaged<EventContext>.fromOpaque(info).takeUnretainedValue().registry?.received(paths, rescan: rescan)
+            info.registry?.received(paths, rescan: rescan)
         }
-        var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(eventContext).toOpaque(),
-                                          retain: { pointer in
-                                              if let pointer { _ = Unmanaged<EventContext>.fromOpaque(pointer).retain() }
-                                              return pointer
-                                          }, release: { pointer in
-                                              if let pointer { Unmanaged<EventContext>.fromOpaque(pointer).release() }
-                                          }, copyDescription: nil)
         let directories = tooling.sourceDirectories.map { self.root.appendingPathComponent($0).path }
             .filter { FileManager.default.fileExists(atPath: $0) }
         let flags = kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer
         if !directories.isEmpty,
-           let stream = FSEventStreamCreate(nil, callback, &context, directories as CFArray, UInt64(kFSEventStreamEventIdSinceNow), 0.04, FSEventStreamCreateFlags(flags)) {
+           let stream = FSEventStreamCreate(nil, callback, nil, directories as CFArray, UInt64(kFSEventStreamEventIdSinceNow), 0.04, FSEventStreamCreateFlags(flags)) {
             FSEventStreamSetDispatchQueue(stream, queue)
             if FSEventStreamStart(stream) {
                 self.stream = stream

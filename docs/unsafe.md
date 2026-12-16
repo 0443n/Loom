@@ -36,7 +36,7 @@ Lines of Swift in `Sources/` that use an unsafe API or touch a raw base address,
 | `Loom2D` | 64 | Solver, collision and particle loops over engine buffers |
 | `LoomGame` | 43 | Tile collider, blocked-grid and A* loops |
 | `Loom3D` | 24 | Metal buffer uploads and writes, frustum planes, the node walk, the glTF writer |
-| `LoomTools` | 12 | The live-reload file-event callback context and the developer inspector's Unix socket |
+| `LoomTools` | 8 | The FSEvents path array and flag buffer in the live-reload callback and the developer inspector's Unix socket |
 | `LoomAssetServer`, `LoomTiledImport` | 5 + 5 | zlib inflate and CRC32 over `Data` buffers |
 | `LoomCMSVerifierServer` | 2 | Passing signature bytes to the Security framework |
 | `LoomFuzz`, `LoomBenchSupport`, benches | 4 + 5 + 8 | Test and benchmark harnesses |
