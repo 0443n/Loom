@@ -127,6 +127,8 @@ public final class LoomMenuPanel: NSView {
 
     public var materialView: NSView? { effect }
 
+    public var clipsContentHitsToReveal = false
+
     public var bodyRect: NSRect? {
         didSet {
             if oldValue != bodyRect { relayout() }
@@ -228,6 +230,21 @@ public final class LoomMenuPanel: NSView {
     public required init?(coder: NSCoder) { nil }
 
     public override var isFlipped: Bool { true }
+
+    public override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        guard clipsContentHitsToReveal, hit === content || hit.isDescendant(of: content) else { return hit }
+        let local = convert(point, from: superview)
+        let collapsed = backdrop == .glass || backdropRect == bodyRect ? nil : backdropRect
+        if let collapsed, !collapsed.contains(local) { return self }
+        let contentPoint = content.convert(local, from: self)
+        if content.layer?.mask?.presentation()?.frame.contains(contentPoint) != false { return hit }
+        if collapsed != nil { return self }
+        for sibling in subviews.reversed() where sibling !== content && !content.isDescendant(of: sibling) {
+            if let fallback = sibling.hitTest(local) { return fallback }
+        }
+        return self
+    }
 
     public override func resizeSubviews(withOldSize oldSize: NSSize) {}
 
