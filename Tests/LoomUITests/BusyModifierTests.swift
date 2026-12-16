@@ -1,0 +1,162 @@
+import AppKit
+import XCTest
+@testable import LoomCompiler
+@testable import LoomCore
+@_spi(LoomTools) @testable import LoomUI
+
+final class BusyModifierTests: XCTestCase {
+    var windows: [NSWindow] = []
+
+    override func tearDown() {
+        windows.forEach { $0.contentView = nil; $0.close() }
+        windows = []
+        LoomView.busyAnnouncementDelay = 0.25
+    }
+
+    private func makeView(_ body: String) throws -> LoomView {
+        let doc = try Document(data: LoomCompiler.compile("""
+        state taps = 0
+        state rowTaps = 0
+        state on = false
+        state pending = false
+        \(body)
+        """).encoded())
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        windows.append(window)
+        view.updateNow()
+        return view
+    }
+
+    private func event(_ view: LoomView, _ type: NSEvent.EventType, _ p: CGPoint) -> NSEvent {
+        NSEvent.mouseEvent(with: type, location: view.convert(p, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    }
+
+    private func click(_ view: LoomView, _ p: CGPoint) {
+        view.mouseDown(with: event(view, .leftMouseDown, p))
+        view.mouseUp(with: event(view, .leftMouseUp, p))
+    }
+
+    private func key(_ view: LoomView, _ characters: String, _ code: UInt16) {
+        let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+        view.keyDown(with: e)
+    }
+
+    private func set(_ view: LoomView, _ name: String, _ value: Value) {
+        view.runtime.set(name, value)
+        view.updateNow()
+    }
+
+    private let row = """
+    ZStack(alignment: .topLeading) {
+        HStack {
+            Text("Revoke").id("title")
+            Spacer()
+            Toggle(value: on).onTap { taps += 10 }.id("switch")
+        }.frame(width: 300, height: 44).margin(leading: 20, top: 20).onTap { rowTaps += 1 }.busy(pending).id("row")
+        Rect().frame(width: 32, height: 32).margin(leading: 20, top: 100).onTap { taps += 1 }.id("other")
+    }
+    """
+
+    func testABusyViewIgnoresClicksOnItselfAndItsChildren() throws {
+        let view = try makeView(row)
+        click(view, CGPoint(x: 60, y: 42))
+        XCTAssertEqual(view.runtime.value(of: "rowTaps")?.asInt, 1)
+        set(view, "pending", .bool(true))
+        click(view, CGPoint(x: 60, y: 42))
+        click(view, CGPoint(x: 300, y: 42))
+        XCTAssertEqual(view.runtime.value(of: "rowTaps")?.asInt, 1)
+        XCTAssertEqual(view.runtime.value(of: "taps")?.asInt, 0)
+        click(view, CGPoint(x: 36, y: 116))
+        XCTAssertEqual(view.runtime.value(of: "taps")?.asInt, 1)
+        set(view, "pending", .bool(false))
+        click(view, CGPoint(x: 60, y: 42))
+        XCTAssertEqual(view.runtime.value(of: "rowTaps")?.asInt, 2)
+    }
+
+    func testABusyViewIgnoresKeysVoiceOverAndScriptedTaps() throws {
+        let view = try makeView(row)
+        set(view, "pending", .bool(true))
+        let rowElement = try XCTUnwrap(view.element(id: "row"))
+        view.tap(rowElement)
+        view.focus(rowElement)
+        key(view, " ", 49)
+        key(view, "\r", 36)
+        view.activate(rowElement)
+        XCTAssertEqual(view.runtime.value(of: "rowTaps")?.asInt, 0)
+        let toggle = try XCTUnwrap(view.element(id: "switch"))
+        view.activate(toggle, flipping: toggle)
+        XCTAssertEqual(view.runtime.value(of: "taps")?.asInt, 0)
+    }
+
+    func testABusyViewKeepsItsLookAndIsNotDisabled() throws {
+        let view = try makeView(row)
+        set(view, "pending", .bool(true))
+        let rowElement = try XCTUnwrap(view.element(id: "row"))
+        XCTAssertFalse(rowElement.style.disabled)
+        XCTAssertEqual(rowElement.style.opacity, 1)
+        let toggle = try XCTUnwrap(view.element(id: "switch"))
+        XCTAssertFalse(toggle.style.disabled)
+        XCTAssertTrue(toggle.isInBusySubtree)
+    }
+
+    func testVoiceOverReadsLoadingInTheValue() throws {
+        let view = try makeView("""
+        HStack {
+            Text("Log Out All Websites")
+            Spacer()
+            Text("3").accessibility(role: "none")
+        }.frame(width: 300, height: 44).onTap { rowTaps += 1 }.accessibility("Log Out All Websites", value: "3").busy(pending).id("row")
+        """)
+        let ax = LoomAccessibilityElement()
+        ax.view = view
+        ax.element = try XCTUnwrap(view.element(id: "row"))
+        XCTAssertEqual(ax.accessibilityValue() as? String, "3")
+        set(view, "pending", .bool(true))
+        XCTAssertEqual(ax.accessibilityValue() as? String, "3, " + LoomView.busyLoadingText)
+        XCTAssertEqual(ax.isAccessibilityEnabled(), true)
+        set(view, "pending", .bool(false))
+        XCTAssertEqual(ax.accessibilityValue() as? String, "3")
+    }
+
+    func testASwitchInsideABusyRowKeepsItsOnOffValue() throws {
+        let view = try makeView(row)
+        set(view, "pending", .bool(true))
+        let ax = LoomAccessibilityElement()
+        ax.view = view
+        ax.element = try XCTUnwrap(view.element(id: "switch"))
+        XCTAssertTrue(ax.accessibilityValue() is NSNumber)
+    }
+
+    func testAnnouncesLoadingAfterTheDelayAndDoneAtTheEnd() throws {
+        LoomView.busyAnnouncementDelay = 0.05
+        let view = try makeView(row)
+        var spoken: [String] = []
+        view.busyAnnouncer = { spoken.append($0) }
+        set(view, "pending", .bool(true))
+        XCTAssertEqual(spoken, [])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        XCTAssertEqual(spoken, [LoomView.busyLoadingText])
+        set(view, "pending", .bool(false))
+        XCTAssertEqual(spoken, [LoomView.busyLoadingText, LoomView.busyDoneText])
+    }
+
+    func testAShortWaitAnnouncesNothing() throws {
+        LoomView.busyAnnouncementDelay = 0.2
+        let view = try makeView(row)
+        var spoken: [String] = []
+        view.busyAnnouncer = { spoken.append($0) }
+        set(view, "pending", .bool(true))
+        set(view, "pending", .bool(false))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(spoken, [])
+    }
+
+    func testDocumentsWithoutTheModifierDoNoBusyWork() throws {
+        let view = try makeView(row.replacingOccurrences(of: ".busy(pending)", with: ""))
+        XCTAssertFalse(view.runtime.hasBusy)
+        XCTAssertFalse(view.hasBusyElement)
+    }
+}

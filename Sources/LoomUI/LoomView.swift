@@ -453,6 +453,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     private var longPress: DispatchWorkItem?
     private var firedLongPress = false
     public private(set) weak var activeElement: Element?
+    var busyAnnouncement = LoomBusyAnnouncement()
+    public var busyAnnouncer: ((String) -> Void)?
 
     public var backgroundToken = "background" {
         didSet { content.backgroundColor = appliedTheme.colorOrNil(.token(backgroundToken)) }
@@ -1834,6 +1836,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         if revealSession != nil || !closingReveals.isEmpty { syncReveal() }
         schedulePrefetch()
         if structural && !accessibilityElements.isEmpty { NSAccessibility.post(element: self, notification: .layoutChanged) }
+        if runtime.hasBusy, structural || runtime.busyGeneration != busyAnnouncement.seenGeneration { syncBusyAnnouncement() }
         let t3 = CACurrentMediaTime()
         metrics.lastFlush = (t1 - t0) * 1000
         metrics.lastLayout = (t2 - t1) * 1000
@@ -2701,6 +2704,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     }
 
     func hit(_ e: Element, _ p: CGPoint, _ match: (Element) -> Bool) -> (Element, CGPoint)? {
+        guard let found = unfilteredHit(e, p, match) else { return nil }
+        if runtime.hasBusy, found.0.isInBusySubtree { return nil }
+        return found
+    }
+
+    private func unfilteredHit(_ e: Element, _ p: CGPoint, _ match: (Element) -> Bool) -> (Element, CGPoint)? {
         if e === runtime.root, pointerHitPoint == p {
             let hits = pointerHits ?? collectPointerHits(at: p)
             pointerHits = hits
@@ -3755,6 +3764,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     }
 
     func activate(_ e: Element, flipping t: Element, directInput: Bool = false, at local: CGPoint? = nil) {
+        if runtime.hasBusy, e.isInBusySubtree || t.isInBusySubtree { return }
         guard let l = t.renderObject as? ToggleLayer, !t.style.controlled, !t.style.disabled else {
             activate(e, directInput: directInput, at: local)
             return
@@ -3791,6 +3801,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     }
 
     func activate(_ e: Element, directInput: Bool = false, action: Int32? = nil, at local: CGPoint? = nil) {
+        if runtime.hasBusy, e.isInBusySubtree { return }
         activeElement = e
         if e.kind == .toggle, !e.style.disabled {
             let newValue = Value.bool(e.style.value == 0)

@@ -70,7 +70,10 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
             let offset = element.kind == .hscroll ? element.scrollOffset.x : element.scrollOffset.y
             return NSNumber(value: maximum > 0 ? Double(offset / maximum) : 0)
         }
-        return info?.value
+        let value = info?.value
+        guard let view, let element, view.runtime.hasBusy, !(value is NSNumber), element.isInBusySubtree, view.isInteractive(element) else { return value }
+        if let text = value as? String, !text.isEmpty { return text + ", " + LoomView.busyLoadingText }
+        return LoomView.busyLoadingText
     }
     override func accessibilityHelp() -> String? { info?.help }
     override func isAccessibilityEnabled() -> Bool { info?.enabled ?? false }

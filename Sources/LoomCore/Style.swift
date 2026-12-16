@@ -322,6 +322,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var declinesFocus: Bool = false
     var dragThreshold: CGFloat? = nil
     var skipsTab: Bool = false
+    var busy: Bool = false
     var hitThrough: Bool = false
     var stripWheel: Bool = false
     var blocksPaging: Bool = false
@@ -2082,6 +2083,10 @@ public struct Style: Hashable {
         get { rare?.v.skipsTab ?? false }
         set { mutateRare { $0.skipsTab = newValue } }
     }
+    public var busy: Bool {
+        get { rare?.v.busy ?? false }
+        set { mutateRare { $0.busy = newValue } }
+    }
 
     public var hitThrough: Bool {
         get { rare?.v.hitThrough ?? false }
@@ -2700,6 +2705,7 @@ public struct Style: Hashable {
         case .takesFocus: declinesFocus = !v.isTruthy
         case .dragThreshold: dragThreshold = Style.finite(v).map { max(0, $0) }
         case .focusable: skipsTab = v != .null && !v.isTruthy
+        case .busy: if v.isTruthy || busy { busy = v.isTruthy }
         case .hitThrough: hitThrough = v.isTruthy
         case .stripWheel: stripWheel = v.isTruthy
         case .blocksPaging: blocksPaging = v.isTruthy

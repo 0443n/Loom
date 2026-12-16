@@ -129,6 +129,20 @@ Without the modifier a handler claims the gesture whatever is above it.
 `takesFocus(false)` on a view keeps a click on it from making the `LoomView` the first responder, so a text field being edited elsewhere keeps its focus. A control drawn above the view still takes focus when it is the one clicked.
 `takesFocus(true)` is the default. Documents that never use the modifier do no extra work on a click.
 
+### busy
+
+`busy(cond)` marks a control that is waiting for the action it started, such as a write to a server.
+While `cond` is true, clicks, Return, Space, VoiceOver presses and custom accessibility actions do nothing on the view and everything inside it, and hover and press effects stay off.
+Unlike `disabled`, it doesn't change the look: the control keeps its colours and size, so a spinner inside it can say what is happening.
+
+    Row { RowTitle(text: "Revoke Link"); Spacer(); if revoking { InfiniteProgress(nil, lineWidth: 1.5).frame(width: 16, height: 16) } }
+        .onTap { revoke() }
+        .busy(revoking)
+
+VoiceOver reads `Loading` after the control's value, announces `Loading` once the wait passes 0.25 s and `Done` when the last busy view in the document ends, unless an alert or sheet took the focus.
+A wait shorter than 0.25 s announces nothing. A host sets the spoken words with `LoomView.busyLoadingText` and `LoomView.busyDoneText`, or takes them with `busyAnnouncer`.
+Pair it with `exclusive on` (the `state` topic) so the handler itself ignores a second run. Documents that never use the modifier do no extra work.
+
 ### focusable
 
 `focusable(false)` (or `focusable(cond)` with a false value) keeps the view and every control inside it out of the Tab and Shift-Tab order: a tappable swatch, a button, a slider or a text field. The mouse, `onTap`, `onDrag`, VoiceOver actions and `ui.focus(id)` still reach it; only keyboard traversal skips it.

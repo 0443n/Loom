@@ -8,6 +8,7 @@ struct LoomDocumentScan {
     let hasBlocksPaging: Bool
     let hasSwallowsScroll: Bool
     let hasDragThresholds: Bool
+    let hasBusy: Bool
     let hasTabOptOuts: Bool
     let hasAdjustables: Bool
 
@@ -19,6 +20,7 @@ struct LoomDocumentScan {
         var hasBlocksPaging = false
         var hasSwallowsScroll = false
         var hasDragThresholds = false
+        var hasBusy = false
         var hasTabOptOuts = false
         var hasAdjustables = false
         for node in document.nodes {
@@ -32,6 +34,7 @@ struct LoomDocumentScan {
                 case .blocksPaging: hasBlocksPaging = true
                 case .swallowsScroll: hasSwallowsScroll = true
                 case .dragThreshold: hasDragThresholds = true
+                case .busy: hasBusy = true
                 case .focusable: hasTabOptOuts = true
                 case .onAccessibilityAdjust: hasAdjustables = true
                 default: break
@@ -46,6 +49,7 @@ struct LoomDocumentScan {
         self.hasBlocksPaging = hasBlocksPaging
         self.hasSwallowsScroll = hasSwallowsScroll
         self.hasDragThresholds = hasDragThresholds
+        self.hasBusy = hasBusy
         self.hasTabOptOuts = hasTabOptOuts
         self.hasAdjustables = hasAdjustables
     }

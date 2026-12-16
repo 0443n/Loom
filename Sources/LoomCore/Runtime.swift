@@ -836,6 +836,15 @@ public final class Element {
         return p
     }
 
+    public var isInBusySubtree: Bool {
+        var p: Element? = self
+        while let e = p {
+            if e.storedStyle.busy { return true }
+            p = e.parent
+        }
+        return false
+    }
+
     public static func forEachPanel3D(in scene: Element, _ body: (Element) -> Void) {
         for c in scene.children {
             if c.storedStyle.panel3d != .null {
@@ -906,6 +915,8 @@ public final class LoomRuntime {
     public let hasBlocksPaging: Bool
     public let hasSwallowsScroll: Bool
     public let hasDragThresholds: Bool
+    public let hasBusy: Bool
+    public private(set) var busyGeneration = 0
     public let hasTabOptOuts: Bool
     public let hasAdjustables: Bool
     private var scrollTargetBranches = Set<Int32>()
@@ -2102,6 +2113,7 @@ public final class LoomRuntime {
         self.hasBlocksPaging = scan.hasBlocksPaging
         self.hasSwallowsScroll = scan.hasSwallowsScroll
         self.hasDragThresholds = scan.hasDragThresholds
+        self.hasBusy = scan.hasBusy
         self.hasTabOptOuts = scan.hasTabOptOuts
         self.hasAdjustables = scan.hasAdjustables
         self.environment = environment
@@ -4554,6 +4566,12 @@ public final class LoomRuntime {
             case .tooltip:
                 updateTooltip(e, v)
                 if !initial { dirty.formUnion(.paint) }
+            case .busy:
+                if v.isTruthy != e.storedStyle.busy {
+                    e.updateStyle { $0.apply(key, v) }
+                    busyGeneration &+= 1
+                    if !initial { dirty.formUnion(.paint) }
+                }
             case .condition, .items, .key:
                 return
             case .binding:
@@ -4803,6 +4821,12 @@ public final class LoomRuntime {
             case .tooltip:
                 updateTooltip(e, v)
                 if !initial { dirty.formUnion(.paint) }
+            case .busy:
+                if v.isTruthy != e.storedStyle.busy {
+                    e.updateStyle { $0.apply(p.key, v) }
+                    busyGeneration &+= 1
+                    if !initial { dirty.formUnion(.paint) }
+                }
             case .condition, .items, .key:
                 continue
             case .binding:
