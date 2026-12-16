@@ -17,6 +17,15 @@ final class TextMorphTests: XCTestCase {
         return pairs.keys.filter { TextMorphDiff.kind(ns.substring(with: ns.rangeOfComposedCharacterSequence(at: $0))) == .word }.count
     }
 
+    func testWindowKeepsSurrogatesTogetherAcrossChunkBoundaries() {
+        for length in [255, 256, 257, 511, 512] {
+            let side = String(repeating: " ", count: length)
+            let diff = TextMorphDiff.window((side + "😃" + side) as NSString, (side + "😄" + side) as NSString)
+            XCTAssertEqual(diff.a, NSRange(location: length, length: 2))
+            XCTAssertEqual(diff.b, diff.a)
+        }
+    }
+
     func testAWordEditKeepsTheUnchangedLettersPaired() {
         let a = "Hello wrold, see you at 5" as NSString
         let b = "Hello world, see you at 6 tomorrow" as NSString

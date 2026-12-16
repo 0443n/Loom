@@ -87,45 +87,33 @@ enum TextMorphDiff {
     static func window(_ a: NSString, _ b: NSString, expandToSpace: Bool = false) -> Window {
         let lenA = a.length, lenB = b.length
         let minLen = min(lenA, lenB)
+        let chunk = min(256, minLen)
+        var pa = [unichar](repeating: 0, count: chunk)
+        var pb = [unichar](repeating: 0, count: chunk)
         var prefix = 0
-        if minLen > 0, a.character(at: 0) == b.character(at: 0) {
-            let chunk = 256
-            withUnsafeTemporaryAllocation(of: unichar.self, capacity: chunk) { ba in
-                withUnsafeTemporaryAllocation(of: unichar.self, capacity: chunk) { bb in
-                    let pa = ba.baseAddress!, pb = bb.baseAddress!
-                    while prefix < minLen {
-                        let n = min(chunk, minLen - prefix)
-                        a.getCharacters(pa, range: NSRange(location: prefix, length: n))
-                        b.getCharacters(pb, range: NSRange(location: prefix, length: n))
-                        var k = 0
-                        while k < n, pa[k] == pb[k] { k += 1 }
-                        prefix += k
-                        if k < n { break }
-                    }
-                }
-            }
+        while prefix < minLen {
+            let n = min(chunk, minLen - prefix)
+            let range = NSRange(location: prefix, length: n)
+            a.getCharacters(&pa, range: range)
+            b.getCharacters(&pb, range: range)
+            var k = 0
+            while k < n, pa[k] == pb[k] { k += 1 }
+            prefix += k
+            if k < n { break }
         }
         if prefix == lenA && prefix == lenB {
             return Window(a: NSRange(location: lenA, length: 0), b: NSRange(location: lenB, length: 0))
         }
         let maxSuffix = minLen - prefix
         var suffix = 0
-        if maxSuffix > 0, a.character(at: lenA - 1) == b.character(at: lenB - 1) {
-            let chunk = 256
-            withUnsafeTemporaryAllocation(of: unichar.self, capacity: chunk) { ba in
-                withUnsafeTemporaryAllocation(of: unichar.self, capacity: chunk) { bb in
-                    let pa = ba.baseAddress!, pb = bb.baseAddress!
-                    while suffix < maxSuffix {
-                        let n = min(chunk, maxSuffix - suffix)
-                        a.getCharacters(pa, range: NSRange(location: lenA - suffix - n, length: n))
-                        b.getCharacters(pb, range: NSRange(location: lenB - suffix - n, length: n))
-                        var k = 0
-                        while k < n, pa[n - 1 - k] == pb[n - 1 - k] { k += 1 }
-                        suffix += k
-                        if k < n { break }
-                    }
-                }
-            }
+        while suffix < maxSuffix {
+            let n = min(chunk, maxSuffix - suffix)
+            a.getCharacters(&pa, range: NSRange(location: lenA - suffix - n, length: n))
+            b.getCharacters(&pb, range: NSRange(location: lenB - suffix - n, length: n))
+            var k = n
+            while k > 0, pa[k - 1] == pb[k - 1] { k -= 1 }
+            suffix += n - k
+            if k > 0 { break }
         }
         var start = prefix
         var endA = lenA - suffix
