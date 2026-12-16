@@ -30,22 +30,24 @@ public final class DevInspectorServer {
         unlink(socketPath)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw posixError("socket") }
-        var address = sockaddr_un()
-        address.sun_family = sa_family_t(AF_UNIX)
-        let bytes = Array(socketPath.utf8CString)
-        guard bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else {
+        let bytes = socketPath.utf8
+        guard bytes.count < MemoryLayout.size(ofValue: sockaddr_un().sun_path), !bytes.contains(0) else {
             close(fd)
             throw DevInspectorError("path_too_long", socketPath)
         }
-        withUnsafeMutableBytes(of: &address.sun_path) { raw in
-            for (i, byte) in bytes.enumerated() { raw[i] = UInt8(bitPattern: byte) }
+        guard let socket = CFSocketCreateWithNative(nil, fd, 0, nil, nil) else {
+            close(fd)
+            throw posixError("socket")
         }
+        CFSocketSetSocketFlags(socket, CFSocketGetSocketFlags(socket) & ~CFOptionFlags(kCFSocketCloseOnInvalidate))
+        var address = Data([UInt8(MemoryLayout<sockaddr_un>.size), UInt8(AF_UNIX)])
+        address.append(contentsOf: bytes)
+        address.count = MemoryLayout<sockaddr_un>.size
         let previous = umask(0o177)
-        let bound = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
-        }
+        let bound = CFSocketSetAddress(socket, address as CFData)
         umask(previous)
-        guard bound == 0, listen(fd, 8) == 0 else {
+        CFSocketInvalidate(socket)
+        guard bound == .success, listen(fd, 8) == 0 else {
             close(fd)
             throw posixError("bind")
         }
@@ -81,9 +83,9 @@ public final class DevInspectorServer {
         unlink(temporary.path)
         let fd = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
         guard fd >= 0 else { throw posixError("open") }
-        let written = data.withUnsafeBytes { write(fd, $0.baseAddress, data.count) }
+        let written = Self.writeAll(data, to: fd)
         close(fd)
-        guard written == data.count, rename(temporary.path, infoURL.path) == 0 else {
+        guard written, rename(temporary.path, infoURL.path) == 0 else {
             unlink(temporary.path)
             throw posixError("write")
         }
@@ -131,16 +133,21 @@ public final class DevInspectorServer {
 
     private static func reply(_ client: Int32, _ data: Data) {
         DispatchQueue.global(qos: .userInitiated).async {
-            data.withUnsafeBytes { raw in
-                var offset = 0
-                while offset < raw.count {
-                    let sent = write(client, raw.baseAddress! + offset, raw.count - offset)
-                    if sent <= 0 { break }
-                    offset += sent
-                }
-            }
+            _ = writeAll(data, to: client)
             close(client)
         }
+    }
+
+    private static func writeAll(_ data: Data, to fd: Int32) -> Bool {
+        var remaining = data
+        while !remaining.isEmpty {
+            let chunk = Array(remaining.prefix(64 * 1024))
+            let sent = write(fd, chunk, chunk.count)
+            if sent < 0 && errno == EINTR { continue }
+            guard sent > 0 else { return false }
+            remaining = remaining.dropFirst(sent)
+        }
+        return true
     }
 
     private func posixError(_ call: String) -> DevInspectorError {
