@@ -73,13 +73,17 @@ extension LoomTilemap {
             let layerWidth = layer.width
             let collisionMask: UInt32 = layer.collides ? LoomTileCodeTable.collisionBits : 0
             let gids = layer.gids
-            for y in top..<rowEnd {
+            var y = top
+            while y < rowEnd {
                 let source = y * layerWidth
                 let target = (y - top) * regionWidth - left
-                for x in left..<columnEnd {
+                y += 1
+                var x = left
+                while x < columnEnd {
                     let gid = gids[source + x]
-                    let code = table.lookup(gid & LoomTilemap.gidMask)
                     let cell = target + x
+                    x += 1
+                    let code = table.lookup(gid & LoomTilemap.gidMask)
                     let trigger = code >> 8
                     let collision = code & collisionMask
                     if firstLayer || triggers[cell] == 0 { triggers[cell] = trigger }
@@ -183,8 +187,16 @@ extension LoomTilemap {
         var bottom = y + 1
         extend: while bottom < height {
             let below = bottom * width
-            for i in x..<end where labels[below + i] != label { break extend }
-            for i in x..<end { labels[below + i] = 0 }
+            var i = x
+            while i < end {
+                if labels[below + i] != label { break extend }
+                i += 1
+            }
+            i = x
+            while i < end {
+                labels[below + i] = 0
+                i += 1
+            }
             bottom += 1
         }
         return LoomTileRect(x: left + x, y: top + y, width: end - x, height: bottom - y)
