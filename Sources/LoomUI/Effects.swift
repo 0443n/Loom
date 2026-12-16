@@ -221,7 +221,26 @@ enum LoomEffects {
         return (CGPoint(x: 0.5 - dx, y: 0.5 - dy), CGPoint(x: 0.5 + dx, y: 0.5 + dy))
     }
 
+    private static let parsedPathsLock = NSLock()
+    private static var parsedPaths: [String: CGPath] = [:]
+    static let parsedPathsLimit = 64
+    static let parsedPathMaxBytes = 4096
+
     static func path(_ data: String) -> CGPath? {
+        guard data.utf8.count <= parsedPathMaxBytes else { return parsePath(data) }
+        parsedPathsLock.lock()
+        let cached = parsedPaths[data]
+        parsedPathsLock.unlock()
+        if let cached { return cached }
+        guard let parsed = parsePath(data)?.copy() else { return nil }
+        parsedPathsLock.lock()
+        if parsedPaths.count >= parsedPathsLimit { parsedPaths.removeAll(keepingCapacity: true) }
+        parsedPaths[data] = parsed
+        parsedPathsLock.unlock()
+        return parsed
+    }
+
+    static func parsePath(_ data: String) -> CGPath? {
         guard data.utf8.count <= 64 << 10 else { return nil }
         let path = CGMutablePath()
         var tokens: [String] = []
