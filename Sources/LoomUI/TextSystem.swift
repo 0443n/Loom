@@ -285,6 +285,7 @@ final class TextBox {
     var hostGlyphInk: CGRect?
     private static let inkLock = NSLock()
     private var cachedInk: CGRect?
+    private var servingLimit = CGFloat.nan
     private var pickerRun: PickerEmojiRaster.Run?
 
     func emojiRun() -> PickerEmojiRaster.Run? {
@@ -384,6 +385,14 @@ final class TextBox {
 
     private func maxServingWidth() -> CGFloat {
         guard lines.count > 1 else { return .greatestFiniteMagnitude }
+        let cached = Self.inkLock.withLock { servingLimit }
+        if !cached.isNaN { return cached }
+        let value = computeServingLimit()
+        Self.inkLock.withLock { servingLimit = value }
+        return value
+    }
+
+    private func computeServingLimit() -> CGFloat {
         var limit = CGFloat.greatestFiniteMagnitude
         let totalLength = string.length
         for i in 0 ..< lines.count - 1 {

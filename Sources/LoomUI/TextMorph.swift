@@ -120,29 +120,37 @@ enum TextMorphDiff {
         var start = prefix
         var endA = lenA - suffix
         var endB = lenB - suffix
+        func cluster(_ s: NSString, _ index: Int) -> NSRange {
+            let lo = max(0, index - 4), hi = min(s.length, index + 2)
+            for i in lo..<hi {
+                let c = s.character(at: i)
+                if c < 32 || c > 126 { return s.rangeOfComposedCharacterSequence(at: index) }
+            }
+            return NSRange(location: index, length: 1)
+        }
         while start > 0 {
             var next = start
-            if start < lenA { next = min(next, a.rangeOfComposedCharacterSequence(at: start).location) }
-            if start < lenB { next = min(next, b.rangeOfComposedCharacterSequence(at: start).location) }
-            let prevA = a.rangeOfComposedCharacterSequence(at: start - 1)
+            if start < lenA { next = min(next, cluster(a, start).location) }
+            if start < lenB { next = min(next, cluster(b, start).location) }
+            let prevA = cluster(a, start - 1)
             if NSMaxRange(prevA) > start { next = min(next, prevA.location) }
-            let prevB = b.rangeOfComposedCharacterSequence(at: start - 1)
+            let prevB = cluster(b, start - 1)
             if NSMaxRange(prevB) > start { next = min(next, prevB.location) }
             if next == start { break }
             start = next
         }
         while endA < lenA && endB < lenB {
             var step = 0
-            let ra = a.rangeOfComposedCharacterSequence(at: endA)
+            let ra = cluster(a, endA)
             if ra.location < endA { step = max(step, NSMaxRange(ra) - endA) }
-            let rb = b.rangeOfComposedCharacterSequence(at: endB)
+            let rb = cluster(b, endB)
             if rb.location < endB { step = max(step, NSMaxRange(rb) - endB) }
             if endA > start {
-                let pa = a.rangeOfComposedCharacterSequence(at: endA - 1)
+                let pa = cluster(a, endA - 1)
                 if NSMaxRange(pa) > endA { step = max(step, NSMaxRange(pa) - endA) }
             }
             if endB > start {
-                let pb = b.rangeOfComposedCharacterSequence(at: endB - 1)
+                let pb = cluster(b, endB - 1)
                 if NSMaxRange(pb) > endB { step = max(step, NSMaxRange(pb) - endB) }
             }
             if step == 0 { break }
@@ -163,14 +171,14 @@ enum TextMorphDiff {
             return expandToSpace ? k != .space : k == .word
         }
         if start > 0 {
-            let prev = a.rangeOfComposedCharacterSequence(at: start - 1)
+            let prev = cluster(a, start - 1)
             if belongs(a, range: prev) {
-                let touchA = start < lenA && belongs(a, range: a.rangeOfComposedCharacterSequence(at: start))
-                let touchB = start < lenB && belongs(b, range: b.rangeOfComposedCharacterSequence(at: start))
+                let touchA = start < lenA && belongs(a, range: cluster(a, start))
+                let touchB = start < lenB && belongs(b, range: cluster(b, start))
                 if touchA || touchB {
                     var steps = 0
                     while start > 0, steps < maxBoundaryExpand {
-                        let r = a.rangeOfComposedCharacterSequence(at: start - 1)
+                        let r = cluster(a, start - 1)
                         guard belongs(a, range: r) else { break }
                         start = r.location
                         steps += 1
@@ -179,14 +187,14 @@ enum TextMorphDiff {
             }
         }
         if endA < lenA && endB < lenB {
-            let next = a.rangeOfComposedCharacterSequence(at: endA)
+            let next = cluster(a, endA)
             if belongs(a, range: next) {
-                let touchA = endA > start && belongs(a, range: a.rangeOfComposedCharacterSequence(at: endA - 1))
-                let touchB = endB > start && belongs(b, range: b.rangeOfComposedCharacterSequence(at: endB - 1))
+                let touchA = endA > start && belongs(a, range: cluster(a, endA - 1))
+                let touchB = endB > start && belongs(b, range: cluster(b, endB - 1))
                 if touchA || touchB {
                     var steps = 0
                     while endA < lenA && endB < lenB, steps < maxBoundaryExpand {
-                        let r = a.rangeOfComposedCharacterSequence(at: endA)
+                        let r = cluster(a, endA)
                         guard belongs(a, range: r) else { break }
                         let step = min(r.length, min(lenA - endA, lenB - endB))
                         guard step > 0 else { break }
