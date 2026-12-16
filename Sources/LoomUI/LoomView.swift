@@ -2021,7 +2021,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
                 }
                 continue
             }
-            let motion = e.kind == .media && (container == nil || control.followsAncestorOpacity) ? LoomNativeMotion.owner(e) : nil
+            let motion = runtime.hasTransitions && e.kind == .media && (container == nil || control.followsAncestorOpacity) ? LoomNativeMotion.owner(e) : nil
             let moveMotion = container == nil ? motion : nil
             if let motion, motion.exit != nil {
                 nativeExits[id] = motion

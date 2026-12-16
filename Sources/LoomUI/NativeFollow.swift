@@ -519,7 +519,7 @@ extension LoomView {
             if !pending.contains(id) {
                 let mirrored = control.view.layer.map { followedTargets.contains($0) } ?? false
                     || (document?.superview?.layer).map { followedTargets.contains($0) } ?? false
-                guard mirrored || touches(e, dirty) else { continue }
+                guard mirrored || (!dirty.isEmpty && touches(e, dirty)) else { continue }
                 hub.dirtyWalks += 1
             }
             let opacity = control.followsAncestorOpacity
@@ -539,7 +539,7 @@ extension LoomView {
             }
             let paths = transforms ? (opacity ? LoomNativeFollow.layerPaths : LoomNativeFollow.transformPaths) : (opacity ? LoomNativeFollow.opacityPaths : LoomNativeFollow.none)
             var appearing: Element?
-            if document == nil || (opacity && LoomView.drawsAppear(e)) {
+            if runtime.hasTransitions, document == nil || (opacity && LoomView.drawsAppear(e)) {
                 var x: Element? = e
                 while let y = x, appearing == nil {
                     let transition = y.style.transition

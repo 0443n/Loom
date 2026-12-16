@@ -732,6 +732,11 @@ public final class Element {
 
     fileprivate(set) var cachedLayoutChildren: [Element]?
     public var isLazy: Bool { lazyRows != nil }
+    package var hasDynamicRows: Bool {
+        guard let scroll else { return false }
+        return scroll.lazyRows != nil || scroll.pinnedRow != nil || scroll.stickyRows != nil
+    }
+    package var hasExtendedStyle: Bool { styleValue.rare != nil }
     public var rowHeightEstimate: CGFloat { estimatedRowHeight > 0 ? estimatedRowHeight : 44 }
     public var rowCount: Int { lazyRows?.count ?? 0 }
 
@@ -955,6 +960,7 @@ public final class LoomRuntime {
     public let hasSwallowsScroll: Bool
     public let hasDragThresholds: Bool
     public let hasBusy: Bool
+    package let hasTransitions: Bool
     public private(set) var busyGeneration = 0
     public let hasTabOptOuts: Bool
     public let hasAdjustables: Bool
@@ -2158,6 +2164,7 @@ public final class LoomRuntime {
         self.hasSwallowsScroll = scan.hasSwallowsScroll
         self.hasDragThresholds = scan.hasDragThresholds
         self.hasBusy = scan.hasBusy
+        self.hasTransitions = scan.hasTransitions
         self.hasTabOptOuts = scan.hasTabOptOuts
         self.hasAdjustables = scan.hasAdjustables
         self.environment = environment
