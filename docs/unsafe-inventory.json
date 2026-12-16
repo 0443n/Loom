@@ -5,7 +5,7 @@
   "LoomAssetServer": 5,
   "LoomBenchSupport": 5,
   "LoomCMSVerifierServer": 2,
-  "LoomCore": 46,
+  "LoomCore": 29,
   "LoomFuzz": 4,
   "LoomGame": 43,
   "LoomTiledImport": 5,

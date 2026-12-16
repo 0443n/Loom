@@ -648,7 +648,7 @@ public final class Element {
             } else {
                 storedBits &= ~(Element.measuredBit | Element.widenedBit)
             }
-            measureMemo?.count = 0
+            measureMemo?.reset()
             measuredRange = .exact
             textMeasureWidth = .nan
         }
@@ -813,13 +813,29 @@ public final class Element {
         return nil
     }
 
-    var measureMemo: MeasureMemo?
+    private var storedMemo: MeasureMemo?
+    var measureMemo: MeasureMemo? {
+        get { storedMemo }
+        set { storedMemo = newValue }
+    }
     var storedTextStamp: UInt32 = .max
     var markStamp: UInt32 = 0
-    var textMeasureWidth: Float = .nan
+    private var storedTextMeasureWidth: Float = .nan
+    var textMeasureWidth: Float {
+        get { storedTextMeasureWidth }
+        set { storedTextMeasureWidth = newValue }
+    }
     var storedCullPlain: UInt16 = 0
-    var needsLayout = true
-    var subtreeNeedsLayout = true
+    private var storedNeedsLayout = true
+    private var storedSubtreeNeedsLayout = true
+    var needsLayout: Bool {
+        get { storedNeedsLayout }
+        set { storedNeedsLayout = newValue }
+    }
+    var subtreeNeedsLayout: Bool {
+        get { storedSubtreeNeedsLayout }
+        set { storedSubtreeNeedsLayout = newValue }
+    }
 
     public var layoutParentKind: NodeKind? {
         if let k = cachedLayoutParentKind { return k }

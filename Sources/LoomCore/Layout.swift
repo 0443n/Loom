@@ -1,6 +1,3 @@
-#if canImport(Accelerate)
-import Accelerate
-#endif
 import LoomGeometry
 
 public protocol TextMeasurer: AnyObject {
@@ -681,9 +678,9 @@ public final class LayoutEngine {
         case .zstack, .group, .conditional, .forEach, .bind, .scene3D:
             let children = e.layoutChildren
             guard !children.isEmpty else { return .zero }
-            return withUnsafeTemporaryAllocation(of: CGSize.self, capacity: children.count) { sizes in
-                overlay(e, children, inner, place: place, origin: origin, range: &range, sizes: sizes)
-            }
+            var scratch = takeScratch(children.count)
+            defer { scratchBuffers.append(scratch) }
+            return overlay(e, children, inner, place: place, origin: origin, range: &range, sizes: &scratch.sizes)
         case .fits:
             let children = e.layoutChildren
             guard !children.isEmpty else { return .zero }
@@ -869,7 +866,7 @@ public final class LayoutEngine {
         }
     }
 
-    private func overlay(_ e: Element, _ children: [Element], _ inner: CGSize, place: Bool, origin: CGPoint, range: inout MeasureWidthRange, sizes: UnsafeMutableBufferPointer<CGSize>) -> CGSize {
+    private func overlay(_ e: Element, _ children: [Element], _ inner: CGSize, place: Bool, origin: CGPoint, range: inout MeasureWidthRange, sizes: inout [CGSize]) -> CGSize {
         var size = CGSize.zero
         var i = 0
         Element.withEach(children) { c in
@@ -1081,18 +1078,29 @@ public final class LayoutEngine {
         }
     }
 
+    private struct Scratch {
+        var sizes: [CGSize] = []
+        var indices: [Int] = []
+    }
+
+    private var scratchBuffers: [Scratch] = []
+
+    private func takeScratch(_ count: Int) -> Scratch {
+        var scratch = scratchBuffers.popLast() ?? Scratch()
+        if scratch.sizes.count < count { scratch.sizes = Array(repeating: .zero, count: count) }
+        return scratch
+    }
+
     private func stack(_ e: Element, _ inner: CGSize, vertical: Bool, spacing: CGFloat, place: Bool, origin: CGPoint, range: inout MeasureWidthRange) -> CGSize {
         let children = e.layoutChildren
         guard !children.isEmpty else { return .zero }
-        return withUnsafeTemporaryAllocation(of: CGSize.self, capacity: children.count) { sizes in
-            sizes.initialize(repeating: .zero)
-            return withUnsafeTemporaryAllocation(of: Int.self, capacity: children.count) { indices in
-                stack(e, children, inner, vertical: vertical, spacing: spacing, place: place, origin: origin, range: &range, sizes: sizes, indices: indices)
-            }
-        }
+        var scratch = takeScratch(children.count)
+        defer { scratchBuffers.append(scratch) }
+        if scratch.indices.count < children.count { scratch.indices = Array(repeating: 0, count: children.count) }
+        return stack(e, children, inner, vertical: vertical, spacing: spacing, place: place, origin: origin, range: &range, sizes: &scratch.sizes, indices: &scratch.indices)
     }
 
-    private func stack(_ e: Element, _ children: [Element], _ inner: CGSize, vertical: Bool, spacing: CGFloat, place: Bool, origin: CGPoint, range: inout MeasureWidthRange, sizes: UnsafeMutableBufferPointer<CGSize>, indices: UnsafeMutableBufferPointer<Int>) -> CGSize {
+    private func stack(_ e: Element, _ children: [Element], _ inner: CGSize, vertical: Bool, spacing: CGFloat, place: Bool, origin: CGPoint, range: inout MeasureWidthRange, sizes: inout [CGSize], indices: inout [Int]) -> CGSize {
         let mainAvail = vertical ? inner.height : inner.width
         let crossAvail = vertical ? inner.width : inner.height
         let totalSpacing = spacing * CGFloat(children.count - 1)
@@ -1104,6 +1112,12 @@ public final class LayoutEngine {
             vertical ? CGSize(width: crossAvail, height: main) : CGSize(width: main, height: crossAvail)
         }
         func main(_ s: CGSize) -> CGFloat { vertical ? s.height : s.width }
+
+        func addFlexible(_ index: Int) {
+            sizes[index] = .zero
+            indices[flexCount] = index
+            flexCount += 1
+        }
 
         let count = children.count
         var idealFitsAt: (fixed: CGFloat, ideal: CGFloat)?
@@ -1117,7 +1131,7 @@ public final class LayoutEngine {
                 var y: CGFloat = 0
                 Element.withEach(children) { c in
                     defer { i += 1 }
-                    if isFlexible(c, vertical: vertical) && mainAvail.isFinite { indices[flexCount] = i; flexCount += 1; return }
+                    if mainAvail.isFinite && isFlexible(c, vertical: vertical) { addFlexible(i); return }
                     if c.frame != .zero, c.kind != .spacer {
                         let margin = c.storedStyle.margin
                         let length = c.frame.height + (margin?.vertical ?? 0)
@@ -1133,7 +1147,6 @@ public final class LayoutEngine {
                     let pm = percentMain(c, vertical: vertical, mainAvail)
                     if pm.isFinite { percentFill = true }
                     sizes[i] = size(c, proposal(main: pm))
-                    if c.kind == .spacer && !isFixedSpacer(c, vertical: vertical) { indices[flexCount] = i; flexCount += 1 }
                     used += main(sizes[i])
                     y += main(sizes[i]) + spacing
                 }
@@ -1141,11 +1154,10 @@ public final class LayoutEngine {
             } else {
                 Element.withEach(children) { c in
                     defer { i += 1 }
-                    if isFlexible(c, vertical: vertical) && mainAvail.isFinite { indices[flexCount] = i; flexCount += 1; return }
+                    if mainAvail.isFinite && isFlexible(c, vertical: vertical) { addFlexible(i); return }
                     let pm = percentMain(c, vertical: vertical, mainAvail)
                     if pm.isFinite { percentFill = true }
                     sizes[i] = size(c, proposal(main: pm))
-                    if c.kind == .spacer && !isFixedSpacer(c, vertical: vertical) { indices[flexCount] = i; flexCount += 1 }
                     used += main(sizes[i])
                 }
             }
@@ -1156,7 +1168,7 @@ public final class LayoutEngine {
             while i < count {
                 let c = children[i]
                 defer { i += 1 }
-                if isFlexible(c, vertical: false) { indices[flexCount] = i; flexCount += 1; continue }
+                if isFlexible(c, vertical: false) { addFlexible(i); continue }
                 if isRigid(c) {
                     let pm = percentMain(c, vertical: false, mainAvail)
                     if pm.isFinite { percentFill = true }
@@ -1238,14 +1250,9 @@ public final class LayoutEngine {
 
         if mainAvail.isFinite {
             func weight(_ c: Element) -> CGFloat { max(c.storedStyle.grow, c.kind == .spacer || c.storedStyle.grow == 0 ? 1 : 0) }
-            var spacers: CGFloat = 0
             var total: CGFloat = 0
-            for k in 0..<flexCount {
-                let c = children[indices[k]]
-                spacers += c.kind == .spacer && vertical ? main(sizes[indices[k]]) : 0
-                total += weight(c)
-            }
-            var free = max(0, mainAvail - used + spacers)
+            for k in 0..<flexCount { total += weight(children[indices[k]]) }
+            var free = max(0, mainAvail - used)
             let ceilShares = e.storedStyle.ceilShares
             let unit: CGFloat = e.storedStyle.pixelShares ? max(1, scale) : 1
             let free0 = free, total0 = total
@@ -1659,42 +1666,15 @@ public final class LayoutEngine {
         let n = c.rowCount
         guard n > 0, c.rowHeights.count == n else { return }
         let estimate = Double(c.estimatedRowHeight > 0 ? c.estimatedRowHeight : 44)
-        var ext = [Double](repeating: 0, count: n + 1)
         var offsets = [CGFloat](repeating: 0, count: n)
-        #if canImport(Accelerate)
-        c.rowHeights.withUnsafeBufferPointer { hs in
-            hs.baseAddress!.withMemoryRebound(to: Double.self, capacity: n) { h in
-                ext.withUnsafeMutableBufferPointer { e in
-                    let x = e.baseAddress! + 1
-                    var threshold = 0.25, one = 1.0
-                    vDSP_vthrscD(h, 1, &threshold, &one, x, 1, vDSP_Length(n))
-                    var scale = -0.5 * estimate, bias = 0.5 * estimate + Double(spacing)
-                    vDSP_vsmsaD(x, 1, &scale, &bias, x, 1, vDSP_Length(n))
-                    vDSP_vaddD(x, 1, h, 1, x, 1, vDSP_Length(n))
-                    offsets.withUnsafeMutableBufferPointer { o in
-                        o.baseAddress!.withMemoryRebound(to: Double.self, capacity: n) { out in
-                            vDSP_vrsumD(e.baseAddress!, 1, &one, out, 1, vDSP_Length(n))
-                        }
-                    }
-                }
-            }
-        }
-        let base = c.lazyState.listBase
-        if base != 0 {
-            var b = Double(base)
-            offsets.withUnsafeMutableBufferPointer { o in
-                o.baseAddress!.withMemoryRebound(to: Double.self, capacity: n) { p in vDSP_vsaddD(p, 1, &b, p, 1, vDSP_Length(n)) }
-            }
-        }
-        #else
+        var extent = 0.0
         let scale = -0.5 * estimate
         let bias = 0.5 * estimate + Double(spacing)
         let heights = c.rowHeights
         var running = 0.0
         for index in 0..<n {
             let height = Double(heights[index])
-            let extent = (height >= 0.25 ? 1.0 : -1.0) * scale + bias + height
-            ext[index + 1] = extent
+            extent = (height >= 0.25 ? 1.0 : -1.0) * scale + bias + height
             offsets[index] = CGFloat(running)
             running += extent
         }
@@ -1702,9 +1682,8 @@ public final class LayoutEngine {
         if base != 0 {
             for index in 0..<n { offsets[index] += base }
         }
-        #endif
         c.rowOffsets = offsets
-        c.totalHeight = offsets[n - 1] + CGFloat(ext[n]) - spacing
+        c.totalHeight = offsets[n - 1] + CGFloat(extent) - spacing
         if let first = c.rowHeights.firstIndex(where: { $0 < 0.25 && LayoutEngine.measured($0) }) {
             reflow(c, from: first, startY: offsets[first], through: n - 1, spacing: spacing)
         }
@@ -1739,31 +1718,20 @@ public final class LayoutEngine {
         swap(&offsets, &st.rowOffsets)
         var total = c.totalHeight
         var shifted = false
-        heights.withUnsafeBufferPointer { hs in
-            offsets.withUnsafeMutableBufferPointer { os in
-                var y = startY
-                var i = from
-                while i < end {
-                    os[i] = y
-                    let h = hs[i]
-                    y += (h.bitPattern != 0 ? h : estimate) + spacing
-                    i += 1
-                }
-                guard end < count else {
-                    total = y - spacing
-                    return
-                }
-                var shift = Double(y - os[end])
-                guard shift != 0 else { return }
+        var y = startY
+        for i in from..<end {
+            offsets[i] = y
+            let h = heights[i]
+            y += (LayoutEngine.measured(h) ? h : estimate) + spacing
+        }
+        if end == count {
+            total = y - spacing
+        } else {
+            let shift = y - offsets[end]
+            if shift != 0 {
                 shifted = true
-                total += CGFloat(shift)
-                #if canImport(Accelerate)
-                os.baseAddress!.withMemoryRebound(to: Double.self, capacity: count) { p in
-                    vDSP_vsaddD(p + end, 1, &shift, p + end, 1, vDSP_Length(count - end))
-                }
-                #else
-                for index in end..<count { os[index] += CGFloat(shift) }
-                #endif
+                total += shift
+                for i in end..<count { offsets[i] += shift }
             }
         }
         swap(&offsets, &st.rowOffsets)
@@ -1855,13 +1823,15 @@ extension Align {
 }
 
 final class MeasureMemo {
-    var count: UInt8 = 0
-    var range1 = MeasureWidthRange.exact
-    var range2 = MeasureWidthRange.exact
-    var proposal1 = CGSize.zero
-    var answer1 = CGSize.zero
-    var proposal2 = CGSize.zero
-    var answer2 = CGSize.zero
+    private(set) var count: UInt8 = 0
+    fileprivate var range1 = MeasureWidthRange.exact
+    fileprivate var range2 = MeasureWidthRange.exact
+    fileprivate var proposal1 = CGSize.zero
+    fileprivate var answer1 = CGSize.zero
+    fileprivate var proposal2 = CGSize.zero
+    fileprivate var answer2 = CGSize.zero
+
+    func reset() { count = 0 }
 
     static let overflowed: UInt8 = 3
 

@@ -34,7 +34,7 @@ Lines of Swift in `Sources/` that use an unsafe API or touch a raw base address,
 | `Loom3DPhysics` | 81 | Solver, collision and broad-phase loops over engine buffers ([below](#physics-2d-game-and-3d)) |
 | `LoomUI` | 85 | System API interop and pixel loops over bitmaps the engine allocates ([below](#loomui)) |
 | `Loom2D` | 64 | Solver, collision and particle loops over engine buffers |
-| `LoomCore` | 46 | The field-access cache word, identity tests, layout scratch and `vDSP`, chart min/max, SHA-256 ([below](#document-execution)) |
+| `LoomCore` | 29 | The field-access cache word, identity tests, chart min/max, SHA-256 ([below](#document-execution)) |
 | `LoomGame` | 43 | Tile collider, blocked-grid and A* loops |
 | `Loom3D` | 24 | Metal buffer uploads and writes, frustum planes, the node walk, the glTF writer |
 | `LoomTools` | 12 | The live-reload file-event callback context and the developer inspector's Unix socket |
@@ -58,11 +58,7 @@ Four helpers on these paths use pointer-shaped APIs without indexing by document
 | The keyframe parse memo (`Motion.swift`) | `nonisolated(unsafe)` static | Every read and write holds `memoLock` |
 | `sha256` in the standard library | `withUTF8` and a mutable buffer pointer into `CC_SHA256` | The input length comes from the string's own UTF-8 buffer and the digest array has exactly `CC_SHA256_DIGEST_LENGTH` (32) bytes |
 
-The other `LoomCore` sites are outside the interpreter:
-
-- layout scratch from `withUnsafeTemporaryAllocation` in the stack and overlay passes, sized to the child count. Sizes are indexed by child; the stack pass's index buffer holds flexible children from the front and shrinkable ones from the back, and the two counts together never exceed the child count. The shrink order is a checked array sorted once by priority, with a binary search per child, so the pass is O(n log n);
-- lazy-row offsets computed with `vDSP` over `CGFloat` storage rebound as `Double` (the same size and alignment), after checking that heights and offsets have the row count and that a reflow range lies inside it;
-- chart min/max and decimation loops whose windows are clamped to `0..<count` of the series.
+The remaining `LoomCore` sites compute chart extrema and decimate chart data. They clamp each window to `0..<count` of the series.
 
 `VMSafetyTests` runs about 230,000 random programs per run through the interpreter, the kernel tier and loop actions, with random jumps, slots, locals, operand counts and frame sizes, and checks that each one finishes or is rejected.
 
