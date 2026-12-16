@@ -244,6 +244,11 @@ public final class P3World {
     var staticTree = P3Tree()
     var dynamicTree = P3Tree()
     var moveBuffer = P3Buffer<Int32>(capacity: 64)
+    struct VelocityStep {
+        var linear: SIMD4<Float>
+        var angular: SIMD4<Float>
+    }
+    var velocitySteps: [VelocityStep] = []
     var awake = P3Buffer<Int32>(capacity: 64)
     var fast = P3Buffer<Int32>(capacity: 16)
     var collideResults = P3Buffer<UInt8>(capacity: 256)
@@ -255,7 +260,7 @@ public final class P3World {
     var bundles = P3Buffer<P3Bundle>(capacity: 64)
     var bundlePoints = P3Buffer<P3PointW>(capacity: 64)
     var bundleMeta = P3Buffer<Int32>(capacity: 64)
-    var colorBits = P3Buffer<UInt64>(capacity: 64)
+    var colorBits = [UInt32]()
     var colorCounts = P3Buffer<Int32>(capacity: 4)
     var colorStart = P3Buffer<Int32>(capacity: 4)
     var slots = P3Buffer<Int32>(capacity: 256)
@@ -296,7 +301,7 @@ public final class P3World {
         contacts.free(); pairs.free(); staticTree.free(); dynamicTree.free(); moveBuffer.free(); awake.free(); fast.free()
         collideResults.free(); finalizeResults.free(); sweepResults.free(); stageClaims.free(); stageDone.free()
         for o in pairOut { o.free() }
-        bundles.free(); bundlePoints.free(); bundleMeta.free(); colorBits.free(); colorCounts.free(); colorStart.free(); slots.free()
+        bundles.free(); bundlePoints.free(); bundleMeta.free(); colorCounts.free(); colorStart.free(); slots.free()
         joints.free(); freeJoints.free(); activeJoints.free(); islandParent.free(); islandMin.free(); islandAwake.free()
         beginEvents.free(); endEvents.free(); sensorBeginEvents.free(); sensorEndEvents.free()
     }
@@ -312,11 +317,12 @@ public final class P3World {
             ("states", states.bytes), ("sims", sims.bytes), ("shapes", shapes.bytes),
             ("polys", polys.bytes + polyLocalBox.bytes + polyVerts.bytes + polyPlanes.bytes + polyFaces.bytes + polyFaceVerts.bytes + polyEdges.bytes),
             ("contacts", contacts.bytes), ("pairs", pairs.bytes), ("staticTree", staticTree.bytes), ("dynamicTree", dynamicTree.bytes),
+            ("velocitySteps", velocitySteps.capacity * MemoryLayout<VelocityStep>.stride),
             ("moveBuffer", moveBuffer.bytes), ("awake", awake.bytes), ("fast", fast.bytes),
             ("collideResults", collideResults.bytes), ("finalizeResults", finalizeResults.bytes), ("sweepResults", sweepResults.bytes),
             ("pairOut", pairOut.reduce(0) { $0 + $1.bytes }),
             ("bundles", bundles.bytes), ("bundlePoints", bundlePoints.bytes), ("bundleMeta", bundleMeta.bytes),
-            ("colorBits", colorBits.bytes), ("slots", slots.bytes),
+            ("colorBits", colorBits.capacity * MemoryLayout<UInt32>.stride), ("slots", slots.bytes),
             ("joints", joints.bytes + activeJoints.bytes), ("islands", islandParent.bytes + islandMin.bytes + islandAwake.bytes),
             ("events", beginEvents.capacity * MemoryLayout<P3ContactEvent>.stride + endEvents.capacity * MemoryLayout<P3ContactEvent>.stride + sensorBeginEvents.capacity * MemoryLayout<P3ContactEvent>.stride + sensorEndEvents.capacity * MemoryLayout<P3ContactEvent>.stride),
         ]

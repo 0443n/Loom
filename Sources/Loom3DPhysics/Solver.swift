@@ -45,26 +45,6 @@ struct P3Bundle {
     var twistMass = FW(), twistImp = FW(), twistR = FW()
 }
 
-@inline(__always) func setLane(_ v: inout FW, _ i: Int, _ x: Float) {
-    withUnsafeMutableBytes(of: &v) { $0.storeBytes(of: x, toByteOffset: i &* 4, as: Float.self) }
-}
-
-@inline(__always) func setLane(_ v: inout IW, _ i: Int, _ x: Int32) {
-    withUnsafeMutableBytes(of: &v) { $0.storeBytes(of: x, toByteOffset: i &* 4, as: Int32.self) }
-}
-
-@inline(__always) func laneValue(_ v: FW, _ i: Int) -> Float {
-    withUnsafeBytes(of: v) { $0.load(fromByteOffset: i &* 4, as: Float.self) }
-}
-
-@inline(__always) func laneValue(_ v: IW, _ i: Int) -> Int32 {
-    withUnsafeBytes(of: v) { $0.load(fromByteOffset: i &* 4, as: Int32.self) }
-}
-
-@inline(__always) func bodyRow(_ st: UnsafeMutablePointer<P3BodyState>, _ i: Int32, _ row: Int) -> FW {
-    UnsafeRawPointer(st + Int(i)).load(fromByteOffset: row &* 16, as: FW.self)
-}
-
 @inline(__always) func transpose(_ r0: FW, _ r1: FW, _ r2: FW, _ r3: FW) -> (FW, FW, FW, FW) {
     let t0 = FW(lowHalf: r0.lowHalf, highHalf: r1.lowHalf)
     let t1 = FW(lowHalf: r2.lowHalf, highHalf: r3.lowHalf)
@@ -84,26 +64,26 @@ struct P3RotW {
     var tx: FW, ty: FW, tz: FW
 }
 
-@inline(__always) func gatherVelocities(_ st: UnsafeMutablePointer<P3BodyState>, _ i: IW) -> P3VelW {
-    let (vx, vy, vz, f) = transpose(bodyRow(st, i[0], 0), bodyRow(st, i[1], 0), bodyRow(st, i[2], 0), bodyRow(st, i[3], 0))
-    let (wx, wy, wz, p) = transpose(bodyRow(st, i[0], 1), bodyRow(st, i[1], 1), bodyRow(st, i[2], 1), bodyRow(st, i[3], 1))
+@inline(__always) func gatherVelocities(_ st: P3Buffer<P3BodyState>, _ i: IW) -> P3VelW {
+    let (vx, vy, vz, f) = transpose(st[i[0]].v4, st[i[1]].v4, st[i[2]].v4, st[i[3]].v4)
+    let (wx, wy, wz, p) = transpose(st[i[0]].w4, st[i[1]].w4, st[i[2]].w4, st[i[3]].w4)
     return P3VelW(vx: vx, vy: vy, vz: vz, flags: f, wx: wx, wy: wy, wz: wz, pad: p)
 }
 
-@inline(__always) func gatherDeltas(_ st: UnsafeMutablePointer<P3BodyState>, _ i: IW) -> P3RotW {
-    let (dpx, dpy, dpz, _) = transpose(bodyRow(st, i[0], 2), bodyRow(st, i[1], 2), bodyRow(st, i[2], 2), bodyRow(st, i[3], 2))
-    let (qx, qy, qz, _) = transpose(bodyRow(st, i[0], 3), bodyRow(st, i[1], 3), bodyRow(st, i[2], 3), bodyRow(st, i[3], 3))
+@inline(__always) func gatherDeltas(_ st: P3Buffer<P3BodyState>, _ i: IW) -> P3RotW {
+    let (dpx, dpy, dpz, _) = transpose(st[i[0]].dp4, st[i[1]].dp4, st[i[2]].dp4, st[i[3]].dp4)
+    let (qx, qy, qz, _) = transpose(st[i[0]].dq, st[i[1]].dq, st[i[2]].dq, st[i[3]].dq)
     let two = FW(repeating: 2)
     return P3RotW(dpx: dpx, dpy: dpy, dpz: dpz, tx: two * qx, ty: two * qy, tz: two * qz)
 }
 
-@inline(__always) func scatterVelocities(_ st: UnsafeMutablePointer<P3BodyState>, _ i: IW, _ mask: UInt32, _ v: P3VelW) {
+@inline(__always) func scatterVelocities(_ st: P3Buffer<P3BodyState>, _ i: IW, _ mask: UInt32, _ v: P3VelW) {
     let (r0, r1, r2, r3) = transpose(v.vx, v.vy, v.vz, v.flags)
     let (s0, s1, s2, s3) = transpose(v.wx, v.wy, v.wz, v.pad)
-    if mask & 1 != 0 { let p = UnsafeMutableRawPointer(st + Int(i[0])); p.storeBytes(of: r0, as: FW.self); p.storeBytes(of: s0, toByteOffset: 16, as: FW.self) }
-    if mask & 2 != 0 { let p = UnsafeMutableRawPointer(st + Int(i[1])); p.storeBytes(of: r1, as: FW.self); p.storeBytes(of: s1, toByteOffset: 16, as: FW.self) }
-    if mask & 4 != 0 { let p = UnsafeMutableRawPointer(st + Int(i[2])); p.storeBytes(of: r2, as: FW.self); p.storeBytes(of: s2, toByteOffset: 16, as: FW.self) }
-    if mask & 8 != 0 { let p = UnsafeMutableRawPointer(st + Int(i[3])); p.storeBytes(of: r3, as: FW.self); p.storeBytes(of: s3, toByteOffset: 16, as: FW.self) }
+    if mask & 1 != 0 { st[i[0]].v4 = r0; st[i[0]].w4 = s0 }
+    if mask & 2 != 0 { st[i[1]].v4 = r1; st[i[1]].w4 = s1 }
+    if mask & 4 != 0 { st[i[2]].v4 = r2; st[i[2]].w4 = s2 }
+    if mask & 8 != 0 { st[i[3]].v4 = r3; st[i[3]].w4 = s3 }
 }
 
 @inline(__always) func vmax(_ a: FW, _ b: FW) -> FW { simd_max(a, b) }
@@ -119,66 +99,69 @@ struct P3RotW {
 }
 
 struct P3ContactKernels {
-    let st: UnsafeMutablePointer<P3BodyState>
-    let bundles: UnsafeMutablePointer<P3Bundle>
-    let points: UnsafeMutablePointer<P3PointW>
+    let st: P3Buffer<P3BodyState>
+    let bundles: P3Buffer<P3Bundle>
+    let points: P3Buffer<P3PointW>
 
     @inline(__always) func warmStart(_ k: Int) {
-        let c = bundles + k
-        var A = gatherVelocities(st, c.pointee.a)
-        var B = gatherVelocities(st, c.pointee.b)
-        let nx = c.pointee.nx, ny = c.pointee.ny, nz = c.pointee.nz
-        let mA = c.pointee.mA, mB = c.pointee.mB
-        let pts = points + Int(c.pointee.point)
+        let c = bundles[k]
+        var A = gatherVelocities(st, c.a)
+        var B = gatherVelocities(st, c.b)
+        let nx = c.nx, ny = c.ny, nz = c.nz
+        let mA = c.mA, mB = c.mB
+        let first = Int(c.point)
         var total = FW()
-        for i in 0..<Int(c.pointee.pointCount) {
-            let p = pts + i
-            let imp = p.pointee.nImp
+        for i in 0..<Int(c.pointCount) {
+            let p = points[first + i]
+            let imp = p.nImp
             total += imp
-            A.wx = nmad(imp, p.pointee.icrAx, A.wx); A.wy = nmad(imp, p.pointee.icrAy, A.wy); A.wz = nmad(imp, p.pointee.icrAz, A.wz)
-            B.wx = mad(imp, p.pointee.icrBx, B.wx); B.wy = mad(imp, p.pointee.icrBy, B.wy); B.wz = mad(imp, p.pointee.icrBz, B.wz)
+            A.wx = nmad(imp, p.icrAx, A.wx); A.wy = nmad(imp, p.icrAy, A.wy); A.wz = nmad(imp, p.icrAz, A.wz)
+            B.wx = mad(imp, p.icrBx, B.wx); B.wy = mad(imp, p.icrBy, B.wy); B.wz = mad(imp, p.icrBz, B.wz)
         }
-        let i1 = c.pointee.t1Imp, i2 = c.pointee.t2Imp
-        let px = mad(total, nx, mad(i1, c.pointee.t1x, i2 * c.pointee.t2x))
-        let py = mad(total, ny, mad(i1, c.pointee.t1y, i2 * c.pointee.t2y))
-        let pz = mad(total, nz, mad(i1, c.pointee.t1z, i2 * c.pointee.t2z))
+        let i1 = c.t1Imp, i2 = c.t2Imp
+        let px = mad(total, nx, mad(i1, c.t1x, i2 * c.t2x))
+        let py = mad(total, ny, mad(i1, c.t1y, i2 * c.t2y))
+        let pz = mad(total, nz, mad(i1, c.t1z, i2 * c.t2z))
         applyLinear(&A, &B, mA, mB, px, py, pz)
-        let tw = c.pointee.twistImp
-        A.wx = nmad(i1, c.pointee.ic1Ax, nmad(i2, c.pointee.ic2Ax, nmad(tw, c.pointee.inAx, A.wx)))
-        A.wy = nmad(i1, c.pointee.ic1Ay, nmad(i2, c.pointee.ic2Ay, nmad(tw, c.pointee.inAy, A.wy)))
-        A.wz = nmad(i1, c.pointee.ic1Az, nmad(i2, c.pointee.ic2Az, nmad(tw, c.pointee.inAz, A.wz)))
-        B.wx = mad(i1, c.pointee.ic1Bx, mad(i2, c.pointee.ic2Bx, mad(tw, c.pointee.inBx, B.wx)))
-        B.wy = mad(i1, c.pointee.ic1By, mad(i2, c.pointee.ic2By, mad(tw, c.pointee.inBy, B.wy)))
-        B.wz = mad(i1, c.pointee.ic1Bz, mad(i2, c.pointee.ic2Bz, mad(tw, c.pointee.inBz, B.wz)))
-        scatterVelocities(st, c.pointee.a, c.pointee.writeA, A)
-        scatterVelocities(st, c.pointee.b, c.pointee.writeB, B)
+        let tw = c.twistImp
+        A.wx = nmad(i1, c.ic1Ax, nmad(i2, c.ic2Ax, nmad(tw, c.inAx, A.wx)))
+        A.wy = nmad(i1, c.ic1Ay, nmad(i2, c.ic2Ay, nmad(tw, c.inAy, A.wy)))
+        A.wz = nmad(i1, c.ic1Az, nmad(i2, c.ic2Az, nmad(tw, c.inAz, A.wz)))
+        B.wx = mad(i1, c.ic1Bx, mad(i2, c.ic2Bx, mad(tw, c.inBx, B.wx)))
+        B.wy = mad(i1, c.ic1By, mad(i2, c.ic2By, mad(tw, c.inBy, B.wy)))
+        B.wz = mad(i1, c.ic1Bz, mad(i2, c.ic2Bz, mad(tw, c.inBz, B.wz)))
+        scatterVelocities(st, c.a, c.writeA, A)
+        scatterVelocities(st, c.b, c.writeB, B)
     }
 
     @inline(__always) func solve(_ k: Int, invH: Float, maxBias: Float, useBias: Bool) {
-        let c = bundles + k
-        var A = gatherVelocities(st, c.pointee.a)
-        var B = gatherVelocities(st, c.pointee.b)
-        let nx = c.pointee.nx, ny = c.pointee.ny, nz = c.pointee.nz
-        let mA = c.pointee.mA, mB = c.pointee.mB
+        solve(&bundles[k], invH: invH, maxBias: maxBias, useBias: useBias)
+    }
+
+    @inline(__always) private func solve(_ c: inout P3Bundle, invH: Float, maxBias: Float, useBias: Bool) {
+        var A = gatherVelocities(st, c.a)
+        var B = gatherVelocities(st, c.b)
+        let nx = c.nx, ny = c.ny, nz = c.nz
+        let mA = c.mA, mB = c.mB
         let zero = FW()
         let one = FW(repeating: 1)
         var dpn = zero
         var dA = P3RotW(dpx: zero, dpy: zero, dpz: zero, tx: zero, ty: zero, tz: zero), dB = dA
         if useBias {
-            dA = gatherDeltas(st, c.pointee.a)
-            dB = gatherDeltas(st, c.pointee.b)
+            dA = gatherDeltas(st, c.a)
+            dB = gatherDeltas(st, c.b)
             dpn = dot3w(dB.dpx - dA.dpx, dB.dpy - dA.dpy, dB.dpz - dA.dpz, nx, ny, nz)
         }
-        let biasRate = c.pointee.biasRate, massScale = c.pointee.massScale, impulseScale = c.pointee.impulseScale
+        let biasRate = c.biasRate, massScale = c.massScale, impulseScale = c.impulseScale
         let negMaxBias = FW(repeating: -maxBias)
         let invHW = FW(repeating: invH)
-        let pts = points + Int(c.pointee.point)
+        let first = Int(c.point)
         var total = zero
-        for i in 0..<Int(c.pointee.pointCount) {
-            let p = pts + i
+        for i in 0..<Int(c.pointCount) {
+            let p = points[first + i]
             var bias = zero, ms = one, isc = zero
             if useBias {
-                let s = dpn + dot3w(dB.tx, dB.ty, dB.tz, p.pointee.crBx, p.pointee.crBy, p.pointee.crBz) - dot3w(dA.tx, dA.ty, dA.tz, p.pointee.crAx, p.pointee.crAy, p.pointee.crAz) + p.pointee.base
+                let s = dpn + dot3w(dB.tx, dB.ty, dB.tz, p.crBx, p.crBy, p.crBz) - dot3w(dA.tx, dA.ty, dA.tz, p.crAx, p.crAy, p.crAz) + p.base
                 let soft = vstep(s, zero)
                 let hard = one - soft
                 bias = soft * vmax(biasRate * s, negMaxBias) + hard * (s * invHW)
@@ -186,140 +169,140 @@ struct P3ContactKernels {
                 isc = soft * impulseScale
             }
             let vn = dot3w(B.vx - A.vx, B.vy - A.vy, B.vz - A.vz, nx, ny, nz)
-                + dot3w(B.wx, B.wy, B.wz, p.pointee.crBx, p.pointee.crBy, p.pointee.crBz)
-                - dot3w(A.wx, A.wy, A.wz, p.pointee.crAx, p.pointee.crAy, p.pointee.crAz)
-            let old = p.pointee.nImp
-            let impulse = nmad(p.pointee.nMass * ms, vn + bias, -(isc * old))
+                + dot3w(B.wx, B.wy, B.wz, p.crBx, p.crBy, p.crBz)
+                - dot3w(A.wx, A.wy, A.wz, p.crAx, p.crAy, p.crAz)
+            let old = p.nImp
+            let impulse = nmad(p.nMass * ms, vn + bias, -(isc * old))
             let newImpulse = vmax(old + impulse, zero)
             let applied = newImpulse - old
-            p.pointee.nImp = newImpulse
-            p.pointee.maxN = vmax(p.pointee.maxN, applied)
+            points[first + i].nImp = newImpulse
+            points[first + i].maxN = vmax(p.maxN, applied)
             total += newImpulse
             applyLinear(&A, &B, mA, mB, applied * nx, applied * ny, applied * nz)
-            A.wx = nmad(applied, p.pointee.icrAx, A.wx); A.wy = nmad(applied, p.pointee.icrAy, A.wy); A.wz = nmad(applied, p.pointee.icrAz, A.wz)
-            B.wx = mad(applied, p.pointee.icrBx, B.wx); B.wy = mad(applied, p.pointee.icrBy, B.wy); B.wz = mad(applied, p.pointee.icrBz, B.wz)
+            A.wx = nmad(applied, p.icrAx, A.wx); A.wy = nmad(applied, p.icrAy, A.wy); A.wz = nmad(applied, p.icrAz, A.wz)
+            B.wx = mad(applied, p.icrBx, B.wx); B.wy = mad(applied, p.icrBy, B.wy); B.wz = mad(applied, p.icrBz, B.wz)
         }
-        let maxF = c.pointee.friction * total
+        let maxF = c.friction * total
         let dvx = B.vx - A.vx, dvy = B.vy - A.vy, dvz = B.vz - A.vz
-        let v1 = dot3w(dvx, dvy, dvz, c.pointee.t1x, c.pointee.t1y, c.pointee.t1z)
-            + dot3w(B.wx, B.wy, B.wz, c.pointee.c1Bx, c.pointee.c1By, c.pointee.c1Bz)
-            - dot3w(A.wx, A.wy, A.wz, c.pointee.c1Ax, c.pointee.c1Ay, c.pointee.c1Az)
-        let v2 = dot3w(dvx, dvy, dvz, c.pointee.t2x, c.pointee.t2y, c.pointee.t2z)
-            + dot3w(B.wx, B.wy, B.wz, c.pointee.c2Bx, c.pointee.c2By, c.pointee.c2Bz)
-            - dot3w(A.wx, A.wy, A.wz, c.pointee.c2Ax, c.pointee.c2Ay, c.pointee.c2Az)
-        let o1 = c.pointee.t1Imp, o2 = c.pointee.t2Imp
-        var n1 = nmad(c.pointee.t1Mass, v1, o1)
-        var n2 = nmad(c.pointee.t2Mass, v2, o2)
+        let v1 = dot3w(dvx, dvy, dvz, c.t1x, c.t1y, c.t1z)
+            + dot3w(B.wx, B.wy, B.wz, c.c1Bx, c.c1By, c.c1Bz)
+            - dot3w(A.wx, A.wy, A.wz, c.c1Ax, c.c1Ay, c.c1Az)
+        let v2 = dot3w(dvx, dvy, dvz, c.t2x, c.t2y, c.t2z)
+            + dot3w(B.wx, B.wy, B.wz, c.c2Bx, c.c2By, c.c2Bz)
+            - dot3w(A.wx, A.wy, A.wz, c.c2Ax, c.c2Ay, c.c2Az)
+        let o1 = c.t1Imp, o2 = c.t2Imp
+        var n1 = nmad(c.t1Mass, v1, o1)
+        var n2 = nmad(c.t2Mass, v2, o2)
         let mag2 = mad(n1, n1, n2 * n2)
         let limit2 = maxF * maxF
         let over = vstep(limit2, mag2)
         let scale = over * (maxF * (one / (mag2 + FW(repeating: 1e-30))).squareRoot()) + (one - over)
         n1 *= scale
         n2 *= scale
-        c.pointee.t1Imp = n1
-        c.pointee.t2Imp = n2
+        c.t1Imp = n1
+        c.t2Imp = n2
         let a1 = n1 - o1, a2 = n2 - o2
-        applyLinear(&A, &B, mA, mB, mad(a1, c.pointee.t1x, a2 * c.pointee.t2x), mad(a1, c.pointee.t1y, a2 * c.pointee.t2y), mad(a1, c.pointee.t1z, a2 * c.pointee.t2z))
-        A.wx = nmad(a1, c.pointee.ic1Ax, nmad(a2, c.pointee.ic2Ax, A.wx))
-        A.wy = nmad(a1, c.pointee.ic1Ay, nmad(a2, c.pointee.ic2Ay, A.wy))
-        A.wz = nmad(a1, c.pointee.ic1Az, nmad(a2, c.pointee.ic2Az, A.wz))
-        B.wx = mad(a1, c.pointee.ic1Bx, mad(a2, c.pointee.ic2Bx, B.wx))
-        B.wy = mad(a1, c.pointee.ic1By, mad(a2, c.pointee.ic2By, B.wy))
-        B.wz = mad(a1, c.pointee.ic1Bz, mad(a2, c.pointee.ic2Bz, B.wz))
+        applyLinear(&A, &B, mA, mB, mad(a1, c.t1x, a2 * c.t2x), mad(a1, c.t1y, a2 * c.t2y), mad(a1, c.t1z, a2 * c.t2z))
+        A.wx = nmad(a1, c.ic1Ax, nmad(a2, c.ic2Ax, A.wx))
+        A.wy = nmad(a1, c.ic1Ay, nmad(a2, c.ic2Ay, A.wy))
+        A.wz = nmad(a1, c.ic1Az, nmad(a2, c.ic2Az, A.wz))
+        B.wx = mad(a1, c.ic1Bx, mad(a2, c.ic2Bx, B.wx))
+        B.wy = mad(a1, c.ic1By, mad(a2, c.ic2By, B.wy))
+        B.wz = mad(a1, c.ic1Bz, mad(a2, c.ic2Bz, B.wz))
         let vt = dot3w(B.wx - A.wx, B.wy - A.wy, B.wz - A.wz, nx, ny, nz)
-        let maxT = maxF * c.pointee.twistR
-        let ot = c.pointee.twistImp
-        let nt = vmin(vmax(nmad(c.pointee.twistMass, vt, ot), -maxT), maxT)
-        c.pointee.twistImp = nt
+        let maxT = maxF * c.twistR
+        let ot = c.twistImp
+        let nt = vmin(vmax(nmad(c.twistMass, vt, ot), -maxT), maxT)
+        c.twistImp = nt
         let at = nt - ot
-        A.wx = nmad(at, c.pointee.inAx, A.wx); A.wy = nmad(at, c.pointee.inAy, A.wy); A.wz = nmad(at, c.pointee.inAz, A.wz)
-        B.wx = mad(at, c.pointee.inBx, B.wx); B.wy = mad(at, c.pointee.inBy, B.wy); B.wz = mad(at, c.pointee.inBz, B.wz)
-        scatterVelocities(st, c.pointee.a, c.pointee.writeA, A)
-        scatterVelocities(st, c.pointee.b, c.pointee.writeB, B)
+        A.wx = nmad(at, c.inAx, A.wx); A.wy = nmad(at, c.inAy, A.wy); A.wz = nmad(at, c.inAz, A.wz)
+        B.wx = mad(at, c.inBx, B.wx); B.wy = mad(at, c.inBy, B.wy); B.wz = mad(at, c.inBz, B.wz)
+        scatterVelocities(st, c.a, c.writeA, A)
+        scatterVelocities(st, c.b, c.writeB, B)
     }
 
     @inline(__always) func restitution(_ k: Int, threshold: Float) {
-        let c = bundles + k
-        guard c.pointee.flags & P3BundleFlags.restitution != 0 else { return }
-        var A = gatherVelocities(st, c.pointee.a)
-        var B = gatherVelocities(st, c.pointee.b)
-        let nx = c.pointee.nx, ny = c.pointee.ny, nz = c.pointee.nz
-        let mA = c.pointee.mA, mB = c.pointee.mB
-        let e = c.pointee.restitution
+        let c = bundles[k]
+        guard c.flags & P3BundleFlags.restitution != 0 else { return }
+        var A = gatherVelocities(st, c.a)
+        var B = gatherVelocities(st, c.b)
+        let nx = c.nx, ny = c.ny, nz = c.nz
+        let mA = c.mA, mB = c.mB
+        let e = c.restitution
         let zero = FW()
         let one = FW(repeating: 1)
         let hasE = one - vstep(e, zero)
         let negThreshold = FW(repeating: -threshold)
-        let pts = points + Int(c.pointee.point)
-        for i in 0..<Int(c.pointee.pointCount) {
-            let p = pts + i
-            let active = hasE * vstep(p.pointee.relV, negThreshold) * (one - vstep(p.pointee.maxN, zero))
+        let first = Int(c.point)
+        for i in 0..<Int(c.pointCount) {
+            let p = points[first + i]
+            let active = hasE * vstep(p.relV, negThreshold) * (one - vstep(p.maxN, zero))
             let vn = dot3w(B.vx - A.vx, B.vy - A.vy, B.vz - A.vz, nx, ny, nz)
-                + dot3w(B.wx, B.wy, B.wz, p.pointee.crBx, p.pointee.crBy, p.pointee.crBz)
-                - dot3w(A.wx, A.wy, A.wz, p.pointee.crAx, p.pointee.crAy, p.pointee.crAz)
-            let impulse = -p.pointee.nMass * mad(e, p.pointee.relV, vn)
-            let old = p.pointee.nImp
+                + dot3w(B.wx, B.wy, B.wz, p.crBx, p.crBy, p.crBz)
+                - dot3w(A.wx, A.wy, A.wz, p.crAx, p.crAy, p.crAz)
+            let impulse = -p.nMass * mad(e, p.relV, vn)
+            let old = p.nImp
             let candidate = vmax(old + impulse, zero)
             let newImpulse = active * candidate + (one - active) * old
             let applied = newImpulse - old
-            p.pointee.nImp = newImpulse
-            p.pointee.maxN = vmax(p.pointee.maxN, applied)
+            points[first + i].nImp = newImpulse
+            points[first + i].maxN = vmax(p.maxN, applied)
             applyLinear(&A, &B, mA, mB, applied * nx, applied * ny, applied * nz)
-            A.wx = nmad(applied, p.pointee.icrAx, A.wx); A.wy = nmad(applied, p.pointee.icrAy, A.wy); A.wz = nmad(applied, p.pointee.icrAz, A.wz)
-            B.wx = mad(applied, p.pointee.icrBx, B.wx); B.wy = mad(applied, p.pointee.icrBy, B.wy); B.wz = mad(applied, p.pointee.icrBz, B.wz)
+            A.wx = nmad(applied, p.icrAx, A.wx); A.wy = nmad(applied, p.icrAy, A.wy); A.wz = nmad(applied, p.icrAz, A.wz)
+            B.wx = mad(applied, p.icrBx, B.wx); B.wy = mad(applied, p.icrBy, B.wy); B.wz = mad(applied, p.icrBz, B.wz)
         }
-        scatterVelocities(st, c.pointee.a, c.pointee.writeA, A)
-        scatterVelocities(st, c.pointee.b, c.pointee.writeB, B)
+        scatterVelocities(st, c.a, c.writeA, A)
+        scatterVelocities(st, c.b, c.writeB, B)
     }
 }
 
 extension P3World {
     func colorContacts() {
-        let bodyWords = contacts.count > 0 ? (sims.count + 63) >> 6 : 0
-        colorBits.removeAll()
-        colorBits.resize(bodyWords * p3ColorCount, 0)
+        var bits: [UInt32] = []
+        swap(&bits, &colorBits)
+        defer { swap(&bits, &colorBits) }
+        if contacts.count > 0 {
+            if bits.count < sims.count { bits = Array(repeating: 0, count: sims.count) }
+            else { for i in 0..<sims.count { bits[i] = 0 } }
+        }
         let classes = (p3ColorCount + 1) * p3PointClasses
         colorCounts.removeAll()
         colorCounts.resize(classes, 0)
-        let cs = contacts.base
+        let cs = contacts
         let contactCount = contacts.count
-        let st = states.base
-        let bits = colorBits.base
-        let counts = colorCounts.base
-        @inline(__always) func free(_ color: Int, _ body: Int) -> Bool {
-            bits[color * bodyWords + body >> 6] & (1 << UInt64(body & 63)) == 0
-        }
-        @inline(__always) func take(_ color: Int, _ body: Int) {
-            bits[color * bodyWords + body >> 6] |= 1 << UInt64(body & 63)
-        }
+        let st = states
+        let counts = colorCounts
         for i in 0..<contactCount {
-            let c = cs + i
-            c.pointee.color = p3Uncolored
-            guard c.pointee.flags & (P3ContactFlags.touching | P3ContactFlags.sensor) == P3ContactFlags.touching else { continue }
-            let a = Int(c.pointee.bodyA), b = Int(c.pointee.bodyB)
+            cs[i].color = p3Uncolored
+            guard cs[i].flags & (P3ContactFlags.touching | P3ContactFlags.sensor) == P3ContactFlags.touching else { continue }
+            let a = Int(cs[i].bodyA), b = Int(cs[i].bodyB)
             let fa = st[a].flags, fb = st[b].flags
             guard (fa | fb) & P3BodyFlags.awake != 0 else { continue }
             let dynA = fa & P3BodyFlags.dynamic != 0, dynB = fb & P3BodyFlags.dynamic != 0
             var color = p3OverflowColor
             if dynA && dynB {
-                for k in 0..<p3DynamicColorCount where free(k, a) && free(k, b) {
-                    take(k, a); take(k, b); color = k
-                    break
+                let available = ~(bits[a] | bits[b]) & ((1 << p3DynamicColorCount) - 1)
+                if available != 0 {
+                    color = available.trailingZeroBitCount
+                    let mask: UInt32 = 1 << color
+                    bits[a] |= mask
+                    bits[b] |= mask
                 }
             } else if dynA || dynB {
-                let d = dynA ? a : b
-                for k in 1..<p3ColorCount where free(k, d) {
-                    take(k, d); color = k
-                    break
+                let body = dynA ? a : b
+                let available = ~bits[body] & ((1 << p3ColorCount) - 2)
+                if available != 0 {
+                    color = available.trailingZeroBitCount
+                    bits[body] |= 1 << color
                 }
             }
-            let cls = Int(c.pointee.manifold.count) - 1
+            let cls = Int(cs[i].manifold.count) - 1
             counts[color * p3PointClasses + cls] += 1
-            c.pointee.color = UInt8(color * p3PointClasses + cls)
+            cs[i].color = UInt8(color * p3PointClasses + cls)
         }
         colorStart.removeAll()
         colorStart.resize(classes + 1, 0)
-        let starts = colorStart.base
+        let starts = colorStart
         var total = 0
         var pointTotal = 0
         bundleMeta.removeAll()
@@ -339,7 +322,7 @@ extension P3World {
         slots.resize(total * p3Lanes, -1)
         let fill = counts
         for k in 0..<classes { fill[k] = 0 }
-        let sl = slots.base
+        let sl = slots
         for i in 0..<contactCount {
             let key = Int(cs[i].color)
             guard key != Int(p3Uncolored) else { continue }
@@ -348,65 +331,63 @@ extension P3World {
             let index = key / p3PointClasses == p3OverflowColor ? (Int(starts[key]) + n) * p3Lanes : Int(starts[key]) * p3Lanes + n
             sl[index] = Int32(i)
         }
-        bundles.resizeUninitialized(total)
-        bundlePoints.resizeUninitialized(pointTotal)
+        bundles.resize(total, P3Bundle())
+        bundlePoints.resize(pointTotal, P3PointW())
     }
 
     func prepareBundles(_ range: Range<Int>, soft: P3Softness, staticSoft: P3Softness) {
-        let st = states.base
-        let sm = sims.base
-        let sl = slots.base
-        let cs = contacts.base
-        let out = bundles.base
-        let meta = bundleMeta.base
-        let pointBase = bundlePoints.base
+        let st = states
+        let sm = sims
+        let sl = slots
+        let cs = contacts
+        let out = bundles
+        let meta = bundleMeta
+        let pointBase = bundlePoints
         for k in range {
             let base = k * p3Lanes
             let m = Int(meta[k])
             let count = m & 7
             let point = m >> 3
-            let h = out + k
-            h.initialize(to: P3Bundle())
-            h.pointee.point = Int32(point)
-            h.pointee.pointCount = Int32(count)
-            let pts = pointBase + point
-            for i in 0..<count { (pts + i).initialize(to: P3PointW()) }
+            out[k] = P3Bundle()
+            out[k].point = Int32(point)
+            out[k].pointCount = Int32(count)
+            for i in 0..<count { pointBase[point + i] = P3PointW() }
             var flags: UInt32 = 0
             var writeA: UInt32 = 0, writeB: UInt32 = 0
-            let first = cs + Int(sl[base])
+            let first = cs[Int(sl[base])]
             for j in 0..<p3Lanes {
                 let ci = sl[base + j]
                 guard ci >= 0 else {
-                    setLane(&h.pointee.a, j, first.pointee.bodyA)
-                    setLane(&h.pointee.b, j, first.pointee.bodyB)
+                    out[k].a[j] = first.bodyA
+                    out[k].b[j] = first.bodyB
                     continue
                 }
-                let c = cs + Int(ci)
-                let ia = c.pointee.bodyA, ib = c.pointee.bodyB
+                let c = cs[Int(ci)]
+                let ia = c.bodyA, ib = c.bodyB
                 let a = Int(ia), b = Int(ib)
-                setLane(&h.pointee.a, j, ia)
-                setLane(&h.pointee.b, j, ib)
-                setLane(&h.pointee.contact, j, ci)
+                out[k].a[j] = ia
+                out[k].b[j] = ib
+                out[k].contact[j] = ci
                 let dynA = st[a].flags & P3BodyFlags.dynamic != 0, dynB = st[b].flags & P3BodyFlags.dynamic != 0
                 if dynA { writeA |= 1 << UInt32(j) }
                 if dynB { writeB |= 1 << UInt32(j) }
                 let mA = dynA ? sm[a].invMass : 0, mB = dynB ? sm[b].invMass : 0
                 let IA = dynA ? sm[a].invInertiaWorld : M3(0), IB = dynB ? sm[b].invInertiaWorld : M3(0)
-                setLane(&h.pointee.mA, j, mA)
-                setLane(&h.pointee.mB, j, mB)
+                out[k].mA[j] = mA
+                out[k].mB[j] = mB
                 let s = (mA == 0 || mB == 0) ? staticSoft : soft
-                setLane(&h.pointee.biasRate, j, s.biasRate)
-                setLane(&h.pointee.massScale, j, s.massScale)
-                setLane(&h.pointee.impulseScale, j, s.impulseScale)
-                let man = c.pointee.manifold
+                out[k].biasRate[j] = s.biasRate
+                out[k].massScale[j] = s.massScale
+                out[k].impulseScale[j] = s.impulseScale
+                let man = c.manifold
                 let n = man.normal
-                setLane(&h.pointee.nx, j, n.x)
-                setLane(&h.pointee.ny, j, n.y)
-                setLane(&h.pointee.nz, j, n.z)
-                setLane(&h.pointee.friction, j, c.pointee.friction)
-                let e = c.pointee.restitution
+                out[k].nx[j] = n.x
+                out[k].ny[j] = n.y
+                out[k].nz[j] = n.z
+                out[k].friction[j] = c.friction
+                let e = c.restitution
                 if e > 0 {
-                    setLane(&h.pointee.restitution, j, e)
+                    out[k].restitution[j] = e
                     flags |= P3BundleFlags.restitution
                 }
                 let vA = st[a].v, wA = st[a].w, vB = st[b].v, wB = st[b].w
@@ -416,19 +397,18 @@ extension P3World {
                     let mp = man.point(i)
                     centerA += mp.anchorA
                     centerB += mp.anchorB
-                    let p = pts + i
                     let rA = mp.anchorA, rB = mp.anchorB
                     let crA = cross3(rA, n), crB = cross3(rB, n)
                     let icrA = IA * crA, icrB = IB * crB
-                    setLane(&p.pointee.crAx, j, crA.x); setLane(&p.pointee.crAy, j, crA.y); setLane(&p.pointee.crAz, j, crA.z)
-                    setLane(&p.pointee.crBx, j, crB.x); setLane(&p.pointee.crBy, j, crB.y); setLane(&p.pointee.crBz, j, crB.z)
-                    setLane(&p.pointee.icrAx, j, icrA.x); setLane(&p.pointee.icrAy, j, icrA.y); setLane(&p.pointee.icrAz, j, icrA.z)
-                    setLane(&p.pointee.icrBx, j, icrB.x); setLane(&p.pointee.icrBy, j, icrB.y); setLane(&p.pointee.icrBz, j, icrB.z)
-                    setLane(&p.pointee.base, j, mp.separation)
-                    setLane(&p.pointee.nImp, j, mp.normalImpulse)
+                    pointBase[point + i].crAx[j] = crA.x; pointBase[point + i].crAy[j] = crA.y; pointBase[point + i].crAz[j] = crA.z
+                    pointBase[point + i].crBx[j] = crB.x; pointBase[point + i].crBy[j] = crB.y; pointBase[point + i].crBz[j] = crB.z
+                    pointBase[point + i].icrAx[j] = icrA.x; pointBase[point + i].icrAy[j] = icrA.y; pointBase[point + i].icrAz[j] = icrA.z
+                    pointBase[point + i].icrBx[j] = icrB.x; pointBase[point + i].icrBy[j] = icrB.y; pointBase[point + i].icrBz[j] = icrB.z
+                    pointBase[point + i].base[j] = mp.separation
+                    pointBase[point + i].nImp[j] = mp.normalImpulse
                     let kN = mA + mB + dot3(crA, icrA) + dot3(crB, icrB)
-                    setLane(&p.pointee.nMass, j, kN > 0 ? 1 / kN : 0)
-                    setLane(&p.pointee.relV, j, dot3(n, vB + cross3(wB, rB) - vA - cross3(wA, rA)))
+                    pointBase[point + i].nMass[j] = kN > 0 ? 1 / kN : 0
+                    pointBase[point + i].relV[j] = dot3(n, vB + cross3(wB, rB) - vA - cross3(wA, rA))
                 }
                 let inv = 1 / Float(max(pc, 1))
                 centerA *= inv
@@ -446,61 +426,60 @@ extension P3World {
                     t1 = tl > 1e-6 ? tv / tl : anyPerpendicular(n)
                 }
                 let t2 = cross3(n, t1)
-                setLane(&h.pointee.t1x, j, t1.x); setLane(&h.pointee.t1y, j, t1.y); setLane(&h.pointee.t1z, j, t1.z)
-                setLane(&h.pointee.t2x, j, t2.x); setLane(&h.pointee.t2y, j, t2.y); setLane(&h.pointee.t2z, j, t2.z)
+                out[k].t1x[j] = t1.x; out[k].t1y[j] = t1.y; out[k].t1z[j] = t1.z
+                out[k].t2x[j] = t2.x; out[k].t2y[j] = t2.y; out[k].t2z[j] = t2.z
                 let c1A = cross3(centerA, t1), c1B = cross3(centerB, t1), c2A = cross3(centerA, t2), c2B = cross3(centerB, t2)
                 let ic1A = IA * c1A, ic1B = IB * c1B, ic2A = IA * c2A, ic2B = IB * c2B
-                setLane(&h.pointee.c1Ax, j, c1A.x); setLane(&h.pointee.c1Ay, j, c1A.y); setLane(&h.pointee.c1Az, j, c1A.z)
-                setLane(&h.pointee.c1Bx, j, c1B.x); setLane(&h.pointee.c1By, j, c1B.y); setLane(&h.pointee.c1Bz, j, c1B.z)
-                setLane(&h.pointee.c2Ax, j, c2A.x); setLane(&h.pointee.c2Ay, j, c2A.y); setLane(&h.pointee.c2Az, j, c2A.z)
-                setLane(&h.pointee.c2Bx, j, c2B.x); setLane(&h.pointee.c2By, j, c2B.y); setLane(&h.pointee.c2Bz, j, c2B.z)
-                setLane(&h.pointee.ic1Ax, j, ic1A.x); setLane(&h.pointee.ic1Ay, j, ic1A.y); setLane(&h.pointee.ic1Az, j, ic1A.z)
-                setLane(&h.pointee.ic1Bx, j, ic1B.x); setLane(&h.pointee.ic1By, j, ic1B.y); setLane(&h.pointee.ic1Bz, j, ic1B.z)
-                setLane(&h.pointee.ic2Ax, j, ic2A.x); setLane(&h.pointee.ic2Ay, j, ic2A.y); setLane(&h.pointee.ic2Az, j, ic2A.z)
-                setLane(&h.pointee.ic2Bx, j, ic2B.x); setLane(&h.pointee.ic2By, j, ic2B.y); setLane(&h.pointee.ic2Bz, j, ic2B.z)
+                out[k].c1Ax[j] = c1A.x; out[k].c1Ay[j] = c1A.y; out[k].c1Az[j] = c1A.z
+                out[k].c1Bx[j] = c1B.x; out[k].c1By[j] = c1B.y; out[k].c1Bz[j] = c1B.z
+                out[k].c2Ax[j] = c2A.x; out[k].c2Ay[j] = c2A.y; out[k].c2Az[j] = c2A.z
+                out[k].c2Bx[j] = c2B.x; out[k].c2By[j] = c2B.y; out[k].c2Bz[j] = c2B.z
+                out[k].ic1Ax[j] = ic1A.x; out[k].ic1Ay[j] = ic1A.y; out[k].ic1Az[j] = ic1A.z
+                out[k].ic1Bx[j] = ic1B.x; out[k].ic1By[j] = ic1B.y; out[k].ic1Bz[j] = ic1B.z
+                out[k].ic2Ax[j] = ic2A.x; out[k].ic2Ay[j] = ic2A.y; out[k].ic2Az[j] = ic2A.z
+                out[k].ic2Bx[j] = ic2B.x; out[k].ic2By[j] = ic2B.y; out[k].ic2Bz[j] = ic2B.z
                 let k1 = mA + mB + dot3(c1A, ic1A) + dot3(c1B, ic1B)
                 let k2 = mA + mB + dot3(c2A, ic2A) + dot3(c2B, ic2B)
-                setLane(&h.pointee.t1Mass, j, k1 > 0 ? 1 / k1 : 0)
-                setLane(&h.pointee.t2Mass, j, k2 > 0 ? 1 / k2 : 0)
-                setLane(&h.pointee.t1Imp, j, i1)
+                out[k].t1Mass[j] = k1 > 0 ? 1 / k1 : 0
+                out[k].t2Mass[j] = k2 > 0 ? 1 / k2 : 0
+                out[k].t1Imp[j] = i1
                 let inA = IA * n, inB = IB * n
-                setLane(&h.pointee.inAx, j, inA.x); setLane(&h.pointee.inAy, j, inA.y); setLane(&h.pointee.inAz, j, inA.z)
-                setLane(&h.pointee.inBx, j, inB.x); setLane(&h.pointee.inBy, j, inB.y); setLane(&h.pointee.inBz, j, inB.z)
+                out[k].inAx[j] = inA.x; out[k].inAy[j] = inA.y; out[k].inAz[j] = inA.z
+                out[k].inBx[j] = inB.x; out[k].inBy[j] = inB.y; out[k].inBz[j] = inB.z
                 let kt = dot3(n, inA) + dot3(n, inB)
-                setLane(&h.pointee.twistMass, j, kt > 0 ? 1 / kt : 0)
-                setLane(&h.pointee.twistImp, j, man.twistImpulse)
+                out[k].twistMass[j] = kt > 0 ? 1 / kt : 0
+                out[k].twistImp[j] = man.twistImpulse
                 var radius: Float = 0
                 for i in 0..<pc { radius += len3(man.point(i).anchorA - centerA) }
-                setLane(&h.pointee.twistR, j, pc > 1 ? radius * inv : 0)
+                out[k].twistR[j] = pc > 1 ? radius * inv : 0
             }
-            h.pointee.writeA = writeA
-            h.pointee.writeB = writeB
-            h.pointee.flags = flags
+            out[k].writeA = writeA
+            out[k].writeB = writeB
+            out[k].flags = flags
         }
     }
 
     func storeBundles(_ range: Range<Int>) {
-        let cs = contacts.base
-        let bs = bundles.base
-        let ps = bundlePoints.base
+        let cs = contacts
+        let bs = bundles
+        let ps = bundlePoints
         for k in range {
-            let b = bs + k
-            let pts = ps + Int(b.pointee.point)
+            let b = bs[k]
+            let point = Int(b.point)
             for lane in 0..<p3Lanes {
-                let ci = Int(laneValue(b.pointee.contact, lane))
+                let ci = Int(b.contact[lane])
                 if ci < 0 { continue }
-                let c = cs + ci
-                let count = Int(c.pointee.manifold.count)
+                let count = Int(cs[ci].manifold.count)
                 for i in 0..<count {
-                    var mp = c.pointee.manifold.point(i)
-                    mp.normalImpulse = laneValue(pts[i].nImp, lane)
-                    mp.maxNormalImpulse = laneValue(pts[i].maxN, lane)
-                    c.pointee.manifold.setPoint(i, mp)
+                    var mp = cs[ci].manifold.point(i)
+                    mp.normalImpulse = ps[point + i].nImp[lane]
+                    mp.maxNormalImpulse = ps[point + i].maxN[lane]
+                    cs[ci].manifold.setPoint(i, mp)
                 }
-                let t1 = V3(laneValue(b.pointee.t1x, lane), laneValue(b.pointee.t1y, lane), laneValue(b.pointee.t1z, lane))
-                let t2 = V3(laneValue(b.pointee.t2x, lane), laneValue(b.pointee.t2y, lane), laneValue(b.pointee.t2z, lane))
-                c.pointee.manifold.frictionImpulse = laneValue(b.pointee.t1Imp, lane) * t1 + laneValue(b.pointee.t2Imp, lane) * t2
-                c.pointee.manifold.twistImpulse = laneValue(b.pointee.twistImp, lane)
+                let t1 = V3(b.t1x[lane], b.t1y[lane], b.t1z[lane])
+                let t2 = V3(b.t2x[lane], b.t2y[lane], b.t2z[lane])
+                cs[ci].manifold.frictionImpulse = b.t1Imp[lane] * t1 + b.t2Imp[lane] * t2
+                cs[ci].manifold.twistImpulse = b.twistImp[lane]
             }
         }
     }
@@ -513,8 +492,13 @@ extension P3World {
         let staticSoft = P3Softness(hertz: 2 * contactHertz, zeta: def.contactDampingRatio, h: h)
         let jointSoft = P3Softness(hertz: 2 * def.contactHertz, zeta: def.jointDampingRatio, h: h)
 
-        let st = states.base
-        let sm = sims.base
+        let st = states
+        let sm = sims
+        let g = def.gravity
+        var steps: [VelocityStep] = []
+        swap(&steps, &velocitySteps)
+        steps.removeAll(keepingCapacity: true)
+        steps.reserveCapacity(awake.count)
         for k in 0..<awake.count {
             let i = Int(awake[k])
             sm[i].c0 = sm[i].c
@@ -524,6 +508,11 @@ extension P3World {
             if sm[i].type == .dynamic {
                 sm[i].invInertiaWorld = worldInertia(sm[i].q, sm[i].invInertiaLocal)
             }
+            let s = sm[i]
+            let dv = h * s.invMass * (s.mass * s.gravityScale * g + s.force)
+            let dw = h * (s.invInertiaWorld * s.torque)
+            steps.append(VelocityStep(linear: SIMD4(dv, 1 / (1 + h * s.linearDamping)),
+                                      angular: SIMD4(dw, 1 / (1 + h * s.angularDamping))))
         }
 
         prepareJoints(dt: dt, h: h, soft: jointSoft)
@@ -532,19 +521,24 @@ extension P3World {
         let awakeCount = awake.count
         let workers = bundleCount >= def.parallelSolveBundles ? max(1, min(def.workers, P3WorkerPool.shared.maxWorkers)) : 1
         let sync = stageSync(workers > 1 ? p3MaxStages(substeps) : 0)
-        let kernels = P3ContactKernels(st: st, bundles: bundles.base, points: bundlePoints.base)
-        let awakeList = awake.base
-        let g = def.gravity
+        let kernels = P3ContactKernels(st: states, bundles: bundles, points: bundlePoints)
+        let awakeList = awake
         let maxAngular = 0.25 * Float.pi * invH
         let maxLinear = def.maxLinearSpeed
         let maxBias = def.contactPushMaxVelocity
         let threshold = def.restitutionThreshold
-        let starts = colorStart.base
+        let starts = colorStart
         let overflowStart = Int(starts[p3OverflowColor * p3PointClasses]), overflowEnd = Int(starts[(p3OverflowColor + 1) * p3PointClasses])
         var usedStages = 0
         P3WorkerPool.shared.run(workers: workers) { worker in
             var r = P3StageRunner(sync: sync, worker: worker, workers: workers)
             @inline(__always) func colors(_ serialFirst: () -> Void, _ body: (Int) -> Void) {
+                if workers == 1 {
+                    serialFirst()
+                    for k in overflowStart..<overflowEnd { body(k) }
+                    for k in 0..<overflowStart { body(k) }
+                    return
+                }
                 r.serial {
                     serialFirst()
                     for k in overflowStart..<overflowEnd { body(k) }
@@ -565,11 +559,9 @@ extension P3World {
                     for k in lo..<hi {
                         let i = Int(awakeList[k])
                         guard st[i].flags & P3BodyFlags.dynamic != 0 else { continue }
-                        let s = sm + i
-                        let linDamp = 1 / (1 + h * s.pointee.linearDamping)
-                        let angDamp = 1 / (1 + h * s.pointee.angularDamping)
-                        var v = st[i].v * linDamp + h * s.pointee.invMass * (s.pointee.mass * s.pointee.gravityScale * g + s.pointee.force)
-                        var w = st[i].w * angDamp + h * (s.pointee.invInertiaWorld * s.pointee.torque)
+                        let step = steps[k]
+                        var v = st[i].v * step.linear.w + V3(step.linear.x, step.linear.y, step.linear.z)
+                        var w = st[i].w * step.angular.w + V3(step.angular.x, step.angular.y, step.angular.z)
                         let ww = lenSq3(w)
                         if ww > maxAngular * maxAngular { w *= maxAngular / ww.squareRoot() }
                         let vv = lenSq3(v)
@@ -596,6 +588,7 @@ extension P3World {
             }
             if worker == 0 { usedStages = r.index }
         }
+        velocitySteps = steps
         resetStages(usedStages)
         storeJointImpulses()
     }
