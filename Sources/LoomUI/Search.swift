@@ -51,6 +51,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     public var onCommand: ((Selector) -> Bool)?
     public var onCancel: (() -> Void)?
     public var onInput: ((NSTextView) -> Void)?
+    public var onWindowDeparture: (() -> Void)?
     public private(set) var snapshot = Snapshot(state: .none, query: "", responder: false)
 
     public var isLoading = false {
@@ -548,6 +549,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
 
     public override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
+        if window != nil, window !== newWindow { onWindowDeparture?() }
         if newWindow == nil, isEmpty { change(state: .none, animated: false) }
     }
 
