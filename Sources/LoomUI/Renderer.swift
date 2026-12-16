@@ -650,10 +650,12 @@ final class Renderer {
     }
 
     private func unpause(within l: CALayer) {
-        for p in pausedLayers.allObjects where Renderer.reaches(p, l) {
-            LoomView.reset(p)
-            pausedLayers.remove(p)
+        if pausedLayers.contains(l) {
+            LoomView.reset(l)
+            pausedLayers.remove(l)
         }
+        for sub in l.sublayers ?? [] where (sub as? LoomLayer)?.owner == nil { unpause(within: sub) }
+        if let mask = l.mask { unpause(within: mask) }
     }
 
     private func recycle(_ l: LoomLayer) {
