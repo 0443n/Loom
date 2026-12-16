@@ -1,5 +1,6 @@
 import AppKit
 import Accelerate
+import LoomCore
 
 public final class LoomImagePipeline: LoomImageSource {
     public typealias Deliver = (_ image: CGImage?, _ final: Bool) -> Void
@@ -356,8 +357,8 @@ public final class LoomImagePipeline: LoomImageSource {
 
 public enum LoomImageTransform {
     public static func apply(_ image: CGImage, size: CGSize, scale: CGFloat, options: LoomImageOptions) -> CGImage? {
-        let pw = Int((size.width * scale).rounded()), ph = Int((size.height * scale).rounded())
-        guard pw > 0, ph > 0, let bitmap = LoomBitmap(width: pw, height: ph, space: LoomRasterSpace.sRGB) else { return nil }
+        guard scale > 0, let (pw, ph) = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale, rounding: .toNearestOrAwayFromZero),
+              let bitmap = LoomBitmap(width: pw, height: ph, space: LoomRasterSpace.sRGB) else { return nil }
         let ctx = bitmap.context
         ctx.scaleBy(x: scale, y: scale)
         ctx.interpolationQuality = .medium
@@ -365,9 +366,9 @@ public enum LoomImageTransform {
         let rect = drawRect(CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale), in: bounds, mode: options.contentMode)
         ctx.setBlendMode(.copy)
         ctx.draw(image, in: rect)
-        if options.blur > 0 { blur(ctx, radius: options.blur * scale) }
-        if options.hasCorners { addCorners(ctx, size: size, scale: scale, options: options) }
-        return bitmap.makeImage()
+        let output = options.blur > 0 ? blur(bitmap, radius: options.blur * scale) : bitmap
+        guard options.hasCorners else { return output.makeImage() }
+        return addCorners(output.context, size: size, scale: scale, options: options)
     }
 
     public static func slice(_ mode: String) -> NSEdgeInsets? {
@@ -442,18 +443,21 @@ public enum LoomImageTransform {
         }
     }
 
-    private static func blur(_ ctx: CGContext, radius: CGFloat) {
-        guard let data = ctx.data else { return }
+    private static func blur(_ bitmap: LoomBitmap, radius: CGFloat) -> LoomBitmap {
+        let ctx = bitmap.context
+        guard let k = UInt32(exactly: max(3, (radius * 3 * sqrt(2 * .pi) / 4).rounded())),
+              let output = LoomBitmap(width: ctx.width, height: ctx.height, space: LoomRasterSpace.sRGB),
+              let data = ctx.data, let tmpData = output.context.data else { return bitmap }
         var src = vImage_Buffer(data: data, height: vImagePixelCount(ctx.height), width: vImagePixelCount(ctx.width), rowBytes: ctx.bytesPerRow)
-        guard let tmpData = malloc(ctx.bytesPerRow * ctx.height) else { return }
-        defer { free(tmpData) }
-        var tmp = vImage_Buffer(data: tmpData, height: src.height, width: src.width, rowBytes: ctx.bytesPerRow)
-        var k = UInt32(max(3, Int(radius * 3 * sqrt(2 * .pi) / 4 + 0.5)))
-        if k % 2 == 0 { k += 1 }
-        vImageBoxConvolve_ARGB8888(&src, &tmp, nil, 0, 0, k, k, nil, vImage_Flags(kvImageEdgeExtend))
-        vImageBoxConvolve_ARGB8888(&tmp, &src, nil, 0, 0, k, k, nil, vImage_Flags(kvImageEdgeExtend))
-        vImageBoxConvolve_ARGB8888(&src, &tmp, nil, 0, 0, k, k, nil, vImage_Flags(kvImageEdgeExtend))
-        memcpy(data, tmpData, ctx.bytesPerRow * ctx.height)
+        var tmp = vImage_Buffer(data: tmpData, height: src.height, width: src.width, rowBytes: output.bytesPerRow)
+        let kernel = k | 1
+        let flags = vImage_Flags(kvImageEdgeExtend)
+        return withExtendedLifetime((bitmap, output)) {
+            guard vImageBoxConvolve_ARGB8888(&src, &tmp, nil, 0, 0, kernel, kernel, nil, flags) == kvImageNoError,
+                  vImageBoxConvolve_ARGB8888(&tmp, &src, nil, 0, 0, kernel, kernel, nil, flags) == kvImageNoError,
+                  vImageBoxConvolve_ARGB8888(&src, &tmp, nil, 0, 0, kernel, kernel, nil, flags) == kvImageNoError else { return bitmap }
+            return output
+        }
     }
 
     private struct MaskKey: Hashable { let kind: Int; let radius: Int; let scale: CGFloat }
@@ -465,12 +469,12 @@ public enum LoomImageTransform {
         maskLock.lock()
         if let m = masks[key] { maskLock.unlock(); return m }
         maskLock.unlock()
-        let side = Int(CGFloat(radius) * scale)
-        guard side > 0, let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: LoomRasterSpace.sRGB, bitmapInfo: LoomBitmap.bgra), let data = ctx.data else { return nil }
+        guard let (side, _) = LoomRuntimeLimits.bitmap(width: CGFloat(radius), height: CGFloat(radius), scale: scale, rounding: .towardZero),
+              let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: LoomRasterSpace.sRGB, bitmapInfo: LoomBitmap.bgra) else { return nil }
         ctx.scaleBy(x: scale, y: scale)
         ctx.setBlendMode(.copy)
         ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
-        let r = CGFloat(radius), d = CGFloat(radius << 1)
+        let r = CGFloat(radius), d = r * 2
         let rect: CGRect
         switch kind {
         case 0: rect = CGRect(x: 0, y: -r, width: d, height: d)
@@ -479,8 +483,8 @@ public enum LoomImageTransform {
         default: rect = CGRect(x: -r, y: 0, width: d, height: d)
         }
         ctx.fillEllipse(in: rect)
-        let bytes = Array(UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: ctx.bytesPerRow * side))
-        let m = (bytes, side, ctx.bytesPerRow)
+        guard let image = ctx.makeImage(), let data = image.dataProvider?.data else { return nil }
+        let m = (Array(data as Data), side, image.bytesPerRow)
         maskLock.lock()
         if masks.count >= 64 { masks.removeAll() }
         masks[key] = m
@@ -488,39 +492,64 @@ public enum LoomImageTransform {
         return m
     }
 
-    private static func addCorners(_ ctx: CGContext, size: CGSize, scale: CGFloat, options: LoomImageOptions) {
+    private static func addCorners(_ image: CGContext, size: CGSize, scale: CGFloat, options: LoomImageOptions) -> CGImage? {
         let corners: [(Int, CGFloat, CGPoint)] = [
             (0, options.topLeft, CGPoint(x: 0, y: 0)),
             (1, options.topRight, CGPoint(x: size.width - options.topRight, y: 0)),
             (2, options.bottomLeft, CGPoint(x: 0, y: size.height - options.bottomLeft)),
             (3, options.bottomRight, CGPoint(x: size.width - options.bottomRight, y: size.height - options.bottomRight)),
         ]
-        guard let data = ctx.data else { return }
-        let width = ctx.width, height = ctx.height, rowBytes = ctx.bytesPerRow
-        let dst = data.assumingMemoryBound(to: UInt32.self)
-        for (kind, radius, at) in corners where radius > .ulpOfOne {
-            guard let m = mask(kind: kind, radius: Int(radius), scale: scale) else { continue }
-            let dstX = Int(at.x * scale), dstY0 = Int(at.y * scale)
-            let w = min(width - dstX, m.side), h = min(height - dstY0, m.side)
-            guard w > 0, h > 0 else { continue }
-            m.bytes.withUnsafeBytes { raw in
-                let src = raw.baseAddress!
-                for row in 0 ..< h {
-                    let dy = dstY0 + row
-                    guard dy >= 0 else { continue }
-                    let srcLine = (src + row * m.rowBytes).assumingMemoryBound(to: UInt32.self)
-                    let dstLine = dst + dy * (rowBytes / 4)
-                    for col in 0 ..< w where dstX + col >= 0 {
-                        let p = dstLine + dstX + col
-                        let base = p.pointee
-                        let alpha = min((base >> 24) & 0xff, srcLine[col] >> 24)
-                        let r = (((base >> 16) & 0xff) * alpha) / 255
-                        let g = (((base >> 8) & 0xff) * alpha) / 255
-                        let b = ((base & 0xff) * alpha) / 255
-                        p.pointee = (alpha << 24) | (r << 16) | (g << 8) | b
+        let width = image.width, height = image.height, rowBytes = image.bytesPerRow
+        guard let source = image.data else { return nil }
+        var pixels = withExtendedLifetime(image) { Data(bytes: source, count: rowBytes * height) }
+
+        @inline(__always) func apply(_ shade: (Int, UInt8) -> Void) {
+            for (kind, radius, at) in corners where radius > .ulpOfOne {
+                guard let r = Int(exactly: radius.rounded(.towardZero)),
+                      let m = mask(kind: kind, radius: r, scale: scale),
+                      let x = Int(exactly: (at.x * scale).rounded(.towardZero)),
+                      let y = Int(exactly: (at.y * scale).rounded(.towardZero)),
+                      x > -m.side, y > -m.side, x < width, y < height else { continue }
+                let columns = max(0, -x)..<min(width - x, m.side)
+                for row in max(0, -y)..<min(height - y, m.side) {
+                    let dst = (y + row) * rowBytes + x * 4
+                    let src = row * m.rowBytes
+                    for col in columns {
+                        shade(dst + col * 4, m.bytes[src + col * 4 + 3])
                     }
                 }
             }
         }
+
+        if #available(macOS 10.14.4, *) {
+            var bytes = pixels.mutableSpan
+            apply { i, a in
+                let alpha = min(bytes[i + 3], a)
+                if alpha == 255 { return }
+                if alpha == 0 {
+                    bytes[i] = 0
+                    bytes[i + 1] = 0
+                    bytes[i + 2] = 0
+                    bytes[i + 3] = 0
+                    return
+                }
+                bytes[i] = UInt8(UInt16(bytes[i]) * UInt16(alpha) / 255)
+                bytes[i + 1] = UInt8(UInt16(bytes[i + 1]) * UInt16(alpha) / 255)
+                bytes[i + 2] = UInt8(UInt16(bytes[i + 2]) * UInt16(alpha) / 255)
+                bytes[i + 3] = alpha
+            }
+        } else {
+            apply { i, a in
+                let alpha = min(pixels[i + 3], a)
+                for c in i..<(i + 3) {
+                    pixels[c] = UInt8(UInt16(pixels[c]) * UInt16(alpha) / 255)
+                }
+                pixels[i + 3] = alpha
+            }
+        }
+        guard let provider = CGDataProvider(data: pixels as CFData) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: rowBytes,
+                       space: LoomRasterSpace.sRGB, bitmapInfo: CGBitmapInfo(rawValue: LoomBitmap.bgra), provider: provider, decode: nil,
+                       shouldInterpolate: true, intent: .defaultIntent)
     }
 }

@@ -226,6 +226,18 @@ final class ImagePipelineTests: XCTestCase {
         XCTAssertEqual(alpha(out.width / 2, out.height / 2), 255)
     }
 
+    func testClippedCornersUseTheBitmapStride() throws {
+        let options = LoomImageOptions(topLeft: 3, topRight: 11, bottomLeft: 0, bottomRight: 3)
+        let output = try XCTUnwrap(LoomImageTransform.apply(photo(), size: CGSize(width: 9, height: 13), scale: 1, options: options))
+        let data = try XCTUnwrap(output.dataProvider?.data) as Data
+        func alpha(_ x: Int, _ y: Int) -> UInt8 { data[y * output.bytesPerRow + 4 * x + 3] }
+        XCTAssertLessThan(alpha(0, 0), 255)
+        XCTAssertEqual(alpha(8, 0), 0)
+        XCTAssertEqual(alpha(4, 6), 255)
+        XCTAssertEqual(alpha(0, 12), 255)
+        XCTAssertLessThan(alpha(8, 12), 255)
+    }
+
     func testWallpaperMorphEndsOnTheTargetPhase() {
         let frames = LoomWallpaperGradient.frames(size: CGSize(width: 16, height: 8), colors: [[0.5, 0.6, 0.5], [1, 0.96, 0.77], [0.2, 0.43, 0.33], [0.98, 0.89, 0.49]], from: 0, to: 7, duration: 0.5)
         XCTAssertEqual(frames.count, 15)

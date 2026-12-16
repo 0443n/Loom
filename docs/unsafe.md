@@ -32,7 +32,7 @@ Lines of Swift in `Sources/` that use an unsafe API or touch a raw base address,
 | Module | Lines | What they are |
 |---|---:|---|
 | `Loom3DPhysics` | 81 | Solver, collision and broad-phase loops over engine buffers ([below](#physics-2d-game-and-3d)) |
-| `LoomUI` | 44 | System API interop and pixel loops over bitmaps the engine allocates ([below](#loomui)) |
+| `LoomUI` | 39 | System API interop and pixel loops over bitmaps the engine allocates ([below](#loomui)) |
 | `Loom2D` | 64 | Solver, collision and particle loops over engine buffers |
 | `LoomGame` | 43 | Tile collider, blocked-grid and A* loops |
 | `Loom3D` | 24 | Metal buffer uploads and writes, frustum planes, the node walk, the glTF writer |
@@ -71,11 +71,11 @@ Untrusted values reach these loops only through admission points that check or c
 
 ## LoomUI
 
-`LoomUI` talks to AppKit, Core Animation, Core Text, Core Graphics, vImage, CommonCrypto and Metal. Core Text fills glyph and position arrays sized for the current run. The ink cache and scratch arrays share one lock. Text morphing compares at most 256 UTF-16 units per chunk. The remaining unsafe sites fall into these classes:
+`LoomUI` talks to AppKit, Core Animation, Core Text, Core Graphics, vImage, CommonCrypto and Metal. Core Text fills glyph and position arrays sized for the current run. The ink cache and scratch arrays share one lock. Text morphing compares at most 256 UTF-16 units per chunk. Corner masks are read from Core Graphics images. The destination context is copied into owned `Data` for checked pixel updates. The blur keeps both bitmaps alive through the three vImage calls. The remaining unsafe sites fall into these classes:
 
 | Class | Sites | Invariant |
 |---|---|---|
-| Pixel loops on engine bitmaps | Rounded image corners (`ImagePipeline`), the wallpaper gradient, colour-picker `vImage` buffers, `RasterSpace` readback | The bitmap is allocated by the engine (`LoomBitmap`, `CGContext`); loops run over the context's own width, height and bytes per row, and document values (corner radii, sizes) only shrink those ranges through `min`/`max` against the bitmap |
+| Pixel loops on engine bitmaps | The wallpaper gradient, colour-picker `vImage` buffers, `RasterSpace` readback | The bitmap is allocated by the engine (`LoomBitmap`, `CGContext`); loops run over the context's own width, height and bytes per row, and document sizes only shrink those ranges through `min`/`max` against the bitmap |
 | Parallel rasterisation | `Flatten`, `Layers` | A buffer of exactly the job count, initialised before `concurrentPerform` writes each index once, then copied out and freed |
 | Colour formatting | `ColorHex` | `withUnsafeBytes(of:)` reads a local nine-byte tuple (`#` and eight hex digits) as UTF-8; each digit comes from a checked array lookup of a value in 0…15 |
 | Objective-C and CF interop | `Glass`, `Spoilers`, `ImageSource`, `ModalMorph`, `LoomView` | `IMP`s are cast to their declared C signatures; `ModalMorph.capture` resolves the legacy synchronous window capture function at runtime and consumes its retained result once; CF values are cast after their type is known (`CFGetTypeID`, `CTRun` attributes); `sortSubviews` gets a pointer to a local that outlives the call |
