@@ -2,6 +2,8 @@ import LoomBenchSupport
 import Foundation
 import Loom3DPhysics
 
+if let reason = LoomBenchCounters.unavailableReason { FileHandle.standardError.write(Data("instruction counts read 0: \(reason)\n".utf8)) }
+
 struct Result {
     var name: String
     var bodies: Int

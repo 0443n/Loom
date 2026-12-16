@@ -34,8 +34,7 @@ let package = Package(
         .executable(name: "loomc", targets: ["loomc"]),
     ],
     targets: [
-        .target(name: "LoomBenchDarwin"),
-        .target(name: "LoomBenchSupport", dependencies: ["LoomBenchDarwin"]),
+        .target(name: "LoomBenchSupport", swiftSettings: benchSettings),
         .target(name: "LoomSIMD"),
         .target(name: "LoomGeometry"),
         .target(name: "LoomAtomic"),

@@ -2,6 +2,7 @@
   "Loom2D": 4,
   "Loom3D": 6,
   "Loom3DPhysics": 3,
+  "LoomBenchSupport": 4,
   "LoomTools": 2,
   "LoomUI": 3
 }

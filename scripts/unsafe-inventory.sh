@@ -6,3 +6,7 @@ for d in Sources/*/; do
   [ "$n" != 0 ] && echo "$n $(basename "$d")"
 done | sort -rn
 grep -rn 'exclusivity\|unsafeFlags\|Ounchecked' Sources Package.swift
+for d in Sources/*/; do
+  n=$(find "$d" -type f \( -name '*.c' -o -name '*.h' -o -name '*.m' -o -name '*.mm' -o -name '*.cpp' -o -name '*.cc' \) -exec cat {} + | wc -l | tr -d ' ')
+  [ "$n" != 0 ] && echo "$n $(basename "$d") (C, C++ or Objective-C)"
+done | sort -rn

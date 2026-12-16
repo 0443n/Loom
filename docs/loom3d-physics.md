@@ -147,7 +147,7 @@ Barrier cost grows with machine load, so small worlds stay on one thread. Parall
 ## Bench and tests
 
 ```sh
-swift build -c release --product loom3dphysbench && .build/release/loom3dphysbench [--threads N] [--only <name>] [--phases] [--memory] [--trace N] [--steps N] [--solve-min N] [--quick]
+LOOM_BENCH=1 swift build -c release --product loom3dphysbench && .build/release/loom3dphysbench [--threads N] [--only <name>] [--phases] [--memory] [--trace N] [--steps N] [--solve-min N] [--quick]
 ```
 
 | Scene | Contents |

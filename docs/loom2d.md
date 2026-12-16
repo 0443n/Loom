@@ -107,7 +107,7 @@ A view with an effect budget (`LoomView.effectBudget`; Telegram sets `LoomEffect
 Static bodies skip mass and extent recomputation as shapes are attached. A tilemap chunk can add many shapes to one static body, so registration inserts each collider into the broad phase without walking the body's existing shapes.
 
 ```sh
-swift build -c release --product loom2dbench && .build/release/loom2dbench
+LOOM_BENCH=1 swift build -c release --product loom2dbench && .build/release/loom2dbench
 ```
 
 The scenes mirror Box2D's samples: large pyramid, many bodies, tumbler and joint grid. Options:
@@ -129,7 +129,7 @@ The table has avg, median, min, p95 and max ms, instructions per step (whole pro
 For readable profiles, build with debug info and a dSYM, then record with xctrace:
 
 ```sh
-swift build -c release --product loom2dbench -Xswiftc -g
+LOOM_BENCH=1 swift build -c release --product loom2dbench -Xswiftc -g
 dsymutil .build/release/loom2dbench -o .build/release/loom2dbench.dSYM
 xctrace record --template 'Time Profiler' --output pyr.trace --launch -- .build/release/loom2dbench --only "100 rows" --threads 1
 ```

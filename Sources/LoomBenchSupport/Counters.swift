@@ -1,5 +1,4 @@
 import Darwin
-import LoomBenchDarwin
 
 public enum LoomBenchCounters {
     private struct TaskInfo {
@@ -36,12 +35,27 @@ public enum LoomBenchCounters {
                 info.value(at: MemoryLayout<task_power_info_v2>.offset(of: \.cpu_energy.task_platform_idle_wakeups)))
     }
 
+    public static let unavailableReason: String? = {
+        #if DEBUG || LOOM_BENCH
+        return nil
+        #else
+        return "instruction counters are compiled only into Debug builds and LOOM_BENCH=1 builds"
+        #endif
+    }()
+
     package static func processInstructions() -> UInt64 {
-        loom_process_instructions()
+        #if DEBUG || LOOM_BENCH
+        return DarwinCounters.processInstructions()
+        #else
+        return 0
+        #endif
     }
 
     public static func counters() -> (instructions: UInt64, cycles: UInt64)? {
-        let sample = loom_thread_sample()
-        return sample.available ? (sample.instructions, sample.cycles) : nil
+        #if DEBUG || LOOM_BENCH
+        return DarwinCounters.thread()
+        #else
+        return nil
+        #endif
     }
 }

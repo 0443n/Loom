@@ -47,4 +47,18 @@ final class UnsafeInventoryTests: XCTestCase {
             XCTFail("\(module) has no unsafe code any more (the inventory says \(allowed)): remove it from docs/unsafe-inventory.json and docs/unsafe.md")
         }
     }
+
+    func testOnlyTheAtomicsAreWrittenInC() throws {
+        let sources = Self.packageRoot.appendingPathComponent("Sources")
+        var modules: Set<String> = []
+        for module in try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil) {
+            let files = FileManager.default.enumerator(at: module, includingPropertiesForKeys: nil)
+            while let file = files?.nextObject() as? URL {
+                if ["c", "h", "m", "mm", "cpp", "cc"].contains(file.pathExtension) {
+                    modules.insert(module.lastPathComponent)
+                }
+            }
+        }
+        XCTAssertEqual(modules, ["Loom2DAtomics", "LoomAtomic"], "Only the atomics are written in C. Moving unsafe Swift into C, C++ or Objective-C does not remove it: see docs/unsafe.md")
+    }
 }

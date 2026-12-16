@@ -5,6 +5,8 @@ import LoomCompiler
 import LoomUI
 import LoomBenchSupport
 
+if let reason = LoomBenchCounters.unavailableReason { FileHandle.standardError.write(Data("instruction counts read 0: \(reason)\n".utf8)) }
+
 struct Sample {
     var cpu: Double
     var gpu: UInt64

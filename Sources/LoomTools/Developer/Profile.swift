@@ -30,14 +30,15 @@ public struct LoomProfileReport: Encodable {
 
     public func summary(top: Int) -> String {
         let measured = phases.map { phase in
-            let instructions = phase.instructions.map(String.init) ?? "?"
+            let instructions = phase.instructions.map(String.init) ?? "n/a"
             return String(format: "%@  %@ instructions  %.2f ms  %d layers (%d flat)  %d evaluations  %+.0f KiB",
                           phase.name, instructions, phase.milliseconds, phase.layers, phase.flatLayers,
                           phase.evaluations, Double(phase.memoryDeltaBytes) / 1024)
         }
         let tables = functions.map { "\n" + $0.text(top: top) }
         let errors = faults.isEmpty ? [] : ["\nruntime errors:"] + faults.prefix(8).map { "  " + $0.description.replacingOccurrences(of: "\n", with: "\n  ") }
-        return (measured + tables + errors).joined(separator: "\n")
+        let counters = phases.contains { $0.instructions == nil } ? ["instructions n/a: " + (LoomBenchCounters.unavailableReason ?? "the counter read failed")] : []
+        return (measured + counters + tables + errors).joined(separator: "\n")
     }
 }
 
