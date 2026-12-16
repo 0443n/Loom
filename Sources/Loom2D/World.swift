@@ -1056,16 +1056,16 @@ public final class P2World {
                 for c in 0..<p2ColorCount {
                     let lo = Int(starts[2 * c]), hi = Int(starts[2 * c + 2])
                     guard hi > lo else { continue }
-                    r.parallel(hi - lo, block: max(4, (hi - lo) / (workers * 4))) { a, b in
+                    r.parallel(hi - lo, block: max(4, (hi - lo + workers - 1) / workers)) { a, b in
                         for k in (lo + a)..<(lo + b) { body(k) }
                     }
                 }
             }
-            r.parallel(bundleCount, block: 32) { lo, hi in
+            r.parallel(bundleCount, block: max(32, (bundleCount + workers - 1) / workers)) { lo, hi in
                 self.prepareBundles(lo..<hi, soft: soft, staticSoft: staticSoft)
             }
             for _ in 0..<substeps {
-                r.parallel(awakeCount, block: 256) { lo, hi in
+                r.parallel(awakeCount, block: max(256, (awakeCount + workers - 1) / workers)) { lo, hi in
                     for k in lo..<hi {
                         let i = Int(awakeList[k])
                         guard st[i].flags & BodyFlags.dynamic != 0 else { continue }
@@ -1081,7 +1081,7 @@ public final class P2World {
                 }
                 colors({ self.warmStartJoints() }) { kernels.warmStart($0) }
                 colors({ self.solveJoints(useBias: true) }) { kernels.solve($0, invH: invH, maxBias: maxBias, useBias: true) }
-                r.parallel(awakeCount, block: 256) { lo, hi in
+                r.parallel(awakeCount, block: max(256, (awakeCount + workers - 1) / workers)) { lo, hi in
                     for k in lo..<hi {
                         let i = Int(awakeList[k])
                         st[i].dq = integrateRotation(st[i].dq, h * st[i].w)
@@ -1091,7 +1091,7 @@ public final class P2World {
                 colors({ self.solveJoints(useBias: false) }) { kernels.solve($0, invH: invH, maxBias: maxBias, useBias: false) }
             }
             colors({}) { kernels.restitution($0, threshold: threshold) }
-            r.parallel(bundleCount, block: 64) { lo, hi in
+            r.parallel(bundleCount, block: max(64, (bundleCount + workers - 1) / workers)) { lo, hi in
                 self.storeBundles(lo..<hi)
             }
         }
