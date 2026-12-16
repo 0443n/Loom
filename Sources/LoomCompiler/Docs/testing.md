@@ -181,6 +181,24 @@ scenario "dark" {
 }
 ```
 
+## Live stubs in a Debug host
+
+A Debug host with live reload can serve the same `"libraries"` mocks to a running screen, so a screen that calls a host function nobody has implemented yet can be built before the host code exists.
+
+- **Declarations.** The host gives `LoomLiveRegistry` the path of its declarations file (`librariesPath`, `readLibraries`). A save republishes the declarations, and the registry recompiles the open documents against them. While the declarations differ from the ones the host was built with, documents compile in-process.
+- **Stubs.** `LoomLiveStubs` builds an implementation for every declared host function, and the host sets `libraries.stubs = { stubs.libraries }`. The runtime uses a stub only when nothing implements the function, and only at `app` trust; `granted(_:)` drops stubs. A real implementation always wins.
+- **Data.** A stub reads the calling screen's mock file. Its `default` scenario is used, with the same response forms as a test:
+  - a source gets the value and then each `publish` entry;
+  - an action runs its `reply` handlers;
+  - an async call resolves with `value` or fails with `error`;
+  - a pure function returns the value.
+  Saving the mock delivers the new value to the open sources.
+- **Reports.** Every action call, and the first call of anything else, reaches the host's `report` closure as `stub: lib.fn(args)`. A call that has no mock entry reports a warning.
+- **No mock entry.**
+  - A source sends nothing, so the state keeps its initial value.
+  - A pure function or async call returns the empty value of its `returnType`: `""`, `0`, `false`, `[]` or `[:]`. It returns nil when the declaration has no `returnType`.
+- **Release.** `LoomLiveStubs`, `LoomLibraries.stubs` and the runtime check exist only in `DEBUG` builds.
+
 ## Screenshots
 
 `loomc shot my.screen.loom [--scenario name] [--dark] [--rtl] out.png` renders at 2×; `--rtl` lays the scenario out right to left. `loomc shot my.screen.loom --all shots/ [--rtl]` renders the default and every scenario in the light and dark themes (a scenario that sets `theme` once) as `my.screen-<scenario>[-dark][-rtl].png`, so every picture comes from the same sources.

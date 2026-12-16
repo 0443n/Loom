@@ -141,6 +141,8 @@ public final class LoomCallToken {
     private var completed = false
     private var cancelled = false
     private var cancelHandlers: [() -> Void] = []
+    private var timeoutWaived = false
+    weak var timeoutOwner: LoomCallToken?
     private let deliver: (Result<Value, LoomCallError>) -> Void
 
     public init(deliver: @escaping (Result<Value, LoomCallError>) -> Void) {
@@ -159,6 +161,19 @@ public final class LoomCallToken {
 
     public func fail(_ error: Value) {
         complete(.failure(LoomCallError(value: error)))
+    }
+
+    public var waivesTimeout: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return timeoutWaived
+    }
+
+    public func waiveTimeout() {
+        if let timeoutOwner { return timeoutOwner.waiveTimeout() }
+        lock.lock()
+        timeoutWaived = true
+        lock.unlock()
     }
 
     @discardableResult
@@ -245,6 +260,10 @@ public struct LoomCall {
         token?.onCancel(handler)
     }
 
+    public func waiveTimeout() {
+        token?.waiveTimeout()
+    }
+
     func cancelPendingAwaits() { cancelAwaits?() }
 
     @discardableResult
@@ -309,6 +328,9 @@ public final class LoomLibraries {
     private var sources = Implementations<([Value], LoomCall, @escaping (Value) -> Void) -> () -> Void>()
     public var linkValue: ((String) -> Any?)?
     public private(set) var refusesSensitive = false
+    #if DEBUG
+    public var stubs: (() -> LoomLibraries?)?
+    #endif
 
     public init(_ libraries: [LoomLibrary] = []) {
         guard !libraries.isEmpty else { return }
@@ -394,6 +416,16 @@ public final class LoomLibraries {
 
     public func callPure(_ name: String, _ args: [Value]) -> Value { pure[name]?(args) ?? .null }
 
+    public func invokeAsync(_ name: String, _ args: [Value], _ call: LoomCall) -> String? {
+        guard let f = asyncFunctions[name] else { return "unknown function \(name)" }
+        guard call.trust.allows(f.access) else { return "\(name) needs \(f.access.name) access; this screen is \(call.trust.name)" }
+        if let refused = refusal(name, f) { return refused }
+        guard f.arity.contains(args.count) else { return "\(name) takes \(f.arity.lowerBound == f.arity.upperBound ? "\(f.arity.lowerBound)" : "\(f.arity.lowerBound)...\(f.arity.upperBound)") arguments, not \(args.count)" }
+        guard let body = asyncActions[name] else { return "unimplemented" }
+        body(args, call)
+        return nil
+    }
+
     public var unimplemented: [String] {
         var names = Set<String>()
         for f in functions.values where f.kind != .async {
@@ -434,6 +466,9 @@ public final class LoomLibraries {
         out.sources = sources.merged(with: other.sources, sharingBase: sharingBase)
         out.linkValue = other.linkValue ?? linkValue
         out.refusesSensitive = refusesSensitive || other.refusesSensitive
+        #if DEBUG
+        out.stubs = other.stubs ?? stubs
+        #endif
         return out
     }
 
@@ -449,6 +484,9 @@ public final class LoomLibraries {
         out.sources = sources
         out.linkValue = linkValue
         out.refusesSensitive = true
+        #if DEBUG
+        out.stubs = stubs
+        #endif
         return out
     }
 
@@ -461,6 +499,9 @@ public final class LoomLibraries {
         out.sources = sources
         out.linkValue = linkValue
         out.refusesSensitive = refusesSensitive
+        #if DEBUG
+        out.stubs = stubs
+        #endif
         out.actions = actions.replacing(keeping: { kept.function($0, kind: .action) != nil && kept.actions[$0] != nil }) { name in
             { _, _ in record(name) }
         }
@@ -611,6 +652,25 @@ public final class LoomLibraries {
         }
         return (p, a, ay, allowedAsync, s)
     }
+
+    #if DEBUG
+    func fillingStubs(_ bindings: (pure: [(([Value]) -> Value)?], actions: [(([Value], LoomCall) -> Void)?], asyncActions: [(([Value], LoomCall) -> Void)?], asyncAllowed: [Bool], sources: [(([Value], LoomCall, @escaping (Value) -> Void) -> () -> Void)?]), document: Document, trust: LoomTrust) -> (pure: [(([Value]) -> Value)?], actions: [(([Value], LoomCall) -> Void)?], asyncActions: [(([Value], LoomCall) -> Void)?], asyncAllowed: [Bool], sources: [(([Value], LoomCall, @escaping (Value) -> Void) -> () -> Void)?]) {
+        guard trust == .app, let provided = stubs?() else { return bindings }
+        let stubbed = (refusesSensitive ? provided.refusingSensitive() : provided).resolve(document, trust: trust)
+        var filled = bindings
+        for index in filled.pure.indices where index < stubbed.pure.count {
+            if filled.pure[index] == nil { filled.pure[index] = stubbed.pure[index] }
+            if filled.actions[index] == nil { filled.actions[index] = stubbed.actions[index] }
+            if filled.sources[index] == nil { filled.sources[index] = stubbed.sources[index] }
+        }
+        for index in filled.asyncActions.indices where index < stubbed.asyncActions.count && filled.asyncActions[index] == nil {
+            guard let body = stubbed.asyncActions[index] else { continue }
+            filled.asyncActions[index] = body
+            filled.asyncAllowed[index] = true
+        }
+        return filled
+    }
+    #endif
 
     public static let standard: LoomLibraries = {
         let l = LoomLibraries([LoomStandardLibrary.format, LoomStandardLibrary.text, LoomStandardLibrary.time, LoomStandardLibrary.motion, LoomStandardLibrary.p2d, LoomStandardLibrary.g3d, LoomStandardLibrary.audio, LoomDocumentScope.events, LoomDocumentScope.journal, LoomStandardLibrary.scroll, LoomStandardLibrary.haptic])

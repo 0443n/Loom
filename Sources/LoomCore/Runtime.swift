@@ -134,7 +134,7 @@ struct LayoutBoundary {
     static let limit = 8192
     static let keptCapacity = 256
     let element: Element
-    let proposal: CGSize
+    let saved: SavedMeasures
 }
 
 struct UnownedElement {
@@ -523,6 +523,9 @@ public final class Element {
 
     public let node: Int32
     public let kind: NodeKind
+    var storedHitFlags: UInt8 = 0
+    var storedPaintKinds: UInt8 = 0
+    private var cachedLayoutParentKind: NodeKind??
     var storedStyle = Style()
     @inlinable public var style: ElementStyle { ElementStyle(self) }
 
@@ -544,6 +547,9 @@ public final class Element {
         set { storedParent = newValue.map(UnownedElement.init) }
     }
     var storedKey: Value = .null
+    var storedDirty: Dirty = [.created]
+    var storedBits: UInt8 = Element.touchedBit
+    var storedStyleStamp: UInt32 = 0
     public internal(set) var key: Value {
         get { storedKey }
         set {
@@ -565,9 +571,30 @@ public final class Element {
     var selectorKeys: [(slot: Int, key: Value)] = []
     var deps = SlotSet()
     var subtreeDeps = SlotSet()
-    var usesLocals = false
-    var subtreeUsesLocals = false
-    var textBoundarySkips: UInt8 = 0
+    static let touchedBit: UInt8 = 0x01
+    static let renderedBit: UInt8 = 0x02
+    static let mayPaintBit: UInt8 = 0x04
+    static let usesLocalsBit: UInt8 = 0x08
+    static let subtreeUsesLocalsBit: UInt8 = 0x10
+    static let measuredBit: UInt8 = 0x20
+    static let widenedBit: UInt8 = 0x40
+
+    @inline(__always)
+    func bit(_ mask: UInt8) -> Bool { storedBits & mask != 0 }
+
+    @inline(__always)
+    func setBit(_ mask: UInt8, _ on: Bool) {
+        if on { storedBits |= mask } else { storedBits &= ~mask }
+    }
+
+    var usesLocals: Bool {
+        get { bit(Element.usesLocalsBit) }
+        set { setBit(Element.usesLocalsBit, newValue) }
+    }
+    var subtreeUsesLocals: Bool {
+        get { bit(Element.subtreeUsesLocalsBit) }
+        set { setBit(Element.subtreeUsesLocalsBit, newValue) }
+    }
     static let directionRTL: UInt8 = 0x10
     static let directionMirrored: UInt8 = 0x20
     static let directionMask: UInt8 = 0x30
@@ -577,11 +604,12 @@ public final class Element {
     }
     public var rightToLeft: Bool { storedDirection & Element.directionRTL != 0 }
     public var mirroredInParent: Bool { storedDirection & Element.directionMirrored != 0 }
-    var storedHitFlags: UInt8 = 0
-    var storedStyleStamp: UInt32 = 0
     public internal(set) var styleStamp: UInt32 {
         get { storedStyleStamp }
-        set { storedStyleStamp = newValue }
+        set {
+            storedStyleStamp = newValue
+            textMeasureWidth = .nan
+        }
     }
 
     public var hitFlags: UInt8 {
@@ -594,23 +622,26 @@ public final class Element {
         get { storedFrame }
         set { storedFrame = newValue }
     }
-    var measuredFor: CGSize? = nil
-    var storedPaintKinds: UInt8 = 0
-    public var awaitsMeasure: Bool { measuredFor == nil }
-    var storedTextStamp: UInt32 = .max
+    var storedProposal = CGSize.zero
+    var measured = CGSize.zero
+    var measuredFor: CGSize? {
+        get { bit(Element.measuredBit) ? storedProposal : nil }
+        set {
+            if let p = newValue {
+                storedProposal = p
+                storedBits |= Element.measuredBit
+            } else {
+                storedBits &= ~(Element.measuredBit | Element.widenedBit)
+            }
+            measureMemo?.count = 0
+            textMeasureWidth = .nan
+        }
+    }
+    public var awaitsMeasure: Bool { !bit(Element.measuredBit) }
     public var textStamp: UInt32 {
         get { storedTextStamp }
         set { storedTextStamp = newValue }
     }
-    var measured = CGSize.zero
-    var needsLayout = true
-    var subtreeNeedsLayout = true
-
-    var storedDirty: Dirty = [.created]
-    var storedTouched = true
-    var storedRendered = false
-    var storedMayPaint = false
-    var storedCullPlain: UInt16 = 0
     var storedRenderObject: AnyObject?
     var storedTextLayout: AnyObject?
     public var dirty: Dirty {
@@ -622,20 +653,22 @@ public final class Element {
         set { storedPaintKinds = newValue ? Element.shaderPaint : Element.otherPaint }
     }
     public var backgroundPaint: Bool { storedPaintKinds == Element.backgroundPaint }
+    public var textPaint: Bool { storedPaintKinds == Element.textPaint }
     static let shaderPaint: UInt8 = 1
     static let backgroundPaint: UInt8 = 2
     static let otherPaint: UInt8 = 4
+    static let textPaint: UInt8 = 8
     public var touched: Bool {
-        get { storedTouched }
-        set { storedTouched = newValue }
+        get { bit(Element.touchedBit) }
+        set { setBit(Element.touchedBit, newValue) }
     }
     public var rendered: Bool {
-        get { storedRendered }
-        set { storedRendered = newValue }
+        get { bit(Element.renderedBit) }
+        set { setBit(Element.renderedBit, newValue) }
     }
     public internal(set) var mayPaint: Bool {
-        get { storedMayPaint }
-        set { storedMayPaint = newValue }
+        get { bit(Element.mayPaintBit) }
+        set { setBit(Element.mayPaintBit, newValue) }
     }
     public var cullPlain: UInt16 {
         get { storedCullPlain }
@@ -760,8 +793,13 @@ public final class Element {
         return nil
     }
 
-    private var cachedLayoutParentKind: NodeKind??
+    var measureMemo: MeasureMemo?
+    var storedTextStamp: UInt32 = .max
     var markStamp: UInt32 = 0
+    var textMeasureWidth: Float = .nan
+    var storedCullPlain: UInt16 = 0
+    var needsLayout = true
+    var subtreeNeedsLayout = true
 
     public var layoutParentKind: NodeKind? {
         if let k = cachedLayoutParentKind { return k }
@@ -1172,6 +1210,9 @@ public final class LoomRuntime {
         let emptyActions = [(([Value], LoomCall) -> Void)?](repeating: nil, count: count)
         let emptySources = [(([Value], LoomCall, @escaping (Value) -> Void) -> () -> Void)?](repeating: nil, count: count)
         var bindings = libraries?.resolve(document, trust: trust) ?? (pure: emptyPure, actions: emptyActions, asyncActions: emptyActions, asyncAllowed: [Bool](repeating: false, count: count), sources: emptySources)
+        #if DEBUG
+        if let libraries { bindings = libraries.fillingStubs(bindings, document: document, trust: trust) }
+        #endif
         if !LoomStandardLibrary.scopedPluginQueries.isEmpty {
             for (index, name) in document.functions.enumerated() where bindings.pure[index] != nil {
                 guard let query = LoomStandardLibrary.scopedPluginQueries[name] else { continue }
@@ -3720,9 +3761,10 @@ public final class LoomRuntime {
         )
         let timer = DispatchSource.makeTimerSource(queue: .main)
         let ns = UInt64(min(seconds, 3600.0) * 1_000_000_000)
+        let waivable = trust >= .app
         timer.schedule(deadline: .now() + .nanoseconds(Int(min(ns, UInt64(Int.max)))))
         timer.setEventHandler { [weak self, weak token] in
-            guard let self, let token, token.claimTimeout() else { return }
+            guard let self, let token, !(waivable && token.waivesTimeout), token.claimTimeout() else { return }
             self.enqueueAsyncCompletion(id: callId, result: .failure(LoomCallError(value: .string("timeout"))), immediateOnMain: true)
         }
         cont.timer = timer
@@ -3918,11 +3960,11 @@ public final class LoomRuntime {
             case .hidden:
                 self = .visibility
             case .alignSelf, .grow, .priority, .maxWidth, .maxHeight,
-                 .margin, .marginH, .marginV, .marginTop, .marginBottom, .marginLeading, .marginTrailing:
+                 .margin, .marginH, .marginV, .marginTop, .marginBottom, .marginLeading, .marginTrailing,
+                 .width, .height, .maskContent, .pixelSnap, .counter:
                 if self == .none { self = .placement }
-            case .height where element.kind == .spacer || element.storedStyle.heightPercent != nil,
-                 .width where element.kind == .text && element.storedStyle.width != nil:
-                if self == .none { self = .placement }
+            case .minWidth, .minHeight:
+                if element.layoutParentKind != .vstack, self == .none { self = .placement }
             default:
                 break
             }
@@ -4004,65 +4046,44 @@ public final class LoomRuntime {
             if x.markStamp == full && !skip { return }
             x.touched = true
             x.cullPlain = 0
-            let proposal = x.measuredFor
-            let candidate = !skip && proposal != nil && LoomRuntime.mayBeLayoutBoundary(x)
-            let textCandidate = !skip && !candidate && x.kind == .text && proposal?.width == .infinity
+            let saved = !skip && LoomRuntime.mayBeLayoutBoundary(x) ? SavedMeasures(x) : nil
             x.measuredFor = nil
             x.subtreeNeedsLayout = true
             x.markStamp = full
             skip = false
             guard let up = x.parent else { return }
-            if candidate, acceptBoundary(x, above: up, full: full) {
-                boundaries.append(LayoutBoundary(element: x, proposal: proposal!))
-                return
-            }
-            if textCandidate, acceptTextBoundary(x, above: up, full: full) {
-                boundaries.append(LayoutBoundary(element: x, proposal: proposal!))
+            if let saved, acceptBoundary(x, above: up, full: full) {
+                boundaries.append(LayoutBoundary(element: x, saved: saved))
                 return
             }
             x = up
         }
     }
 
-    private func acceptTextBoundary(_ t: Element, above: Element, full: UInt32) -> Bool {
-        if t.textBoundarySkips > 0 {
-            t.textBoundarySkips -= 1
-            return false
+    @inline(__always)
+    static func mayBeLayoutBoundary(_ x: Element) -> Bool {
+        guard !x.needsLayout, !x.kind.isTransparent, !x.storedStyle.hidden, x.storedStyle.layoutBox == nil, x.kind != .fits, !x.bit(Element.widenedBit) else { return false }
+        switch x.layoutParentKind {
+        case .vstack?, .hstack?, .button?: return true
+        case .zstack?: return !belowWidenedZStack(x) || LayoutEngine.intrinsic(x, depth: 0)
+        default: return false
         }
-        let lp = t.layoutParentKind
-        guard lp == .hstack || lp == .zstack, !t.needsLayout, !t.storedStyle.hidden, t.frame.size == t.measured, LayoutEngine.naturalText(t), LayoutEngine.heightFree(t) else { return false }
-        var h = above
-        while h.kind.isTransparent {
-            if h.markStamp == full { return false }
-            guard let up = h.parent else { return false }
-            h = up
+    }
+
+    static func belowWidenedZStack(_ x: Element) -> Bool {
+        var p = x.layoutParent
+        var depth = 0
+        while let z = p, z.kind == .zstack, depth < 4 {
+            if z.bit(Element.widenedBit) { return true }
+            p = z.layoutParent
+            depth += 1
         }
-        if lp == .zstack {
-            guard h.markStamp != full, !h.needsLayout, !h.storedStyle.hidden, h.measuredFor != nil, var z = h.parent else { return false }
-            while z.kind.isTransparent {
-                if z.markStamp == full { return false }
-                guard let up = z.parent else { return false }
-                z = up
-            }
-            guard z.kind == .hstack else { return false }
-            h = z
-        }
-        guard h.markStamp != full, h.measuredFor != nil, LoomRuntime.mayBeLayoutBoundary(h), !h.baselineAligned, let up = h.parent else { return false }
-        guard acceptBoundary(h, above: up, full: full) else { return false }
-        let touchedOnly = full & ~1
-        var y = above
-        while true {
-            y.touched = true
-            y.markStamp = touchedOnly
-            if y === h { break }
-            y = y.parent!
-        }
-        return true
+        return false
     }
 
     @inline(__always)
-    static func mayBeLayoutBoundary(_ x: Element) -> Bool {
-        !x.needsLayout && !x.kind.isTransparent && !x.storedStyle.hidden && x.storedStyle.layoutBox == nil && x.layoutParentKind == .vstack && x.kind != .fits
+    static func readsBaselines(_ p: Element) -> Bool {
+        (p.kind == .hstack || p.kind == .hlist || p.kind == .button) && p.baselineAligned
     }
 
     private func acceptBoundary(_ c: Element, above: Element, full: UInt32) -> Bool {
@@ -4080,7 +4101,7 @@ public final class LoomRuntime {
         if cached && y === boundaryParent { return boundaryAllowed(c) }
         guard !y.needsLayout, y.measuredFor != nil, y.markStamp != full else { return false }
         let first = y.layoutChildren.first
-        if first === c && LoomRuntime.baselineReachable(y) { return false }
+        if LoomRuntime.readsBaselines(y) || (first === c && LoomRuntime.baselineReachable(y)) { return false }
         boundaryEpoch = full
         boundaryParent = y
         boundaryVia = via
@@ -4421,7 +4442,7 @@ public final class LoomRuntime {
     private func rowKey(_ node: Node, locals: [Value], item: Value) -> Value {
         guard let p = node.prop(.key) else { return item }
         switch p {
-        case let .expr(x): return eval(x, locals)
+        case let .expr(x): return plainRowKey(node, x, item) ?? eval(x, locals)
         case let .constant(v): return v
         default: return item
         }
@@ -4430,9 +4451,26 @@ public final class LoomRuntime {
     private func rowKey(_ node: Node, scope: LocalScope, item: Value) -> Value {
         guard let p = node.prop(.key) else { return item }
         switch p {
-        case let .expr(x): return eval(x, scope)
+        case let .expr(x): return plainRowKey(node, x, item) ?? eval(x, scope)
         case let .constant(v): return v
         default: return item
+        }
+    }
+
+    /// A key that is the row's item or one field of it, read as eval's fast path reads it, without running eval.
+    /// Only for app documents: untrusted ones count every evaluation against their limits.
+    @inline(__always)
+    private func plainRowKey(_ node: Node, _ x: Int32, _ item: Value) -> Value? {
+        guard trust >= .app, profiler == nil, x >= 0, Int(x) < exprs.count else { return nil }
+        switch exprs[Int(x)].fast {
+        case let .operand(.local(l)) where l == Int(node.locals):
+            return item
+        case let .operand(.localField(l, site)) where l == Int(node.locals):
+            if let v = site.read(value: item) { return v }
+            var steps = 0
+            return VM.chargedField(item, site, &steps)
+        default:
+            return nil
         }
     }
 
@@ -4615,7 +4653,7 @@ public final class LoomRuntime {
             }
             var step = Dirty(rawValue: 0)
             applyProp(e, i, d.key, v, initial: false, dirty: &step, inherited: &inherited, parentChange: &parentChange)
-            if step.contains(.paint) { paint |= d.key == .shader ? Element.shaderPaint : d.key == .background ? Element.backgroundPaint : Element.otherPaint }
+            if step.contains(.paint) { paint |= d.key == .shader ? Element.shaderPaint : d.key == .background ? Element.backgroundPaint : d.key == .text && e.kind == .text ? Element.textPaint : Element.otherPaint }
             dirty.formUnion(step)
         }
         if !dirty.isEmpty {
@@ -6019,38 +6057,14 @@ public final class LoomRuntime {
         return true
     }
 
-    private struct LazyRowQueue<Metadata> {
-        private var first: (Element, Metadata)?
-        private var rest: ArraySlice<(Element, Metadata)> = []
-
-        mutating func append(_ row: Element, _ metadata: Metadata) {
-            if first == nil {
-                first = (row, metadata)
-            } else {
-                rest.append((row, metadata))
-            }
-        }
-
-        mutating func popFirst() -> (Element, Metadata)? {
-            guard let first else { return nil }
-            self.first = rest.popFirst()
-            return first
-        }
-
-        func forEachRemaining(_ visit: (Element) -> Void) {
-            if let first { visit(first.0) }
-            for (row, _) in rest { visit(row) }
-        }
-    }
-
     private func reconcileLazy(_ e: Element, node: Node, items: [Value], changed: SlotSet) {
-        var old: [Value: LazyRowQueue<CGFloat>] = [:]
+        var old = RowKeyQueues<(Element, CGFloat)>(capacity: e.children.count)
         var reusableCount = 0
         var oldFirst = Int.max, oldLast = -1
         let oldCount = e.rowCount
         for (i, r) in (e.lazyRows ?? []).enumerated() {
             if let row = r {
-                old[row.key, default: LazyRowQueue()].append(row, e.rowHeights[i])
+                old.append(row.key, (row, e.rowHeights[i]))
                 reusableCount += 1
                 oldFirst = min(oldFirst, i)
                 oldLast = i
@@ -6070,10 +6084,11 @@ public final class LoomRuntime {
                 locals[itemSlot] = item
                 locals[itemSlot + 1] = .int(i)
                 let key = rowKey(node, locals: locals, item: item)
-                guard let index = old.index(forKey: key), let (row, h) = old.values[index].popFirst() else {
+                guard let index = old.popFirst(key) else {
                     inserted = true
                     continue
                 }
+                let (row, h) = old.payloads[index]
                 let before = stats.evaluations
                 let rowChanged = updateMatchedRow(row, template: template, locals: locals, outer: &outer, changed: changed)
                 if stats.evaluations != before { stats.rowUpdates += 1 }
@@ -6095,7 +6110,7 @@ public final class LoomRuntime {
                 e.insertedSpan = lower <= upper ? lower...upper : nil
             }
         }
-        for queue in old.values { queue.forEachRemaining(remove) }
+        old.forEachRemaining { remove($0.0) }
         e.lazyRows = rows
         e.rowHeights = heights
         e.children = children
@@ -6598,7 +6613,7 @@ public final class LoomRuntime {
         let keyNeedsEval = rowKeyNeedsEval(node)
         var kept: [(row: Element, from: Int, to: Int)] = []
         kept.reserveCapacity(e.children.count)
-        var middle: [Value: LazyRowQueue<Int>] = [:]
+        var middle = RowKeyQueues<(Element, Int)>(capacity: max(0, min(e.children.count, oldEnd - p)))
         var oldFirst = Int.max, oldLast = -1
         var locals = rowLocals(e, node: node, item: .null, index: 0)
         for row in e.children {
@@ -6606,7 +6621,7 @@ public final class LoomRuntime {
             oldFirst = min(oldFirst, i)
             oldLast = max(oldLast, i)
             if i >= p && i < oldEnd {
-                middle[row.key, default: LazyRowQueue()].append(row, i)
+                middle.append(row.key, (row, i))
                 continue
             }
             let j = i < p ? i : i + delta
@@ -6630,11 +6645,12 @@ public final class LoomRuntime {
                     locals[itemSlot] = items[j]
                     locals[indexSlot] = .int(j)
                     let key = rowKey(node, locals: locals, item: items[j])
-                    guard let index = middle.index(forKey: key), let (row, i) = middle.values[index].popFirst() else {
+                    guard let index = middle.popFirst(key) else {
                         inserted = true
                         middleHeights[j - p] = hintedHeight(e, items[j])
                         continue
                     }
+                    let (row, i) = middle.payloads[index]
                     kept.append((row, i, j))
                     middleRows[j - p] = row
                     let hinted = rowHeightHint != nil && !LazyEdit.same(row.locals[itemSlot], items[j]) ? hintedHeight(e, items[j]) : 0
@@ -6642,7 +6658,7 @@ public final class LoomRuntime {
                 }
             }
         }
-        for queue in middle.values { queue.forEachRemaining(remove) }
+        middle.forEachRemaining { remove($0.0) }
         var firstMatched = Int.max, lastMatched = -1
         var children: [Element] = []
         children.reserveCapacity(kept.count)
@@ -6857,8 +6873,7 @@ public final class LoomRuntime {
         var next: [Element] = []
         next.reserveCapacity(items.count)
         var structural = items.count != current.count
-        var first: [Value: Element] = [:]
-        var duplicates: [Value: [Element]] = [:]
+        var waiting = RowKeyQueues<Element>(capacity: 0)
         var inOrder = true
         var locals = rowLocals(e, node: node, item: .null, index: 0)
         let itemSlot = locals.count - 2
@@ -6874,18 +6889,12 @@ public final class LoomRuntime {
                     match = current[i]
                 } else {
                     inOrder = false
-                    for row in current[i...].reversed() {
-                        if let later = first.updateValue(row, forKey: row.key) {
-                            duplicates[row.key, default: []].append(later)
-                        }
-                    }
+                    waiting = RowKeyQueues(capacity: current.count - min(i, current.count))
+                    for row in current[min(i, current.count)...] { waiting.append(row.key, row) }
                 }
             }
-            if !inOrder {
-                match = first.removeValue(forKey: key)
-                if !duplicates.isEmpty, let later = duplicates[key]?.popLast() {
-                    first[key] = later
-                }
+            if !inOrder, let index = waiting.popFirst(key) {
+                match = waiting.payloads[index]
             }
             if let row = match {
                 if !structural && (i >= current.count || current[i] !== row) { structural = true }
@@ -6902,12 +6911,7 @@ public final class LoomRuntime {
         if inOrder {
             for row in current[min(items.count, current.count)...] { remove(row) }
         } else {
-            for (key, row) in first {
-                remove(row)
-                if let rest = duplicates[key] {
-                    for other in rest.reversed() { remove(other) }
-                }
-            }
+            waiting.forEachRemaining(remove)
         }
         e.children = next
         if structural { mark(e, .children) }

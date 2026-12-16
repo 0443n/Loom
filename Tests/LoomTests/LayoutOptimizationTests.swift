@@ -504,6 +504,7 @@ final class LayoutOptimizationTests: XCTestCase {
 
         clearDirty(runtime.root)
         let frame = CGRect(x: -0.0, y: 4, width: 17.5, height: 40.5)
+        outer.styleStamp &+= 1
         placement = frame
         engine.place(outer, frame)
         XCTAssertFalse(outer.needsLayout)

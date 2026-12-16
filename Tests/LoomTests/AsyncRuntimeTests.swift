@@ -507,6 +507,59 @@ final class AsyncRuntimeTests: XCTestCase {
         XCTAssertEqual(rt.pendingAwaitCount, 0)
     }
 
+    func testWaivedTimeoutWaitsAtAppTrustOnly() throws {
+        var held: [LoomCall] = []
+        let libs = makeLibraries(onFetch: { _, call in
+            call.waiveTimeout()
+            held.append(call)
+        })
+        let source = """
+        import api
+        state status = ""
+        on go() {
+            try {
+                let v = await api.fetch(1)
+                status = "ok:" + str(v)
+            } catch err {
+                status = "err:" + str(err)
+            }
+        }
+        on both() {
+            try {
+                let v = await all(api.fetch(1), api.fetch(2))
+                status = "all:" + str(v[0]) + str(v[1])
+            } catch err {
+                status = "err:" + str(err)
+            }
+        }
+        Text(status)
+        """
+        let rt = LoomRuntime(document: try LoomCompiler.compile(source, libraries: libs, trust: .app), libraries: libs, trust: .app)
+        rt.defaultAwaitTimeout = 0.04
+        rt.handle("go")
+        spin(0.2)
+        XCTAssertEqual(rt.value(of: "status"), .string(""))
+        XCTAssertEqual(rt.pendingAwaitCount, 1)
+        held[0].reply(.string("late"))
+        spin(0.2) { rt.value(of: "status") == .string("ok:late") }
+        XCTAssertEqual(rt.value(of: "status"), .string("ok:late"))
+
+        rt.handle("both")
+        spin(0.2)
+        XCTAssertEqual(rt.pendingAwaitCount, 2)
+        held[1].reply(.string("a"))
+        held[2].reply(.string("b"))
+        spin(0.2) { rt.value(of: "status") == .string("all:ab") }
+        XCTAssertEqual(rt.value(of: "status"), .string("all:ab"))
+
+        let user = LoomRuntime(document: try LoomCompiler.compile(source, libraries: libs, trust: .user), libraries: libs, trust: .user)
+        user.defaultAwaitTimeout = 0.04
+        user.handle("go")
+        spin(0.5) { user.value(of: "status") == .string("err:timeout") }
+        XCTAssertEqual(user.value(of: "status"), .string("err:timeout"))
+        XCTAssertTrue(held[3].isCancelled)
+    }
+
     func testDoubleReplyIsIgnored() throws {
         var call: LoomCall?
         let libs = makeLibraries(onFetch: { _, c in call = c })
@@ -769,6 +822,34 @@ final class AsyncRuntimeTests: XCTestCase {
         spin(0.5) { rt.value(of: "cancelled") == .bool(true) }
         XCTAssertEqual(rt.value(of: "cancelled"), .bool(true))
         XCTAssertEqual(rt.pendingAwaitCount, 0)
+    }
+
+    func testHostInvokesAsyncFunctionsByNameUnderTheCallersTrust() {
+        var calls: [[Value]] = []
+        let libs = makeLibraries(onFetch: { args, call in
+            calls.append(args)
+            call.reply(.string("got \(args[0].text)"))
+        }, onSend: { args, call in
+            calls.append(args)
+            call.reply(.null)
+        })
+        var results: [Result<Value, LoomCallError>] = []
+        func call(_ trust: LoomTrust) -> LoomCall {
+            LoomCall(trust: trust, token: LoomCallToken { results.append($0) }, send: { _, _ in })
+        }
+
+        XCTAssertNil(libs.invokeAsync("api.fetch", [.int(7)], call(.untrusted)))
+        XCTAssertEqual(calls, [[.int(7)]])
+        if case let .success(value) = results.last { XCTAssertEqual(value, .string("got 7")) } else { XCTFail("no reply") }
+
+        XCTAssertEqual(libs.invokeAsync("api.send", [.int(1)], call(.untrusted)), "api.send needs user access; this screen is untrusted")
+        XCTAssertNil(libs.invokeAsync("api.send", [.int(1)], call(.user)))
+        XCTAssertEqual(libs.invokeAsync("api.nothing", [], call(.app)), "unknown function api.nothing")
+        XCTAssertEqual(libs.invokeAsync("api.missing", [], call(.app)), "unimplemented")
+        XCTAssertEqual(libs.invokeAsync("api.fetch", [], call(.app)), "api.fetch takes 1 arguments, not 0")
+        XCTAssertEqual(libs.invokeAsync("format.number", [.int(1)], call(.app)), "unknown function format.number")
+        XCTAssertEqual(calls.count, 2)
+        XCTAssertEqual(results.count, 2)
     }
 }
 

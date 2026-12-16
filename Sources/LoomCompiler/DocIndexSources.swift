@@ -160,6 +160,7 @@ extension LoomDocs {
 
     public static func librarySections(_ libraries: LoomLibraries, skip: Set<String> = [], kind: String = "library") -> [LoomDocSection] {
         var out: [LoomDocSection] = []
+        let prior = functionPrior
         for library in libraries.libraries.values.sorted(by: { $0.name < $1.name }) where !skip.contains(library.name) {
             var overview = ["# \(library.name) library", "", library.summary, "", "Use with `import \(library.name)`.", ""]
             for function in library.functions { overview.append("- `\(function.signature)` — \(function.summary)") }
@@ -177,11 +178,25 @@ extension LoomDocs {
                 }
                 var text = ["`\(full)`", "", function.summary, "", "Kind: \(kindName). Access: \(function.access.name). Library: \(library.name) (`import \(library.name)`)."]
                 if let permission = LoomDocCatalog.extractPermission(from: function) { text.append("Permission: \(permission).") }
+                let names = function.name == qualified ? qualified : "\(qualified) \(function.name)"
                 out.append(LoomDocSection(id: "library/\(qualified)", title: qualified, kind: kind,
-                                          names: "\(qualified) \(function.name)", keywords: library.name, text: text.joined(separator: "\n")))
+                                          names: names, keywords: library.name + " " + firstSentence(function.summary), text: text.joined(separator: "\n"),
+                                          prior: prior?(library.name, qualified) ?? 1))
             }
         }
         return out
+    }
+
+    public static var functionPrior: ((_ library: String, _ qualifiedName: String) -> Double)? {
+        get { indexLock.lock(); defer { indexLock.unlock() }; return storedFunctionPrior }
+        set { indexLock.lock(); storedFunctionPrior = newValue; cachedIndex = nil; indexLock.unlock() }
+    }
+
+    static var storedFunctionPrior: ((String, String) -> Double)?
+
+    static func firstSentence(_ text: String) -> String {
+        guard let end = text.range(of: ". ") else { return text }
+        return String(text[..<end.lowerBound])
     }
 
     public static func qualifiedName(_ library: String, _ function: String) -> String {

@@ -77,6 +77,7 @@ struct KCompiler {
     var inPlaceList: Int32 = -1
     var nest = 0
     var columns: Int32 = 0
+    var memos: Int32 = 0
     var volatileSlots: Set<Int32> = []
     var homeIndex: [Int32: Int] = [:]
     var homes: [KHome] = []
@@ -113,7 +114,7 @@ struct KCompiler {
             try relocate(body, by: prologue.count)
             guard code.count <= Kernel.codeLimit else { return nil }
             return Kernel(code: code, consts: consts, names: names, caches: Int(caches), shapes: literals.map { $0.shape }, operands: operands, callees: [], sInit: sInit,
-                          values: Int(values), lists: Int(lists), result: result, baseCost: cost, usesEnvironment: usesEnvironment, columns: Int(columns))
+                          values: Int(values), lists: Int(lists), result: result, baseCost: cost, usesEnvironment: usesEnvironment, columns: Int(columns), memos: Int(memos))
         } catch {
             return nil
         }
@@ -657,6 +658,9 @@ struct KCompiler {
         }
     }
 
+    static let invariantText: Set<Builtin> = [.upper, .lower, .trim]
+    static let memoLimit: Int32 = 16
+
     static let foldable: Set<Builtin> = [.min, .max, .abs, .round, .floor, .ceil, .sin, .cos, .tan, .atan2, .pow, .sqrt, .clamp, .str, .upper, .lower, .count, .hex]
 
     mutating func call(_ fn: Builtin, _ args: [KV]) throws -> KV {
@@ -706,9 +710,22 @@ struct KCompiler {
             }
         }
         if fn.requiresEnvironment { usesEnvironment = true }
+        if nest > 0 || looping, KCompiler.invariantText.contains(fn), args.count == 1, loopInvariant(args[0]) {
+            let start = try operandList(args)
+            let d = try newV()
+            guard prologue.count < Kernel.codeLimit else { throw KFail() }
+            prologue.append(KI(op: .callV, d: d, a: start, b: 1, c: Int32(fn.rawValue)))
+            strings.insert(d)
+            return .v(d)
+        }
         let start = try operandList(args)
         let d = try newV()
-        try emit(KI(op: .callV, d: d, a: start, b: Int32(args.count), c: Int32(fn.rawValue)))
+        var memo: Int32 = 0
+        if nest > 0, fn == .lower || fn == .upper, args.count == 1, memos < KCompiler.memoLimit {
+            memos += 1
+            memo = memos
+        }
+        try emit(KI(op: .callV, d: d, a: start, b: Int32(args.count), c: Int32(fn.rawValue), e: memo))
         switch fn {
         case .str, .upper, .lower, .trim, .join, .fixed, .hex, .compact, .substring, .padStart, .padEnd, .replace, .format, .l10n, .plural: strings.insert(d)
         default: break
@@ -842,8 +859,10 @@ struct KCompiler {
     }
 
     private mutating func each(_ op: EachOp, _ f: Int32, _ base: Int, _ source: KV, _ initial: KV?, _ env: KEnv) throws -> KV {
-        guard f >= 0, Int(f) < program.count, op != .sortBy, op != .groupBy else { throw KFail() }
+        guard f >= 0, Int(f) < program.count, op != .groupBy else { throw KFail() }
         guard depth + 1 < VM.callDepthLimit else { throw KFail() }
+        // sortBy collects the keys like map, then sorts the loaded source list by them (`sortList`), so it needs that list.
+        if op == .sortBy, case .range = source { throw KFail() }
         let i = try newS()
         let n = try newS()
         var lo: Int32 = -1
@@ -1024,7 +1043,16 @@ struct KCompiler {
                 try emit(KI(op: .vmov, d: acc, a: try toBox(r)))
                 result = .v(acc)
             }
-        case .sortBy, .groupBy:
+        case .sortBy:
+            out = try newL()
+            setup.append(KI(op: .listReserve, d: out, a: n))
+            if case .c = r {
+                try emit(KI(op: .listAppend, d: out, a: try operand(r)))
+            } else {
+                try emit(KI(op: .listAppend, d: out, a: try operand(r), c: aggregate(r) && !scalarish(r) ? 1 : 0))
+            }
+            result = .v(try newV())
+        case .groupBy:
             throw KFail()
         }
         let body = code
@@ -1044,6 +1072,10 @@ struct KCompiler {
         code[head].a = Int32(code.count)
         if op == .map || op == .filter, case let .v(d) = result {
             try emit(KI(op: .listFinish, d: d, a: out))
+        }
+        if op == .sortBy, case let .v(d) = result {
+            guard list >= 0 else { throw KFail() }
+            try emit(KI(op: .sortList, d: d, a: list, b: out))
         }
         if takeIn { try emit(KI(op: .putList, d: list)) }
         return result

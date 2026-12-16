@@ -38,10 +38,16 @@ final class ShaderFastPathTests: XCTestCase {
         view.updateNow()
         XCTAssertEqual(view.renderer.renders, renders)
         XCTAssertEqual(state.refreshes, refreshes)
+        view.renderer.repaintsTextAlone = false
         view.runtime.set("label", .string("b"))
         view.updateNow()
         XCTAssertEqual(view.renderer.renders, renders + 1)
         XCTAssertEqual(state.draws, draws, "an unrelated change doesn't redraw the MetalView")
+        view.renderer.repaintsTextAlone = true
+        view.runtime.set("label", .string("c"))
+        view.updateNow()
+        XCTAssertEqual(view.renderer.renders, renders + 1, "a words-only change repaints just the text")
+        XCTAssertEqual(state.draws, draws, "nor does the text path")
     }
 
     @MainActor func testAnUnchangedSourceIsDrawnOnceWhileItsPassesChange() throws {
@@ -123,10 +129,17 @@ final class ShaderFastPathTests: XCTestCase {
         XCTAssertEqual(state.draws, draws + 1)
         XCTAssertEqual(state.args[2], 1)
         XCTAssertEqual(state.args[0], 0)
+        view.renderer.repaintsTextAlone = false
         view.runtime.set("label", .string("b"))
         view.updateNow()
-        XCTAssertGreaterThan(view.renderer.renders, renders, "a text change still takes the full render")
+        XCTAssertGreaterThan(view.renderer.renders, renders, "without the text path a text change takes the full render")
         XCTAssertEqual(state.draws, draws + 1, "an unrelated change doesn't redraw the MetalView")
+        view.renderer.repaintsTextAlone = true
+        let full = view.renderer.renders
+        view.runtime.set("label", .string("c"))
+        view.updateNow()
+        XCTAssertEqual(view.renderer.renders, full, "a words-only change repaints just the text")
+        XCTAssertEqual(state.draws, draws + 1, "nor does the text path")
     }
 
     @MainActor func testARenderRefreshesOnlyItsOwnMetalViews() throws {

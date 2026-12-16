@@ -102,7 +102,7 @@ enum KOp: UInt8 {
     case binV, binVS, callV, hostV, applyV, concat, mkList, mkRecord
     case jmp, jmpF, jmpFV, jmpT, jmpTV
     case listLoad, listCount, rangeInit, loopTest, loopNext, rangeItem
-    case listReserve, listAppend, listAppendItem, listFinish, sinc, minmax, sumV
+    case listReserve, listAppend, listAppendItem, listFinish, sinc, minmax, sumV, sortList
     case slotIndexV, slotElemFieldV, slotElemFieldS, stIndex, stField, astep, lhead, listIndexV, listIndexS
     case elemColS, cltF, cleF, cgtF, cgeF
     case mulAddL, mulAddR, mulSubL, mulSubR, subMulL, subMulR, addMulL, addMulR, mulMulL, mulMulR, smov2, smovJ
@@ -159,6 +159,38 @@ struct KColumn {
     }
 }
 
+struct KTextMemo {
+    var at = 0
+    var inputs = ContiguousArray<String>()
+    var ascii = ContiguousArray<Bool>()
+    var outputs = ContiguousArray<Value>()
+
+    static let limit = 4096
+
+    mutating func call(_ fn: Builtin, _ args: ValueBuffer, _ env: LoomEnvironment?) -> Value {
+        let n = at
+        at &+= 1
+        guard args.count == 1, case let .string(text) = args[0] else { return VM.call(fn, args, env) }
+        if n < inputs.count, KTextMemo.same(inputs[n], ascii[n], text) { return outputs[n] }
+        let r = VM.call(fn, args, env)
+        if n < inputs.count {
+            inputs[n] = text
+            ascii[n] = LoomText.isASCII(text)
+            outputs[n] = r
+        } else if n == inputs.count, n < KTextMemo.limit {
+            inputs.append(text)
+            ascii.append(LoomText.isASCII(text))
+            outputs.append(r)
+        }
+        return r
+    }
+
+    static func same(_ cached: String, _ ascii: Bool, _ text: String) -> Bool {
+        guard cached.utf8.count == text.utf8.count else { return false }
+        return ascii ? cached == text : LoomText.identical(cached, text)
+    }
+}
+
 struct KRegs {
     var s: ContiguousArray<KS>
     var v: ContiguousArray<Value>
@@ -168,12 +200,14 @@ struct KRegs {
     var columns: ContiguousArray<KColumn>
     var code: ContiguousArray<KI>
     var args: ContiguousArray<Value>
+    var memos: ContiguousArray<KTextMemo>
     var gen: UInt64
 }
 
 struct KFrame {
     var membership = ListMembership.first
     var args: ContiguousArray<Value>
+    var memos = ContiguousArray<KTextMemo>()
     var slots: [Value]
     var target: [Value]
     var locals: ValueBuffer
@@ -248,6 +282,7 @@ final class Kernel {
     let names: [String]
     let caches: Int
     let columnCount: Int
+    let memoCount: Int
     let shapes: [LoomShape]
     let operands: [Int32]
     let callees: [Expr]
@@ -264,14 +299,15 @@ final class Kernel {
     private(set) var slowSteps = 0
     private var spare: KRegs?
 
-    init?(code: [KI], consts: [Value], names: [String], caches: Int, shapes: [LoomShape], operands: [Int32], callees: [Expr], sInit: [KS], values: Int, lists: Int, result: Int32, baseCost: Int, usesEnvironment: Bool, columns: Int = 0) {
+    init?(code: [KI], consts: [Value], names: [String], caches: Int, shapes: [LoomShape], operands: [Int32], callees: [Expr], sInit: [KS], values: Int, lists: Int, result: Int32, baseCost: Int, usesEnvironment: Bool, columns: Int = 0, memos: Int = 0) {
         let fused = Kernel.fuse(code)
-        guard caches >= 0, columns >= 0, values >= 0, lists >= 0,
+        guard caches >= 0, columns >= 0, memos >= 0, values >= 0, lists >= 0,
               Kernel.valid(fused, consts: consts.count, names: names.count, caches: caches, shapes: shapes, operands: operands,
-                           s: sInit.count, v: values, l: lists, columns: columns),
+                           s: sInit.count, v: values, l: lists, columns: columns, memos: memos),
               result < 0 ? Int(-1 - result) < sInit.count : Int(result) < values else { return nil }
         self.code = fused
         columnCount = columns
+        memoCount = memos
         self.consts = consts
         self.names = names
         self.caches = caches
@@ -287,7 +323,7 @@ final class Kernel {
         spare = makeRegs(generation: 1)
     }
 
-    static func valid(_ code: [KI], consts: Int, names: Int, caches: Int, shapes: [LoomShape], operands: [Int32], s: Int, v: Int, l: Int, columns: Int) -> Bool {
+    static func valid(_ code: [KI], consts: Int, names: Int, caches: Int, shapes: [LoomShape], operands: [Int32], s: Int, v: Int, l: Int, columns: Int, memos: Int = 0) -> Bool {
         func S(_ x: Int32) -> Bool { x >= 0 && Int(x) < s }
         func V(_ x: Int32) -> Bool { x >= 0 && Int(x) < v }
         func L(_ x: Int32) -> Bool { x >= 0 && Int(x) < l }
@@ -337,7 +373,7 @@ final class Kernel {
             case .vconst: ok = V(i.d) && C(i.a)
             case .binV: ok = V(i.d) && O(i.a) && O(i.b) && BinaryOp(rawValue: UInt8(truncatingIfNeeded: i.c)) != nil && i.c >= 0 && i.c <= 255
             case .binVS: ok = S(i.d) && O(i.a) && O(i.b) && BinaryOp(rawValue: UInt8(truncatingIfNeeded: i.c)) != nil && i.c >= 0 && i.c <= 255
-            case .callV: ok = V(i.d) && OL(i.a, i.b) && i.c >= 0 && i.c <= 255 && Builtin(rawValue: UInt8(truncatingIfNeeded: i.c)) != nil
+            case .callV: ok = V(i.d) && OL(i.a, i.b) && i.c >= 0 && i.c <= 255 && Builtin(rawValue: UInt8(truncatingIfNeeded: i.c)) != nil && i.e >= 0 && Int(i.e) <= memos
             case .hostV, .concat, .mkList: ok = V(i.d) && OL(i.a, i.b)
             case .applyV: ok = V(i.d) && OL(i.a, i.b) && i.c >= 0
             case .mkRecord: ok = V(i.d) && OL(i.a, i.b) && H(i.c, i.b)
@@ -355,6 +391,7 @@ final class Kernel {
             case .listAppend: ok = L(i.d) && (i.c != 0 ? V(i.a) : O(i.a))
             case .listAppendItem: ok = L(i.d) && S(i.b) && (i.c >= 0 ? L(i.c) : S(i.e))
             case .listFinish: ok = V(i.d) && L(i.a)
+            case .sortList: ok = V(i.d) && L(i.a) && L(i.b) && i.a != i.b
             case .minmax: ok = V(i.d) && O(i.a) && V(i.b) && O(i.e)
             case .sumV: ok = V(i.d) && O(i.a)
             case .slotIndexV: ok = V(i.d) && O(i.b)
@@ -449,7 +486,8 @@ final class Kernel {
     private func makeRegs(generation: UInt64) -> KRegs {
         KRegs(s: Kernel.owned(sInit), v: Kernel.owned(ContiguousArray(repeating: .null, count: values)), l: Kernel.owned(ContiguousArray(repeating: [], count: lists)),
               lgen: Kernel.owned(ContiguousArray(repeating: 0, count: lists)), cache: Kernel.owned(ContiguousArray(repeating: 0, count: caches)),
-              columns: Kernel.owned(ContiguousArray(repeating: KColumn(), count: columnCount)), code: ContiguousArray(code), args: [], gen: generation)
+              columns: Kernel.owned(ContiguousArray(repeating: KColumn(), count: columnCount)), code: ContiguousArray(code), args: [],
+              memos: ContiguousArray(repeating: KTextMemo(), count: memoCount), gen: generation)
     }
 
     private static func owned<T>(_ array: ContiguousArray<T>) -> ContiguousArray<T> {
@@ -493,7 +531,7 @@ final class Kernel {
         }
         r.args.removeAll(keepingCapacity: true)
         guard r.s.count == sInit.count, r.v.count == values, r.l.count == lists, r.lgen.count == lists, r.cache.count == caches,
-              r.columns.count == columnCount, r.code.count == code.count else { return }
+              r.columns.count == columnCount, r.memos.count == memoCount, r.code.count == code.count else { return }
         spare = r
     }
 
@@ -547,7 +585,14 @@ final class Kernel {
     @available(macOS 10.14.4, *)
     func execute(_ regs: inout KRegs, _ f: inout KFrame, _ st: inout Int) -> Bool {
         swap(&f.args, &regs.args)
+        swap(&f.memos, &regs.memos)
+        var j = 0
+        while j < f.memos.count {
+            f.memos[j].at = 0
+            j += 1
+        }
         let done = execute(&regs.code, &regs.s, &regs.v, &regs.l, &regs.lgen, &regs.cache, &regs.columns, &f, &st)
+        swap(&f.memos, &regs.memos)
         swap(&f.args, &regs.args)
         return done
     }
@@ -989,7 +1034,9 @@ final class Kernel {
             let args = ValueBuffer(f.args)
             st += VM.cost(fn, args)
             if st > VM.stepLimit { return false }
-            if fn == .contains, let result = f.membership.lookup(args, site: start) {
+            if i.e > 0 {
+                v[d] = f.memos[Int(i.e) - 1].call(fn, args, f.env)
+            } else if fn == .contains, let result = f.membership.lookup(args, site: start) {
                 v[d] = result
             } else {
                 v[d] = VM.call(fn, args, f.env)
@@ -1110,6 +1157,12 @@ final class Kernel {
             swap(&items, &l[Int(i.a)])
             KArr.loaded(Int(i.a), &g, &f)
             v[d] = .list(items)
+        case .sortList:
+            var keys: [Value] = []
+            swap(&keys, &l[Int(i.b)])
+            KArr.loaded(Int(i.b), &g, &f)
+            guard keys.count == l[Int(i.a)].count else { return false }
+            v[d] = VM.sortedItems(l[Int(i.a)], by: keys)
         case .minmax:
             let r = KArr.operand(i.a, s, v)
             let best = v[d]

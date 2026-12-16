@@ -280,7 +280,7 @@ public final class LoomDocIndex {
             lengths.append(Double(max(8, tokens.count)))
             let names = words(section.names + " " + section.id)
             let title = words(section.title)
-            heads.append(names + title)
+            heads.append(names + [""] + title)
             fields.append((Set(names), Set(title), Set(words(section.keywords))))
             var exact = Set(LoomDocText.symbols(section.names))
             exact.insert(section.id.lowercased())
@@ -361,6 +361,12 @@ public final class LoomDocIndex {
         return out
     }
 
+    static let inflections: Set<String> = ["", "s", "es", "ing", "ings", "ed", "er", "ers", "ion", "ions"]
+
+    static func isInflection(_ word: String, of term: String) -> Bool {
+        word.hasPrefix(term) && inflections.contains(String(word.dropFirst(term.count)))
+    }
+
     public func rank(_ query: String, kinds: Set<String>? = nil, limit: Int = 10) -> [Hit] {
         let terms = LoomDocText.queryTerms(query)
         let wanted = Set(LoomDocText.symbols(query))
@@ -368,9 +374,11 @@ public final class LoomDocIndex {
         let emptyRow = [Double](repeating: 0, count: terms.count)
         var parts: [Int: [Double]] = [:]
         for (termIndex, term) in terms.enumerated() {
+            let exact = inverse[term.text]
             for (word, closeness) in expandedTerms[termIndex] {
                 guard let list = postings[word] else { continue }
-                let factor = closeness * term.weight * (inverse[word] ?? 1)
+                let rarity = inverse[word] ?? 1
+                let factor = closeness * term.weight * (Self.isInflection(word, of: term.text) ? rarity : min(rarity, exact ?? rarity))
                 for posting in list {
                     let index = Int(posting.section)
                     if let kinds, !kinds.contains(sections[index].kind) { continue }
