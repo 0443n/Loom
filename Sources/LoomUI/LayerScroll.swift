@@ -66,6 +66,7 @@ final class LoomLayerScrollMotion {
     var trackpad: ScrollTrackpadGestureModel?
     weak var trackpadElement: Element?
     weak var touchedScroll: Element?
+    var trackpadGestureEnded = false
     var trackpadDirty = false
     var scheduleLiveEndWork: (Double, DispatchWorkItem) -> Void = {
         DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1)
@@ -189,7 +190,7 @@ final class LoomLayerScrollMotion {
             }
             return true
         }
-        if phase.contains(.began) || trackpad == nil || trackpadElement !== e {
+        if phase.contains(.began) || trackpad == nil || trackpadElement !== e || trackpadGestureEnded {
             beginTrackpad(e, sample)
         } else {
             trackpad?.receive(sample)
@@ -356,6 +357,11 @@ final class LoomLayerScrollMotion {
         }
         s.liveEnd = work
         scheduleLiveEndWork(LoomLayerScrolling.liveEndDelay, work)
+    }
+
+    func yieldTouch() {
+        touchedScroll = nil
+        trackpadGestureEnded = true
     }
 
     func reset(_ e: Element) {

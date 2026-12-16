@@ -41,8 +41,8 @@ final class LayerScrollPhysicsTests: XCTestCase {
         return (view, window, scroll, layer)
     }
 
-    private func event(_ dy: CGFloat, phase: Int64, momentum: Int64 = 0, scrollCount: Int64 = 0, at time: Double) throws -> NSEvent {
-        let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(dy.rounded()), wheel2: 0, wheel3: 0))
+    private func event(_ dy: CGFloat, dx: CGFloat = 0, phase: Int64, momentum: Int64 = 0, scrollCount: Int64 = 0, at time: Double) throws -> NSEvent {
+        let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: dx == 0 ? 1 : 2, wheel1: Int32(dy.rounded()), wheel2: Int32(dx.rounded()), wheel3: 0))
         cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
         cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
         cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
@@ -58,8 +58,8 @@ final class LayerScrollPhysicsTests: XCTestCase {
         return e
     }
 
-    private func send(_ view: LoomView, _ dy: CGFloat, phase: Int64 = 0, momentum: Int64 = 0, scrollCount: Int64 = 0) throws {
-        let e = try event(dy, phase: phase, momentum: momentum, scrollCount: scrollCount, at: clock)
+    private func send(_ view: LoomView, _ dy: CGFloat, dx: CGFloat = 0, phase: Int64 = 0, momentum: Int64 = 0, scrollCount: Int64 = 0) throws {
+        let e = try event(dy, dx: dx, phase: phase, momentum: momentum, scrollCount: scrollCount, at: clock)
         XCTAssertEqual(e.momentumPhase.rawValue, UInt(momentum == 3 ? 8 : momentum == 2 ? 4 : momentum == 1 ? 1 : 0))
         view.scrollWheel(with: e, at: CGPoint(x: 100, y: 100))
     }
@@ -713,5 +713,120 @@ final class LayerScrollPhysicsTests: XCTestCase {
         XCTAssertEqual(shifted.anchor, plain.anchor + 9000, accuracy: 0.5, "the glide starts where the shifted content is")
         XCTAssertEqual(shifted.first, shifted.anchor, accuracy: 0.5, "the first glide frame shows the release origin, so the glide continues the drag without a step")
         XCTAssertEqual(shifted.rest - shifted.anchor, plain.rest - plain.anchor, accuracy: 0.5)
+    }
+
+    private func makeSwipeArea() throws -> (LoomView, NSWindow, Element) {
+        let source = """
+        ZStack(alignment: .topLeading) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    for i in range(600) { Text("Row \\(i)").frame(height: 40).fillWidth() }
+                }
+            }
+        }.onSwipeDrag(leading: true, trailing: true) { emit("swipe", phase) }
+        """
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let view = LoomView(document: try LoomCompiler.compile(source), frame: NSRect(x: 0, y: 0, width: 300, height: 400))
+        view.hostedViewsFollowScroll = true
+        window.contentView = view
+        view.updateNow()
+        view.layerScrollMotion.glide.now = { [unowned self] in self.clock }
+        let scroll = try XCTUnwrap(view.firstScroll())
+        view.scroll(scroll, toOffset: 2000, animated: false)
+        return (view, window, scroll)
+    }
+
+    private func glideWithSystemMomentum(_ view: LoomView, frames: Int) throws {
+        try flick(view, speed: 3600)
+        XCTAssertTrue(view.layerScrollMotion.glide.owned)
+        try send(view, -30, momentum: 1)
+        for _ in 0..<frames {
+            advance(view)
+            try send(view, -30, momentum: 2)
+        }
+    }
+
+    func testFingersThatStopAGlideOverASwipeAreaLeaveTheContentWhereItWasShown() throws {
+        let (view, window, scroll) = try makeSwipeArea()
+        defer { window.close() }
+        let motion = view.layerScrollMotion
+        try glideWithSystemMomentum(view, frames: 30)
+        XCTAssertTrue(motion.glide.owned)
+        clock += 0.002
+        try send(view, 0, momentum: 3)
+        XCTAssertFalse(motion.glide.owned, "the momentum end of the touch freezes the glide")
+        let caught = scroll.scrollOffset.y
+        try send(view, 0, phase: 128)
+        XCTAssertTrue(view.isScrollTouched(scroll), "the swipe area waits for a direction, but the scroll under it is touched")
+        advance(view, frames: 3)
+        try send(view, 0, phase: 8)
+        XCTAssertEqual(scroll.scrollOffset.y, caught, "lifting the fingers leaves the content where the touch caught it, not where the system momentum would have taken it")
+        XCTAssertFalse(motion.glide.owned, "and does not fling again")
+        advance(view, frames: 60)
+        XCTAssertEqual(scroll.scrollOffset.y, caught)
+    }
+
+    func testALiftWithoutItsTouchDoesNotReplayTheSystemMomentumOfTheGlide() throws {
+        let (view, _, scroll, layer) = try make(rows: 600)
+        view.scroll(scroll, toOffset: 2000, animated: false)
+        let motion = view.layerScrollMotion
+        try glideWithSystemMomentum(view, frames: 30)
+        clock += 0.002
+        try send(view, 0, momentum: 3)
+        XCTAssertFalse(motion.glide.owned)
+        let caught = scroll.scrollOffset.y
+        advance(view, frames: 3)
+        try send(view, 0, phase: 8)
+        XCTAssertEqual(scroll.scrollOffset.y, caught, "a lift whose touch went elsewhere starts its own gesture instead of continuing the finished one")
+        XCTAssertFalse(motion.glide.owned)
+        advance(view, frames: 60)
+        XCTAssertEqual(scroll.scrollOffset.y, caught)
+        XCTAssertNil(layer.content.animation(forKey: LoomLayerScrolling.glideKey))
+    }
+
+    func testATouchOverASwipeAreaStopsTheGlideWhereItIsShown() throws {
+        let (view, window, scroll) = try makeSwipeArea()
+        defer { window.close() }
+        let motion = view.layerScrollMotion
+        try glideWithSystemMomentum(view, frames: 20)
+        XCTAssertTrue(motion.glide.owned)
+        clock += 0.002
+        let shown = try XCTUnwrap(motion.glide.plan).offset(at: clock)
+        try send(view, 0, phase: 128)
+        XCTAssertFalse(motion.glide.owned, "fingers on a swipe area stop the glide like anywhere else")
+        XCTAssertEqual(scroll.scrollOffset.y, shown, accuracy: 12)
+        let stopped = scroll.scrollOffset.y
+        for _ in 0..<4 {
+            advance(view)
+            try send(view, -30, momentum: 2)
+        }
+        try send(view, 0, momentum: 3)
+        advance(view, frames: 20)
+        XCTAssertEqual(scroll.scrollOffset.y, stopped, "while the fingers rest")
+        try send(view, 0, phase: 8)
+        advance(view, frames: 60)
+        XCTAssertEqual(scroll.scrollOffset.y, stopped, "and after they lift")
+    }
+
+    func testASwipeThatTheSwipeAreaClaimsReleasesTheScrollTouch() throws {
+        let (view, window, scroll) = try makeSwipeArea()
+        defer { window.close() }
+        let before = scroll.scrollOffset.y
+        try send(view, 0, phase: 128)
+        XCTAssertTrue(view.isScrollTouched(scroll))
+        clock += frame
+        try send(view, 0, dx: -40, phase: 1)
+        XCTAssertFalse(view.isScrollTouched(scroll), "a horizontal swipe belongs to the swipe area, not to the scroll")
+        for _ in 0..<5 {
+            clock += frame
+            try send(view, 0, dx: -40, phase: 2)
+        }
+        clock += frame
+        try send(view, 0, phase: 4)
+        XCTAssertFalse(view.isScrollTouched(scroll))
+        advance(view, frames: 60)
+        XCTAssertEqual(scroll.scrollOffset.y, before)
+        XCTAssertFalse(view.layerScrollMotion.glide.owned)
     }
 }

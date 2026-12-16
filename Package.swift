@@ -1,5 +1,8 @@
 // swift-tools-version:5.9
 import PackageDescription
+import Foundation
+
+let benchSettings: [SwiftSetting] = ProcessInfo.processInfo.environment["LOOM_BENCH"] == "1" ? [.define("LOOM_BENCH")] : []
 
 let package = Package(
     name: "Loom",
@@ -39,7 +42,7 @@ let package = Package(
         .target(name: "LoomTiledImport", dependencies: ["LoomSIMD", "LoomGame", "LoomWireBytes"], linkerSettings: [.linkedLibrary("z", .when(platforms: [.macOS]))]),
         .target(name: "LoomCore", dependencies: ["LoomGeometry", "LoomSIMD", "LoomAtomic", "LoomGame", "LoomWireBytes"]),
         .target(name: "LoomCompiler", dependencies: ["LoomGeometry", "LoomCore", "LoomGame", "LoomTiledImport"], resources: [.copy("Docs")]),
-        .target(name: "LoomUI", dependencies: ["LoomSIMD", "LoomCore", "LoomAtomic", "LoomNavigation", "LoomGeometry"]),
+        .target(name: "LoomUI", dependencies: ["LoomSIMD", "LoomCore", "LoomAtomic", "LoomNavigation", "LoomGeometry"], swiftSettings: benchSettings),
         .target(name: "LoomNavigation"),
         .target(name: "Loom2DAtomics"),
         .target(name: "LoomDeformables", dependencies: ["LoomSIMD"]),

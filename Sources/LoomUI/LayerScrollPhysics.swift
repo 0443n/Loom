@@ -34,7 +34,7 @@ extension LoomLayerScrollMotion {
             NSLog("loom.momentum t=%.5f dy=%.3f momentum=%lu glide=%d", event.timestamp, Double(-event.scrollingDeltaY), momentum.rawValue, glide.owned ? 1 : 0)
         }
         guard glide.owned, trackpad != nil else { return true }
-        trackpad?.receive(event.loomTrackpadSample)
+        trackpad?.observeMomentum(event.loomTrackpadSample)
         guard momentum.contains(.ended) || momentum.contains(.cancelled), let e = glide.element, let model = trackpad else { return true }
         var shown = e.scrollOffset.y
         if let layer = e.renderObject as? ScrollLayer, let track = layer.glideTrack {
@@ -67,6 +67,7 @@ extension LoomLayerScrollMotion {
             pointsPerPixel: Double(1 / scale)
         )
         trackpadElement = e
+        trackpadGestureEnded = false
     }
 
     func synchronizeDeferredTrackpad() {
@@ -121,6 +122,7 @@ extension LoomLayerScrollMotion {
         }
         alignTrackpad(with: e)
         guard let lift = trackpad?.lift() else { return }
+        trackpadGestureEnded = true
         move(e, to: clampedToStiffEdges(e, CGFloat(lift.origin)))
         let seed = CGFloat(lift.velocity)
         let outOfBounds = e.overscrollY != 0

@@ -240,6 +240,11 @@ struct ScrollGestureVelocityModel {
         return abs(velocityX) >= minimumSpeed || abs(velocityY) >= minimumSpeed
     }
 
+    mutating func discardPendingDelta() {
+        pendingDeltaX = 0
+        pendingDeltaY = 0
+    }
+
     mutating func consume() -> Consumed {
         let consumed = Consumed(deltaX: pendingDeltaX, deltaY: pendingDeltaY, velocityX: velocityX, velocityY: velocityY)
         pendingDeltaX = 0
@@ -286,6 +291,11 @@ struct ScrollTrackpadGestureModel {
 
     mutating func receive(_ event: ScrollGestureVelocityModel.Event) {
         monitor.monitor(event)
+    }
+
+    mutating func observeMomentum(_ event: ScrollGestureVelocityModel.Event) {
+        monitor.monitor(event)
+        monitor.discardPendingDelta()
     }
 
     func systemMomentumEndFreezesGlide(atShownOrigin shownOrigin: Double) -> Bool {

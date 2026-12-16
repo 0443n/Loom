@@ -1695,6 +1695,7 @@ extension LoomView {
            revealSession?.element === row || allowsRevealDirection?(row.rightToLeft ? -direction : direction) != false,
            beginReveal(row, direction: direction) {
             pendingReveal = nil
+            layerScroll?.yieldTouch()
             let translation = requiresHorizontalRevealStart ? 0 : dx
             revealWheelGesture = .tracking(translation: translation, skipsNextChange: requiresHorizontalRevealStart)
             if !requiresHorizontalRevealStart { updateReveal(translation: translation) }
