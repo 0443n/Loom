@@ -5277,7 +5277,7 @@ public final class LoomRuntime {
         guard body.code.allSatisfy({ instruction in
             switch instruction {
             case let .local(local): return local == Int32(base)
-            case .slot, .push, .field, .unary, .binary, .jump, .jumpIfFalse: return true
+            case .slot, .push, .field, .unary, .binary, .jump, .jumpIfFalse, .shortCircuit: return true
             default: return false
             }
         }) else { return nil }

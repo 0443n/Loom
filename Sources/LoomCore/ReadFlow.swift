@@ -110,6 +110,10 @@ enum LoomReadFlow {
                 guard Int(target) > pc else { return nil }
                 escape(pop())
                 send(target, stack)
+            case let .shortCircuit(_, target):
+                guard Int(target) > pc else { return nil }
+                escape(pop())
+                send(target, stack + [-1])
             case let .call(_, argc), let .host(_, argc):
                 for _ in 0..<Int(argc) { escape(pop()) }
                 stack.append(-1)

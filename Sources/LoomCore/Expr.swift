@@ -4,6 +4,8 @@ public enum UnaryOp: UInt8 { case not, neg }
 
 public enum BinaryOp: UInt8 {
     case add, sub, mul, div, mod, eq, ne, lt, le, gt, ge, and, or, coalesce
+
+    public var shortCircuits: Bool { self == .and || self == .or || self == .coalesce }
 }
 
 public enum Builtin: UInt8, CaseIterable {
@@ -97,6 +99,7 @@ public enum Instr: Hashable {
     case binary(BinaryOp)
     case jump(Int32)
     case jumpIfFalse(Int32)
+    case shortCircuit(BinaryOp, Int32)
     case call(Builtin, UInt8)
     case concat(UInt16)
     case makeList(UInt16)
@@ -283,7 +286,7 @@ public struct Expr: Hashable {
         var jumps = false
         for n in code.indices {
             switch code[n] {
-            case .jump, .jumpIfFalse:
+            case .jump, .jumpIfFalse, .shortCircuit:
                 jumps = true
             case .local:
                 if n + 1 < code.count, case .field = code[n + 1] { fusable = true }
@@ -298,7 +301,7 @@ public struct Expr: Hashable {
             targets = [Bool](repeating: false, count: code.count + 1)
             for i in code {
                 switch i {
-                case let .jump(t), let .jumpIfFalse(t): if t >= 0 && Int(t) <= code.count { targets[Int(t)] = true }
+                case let .jump(t), let .jumpIfFalse(t), let .shortCircuit(_, t): if t >= 0 && Int(t) <= code.count { targets[Int(t)] = true }
                 default: break
                 }
             }
@@ -341,6 +344,7 @@ public struct Expr: Hashable {
             switch out[j] {
             case let .jump(t): out[j] = .jump(target(t))
             case let .jumpIfFalse(t): out[j] = .jumpIfFalse(target(t))
+            case let .shortCircuit(op, t): out[j] = .shortCircuit(op, target(t))
             default: break
             }
         }
@@ -555,6 +559,16 @@ public enum VM {
         case let .record(r): return r.count >> 4
         case let .spans(s): return s.count >> 4
         default: return 0
+        }
+    }
+
+    @inline(__always)
+    static func decides(_ op: BinaryOp, _ left: Value) -> Bool {
+        switch op {
+        case .and: return !left.isTruthy
+        case .or: return left.isTruthy
+        case .coalesce: return !left.isNull
+        default: return false
         }
     }
 
@@ -786,6 +800,13 @@ public enum VM {
             case let .jumpIfFalse(t):
                 let v = pop(&stack, bottom)
                 if !v.isTruthy { pc = Int(t); continue }
+            case let .shortCircuit(op, t):
+                let v = pop(&stack, bottom)
+                if decides(op, v) {
+                    stack.append(v)
+                    pc = Int(t)
+                    continue
+                }
             case let .call(fn, argc):
                 let n = min(Int(argc), stack.count - bottom)
                 let r: Value

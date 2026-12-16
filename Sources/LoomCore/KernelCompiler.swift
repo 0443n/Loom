@@ -836,6 +836,63 @@ struct KCompiler {
         return merged(p)
     }
 
+    private mutating func shortCircuit(_ op: BinaryOp, _ left: KV, _ code0: [Instr], _ right: Range<Int>, _ env: inout KEnv) throws -> KV {
+        if case let .c(v) = left {
+            if VM.decides(op, v) { return left }
+            return try run(code0, right.lowerBound, right.upperBound, &env)
+        }
+        let test: KV
+        let jumpsWhenTrue: Bool
+        switch op {
+        case .and:
+            test = left
+            jumpsWhenTrue = false
+        case .or:
+            test = left
+            jumpsWhenTrue = true
+        case .coalesce:
+            test = try binary(.eq, left, .c(.null))
+            jumpsWhenTrue = false
+        default:
+            throw KFail()
+        }
+        let (scalar, reg) = try condition(test)
+        let before = cost
+        let saved = code
+        code = []
+        memo.append([:])
+        cost = 0
+        var envRight = env
+        let y = try run(code0, right.lowerBound, right.upperBound, &envRight)
+        let costRight = cost
+        var evaluated = code
+        memo.removeLast()
+        guard envRight.stores == env.stores else { throw KFail() }
+        let p = try plan(left, y)
+        code = evaluated
+        memo.append([:])
+        try fill(y, p)
+        memo.removeLast()
+        evaluated = code
+        code = []
+        memo.append([:])
+        try fill(left, p)
+        memo.removeLast()
+        let kept = code
+        code = saved
+        cost = before + 1 + costRight
+        let skip = code.count
+        let jump: KOp = jumpsWhenTrue ? (scalar ? .jmpT : .jmpTV) : (scalar ? .jmpF : .jmpFV)
+        try emit(KI(op: jump, a: 0, b: reg))
+        try relocate(evaluated, by: code.count)
+        let end = code.count
+        try emit(KI(op: .jmp, a: 0))
+        code[skip].a = Int32(code.count)
+        try relocate(kept, by: code.count)
+        code[end].a = Int32(code.count)
+        return merged(p)
+    }
+
     private mutating func apply(_ f: Int32, _ args: [KV]) throws -> KV {
         cost += 1
         guard f >= 0, Int(f) < program.count else { return .c(.null) }
@@ -1129,6 +1186,13 @@ struct KCompiler {
                 let c = try pop()
                 stack.append(try ternary(c, code0, (pc + 1)..<(tt - 1), tt..<Int(e), &env))
                 pc = Int(e)
+                continue
+            case let .shortCircuit(op, t):
+                let tt = Int(t)
+                guard tt > pc + 1, tt <= end else { throw KFail() }
+                let a = try pop()
+                stack.append(try shortCircuit(op, a, code0, (pc + 1)..<tt, &env))
+                pc = tt
                 continue
             case .jump:
                 throw KFail()

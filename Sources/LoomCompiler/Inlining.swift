@@ -160,11 +160,14 @@ extension Codegen {
             code.append(.push(.bool(!decided)))
             return true
         }
+        let op: BinaryOp = decided ? .or : .and
         for (position, inner) in pending.enumerated() {
+            let test = code.count
+            if position > 0 { code.append(.shortCircuit(op, 0)) }
             try emit(body, inner, &code)
             code.append(.unary(.not))
             code.append(.unary(.not))
-            if position > 0 { code.append(.binary(decided ? .or : .and)) }
+            if position > 0 { Self.closeShortCircuit(op, at: test, &code) }
         }
         return true
     }

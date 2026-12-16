@@ -129,7 +129,7 @@ final class LoopKeyDefaultTests: XCTestCase {
         for node in loops {
             guard case let .expr(x)? = node.prop(.key) else { return XCTFail("every loop has a key") }
             let code = doc.exprs[Int(x)].code
-            XCTAssertFalse(code.contains { if case .binary(.coalesce) = $0 { return true } else { return false } })
+            XCTAssertFalse(code.contains { if case .binary(.coalesce) = $0 { return true } else if case .shortCircuit(.coalesce, _) = $0 { return true } else { return false } })
         }
     }
 
@@ -144,7 +144,7 @@ final class LoopKeyDefaultTests: XCTestCase {
         XCTAssertEqual(loop(rt)?.children.map(\.key), [.int(3)])
         guard let node = rt.document.nodes.first(where: { $0.kind == .forEach }), case let .expr(x)? = node.prop(.key) else { return XCTFail("keyed") }
         XCTAssertEqual(rt.document.exprs[Int(x)].deps.isEmpty, true)
-        XCTAssertFalse(rt.document.exprs[Int(x)].code.contains { if case .binary(.coalesce) = $0 { return true } else { return false } })
+        XCTAssertFalse(rt.document.exprs[Int(x)].code.contains { if case .binary(.coalesce) = $0 { return true } else if case .shortCircuit(.coalesce, _) = $0 { return true } else { return false } })
     }
 
     func testReorderableLoopsFallBackToTheValueNotThePosition() throws {

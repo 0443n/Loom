@@ -553,7 +553,7 @@ struct LoomDocumentFactsBox: Hashable {
 
 public struct Document: Hashable {
     public static let magic: [UInt8] = Array("LOOM".utf8)
-    public static let formatVersion: UInt16 = 9
+    public static let formatVersion: UInt16 = 10
 
     public var title: String
     public var state: [StateSlot] { didSet { slotIndex = LoomSlotIndex(state) } }

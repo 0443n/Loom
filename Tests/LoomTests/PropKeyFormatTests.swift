@@ -43,14 +43,15 @@ final class PropKeyFormatTests: XCTestCase {
     }
 
     func testOldDocumentsDecodeAndKeepTheirBytes() throws {
-        for expected: UInt16 in [4, 6, 7, 8] {
+        let compiledVersions: [UInt16: UInt16] = [6: 10, 8: 10, 9: 10]
+        for expected: UInt16 in [4, 6, 7, 8, 9] {
             let data = try Data(contentsOf: fixtures.appendingPathComponent("format.v\(expected).loomb"))
             XCTAssertEqual(version(data), expected)
             let document = try Document(data: data)
             XCTAssertEqual(document.encoded(), data, "format \(expected) is written back byte for byte")
             let source = try String(contentsOf: fixtures.appendingPathComponent("format.v\(expected).loom"), encoding: .utf8)
             let compiled = try LoomCompiler.compile(source)
-            XCTAssertEqual(version(compiled.encoded()), expected, "the compiler still writes format \(expected) for this source")
+            XCTAssertEqual(version(compiled.encoded()), compiledVersions[expected] ?? expected, "the compiler writes the format this source needs")
             let runtime = LoomRuntime(document: document)
             _ = runtime.flush()
             XCTAssertFalse(runtime.root.children.isEmpty)
@@ -72,8 +73,8 @@ final class PropKeyFormatTests: XCTestCase {
         older[4] = 8
         XCTAssertEqual(decodeFailure(older), "bad prop tag")
         var newer = data
-        newer[4] = 10
-        XCTAssertEqual(decodeFailure(newer), "unsupported version 10")
+        newer[4] = 11
+        XCTAssertEqual(decodeFailure(newer), "unsupported version 11")
         let narrow = Document(nodes: [Node(kind: .rect, props: [Prop(.onAccessibilityAdjust, .constant(true))])]).encoded()
         XCTAssertLessThan(version(narrow), 9)
         XCTAssertNil(decodeFailure(narrow))

@@ -60,6 +60,7 @@ struct Writer {
     var requiresVersion7 = false
     var requiresVersion8 = false
     var requiresVersion9 = false
+    var requiresVersion10 = false
 
     mutating func u8(_ v: UInt8) { bytes.append(v) }
 
@@ -455,7 +456,8 @@ extension Document {
             }
             body.value(.record(meta))
         }
-        var written = version == 9 && !body.requiresVersion9 ? 8 : version
+        var written = version == 10 && !body.requiresVersion10 ? 9 : version
+        if written == 9, !body.requiresVersion9 { written = 8 }
         if written == 8, !body.requiresVersion8 { written = 7 }
         if written == 7, !body.requiresVersion7, !hasAsyncActions { written = 6 }
         if written == 6, body.shapeKeyIndices.isEmpty { written = vectors.isEmpty ? 4 : 5 }
@@ -503,6 +505,7 @@ extension Document {
         case let .binary(op): w.u8(6); w.u8(op.rawValue)
         case let .jump(t): w.u8(7); w.uint(Int(t))
         case let .jumpIfFalse(t): w.u8(8); w.uint(Int(t))
+        case let .shortCircuit(op, t): w.requiresVersion10 = true; w.u8(18); w.u8(op.rawValue); w.uint(Int(t))
         case let .call(fn, argc):
             if fn.requiresVersion7 { w.requiresVersion7 = true }
             if fn.requiresVersion8 { w.requiresVersion8 = true }
@@ -685,7 +688,7 @@ extension Document {
             for pc in 0..<n {
                 let instruction = try Self.decodeInstr(&r, stateCount: stateCount, functionCount: functions.count, exprCount: exprCount)
                 switch instruction {
-                case let .jump(target), let .jumpIfFalse(target):
+                case let .jump(target), let .jumpIfFalse(target), let .shortCircuit(_, target):
                     if Int(target) <= pc || Int(target) > n { invalidJump = true }
                 default: break
                 }
@@ -909,6 +912,9 @@ extension Document {
             let l = try r.u8()
             guard l < 64 else { throw r.fail("bad store") }
             return .store(l)
+        case 18 where r.version >= 10:
+            guard let op = BinaryOp(rawValue: try r.u8()), op.shortCircuits else { throw r.fail("bad short circuit") }
+            return .shortCircuit(op, Int32(try r.uint(max: 4096)))
         default: throw r.fail("bad instr")
         }
     }

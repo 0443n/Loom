@@ -427,7 +427,13 @@ public enum LoomFuzz {
             case 5: code.append(.index)
             case 6: code.append(.unary(rng.chance(50) ? .not : .neg))
             case 7: code.append(.binary(BinaryOp(rawValue: UInt8(rng.below(14))) ?? .add))
-            case 8: code.append(rng.chance(50) ? .jump(Int32(pc + 1 + rng.below(n - pc))) : .jumpIfFalse(Int32(pc + 1 + rng.below(n - pc))))
+            case 8:
+                let target = Int32(pc + 1 + rng.below(n - pc))
+                switch rng.below(3) {
+                case 0: code.append(.jump(target))
+                case 1: code.append(.jumpIfFalse(target))
+                default: code.append(.shortCircuit(rng.pick([BinaryOp.and, .or, .coalesce]), target))
+                }
             case 9, 10: code.append(.call(rng.pick(Builtin.allCases), UInt8(rng.below(5))))
             case 11: code.append(.concat(UInt16(rng.below(5))))
             case 12: code.append(.makeList(UInt16(rng.below(5))))

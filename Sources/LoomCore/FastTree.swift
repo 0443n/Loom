@@ -18,6 +18,7 @@ final class FastTree {
         case field(Int32, LoomFieldSite)
         case unary(UnaryOp, Int32)
         case binary(BinaryOp, Int32, Int32)
+        case shortCircuit(BinaryOp, Int32, Int32)
         case ternary(Int32, Int32, Int32)
         case concat(Int32, Int32)
         case call(Builtin, Int32, Int32)
@@ -61,10 +62,22 @@ final class FastTree {
             case let .double(d): return d != 0
             }
         }
+
+        @inline(__always)
+        func decides(_ op: BinaryOp) -> Bool {
+            switch op {
+            case .and: return !isTruthy
+            case .or: return isTruthy
+            case .coalesce:
+                if case .null = self { return false }
+                return true
+            default: return false
+            }
+        }
     }
 
     struct ScalarNode {
-        static let constant: UInt8 = 0, slot: UInt8 = 1, local: UInt8 = 2, field: UInt8 = 3, unary: UInt8 = 4, binary: UInt8 = 5, ternary: UInt8 = 6, slotField: UInt8 = 7
+        static let constant: UInt8 = 0, slot: UInt8 = 1, local: UInt8 = 2, field: UInt8 = 3, unary: UInt8 = 4, binary: UInt8 = 5, ternary: UInt8 = 6, slotField: UInt8 = 7, shortCircuit: UInt8 = 8
         var kind: UInt8 = 0
         var tag: UInt8 = 0
         var unary: UnaryOp = .not
@@ -98,7 +111,7 @@ final class FastTree {
     }
 
     enum ScalarCode: UInt8 {
-        case constant, slot, local, field, slotField, unary, binary, branch, take, takeQuiet, jump
+        case constant, slot, local, field, slotField, unary, binary, branch, take, takeQuiet, jump, decide
     }
 
     struct ScalarOp {
@@ -201,6 +214,13 @@ final class FastTree {
                     stack.append(add(.ternary(c, a, b)))
                     pc = e
                     continue
+                case let .shortCircuit(op, target):
+                    let t = Int(target)
+                    guard let a = stack.popLast(), t > pc + 1, t <= end, let b = parse(pc + 1, t, depth + 1) else { return nil }
+                    stack.append(add(.shortCircuit(op, a, b)))
+                    guard nodes.count <= maxNodes else { return nil }
+                    pc = t
+                    continue
                 case let .concat(n):
                     guard let first = take(Int(n), &stack) else { return nil }
                     stack.append(add(.concat(first, Int32(n))))
@@ -266,6 +286,12 @@ final class FastTree {
                 c.binary = op
                 c.a = a
                 c.b = b
+            case let .shortCircuit(op, a, b):
+                scalar[i] = scalar[Int(a)] && scalar[Int(b)]
+                c.kind = ScalarNode.shortCircuit
+                c.binary = op
+                c.a = a
+                c.b = b
             case let .ternary(x, a, b):
                 scalar[i] = scalar[Int(x)] && scalar[Int(a)] && scalar[Int(b)]
                 c.kind = ScalarNode.ternary
@@ -277,7 +303,7 @@ final class FastTree {
             code[i] = c
         }
         switch nodes[Int(root)] {
-        case .unary, .binary, .ternary: return scalar[Int(root)] ? code : []
+        case .unary, .binary, .shortCircuit, .ternary: return scalar[Int(root)] ? code : []
         default: return []
         }
     }
@@ -318,6 +344,22 @@ final class FastTree {
                 o.a = UInt8(n.a)
                 o.b = UInt8(n.b)
                 total += 1
+            case ScalarNode.shortCircuit:
+                emit(n.a)
+                var decide = ScalarOp()
+                decide.op = .decide
+                decide.binary = n.binary
+                decide.dst = UInt8(i)
+                decide.a = UInt8(n.a)
+                let at = code.count
+                code.append(decide)
+                total += 1
+                emit(n.b)
+                o.op = .takeQuiet
+                o.a = UInt8(n.b)
+                code.append(o)
+                code[at].target = UInt16(code.count)
+                return
             default:
                 emit(n.c)
                 var branch = ScalarOp()
@@ -414,6 +456,13 @@ final class FastTree {
                     r[Int(o.dst)] = r[Int(o.a)]
                 case .jump:
                     pc = Int(o.target)
+                case .decide:
+                    s += 1
+                    let v = r[Int(o.a)]
+                    if v.decides(o.binary) {
+                        r[Int(o.dst)] = v
+                        pc = Int(o.target)
+                    }
                 }
             }
             steps = s
@@ -490,6 +539,10 @@ final class FastTree {
             guard let a = eval(n, k, x, slots, locals, env, &steps), let b = eval(n, k, y, slots, locals, env, &steps), step(&steps) else { return nil }
             steps += VM.binaryCost(op, a, b)
             return VM.binary(op, a, b)
+        case let .shortCircuit(op, x, y):
+            guard let a = eval(n, k, x, slots, locals, env, &steps), step(&steps) else { return nil }
+            if VM.decides(op, a) { return a }
+            return eval(n, k, y, slots, locals, env, &steps)
         case let .ternary(c, x, y):
             guard let cond = eval(n, k, c, slots, locals, env, &steps), step(&steps) else { return nil }
             if cond.isTruthy {

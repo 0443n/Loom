@@ -2398,8 +2398,15 @@ struct Codegen {
                 try checkEnumComparison(a, b, scope: scope)
             }
             try emit(a, scope, &code)
-            try emit(b, scope, &code)
-            code.append(.binary(op))
+            if op.shortCircuits {
+                let test = code.count
+                code.append(.shortCircuit(op, 0))
+                try emit(b, scope, &code)
+                Self.closeShortCircuit(op, at: test, &code)
+            } else {
+                try emit(b, scope, &code)
+                code.append(.binary(op))
+            }
         case let .ternary(c, a, b):
             try emit(c, scope, &code)
             let jf = code.count
@@ -2459,6 +2466,36 @@ struct Codegen {
             try emitCall(name, args, scope, &code, loc: l)
         }
         if code.count > 4096 { throw error("expression too long", nil) }
+    }
+
+    static func closeShortCircuit(_ op: BinaryOp, at test: Int, _ code: inout [Instr]) {
+        if isOperand(code[(test + 1)...]) {
+            code.remove(at: test)
+            code.append(.binary(op))
+        } else {
+            code[test] = .shortCircuit(op, Int32(code.count))
+        }
+    }
+
+    static func isOperand(_ code: ArraySlice<Instr>) -> Bool {
+        guard let first = code.first else { return false }
+        switch code.count {
+        case 1:
+            switch first {
+            case .push, .slot, .local: return true
+            case let .makeList(count): return count == 0
+            case let .makeRecord(literal): return literal.keys.isEmpty
+            default: return false
+            }
+        case 2:
+            guard case .field = code[code.startIndex + 1] else { return false }
+            switch first {
+            case .slot, .local: return true
+            default: return false
+            }
+        default:
+            return false
+        }
     }
 
     mutating func emitCall(_ name: String, _ args: [ExprAST], _ scope: Scope, _ code: inout [Instr], loc l: Location) throws {

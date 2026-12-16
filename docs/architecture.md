@@ -29,6 +29,7 @@ A `.loomb` starts with `LOOM` and a little-endian `UInt16` format version. `Docu
 | 7 | Timers, `await`, `exclusive` actions, `groupBy` and the version 7 built-ins |
 | 8 | Await groups, `frame` and `store` instructions and the version 8 built-ins |
 | 9 | Properties whose key is above 255, such as `fontFeatures` |
+| 10 | The `shortCircuit` instruction: `&&`, `\|\|` and `??` whose right side does more than read one value |
 
 **Property keys.** `PropKey` is a `UInt16`. Each property of a node is written as two bytes and its value:
 - the key's low 8 bits;

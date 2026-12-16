@@ -159,7 +159,8 @@ final class VMSafetyTests: XCTestCase {
         let sites = [LoomFieldSite.make("a"), LoomFieldSite.make("b")]
         func instr() -> Instr {
             let n = Int32.random(in: -4...8, using: &rng)
-            switch Int.random(in: 0..<20, using: &rng) {
+            switch Int.random(in: 0..<21, using: &rng) {
+            case 19: return .shortCircuit([BinaryOp.and, .or, .coalesce, .add].randomElement(using: &rng) ?? .and, n)
             case 0: return .push(.int(Int(n)))
             case 1: return .slot(n)
             case 2: return .local(n)
@@ -202,7 +203,8 @@ final class VMSafetyTests: XCTestCase {
         let ops: [BinaryOp] = [.add, .sub, .mul, .div, .mod, .lt, .le, .gt, .ge, .eq, .ne, .and, .or, .coalesce]
         let builtins: [Builtin] = [.range, .count, .min, .max, .abs, .sqrt, .floor, .str, .sin, .pow, .atan2]
         let each: [EachOp] = [.map, .filter, .any, .all, .count, .sum, .reduce, .find, .findIndex, .minBy, .maxBy]
-        switch Int.random(in: 0..<22, using: &rng) {
+        switch Int.random(in: 0..<24, using: &rng) {
+        case 22, 23: return .shortCircuit([BinaryOp.and, .or, .coalesce].randomElement(using: &rng) ?? .and, n)
         case 0: return .push(VMSafetyTests.fuzzValues.randomElement(using: &rng) ?? .null)
         case 1: return .slot(n)
         case 2, 3: return .local(n)
