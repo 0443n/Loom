@@ -3426,7 +3426,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             pressedLink = l
             return
         }
-        if onText || usesNativeParagraphTextInteraction { return }
+        if onText { return }
+        if usesNativeParagraphTextInteraction, hit(runtime.root, p, isInteractive) == nil { return }
         gestureMouseDown(p)
         reorderMouseDown(p)
         guard let (e, local) = hit(runtime.root, p, isInteractive) else {

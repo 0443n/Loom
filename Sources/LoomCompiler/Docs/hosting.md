@@ -47,6 +47,11 @@ Taps, hover and menus of Loom elements are not affected: give the view no handle
 In an app-trusted document, `meta textInteractionOccluder = "overlay-id"` blocks pointer text selection, links, spoilers and implicit text menus when the element with that ID comes first in pointer hit order. Use it on an overlay with its own pointer action. Explicit `.onMenu` targets keep the same pointer ordering as without the occluder.
 A container whose pointer ordering must honour its children's z-index can use `meta hitTestDepthContainer`.
 
+### Native paragraph clicks
+
+A host that sets `LoomView.nativeParagraphAttributedText` gets native-paragraph clicks: a click on a link opens it, a click on a spoiler reveals it, and a click on the text itself never takes focus.
+A plain click on such a text (no link, no spoiler, no selection) reaches the nearest tappable view under it, so `ZStack { Text(spans: section) }.onTap { … }` unfolds a caption section while its links keep opening; a click with no tappable view under it does nothing.
+
 ### Text menu
 
 **Text menu.** Right click or Control-click on a `Text` shows the host's text menu (`LoomUIContext.textMenu`).
