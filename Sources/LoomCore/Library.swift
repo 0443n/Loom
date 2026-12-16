@@ -344,6 +344,8 @@ public final class LoomLibraries {
             self.asyncFunctions = cached.asyncFunctions
             return
         }
+        self.libraries.reserveCapacity(libraries.count)
+        functions.reserveCapacity(libraries.reduce(0) { $0 + $1.functions.count })
         for l in libraries { declare(l) }
         LoomLibraries.tablesLock.lock()
         if LoomLibraries.tables.count < 64 { LoomLibraries.tables[key] = (libraries, self.libraries, functions, asyncFunctions) }
@@ -354,7 +356,7 @@ public final class LoomLibraries {
     private static var tables: [String: (list: [LoomLibrary], libraries: [String: LoomLibrary], functions: [String: LoomFunction], asyncFunctions: [String: LoomFunction])] = [:]
 
     private func declares(all other: LoomLibraries) -> Bool {
-        other.libraries.allSatisfy { libraries[$0.key] == $0.value }
+        libraries.count >= other.libraries.count && other.libraries.allSatisfy { libraries[$0.key] == $0.value }
     }
 
     public func declare(_ library: LoomLibrary) {
@@ -445,19 +447,23 @@ public final class LoomLibraries {
     }
 
     public func merged(with other: LoomLibraries) -> LoomLibraries {
-        let out = LoomLibraries()
+        let out: LoomLibraries
         if declares(all: other) {
+            out = LoomLibraries()
             out.libraries = libraries
             out.functions = functions
             out.asyncFunctions = asyncFunctions
         } else if other.declares(all: self) {
+            out = LoomLibraries()
             out.libraries = other.libraries
             out.functions = other.functions
             out.asyncFunctions = other.asyncFunctions
         } else {
-            for source in [self, other] {
-                for l in source.libraries.values { out.declare(l) }
-            }
+            var declarations: [LoomLibrary] = []
+            declarations.reserveCapacity(libraries.count + other.libraries.count)
+            declarations.append(contentsOf: libraries.values)
+            declarations.append(contentsOf: other.libraries.values)
+            out = LoomLibraries(declarations)
         }
         let sharingBase = !hasFallback && !other.hasFallback
         out.pure = pure.merged(with: other.pure, sharingBase: sharingBase)

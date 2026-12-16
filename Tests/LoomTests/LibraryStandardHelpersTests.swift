@@ -5,6 +5,25 @@ import XCTest
 final class LibraryStandardHelpersTests: XCTestCase {
     private let libs = LoomLibraries.standard
 
+    func testRepeatedLibraryMergesKeepIndependentImplementations() {
+        let common = LoomLibraries([LoomLibrary(name: "base", summary: "", functions: [LoomFunction("value", summary: "")])])
+        common.implement("base.value") { _ in .int(7) }
+        let library = LoomLibrary(name: "host", summary: "", functions: [LoomFunction("value", summary: "")])
+        func merged(_ n: Int) -> LoomLibraries {
+            let host = LoomLibraries([library])
+            host.implement("host.value") { _ in .int(n) }
+            return common.merged(with: host)
+        }
+        let a = merged(1), b = merged(2)
+        XCTAssertEqual(a.callPure("base.value", []), .int(7))
+        XCTAssertEqual(a.callPure("host.value", []), .int(1))
+        XCTAssertEqual(b.callPure("host.value", []), .int(2))
+        b.declare(LoomLibrary(name: "host", summary: "", functions: [LoomFunction("other", summary: "")]))
+        XCTAssertNil(b.function("host.value"))
+        XCTAssertNotNil(a.function("host.value"))
+        XCTAssertNotNil(merged(3).function("host.value"))
+    }
+
     func testStandardLibraryDeclarationsMatchTheirLookups() {
         for library in libs.libraries.values {
             var names = Set<String>()
