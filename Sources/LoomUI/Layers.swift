@@ -1678,6 +1678,7 @@ final class ImageLayer: LoomLayer {
         let scale: CGFloat
         let imageScale: CGFloat
         let space: CGColorSpace?
+        let tint: UInt64?
     }
     private var fixed: Fixed?
     static var themedNames: [String: Bool] = [:]
@@ -1895,6 +1896,16 @@ final class ImageLayer: LoomLayer {
         var k = renderKey(e.style.image, size: size, color: colorKey(color), scale: scale, element: e)
         k.imageScale = theme.resolvedImageScale(fallback: scale)
         k.symbolsOnly = theme.symbolsOnly
+        guard let tint = ownTint(e, theme: theme) else { return untinted(e, key: k, color: color, size: size, theme: theme, scale: scale) }
+        var tintedKey = k
+        tintedKey.tint = colorKey(tint)
+        if let c = cache.get(tintedKey) { return c }
+        let image = untinted(e, key: k, color: color, size: size, theme: theme, scale: scale).flatMap { tinted($0, tint) }
+        if image != nil { cache.set(tintedKey, image) }
+        return image
+    }
+
+    private static func untinted(_ e: Element, key k: RenderKey, color: CGColor, size: CGSize, theme: LoomTheme, scale: CGFloat) -> CGImage? {
         if let c = cache.get(k) { return c }
         if let themed = theme.images?(e.style.image) {
             cache.set(k, themed)
@@ -1907,6 +1918,11 @@ final class ImageLayer: LoomLayer {
         let resolved = resolve(e.style.image, size: size, color: color, scale: scale, weight: k.weight, symbolsOnly: theme.symbolsOnly)
         if resolved.found { cache.set(k, resolved.image) }
         return resolved.image
+    }
+
+    static func ownTint(_ e: Element, theme: LoomTheme) -> CGColor? {
+        guard let ref = e.style.tint else { return nil }
+        return theme.colorOrNil(ref)
     }
 
     override func configure(_ e: Element, theme: LoomTheme) {
@@ -1936,9 +1952,10 @@ final class ImageLayer: LoomLayer {
         let scale = contentsScale
         let space: CGColorSpace? = rasterSpace !== LoomRasterSpace.sRGB && LoomRasterSpace.inRowGroup(e) ? rasterSpace : nil
         let colorKey = ImageLayer.colorKey(color)
-        let tintKey = stateTint.map { ImageLayer.colorKey($0) }
+        let tint = stateTint ?? ImageLayer.ownTint(e, theme: theme)
+        let tintKey = tint.map { ImageLayer.colorKey($0) }
         let imageScale = theme.resolvedImageScale(fallback: scale)
-        if tintKey == nil, let f = fixed, contents != nil, plainKey?.name == name, f.mode == mode, f.color == colorKey, f.scale == scale, f.imageScale == imageScale, f.space === space { return }
+        if let f = fixed, contents != nil, plainKey?.name == name, f.mode == mode, f.color == colorKey, f.scale == scale, f.imageScale == imageScale, f.space === space, f.tint == tintKey { return }
         fixed = nil
         let size = bounds.size == .zero ? CGSize(width: 20, height: 20) : bounds.size
         var base = ImageLayer.renderKey(name, size: size, color: colorKey, scale: scale, element: e)
@@ -1969,15 +1986,15 @@ final class ImageLayer: LoomLayer {
                 found = resolved.found
                 if found { ImageLayer.cache.set(base, plain) }
             }
-            image = stateTint.flatMap { tint in plain.flatMap { ImageLayer.tinted($0, tint) } } ?? plain
-            if stateTint != nil, found { ImageLayer.cache.set(k, image) }
+            image = tint.flatMap { tint in plain.flatMap { ImageLayer.tinted($0, tint) } } ?? plain
+            if tint != nil, found { ImageLayer.cache.set(k, image) }
         }
         if changed, e.style.crossfade > 0, image != nil {
             if hadImage { crossfade(e.style.crossfade) } else { fadeIn(e.style.crossfade) }
         }
         contents = image
-        if image != nil, tintKey == nil, LoomImageTransform.nine(mode) == nil, ImageLayer.themedNames[name] == true {
-            fixed = Fixed(mode: mode, color: colorKey, scale: scale, imageScale: imageScale, space: space)
+        if image != nil, LoomImageTransform.nine(mode) == nil, ImageLayer.themedNames[name] == true {
+            fixed = Fixed(mode: mode, color: colorKey, scale: scale, imageScale: imageScale, space: space, tint: tintKey)
         }
         let center = LoomImageTransform.slice(mode).flatMap { insets in image.map { LoomImageTransform.contentsCenter(insets, imageSize: CGSize(width: CGFloat($0.width) / imageScale, height: CGFloat($0.height) / imageScale)) } } ?? ImageLayer.fullCenter
         if contentsCenter != center { contentsCenter = center }
