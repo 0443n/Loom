@@ -46,11 +46,11 @@ public final class LoomOverrideSigner {
 
     public static func mac(key: Data, fileName: String, data: Data) -> Data {
         var context = CCHmacContext()
-        key.withUnsafeBytes { CCHmacInit(&context, CCHmacAlgorithm(kCCHmacAlgSHA256), $0.baseAddress, key.count) }
+        CCHmacInit(&context, CCHmacAlgorithm(kCCHmacAlgSHA256), Array(key), key.count)
         let name = Data(fileName.utf8)
         let header = Data("\(tag)\n\(name.count)\n".utf8) + name + Data([10])
-        header.withUnsafeBytes { CCHmacUpdate(&context, $0.baseAddress, header.count) }
-        data.withUnsafeBytes { CCHmacUpdate(&context, $0.baseAddress, data.count) }
+        CCHmacUpdate(&context, Array(header), header.count)
+        CCHmacUpdate(&context, Array(data), data.count)
         var out = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
         CCHmacFinal(&context, &out)
         return Data(out)

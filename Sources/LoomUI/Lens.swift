@@ -205,10 +205,7 @@ final class LoomLensSurface {
             -0.0563, -0.1893, 1.1574, 0, 0.1471,
             0, 0, 0, 1, 0,
         ]
-        let matrixValue = matrix.withUnsafeBufferPointer {
-            NSValue(bytes: $0.baseAddress!, objCType: "{CAColorMatrix=ffffffffffffffffffff}")
-        }
-        return matrixValue
+        return NSValue(bytes: matrix, objCType: "{CAColorMatrix=ffffffffffffffffffff}")
     }
 
     init?(runtime: LoomLensRuntime) {

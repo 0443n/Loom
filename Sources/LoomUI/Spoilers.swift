@@ -20,9 +20,8 @@ enum SpoilerDust {
     static func behavior(_ type: String) -> NSObject? {
         guard let cls = NSClassFromString("CAEmitterBehavior") as? NSObject.Type else { return nil }
         let selector = NSSelectorFromString("behaviorWithType:")
-        guard cls.responds(to: selector), let method = cls.method(for: selector) else { return nil }
-        typealias Make = @convention(c) (AnyObject, Selector, AnyObject?) -> NSObject?
-        return unsafeBitCast(method, to: Make.self)(cls, selector, type as NSString)
+        guard cls.responds(to: selector) else { return nil }
+        return cls.perform(selector, with: type as NSString)?.takeUnretainedValue() as? NSObject
     }
 
     static func make() -> CAEmitterLayer {

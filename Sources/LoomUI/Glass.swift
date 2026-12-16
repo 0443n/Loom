@@ -37,8 +37,7 @@ enum LoomGlassTemplates {
         }
         let adaptive = Selector(("set_adaptiveAppearance:"))
         if glass.responds(to: adaptive) {
-            typealias Setter = @convention(c) (NSObject, Selector, Int) -> Void
-            unsafeBitCast(glass.method(for: adaptive), to: Setter.self)(glass, adaptive, key.dark ? 2 : 1)
+            glass.setValue(key.dark ? 2 : 1, forKey: "_adaptiveAppearance")
         }
         if key.tint.count == 4 {
             glass.setValue(NSColor(srgbRed: key.tint[0], green: key.tint[1], blue: key.tint[2], alpha: key.tint[3]), forKey: "tintColor")

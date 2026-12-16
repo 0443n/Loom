@@ -124,9 +124,7 @@ public struct LoomOverrideRecord: Equatable {
 
     public static func sha256(_ data: Data) -> String {
         var digest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
-        data.withUnsafeBytes { bytes in
-            _ = CC_SHA256(bytes.baseAddress, CC_LONG(bytes.count), &digest)
-        }
+        _ = CC_SHA256(Array(data), CC_LONG(data.count), &digest)
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 

@@ -1,6 +1,5 @@
 import AppKit
 import CoreText
-import LoomAtomic
 import LoomCore
 
 public final class LoomHostGlyphInk {
@@ -342,7 +341,7 @@ public final class LoomHostText {
     private var oldest: String?
     private var newest: String?
     private var totalCost = 0
-    private let newestRegistration: UnsafeMutablePointer<UInt64>?
+    private var newestRegistration: UInt64 = 0
 
     public convenience init(limit: Int = 4000, costLimit: Int = 24 * 1024 * 1024) {
         self.init(limit: limit, costLimit: costLimit, keepsTextForRegistration: false)
@@ -352,18 +351,13 @@ public final class LoomHostText {
         self.limit = max(0, limit)
         self.costLimit = max(0, costLimit)
         self.keepsTextForRegistration = keepsTextForRegistration
-        newestRegistration = keepsTextForRegistration ? .allocate(capacity: 1) : nil
-        newestRegistration?.initialize(to: 0)
-    }
-
-    deinit {
-        newestRegistration?.deinitialize(count: 1)
-        newestRegistration?.deallocate()
     }
 
     func isNewestRegistration(_ generation: UInt64) -> Bool {
-        guard let newestRegistration else { return false }
-        return loom_atomic_load_relaxed(newestRegistration) == generation
+        guard keepsTextForRegistration else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        return newestRegistration == generation
     }
 
     @discardableResult
@@ -457,7 +451,7 @@ public final class LoomHostText {
             oldest = id
         }
         newest = id
-        if let newestRegistration { loom_atomic_store_relaxed(newestRegistration, entry.generation) }
+        if keepsTextForRegistration { newestRegistration = entry.generation }
     }
 
     private func remove(_ id: String, into retired: inout [Retired]) {
@@ -479,9 +473,8 @@ public final class LoomHostText {
             entries[next]?.previous = entry.previous
         } else {
             newest = entry.previous
-            if let newestRegistration {
-                let generation = newest.flatMap { entries[$0]?.generation } ?? 0
-                loom_atomic_store_relaxed(newestRegistration, generation)
+            if keepsTextForRegistration {
+                newestRegistration = newest.flatMap { entries[$0]?.generation } ?? 0
             }
         }
     }

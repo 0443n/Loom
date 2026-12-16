@@ -1051,13 +1051,11 @@ final class LoomSwipeSession {
                 }
             }
         } else {
-            tracks.withUnsafeMutableBufferPointer { buffer in
-                advance { motion in
-                    var i = 0
-                    emit(motion, rowOrigin: origin) { _, _, value in
-                        if i < count { buffer[i].feed(value) }
-                        i += 1
-                    }
+            advance { motion in
+                var i = 0
+                emit(motion, rowOrigin: origin) { _, _, value in
+                    if i < count { tracks[i].feed(value) }
+                    i += 1
                 }
             }
         }

@@ -115,9 +115,8 @@ func measure(engine: String, animated: Bool, count: Int) {
 }
 
 func capture(_ window: NSWindow) -> CGImage? {
-    typealias CaptureFunction = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-    guard let handle = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_NOW), let symbol = dlsym(handle, "CGWindowListCreateImage") else { return nil }
-    return unsafeBitCast(symbol, to: CaptureFunction.self)(.null, 1 << 3, UInt32(window.windowNumber), 1)?.takeRetainedValue()
+    guard let id = UInt32(exactly: window.windowNumber) else { return nil }
+    return LoomModalMorph.capture(.null, window: id)
 }
 
 func pixels(_ image: CGImage) -> [UInt8] {

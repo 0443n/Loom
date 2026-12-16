@@ -72,7 +72,7 @@ public final class LoomModalMorph {
         return capture(cg, window: id)
     }
 
-    private static func capture(_ cg: CGRect, window: UInt32) -> CGImage? {
+    package static func capture(_ cg: CGRect, window: UInt32) -> CGImage? {
         guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else {
             return nil
         }

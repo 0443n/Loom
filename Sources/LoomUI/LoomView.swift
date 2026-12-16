@@ -2356,16 +2356,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         let members = Set(wanted.map { ObjectIdentifier($0.view) })
         let slots = current.indices.filter { members.contains(ObjectIdentifier(current[$0])) }
         guard zip(slots, wanted).contains(where: { current[$0.0] !== $0.1.view }) else { return }
-        var ranks: [ObjectIdentifier: Int] = [:]
-        for (i, v) in current.enumerated() { ranks[ObjectIdentifier(v)] = i }
-        for (slot, item) in zip(slots, wanted) { ranks[ObjectIdentifier(item.view)] = slot }
-        withUnsafeMutablePointer(to: &ranks) { pointer in
-            sortSubviews({ a, b, context in
-                guard let ranks = context?.assumingMemoryBound(to: [ObjectIdentifier: Int].self).pointee else { return .orderedSame }
-                let x = ranks[ObjectIdentifier(a)] ?? 0, y = ranks[ObjectIdentifier(b)] ?? 0
-                return x < y ? .orderedAscending : x > y ? .orderedDescending : .orderedSame
-            }, context: pointer)
-        }
+        var ordered = current
+        for (slot, item) in zip(slots, wanted) { ordered[slot] = item.view }
+        subviews = ordered
     }
 
     private func showPreview(_ e: Element) -> Bool {

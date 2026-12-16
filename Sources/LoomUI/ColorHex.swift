@@ -14,13 +14,13 @@ func loomFormatRGBHex(red: CGFloat, green: CGFloat, blue: CGFloat, uppercase: Bo
     let g = loomColorByte(green)
     let b = loomColorByte(blue)
     let digits = uppercase ? loomHexUpperDigits : loomHexLowerDigits
-    var bytes: (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8) = (
+    let bytes: [UInt8] = [
         0x23,
         digits[r >> 4], digits[r & 15],
         digits[g >> 4], digits[g & 15],
         digits[b >> 4], digits[b & 15]
-    )
-    return withUnsafeBytes(of: &bytes) { String(decoding: $0, as: UTF8.self) }
+    ]
+    return String(decoding: bytes, as: UTF8.self)
 }
 
 extension NSColor {
@@ -40,14 +40,14 @@ extension NSColor {
         let b = loomColorByte(blue)
         let a = loomColorByte(alpha)
         let digits = uppercase ? loomHexUpperDigits : loomHexLowerDigits
-        var bytes: (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8) = (
+        let bytes: [UInt8] = [
             0x23,
             digits[r >> 4], digits[r & 15],
             digits[g >> 4], digits[g & 15],
             digits[b >> 4], digits[b & 15],
             digits[a >> 4], digits[a & 15]
-        )
-        return withUnsafeBytes(of: &bytes) { String(decoding: $0, as: UTF8.self) }
+        ]
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     public func loomSRGBHex(uppercase: Bool = true, fallback: String = "#00000000") -> String {

@@ -47,7 +47,7 @@ public enum LoomImageLoad {
         guard let layer = loading, let contents = layer.contents else { return nil }
         let object = contents as AnyObject
         guard CFGetTypeID(object) == CGImage.typeID else { return nil }
-        let image = unsafeBitCast(object, to: CGImage.self)
+        let image = object as! CGImage
         offered = image
         return image
     }
