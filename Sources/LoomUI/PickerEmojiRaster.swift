@@ -60,6 +60,7 @@ enum PickerEmojiRaster {
             ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
             ctx.textPosition = box.origins[0]
             ctx.setFillColor(color)
+            if run.glyphs.count == 1 { ctx.setBlendMode(.copy) }
             CTFontDrawGlyphs(run.font, run.glyphs, run.positions, run.glyphs.count, ctx)
         }
     }
