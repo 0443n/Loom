@@ -1048,6 +1048,40 @@ final class HostTextTests: XCTestCase {
                                    selection: selection.map { ($0.range, $0.color, host.lineHeight) })
     }
 
+    func testAHighlightIsDrawnUnderTheTextAndItsDecoration() throws {
+        let host = try drawingLayout()
+        let rects = [CGRect(x: 4.3, y: 3, width: 20.4, height: 15)], color = LoomTheme.rgb(0x3399ff, 0.5), frame = LoomTheme.rgb(0x118833, 0.2)
+        let decorated = try XCTUnwrap(LoomHostTextLayout(
+            lines: host.lines, origins: host.origins, size: host.size, lineHeight: host.lineHeight,
+            string: NSAttributedString(string: "Strike Line"), paletteIdentity: host.paletteIdentity, supported: true,
+            decoration: LoomHostTextDecoration(bounds: CGRect(x: 0, y: 0, width: 50, height: 22)) { context, _, drawGlyphs in
+                context.setFillColor(frame)
+                context.fill(CGRect(x: 0, y: 0, width: 50, height: 22))
+                drawGlyphs()
+            }
+        ))
+        func drawn(_ layout: LoomHostTextLayout, under: (CGContext) -> Void = { _ in }) throws -> Data {
+            try pixels(bitmap(width: 200, height: 44) { context in
+                context.scaleBy(x: 2, y: 2)
+                under(context)
+                layout.decoration?.draw(context, .full) {
+                    context.setFillColor(LoomTheme.rgb(0))
+                    context.fill(CGRect(x: 10, y: 8, width: 30, height: 2))
+                }
+            })
+        }
+        func fill(_ context: CGContext) {
+            context.setFillColor(color)
+            rects.forEach { context.fill($0) }
+        }
+        let highlighted = decorated.withHighlight(rects, color: color)
+        XCTAssertEqual(try drawn(highlighted), try drawn(decorated, under: fill))
+        XCTAssertNotEqual(try drawn(highlighted), try drawn(decorated))
+        XCTAssertEqual(highlighted.decoration?.bounds, CGRect(x: 0, y: 0, width: 50, height: 22))
+        XCTAssertEqual(host.withHighlight(rects, color: color).decoration?.bounds, rects[0])
+        XCTAssertNil(host.withHighlight([], color: color).decoration)
+    }
+
     func testHostedLiveDrawingAndLettersMatchLegacyFillOrderAndBounds() throws {
         let id = "chat/live-drawing"
         let host = try drawingLayout()

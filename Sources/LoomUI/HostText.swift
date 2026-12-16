@@ -30,7 +30,7 @@ public struct LoomHostTextLayout {
     let onSpoilerReveal: (() -> Void)?
     public let emojis: [(range: NSRange, id: String, rect: CGRect)]
     public let inlineMediaTint: CGColor?
-    public let decoration: LoomHostTextDecoration?
+    public private(set) var decoration: LoomHostTextDecoration?
     private(set) var estimatedCost: Int
     private(set) var glyphInk: LoomHostGlyphInk?
 
@@ -137,6 +137,24 @@ public struct LoomHostTextLayout {
         var result = self
         result.paletteIdentity = identity
         result.usesFixedColors = false
+        return result
+    }
+
+    public func withHighlight(_ rects: [CGRect], color: CGColor) -> Self {
+        guard supported, !rects.isEmpty else { return self }
+        let inner = decoration
+        let bounds = rects.reduce(inner?.bounds ?? .null) { $0.union($1) }
+        var result = self
+        result.decoration = LoomHostTextDecoration(
+            bounds: bounds, cost: inner?.cost ?? 1024, selectionGeometry: inner?.selectionGeometry,
+            drawsLiveWithConcealedSpoilers: inner?.drawsLiveWithConcealedSpoilers ?? false, clipsGlyphsToSelection: inner?.clipsGlyphsToSelection ?? false
+        ) { context, pass, drawGlyphs in
+            if pass == .full {
+                context.setFillColor(color)
+                rects.forEach { context.fill($0) }
+            }
+            if let inner { inner.draw(context, pass, drawGlyphs) } else { drawGlyphs() }
+        }
         return result
     }
 
