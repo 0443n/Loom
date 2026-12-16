@@ -114,6 +114,19 @@ final class StringBuiltinTests: XCTestCase {
         XCTAssertFalse(LoomText.search("".utf8, "a".utf8))
     }
 
+    func testPlainScanAcrossWordBoundaries() {
+        for count in 0...32 {
+            let prefix = String(repeating: "a", count: count)
+            for suffix in ["", "abcdefgh"] {
+                for byte in UInt8(0)...127 {
+                    let text = prefix + String(UnicodeScalar(byte)) + suffix
+                    XCTAssertEqual(LoomText.isPlain(text), byte != 13, text.debugDescription)
+                }
+                XCTAssertFalse(LoomText.isPlain(prefix + "é" + suffix))
+            }
+        }
+    }
+
     func testScansAgreeOnEveryPath() {
         let texts = Self.corpus + Self.randomTexts()
         for text in texts {

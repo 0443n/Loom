@@ -47,9 +47,21 @@ enum LoomText {
 
     @available(macOS 26, *)
     static func isPlain(_ bytes: Span<UInt8>) -> Bool {
-        for i in bytes.indices {
+        // ASCII other than CR can be searched bytewise. XOR makes CR zero,
+        // then subtracting one per byte sets a high bit at the first zero.
+        // Non-ASCII bytes already have a high bit in the original word.
+        let raw = RawSpan(elements: bytes)
+        var i = 0
+        while i <= bytes.count - 8 {
+            let word = raw.load(fromByteOffset: i, as: UInt64.self)
+            let delta = word ^ 0x0D0D_0D0D_0D0D_0D0D
+            if (word | (delta &- 0x0101_0101_0101_0101)) & 0x8080_8080_8080_8080 != 0 { return false }
+            i += 8
+        }
+        while i < bytes.count {
             let byte = bytes[i]
             if byte >= 0x80 || byte == 13 { return false }
+            i += 1
         }
         return true
     }
