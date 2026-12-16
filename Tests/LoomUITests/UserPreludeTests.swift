@@ -165,6 +165,33 @@ final class UserPreludeTests: XCTestCase {
         XCTAssertEqual(text(resolver.resolve(id: "settings.main", bundled: try bundled("settings.main")).0), "33")
     }
 
+    func testProtectedScreensTakeOnlyTheProtectedPreludeOfAnOfficialSkin() throws {
+        sources["alerts.modal"] = "Text(pageInset)"
+        servedSources = sources
+        let official = LoomScreenResolver.Skin(prelude: prelude.replacingOccurrences(of: "20", with: "33"),
+                                               protectedPrelude: prelude.replacingOccurrences(of: "20", with: "44"),
+                                               source: directory.appendingPathComponent("desk.tgskin"),
+                                               isLocked: { _ in false }, isProtected: { $0.hasPrefix("alerts.") },
+                                               replacement: { _ in nil }, failed: { _ in false })
+        LoomScreenResolver.activeSkin = { official }
+        defer { LoomScreenResolver.activeSkin = nil }
+        let resolver = install(LoomUserPrelude())
+        XCTAssertEqual(text(resolver.resolve(id: "alerts.modal", bundled: try bundled("alerts.modal")).0), "44")
+        XCTAssertEqual(text(resolver.resolve(id: "settings.main", bundled: try bundled("settings.main")).0), "33")
+        XCTAssertEqual(resolver.resolve(id: "settings.locked", bundled: try bundled("settings.locked")).1, .bundled)
+
+        let community = LoomScreenResolver.Skin(prelude: prelude.replacingOccurrences(of: "20", with: "33"),
+                                                source: directory.appendingPathComponent("user.tgskin"),
+                                                isLocked: { _ in false }, isProtected: { $0.hasPrefix("alerts.") },
+                                                replacement: { _ in nil }, failed: { _ in false })
+        LoomScreenResolver.activeSkin = { community }
+        let store = LoomUserPrelude()
+        let plain = install(store)
+        XCTAssertEqual(store.status(id: "alerts.modal"), .inactive)
+        let original = try bundled("alerts.modal")
+        XCTAssertEqual(plain.resolve(id: "alerts.modal", bundled: original).0, original)
+    }
+
     func testSkinLayoutCannotInjectExpressionsIntoAnAppDocument() throws {
         let original = "component Tile() { Text(1) }"
         for body in ["Text(secret)", "Text(1).onTap { host.logout() }", "VStack { BuiltIn() }.padding(h: secret)",

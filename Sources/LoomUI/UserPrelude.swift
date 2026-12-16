@@ -458,8 +458,15 @@ public final class LoomUserPrelude {
         guard isCurrent(generation) else { return .stale }
         let resolver = host.resolver
         guard LoomScreenResolver.isValidScreenId(screen.id), !resolver.isLocked(screen.id) else { return skip(screen.id, generation: generation) }
-        if let skin, skin.isLocked(screen.id) || LoomScreenResolver.lockedScreen?(screen.id) == true || skin.failed(screen.id) {
-            return skip(screen.id, generation: generation)
+        var prelude = prelude
+        var preludeKey = preludeKey
+        if let skin {
+            guard LoomScreenResolver.lockedScreen?(screen.id) != true, !skin.failed(screen.id),
+                  let chosen = skin.prelude(for: screen.id, base: prelude) else { return skip(screen.id, generation: generation) }
+            if chosen != prelude {
+                preludeKey = LoomOverrideRecord.sha256("skin-protected\n" + preludeKey + "\n" + chosen)
+                prelude = chosen
+            }
         }
         guard let data = screen.source() else {
             record(screen, key: "", .failure(Self.noSourceReason), generation: generation)
