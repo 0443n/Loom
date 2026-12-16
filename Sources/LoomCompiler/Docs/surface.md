@@ -188,7 +188,7 @@ ZStack {
 
 ### backdrop
 
-`backdrop(blur: 20, saturation: 1.8, brightness: 0)` blurs and tints what is behind the view, inside its bounds. `backdrop(material: "window", tint: "#00000040")` uses a system material instead: `"window"`, `"hudWindow"`, `"titlebar"`, `"menu"`, `"light"`, `"dark"`, `"ultraDark"`. `followsWindow: true` shows the flat inactive look while the window is not key (see the `effect-metrics` topic).
+`backdrop(blur: 20, saturation: 1.8, brightness: 0)` blurs and tints what is behind the view, inside its bounds. `backdrop(material: "window", tint: "#00000040")` uses a system material instead: `"window"`, `"hudWindow"`, `"titlebar"`, `"menu"`, `"selection"`, `"light"`, `"dark"`, `"ultraDark"`. `followsWindow: true` shows the flat inactive look while the window is not key (see the `effect-metrics` topic).
 `backdrop(material: "variableBlur", blur: 1, fade: "bottom", edgeSize: 80)` blurs fully and fades to none over the last `edgeSize` points (a bar over scrolling content).
 
 ### glass
