@@ -54,6 +54,8 @@ final class MaterialShaderTests: XCTestCase {
         var theme = LoomTheme.light
         theme.images = { $0 == "pair" ? pair : nil }
         let view = LoomView(document: document, theme: theme, frame: NSRect(x: 0, y: 0, width: 120, height: 80), trust: .app)
+        let window = SnapshotWindow(hosting: view)
+        defer { window.close() }
         view.startSources()
         view.updateNow()
         guard let plugin = view.plugin(LoomScenePlugin.self), let renderer = plugin.renderer else { throw XCTSkip("Metal unavailable") }

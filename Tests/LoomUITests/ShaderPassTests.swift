@@ -230,6 +230,7 @@ final class ShaderPassTests: XCTestCase {
         """#, trust: .app)
         let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 16, height: 16), trust: .app, rendersInitially: false)
         let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        view.adoptBacking(of: window)
         window.contentView = view
         let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 60))
         let state = try XCTUnwrap((view.element(id: "target")?.renderObject as? LoomLayer)?.shader)

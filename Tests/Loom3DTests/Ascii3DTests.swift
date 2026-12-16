@@ -386,6 +386,8 @@ final class Ascii3DTests: XCTestCase {
     static func render(_ source: String, size: CGSize, time: Double = 0, trust: LoomTrust = .app) throws -> (pixels: [UInt8], width: Int, height: Int, plugin: LoomScenePlugin, cpuMs: Double)? {
         let doc = try LoomCompiler.compile(source)
         let view = LoomView(document: doc, frame: NSRect(origin: .zero, size: size), trust: trust)
+        let window = SnapshotWindow(hosting: view)
+        defer { window.close() }
         view.startSources()
         view.updateNow()
         guard let plugin = view.plugin(LoomScenePlugin.self), let renderer = plugin.renderer else { return nil }

@@ -97,6 +97,7 @@ final class HostedMediaDeclaredMoveTests: XCTestCase {
         view.hostedViewsFollowScroll = true
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        view.adoptBacking(of: window)
         window.contentView = view
         windows.append(window)
         return (view, try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 120)))
