@@ -6,16 +6,23 @@ extension LoomView {
         if let hitTestRegions {
             guard let superview, !isHidden else { return nil }
             let local = convert(point, from: superview)
-            guard hitTestRegions.contains(where: { $0.contains(local) }) else { return nil }
+            guard hitTestRegions.contains(where: { $0.contains(local) }) else { return unhandledHit(at: point) }
         }
         if passesThroughNonInteractive {
             guard !isHiddenOrHasHiddenAncestor else { return nil }
             let local = convert(point, from: superview)
-            return bounds.contains(local) && interactiveElement(at: local) != nil ? self : nil
+            return bounds.contains(local) && interactiveElement(at: local) != nil ? self : unhandledHit(at: point)
         }
         let view = super.hitTest(point)
-        guard passesThroughUnpainted, view === self else { return view }
-        return takesClick(at: convert(point, from: superview)) ? self : nil
+        if passesThroughUnpainted, view === self, !takesClick(at: convert(point, from: superview)) {
+            return unhandledHit(at: point)
+        }
+        return view ?? unhandledHit(at: point)
+    }
+
+    private func unhandledHit(at point: CGPoint) -> NSView? {
+        guard let claimsUnhandledHit, let superview, !isHiddenOrHasHiddenAncestor else { return nil }
+        return claimsUnhandledHit(convert(point, from: superview)) ? self : nil
     }
 
     public func takesClick(at p: CGPoint) -> Bool {
