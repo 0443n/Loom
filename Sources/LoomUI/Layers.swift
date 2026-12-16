@@ -27,6 +27,7 @@ class LoomLayer: CALayer {
     final var animating = false
     final var geometryOnly = false
     final var animatesFromModel = false
+    final var declaresMove = false
     final var surface: LoomSurface?
     final var curve: LoomCurve?
     final var colorCurve: LoomCurve?
@@ -117,7 +118,7 @@ class LoomLayer: CALayer {
         let followed = forgetFollowable(forKey: key)
         super.removeAnimation(forKey: key)
         animatedImageMask?.removeAnimation(forKey: key)
-        if followed { followHub?.note(self) }
+        if followed { followHub?.note(self, move: LoomNativeFollow.moveKeys.contains(key)) }
     }
 
     override func removeAllAnimations() {

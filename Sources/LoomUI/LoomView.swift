@@ -2090,11 +2090,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             n.view.layer?.removeAnimation(forKey: LoomView.pressFollowKey)
             if retainsFollowedMedia, n.view.superview is LoomMediaScrollContainer.Document, retainsFollowedMediaControl?(n) ?? true {
                 resetFollowedOpacity(n.view)
+                dropFollowMirrors(n.view, live: liveNative)
                 n.view.isHidden = true
             } else if let exit, committed, !renderer.quietAppears, leavesVisibly(n.view), !natives.contains(where: { liveNative.contains($0.key) && $0.value.view === n.view }) {
                 exit.leave(n.view, live: { [weak self] view in self?.natives.values.contains { $0.view === view } ?? false })
             } else {
                 resetFollowedOpacity(n.view)
+                dropFollowMirrors(n.view, live: liveNative)
                 n.view.removeFromSuperview()
             }
             retire(natives.removeValue(forKey: id))
