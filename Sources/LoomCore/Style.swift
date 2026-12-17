@@ -353,6 +353,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var longPressDelay: Double? = nil
     var onAppear: Int32? = nil
     var onDisappear: Int32? = nil
+    var embedState: Value = .null
     var skipsTab: Bool = false
     var busy: Bool = false
     var hitThrough: Bool = false
@@ -2155,6 +2156,10 @@ public struct Style: Hashable {
         get { rare?.v.onDisappear }
         set { mutateRare { $0.onDisappear = newValue } }
     }
+    public var embedState: Value {
+        get { rare?.v.embedState ?? .null }
+        set { mutateRare { $0.embedState = newValue } }
+    }
     public var skipsTab: Bool {
         get { rare?.v.skipsTab ?? false }
         set { mutateRare { $0.skipsTab = newValue } }
@@ -2890,6 +2895,7 @@ public struct Style: Hashable {
         case .chartVisible: chartVisible = v
         case .chartOptions: chartOptions = v
         case .onAppear, .onDisappear: break
+        case .embedState: embedState = v
         case .onTap, .onChange, .onMenu, .onLink, .onDrag, .onMove, .onLongPress, .onSwipe, .onHover, .onRemove, .onScrub, .onAccessibilityAction, .onAccessibilityPress, .onAccessibilityAdjust, .onReveal, .binding, .condition, .items, .key, .sticky, .section, .onDrop, .onDropHover, .onPage, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .onFocus, .onZoom, .onZoomOut: break
         }
     }

@@ -1376,6 +1376,9 @@ struct Codegen {
             case (.tokenField, "failed"):
                 props.append(Prop(.markers, try propValue(e, scope)))
                 return
+            case (.media, "state"):
+                props.append(Prop(.embedState, try propValue(e, scope)))
+                return
             case (.waveform, "from"):
                 props.append(Prop(.minValue, try propValue(e, scope)))
                 return

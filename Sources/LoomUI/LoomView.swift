@@ -817,9 +817,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var nativeOrder: [ObjectIdentifier: Int]?
     var spriteViews: [ObjectIdentifier: LoomSpriteView] = [:]
 
+    public var childDocuments: [String: LoomChildDocument] = [:] {
+        didSet { childDocumentsChanged(from: oldValue) }
+    }
+
     public var media: LoomNativeControlFactory? {
         didSet {
-            if media != nil { renderer.nativeKinds.insert(.media) } else { renderer.nativeKinds.remove(.media) }
+            if media != nil || !childDocuments.isEmpty { renderer.nativeKinds.insert(.media) } else { renderer.nativeKinds.remove(.media) }
             var hasMedia = false
             runtime.root.forEachDescendant { if $0.kind == .media { hasMedia = true } }
             guard hasMedia, committed else { return }
@@ -880,6 +884,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if e.kind == .codeField { return LoomCodeFieldControl(e, theme: appliedTheme, digitName: codeFieldDigitName, changed: changed) }
         if e.kind == .keyEntry { return LoomKeyEntryControl(e, changed: changed) }
         guard e.kind == .media else { return makeNative?(e, changed) }
+        if !childDocuments.isEmpty, let child = makeChildDocumentControl(e) { return child }
         if var list = reusableMedia[e.style.image], let reused = list.popLast() {
             reusableMedia[e.style.image] = list.isEmpty ? nil : list
             return reused
