@@ -700,7 +700,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if preservesTextSelectionOnThemeChange { refreshSelectionColor() }
         }
         for element in resizedImages { element.invalidateLayout() }
-        if !force, next.sameFonts(old), next.imageScale == old.imageScale, sameCompactSegments {
+        if !force, next.sameFonts(old), next.imageScale == old.imageScale, sameCompactSegments, next.colorFilter == old.colorFilter {
             recolor(relayout: !resizedImages.isEmpty)
             return
         }

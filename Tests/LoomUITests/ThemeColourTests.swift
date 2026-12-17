@@ -116,6 +116,58 @@ final class ThemeColourTests: XCTestCase {
         XCTAssertEqual(rgba(try XCTUnwrap(layer2.backgroundColor)), [0x3e, 0x88, 0xf7, 64])
         _ = window
     }
+
+    func testColorFilterAppliesToLiteralColoursAndLeavesTokensToTheHost() {
+        var theme = LoomTheme.light
+        theme.colors["brand"] = LoomTheme.rgb(0xff0000)
+        let plain = theme.identity
+        theme.colorFilter = LoomColorFilter(saturation: 0)
+        XCTAssertNotEqual(theme.identity, plain)
+        XCTAssertEqual(rgba(theme.color(.rgba(0xff0000ff), default: "clear")), [76, 76, 76, 255])
+        XCTAssertEqual(rgba(theme.color(.rgba(0x00ff0080), default: "clear")), [150, 150, 150, 128])
+        XCTAssertEqual(rgba(theme.color(.token("brand"), default: "clear")), [255, 0, 0, 255])
+        XCTAssertEqual(rgba(theme.color(.mix(.token("brand"), .rgba(0x0000ffff), 0.5), default: "clear")), [142, 15, 15, 255])
+        theme.colorFilter = LoomColorFilter(saturation: 0, tint: 0x00ff00)
+        XCTAssertEqual(rgba(theme.color(.rgba(0xffffffff), default: "clear")), [0, 255, 0, 255])
+        theme.colorFilter = LoomColorFilter()
+        XCTAssertNil(theme.colorFilter)
+        XCTAssertEqual(theme.identity, plain)
+    }
+
+    func testColorFilterChangesRepaintLiteralFillsAndParticles() throws {
+        let doc = try Document(data: LoomCompiler.compile("""
+        ZStack {
+            Rect().frame(width: 20, height: 20).background("#ff0000").id("box")
+            Particles(birthRate: 4, lifetime: 2, color: "#00ff00").frame(width: 20, height: 20).id("fx")
+        }
+        """).encoded())
+        let host = LoomLayerHost(document: doc, size: CGSize(width: 40, height: 40), trust: .user)
+        func box() throws -> CGColor { try XCTUnwrap((host.element(id: "box")?.renderObject as? CALayer)?.backgroundColor) }
+        func particle() throws -> CGColor {
+            let emitter = try XCTUnwrap((host.element(id: "fx")?.renderObject as? LoomLayer)?.surface?.emitter)
+            return try XCTUnwrap(emitter.emitterCells?.first?.color)
+        }
+        XCTAssertEqual(rgba(try box()), [255, 0, 0, 255])
+        XCTAssertEqual(rgba(try particle()), [0, 255, 0, 255])
+        var mono = host.theme
+        mono.colorFilter = LoomColorFilter(saturation: 0)
+        host.theme = mono
+        XCTAssertEqual(rgba(try box()), [76, 76, 76, 255])
+        XCTAssertEqual(rgba(try particle()), [150, 150, 150, 255])
+        var plain = mono
+        plain.colorFilter = nil
+        host.theme = plain
+        XCTAssertEqual(rgba(try box()), [255, 0, 0, 255])
+        XCTAssertEqual(rgba(try particle()), [0, 255, 0, 255])
+
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 40, height: 40))
+        view.updateNow()
+        func viewBox() throws -> CGColor { try XCTUnwrap((view.element(id: "box")?.renderObject as? CALayer)?.backgroundColor) }
+        XCTAssertEqual(rgba(try viewBox()), [255, 0, 0, 255])
+        view.theme = mono
+        view.updateNow()
+        XCTAssertEqual(rgba(try viewBox()), [76, 76, 76, 255])
+    }
 }
 
 private enum ThemeVocabularyProbe {

@@ -284,7 +284,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
             pipeline.retheme(next, runtime: runtime, keepsLayout: false)
             return
         }
-        if next.sameFonts(old), next.imageScale == old.imageScale, next.compactSegmentStyle == old.compactSegmentStyle {
+        if next.sameFonts(old), next.imageScale == old.imageScale, next.compactSegmentStyle == old.compactSegmentStyle, next.colorFilter == old.colorFilter {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             let result = pipeline.recolor(next)
