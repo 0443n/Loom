@@ -435,6 +435,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var skipsTab: Bool = false
     var busy: Bool = false
     var hitThrough: Bool = false
+    var alignsOverflow: Bool = false
     var stripWheel: Bool = false
     var blocksPaging: Bool = false
     var swallowsScroll: Bool = false
@@ -2208,6 +2209,11 @@ public struct Style: Hashable {
         get { rare?.v.hitThrough ?? false }
         set { mutateRare { $0.hitThrough = newValue } }
     }
+
+    public var alignsOverflow: Bool {
+        get { rare?.v.alignsOverflow ?? false }
+        set { mutateRare { $0.alignsOverflow = newValue } }
+    }
     public var stripWheel: Bool {
         get { rare?.v.stripWheel ?? false }
         set { mutateRare { $0.stripWheel = newValue } }
@@ -2828,6 +2834,7 @@ public struct Style: Hashable {
         case .focusable: skipsTab = v != .null && !v.isTruthy
         case .busy: if v.isTruthy || busy { busy = v.isTruthy }
         case .hitThrough: hitThrough = v.isTruthy
+        case .alignsOverflow: alignsOverflow = v.isTruthy
         case .stripWheel: stripWheel = v.isTruthy
         case .blocksPaging: blocksPaging = v.isTruthy
         case .swallowsScroll: swallowsScroll = v.isTruthy

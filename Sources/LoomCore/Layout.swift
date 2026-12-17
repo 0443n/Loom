@@ -652,7 +652,7 @@ public final class LayoutEngine {
                 return top + ascent
             }
             let a = e.alignment(axis: 1)
-            return top + offset(a, inner.height - childSize.height) + b
+            return top + offset(a, inner.height - childSize.height, overflow: e.storedStyle.alignsOverflow) + b
         default:
             return nil
         }
@@ -895,6 +895,7 @@ public final class LayoutEngine {
             let box = CGSize(width: inner.width.isFinite ? inner.width : size.width, height: inner.height.isFinite ? inner.height : size.height)
             let round = e.storedStyle.pixelCenter && e.storedStyle.roundCenter
             let roundX = e.storedStyle.pixelCenter && e.storedStyle.roundCenterX
+            let overflow = e.storedStyle.alignsOverflow
             for (c, cs) in zip(children, sizes) {
                 if c.storedStyle.maskContent {
                     _ = self.size(c, box)
@@ -905,7 +906,7 @@ public final class LayoutEngine {
                 let h = c.storedStyle.maxHeight == .infinity ? box.height : cs.height
                 let exact = fractionalFrames && c.storedStyle.fractionalFrame
                 if let own = c.storedStyle.alignSelfValue {
-                    self.place(c, CGRect(x: origin.x + offset(Align(own, axis: 0), inner.width - w, exact: exact), y: origin.y + offset(Align(own, axis: 1), inner.height - h, exact: exact), width: w, height: h))
+                    self.place(c, CGRect(x: origin.x + offset(Align(own, axis: 0), inner.width - w, exact: exact, overflow: overflow), y: origin.y + offset(Align(own, axis: 1), inner.height - h, exact: exact, overflow: overflow), width: w, height: h))
                     continue
                 }
                 let availableY = inner.height - h
@@ -913,9 +914,9 @@ public final class LayoutEngine {
                 if roundX, ay == .center, availableY.isFinite, !exact {
                     y = availableY - (availableY / 2 * scale).rounded(.down) / scale
                 } else {
-                    y = offset(ay, availableY, round: round, exact: exact)
+                    y = offset(ay, availableY, round: round, exact: exact, overflow: overflow)
                 }
-                self.place(c, CGRect(x: origin.x + offset(ax, inner.width - w, round: round || roundX, exact: exact), y: origin.y + y, width: w, height: h))
+                self.place(c, CGRect(x: origin.x + offset(ax, inner.width - w, round: round || roundX, exact: exact, overflow: overflow), y: origin.y + y, width: w, height: h))
             }
         }
         return size
@@ -1053,8 +1054,17 @@ public final class LayoutEngine {
         return nil
     }
 
-    private func offset(_ a: Align, _ free: CGFloat, pixel: Bool = false, round: Bool = false, exact: Bool = false) -> CGFloat {
-        guard free.isFinite, free > 0 else { return 0 }
+    private func offset(_ a: Align, _ free: CGFloat, pixel: Bool = false, round: Bool = false, exact: Bool = false, overflow: Bool = false) -> CGFloat {
+        guard free.isFinite else { return 0 }
+        if free < 0 {
+            guard overflow else { return 0 }
+            switch a {
+            case .start, .stretch: return 0
+            case .center: return exact ? free / 2 : (free / 2).rounded(.down)
+            case .end: return free
+            }
+        }
+        guard free > 0 else { return 0 }
         switch a {
         case .start, .stretch: return 0
         case .center: return exact ? free / 2 : round ? (free / 2).rounded() : pixel ? (free / 2 * scale).rounded(.down) / scale : (free / 2).rounded(.down)
@@ -1325,7 +1335,14 @@ public final class LayoutEngine {
             let free = mainAvail.isFinite ? mainAvail - used : 0
             var pos: CGFloat = 0
             var gap = spacing
-            if free > 0.5 && flexCount == 0 && band == nil {
+            let overflow = e.storedStyle.alignsOverflow
+            if overflow && free < -0.5 && flexCount == 0 && band == nil {
+                switch e.storedStyle.justify {
+                case "start", "top", "leading", "spaceBetween": pos = 0
+                case "end", "bottom", "trailing": pos = free
+                default: pos = (free / 2).rounded(.down)
+                }
+            } else if free > 0.5 && flexCount == 0 && band == nil {
                 switch e.storedStyle.justify {
                 case "start", "top", "leading": pos = 0
                 case "end", "bottom", "trailing": pos = free
@@ -1349,7 +1366,7 @@ public final class LayoutEngine {
                 let fill = own == .stretch || (vertical ? c.storedStyle.maxWidth : c.storedStyle.maxHeight) == .infinity || c.kind == .divider
                 if vertical {
                     if fill { s.width = crossBox }
-                    let x = offset(own, crossBox - s.width, pixel: pixel, round: roundCenter, exact: fractionalFrames && c.storedStyle.fractionalFrame)
+                    let x = offset(own, crossBox - s.width, pixel: pixel, round: roundCenter, exact: fractionalFrames && c.storedStyle.fractionalFrame, overflow: overflow)
                     let r = CGRect(x: origin.x + x, y: origin.y + pos, width: s.width, height: s.height)
                     if !LayoutEngine.settled(c, r) { self.place(c, r) }
                     pos += s.height + gap
@@ -1358,7 +1375,7 @@ public final class LayoutEngine {
                     pos += s.width + gap
                 } else {
                     if fill { s.height = crossBox }
-                    let y = offset(own, crossBox - s.height, pixel: pixel, round: roundCenter, exact: fractionalFrames && c.storedStyle.fractionalFrame)
+                    let y = offset(own, crossBox - s.height, pixel: pixel, round: roundCenter, exact: fractionalFrames && c.storedStyle.fractionalFrame, overflow: overflow)
                     let r = CGRect(x: origin.x + pos, y: origin.y + y, width: s.width, height: s.height)
                     if !LayoutEngine.settled(c, r) { self.place(c, r) }
                     pos += s.width + gap
