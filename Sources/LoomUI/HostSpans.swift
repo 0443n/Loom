@@ -33,12 +33,14 @@ public enum LoomTextMetrics {
             return font
         }
         let provider = spec.monospaced == true || spec.digits == true || spec.designName != nil || spec.featureSet != 0 ? nil : hostFonts
+        let resolvedRevision = revision
         lock.unlock()
-        if let provider { return provider(size, LoomTheme.weight(spec.weight ?? "regular")) }
-        let font = LoomTheme.light.font(spec)
+        let font = provider.map { $0(size, LoomTheme.weight(spec.weight ?? "regular")) } ?? LoomTheme.light.font(spec)
         lock.lock()
-        if fonts.count >= fontLimit { fonts.removeAll(keepingCapacity: true) }
-        fonts[spec] = font
+        if revision == resolvedRevision {
+            if fonts.count >= fontLimit { fonts.removeAll(keepingCapacity: true) }
+            fonts[spec] = font
+        }
         lock.unlock()
         return font
     }
