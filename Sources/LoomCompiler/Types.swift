@@ -360,6 +360,7 @@ extension Codegen {
             case "bitAnd", "bitOr", "bitXor", "shiftLeft", "shiftRight", "wrapMul", "hash32":
                 return pureDeclaration(symbol) == nil ? .optional(.named("int")) : .unknown
             case "percentEncode" where pureDeclaration(symbol) == nil: return .optional(.named("string"))
+            case "placeDisc" where pureDeclaration(symbol) == nil: return .optional(.list(.named("double")))
             case "capitalize" where pureDeclaration(symbol) == nil: return .named("string")
             case "symbolAvailable" where pureDeclaration(symbol) == nil: return .named("bool")
             case "imageSize" where pureDeclaration(symbol) == nil: return .optional(.list(.named("double")))

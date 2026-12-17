@@ -274,6 +274,8 @@ extension VM {
         case .percentEncode:
             guard let allowed = percentAllowed(second), let encoded = first.text.addingPercentEncoding(withAllowedCharacters: allowed) else { return .null }
             return string(encoded)
+        case .placeDisc:
+            return LoomDiscPlacement.call(first)
         case .symbolAvailable:
             guard let name = first.asString else { return .bool(false) }
             return .bool(LoomSymbolAvailability.isAvailable(name))
