@@ -44,10 +44,13 @@ editor.attach(to: view)
 ```
 - **Attach** sets `documentTextInput`, `onHostPrimaryPointer` (click, double-click word, triple-click paragraph, shift-click, drag), `onKeyboardFocus` and `onHostLayout`; the text container follows the view width. `detach()` clears them.
 - **Text.** `attributedText`, `string`, `setAttributedText(_:undoable:)`, `replace(_:with:)`, `select(_:)`, `selection`, `contentSize` (size the view from `onTextChange`), `caretRect(at:)`. Keyboard and input-method text takes `typingAttributes`, which follow the caret like `NSTextView`.
-- **Commands.** Inserting newlines and tabs, deleting by character, word, line and paragraph, every `move*` command with its `AndModifySelection` form (up and down keep the column), select all, cut, copy, paste, paste as plain text, undo and redo. `commandHandler` runs first (send on Return).
+- **Commands.** Inserting newlines and tabs, deleting by character, word, line and paragraph, every `move*` command with its `AndModifySelection` form (up and down keep the column), select all, cut, copy, paste, undo and redo.
+`delete:` and `pasteAsPlainText:` reach the editor only through `doCommand(by:)` or `tryToPerform(_:with:)`, not from the Edit menu. `commandHandler` runs first (send on Return).
 `commandValidator` answers menu validation, `keyHandler` sees key events before the input context and `menuProvider` supplies the context menu.
-- **Undo.** Typing and deleting coalesce until the selection moves; a composition is one step that restores the text before it. `shouldChangeText` can refuse any edit, including a committed composition.
+- **Undo.** Typing and deleting coalesce until the selection moves; a composition is one step that restores the text before it. Calling the editor's `undoManager` directly is safe: it closes a pending typing group first. `shouldChangeText` can refuse any edit, including a committed composition.
 - **Pasteboard.** Copy writes the attributed selection (RTF and plain text). Paste is plain text in the typing attributes unless `allowsRichPaste` is on; `copyHandler` and `pasteHandler` replace both for custom formats. `pasteboard` defaults to the general pasteboard.
+- **Not covered.** Right-to-left arrow movement (moves are logical), spell checking and substitutions, Services, text drag and drop, find, autoscroll while drag-selecting, attachments. Every caret blink or selection change rebuilds the paint
+  and redraws the whole view.
 - **Paint.** Selection (`selectionColor`, unemphasized when unfocused), the glyphs through `LoomContextText(layoutManager, container:, at:)`, a `placeholder` while empty and a blinking caret (`caretColor`, `caretWidth`, `caretBlinkInterval`, 0 to stop blinking). Marked text is underlined with layout-manager temporary attributes, the selected clause thick.
 
 ## Glass
