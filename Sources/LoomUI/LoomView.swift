@@ -66,6 +66,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     private static let runtimeLock = NSLock()
     private var publishedRuntime: LoomRuntime
     public let textSystem: TextSystem
+    private let startsWithColdTextCache: Bool
     public let layoutEngine: LayoutEngine
     let renderer: Renderer
     let content = CALayer()
@@ -1197,6 +1198,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         self.textInteractionOccluderID = document.meta["textInteractionOccluder"]?.asString
         self.publishedRuntime = initialRuntime
         self.textSystem = TextSystem(theme: theme, hostTextRegistry: hostTextRegistry)
+        self.startsWithColdTextCache = textSystem.sharedBoxes?.count == 0
         textSystem.hostTextTrust = trust
         textSystem.images = images
         self.layoutEngine = LayoutEngine(measurer: textSystem)
@@ -5106,7 +5108,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             let t1 = CACurrentMediaTime()
             let anchors = lazyAnchors()
             let pins = alignment == nil ? capturePins(limit: 1, only: only, excluding: excludingAnchors) : []
-            if !committed, textSystem.sharedBoxes?.count == 0 {
+            if !committed, startsWithColdTextCache {
                 layoutShapingInParallel(bounds.size, minimum: 8)
             } else {
                 layoutEngine.layout(runtime.root, in: bounds.size)
