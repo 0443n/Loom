@@ -73,7 +73,7 @@ test "send disables when empty" {
 | `advance(25)` | Moves the test clock 25 ms: runs the timers that fall due and delivers mock replies, in order |
 | `expect(expr)` | Fails unless the expression is truthy; the failure shows the values compared |
 | `expectEvent("name", args: […], count: 1)` | Counts events that reached the host |
-| `expectCall("lib.fn", args: […], count: 1)` | Counts library calls |
+| `expectCall("lib.fn", args: […], count: 1)` | Counts library calls, also of standard actions that still run, such as `haptic.tap` or `scroll.to`: `expectCall("haptic.tap", args: ["levelChange"])` |
 
 ## What expect can contain
 

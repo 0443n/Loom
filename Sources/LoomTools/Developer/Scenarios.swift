@@ -318,6 +318,11 @@ final class LoomMockSession {
                             self.schedule(delay) { call.send(handler == "$event" ? arguments.first?.text ?? "" : handler, args) }
                         }
                     }
+                case .action where recordCalls:
+                    libraries.implementAction(name) { [weak self] arguments, call in
+                        self?.record(name, arguments)
+                        registry.callAction(name, arguments, call)
+                    }
                 case .source where scripted != nil || missing || isClock:
                     libraries.implementSource(name) { [weak self] arguments, _, emit in
                         let subscription = Subscription()
