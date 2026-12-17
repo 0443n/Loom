@@ -137,7 +137,7 @@ extension Renderer {
     var structuralCurve: LoomCurve { flushCurve ?? LoomCurve(kind: .timing("easeOut"), duration: animation, delay: 0) }
 
     static let keyframePaths: [String: String] = ["opacity": "opacity", "scale": "transform.scale", "rotation": "transform.rotation.z", "x": "transform.translation.x", "y": "transform.translation.y", "width": "bounds.size.width", "height": "bounds.size.height", "scaleX": "transform.scale.x", "scaleY": "transform.scale.y", "shadowOpacity": "shadowOpacity", "blur": LoomBlur.keyPath, "cornerRadius": "cornerRadius"]
-    static let keyframeKeys: [String] = LoomKeyframes.tracks.map { "loom.kf." + $0 } + LoomKeyframes.colorTracks.map { "loom.kf." + $0 } + ["loom.kf.width.edge", "loom.kf.height.edge", "loom.kf.shadowPath"]
+    static let keyframeKeys: [String] = LoomKeyframes.tracks.map { "loom.kf." + $0 } + LoomKeyframes.colorTracks.map { "loom.kf." + $0 } + ["loom.kf.width.edge", "loom.kf.height.edge", "loom.kf.shadowPath", "loom.kf.cornerRadius", LoomKeyframeGeometry.matrixKey]
     static let keyframeMaskName = "loom.kf.mask"
 
     static func circleRadii(_ widths: [Double]?, _ heights: [Double]?, bounds: CGRect) -> [NSNumber]? {
@@ -172,6 +172,7 @@ extension Renderer {
             }
             if l.hasFilters, e.style.blur == 0, l.animation(forKey: LoomBlur.animationKey) == nil { LoomBlur.remove(l) }
             if l.mask?.name == Renderer.keyframeMaskName { l.mask = nil }
+            if old.lists["maskRect"] != nil { LoomKeyframeGeometry.detachMask(from: l) }
         }
         l.keyframes = frames
         guard let k = frames else { return }
@@ -256,6 +257,7 @@ extension Renderer {
             }
             if LoomKeyframes.maskTracks.contains(track) { continue }
             guard let path = Renderer.keyframePaths[track] else { continue }
+            if LoomKeyframeGeometry.foldsOffset(k, track) { continue }
             if track == "blur" {
                 if !l.hasFilters { LoomBlur.install(l, radius: 0) }
                 LoomBlur.animate(l, make(path, values.map { NSNumber(value: min(Double(limits.blur), max(0, $0))) }, track: track), key: LoomBlur.keyframeKey)
@@ -324,6 +326,14 @@ extension Renderer {
                 }
                 let steps = Renderer.discreteSteps(make("contents", images, track: track), count: images.count, times: k.times)
                 text.startTextTrack(steps, hide: make("opacity", [NSNumber(value: 0), NSNumber(value: 0)], track: track))
+            case "matrix":
+                guard let matrices = LoomKeyframeGeometry.matrices(k, model: l.transform) else { continue }
+                let a = make("transform", matrices.map { NSValue(caTransform3D: $0) }, track: track)
+                a.setValue(true, forKey: LoomKeyframeGeometry.marker)
+                l.add(a, forKey: LoomKeyframeGeometry.matrixKey)
+            case "maskRect":
+                guard let paths = LoomKeyframeGeometry.maskPaths(k, layer: l) else { continue }
+                LoomKeyframeGeometry.install(paths, on: l, animation: make("path", paths, track: track))
             case "path":
                 var paths = values.compactMap { $0.asString.flatMap(LoomEffects.path) }
                 guard paths.count == values.count else { continue }

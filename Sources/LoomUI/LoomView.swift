@@ -2241,7 +2241,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 pressedBy.views.add(control.view)
                 followPress(control.view, pressedBy, spring: nil)
             }
+            let keyframeMask = control.followsAncestorMotion && e.kind == .media ? LoomKeyframeGeometry.detachMask(from: control.view.layer) : nil
             if e.kind == .media || e.kind == .colorPicker, container == nil || !mediaFollowsScroll { clipToRoundedAncestor(control.view, e, frame, in: presentationHost?.layer ?? container?.content, followsScroll: container != nil, unposed: followsTransforms, overflows: control.drawsOutsideFrame) }
+            if control.followsAncestorMotion, e.kind == .media { syncKeyframeMask(control.view, e, detached: keyframeMask) }
             if e.kind == .media, mediaFollowsScroll, raisedView == nil, scrollRaisedViews.isEmpty, let container,
                control.view.superview === container.view.document {
                 var ancestor = e.parent

@@ -258,7 +258,7 @@ public struct LoomKeyframes: Hashable {
     public static let maskTracks: Set<String> = ["maskWidth", "maskHeight", "maskRadius", "maskX", "maskY"]
     public static let shapeTracks: Set<String> = ["strokeStart", "strokeEnd", "lineDashPhase", "lineWidth"]
     public static let colorTracks = ["background", "foreground"]
-    public static let listTracks = ["path", "gradientColors", "gradientStops", "text"]
+    public static let listTracks = ["path", "gradientColors", "gradientStops", "text", "matrix", "maskRect"]
     public static let maxFrames = 512
 
     public var values: [String: [Double]]
@@ -327,7 +327,7 @@ public struct LoomKeyframes: Hashable {
         var lists: [String: [Value]] = [:]
         for track in listTracks {
             guard let list = r[track]?.asList else { continue }
-            let items = list.prefix(maxFrames).filter { track == "path" || track == "text" ? $0.asString != nil : $0.asList != nil }
+            let items = list.prefix(maxFrames).filter { LoomKeyframes.isFrame($0, of: track) }
             if items.count >= 2 {
                 lists[track] = items
                 if items.count > count { count = items.count }
@@ -364,6 +364,19 @@ public struct LoomKeyframes: Hashable {
         if let offset = r["offset"]?.asDouble, offset.isFinite, offset > 0 { k.offset = min(offset, 3600) }
         if let settle = r["settle"]?.asDouble, settle.isFinite, settle > 0 { k.settle = min(settle, 60) }
         return k
+    }
+
+    static func isFrame(_ v: Value, of track: String) -> Bool {
+        switch track {
+        case "path", "text": return v.asString != nil
+        case "matrix":
+            guard let numbers = v.asList, numbers.count == 6 || numbers.count == 16 else { return false }
+            return numbers.allSatisfy { $0.asDouble?.isFinite == true }
+        case "maskRect":
+            guard let numbers = v.asList, numbers.count == 4 else { return false }
+            return numbers.allSatisfy { $0.asDouble?.isFinite == true }
+        default: return v.asList != nil
+        }
     }
 
     public init(values: [String: [Double]], times: [Double]? = nil, duration: Double, repeatCount: Float = 0, autoreverse: Bool = false, delay: Double = 0, timing: LoomTiming = .named("linear"), curves: [LoomTiming]? = nil) {
