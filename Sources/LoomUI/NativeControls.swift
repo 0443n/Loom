@@ -19,6 +19,11 @@ public extension LoomNativeControl {
 
 public protocol LoomNativePlaybackControl: LoomNativeControl {
     func setPlayable(_ playable: Bool)
+    var playsInBackgroundWindow: Bool { get }
+}
+
+public extension LoomNativePlaybackControl {
+    var playsInBackgroundWindow: Bool { false }
 }
 
 public protocol LoomNativeMotionControl: LoomNativeControl {

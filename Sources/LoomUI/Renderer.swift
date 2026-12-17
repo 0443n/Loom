@@ -361,6 +361,8 @@ final class Renderer {
     var hostedStartClock: () -> CFTimeInterval = CACurrentMediaTime
     var viewportImages: [ObjectIdentifier: ViewportImage] = [:]
     var nativePlayback: [ObjectIdentifier: NativePlayback] = [:]
+    var playsInBackgroundWindow = false
+    var backgroundPlayback = false
     var hasPlayableMedia: Bool { inlineMediaLayers.count > 0 || playingHosts.count > 0 || viewportPlaybackHosts.count > 0 || !nativePlayback.isEmpty }
     var onInlineMedia: (() -> Void)?
     var onPagerSettled: ((Element) -> Void)?
@@ -387,7 +389,7 @@ final class Renderer {
         guard inlineMediaLayers.count > 0 else { return }
         for t in inlineMediaLayers.allObjects {
             if t.hasInlineMedia {
-                t.updateInlinePlayback(visible: visible, in: root)
+                t.updateInlinePlayback(visible: backgroundPlayback ? nil : visible, in: root)
             } else {
                 inlineMediaLayers.remove(t)
             }
