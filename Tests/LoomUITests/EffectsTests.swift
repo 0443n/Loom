@@ -171,6 +171,21 @@ final class EffectsTests: XCTestCase {
         XCTAssertNil(LoomEffects.parsePath("5 5"))
     }
 
+    func testPathViewsCompileAndDrawArcsAndSmoothCurves() throws {
+        let document = try LoomCompiler.compile("""
+        ZStack(alignment: .topLeading) {
+            Path("M0 10 A10 10 0 0 1 20 10 S30 20 40 10 T60 10 Z").fill("#3366cc").frame(width: 60, height: 20)
+        }.fillWidth().fillHeight()
+        """)
+        let ink = LoomContextInk(document: document)
+        ink.prepare(state: [:], size: CGSize(width: 60, height: 20), theme: .light)
+        let context = try XCTUnwrap(CGContext(data: nil, width: 60, height: 20, bitsPerComponent: 8, bytesPerRow: 240,
+                                              space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        XCTAssertTrue(ink.draw(in: context, dirtyRect: CGRect(x: 0, y: 0, width: 60, height: 20), flipped: false))
+        let bytes = try XCTUnwrap(context.makeImage()?.dataProvider?.data) as Data
+        XCTAssertGreaterThan(stride(from: 3, to: bytes.count, by: 4).filter { bytes[$0] > 0 }.count, 100)
+    }
+
     func testEffectsRoundTripStayRareAndAreNotFlattened() throws {
         let doc = try LoomCompiler.compile("VStack { Rect().gradient(colors: [\"red\"]).blur(2).rotation3D(10).mask(\"capsule\").shadow(color: \"black\", radius: 3) Text(\"a\") }")
         XCTAssertEqual(try Document(data: doc.encoded()), doc)
