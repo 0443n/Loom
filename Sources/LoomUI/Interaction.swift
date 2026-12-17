@@ -1,6 +1,10 @@
 import AppKit
 import LoomCore
 
+public protocol LoomInteractionSnapshotSource: AnyObject {
+    var interactionSnapshot: CGImage? { get }
+}
+
 public final class LoomInteractionView: NSView {
     weak var host: LoomView?
     let elementId: String
@@ -150,6 +154,9 @@ public extension LoomView {
 
     func snapshot(id: String) -> CGImage? {
         guard let e = element(id: id) else { return nil }
+        if let source = (e.renderObject as? LoomLayer)?.hosted as? LoomInteractionSnapshotSource {
+            return source.interactionSnapshot
+        }
         if let layer = e.renderObject as? CALayer, layer.sublayers?.isEmpty ?? true, let contents = layer.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID {
             return (contents as! CGImage)
         }

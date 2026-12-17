@@ -223,6 +223,43 @@ final class StoryRingTests: XCTestCase {
         XCTAssertFalse(avatar.isHidden, Self.behaviors[12])
     }
 
+    func testHostedAvatarTransitionSnapshotsOnlyThePhoto() throws {
+        final class Photo: LoomHostedLayer, LoomInteractionSnapshotSource {
+            let layer = CALayer()
+            var interactionSnapshot: CGImage?
+            func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+        }
+        let canvas = try XCTUnwrap(CGContext(data: nil, width: 60, height: 60, bitsPerComponent: 8, bytesPerRow: 0,
+                                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        canvas.setFillColor(NSColor.systemBlue.cgColor)
+        canvas.fillEllipse(in: CGRect(x: 0, y: 0, width: 60, height: 60))
+        let photo = Photo()
+        let raster = try XCTUnwrap(canvas.makeImage())
+        photo.layer.contents = raster
+        photo.interactionSnapshot = raster
+        let document = try LoomCompiler.compile("""
+        ZStack(alignment: .topLeading) {
+            StoryRing(count: 3, unseen: 1).frame(width: 36, height: 36).id("ring")
+            Media("probe:avatar").frame(width: 30, height: 30).margin(leading: 3, top: 3).id("avatar")
+            Rect().fill("#ff0000").frame(width: 15, height: 15).margin(leading: 8, top: 8)
+        }
+        """)
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 36, height: 36), rendersInitially: false)
+        view.hostedLayerFilter = { $0.style.image == "probe:avatar" }
+        view.hostedLayers = { _ in photo }
+        view.updateNow()
+        let proxy = try XCTUnwrap(view.interactionView(id: "avatar") as? LoomInteractionView)
+        XCTAssertEqual(proxy.frame, CGRect(x: 3, y: 3, width: 30, height: 30))
+        XCTAssertTrue(proxy.elementSnapshot === raster)
+        photo.interactionSnapshot = nil
+        XCTAssertNil(proxy.elementSnapshot)
+        photo.interactionSnapshot = raster
+        let withoutCapture = try XCTUnwrap(view.interactionView(id: "avatar", capturesSnapshot: false) as? LoomInteractionView)
+        XCTAssertTrue(proxy === withoutCapture)
+        XCTAssertNil(withoutCapture.elementSnapshot)
+        XCTAssertTrue((view.interactionView(id: "avatar") as? LoomInteractionView)?.elementSnapshot === raster)
+    }
+
     func testFrameAndRecycle() throws {
         let (_, layer) = try makeView()
         XCTAssertEqual(layer.bounds.size, CGSize(width: 120, height: 120), Self.behaviors[11])
