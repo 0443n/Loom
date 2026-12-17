@@ -95,6 +95,17 @@ final class VideoMedia: LoomHostedMotionLayer {
 - `LoomCurve.place(_:in:curve:)` sets a layer's frame and animates its position and bounds from what is on screen on that curve; with nil it moves at once and drops a running move.
 - `setShown(_:)` reports whether the layer is hosted in a `LoomView` whose window is on screen (not hidden, not fully covered). It does not depend on the key window, the viewport or `playsMedia`, so a live video can render in a background window. In a `LoomLayerHost` it follows `playsMedia`.
 
+## A container around a library's view
+
+A view that a library owns (a WebRTC renderer) must not have its own layer transformed or clipped. Return its control wrapped, and Loom places a container view around it:
+```swift
+view.media = { element, changed in LoomNativeContainer.wrapping(CallVideoControl(renderer)) }
+```
+`Media("video").scaleX(mirrored ? -1 : 1).cornerRadius(12, curve: "continuous")` then mirrors and clips the container; the library's view only gets its frame, always the container's bounds.
+- A negative `.scaleX` or `.scaleY` mirrors about the centre, so the frame stays where it is, and turning it back restores the identity. `.cornerRadius` (with its `curve:` and per-corner flags, one radius for the rounded corners) follows the element's `.animation`, and a move or resize springs the container and the library's view together.
+- `hitPolicy`, `frame(for:)`, playback, and the `followsAncestorOpacity`, `followsAncestorMotion` and `clipsToScrollViewport` choices are the wrapped control's; other control protocols are not forwarded. `followsAncestorTransforms` stays off. With `hitPolicy = .none` the container takes no clicks either.
+- The wrapped control is `control` on the container. Don't use it in a view that sets `nativesFollowAncestorScale`, which would mirror a second time.
+
 ## Layer hosts
 
 `LoomLayerHost` renders a document into a plain `CALayer` instead of an `NSView`, for components that callers embed as sublayers (a status badge, an inline emoji, a shimmer).
