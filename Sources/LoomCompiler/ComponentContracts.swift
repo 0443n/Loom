@@ -159,8 +159,8 @@ public enum LoomSkinComposer {
     public static func compose(prelude base: String, protectedPrelude protectedBase: String, contracts: [String: LoomComponentContract],
                                definition: (String) -> String?, layers: [LoomSkinLayer], checksOfficialLayers: Bool = true,
                                legacy: (String, String) throws -> String) -> LoomSkinComposition {
-        var text = base
-        var protectedText = protectedBase
+        var text = LoomPreludeComposition(base)
+        var protectedText = LoomPreludeComposition(protectedBase)
         var protectedChanged = false
         var prepared: LoomCompiler.PreparedPrelude?
         var protectedPrepared: LoomCompiler.PreparedPrelude?
@@ -179,7 +179,7 @@ public enum LoomSkinComposer {
                     guard let contract = contracts[name] else {
                         let replacement = try legacy(name, source)
                         if let ready = prepared { prepared = try ready.appending(replacement) }
-                        text += "\n" + replacement + "\n"
+                        text = text.appending(replacement, declaring: name)
                         continue
                     }
                     guard let version = layer.versions[name] else {
@@ -193,10 +193,10 @@ public enum LoomSkinComposer {
                     }
                     let resolved = try LoomComponentContracts.implementation(source, contract: original, base: current[name] ?? original)
                     if checks {
-                        let candidate = try (prepared ?? LoomCompiler.PreparedPrelude(text)).appending(resolved)
+                        let candidate = try (prepared ?? LoomCompiler.PreparedPrelude(text.text)).appending(resolved)
                         try LoomComponentContracts.check(contract, prelude: candidate)
                         if contract.protected {
-                            let protectedCandidate = try (protectedPrepared ?? LoomCompiler.PreparedPrelude(protectedText)).appending(resolved)
+                            let protectedCandidate = try (protectedPrepared ?? LoomCompiler.PreparedPrelude(protectedText.text)).appending(resolved)
                             try LoomComponentContracts.check(contract, prelude: protectedCandidate)
                             protectedPrepared = protectedCandidate
                         }
@@ -206,9 +206,9 @@ public enum LoomSkinComposer {
                         if contract.protected, let ready = protectedPrepared { protectedPrepared = try ready.appending(resolved) }
                         prepared = candidate
                     }
-                    text += "\n" + resolved + "\n"
+                    text = text.appending(resolved, declaring: name)
                     if contract.protected {
-                        protectedText += "\n" + resolved + "\n"
+                        protectedText = protectedText.appending(resolved, declaring: name)
                         protectedChanged = true
                     }
                     current[name] = resolved
@@ -218,6 +218,6 @@ public enum LoomSkinComposer {
                 }
             }
         }
-        return LoomSkinComposition(prelude: text, protectedPrelude: protectedChanged ? protectedText : nil, failures: failures, implementations: implementations)
+        return LoomSkinComposition(prelude: text.text, protectedPrelude: protectedChanged ? protectedText.text : nil, failures: failures, implementations: implementations)
     }
 }

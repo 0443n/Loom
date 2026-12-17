@@ -1,0 +1,97 @@
+import Foundation
+import XCTest
+@testable import LoomCompiler
+import LoomCore
+
+final class PreludeFamilyTests: XCTestCase {
+    private let core = """
+    let pageInset = 20
+    component Card(title) { Text(title).padding(pageInset) }
+    """
+
+    private func bundle(chat: String = "component ChatBubble(text) { Card(title: text).id(\"bubble\") }", stars: String = "let starInk = \"accent\"\ncomponent StarBadge(count) { Text(\"\\(count)\").color(starInk) }") -> LoomPreludeBundle {
+        LoomPreludeBundle(core: core, families: [.init(name: "chat", text: chat), .init(name: "stars", text: stars)])
+    }
+
+    func testTheBundleTextRoundTripsAndStaysOneLoomFile() throws {
+        let made = bundle()
+        XCTAssertEqual(LoomPreludeBundle(made.text), made)
+        XCTAssertNil(LoomPreludeBundle(core))
+        XCTAssertEqual(Set(LoomPreludeNames.declared(in: made.families[1].text)), ["starInk", "StarBadge"])
+        let monolithic = try LoomCompiler.compile("StarBadge(count: 3)", prelude: made.text.replacingOccurrences(of: LoomPreludeBundle.marker, with: "// "))
+        let split = try LoomCompiler.compile("StarBadge(count: 3)", prelude: made.text)
+        XCTAssertEqual(split.encoded(), monolithic.encoded())
+    }
+
+    func testOnlyTheFamiliesADocumentNamesAreParsed() throws {
+        let broken = bundle(stars: "component StarBadge(count) { Text(")
+        XCTAssertNoThrow(try LoomCompiler.compile("Card(title: \"x\")", prelude: broken.text))
+        XCTAssertNoThrow(try LoomCompiler.compile("ChatBubble(text: \"x\")", prelude: broken.text))
+        XCTAssertThrowsError(try LoomCompiler.compile("StarBadge(count: 1)", prelude: broken.text))
+    }
+
+    func testAFamilyComponentReachesAnotherFamilyAndTheCore() throws {
+        let made = bundle(chat: "component ChatBubble(text) { HStack { Card(title: text); StarBadge(count: 2) } }")
+        let prepared = try LoomCompiler.PreparedPrelude(made.text)
+        XCTAssertEqual(prepared.families(referencing: ["ChatBubble(text: \"x\")"]).map(\.name), ["chat", "stars"])
+        XCTAssertEqual(prepared.families(referencing: ["Card(title: \"x\")"]).map(\.name), [])
+        XCTAssertEqual(prepared.families(referencing: ["Text(\"\\(starInk)\")"]).map(\.name), ["stars"])
+        let document = try LoomCompiler.compile("ChatBubble(text: \"x\")", prelude: prepared)
+        let monolithic = try LoomCompiler.compile("ChatBubble(text: \"x\")", prelude: made.text.replacingOccurrences(of: LoomPreludeBundle.marker, with: "// "))
+        XCTAssertEqual(document.encoded(), monolithic.encoded())
+    }
+
+    func testAModuleThatCallsAFamilyComponentLoadsTheFamily() throws {
+        let modules: LoomModuleResolver = { path, _ in
+            LoomModuleSource(id: path, text: "component Row(n) { StarBadge(count: n) }")
+        }
+        let document = try LoomCompiler.compile("import rows from \"./rows.loom\"\nrows.Row(n: 4)", prelude: bundle().text, modules: modules)
+        XCTAssertEqual(LoomRuntime(document: document).root.style.text, "4")
+    }
+
+    func testTheComposerReplacesAComponentInsideItsFamily() throws {
+        let composed = LoomPreludeComposition(bundle().text).appending("component StarBadge(count) { Text(\"★\") }", declaring: "StarBadge")
+        let result = try XCTUnwrap(LoomPreludeBundle(composed.text))
+        XCTAssertEqual(result.core, core)
+        XCTAssertEqual(result.families[0], bundle().families[0])
+        XCTAssertTrue(result.families[1].text.hasSuffix("component StarBadge(count) { Text(\"★\") }\n"))
+        let document = try LoomCompiler.compile("StarBadge(count: 1)", prelude: composed.text)
+        XCTAssertEqual(LoomRuntime(document: document).root.style.text, "★")
+        let plain = LoomPreludeComposition(core).appending("component Card(title) { Text(\"y\") }", declaring: "Card")
+        XCTAssertEqual(plain.text, core + "\ncomponent Card(title) { Text(\"y\") }\n")
+    }
+
+    func testFolderBuildRecompilesOnlyTheScreensOfAChangedFamily() throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent("loom-families-\(UUID().uuidString)")
+        let source = root.appendingPathComponent("Loom")
+        let output = root.appendingPathComponent("Output")
+        let cache = root.appendingPathComponent("Cache")
+        try manager.createDirectory(at: source, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        try "ChatBubble(text: \"hi\")".write(to: source.appendingPathComponent("chat.loom"), atomically: true, encoding: .utf8)
+        try "StarBadge(count: 1)".write(to: source.appendingPathComponent("stars.loom"), atomically: true, encoding: .utf8)
+        try "Card(title: \"x\")".write(to: source.appendingPathComponent("plain.loom"), atomically: true, encoding: .utf8)
+        func build(_ prelude: LoomPreludeBundle) -> [String] {
+            LoomScreenBuild.buildFolder(source: source, output: output, cache: cache, identity: "test", prelude: prelude.text, libraries: { .standard }, log: { XCTFail($0) }).compiled
+        }
+        XCTAssertEqual(build(bundle()), ["chat.loom", "plain.loom", "stars.loom"])
+        XCTAssertEqual(build(bundle()), [])
+        XCTAssertEqual(build(bundle(stars: "component StarBadge(count) { Text(\"★\") }")), ["stars.loom"])
+        XCTAssertEqual(build(bundle(chat: "component ChatBubble(text) { Text(text) }", stars: "component StarBadge(count) { Text(\"★\") }")), ["chat.loom"])
+        var changedCore = bundle(chat: "component ChatBubble(text) { Text(text) }", stars: "component StarBadge(count) { Text(\"★\") }")
+        changedCore.core = "let pageInset = 16\ncomponent Card(title) { Text(title).padding(pageInset) }"
+        XCTAssertEqual(build(changedCore), ["chat.loom", "plain.loom", "stars.loom"])
+    }
+
+    func testAppendingToAFamilyPreludeMatchesTheComposedText() throws {
+        let override = "component StarBadge(count) { HStack { Text(\"★\"); ChatBubble(text: \"in\") } }"
+        let appended = try LoomCompiler.PreparedPrelude(bundle().text).appending(override)
+        let composed = LoomPreludeComposition(bundle().text).appending(override, declaring: "StarBadge").text
+        let incremental = try LoomCompiler.compile("StarBadge(count: 1)", prelude: appended)
+        let reparsed = try LoomCompiler.compile("StarBadge(count: 1)", prelude: composed)
+        XCTAssertEqual(incremental.encoded(), reparsed.encoded())
+        let typed = try appended.appending("type StarInk { tone: string }")
+        XCTAssertThrowsError(try typed.appending("type StarInk { tone: string }"))
+    }
+}

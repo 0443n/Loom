@@ -10,37 +10,64 @@ public enum LoomCompiler {
     }
 
     public struct PreparedPrelude {
-        fileprivate var components: [String: ComponentAST]
-        fileprivate var constants: [(name: String, value: ExprAST, loc: Location)]
-        fileprivate var types: [String: TypeDeclaration]
+        fileprivate var core: PreludeParts
+        fileprivate let families: PreludeFamilyIndex?
+        fileprivate var appended: PreludeParts?
+        fileprivate var appendedTexts: [String] = []
 
         public init(_ source: String) throws {
-            let file = try Self.parse(source)
-            components = file.components
-            types = file.types
-            constants = Self.constants(of: file)
+            guard let bundle = LoomPreludeBundle(source) else {
+                core = try PreludeParts.parse(source, ordinal: 0)
+                families = nil
+                return
+            }
+            let cache = PreludeSectionCache.shared
+            let coreSection = cache.section(name: "", ordinal: 0, text: bundle.core)
+            core = try coreSection.parts()
+            families = PreludeFamilyIndex(core: coreSection, families: bundle.families.enumerated().map {
+                cache.section(name: $0.element.name, ordinal: $0.offset + 1, text: $0.element.text)
+            })
         }
 
         public func appending(_ source: String) throws -> PreparedPrelude {
-            let file = try Self.parse(source)
-            if let duplicate = file.types.keys.first(where: { types[$0] != nil }) {
+            let parts = try PreludeParts.parse(source, ordinal: 0)
+            if let duplicate = parts.types.keys.first(where: declaresType) {
                 throw CompileError(message: "duplicate type \(duplicate)", line: 1, column: 1)
             }
             var result = self
-            result.components.merge(file.components) { _, appended in appended }
-            result.types.merge(file.types) { _, appended in appended }
-            result.constants += Self.constants(of: file)
+            guard families != nil else {
+                result.core.add(parts)
+                return result
+            }
+            if var overlay = result.appended {
+                overlay.add(parts)
+                result.appended = overlay
+            } else {
+                result.appended = parts
+            }
+            result.appendedTexts.append(source)
             return result
         }
 
-        private static func parse(_ source: String) throws -> FileAST {
-            var lexer = Lexer(source, offsetBase: LoomCompiler.preludeBase)
-            var parser = Parser(try lexer.tokens())
-            return try parser.file(allowingComponentOverrides: true)
+        private func declaresType(_ name: String) -> Bool {
+            if core.types[name] != nil || appended?.types[name] != nil { return true }
+            guard let families, let index = families.owner[name] else { return false }
+            return (try? families.families[index].parts().types[name]) != nil
         }
 
-        private static func constants(of file: FileAST) -> [(name: String, value: ExprAST, loc: Location)] {
-            file.state.filter { file.constantNames.contains($0.0) }.map { (name: $0.0, value: $0.1, loc: $0.2) }
+        public var familyNames: [String] { families?.names ?? [] }
+
+        public func families(referencing texts: [String]) -> [(name: String, text: String)] {
+            guard let families else { return [] }
+            return families.needed(referencing: texts + appendedTexts).map { (families.families[$0].name, families.families[$0].text) }
+        }
+
+        fileprivate func resolved(referencing texts: [String]) throws -> PreludeParts {
+            guard let families else { return core }
+            var parts = core
+            for index in families.needed(referencing: texts + appendedTexts) { parts.add(try families.families[index].parts()) }
+            if let appended { parts.add(appended) }
+            return parts
         }
     }
 
@@ -115,6 +142,7 @@ public enum LoomCompiler {
         var parser = Parser(tokens, recordsViewSpans: includesSourceMap)
         var file = try parser.file()
         var graph: ModuleGraph?
+        var referencing = [source]
         if !file.moduleImports.isEmpty {
             let first = file.moduleImports[0]
             let builtinOnly = file.moduleImports.allSatisfy { $0.path.hasPrefix("loom:") }
@@ -126,10 +154,14 @@ public enum LoomCompiler {
             let (linked, linkedGraph) = try linker.link(rootID: sourceID)
             file = linked
             graph = linkedGraph
+            referencing += linker.texts
         }
         var opaquePreludeScreens: Set<String> = []
         var preludeTypesOnly = false
-        if let prelude = try preparePrelude() {
+        var preludeFamilies: [String] = []
+        if let prepared = try preparePrelude() {
+            let prelude = try prepared.resolved(referencing: referencing)
+            preludeFamilies = prepared.familyNames
             graph?.prelude = prelude.components
             if !prelude.components.isEmpty {
                 opaquePreludeScreens = Codegen.opaqueScreens.filter { prelude.components[$0] != nil && file.components[$0] == nil }
@@ -152,6 +184,7 @@ public enum LoomCompiler {
         }
         var gen = Codegen(file: file, includesSourceMap: includesSourceMap)
         gen.opaquePreludeScreens = opaquePreludeScreens
+        gen.preludeFamilies = preludeFamilies
         gen.preludeTypesOnly = preludeTypesOnly
         gen.modules = graph
         gen.libraries = libraries ?? LoomLibraries.standard
@@ -352,13 +385,14 @@ struct Codegen {
     var lintsTheme = false
     var lintedTheme: Set<ThemeLintSite> = []
     var recorder = SymbolRecorder()
+    var preludeFamilies: [String] = []
 
     func site(_ l: Location, module: Int) -> LoomSourceSite {
         let file: String?
         if module != 0, let source = modules?.sources[module] {
             file = source
         } else if l.offset >= LoomCompiler.preludeBase {
-            file = "prelude"
+            file = LoomCompiler.preludeFile(offset: l.offset, families: preludeFamilies)
         } else {
             file = sourceID
         }
