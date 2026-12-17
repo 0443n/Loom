@@ -477,4 +477,45 @@ final class RichSpanTests: XCTestCase {
         XCTAssertEqual(rich.runs[1].emoji, "5")
         XCTAssertEqual(LoomParsedSpans(rich).rich, rich)
     }
+
+    func testMarkdownLinkColorOverridesTheLinkTokenInBothThemes() throws {
+        for theme in [LoomTheme.light, LoomTheme.dark] {
+            let source = """
+            VStack(alignment: .leading) {
+                Text("Allow [screen recording](x) in settings").markdown("links")
+                Text("Allow [screen recording](x) in settings").markdown(["links": true, "linkColor": "#FF2D55"])
+                Text { Span("Open "); Span("docs").link("x") }.markdown(["linkColor": "#FF2D55"])
+            }
+            """
+            let doc = try Document(data: LoomCompiler.compile(source).encoded())
+            let view = LoomView(document: doc, theme: theme, frame: NSRect(x: 0, y: 0, width: 500, height: 300))
+            let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            window.contentView = view
+            view.updateNow()
+            let t = texts(view)
+            func color(_ e: Element, _ word: String) -> NSColor? {
+                guard let box = e.textLayout as? TextBox else { return nil }
+                let range = box.string.range(of: word)
+                guard range.location != NSNotFound else { return nil }
+                for line in box.lines {
+                    for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+                        let r = CTRunGetStringRange(run)
+                        guard range.location >= r.location, range.location < r.location + r.length else { continue }
+                        return ((CTRunGetAttributes(run) as NSDictionary)[NSAttributedString.Key.foregroundColor] as? NSColor)?.usingColorSpace(.sRGB)
+                    }
+                }
+                return nil
+            }
+            let themed = NSColor(cgColor: theme.color(.token("link"), default: "accent"))?.usingColorSpace(.sRGB)
+            let red = NSColor(srgbRed: 1, green: 0x2D / 255.0, blue: 0x55 / 255.0, alpha: 1)
+            XCTAssertEqual(color(t[0], "screen"), themed)
+            XCTAssertEqual(color(t[1], "screen")?.redComponent ?? 0, red.redComponent, accuracy: 0.002)
+            XCTAssertEqual(color(t[1], "screen")?.blueComponent ?? 0, red.blueComponent, accuracy: 0.002)
+            XCTAssertEqual(color(t[2], "docs")?.blueComponent ?? 0, red.blueComponent, accuracy: 0.002)
+            XCTAssertEqual(color(t[2], "docs")?.greenComponent ?? 0, red.greenComponent, accuracy: 0.002)
+            XCTAssertEqual(color(t[1], "Allow"), color(t[0], "Allow"))
+            XCTAssertEqual((t[1].textLayout as? TextBox)?.links.count, 1)
+            _ = window
+        }
+    }
 }

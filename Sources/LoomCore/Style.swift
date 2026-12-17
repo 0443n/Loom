@@ -435,6 +435,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { text?.v.markdownLink ?? "" }
         set { mutateText { $0.markdownLink = newValue } }
     }
+    var markdownLinkInk: ColorRef? {
+        get { text?.v.markdownLinkInk ?? nil }
+        set { mutateText { $0.markdownLinkInk = newValue } }
+    }
     var colorCurve: LoomCurve? {
         get { motion?.v.colorCurve ?? nil }
         set { mutateMotion { $0.colorCurve = newValue } }
@@ -1230,6 +1234,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var markdown: String = ""
     @usableFromInline var markdownInk: ColorRef? = nil
     @usableFromInline var markdownLink: String = ""
+    @usableFromInline var markdownLinkInk: ColorRef? = nil
     @usableFromInline var placeholderLines: Int = 1
     @usableFromInline var strikethrough: Bool = false
     @usableFromInline var underline: Bool = false
@@ -1509,6 +1514,10 @@ public struct Style: Hashable {
     public var markdownLink: String {
         get { rare?.v.text?.v.markdownLink ?? "" }
         set { mutateRare { $0.markdownLink = newValue } }
+    }
+    public var markdownLinkInk: ColorRef? {
+        get { rare?.v.text?.v.markdownLinkInk ?? nil }
+        set { mutateRare { $0.markdownLinkInk = newValue } }
     }
     public var animation: Double {
         get { rare?.v.animation ?? 0 }
@@ -2655,13 +2664,16 @@ public struct Style: Hashable {
             case let .bool(on):
                 markdown = on ? "semibold" : ""
                 markdownLink = ""
+                markdownLinkInk = nil
             case let .record(r):
-                markdown = r["weight"].map { $0.text } ?? "semibold"
+                markdown = r["links"]?.isTruthy == true ? "links" : r["weight"].map { $0.text } ?? "semibold"
                 markdownInk = r["color"].flatMap(ColorRef.init)
                 markdownLink = r["link"].map { $0.text } ?? ""
+                markdownLinkInk = r["linkColor"].flatMap(ColorRef.init)
             default:
                 markdown = v.text
                 markdownLink = ""
+                markdownLinkInk = nil
             }
         case .steps: steps = v
         case .markers: markers = v

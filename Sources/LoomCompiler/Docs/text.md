@@ -63,6 +63,7 @@ A `Text` box is `lines × (lineHeight + spacing)` tall, the interline spacing ad
     Text("Read the **terms** and [privacy policy](https://example.com/privacy)").markdown().onLink { emit("open", url) }
 
 - `markdown("medium")` sets the weight of bold runs; `markdown(["weight": "medium", "color": "text"])` also their colour; `markdown("links")` reads only links.
+- `markdown(["links": true, "linkColor": .accent])` reads only links and draws them in another colour (a theme token or hex) instead of the `link` token, in every theme; `linkColor` also works with `weight` and on `Text(spans:)`.
 - `markdown(.rich)` adds `` `code` ``, `~~strike~~`, `*italic*` and `||spoiler||`; `\` escapes a marker.
 - On `Text(spans:)` it reads the markers inside each span, keeping the span's style.
 

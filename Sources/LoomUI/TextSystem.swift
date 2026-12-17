@@ -65,6 +65,7 @@ public struct TextKey: Hashable {
     var hostFallback = false
     var naturalAlignment = false
     var secret = false
+    var linkInk: ColorRef? = nil
 
     static let balance: UInt8 = 3
     var truncates: Bool { truncation == 1 || truncation == 2 }
@@ -1619,7 +1620,7 @@ public final class TextSystem: TextMeasurer {
         }
         let spans = s.spans
         let text = spans.isNull ? s.rawText : ""
-        return TextKey(text: text, font: e.effectiveFont, lineLimit: s.lineLimit, align: s.textAlign, strike: s.strikethrough, underline: s.underline, markdown: s.markdown, ink: TextSystem.ink(text, e, s), boldInk: s.markdownInk, spans: spans, linkWeight: s.markdownLink, truncation: s.truncation, smooth: s.smoothFonts, legacyStrike: s.legacyStrike, firstLineIndent: s.firstLineIndent, naturalAlignment: s.naturalTextAlignment)
+        return TextKey(text: text, font: e.effectiveFont, lineLimit: s.lineLimit, align: s.textAlign, strike: s.strikethrough, underline: s.underline, markdown: s.markdown, ink: TextSystem.ink(text, e, s), boldInk: s.markdownInk, spans: spans, linkWeight: s.markdownLink, truncation: s.truncation, smooth: s.smoothFonts, legacyStrike: s.legacyStrike, firstLineIndent: s.firstLineIndent, naturalAlignment: s.naturalTextAlignment, linkInk: s.markdownLinkInk)
     }
 
     private typealias HostEntry = (layout: LoomHostTextLayout, generation: UInt64)
@@ -2119,7 +2120,7 @@ public final class TextSystem: TextMeasurer {
     public static func key(text: String, like e: Element) -> TextKey {
         let s = e.style
         let text = s.spans.isNull ? text : ""
-        return TextKey(text: text, font: e.effectiveFont, lineLimit: s.lineLimit, align: s.textAlign, strike: s.strikethrough, underline: s.underline, markdown: s.markdown, ink: TextSystem.ink(text, e, s), boldInk: s.markdownInk, spans: s.spans, linkWeight: s.markdownLink, truncation: s.truncation, smooth: s.smoothFonts, legacyStrike: s.legacyStrike, firstLineIndent: s.firstLineIndent, naturalAlignment: s.naturalTextAlignment)
+        return TextKey(text: text, font: e.effectiveFont, lineLimit: s.lineLimit, align: s.textAlign, strike: s.strikethrough, underline: s.underline, markdown: s.markdown, ink: TextSystem.ink(text, e, s), boldInk: s.markdownInk, spans: s.spans, linkWeight: s.markdownLink, truncation: s.truncation, smooth: s.smoothFonts, legacyStrike: s.legacyStrike, firstLineIndent: s.firstLineIndent, naturalAlignment: s.naturalTextAlignment, linkInk: s.markdownLinkInk)
     }
 
     public func warm(_ keys: [TextKey]) {
@@ -2316,7 +2317,7 @@ public final class TextSystem: TextMeasurer {
                 rich.removeAttribute(NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String), range: all)
                 rich.addAttribute(.foregroundColor, value: NSColor(cgColor: theme.color(k.ink, default: "text")) ?? NSColor.textColor, range: all)
                 rich.addAttribute(TextBox.inkKey, value: TextSystem.ink(k.ink, "text", &inks), range: all)
-                let link = NSColor(cgColor: theme.color(.token("link"), default: "accent")) ?? NSColor.linkColor
+                let link = NSColor(cgColor: theme.color(k.linkInk ?? .token("link"), default: "accent")) ?? NSColor.linkColor
                 if let boldInk = k.boldInk, let color = NSColor(cgColor: theme.color(boldInk, default: "text")) {
                     let index = TextSystem.ink(boldInk, "text", &inks)
                     for r in md.bold {
@@ -2325,7 +2326,7 @@ public final class TextSystem: TextMeasurer {
                     }
                 }
                 if !md.links.isEmpty {
-                    let index = TextSystem.ink(.token("link"), "accent", &inks)
+                    let index = TextSystem.ink(k.linkInk ?? .token("link"), "accent", &inks)
                     for l in md.links {
                         rich.addAttribute(.foregroundColor, value: link, range: l.range)
                         rich.addAttribute(TextBox.inkKey, value: index, range: l.range)
@@ -2625,8 +2626,8 @@ public final class TextSystem: TextMeasurer {
                 out.addAttribute(.foregroundColor, value: NSColor(cgColor: theme.color(c, default: "text")) ?? NSColor.textColor, range: run.range)
                 out.addAttribute(TextBox.inkKey, value: TextSystem.ink(c, "text", &inks), range: run.range)
             } else if run.link != nil {
-                out.addAttribute(.foregroundColor, value: NSColor(cgColor: theme.color(.token("link"), default: "accent")) ?? NSColor.linkColor, range: run.range)
-                out.addAttribute(TextBox.inkKey, value: TextSystem.ink(.token("link"), "accent", &inks), range: run.range)
+                out.addAttribute(.foregroundColor, value: NSColor(cgColor: theme.color(k.linkInk ?? .token("link"), default: "accent")) ?? NSColor.linkColor, range: run.range)
+                out.addAttribute(TextBox.inkKey, value: TextSystem.ink(k.linkInk ?? .token("link"), "accent", &inks), range: run.range)
             }
             if run.strike { out.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: run.range) }
             if run.underline { out.addAttribute(TextBox.underlineKey, value: true, range: run.range) }

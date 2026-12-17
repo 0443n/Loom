@@ -31,6 +31,7 @@ public struct ElementStyle {
     public var roll: Value { element.storedStyle.roll }
     public var markdownInk: ColorRef? { element.storedStyle.markdownInk }
     public var markdownLink: String { element.storedStyle.markdownLink }
+    public var markdownLinkInk: ColorRef? { element.storedStyle.markdownLinkInk }
     public var animation: Double { element.storedStyle.animation }
     public var offsetX: CGFloat {
         let x = element.storedStyle.offsetX
