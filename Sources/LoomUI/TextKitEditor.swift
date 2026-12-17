@@ -82,6 +82,8 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     var dragOrigin: NSRange?
     var dragGranularity = Granularity.character
     var label: String?
+    var upstreamIndex: Int?
+    var pendingUpstream = false
     var spellDocumentTag: Int?
     var pendingCheckRange: NSRange?
     var skippedCheckRange: NSRange?
@@ -170,7 +172,13 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     }
 
     public func caretRect(at index: Int) -> CGRect {
-        caretRectInContainer(at: index).offsetBy(dx: textInset.width, dy: textInset.height)
+        caretRectInContainer(at: index, upstream: isUpstream(at: index)).offsetBy(dx: textInset.width, dy: textInset.height)
+    }
+
+    public var caretIsUpstream: Bool { isUpstream(at: head) }
+
+    func isUpstream(at index: Int) -> Bool {
+        upstreamIndex == index && head == index && anchor == index
     }
 
     public func layout() {
@@ -419,6 +427,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
                     moveHead(to: index, extending: true)
                 } else {
                     dragOrigin = NSRange(location: index, length: 0)
+                    pendingUpstream = hitIsUpstream(point, index)
                     moveHead(to: index, extending: false)
                 }
             }
@@ -462,24 +471,34 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     func movement(for name: String) -> Movement? {
         let base = name.replacingOccurrences(of: "AndModifySelection:", with: ":")
         switch base {
-        case "moveLeft:", "moveBackward:":
+        case "moveLeft:":
+            return Movement(vertical: false) { editor in editor.visualTarget(right: false, extending: name != base) }
+        case "moveRight:":
+            return Movement(vertical: false) { editor in editor.visualTarget(right: true, extending: name != base) }
+        case "moveBackward:":
             return Movement(vertical: false) { editor in editor.horizontalTarget(forward: false, extending: name != base) }
-        case "moveRight:", "moveForward:":
+        case "moveForward:":
             return Movement(vertical: false) { editor in editor.horizontalTarget(forward: true, extending: name != base) }
         case "moveUp:":
             return Movement(vertical: true) { editor in editor.verticalTarget(down: false, extending: name != base) }
         case "moveDown:":
             return Movement(vertical: true) { editor in editor.verticalTarget(down: true, extending: name != base) }
-        case "moveWordLeft:", "moveWordBackward:":
-            return Movement(vertical: false) { editor in editor.head == 0 ? 0 : editor.textStorage.nextWord(from: editor.head, forward: false) }
-        case "moveWordRight:", "moveWordForward:":
-            return Movement(vertical: false) { editor in
-                editor.head >= editor.textStorage.length ? editor.textStorage.length : editor.textStorage.nextWord(from: editor.head, forward: true)
-            }
-        case "moveToBeginningOfLine:", "moveToLeftEndOfLine:":
-            return Movement(vertical: false) { editor in editor.lineRange(at: editor.head).location }
-        case "moveToEndOfLine:", "moveToRightEndOfLine:":
+        case "moveWordLeft:", "moveWordRight:":
+            let right = base == "moveWordRight:"
+            return Movement(vertical: false) { editor in editor.wordTarget(forward: right != editor.isRightToLeftParagraph(at: editor.head)) }
+        case "moveWordBackward:", "moveWordForward:":
+            let forward = base == "moveWordForward:"
+            return Movement(vertical: false) { editor in editor.wordTarget(forward: forward) }
+        case "moveToBeginningOfLine:":
+            return Movement(vertical: false) { editor in editor.lineRange(at: editor.head, upstream: editor.isUpstream(at: editor.head)).location }
+        case "moveToEndOfLine:":
             return Movement(vertical: false) { editor in editor.lineEnd(at: editor.head) }
+        case "moveToLeftEndOfLine:", "moveToRightEndOfLine:":
+            let right = base == "moveToRightEndOfLine:"
+            return Movement(vertical: false) { editor in
+                if right != editor.isRightToLeftParagraph(at: editor.head) { return editor.lineEnd(at: editor.head) }
+                return editor.lineRange(at: editor.head, upstream: editor.isUpstream(at: editor.head)).location
+            }
         case "moveToBeginningOfParagraph:", "moveParagraphBackward:":
             return Movement(vertical: false) { editor in editor.paragraphRange(at: editor.head).location }
         case "moveToEndOfParagraph:", "moveParagraphForward:":
@@ -503,17 +522,34 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         return head == 0 ? 0 : text.rangeOfComposedCharacterSequence(at: head - 1).location
     }
 
+    func wordTarget(forward: Bool) -> Int {
+        if forward { return head >= textStorage.length ? textStorage.length : textStorage.nextWord(from: head, forward: true) }
+        return head == 0 ? 0 : textStorage.nextWord(from: head, forward: false)
+    }
+
     func verticalTarget(down: Bool, extending: Bool) -> Int {
         let range = selection
         let origin = extending || range.length == 0 ? head : (down ? NSMaxRange(range) : range.location)
-        let caret = caretRectInContainer(at: origin)
+        let caret = caretRectInContainer(at: origin, upstream: isUpstream(at: origin))
         let x = goalX ?? caret.minX
         goalX = x
         let used = layoutManager.usedRect(for: textContainer)
         let y = down ? caret.maxY + 1 : caret.minY - 1
         if y < 0 { return 0 }
         if y > used.maxY { return textStorage.length }
-        return indexInContainer(at: CGPoint(x: x, y: y))
+        let index = indexInContainer(at: CGPoint(x: x, y: y))
+        pendingUpstream = isSoftLineStart(index) && y < caretRectInContainer(at: index).minY
+        return index
+    }
+
+    func hitIsUpstream(_ point: CGPoint, _ index: Int) -> Bool {
+        isSoftLineStart(index) && point.y - textInset.height < caretRectInContainer(at: index).minY
+    }
+
+    func isSoftLineStart(_ index: Int) -> Bool {
+        let length = textStorage.length
+        guard index > 0, index < length, (textStorage.string as NSString).character(at: index - 1) != 10 else { return false }
+        return lineRange(at: index).location == index
     }
 
     func move(_ target: Int, extending: Bool, vertical: Bool) {
@@ -524,6 +560,8 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
 
     func moveHead(to index: Int, extending: Bool) {
         let clamped = min(max(0, index), textStorage.length)
+        upstreamIndex = pendingUpstream && !extending ? clamped : nil
+        pendingUpstream = false
         if extending {
             head = clamped
         } else {
@@ -537,6 +575,8 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     }
 
     func setSelection(_ range: NSRange, user: Bool) {
+        upstreamIndex = nil
+        pendingUpstream = false
         anchor = range.location
         head = NSMaxRange(range)
         goalX = nil
@@ -597,6 +637,8 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         textStorage.replaceCharacters(in: range, with: text)
         registerUndo(range: NSRange(location: range.location, length: text.length), text: replaced, selection: before)
         lastEditLocation = range.location + text.length
+        upstreamIndex = nil
+        pendingUpstream = false
         if kind == .other { closeUndoGroup() }
         anchor = range.location + text.length
         head = anchor
@@ -770,10 +812,16 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         return length > 0 && (textStorage.string as NSString).character(at: length - 1) == 10
     }
 
-    func caretRectInContainer(at proposed: Int) -> CGRect {
+    func caretRectInContainer(at proposed: Int, upstream: Bool = false) -> CGRect {
         layoutManager.ensureLayout(for: textContainer)
         let length = textStorage.length
         let index = min(max(0, proposed), length)
+        if upstream, isSoftLineStart(index) {
+            let glyph = layoutManager.glyphIndexForCharacter(at: index - 1)
+            let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let x = min(layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).maxX, line.maxX - caretWidth)
+            return CGRect(x: x, y: line.minY, width: caretWidth, height: line.height)
+        }
         if index == length, length == 0 || endsWithNewline() {
             let extra = layoutManager.extraLineFragmentRect
             let paragraph = typingAttributes[.paragraphStyle] as? NSParagraphStyle
@@ -785,7 +833,9 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         let glyph = layoutManager.glyphIndexForCharacter(at: character)
         let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
         let x: CGFloat
-        if index < length {
+        if let bidi = bidiCaretX(at: index) {
+            x = bidi
+        } else if index < length {
             x = line.minX + layoutManager.location(forGlyphAt: glyph).x
         } else {
             x = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).maxX
@@ -812,23 +862,25 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         return fraction > 0.5 ? NSMaxRange(composed) : composed.location
     }
 
-    func lineRange(at index: Int) -> NSRange {
+    func lineRange(at index: Int, upstream: Bool = false) -> NSRange {
         let length = textStorage.length
         if length == 0 || (index >= length && endsWithNewline()) { return NSRange(location: length, length: 0) }
         layoutManager.ensureLayout(for: textContainer)
-        let glyph = layoutManager.glyphIndexForCharacter(at: min(index, length - 1))
+        let character = upstream && isSoftLineStart(index) ? index - 1 : min(index, length - 1)
+        let glyph = layoutManager.glyphIndexForCharacter(at: character)
         var lineGlyphs = NSRange(location: 0, length: 0)
         _ = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &lineGlyphs)
         return layoutManager.characterRange(forGlyphRange: lineGlyphs, actualGlyphRange: nil)
     }
 
     func lineEnd(at index: Int) -> Int {
-        let line = lineRange(at: index)
+        let line = lineRange(at: index, upstream: isUpstream(at: index))
         let text = textStorage.string as NSString
         var end = NSMaxRange(line)
-        if end > line.location, end <= text.length {
-            let last = text.character(at: end - 1)
-            if last == 10 || (end < text.length && (last == 32 || last == 9)) { end -= 1 }
+        if end > line.location, end <= text.length, text.character(at: end - 1) == 10 {
+            end -= 1
+        } else if end < text.length {
+            pendingUpstream = true
         }
         return end
     }
