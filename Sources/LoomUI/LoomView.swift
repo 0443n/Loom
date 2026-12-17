@@ -6147,8 +6147,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func responds(to aSelector: Selector!) -> Bool {
-        if aSelector == #selector(cut(_:)) || aSelector == NSSelectorFromString("paste:") || aSelector == #selector(undo(_:)) || aSelector == #selector(redo(_:))
-            || aSelector == #selector(toggleBoldface(_:)) || aSelector == #selector(toggleItalics(_:)) || aSelector == #selector(toggleUnderline(_:)) {
+        if let aSelector, LoomView.documentTextInputActions.contains(aSelector) {
             return documentTextInput != nil
         }
         if aSelector == #selector(copy(_:)), documentTextInput != nil { return true }
