@@ -6261,7 +6261,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         accessibilityGroupContext = nil
         noteImageVisibility()
         if window == nil {
-            runtime.cancelScheduledActions()
+            cancelActionsUnlessReattached()
             if runtime.trust < .app { runtime.cancelPendingAwaits() }
             endLiveResizeState(relayout: false)
         } else if !inLiveResize, liveResizing || resizedWidthDuringLiveResize || layoutEngine.visibleResizeOnly {
@@ -6289,6 +6289,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         onWindowChange?(.attachment(window))
         observeVisibleRect()
+    }
+
+    private func cancelActionsUnlessReattached() {
+        let left = runtime
+        DispatchQueue.main.async { [weak self, weak left] in
+            if self?.window == nil { left?.cancelScheduledActions() }
+        }
     }
 
     public override func viewDidMoveToSuperview() {
