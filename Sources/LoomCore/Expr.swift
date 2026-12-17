@@ -15,6 +15,7 @@ public enum Builtin: UInt8, CaseIterable {
     case jsonParse, jsonEncode, jsonDecode, dateParse, dateFormat, dateDayRange
     case mergeRecord, regexExtract, regexFindAll, parseInt, parseDouble
     case removeAt, indexOf, oklch, oklchToRGB, log
+    case dateParts, shortTime, uses12HourClock, datePattern, formatPercent, currencyName, formatUnits
 
     public static func named(_ name: String) -> Builtin? {
         switch name {
@@ -465,9 +466,21 @@ public protocol LoomEnvironment: AnyObject {
     func host(_ index: Int32, _ args: [Value]) -> Value
 }
 
+public enum LoomEnvironmentDefaults {
+    public static var locale: Locale {
+        guard let name = ProcessInfo.processInfo.environment["LOOM_LOCALE"], !name.isEmpty else { return .current }
+        return Locale(identifier: name)
+    }
+
+    public static var timeZone: TimeZone {
+        guard let name = ProcessInfo.processInfo.environment["LOOM_TIMEZONE"], !name.isEmpty else { return .current }
+        return TimeZone(identifier: name) ?? .current
+    }
+}
+
 extension LoomEnvironment {
-    public var loomLocale: Locale { .current }
-    public var loomTimeZone: TimeZone { .current }
+    public var loomLocale: Locale { LoomEnvironmentDefaults.locale }
+    public var loomTimeZone: TimeZone { LoomEnvironmentDefaults.timeZone }
     public func formatted(_ key: String, _ args: [Value]) -> String? { nil }
     public func host(_ index: Int32, _ args: [Value]) -> Value { .null }
 }

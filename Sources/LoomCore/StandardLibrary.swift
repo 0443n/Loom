@@ -12,7 +12,7 @@ extension Builtin {
     public var requiresEnvironment: Bool {
         switch self {
         case .l10n, .l10nPlural, .formatNumber, .formatCurrency, .formatDate, .relativeDate, .formatFileSize, .formatDuration: return true
-        default: return false
+        default: return isFormatBuiltin
         }
     }
 
@@ -259,6 +259,8 @@ extension VM {
             return fill(template, values.map(\.text)).map(Value.string) ?? .null
         case .formatNumber, .formatCurrency, .formatDate, .relativeDate, .formatFileSize, .formatDuration:
             return localizedFormat(fn, args, env)
+        case .dateParts, .shortTime, .uses12HourClock, .datePattern, .formatPercent, .currencyName, .formatUnits:
+            return formatBuiltin(fn, args, env)
         default: return .null
         }
     }
@@ -410,8 +412,8 @@ extension VM {
     private static func localizedFormat(_ fn: Builtin, _ args: ValueBuffer, _ env: LoomEnvironment?) -> Value {
         guard let input = args.first, let value = input.asDouble, value.isFinite else { return .null }
         let option = args.count > 1 ? args[1] : .null
-        let locale = env?.loomLocale ?? .current
-        let timeZone = env?.loomTimeZone ?? .current
+        let locale = env?.loomLocale ?? LoomEnvironmentDefaults.locale
+        let timeZone = env?.loomTimeZone ?? LoomEnvironmentDefaults.timeZone
         switch fn {
         case .formatNumber, .formatCurrency:
             let currencyCode: String?
@@ -430,8 +432,14 @@ extension VM {
             return LoomFormatters.formatNumber(number, locale: locale, currencyCode: currencyCode, maxFractionDigits: maxFractionDigits).map(string) ?? .null
         case .formatDate:
             guard value.magnitude <= 253_402_300_799,
-                  let style = LoomFormatters.DateStyle(option.asString ?? "medium") else { return .null }
-            return string(LoomFormatters.formatDate(Date(timeIntervalSince1970: value), locale: locale, timeZone: timeZone, style: style))
+                  let zoned = LoomLocaleFormatters.locale(args.count > 2 ? args[2] : nil, fallback: locale),
+                  let zone = LoomLocaleFormatters.timeZone(args.count > 3 ? args[3] : nil, fallback: timeZone) else { return .null }
+            let name = option.isNull ? "medium" : option.asString ?? ""
+            if let style = LoomFormatters.DateStyle(name) {
+                return string(LoomFormatters.formatDate(Date(timeIntervalSince1970: value), locale: zoned, timeZone: zone, style: style))
+            }
+            guard LoomLocaleFormatters.isTemplate(name) else { return .null }
+            return string(LoomLocaleFormatters.formatTemplate(Date(timeIntervalSince1970: value), template: name, locale: zoned, timeZone: zone))
         case .relativeDate:
             guard let reference = option.asDouble, reference.isFinite,
                   reference.magnitude <= 253_402_300_799, value.magnitude <= 253_402_300_799 else { return .null }

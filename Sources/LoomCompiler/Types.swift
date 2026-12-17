@@ -353,6 +353,10 @@ extension Codegen {
             case "oklch" where pureDeclaration(symbol) == nil: return .optional(.list(.named("double")))
             case "oklchToRGB" where pureDeclaration(symbol) == nil: return .optional(.list(.named("double")))
             case "log" where pureDeclaration(symbol) == nil: return .optional(.named("double"))
+            case "dateParts" where pureDeclaration(symbol) == nil: return .optional(.named("record"))
+            case "uses12HourClock" where pureDeclaration(symbol) == nil: return .optional(.named("bool"))
+            case "shortTime", "datePattern", "formatPercent", "currencyName", "formatUnits":
+                return pureDeclaration(symbol) == nil ? .optional(.named("string")) : .unknown
             case "removeAt" where pureDeclaration(symbol) == nil:
                 return arguments.first.map(infer) ?? .unknown
             case "filter", "sort", "sortBy", "reverse", "slice", "unique":

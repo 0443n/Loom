@@ -2582,6 +2582,14 @@ struct Codegen {
         if fn == .oklch, args.count != 1 { throw error("oklch takes an sRGB colour [r, g, b]", l) }
         if fn == .oklchToRGB, !(1...3).contains(args.count) { throw error("oklchToRGB takes an OKLCH colour [l, c, h], optional steps and an optional chroma factor", l) }
         if fn == .log, !(1...2).contains(args.count) { throw error("log takes a positive number and an optional base", l) }
+        if fn == .dateParts, !(1...2).contains(args.count) { throw error("dateParts takes Unix seconds and an optional time zone", l) }
+        if fn == .shortTime, !(2...3).contains(args.count) { throw error("shortTime takes an hour, a minute and an optional locale", l) }
+        if fn == .uses12HourClock, !(0...1).contains(args.count) { throw error("uses12HourClock takes an optional locale", l) }
+        if fn == .datePattern, !(1...2).contains(args.count) { throw error("datePattern takes a date template and an optional locale", l) }
+        if fn == .formatPercent, !(1...3).contains(args.count) { throw error("formatPercent takes a fraction, an optional maximum of fraction digits and an optional locale", l) }
+        if fn == .currencyName, !(1...2).contains(args.count) { throw error("currencyName takes a currency code and an optional locale", l) }
+        if fn == .formatUnits, !(2...6).contains(args.count) { throw error("formatUnits takes an integer, its decimals, optional maximum and minimum fraction digits and optional decimal and grouping separators", l) }
+        if fn == .formatDate, !(1...4).contains(args.count) { throw error("formatDate takes Unix seconds, a style or date template, an optional locale and an optional time zone", l) }
         for a in args { try emit(a, scope, &code) }
         code.append(.call(fn, UInt8(clamping: args.count)))
     }

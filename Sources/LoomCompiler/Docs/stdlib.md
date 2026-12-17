@@ -76,6 +76,24 @@ argument. The host can supply language-specific plural rules through its
 localization formatter. A plain lookup host falls back to `_one` and `_other`.
 Locale-dependent calls use the rendering environment and run when evaluated.
 
+### Locale, date and number helpers
+
+These builtins read the environment's locale and time zone (`loomLocale`, `loomTimeZone`), so a host that sets them to the app language gets the app's formatting, and tests that pass a fixed environment get fixed output. A trailing `locale` argument
+(an identifier such as `"ru"`) or `zone` argument (an IANA name) overrides them for one call. The command-line tools take them from `LOOM_LOCALE` and `LOOM_TIMEZONE` when set. Every function returns `nil` for a bad argument.
+
+- `formatDate(ts, template, locale?, zone?)`: besides the five styles, any other string made of ICU date-template letters is a template localized for the locale (`setLocalizedDateFormatFromTemplate`): `formatDate(ts, "d MMM yyyy")` is `15 Mar 2024`
+  in British English and `15 мар. 2024 г.` in Russian.
+- `dateParts(ts, zone?)` is a record of the local time: `year`, `month` (1-12), `day`, `hour`, `minute`, `second`, `weekday` (1 is Sunday), `dayOfYear` (1-based) and `tzOffset` in seconds. Pass the current time from `time.now` to compare a date with
+  today.
+- `shortTime(hour, minute, locale?)` writes a time of day in the locale's short style (`13:05`, or `1:05 PM`); `uses12HourClock(locale?)` says whether the locale writes an AM/PM marker; `datePattern(template, locale?)` is the locale's pattern for a
+  template (`datePattern("MdY")` is `M/d/y` in en_US), so a document can read the separator and the order of month and day.
+- `formatPercent(fraction, maxDigits?, locale?)` writes a fraction in the locale's percent style (`formatPercent(0.0125, 2)` is `1.25%`, `1,25 %` in French); `currencyName(code, locale?)` is the locale's name for a currency code with the English name
+  as fallback.
+- `formatUnits(value, decimals, maxDigits?, minDigits?, decimalSeparator?, groupingSeparator?)` writes an integer, or a string of up to 80 digits, as a decimal number by moving the point `decimals` places, without going through a `double`:
+  `formatUnits(amount, 9, 2)` shows 1234567890123456789 as `1,234,567,890.12`. Extra fraction digits are cut, not rounded; trailing zeros are dropped down to `minDigits`; the integer part is grouped in threes; the separators default to the locale's.
+  Runtime integers are exact in 64 bits (`+`, `-`, `*` and `%` stay integer until they overflow, `parseInt` reads a digit string and a host passes an `int`), but `/` is a real division and a literal above 9e15 in the source is a `double`, so show a
+  nanogram amount with `formatUnits`, not with a division.
+
 `join`, `plural` and formatted `l10n` accept output up to 1 MiB in UTF-8.
 The output count includes inserted separators and rendered text. The localization
 template is also limited to 1 MiB before interpolation.

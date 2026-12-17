@@ -289,8 +289,8 @@ final class ContextEnvironment: LoomEnvironment {
     let localize: (String) -> String
     let locale: Locale?
     let timeZone: TimeZone?
-    var loomLocale: Locale { locale ?? .current }
-    var loomTimeZone: TimeZone { timeZone ?? .current }
+    var loomLocale: Locale { locale ?? LoomEnvironmentDefaults.locale }
+    var loomTimeZone: TimeZone { timeZone ?? LoomEnvironmentDefaults.timeZone }
     let format: ((String, [Value]) -> String?)?
     init(_ context: LoomUIContext) {
         self.localize = context.localize
