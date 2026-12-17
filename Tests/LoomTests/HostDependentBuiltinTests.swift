@@ -105,6 +105,21 @@ final class HostDependentBuiltinTests: XCTestCase {
         }
     }
 
+    func testPercentEncodeEqualsFoundation() throws {
+        var segment = CharacterSet.urlPathAllowed
+        segment.remove(charactersIn: "/?#%")
+        let sets: [(String, CharacterSet)] = [("\"path\"", .urlPathAllowed), ("\"segment\"", segment), ("\"query\"", .urlQueryAllowed), ("\"fragment\"", .urlFragmentAllowed), ("\"host\"", .urlHostAllowed)]
+        var samples = ["EQDx_-9/ab+c=", "a b/c?d#e%20", "Привет мир", "日本語/テスト", "🎁 gift", "مرحبا", "e\u{301}", "", ";:@&=+$,!'()*~"]
+        samples += (0x20 ... 0x2FF).compactMap { Unicode.Scalar($0).map { String(Character($0)) } }
+        for (name, allowed) in sets {
+            XCTAssertEqual(try run("map(arg, s => percentEncode(s, \(name)))", .list(samples.map { .string($0) })), .list(samples.map { .string($0.addingPercentEncoding(withAllowedCharacters: allowed)!) }), name)
+        }
+        XCTAssertEqual(try run("percentEncode(arg)", "a b/c"), .string("a%20b/c"))
+        XCTAssertEqual(try run("percentEncode(arg, \"unreserved\")", "a&b=c d~"), .string("a%26b%3Dc%20d~"))
+        XCTAssertEqual(try run("percentEncode(arg, \"other\")", "a"), .null)
+        XCTAssertThrowsError(try LoomCompiler.compile("Text(percentEncode())"))
+    }
+
     func testSymbolAvailableFollowsTheSystemAndIsNeverFolded() throws {
         var system = false
         if #available(macOS 11.0, *) { system = NSImage(systemSymbolName: "lock.shield.fill", accessibilityDescription: nil) != nil }

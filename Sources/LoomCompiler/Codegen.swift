@@ -2675,6 +2675,7 @@ struct Codegen {
         if fn == .formatUnits, !(2...6).contains(count) { throw error("formatUnits takes an integer, its decimals, optional maximum and minimum fraction digits and optional decimal and grouping separators", l) }
         if fn == .formatDate, !(1...4).contains(count) { throw error("formatDate takes Unix seconds, a style or date template, an optional locale and an optional time zone", l) }
         if fn == .darker || fn == .lighter, !(1...2).contains(count) { throw error("\(name) takes a colour and an optional amount 0…1", l) }
+        if fn == .percentEncode, !(1...2).contains(count) { throw error("percentEncode takes a text and an optional set: \"path\", \"segment\", \"query\", \"fragment\", \"host\" or \"unreserved\"", l) }
         if fn == .capitalize, count != 1 { throw error("capitalize takes one string", l) }
         if fn == .symbolAvailable, count != 1 { throw error("symbolAvailable takes one SF Symbol name", l) }
         if fn == .imageSize, count != 1 { throw error("imageSize takes one image name", l) }

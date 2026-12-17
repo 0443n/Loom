@@ -271,6 +271,9 @@ extension VM {
             return localizedFormat(fn, args, env)
         case .capitalize:
             return string(first.text.capitalized)
+        case .percentEncode:
+            guard let allowed = percentAllowed(second), let encoded = first.text.addingPercentEncoding(withAllowedCharacters: allowed) else { return .null }
+            return string(encoded)
         case .symbolAvailable:
             guard let name = first.asString else { return .bool(false) }
             return .bool(LoomSymbolAvailability.isAvailable(name))
@@ -286,6 +289,21 @@ extension VM {
         case .bitAnd, .bitOr, .bitXor, .shiftLeft, .shiftRight, .wrapMul, .hash32:
             return integerBits(fn, args)
         default: return .null
+        }
+    }
+
+    private static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    private static let pathSegment = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#%"))
+
+    static func percentAllowed(_ name: Value) -> CharacterSet? {
+        switch name {
+        case .null, .string("path"): return .urlPathAllowed
+        case .string("segment"): return pathSegment
+        case .string("query"): return .urlQueryAllowed
+        case .string("fragment"): return .urlFragmentAllowed
+        case .string("host"): return .urlHostAllowed
+        case .string("unreserved"): return unreserved
+        default: return nil
         }
     }
 

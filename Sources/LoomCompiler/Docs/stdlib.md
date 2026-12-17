@@ -116,6 +116,9 @@ template is also limited to 1 MiB before interpolation.
 ## Typed JSON and dates
 
 `jsonParse(text)` returns Loom data, or `nil` for invalid or oversized JSON.
+`percentEncode(text, allowed)` escapes what a part of a URL does not allow, as Foundation's `addingPercentEncoding`: `"https://example.com/gift/" + percentEncode(slug, "segment")`. `allowed` is `"path"` (the default, keeps `/`),
+`"segment"` (one path component: `/`, `?`, `#` and `%` are escaped too), `"query"`, `"fragment"`, `"host"` or `"unreserved"` (letters, digits and `-._~`, for a query value). An unknown set gives `nil`.
+
 `jsonEncode(value)` returns JSON text with sorted object keys, or `nil` for values
 that exceed the parser's limits. `jsonDecode(text, Ticket)` checks named types at
 run time, including nested lists and records. Type names resolve in the current

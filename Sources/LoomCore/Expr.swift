@@ -20,6 +20,7 @@ public enum Builtin: UInt8, CaseIterable {
     case mixColors
     case bitAnd, bitOr, bitXor, shiftLeft, shiftRight, wrapMul, hash32
     case capitalize, symbolAvailable, imageSize
+    case percentEncode
 
     public static func named(_ name: String) -> Builtin? {
         switch name {
