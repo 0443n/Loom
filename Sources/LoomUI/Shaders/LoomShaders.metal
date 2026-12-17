@@ -71,6 +71,22 @@ LOOM_LAYER_EFFECT(loom_pixellate) {
     return layer.sample(p);
 }
 
+LOOM_LAYER_EFFECT(loom_mosaic) {
+    float2 grid = max(floor(u.args[0].xy), float2(1));
+    float step = loom_arg(u, 1, 0.08);
+    float coarse = u.args[2].x > 0 ? u.args[2].x : 2.0;
+    float fine = u.args[2].y > 0 ? u.args[2].y : 4.0;
+    float2 cell = u.size / grid;
+    float2 index = clamp(floor(position / cell), float2(0), grid - 1);
+    float start = float(inputs.sample0((index + 0.5) / grid).r);
+    float k = (u.time - start) / step;
+    if (k < 0) return half4(0);
+    if (k >= 2) return layer.sample(position);
+    float2 block = cell / (k < 1 ? coarse : fine);
+    float2 shift = u.args[3].xy * block;
+    return layer.sample((floor((position - shift) / block) + 0.5) * block + shift);
+}
+
 LOOM_FILL(loom_aurora) {
     float2 uv = position / max(u.size, float2(1));
     float t = u.time * loom_arg(u, 3, 0.4);

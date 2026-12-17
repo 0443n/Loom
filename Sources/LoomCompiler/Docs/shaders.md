@@ -11,8 +11,8 @@ MetalView("aurora", "accent", "#FF2D55", "#34C759", 0.5, animated: true).frame(w
 
 | Document trust | Shaders it may use | Numeric arguments | GPU budget per frame |
 |---|---|---|---|
-| `app` (screens the host ships, or a folder the host runs at app trust) | The 13 built-ins, its own `shader` blocks, and shaders the host registers from a package | Not clamped | 8 ms |
-| `user` (overrides, agent documents) and `untrusted` (third-party widgets) | The 13 built-ins only | Clamped to ±64 | 2 ms |
+| `app` (screens the host ships, or a folder the host runs at app trust) | The 14 built-ins, its own `shader` blocks, and shaders the host registers from a package | Not clamped | 8 ms |
+| `user` (overrides, agent documents) and `untrusted` (third-party widgets) | The 14 built-ins only | Clamped to ±64 | 2 ms |
 
 - Custom Metal needs `app` trust at compile time and at render time. Below it, a `shader` block is a compile error, and so is a call to a name that is not a built-in.
 - A shader that goes over its budget three frames in a row is switched off and the plain view is shown.
@@ -30,6 +30,7 @@ MetalView("aurora", "accent", "#FF2D55", "#34C759", 0.5, animated: true).frame(w
 | `wave` | `.distortionEffect`, `animated: true` | amplitude, wavelength, speed |
 | `ripple` | `.layerEffect`, `animated: true` | `[x, y, 1]` origin, amplitude, frequency, decay, speed, period |
 | `pixellate` | `.layerEffect` | cell size |
+| `mosaic` | `.layerEffect`, `animated: true` | `[columns, rows]`, stage seconds, `[coarse, fine]` divisors, `[x, y]` block offset (below) |
 | `glow` | `.layerEffect` | colour, radius, strength |
 | `aurora` | `MetalView`, `animated: true` | three colours, speed |
 | `gradient` | `MetalView` | two colours, angle in degrees |
@@ -94,6 +95,7 @@ App documents can pass `textures:` to `MetalView`, `.layerEffect`, `.colorEffect
 |---|---|
 | Image from the host theme's image registry | `"asset": "paper"` |
 | Seeded single-channel noise | `"noise": 7, "width": 256, "height": 256`. The seed is an unsigned 32-bit integer. Sample the red channel. |
+| Numbers, one per texel | `"values": [0, 0.15, …], "width": 2, "height": 1`. At most 65,536, as many as `width × height`. A 32-bit float texture read with nearest filtering: `inputs.sample0(uv).r` is the number. |
 | A layer-backed subtree of this document | `"element": "label"`. The compiler retains referenced stacks as layers. Asynchronous images and text invalidate their capture. Native AppKit views above the document and Metal drawables are outside the layer bitmap. |
 
 Each input has its own `"wrap"` (`"clamp"`, `"repeat"`, `"mirror"`, `"zero"`) and `"filter"` (`"nearest"`, `"linear"`, `"trilinear"`). Defaults are clamp and linear. Missing or protected inputs sample transparent black. Texture dimensions are limited to 2,048 per axis and 1,048,576 pixels per input.
@@ -253,3 +255,17 @@ ZStack {
 
 - `.shader(name, args: [...], textures: [...])`: up to 8 arguments and 2 texture inputs. Nodes with the same mesh, shader and arguments draw in one call.
 - `Model` nodes and `.ascii` scenes draw their built-in materials instead.
+
+## Staged mosaic reveal
+
+`layerEffect("mosaic", [columns, rows], step, [coarse, fine], [x, y], animated: true)` splits the view into a grid of cells and reveals each cell in three stages: blocks of the cell size divided by `coarse` (default 2), then by `fine` (default 4), then the sharp content, `step` seconds each (default 0.08). Before its start a cell is transparent.
+Blocks follow the cell's shape, so a wide cell gets wide blocks. Each block shows the content sampled at its centre, like `CIPixellate`; `[x, y]` shifts the block grid by that fraction of a block (`[0.5, 0.5]` matches `CIPixellate` with its centre at half a block).
+Every cell starts at 0 s of the shader's clock unless texture input 0 is a `"values"` texture with one start time per cell (`width: columns, height: rows`, row by row), which needs app trust:
+
+```loom
+let starts = map(range(24), (i) => 0.1 + 0.02 * (i % 6) + 0.05 * floor(i / 6))
+Image("avatar").frame(width: 60, height: 42).cornerRadius(21).clip()
+    .layerEffect("mosaic", [6, 4], 0.08, [2, 4], [0.5, 0.5], textures: [["values": starts, "width": 6, "height": 4]], animated: true)
+```
+
+Swap the effect for the plain view when the last cell is sharp, so nothing ticks after the reveal.
