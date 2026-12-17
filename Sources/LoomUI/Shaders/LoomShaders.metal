@@ -87,6 +87,110 @@ LOOM_LAYER_EFFECT(loom_mosaic) {
     return layer.sample((floor((position - shift) / block) + 0.5) * block + shift);
 }
 
+constant float2 loom_mesh_base[8] = {
+    float2(0.80, 0.10), float2(0.60, 0.20), float2(0.35, 0.25), float2(0.25, 0.60),
+    float2(0.20, 0.90), float2(0.40, 0.80), float2(0.65, 0.75), float2(0.75, 0.40)
+};
+
+static float3 loom_rgb2hsv(float3 c) {
+    float4 K = float4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    float4 p = mix(float4(c.bg, K.wz), float4(c.gb, K.xy), step(c.b, c.g));
+    float4 q = mix(float4(p.xyw, c.r), float4(c.r, p.yzx), step(p.x, c.r));
+    float d = q.x - min(q.w, q.y);
+    float e = 1.0e-10;
+    return float3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+
+static float3 loom_hsv2rgb(float3 c) {
+    float4 K = float4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+    float3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+    return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+}
+
+LOOM_FILL(loom_meshGradient) {
+    float4 canvas = u.args[6].z > 0 && u.args[6].w > 0 ? u.args[6] : float4(0, 0, 1, 1);
+    float2 uv = (position / max(u.size, float2(1)) - canvas.xy) / canvas.zw;
+    uv.y = 1.0 - uv.y;
+    float phase = fmod(fmod(u.time + u.args[4].x, 8.0) + 8.0, 8.0);
+    float stepIndex = floor(phase);
+    float f = phase - stepIndex;
+    int base = int(stepIndex);
+    float2 d = uv - 0.5;
+    float swirl = 0.35 * length(d);
+    float theta = swirl * swirl * 0.8 * 8.0;
+    float sinTheta = sin(theta), cosTheta = cos(theta);
+    float2 pixel = clamp(float2(0.5 + d.x * cosTheta - d.y * sinTheta, 0.5 + d.x * sinTheta + d.y * cosTheta), 0.0, 1.0);
+    float sum = 0;
+    float3 rgb = float3(0);
+    for (int i = 0; i < 4; i++) {
+        float2 point = mix(loom_mesh_base[(2 * i + base) % 8], loom_mesh_base[(2 * i + base + 1) % 8], f);
+        float w = max(0.0, 0.92 - distance(pixel, point));
+        w = w * w * w;
+        sum += w;
+        rgb += w * u.args[i].rgb;
+    }
+    rgb /= max(sum, 0.00001);
+    float brightness = u.args[5].x > 0 ? u.args[5].x : 1.0;
+    float saturation = u.args[5].y > 0 ? u.args[5].y : 1.0;
+    if (brightness != 1.0 || saturation != 1.0) {
+        float3 hsv = loom_rgb2hsv(rgb);
+        hsv.z = clamp(hsv.z * brightness, 0.0, 1.0);
+        hsv.y = clamp(hsv.y * saturation, 0.0, 1.0);
+        rgb = loom_hsv2rgb(hsv);
+    }
+    rgb = min(rgb + float3(u.args[5].z), float3(1.0));
+    return half4(half3(rgb), 1.0h);
+}
+
+static float loom_blob_hash(float seed, float salt) {
+    return fract(sin(seed * 12.9898 + salt * 78.233) * 43758.5453);
+}
+
+static float loom_blob_radius(int index, int count, float seed, float layer, float time, float radius, float amplitude) {
+    int k = ((index % count) + count) % count;
+    float curve = 0;
+    for (int i = 0; i < 3; i++) {
+        float amp = (0.1 + 0.2 * loom_blob_hash(seed, layer * 16.0 + float(i))) * 0.3;
+        float len = (0.4 + 0.1 * loom_blob_hash(seed, layer * 16.0 + float(i) + 8.0)) * 0.3;
+        float w = 2.0 / len;
+        curve += amp * sin(w * float(k) + 0.3 * w * time);
+    }
+    return radius + amplitude * curve;
+}
+
+LOOM_FILL(loom_blob) {
+    half4 color = u.args[0].w > 0 ? loom_color(u.args[0]) : half4(1);
+    float seed = u.args[1].x;
+    int count = clamp(int(u.args[1].y > 0 ? u.args[1].y : 12.0), 3, 32);
+    float radius = u.args[1].z > 0 ? u.args[1].z : 0.45;
+    float amplitude = u.args[1].w > 0 ? u.args[1].w : 0.05;
+    int layers = clamp(int(u.args[2].x > 0 ? u.args[2].x : 2.0), 1, 4);
+    float inset = u.args[2].y > 0 ? u.args[2].y : 0.1;
+    float alpha = u.args[2].z > 0 ? u.args[2].z : 0.35;
+    float2 size = max(u.size, float2(1));
+    float covered = 0;
+    for (int layer = 0; layer < layers; layer++) {
+        float shrink = 1.0 - float(layer) * inset;
+        float2 p = (position / size - 0.5) / shrink;
+        p.y = -p.y;
+        float angle = atan2(p.y, p.x);
+        if (angle < 0) angle += 6.2831853;
+        float x = angle / 6.2831853 * float(count);
+        int i = int(floor(x));
+        float t = x - float(i);
+        float r0 = loom_blob_radius(i - 1, count, seed, float(layer), u.time, radius, amplitude);
+        float r1 = loom_blob_radius(i, count, seed, float(layer), u.time, radius, amplitude);
+        float r2 = loom_blob_radius(i + 1, count, seed, float(layer), u.time, radius, amplitude);
+        float r3 = loom_blob_radius(i + 2, count, seed, float(layer), u.time, radius, amplitude);
+        float t2 = t * t, t3 = t2 * t;
+        float r = 0.5 * (2.0 * r1 + (r2 - r0) * t + (2.0 * r0 - 5.0 * r1 + 4.0 * r2 - r3) * t2 + (3.0 * r1 - r0 - 3.0 * r2 + r3) * t3);
+        float edge = (r - length(p)) * shrink * min(size.x, size.y) * u.scale;
+        float a = clamp(edge + 0.5, 0.0, 1.0) * alpha;
+        covered = a + covered * (1.0 - a);
+    }
+    return color * half(covered);
+}
+
 LOOM_FILL(loom_aurora) {
     float2 uv = position / max(u.size, float2(1));
     float t = u.time * loom_arg(u, 3, 0.4);

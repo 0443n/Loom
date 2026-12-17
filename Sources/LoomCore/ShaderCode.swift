@@ -28,7 +28,7 @@ public struct LoomShaderInfo: Equatable {
 }
 
 public enum LoomShaderCode {
-    public static let curated: Set<String> = ["identity", "grayscale", "tint", "shimmer", "wave", "pixellate", "mosaic", "ripple", "aurora", "glow", "noise", "gradient", "atlas", "quad"]
+    public static let curated: Set<String> = ["identity", "grayscale", "tint", "shimmer", "wave", "pixellate", "mosaic", "ripple", "aurora", "meshGradient", "blob", "glow", "noise", "gradient", "atlas", "quad"]
     public static let instanced: Set<String> = ["atlas", "quad"]
     public static let kinds: [String: String] = ["COLOR_EFFECT": "color", "DISTORTION_EFFECT": "distortion", "LAYER_EFFECT": "layer", "FILL": "fill", "INSTANCE": "instance", "MATERIAL": "material"]
     public static let modifierKinds: [String: String] = ["colorEffect": "color", "distortionEffect": "distortion", "layerEffect": "layer"]

@@ -130,6 +130,15 @@ extension Codegen {
                 fields.append(("textures", e))
             case "animated":
                 fields.append(("animated", e))
+            case "animatesArgs":
+                fields.append(("animatesArgs", e))
+            case "clock":
+                if case let .record(items) = e {
+                    for (key, _) in items where !["speed", "boost", "boostDuration", "boostCurve", "key", "name"].contains(key) {
+                        throw error("unknown shader clock field \(key); a clock takes speed, boost, boostDuration, boostCurve, key and name", loc)
+                    }
+                }
+                fields.append(("clock", e))
             case "still":
                 guard fill else { throw error("still: belongs to MetalView", loc) }
                 fields.append(("still", e))

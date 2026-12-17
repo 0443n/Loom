@@ -11,8 +11,8 @@ MetalView("aurora", "accent", "#FF2D55", "#34C759", 0.5, animated: true).frame(w
 
 | Document trust | Shaders it may use | Numeric arguments | GPU budget per frame |
 |---|---|---|---|
-| `app` (screens the host ships, or a folder the host runs at app trust) | The 14 built-ins, its own `shader` blocks, and shaders the host registers from a package | Not clamped | 8 ms |
-| `user` (overrides, agent documents) and `untrusted` (third-party widgets) | The 14 built-ins only | Clamped to ±64 | 2 ms |
+| `app` (screens the host ships, or a folder the host runs at app trust) | The 16 built-ins, its own `shader` blocks, and shaders the host registers from a package | Not clamped | 8 ms |
+| `user` (overrides, agent documents) and `untrusted` (third-party widgets) | The 16 built-ins only | Clamped to ±64 | 2 ms |
 
 - Custom Metal needs `app` trust at compile time and at render time. Below it, a `shader` block is a compile error, and so is a call to a name that is not a built-in.
 - A shader that goes over its budget three frames in a row is switched off and the plain view is shown.
@@ -34,6 +34,8 @@ MetalView("aurora", "accent", "#FF2D55", "#34C759", 0.5, animated: true).frame(w
 | `glow` | `.layerEffect` | colour, radius, strength |
 | `aurora` | `MetalView`, `animated: true` | three colours, speed |
 | `gradient` | `MetalView` | two colours, angle in degrees |
+| `meshGradient` | `MetalView`, `animated: true` | four colours, phase offset, `[brightness, saturation, white]`, `[x, y, w, h]` canvas (below) |
+| `blob` | `MetalView`, `animated: true` | colour, `[seed, points, radius, wave]`, `[layers, inset, alpha]` (below) |
 | `atlas` | `MetalView(instances:)` | optional tint colour |
 | `quad` | `MetalView(instances:)` | colour |
 
@@ -81,6 +83,7 @@ Text("Premium").padding(8).background("accent").cornerRadius(8).colorEffect("glo
 ## Pitfalls
 
 - `u.time` stays at 0 without `animated: true`.
+- Shader arguments jump to new values unless the call has `animatesArgs: true`; then, under the view's `.animation`, numbers and colours move along its curve.
 - Animated shaders tick only while their window is visible, and pause when occluded, in Low Power Mode and with Reduce Motion.
 - Native controls (switches, text fields, hosted media) sit above the layer tree and are never shaded.
 - A slow shader is switched off without an error; keep effects well under the budget.
@@ -269,3 +272,32 @@ Image("avatar").frame(width: 60, height: 42).cornerRadius(21).clip()
 ```
 
 Swap the effect for the plain view when the last cell is sharp, so nothing ticks after the reveal.
+
+## Shader clock and argument animation
+
+`clock: ["speed": 0.5, "boost": 0.5, "boostDuration": 2, "boostCurve": "easeInOut", "key": k]` on an animated shader makes `u.time` a phase that advances `speed` per second instead of the plain seconds.
+When `key` changes, the speed is multiplied by `1 + boost` and eases back over `boostDuration` along `boostCurve`, so a state change speeds the motion up without a jump.
+A changed `speed` also keeps the phase continuous. Shaders of one view whose clocks share a `"name"` share one phase, so a copy mounted later shows the same frame. It advances only while a shader that uses it draws, by at most 0.1 s a frame, so it pauses with the shader (occluded window, Low Power Mode, Reduce Motion).
+`animatesArgs: true` lets arguments follow the view's `.animation`: a colour set cross-fades and a number eases instead of jumping. Nothing is computed for shaders without these fields.
+
+## Call backdrop: mesh gradient and blob mask
+
+`meshGradient` is the four-colour wallpaper gradient of the call screen on the GPU. Its argument 4 is added to the phase (`u.time`), which cycles through 8 steps of the colour points. Argument 5 adjusts the result: brightness and saturation factors (0 means 1) and a white overlay amount.
+Argument 6 is the gradient's canvas in fractions of the view, `[-0.1, -0.1, 1.2, 1.2]` for a canvas 10 % larger on every side. `blob` draws `layers` wavy discs, each `inset` smaller and `alpha` opaque, whose outline (`points` control points at `radius`, waving by `wave`) moves with `u.time`; the seed picks the waves.
+
+```loom
+state stateIndex = 0
+state level = 0.0
+func colors() = [["#568FD6", "#626ED5", "#A667D5", "#7664DA"], ["#ACBD65", "#459F8D", "#53A4D1", "#3E917A"]][stateIndex % 2]
+ZStack {
+    MetalView("meshGradient", colors()[0], colors()[1], colors()[2], colors()[3], 0, [1, 1, 0], [-0.1, -0.1, 1.2, 1.2],
+              animated: true, animatesArgs: true, clock: ["speed": 0.5, "boost": 0.5, "boostDuration": 2, "key": stateIndex, "name": "call"])
+        .animation(duration: 0.3, curve: "easeInOut")
+    MetalView("meshGradient", colors()[0], colors()[1], colors()[2], colors()[3], 0, [0.9, 1.1, 0.2], [-0.1, -0.1, 1.2, 1.2],
+              animated: true, animatesArgs: true, clock: ["speed": 0.5, "boost": 0.5, "boostDuration": 2, "key": stateIndex, "name": "call"])
+        .animation(duration: 0.3, curve: "easeInOut")
+        .mask { MetalView("blob", "#FFFFFF", [7], animated: true).frame(width: 170, height: 170).scale(1 + level * 0.1) }
+}.frame(width: 300, height: 400)
+```
+
+Without a Metal device (old Intel Macs, tests without a GPU) both views stay empty: put the static `gradient(type: "wallpaper", colors: colors())` behind them.
