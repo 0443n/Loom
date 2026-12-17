@@ -816,6 +816,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var nativeExits: [ObjectIdentifier: LoomNativeMotion] = [:]
     private var hostSlots: [ObjectIdentifier: CGRect] = [:]
     private let releasedNatives = NSHashTable<Element>.weakObjects()
+    var controlTimelines: [ObjectIdentifier: LoomControlTimeline] = [:]
+    var controlTimelineStop: (() -> Void)?
     private var lastLiveNatives = Set<ObjectIdentifier>()
     private var nativeAppearSuppressed = false
     private var eventPassed = false
@@ -2185,6 +2187,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 control.update(e, theme: appliedTheme, animated: !created)
             }
             if control is LoomNativeSnapshotControl { syncNativeSnapshot(control, e, id: id) }
+            if let animated = control as? LoomNativeAnimatedControl { syncControlTimeline(animated, e, id: id) }
             let frame = control.frame(for: rect)
             if let framed = control as? LoomHostFramedControl {
                 if !nativeExits.isEmpty { nativeExits[id] = nil }
@@ -2887,6 +2890,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public func releaseNative(for e: Element) -> NSView? {
         let id = ObjectIdentifier(e)
         guard let control = natives.removeValue(forKey: id) else { return nil }
+        controlTimelines[id] = nil
         releasedNatives.add(e)
         let view = control.view
         if let layer = view.layer {
