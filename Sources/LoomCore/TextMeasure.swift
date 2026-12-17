@@ -30,6 +30,7 @@ public enum LoomTextMeasure {
         public var height: CGFloat { CGFloat(lines.count) * (lineHeight + spacing) }
     }
 
+    static let tokenKey = NSAttributedString.Key("LoomTextMeasureTruncationToken")
     static let lock = NSLock()
     static var fonts: [FontKey: NSFont] = [:]
     static var sizes: [MeasureKey: [Double]] = [:]
@@ -135,7 +136,7 @@ public enum LoomTextMeasure {
             if lines.count + 1 == lineLimit {
                 let original = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: length - index), 0)
                 if lineWidth(original) >= maxWidth {
-                    let token = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: [.font: font]))
+                    let token = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: [.font: font, tokenKey: true]))
                     line = CTLineCreateTruncatedLine(original, Double(maxWidth), .end, token) ?? token
                 } else {
                     line = original
@@ -170,6 +171,87 @@ public enum LoomTextMeasure {
         sizes[key] = result
         lock.unlock()
         return result
+    }
+
+    public struct Cluster: Equatable {
+        public let text: String
+        public let location: Int
+        public let length: Int
+        public let line: Int
+        public let x: CGFloat
+        public let advance: CGFloat
+        public let top: CGFloat
+        public let baseline: CGFloat
+        public let token: Bool
+        public let fontName: String
+        public let fontSize: CGFloat
+    }
+
+    public static func clusters(_ text: String, font: NSFont, maxWidth: CGFloat, lineLimit: Int?) -> [Cluster] {
+        guard let shaped = shape(text, font: font, maxWidth: maxWidth, lineLimit: lineLimit) else { return [] }
+        let string = text as NSString
+        var out: [Cluster] = []
+        for (li, line) in shaped.lines.enumerated() {
+            let top = CGFloat(li) * (shaped.lineHeight + shaped.spacing)
+            let baseline = top + shaped.lineHeight - shaped.spacing * 2
+            for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+                let n = CTRunGetGlyphCount(run)
+                guard n > 0 else { continue }
+                let attributes = CTRunGetAttributes(run) as NSDictionary
+                let token = attributes[tokenKey.rawValue] != nil
+                let runFont = attributes[kCTFontAttributeName as String].map { $0 as! CTFont }
+                let fontName = runFont.map { CTFontCopyPostScriptName($0) as String } ?? font.fontName
+                let fontSize = runFont.map { CTFontGetSize($0) } ?? font.pointSize
+                let runRange = CTRunGetStringRange(run)
+                var indices = [CFIndex](repeating: 0, count: n)
+                var positions = [CGPoint](repeating: .zero, count: n)
+                var advances = [CGSize](repeating: .zero, count: n)
+                CTRunGetStringIndices(run, CFRange(location: 0, length: 0), &indices)
+                CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
+                CTRunGetAdvances(run, CFRange(location: 0, length: 0), &advances)
+                var groups: [(location: Int, x: CGFloat, advance: CGFloat)] = []
+                var g = 0
+                while g < n {
+                    let i = indices[g]
+                    let cluster = !token && i >= 0 && i < string.length ? string.rangeOfComposedCharacterSequence(at: i) : NSRange(location: i, length: 1)
+                    var e = g + 1
+                    while e < n, token || NSLocationInRange(indices[e], cluster) { e += 1 }
+                    var minX = CGFloat.greatestFiniteMagnitude, maxX = -CGFloat.greatestFiniteMagnitude
+                    for k in g..<e {
+                        minX = min(minX, positions[k].x)
+                        maxX = max(maxX, positions[k].x + advances[k].width)
+                    }
+                    groups.append((token ? -1 : cluster.location, minX, max(0, maxX - minX)))
+                    g = e
+                }
+                let starts = groups.map(\.location).filter { $0 >= 0 }.sorted()
+                let runEnd = runRange.location + runRange.length
+                for group in groups {
+                    if group.location < 0 {
+                        out.append(Cluster(text: "…", location: -1, length: 0, line: li, x: group.x, advance: group.advance, top: top, baseline: baseline, token: true, fontName: fontName, fontSize: fontSize))
+                        continue
+                    }
+                    let next = starts.first { $0 > group.location } ?? runEnd
+                    let end = max(NSMaxRange(string.rangeOfComposedCharacterSequence(at: group.location)), min(next, runEnd))
+                    let range = NSRange(location: group.location, length: max(0, min(end, string.length) - group.location))
+                    out.append(Cluster(text: string.substring(with: range), location: range.location, length: range.length, line: li, x: group.x, advance: group.advance, top: top, baseline: baseline, token: false, fontName: fontName, fontSize: fontSize))
+                }
+            }
+        }
+        return out
+    }
+
+    public static func clusterValues(_ text: String, font: Value, maxWidth: Value?, lineLimit: Value?) -> Value {
+        let key = fontKey(font)
+        let list = clusters(text, font: self.font(key), maxWidth: width(maxWidth), lineLimit: self.lineLimit(lineLimit))
+        guard list.count <= 4096 else { return .null }
+        return .list(list.map { c in
+            .record([
+                "text": .string(c.text), "index": .int(c.location), "length": .int(c.length), "line": .int(c.line),
+                "x": .double(Double(c.x)), "width": .double(Double(c.advance)), "top": .double(Double(c.top)), "baseline": .double(Double(c.baseline)),
+                "truncation": .bool(c.token), "font": .string(c.fontName), "size": .double(Double(c.fontSize)),
+            ])
+        })
     }
 
     static func value(_ size: [Double]) -> Value {

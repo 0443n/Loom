@@ -55,4 +55,35 @@ final class TextMeasureTests: XCTestCase {
         XCTAssertEqual(texts["n"], "1")
         XCTAssertEqual(texts["empty"], "0")
     }
+
+    func testClustersCoverLigaturesEmojiArabicAndTheTruncationToken() {
+        let font = LoomTextMeasure.font(.record(["size": .int(15), "weight": .string("semibold")]))
+        let family = LoomTextMeasure.clusters("Hi 👨‍👩‍👧‍👦 🇺🇸", font: font, maxWidth: .greatestFiniteMagnitude, lineLimit: nil)
+        XCTAssertEqual(family.map(\.text), ["H", "i", " ", "👨‍👩‍👧‍👦", " ", "🇺🇸"])
+        XCTAssertNotEqual(family[3].fontName, family[0].fontName)
+        let line = LoomTextMeasure.shape("Hi 👨‍👩‍👧‍👦 🇺🇸", font: font, maxWidth: .greatestFiniteMagnitude, lineLimit: nil)!.lines[0]
+        let total = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        XCTAssertEqual(family.reduce(0) { $0 + $1.advance }, total, accuracy: 0.01)
+        for (a, b) in zip(family, family.dropFirst()) { XCTAssertEqual(a.x + a.advance, b.x, accuracy: 0.01) }
+
+        let menlo = NSFont(name: "Menlo", size: 14)!
+        let ligature = LoomTextMeasure.clusters("affix", font: NSFont(name: "Times New Roman", size: 20) ?? menlo, maxWidth: .greatestFiniteMagnitude, lineLimit: nil)
+        XCTAssertEqual(ligature.map(\.text).joined(), "affix")
+        XCTAssertEqual(ligature.reduce(0) { $0 + $1.length }, 5)
+
+        let arabic = LoomTextMeasure.clusters("محمد عبد الله", font: font, maxWidth: .greatestFiniteMagnitude, lineLimit: nil)
+        XCTAssertEqual(arabic.reduce(0) { $0 + $1.length }, ("محمد عبد الله" as NSString).length)
+        XCTAssertEqual(arabic.map(\.x), arabic.map(\.x).sorted())
+
+        let cut = LoomTextMeasure.clusters("Anna-Maria Kowalski-Brandt", font: font, maxWidth: 90, lineLimit: 1)
+        XCTAssertEqual(cut.last?.text, "…")
+        XCTAssertEqual(cut.last?.token, true)
+        XCTAssertLessThanOrEqual((cut.last?.x ?? 0) + (cut.last?.advance ?? 0), 90.01)
+
+        let lines = LoomTextMeasure.clusters("one two three four", font: font, maxWidth: 50, lineLimit: nil)
+        let measured = LoomTextMeasure.measure("one two three four", font: .record(["size": .int(15), "weight": .string("semibold")]), maxWidth: .int(50), lineLimit: nil)
+        XCTAssertEqual(Double((lines.map(\.line).max() ?? 0) + 1), measured[2])
+        let legacy = TextSystem.shapeAttributedText(NSAttributedString(string: "one two three four", attributes: [.font: font]), maxWidth: 50, alignment: .leading)!
+        for c in lines { XCTAssertEqual(c.baseline, legacy.origins[c.line].y, accuracy: 0.001) }
+    }
 }

@@ -19,6 +19,7 @@ public enum LoomStandardLibrary {
         LoomFunction("number", ["text"], parameterTypes: ["string"], returnType: "int?", example: "text.number(\"1,234\")", summary: "The integer written by text's digits, or nil when it has none: text.number(\"1,234\") is 1234."),
         LoomFunction("withoutEmoji", ["text"], parameterTypes: ["string"], returnType: "string", example: "text.withoutEmoji(title)", summary: "text without the characters that are only emoji, as legacy rank and title fields filter typed text: text.withoutEmoji(\"Bot 🤖\") is \"Bot \"."),
         LoomFunction("measure", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["string", "any", "number", "int"], optional: 3, returnType: "[number]", example: "text.measure(title, [\"size\": 13, \"weight\": \"medium\"], 300)", summary: "The size of text shaped by CoreText as [width, height, lineCount], equal to TextSystem.shapeAttributedText for the same string and font: lines wrap at maxWidth (default unlimited), the last of lineLimit lines is truncated with an ellipsis, width is the widest line rounded up and height is lines × (floor(ascent + descent) + 12 % spacing). font is a size or a record [\"size\": 13, \"weight\": \"medium\", \"design\": \"rounded\", \"monospaced\": false, \"digits\": false] (system font, default 13 regular). Empty text is [0, 0, 0]. Works the same in the app, loom shot and test blocks."),
+        LoomFunction("clusters", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["string", "any", "number", "int"], optional: 3, returnType: "[record]", example: "text.clusters(name, [\"size\": 15, \"weight\": \"semibold\"], 260, 1)", summary: "Every grapheme cluster of text shaped like text.measure, in visual order per line, as [\"text\", \"index\", \"length\", \"line\", \"x\", \"width\", \"top\", \"baseline\", \"truncation\", \"font\", \"size\"]: x and width are the cluster's pen position and advance, top and baseline its line's offsets from the top, font and size the run's font (a fallback or emoji font where CoreText chose one). A ligature is one cluster with all its characters; the ellipsis of a truncated last line is a cluster with truncation true. For animating each character on its own track."),
     ])
 
     public static let time = LoomLibrary(name: "time", summary: "A clock for live documents (countdowns, typewriters, tickers) and async delays. Public: tick and now are main-queue timers that fire at most every 33 ms, frame follows the display, and sleep suspends an action; all stop when the screen closes. A source restarts when one of its arguments changes value. Motion belongs in animation and keyframes; use these only for content that changes with time.", functions: [
@@ -635,6 +636,13 @@ public enum LoomStandardLibrary {
         l.implement("text.measure") { args in
             #if canImport(AppKit)
             return LoomTextMeasure.value(LoomTextMeasure.measure(args.first?.text ?? "", font: args.count > 1 ? args[1] : .null, maxWidth: args.count > 2 ? args[2] : nil, lineLimit: args.count > 3 ? args[3] : nil))
+            #else
+            return .null
+            #endif
+        }
+        l.implement("text.clusters") { args in
+            #if canImport(AppKit)
+            return LoomTextMeasure.clusterValues(args.first?.text ?? "", font: args.count > 1 ? args[1] : .null, maxWidth: args.count > 2 ? args[2] : nil, lineLimit: args.count > 3 ? args[3] : nil)
             #else
             return .null
             #endif

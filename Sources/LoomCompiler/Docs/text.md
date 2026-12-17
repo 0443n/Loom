@@ -118,6 +118,21 @@ Lines wrap at `maxWidth` (default unlimited) and the last of `lineLimit` lines e
 - Empty text measures `[0, 0, 0]`. Results are cached, and the function is pure, so it is the same in the app, `loom shot` and `test` blocks (call it in the document; a test expression reads the elements that use it).
 - It measures a host-shaped string, not a `Text` box: a `Text` adds the theme's line height rules (the `Text box height` above).
 
+### text.clusters
+
+`text.clusters(string, font, maxWidth, lineLimit)` shapes the string like `text.measure` and returns one record per grapheme cluster, in visual order per line.
+
+Each record has `text`, `index` and `length` (UTF-16, as in spans), `line`, `x` and `width` (pen position and advance), `top` and `baseline` (from the top of the text), `font` and `size` (the run's font, a fallback or emoji font where CoreText chose one) and `truncation` (true for the ellipsis of a truncated last line).
+A ligature is one cluster holding all its characters. Use it to give each character its own track while it lands where the whole text draws:
+
+    ZStack(alignment: .topLeading) {
+        for c in text.clusters(name, ["size": 15, "weight": "semibold"], 260, 1) key c.index {
+            Text(c.text).font(size: 15, weight: .semibold).offset(x: c.x).keyframes(y: [-24, 0], opacity: [0, 1], duration: 0.5, delay: c.x / 600, restart: run)
+        }
+    }
+
+Joined scripts (Arabic) draw contextual forms only in the whole text: a cluster drawn alone takes its isolated form, so animate those with `alongPath` or whole-text effects.
+
 ## Text along a path
 
 ### alongPath
