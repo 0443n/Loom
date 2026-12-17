@@ -5985,6 +5985,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public weak var documentTextInput: LoomDocumentTextInput? {
         didSet {
+            if let types = documentTextInput?.draggedTypes, !types.isEmpty { registerForDraggedTypes(types) }
             guard documentTextInput == nil else { return }
             documentInputContext = nil
         }

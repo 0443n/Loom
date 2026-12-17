@@ -37,6 +37,10 @@ public protocol LoomDocumentTextInput: AnyObject {
     func handleKey(_ event: NSEvent) -> Bool
     func allowsCommand(_ action: Selector) -> Bool?
     func validateItem(_ item: NSValidatedUserInterfaceItem) -> Bool?
+    var draggedTypes: [NSPasteboard.PasteboardType] { get }
+    func dragOperation(_ info: NSDraggingInfo, at point: NSPoint) -> NSDragOperation?
+    func performDrop(_ info: NSDraggingInfo, at point: NSPoint) -> Bool?
+    func endDrag()
     func performCommand(_ action: Selector, sender: Any?) -> Bool
     func menu(for event: NSEvent) -> NSMenu?
 }
@@ -46,6 +50,10 @@ public extension LoomDocumentTextInput {
     var markedAttributes: [NSAttributedString.Key] { [] }
     func handleKey(_ event: NSEvent) -> Bool { false }
     func validateItem(_ item: NSValidatedUserInterfaceItem) -> Bool? { nil }
+    var draggedTypes: [NSPasteboard.PasteboardType] { [] }
+    func dragOperation(_ info: NSDraggingInfo, at point: NSPoint) -> NSDragOperation? { nil }
+    func performDrop(_ info: NSDraggingInfo, at point: NSPoint) -> Bool? { nil }
+    func endDrag() {}
     func menu(for event: NSEvent) -> NSMenu? { nil }
 }
 

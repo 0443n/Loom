@@ -83,6 +83,10 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     var dragGranularity = Granularity.character
     var label: String?
     var upstreamIndex: Int?
+    var groupsEdits = false
+    var dropCaretIndex: Int?
+    var pendingDrag: (event: NSEvent, range: NSRange, index: Int)?
+    var draggedRange: NSRange?
     var pendingUpstream = false
     var spellDocumentTag: Int?
     var pendingCheckRange: NSRange?
@@ -422,6 +426,11 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
                 setSelection(paragraph, user: true)
             default:
                 dragGranularity = .character
+                if selection.length > 0, !event.modifierFlags.contains(.shift), pointInSelection(point) {
+                    pendingDrag = (event, selection, index)
+                    dragOrigin = nil
+                    return true
+                }
                 if event.modifierFlags.contains(.shift) {
                     dragOrigin = NSRange(location: anchor, length: 0)
                     moveHead(to: index, extending: true)
@@ -433,7 +442,16 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
             }
             return true
         case .leftMouseDragged:
+            if let pending = pendingDrag {
+                let start = view.convert(pending.event.locationInWindow, from: nil)
+                if hypot(point.x - start.x, point.y - start.y) >= 3 {
+                    pendingDrag = nil
+                    beginTextDrag(range: pending.range, event: pending.event)
+                }
+                return true
+            }
             guard let origin = dragOrigin else { return true }
+            _ = view.autoscroll(with: event)
             let index = self.index(at: point)
             let target: NSRange
             switch dragGranularity {
@@ -456,6 +474,10 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
             return true
         case .leftMouseUp:
             if composition != nil { _ = view.inputContext?.handleEvent(event) }
+            if let pending = pendingDrag {
+                pendingDrag = nil
+                moveHead(to: pending.index, extending: false)
+            }
             dragOrigin = nil
             return true
         default:
@@ -627,7 +649,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         case .deleting: continues = openGroup == .deleting && text.length == 0 && (lastEditLocation == range.location || lastEditLocation == NSMaxRange(range))
         case .other: continues = false
         }
-        if !continues {
+        if !continues, !groupsEdits {
             closeUndoGroup()
             history.beginUndoGrouping()
             openGroup = kind
@@ -639,7 +661,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         lastEditLocation = range.location + text.length
         upstreamIndex = nil
         pendingUpstream = false
-        if kind == .other { closeUndoGroup() }
+        if kind == .other, !groupsEdits { closeUndoGroup() }
         anchor = range.location + text.length
         head = anchor
         goalX = nil
@@ -751,18 +773,26 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     func paste(rich: Bool) -> Bool {
         guard isEditable else { return false }
         unmark()
-        let text: NSAttributedString
-        if let pasteHandler {
-            guard let handled = pasteHandler(pasteboard) else { return false }
-            text = handled
-        } else if rich, let attributed = pasteboard.readObjects(forClasses: [NSAttributedString.self], options: nil)?.first as? NSAttributedString {
-            text = attributed
-        } else if let plain = pasteboard.string(forType: .string) {
-            text = NSAttributedString(string: plain, attributes: typingAttributes)
-        } else {
-            return false
-        }
+        guard let text = readText(from: pasteboard, rich: rich) else { return false }
         return edit(.other, replacing: selection, with: text, checks: true)
+    }
+
+    func readText(from pasteboard: NSPasteboard, rich: Bool) -> NSAttributedString? {
+        if let pasteHandler { return pasteHandler(pasteboard) }
+        if rich, let attributed = pasteboard.readObjects(forClasses: [NSAttributedString.self], options: nil)?.first as? NSAttributedString {
+            return attributed
+        }
+        return pasteboard.string(forType: .string).map { NSAttributedString(string: $0, attributes: typingAttributes) }
+    }
+
+    func editAsOneStep(_ body: () -> Bool) -> Bool {
+        closeUndoGroup()
+        history.beginUndoGrouping()
+        groupsEdits = true
+        let result = body()
+        groupsEdits = false
+        history.endUndoGrouping()
+        return result
     }
 
     func clamp(_ range: NSRange) -> NSRange {
@@ -959,6 +989,9 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         items.append(contentsOf: spellingMarkPaint())
         if focused, caretVisible, isEditable, range.length == 0 {
             items.append(.fill(.rect(caretRect(at: range.location)), .appKit(caretColor)))
+        }
+        if let dropCaretIndex {
+            items.append(.fill(.rect(caretRect(at: dropCaretIndex)), .appKit(caretColor)))
         }
         return .group(items)
     }
