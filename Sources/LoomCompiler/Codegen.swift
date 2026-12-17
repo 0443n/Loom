@@ -89,7 +89,7 @@ public enum LoomCompiler {
         var graph: ModuleGraph?
         if !file.moduleImports.isEmpty {
             let first = file.moduleImports[0]
-            let builtinOnly = file.moduleImports.allSatisfy { $0.path.hasPrefix("loom:") }
+            let builtinOnly = file.moduleImports.allSatisfy { LoomBuiltinModules.isBuiltin($0.path) }
             guard let resolver = modules ?? (builtinOnly ? LoomBuiltinModules.noFiles : nil) else { throw CompileError(message: "module imports require a resolver", line: first.loc.line, column: first.loc.column) }
             var linker = ModuleGraph.Linker(resolver: resolver, entry: file)
             if trust == .app, let moduleParseCache {

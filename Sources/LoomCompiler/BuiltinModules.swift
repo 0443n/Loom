@@ -11,7 +11,21 @@ public enum LoomBuiltinModules {
     private static let lock = NSLock()
     private static var cache: [String: Entry] = [:]
 
+    public static var hostNames: [String] { LoomHostModules.names }
+
+    public static var hostSource: String { LoomHostModules.source }
+
+    public static func isBuiltin(_ path: String) -> Bool {
+        path.hasPrefix("loom:") || LoomHostModules.text(path) != nil
+    }
+
     public static func text(_ path: String) -> String? {
+        if let host = LoomHostModules.text(path) {
+            lock.lock()
+            defer { lock.unlock() }
+            if cache[path]?.text != host { cache[path] = Entry(text: host) }
+            return host
+        }
         guard names.contains(path) else { return nil }
         lock.lock()
         defer { lock.unlock() }
