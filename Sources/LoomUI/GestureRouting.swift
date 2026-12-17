@@ -3,7 +3,9 @@ import LoomCore
 
 extension LoomView {
     func activePointerTarget(_ handles: (Element) -> Bool) -> Element? {
-        for candidate in [dragGesture?.element, pressElement] {
+        var dragged: Element?
+        if var drag = dragGesture { dragged = currentDragElement(&drag) }
+        for candidate in [dragged, currentPressElement()] {
             if let e = candidate, !e.style.disabled, handles(e) { return e }
         }
         return nil

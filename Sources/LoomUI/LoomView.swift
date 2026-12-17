@@ -414,6 +414,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var magnifyResolved = false
     var rotateResolved = false
     weak var pressElement: Element?
+    var pressAnchor: LoomLazyAnchor?
     weak var scrollTarget: Element?
     weak var scrollMomentumTarget: Element?
     var scrollMomentumClaimed = false
@@ -3801,7 +3802,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if pointerLockState != nil, routeCapturedPointer(event) { return }
         if LoomOpeningPress.consume(event, from: self) { return }
         windowPointerPress?.trackDrag(to: event.locationInWindow, threshold: pressSlop)
-        if pressElement != nil { pressedPoint = convert(event.locationInWindow, from: nil) }
+        if pressElement != nil || pressAnchor != nil { pressedPoint = convert(event.locationInWindow, from: nil) }
         if selectionMouseDragged(event) {
             if textSelection.hasSelection { pressedLink = nil }
             return

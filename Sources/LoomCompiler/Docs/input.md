@@ -79,6 +79,8 @@ A release after the pointer rested for more than 80 ms reports 0. `began` is tru
 
     .onDrag { if ended { withAnimation(.spring) { pos = abs(vx) > 600 ? (vx > 0 ? 160 : -160) : 0 } } else { pos = dx } }
 
+
+In a keyed `List`, `LazyGrid` or lazy stack the drag and an `onPress` stay with the item's key, not the view instance: when the row is recycled or rebuilt mid-drag (wheel scroll, a data publish), later moves, the one `ended` call and `onPress(false)` go to the view of the same key with its current item, `dx`, `dy` still measured from the original mouse-down point. If the key is gone, the original view's block finishes the gesture.
 ### dragThreshold
 
 `dragThreshold(points)` on a view with `onDrag` sets how far the mouse must move from the mouse-down point before that drag starts. `dragThreshold(0)` starts it on the first moved point, so a 1 pt or 2 pt move already runs the block, and a release away from the mouse-down point with no drag event runs it once with `ended`; a press released without moving is still a tap.

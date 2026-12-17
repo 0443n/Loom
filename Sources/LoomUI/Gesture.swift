@@ -7,6 +7,7 @@ struct LoomDragGesture {
     var grab: CGPoint
     var active = false
     var reported = false
+    var anchor: LoomLazyAnchor?
     var samples: [(time: TimeInterval, point: CGPoint)] = []
 
     static let velocityWindow: TimeInterval = 0.08
@@ -41,7 +42,7 @@ extension LoomView {
         dragGesture = nil
         guard let (e, grab) = hit(runtime.root, p, { $0.style.onDrag != nil && !$0.style.disabled }) else { return }
         if e.style.yieldsToControls, controlAbove(e, at: p, scrollOnly: false) { return }
-        dragGesture = LoomDragGesture(element: e, start: p, grab: grab)
+        dragGesture = LoomDragGesture(element: e, start: p, grab: grab, anchor: lazyAnchor(for: e))
         dragGesture?.sample(p, at: time)
         if runtime.pinchHandlers { updatePinchRouting() }
     }
@@ -97,7 +98,7 @@ extension LoomView {
     }
 
     func gestureMouseDragged(_ p: CGPoint, time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
-        guard var g = dragGesture, let e = g.element, let action = e.style.onDrag else { return false }
+        guard var g = dragGesture, let e = currentDragElement(&g), let action = e.style.onDrag else { return false }
         g.sample(p, at: time)
         dragGesture = g
         let dx = p.x - g.start.x, dy = p.y - g.start.y
@@ -123,7 +124,7 @@ extension LoomView {
 
     func gestureMouseUp(_ p: CGPoint, time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
         defer { dragGesture = nil }
-        guard var g = dragGesture, let e = g.element, let action = e.style.onDrag else { return false }
+        guard var g = dragGesture, let e = currentDragElement(&g), let action = e.style.onDrag else { return false }
         let dx = p.x - g.start.x, dy = p.y - g.start.y
         guard g.active || (dragThreshold(for: e) == 0 && (dx != 0 || dy != 0)) else { return false }
         if g.samples.last?.point != p { g.sample(p, at: time) }
@@ -189,14 +190,16 @@ extension LoomView {
         guard let (e, local) = hit(runtime.root, p, { $0.style.onPress != nil && !$0.style.disabled }), let action = e.style.onPress else { return }
         if e.style.yieldsToControls, controlAbove(e, at: p, scrollOnly: false) { return }
         pressElement = e
+        pressAnchor = lazyAnchor(for: e)
         pressedPoint = p
         if runtime.pinchHandlers { updatePinchRouting() }
         runtime.perform(action: action, on: e, arguments: [.bool(true), .double(Double(local.x)), .double(Double(local.y))])
     }
 
     func pressEnd(at p: CGPoint?) {
-        guard let e = pressElement else { return }
+        guard let e = currentPressElement() else { return }
         pressElement = nil
+        pressAnchor = nil
         guard let action = e.style.onPress else { return }
         let point = p ?? pressedPoint
         let origin = rect(of: e).origin
