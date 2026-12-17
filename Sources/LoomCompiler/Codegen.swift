@@ -367,6 +367,9 @@ struct Codegen {
 
     mutating func hostFunction(_ name: String, _ argc: Int, kind: LoomFunction.Kind, _ l: Location, module: Int = 0) throws -> Int32 {
         let library = String(name.prefix { $0 != "." })
+        if let visible = modules?.visible[module], visible.keys.contains(where: { $0.hasPrefix(library + ".") }) {
+            throw error("\(name) is not a function \(library) exports: a module exports pure functions only, whose body is an expression or lets and ifs where every path returns", l)
+        }
         guard (modules?.imports[module] ?? file.imports).contains(library) else { throw error("add `import \(library)` to use \(name)", l) }
         guard libraries.libraries[library] != nil else { throw error("unknown library \(library)", l) }
         guard let f = libraries.function(name, kind: kind) else {
