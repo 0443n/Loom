@@ -64,6 +64,7 @@ public struct LoomHostTextLayout {
     private(set) var estimatedCost: Int
     private(set) var glyphInk: LoomHostGlyphInk?
     private(set) var usesRectangularSelection = false
+    private(set) var selectionGeometry: LoomHostTextDecoration.SelectionGeometry?
 
     public init?(
         lines: [CTLine], origins: [CGPoint], size: CGSize, lineHeight: CGFloat,
@@ -193,6 +194,13 @@ public struct LoomHostTextLayout {
             }
             if let inner { inner.draw(context, pass, drawGlyphs) } else { drawGlyphs() }
         }
+        return result
+    }
+
+    public func withSelectionGeometry(_ geometry: LoomHostTextDecoration.SelectionGeometry) -> Self {
+        guard supported else { return self }
+        var result = self
+        result.selectionGeometry = geometry
         return result
     }
 
