@@ -124,7 +124,7 @@ extension LoomTextKitEditor {
             guard piece.length > 0 else { continue }
             let bounds = layoutManager.boundingRect(forGlyphRange: piece, in: textContainer)
             let baseline = line.rect.minY + layoutManager.location(forGlyphAt: piece.location).y
-            let y = min(baseline + 2, line.rect.maxY - 2.5) + textInset.height
+            let y = min(baseline + 2, line.rect.maxY - 2.5) + textOriginY
             var x = bounds.minX + textInset.width
             while x + 2.5 <= bounds.maxX + textInset.width {
                 path.addEllipse(in: CGRect(x: x, y: y, width: 2.5, height: 2.5))

@@ -209,7 +209,7 @@ extension LoomTextKitEditor {
         let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
         let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
         let location = layoutManager.location(forGlyphAt: glyph)
-        let baseline = CGPoint(x: line.minX + location.x + textInset.width, y: line.minY + location.y + textInset.height)
+        let baseline = CGPoint(x: line.minX + location.x + textInset.width, y: line.minY + location.y + textOriginY)
         view.showDefinition(for: textStorage.attributedSubstring(from: range), at: baseline)
         return true
     }

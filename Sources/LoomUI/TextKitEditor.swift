@@ -82,6 +82,10 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     public var revealHandler: ((CGRect) -> Bool)?
     public var onContentSizeChange: ((CGSize) -> Void)?
     public var textContainerTracksViewWidth = true { didSet { layout() } }
+    public var scrollsWithinBounds = false { didSet { scrollOffset = 0; refresh() } }
+    public internal(set) var scrollOffset: CGFloat = 0
+    public var scrollBounceDuration: TimeInterval = 0.3
+    public var onScrollOffsetChange: ((CGFloat) -> Void)?
     public var alignsParagraphsByWritingDirection = false { didSet { applyInterfaceAlignment() } }
     public var interfaceRightToLeft = false { didSet { if interfaceRightToLeft != oldValue { applyInterfaceAlignment() } } }
     public var allowsHistoryChanges: (() -> Bool)? {
@@ -128,6 +132,8 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     var ownedStorageEdits = 0
     var externalRefreshPending = false
     var reportedContentSize: CGSize?
+    var wheelGesture: WheelGesture?
+    var bounceTimer: Timer?
 
     public init(attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: NSColor.textColor], textContainer: NSTextContainer? = nil) {
         self.textContainer = textContainer ?? NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
@@ -150,6 +156,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     deinit {
         blinkTimer?.invalidate()
         autoscrollTimer?.invalidate()
+        bounceTimer?.invalidate()
         if let spellDocumentTag { NSSpellChecker.shared.closeSpellDocument(withTag: spellDocumentTag) }
     }
 
@@ -159,6 +166,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         view.onHostPrimaryPointer = { [weak self] event, point in self?.routePointer(event, at: point) ?? false }
         view.onKeyboardFocus = { [weak self] focused in self?.setFocused(focused) }
         view.onHostLayout = { [weak self] in self?.layout() }
+        view.onHostScrollWheel = { [weak self] event in self?.handleScrollWheel(event) ?? false }
         focused = view.window?.firstResponder === view
         Self.registerServiceTypes()
         applyBackground()
@@ -172,6 +180,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         view.onHostPrimaryPointer = nil
         view.onKeyboardFocus = nil
         view.onHostLayout = nil
+        view.onHostScrollWheel = nil
         view.setContextualPaint(nil)
         if backgroundColor != nil { view.layer?.backgroundColor = nil }
         setFocused(false)
@@ -220,7 +229,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     }
 
     public func caretRect(at index: Int) -> CGRect {
-        caretRectInContainer(at: index, upstream: isUpstream(at: index)).offsetBy(dx: textInset.width, dy: textInset.height)
+        caretRectInContainer(at: index, upstream: isUpstream(at: index)).offsetBy(dx: textInset.width, dy: textOriginY)
     }
 
     public var caretIsUpstream: Bool { isUpstream(at: head) }
@@ -235,6 +244,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         if textContainerTracksViewWidth, textContainer.size.width != width {
             textContainer.size = CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)
         }
+        clampScrollOffset()
         reportAttachmentFrames()
         reportContentSize()
         refresh()
@@ -319,11 +329,11 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         let piece = layoutManager.characterRange(forGlyphRange: pieceGlyphs, actualGlyphRange: nil)
         let bounds = layoutManager.boundingRect(forGlyphRange: pieceGlyphs, in: textContainer)
         let rect = CGRect(x: bounds.minX, y: first.rect.minY, width: bounds.width, height: first.rect.height)
-        return (rect.offsetBy(dx: textInset.width, dy: textInset.height), NSIntersectionRange(piece, range))
+        return (rect.offsetBy(dx: textInset.width, dy: textOriginY), NSIntersectionRange(piece, range))
     }
 
     public func index(at point: NSPoint) -> Int {
-        indexInContainer(at: CGPoint(x: point.x - textInset.width, y: point.y - textInset.height))
+        indexInContainer(at: CGPoint(x: point.x - textInset.width, y: point.y - textOriginY))
     }
 
     public var accessibility: LoomEditorAccessibility {
@@ -358,7 +368,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
             let bounds = layoutManager.boundingRect(forGlyphRange: NSIntersectionRange(line.glyphs, glyphs), in: textContainer)
             union = union.union(CGRect(x: bounds.minX, y: line.rect.minY, width: bounds.width, height: line.rect.height))
         }
-        return union.isNull ? caretRect(at: clamped.location) : union.offsetBy(dx: textInset.width, dy: textInset.height)
+        return union.isNull ? caretRect(at: clamped.location) : union.offsetBy(dx: textInset.width, dy: textOriginY)
     }
 
     public func handleKey(_ event: NSEvent) -> Bool {
@@ -511,6 +521,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
             }
             guard let origin = dragOrigin else { return true }
             _ = view.autoscroll(with: event)
+            autoscrollWithinBounds(toward: point)
             keepAutoscrolling(event, outside: !view.visibleRect.contains(point))
             let index = self.index(at: point)
             let target: NSRange
@@ -626,7 +637,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     }
 
     func hitIsUpstream(_ point: CGPoint, _ index: Int) -> Bool {
-        isSoftLineStart(index) && point.y - textInset.height < caretRectInContainer(at: index).minY
+        isSoftLineStart(index) && point.y - textOriginY < caretRectInContainer(at: index).minY
     }
 
     func isSoftLineStart(_ index: Int) -> Bool {
@@ -1060,6 +1071,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         needsFullRedraw = true
         cachedBasePaint = nil
         checkPendingText()
+        clampScrollOffset()
         reportAttachmentFrames()
         reportContentSize()
         onTextChange?()
@@ -1087,13 +1099,13 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         if range.length > 0 {
             let color = focused ? selectionColor : inactiveSelectionColor
             for rect in selectionRects(range) {
-                items.append(.fill(.rect(rect.offsetBy(dx: textInset.width, dy: textInset.height)), .appKit(color)))
+                items.append(.fill(.rect(rect.offsetBy(dx: textInset.width, dy: textOriginY)), .appKit(color)))
             }
         }
         if textStorage.length == 0, let placeholder {
-            items.append(.text(LoomContextText(placeholder, at: CGPoint(x: textInset.width + textContainer.lineFragmentPadding, y: textInset.height)).calibrated(usesCalibratedTextDrawing)))
+            items.append(.text(LoomContextText(placeholder, at: CGPoint(x: textInset.width + textContainer.lineFragmentPadding, y: textOriginY)).calibrated(usesCalibratedTextDrawing)))
         }
-        items.append(.text(LoomContextText(layoutManager, container: textContainer, at: CGPoint(x: textInset.width, y: textInset.height)).calibrated(usesCalibratedTextDrawing)))
+        items.append(.text(LoomContextText(layoutManager, container: textContainer, at: CGPoint(x: textInset.width, y: textOriginY)).calibrated(usesCalibratedTextDrawing)))
         items.append(contentsOf: spellingMarkPaint())
         if let dropCaretIndex {
             items.append(.fill(.rect(caretRect(at: dropCaretIndex)), .appKit(caretColor)))
@@ -1109,7 +1121,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     func selectionArea() -> CGRect {
         var area = selection.length == 0 ? caretRect(at: selection.location) : .null
         if selection.length > 0 {
-            for rect in selectionRects(selection) { area = area.union(rect.offsetBy(dx: textInset.width, dy: textInset.height)) }
+            for rect in selectionRects(selection) { area = area.union(rect.offsetBy(dx: textInset.width, dy: textOriginY)) }
         }
         if let dropCaretIndex { area = area.union(caretRect(at: dropCaretIndex)) }
         return area

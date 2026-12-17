@@ -16,6 +16,7 @@ extension LoomTextKitEditor {
         guard let view else { return }
         let rect = caretRect(at: head)
         if let revealHandler, revealHandler(rect) { return }
+        if scrollsWithinBounds { return revealWithinBounds(rect) }
         if view.enclosingScrollView != nil { view.scrollToVisible(rect) }
     }
 
