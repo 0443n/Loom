@@ -174,6 +174,16 @@ extension VM {
             let factor = args.count > 2 ? args[2].asDouble ?? -1 : 0.95
             guard steps >= 0, factor > 0, factor < 1 else { return .null }
             return .list(oklchToSRGB(lch, steps: steps, factor: factor).map(Value.double))
+        case .darker, .lighter:
+            let amount = args.count > 1 ? second.asDouble : ColorRef.shadeAmount
+            guard let base = ColorRef.operand(first), let amount,
+                  let made = ColorRef.shaded(base, fn == .darker ? 1 - amount : 1 + amount) else { return .null }
+            return colorString(made)
+        case .mix:
+            let amount = args.count > 2 ? args[2].asDouble : 0.5
+            guard let a = ColorRef.operand(first), let b = ColorRef.operand(second), let amount,
+                  let made = ColorRef.mixed(a, b, amount) else { return .null }
+            return colorString(made)
         case .log:
             guard let value = first.asDouble, value > 0 else { return .null }
             guard args.count > 1 else { return .double(Foundation.log(value)) }
@@ -325,6 +335,11 @@ extension VM {
             index += 1
         }
         return -1
+    }
+
+    private static func colorString(_ c: ColorRef) -> Value {
+        let text = c.string
+        return text.utf8.count <= ColorRef.maxLength ? .string(text) : .null
     }
 
     private static func colorComponents(_ value: Value) -> [Double]? {

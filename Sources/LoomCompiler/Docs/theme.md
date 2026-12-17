@@ -28,12 +28,18 @@ Colours are theme tokens (`.accent`, `.secondary`, `.card`, …) or `"#rrggbb"`/
 
 An unknown token or a malformed hex literal is a strict lint: an error in `loomc check`, a warning elsewhere, with the nearest known names. Standalone `loomc` checks names against this table; with a host profile only hex literals are checked, because the host may add tokens at run time.
 
+**Colour filter (host).** A host whose palette is filtered (a monochrome or tinted appearance) sets `theme.colorFilter = LoomColorFilter(saturation: 0…1, tint: 0xRRGGBB)`.
+Loom applies it to every literal colour a document resolves, `"#rrggbb"` fills, gradients, mixes with literals and particle `color`/`colors`, through a luma matrix (Rec. 601 weights blended by saturation, then the tint scales each channel). Token colours are the host's: filter them in the palette the host passes, so both agree.
+A filter change re-renders the view; an identity filter is stored as nil. Not filtered: images and particle `redRange`/`greenRange`/`blueRange`.
+
 ## Colour modifiers
 
 - Every colour modifier (`color`, `background`/`fill`, `border`, `tint`, `pressColor`) takes `opacity: 0…1`: `.background(.accent, opacity: 0.12)` is a tinted fill that follows the theme's accent, `.border(.red, 1, opacity: 0.3)`.
 - `light:` and `dark:` give a colour per theme: `.color(light: "#1c1c1e", dark: "#f2f2f7")`. Each side is a token or a literal; the renderer picks the side when it draws, so a theme switch needs no relayout.
 - The same as expression functions, usable anywhere a colour goes (ternaries, records, gradient lists): `color(.accent, opacity: 0.12)`, `color(light: "#ffd166", dark: "#7a5a00", opacity: 0.5)`, `hsl(210, 60, 45)` and `hsl(h, s, l, a)` (CSS: hue in degrees, saturation and lightness in percent, alpha 0…1). With constant arguments they fold at compile time.
-- A colour value is a string: `"accent@0.12"` is a token with an opacity, `"#ffffff|#1c1c1e"` a light|dark pair. `"red.darker"` and `"accent.lighter"` darken or lighten a token (HSB brightness ×0.85 / ×1.15). A colour string has at most 64 characters and one `|`, and opacity is clamped to 0…1, so untrusted documents still reach only tokens and literals.
+- A colour value is a string: `"accent@0.12"` is a token with an opacity, `"#ffffff|#1c1c1e"` a light|dark pair. `"red.darker"` and `"accent.lighter"` darken or lighten a token (HSB brightness ×0.85 / ×1.15).
+- `darker(c, amount)`, `lighter(c, amount)` and `mix(a, b, t)` derive colours from tokens or literals (`mix(.accent, .white, 0.3)`, `darker(.card, 0.08)`); they keep following the theme and compose with `opacity`. Their strings read `"accent*0.8"` (brightness ×0.8) and `"accent+white~0.3"` (30% of the way to white).
+- A colour string has at most 64 characters and one `|`, and opacity is clamped to 0…1, so untrusted documents still reach only tokens and literals.
 
 ### background, fill, color, foreground
 
@@ -41,7 +47,7 @@ An unknown token or a malformed hex literal is a strict lint: an error in `loomc
 
 ### tint
 
-`tint(.token)` for controls (switch track, slider, progress). On an `Image` it recolours any theme icon or SF Symbol as a template, bitmaps the host drew in a fixed colour included; on an `Svg` it recolours the whole drawing.
+`tint(.token)` for controls (switch track, slider, progress). On an `Image` it recolours any theme icon, SF Symbol or host image source picture as a template, bitmaps the host drew in a fixed colour included; on an `Svg` it recolours the whole drawing.
 
 ## Font styles
 

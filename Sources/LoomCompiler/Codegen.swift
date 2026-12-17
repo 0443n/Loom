@@ -2036,6 +2036,7 @@ struct Codegen {
         case "onChange": return .onChange
         case "onMenu": return .onMenu
         case "onLink": return .onLink
+        case "onTextAction": return .onTextAction
         case "onDrag": return .onDrag
         case "onMove": return .onMove
         case "reveal", "onReveal", "onSwipeDrag": return .onReveal
@@ -2062,7 +2063,7 @@ struct Codegen {
         }
     }
 
-    static let actionModifierNames = ["onTap", "onChange", "onMenu", "onLongPress", "onDoubleTap", "onMagnify", "onRotate", "onPress", "onScroll", "onLook", "onHover", "onDrag", "onSwipe", "onSwipeDrag", "onFocus", "onLink", "onRemove", "onScrub", "onPage", "onDrop", "onDropHover", "onZoom", "onZoomOut", "reveal", "onReveal", "accessibilityAction", "onAccessibilityAction", "onAccessibilityPress"]
+    static let actionModifierNames = ["onTap", "onChange", "onMenu", "onLongPress", "onDoubleTap", "onMagnify", "onRotate", "onPress", "onScroll", "onLook", "onHover", "onDrag", "onSwipe", "onSwipeDrag", "onFocus", "onLink", "onTextAction", "onRemove", "onScrub", "onPage", "onDrop", "onDropHover", "onZoom", "onZoomOut", "reveal", "onReveal", "accessibilityAction", "onAccessibilityAction", "onAccessibilityPress"]
 
     static func modifierActionKey(_ name: String) -> PropKey? {
         guard actionModifierNames.contains(name) else { return nil }
@@ -2113,13 +2114,18 @@ struct Codegen {
         scored.sort { $0.distance != $1.distance ? $0.distance < $1.distance : $0.name < $1.name }
         let near: [String] = scored.prefix(3).map { "." + $0.name }
         let suggestion = near.isEmpty ? "" : " (did you mean \(near.joined(separator: ", "))?)"
-        return "unknown \(what)\(suggestion); a block goes on .onTap, .onChange, .onMenu, .onLongPress, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .onHover, .onDrag, .onSwipe, .onFocus, .onLink, .onRemove, .onDrop, .onDropHover, .onScrub, .onPage, .onZoom, .onZoomOut, .reveal or .accessibilityAction"
+        return "unknown \(what)\(suggestion); a block goes on .onTap, .onChange, .onMenu, .onLongPress, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .onHover, .onDrag, .onSwipe, .onFocus, .onLink, .onTextAction, .onRemove, .onDrop, .onDropHover, .onScrub, .onPage, .onZoom, .onZoomOut, .reveal or .accessibilityAction"
     }
 
     func actionScope(_ key: PropKey, _ scope: Scope) -> Scope {
         switch key {
         case .onChange: return changeScope(scope)
         case .onLink: return linkScope(scope)
+        case .onTextAction:
+            let inner = Scope(parent: scope)
+            for (i, name) in ["phase", "id", "payload", "x", "y", "width", "height"].enumerated() { inner.locals[name] = scope.localCount + Int32(i) }
+            inner.localCount = scope.localCount + 7
+            return inner
         case .onDrag:
             let inner = Scope(parent: scope)
             for (i, name) in ["dx", "dy", "ended", "x", "y"].enumerated() { inner.locals[name] = scope.localCount + Int32(i) }
@@ -2582,6 +2588,8 @@ struct Codegen {
         if fn == .oklch, args.count != 1 { throw error("oklch takes an sRGB colour [r, g, b]", l) }
         if fn == .oklchToRGB, !(1...3).contains(args.count) { throw error("oklchToRGB takes an OKLCH colour [l, c, h], optional steps and an optional chroma factor", l) }
         if fn == .log, !(1...2).contains(args.count) { throw error("log takes a positive number and an optional base", l) }
+        if fn == .darker || fn == .lighter, !(1...2).contains(args.count) { throw error("\(name) takes a colour and an optional amount 0…1", l) }
+        if fn == .mix, !(2...3).contains(args.count) { throw error("mix takes two colours and an optional amount 0…1 of the second", l) }
         for a in args { try emit(a, scope, &code) }
         code.append(.call(fn, UInt8(clamping: args.count)))
     }

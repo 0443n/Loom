@@ -112,4 +112,43 @@ final class ImageTintTests: XCTestCase {
         XCTAssertFalse(first === second)
         XCTAssertTrue(ImageLayer.image(for: element, size: size, theme: red, scale: 1) === first)
     }
+
+    private final class TwoColourSource: LoomImageSource {
+        let icon: CGImage
+        var loads = 0
+        init(_ icon: CGImage) { self.icon = icon }
+        func handles(_ name: String) -> Bool { name.hasPrefix("source:") }
+        func loadImage(_ name: String, size: CGSize, scale: CGFloat, update: @escaping (CGImage?, Bool) -> Void) -> LoomImageRequest? {
+            loads += 1
+            update(icon, false)
+            return nil
+        }
+    }
+
+    func testTintRecoloursSourceBackedImagesAndFollowsTintChanges() throws {
+        let source = TwoColourSource(twoColourIcon())
+        let body = """
+        state accentOn = true
+        VStack(spacing: 0) {
+            Image("source:icon").frame(width: 16, height: 16).tint(accentOn ? .accent : .white).id("tinted")
+            Image("source:icon").frame(width: 16, height: 16).id("plain")
+        }
+        """
+        let doc = try Document(data: LoomCompiler.compile(body, trust: .app).encoded())
+        let view = LoomView(document: doc, context: LoomUIContext(theme: theme(accent: CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)), localize: { $0 }),
+                            frame: NSRect(x: 0, y: 0, width: 100, height: 60), images: source)
+        view.wantsLayer = true
+        view.setDeveloperRasterScale(1)
+        view.updateNow()
+        assertColour(try shown(view, "tinted"), x: 2, y: 2, [255, 0, 0, 255])
+        assertColour(try shown(view, "tinted"), x: 12, y: 12, [255, 0, 0, 255])
+        assertColour(try shown(view, "tinted"), x: 12, y: 2, [0, 0, 0, 0])
+        assertColour(try shown(view, "plain"), x: 2, y: 2, [0, 0, 255, 255])
+        let loads = source.loads
+        view.runtime.set("accentOn", .bool(false))
+        view.updateNow()
+        XCTAssertGreaterThan(source.loads, loads)
+        assertColour(try shown(view, "tinted"), x: 2, y: 2, [255, 255, 255, 255])
+        assertColour(try shown(view, "plain"), x: 2, y: 2, [0, 0, 255, 255])
+    }
 }

@@ -8,7 +8,10 @@ The built-in functions every document can call without an import: collections, n
 
 - Collections: `count` (`len`), `sum`, `sort` (`sorted`), `reverse` (`reversed`), `slice(list, from, to)`, `first`, `last`, `keys`, `contains`, `join(list, sep)`, `range(n)`, `filterEq(list, field, value)` (`where`: the records whose field equals the value; it works in tests, where lambdas don't), `removeAt(list, i)` (a copy without item `i`; an index outside the list returns it unchanged).
 - Numbers: `min`, `max`, `abs`, `round`, `floor`, `ceil`, `fixed(n, digits)`, `compact(12345)` → `12.3K`, `hex(n)`.
-- Colours: `color(c, opacity: o)`, `color(light: a, dark: b[, opacity: o])`, `hsl(h, s, l[, a])` (see Colour and surface). `oklch([r, g, b])` turns an sRGB colour (components 0…1) into OKLCH `[lightness, chroma, hue]` (hue in radians);
+- Colours: `color(c, opacity: o)`, `color(light: a, dark: b[, opacity: o])`, `hsl(h, s, l[, a])` (see Colour and surface).
+  `darker(c[, amount])` and `lighter(c[, amount])` scale the HSB brightness by `1 - amount` or `1 + amount` (default 0.15, the same as `"red.darker"`); `mix(a, b[, t])` blends two colours in sRGB with premultiplied alpha (`t` 0 is `a`, 1 is `b`, default 0.5; `.clear` blends towards transparent).
+  Tokens stay tokens and follow the theme; literals fold to `#rrggbbaa`. They return `nil` for a value that isn't a colour or a result longer than 64 characters.
+  `oklch([r, g, b])` turns an sRGB colour (components 0…1) into OKLCH `[lightness, chroma, hue]` (hue in radians);
   `oklchToRGB([l, c, h], steps, factor)` turns it back into sRGB 0…1, multiplying the chroma by `factor` (default 0.95) up to `steps` times (default 40) until the colour fits in sRGB. Both return `nil` unless the colour is a list of three numbers.
 - More numbers: `sin`, `cos`, `tan` (radians), `atan2(y, x)`, `pow(x, y)` (an integer for integer arguments), `sqrt` (nil below 0), `random(seed)` (a deterministic 0…1 number for an integer seed; `random(seed, n)` is an integer 0…n-1). The result is the same on every run, so a document can scatter or shuffle without a clock.
   `log(x)` is the natural logarithm and `log(x, base)` the logarithm in `base`, so `log(abs(d), 25) * 25` is a rubber-band resistance; both are nil unless `x` and `base` are positive and `base` isn't 1.

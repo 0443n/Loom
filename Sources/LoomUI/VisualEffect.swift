@@ -10,15 +10,25 @@ struct LoomMaterialKey: Hashable {
     let dark: Bool
     let reduced: Bool
     let inactive: Bool
+    let behindWindow: Bool
 
-    init(material: Int, dark: Bool, reduced: Bool = LoomMaterialTemplates.reduceTransparency(), inactive: Bool = false) {
+    init(material: Int, dark: Bool, reduced: Bool = LoomMaterialTemplates.reduceTransparency(), inactive: Bool = false, behindWindow: Bool = false) {
         self.material = material
         self.dark = dark
         self.reduced = reduced
         self.inactive = inactive
+        self.behindWindow = behindWindow
     }
 
+    var keepsWholeView: Bool { inactive || behindWindow || LoomMaterialTemplates.isFull(material) }
+
+    var blendingMode: NSVisualEffectView.BlendingMode { behindWindow ? .behindWindow : .withinWindow }
+
     func with(inactive: Bool) -> LoomMaterialKey {
+        LoomMaterialKey(material: material, dark: dark, reduced: reduced, inactive: inactive, behindWindow: behindWindow)
+    }
+
+    var withinWindow: LoomMaterialKey {
         LoomMaterialKey(material: material, dark: dark, reduced: reduced, inactive: inactive)
     }
 }
@@ -77,7 +87,7 @@ enum LoomMaterialTemplates {
         let view = NSVisualEffectView(frame: rect)
         view.wantsLayer = true
         view.material = material
-        view.blendingMode = .withinWindow
+        view.blendingMode = key.blendingMode
         view.state = key.inactive ? .inactive : .active
         window.contentView = view
         view.layoutSubtreeIfNeeded()
@@ -108,7 +118,7 @@ enum LoomMaterialTemplates {
         let view = NSVisualEffectView(frame: rect)
         view.wantsLayer = true
         view.material = material
-        view.blendingMode = .withinWindow
+        view.blendingMode = key.blendingMode
         view.state = key.inactive ? .inactive : .active
         window.contentView = view
         view.layoutSubtreeIfNeeded()
@@ -125,15 +135,12 @@ enum LoomMaterialTemplates {
             cache[key] = data
             return data
         }
-        guard let backdrop = find(view.layer) else { return nil }
-        if isFull(key.material), let group = backdrop.superlayer {
-            group.removeFromSuperlayer()
-            group.autoresizingMask = []
-            for s in group.sublayers ?? [] { s.autoresizingMask = [] }
-            guard let data = try? NSKeyedArchiver.archivedData(withRootObject: group, requiringSecureCoding: false) else { return nil }
-            if cache.count >= 16 { cache.removeAll() }
-            cache[key] = data
-            return data
+        guard let backdrop = find(view.layer) else {
+            guard key.keepsWholeView, let flat = view.layer?.sublayers?.first else { return nil }
+            return keep(flat, key)
+        }
+        if key.keepsWholeView, let group = backdrop.superlayer {
+            return keep(group, key)
         }
         backdrop.filters = (backdrop.filters as? [NSObject])?.filter { kept.contains(String(describing: $0)) }
         backdrop.backgroundColor = nil
@@ -142,6 +149,16 @@ enum LoomMaterialTemplates {
         backdrop.sublayers = nil
         backdrop.mask = nil
         guard let data = try? NSKeyedArchiver.archivedData(withRootObject: backdrop, requiringSecureCoding: false) else { return nil }
+        if cache.count >= 16 { cache.removeAll() }
+        cache[key] = data
+        return data
+    }
+
+    private static func keep(_ group: CALayer, _ key: LoomMaterialKey) -> Data? {
+        group.removeFromSuperlayer()
+        group.autoresizingMask = []
+        for s in group.sublayers ?? [] { s.autoresizingMask = [] }
+        guard let data = try? NSKeyedArchiver.archivedData(withRootObject: group, requiringSecureCoding: false) else { return nil }
         if cache.count >= 16 { cache.removeAll() }
         cache[key] = data
         return data
@@ -160,7 +177,8 @@ enum LoomMaterialTemplates {
 
     static func clone(_ key: LoomMaterialKey) -> CALayer? {
         if let layer = cloneExact(key) { return layer }
-        return key.inactive ? cloneExact(key.with(inactive: false)) : nil
+        if key.inactive, let layer = cloneExact(key.with(inactive: false)) { return layer }
+        return key.behindWindow ? clone(key.withinWindow) : nil
     }
 
     private static func cloneExact(_ key: LoomMaterialKey) -> CALayer? {
@@ -179,9 +197,9 @@ enum LoomMaterialTemplates {
 }
 
 public enum LoomMaterialWarmup {
-    public static func warm(_ name: String, dark: Bool) {
+    public static func warm(_ name: String, dark: Bool, behindWindow: Bool = false) {
         guard let material = LoomMaterialTemplates.material(name) else { return }
-        _ = LoomMaterialTemplates.data(LoomMaterialKey(material: material.rawValue, dark: dark))
+        _ = LoomMaterialTemplates.data(LoomMaterialKey(material: material.rawValue, dark: dark, behindWindow: behindWindow))
     }
 }
 
@@ -206,7 +224,7 @@ final class LoomMaterial {
         root.addSublayer(tint)
     }
 
-    private var full: Bool { key.map { $0.inactive || LoomMaterialTemplates.isFull($0.material) } ?? false }
+    private var full: Bool { key?.keepsWholeView ?? false }
 
     func configure(key: LoomMaterialKey, tint color: CGColor, inactiveTint flat: CGColor? = nil) {
         defer {
@@ -342,7 +360,8 @@ extension Renderer {
         default: dark = theme.isDark
         }
         let follows = LoomSurfaceValues.field(v, "followsWindow")?.isTruthy == true
-        let key = LoomMaterialKey(material: material.rawValue, dark: dark, inactive: follows && windowInactive)
+        let behind = LoomSurfaceValues.field(v, "blending")?.text == "behindWindow"
+        let key = LoomMaterialKey(material: material.rawValue, dark: dark, inactive: follows && windowInactive, behindWindow: behind)
         let surface = l.surfaceIfNeeded()
         let m: LoomMaterial
         if let existing = surface.material {
@@ -362,7 +381,7 @@ extension Renderer {
         }
         let tintValue = LoomSurfaceValues.field(v, "tint") ?? .null
         let tint: CGColor
-        if tintValue == .null, LoomMaterialTemplates.isFull(material.rawValue) {
+        if tintValue == .null, behind || LoomMaterialTemplates.isFull(material.rawValue) {
             tint = LoomTheme.rgb(0, 0)
         } else if let c = materialTint, c.value == tintValue, c.generation == themeGeneration {
             tint = c.color
@@ -371,7 +390,7 @@ extension Renderer {
             materialTint = (tintValue, themeGeneration, tint)
         }
         m.activeTint = tint
-        m.inactiveTint = follows && tintValue == .null && !LoomMaterialTemplates.isFull(material.rawValue) ? LoomTheme.rgb(0, 0) : nil
+        m.inactiveTint = follows && tintValue == .null && !behind && !LoomMaterialTemplates.isFull(material.rawValue) ? LoomTheme.rgb(0, 0) : nil
         m.configure(key: key, tint: tint, inactiveTint: m.inactiveTint)
         m.root.loomCopyCornerCurve(from: l)
         let edge = LoomMaterialEdge(v)

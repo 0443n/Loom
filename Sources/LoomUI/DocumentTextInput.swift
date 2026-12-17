@@ -36,6 +36,14 @@ public protocol LoomDocumentTextInput: AnyObject {
     func accessibilityRect(for range: NSRange) -> NSRect
     func handleKey(_ event: NSEvent) -> Bool
     func allowsCommand(_ action: Selector) -> Bool?
+    func validateItem(_ item: NSValidatedUserInterfaceItem) -> Bool?
+    var draggedTypes: [NSPasteboard.PasteboardType] { get }
+    func dragOperation(_ info: NSDraggingInfo, at point: NSPoint) -> NSDragOperation?
+    func performDrop(_ info: NSDraggingInfo, at point: NSPoint) -> Bool?
+    func endDrag()
+    func acceptsService(sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Bool
+    func writeSelection(to pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool
+    func readSelection(from pasteboard: NSPasteboard) -> Bool
     func performCommand(_ action: Selector, sender: Any?) -> Bool
     func menu(for event: NSEvent) -> NSMenu?
 }
@@ -44,7 +52,30 @@ public extension LoomDocumentTextInput {
     func setAccessibilityLabel(_ label: String?) {}
     var markedAttributes: [NSAttributedString.Key] { [] }
     func handleKey(_ event: NSEvent) -> Bool { false }
+    func validateItem(_ item: NSValidatedUserInterfaceItem) -> Bool? { nil }
+    var draggedTypes: [NSPasteboard.PasteboardType] { [] }
+    func dragOperation(_ info: NSDraggingInfo, at point: NSPoint) -> NSDragOperation? { nil }
+    func performDrop(_ info: NSDraggingInfo, at point: NSPoint) -> Bool? { nil }
+    func endDrag() {}
+    func acceptsService(sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Bool { false }
+    func writeSelection(to pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool { false }
+    func readSelection(from pasteboard: NSPasteboard) -> Bool { false }
     func menu(for event: NSEvent) -> NSMenu? { nil }
+}
+
+extension LoomView: NSServicesMenuRequestor {
+    public override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Any? {
+        if let documentTextInput, documentTextInput.acceptsService(sendType: sendType, returnType: returnType) { return self }
+        return super.validRequestor(forSendType: sendType, returnType: returnType)
+    }
+
+    public func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        documentTextInput?.writeSelection(to: pboard, types: types) ?? false
+    }
+
+    public func readSelection(from pboard: NSPasteboard) -> Bool {
+        documentTextInput?.readSelection(from: pboard) ?? false
+    }
 }
 
 extension LoomView: NSTextInputClient, NSUserInterfaceValidations {
@@ -120,13 +151,36 @@ extension LoomView: NSTextInputClient, NSUserInterfaceValidations {
 
     public func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         guard let action = item.action else { return false }
-        return documentTextInput?.allowsCommand(action) ?? true
+        guard let documentTextInput else { return true }
+        return documentTextInput.validateItem(item) ?? documentTextInput.allowsCommand(action) ?? true
     }
 
     @objc public func cut(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(cut(_:)), sender: sender) }
     @objc public func paste(_ sender: Any?) { _ = documentTextInput?.performCommand(NSSelectorFromString("paste:"), sender: sender) }
     @objc public func undo(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(undo(_:)), sender: sender) }
     @objc public func redo(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(redo(_:)), sender: sender) }
+
+    static let documentTextInputActions: Set<Selector> = Set([
+        "cut:", "paste:", "undo:", "redo:", "toggleBoldface:", "toggleItalics:", "toggleUnderline:",
+    ].map(NSSelectorFromString))
+
+    static let documentTextInputOptionalActions: Set<Selector> = Set([
+        "delete:", "pasteAsPlainText:", "toggleContinuousSpellChecking:", "toggleGrammarChecking:", "toggleAutomaticSpellingCorrection:", "toggleAutomaticQuoteSubstitution:",
+        "toggleAutomaticDashSubstitution:", "toggleAutomaticTextReplacement:", "checkSpelling:", "showGuessPanel:", "ignoreSpelling:", "changeSpelling:",
+    ].map(NSSelectorFromString))
+
+    @objc(delete:) public func deleteSelection(_ sender: Any?) { _ = documentTextInput?.performCommand(NSSelectorFromString("delete:"), sender: sender) }
+    @objc public func pasteAsPlainText(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(pasteAsPlainText(_:)), sender: sender) }
+    @objc public func toggleContinuousSpellChecking(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleContinuousSpellChecking(_:)), sender: sender) }
+    @objc public func toggleGrammarChecking(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleGrammarChecking(_:)), sender: sender) }
+    @objc public func toggleAutomaticSpellingCorrection(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleAutomaticSpellingCorrection(_:)), sender: sender) }
+    @objc public func toggleAutomaticQuoteSubstitution(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleAutomaticQuoteSubstitution(_:)), sender: sender) }
+    @objc public func toggleAutomaticDashSubstitution(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleAutomaticDashSubstitution(_:)), sender: sender) }
+    @objc public func toggleAutomaticTextReplacement(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleAutomaticTextReplacement(_:)), sender: sender) }
+    @objc public func checkSpelling(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(checkSpelling(_:)), sender: sender) }
+    @objc public func showGuessPanel(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(showGuessPanel(_:)), sender: sender) }
+    @objc public func ignoreSpelling(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(ignoreSpelling(_:)), sender: sender) }
+    @objc public func changeSpelling(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(changeSpelling(_:)), sender: sender) }
 
     @objc public func toggleBoldface(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleBoldface(_:)), sender: sender) }
     @objc public func toggleItalics(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleItalics(_:)), sender: sender) }

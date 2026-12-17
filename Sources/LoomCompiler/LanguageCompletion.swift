@@ -117,7 +117,7 @@ struct DocumentSymbols {
     let frames: [BraceFrame]
 
     private static let actionModifiers: Set<String> = [
-        "onTap", "onChange", "onMenu", "onLink", "onHover", "onDrag", "onLongPress",
+        "onTap", "onChange", "onMenu", "onLink", "onTextAction", "onHover", "onDrag", "onLongPress",
         "onSwipe", "onMove", "onPage", "onScrub", "onDrop", "onDropHover",
         "onDoubleTap", "onMagnify", "onRotate", "onPress", "onScroll", "onLook", "onFocus", "onRemove", "onReveal", "accessibilityAction", "action"
     ]

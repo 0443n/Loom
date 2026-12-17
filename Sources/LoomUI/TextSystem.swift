@@ -189,6 +189,7 @@ final class TextBox {
     let origins: [CGPoint]
     let size: CGSize
     var links: [(range: NSRange, target: String)] = []
+    var actions: [LoomHostTextAction] = []
     var backgrounds: [(range: NSRange, color: CGColor, ascent: CGFloat, descent: CGFloat, badge: Bool, block: Bool, pad: CGFloat)] = []
     var string: NSString = ""
     var lineHeight: CGFloat = 0
@@ -217,6 +218,8 @@ final class TextBox {
     var hostEmojiRects: [CGRect]?
     var hostInlineMediaTint: CGColor?
     var hostDecoration: LoomHostTextDecoration?
+    var hostSelectionGeometry: LoomHostTextDecoration.SelectionGeometry?
+    var selectionGeometry: LoomHostTextDecoration.SelectionGeometry? { hostDecoration?.selectionGeometry ?? hostSelectionGeometry }
     var hostRollSource: NSAttributedString?
     var usesRectangularSelection = false
     var rastersOnMain: Bool { hostDecoration != nil }
@@ -1697,6 +1700,10 @@ public final class TextSystem: TextMeasurer {
                     let range = link.range
                     return range.location >= 0 && range.location <= layout.string.length && range.length > 0 && range.length <= layout.string.length - range.location
                 }
+                box.actions = layout.actions.filter { action in
+                    guard case let .range(range) = action.area else { return true }
+                    return range.location >= 0 && range.location <= layout.string.length && range.length > 0 && range.length <= layout.string.length - range.location
+                }
                 box.backgroundFills = layout.backgroundFills
                 box.fills = layout.fills
                 box.hostLineFills = layout.lineFills
@@ -1713,6 +1720,7 @@ public final class TextSystem: TextMeasurer {
                     box.hostInlineMediaTint = layout.inlineMediaTint
                 }
                 box.hostDecoration = layout.decoration
+                box.hostSelectionGeometry = layout.selectionGeometry
                 box.hostGlyphInk = layout.glyphInk?.bounds
                 box.hostRollSource = layout.rollSource
                 box.usesRectangularSelection = layout.usesRectangularSelection

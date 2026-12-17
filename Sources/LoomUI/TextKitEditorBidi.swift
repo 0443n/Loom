@@ -1,0 +1,85 @@
+import AppKit
+import CoreText
+
+extension LoomTextKitEditor {
+    struct BidiLine {
+        let range: NSRange
+        let full: NSRange
+        let line: CTLine
+        let origin: CGFloat
+        let rightToLeftBase: Bool
+    }
+
+    static func isRightToLeft(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x0590...0x08FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFF, 0x10800...0x10FFF, 0x1E800...0x1EFFF: return true
+        default: return false
+        }
+    }
+
+    func isRightToLeftParagraph(at index: Int) -> Bool {
+        let text = textStorage.string as NSString
+        guard text.length > 0 else { return false }
+        let paragraph = text.substring(with: text.paragraphRange(for: NSRange(location: min(index, text.length), length: 0)))
+        for scalar in paragraph.unicodeScalars {
+            if Self.isRightToLeft(scalar) { return true }
+            if CharacterSet.letters.contains(scalar) { return false }
+        }
+        return false
+    }
+
+    func bidiLine(at index: Int, upstream: Bool) -> BidiLine? {
+        let text = textStorage.string as NSString
+        guard text.length > 0 else { return nil }
+        let full = lineRange(at: index, upstream: upstream)
+        var range = full
+        if range.length > 0, text.character(at: NSMaxRange(range) - 1) == 10 { range.length -= 1 }
+        guard range.length > 0, text.substring(with: range).unicodeScalars.contains(where: Self.isRightToLeft) else { return nil }
+        let rightToLeft = isRightToLeftParagraph(at: range.location)
+        let content = NSMutableAttributedString(attributedString: textStorage.attributedSubstring(from: range))
+        let style = NSMutableParagraphStyle()
+        style.baseWritingDirection = rightToLeft ? .rightToLeft : .leftToRight
+        content.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: content.length))
+        let line = CTLineCreateWithAttributedString(content)
+        let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
+        let used = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+        return BidiLine(range: range, full: full, line: line, origin: used.minX, rightToLeftBase: rightToLeft)
+    }
+
+    func visualX(_ index: Int, in line: BidiLine) -> CGFloat {
+        line.origin + CTLineGetOffsetForStringIndex(line.line, index - line.range.location, nil)
+    }
+
+    func bidiCaretX(at index: Int) -> CGFloat? {
+        guard let line = bidiLine(at: index, upstream: false), index >= line.range.location, index <= NSMaxRange(line.range) else { return nil }
+        return visualX(index, in: line)
+    }
+
+    func visualTarget(right: Bool, extending: Bool) -> Int {
+        let range = selection
+        let rightToLeft = isRightToLeftParagraph(at: head)
+        if !extending, range.length > 0 { return right != rightToLeft ? NSMaxRange(range) : range.location }
+        guard let line = bidiLine(at: head, upstream: isUpstream(at: head)), head >= line.range.location, head <= NSMaxRange(line.range) else {
+            return horizontalTarget(forward: right != rightToLeft, extending: true)
+        }
+        let text = textStorage.string as NSString
+        let current = visualX(head, in: line)
+        var best: (index: Int, x: CGFloat)?
+        var boundary = line.range.location
+        while true {
+            if boundary != head {
+                let x = visualX(boundary, in: line)
+                let beyond = right ? x > current + 0.5 : x < current - 0.5
+                if beyond, best.map({ right ? x < $0.x : x > $0.x }) ?? true { best = (boundary, x) }
+            }
+            if boundary >= NSMaxRange(line.range) { break }
+            boundary = NSMaxRange(text.rangeOfComposedCharacterSequence(at: boundary))
+        }
+        if let best { return best.index }
+        if right != line.rightToLeftBase { return min(NSMaxRange(line.full), text.length) }
+        guard line.full.location > 0 else { return 0 }
+        if text.character(at: line.full.location - 1) == 10 { return line.full.location - 1 }
+        pendingUpstream = true
+        return line.full.location
+    }
+}
