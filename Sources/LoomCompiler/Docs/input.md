@@ -52,7 +52,7 @@ A block that reads `x`, `y` gets the click point in the view and `rootX`, `rootY
 
 `onLongPress(delay: seconds) { actions }` (or `.longPressDelay(seconds)` next to it) holds for that view's own delay instead of 0.35 s (`LoomView.longPressDelay`); a shorter click still taps.
 
-With an `onDrag` on the view or around it, the long press starts that drag: every later move, even 1 pt, runs `onDrag`, and the release runs it with `ended` instead of tapping:
+With a `delay:` and an `onDrag` on the view or around it, the long press starts that drag: every later move, even 1 pt, runs `onDrag`, and the release runs it with `ended` instead of tapping:
 
     Tile(item).onLongPress(delay: 0.25) { lifted = item.id }
         .onDrag { if ended { drop(item.id, dx, dy); lifted = "" } else { liftOffset = [dx, dy] } }

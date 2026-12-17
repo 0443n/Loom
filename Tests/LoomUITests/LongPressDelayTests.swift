@@ -83,11 +83,17 @@ final class LongPressDelayTests: XCTestCase {
         XCTAssertEqual(int(view, "ends"), 0)
     }
 
-    func testWithoutADelayTheViewWideDelayApplies() throws {
+    func testWithoutADelayTheViewWideDelayAppliesAndTheDragKeepsItsThreshold() throws {
         let view = try makeView(".onLongPress { holds += 1 }")
         view.mouseDown(with: event(view, .leftMouseDown, CGPoint(x: 50, y: 50)))
         XCTAssertEqual(scheduled.map(\.delay), [LoomView.longPressDelay])
-        view.mouseUp(with: event(view, .leftMouseUp, CGPoint(x: 50, y: 50)))
+        scheduled.first?.item.perform()
+        view.mouseDragged(with: event(view, .leftMouseDragged, CGPoint(x: 51, y: 50)))
+        view.mouseUp(with: event(view, .leftMouseUp, CGPoint(x: 51, y: 50)))
+        XCTAssertEqual(int(view, "holds"), 1)
+        XCTAssertEqual(view.runtime.value(of: "drags"), .list([]))
+        XCTAssertEqual(int(view, "ends"), 0)
+        XCTAssertEqual(int(view, "taps"), 0)
     }
 
     func testTheLongPressDelayModifierMatchesTheArgument() throws {

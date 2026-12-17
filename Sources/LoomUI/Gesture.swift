@@ -57,7 +57,7 @@ extension LoomView {
     }
 
     func armDragAfterLongPress(_ pressed: Element) {
-        guard var g = dragGesture, let e = g.element, !g.active, pressed === e || isDescendant(pressed, of: e) else { return }
+        guard pressed.style.longPressDelay != nil, var g = dragGesture, let e = g.element, !g.active, pressed === e || isDescendant(pressed, of: e) else { return }
         g.active = true
         dragGesture = g
     }
