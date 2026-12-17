@@ -3680,7 +3680,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         if onText { return }
         if usesNativeParagraphTextInteraction, hit(runtime.root, p, isInteractive) == nil { return }
-        gestureMouseDown(p)
+        gestureMouseDown(p, time: event.timestamp)
         reorderMouseDown(p)
         guard let (e, local) = hit(runtime.root, p, isInteractive) else {
             if let (target, _) = hit(runtime.root, p, { _ in true }), focusTextInput(near: target) { return }
@@ -3847,7 +3847,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         if dragToggle(to: p) { return }
-        if gestureMouseDragged(p) {
+        if gestureMouseDragged(p, time: event.timestamp) {
             dropToggle()
             if let e = pressed { pressed = nil; firedOnPress = false; setPressed(e, false) }
             return
@@ -3972,7 +3972,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !plugins.isEmpty, plugins.contains(where: { $0.mouseUp(self, at: convert(event.locationInWindow, from: nil)) }) { return }
         if reorderMouseUp() { return }
         let release = convert(event.locationInWindow, from: nil)
-        let dragged = gestureMouseUp(release)
+        let dragged = gestureMouseUp(release, time: event.timestamp)
         if !dragged, windowPress?.hasDragged != true {
             doubleTapMouseUp(release, clicks: event.clickCount)
         }

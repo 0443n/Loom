@@ -2031,6 +2031,7 @@ struct Codegen {
     static let revealLabels: Set<String> = ["leading", "trailing", "trailingInset", "style", "surface", "surfaceRadius", "surfaceInset", "edge", "drag"]
     static let swipeDragLabels: Set<String> = ["leading", "trailing", "edge"]
     static let swipeDragFields = ["phase", "progress", "velocity", "translation"]
+    static let dragFields = ["dx", "dy", "ended", "x", "y", "vx", "vy", "began"]
     static let adjustDirection = "#increment"
 
     static func actionKey(_ name: String?) -> PropKey {
@@ -2124,8 +2125,8 @@ struct Codegen {
         case .onLink: return linkScope(scope)
         case .onDrag:
             let inner = Scope(parent: scope)
-            for (i, name) in ["dx", "dy", "ended", "x", "y"].enumerated() { inner.locals[name] = scope.localCount + Int32(i) }
-            inner.localCount = scope.localCount + 5
+            for (i, name) in Codegen.dragFields.enumerated() { inner.locals[name] = scope.localCount + Int32(i) }
+            inner.localCount = scope.localCount + Int32(Codegen.dragFields.count)
             return inner
         case .onReveal, .onAccessibilityAction:
             let inner = Scope(parent: scope)
