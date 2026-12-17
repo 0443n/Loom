@@ -401,6 +401,34 @@ final class SurfaceTests: XCTestCase {
         _ = window
     }
 
+    func testNestedRowsInsertedWhileInactiveArePausedOnceAndResume() throws {
+        let (view, window) = try render("""
+        state rows = [0, 1]
+        VStack(spacing: 0) {
+            for i in rows key i {
+                ZStack {
+                    HStack(spacing: 0) {
+                        Circle().frame(width: 10, height: 10).keyframes(scale: [1, 0.5], duration: 1, repeat: true).id("d\\(i)")
+                        Rect().frame(width: 10, height: 10).id("s\\(i)")
+                    }
+                }.frame(height: 20).fillWidth().id("r\\(i)")
+            }
+        }
+        """)
+        view.pausesWhenInactive = true
+        XCTAssertEqual(view.inactivePausedLayers.allObjects.count, 2)
+        view.runtime.set("rows", .list([0, 1, 2, 3].map { Value.int($0) }))
+        view.updateNow()
+        let dots = try (0..<4).map { try layer(view, "d\($0)") }
+        XCTAssertTrue(dots.allSatisfy { $0.speed == 0 && view.inactivePausedLayers.contains($0) })
+        XCTAssertEqual(view.inactivePausedLayers.allObjects.count, 4)
+        XCTAssertEqual(try layer(view, "s3").speed, 1)
+        view.pausesWhenInactive = false
+        XCTAssertTrue(dots.allSatisfy { $0.speed == 1 })
+        XCTAssertTrue(view.inactivePausedLayers.allObjects.isEmpty)
+        _ = window
+    }
+
     func testUntrustedKeyframesAreCapped() throws {
         let (view, window) = try render("""
         Rect().frame(width: 20, height: 20).keyframes(opacity: [0, 1], duration: 1000, repeat: true).id("k")

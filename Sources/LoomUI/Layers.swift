@@ -34,6 +34,7 @@ class LoomLayer: CALayer {
     final var pixelSteps = false
     final var zIndexed = false
     final var keyframes: LoomKeyframes?
+    final var inactivePauseMark: UInt32 = 0
     weak var revealFlash: CALayer?
     var rasterSpace = LoomRasterSpace.sRGB
     var groupBackground: CGColor?
