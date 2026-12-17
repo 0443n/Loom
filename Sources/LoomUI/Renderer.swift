@@ -3456,6 +3456,7 @@ final class Renderer {
         guard let box = e.textLayout as? TextBox, let text = textSystem else { return true }
         if text.adopt(box) { return true }
         e.invalidateLayout()
+        e.dirty.insert(.layout)
         return false
     }
 

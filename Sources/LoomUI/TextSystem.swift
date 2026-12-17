@@ -233,6 +233,35 @@ final class TextBox {
 
     var recolorable: Bool { ((!hasStrike && !usesNativeFont) || inks.isEmpty) && !hiddenBackground && quotes.isEmpty }
 
+    private var usedInks: [Int] = []
+    private var drawnColors: [CGColor?] = []
+    private var truncationInk: ColorRef?
+
+    var ownsEveryColor: Bool { !inks.isEmpty && emojis.isEmpty && images.isEmpty && quotes.isEmpty && legacyStrikes.isEmpty && key.host == nil }
+
+    private func colors(_ theme: LoomTheme) -> [CGColor?] {
+        usedInks.map { theme.color(inks[$0].ref, default: inks[$0].fallback) } + backgroundInks.map { theme.colorOrNil($0) }
+    }
+
+    func noteColors(_ text: NSAttributedString, _ theme: LoomTheme) {
+        guard !inks.isEmpty || !backgroundInks.isEmpty else { return }
+        var used = Set<Int>()
+        if !inks.isEmpty {
+            text.enumerateAttribute(TextBox.inkKey, in: NSRange(location: 0, length: text.length), options: .longestEffectiveRangeNotRequired) { value, _, _ in
+                if let i = value as? Int, i < inks.count { used.insert(i) }
+            }
+            if truncated { used.formUnion(inks.indices) }
+        }
+        usedInks = used.sorted()
+        drawnColors = colors(theme)
+        truncationInk = key.font.style.flatMap(theme.nativeRichTruncationInk)
+    }
+
+    func keepsColors(_ theme: LoomTheme) -> Bool {
+        imageNames.isEmpty && quotes.isEmpty && !drawnColors.isEmpty && colors(theme) == drawnColors
+            && (!truncated || key.font.style.flatMap(theme.nativeRichTruncationInk) == truncationInk)
+    }
+
     func recolor(_ theme: LoomTheme) {
         guard paletteIdentity != theme.identity else { return }
         paletteIdentity = theme.identity
@@ -248,6 +277,7 @@ final class TextBox {
                 if let image = theme.images?(imageNames[i]) { images[i].image = image }
             }
         }
+        drawnColors = colors(theme)
         inkVersion &+= 1
         inkResolved = false
     }
@@ -1992,7 +2022,7 @@ public final class TextSystem: TextMeasurer {
             return matchesHostLocked(host, id: host.id, entry: entry)
         }
         guard b.paletteIdentity != current.identity else { return true }
-        guard b.themed else {
+        guard b.themed, !b.keepsColors(current) else {
             b.paletteIdentity = current.identity
             return true
         }
@@ -2426,6 +2456,7 @@ public final class TextSystem: TextMeasurer {
                 box.paletteIdentity = theme.identity
                 box.string = string.string as NSString
                 box.lineHeight = lineHeight
+                box.noteColors(string, theme)
                 return box
             }
         }
@@ -2528,6 +2559,7 @@ public final class TextSystem: TextMeasurer {
         box.lineHeight = lineHeight
         box.wrapped = true
         box.truncated = truncated
+        box.noteColors(string, theme)
         box.truncationSource = truncationSource
         box.quotes = quoteBoxes
         return box
@@ -2948,6 +2980,9 @@ extension TextBox {
         copy.inks = inks
         copy.inkColors = inkColors
         copy.inkVersion = inkVersion
+        copy.usedInks = usedInks
+        copy.drawnColors = drawnColors
+        copy.truncationInk = truncationInk
         copy.paletteIdentity = paletteIdentity
         copy.hasStrike = hasStrike
         copy.wrapped = wrapped

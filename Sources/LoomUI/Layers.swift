@@ -814,6 +814,7 @@ final class TextLayer: LoomLayer {
     }
 
     private var textChanges: UInt8 = 0
+    private var configuredInk = 0
     var changesText: Bool { textChanges >= 2 }
 
     private func storesLive(_ box: TextBox) -> Bool {
@@ -973,7 +974,9 @@ final class TextLayer: LoomLayer {
                 newBox = whole.piece(range)
             }
         }
-        let c = stateColor ?? theme.color(e.effectiveForeground, default: "text")
+        let keepsColor = configured && stateColor == nil && newBox === box && newBox?.ownsEveryColor == true && configuredInk == newBox?.inkVersion
+        configuredInk = newBox?.inkVersion ?? 0
+        let c = keepsColor ? color : stateColor ?? theme.color(e.effectiveForeground, default: "text")
         if selection != nil, newBox?.string != box?.string { selection = nil }
         if revealed, !keepsReveal(newBox) {
             revealed = false
