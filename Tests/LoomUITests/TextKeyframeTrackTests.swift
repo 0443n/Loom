@@ -81,4 +81,87 @@ final class TextKeyframeTrackTests: XCTestCase {
         XCTAssertNil(layer?.glyphs?.animation(forKey: TextLayer.textTrackKey))
         XCTAssertTrue(layer?.hasGlyphs ?? false)
     }
+
+    private func plain(_ source: String) throws -> LoomView {
+        let doc = try Document(data: LoomCompiler.compile(source).encoded())
+        let view = LoomView(document: doc, theme: .light, frame: NSRect(x: 0, y: 0, width: 300, height: 80))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        view.adoptBacking(of: window)
+        window.contentView = view
+        windows.append(window)
+        view.updateNow()
+        return view
+    }
+
+    private func textLayer(_ view: LoomView, _ id: String = "t") -> TextLayer? {
+        var layer: TextLayer?
+        view.runtime.root.forEachDescendant { if $0.style.id == id { layer = $0.renderObject as? TextLayer } }
+        return layer
+    }
+
+    private func frames(_ layer: TextLayer?) -> [CGImage] {
+        (layer?.textTrack?.animation(forKey: TextLayer.textTrackKey) as? CAKeyframeAnimation)?.values as? [CGImage] ?? []
+    }
+
+    func testATrackOnATextThatStartsWithoutSizeStartsWhenItGetsOne() throws {
+        let view = try plain("state w = 0\non grow { w = 120 }\nZStack(alignment: .topLeading) { Text(\"\").frame(width: w, height: 30).keyframes(text: [\"A\", \"B\"], duration: 5, repeat: true).id(\"t\") }")
+        XCTAssertNil(textLayer(view)?.textTrack)
+        XCTAssertTrue(view.handle("grow"))
+        view.updateNow()
+        XCTAssertEqual(frames(textLayer(view)).count, 2)
+    }
+
+    func testAThemeSwitchRedrawsTheFramesInTheNewColour() throws {
+        let view = try plain("ZStack(alignment: .topLeading) { Text(\"A\").font(size: 20).keyframes(text: [\"A\", \"B\"], duration: 5, repeat: true).id(\"t\") }")
+        let before = frames(textLayer(view))
+        XCTAssertEqual(before.count, 2)
+        view.theme = .dark
+        view.updateNow()
+        let after = frames(textLayer(view))
+        XCTAssertEqual(after.count, 2)
+        XCTAssertFalse(after[0] === before[0])
+        XCTAssertNotEqual(textLayer(view)?.color, LoomTheme.light.color(.token("text"), default: "text"))
+    }
+
+    func testTheGlyphRainRecipeCompilesAndStepsScrambleThenPiece() throws {
+        let source = """
+        import text
+        state name = "Kowalski"
+        let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+        func glyph(i, tick) = bitAnd(bitXor(bitXor(wrapMul(i, 2654435761), wrapMul(tick, 40503)), wrapMul(3, 97)), 2147483647) % 62
+        ZStack(alignment: .topLeading) {
+            for c in text.clusters(name, ["size": 15, "weight": "semibold"], 260, 1) key c.index {
+                Text("").font(size: 15, weight: .semibold).textAlign(.center).frame(width: max(1, c.width), height: 18).offset(x: c.x)
+                    .keyframes(text: map(range(8), t => substring(alphabet, glyph(c.index, t), glyph(c.index, t) + 1)), duration: 0.36)
+                    .accessibility(role: "none").id("s\\(c.index)")
+                Text(name).font(size: 15, weight: .semibold).lineLimit(1).frame(width: 260, alignment: .leading)
+                    .glyphRange(c.index, c.index + max(1, c.length))
+                    .keyframes(opacity: [0, 0, 1], times: [0, 0.99, 1], duration: 0.36)
+                    .accessibility(role: "none").id("p\\(c.index)")
+            }
+        }
+        """
+        let doc = try Document(data: LoomCompiler.compile(source).encoded())
+        let rain = LoomView(document: doc, theme: .light, frame: NSRect(x: 0, y: 0, width: 300, height: 60), rendersInitially: false)
+        let window = NSWindow(contentRect: rain.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        rain.adoptBacking(of: window)
+        window.contentView = rain
+        windows.append(window)
+        let rainClock = try XCTUnwrap(LoomTestAnimationClock(view: rain, framesPerSecond: 120))
+        rain.updateNow()
+        let scramble = try XCTUnwrap(textLayer(rain, "s0"))
+        let piece = try XCTUnwrap(rain.element(id: "p0")?.renderObject as? TextLayer)
+        let steps = frames(scramble)
+        XCTAssertEqual(steps.count, 8)
+        let passes = rain.renderPasses
+        for _ in 0 ..< 6 { rainClock.advance() }
+        XCTAssertTrue((scramble.textTrack?.presentation()?.contents as! CGImage?) === steps[1])
+        XCTAssertEqual(piece.presentation()?.opacity ?? 1, 0, accuracy: 0.001)
+        for _ in 0 ..< 40 { rainClock.advance() }
+        XCTAssertNil(scramble.textTrack?.presentation()?.contents)
+        XCTAssertEqual(piece.presentation()?.opacity ?? 0, 1, accuracy: 0.001)
+        XCTAssertEqual(rain.renderPasses, passes)
+    }
 }

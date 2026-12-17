@@ -3416,6 +3416,10 @@ final class Renderer {
             result.layers += 1
             result.properties += bits.rawValue.nonzeroBitCount
             if !recolor(element, layer, bits) { result.reshaped += 1 }
+            if let text = layer as? TextLayer, text.textTrack != nil, text.textTrackStale {
+                text.keyframes = nil
+                applyKeyframes(element, text)
+            }
         }
         FlatRasterizer.shared.endThemeSync()
         TextRasterizer.shared.endThemeSync()

@@ -305,7 +305,11 @@ extension Renderer {
                     gradient.add(make("locations", frames, track: track), forKey: "loom.kf.gradientStops")
                 }
             case "text":
-                guard let text = l as? TextLayer, let system = textSystem, text.box != nil, text.bounds.width > 0, text.bounds.height > 0, !TextLayer.reducesMotion() else { continue }
+                guard let text = l as? TextLayer, let system = textSystem, !TextLayer.reducesMotion() else { continue }
+                guard text.box != nil, text.bounds.width > 0, text.bounds.height > 0 else {
+                    text.textTrackPending = true
+                    continue
+                }
                 var drawn: [String: Any] = [:]
                 let images: [Any] = values.map { value in
                     let string = value.asString ?? ""

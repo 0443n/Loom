@@ -844,7 +844,7 @@ final class TextLayer: LoomLayer {
         let full = bounds.insetBy(dx: -o.width, dy: -o.height)
         let at = TextLayer.origin(box, bounds: bounds, inset: inset, align: align)
         var r = CGRect(origin: at, size: box.size)
-        if let ink = ink ?? box.ink(), !ink.isEmpty { r = r.union(ink.offsetBy(dx: at.x, dy: at.y)) }
+        if let ink = ink ?? box.ink(), !ink.isEmpty { r = box.piece != nil ? ink.offsetBy(dx: at.x, dy: at.y) : r.union(ink.offsetBy(dx: at.x, dy: at.y)) }
         r = r.insetBy(dx: -o.width, dy: -o.height)
         let minX = r.minX.rounded(.down), minY = r.minY.rounded(.down)
         let snapped = CGRect(x: minX, y: minY, width: r.maxX.rounded(.up) - minX, height: r.maxY.rounded(.up) - minY).intersection(full)
@@ -913,6 +913,8 @@ final class TextLayer: LoomLayer {
     }
 
     func reset() {
+        endTextTrack()
+        textTrackPending = false
         endLetters()
         dropMorph()
         dropStream()
@@ -1018,7 +1020,10 @@ final class TextLayer: LoomLayer {
     private var textTrackSignature: (color: CGColor, size: CGSize, scale: CGFloat, box: UInt64)?
     static let textTrackKey = "loom.kf.text"
 
+    var textTrackPending = false
+
     var textTrackStale: Bool {
+        if textTrackPending { return true }
         guard let signature = textTrackSignature else { return false }
         return !CFEqual(signature.color, color) || signature.size != bounds.size || signature.scale != contentsScale || signature.box != (box?.serial ?? 0)
     }
@@ -1033,6 +1038,7 @@ final class TextLayer: LoomLayer {
         track.contentsGravity = .center
         track.contentsScale = contentsScale
         textTrack = track
+        textTrackPending = false
         dropLive()
         liftGlyphs(true)
         addSublayer(track)
@@ -1395,7 +1401,7 @@ final class TextLayer: LoomLayer {
         }
         if !dust.isEmpty { removeDust() }
         if glyphs == nil, shader == nil,
-           TextLayer.drawsLive(box, color: color, space: rasterSpace) || (renderer?.prefersSharedTextRasters != true && storesLive(box)) {
+           box.piece != nil || TextLayer.drawsLive(box, color: color, space: rasterSpace) || (renderer?.prefersSharedTextRasters != true && storesLive(box)) {
             if tileWork != nil || hasTiles { dropTiles() }
             generation += 1
             renderedKey = nil
