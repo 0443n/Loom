@@ -142,7 +142,8 @@ A tab strip drawn over the pages gets `.blocksPaging()` so a swipe over the stri
 
 ### inline for
 
-`inline for item in [ … ] { … }`, `inline for item, index in rows { … }`: the compiler repeats the block once per item of a list it sees when compiling, so each copy is code for one known item. The list is a literal, written in place or passed through component parameters, record fields and `slice` with literal numbers, of at most 256 items. A list known only at run time is an error: use `for`.
+`inline for item in [ … ] { … }`, `inline for item, index in rows { … }`: the compiler repeats the block once per item of a list it sees when compiling, so each copy is code for one known item. The list is a literal, written in place or passed through component parameters, record fields and `slice` with literal numbers, of at most 256 items.
+A list known only at run time is an error: use `for`.
 
 - **Folding.** In a copy, `if` on a constant field keeps one branch and skips compiling the other, `item.field == nil` folds when the field is missing or holds a literal, and `any` or `all` over a literal list folds item by item. Fields that read state (`"on": prefs.badge`) stay live.
 - **Bindings.** A record field can hold a `$binding`: `["value": $flag]` passes the slot, and an action in the copy writes through it (`value = !value`).
