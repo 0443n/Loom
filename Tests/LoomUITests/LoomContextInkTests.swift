@@ -114,6 +114,40 @@ final class LoomContextInkTests: XCTestCase {
         }
     }
 
+    func testVectorAndResolvedFontTextMatchAppKitAtFractionalCoordinates() throws {
+        let accent = NSColor(srgbRed: 0.1, green: 0.48, blue: 0.76, alpha: 0.73)
+        let font = NSFont.systemFont(ofSize: 17.5, weight: .semibold)
+        let document = try LoomCompiler.compile("""
+        ZStack(alignment: .topLeading) {
+            Path("M0 3.3 L3.15 6.6 L9 0").border(.accentInk, width: 1.5)
+                .lineCap("round").lineJoin("round").frame(width: 9, height: 6.6).offset(x: 4.25, y: 7.7)
+            Text("◦").font(.resolved).color(.accentInk).offset(x: 19.375, y: 3.7)
+        }.fillWidth().fillHeight()
+        """)
+        var theme = LoomTheme.light
+        theme.colors["accentInk"] = accent.cgColor
+        let ink = LoomContextInk(document: document)
+        ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: theme, fonts: ["resolved": font])
+        for scale: CGFloat in [1, 2] {
+            let expected = try pixels(scale: scale) { context in
+                context.setStrokeColor(accent.cgColor)
+                context.setLineWidth(1.5)
+                context.setLineCap(.round)
+                context.setLineJoin(.round)
+                context.move(to: CGPoint(x: 4.25, y: 11))
+                context.addLine(to: CGPoint(x: 7.4, y: 14.3))
+                context.addLine(to: CGPoint(x: 13.25, y: 7.7))
+                context.strokePath()
+                NSAttributedString(string: "◦", attributes: [.font: font, .foregroundColor: accent])
+                    .draw(at: CGPoint(x: 19.375, y: 3.7))
+            }
+            let actual = try pixels(scale: scale) { context in
+                XCTAssertTrue(ink.draw(in: context, dirtyRect: CGRect(x: 0, y: 0, width: 72, height: 40)))
+            }
+            XCTAssertEqual(actual, expected, "contextual path and text at \(scale)×")
+        }
+    }
+
     private func pixels(scale: CGFloat, draw: (CGContext) -> Void) throws -> Data {
         let width = Int(72 * scale)
         let height = Int(40 * scale)

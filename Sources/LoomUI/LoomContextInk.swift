@@ -10,12 +10,15 @@ public final class LoomContextInk {
     private indirect enum Paint {
         case fill(Shape, NSColor)
         case stroke(CGRect, CGPath, NSColor, CGFloat)
+        case vector(Vector)
+        case text(NSAttributedString, CGRect)
         case clip(Shape, [Paint])
 
         var bounds: CGRect {
             switch self {
             case let .fill(shape, _), let .clip(shape, _): return shape.bounds
-            case let .stroke(bounds, _, _, _): return bounds
+            case let .stroke(bounds, _, _, _), let .text(_, bounds): return bounds
+            case let .vector(vector): return vector.bounds
             }
         }
 
@@ -42,6 +45,10 @@ public final class LoomContextInk {
                 context.addPath(path)
                 context.strokePath()
                 context.restoreGState()
+            case let .vector(vector):
+                vector.draw(in: context)
+            case let .text(text, rect):
+                text.draw(at: rect.origin)
             case let .clip(shape, children):
                 context.saveGState()
                 if let path = shape.path {
@@ -52,6 +59,40 @@ public final class LoomContextInk {
                 for child in children { child.draw(in: context, dirtyRect: dirtyRect) }
                 context.restoreGState()
             }
+        }
+    }
+
+    private struct Vector {
+        let bounds: CGRect
+        let path: CGPath
+        let fill: CGColor?
+        let stroke: CGColor?
+        let width: CGFloat
+        let lineCap: CGLineCap
+        let lineJoin: CGLineJoin
+        let fillRule: CGPathFillRule
+
+        func draw(in context: CGContext) {
+            context.saveGState()
+            context.beginPath()
+            context.addPath(path)
+            if let fill { context.setFillColor(fill) }
+            if let stroke {
+                context.setStrokeColor(stroke)
+                context.setLineWidth(width)
+                context.setLineCap(lineCap)
+                context.setLineJoin(lineJoin)
+                context.setMiterLimit(10)
+                context.setLineDash(phase: 0, lengths: [])
+            }
+            let evenOdd = fillRule == .evenOdd
+            switch (fill, stroke) {
+            case (.some, .some): context.drawPath(using: evenOdd ? .eoFillStroke : .fillStroke)
+            case (.some, .none): context.fillPath(using: fillRule)
+            case (.none, .some): context.strokePath()
+            case (.none, .none): break
+            }
+            context.restoreGState()
         }
     }
 
@@ -72,8 +113,8 @@ public final class LoomContextInk {
     final class DisplayList {
         private var operations: [Paint]?
 
-        func prepare(root: Element, theme: LoomTheme) {
-            operations = LoomContextInk.paint(root, origin: .zero, theme: theme)
+        func prepare(root: Element, theme: LoomTheme, fonts: [String: NSFont] = [:]) {
+            operations = LoomContextInk.paint(root, origin: .zero, theme: theme, fonts: fonts)
         }
 
         @discardableResult
@@ -94,10 +135,14 @@ public final class LoomContextInk {
     }
 
     public func prepare(state: [String: Value], size: CGSize, theme: LoomTheme) {
+        prepare(state: state, size: size, theme: theme, fonts: [:])
+    }
+
+    public func prepare(state: [String: Value], size: CGSize, theme: LoomTheme, fonts: [String: NSFont]) {
         for (name, value) in state { runtime.set(name, value) }
         _ = runtime.flush()
         layout.layout(runtime.root, in: size)
-        displayList.prepare(root: runtime.root, theme: theme)
+        displayList.prepare(root: runtime.root, theme: theme, fonts: fonts)
     }
 
     @discardableResult
@@ -105,24 +150,35 @@ public final class LoomContextInk {
         displayList.draw(in: context, dirtyRect: dirtyRect)
     }
 
-    private static func paint(_ element: Element, origin: CGPoint, theme: LoomTheme) -> [Paint]? {
+    private static func paint(_ element: Element, origin: CGPoint, theme: LoomTheme, fonts: [String: NSFont]) -> [Paint]? {
         let style = element.style
         if style.hidden { return [] }
-        guard style.opacity == 1, style.pathData.isEmpty,
+        guard style.opacity == 1,
               style.rotation == 0, style.rotation3D == .null, style.scaleX == 1, style.scaleY == 1, style.scale == 1,
               style.gradient == .null, style.mask == .null, style.shadow == 0, style.shadowStyle == .null, style.shader == .null else { return nil }
         if element.kind.isTransparent {
-            return children(element, origin: origin, theme: theme)
+            return children(element, origin: origin, theme: theme, fonts: fonts)
+        }
+        let frame = element.frame.offsetBy(dx: origin.x + style.offsetX, dy: origin.y + style.offsetY)
+        if !style.pathData.isEmpty {
+            guard element.children.isEmpty, !style.clip else { return nil }
+            return vector(frame, style: style, theme: theme)
+        }
+        if element.kind == .text {
+            guard element.children.isEmpty, !style.clip, style.background == nil, style.borderWidth == 0,
+                  let name = element.effectiveFont.style, let font = fonts[name],
+                  let color = NSColor(cgColor: theme.color(style.foreground, default: "text")) else { return nil }
+            let text = NSAttributedString(string: style.text, attributes: [.font: font, .foregroundColor: color])
+            return [.text(text, CGRect(origin: frame.origin, size: text.size()))]
         }
         switch element.kind {
         case .rect, .circle, .zstack, .vstack, .hstack, .spacer: break
         default: return nil
         }
-        let frame = element.frame.offsetBy(dx: origin.x + style.offsetX, dy: origin.y + style.offsetY)
         let ellipse = element.kind == .circle
         let shape = Shape(frame, radius: style.cornerRadius, ellipse: ellipse)
         let color = theme.colorOrNil(style.background ?? (element.kind == .rect || ellipse ? style.foreground : nil))
-        guard let content = children(element, origin: frame.origin, theme: theme) else { return nil }
+        guard let content = children(element, origin: frame.origin, theme: theme, fonts: fonts) else { return nil }
         var operations: [Paint] = []
         if let color, let resolved = NSColor(cgColor: color) { operations.append(.fill(shape, resolved)) }
         if !content.isEmpty {
@@ -138,6 +194,25 @@ public final class LoomContextInk {
             operations.append(stroke)
         }
         return operations
+    }
+
+    private static func vector(_ frame: CGRect, style: ElementStyle, theme: LoomTheme) -> [Paint]? {
+        guard style.stroke == .null, style.dash == .null,
+              let source = LoomEffects.path(style.pathData) else { return nil }
+        var transform = LoomEffects.fit(source.boundingBoxOfPath, in: CGRect(origin: .zero, size: frame.size))
+        transform.tx += frame.minX
+        transform.ty += frame.minY
+        guard let path = source.copy(using: &transform) else { return nil }
+        let fill = theme.colorOrNil(style.background ?? style.foreground)
+        let width = style.borderWidth
+        let stroke = width > 0 ? theme.color(style.borderColor, default: "separator") : nil
+        guard fill != nil || stroke != nil else { return [] }
+        let lineCap: CGLineCap = style.lineCap == "round" ? .round : style.lineCap == "square" ? .square : .butt
+        let lineJoin: CGLineJoin = style.lineJoin == "round" ? .round : style.lineJoin == "bevel" ? .bevel : .miter
+        let bounds = stroke == nil ? path.boundingBoxOfPath
+            : path.copy(strokingWithWidth: width, lineCap: lineCap, lineJoin: lineJoin, miterLimit: 10).boundingBoxOfPath
+        return [.vector(Vector(bounds: bounds, path: path, fill: fill, stroke: stroke, width: width, lineCap: lineCap,
+                               lineJoin: lineJoin, fillRule: style.fillRule == "evenOdd" ? .evenOdd : .winding))]
     }
 
     private static func border(_ frame: CGRect, style: ElementStyle, theme: LoomTheme) -> Paint? {
@@ -158,10 +233,10 @@ public final class LoomContextInk {
         return .stroke(frame, path, color, width)
     }
 
-    private static func children(_ element: Element, origin: CGPoint, theme: LoomTheme) -> [Paint]? {
+    private static func children(_ element: Element, origin: CGPoint, theme: LoomTheme, fonts: [String: NSFont]) -> [Paint]? {
         var operations: [Paint] = []
         for child in element.children {
-            guard let childPaint = paint(child, origin: origin, theme: theme) else { return nil }
+            guard let childPaint = paint(child, origin: origin, theme: theme, fonts: fonts) else { return nil }
             operations.append(contentsOf: childPaint)
         }
         return operations

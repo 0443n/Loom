@@ -1,0 +1,243 @@
+import AppKit
+
+public struct LoomEditorAccessibility {
+    public let label: String?
+    public let placeholder: String?
+    public let value: String
+    public let selection: NSRange
+    public let selectedText: String
+    public let lines: [NSRange]
+
+    public init(label: String?, placeholder: String?, value: String, selection: NSRange, selectedText: String, lines: [NSRange]) {
+        self.label = label
+        self.placeholder = placeholder
+        self.value = value
+        self.selection = selection
+        self.selectedText = selectedText
+        self.lines = lines
+    }
+}
+
+public protocol LoomDocumentTextInput: AnyObject {
+    var selection: NSRange { get }
+    var markedRange: NSRange { get }
+    var markedAttributes: [NSAttributedString.Key] { get }
+    var undoManager: UndoManager? { get }
+    var accessibility: LoomEditorAccessibility { get }
+    func insert(_ text: NSAttributedString, replacing range: NSRange)
+    func mark(_ text: NSAttributedString, selecting selection: NSRange, replacing range: NSRange)
+    func unmark()
+    func substring(in proposedRange: NSRange) -> (text: NSAttributedString, range: NSRange)?
+    func rect(for proposedRange: NSRange) -> (rect: NSRect, range: NSRange)?
+    func index(at point: NSPoint) -> Int
+    func setAccessibilityLabel(_ label: String?)
+    func accessibilitySelect(_ range: NSRange)
+    func accessibilityRange(at point: NSPoint) -> NSRange
+    func accessibilityRect(for range: NSRange) -> NSRect
+    func handleKey(_ event: NSEvent) -> Bool
+    func allowsCommand(_ action: Selector) -> Bool?
+    func performCommand(_ action: Selector, sender: Any?) -> Bool
+    func menu(for event: NSEvent) -> NSMenu?
+}
+
+public extension LoomDocumentTextInput {
+    func setAccessibilityLabel(_ label: String?) {}
+    var markedAttributes: [NSAttributedString.Key] { [] }
+    func handleKey(_ event: NSEvent) -> Bool { false }
+    func menu(for event: NSEvent) -> NSMenu? { nil }
+}
+
+extension LoomView: NSTextInputClient, NSUserInterfaceValidations {
+    public override var inputContext: NSTextInputContext? {
+        guard documentTextInput != nil else { return nil }
+        if let documentInputContext { return documentInputContext }
+        let context = NSTextInputContext(client: self)
+        documentInputContext = context
+        return context
+    }
+
+    public override var canBecomeKeyView: Bool {
+        documentTextInput == nil ? super.canBecomeKeyView : acceptsFirstResponder
+    }
+
+    public override var undoManager: UndoManager? {
+        documentTextInput?.undoManager ?? super.undoManager
+    }
+
+    public override func menu(for event: NSEvent) -> NSMenu? {
+        documentTextInput?.menu(for: event) ?? super.menu(for: event)
+    }
+
+    public func insertText(_ string: Any, replacementRange: NSRange) {
+        guard let text = Self.inputText(string) else { return }
+        documentTextInput?.insert(text, replacing: replacementRange)
+    }
+
+    public func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        guard let text = Self.inputText(string) else { return }
+        documentTextInput?.mark(text, selecting: selectedRange, replacing: replacementRange)
+    }
+
+    private static func inputText(_ raw: Any) -> NSAttributedString? {
+        if let text = raw as? NSAttributedString { return text }
+        if let text = raw as? String { return NSAttributedString(string: text) }
+        return nil
+    }
+
+    public func unmarkText() { documentTextInput?.unmark() }
+    public func hasMarkedText() -> Bool { markedRange().location != NSNotFound }
+    public func markedRange() -> NSRange { documentTextInput?.markedRange ?? NSRange(location: NSNotFound, length: 0) }
+    public func selectedRange() -> NSRange { documentTextInput?.selection ?? NSRange(location: NSNotFound, length: 0) }
+    public func validAttributesForMarkedText() -> [NSAttributedString.Key] { documentTextInput?.markedAttributes ?? [] }
+
+    public func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
+        guard let result = documentTextInput?.substring(in: range) else { return nil }
+        actualRange?.pointee = result.range
+        return result.text
+    }
+
+    public func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
+        guard let result = documentTextInput?.rect(for: range) else { return .zero }
+        actualRange?.pointee = result.range
+        return editorScreenRect(result.rect)
+    }
+
+    public func characterIndex(for screenPoint: NSPoint) -> Int {
+        guard let documentTextInput else { return NSNotFound }
+        guard let window else { return documentTextInput.selection.location }
+        return documentTextInput.index(at: convert(window.convertPoint(fromScreen: screenPoint), from: nil))
+    }
+
+    public override func doCommand(by selector: Selector) {
+        if documentTextInput?.performCommand(selector, sender: nil) == true { return }
+        super.doCommand(by: selector)
+    }
+
+    public override func tryToPerform(_ action: Selector, with object: Any?) -> Bool {
+        if documentTextInput?.performCommand(action, sender: object) == true { return true }
+        return super.tryToPerform(action, with: object)
+    }
+
+    public func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        guard let action = item.action else { return false }
+        return documentTextInput?.allowsCommand(action) ?? true
+    }
+
+    @objc public func cut(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(cut(_:)), sender: sender) }
+    @objc public func paste(_ sender: Any?) { _ = documentTextInput?.performCommand(NSSelectorFromString("paste:"), sender: sender) }
+    @objc public func undo(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(undo(_:)), sender: sender) }
+    @objc public func redo(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(redo(_:)), sender: sender) }
+
+    @objc public func toggleBoldface(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleBoldface(_:)), sender: sender) }
+    @objc public func toggleItalics(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleItalics(_:)), sender: sender) }
+    @objc public func toggleUnderline(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleUnderline(_:)), sender: sender) }
+
+    public override func selectAll(_ sender: Any?) {
+        if documentTextInput?.performCommand(#selector(selectAll(_:)), sender: sender) == true { return }
+        super.selectAll(sender)
+    }
+
+    public override func accessibilityIsIgnored() -> Bool {
+        documentTextInput == nil ? super.accessibilityIsIgnored() : false
+    }
+
+    public override func accessibilityLabel() -> String? {
+        documentTextInput?.accessibility.label ?? super.accessibilityLabel()
+    }
+
+    public override func setAccessibilityLabel(_ label: String?) {
+        guard let documentTextInput else { super.setAccessibilityLabel(label); return }
+        documentTextInput.setAccessibilityLabel(label)
+    }
+
+    public override func accessibilityPlaceholderValue() -> String? {
+        documentTextInput?.accessibility.placeholder ?? super.accessibilityPlaceholderValue()
+    }
+
+    public override func accessibilityValue() -> Any? {
+        documentTextInput?.accessibility.value ?? super.accessibilityValue()
+    }
+
+    public override func isAccessibilityFocused() -> Bool {
+        documentTextInput == nil ? super.isAccessibilityFocused() : window?.firstResponder === self
+    }
+
+    public override func setAccessibilityFocused(_ focused: Bool) {
+        guard documentTextInput != nil else { super.setAccessibilityFocused(focused); return }
+        if focused { window?.makeFirstResponder(self) }
+    }
+
+    public override func accessibilityNumberOfCharacters() -> Int {
+        documentTextInput?.accessibility.value.utf16.count ?? super.accessibilityNumberOfCharacters()
+    }
+
+    public override func accessibilitySelectedTextRange() -> NSRange {
+        documentTextInput?.accessibility.selection ?? super.accessibilitySelectedTextRange()
+    }
+
+    public override func setAccessibilitySelectedTextRange(_ range: NSRange) {
+        guard let documentTextInput else { super.setAccessibilitySelectedTextRange(range); return }
+        documentTextInput.accessibilitySelect(range)
+    }
+
+    public override func accessibilitySelectedText() -> String? {
+        documentTextInput?.accessibility.selectedText ?? super.accessibilitySelectedText()
+    }
+
+    public override func accessibilityVisibleCharacterRange() -> NSRange {
+        documentTextInput.map { NSRange(location: 0, length: $0.accessibility.value.utf16.count) }
+            ?? super.accessibilityVisibleCharacterRange()
+    }
+
+    public override func accessibilityInsertionPointLineNumber() -> Int {
+        guard let documentTextInput else { return super.accessibilityInsertionPointLineNumber() }
+        return accessibilityLine(for: documentTextInput.accessibility.selection.location)
+    }
+
+    public override func accessibilityLine(for index: Int) -> Int {
+        guard let documentTextInput else { return super.accessibilityLine(for: index) }
+        return documentTextInput.accessibility.lines.lastIndex(where: { $0.location <= index }) ?? 0
+    }
+
+    public override func accessibilityRange(forLine line: Int) -> NSRange {
+        guard let documentTextInput else { return super.accessibilityRange(forLine: line) }
+        let lines = documentTextInput.accessibility.lines
+        return lines.indices.contains(line) ? lines[line] : NSRange(location: NSNotFound, length: 0)
+    }
+
+    public override func accessibilityString(for range: NSRange) -> String? {
+        guard let documentTextInput else { return super.accessibilityString(for: range) }
+        let text = documentTextInput.accessibility.value as NSString
+        guard range.location >= 0, range.location <= text.length, range.length >= 0, range.length <= text.length - range.location else { return nil }
+        return text.substring(with: range)
+    }
+
+    public override func accessibilityAttributedString(for range: NSRange) -> NSAttributedString? {
+        guard documentTextInput != nil else { return super.accessibilityAttributedString(for: range) }
+        return accessibilityString(for: range).map { NSAttributedString(string: $0) }
+    }
+
+    public override func accessibilityRange(for index: Int) -> NSRange {
+        guard let documentTextInput else { return super.accessibilityRange(for: index) }
+        let text = documentTextInput.accessibility.value as NSString
+        guard index >= 0, index < text.length else { return NSRange(location: NSNotFound, length: 0) }
+        return text.rangeOfComposedCharacterSequence(at: index)
+    }
+
+    public override func accessibilityRange(for point: NSPoint) -> NSRange {
+        guard let documentTextInput else { return super.accessibilityRange(for: point) }
+        guard let window else { return NSRange(location: NSNotFound, length: 0) }
+        return documentTextInput.accessibilityRange(at: convert(window.convertPoint(fromScreen: point), from: nil))
+    }
+
+    public override func accessibilityFrame(for range: NSRange) -> NSRect {
+        guard let documentTextInput else { return super.accessibilityFrame(for: range) }
+        guard window != nil else { return .zero }
+        return editorScreenRect(documentTextInput.accessibilityRect(for: range))
+    }
+
+    private func editorScreenRect(_ rect: NSRect) -> NSRect {
+        guard let window else { return rect }
+        return window.convertToScreen(convert(rect, to: nil))
+    }
+}

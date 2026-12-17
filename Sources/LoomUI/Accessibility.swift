@@ -732,7 +732,7 @@ extension LoomView {
     }
 
     private func defaultAccessibilityChildren() -> [Any]? {
-        if usesAppKitAccessibility { return super.accessibilityChildren() }
+        if usesAppKitAccessibility || documentTextInput != nil { return super.accessibilityChildren() }
         if let list = activeHostedAccessibilityList {
             return list.rows() + NSAccessibility.unignoredChildren(from: list.supplementaryViews())
         }
@@ -740,7 +740,8 @@ extension LoomView {
     }
 
     public override func accessibilityRole() -> NSAccessibility.Role? {
-        activeHostedAccessibilityList == nil ? super.accessibilityRole() : .list
+        if documentTextInput != nil { return .textArea }
+        return activeHostedAccessibilityList == nil ? super.accessibilityRole() : .list
     }
 
     public override func accessibilityRows() -> [Any]? {
@@ -762,6 +763,10 @@ extension LoomView {
     }
 
     private func defaultAccessibilityParent() -> Any? {
+        if documentTextInput != nil {
+            guard window != nil, let superview else { return nil }
+            return NSAccessibility.unignoredAncestor(of: superview)
+        }
         if !usesAppKitAccessibility, trust == .app, let hostedAccessibilityList, !hostedAccessibilityList.isEnabled() {
             return nil
         }
@@ -895,7 +900,7 @@ extension LoomView {
     }
 
     private func defaultAccessibilityHitTest(_ point: NSPoint) -> Any? {
-        if usesAppKitAccessibility { return super.accessibilityHitTest(point) }
+        if usesAppKitAccessibility || documentTextInput != nil { return super.accessibilityHitTest(point) }
         guard let window else { return self }
         if let list = activeHostedAccessibilityList {
             for view in list.supplementaryViews().reversed() where !view.isHiddenOrHasHiddenAncestor && view.accessibilityFrame().contains(point) {
@@ -977,6 +982,7 @@ extension LoomView {
     }
 
     public override var accessibilityFocusedUIElement: Any? {
+        if documentTextInput != nil, window?.firstResponder === self { return self }
         guard let f = focused else { return super.accessibilityFocusedUIElement }
         if let native = nativeView(for: f) { return native }
         var p: Element? = f
@@ -993,6 +999,6 @@ extension LoomView {
     }
 
     public override func isAccessibilityElement() -> Bool {
-        hostAccessibilityIsElement?() ?? (activeHostedAccessibilityList != nil)
+        hostAccessibilityIsElement?() ?? (documentTextInput != nil || activeHostedAccessibilityList != nil)
     }
 }

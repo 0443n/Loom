@@ -605,6 +605,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
     #endif
     private let contextInk: LoomContextInk.DisplayList?
+    private var contextualPaint: LoomContextPaint?
+
+    public func setContextualPaint(_ paint: LoomContextPaint?) {
+        guard contextInk != nil else { return }
+        contextualPaint = paint
+        needsDisplay = true
+    }
     private var contextInkSize = CGSize.zero
     private var contextInkRenderPasses = 0
 
@@ -1400,11 +1407,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func draw(_ dirtyRect: NSRect) {
         guard let contextInk, let context = NSGraphicsContext.current?.cgContext else { return }
         contextInk.draw(in: context, dirtyRect: dirtyRect)
+        contextualPaint?.draw(in: context, dirtyRect: dirtyRect)
     }
 
     public var onWindowWillChange: ((NSWindow?) -> Void)?
     public var onWindowChange: ((LoomWindowChange) -> Void)?
     public var onHostLayout: (() -> Void)?
+    public var onHostHide: (() -> Void)?
+    public var onHostAppearanceChange: (() -> Void)?
     public var onHostUnhide: (() -> Void)?
     public var onHostScrollWheel: ((NSEvent) -> Bool)?
     public var usesAppKitAccessibility = false
@@ -5966,6 +5976,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         frameClock?.refresh()
     }
 
+    public weak var documentTextInput: LoomDocumentTextInput? {
+        didSet {
+            guard documentTextInput == nil else { return }
+            documentInputContext = nil
+        }
+    }
+    var documentInputContext: NSTextInputContext?
     public var acceptsFocus = true
     public var preservesPointerFocus: ((CGPoint) -> Bool)?
     public var requiresTopmostPressTarget: ((Element) -> Bool)?
@@ -6031,6 +6048,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func resignFirstResponder() -> Bool {
+        documentTextInput?.unmark()
         hostedTextSelection?.clear()
         clearTextSelection()
         let resigned = super.resignFirstResponder()
@@ -6087,8 +6105,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         onWindowChange?(.attachment(window))
     }
 
+    @available(macOS 10.14, *)
+    public override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        onHostAppearanceChange?()
+    }
+
     public override func viewDidHide() {
         super.viewDidHide()
+        onHostHide?()
         hostedSubviewPress?.end(in: self)
         renderer.pointerTransforms?.reset()
         noteImageVisibility()
@@ -6115,6 +6140,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func responds(to aSelector: Selector!) -> Bool {
+        if aSelector == #selector(cut(_:)) || aSelector == NSSelectorFromString("paste:") || aSelector == #selector(undo(_:)) || aSelector == #selector(redo(_:))
+            || aSelector == #selector(toggleBoldface(_:)) || aSelector == #selector(toggleItalics(_:)) || aSelector == #selector(toggleUnderline(_:)) {
+            return documentTextInput != nil
+        }
+        if aSelector == #selector(copy(_:)), documentTextInput != nil { return true }
         if aSelector == #selector(copy(_:)) { return textSelectionPermitted && (hostedTextSelection != nil || selectedText != nil) }
         return super.responds(to: aSelector)
     }

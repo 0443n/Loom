@@ -553,6 +553,7 @@ extension LoomView {
     }
 
     @objc func copy(_ sender: Any?) {
+        if documentTextInput?.performCommand(#selector(copy(_:)), sender: sender) == true { return }
         guard textSelectionPermitted else { return }
         if let hostedTextSelection {
             hostedTextSelection.copy()
