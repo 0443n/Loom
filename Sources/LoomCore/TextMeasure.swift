@@ -100,6 +100,14 @@ public enum LoomTextMeasure {
         return made
     }
 
+    static func fontMetrics(_ value: Value) -> Value {
+        let font = self.font(value)
+        return .record([
+            "ascender": .double(Double(font.ascender)), "descender": .double(Double(font.descender)), "leading": .double(Double(font.leading)),
+            "capHeight": .double(Double(font.capHeight)), "xHeight": .double(Double(font.xHeight)),
+        ])
+    }
+
     public static func fontWeight(_ name: String) -> NSFont.Weight {
         switch name {
         case "ultraLight": return .ultraLight

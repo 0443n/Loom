@@ -146,6 +146,13 @@ A ligature is one cluster holding all its characters. Use it to give each charac
 
 A `Text(c.text)` drawn alone takes its isolated form in joined scripts (Arabic); draw pieces with `glyphRange` instead, which keeps the joined forms.
 
+### text.font
+
+`text.font(font)` returns the metrics `NSFont` reports for the font `text.measure` would use, unrounded: `ascender`, `descender` (negative), `leading`, `capHeight` and `xHeight`.
+
+    let f = text.font(["size": 34, "weight": "bold", "design": "rounded"])
+    Rect().frame(width: 2, height: ceil(f.ascender - f.descender))
+
 ### glyphRange
 
 `Text(name).glyphRange(from, to)` lays out the whole text as usual (same frame, wrapping and truncation) but draws only the glyphs of the UTF-16 range `from..<to`, shaped in context. Stack one piece per cluster and give each its own track; at rest the pieces are pixel-equal to the whole `Text`:
