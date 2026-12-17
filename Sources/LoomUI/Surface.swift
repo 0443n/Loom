@@ -11,6 +11,8 @@ final class LoomTransformLayer: CATransformLayer {
 
 public class LoomEmitterLayer: CAEmitterLayer {
     var signature: Value = .null
+    var playing = true
+    var burstSeconds: Double?
     public override func action(forKey event: String) -> CAAction? { NSNull() }
 }
 
@@ -353,8 +355,20 @@ extension Renderer {
         emitter.emitterMode = CAEmitterLayerEmitterMode(rawValue: LoomSurfaceValues.field(v, "mode")?.text ?? "volume")
         emitter.renderMode = CAEmitterLayerRenderMode(rawValue: LoomSurfaceValues.field(v, "renderMode")?.text ?? "unordered")
         let tint = theme.color(LoomSurfaceValues.field(v, "color").flatMap { ColorRef($0) } ?? e.style.foreground, default: "white")
-        let signature: Value = .list([v, .string(e.style.image), .string(String(describing: tint.components ?? []))])
-        guard emitter.signature != signature else { return }
+        let playing = LoomSurfaceValues.field(v, "playing")?.isTruthy ?? true
+        var spec = v
+        if case var .record(r) = v, r["playing"] != nil {
+            r["playing"] = nil
+            spec = .record(r)
+        }
+        let signature: Value = .list([spec, .string(e.style.image), .string(String(describing: tint.components ?? []))])
+        guard emitter.signature != signature else {
+            if emitter.playing != playing {
+                emitter.playing = playing
+                burst(emitter, seconds: emitter.burstSeconds)
+            }
+            return
+        }
         emitter.signature = signature
         var specs: [Value] = [v]
         if case let .list(list)? = LoomSurfaceValues.field(v, "cells"), !list.isEmpty { specs = list }
@@ -382,6 +396,8 @@ extension Renderer {
         }
         emitter.emitterCells = cells
         emitter.beginTime = CACurrentMediaTime()
+        emitter.playing = playing
+        emitter.burstSeconds = seconds
         burst(emitter, seconds: seconds)
     }
 
@@ -389,6 +405,10 @@ extension Renderer {
 
     private func burst(_ emitter: LoomEmitterLayer, seconds: Double?) {
         emitter.removeAnimation(forKey: Renderer.burstKey)
+        guard emitter.playing else {
+            emitter.birthRate = 0
+            return
+        }
         guard let seconds else {
             emitter.birthRate = 1
             return

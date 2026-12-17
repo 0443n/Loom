@@ -56,6 +56,50 @@ final class ParticleColorOverLifeTests: XCTestCase {
         XCTAssertNil(fx.value(forKey: LoomParticleColors.behaviorsKey))
     }
 
+    func testPlayingTogglesOnlyTheBirthRateAndKeepsTheCells() throws {
+        let doc = try Document(data: LoomCompiler.compile("""
+        state on = true
+        ZStack {
+            Particles(birthRate: 4, lifetime: 2, playing: on).frame(width: 100, height: 100).id("fx")
+        }
+        """).encoded())
+        let host = LoomLayerHost(document: doc, size: CGSize(width: 100, height: 100), trust: .user)
+        let fx = try XCTUnwrap((host.element(id: "fx")?.renderObject as? LoomLayer)?.surface?.emitter)
+        let cells = try XCTUnwrap(fx.emitterCells)
+        let began = fx.beginTime
+        XCTAssertEqual(fx.birthRate, 1)
+        host.set("on", .bool(false))
+        host.updateNow()
+        XCTAssertEqual(fx.birthRate, 0)
+        XCTAssertTrue(fx.emitterCells?.first === cells.first)
+        XCTAssertEqual(fx.beginTime, began)
+        host.set("on", .bool(true))
+        host.updateNow()
+        XCTAssertEqual(fx.birthRate, 1)
+        XCTAssertTrue(fx.emitterCells?.first === cells.first)
+        XCTAssertEqual(fx.beginTime, began)
+    }
+
+    func testAPausedOneShotEmitterBurstsWhenItPlays() throws {
+        let doc = try Document(data: LoomCompiler.compile("""
+        state on = false
+        ZStack {
+            Particles(birthRate: 4, lifetime: 2, duration: 0.5, playing: on).frame(width: 100, height: 100).id("fx")
+        }
+        """).encoded())
+        let host = LoomLayerHost(document: doc, size: CGSize(width: 100, height: 100), trust: .user)
+        let fx = try XCTUnwrap((host.element(id: "fx")?.renderObject as? LoomLayer)?.surface?.emitter)
+        XCTAssertNil(fx.animation(forKey: Renderer.burstKey))
+        XCTAssertEqual(fx.birthRate, 0)
+        host.set("on", .bool(true))
+        host.updateNow()
+        XCTAssertNotNil(fx.animation(forKey: Renderer.burstKey))
+        host.set("on", .bool(false))
+        host.updateNow()
+        XCTAssertNil(fx.animation(forKey: Renderer.burstKey))
+        XCTAssertEqual(fx.birthRate, 0)
+    }
+
     func testTheFallbackFadesFromTheMostOpaqueKeyframe() {
         let cell = CAEmitterCell()
         cell.lifetime = 2
