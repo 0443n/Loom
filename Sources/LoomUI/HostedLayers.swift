@@ -17,6 +17,10 @@ public extension LoomHostedLayer {
     func setPlayable(_ playable: Bool) {}
 }
 
+public protocol LoomHostedPlaybackLayer: LoomHostedLayer {
+    var onPlaybackEvent: ((Value) -> Void)? { get set }
+}
+
 public typealias LoomHostedLayerFactory = (_ element: Element) -> LoomHostedLayer?
 public typealias LoomHostedLayerFilter = (_ element: Element) -> Bool
 
@@ -45,6 +49,12 @@ extension Renderer {
                 l.insertSublayer(h.layer, at: 0)
                 if let sampling = l.surface?.sampling, !sampling.isEmpty { LoomSurfaceValues.applySampling(sampling, to: h.layer) }
                 h.hosted(in: mediaOwnerView)
+                if let player = h as? LoomHostedPlaybackLayer {
+                    player.onPlaybackEvent = { [weak self, weak l] event in
+                        guard let self, let element = l?.owner else { return }
+                        self.onMediaPlaybackEvent?(element, event)
+                    }
+                }
                 if h.playsMedia {
                     if let ancestorID = h.playbackVisibleAncestorID {
                         var ancestor = e.parent
@@ -65,6 +75,20 @@ extension Renderer {
         CATransaction.setDisableActions(true)
         if h.layer.frame != l.bounds { h.layer.frame = l.bounds }
         h.update(e, size: l.bounds.size, scale: scale, space: space, theme: theme)
+        CATransaction.commit()
+    }
+
+    func reloadHostedMedia(dataID: String) {
+        var stack: [CALayer] = [root]
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        while let layer = stack.popLast() {
+            if let l = layer as? LoomLayer, let h = l.hosted, let e = l.owner, e.kind == .media,
+               LoomMediaSource(e.style.image)?.dataID == dataID {
+                h.update(e, size: l.bounds.size, scale: scale, space: space, theme: theme)
+            }
+            if let sublayers = layer.sublayers { stack.append(contentsOf: sublayers) }
+        }
         CATransaction.commit()
     }
 

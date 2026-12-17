@@ -52,6 +52,10 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         content.contentsScale = pipeline.scale
         root.addSublayer(content)
         renderer.onInlineMedia = { [weak self] in self?.syncPlayback() }
+        renderer.onMediaPlaybackEvent = { [weak self] element, event in
+            guard let self, let action = element.style.onChange else { return }
+            self.runtime.perform(action: action, on: element, arguments: [event])
+        }
         runtime.delegate = self
         if startsSources { runtime.activateSources() }
         if rendersInitially { update(force: true) }

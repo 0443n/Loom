@@ -343,6 +343,7 @@ final class Renderer {
     var pointerTransforms: LoomPointerTransforms?
     weak var hostView: NSView?
     weak var mediaVisibilityView: NSView?
+    var onMediaPlaybackEvent: ((Element, Value) -> Void)?
     var mediaOwnerView: NSView? { mediaVisibilityView ?? hostView }
     var scrollerInsets = NSEdgeInsets()
     weak var hoverTarget: Element?

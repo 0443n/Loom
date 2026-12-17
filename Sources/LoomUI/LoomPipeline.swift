@@ -31,6 +31,16 @@ final class LoomPipeline {
         renderer.trust = trust
         renderer.images = images
         renderer.hostedLayers = hostedLayers
+        mediaDataObserver = NotificationCenter.default.addObserver(forName: LoomMediaData.didChange, object: nil, queue: nil) { [weak renderer] notification in
+            guard let renderer, renderer.hostedLayers != nil, let id = notification.userInfo?[LoomMediaData.changedIDKey] as? String else { return }
+            renderer.reloadHostedMedia(dataID: id)
+        }
+    }
+
+    private var mediaDataObserver: NSObjectProtocol?
+
+    deinit {
+        if let mediaDataObserver { NotificationCenter.default.removeObserver(mediaDataObserver) }
     }
 
     static func prepareText(for document: Document) {

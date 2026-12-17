@@ -20,6 +20,20 @@ private final class MockLottieMedia: LoomMediaPlaybackControl {
     }
 }
 
+private final class MockLottieLayer: LoomHostedPlaybackLayer {
+    let layer = CALayer()
+    var onPlaybackEvent: ((Value) -> Void)?
+    var source: LoomMediaSource?
+    var revisions: [Int] = []
+
+    func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {
+        let parsed = LoomMediaSource(element.style.image)
+        source = parsed
+        guard let payload = parsed?.payload else { return }
+        if revisions.last != payload.revision { revisions.append(payload.revision) }
+    }
+}
+
 final class MediaDataTests: XCTestCase {
     private let id = "mock.welcome"
     private var made: [MockLottieMedia] = []
@@ -129,5 +143,76 @@ final class MediaDataTests: XCTestCase {
         XCTAssertEqual(view.runtime.value(of: "ended"), .int(1))
         XCTAssertEqual(view.runtime.value(of: "frame"), .int(59))
         XCTAssertEqual(view.runtime.value(of: "taps"), .int(0))
+    }
+
+    func testFrameTriggersParseAndClampToTheFrameCount() throws {
+        let source = try XCTUnwrap(LoomMediaSource("lottie:data:abc:at=30,10:at=90:at=-2:at=x"))
+        XCTAssertEqual(source.frameTriggers, [10, 30, 90])
+        XCTAssertEqual(source.frameTriggers(count: 60), [10, 30])
+        XCTAssertEqual(source.frameTriggers(count: 0), [])
+        XCTAssertEqual(LoomMediaSource("lottie:duck")?.frameTriggers, [])
+        XCTAssertEqual(LoomMediaPlaybackEvent.reached(frame: 30), .record(["event": .string("frame"), "frame": .int(30)]))
+        XCTAssertEqual(LoomMediaPlaybackEvent.loaded(frames: 60), .record(["event": .string("load"), "frames": .int(60)]))
+    }
+
+    func testHostedLayersReloadRegisteredBytesAndSendPlaybackEventsInAView() throws {
+        let source = LoomMediaData.register(mockJSON(60), id: id)
+        var layers: [MockLottieLayer] = []
+        let view = LoomView(document: try LoomCompiler.compile("""
+        state frames = 0
+        state hits = []
+        state taps = 0
+        ZStack {
+            Media("\(source):at=15,45").frame(width: 64, height: 64).onChange {
+                if newValue.event == "load" { frames = newValue.frames }
+                if newValue.event == "frame" { hits = hits + [newValue.frame] }
+            }
+        }.onTap { taps += 1 }
+        """), frame: NSRect(x: 0, y: 0, width: 200, height: 100), layers: { e in
+            guard LoomMediaSource(e.style.image)?.kind == "lottie" else { return nil }
+            let layer = MockLottieLayer()
+            layers.append(layer)
+            return layer
+        })
+        view.updateNow()
+        let layer = try XCTUnwrap(layers.first)
+        XCTAssertEqual(layer.source?.frameTriggers, [15, 45])
+        XCTAssertEqual(layer.revisions.count, 1)
+        LoomMediaData.register(mockJSON(90), id: id)
+        XCTAssertEqual(layers.count, 1)
+        XCTAssertEqual(layer.revisions.count, 2)
+        LoomMediaData.register(mockJSON(30), id: "mock.other")
+        LoomMediaData.remove(id: "mock.other")
+        XCTAssertEqual(layer.revisions.count, 2)
+
+        layer.onPlaybackEvent?(LoomMediaPlaybackEvent.loaded(frames: 90))
+        layer.onPlaybackEvent?(LoomMediaPlaybackEvent.reached(frame: 15))
+        layer.onPlaybackEvent?(LoomMediaPlaybackEvent.reached(frame: 45))
+        view.updateNow()
+        XCTAssertEqual(view.runtime.value(of: "frames"), .int(90))
+        XCTAssertEqual(view.runtime.value(of: "hits"), .list([.int(15), .int(45)]))
+        XCTAssertEqual(view.runtime.value(of: "taps"), .int(0))
+    }
+
+    func testHostedLayersInALayerHostReloadAndRunOnChange() throws {
+        let source = LoomMediaData.register(mockJSON(60), id: id)
+        var layers: [MockLottieLayer] = []
+        let host = LoomLayerHost(document: try LoomCompiler.compile("""
+        state ended = -1
+        HStack(spacing: 0) {
+            Media("\(source):once").frame(width: 16, height: 16).onChange { if newValue.event == "end" { ended = newValue.frame } }
+        }
+        """), size: CGSize(width: 16, height: 16), layers: { _ in
+            let layer = MockLottieLayer()
+            layers.append(layer)
+            return layer
+        })
+        let layer = try XCTUnwrap(layers.first)
+        XCTAssertEqual(layer.revisions.count, 1)
+        LoomMediaData.register(mockJSON(90), id: id)
+        XCTAssertEqual(layer.revisions.count, 2)
+        layer.onPlaybackEvent?(LoomMediaPlaybackEvent.ended(frame: 89))
+        host.updateNow()
+        XCTAssertEqual(host.value(of: "ended"), .int(89))
     }
 }

@@ -50,6 +50,7 @@ public struct LoomMediaSource: Equatable {
     public let from: Int?
     public let to: Int?
     public let replay: String?
+    public let frameTriggers: [Int]
 
     public init?(_ source: String) {
         var parts = source.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
@@ -61,10 +62,19 @@ public struct LoomMediaSource: Equatable {
         guard !name.isEmpty else { return nil }
         flags = parts
         var options: [String: String] = [:]
+        var triggers = Set<Int>()
         for flag in parts {
             guard let equals = flag.firstIndex(of: "=") else { continue }
-            options[String(flag[..<equals])] = String(flag[flag.index(after: equals)...])
+            let key = String(flag[..<equals])
+            let value = String(flag[flag.index(after: equals)...])
+            options[key] = value
+            if key == "at" {
+                for item in value.split(separator: ",") {
+                    if let frame = Int(item), frame >= 0 { triggers.insert(frame) }
+                }
+            }
         }
+        frameTriggers = triggers.sorted()
         loop = parts.contains("loop")
         once = parts.contains("once")
         still = parts.contains("still")
@@ -89,6 +99,11 @@ public struct LoomMediaSource: Equatable {
         let end = min(to ?? last, last)
         return start <= end ? start...end : end...start
     }
+
+    public func frameTriggers(count: Int) -> [Int] {
+        guard count > 0 else { return [] }
+        return frameTriggers.filter { $0 < count }
+    }
 }
 
 public enum LoomMediaPlaybackEvent {
@@ -98,6 +113,14 @@ public enum LoomMediaPlaybackEvent {
 
     public static func looped(frame: Int) -> Value {
         .record(["event": .string("loop"), "frame": .int(frame)])
+    }
+
+    public static func reached(frame: Int) -> Value {
+        .record(["event": .string("frame"), "frame": .int(frame)])
+    }
+
+    public static func loaded(frames: Int) -> Value {
+        .record(["event": .string("load"), "frames": .int(frames)])
     }
 }
 
