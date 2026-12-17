@@ -8,6 +8,9 @@ public struct LoomTextPathSpec: Equatable {
     public var offset: CGFloat
     public var speed: CGFloat
     public var inset: CGFloat
+    public var centered: Bool
+    public var copies: Int
+    public var tracking: CGFloat
 
     public init?(_ value: Value) {
         guard case let .record(r) = value else { return nil }
@@ -25,6 +28,9 @@ public struct LoomTextPathSpec: Equatable {
         offset = number("offset")
         speed = max(0, min(10_000, number("speed")))
         inset = number("inset")
+        centered = r["anchor"]?.asString == "center"
+        copies = max(1, min(8, r["repeat"]?.asInt ?? 1))
+        tracking = max(-1000, min(1000, number("tracking")))
     }
 }
 
@@ -75,6 +81,7 @@ final class TextPathLetters {
     struct Cluster {
         let layer: CALayer
         let distance: CGFloat
+        var copy: Int = 0
     }
 
     let container: CALayer
@@ -84,12 +91,18 @@ final class TextPathLetters {
     private let size: CGSize
     private let scale: CGFloat
     private(set) var placed: LoomTextPathSpec?
-    private var animatedFrom: CFTimeInterval = 0
+    private var animatedFrom: CFTimeInterval?
+    private(set) var carried: CGFloat = 0
+    private let layout: (centered: Bool, copies: Int, tracking: CGFloat)
+
+    func builtFor(_ spec: LoomTextPathSpec) -> Bool {
+        layout.centered == spec.centered && layout.copies == spec.copies && layout.tracking == spec.tracking
+    }
 
     static let maxClusters = 2000
     static let animationKey = "loom.alongPath"
 
-    init?(box: TextBox, color: CGColor, bounds: CGRect, scale rawScale: CGFloat, inset: Insets, align: Align, space: CGColorSpace) {
+    init?(box: TextBox, spec: LoomTextPathSpec, color: CGColor, bounds: CGRect, scale rawScale: CGFloat, inset: Insets, align: Align, space: CGColorSpace) {
         guard let atlas = LoomGlyphAtlas.make(box: box, color: color, bounds: bounds, scale: rawScale, inset: inset, align: align, space: space, limit: TextPathLetters.maxClusters) else { return nil }
         let layerScale = max(1, rawScale)
         let pens = TextPathLetters.pens(box)
@@ -98,20 +111,30 @@ final class TextPathLetters {
         container.contentsScale = layerScale
         var clusters: [Cluster] = []
         clusters.reserveCapacity(atlas.glyphs.count)
-        for g in atlas.glyphs {
-            guard let pen = pens[PenKey(line: g.line, location: g.location)], g.frame.width > 0, g.frame.height > 0 else { continue }
-            let o = box.origins[g.line]
-            let centre = CGPoint(x: atlas.at.x + o.x + pen.x + pen.advance / 2, y: atlas.at.y + o.y)
-            let l = LetterLayer()
-            l.contents = atlas.image
-            l.contentsScale = layerScale
-            l.contentsRect = g.cell
-            l.bounds = CGRect(origin: .zero, size: g.frame.size)
-            l.anchorPoint = CGPoint(x: (centre.x - g.frame.minX) / g.frame.width, y: (centre.y - g.frame.minY) / g.frame.height)
-            l.position = centre
-            container.addSublayer(l)
-            clusters.append(Cluster(layer: l, distance: pen.lineStart + pen.x + pen.advance / 2))
+        let lineBox = box.lines.isEmpty ? 0 : box.size.height / CGFloat(box.lines.count)
+        let ordered = pens.sorted { ($0.value.lineStart + $0.value.x, $0.key.location) < ($1.value.lineStart + $1.value.x, $1.key.location) }
+        var rank: [PenKey: Int] = [:]
+        for (k, pen) in ordered.enumerated() { rank[pen.key] = k }
+        for copy in 0..<spec.copies {
+            for g in atlas.glyphs {
+                let key = PenKey(line: g.line, location: g.location)
+                guard let pen = pens[key], g.frame.width > 0, g.frame.height > 0 else { continue }
+                let o = box.origins[g.line]
+                let y = spec.centered ? atlas.at.y + CGFloat(g.line) * lineBox + lineBox / 2 : atlas.at.y + o.y
+                let centre = CGPoint(x: atlas.at.x + o.x + pen.x + pen.advance / 2, y: y)
+                let l = LetterLayer()
+                l.contents = atlas.image
+                l.contentsScale = layerScale
+                l.contentsRect = g.cell
+                l.bounds = CGRect(origin: .zero, size: g.frame.size)
+                l.anchorPoint = CGPoint(x: (centre.x - g.frame.minX) / g.frame.width, y: (centre.y - g.frame.minY) / g.frame.height)
+                l.position = centre
+                container.addSublayer(l)
+                let tracked = pen.lineStart + pen.x + pen.advance / 2 + spec.tracking * (CGFloat(rank[key] ?? 0) + 0.5)
+                clusters.append(Cluster(layer: l, distance: tracked, copy: copy))
+            }
         }
+        layout = (spec.centered, spec.copies, spec.tracking)
         self.container = container
         self.clusters = clusters
         boxSerial = box.serial
@@ -169,16 +192,23 @@ final class TextPathLetters {
         return out
     }
 
-    func place(_ spec: LoomTextPathSpec, bounds: CGRect, animate: Bool) {
+    func travelled(_ spec: LoomTextPathSpec) -> CGFloat? {
+        guard placed == spec, spec.speed > 0, let from = animatedFrom else { return nil }
+        return carried + CGFloat(container.convertTime(CACurrentMediaTime(), from: nil) - from) * spec.speed
+    }
+
+    func place(_ spec: LoomTextPathSpec, bounds: CGRect, animate: Bool, carried: CGFloat = 0) {
         let path = LoomRoundedRectPath(rect: spec.rect ?? CGRect(origin: .zero, size: bounds.size), radius: spec.radius)
         let moving = animate && spec.speed > 0 && path.length > 0
-        let restart = placed.map { $0.rect != spec.rect || $0.radius != spec.radius || $0.offset != spec.offset || $0.speed != spec.speed || $0.inset != spec.inset } ?? true
-        guard restart else { return }
+        guard placed != spec else { return }
         placed = spec
+        self.carried = moving ? carried.truncatingRemainder(dividingBy: max(1, path.length)) : 0
+        animatedFrom = nil
+        let spacing = path.length / CGFloat(spec.copies)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for c in clusters {
-            let at = TextPathLetters.point(path, c.distance + spec.offset, inset: spec.inset)
+            let at = TextPathLetters.point(path, c.distance + spec.offset + self.carried + CGFloat(c.copy) * spacing, inset: spec.inset)
             c.layer.position = at.point
             c.layer.transform = CATransform3DMakeRotation(at.angle, 0, 0, 1)
             c.layer.removeAnimation(forKey: TextPathLetters.animationKey)
@@ -211,10 +241,10 @@ final class TextPathLetters {
                 times.append(NSNumber(value: Double(k) / Double(steps)))
             }
             let duration = CFTimeInterval(path.length / spec.speed)
-            let begin = CACurrentMediaTime()
+            let begin = container.convertTime(CACurrentMediaTime(), from: nil)
             animatedFrom = begin
             for c in clusters {
-                var start = (c.distance + spec.offset).truncatingRemainder(dividingBy: path.length)
+                var start = (c.distance + spec.offset + self.carried + CGFloat(c.copy) * spacing).truncatingRemainder(dividingBy: path.length)
                 if start < 0 { start += path.length }
                 let move = CAKeyframeAnimation(keyPath: "position")
                 move.values = points

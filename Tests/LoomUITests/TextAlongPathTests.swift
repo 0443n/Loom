@@ -111,4 +111,114 @@ final class TextAlongPathTests: XCTestCase {
         XCTAssertNil(layer.pathLetters)
         _ = window
     }
+
+    func testCentreAnchorRepeatAndTrackingPlaceCopiesAroundTheRing() throws {
+        TextLayer.reducesMotion = { true }
+        let (_, window, layer) = try render("""
+        ZStack(alignment: .topLeading) {
+            Text("UQAR EBVW").font(size: 13).monospaced().id("ring").alongPath(rect: [0, 0, 284, 316], radius: 34, offset: 108, anchor: "center", repeat: 2, tracking: 3)
+        }
+        """)
+        let letters = try XCTUnwrap(layer.pathLetters)
+        let box = try XCTUnwrap(layer.box)
+        let path = LoomRoundedRectPath(rect: CGRect(x: 0, y: 0, width: 284, height: 316), radius: 34)
+        let first = letters.clusters.filter { $0.copy == 0 }
+        let second = letters.clusters.filter { $0.copy == 1 }
+        XCTAssertEqual(first.count, 8)
+        XCTAssertEqual(second.count, 8)
+        let sorted = first.map(\.distance).sorted()
+        let pens = TextPathLetters.pens(box).values.map { $0.x + $0.advance / 2 }.sorted()
+        XCTAssertEqual(sorted[0], pens[0] + 1.5, accuracy: 0.001)
+        for c in second {
+            let at = path.point(at: c.distance + 108 + path.length / 2)
+            XCTAssertEqual(c.layer.position.x, at.point.x, accuracy: 0.001)
+            XCTAssertEqual(c.layer.position.y, at.point.y, accuracy: 0.001)
+        }
+        let topCentre = try XCTUnwrap(first.min { $0.distance < $1.distance })
+        XCTAssertEqual(topCentre.layer.position.x, 142 + topCentre.distance, accuracy: 0.001)
+        let (_, baselineWindow, baselineLayer) = try render("""
+        ZStack(alignment: .topLeading) {
+            Text("UQAR EBVW").font(size: 13).monospaced().id("ring").alongPath(rect: [0, 0, 284, 316], radius: 34, offset: 108, repeat: 2, tracking: 3)
+        }
+        """)
+        let baseline = try XCTUnwrap(baselineLayer.pathLetters?.clusters.filter { $0.copy == 0 }.min { $0.distance < $1.distance })
+        let lineBox = box.size.height / CGFloat(box.lines.count)
+        let centredDrop = topCentre.layer.anchorPoint.y * topCentre.layer.bounds.height
+        let baselineDrop = baseline.layer.anchorPoint.y * baseline.layer.bounds.height
+        XCTAssertEqual(centredDrop - baselineDrop, lineBox / 2 - box.origins[0].y, accuracy: 0.001)
+        _ = baselineWindow
+        _ = window
+    }
+
+    func testRebuildKeepsTheDistanceAlreadyTravelled() throws {
+        TextLayer.reducesMotion = { false }
+        let (view, window, layer) = try render("""
+        state tint = "#000000"
+        ZStack(alignment: .topLeading) {
+            Text("UQAR EBVW").font(size: 13).color(tint).id("ring").alongPath(rect: [0, 0, 284, 316], radius: 34, speed: 18)
+        }
+        on recolor() { tint = "#FF0000" }
+        """)
+        let old = try XCTUnwrap(layer.pathLetters)
+        let spec = try XCTUnwrap(old.placed)
+        Thread.sleep(forTimeInterval: 0.3)
+        let travelled = try XCTUnwrap(old.travelled(spec))
+        XCTAssertGreaterThan(travelled, 18 * 0.25)
+        view.runtime.handle("recolor", [])
+        view.updateNow()
+        let rebuilt = try XCTUnwrap(layer.pathLetters)
+        XCTAssertFalse(rebuilt === old)
+        XCTAssertGreaterThanOrEqual(rebuilt.carried, travelled)
+        XCTAssertLessThan(rebuilt.carried, travelled + 18)
+        let move = try XCTUnwrap(rebuilt.clusters[0].layer.animation(forKey: TextPathLetters.animationKey))
+        XCTAssertEqual(move.timeOffset, CFTimeInterval((rebuilt.clusters[0].distance + rebuilt.carried) / 18), accuracy: 0.0001)
+        _ = window
+    }
+
+    func testAnimationsStartOnTheLayersOwnClock() throws {
+        TextLayer.reducesMotion = { false }
+        let (view, window, layer) = try render("""
+        ZStack(alignment: .topLeading) {
+            Text("AB").id("ring").alongPath(rect: [0, 0, 100, 100], speed: 10)
+        }
+        """)
+        let letters = try XCTUnwrap(layer.pathLetters)
+        let move = try XCTUnwrap(letters.clusters[0].layer.animation(forKey: TextPathLetters.animationKey))
+        let local = letters.container.convertTime(CACurrentMediaTime(), from: nil)
+        XCTAssertEqual(move.beginTime, local, accuracy: 0.5)
+        XCTAssertTrue(LoomView.repeatsForever(letters.clusters[0].layer))
+        _ = (view, window)
+    }
+
+    func testTextStaysVisibleWhenThePathLettersCannotBeBuilt() throws {
+        TextLayer.reducesMotion = { true }
+        let long = String(repeating: "abcdefghij", count: 210)
+        let (_, window, layer) = try render("""
+        ZStack(alignment: .topLeading) {
+            Text("\(long)").id("ring").alongPath(rect: [0, 0, 284, 316], radius: 34)
+        }
+        """)
+        XCTAssertNil(layer.pathLetters)
+        XCTAssertNotEqual(layer.glyphs?.opacity ?? 1, 0)
+        _ = window
+    }
+
+    func testPausingTheViewStopsTheDistanceAndResumesFromIt() throws {
+        TextLayer.reducesMotion = { false }
+        let (view, window, layer) = try render("""
+        ZStack(alignment: .topLeading) {
+            Text("UQAR").id("ring").alongPath(rect: [0, 0, 284, 316], radius: 34, speed: 18)
+        }
+        """)
+        let letters = try XCTUnwrap(layer.pathLetters)
+        let spec = try XCTUnwrap(letters.placed)
+        let root = try XCTUnwrap(view.layer)
+        LoomView.pause(root)
+        let paused = try XCTUnwrap(letters.travelled(spec))
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertEqual(try XCTUnwrap(letters.travelled(spec)), paused, accuracy: 0.01)
+        LoomView.resume(root)
+        XCTAssertEqual(try XCTUnwrap(letters.travelled(spec)), paused, accuracy: 0.5)
+        _ = window
+    }
 }

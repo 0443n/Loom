@@ -985,9 +985,9 @@ final class TextLayer: LoomLayer {
         align = style.textAlign
         if style.roll != .null || roll != nil { updateRoll(TextRollSpec(style.roll)) }
         pathSpec = LoomTextPathSpec(style.alongPath)
-        liftGlyphs(roll != nil || pathSpec != nil || hasEffectSublayers && sublayers?.contains { $0 is LoomGradientLayer || $0 is LoomPathLayer } == true)
-        glyphs?.opacity = roll == nil && pathSpec == nil ? 1 : 0
         updatePathLetters()
+        liftGlyphs(roll != nil || pathLetters != nil || hasEffectSublayers && sublayers?.contains { $0 is LoomGradientLayer || $0 is LoomPathLayer } == true)
+        glyphs?.opacity = roll == nil && pathLetters == nil ? 1 : 0
         updateRectangularSelection()
         refresh()
     }
@@ -1010,19 +1010,21 @@ final class TextLayer: LoomLayer {
             }
             return
         }
-        if let current = pathLetters, !current.matches(box, color, bounds.size, contentsScale) {
+        var carried: CGFloat = 0
+        if let current = pathLetters, !current.matches(box, color, bounds.size, contentsScale) || !current.builtFor(spec) {
+            carried = current.travelled(spec) ?? 0
             pathLetters = nil
             current.remove()
         }
         if pathLetters == nil {
-            guard let made = TextPathLetters(box: box, color: color, bounds: bounds, scale: contentsScale, inset: inset, align: align, space: rasterSpace) else { return }
+            guard let made = TextPathLetters(box: box, spec: spec, color: color, bounds: bounds, scale: contentsScale, inset: inset, align: align, space: rasterSpace) else { return }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             addSublayer(made.container)
             CATransaction.commit()
             pathLetters = made
         }
-        pathLetters?.place(spec, bounds: bounds, animate: !TextLayer.reducesMotion())
+        pathLetters?.place(spec, bounds: bounds, animate: !TextLayer.reducesMotion(), carried: carried)
     }
 
     override func layoutContent() {

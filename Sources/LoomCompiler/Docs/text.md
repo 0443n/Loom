@@ -114,7 +114,7 @@ Lines wrap at `maxWidth` (default unlimited) and the last of `lineLimit` lines e
     let size = text.measure(name, ["size": 26, "weight": "medium"], 300)
     Text(name).frame(width: size[0], height: size[1])
 
-- `font` is a size (`13`) or a record with `size`, `weight`, `design` (`"rounded"`, `"serif"`, `"monospaced"`), `monospaced`, `digits` and `features` (OpenType tags such as `["cv09"]`); it is the system font, 13 regular by default.
+- `font` is a size (`13`) or a record with `size`, `weight`, `design` (`"rounded"`, `"serif"`, `"monospaced"`), `monospaced`, `digits`, `features` (OpenType tags such as `["cv09"]`) and `name` (a PostScript font name, for a host whose text font is not the system font; `weight` is then ignored); it is the system font, 13 regular by default.
 - Empty text measures `[0, 0, 0]`. Results are cached, and the function is pure, so it is the same in the app, `loom shot` and `test` blocks (call it in the document; a test expression reads the elements that use it).
 - It measures a host-shaped string, not a `Text` box: a `Text` adds the theme's line height rules (the `Text box height` above).
 
@@ -140,8 +140,10 @@ Joined scripts (Arabic) draw contextual forms only in the whole text: a cluster 
 `Text(address).alongPath(rect: [0, 0, 284, 316], radius: 34, offset: 0, speed: 18, inset: 4)` sets each grapheme cluster of the shaped text on the perimeter of a rounded rectangle, at the distance of its centre on the line, turned to the tangent. Ligatures, fallback fonts, emoji and right-to-left runs keep their shaped advances.
 
 - `rect` is in the Text's own coordinates (default its bounds); `radius` rounds the corners (half the shorter side makes a capsule or circle). The path starts at the left end of the top edge and runs clockwise.
-- `offset` moves the text along the path in points; `inset` moves the baselines towards the inside.
-- `speed` (points per second) runs the text around the path forever as Core Animation keyframes, with no main-thread work per frame; Reduce Motion keeps it still. Changing any argument restarts it from `offset`.
+- `offset` moves the text along the path in points (`offset: (w - 2 * radius) / 2` starts it at the middle of the top edge); `inset` moves the baselines towards the inside.
+- `anchor: "center"` puts the middle of each line box on the path instead of the baseline; `tracking: t` adds `t` points after every cluster; `repeat: n` (up to 8) sets `n` copies of the text, a path length / `n` apart.
+- `speed` (points per second) runs the text around the path forever as Core Animation keyframes on the view's own clock, with no main-thread work per frame; Reduce Motion keeps it still.
+- When the view pauses its repeating animations (an inactive app, a hidden window) the text pauses with them and resumes at the same distance; a new colour or size keeps the distance travelled, and changing an `alongPath` argument restarts it from `offset`.
 - A wrapped text continues along the path line after line. The clusters are drawn once into a glyph atlas when the text, colour or size changes; `loom shot` draws them at `offset`.
 
 ## Counters and rolling digits
