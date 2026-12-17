@@ -695,6 +695,7 @@ public final class LoomMenuPresenter {
         public let view: NSView
         public var size: NSSize
         public var extra: CGFloat
+        public var alignsToOuterFrame = false
         public var appear: ((NSPoint) -> Void)?
         public var shown: ((CGFloat) -> Void)?
 
@@ -833,8 +834,8 @@ public final class LoomMenuPresenter {
         return true
     }
 
-    public static func topPanelFrame(menu rect: NSRect, size: NSSize, extra: CGFloat) -> NSRect {
-        NSRect(x: rect.maxX - size.width + topPanelOverlap - LoomMenuSurface.inset, y: rect.maxY - topPanelDrop - extra, width: size.width, height: size.height + extra)
+    public static func topPanelFrame(menu rect: NSRect, size: NSSize, extra: CGFloat, alignsToOuterFrame: Bool = false) -> NSRect {
+        NSRect(x: rect.maxX - size.width + topPanelOverlap - (alignsToOuterFrame ? 0 : LoomMenuSurface.inset), y: rect.maxY - topPanelDrop - extra, width: size.width, height: size.height + extra)
     }
 
     public func show(event: NSEvent, from view: NSView) {
@@ -909,7 +910,7 @@ public final class LoomMenuPresenter {
     }
 
     private func presentTopPanel(_ panel: TopPanel, menu rect: NSRect, over level: Level, cursor: NSPoint, anchorX: CGFloat) {
-        let frame = placedTopPanelFrame(menu: rect, size: panel.size, extra: panel.extra)
+        let frame = placedTopPanelFrame(menu: rect, panel: panel)
         let window = level.window
         let container = NSView(frame: window.convertFromScreen(frame))
         container.wantsLayer = true
@@ -957,7 +958,7 @@ public final class LoomMenuPresenter {
 
     private func layoutTopPanel(_ panel: TopPanel, menu: NSRect) {
         guard let host, let topPanelHost else { return }
-        topPanelHost.frame = host.convertFromScreen(placedTopPanelFrame(menu: menu, size: panel.size, extra: panel.extra))
+        topPanelHost.frame = host.convertFromScreen(placedTopPanelFrame(menu: menu, panel: panel))
     }
 
     private func fitHost() {
@@ -1133,8 +1134,8 @@ public final class LoomMenuPresenter {
         return rect
     }
 
-    private func placedTopPanelFrame(menu rect: NSRect, size: NSSize, extra: CGFloat) -> NSRect {
-        var frame = LoomMenuPresenter.topPanelFrame(menu: rect, size: size, extra: extra)
+    private func placedTopPanelFrame(menu rect: NSRect, panel: TopPanel) -> NSRect {
+        var frame = LoomMenuPresenter.topPanelFrame(menu: rect, size: panel.size, extra: panel.extra, alignsToOuterFrame: panel.alignsToOuterFrame)
         guard let visible = visibleBounds else { return frame }
         if frame.maxX > visible.maxX { frame.origin.x = visible.maxX - frame.width }
         if frame.minX < visible.minX { frame.origin.x = visible.minX }
