@@ -147,6 +147,7 @@ public struct ElementStyle {
     public var game: Value { element.storedStyle.game }
     public var sound: Value { element.storedStyle.sound }
     public var audio: Value { element.storedStyle.audio }
+    public var snapshotSource: Value { element.storedStyle.snapshotSource }
     public var particles: Value { element.storedStyle.particles }
     public var replicate: Value { element.storedStyle.replicate }
     public var transform: Value { element.storedStyle.transform }

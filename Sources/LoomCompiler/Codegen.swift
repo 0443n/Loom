@@ -1880,6 +1880,7 @@ struct Codegen {
             return
         }
         if Codegen.shaderModifiers.contains(m.name) { props.append(Prop(.shader, try shaderValue(m.args, fill: false, via: m.name, scope: scope, loc: m.loc))); return }
+        if m.name == "snapshotSource" { props.append(Prop(.snapshotSource, try snapshotSourceValue(m.args, scope: scope, loc: m.loc))); return }
         if let key = Codegen.effectKey(m.name), m.args.contains(where: { $0.label != nil }) {
             var fields: [(String, ExprAST)] = []
             for a in m.args {

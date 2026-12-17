@@ -158,4 +158,31 @@ extension Codegen {
         if fill { fields.append(("fill", .literal(.bool(true)))) }
         return try propValue(.record(fields), scope)
     }
+
+    mutating func snapshotSourceValue(_ args: [Arg], scope: Scope, loc: Location) throws -> PropValue {
+        var fields: [(String, ExprAST)] = []
+        for (i, a) in args.enumerated() {
+            guard case let .expr(e) = a.value else { throw error("snapshotSource takes values, not actions", loc) }
+            switch a.label ?? (i == 0 ? "ids" : "") {
+            case "ids":
+                if case let .list(items) = e {
+                    guard items.count <= 8 else { throw error("snapshotSource takes at most 8 ids", loc) }
+                    for item in items {
+                        if case let .literal(.string(id)) = item { textureSourceIDs.insert(id) } else { dynamicTextureSource = true }
+                    }
+                } else if case let .literal(.string(id)) = e {
+                    textureSourceIDs.insert(id)
+                } else {
+                    dynamicTextureSource = true
+                }
+                fields.append(("ids", e))
+            case "padding":
+                fields.append(("padding", e))
+            default:
+                throw error("snapshotSource takes ids and padding:", loc)
+            }
+        }
+        guard fields.contains(where: { $0.0 == "ids" }) else { throw error("snapshotSource needs the ids of the elements to capture", loc) }
+        return try propValue(.record(fields), scope)
+    }
 }

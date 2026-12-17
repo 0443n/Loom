@@ -1077,6 +1077,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { fx?.v.audio ?? .null }
         set { mutateFx { $0.audio = newValue } }
     }
+    var snapshotSource: Value {
+        get { fx?.v.snapshotSource ?? .null }
+        set { mutateFx { $0.snapshotSource = newValue } }
+    }
     var offTint: ColorRef? {
         get { control?.v.offTint ?? nil }
         set { mutateControl { $0.offTint = newValue } }
@@ -1217,6 +1221,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var game: Value = .null
     @usableFromInline var sound: Value = .null
     @usableFromInline var audio: Value = .null
+    @usableFromInline var snapshotSource: Value = .null
     @usableFromInline static let defaults = RareFx()
 }
 
@@ -1964,6 +1969,10 @@ public struct Style: Hashable {
     public var audio: Value {
         get { rare?.v.fx?.v.audio ?? .null }
         set { mutateRare { $0.audio = newValue } }
+    }
+    public var snapshotSource: Value {
+        get { rare?.v.fx?.v.snapshotSource ?? .null }
+        set { mutateRare { $0.snapshotSource = newValue } }
     }
     public var particles: Value {
         get { rare?.v.fx?.v.particles ?? .null }
@@ -2805,6 +2814,7 @@ public struct Style: Hashable {
         case .game: game = v
         case .sound: sound = v
         case .audio: audio = v
+        case .snapshotSource: snapshotSource = v
         case .reveal: reveal = v
         case .loadMore: loadMore = v
         case .firstLineIndent: firstLineIndent = max(0, Style.finite(v) ?? 0)

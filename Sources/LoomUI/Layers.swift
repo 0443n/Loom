@@ -1962,6 +1962,7 @@ final class ImageLayer: LoomLayer {
             contents = image
         }
         if LoomShaders.live > 0 { LoomShaders.contentsChanged() }
+        LoomNativeSnapshotState.contentsChanged()
         LoomPanelContents.contentsChanged()
     }
 

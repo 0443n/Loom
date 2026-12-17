@@ -798,6 +798,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     let followedTargets = NSHashTable<CALayer>.weakObjects()
     var followSuppressed: [ObjectIdentifier: CFTimeInterval] = [:]
     private(set) var nativeStamps: [ObjectIdentifier: NativeStamp] = [:]
+    var nativeSnapshots: [ObjectIdentifier: LoomNativeSnapshotState] = [:]
     private var mediaRects: [ObjectIdentifier: CGRect] = [:]
     private(set) var followFast: [ObjectIdentifier: ObjectIdentifier] = [:]
     private var spareWalkedControls = Set<ObjectIdentifier>()
@@ -2162,6 +2163,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 if let placed { mediaRects[id] = placed }
                 control.update(e, theme: appliedTheme, animated: !created)
             }
+            if control is LoomNativeSnapshotControl { syncNativeSnapshot(control, e, id: id) }
             let frame = control.frame(for: rect)
             if let framed = control as? LoomHostFramedControl {
                 if !nativeExits.isEmpty { nativeExits[id] = nil }
@@ -2255,6 +2257,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             clipOwners[id] = nil
             followSuppressed[id] = nil
             nativeStamps[id] = nil
+            dropNativeSnapshot(id)
             if !mediaRects.isEmpty { mediaRects[id] = nil }
             if !hostSlots.isEmpty { hostSlots[id] = nil }
             followFast[id] = nil
@@ -4897,6 +4900,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         for (id, stamp) in nativeStamps {
             guard let rowID = stamp.listRow, let move = byRow[rowID], let native = natives.removeValue(forKey: id) else { continue }
             nativeStamps.removeValue(forKey: id)
+            dropNativeSnapshot(id)
             mediaRects.removeValue(forKey: id)
             clipOwners.removeValue(forKey: id)
             nativeExits.removeValue(forKey: id)
