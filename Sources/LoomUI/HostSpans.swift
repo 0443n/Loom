@@ -66,7 +66,7 @@ public enum LoomTextMetrics {
 
     public static func hostSize(_ text: String, font spec: FontSpec, maxWidth: CGFloat = .greatestFiniteMagnitude, lineLimit: Int? = nil) -> CGSize {
         let string = NSAttributedString(string: text, attributes: [.font: font(spec)])
-        return TextSystem.shapeAttributedText(string, maxWidth: max(1, maxWidth), alignment: .natural, lineLimit: lineLimit)?.size ?? .zero
+        return TextSystem.shapeAttributedText(string, maxWidth: maxWidth, alignment: .natural, lineLimit: lineLimit)?.size ?? .zero
     }
 
     public static func lineHeight(_ spec: FontSpec) -> CGFloat {

@@ -49,8 +49,8 @@ final class HostSpansTests: XCTestCase {
                 storage.addLayoutManager(manager)
                 manager.glyphRange(forBoundingRect: CGRect(origin: .zero, size: container.size), in: container)
                 XCTAssertEqual(LoomTextMetrics.containerSize(text, font: spec), manager.usedRect(for: container).size, text)
-                for (width, limit) in [(CGFloat.greatestFiniteMagnitude, nil), (60, 1), (0, 1)] as [(CGFloat, Int?)] {
-                    let expected = TextSystem.shapeAttributedText(attributed, maxWidth: max(1, width), alignment: .natural, lineLimit: limit)?.size ?? .zero
+                for (width, limit) in [(CGFloat.greatestFiniteMagnitude, nil), (60, 1), (0.5, 1), (0, 1)] as [(CGFloat, Int?)] {
+                    let expected = TextSystem.shapeAttributedText(attributed, maxWidth: width, alignment: .natural, lineLimit: limit)?.size ?? .zero
                     XCTAssertEqual(LoomTextMetrics.hostSize(text, font: spec, maxWidth: width, lineLimit: limit), expected, text)
                 }
             }
