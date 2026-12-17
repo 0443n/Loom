@@ -175,15 +175,19 @@ enum LoomVectorRender {
         guard pw > 0, ph > 0, pw <= 8192, ph <= 8192 else { return nil }
         let key = VectorRasterKey(digest: v.digest, width: pw, height: ph, current: rgba(current), tint: tint.map(rgba) ?? 1)
         if let hit = cache.get(key) { return hit }
+        let image = render(v, prepared(v), width: pw, height: ph, size: size, current: current, tint: tint)
+        cache.set(key, image)
+        return image
+    }
+
+    static func render(_ v: LoomVector, _ p: VectorPrepared, width pw: Int, height ph: Int, size: CGSize, current: CGColor, tint: CGColor?) -> CGImage? {
         guard let bitmap = LoomBitmap(width: pw, height: ph, space: LoomRasterSpace.sRGB) else { return nil }
         let ctx = bitmap.context
         ctx.scaleBy(x: CGFloat(pw) / size.width, y: CGFloat(ph) / size.height)
         ctx.translateBy(x: 0, y: size.height)
         ctx.scaleBy(x: 1, y: -1)
-        draw(v, prepared(v), in: ctx, rect: CGRect(origin: .zero, size: size), current: current, tint: tint)
-        let image = bitmap.makeImage()
-        cache.set(key, image)
-        return image
+        draw(v, p, in: ctx, rect: CGRect(origin: .zero, size: size), current: current, tint: tint)
+        return bitmap.makeImage()
     }
 
     static func draw(_ v: LoomVector, _ p: VectorPrepared, in ctx: CGContext, rect: CGRect, current: CGColor, tint: CGColor?) {
