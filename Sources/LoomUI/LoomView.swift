@@ -1934,6 +1934,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         retireListMoveNatives(crossfades)
         let liftsMoves = animation > 0 && !crossfadesListMoves && listMoveBackdrop != nil && !result.lazyRowMoves.isEmpty
         let groupsControls = liftsMoves || !natives.isEmpty
+        if !natives.isEmpty { LoomFrameCommit.joinRunLoopCommit() }
         if groupsControls { CATransaction.begin() }
         renderer.slideCurve = curve
         renderer.liveResizing = isLiveResizing
@@ -5863,7 +5864,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public private(set) var scrollAppliedWithinListWindow = false
 
     func applyScroll(_ e: Element) {
-        LoomFrameCommit.frame(bracket: !natives.isEmpty, drains: !updating) { applyScrollStep(e) }
+        let hostsViews = !natives.isEmpty
+        LoomFrameCommit.frame(bracket: hostsViews, joinsRunLoop: hostsViews, drains: !updating) { applyScrollStep(e) }
     }
 
     private func applyScrollStep(_ e: Element) {

@@ -70,7 +70,7 @@ enum LoomFrameCommit {
         return true
     }
 
-    static func frame(bracket: Bool = false, drains: Bool = true, _ step: () -> Void) {
+    static func frame(bracket: Bool = false, joinsRunLoop: Bool = false, drains: Bool = true, _ step: () -> Void) {
         guard depth == 0, drains else {
             depth += 1
             step()
@@ -85,10 +85,15 @@ enum LoomFrameCommit {
             step()
             return
         }
+        if joinsRunLoop { joinRunLoopCommit() }
         CATransaction.begin()
         drain()
         step()
         CATransaction.commit()
+    }
+
+    static func joinRunLoopCommit() {
+        CATransaction.setValue(true, forKey: "loom.frame")
     }
 
     static func tick(active: Bool, _ step: () -> Void) {
