@@ -478,7 +478,7 @@ final class TextBox {
             ctx.textPosition = o
             if recolored {
                 drawRuns(line, at: o, color: color, in: ctx)
-            } else if usesNativeFont, !inks.isEmpty {
+            } else if usesNativeFont && !inks.isEmpty || TextBox.drifts(line) {
                 for run in CTLineGetGlyphRuns(line) as! [CTRun] {
                     ctx.textPosition = o
                     CTRunDraw(run, ctx, CFRange(location: 0, length: 0))
@@ -545,6 +545,16 @@ final class TextBox {
         }
         drawFills(fills, in: ctx)
         ctx.restoreGState()
+    }
+
+    static func drifts(_ line: CTLine) -> Bool {
+        for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] where CTRunGetStatus(run).contains(.rightToLeft) {
+            var advances = [CGSize](repeating: .zero, count: CTRunGetGlyphCount(run))
+            guard !advances.isEmpty else { continue }
+            CTRunGetAdvances(run, CFRange(location: 0, length: 0), &advances)
+            if abs(advances.reduce(0) { $0 + $1.height }) > 0.001 { return true }
+        }
+        return false
     }
 
     private func configureGlyphDrawing(in ctx: CGContext, smooth: Bool) {
