@@ -52,4 +52,11 @@ final class FixedAlphaColorTests: XCTestCase {
         view.updateNow()
         XCTAssertEqual(layer.backgroundColor, CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1))
     }
+
+    func testTheMediaClockIsCoreAnimations() throws {
+        let before = CACurrentMediaTime(), now = try XCTUnwrap(value("time.media()").asDouble)
+        XCTAssertGreaterThanOrEqual(now, before)
+        XCTAssertLessThanOrEqual(now, CACurrentMediaTime())
+        XCTAssertThrowsError(try LoomCompiler.compile("import time\nText(str(time.media()))", trust: .user))
+    }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import QuartzCore
 #if canImport(AppKit)
 import AppKit
 #endif
@@ -32,6 +33,7 @@ public enum LoomStandardLibrary {
         LoomFunction("frame", ["maxFps", "restart", "running", "exact"], parameterTypes: ["number", "any", "bool", "bool"], optional: 4, kind: .source, returnType: "number", example: "state ms = 0 from time.frame()", summary: "Milliseconds of visible time since it started, once per display frame: state ms = 0 from time.frame(). It runs only while the view is on screen (not hidden, occluded or minimised) and pauses otherwise; maxFps caps the rate (0 = the display's; untrusted documents at most 30). restart and running work as in tick. exact: true gives fractional milliseconds instead of whole ones, for motion computed in the document. Prefer keyframes and animation: they cost no main-thread time."),
         LoomFunction("sleep", ["ms"], parameterTypes: ["number"], kind: .async, returnType: "bool", example: "await time.sleep(500)", summary: "Suspends an action for ms milliseconds (clamped to 0…3600000) and resolves to true. Cancelled immediately when the screen closes or the await times out."),
         LoomFunction("cancelAwaits", kind: .action, example: "time.cancelAwaits()", summary: "Cancels all suspended actions in the current runtime."),
+        LoomFunction("media", access: .app, returnType: "number", example: "state since = 0\non appear() { since = time.media() }", summary: "The media clock in seconds (CACurrentMediaTime), the one keyframes(since:) reads."),
         LoomFunction("tzOffset", ["timestamp"], parameterTypes: ["number"], optional: 1, returnType: "int", example: "time.tzOffset()", summary: "Local time zone offset from UTC in seconds at the given epoch timestamp (default now)."),
         LoomFunction("dateParts", ["timestamp", "utc"], parameterTypes: ["number", "bool"], optional: 1, returnType: "record?", example: "time.dateParts(now)", summary: "Calendar components { year, month, day, hour, minute, second, weekday, tzOffset } in local time or UTC."),
     ])
@@ -644,6 +646,7 @@ public enum LoomStandardLibrary {
             }
         }
         l.implementAction("time.cancelAwaits") { _, call in call.cancelPendingAwaits() }
+        l.implement("time.media") { _ in .double(CACurrentMediaTime()) }
         l.implement("time.tzOffset") { args in
             let at = date(args) ?? Date()
             return .int(TimeZone.current.secondsFromGMT(for: at))
