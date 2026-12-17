@@ -37,7 +37,10 @@ extension LoomView {
         guard !renderer.createdSincePause.isEmpty else { return }
         let created = renderer.createdSincePause
         renderer.createdSincePause.removeAll(keepingCapacity: true)
-        for layer in created where layer.owner != nil && layer.superlayer != nil { pauseRepeating(in: layer) }
+        renderer.inactivePauseMark &+= 1
+        if renderer.inactivePauseMark == 0 { renderer.inactivePauseMark = 1 }
+        let mark = renderer.inactivePauseMark
+        for layer in created where layer.owner != nil && layer.superlayer != nil { pauseRepeating(in: layer, mark: mark) }
     }
 
     private func pauseRepeatingLayers() {
@@ -58,19 +61,32 @@ extension LoomView {
         }
     }
 
-    private func pauseRepeating(in layer: CALayer) {
-        if layer.speed == 0, inactivePausedLayers.contains(layer) { return }
-        if layer.speed != 0, LoomView.repeatsForever(layer) {
-            LoomView.pause(layer)
-            inactivePausedLayers.add(layer)
-            return
+    private func pauseRepeating(in layer: CALayer, mark: UInt32 = 0) {
+        if mark != 0, let own = layer as? LoomLayer {
+            if own.inactivePauseMark == mark { return }
+            own.inactivePauseMark = mark
         }
-        for sub in layer.sublayers ?? [] { pauseRepeating(in: sub) }
-        if let mask = layer.mask { pauseRepeating(in: mask) }
+        if let keys = layer.animationKeys(), !keys.isEmpty {
+            if layer.speed == 0 {
+                if inactivePausedLayers.contains(layer) { return }
+            } else if LoomView.repeatsForever(layer, keys: keys) {
+                LoomView.pause(layer)
+                inactivePausedLayers.add(layer)
+                return
+            }
+        }
+        if let sublayers = layer.sublayers {
+            for sub in sublayers { pauseRepeating(in: sub, mark: mark) }
+        }
+        if let mask = layer.mask { pauseRepeating(in: mask, mark: mark) }
     }
 
     static func repeatsForever(_ layer: CALayer) -> Bool {
         guard let keys = layer.animationKeys(), !keys.isEmpty else { return false }
+        return repeatsForever(layer, keys: keys)
+    }
+
+    static func repeatsForever(_ layer: CALayer, keys: [String]) -> Bool {
         for key in keys {
             guard let a = layer.animation(forKey: key) else { continue }
             if a.repeatCount == .infinity || a.repeatDuration == .infinity || a.repeatCount >= 1_000 { return true }

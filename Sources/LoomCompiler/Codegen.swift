@@ -10,17 +10,37 @@ public enum LoomCompiler {
     }
 
     public struct PreparedPrelude {
-        fileprivate let components: [String: ComponentAST]
-        fileprivate let constants: [(name: String, value: ExprAST, loc: Location)]
-        fileprivate let types: [String: TypeDeclaration]
+        fileprivate var components: [String: ComponentAST]
+        fileprivate var constants: [(name: String, value: ExprAST, loc: Location)]
+        fileprivate var types: [String: TypeDeclaration]
 
         public init(_ source: String) throws {
-            var lexer = Lexer(source, offsetBase: LoomCompiler.preludeBase)
-            var parser = Parser(try lexer.tokens())
-            let file = try parser.file(allowingComponentOverrides: true)
+            let file = try Self.parse(source)
             components = file.components
             types = file.types
-            constants = file.state.filter { file.constantNames.contains($0.0) }.map { (name: $0.0, value: $0.1, loc: $0.2) }
+            constants = Self.constants(of: file)
+        }
+
+        public func appending(_ source: String) throws -> PreparedPrelude {
+            let file = try Self.parse(source)
+            if let duplicate = file.types.keys.first(where: { types[$0] != nil }) {
+                throw CompileError(message: "duplicate type \(duplicate)", line: 1, column: 1)
+            }
+            var result = self
+            result.components.merge(file.components) { _, appended in appended }
+            result.types.merge(file.types) { _, appended in appended }
+            result.constants += Self.constants(of: file)
+            return result
+        }
+
+        private static func parse(_ source: String) throws -> FileAST {
+            var lexer = Lexer(source, offsetBase: LoomCompiler.preludeBase)
+            var parser = Parser(try lexer.tokens())
+            return try parser.file(allowingComponentOverrides: true)
+        }
+
+        private static func constants(of file: FileAST) -> [(name: String, value: ExprAST, loc: Location)] {
+            file.state.filter { file.constantNames.contains($0.0) }.map { (name: $0.0, value: $0.1, loc: $0.2) }
         }
     }
 
@@ -34,16 +54,24 @@ public enum LoomCompiler {
 
     public final class PreludeCache {
         private let lock = NSLock()
-        private var entry: (source: String, prelude: PreparedPrelude)?
+        private let capacity: Int
+        private var entries: [(source: String, prelude: PreparedPrelude)] = []
 
-        public init() {}
+        public init(capacity: Int = 1) {
+            self.capacity = max(1, capacity)
+        }
 
         fileprivate func prepare(_ source: String) throws -> PreparedPrelude {
             lock.lock()
             defer { lock.unlock() }
-            if let entry, identicalSource(entry.source, source) { return entry.prelude }
+            if let index = entries.firstIndex(where: { identicalSource($0.source, source) }) {
+                let entry = entries.remove(at: index)
+                entries.insert(entry, at: 0)
+                return entry.prelude
+            }
             let prelude = try PreparedPrelude(source)
-            entry = (source, prelude)
+            entries.insert((source, prelude), at: 0)
+            if entries.count > capacity { entries.removeLast(entries.count - capacity) }
             return prelude
         }
     }

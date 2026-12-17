@@ -186,6 +186,7 @@ final class Renderer {
     let pausedLayers = NSHashTable<CALayer>.weakObjects()
     var collectsCreated = false
     var createdSincePause: [LoomLayer] = []
+    var inactivePauseMark: UInt32 = 0
     weak var reorderGap: CALayer?
     var slideCurve: LoomCurve?
     private var slideSerial = 0
