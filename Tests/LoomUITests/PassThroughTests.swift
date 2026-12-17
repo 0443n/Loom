@@ -100,6 +100,27 @@ final class PassThroughTests: XCTestCase {
         XCTAssertIdentical(hit(container, point), native.view)
     }
 
+    func testHostCanFilterTheResolvedNativeHitWithoutChangingTheDefault() throws {
+        let native = Box()
+        let (view, below, container) = try makeView(Self.shapes, media: { _, _ in native })
+        let overNative = CGPoint(x: 185, y: 25)
+        XCTAssertIdentical(hit(container, overNative), native.view)
+
+        var routesNative = false
+        view.hostHitTest = { point, fallback in
+            XCTAssertEqual(point, overNative)
+            let result = fallback()
+            XCTAssertIdentical(result, native.view)
+            return routesNative ? view : nil
+        }
+        XCTAssertIdentical(hit(container, overNative), below)
+        routesNative = true
+        XCTAssertIdentical(hit(container, overNative), view)
+
+        view.hostHitTest = nil
+        XCTAssertIdentical(hit(container, overNative), native.view)
+    }
+
     func testOwnerCanInterceptNativeWheelInputAndKeepClickHits() throws {
         let native = Box()
         let (view, _, container) = try makeView(Self.shapes, media: { _, _ in native })

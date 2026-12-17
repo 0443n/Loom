@@ -145,6 +145,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var passesThroughUnpainted = false
     public var hitTestRegions: [CGRect]?
     public var allowsHitTest: ((CGPoint) -> Bool)?
+    public var hostHitTest: ((CGPoint, () -> NSView?) -> NSView?)?
     public var claimsUnhandledHit: ((CGPoint) -> Bool)?
     public var claimsHitBeforeSubviews: ((CGPoint) -> Bool)?
     public var passesThroughNonInteractive = false
@@ -1376,6 +1377,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var usesAppKitAccessibility = false
     public var hostAccessibilityChildren: ((() -> [Any]?) -> [Any]?)?
     public var hostAccessibilityParent: ((() -> Any?) -> Any?)?
+    public var hostAccessibilityIsElement: (() -> Bool)?
+    public var hostAccessibilityActions: [Selector: () -> Bool] = [:]
+    public var hostAccessibilityHitTest: ((NSPoint, () -> Any?) -> Any?)?
     public var accessibilityHitFallback: ((NSPoint) -> Any?)?
 
     public override func layout() {

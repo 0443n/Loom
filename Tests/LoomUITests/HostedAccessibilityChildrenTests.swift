@@ -62,6 +62,50 @@ final class HostedAccessibilityChildrenTests: XCTestCase {
         XCTAssertTrue((view.accessibilityParent() as AnyObject?) === native)
     }
 
+    func testDirectHostCanExposeItsRowAndGiveNativeChildrenAccessibilityHitPriority() throws {
+        _ = NSApplication.shared
+        let frame = CGRect(x: 0, y: 0, width: 240, height: 160)
+        let view = LoomView(document: Document(nodes: [Node(kind: .group)]), frame: frame, trust: .app)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = view
+        let body = NSButton(frame: CGRect(x: 20, y: 20, width: 110, height: 30))
+        body.title = "Editable body"
+        view.addSubview(body)
+        XCTAssertFalse(view.isAccessibilityElement())
+        view.hostAccessibilityIsElement = { true }
+        view.setAccessibilityRole(.group)
+        view.setAccessibilityLabel("Preview")
+        XCTAssertTrue(view.isAccessibilityElement())
+        XCTAssertEqual(view.accessibilityRole(), .group)
+        XCTAssertEqual(view.accessibilityLabel(), "Preview")
+        var actions = 0
+        view.hostAccessibilityActions = [#selector(NSAccessibilityProtocol.accessibilityPerformPress): {
+            actions += 1
+            return true
+        }]
+        XCTAssertTrue(view.accessibilityPerformPress())
+        XCTAssertEqual(actions, 1)
+        view.hostAccessibilityActions = [:]
+        XCTAssertFalse(view.accessibilityPerformPress())
+
+        let bodyFrame = body.accessibilityFrame()
+        let point = CGPoint(x: bodyFrame.midX, y: bodyFrame.midY)
+        let nativeHit = body.accessibilityHitTest(point)
+        let defaultHit = view.accessibilityHitTest(point)
+        view.hostAccessibilityHitTest = { observed, fallback in
+            XCTAssertEqual(observed, point)
+            XCTAssertIdentical(fallback() as AnyObject?, defaultHit as AnyObject?)
+            return body.accessibilityHitTest(observed)
+        }
+        XCTAssertIdentical(view.accessibilityHitTest(point) as AnyObject?, nativeHit as AnyObject?)
+        view.hostAccessibilityHitTest = { _, _ in nil }
+        XCTAssertNil(view.accessibilityHitTest(point))
+        view.hostAccessibilityHitTest = nil
+        XCTAssertIdentical(view.accessibilityHitTest(point) as AnyObject?, defaultHit as AnyObject?)
+    }
+
     private func labels(_ children: [Any]?) -> [String] {
         (children ?? []).compactMap {
             guard let element = $0 as? NSAccessibilityProtocol else { return nil }

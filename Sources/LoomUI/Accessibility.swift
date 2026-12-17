@@ -886,6 +886,11 @@ extension LoomView {
     }
 
     public override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        if let hostAccessibilityHitTest { return hostAccessibilityHitTest(point) { defaultAccessibilityHitTest(point) } }
+        return defaultAccessibilityHitTest(point)
+    }
+
+    private func defaultAccessibilityHitTest(_ point: NSPoint) -> Any? {
         if usesAppKitAccessibility { return super.accessibilityHitTest(point) }
         guard let window else { return self }
         if let list = activeHostedAccessibilityList {
@@ -955,6 +960,18 @@ extension LoomView {
         return true
     }
 
+    public override func accessibilityPerformPress() -> Bool {
+        hostAccessibilityActions[#selector(accessibilityPerformPress)]?() ?? super.accessibilityPerformPress()
+    }
+
+    public override func accessibilityPerformShowMenu() -> Bool {
+        hostAccessibilityActions[#selector(accessibilityPerformShowMenu)]?() ?? super.accessibilityPerformShowMenu()
+    }
+
+    public override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
+        hostAccessibilityActions[selector] != nil || super.isAccessibilitySelectorAllowed(selector)
+    }
+
     public override var accessibilityFocusedUIElement: Any? {
         guard let f = focused else { return super.accessibilityFocusedUIElement }
         if let native = nativeView(for: f) { return native }
@@ -971,5 +988,7 @@ extension LoomView {
         return hostedAccessibilityList
     }
 
-    public override func isAccessibilityElement() -> Bool { activeHostedAccessibilityList != nil }
+    public override func isAccessibilityElement() -> Bool {
+        hostAccessibilityIsElement?() ?? (activeHostedAccessibilityList != nil)
+    }
 }
