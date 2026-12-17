@@ -220,10 +220,11 @@ public enum PropKey: UInt16, CaseIterable {
     case glassWave
     case holdsFirst
     case grayscale, renderingMode
+    case greyTint
 
     static let byName: [String: PropKey] = {
         var r: [String: PropKey] = [:]
-        for k in PropKey.allCases where !k.isSlotTarget && k != .menuPoint && k != .tapPoint && k != .changeOf && k != .onChangeOf { r[String(describing: k)] = k }
+        for k in PropKey.allCases where !k.isSlotTarget && k != .menuPoint && k != .tapPoint && k != .changeOf && k != .onChangeOf && k != .greyTint { r[String(describing: k)] = k }
         r["alignment"] = .align
         r["color"] = .foreground
         r["fill"] = .background
@@ -277,7 +278,7 @@ public enum PropKey: UInt16, CaseIterable {
             return false
         case .changeOf, .onChangeOf:
             return false
-        case .hitShape, .holdsFirst, .grayscale, .renderingMode:
+        case .hitShape, .holdsFirst, .grayscale, .renderingMode, .greyTint:
             return false
         default:
             return true

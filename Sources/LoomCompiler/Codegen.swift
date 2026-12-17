@@ -1968,6 +1968,11 @@ struct Codegen {
             return
         }
         var m = try Codegen.colorModifier(m) ?? m
+        if m.name == "tint", let i = m.args.firstIndex(where: { $0.label == "grey" }) {
+            guard case let .expr(e) = m.args[i].value, m.args.count == 2 else { throw error("tint takes a colour, then opacity: and grey:", m.loc) }
+            props.append(Prop(.greyTint, try propValue(e, scope)))
+            m.args.remove(at: i)
+        }
         if m.name == "border", m.args.contains(where: { $0.label.flatMap { Codegen.sideLabels[$0] } != nil }) {
             var fields: [(String, ExprAST)] = []
             var rest: [Arg] = []

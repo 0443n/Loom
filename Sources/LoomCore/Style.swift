@@ -503,6 +503,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var holdsFirst: Bool = false
     var linearGray: Bool = false
     var originalColors: Bool = false
+    var greyTint: Bool = false
     var alignsOverflow: Bool = false
     var stripWheel: Bool = false
     var blocksPaging: Bool = false
@@ -2393,6 +2394,11 @@ public struct Style: Hashable {
         set { mutateRare { $0.originalColors = newValue } }
     }
 
+    public var greyTint: Bool {
+        get { rare?.v.greyTint ?? false }
+        set { mutateRare { $0.greyTint = newValue } }
+    }
+
     public var alignsOverflow: Bool {
         get { rare?.v.alignsOverflow ?? false }
         set { mutateRare { $0.alignsOverflow = newValue } }
@@ -3030,6 +3036,7 @@ public struct Style: Hashable {
         case .busy: if v.isTruthy || busy { busy = v.isTruthy }
         case .hitThrough: hitThrough = v.isTruthy
         case .grayscale: if v.isTruthy || linearGray { linearGray = v.isTruthy }
+        case .greyTint: if v.isTruthy || greyTint { greyTint = v.isTruthy }
         case .renderingMode: if v == .string("original") || originalColors { originalColors = v == .string("original") }
         case .holdsFirst:
             let holds = v == .null || v.isTruthy

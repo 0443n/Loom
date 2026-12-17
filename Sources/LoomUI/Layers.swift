@@ -1833,6 +1833,7 @@ final class ImageLayer: LoomLayer {
         var hidesMissingSymbol = false
         var gray = false
         var original = false
+        var greyTint = false
     }
 
     static let cache = LoomImageCache<RenderKey>(byteLimit: 16 << 20, countLimit: 512)
@@ -1851,6 +1852,7 @@ final class ImageLayer: LoomLayer {
         var space: CGColorSpace? = nil
         var tint: UInt64? = nil
         var gray = false
+        var greyTint = false
 
         var hasBakedBlur: Bool { (options?.blur ?? 0) > 0 }
     }
@@ -1866,6 +1868,7 @@ final class ImageLayer: LoomLayer {
         let space: CGColorSpace?
         let tint: UInt64?
         let gray: Bool
+        let greyTint: Bool
     }
     private var fixed: Fixed?
     static var themedNames: [String: Bool] = [:]
@@ -1946,7 +1949,7 @@ final class ImageLayer: LoomLayer {
         plainKey = nil
         sourceKey = nil
         load(e, from: source, tint: sourceTint)
-        guard contents == nil, let thumbnail = source.thumbnailImage(e.style.image, size: bounds.size, scale: contentsScale).map({ image in sourceTint.flatMap { ImageLayer.tinted(image, $0) } ?? (e.style.linearGray ? LoomLinearGray.image(image) : image) }) ?? fallback else { return }
+        guard contents == nil, let thumbnail = source.thumbnailImage(e.style.image, size: bounds.size, scale: contentsScale).map({ image in sourceTint.flatMap { ImageLayer.tinted(image, $0, grey: e.style.greyTint) } ?? (e.style.linearGray ? LoomLinearGray.image(image) : image) }) ?? fallback else { return }
         contents = thumbnail
         fadesFromThumbnail = true
     }
@@ -2024,10 +2027,10 @@ final class ImageLayer: LoomLayer {
             hasFilters = false
         }
         let space = sourceRasterSpace(e, source)
-        let k = SourceKey(name: name, width: size.width, height: size.height, scale: scale, options: transforms ? options : nil, space: space, tint: tint.map(ImageLayer.colorKey), gray: e.style.linearGray)
+        let k = SourceKey(name: name, width: size.width, height: size.height, scale: scale, options: transforms ? options : nil, space: space, tint: tint.map(ImageLayer.colorKey), gray: e.style.linearGray, greyTint: e.style.greyTint)
         guard k != sourceKey else { return }
-        let recoloured = sourceKey.map { $0.gray != k.gray || $0.tint != k.tint } ?? false
-        offersShown = sourceKey.map { $0.gray == k.gray } ?? true
+        let recoloured = sourceKey.map { $0.gray != k.gray || $0.tint != k.tint || $0.greyTint != k.greyTint } ?? false
+        offersShown = sourceKey.map { $0.gray == k.gray && $0.greyTint == k.greyTint } ?? true
         defer { offersShown = true }
         let sameContent = contents != nil && sourceKey.map { source.contentIdentity($0.name) == source.contentIdentity(name) } == true
         let hideClearImage = k.hasBakedBlur && sourceKey?.hasBakedBlur != true
@@ -2066,7 +2069,7 @@ final class ImageLayer: LoomLayer {
             }
             let shade = k.gray && tint == nil ? image.map(LoomLinearGray.image) : image
             let drawn = space.flatMap { space in shade.map { LoomRasterSpace.drawn($0, space: space) } } ?? shade
-            let image = tint.flatMap { tint in drawn.flatMap { ImageLayer.tinted($0, tint) } } ?? drawn
+            let image = tint.flatMap { tint in drawn.flatMap { ImageLayer.tinted($0, tint, grey: k.greyTint) } } ?? drawn
             guard !loading, LoomFrameCommit.queuesHostWork else {
                 self.applyLoaded(image, animated: animated)
                 return
@@ -2129,6 +2132,7 @@ final class ImageLayer: LoomLayer {
         var k = renderKey(name, size: size, color: colorKey(color), scale: scale, element: e)
         k.gray = e.style.linearGray
         k.original = e.style.originalColors
+        k.greyTint = e.style.greyTint
         k.imageScale = theme.resolvedImageScale(fallback: scale)
         k.symbolsOnly = theme.symbolsOnly
         k.symbolFallback = fallback != nil
@@ -2140,7 +2144,7 @@ final class ImageLayer: LoomLayer {
             cache.set(tintedKey, direct)
             return direct
         }
-        let image = untinted(name, key: k, color: color, size: size, theme: theme, scale: scale).flatMap { tinted($0, tint) }
+        let image = untinted(name, key: k, color: color, size: size, theme: theme, scale: scale).flatMap { tinted($0, tint, grey: k.greyTint) }
         if image != nil { cache.set(tintedKey, image) }
         return image
     }
@@ -2209,7 +2213,7 @@ final class ImageLayer: LoomLayer {
         let tint = stateTint ?? ImageLayer.ownTint(e, theme: theme)
         let tintKey = tint.map { ImageLayer.colorKey($0) }
         let imageScale = theme.resolvedImageScale(fallback: scale)
-        if symbolFallback == nil, let f = fixed, contents != nil, plainKey?.name == name, f.mode == mode, f.color == colorKey, f.scale == scale, f.imageScale == imageScale, f.space === space, f.tint == tintKey, f.gray == e.style.linearGray { return }
+        if symbolFallback == nil, let f = fixed, contents != nil, plainKey?.name == name, f.mode == mode, f.color == colorKey, f.scale == scale, f.imageScale == imageScale, f.space === space, f.tint == tintKey, f.gray == e.style.linearGray, f.greyTint == e.style.greyTint { return }
         fixed = nil
         let size = bounds.size == .zero ? CGSize(width: 20, height: 20) : bounds.size
         var base = ImageLayer.renderKey(name, size: size, color: colorKey, scale: scale, element: e)
@@ -2219,6 +2223,7 @@ final class ImageLayer: LoomLayer {
         base.symbolFallback = symbolFallback != nil
         base.gray = e.style.linearGray
         base.original = e.style.originalColors
+        base.greyTint = e.style.greyTint
         if mode.hasPrefix("slice") || mode.hasPrefix("nine") { base.mode = mode }
         var k = base
         k.tint = tintKey
@@ -2246,7 +2251,7 @@ final class ImageLayer: LoomLayer {
                 found = resolved.found
                 if found { ImageLayer.cache.set(base, plain) }
             }
-            image = tint.flatMap { tint in plain.flatMap { ImageLayer.tinted($0, tint) } } ?? plain
+            image = tint.flatMap { tint in plain.flatMap { ImageLayer.tinted($0, tint, grey: k.greyTint) } } ?? plain
             if tint != nil, found { ImageLayer.cache.set(k, image) }
         }
         if changed, e.style.crossfade > 0, image != nil {
@@ -2254,13 +2259,21 @@ final class ImageLayer: LoomLayer {
         }
         contents = image
         if image != nil, symbolFallback == nil, LoomImageTransform.nine(mode) == nil, ImageLayer.themedNames[name] == true {
-            fixed = Fixed(mode: mode, color: colorKey, scale: scale, imageScale: imageScale, space: space, tint: tintKey, gray: e.style.linearGray)
+            fixed = Fixed(mode: mode, color: colorKey, scale: scale, imageScale: imageScale, space: space, tint: tintKey, gray: e.style.linearGray, greyTint: e.style.greyTint)
         }
         let center = LoomImageTransform.slice(mode).flatMap { insets in image.map { LoomImageTransform.contentsCenter(insets, imageSize: CGSize(width: CGFloat($0.width) / imageScale, height: CGFloat($0.height) / imageScale)) } } ?? ImageLayer.fullCenter
         if contentsCenter != center { contentsCenter = center }
     }
 
-    static func tinted(_ image: CGImage, _ color: CGColor) -> CGImage? {
+    private static func inRGB(_ image: CGImage) -> CGImage? {
+        guard let space = image.colorSpace, space.model != .rgb else { return image }
+        guard let ctx = LoomRasterSpace.context(width: image.width, height: image.height) else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return ctx.makeImage()
+    }
+
+    static func tinted(_ original: CGImage, _ color: CGColor, grey: Bool = false) -> CGImage? {
+        guard let image = grey ? inRGB(original) : original else { return nil }
         guard let ctx = LoomRasterSpace.context(width: image.width, height: image.height, space: image.colorSpace ?? LoomRasterSpace.sRGB) else { return nil }
         let r = CGRect(x: 0, y: 0, width: image.width, height: image.height)
         ctx.clip(to: r, mask: image)

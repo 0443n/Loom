@@ -197,6 +197,7 @@ public struct ElementStyle {
     public var holdsFirst: Bool { element.storedStyle.holdsFirst }
     public var linearGray: Bool { element.storedStyle.linearGray }
     public var originalColors: Bool { element.storedStyle.originalColors }
+    public var greyTint: Bool { element.storedStyle.greyTint }
     public var stripWheel: Bool { element.storedStyle.stripWheel }
     public var blocksPaging: Bool { element.storedStyle.blocksPaging }
     public var swallowsScroll: Bool { element.storedStyle.swallowsScroll }
