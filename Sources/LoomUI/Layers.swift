@@ -1801,6 +1801,7 @@ final class ImageLayer: LoomLayer {
     private(set) var released = false
     private var releasedThumbnail: CGImage?
     private var fadesFromThumbnail = false
+    private var swapFade: Double = 0
 
     var isSourceBacked: Bool { sourceKey != nil }
 
@@ -1828,6 +1829,7 @@ final class ImageLayer: LoomLayer {
         released = false
         releasedThumbnail = nil
         fadesFromThumbnail = false
+        swapFade = 0
     }
 
     var releasableImage: CGImage? {
@@ -1938,12 +1940,14 @@ final class ImageLayer: LoomLayer {
         guard k != sourceKey else { return }
         let sameContent = contents != nil && sourceKey.map { source.contentIdentity($0.name) == source.contentIdentity(name) } == true
         let hideClearImage = k.hasBakedBlur && sourceKey?.hasBakedBlur != true
+        let fade = e.style.crossfade > 0 && !sameContent && contents != nil && sourceKey.map { $0.name != name } == true ? e.style.crossfade : 0
         if isSourceBacked || plainKey != nil, !sameContent || hideClearImage { removeAnimation(forKey: "contents") }
         if plainKey != nil, animation(forKey: "opacity")?.value(forKey: Self.iconFadeKey) as? Bool == true {
             removeAnimation(forKey: "opacity")
         }
         reset(keepContents: !hideClearImage)
         sourceKey = k
+        swapFade = fade
         guard size.width > 0, size.height > 0 else {
             contents = nil
             return
@@ -1981,12 +1985,14 @@ final class ImageLayer: LoomLayer {
     private func applyLoaded(_ image: CGImage?, animated: Bool) {
         let fromThumbnail = fadesFromThumbnail
         fadesFromThumbnail = false
+        let swapDuration = image == nil ? 0 : swapFade
+        if image != nil { swapFade = 0 }
         if image != nil, let renderer = imageRenderer, renderer.imagesReleased { (renderer.hostView as? LoomView)?.rearmImageRelease() }
         if image == nil {
             removeAnimation(forKey: "contents")
-        } else if animated || fromThumbnail {
+        } else if animated || fromThumbnail || swapDuration > 0 {
             let fade = CABasicAnimation(keyPath: "contents")
-            fade.duration = 0.2
+            fade.duration = swapDuration > 0 ? swapDuration : 0.2
             add(fade, forKey: "contents")
         }
         if animating {
