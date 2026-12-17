@@ -34,6 +34,7 @@ class LoomLayer: CALayer {
     final var pixelSteps = false
     final var zIndexed = false
     final var keyframes: LoomKeyframes?
+    final var inactivePauseMark: UInt32 = 0
     weak var revealFlash: CALayer?
     var rasterSpace = LoomRasterSpace.sRGB
     var groupBackground: CGColor?
@@ -477,9 +478,29 @@ final class TextRasterizer {
         let completion: (CGImage?) -> Void
     }
 
+    private struct LiveJob {
+        let layer: LiveTextLayer
+        let version: Int
+        let raster: LiveTextLayer.Raster
+    }
+
+    private final class HostRaster {
+        let layer: LiveTextLayer
+        let version: Int
+        var image: CGImage?
+
+        init(layer: LiveTextLayer, version: Int) {
+            self.layer = layer
+            self.version = version
+        }
+    }
+
     private var batch: [Job] = []
     private var syncDepth = 0
     private var syncJobs: [Job] = []
+    private var liveJobs: [LiveJob] = []
+    private var hostRasters: [HostRaster] = []
+    private let hostRasterGroup = DispatchGroup()
 
     func beginSync() { syncDepth += 1 }
 
@@ -487,11 +508,37 @@ final class TextRasterizer {
 
     func endThemeSync() { endSync(useRasterWorkers: true) }
 
+    func deferLive(_ layer: LiveTextLayer, _ raster: LiveTextLayer.Raster) -> Bool {
+        guard syncDepth > 0 else { return false }
+        if raster.box.key.host != nil {
+            let pending = HostRaster(layer: layer, version: layer.version)
+            queue.async(group: hostRasterGroup) { pending.image = raster.draw() }
+            hostRasters.append(pending)
+            return true
+        }
+        var jobs: [LiveJob] = []
+        swap(&jobs, &liveJobs)
+        jobs.append(LiveJob(layer: layer, version: layer.version, raster: raster))
+        swap(&jobs, &liveJobs)
+        return true
+    }
+
     @inline(__always) private func endSync(useRasterWorkers: Bool) {
         syncDepth -= 1
-        guard syncDepth == 0, !syncJobs.isEmpty else { return }
+        guard syncDepth == 0 else { return }
+        if !syncJobs.isEmpty || !liveJobs.isEmpty { drawSyncJobs(useRasterWorkers: useRasterWorkers) }
+        guard !hostRasters.isEmpty else { return }
+        var hosted: [HostRaster] = []
+        swap(&hosted, &hostRasters)
+        hostRasterGroup.wait()
+        for h in hosted { h.layer.finishContents(h.image, version: h.version) }
+    }
+
+    private func drawSyncJobs(useRasterWorkers: Bool) {
         var taken: [Job] = []
         swap(&taken, &syncJobs)
+        var live: [LiveJob] = []
+        swap(&live, &liveJobs)
         let jobs = taken
         var unique: [Key: Int] = [:]
         unique.reserveCapacity(jobs.count)
@@ -506,22 +553,24 @@ final class TextRasterizer {
                 first.append(i)
             }
         }
+        let shared = first.count
+        let count = shared + live.count
+        let draw: (Int) -> CGImage? = { [first, live] k in
+            guard k < shared else { return live[k - shared].raster.draw() }
+            let j = jobs[first[k]]
+            return TextRasterizer.raster(j.plan, box: j.box, color: j.color, scale: j.scale)
+        }
         let images: [CGImage?]
-        if useRasterWorkers, first.count >= 8 {
-            images = LoomParallel.mapOnWorkers(first.count, queue: queue) { [first] k in
-                let j = jobs[first[k]]
-                return TextRasterizer.raster(j.plan, box: j.box, color: j.color, scale: j.scale)
-            }
+        if (useRasterWorkers || live.count >= 8), count >= 8 {
+            images = LoomParallel.mapOnWorkers(count, queue: queue, draw)
         } else {
-            images = LoomParallel.map(first.count) { k in
-                let j = jobs[first[k]]
-                return TextRasterizer.raster(j.plan, box: j.box, color: j.color, scale: j.scale)
-            }
+            images = LoomParallel.map(count, draw)
         }
         for (k, i) in first.enumerated() {
             if let image = images[k] { store(jobs[i].plan.key, image, box: jobs[i].box) }
         }
         for (i, j) in jobs.enumerated() { j.completion(images[slot[i]]) }
+        for (k, l) in live.enumerated() { l.layer.finishContents(images[shared + k], version: l.version) }
     }
 
     func cached(_ box: TextBox, color: CGColor, size: CGSize, scale: CGFloat, inset: Insets, align: Align, space: CGColorSpace) -> CGImage? {
@@ -1761,30 +1810,53 @@ final class LiveTextLayer: CALayer {
         if isHidden { isHidden = false }
     }
 
+    struct Raster {
+        let box: TextBox
+        let color: CGColor
+        let offset: CGPoint
+        let scale: CGFloat
+        let width: Int
+        let height: Int
+        let space: CGColorSpace
+
+        func draw() -> CGImage? {
+            func paint(_ ctx: CGContext) {
+                ctx.translateBy(x: 0, y: CGFloat(height))
+                ctx.scaleBy(x: scale, y: -scale)
+                ctx.translateBy(x: offset.x, y: offset.y)
+                box.draw(in: ctx, color: color, height: box.size.height, backingScale: scale, isolated: true)
+            }
+            let bytes = LoomBitmap.rowBytes(width) * height
+            if bytes >= 16 << 10 && bytes < LoomBitmap.ownedLimit {
+                return LoomBitmap.draw(width: width, height: height, space: space, shareStride: true, paint)
+            }
+            guard let ctx = LoomRasterSpace.context(width: width, height: height, space: space) else { return nil }
+            paint(ctx)
+            return ctx.makeImage()
+        }
+    }
+
     func prepareContents(space: CGColorSpace) {
         let scale = contentsScale
-        if let box, box.key.host == nil, box.emojis.isEmpty,
+        if let box, box.emojis.isEmpty, !box.rastersOnMain,
            let size = LoomRuntimeLimits.bitmap(width: bounds.width, height: bounds.height, scale: scale),
            CGFloat(size.width) == bounds.width * scale, CGFloat(size.height) == bounds.height * scale {
-            func paint(_ ctx: CGContext) {
-                ctx.translateBy(x: 0, y: CGFloat(size.height))
-                ctx.scaleBy(x: scale, y: -scale)
-                drawBox(box, in: ctx)
-            }
-            let image: CGImage?
-            let bytes = LoomBitmap.rowBytes(size.width) * size.height
-            if bytes >= 16 << 10 && bytes < LoomBitmap.ownedLimit {
-                image = LoomBitmap.draw(width: size.width, height: size.height, space: space, shareStride: true, paint)
-            } else if let ctx = LoomRasterSpace.context(width: size.width, height: size.height, space: space) {
-                paint(ctx)
-                image = ctx.makeImage()
-            } else {
-                image = nil
-            }
-            if let image {
+            let raster = Raster(box: box, color: color, offset: offset, scale: scale, width: size.width, height: size.height, space: space)
+            if TextRasterizer.shared.deferLive(self, raster) { return }
+            if box.key.host == nil, let image = raster.draw() {
                 contents = image
                 return
             }
+        }
+        setNeedsDisplay()
+        displayIfNeeded()
+    }
+
+    func finishContents(_ image: CGImage?, version expected: Int) {
+        guard version == expected else { return }
+        if let image {
+            contents = image
+            return
         }
         setNeedsDisplay()
         displayIfNeeded()

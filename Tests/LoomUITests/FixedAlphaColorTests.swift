@@ -29,7 +29,7 @@ final class FixedAlphaColorTests: XCTestCase {
     }
 
     func testTheWrittenFormReadsBack() throws {
-        for (c, s) in [(ColorRef.token("card"), "card@=0.5"), (.alpha(.token("card"), 0.2), "card@=0.5"), (.shade(.token("card"), 0.8), "card*0.8@=0.5"), (.rgba(0x11223344), "#11223380"), (.themed(.token("card"), .rgba(0x000000ff)), "card@=0.5|#00000080"), (.blend(.token("card"), .token("text"), 0.3), "mix(card,text,0.3)@=0.5")] {
+        for (c, s) in [(ColorRef.token("card"), "card@=0.5"), (.alpha(.token("card"), 0.2), "card@=0.5"), (.shade(.token("card"), 0.8), "card*0.8@=0.5"), (.rgba(0x11223344), "#11223380"), (.themed(.token("card"), .rgba(0x000000ff)), "card@=0.5|#00000080"), (.mixColors(.token("card"), .token("text"), 0.3), "mix(card,text,0.3)@=0.5")] {
             let made = try XCTUnwrap(ColorRef.withAlpha(c, 0.5))
             XCTAssertEqual(made.string, s)
             XCTAssertEqual(ColorRef(string: s), made)

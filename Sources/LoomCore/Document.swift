@@ -584,6 +584,25 @@ final class LoomDocumentFacts {
         defer { lock.unlock() }
         return scans
     }
+
+    private var appearances: Bool?
+    private var appearanceScanCount = 0
+
+    var appearanceScans: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return appearanceScanCount
+    }
+
+    func appearanceHandlers(_ find: () -> Bool) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if let appearances { return appearances }
+        appearanceScanCount += 1
+        let found = find()
+        appearances = found
+        return found
+    }
 }
 
 struct LoomDocumentFactsBox: Hashable {
@@ -641,6 +660,12 @@ public struct Document: Hashable {
     }
 
     package var tooltipNodeScans: Int { facts.facts.tooltipScans }
+
+    package var hasAppearanceHandlers: Bool {
+        facts.facts.appearanceHandlers { nodes.contains { node in node.props.contains { $0.key == .onAppear || $0.key == .onDisappear } } }
+    }
+
+    package var appearanceHandlerScans: Int { facts.facts.appearanceScans }
 
     private func findTooltipNodes() -> Set<Int32>? {
         guard nodes.contains(where: { $0.prop(.tooltip) != nil }) else { return nil }

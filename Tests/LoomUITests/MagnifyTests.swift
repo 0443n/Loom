@@ -39,6 +39,33 @@ final class MagnifyTests: XCTestCase {
         XCTAssertEqual(content.frame.origin.y, start.y)
     }
 
+    func testLayoutKeepsThePinchAnchorUntilTheViewportResizes() {
+        let (view, content, window) = make()
+        defer { window.close() }
+
+        view.add(magnify: 1, for: NSPoint(x: 60, y: 50))
+        let pinchedFrame = content.frame
+        view.needsLayout = true
+        view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(content.frame, pinchedFrame)
+
+        view.setFrameSize(NSSize(width: 400, height: 240))
+        view.updateLayout(size: view.bounds.size, animated: false)
+        XCTAssertEqual(content.frame, NSRect(x: 40, y: 20, width: 320, height: 200))
+    }
+
+    func testPinchAtItsZoomLimitKeepsTheCurrentOrigin() {
+        let (view, content, window) = make()
+        defer { window.close() }
+
+        view.maxMagnify = 2
+        view.add(magnify: 1, for: NSPoint(x: 60, y: 50))
+        let pinchedFrame = content.frame
+        view.add(magnify: 0.5, for: NSPoint(x: 60, y: 50))
+        view.add(magnify: 0, for: NSPoint(x: -1, y: 50))
+        XCTAssertEqual(content.frame, pinchedFrame)
+    }
+
     func testViewIsFreedWithPendingCallbacks() {
         weak var weakView: LoomMagnifyView?
         autoreleasepool {

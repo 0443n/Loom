@@ -23,7 +23,7 @@ final class LoomLazyAppearances {
 
     init(runtime: LoomRuntime) {
         self.runtime = runtime
-        enabled = runtime.document.nodes.contains { node in node.props.contains { $0.key == .onAppear || $0.key == .onDisappear } }
+        enabled = runtime.document.hasAppearanceHandlers
     }
 
     func listHasHandlers(_ list: Element, nodes: [Node]) -> Bool {

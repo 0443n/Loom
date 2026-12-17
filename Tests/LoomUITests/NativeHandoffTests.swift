@@ -115,4 +115,3 @@ final class NativeHandoffTests: XCTestCase {
         XCTAssertEqual(counting.leftWindow, 0)
     }
 }
-

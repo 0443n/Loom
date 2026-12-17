@@ -3,7 +3,7 @@
 Lazy lists and grids, keys, scroll views and their offset, scrolling from an action, sections and sticky headers, paging, swipe actions and reordering. Read it before you show more than a handful of rows or anything that scrolls.
 
 [Rules](#rules) · [A searchable, sectioned list](#a-searchable-sectioned-list) · [Scroll views](#scroll-views) · [Loops and keys](#loops-and-keys) · [Lazy lists and grids](#lazy-lists-and-grids) ·
-[Sections and sticky headers](#sections-and-sticky-headers) · [What stays put when a list changes](#what-stays-put-when-a-list-changes) · [Paging and swipe actions](#paging-and-swipe-actions) · [Reordering](#reordering)
+[Sections and sticky headers](#sections-and-sticky-headers) · [What stays put when a list changes](#what-stays-put-when-a-list-changes) · [Paging and swipe actions](#paging-and-swipe-actions) · [Reordering](#reordering) · [Keyboard selection in a list](#keyboard-selection-in-a-list)
 
 ## Rules
 
@@ -280,3 +280,32 @@ ScrollView {
 ### moveDisabled
 
 `.moveDisabled(cond)` on a row's top element keeps that row from lifting; a dragged row never lands in or across fixed rows. Keep every row in one loop.
+
+## Keyboard selection in a list
+
+Move a selection with the arrow keys: keep the selected id in a slot, step through the list's ids in `on key`, and scroll the row into view; `scroll.to` creates a lazy row first:
+
+```loom
+import scroll
+state rows = map(range(300), i => ["id": i + 1, "title": "Row \(i + 1)"])
+state sel = 1
+func step(by) {
+    let i = clamp(findIndex(rows, r => r.id == sel) + by, 0, count(rows) - 1)
+    sel = rows[i].id
+    scroll.to("row-\(sel)", "nearest", false)
+}
+on key(name) {
+    if name == "down" { step(1) }
+    else if name == "up" { step(-1) }
+    else if name == "return" { emit("open", sel) }
+}
+ScrollView {
+    List(spacing: 0) {
+        for r in rows key r.id {
+            Text(r.title).padding(h: 16, v: 12).fillWidth().background(sel == r.id ? .surface : .card).onTap { sel = r.id }.id("row-\(r.id)")
+        }
+    }
+}.grow().id("list")
+```
+
+A test: `tap("row-17")`, five `key("down")`, then `expect(state("sel") == 22 && element("row-22").visible)`. Over a filtered list, step through the filtered list instead of `rows`.

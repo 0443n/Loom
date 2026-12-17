@@ -353,6 +353,9 @@ extension Codegen {
             case "oklch" where pureDeclaration(symbol) == nil: return .optional(.list(.named("double")))
             case "oklchToRGB" where pureDeclaration(symbol) == nil: return .optional(.list(.named("double")))
             case "log" where pureDeclaration(symbol) == nil: return .optional(.named("double"))
+            case "darker" where pureDeclaration(symbol) == nil, "lighter" where pureDeclaration(symbol) == nil,
+                 "mix" where pureDeclaration(symbol) == nil:
+                return .optional(.named("string"))
             case "mixColors" where pureDeclaration(symbol) == nil: return .optional(.named("string"))
             case "bitAnd", "bitOr", "bitXor", "shiftLeft", "shiftRight", "wrapMul", "hash32":
                 return pureDeclaration(symbol) == nil ? .optional(.named("int")) : .unknown
@@ -364,9 +367,6 @@ extension Codegen {
             case "uses12HourClock" where pureDeclaration(symbol) == nil: return .optional(.named("bool"))
             case "shortTime", "datePattern", "formatPercent", "currencyName", "formatUnits":
                 return pureDeclaration(symbol) == nil ? .optional(.named("string")) : .unknown
-            case "darker" where pureDeclaration(symbol) == nil, "lighter" where pureDeclaration(symbol) == nil,
-                 "mix" where pureDeclaration(symbol) == nil:
-                return .optional(.named("string"))
             case "removeAt" where pureDeclaration(symbol) == nil:
                 return arguments.first.map(infer) ?? .unknown
             case "filter", "sort", "sortBy", "reverse", "slice", "unique":

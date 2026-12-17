@@ -2,7 +2,7 @@
 
 Pointer actions and the values they receive, pointer feedback, keys and the order they are routed in, focus, text input, keyboard selection in a list, and drag and drop. Read it when a view reacts to the user.
 
-[Rules](#rules) · [Pointer actions](#pointer-actions) · [Pointer feedback](#pointer-feedback) · [Keys](#keys) · [Focus](#focus) · [Text input](#text-input) · [Keyboard selection in a list](#keyboard-selection-in-a-list) · [Drag and drop](#drag-and-drop)
+[Rules](#rules) · [Pointer actions](#pointer-actions) · [Pointer feedback](#pointer-feedback) · [Keys](#keys) · [Focus](#focus) · [Text input](#text-input) · [Keyboard selection in a list](lists.md#keyboard-selection-in-a-list) · [Drag and drop](#drag-and-drop)
 
 ## Rules
 
@@ -336,35 +336,6 @@ Inside a `Pager`, they visit only the selected page, and changing pages clears f
 - `.allow("[0-9.,]")` rejects edits that don't match, `.secure()` hides the text, `.limit(n)` caps its length.
 - `.secretField("name")` keeps a password or code out of state: no `text:` / `code:` binding, `onChange` gets only `kind` and `length`, `onTap` no arguments, and the host receives the text through `LoomView.bindSecretField` (the `controls` topic).
 - Tests type with `type("id", "text")` (appends), and press Return with `focus("id")` then `key("return")`.
-
-## Keyboard selection in a list
-
-Move a selection with the arrow keys: keep the selected id in a slot, step through the list's ids in `on key`, and scroll the row into view; `scroll.to` creates a lazy row first:
-
-```loom
-import scroll
-state rows = map(range(300), i => ["id": i + 1, "title": "Row \(i + 1)"])
-state sel = 1
-func step(by) {
-    let i = clamp(findIndex(rows, r => r.id == sel) + by, 0, count(rows) - 1)
-    sel = rows[i].id
-    scroll.to("row-\(sel)", "nearest", false)
-}
-on key(name) {
-    if name == "down" { step(1) }
-    else if name == "up" { step(-1) }
-    else if name == "return" { emit("open", sel) }
-}
-ScrollView {
-    List(spacing: 0) {
-        for r in rows key r.id {
-            Text(r.title).padding(h: 16, v: 12).fillWidth().background(sel == r.id ? .surface : .card).onTap { sel = r.id }.id("row-\(r.id)")
-        }
-    }
-}.grow().id("list")
-```
-
-A test: `tap("row-17")`, five `key("down")`, then `expect(state("sel") == 22 && element("row-22").visible)`. Over a filtered list, step through the filtered list instead of `rows`.
 
 ## Drag and drop
 

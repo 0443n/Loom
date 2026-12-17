@@ -124,6 +124,8 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
     private(set) var previewIndex: Int?
     private var offsets: [ObjectIdentifier: CGFloat] = [:]
     private var scales: [ObjectIdentifier: CGFloat] = [:]
+    private var restingCenters: [ObjectIdentifier: CGFloat] = [:]
+    private var restingScale: CGFloat = 0
     private var size: CGSize = .zero
     private var itemKeys: [ObjectIdentifier] = []
     private var itemIDs: [String] = []
@@ -285,6 +287,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
         if membershipChanged || sizeChanged {
             offsets = offsets.filter { keys.contains($0.key) }
             scales = scales.filter { keys.contains($0.key) }
+            restingCenters = restingCenters.filter { keys.contains($0.key) }
         }
         attachHost(view, container: container)
         updateTheme(view)
@@ -293,7 +296,12 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
         if updateLensMode() || membershipChanged || sizeChanged {
             updateItemFrames(transition: .immediate)
             updateSelection(animated: false)
-        } else if selectedChanged && gesture == nil {
+            return
+        }
+        if gesture == nil, pickupItem == nil, restingLayoutMoved() {
+            updateItemFrames(transition: .immediate)
+        }
+        if selectedChanged && gesture == nil {
             updateSelection(animated: true)
         } else {
             let reordering = reorderGesture != nil || pickupItem != nil
@@ -416,6 +424,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
     }
 
     private func updateItemFrames(transition: LoomTabGroupTransition, from centers: [String: CGFloat] = [:]) {
+        let scale = self.scale
         let layout = self.layout
         guard layout.itemFrames.count == items.count else { return }
         let drag = reorderGesture
@@ -435,10 +444,19 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
             if let position = isDragged ? drag?.position : heldPosition {
                 mid = layout.selectionFrame(at: position, lifted: false, nativeLens: false).midX
             }
-            let rest = restFrame(e).midX + base
-            set(e, offset: mid - rest, scale: nil, transition: isDragged ? .immediate : transition, fromCenter: centers[e.style.id])
+            let restFrame = self.restFrame(e)
+            let rest = restFrame.midX + base
+            restingCenters[ObjectIdentifier(e)] = restFrame.midX
+            let resting = !isDragged && heldPosition == nil
+            let target = resting ? loomFloorPixels(mid - restFrame.width / 2, scale: scale) + restFrame.width / 2 : mid
+            set(e, offset: target - rest, scale: nil, transition: isDragged ? .immediate : transition, fromCenter: centers[e.style.id])
             if isDragged { updatePickupFrame() }
         }
+        restingScale = scale
+    }
+
+    private func restingLayoutMoved() -> Bool {
+        scale != restingScale || items.contains { restingCenters[ObjectIdentifier($0)] != restFrame($0).midX }
     }
 
     private func itemIndex(at point: CGPoint) -> Int? {

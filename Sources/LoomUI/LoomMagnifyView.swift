@@ -14,6 +14,7 @@ public final class LoomMagnifyView: NSView {
     private var pendingSmart: DispatchWorkItem?
     private var lastMagnify: CGFloat = 1
     private var lastSmart: NSSize?
+    private var layoutSize: NSSize?
 
     public var contentSize: NSSize {
         didSet {
@@ -93,6 +94,8 @@ public final class LoomMagnifyView: NSView {
     }
 
     public func updateLayout(size: NSSize, animated: Bool) {
+        guard layoutSize != size else { return }
+        layoutSize = size
         let target = NSRect(origin: centered(contentView.frame.size), size: contentView.frame.size)
         if animated { contentView.animator().frame = target } else { contentView.frame = target }
     }
@@ -121,7 +124,10 @@ public final class LoomMagnifyView: NSView {
     }
 
     public func add(magnify delta: CGFloat, for location: NSPoint, animated: Bool = false) {
-        magnify = min(max(minMagnify, magnify + delta), maxMagnify)
+        let nextMagnify = min(max(minMagnify, magnify + delta), maxMagnify)
+        guard nextMagnify != magnify else { return }
+        layoutSize = frame.size
+        magnify = nextMagnify
         let point = origin(for: location, from: contentView.frame)
         let size = magnifiedSize
         let target = NSRect(x: point.x, y: point.y, width: size.width, height: size.height)

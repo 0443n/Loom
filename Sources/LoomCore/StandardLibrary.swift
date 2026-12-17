@@ -282,7 +282,7 @@ extension VM {
             return imageSizeValue(env?.imageSize(name))
         case .mixColors:
             guard args.count == 3, let from = ColorRef(first), let to = ColorRef(second), let fraction = args[2].asDouble, fraction.isFinite else { return .null }
-            let text = ColorRef.blended(from, to, fraction).string
+            let text = ColorRef.mixedGenericRGB(from, to, fraction).string
             return text.utf8.count <= ColorRef.maxMixedLength ? .string(text) : .null
         case .dateParts, .shortTime, .uses12HourClock, .datePattern, .formatPercent, .currencyName, .formatUnits:
             return formatBuiltin(fn, args, env)

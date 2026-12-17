@@ -157,16 +157,19 @@ public struct LoomSkinComposition: Equatable {
 
 public enum LoomSkinComposer {
     public static func compose(prelude base: String, protectedPrelude protectedBase: String, contracts: [String: LoomComponentContract],
-                               definition: (String) -> String?, layers: [LoomSkinLayer],
+                               definition: (String) -> String?, layers: [LoomSkinLayer], checksOfficialLayers: Bool = true,
                                legacy: (String, String) throws -> String) -> LoomSkinComposition {
         var text = base
         var protectedText = protectedBase
         var protectedChanged = false
+        var prepared: LoomCompiler.PreparedPrelude?
+        var protectedPrepared: LoomCompiler.PreparedPrelude?
         var current = [String: String]()
         var failures = [String: String]()
         var implementations = [String: String]()
         for (position, layer) in layers.enumerated() {
             let prefix = position == layers.count - 1 ? "component." : "component." + layer.id + "."
+            let checks = checksOfficialLayers || !layer.official
             for name in layer.components.keys.sorted() {
                 guard let source = layer.components[name] else { continue }
                 do {
@@ -174,7 +177,9 @@ public enum LoomSkinComposer {
                         throw LoomComponentContracts.failure("Unknown component \(name). Read the contracts with loom docs skins.")
                     }
                     guard let contract = contracts[name] else {
-                        text += "\n" + (try legacy(name, source)) + "\n"
+                        let replacement = try legacy(name, source)
+                        if let ready = prepared { prepared = try ready.appending(replacement) }
+                        text += "\n" + replacement + "\n"
                         continue
                     }
                     guard let version = layer.versions[name] else {
@@ -187,15 +192,25 @@ public enum LoomSkinComposer {
                         throw LoomComponentContracts.failure("\(name) frames protected screens, so only official skins implement it")
                     }
                     let resolved = try LoomComponentContracts.implementation(source, contract: original, base: current[name] ?? original)
-                    let candidate = text + "\n" + resolved + "\n"
-                    try LoomComponentContracts.check(contract, prelude: try LoomCompiler.PreparedPrelude(candidate))
+                    if checks {
+                        let candidate = try (prepared ?? LoomCompiler.PreparedPrelude(text)).appending(resolved)
+                        try LoomComponentContracts.check(contract, prelude: candidate)
+                        if contract.protected {
+                            let protectedCandidate = try (protectedPrepared ?? LoomCompiler.PreparedPrelude(protectedText)).appending(resolved)
+                            try LoomComponentContracts.check(contract, prelude: protectedCandidate)
+                            protectedPrepared = protectedCandidate
+                        }
+                        prepared = candidate
+                    } else {
+                        let candidate = try prepared?.appending(resolved)
+                        if contract.protected, let ready = protectedPrepared { protectedPrepared = try ready.appending(resolved) }
+                        prepared = candidate
+                    }
+                    text += "\n" + resolved + "\n"
                     if contract.protected {
-                        let protectedCandidate = protectedText + "\n" + resolved + "\n"
-                        try LoomComponentContracts.check(contract, prelude: try LoomCompiler.PreparedPrelude(protectedCandidate))
-                        protectedText = protectedCandidate
+                        protectedText += "\n" + resolved + "\n"
                         protectedChanged = true
                     }
-                    text = candidate
                     current[name] = resolved
                     implementations[name] = layer.id
                 } catch {
