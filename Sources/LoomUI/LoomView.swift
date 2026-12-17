@@ -806,6 +806,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var spareWalkedControls = Set<ObjectIdentifier>()
     private var nativeExits: [ObjectIdentifier: LoomNativeMotion] = [:]
     private var hostSlots: [ObjectIdentifier: CGRect] = [:]
+    private let releasedNatives = NSHashTable<Element>.weakObjects()
     private var lastLiveNatives = Set<ObjectIdentifier>()
     private var nativeAppearSuppressed = false
     private var eventPassed = false
@@ -2127,6 +2128,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let scalesNative = nativesFollowAncestorScale && container == nil && raisedSpace == nil && raisedParent == nil && e.kind == .media && hasStaticScale(from: e)
             if scalesNative { rect = unposedFrameInRoot(e) }
             if natives[id] == nil, showPreview(e) { continue }
+            if releasedNatives.count > 0, natives[id] == nil, releasedNatives.contains(e) { continue }
             liveNative.insert(id)
             let control: LoomNativeControl
             let created: Bool
@@ -2854,6 +2856,46 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func nativeView(for e: Element) -> NSView? { natives[ObjectIdentifier(e)]?.view }
+
+    @discardableResult
+    public func releaseNative(id: String) -> NSView? {
+        guard let e = element(id: id) else { return nil }
+        return releaseNative(for: e)
+    }
+
+    @discardableResult
+    public func releaseNative(for e: Element) -> NSView? {
+        let id = ObjectIdentifier(e)
+        guard let control = natives.removeValue(forKey: id) else { return nil }
+        releasedNatives.add(e)
+        let view = control.view
+        if let layer = view.layer {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            LoomNativeFollow.apply([:], to: layer, tracked: followedTargets)
+            followedTargets.remove(layer)
+            layer.removeAnimation(forKey: LoomView.pressFollowKey)
+            if layer.mask?.name == LoomNativeFollow.clipMaskName { layer.mask = nil }
+            CATransaction.commit()
+        }
+        followedOpacity.removeObject(forKey: view)
+        for pressed in pressedGlass.values { pressed.views.remove(view) }
+        if let playback = control as? LoomNativePlaybackControl { renderer.nativePlayback[ObjectIdentifier(playback)] = nil }
+        for (key, list) in reusableMedia where list.contains(where: { $0 === control }) {
+            reusableMedia[key] = list.filter { $0 !== control }
+        }
+        nativeExits[id] = nil
+        clipOwners[id] = nil
+        followSuppressed[id] = nil
+        nativeStamps[id] = nil
+        mediaRects[id] = nil
+        hostSlots[id] = nil
+        followFast[id] = nil
+        lastLiveNatives.remove(id)
+        renderer.followHub.pending.remove(id)
+        accessibilityGroupContext = nil
+        return view
+    }
 
     func nativeControl(for e: Element) -> LoomNativeControl? { natives[ObjectIdentifier(e)] }
 

@@ -151,6 +151,11 @@ The document puts the text and a font record into the value the control already 
 It returns the glyph outlines filled white on black as an 8-bit grey bitmap (`bytes`, `width` × `height` pixels, rows top to bottom, no padding) and `rect`, the bitmap's frame in points around the text's horizontal centre and baseline (y down), padded 2 px and snapped to pixels. Upload `bytes` as an `r8Unorm` texture; masks are cached per text, font and scale.
 The font record is the one `text.measure` takes (`size`, `weight`, `design`, `monospaced`, `digits`, `features`).
 
+### Releasing a hosted view
+
+`LoomView.releaseNative(id:)` (or `releaseNative(for: element)`) hands a live `Media` control's view to the host, for a flight into another window or surface: it returns the view and from then on Loom never sets its frame, opacity, transform, hidden state, mask or superview again, through updates, context refreshes, the element's removal and the `LoomView`'s teardown.
+Loom strips what it put on the view (followed animations, its clip mask, followed opacity, the playback slot) at release, and the element stays empty while it lives; an element created later (the same `Media` shown again) gets a fresh control from the factory. The host owns the view: reparent it right away.
+
 ### Presentation hosts
 
 A host can render one subtree in a view of its own, to move, morph or fade it as a unit (a modal's container over its dim, a row flying to its destination): `LoomView.setPresentationHosts([(element, host)])` with a `LoomPresentationHost` the host creates and places (an empty list ends it).

@@ -317,4 +317,71 @@ final class NativeHostingTests: XCTestCase {
         XCTAssertIdentical(hit(container, CGPoint(x: 190, y: 50)), cut.view)
         XCTAssertFalse(hit(container, CGPoint(x: 240, y: 50)) === cut.view)
     }
+
+    func testAReleasedNativeViewIsNeverTouchedAgainByItsLoomView() throws {
+        let overlay = FlippedHost(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+        var made: [SharedViewControl] = []
+        var released: NSView?
+        weak var weakView: LoomView?
+        try autoreleasepool {
+            let (view, container) = try host("""
+            state shown = true
+            state x = 10
+            ZStack(alignment: .topLeading) {
+                if shown {
+                    ZStack(alignment: .topLeading) {
+                        Media("diamond").frame(width: 40, height: 40).id("diamond")
+                    }.frame(width: 120, height: 80).cornerRadius(20).clip().opacity(0.5).margin(leading: x, top: 10)
+                        .transition("fade/0.3/easeOut|fade/0.3/easeOut")
+                }
+            }.frame(width: 300, height: 200)
+            """) { view in
+                view.media = { _, _ in
+                    let control = SharedViewControl(NSView())
+                    made.append(control)
+                    return control
+                }
+            }
+            weakView = view
+            container.addSubview(overlay)
+            XCTAssertEqual(made.count, 1)
+            let native = try XCTUnwrap(view.releaseNative(id: "diamond"))
+            released = native
+            XCTAssertIdentical(native, made[0].view)
+            XCTAssertNil(view.releaseNative(id: "diamond"))
+            overlay.addSubview(native)
+            native.frame = CGRect(x: 200, y: 100, width: 50, height: 50)
+            native.wantsLayer = true
+            native.layer?.opacity = 0.75
+            view.runtime.set("x", .int(40))
+            view.updateNow()
+            CATransaction.flush()
+            XCTAssertEqual(made.count, 1, "the released element stays empty")
+            XCTAssertNil(view.nativeView(for: try XCTUnwrap(view.element(id: "diamond"))))
+            view.runtime.set("shown", .bool(false))
+            view.updateNow()
+            CATransaction.flush()
+            view.update(context: LoomUIContext(theme: .light, localize: { $0 }))
+            view.updateNow()
+            XCTAssertIdentical(native.superview, overlay)
+            XCTAssertEqual(native.frame, CGRect(x: 200, y: 100, width: 50, height: 50))
+            XCTAssertEqual(native.layer?.opacity, 0.75)
+            XCTAssertTrue((native.layer?.animationKeys() ?? []).isEmpty)
+            XCTAssertNil(native.layer?.mask)
+            XCTAssertFalse(native.isHidden)
+            view.runtime.set("shown", .bool(true))
+            view.updateNow()
+            XCTAssertEqual(made.count, 2, "a new element gets a fresh control")
+            XCTAssertIdentical(native.superview, overlay)
+            view.removeFromSuperview()
+            windows.forEach { $0.contentView = nil }
+        }
+        let end = Date().addingTimeInterval(2)
+        while Date() < end, weakView != nil { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01)) }
+        let native = try XCTUnwrap(released)
+        XCTAssertIdentical(native.superview, overlay)
+        XCTAssertEqual(native.frame, CGRect(x: 200, y: 100, width: 50, height: 50))
+        XCTAssertEqual(native.layer?.opacity, 0.75)
+    }
+
 }
