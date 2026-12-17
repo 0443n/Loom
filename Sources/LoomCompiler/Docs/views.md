@@ -51,6 +51,8 @@ A theme image, else an SF Symbol tinted with the foreground colour; without a fr
 - `hoverTint` and `pressTint` override the tint when you hover over or press the enclosing button. Host-loaded photos and stickers ignore these tints.
 - `contentMode("fit" / "fill" / "center" / "stretch")` places theme images and host photos in their frames. `fill` and `center` clip to the frame. Changing the mode of a photo delivered as an original bitmap updates its placement in the same frame without loading it again. `contentMode("slice T L B R")` stretches a theme image as a nine-slice.
 - `crossfade()` (or `crossfade(seconds)`) cross-fades a changed name.
+- `symbol(size: 18, weight: .semibold)` draws an SF Symbol with `NSImage.SymbolConfiguration(pointSize: 18, weight: .semibold)` at its natural size, centred, shrinking it only when it doesn't fit the frame, then fills it with the foreground colour. Without `size:` the point size is 0.8 of the frame's shorter side and the glyph is scaled to fit. `weight` defaults to the font weight.
+- `symbol(fallback: "icon.optionLock")` draws that theme or asset image instead where the symbol can't be drawn (always below macOS 11, or an unknown name), filled with the symbol's colour; an own `tint` still wins. Rows that flatten their images draw the same bitmap.
 - `sampling("nearest" / "linear" / "trilinear")` picks how Core Animation filters the bitmap when it is drawn larger or smaller than its pixels; the default is `linear`, as on a plain `CALayer`. `trilinear` adds mipmaps when shrinking. On `Media` it applies to the host's layer.
 - `checkmark("selectedName").selected(on)` overlays a selection checkmark that pops in and out.
 

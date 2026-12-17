@@ -1788,6 +1788,23 @@ struct Codegen {
             props.append(Prop(.sound, try propValue(.record(fields), scope)))
             return
         }
+        if m.name == "symbol" {
+            var fields: [(String, ExprAST)] = []
+            for a in m.args {
+                guard case let .expr(e) = a.value, let label = a.label, Codegen.symbolLabels.contains(label) else {
+                    throw error("symbol takes \(Codegen.symbolLabels.sorted().map { $0 + ":" }.joined(separator: ", "))", m.loc)
+                }
+                guard !fields.contains(where: { $0.0 == label }) else { throw error("symbol repeats \(label)", m.loc) }
+                if label == "weight", case let .enumCase(weight) = e {
+                    fields.append((label, .literal(.string(weight))))
+                } else {
+                    fields.append((label, e))
+                }
+            }
+            guard !fields.isEmpty else { throw error(".symbol takes size:, weight: or fallback:", m.loc) }
+            props.append(Prop(.symbol, try propValue(.record(fields), scope)))
+            return
+        }
         if m.name == "audio" {
             var fields: [(String, ExprAST)] = []
             for a in m.args {
@@ -2024,6 +2041,7 @@ struct Codegen {
         }
     }
 
+    static let symbolLabels: Set<String> = ["size", "weight", "fallback"]
     static let soundLabels: Set<String> = ["name", "loop", "volume", "pitch", "pan", "playing", "trigger", "spatial", "range", "voices", "fade"]
 
     static let audioLabels: Set<String> = ["music", "musicVolume", "loopMusic", "crossfade", "volume", "effectsVolume", "paused", "listener", "range", "rolloff", "spatial", "voices"]
