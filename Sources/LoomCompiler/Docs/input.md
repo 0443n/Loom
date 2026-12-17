@@ -49,6 +49,13 @@ A block that reads `x`, `y` gets the click point in the view and `rootX`, `rootY
 
 `onLongPress { actions }`: runs when the view is held for 0.35 s without moving more than 2 pt; the mouse up that follows does not tap.
 
+`onLongPress(delay: seconds) { actions }` (or `.longPressDelay(seconds)` next to it) holds for that view's own delay instead of 0.35 s (`LoomView.longPressDelay`); a shorter click still taps.
+
+When the view, or a view around it, also has `onDrag`, the long press starts that drag at once: every later pointer move, even 1 pt, runs the `onDrag` block (`dx`, `dy` from the mouse-down point), and the release runs it with `ended` instead of tapping. Hold to lift and drag:
+
+    Tile(item).onLongPress(delay: 0.25) { lifted = item.id }
+        .onDrag { if ended { drop(item.id, dx, dy); lifted = "" } else { liftOffset = [dx, dy] } }
+
 ### tapOnPress
 
 `tapOnPress()`: runs `onTap` on mouse down instead of mouse up.
@@ -67,7 +74,8 @@ A block that reads `x`, `y` gets the click point in the view and `rootX`, `rootY
 
 Runs while the mouse drags over the view, after it moved 3 pt (see `dragThreshold`), with `dx`, `dy` (the translation since mouse down), `ended` (true once, on release) and `x`, `y` (the mouse-down point in the view). Follow the pointer with state the drag writes, and settle on `ended`. A drag never taps.
 
-The block also reads `vx`, `vy`: the pointer velocity in points per second, measured over the last 80 ms of moves (the estimate `NSPanGestureRecognizer` gives; `vx` grows towards the leading edge's opposite like `dx`). A release after the pointer rested for more than 80 ms reports 0. `began` is true on the first call of the drag only, also when that call is the release. Fling on release with the velocity:
+The block also reads `vx`, `vy`: the pointer velocity in points per second, measured over the last 80 ms of moves (the estimate `NSPanGestureRecognizer` gives; `vx` follows the reading direction like `dx`).
+A release after the pointer rested for more than 80 ms reports 0. `began` is true on the first call of the drag only, also when that call is the release. Fling on release with the velocity:
 
     .onDrag { if ended { withAnimation(.spring) { pos = abs(vx) > 600 ? (vx > 0 ? 160 : -160) : 0 } } else { pos = dx } }
 

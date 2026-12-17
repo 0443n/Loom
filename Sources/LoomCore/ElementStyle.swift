@@ -179,6 +179,7 @@ public struct ElementStyle {
     public var yieldsToControls: Bool { element.storedStyle.yieldsToControls }
     public var declinesFocus: Bool { element.storedStyle.declinesFocus }
     public var dragThreshold: CGFloat? { element.storedStyle.dragThreshold }
+    public var longPressDelay: Double? { element.storedStyle.longPressDelay }
     public var skipsTab: Bool { element.storedStyle.skipsTab }
     public var busy: Bool { element.storedStyle.busy }
     public var hitThrough: Bool { element.storedStyle.hitThrough }

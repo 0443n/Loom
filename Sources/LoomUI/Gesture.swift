@@ -54,6 +54,12 @@ extension LoomView {
                 .double(Double(rtl ? -v.x : v.x)), .double(Double(v.y)), .bool(began)]
     }
 
+    func armDragAfterLongPress(_ pressed: Element) {
+        guard var g = dragGesture, let e = g.element, !g.active, pressed === e || isDescendant(pressed, of: e) else { return }
+        g.active = true
+        dragGesture = g
+    }
+
     func dragThreshold(for e: Element) -> CGFloat {
         runtime.hasDragThresholds ? e.style.dragThreshold ?? dragThreshold : dragThreshold
     }

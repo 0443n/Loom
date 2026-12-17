@@ -1978,6 +1978,7 @@ struct Codegen {
                 case "border": key = label == "width" ? .borderWidth : (label == "color" ? .borderColor : (label == "dash" ? .dash : nil))
                 case "accessibility": key = Self.accessibilityLabels[label]
                 case "counter": key = Self.counterLabels[label]
+                case "onLongPress": key = label == "delay" ? .longPressDelay : nil
                 default: key = PropKey.named(label)
                 }
             } else if i == 0 {
