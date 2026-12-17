@@ -22,26 +22,27 @@ public struct LoomPreludeBundle: Equatable {
     }
 
     public init?(_ text: String) {
-        let marker = Self.marker
-        let separator = "\n" + marker
-        var starts: [Range<String.Index>] = []
-        if text.hasPrefix(marker) {
-            starts.append(text.startIndex..<text.index(text.startIndex, offsetBy: marker.count))
-        }
-        var cursor = starts.last?.upperBound ?? text.startIndex
-        while let found = text.range(of: separator, range: cursor..<text.endIndex) {
-            starts.append(found)
-            cursor = found.upperBound
+        let bytes = Array(text.utf8)
+        let marker = Array(Self.marker.utf8)
+        var starts: [Int] = []
+        var index = 0
+        while index < bytes.count {
+            if bytes.count - index >= marker.count, bytes[index..<(index + marker.count)].elementsEqual(marker) {
+                starts.append(index)
+            }
+            while index < bytes.count, bytes[index] != 0x0A { index += 1 }
+            index += 1
         }
         guard let first = starts.first else { return nil }
-        core = String(text[text.startIndex..<first.lowerBound])
+        core = String(decoding: bytes[0..<max(0, first - 1)], as: UTF8.self)
         families = []
-        for (index, start) in starts.enumerated() {
-            let end = index + 1 < starts.count ? starts[index + 1].lowerBound : text.endIndex
-            let rest = text[start.upperBound..<end]
-            let newline = rest.firstIndex(of: "\n") ?? rest.endIndex
-            let name = String(rest[rest.startIndex..<newline])
-            let body = newline < rest.endIndex ? String(rest[rest.index(after: newline)...]) : ""
+        for (position, start) in starts.enumerated() {
+            let end = position + 1 < starts.count ? starts[position + 1] - 1 : bytes.count
+            let nameStart = start + marker.count
+            var newline = nameStart
+            while newline < end, bytes[newline] != 0x0A { newline += 1 }
+            let name = String(decoding: bytes[nameStart..<newline], as: UTF8.self)
+            let body = newline < end ? String(decoding: bytes[(newline + 1)..<end], as: UTF8.self) : ""
             families.append(Family(name: name, text: body))
         }
     }
@@ -77,19 +78,21 @@ public enum LoomPreludeNames {
         var names: [String] = []
         var index = 0
         while index < bytes.count {
-            if let keyword = keywordLength(bytes, at: index) {
-                var start = index + keyword
-                while start < bytes.count, bytes[start] == 0x20 { start += 1 }
-                var end = start
-                while end < bytes.count, isIdentifierPart(bytes[end]) { end += 1 }
-                if end > start, isIdentifierStart(bytes[start]) {
-                    names.append(String(decoding: bytes[start..<end], as: UTF8.self))
-                }
-            }
+            if let name = declaredName(bytes, at: index) { names.append(name) }
             while index < bytes.count, bytes[index] != 0x0A { index += 1 }
             index += 1
         }
         return names
+    }
+
+    static func declaredName(_ bytes: [UInt8], at index: Int) -> String? {
+        guard let keyword = keywordLength(bytes, at: index) else { return nil }
+        var start = index + keyword
+        while start < bytes.count, bytes[start] == 0x20 { start += 1 }
+        var end = start
+        while end < bytes.count, isIdentifierPart(bytes[end]) { end += 1 }
+        guard end > start, isIdentifierStart(bytes[start]) else { return nil }
+        return String(decoding: bytes[start..<end], as: UTF8.self)
     }
 
     public static func identifiers(in text: String) -> Set<String> {
@@ -178,26 +181,32 @@ public struct LoomPreludeChanges {
     }
 
     static func definitions(in text: String) -> [String: String] {
+        let bytes = Array(text.utf8)
+        let marker = Array(LoomPreludeBundle.marker.utf8)
         var definitions: [String: String] = [:]
         var name: String?
-        var lines: [Substring] = []
+        var start = 0
+        var contentEnd = 0
         func close() {
             guard let name else { return }
-            while let last = lines.last, last.allSatisfy({ $0 == " " || $0 == "\t" }) { lines.removeLast() }
-            definitions[name] = lines.joined(separator: "\n")
+            definitions[name] = String(decoding: bytes[start..<contentEnd], as: UTF8.self)
         }
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            if line.hasPrefix(LoomPreludeBundle.marker) {
+        var index = 0
+        while index < bytes.count {
+            var end = index
+            while end < bytes.count, bytes[end] != 0x0A { end += 1 }
+            if end - index >= marker.count, bytes[index..<(index + marker.count)].elementsEqual(marker) {
                 close()
                 name = nil
-                lines = []
-            } else if let declared = LoomPreludeNames.declared(in: String(line)).first {
+            } else if let declared = LoomPreludeNames.declaredName(bytes, at: index) {
                 close()
                 name = declared
-                lines = [line]
-            } else if name != nil {
-                lines.append(line)
+                start = index
+                contentEnd = end
+            } else if name != nil, bytes[index..<end].contains(where: { $0 != 0x20 && $0 != 0x09 }) {
+                contentEnd = end
             }
+            index = end + 1
         }
         close()
         return definitions
