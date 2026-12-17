@@ -110,6 +110,7 @@ A gesture that began over no handler is left to the normal scrolling, and so are
 ### onMagnify, onRotate
 
 `onMagnify { actions }` and `onRotate { actions }`: the deepest view with the handler under the pointer when a trackpad pinch or rotation begins gets every event of that gesture.
+While the mouse is down on a view whose `onDrag` or `onPress` is running, a pinch or rotation that begins anywhere in the window, also over hosted native views or outside the view, goes to that view's own `onMagnify` or `onRotate` instead, so a lifted item can be scaled and turned while it is dragged.
 `onMagnify` runs with `magnification` (the change since the previous event, as `NSEvent.magnification`: scale by `1 + magnification`) and `ended`.
 `onRotate` runs with `degrees` (the change since the previous event, counterclockwise positive) and `ended`. `ended` is true on the final event of the gesture.
 Both also get `x`, `y`, the pointer in the view, and `cancelled`, true on the last event when the system cancelled the gesture (`ended` is true then too).

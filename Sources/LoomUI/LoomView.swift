@@ -410,6 +410,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var inputCaptureHint: String?
     var captureHintPill: LoomCaptureHintPill?
     weak var magnifyTarget: Element?
+    var pinchRoutingMonitor: Any?
     var magnifyResolved = false
     var rotateResolved = false
     weak var pressElement: Element?
@@ -3868,6 +3869,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func mouseUp(with event: NSEvent) {
         if let onHostPrimaryPointer, onHostPrimaryPointer(event, convert(event.locationInWindow, from: nil)) { return }
+        defer { if pinchRoutingMonitor != nil { endPinchRouting() } }
         hostedSubviewPress?.end(in: self)
         if LoomOpeningPress.consume(event, from: self) { return }
         let windowPress = windowPointerPress
@@ -6152,6 +6154,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window == nil, pinchRoutingMonitor != nil { updatePinchRouting() }
         accessibilityGroupContext = nil
         noteImageVisibility()
         if window == nil {

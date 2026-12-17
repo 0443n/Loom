@@ -43,6 +43,7 @@ extension LoomView {
         if e.style.yieldsToControls, controlAbove(e, at: p, scrollOnly: false) { return }
         dragGesture = LoomDragGesture(element: e, start: p, grab: grab)
         dragGesture?.sample(p, at: time)
+        if runtime.pinchHandlers { updatePinchRouting() }
     }
 
     func dragArguments(_ e: Element, _ g: inout LoomDragGesture, dx: CGFloat, dy: CGFloat, ended: Bool, time: TimeInterval) -> [Value] {
@@ -135,8 +136,12 @@ extension LoomView {
         let ended = phase == .ended || phase == .cancelled
         if !ended, phase == .began || !magnifyResolved {
             magnifyResolved = true
-            magnifyTarget = hit(runtime.root, p, { $0.style.onMagnify != nil && !$0.style.disabled })?.0
-            if let t = magnifyTarget, t.style.yieldsToControls, controlAbove(t, at: p, scrollOnly: false) { magnifyTarget = nil }
+            if let active = activePointerTarget({ $0.style.onMagnify != nil }) {
+                magnifyTarget = active
+            } else {
+                magnifyTarget = hit(runtime.root, p, { $0.style.onMagnify != nil && !$0.style.disabled })?.0
+                if let t = magnifyTarget, t.style.yieldsToControls, controlAbove(t, at: p, scrollOnly: false) { magnifyTarget = nil }
+            }
         }
         let target = magnifyTarget
         if ended {
@@ -157,8 +162,12 @@ extension LoomView {
         let ended = phase == .ended || phase == .cancelled
         if !ended, phase == .began || !rotateResolved {
             rotateResolved = true
-            rotateTarget = hit(runtime.root, p, { $0.style.onRotate != nil && !$0.style.disabled })?.0
-            if let t = rotateTarget, t.style.yieldsToControls, controlAbove(t, at: p, scrollOnly: false) { rotateTarget = nil }
+            if let active = activePointerTarget({ $0.style.onRotate != nil }) {
+                rotateTarget = active
+            } else {
+                rotateTarget = hit(runtime.root, p, { $0.style.onRotate != nil && !$0.style.disabled })?.0
+                if let t = rotateTarget, t.style.yieldsToControls, controlAbove(t, at: p, scrollOnly: false) { rotateTarget = nil }
+            }
         }
         let target = rotateTarget
         if ended {
@@ -181,6 +190,7 @@ extension LoomView {
         if e.style.yieldsToControls, controlAbove(e, at: p, scrollOnly: false) { return }
         pressElement = e
         pressedPoint = p
+        if runtime.pinchHandlers { updatePinchRouting() }
         runtime.perform(action: action, on: e, arguments: [.bool(true), .double(Double(local.x)), .double(Double(local.y))])
     }
 
