@@ -2119,10 +2119,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         var placedContainers = Set<ObjectIdentifier>()
         if nativesFollowPaintOrder {
             let order = nativePaintOrder()
-            orderNatives(order)
+            orderNatives(order, in: self)
             nativeOrder = order
         }
         defer { nativeOrder = nil }
+        var presentedChanged = !resizeOnly
         var representatives: [ObjectIdentifier: Element] = [:]
         if !renderer.scrollRaised.isEmpty || mediaContainers.values.contains(where: { $0.document.raised != nil }) { syncScrollRaised(animation: animation) }
         if !pressedGlass.isEmpty { dropReleasedGlass() }
@@ -2170,6 +2171,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 created = true
                 noteFollowCandidate(id, control)
             }
+            if let presentationHost, created || control.view.superview !== presentationHost { presentedChanged = true }
             if let container, control.view.superview !== container.view.document {
                 noteFollowCandidate(id, control)
                 container.view.document.addMedia(control.view)
@@ -2277,6 +2279,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 return
             }
         }
+        if presentedChanged, !renderer.presentations.isEmpty { orderPresentedNatives() }
         var liveNativeViews: Set<ObjectIdentifier>?
         for (id, n) in natives where !liveNative.contains(id) {
             let exit = nativeExits.removeValue(forKey: id)
@@ -2563,7 +2566,16 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return n
     }
 
-    private func nativePaintOrder() -> [ObjectIdentifier: Int] {
+    private func orderPresentedNatives() {
+        for presentation in renderer.presentations.values {
+            guard let host = presentation.host, let element = presentation.element else { continue }
+            var count = 0
+            for native in natives.values where native.view.superview === host { count += 1 }
+            if count > 1 { orderNatives(nativePaintOrder(from: element), in: host) }
+        }
+    }
+
+    private func nativePaintOrder(from root: Element? = nil) -> [ObjectIdentifier: Int] {
         var order: [ObjectIdentifier: Int] = [:]
         func walk(_ e: Element) {
             if renderer.nativeKinds.contains(e.kind) { order[ObjectIdentifier(e)] = order.count }
@@ -2574,13 +2586,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 for c in children { walk(c) }
             }
         }
-        walk(runtime.root)
+        walk(root ?? runtime.root)
         return order
     }
 
-    private func forEachPlacedNative(_ order: [ObjectIdentifier: Int], excluding: NSView? = nil, _ visit: (Int, NSView) -> Void) {
+    private func forEachPlacedNative(_ order: [ObjectIdentifier: Int], in parent: NSView, excluding: NSView? = nil, _ visit: (Int, NSView) -> Void) {
         var seen = Set<ObjectIdentifier>()
-        for (id, native) in natives where native.view.superview === self && native.view !== excluding {
+        for (id, native) in natives where native.view.superview === parent && native.view !== excluding {
             guard let index = order[id], seen.insert(ObjectIdentifier(native.view)).inserted else { continue }
             visit(index, native.view)
         }
@@ -2589,7 +2601,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private func paintNeighbour(_ index: Int, order: [ObjectIdentifier: Int], excluding: NSView) -> (NSView, Bool)? {
         var after: (index: Int, view: NSView)?
         var before: (index: Int, view: NSView)?
-        forEachPlacedNative(order, excluding: excluding) { rank, view in
+        forEachPlacedNative(order, in: self, excluding: excluding) { rank, view in
             if rank > index {
                 if rank < (after?.index ?? Int.max) { after = (rank, view) }
             } else if rank > (before?.index ?? -1) {
@@ -2600,18 +2612,18 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return before.map { ($0.view, true) }
     }
 
-    private func orderNatives(_ order: [ObjectIdentifier: Int]) {
+    private func orderNatives(_ order: [ObjectIdentifier: Int], in parent: NSView) {
         var wanted: [(index: Int, view: NSView)] = []
-        forEachPlacedNative(order) { wanted.append(($0, $1)) }
+        forEachPlacedNative(order, in: parent) { wanted.append(($0, $1)) }
         wanted.sort { $0.index < $1.index }
         guard wanted.count > 1 else { return }
-        let current = subviews
+        let current = parent.subviews
         let members = Set(wanted.map { ObjectIdentifier($0.view) })
         let slots = current.indices.filter { members.contains(ObjectIdentifier(current[$0])) }
         guard zip(slots, wanted).contains(where: { current[$0.0] !== $0.1.view }) else { return }
         var ordered = current
         for (slot, item) in zip(slots, wanted) { ordered[slot] = item.view }
-        subviews = ordered
+        parent.subviews = ordered
     }
 
     private func showPreview(_ e: Element) -> Bool {
