@@ -108,6 +108,7 @@ A state machine on the scroll position, such as a header that collapses at 60% o
 | `scroll.to("feed", "bottom")` | the ScrollView with that id to an edge: `"top"`, `"bottom"`, `"leading"`, `"trailing"` |
 | `scroll.to("row-42", "center")` | the nearest ScrollView around that view: `"nearest"` (default, only as far as needed), `"top"`, `"center"`, `"bottom"` |
 | `scroll.toOffset("feed", 0)` | to an offset in points |
+| `scroll.reveal("row-42", 16)` | the view to 16 pt under the top content inset (a header), and only when part of it is hidden behind an inset or an edge |
 
 They animate unless the third argument is `false`, and run after the action's changes are laid out, so a row the action appends can be the target; a lazy row that is not created yet is created first. `scroll.to(id, "bottom")` on a `ScrollView(anchor: .bottom)` pins it again.
 

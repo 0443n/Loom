@@ -4,6 +4,7 @@ import LoomCore
 struct LoomScrollRequest {
     enum Target {
         case anchor(String)
+        case reveal(gap: CGFloat)
         case offset(CGFloat)
     }
 
@@ -25,6 +26,12 @@ extension LoomView {
             guard args.count > 1, let offset = args[1].asDouble, offset.isFinite else { return }
             let animated = args.count > 2 ? args[2].isTruthy : true
             view.requestScroll(LoomScrollRequest(id: id, target: .offset(CGFloat(offset)), animated: animated))
+        }
+        LoomStandardLibrary.pluginActions["scroll.reveal"] = { args, call in
+            guard let view = call.origin as? LoomView, let id = args.first?.asString else { return }
+            let gap = args.count > 1 ? args[1].asDouble ?? 0 : 0
+            let animated = args.count > 2 ? args[2].isTruthy : true
+            view.requestScroll(LoomScrollRequest(id: id, target: .reveal(gap: gap.isFinite ? CGFloat(gap) : 0), animated: animated))
         }
     }()
 
@@ -52,6 +59,7 @@ extension LoomView {
         case let .offset(offset):
             guard target.kind.isScroll else { return }
             scrollAxis(target, to: offset, animated: request.animated)
+        case let .reveal(gap): revealRow(target, gap: gap, animated: request.animated)
         case let .anchor(anchor):
             if target.kind.isScroll {
                 scrollToEdge(target, anchor: anchor, animated: request.animated)
@@ -59,6 +67,15 @@ extension LoomView {
                 scrollToElement(target, anchor: anchor, animated: request.animated)
             }
         }
+    }
+
+    private func revealRow(_ row: Element, gap: CGFloat, animated: Bool) {
+        var ancestor = row.layoutParent
+        while let parent = ancestor, parent.kind != .scroll { ancestor = parent.layoutParent }
+        guard let scroll = ancestor else { return }
+        let frame = absoluteFrame(row), viewport = absoluteFrame(scroll)
+        if frame.minY >= viewport.minY + scroll.contentInsetTop, frame.maxY <= viewport.maxY - scroll.contentInsetBottom { return }
+        scrollAxis(scroll, to: frame.minY - viewport.minY + scroll.scrollOffset.y - scroll.contentInsetTop - gap, animated: animated)
     }
 
     func scrollAxis(_ scroll: Element, to offset: CGFloat, animated: Bool) {
