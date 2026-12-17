@@ -68,7 +68,7 @@ final class ImageSourceCrossfadeTests: XCTestCase {
         let doc = try LoomCompiler.compile("""
         state name = "peer:a"
         state side = 40
-        Image(name).frame(width: side, height: side).crossfade(0.3, hosted: true).id("art")
+        VStack { Image(name).frame(width: side, height: side).crossfade(0.3, hosted: true).id("art") }
         """)
         let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 100, height: 100), images: images)
         view.updateNow()

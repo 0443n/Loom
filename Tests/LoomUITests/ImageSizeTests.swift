@@ -76,8 +76,7 @@ final class ImageSizeTests: XCTestCase {
             expect(element("size").text == "nil")
         }
         """.write(to: folder.appendingPathComponent("probe.test.loom"), atomically: true, encoding: .utf8)
-        var profile = LoomHostProfile.current
-        profile.tooling.themeDirectory = "theme"
+        let profile = LoomHostProfile(name: "Probe", prelude: { nil }, libraries: { LoomLibraries.standard }, tooling: LoomHostTooling(themeDirectory: "theme"))
         let tools = LoomDeveloperTools(root: folder, profile: profile)
         let report = try tools.test(folder.appendingPathComponent("probe.test.loom"))
         XCTAssertEqual(report.tests.compactMap(\.error), [])

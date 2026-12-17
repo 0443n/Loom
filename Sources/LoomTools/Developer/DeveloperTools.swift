@@ -622,6 +622,10 @@ final class LoomDeveloperSession {
             }
             return try call(function, values.count == 2 ? values[1].asList ?? [] : [])
         }
+        if name == "imageSize", !functionNames.contains(name) {
+            guard values.count == 1 else { throw LoomToolError("imageSize takes one image name") }
+            return values[0].asString.map(view.runtime.imageSizeValue) ?? .null
+        }
         guard name == "state" || name == "element" else { return try call(name, values) }
         let args = FixtureArgs(name, values)
         try args.validate(1)

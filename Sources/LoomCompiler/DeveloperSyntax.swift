@@ -154,7 +154,7 @@ public struct LoomFixtureExpression {
                 throw CompileError(message: "\(name) takes a lambda (x => …), which a test expression cannot hold; count matching records with count(where(list, \"field\", value)). \(allowed)", line: l.line, column: l.column)
             }
             let values = try args.map(evaluate)
-            if !functions.contains(name), let builtin = Builtin.named(name), values.count <= 255, builtin != .random {
+            if !functions.contains(name), let builtin = Builtin.named(name), values.count <= 255, builtin != .random, builtin != .imageSize {
                 return compute(values.map(Instr.push) + [.call(builtin, UInt8(values.count))])
             }
             do {

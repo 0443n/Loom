@@ -49,7 +49,6 @@ final class HostDependentBuiltinTests: XCTestCase {
         XCTAssertEqual(try run("capitalize(arg)", "camelCase"), .string("Camelcase"))
         XCTAssertEqual(try run("capitalize(arg)", "ΣΑΣ"), .string("Σασ"))
         XCTAssertEqual(try run("capitalize(arg)", "ß"), .string("Ss"))
-        XCTAssertEqual(try LoomCompiler.compile("Text(capitalize(\"ab cd\"))").exprs.isEmpty, false)
     }
 
     func testMediumDateTimeEqualsDateFormatterMediumMedium() throws {

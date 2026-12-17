@@ -1048,6 +1048,8 @@ public final class LoomRuntime {
             hostEnvironment?.imageSizes = imageSizes
         }
     }
+    package func imageSizeValue(_ name: String) -> Value { VM.imageSizeValue(imageSizes?(name)) }
+
     public private(set) lazy var readsImageSizes: Bool = document.exprs.contains { expr in
         expr.code.contains { if case .call(.imageSize, _) = $0 { return true } else { return false } }
     }

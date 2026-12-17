@@ -265,10 +265,8 @@ extension VM {
             guard let name = first.asString else { return .bool(false) }
             return .bool(LoomSymbolAvailability.isAvailable(name))
         case .imageSize:
-            guard let name = first.asString, !name.isEmpty, let size = env?.imageSize(name),
-                  size.width.isFinite, size.height.isFinite, size.width >= 0, size.height >= 0 else { return .null }
-            func number(_ x: CGFloat) -> Value { x.rounded() == x && x < 1e9 ? .int(Int(x)) : .double(Double(x)) }
-            return .list([number(size.width), number(size.height)])
+            guard let name = first.asString, !name.isEmpty else { return .null }
+            return imageSizeValue(env?.imageSize(name))
         case .mixColors:
             guard args.count == 3, let from = ColorRef(first), let to = ColorRef(second), let fraction = args[2].asDouble, fraction.isFinite else { return .null }
             let text = ColorRef.mixed(from, to, fraction).string
@@ -279,6 +277,12 @@ extension VM {
             return integerBits(fn, args)
         default: return .null
         }
+    }
+
+    static func imageSizeValue(_ size: CGSize?) -> Value {
+        guard let size, size.width.isFinite, size.height.isFinite, size.width >= 0, size.height >= 0 else { return .null }
+        func number(_ x: CGFloat) -> Value { x.rounded() == x && x < 1e9 ? .int(Int(x)) : .double(Double(x)) }
+        return .list([number(size.width), number(size.height)])
     }
 
     static func exactInt(_ value: Value) -> Int? {
