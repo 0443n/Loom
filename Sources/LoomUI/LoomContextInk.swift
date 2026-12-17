@@ -310,8 +310,9 @@ public final class LoomContextInk {
             if let data = r["path"]?.asString {
                 guard let source = LoomEffects.path(data) else { return Mask.none }
                 var transform = CGAffineTransform(translationX: bounds.minX, y: bounds.minY)
-                guard let path = source.copy(using: &transform) else { return nil }
-                let width = max(0, LoomEffects.number(r["stroke"]) ?? 0)
+                let outline = LoomEffects.outline(r)
+                guard let path = (outline?.path(around: source) ?? source).copy(using: &transform) else { return nil }
+                let width = outline == nil ? max(0, LoomEffects.number(r["stroke"]) ?? 0) : 0
                 let cap = LoomSurfaceValues.lineCap(r["cap"]?.asString ?? "")
                 let join = LoomSurfaceValues.lineJoin(r["join"]?.asString ?? "")
                 let lineCap: CGLineCap = cap == .round ? .round : cap == .square ? .square : .butt

@@ -63,6 +63,7 @@ Fills the background with a gradient, following `cornerRadius`. `angle` is in de
 
 `mask("circle")`, `mask("capsule")`, `mask(image: "name")` keeps only the inside of the shape or the image's alpha; `mask("")` removes it.
 - `mask(path: d, stroke: w, cap: "round")` keeps an SVG path in the view's own points (not fitted to the frame), stroked or filled; `fillRule: "evenOdd"` with an outer rect cuts a hole. Its path and width animate with the `path` and `lineWidth` keyframe tracks.
+- `mask(path: d, outline: [2.8, 1.3], join: "round", cap: "round", fillRule: "evenOdd")` fills the outlines of the path stroked at each width, as one shape: with even-odd the two widths leave the ring between them. It replaces `stroke`.
 - `mask("shimmer")` sweeps a bright band over text ("thinking"); `mask("thinking")` and `mask("pending")` are softer sweeps for pending values.
 
 ### mask (subtree)
