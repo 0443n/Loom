@@ -2248,7 +2248,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 followPress(control.view, pressedBy, spring: nil)
             }
             let keyframeMask = control.followsAncestorMotion && e.kind == .media ? LoomKeyframeGeometry.detachMask(from: control.view.layer) : nil
-            if e.kind == .media || e.kind == .colorPicker, container == nil || !mediaFollowsScroll { clipToRoundedAncestor(control.view, e, frame, in: presentationHost?.layer ?? container?.content, followsScroll: container != nil, unposed: followsTransforms, overflows: control.drawsOutsideFrame) }
+            if e.kind == .media || e.kind == .colorPicker, container == nil || !mediaFollowsScroll { clipToRoundedAncestor(control.view, e, frame, in: presentationHost?.layer ?? container?.content, followsScroll: container != nil, unposed: followsTransforms, overflows: control.drawsOutsideFrame, viewportClip: control.clipsToScrollViewport) }
             if control.followsAncestorMotion, e.kind == .media { syncKeyframeMask(control.view, e, detached: keyframeMask) }
             if e.kind == .media, mediaFollowsScroll, raisedView == nil, scrollRaisedViews.isEmpty, let container,
                control.view.superview === container.view.document {
@@ -2398,7 +2398,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func textField(for e: Element) -> NSTextField? { fields[ObjectIdentifier(e)] }
 
-    private func clipToRoundedAncestor(_ view: NSView, _ e: Element, _ frame: CGRect, in content: CALayer? = nil, followsScroll: Bool = false, unposed: Bool = false, overflows: Bool = false) {
+    private func clipToRoundedAncestor(_ view: NSView, _ e: Element, _ frame: CGRect, in content: CALayer? = nil, followsScroll: Bool = false, unposed: Bool = false, overflows: Bool = false, viewportClip: Bool = false) {
         var paths: [CGPath] = []
         var owners: [ObjectIdentifier] = []
         var roundedBounds: (rect: CGRect, radius: CGFloat)?
@@ -2408,7 +2408,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         while let candidate = ancestor {
             if followsScroll, candidate.kind == .scroll { break }
             ancestor = candidate.parent
-            let viewport = candidate.kind == .hscroll && !candidate.style.pager
+            let viewport = viewportClip && candidate.kind == .hscroll && !candidate.style.pager
             guard candidate.style.clip || viewport else { continue }
             var corners = viewport ? nil : LoomCornerRadii(candidate.style.corners, fallback: candidate.style.cornerRadius)
             let maximum = viewport ? 0 : corners.map { max($0.topLeading, $0.topTrailing, $0.bottomLeading, $0.bottomTrailing) } ?? candidate.style.cornerRadius

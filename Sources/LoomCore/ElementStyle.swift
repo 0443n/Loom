@@ -175,6 +175,7 @@ public struct ElementStyle {
     public var roundCenter: Bool { element.storedStyle.roundCenter }
     public var ceilShares: Bool { element.storedStyle.ceilShares }
     public var aboveNatives: Bool { element.storedStyle.aboveNatives }
+    public var aboveNativesInScroll: Bool { element.storedStyle.aboveNativesInScroll }
     public var belowNatives: Bool { element.storedStyle.belowNatives }
     public var scrollIndicators: Bool { element.storedStyle.scrollIndicators }
     public var bendsBottom: Bool { element.storedStyle.bendsBottom }

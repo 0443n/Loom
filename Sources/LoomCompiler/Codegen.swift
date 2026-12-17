@@ -1964,6 +1964,17 @@ struct Codegen {
             props.append(Prop(m.name == "animation" ? .animation : (m.name == "keyframes" ? .keyframes : .colorAnimation), try propValue(.record(fields), scope)))
             return
         }
+        if m.name == "aboveNatives", m.args.contains(where: { $0.label != nil }) {
+            var fields: [(String, ExprAST)] = []
+            for a in m.args {
+                guard case let .expr(e) = a.value else { throw error("aboveNatives takes values, not actions", m.loc) }
+                let label = a.label ?? "value"
+                guard label == "value" || label == "inScroll" else { throw error("aboveNatives takes a condition and inScroll:", m.loc) }
+                fields.append((label, e))
+            }
+            props.append(Prop(.aboveNatives, try propValue(.record(fields), scope)))
+            return
+        }
         if m.name == "counter", m.args.contains(where: { $0.label == nil || $0.label == "mode" }) {
             throw error("counter() has one behaviour; it takes count:, kerned: and reversed:", m.loc)
         }

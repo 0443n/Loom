@@ -344,6 +344,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var pixelShares: Bool = false
     var ceilShares: Bool = false
     var aboveNatives: Bool = false
+    var aboveNativesInScroll: Bool = false
     var belowNatives: Bool = false
     var scrollIndicators: Bool = true
     var bendsBottom: Bool = false
@@ -2134,6 +2135,10 @@ public struct Style: Hashable {
         get { rare?.v.aboveNatives ?? false }
         set { mutateRare { $0.aboveNatives = newValue } }
     }
+    public var aboveNativesInScroll: Bool {
+        get { rare?.v.aboveNativesInScroll ?? false }
+        set { mutateRare { $0.aboveNativesInScroll = newValue } }
+    }
 
     public var belowNatives: Bool {
         get { rare?.v.belowNatives ?? false }
@@ -2809,7 +2814,14 @@ public struct Style: Hashable {
             let l = (v.asList ?? []).map { CGFloat($0.asDouble ?? 0) }
             badge = l.count == 4 ? CGRect(x: l[0], y: l[1], width: l[2], height: l[3]) : nil
         case .ceilShares: ceilShares = v.isTruthy
-        case .aboveNatives: aboveNatives = v.isTruthy
+        case .aboveNatives:
+            if case let .record(r) = v {
+                aboveNatives = r["value"]?.isTruthy ?? true
+                aboveNativesInScroll = aboveNatives && (r["inScroll"]?.isTruthy ?? false)
+            } else {
+                aboveNatives = v.isTruthy
+                if aboveNativesInScroll { aboveNativesInScroll = false }
+            }
         case .belowNatives: belowNatives = v.isTruthy
         case .scrollIndicators: scrollIndicators = v.isTruthy
         case .bendsBottom: bendsBottom = v.isTruthy
