@@ -13,6 +13,13 @@ private final class BadgePlayer: LoomHostedLayer {
     func setPlayable(_ playable: Bool) { self.playable.append(playable) }
 }
 
+private final class VisibilityPlayer: LoomHostedLayer {
+    let layer = CALayer()
+    var owners: [NSView?] = []
+    func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+    func hosted(in view: NSView?) { owners.append(view) }
+}
+
 final class LoomLayerHostTests: XCTestCase {
     private func document(_ source: String) throws -> Document {
         try Document(data: LoomCompiler.compile(source).encoded())
@@ -152,6 +159,33 @@ final class LoomLayerHostTests: XCTestCase {
         XCTAssertEqual(player.playable, [true])
         host.playsMedia = false
         XCTAssertEqual(player.playable, [true, false])
+    }
+
+    func testHostedLayersGetTheOwnersVisibilityView() throws {
+        var made: [VisibilityPlayer] = []
+        let host = LoomLayerHost(document: try document("""
+        state count = 1
+        HStack(spacing: 0) { for i in range(count) key i { Media("status:\\(i)").frame(width: 16, height: 16) } }
+        """), size: CGSize(width: 64, height: 16), layers: { _ in
+            let player = VisibilityPlayer()
+            made.append(player)
+            return player
+        })
+        let first = try XCTUnwrap(made.first)
+        XCTAssertEqual(first.owners.count, 1)
+        XCTAssertNil(first.owners.last ?? nil)
+        let row = NSView()
+        host.mediaVisibilityView = row
+        XCTAssertTrue(first.owners.last ?? nil === row)
+        host.set("count", .int(2))
+        host.updateNow()
+        let second = try XCTUnwrap(made.last)
+        XCTAssertFalse(second === first)
+        XCTAssertEqual(second.owners.count, 1)
+        XCTAssertTrue(second.owners.last ?? nil === row)
+        host.mediaVisibilityView = nil
+        XCTAssertNil(first.owners.last ?? nil)
+        XCTAssertNil(second.owners.last ?? nil)
     }
 
     func testThemeChangesRecolorTheLayers() throws {

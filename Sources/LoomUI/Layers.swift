@@ -1456,7 +1456,7 @@ final class TextLayer: LoomLayer {
                 let m = media.layer
                 m.frame = frame
                 replaceSublayer(l, with: m)
-                media.hosted(in: renderer?.hostView)
+                media.hosted(in: renderer?.mediaOwnerView)
                 key.tint = tint
                 emoji[i] = EmojiSlot(layer: m, key: key, media: media)
                 needsPlaybackCheck = true
@@ -1528,6 +1528,10 @@ final class TextLayer: LoomLayer {
     }
 
     func dropEmoji() { removeEmoji() }
+
+    func rehostEmoji(in view: NSView?) {
+        for slot in emoji { slot.media?.hosted(in: view) }
+    }
 
     private func removeSlot(_ slot: EmojiSlot) {
         slot.request?.cancel()

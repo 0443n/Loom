@@ -134,6 +134,14 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         }
     }
 
+    public weak var mediaVisibilityView: NSView? {
+        didSet {
+            guard mediaVisibilityView !== oldValue else { return }
+            renderer.mediaVisibilityView = mediaVisibilityView
+            renderer.rehostMedia(under: content)
+        }
+    }
+
     public var playsMedia = false {
         didSet { if playsMedia != oldValue { syncPlayback() } }
     }

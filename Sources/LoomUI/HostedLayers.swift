@@ -44,7 +44,7 @@ extension Renderer {
             if let h = l.hosted {
                 l.insertSublayer(h.layer, at: 0)
                 if let sampling = l.surface?.sampling, !sampling.isEmpty { LoomSurfaceValues.applySampling(sampling, to: h.layer) }
-                h.hosted(in: hostView)
+                h.hosted(in: mediaOwnerView)
                 if h.playsMedia {
                     if let ancestorID = h.playbackVisibleAncestorID {
                         var ancestor = e.parent
@@ -66,6 +66,16 @@ extension Renderer {
         if h.layer.frame != l.bounds { h.layer.frame = l.bounds }
         h.update(e, size: l.bounds.size, scale: scale, space: space, theme: theme)
         CATransaction.commit()
+    }
+
+    func rehostMedia(under root: CALayer) {
+        let view = mediaOwnerView
+        var stack: [CALayer] = [root]
+        while let layer = stack.popLast() {
+            if let l = layer as? LoomLayer, let h = l.hosted, h.layer.superlayer === l { h.hosted(in: view) }
+            if let text = layer as? TextLayer { text.rehostEmoji(in: view) }
+            if let sublayers = layer.sublayers { stack.append(contentsOf: sublayers) }
+        }
     }
 
     func unhost(_ l: LoomLayer) {

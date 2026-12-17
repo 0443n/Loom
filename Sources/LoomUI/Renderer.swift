@@ -342,6 +342,8 @@ final class Renderer {
     var textSystem: TextSystem?
     var pointerTransforms: LoomPointerTransforms?
     weak var hostView: NSView?
+    weak var mediaVisibilityView: NSView?
+    var mediaOwnerView: NSView? { mediaVisibilityView ?? hostView }
     var scrollerInsets = NSEdgeInsets()
     weak var hoverTarget: Element?
     weak var pressTarget: Element?
