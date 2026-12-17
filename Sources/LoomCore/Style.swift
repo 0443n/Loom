@@ -6,8 +6,11 @@ public enum ColorRef: Hashable {
     case rgba(UInt32)
     indirect case themed(ColorRef, ColorRef)
     indirect case alpha(ColorRef, Double)
+    indirect case shade(ColorRef, Double)
+    indirect case mix(ColorRef, ColorRef, Double)
 
     public static let maxLength = 64
+    public static let shadeAmount = 0.15
 
     public init?(_ v: Value) {
         guard case let .string(s) = v else { return nil }
@@ -27,13 +30,118 @@ public enum ColorRef: Hashable {
     }
 
     init?(side: Substring) {
-        if let at = side.utf8.firstIndex(of: UInt8(ascii: "@")) {
-            guard let base = ColorRef(base: side[..<at]), let o = Double(side[side.utf8.index(after: at)...]), o.isFinite else { return nil }
+        if let plus = side.utf8.firstIndex(of: UInt8(ascii: "+")) {
+            let rest = side[side.utf8.index(after: plus)...]
+            guard !rest.utf8.contains(UInt8(ascii: "+")), let tilde = rest.utf8.lastIndex(of: UInt8(ascii: "~")),
+                  let a = ColorRef(operand: side[..<plus]), let b = ColorRef(operand: rest[..<tilde]),
+                  !a.isMix, !b.isMix,
+                  let t = Double(rest[rest.utf8.index(after: tilde)...]), t.isFinite,
+                  let mixed = ColorRef.mixed(a, b, t) else { return nil }
+            self = mixed
+            return
+        }
+        guard let operand = ColorRef(operand: side) else { return nil }
+        self = operand
+    }
+
+    init?(operand: Substring) {
+        if let at = operand.utf8.firstIndex(of: UInt8(ascii: "@")) {
+            guard let base = ColorRef(shaded: operand[..<at]), let o = Double(operand[operand.utf8.index(after: at)...]), o.isFinite else { return nil }
             self = ColorRef.withOpacity(base, o)
             return
         }
-        guard let base = ColorRef(base: side) else { return nil }
+        guard let base = ColorRef(shaded: operand) else { return nil }
         self = base
+    }
+
+    init?(shaded: Substring) {
+        guard let star = shaded.utf8.firstIndex(of: UInt8(ascii: "*")) else {
+            guard let base = ColorRef(base: shaded) else { return nil }
+            self = base
+            return
+        }
+        guard let base = ColorRef(base: shaded[..<star]), let k = Double(shaded[shaded.utf8.index(after: star)...]),
+              let made = ColorRef.shaded(base, k) else { return nil }
+        self = made
+    }
+
+    var isMix: Bool {
+        if case .mix = self { return true }
+        return false
+    }
+
+    public static func operand(_ v: Value) -> ColorRef? {
+        if case let .string(s) = v, s == "clear" || s == "none" { return .rgba(0) }
+        return ColorRef(v)
+    }
+
+    public static func shaded(_ c: ColorRef, _ factor: Double) -> ColorRef? {
+        guard factor.isFinite else { return nil }
+        let k = Swift.max(0, Swift.min(4, factor))
+        if k == 1 { return c }
+        switch c {
+        case let .rgba(v): return .rgba(scaledBrightness(v, k))
+        case .token: return .shade(c, k)
+        case let .shade(base, existing): return shaded(base, existing * k)
+        case let .alpha(base, o): return shaded(base, k).map { withOpacity($0, o) }
+        case let .themed(l, d):
+            guard let light = shaded(l, k), let dark = shaded(d, k) else { return nil }
+            return .themed(light, dark)
+        case let .mix(a, b, t):
+            guard let a = shaded(a, k), let b = shaded(b, k) else { return nil }
+            return mixed(a, b, t)
+        }
+    }
+
+    public static func mixed(_ a: ColorRef, _ b: ColorRef, _ amount: Double) -> ColorRef? {
+        guard amount.isFinite else { return nil }
+        let t = Swift.max(0, Swift.min(1, amount))
+        switch (a, b) {
+        case let (.themed(al, ad), .themed(bl, bd)):
+            guard let light = mixed(al, bl, t), let dark = mixed(ad, bd, t) else { return nil }
+            return .themed(light, dark)
+        case let (.themed(al, ad), _):
+            guard let light = mixed(al, b, t), let dark = mixed(ad, b, t) else { return nil }
+            return .themed(light, dark)
+        case let (_, .themed(bl, bd)):
+            guard let light = mixed(a, bl, t), let dark = mixed(a, bd, t) else { return nil }
+            return .themed(light, dark)
+        default: break
+        }
+        if t == 0 { return a }
+        if t == 1 { return b }
+        if case let .rgba(x) = a, case let .rgba(y) = b { return .rgba(mixedRGBA(x, y, t)) }
+        guard !a.isMix, !b.isMix else { return nil }
+        return .mix(a, b, t)
+    }
+
+    public static func mixedComponents(_ a: [Double], _ b: [Double], _ t: Double) -> [Double] {
+        let alpha = a[3] + (b[3] - a[3]) * t
+        guard alpha > 0 else { return [0, 0, 0, 0] }
+        return (0..<3).map { (a[$0] * a[3] + (b[$0] * b[3] - a[$0] * a[3]) * t) / alpha } + [alpha]
+    }
+
+    static func components(_ v: UInt32) -> [Double] {
+        [Double(v >> 24), Double((v >> 16) & 0xff), Double((v >> 8) & 0xff), Double(v & 0xff)].map { $0 / 255 }
+    }
+
+    static func packed(_ c: [Double]) -> UInt32 {
+        c.reduce(UInt32(0)) { $0 << 8 | UInt32((Swift.max(0, Swift.min(1, $1)) * 255).rounded()) }
+    }
+
+    static func mixedRGBA(_ a: UInt32, _ b: UInt32, _ t: Double) -> UInt32 {
+        packed(mixedComponents(components(a), components(b), t))
+    }
+
+    public static func scaledBrightness(_ c: [Double], _ k: Double) -> [Double] {
+        let value = Swift.max(c[0], c[1], c[2])
+        guard value > 0 else { return c }
+        let ratio = Swift.min(1, value * k) / value
+        return [c[0] * ratio, c[1] * ratio, c[2] * ratio, c[3]]
+    }
+
+    static func scaledBrightness(_ v: UInt32, _ k: Double) -> UInt32 {
+        packed(scaledBrightness(components(v), k))
     }
 
     init?(base: Substring) {
@@ -63,7 +171,8 @@ public enum ColorRef: Hashable {
             return .rgba(v & 0xffffff00 | UInt32(a))
         case let .alpha(base, existing): return o == 1 ? c : .alpha(base, existing * o)
         case let .themed(l, d): return .themed(withOpacity(l, o), withOpacity(d, o))
-        case .token: return o == 1 ? c : .alpha(c, o)
+        case .token, .shade: return o == 1 ? c : .alpha(c, o)
+        case let .mix(a, b, t): return .mix(withOpacity(a, o), withOpacity(b, o), t)
         }
     }
 
@@ -73,6 +182,8 @@ public enum ColorRef: Hashable {
         case let .rgba(v): return "#" + String(format: "%08x", v)
         case let .themed(l, d): return l.string + "|" + d.string
         case let .alpha(base, o): return base.string + "@" + ColorRef.format(o)
+        case let .shade(base, k): return base.string + "*" + ColorRef.format(k)
+        case let .mix(a, b, t): return a.string + "+" + b.string + "~" + ColorRef.format(t)
         }
     }
 

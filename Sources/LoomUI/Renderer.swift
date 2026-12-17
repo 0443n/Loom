@@ -33,7 +33,8 @@ extension ColorRef {
         switch self {
         case .rgba: return true
         case let .alpha(base, _): return base.isLiteral
-        case .token, .themed: return false
+        case let .mix(a, b, _): return a.isLiteral && b.isLiteral
+        case .token, .themed, .shade: return false
         }
     }
 }

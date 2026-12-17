@@ -32,6 +32,31 @@ final class ThemeColourTests: XCTestCase {
         }
     }
 
+    func testDerivedColourStringsParseAndFollowTheTheme() {
+        XCTAssertEqual(ColorRef(.string("accent*0.8")), .shade(.token("accent"), 0.8))
+        XCTAssertEqual(ColorRef(.string("accent*0.8@0.5")), .alpha(.shade(.token("accent"), 0.8), 0.5))
+        XCTAssertEqual(ColorRef(.string("#ff8000*0.5")), .rgba(0x804000ff))
+        XCTAssertEqual(ColorRef(.string("accent+white~0.3")), .mix(.token("accent"), .token("white"), 0.3))
+        XCTAssertEqual(ColorRef(.string("#000000+#ffffff~0.5")), .rgba(0x808080ff))
+        XCTAssertNil(ColorRef(.string("accent+white")))
+        XCTAssertNil(ColorRef(.string("accent*x")))
+        XCTAssertNil(ColorRef(.string("accent+white+red~0.5")))
+        for s in ["accent*0.8", "accent*0.8@0.5", "accent+white~0.3", "accent@0.5+#ffffffff~0.25", "accent+white~0.5|black*1.2"] {
+            XCTAssertEqual(ColorRef(.string(s))?.string, s)
+        }
+        var theme = LoomTheme.light
+        theme.colors["accent"] = CGColor(srgbRed: 1, green: 0.5, blue: 0, alpha: 1)
+        XCTAssertEqual(rgba(theme.color(ColorRef(.string("red*0.85")), default: "clear")), rgba(theme.color(.token("red.darker"), default: "clear")))
+        XCTAssertEqual(rgba(theme.color(ColorRef(.string("accent+white~0.5")), default: "clear")), [255, 191, 128, 255])
+        XCTAssertEqual(rgba(theme.color(ColorRef(.string("accent+clear~0.5")), default: "clear"))[3], 128)
+        XCTAssertEqual(rgba(theme.color(ColorRef(.string("accent@0.5+white@0.5~0.5")), default: "clear")), [255, 191, 128, 128])
+        var dark = theme
+        dark.isDark = true
+        dark.colors["accent"] = CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
+        XCTAssertEqual(rgba(dark.color(ColorRef(.string("accent+black~0.5")), default: "clear")), [0, 0, 128, 255])
+        XCTAssertEqual(ThemeVocabularyProbe.tokens("accent*0.8+white@0.2~0.5"), ["accent", "white"])
+    }
+
     func testHSLMatchesCSS() {
         XCTAssertEqual(ColorRef.hsl(210, 60, 45), 0x2e73b8ff)
         XCTAssertEqual(ColorRef.hsl(0, 100, 50), 0xff0000ff)
@@ -90,5 +115,11 @@ final class ThemeColourTests: XCTestCase {
         let layer2 = try XCTUnwrap(rect?.renderObject as? CALayer)
         XCTAssertEqual(rgba(try XCTUnwrap(layer2.backgroundColor)), [0x3e, 0x88, 0xf7, 64])
         _ = window
+    }
+}
+
+private enum ThemeVocabularyProbe {
+    static func tokens(_ s: String) -> [String] {
+        ColorRef(.string(s)).map { Codegen.tokens(in: $0) } ?? []
     }
 }

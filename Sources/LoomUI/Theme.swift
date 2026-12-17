@@ -129,7 +129,29 @@ public struct LoomTheme {
         case let .alpha(base, o):
             guard let c = resolve(base) else { return nil }
             return c.copy(alpha: c.alpha * CGFloat(o)) ?? c
+        case let .shade(base, k):
+            guard let c = resolve(base) else { return nil }
+            return LoomTheme.shaded(c, CGFloat(k))
+        case let .mix(a, b, t):
+            guard let x = resolve(a).flatMap(LoomTheme.srgbComponents), let y = resolve(b).flatMap(LoomTheme.srgbComponents) else { return nil }
+            let c = ColorRef.mixedComponents(x, y, t).map { CGFloat($0) }
+            return CGColor.loomSRGB(red: c[0], green: c[1], blue: c[2], alpha: c[3])
         }
+    }
+
+    static func srgbComponents(_ c: CGColor) -> [Double]? {
+        guard let converted = c.converted(to: LoomRasterSpace.sRGB, intent: .defaultIntent, options: nil),
+              let parts = converted.components, parts.count == 4 else { return nil }
+        return parts.map { Double($0) }
+    }
+
+    static func shaded(_ c: CGColor, _ amount: CGFloat) -> CGColor? {
+        let key = LoomTheme.ShadeKey(color: c, amount: amount)
+        if let cached = LoomTheme.shades[key] { return cached }
+        let made = LoomTheme.brightness(c, amount)
+        if LoomTheme.shades.count > 64 { LoomTheme.shades.removeAll() }
+        LoomTheme.shades[key] = made
+        return made
     }
 
     func shade(_ token: String) -> CGColor? {
@@ -145,12 +167,7 @@ public struct LoomTheme {
             return nil
         }
         guard let c = colors[String(base)] else { return nil }
-        let key = LoomTheme.ShadeKey(color: c, amount: amount)
-        if let cached = LoomTheme.shades[key] { return cached }
-        let made = LoomTheme.brightness(c, amount)
-        if LoomTheme.shades.count > 64 { LoomTheme.shades.removeAll() }
-        LoomTheme.shades[key] = made
-        return made
+        return LoomTheme.shaded(c, amount)
     }
 
     struct ShadeKey: Hashable {
