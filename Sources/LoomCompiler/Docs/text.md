@@ -114,9 +114,14 @@ Lines wrap at `maxWidth` (default unlimited) and the last of `lineLimit` lines e
     let size = text.measure(name, ["size": 26, "weight": "medium"], 300)
     Text(name).frame(width: size[0], height: size[1])
 
-- `font` is a size (`13`) or a record with `size`, `weight`, `design` (`"rounded"`, `"serif"`, `"monospaced"`), `monospaced`, `digits`, `features` (OpenType tags such as `["cv09"]`) and `name` (a PostScript font name, for a host whose text font is not the system font; `weight` is then ignored); it is the system font, 13 regular by default.
+- `font` is a size (`13`) or a record with `size`, `weight`, `design` (`"rounded"`, `"serif"`, `"monospaced"`), `monospaced`, `digits`, `features` (OpenType tags such as `["cv09"]`), `name` (a PostScript font name, for a host whose text font is not the system font; `weight` is then ignored) and `kern`; it is the system font, 13 regular by default.
+- `kern` adds that many points after every character, as `.kern` in an attributed string and `kerning` on a `Text`: `["name": "Menlo-Regular", "size": 11.5, "kern": 0.55]`.
 - Empty text measures `[0, 0, 0]`. Results are cached, and the function is pure, so it is the same in the app, `loom shot` and `test` blocks (call it in the document; a test expression reads the elements that use it).
 - It measures a host-shaped string, not a `Text` box: a `Text` adds the theme's line height rules (the `Text box height` above).
+
+### text.size
+
+`text.size(string, font, maxWidth, lineLimit)` is `text.measure` without rounding: `width` is the widest line's fractional typographic width, the width `NSAttributedString.size()` gives for the same string, font and kern. Use it where legacy code computed from the unrounded size: `floor((text.size("End-to-end Encrypted", 13)[0] + 104) * 1.2)` is 287 where `text.measure` gives 288.
 
 ### text.clusters
 

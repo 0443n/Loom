@@ -116,4 +116,63 @@ final class TextMeasureTests: XCTestCase {
             }
         }
     }
+
+    func testSizeGivesTheUnroundedAttributedStringWidth() throws {
+        for (text, size) in [("End-to-end Encrypted", 13.0), ("Sample Contact", 26.0), ("office ffi fl", 15.0), ("محمد عبد الله", 13.0)] {
+            let exact = LoomTextMeasure.measure(text, font: .double(size), maxWidth: nil, lineLimit: nil, exact: true)
+            let rounded = LoomTextMeasure.measure(text, font: .double(size), maxWidth: nil, lineLimit: nil)
+            let legacy = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: CGFloat(size))]).size()
+            XCTAssertEqual(exact[0], Double(legacy.width), accuracy: 0.01, text)
+            XCTAssertEqual(rounded[0], ceil(exact[0]), text)
+            XCTAssertEqual(exact[1], rounded[1], text)
+        }
+        let legacyKey = floor((NSAttributedString(string: "End-to-end Encrypted", attributes: [.font: NSFont.systemFont(ofSize: 13)]).size().width + 104) * 1.2)
+        let source = """
+        import text
+        VStack {
+            Text(str(floor((text.size("End-to-end Encrypted", 13)[0] + 104) * 1.2))).id("key")
+            Text(str(floor((text.measure("End-to-end Encrypted", 13)[0] + 104) * 1.2))).id("rounded")
+        }
+        """
+        let doc = try Document(data: LoomCompiler.compile(source).encoded())
+        let view = LoomView(document: doc, theme: .light, frame: NSRect(x: 0, y: 0, width: 400, height: 100))
+        view.updateNow()
+        var shown: [String: String] = [:]
+        view.runtime.root.forEachDescendant { if !$0.style.id.isEmpty { shown[$0.style.id] = $0.style.text } }
+        XCTAssertEqual(shown["key"], String(Int(legacyKey)))
+        XCTAssertEqual(shown["rounded"], String(Int(legacyKey) + 1))
+    }
+
+    func testKernInFontRecordsMatchesAttributedStringKern() {
+        let menlo = NSFont(name: "Menlo-Regular", size: 11.5)!
+        let zero = NSAttributedString(string: "0", attributes: [.font: menlo]).size().width
+        let kern = 0.08 * zero
+        let record: Value = .record(["size": .double(11.5), "name": .string("Menlo-Regular"), "kern": .double(Double(kern))])
+        for text in ["0000 0000 0000", "UQAR EBVW 7c2G", "EQDtFpEwcFAEcRe5mLVh2N6C0x"] {
+            let attributed = NSAttributedString(string: text, attributes: [.font: menlo, .kern: kern])
+            let exact = LoomTextMeasure.measure(text, font: record, maxWidth: nil, lineLimit: nil, exact: true)
+            XCTAssertEqual(exact[0], Double(attributed.size().width), accuracy: 0.01, text)
+            let plain = LoomTextMeasure.measure(text, font: .record(["size": .double(11.5), "name": .string("Menlo-Regular")]), maxWidth: nil, lineLimit: nil, exact: true)
+            XCTAssertEqual(exact[0] - plain[0], Double(kern) * Double(text.utf16.count), accuracy: 0.01, text)
+            let clusters = LoomTextMeasure.clusterValues(text, font: record, maxWidth: nil, lineLimit: nil).asList ?? []
+            let line = CTLineCreateWithAttributedString(attributed)
+            var pens: [Int: CGFloat] = [:]
+            for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+                let n = CTRunGetGlyphCount(run)
+                var indices = [CFIndex](repeating: 0, count: n)
+                var positions = [CGPoint](repeating: .zero, count: n)
+                CTRunGetStringIndices(run, CFRange(location: 0, length: 0), &indices)
+                CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
+                for k in 0 ..< n { pens[indices[k]] = positions[k].x }
+            }
+            XCTAssertEqual(clusters.count, text.utf16.count, text)
+            for c in clusters {
+                guard case let .record(r) = c, let index = r["index"]?.asInt, let x = r["x"]?.asDouble, let width = r["width"]?.asDouble else { continue }
+                XCTAssertEqual(x, Double(pens[index] ?? -1), accuracy: 0.01, "\(text) \(index)")
+                XCTAssertEqual(width, Double(zero + kern), accuracy: 0.01, "\(text) \(index)")
+            }
+        }
+        let cut = LoomTextMeasure.clusterValues("EQDtFpEwcFAEcRe5mLVh2N6C0x", font: record, maxWidth: .int(90), lineLimit: .int(1)).asList ?? []
+        XCTAssertEqual(cut.last.flatMap { if case let .record(r) = $0 { return r["truncation"] } else { return nil } }, .bool(true))
+    }
 }
