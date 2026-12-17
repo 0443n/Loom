@@ -291,6 +291,8 @@ final class LoomHostedGlassSlot {
     var pressTransform: CATransform3D?
     var placementPressScale: CGFloat = 1
     var placementPressAnchor: CGPoint = .zero
+    var heldSize: CGSize?
+    var settleGeneration = 0
 
     init(_ glass: LoomHostedGlass, poolKey: String) {
         self.glass = glass
@@ -452,8 +454,17 @@ extension Renderer {
             host.frame = CGRect(origin: .zero, size: size)
         }
         if resized || slot.spec != spec || slot.generation != themeGeneration {
-            let transition = resized && slot.size != .zero && l.animating ? l.curve.map(Renderer.glassTransition) : nil
-            slot.glass.update(spec, size: size, transition: transition)
+            let morphs = resized && slot.size != .zero && l.animating
+            if morphs, !e.style.pathData.isEmpty, let curve = l.curve {
+                let current = slot.heldSize ?? slot.size
+                let held = CGSize(width: max(current.width, size.width), height: max(current.height, size.height))
+                slot.glass.update(spec, size: held, transition: nil)
+                slot.heldSize = held == size ? nil : held
+                if held != size { settleHeldGlass(slot, owner: l, after: curve.delay + curve.duration) }
+            } else {
+                slot.glass.update(spec, size: size, transition: morphs ? l.curve.map(Renderer.glassTransition) : nil)
+                slot.heldSize = nil
+            }
             slot.spec = spec
             slot.size = size
             slot.generation = themeGeneration
@@ -469,6 +480,19 @@ extension Renderer {
             hl.mask = nil
         }
         CATransaction.commit()
+    }
+
+    private func settleHeldGlass(_ slot: LoomHostedGlassSlot, owner l: LoomLayer, after delay: Double) {
+        slot.settleGeneration &+= 1
+        let generation = slot.settleGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, delay)) { [weak slot, weak l] in
+            guard let slot, let l, slot.settleGeneration == generation, slot.owner === l, slot.heldSize != nil, let spec = slot.spec else { return }
+            slot.heldSize = nil
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            slot.glass.update(spec, size: slot.size, transition: nil)
+            CATransaction.commit()
+        }
     }
 
     func glassOutline(_ l: CALayer, _ e: Element) -> CGPath? {
@@ -511,6 +535,8 @@ extension Renderer {
         slot.layer?.removeFromSuperlayer()
         slot.size = .zero
         slot.generation = -1
+        slot.heldSize = nil
+        slot.settleGeneration &+= 1
         guard LoomSurfaceValues.field(slot.backdrop, "reuse") != .bool(false),
               (hostedGlassPool[slot.poolKey]?.count ?? 0) < 8 else { return }
         hostedGlassPool[slot.poolKey, default: []].append(slot)
