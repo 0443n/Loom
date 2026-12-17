@@ -31,7 +31,7 @@ public final class LoomPresentationHost: NSView {
         guard bounds.contains(local) else { return nil }
         let inParent = CGPoint(x: local.x + element.frame.minX, y: local.y + element.frame.minY)
         if Renderer.foregroundHit(element, inParent) { return owner }
-        if let hit = super.hitTest(point), hit !== self { return hit }
+        if let hit = owner.resolveNativeHit(super.hitTest(point), point: point, root: self, rootHit: nil), hit !== self { return hit }
         return nil
     }
     public override func isAccessibilityElement() -> Bool { false }

@@ -1,6 +1,12 @@
 import AppKit
 import LoomCore
 
+public enum LoomNativeHitPolicy {
+    case view
+    case subviews
+    case none
+}
+
 public protocol LoomNativeControl: AnyObject {
     var view: NSView { get }
     func update(_ element: Element, theme: LoomTheme, animated: Bool)
@@ -8,6 +14,7 @@ public protocol LoomNativeControl: AnyObject {
     var followsAncestorOpacity: Bool { get }
     var followsAncestorMotion: Bool { get }
     var followsAncestorTransforms: Bool { get }
+    var hitPolicy: LoomNativeHitPolicy { get }
 }
 
 public extension LoomNativeControl {
@@ -15,6 +22,7 @@ public extension LoomNativeControl {
     var followsAncestorOpacity: Bool { false }
     var followsAncestorMotion: Bool { false }
     var followsAncestorTransforms: Bool { false }
+    var hitPolicy: LoomNativeHitPolicy { .view }
 }
 
 public protocol LoomNativePlaybackControl: LoomNativeControl {

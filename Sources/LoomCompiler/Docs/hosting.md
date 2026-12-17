@@ -41,6 +41,8 @@ Use it for a window backdrop or material that must sit under native video views,
 
 `hitThrough()` (or `hitThrough(cond)`) makes the view and everything under it event-less for the click routing of raised and pass-through views: a click over its painted parts reaches the native views below an `aboveNatives()` subtree, and a `passesThroughUnpainted` view lets it through (for example an edge fade drawn over a native list).
 Taps, hover and menus of Loom elements are not affected: give the view no handlers.
+On a hosted `Media` (or an ancestor of it) it also makes the native view and its subviews click-transparent: `ZStack { Media("video").hitThrough() }.onTap { … }` delivers the click, hover, menu and wheel to the document's handlers under the video instead of the native view, whatever the native view's own `hitTest` does, inside scrolled containers and raised planes too; a native or Loom view under it still takes the click.
+The host can set the same per control with `LoomNativeControl.hitPolicy` (default `.view`, the whole view takes clicks): `.none` is click-transparent like `hitThrough()`, `.subviews` lets only the view's subviews take clicks, so a control that spans a whole card but draws one opaque part takes clicks on that part and the rest reaches the card's `onTap`.
 
 ### Text interaction overlays
 
