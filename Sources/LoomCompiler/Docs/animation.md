@@ -184,14 +184,16 @@ A text whose shadow shows a state, such as being covered, fades the shadow with 
     Image("bell").keyframes(rotation: [0, -15, 15, -10, 0], times: [0, 0.2, 0.5, 0.8, 1], duration: 0.5, restart: shakes).id("bell")
 
 - All tracks of one call share one timeline; `times` are 0…1 key times (evenly spaced without them), `rotation` is in degrees, `x`/`y` translate. When it ends the view shows its own values again, so end on them.
-- Tracks: `opacity`, `scale`, `scaleX`, `scaleY`, `rotation`, `x`, `y`, `width`, `height`, `blur`, `shadowOpacity`, `background`, `foreground` (`color`); stroke tracks `strokeStart`, `strokeEnd`, `lineDashPhase`, `lineWidth`; `path` for a path mask or a `Path`; `gradientColors`, `gradientStops`, `startAngle` on a gradient; `reveal: [from, to]` shows a `Text` glyph by glyph.
+- Tracks: `opacity`, `scale`, `scaleX`, `scaleY`, `rotation`, `x`, `y`, `width`, `height`, `cornerRadius`, `blur`, `shadowOpacity`, `background`, `foreground` (`color`); stroke tracks `strokeStart`, `strokeEnd`, `lineDashPhase`, `lineWidth`; `path` for a path mask or a `Path`; `gradientColors`, `gradientStops`, `startAngle` on a gradient; `reveal: [from, to]` shows a `Text` glyph by glyph.
 - `curve` sets one curve for every segment, `curves: [...]` one per segment, `<track>Curve:` one per track (`opacityCurve:`, `strokeEndCurve:`).
 - `repeat: true` repeats forever, `repeat: n` n times; `autoreverse` plays back and forth.
 - `restart: value` replays the timeline whenever `value` changes: `shakes += 1` in an action shakes the bell again. A changed argument also restarts it, and removing `keyframes` stops it.
 - `since: t` anchors the timeline at a media-clock time (from a library), so a row created later joins it in phase.
 - `offset: s` starts the timeline `s` seconds in (the animation's `timeOffset`), so views that start together can run out of phase: `.keyframes(scale: [0.9, 1.1], duration: 2, repeat: true, autoreverse: true, offset: i * 0.7)`.
 - `settle: s` eases what is on screen back to the view's own values over `s` seconds (linear) when the timeline stops, for `opacity`, `scale`, `scaleX`, `scaleY`, `rotation`, `x` and `y`; without it a stopped timeline snaps back. Playing bars stop with `.keyframes(scaleY: playing ? [1, 4] : [], duration: 0.4, repeat: true, autoreverse: true, settle: 0.25)`.
-- Every track takes up to 128 keyframes.
+- `cornerRadius` animates the view's own corner radius; a view with a `shadow` keeps its shadow on the rounded rect that `width`, `height` and `cornerRadius` draw.
+- Mask tracks clip the view (and the native view that mirrors it) to a rounded rect centred on it, in its own points: `maskWidth`, `maskHeight`, `maskRadius`, and `maskX`/`maskY` to move its centre. The mask stays at the last values until the keyframes are removed: `.keyframes(maskWidth: [40, 300], maskHeight: [40, 200], maskRadius: [20, 10], duration: 0.4)` opens an iris.
+- Every track takes up to 512 keyframes, so a spring sampled at 120 Hz (`motion.springSamples`) runs about 4 s.
 
 ### speed, timeOffset, beginTime
 
@@ -224,6 +226,18 @@ State that follows the pointer or the scroll position changes on every event, so
     Text(title).contentTransition(reduce ? "fade" : "push")
 
 `textMorph` already cross-fades while Reduce motion is on; other motion follows the document's choice.
+
+### Spring samples
+
+Pure functions of `motion` for keyframes sampled from analytic springs on a fixed clock (a window transition that must match a Core Animation original frame for frame): `motion.springRemaining(t, omega, damping)` is the part of the way left after `t` seconds (1 at 0), `motion.springImpulse(t, omega, damping)` a struck underdamped spring scaled to peak 1 (a bounce),
+`motion.springSettle(distance, tolerance, omega, damping, rate, limit)` the seconds until it stays within `tolerance` (scanned back from `limit` in `1 / rate` steps), and `motion.springSamples(from, to, omega, damping, count, duration)` `count` values at even times ending exactly on `to`:
+
+    import motion
+    state open = false
+    ZStack {
+        let d = motion.springSettle(300, 0.2, 21, 0.84)
+        Rect().frame(width: 40, height: 40).keyframes(x: open ? motion.springSamples(0, 300, 21, 0.84, ceil(d * 120) + 1, d) : [], duration: d)
+    }
 
 ### Limits
 

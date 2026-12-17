@@ -32,7 +32,11 @@ public enum LoomStandardLibrary {
         LoomFunction("dateParts", ["timestamp", "utc"], parameterTypes: ["number", "bool"], optional: 1, returnType: "record?", example: "time.dateParts(now)", summary: "Calendar components { year, month, day, hour, minute, second, weekday, tzOffset } in local time or UTC."),
     ])
 
-    public static let motion = LoomLibrary(name: "motion", summary: "The system's motion preferences. A source only, public.", functions: [
+    public static let motion = LoomLibrary(name: "motion", summary: "The system's motion preferences (a source) and analytic spring curves for sampling keyframes (pure). Public.", functions: [
+        LoomFunction("springRemaining", ["t", "omega", "damping"], parameterTypes: ["number", "number", "number"], returnType: "double", example: "motion.springRemaining(0.1, 21, 0.84)", summary: "The part of the way a spring released at rest still has to go after t seconds: 1 at t = 0, settling to 0. omega is the natural frequency (radians per second, sqrt(stiffness / mass)) and damping the damping ratio (below 1 it overshoots, 1 is critical). A value at time t is to + (from - to) * motion.springRemaining(t, omega, damping)."),
+        LoomFunction("springImpulse", ["t", "omega", "damping"], parameterTypes: ["number", "number", "number"], returnType: "double", example: "1 - 0.14 * motion.springImpulse(t, 20, 0.45)", summary: "The displacement of an underdamped spring (damping below 1) struck at rest, scaled so its first peak is 1: 0 at t = 0, rising to 1 and ringing back to 0. A bounce of depth d is 1 - d * motion.springImpulse(t, omega, damping). 0 when damping is 1 or more."),
+        LoomFunction("springSettle", ["distance", "tolerance", "omega", "damping", "rate", "limit"], parameterTypes: ["number", "number", "number", "number", "number", "number"], optional: 2, returnType: "double", example: "motion.springSettle(abs(to - from), 0.2, 21, 0.84, 120, 2)", summary: "Seconds until a spring over distance stays within tolerance of its target: scanning back from limit (default 2 s) in steps of 1 / rate (default 120), the first sample whose remaining distance exceeds tolerance, plus one step, at most limit. 0 when it never exceeds tolerance."),
+        LoomFunction("springSamples", ["from", "to", "omega", "damping", "count", "duration"], parameterTypes: ["number", "number", "number", "number", "int", "number"], returnType: "[double]", example: "motion.springSamples(0, 1, 21, 1, 61, 0.5)", summary: "count values of a spring from from to to at evenly spaced times 0 … duration, the last exactly to (count 2…512): keyframes for a spring sampled on a fixed clock, .keyframes(x: motion.springSamples(0, 300, 21, 0.84, n, d), duration: d)."),
         LoomFunction("reduced", [], kind: .source, returnType: "bool", example: "state reduce = false from motion.reduced()", summary: "True while System Settings > Accessibility > Display > Reduce motion is on, updated when it changes: state reduce = false from motion.reduced(). Branch on it where legacy checks accessibilityDisplayShouldReduceMotion (a fade instead of a push or a spring)."),
     ])
 
@@ -562,6 +566,29 @@ public enum LoomStandardLibrary {
                 emit(.int(count))
                 return limit == 0 || count < limit
             }
+        }
+        l.implement("motion.springRemaining") { args in
+            guard args.count >= 3, let t = args[0].asDouble, let omega = args[1].asDouble, let damping = args[2].asDouble else { return .null }
+            return .double(LoomSpringCurve(omega: omega, damping: damping).remaining(at: t))
+        }
+        l.implement("motion.springImpulse") { args in
+            guard args.count >= 3, let t = args[0].asDouble, let omega = args[1].asDouble, let damping = args[2].asDouble else { return .null }
+            return .double(LoomSpringCurve(omega: omega, damping: damping).impulse(at: t))
+        }
+        l.implement("motion.springSettle") { args in
+            guard args.count >= 4, let distance = args[0].asDouble, let tolerance = args[1].asDouble, let omega = args[2].asDouble, let damping = args[3].asDouble else { return .null }
+            let rate = args.count > 4 ? args[4].asDouble ?? 120 : 120
+            let limit = args.count > 5 ? args[5].asDouble ?? 2 : 2
+            return .double(LoomSpringCurve(omega: omega, damping: damping).settlingTime(distance: distance, tolerance: tolerance, rate: rate, limit: limit))
+        }
+        l.implement("motion.springSamples") { args in
+            guard args.count >= 6, let from = args[0].asDouble, let to = args[1].asDouble, let omega = args[2].asDouble, let damping = args[3].asDouble,
+                  let count = args[4].asInt, let duration = args[5].asDouble, duration.isFinite else { return .null }
+            let n = max(2, min(LoomKeyframes.maxFrames, count))
+            let spring = LoomSpringCurve(omega: omega, damping: damping)
+            return .list((0..<n).map { i in
+                i == n - 1 ? .double(to) : .double(to + (from - to) * spring.remaining(at: Double(i) / Double(n - 1) * duration))
+            })
         }
         l.implementSource("motion.reduced") { _, _, emit in
             emit(.bool(reduceMotion))

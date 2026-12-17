@@ -254,11 +254,12 @@ public struct LoomCurve: Hashable {
 }
 
 public struct LoomKeyframes: Hashable {
-    public static let tracks = ["opacity", "scale", "rotation", "x", "y", "width", "height", "scaleX", "scaleY", "shadowOpacity", "blur", "strokeStart", "strokeEnd", "lineDashPhase", "reveal", "lineWidth", "startAngle"]
+    public static let tracks = ["opacity", "scale", "rotation", "x", "y", "width", "height", "scaleX", "scaleY", "shadowOpacity", "blur", "strokeStart", "strokeEnd", "lineDashPhase", "reveal", "lineWidth", "startAngle", "cornerRadius", "maskWidth", "maskHeight", "maskRadius", "maskX", "maskY"]
+    public static let maskTracks: Set<String> = ["maskWidth", "maskHeight", "maskRadius", "maskX", "maskY"]
     public static let shapeTracks: Set<String> = ["strokeStart", "strokeEnd", "lineDashPhase", "lineWidth"]
     public static let colorTracks = ["background", "foreground"]
     public static let listTracks = ["path", "gradientColors", "gradientStops"]
-    public static let maxFrames = 128
+    public static let maxFrames = 512
 
     public var values: [String: [Double]]
     public var colors: [String: [Value]] = [:]
@@ -372,5 +373,47 @@ public struct LoomKeyframes: Hashable {
         self.delay = delay
         self.timing = timing
         self.curves = curves
+    }
+}
+
+public struct LoomSpringCurve: Hashable {
+    public let omega: Double
+    public let damping: Double
+
+    public init(omega: Double, damping: Double) {
+        self.omega = omega.isFinite ? max(0, omega) : 0
+        self.damping = damping.isFinite ? max(0, damping) : 1
+    }
+
+    public func remaining(at time: Double) -> Double {
+        guard time.isFinite else { return 0 }
+        if damping < 1 {
+            let dampedOmega = omega * (1 - damping * damping).squareRoot()
+            guard dampedOmega > 0 else { return 1 }
+            return exp(-damping * omega * time) * (cos(dampedOmega * time) + damping * omega / dampedOmega * sin(dampedOmega * time))
+        }
+        return (1 + omega * time) * exp(-omega * time)
+    }
+
+    public func impulse(at time: Double) -> Double {
+        guard damping < 1, time.isFinite else { return 0 }
+        let dampedOmega = omega * (1 - damping * damping).squareRoot()
+        guard dampedOmega > 0 else { return 0 }
+        let peak = atan(dampedOmega / (damping * omega)) / dampedOmega
+        let scale = sin(dampedOmega * peak)
+        guard scale != 0 else { return 0 }
+        return exp(-damping * omega * (time - peak)) * sin(dampedOmega * time) / scale
+    }
+
+    public func settlingTime(distance: Double, tolerance: Double, rate: Double = 120, limit: Double = 2) -> Double {
+        guard distance.isFinite, tolerance.isFinite, rate.isFinite, limit.isFinite, rate > 0, limit > 0 else { return 0 }
+        let distance = abs(distance)
+        let step = 1 / max(1, min(1000, rate))
+        let limit = min(limit, 60)
+        var time = limit
+        while time > 0, distance * abs(remaining(at: time)) <= tolerance {
+            time -= step
+        }
+        return min(limit, max(0, time + step))
     }
 }

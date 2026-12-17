@@ -136,8 +136,9 @@ final class LoomTransformAction: NSObject, CAAction {
 extension Renderer {
     var structuralCurve: LoomCurve { flushCurve ?? LoomCurve(kind: .timing("easeOut"), duration: animation, delay: 0) }
 
-    static let keyframePaths: [String: String] = ["opacity": "opacity", "scale": "transform.scale", "rotation": "transform.rotation.z", "x": "transform.translation.x", "y": "transform.translation.y", "width": "bounds.size.width", "height": "bounds.size.height", "scaleX": "transform.scale.x", "scaleY": "transform.scale.y", "shadowOpacity": "shadowOpacity", "blur": LoomBlur.keyPath]
-    static let keyframeKeys: [String] = LoomKeyframes.tracks.map { "loom.kf." + $0 } + LoomKeyframes.colorTracks.map { "loom.kf." + $0 } + ["loom.kf.width.edge", "loom.kf.height.edge", "loom.kf.cornerRadius"]
+    static let keyframePaths: [String: String] = ["opacity": "opacity", "scale": "transform.scale", "rotation": "transform.rotation.z", "x": "transform.translation.x", "y": "transform.translation.y", "width": "bounds.size.width", "height": "bounds.size.height", "scaleX": "transform.scale.x", "scaleY": "transform.scale.y", "shadowOpacity": "shadowOpacity", "blur": LoomBlur.keyPath, "cornerRadius": "cornerRadius"]
+    static let keyframeKeys: [String] = LoomKeyframes.tracks.map { "loom.kf." + $0 } + LoomKeyframes.colorTracks.map { "loom.kf." + $0 } + ["loom.kf.width.edge", "loom.kf.height.edge", "loom.kf.shadowPath"]
+    static let keyframeMaskName = "loom.kf.mask"
 
     static func circleRadii(_ widths: [Double]?, _ heights: [Double]?, bounds: CGRect) -> [NSNumber]? {
         guard widths != nil || heights != nil else { return nil }
@@ -169,6 +170,7 @@ extension Renderer {
                 }
             }
             if l.hasFilters, e.style.blur == 0, l.animation(forKey: LoomBlur.animationKey) == nil { LoomBlur.remove(l) }
+            if l.mask?.name == Renderer.keyframeMaskName { l.mask = nil }
         }
         l.keyframes = frames
         guard let k = frames else { return }
@@ -251,6 +253,7 @@ extension Renderer {
                 }
                 continue
             }
+            if LoomKeyframes.maskTracks.contains(track) { continue }
             guard let path = Renderer.keyframePaths[track] else { continue }
             if track == "blur" {
                 if !l.hasFilters { LoomBlur.install(l, radius: 0) }
@@ -266,8 +269,14 @@ extension Renderer {
                 l.add(make(horizontal ? "position.x" : "position.y", values.map { NSNumber(value: ($0 - Double(size)) * Double(anchor)) }, additive: true, track: track), forKey: "loom.kf.\(track).edge")
             }
         }
-        if e.kind == .circle, let radii = Renderer.circleRadii(k.values["width"], k.values["height"], bounds: l.bounds) {
+        if e.kind == .circle, k.values["cornerRadius"] == nil, let radii = Renderer.circleRadii(k.values["width"], k.values["height"], bounds: l.bounds) {
             l.add(make("cornerRadius", radii, track: k.values["width"] != nil ? "width" : "height"), forKey: "loom.kf.cornerRadius")
+        }
+        if l.shadowPath != nil, let paths = Renderer.roundedRectFrames(k.values["width"], k.values["height"], k.values["cornerRadius"], bounds: l.bounds, radius: l.cornerRadius) {
+            l.add(make("shadowPath", paths, track: k.values["width"] != nil ? "width" : (k.values["height"] != nil ? "height" : "cornerRadius")), forKey: "loom.kf.shadowPath")
+        }
+        if k.values.keys.contains(where: LoomKeyframes.maskTracks.contains) {
+            Renderer.applyKeyframeMask(k, to: l, make: { make($0, $1, additive: $2, track: $3) })
         }
         for (track, values) in k.colors {
             let colors = values.map { ColorRef($0).map { theme.color($0, default: "text") } ?? CGColor.clear }
@@ -313,6 +322,38 @@ extension Renderer {
             default:
                 continue
             }
+        }
+    }
+
+    static func roundedRectFrames(_ widths: [Double]?, _ heights: [Double]?, _ radii: [Double]?, bounds: CGRect, radius: CGFloat) -> [CGPath]? {
+        let lists = [widths, heights, radii].compactMap { $0 }
+        guard let count = lists.first?.count, lists.allSatisfy({ $0.count == count }) else { return nil }
+        return (0..<count).map { i in
+            let width = max(0, CGFloat(widths?[i] ?? Double(bounds.width))), height = max(0, CGFloat(heights?[i] ?? Double(bounds.height)))
+            let r = max(0, min(CGFloat(radii?[i] ?? Double(radius)), width / 2, height / 2))
+            return CGPath(roundedRect: CGRect(x: bounds.minX, y: bounds.minY, width: width, height: height), cornerWidth: r, cornerHeight: r, transform: nil)
+        }
+    }
+
+    static func applyKeyframeMask(_ k: LoomKeyframes, to l: CALayer, name: String = keyframeMaskName, ySign: Double = 1, make: (String, [Any], Bool, String) -> CAAnimation) {
+        guard l.mask == nil || l.mask?.name == name else { return }
+        let mask = l.mask ?? CALayer()
+        mask.name = name
+        mask.actions = FireTimerLayer.noActions
+        mask.backgroundColor = LoomTheme.rgb(0)
+        if #available(macOS 10.15, *) { mask.cornerCurve = l.cornerCurve }
+        let width = k.values["maskWidth"]?.last ?? Double(l.bounds.width), height = k.values["maskHeight"]?.last ?? Double(l.bounds.height)
+        mask.bounds = CGRect(x: 0, y: 0, width: max(0, width), height: max(0, height))
+        mask.position = CGPoint(x: l.bounds.midX + CGFloat(k.values["maskX"]?.last ?? 0), y: l.bounds.midY + CGFloat((k.values["maskY"]?.last ?? 0) * ySign))
+        mask.cornerRadius = CGFloat(max(0, k.values["maskRadius"]?.last ?? 0))
+        if l.mask !== mask { l.mask = mask }
+        let paths: [(String, String, Bool)] = [("maskWidth", "bounds.size.width", false), ("maskHeight", "bounds.size.height", false), ("maskRadius", "cornerRadius", false), ("maskX", "position.x", true), ("maskY", "position.y", true)]
+        for (track, path, offset) in paths {
+            guard let values = k.values[track] else { continue }
+            let last = values.last ?? 0
+            let sign = track == "maskY" ? ySign : 1
+            let numbers = values.map { NSNumber(value: offset ? ($0 - last) * sign : max(0, $0)) }
+            mask.add(make(path, numbers, offset, track), forKey: "loom.kf." + track)
         }
     }
 
