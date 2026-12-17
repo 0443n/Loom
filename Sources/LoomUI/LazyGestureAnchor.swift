@@ -26,7 +26,7 @@ extension LoomView {
 
     func resolveLazyAnchor(_ anchor: LoomLazyAnchor, current: Element?) -> Element {
         if let current, isAttached(current), lazyRowKey(above: current) == anchor.key { return current }
-        if let list = anchor.list, isAttached(list), let i = runtime.lazyIndex(of: anchor.key, in: list), let row = list.lazyRows?[i] {
+        if let list = anchor.list, isAttached(list), let row = list.children.first(where: { runtime.rowKey(of: $0) == anchor.key }) {
             var x: Element? = row
             for index in anchor.path {
                 guard let parent = x, parent.children.indices.contains(index) else { x = nil; break }
