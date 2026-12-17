@@ -45,30 +45,40 @@ final class BlurAnimationTests: XCTestCase {
     }
 
     func testGlobalPhaseLocksEveryInstanceToTheSameAbsoluteClock() throws {
-        let view = try view("""
-        state extra = false
-        VStack {
-            Rect().frame(width: 40, height: 40).fill(.accent).keyframes(scale: [0.9, 1.1], duration: 2, repeat: true, autoreverse: true, phase: "global").id("a")
-            if extra {
-                Rect().frame(width: 40, height: 40).fill(.accent).keyframes(scale: [0.9, 1.1], duration: 2, repeat: true, autoreverse: true, phase: "global", offset: 0.5).id("b")
+        for trust in [LoomTrust.app, .untrusted] {
+            let view = LoomView(document: try LoomCompiler.compile("""
+            state extra = false
+            VStack {
+                Rect().frame(width: 40, height: 40).fill(.accent).keyframes(scale: [0.9, 1.1], duration: 2, repeat: true, autoreverse: true, phase: "global").id("a")
+                if extra {
+                    Rect().frame(width: 40, height: 40).fill(.accent).keyframes(scale: [0.9, 1.1], duration: 2, repeat: true, autoreverse: true, phase: "global", offset: 0.5).id("b")
+                }
+                Rect().frame(width: 40, height: 40).fill(.accent).keyframes(scale: [0.9, 1.1], duration: 2, repeat: true, autoreverse: true).id("c")
             }
-            Rect().frame(width: 40, height: 40).fill(.accent).keyframes(scale: [0.9, 1.1], duration: 2, repeat: true, autoreverse: true).id("c")
+            """), frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+            view.trust = trust
+            view.updateNow()
+            func phase(_ a: CAAnimation, _ l: CALayer) -> Double {
+                let started = l.convertTime(a.beginTime, to: nil)
+                return fmod(started - a.timeOffset, 4)
+            }
+            let a = try layer(view, "a")
+            let first = try XCTUnwrap(a.animation(forKey: "loom.kf.scale"))
+            XCTAssertGreaterThan(first.beginTime, 0)
+            XCTAssertEqual(phase(first, a), 0, accuracy: 1e-6)
+            Thread.sleep(forTimeInterval: 0.05)
+            view.runtime.set("extra", .bool(true))
+            view.updateNow()
+            let b = try layer(view, "b")
+            let later = try XCTUnwrap(b.animation(forKey: "loom.kf.scale"))
+            XCTAssertNotEqual(later.beginTime, first.beginTime)
+            XCTAssertEqual(phase(later, b), fmod(4 - 0.5, 4), accuracy: 1e-6)
+            XCTAssertEqual(later.repeatCount, trust == .app ? .infinity : 100)
+            XCTAssertEqual(try XCTUnwrap(try layer(view, "c").animation(forKey: "loom.kf.scale")).beginTime, 0)
         }
-        """)
-        let a = try layer(view, "a")
-        let first = try XCTUnwrap(a.animation(forKey: "loom.kf.scale"))
-        XCTAssertEqual(first.beginTime, a.convertTime(LoomKeyframes.globalEpoch, from: nil), accuracy: 1e-9)
-        XCTAssertEqual(first.repeatCount, .infinity)
-        view.runtime.set("extra", .bool(true))
-        view.updateNow()
-        let b = try layer(view, "b")
-        let later = try XCTUnwrap(b.animation(forKey: "loom.kf.scale"))
-        XCTAssertEqual(later.beginTime, b.convertTime(LoomKeyframes.globalEpoch, from: nil), accuracy: 1e-9)
-        XCTAssertEqual(later.timeOffset, 0.5, accuracy: 1e-9)
-        let c = try layer(view, "c")
-        XCTAssertEqual(try XCTUnwrap(c.animation(forKey: "loom.kf.scale")).beginTime, 0)
-        XCTAssertEqual(LoomKeyframes.parse(.record(["scale": .list([.int(1), .int(2)]), "phase": .string("global"), "since": .double(42)]))?.since, 42)
-        XCTAssertNil(LoomKeyframes.parse(.record(["scale": .list([.int(1), .int(2)]), "phase": .string("local")]))?.since)
+        XCTAssertTrue(LoomKeyframes.parse(.record(["scale": .list([.int(1), .int(2)]), "phase": .string("global")]))?.globalPhase == true)
+        XCTAssertFalse(LoomKeyframes.parse(.record(["scale": .list([.int(1), .int(2)]), "phase": .string("global"), "since": .double(42)]))?.globalPhase ?? true)
+        XCTAssertFalse(LoomKeyframes.parse(.record(["scale": .list([.int(1), .int(2)]), "phase": .string("local")]))?.globalPhase ?? true)
     }
 
     func testKeyframeSettleEasesTheShownValueBackWhenTheTimelineStops() throws {

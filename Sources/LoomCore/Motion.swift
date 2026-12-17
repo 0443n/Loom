@@ -259,13 +259,13 @@ public struct LoomKeyframes: Hashable {
     public static let colorTracks = ["background", "foreground"]
     public static let listTracks = ["path", "gradientColors", "gradientStops"]
     public static let maxFrames = 128
-    public static let globalEpoch: Double = 1
 
     public var values: [String: [Double]]
     public var colors: [String: [Value]] = [:]
     public var lists: [String: [Value]] = [:]
     public var restart: Value = .null
     public var since: Double?
+    public var globalPhase = false
     public var offset: Double = 0
     public var settle: Double = 0
     public var times: [Double]?
@@ -358,11 +358,8 @@ public struct LoomKeyframes: Hashable {
         for track in colors.keys { addTrackCurve(track) }
         for track in lists.keys { addTrackCurve(track) }
         k.restart = r["restart"] ?? .null
-        if let since = r["since"]?.asDouble, since.isFinite, since > 0 {
-            k.since = since
-        } else if r["phase"]?.asString == "global" {
-            k.since = globalEpoch
-        }
+        if let since = r["since"]?.asDouble, since.isFinite, since > 0 { k.since = since }
+        k.globalPhase = k.since == nil && r["phase"]?.asString == "global"
         if let offset = r["offset"]?.asDouble, offset.isFinite, offset > 0 { k.offset = min(offset, 3600) }
         if let settle = r["settle"]?.asDouble, settle.isFinite, settle > 0 { k.settle = min(settle, 60) }
         return k
