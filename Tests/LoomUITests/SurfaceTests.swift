@@ -351,6 +351,28 @@ final class SurfaceTests: XCTestCase {
         _ = window
     }
 
+    func testBakedGlassMixesEachTintOnceAndReusesTheImage() throws {
+        let before = LoomBakedGlass.mixedFills
+        let (view, window) = try render("""
+        VStack(spacing: 4) {
+            for i in range(6) {
+                HStack { Text("\\(i)") }.frame(width: 40, height: 20)
+                    .glass(radius: 10, tint: i % 2 == 0 ? "accent" : "red", tintAlpha: 0.96, appearance: "dark", border: true, shadow: false, interactive: false, look: "baked").id("g\\(i)")
+            }
+        }
+        """)
+        let baked = try (0..<6).map { try XCTUnwrap(try layer(view, "g\($0)").surface?.baked?.contents) as CFTypeRef }
+        XCTAssertLessThanOrEqual(LoomBakedGlass.mixedFills - before, 2)
+        XCTAssertTrue(baked[0] === baked[2] && baked[2] === baked[4])
+        XCTAssertTrue(baked[1] === baked[3] && baked[3] === baked[5])
+        XCTAssertFalse(baked[0] === baked[1])
+        let card = view.theme.color(ColorRef(.string("card")), default: "card")
+        let accent = view.theme.color(ColorRef(.string("accent")), default: "card").copy(alpha: 0.96)
+        let spec = LoomGlassSpec(radius: 10, tint: accent)
+        XCTAssertEqual(LoomBakedGlass.fill(spec, dark: true, card: card), LoomBakedGlass.mix(spec, dark: true, card: card))
+        _ = window
+    }
+
     func testRowsScrolledAwayLeaveTheInactivePauseSet() throws {
         let (view, window) = try render("""
         ScrollView {

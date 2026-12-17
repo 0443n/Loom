@@ -14,12 +14,32 @@ struct LoomBakedGlassKey: Hashable {
     let border: Bool
 }
 
+struct LoomBakedGlassFillKey: Hashable {
+    let tint: CGColor?
+    let tintAlpha: CGFloat
+    let dark: Bool
+    let card: CGColor
+}
+
 enum LoomBakedGlass {
     static let pad: CGFloat = 8
+    static let fillLimit = 64
     static var cache: [LoomBakedGlassKey: CGImage] = [:]
+    static var fills: [LoomBakedGlassFillKey: [CGFloat]] = [:]
+    static var mixedFills = 0
 
     static func fill(_ spec: LoomGlassSpec, dark: Bool, card: CGColor) -> [CGFloat] {
         if dark && spec.tint == nil { return [0, 0, 0, ((0.12 + spec.tintAlpha * 0.6) * 255).rounded() / 255] }
+        let key = LoomBakedGlassFillKey(tint: spec.tint, tintAlpha: spec.tintAlpha, dark: dark, card: card)
+        if let known = fills[key] { return known }
+        let mixed = mix(spec, dark: dark, card: card)
+        if fills.count >= fillLimit { fills.removeAll(keepingCapacity: true) }
+        fills[key] = mixed
+        mixedFills += 1
+        return mixed
+    }
+
+    static func mix(_ spec: LoomGlassSpec, dark: Bool, card: CGColor) -> [CGFloat] {
         let base: [CGFloat] = dark ? [0.17, 0.17, 0.18] : [1, 1, 1]
         let tint = spec.tint ?? card.copy(alpha: spec.tintAlpha) ?? card
         let rgb = srgb(tint)
