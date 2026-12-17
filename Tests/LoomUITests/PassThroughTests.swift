@@ -84,6 +84,22 @@ final class PassThroughTests: XCTestCase {
         XCTAssertTrue(hit(container, CGPoint(x: 50, y: 80)) === view, Self.behaviors[0])
     }
 
+    func testHitPredicateCanExcludeNativeSubviewsAndFallbackHits() throws {
+        let native = Box()
+        let (view, below, container) = try makeView(Self.shapes, media: { _, _ in native })
+        let point = CGPoint(x: 185, y: 25)
+        XCTAssertIdentical(hit(container, point), native.view)
+        view.claimsUnhandledHit = { _ in true }
+        var allowed = false
+        view.allowsHitTest = { local in
+            XCTAssertEqual(local, point)
+            return allowed
+        }
+        XCTAssertIdentical(hit(container, point), below)
+        allowed = true
+        XCTAssertIdentical(hit(container, point), native.view)
+    }
+
     func testUnpaintedPointsPassThrough() throws {
         var native: Box?
         let (view, below, container) = try makeView(Self.shapes, media: { _, _ in
