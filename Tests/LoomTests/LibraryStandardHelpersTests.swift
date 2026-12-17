@@ -24,6 +24,20 @@ final class LibraryStandardHelpersTests: XCTestCase {
         XCTAssertNotNil(merged(3).function("host.value"))
     }
 
+    func testSameLibraryNamesCheckTheCompleteDeclarationBeforeReusingTables() {
+        let plain = LoomLibrary(name: "catalog", summary: "", functions: [LoomFunction("fetch", summary: "")])
+        let changed = LoomLibrary(name: "catalog", summary: "", functions: [LoomFunction("fetch", kind: .async, summary: "")])
+        let first = LoomLibraries([plain])
+        let second = LoomLibraries([changed])
+        XCTAssertNil(first.function("catalog.fetch", kind: .async))
+        XCTAssertNotNil(second.function("catalog.fetch", kind: .async))
+        XCTAssertNil(second.function("catalog.fetch", kind: .pure))
+        XCTAssertNotNil(LoomLibraries([plain]).function("catalog.fetch", kind: .pure))
+        let replaced = LoomLibraries([changed, plain])
+        XCTAssertNil(replaced.function("catalog.fetch", kind: .async))
+        XCTAssertNotNil(replaced.function("catalog.fetch", kind: .pure))
+    }
+
     func testStandardLibraryDeclarationsMatchTheirLookups() {
         for library in libs.libraries.values {
             var names = Set<String>()

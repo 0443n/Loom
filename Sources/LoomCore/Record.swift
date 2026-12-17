@@ -313,7 +313,16 @@ public struct LoomRecord: Hashable, Sequence {
                 var index = 0
                 while index < order.count, pairs[order[index]].0 == recent.keys[index] { index += 1 }
                 if index == order.count {
-                    self.init(shape: recent, values: order.map { pairs[$0].1 })
+                    func field(_ i: Int) -> Value { pairs[order[i]].1 }
+                    let values: [Value]
+                    switch order.count {
+                    case 5: values = [field(0), field(1), field(2), field(3), field(4)]
+                    case 6: values = [field(0), field(1), field(2), field(3), field(4), field(5)]
+                    case 7: values = [field(0), field(1), field(2), field(3), field(4), field(5), field(6)]
+                    case 8: values = [field(0), field(1), field(2), field(3), field(4), field(5), field(6), field(7)]
+                    default: values = order.map { pairs[$0].1 }
+                    }
+                    self.init(shape: recent, values: values)
                     return
                 }
             }

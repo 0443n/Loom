@@ -732,6 +732,11 @@ public final class Element {
 
     fileprivate(set) var cachedLayoutChildren: [Element]?
     public var isLazy: Bool { lazyRows != nil }
+    package var hasDynamicRows: Bool {
+        guard let scroll else { return false }
+        return scroll.lazyRows != nil || scroll.pinnedRow != nil || scroll.stickyRows != nil
+    }
+    package var hasExtendedStyle: Bool { styleValue.rare != nil }
     public var rowHeightEstimate: CGFloat { estimatedRowHeight > 0 ? estimatedRowHeight : 44 }
     public var rowCount: Int { lazyRows?.count ?? 0 }
 
@@ -758,6 +763,10 @@ public final class Element {
 
     public var layoutChildren: [Element] {
         if let c = cachedLayoutChildren { return c }
+        if !storedChildren.contains(where: { $0.kind.isTransparent || $0.storedStyle.hidden }) {
+            cachedLayoutChildren = storedChildren
+            return storedChildren
+        }
         var r: [Element] = []
         r.reserveCapacity(children.count)
         appendLayoutChildren(into: &r)
@@ -951,6 +960,8 @@ public final class LoomRuntime {
     public let hasSwallowsScroll: Bool
     public let hasDragThresholds: Bool
     public let hasBusy: Bool
+    package let hasTransitions: Bool
+    package let hasOpacity: Bool
     public private(set) var busyGeneration = 0
     public let hasTabOptOuts: Bool
     public let hasAdjustables: Bool
@@ -1511,10 +1522,15 @@ public final class LoomRuntime {
         let lists = lazyLists
         var kept: [Element] = []
         var removed = false
-        for list in lists {
+        for (index, list) in lists.enumerated() {
             var x = list
             while let p = x.parent { x = p }
-            if x === r { kept.append(list) } else { removed = true }
+            if x === r {
+                if removed { kept.append(list) }
+            } else if !removed {
+                kept = Array(lists.prefix(index))
+                removed = true
+            }
         }
         if removed { editLazyLists { $0 = kept } }
     }
@@ -2149,6 +2165,8 @@ public final class LoomRuntime {
         self.hasSwallowsScroll = scan.hasSwallowsScroll
         self.hasDragThresholds = scan.hasDragThresholds
         self.hasBusy = scan.hasBusy
+        self.hasTransitions = scan.hasTransitions
+        self.hasOpacity = scan.hasOpacity
         self.hasTabOptOuts = scan.hasTabOptOuts
         self.hasAdjustables = scan.hasAdjustables
         self.environment = environment
@@ -4268,7 +4286,9 @@ public final class LoomRuntime {
         if node.kind == .forEach, let binding = forEachBinding(index) {
             boundLists[binding.target, default: [:]][ObjectIdentifier(e)] = e
         }
-        if exceeded == nil || trust == .app { buildChildren(e, node: node) }
+        if !node.children.isEmpty || node.kind == .conditional || node.kind == .forEach {
+            if exceeded == nil || trust == .app { buildChildren(e, node: node) }
+        }
         recomputeSubtree(e)
         return e
     }
@@ -5014,16 +5034,22 @@ public final class LoomRuntime {
         swap(&keys, &e.selectorKeys)
     }
 
-    private func unregisterSubtree(_ e: Element) {
+    private func unregisterSubtree(_ e: Element) -> Int {
         if realizedTooltipCount > 0 && !e.storedStyle.tooltip.isEmpty { realizedTooltipCount -= 1 }
-        var keys: [(slot: Int, key: Value)] = []
-        swap(&keys, &e.selectorKeys)
-        for k in keys { selectors[k.slot]?[k.key]?[ObjectIdentifier(e)] = nil }
-        if e.kind == .forEach, let binding = forEachBinding(e.node) { boundLists[binding.target]?[ObjectIdentifier(e)] = nil }
-        if !listProjections.isEmpty && e.kind == .forEach { _ = takeProjection(ObjectIdentifier(e)) }
-        if e.isLazy, let i = lazyLists.firstIndex(where: { $0 === e }) { editLazyLists { _ = $0.remove(at: i) } }
+        if !e.selectorKeys.isEmpty {
+            var keys: [(slot: Int, key: Value)] = []
+            swap(&keys, &e.selectorKeys)
+            for k in keys { selectors[k.slot]?[k.key]?[ObjectIdentifier(e)] = nil }
+        }
+        if e.kind == .forEach {
+            if let binding = forEachBinding(e.node) { boundLists[binding.target]?[ObjectIdentifier(e)] = nil }
+            if !listProjections.isEmpty { _ = takeProjection(ObjectIdentifier(e)) }
+            if e.isLazy, let i = lazyLists.firstIndex(where: { $0 === e }) { editLazyLists { _ = $0.remove(at: i) } }
+        }
         lazyRowResources?.unregister(e)
-        for c in e.children { unregisterSubtree(c) }
+        var count = 1
+        Element.withEach(e.children) { count += unregisterSubtree($0) }
+        return count
     }
 
     private func runSelectors(_ changed: SlotSet) {
@@ -5146,8 +5172,8 @@ public final class LoomRuntime {
     }
 
     private func remove(_ e: Element) {
-        liveElements -= e.subtreeCount
-        unregisterSubtree(e)
+        let count = unregisterSubtree(e)
+        liveElements -= count
         if let resources = lazyRowResources {
             resources.removed(e)
             if !resources.isActive { lazyRowResources = nil }

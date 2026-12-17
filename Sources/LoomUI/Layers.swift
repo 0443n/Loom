@@ -844,7 +844,7 @@ final class TextLayer: LoomLayer {
         l.offset = spec.offset
         l.version &+= 1
         renderer?.counters.liveTextDrawn &+= 1
-        l.setNeedsDisplay()
+        l.prepareContents(space: rasterSpace)
         if displayedBox !== box {
             displayedBox = box
             (renderer?.hostView as? LoomView)?.invalidateRenderedText()
@@ -1306,10 +1306,8 @@ final class TextLayer: LoomLayer {
 
     static func drawText(_ box: TextBox, in ctx: CGContext, bounds: CGRect, color: CGColor, inset: Insets, align: Align, backingScale: CGFloat = 1, selection: (range: NSRange, color: CGColor)? = nil, spoiler: TextBox.SpoilerMode = .hidden) {
         let o = origin(box, bounds: bounds, inset: inset, align: align)
-        ctx.saveGState()
         ctx.translateBy(x: bounds.minX + o.x, y: bounds.minY + o.y)
-        box.draw(in: ctx, color: color, height: box.size.height, backingScale: backingScale, selection: selection, spoiler: spoiler)
-        ctx.restoreGState()
+        box.draw(in: ctx, color: color, height: box.size.height, backingScale: backingScale, selection: selection, spoiler: spoiler, isolated: true)
     }
 
     private func updateReveal(_ overlay: RevealLayer, box: TextBox, key: TextRasterizer.Key) {
@@ -1616,14 +1614,47 @@ final class LiveTextLayer: CALayer {
         if isHidden { isHidden = false }
     }
 
+    func prepareContents(space: CGColorSpace) {
+        let scale = contentsScale
+        if space === LoomRasterSpace.sRGB, let box, box.key.host == nil, box.emojis.isEmpty,
+           let size = LoomRuntimeLimits.bitmap(width: bounds.width, height: bounds.height, scale: scale),
+           CGFloat(size.width) == bounds.width * scale, CGFloat(size.height) == bounds.height * scale {
+            func paint(_ ctx: CGContext) {
+                ctx.translateBy(x: 0, y: CGFloat(size.height))
+                ctx.scaleBy(x: scale, y: -scale)
+                drawBox(box, in: ctx)
+            }
+            let image: CGImage?
+            let bytes = LoomBitmap.rowBytes(size.width) * size.height
+            if bytes >= 16 << 10 && bytes < LoomBitmap.ownedLimit {
+                image = LoomBitmap.draw(width: size.width, height: size.height, space: space, shareStride: true, paint)
+            } else if let ctx = LoomRasterSpace.context(width: size.width, height: size.height, space: space) {
+                paint(ctx)
+                image = ctx.makeImage()
+            } else {
+                image = nil
+            }
+            if let image {
+                contents = image
+                return
+            }
+        }
+        setNeedsDisplay()
+        displayIfNeeded()
+    }
+
     override func draw(in ctx: CGContext) {
         guard let box = box else { return }
         if !contentsAreFlipped() {
             ctx.translateBy(x: 0, y: bounds.height)
             ctx.scaleBy(x: 1, y: -1)
         }
+        drawBox(box, in: ctx)
+    }
+
+    private func drawBox(_ box: TextBox, in ctx: CGContext) {
         ctx.translateBy(x: offset.x, y: offset.y)
-        TextLayer.drawText(box, in: ctx, bounds: CGRect(origin: .zero, size: box.size), color: color, inset: Insets(), align: .start, backingScale: contentsScale)
+        box.draw(in: ctx, color: color, height: box.size.height, backingScale: contentsScale, isolated: true)
     }
 }
 

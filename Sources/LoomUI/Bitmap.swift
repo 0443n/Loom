@@ -44,11 +44,17 @@ final class LoomBitmap {
     private var key: Key? { slot?.key }
     private var consumed = false
 
-    static func draw(width: Int, height: Int, space: CGColorSpace, _ paint: (CGContext) -> Void) -> CGImage? {
-        guard let bitmap = LoomBitmap(width: width, height: height, space: space) else { return nil }
+    static func draw(width: Int, height: Int, space: CGColorSpace, shareStride: Bool = false, _ paint: (CGContext) -> Void) -> CGImage? {
+        let canvas: Int
+        if shareStride, width > 0, width < ownedLimit / 4, height > 0, height <= (ownedLimit - 1) / rowBytes(width) {
+            canvas = rowBytes(width) / 4
+        } else {
+            canvas = width
+        }
+        guard let bitmap = LoomBitmap(width: canvas, height: height, space: space) else { return nil }
         if bitmap.key != nil { bitmap.context.saveGState() }
         paint(bitmap.context)
-        let image = bitmap.makeImage()
+        let image = bitmap.makeImage(width: width)
         bitmap.recycle()
         return image
     }
@@ -105,6 +111,10 @@ final class LoomBitmap {
     }
 
     func makeImage() -> CGImage? {
+        makeImage(width: width)
+    }
+
+    private func makeImage(width: Int) -> CGImage? {
         guard let key else { return context.makeImage() }
         guard !consumed, let data = context.data, let space = context.colorSpace else { return nil }
         consumed = true

@@ -334,7 +334,14 @@ public final class LoomLibraries {
 
     public init(_ libraries: [LoomLibrary] = []) {
         guard !libraries.isEmpty else { return }
-        let key = libraries.map { $0.name }.joined(separator: "\u{1}")
+        var hasher = Hasher()
+        hasher.combine(libraries.count)
+        var capacity = 0
+        for library in libraries {
+            hasher.combine(library.name)
+            capacity += library.functions.count
+        }
+        let key = hasher.finalize()
         LoomLibraries.tablesLock.lock()
         let cached = LoomLibraries.tables[key]
         LoomLibraries.tablesLock.unlock()
@@ -345,7 +352,7 @@ public final class LoomLibraries {
             return
         }
         self.libraries.reserveCapacity(libraries.count)
-        functions.reserveCapacity(libraries.reduce(0) { $0 + $1.functions.count })
+        functions.reserveCapacity(capacity)
         for l in libraries { declare(l) }
         LoomLibraries.tablesLock.lock()
         if LoomLibraries.tables.count < 64 { LoomLibraries.tables[key] = (libraries, self.libraries, functions, asyncFunctions) }
@@ -353,14 +360,14 @@ public final class LoomLibraries {
     }
 
     private static let tablesLock = NSLock()
-    private static var tables: [String: (list: [LoomLibrary], libraries: [String: LoomLibrary], functions: [String: LoomFunction], asyncFunctions: [String: LoomFunction])] = [:]
+    private static var tables: [Int: (list: [LoomLibrary], libraries: [String: LoomLibrary], functions: [String: LoomFunction], asyncFunctions: [String: LoomFunction])] = [:]
 
     private func declares(all other: LoomLibraries) -> Bool {
         libraries.count >= other.libraries.count && other.libraries.allSatisfy { libraries[$0.key] == $0.value }
     }
 
     public func declare(_ library: LoomLibrary) {
-        if let old = libraries[library.name] {
+        if let old = libraries.updateValue(library, forKey: library.name) {
             for f in old.functions {
                 if f.kind == .async {
                     asyncFunctions[f.name] = nil
@@ -370,7 +377,6 @@ public final class LoomLibraries {
                 }
             }
         }
-        libraries[library.name] = library
         for f in library.functions {
             if f.kind == .async {
                 asyncFunctions[f.name] = f

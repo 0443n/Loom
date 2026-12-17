@@ -221,6 +221,32 @@ final class LiveResizeTests: XCTestCase {
         XCTAssertEqual(view.textSystem.layouts, layouts0)
     }
 
+    func testLiveTextIsReadyBeforeTheTransactionCommits() throws {
+        let source = """
+        state caption = "Before"
+        Text(caption).id("label").font(size: 14).fillWidth()
+        """
+        let doc = try LoomCompiler.compile(source)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 320, height: 64), rendersInitially: false)
+        CATransaction.begin()
+        defer { CATransaction.commit() }
+        view.updateNow()
+        let label = try XCTUnwrap(view.element(id: "label")?.renderObject as? TextLayer)
+        let live = try XCTUnwrap(label.sublayers?.first { $0 is LiveTextLayer } as? LiveTextLayer)
+        XCTAssertFalse(live.needsDisplay())
+        XCTAssertNotNil(live.contents)
+        let version = live.version
+        view.runtime.set("caption", .string("After"))
+        view.updateNow()
+        XCTAssertEqual(live.version, version + 1)
+        XCTAssertEqual(live.box?.key.text, "After")
+        XCTAssertFalse(live.needsDisplay())
+        XCTAssertNotNil(live.contents)
+        view.updateNow()
+        XCTAssertEqual(live.version, version + 1)
+        XCTAssertFalse(live.needsDisplay())
+    }
+
     func testLiveTextLayerDoesNotRedrawWhenOnlyContainerWidthChanges() throws {
         let source = """
         VStack(spacing: 8) {

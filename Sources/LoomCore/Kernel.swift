@@ -167,12 +167,12 @@ struct KTextMemo {
 
     static let limit = 4096
 
-    mutating func call(_ fn: Builtin, _ args: ValueBuffer, _ env: LoomEnvironment?) -> Value {
+    mutating func call(_ fn: Builtin, _ value: Value) -> Value {
         let n = at
         at &+= 1
-        guard args.count == 1, case let .string(text) = args[0] else { return VM.call(fn, args, env) }
+        guard case let .string(text) = value else { return LoomText.changeCase(fn, value) }
         if n < inputs.count, KTextMemo.same(inputs[n], ascii[n], text) { return outputs[n] }
-        let r = VM.call(fn, args, env)
+        let r = LoomText.changeCase(fn, value)
         if n < inputs.count {
             inputs[n] = text
             ascii[n] = LoomText.isASCII(text)
@@ -1056,6 +1056,13 @@ final class Kernel {
             guard let fn = Builtin(rawValue: UInt8(truncatingIfNeeded: i.c)) else { return false }
             let n = Int(i.b)
             let start = Int(i.a)
+            if n == 1, fn == .lower || fn == .upper {
+                let value = KArr.operand(f.operands[start], s, v)
+                st += VM.size(value)
+                guard st <= VM.stepLimit else { return false }
+                v[d] = i.e > 0 ? f.memos[Int(i.e) - 1].call(fn, value) : LoomText.changeCase(fn, value)
+                break
+            }
             if n == 2, fn == .contains, i.e == 0, case let .string(text) = KArr.operand(f.operands[start], s, v) {
                 let part = KArr.operand(f.operands[start + 1], s, v)
                 st += (text.utf8.count >> 5) + VM.size(part)
@@ -1073,9 +1080,7 @@ final class Kernel {
             let args = ValueBuffer(f.args)
             st += VM.cost(fn, args)
             if st > VM.stepLimit { return false }
-            if i.e > 0 {
-                v[d] = f.memos[Int(i.e) - 1].call(fn, args, f.env)
-            } else if fn == .contains, let result = f.membership.lookup(args, site: start) {
+            if fn == .contains, let result = f.membership.lookup(args, site: start) {
                 v[d] = result
             } else {
                 v[d] = VM.call(fn, args, f.env)

@@ -449,11 +449,15 @@ extension LoomView {
     func followStaticOpacity(_ control: LoomNativeControl, _ e: Element, _ container: LoomMediaScrollContainer?) {
         let view = control.view
         if view.layer == nil { view.wantsLayer = true }
+        guard runtime.hasOpacity else {
+            resetFollowedOpacity(view)
+            return
+        }
         guard let layer = view.layer else { return }
         var product: Float = 1
         var x: Element? = e
         while let y = x {
-            if let container, mediaContainers[ObjectIdentifier(y)] === container { break }
+            if let container, y.kind == .scroll, mediaContainers[ObjectIdentifier(y)] === container { break }
             product *= Float(y.style.opacity)
             x = y.parent
         }
@@ -519,7 +523,7 @@ extension LoomView {
             if !pending.contains(id) {
                 let mirrored = control.view.layer.map { followedTargets.contains($0) } ?? false
                     || (document?.superview?.layer).map { followedTargets.contains($0) } ?? false
-                guard mirrored || touches(e, dirty) else { continue }
+                guard mirrored || (!dirty.isEmpty && touches(e, dirty)) else { continue }
                 hub.dirtyWalks += 1
             }
             let opacity = control.followsAncestorOpacity
@@ -539,7 +543,7 @@ extension LoomView {
             }
             let paths = transforms ? (opacity ? LoomNativeFollow.layerPaths : LoomNativeFollow.transformPaths) : (opacity ? LoomNativeFollow.opacityPaths : LoomNativeFollow.none)
             var appearing: Element?
-            if document == nil || (opacity && LoomView.drawsAppear(e)) {
+            if runtime.hasTransitions, document == nil || (opacity && LoomView.drawsAppear(e)) {
                 var x: Element? = e
                 while let y = x, appearing == nil {
                     let transition = y.style.transition
@@ -551,7 +555,7 @@ extension LoomView {
             if let container = document?.superview as? LoomMediaScrollContainer {
                 var x = e.parent
                 while let y = x {
-                    if mediaContainers[ObjectIdentifier(y)] === container {
+                    if y.kind == .scroll, mediaContainers[ObjectIdentifier(y)] === container {
                         stop = ObjectIdentifier(y)
                         break
                     }
@@ -633,6 +637,7 @@ extension LoomView {
     }
 
     private func followedMotion(shared: inout [ObjectIdentifier: SharedMove], from start: Element, until stop: ObjectIdentifier?, target: CALayer, space: CALayer, own: Element?, appearing: Element?, ownContent: Element?, paths: Set<String>, transforms: Bool, opacity: Bool, moves: Bool = false) -> (animations: [String: CAAnimation], opacity: Float) {
+        let readsOpacity = opacity && runtime.hasOpacity
         var staticOpacity: Float = 1
         var animatedOpacity: Float = 1
         var animatedLayer: ObjectIdentifier?
@@ -641,7 +646,7 @@ extension LoomView {
         while let element = x {
             if let stop, ObjectIdentifier(element) == stop { break }
             x = element.parent
-            let level = opacity ? Float(element.style.opacity) : 1
+            let level = readsOpacity ? Float(element.style.opacity) : 1
             guard let source = element.renderObject as? LoomLayer else {
                 staticOpacity *= level
                 continue

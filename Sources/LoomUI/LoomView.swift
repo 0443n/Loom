@@ -66,6 +66,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
     private static let runtimeLock = NSLock()
     private var publishedRuntime: LoomRuntime
     public let textSystem: TextSystem
+    private let startsWithColdTextCache: Bool
     public let layoutEngine: LayoutEngine
     let renderer: Renderer
     let content = CALayer()
@@ -1178,6 +1179,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         }
         let theme = liveTheme?(theme) ?? theme
         #endif
+        if !Self.startedTextPreparation, document.nodes.contains(where: { $0.kind == .text }) {
+            Self.startedTextPreparation = true
+            let emphasized = document.nodes.contains { node in
+                node.kind == .text && node.props.contains { $0.key == .fontWeight || $0.key == .font }
+            }
+            Self.shapingQueue.async { TextSystem.prepareGlyphDrawing(emphasized: emphasized) }
+        }
         _ = LoomView.installScrollLibrary
         _ = LoomHaptics.installed
         self.appliedTheme = theme
@@ -1190,6 +1198,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         self.textInteractionOccluderID = document.meta["textInteractionOccluder"]?.asString
         self.publishedRuntime = initialRuntime
         self.textSystem = TextSystem(theme: theme, hostTextRegistry: hostTextRegistry)
+        self.startsWithColdTextCache = textSystem.sharedBoxes?.count == 0
         textSystem.hostTextTrust = trust
         textSystem.images = images
         self.layoutEngine = LayoutEngine(measurer: textSystem)
@@ -1271,6 +1280,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         #endif
         if rendersInitially { update(force: true) }
     }
+
+    private static var startedTextPreparation = false
 
     required init?(coder: NSCoder) { fatalError() }
 
@@ -1874,7 +1885,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         }
     }
 
-    private func layoutShapingInParallel(_ size: CGSize) {
+    private func layoutShapingInParallel(_ size: CGSize, minimum: Int = TextSystem.parallelMinimum) {
         var jobs: [(key: TextKey, widths: [CGFloat])] = []
         var owners: [Element] = []
         func collect(_ e: Element) {
@@ -1886,7 +1897,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             e.children.forEach(collect)
         }
         collect(runtime.root)
-        guard jobs.count >= TextSystem.parallelMinimum else {
+        guard jobs.count >= minimum else {
             layoutEngine.layout(runtime.root, in: size)
             return
         }
@@ -1933,6 +1944,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
         let skipFollowedMedia = allowFollowedMediaSkip && !isLiveResizing
         var live = Set<ObjectIdentifier>()
         var liveNative = Set<ObjectIdentifier>()
+        if !committed, natives.isEmpty, media != nil || makeNative != nil {
+            let count = min(renderer.controls.count, 256)
+            liveNative.reserveCapacity(count)
+            natives.reserveCapacity(count)
+            nativeStamps.reserveCapacity(count)
+            mediaRects.reserveCapacity(count)
+        } else {
+            liveNative.reserveCapacity(natives.count)
+        }
         var placedContainers = Set<ObjectIdentifier>()
         if nativesFollowPaintOrder {
             let order = nativePaintOrder()
@@ -2021,7 +2041,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
                 }
                 continue
             }
-            let motion = e.kind == .media && (container == nil || control.followsAncestorOpacity) ? LoomNativeMotion.owner(e) : nil
+            let motion = runtime.hasTransitions && e.kind == .media && (container == nil || control.followsAncestorOpacity) ? LoomNativeMotion.owner(e) : nil
             let moveMotion = container == nil ? motion : nil
             if let motion, motion.exit != nil {
                 nativeExits[id] = motion
@@ -5089,7 +5109,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
             let t1 = CACurrentMediaTime()
             let anchors = lazyAnchors()
             let pins = alignment == nil ? capturePins(limit: 1, only: only, excluding: excludingAnchors) : []
-            layoutEngine.layout(runtime.root, in: bounds.size)
+            if !committed, startsWithColdTextCache {
+                layoutShapingInParallel(bounds.size, minimum: 8)
+            } else {
+                layoutEngine.layout(runtime.root, in: bounds.size)
+            }
             if keepAnchors(anchors) { prefetchNear = true }
             if applyPins(pins) { prefetchNear = true }
             if let alignment {
@@ -5148,7 +5172,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate {
                 }
                 return grid ? fe.gridRowStart(max(0, a - 1)) : max(0, a - 1)
             }
-            if prewarmsListText, !isLiveResizing, let first = firstIndexInView(offsets, top) {
+            if committed, prewarmsListText, !isLiveResizing, let first = firstIndexInView(offsets, top) {
                 let rowsPerViewport = max(4, Int(viewport / max(1, fe.rowHeightEstimate)) * (fe.gridGeometry?.columns ?? 1))
                 warmTexts(fe, around: first, viewportRows: rowsPerViewport)
             }

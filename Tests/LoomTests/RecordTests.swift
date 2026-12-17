@@ -87,7 +87,7 @@ final class RecordTests: XCTestCase {
     }
 
     func testPairLookupKeepsValueOrderAcrossPermutationsAndEquivalentKeys() {
-        for count in [2, 4, LoomShape.linearLimit, LoomShape.linearLimit + 1] {
+        for count in 2...(LoomShape.linearLimit + 1) {
             let fields = (0..<count).map { index in
                 (index == 0 ? "café" : "key\(index)", Value.record(["i": .int(index)]))
             }
@@ -99,6 +99,8 @@ final class RecordTests: XCTestCase {
                 let row = LoomRecord(pairs: pairs)
                 XCTAssertTrue(row.shape === shape)
                 XCTAssertEqual(row.dictionary, expected)
+                let repeated = LoomRecord(pairs: pairs)
+                XCTAssertEqual(repeated.dictionary, expected)
                 pairs[count - 1 - offset] = ("cafe\u{301}", .null)
                 let duplicate = LoomRecord(pairs: pairs)
                 XCTAssertEqual(duplicate.dictionary, Dictionary(pairs, uniquingKeysWith: { $1 }))

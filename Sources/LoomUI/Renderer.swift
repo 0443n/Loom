@@ -2711,9 +2711,9 @@ final class Renderer {
         default:
             return false
         }
-        if e.isLazy || e.pinnedRow != nil || e.stickyRows != nil { return false }
+        if e.hasDynamicRows { return false }
         let s = e.style
-        if s.aboveNatives || s.belowNatives || s.zIndex != 0 || s.keyframes != nil || s.cube != .null || s.glassGroup >= 0 || s.hasSurface || s.maskContent
+        if e.hasExtendedStyle, s.aboveNatives || s.belowNatives || s.zIndex != 0 || s.keyframes != nil || s.cube != .null || s.glassGroup >= 0 || s.hasSurface || s.maskContent
             || !s.blend.isEmpty || !s.contentTransition.isEmpty || s.mask != .null { return false }
         if let l = e.renderObject as? LoomLayer, l.surface != nil || l.zIndexed || l.keyframes != nil || l.shader != nil { return false }
         return true
