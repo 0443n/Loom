@@ -29,9 +29,12 @@ A host can register exact AppKit fonts for named text styles through `LoomTheme.
 ### Document text input
 
 A `LoomView` made with `trust: .app, usesContextInk: true` can host an editor without a native text view. Set `documentTextInput` to an object that conforms to `LoomDocumentTextInput`.
-The view then becomes the `NSTextInputClient`, routes keys, editing commands, the Edit menu (cut, copy, paste, undo, redo, select all) and VoiceOver (`textArea` role, value, selection, lines) to it. The property is weak: the host keeps the editor alive. The editor paints with `setContextualPaint(_:)`, which does nothing on a view without context ink.
+The view then becomes the `NSTextInputClient` and the Services requestor, and routes keys, editing commands, drags and VoiceOver (`textArea` role, value, selection, lines) to it.
+Edit menu actions reach it through the responder chain: cut, copy, paste, Paste and Match Style, delete, undo, redo, select all, the spelling panel and the spelling and substitution toggles; `validateItem` can set a menu item's state.
+The property is weak: the host keeps the editor alive. The editor paints with `setContextualPaint(_:)` or `setContextualPaint(_:invalidating:)`, which do nothing on a view without context ink.
 - **Ranges** are UTF-16 offsets. `rect(for:)` and `accessibilityRect(for:)` return view coordinates; the view converts them to the screen for the input method's candidate window.
 - **Marked text.** `mark` replaces the marked range (or the selection) and selects inside it; an empty string cancels the composition. The view calls `unmark()` when it resigns first responder.
+- **Drags.** The view registers `draggedTypes` and asks `dragOperation` and `performDrop` before its document's drop targets; `nil` means the input does not take the drag.
 
 ### TextKit 1 editor
 
@@ -42,16 +45,23 @@ let editor = LoomTextKitEditor(attributes: [.font: font, .foregroundColor: color
 editor.textInset = CGSize(width: 8, height: 6)
 editor.attach(to: view)
 ```
-- **Attach** sets `documentTextInput`, `onHostPrimaryPointer` (click, double-click word, triple-click paragraph, shift-click, drag), `onKeyboardFocus` and `onHostLayout`; the text container follows the view width. `detach()` clears them.
-- **Text.** `attributedText`, `string`, `setAttributedText(_:undoable:)`, `replace(_:with:)`, `select(_:)`, `selection`, `contentSize` (size the view from `onTextChange`), `caretRect(at:)`. Keyboard and input-method text takes `typingAttributes`, which follow the caret like `NSTextView`.
-- **Commands.** Inserting newlines and tabs, deleting by character, word, line and paragraph, every `move*` command with its `AndModifySelection` form (up and down keep the column), select all, cut, copy, paste, undo and redo.
-`delete:` and `pasteAsPlainText:` reach the editor only through `doCommand(by:)` or `tryToPerform(_:with:)`, not from the Edit menu. `commandHandler` runs first (send on Return).
-`commandValidator` answers menu validation, `keyHandler` sees key events before the input context and `menuProvider` supplies the context menu.
+- **Attach** sets `documentTextInput`, `onHostPrimaryPointer`, `onKeyboardFocus` and `onHostLayout`; the text container follows the view width. `detach()` clears them.
+- **Pointer.** Click, double-click word, triple-click paragraph, shift-click and drag-select with autoscroll. A press inside the selection drags the text: within the editor it moves as one undo step, elsewhere it copies, and on the Trash it deletes.
+- **Text.** `attributedText`, `string`, `plainString(in:)`, `setAttributedText(_:undoable:)`, `replace(_:with:)`, `select(_:)`, `selection`, `contentSize` (size the view from `onTextChange`), `caretRect(at:)`, `caretIsUpstream`.
+Keyboard and input-method text takes `typingAttributes`, which follow the caret like `NSTextView`.
+- **Commands.** Inserting newlines and tabs, deleting by character, word, line and paragraph, every `move*` command with its `AndModifySelection` form, select all, cut, copy, paste, paste as plain text, delete, undo and redo.
+Up and down keep the column. Left and right move visually on lines with right-to-left text; word and line-end moves follow the paragraph direction. A caret put at the end of a soft-wrapped line stays there (upstream affinity).
+`commandHandler` runs first (send on Return), `commandValidator` answers menu validation, `keyHandler` sees key events before the input context and `menuProvider` supplies the context menu.
 - **Undo.** Typing and deleting coalesce until the selection moves; a composition is one step that restores the text before it. Calling the editor's `undoManager` directly is safe: it closes a pending typing group first. `shouldChangeText` can refuse any edit, including a committed composition.
-- **Pasteboard.** Copy writes the attributed selection (RTF and plain text). Paste is plain text in the typing attributes unless `allowsRichPaste` is on; `copyHandler` and `pasteHandler` replace both for custom formats. `pasteboard` defaults to the general pasteboard.
-- **Not covered.** Right-to-left arrow movement (moves are logical), spell checking and substitutions, Services, text drag and drop, find, autoscroll while drag-selecting, attachments. Every caret blink or selection change rebuilds the paint
-  and redraws the whole view.
-- **Paint.** Selection (`selectionColor`, unemphasized when unfocused), the glyphs through `LoomContextText(layoutManager, container:, at:)`, a `placeholder` while empty and a blinking caret (`caretColor`, `caretWidth`, `caretBlinkInterval`, 0 to stop blinking). Marked text is underlined with layout-manager temporary attributes, the selected clause thick.
+- **Pasteboard and Services.** Copy and Services write the attributed selection (RTF and plain text). Paste, drops and Services replies are plain text in the typing attributes unless `allowsRichPaste` is on; `copyHandler` and `pasteHandler` replace both for custom formats. `pasteboard` defaults to the general pasteboard.
+- **Spelling and substitutions.** `isContinuousSpellCheckingEnabled` and `isGrammarCheckingEnabled` (off by default) check edited paragraphs, skipping the word being typed until the caret leaves it, and draw dotted marks (`spellingMarkColor`, `grammarMarkColor`); `spellingMark(at:)` reads them.
+Autocorrection, text replacement, smart quotes and smart dashes start from the system settings and apply after typing as their own undo steps. The context menu adds guesses, Ignore and Learn Spelling and the six toggles (`showsTextCheckingMenu`, `textCheckingMenuTitles` for localization).
+`textChecker` and `spellingGuesses` default to `NSSpellChecker`; `onTextCheckingSettingsChange` lets the host save the toggles.
+- **Inline attachments.** `LoomTextInlineAttachment(identifier:size:baselineOffset:text:payload:)` reserves a fixed-size run that the editor does not draw; insert it with `insertAttachment(_:)` or `attachmentString(_:)`.
+`attachmentFrames` and `onAttachmentFrames` give view-space frames after edits and layout (called only when they change), so the host can place its own layers or Loom media there. Copy writes the attachment's `text`.
+- **Paint.** Selection (`selectionColor`, unemphasized when unfocused), the glyphs through `LoomContextText(layoutManager, container:, at:)`, spelling marks, a `placeholder` while empty, a drop caret and a blinking caret (`caretColor`, `caretWidth`, `caretBlinkInterval`, 0 to stop blinking).
+Marked text is underlined with layout-manager temporary attributes, the selected clause thick. A blink redraws only the caret rect; caret, selection and focus changes redraw the old and new selection areas; text and layout changes redraw the view.
+- **Not covered.** Find, the font and color panels, writing-direction commands, grammar details in the menu, and drags of files or images into the text.
 
 ## Glass
 
