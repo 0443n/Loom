@@ -58,6 +58,40 @@ final class PointerTransformTests: XCTestCase {
         XCTAssertTrue(CATransform3DEqualToTransform(face.transform, CATransform3DMakeTranslation(12, 0, 0)))
     }
 
+    @MainActor func testAWindowDeallocatedUnderARunningClockIsNotObservedAgain() throws {
+        LoomFrameClock.assumeVisible = true
+        defer { LoomFrameClock.assumeVisible = false }
+        let view = LoomView(document: try LoomCompiler.compile("""
+        import time
+        state clock = 0 from time.frame(0, nil, true, true)
+        ZStack {
+            Rect().fill("blue").frame(width: 100, height: 64).pointerTransform(reference: "tile", pitch: 6, yaw: 6, perspective: 800, returnSpring: 0).id("face")
+            Rect().fill("red").frame(width: clock > 0 ? 10 : 11, height: 10)
+        }.frame(width: 200, height: 120).id("tile")
+        """), frame: NSRect(x: 0, y: 0, width: 200, height: 120), trust: .app, rendersInitially: false)
+        weak var gone: NSWindow?
+        try autoreleasepool {
+            let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+            view.updateNow()
+            gone = window
+            view.renderer.pointerTransforms?.move(to: CGPoint(x: 150, y: 30))
+            let clock = try XCTUnwrap(view.frameClock)
+            XCTAssertTrue(clock.isRunning)
+            XCTAssertGreaterThanOrEqual(clock.subscriberCount, 2, "the pointer transform and the frame time")
+        }
+        XCTAssertNil(gone)
+        XCTAssertNil(view.window)
+        XCTAssertFalse(view.frameClockRunning)
+        let next = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        next.isReleasedWhenClosed = false
+        next.contentView = view
+        XCTAssertTrue(view.frameClockRunning, "the clock runs again in the next window")
+        next.contentView = nil
+        XCTAssertFalse(view.frameClockRunning)
+    }
+
     @MainActor private func stage(_ body: String, state: String = "") throws -> (LoomView, LoomTestAnimationClock) {
         let source = "state sway = 0.0\nstate selected = false\nstate still = false\n\(state)ZStack { \(body) }.frame(width: 100, height: 64).id(\"tile\")"
         let view = LoomView(document: try Document(data: LoomCompiler.compile(source).encoded()), frame: CGRect(x: 0, y: 0, width: 100, height: 64), trust: .app, rendersInitially: false)

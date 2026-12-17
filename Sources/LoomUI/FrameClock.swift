@@ -22,6 +22,7 @@ final class LoomFrameClock: NSObject {
     private var timer: DispatchSourceTimer?
     private var observers: [NSObjectProtocol] = []
     private weak var observedWindow: NSWindow?
+    private var changesWindow = false
     private weak var animationLayer: CALayer?
     private var animationsPaused = false
     private var batchesFrames = false
@@ -107,7 +108,7 @@ final class LoomFrameClock: NSObject {
         #if DEBUG || LOOM_TEST_CLOCK
         if manual { return }
         #endif
-        observe(subscribers.isEmpty && animationLayer == nil ? nil : view?.window)
+        observe(changesWindow || (subscribers.isEmpty && animationLayer == nil) ? nil : view?.window)
         if subscribers.isEmpty && animationLayer == nil {
             if isRunning { stop() }
             return
@@ -130,7 +131,13 @@ final class LoomFrameClock: NSObject {
         if batches { LoomFrameCommit.beginFrames() } else { LoomFrameCommit.endFrames() }
     }
 
+    func windowWillChange() {
+        changesWindow = true
+        observe(nil)
+    }
+
     func reattach() {
+        changesWindow = false
         stop()
         refresh()
     }

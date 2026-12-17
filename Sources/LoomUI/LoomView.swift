@@ -6244,6 +6244,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow !== window {
+            frameClock?.windowWillChange()
             onWindowWillChange?(newWindow)
             hostedSubviewPress?.end(in: self)
             renderer.pointerTransforms?.reset()
