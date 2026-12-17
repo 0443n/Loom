@@ -91,6 +91,13 @@ A scroll container, vertical by default. A fling's momentum runs on the render s
         ScrollView(offset: $y) { List { for r in rows key r.id { Row(r) } } }.grow().id("feed")
     }
 
+A state machine on the scroll position, such as a header that collapses at 60% of its range and expands again below 50%, belongs in an `.onChange` on the ScrollView: the handler runs after each offset write with `newValue`, and the slot it changes is written only when the offset crosses a threshold, so the rest of the document does not update while the offset stays inside the band:
+
+    ScrollView(offset: $y) { … }.onChange {
+        if !collapsed && newValue >= 60 { collapsed = true }
+        else if collapsed && newValue <= 50 { collapsed = false }
+    }
+
 `.geometry($g)` on a ScrollView writes its extents: `g.width`, `g.height` (the viewport), `g.x`, `g.y` (the offsets), `g.contentWidth`, `g.contentHeight`, `g.fromBottom` and `g.fromTrailing` (how far the end is). `.onChange { … }` on it runs after each value it writes, with `newValue`: `.onChange { if g.fromBottom < 40 { unread = 0 } }`.
 
 **Scrolling from an action.** `import scroll`, then:
