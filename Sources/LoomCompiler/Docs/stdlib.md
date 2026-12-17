@@ -103,6 +103,7 @@ These builtins read the environment's locale and time zone (`loomLocale`, `loomT
   template (`datePattern("MdY")` is `M/d/y` in en_US), so a document can read the separator and the order of month and day.
 - `formatPercent(fraction, maxDigits?, locale?)` writes a fraction in the locale's percent style (`formatPercent(0.0125, 2)` is `1.25%`, `1,25 %` in French); `currencyName(code, locale?)` is the locale's name for a currency code with the English name
   as fallback.
+- `formatCompactNumber(value, locale?)` abbreviates a count as Telegram counters do: `999`, `1.2K`, `15.3K`, `1M`, with the locale's decimal separator, and nil from 10^15.
 - `formatUnits(value, decimals, maxDigits?, minDigits?, decimalSeparator?, groupingSeparator?)` writes an integer, or a string of up to 80 digits, as a decimal number by moving the point `decimals` places, without going through a `double`:
   `formatUnits(amount, 9, 2)` shows 1234567890123456789 as `1,234,567,890.12`. Extra fraction digits are cut, not rounded; trailing zeros are dropped down to `minDigits`; the integer part is grouped in threes; the separators default to the locale's.
   Runtime integers are exact in 64 bits (`+`, `-`, `*` and `%` stay integer until they overflow, `parseInt` reads a digit string and a host passes an `int`), but `/` is a real division and a literal above 9e15 in the source is a `double`, so show a

@@ -3,7 +3,7 @@ import Foundation
 extension Builtin {
     var isFormatBuiltin: Bool {
         switch self {
-        case .dateParts, .shortTime, .uses12HourClock, .datePattern, .formatPercent, .currencyName, .formatUnits: return true
+        case .dateParts, .shortTime, .uses12HourClock, .datePattern, .formatPercent, .currencyName, .formatUnits, .formatCompactNumber: return true
         default: return false
         }
     }
@@ -112,6 +112,28 @@ enum LoomLocaleFormatters {
             }
             return false
         }
+    }
+
+    static func compactNumberInput(_ value: Value) -> Int64? {
+        if case let .int(integer) = value { return Int64(integer) }
+        guard case let .double(number) = value, number.isFinite, number.rounded() == number, number.magnitude < 9.2e18 else { return nil }
+        return Int64(number)
+    }
+
+    static func compactNumber(_ value: Int64, locale: Locale) -> String? {
+        if value < 1000 { return "\(value)" }
+        return compactNumber(value, iteration: 0).map { $0.replacingOccurrences(of: ".", with: locale.decimalSeparator ?? ".") }
+    }
+
+    private static func compactNumber(_ value: Int64, iteration: Int) -> String? {
+        let suffixes = ["K", "M", "B", "T"]
+        guard iteration < suffixes.count else { return nil }
+        let scaled = Double(value / 100) / 10.0
+        guard scaled < 1000 else { return compactNumber(Int64(scaled), iteration: iteration + 1) }
+        if scaled == 1 { return "\(Int(scaled))\(suffixes[iteration])" }
+        var result = "\(scaled * 10 / 10)"
+        if result.hasSuffix(".0") { result = String(result.prefix(result.count - 2)) }
+        return result + suffixes[iteration]
     }
 
     static func percent(_ fraction: Double, maxFractionDigits: Int?, locale: Locale) -> String? {
@@ -261,6 +283,10 @@ extension VM {
             guard let code = argument(0)?.asString, code.utf8.count == 3, code.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) }),
                   let locale = LoomLocaleFormatters.locale(argument(1), fallback: environmentLocale) else { return .null }
             return string(LoomLocaleFormatters.currencyName(code.uppercased(), locale: locale))
+        case .formatCompactNumber:
+            guard let value = argument(0), let number = LoomLocaleFormatters.compactNumberInput(value),
+                  let locale = LoomLocaleFormatters.locale(argument(1), fallback: environmentLocale) else { return .null }
+            return LoomLocaleFormatters.compactNumber(number, locale: locale).map(string) ?? .null
         case .formatUnits:
             guard let value = argument(0), let parsed = LoomLocaleFormatters.unitsDigits(value),
                   let decimals = argument(1)?.asInt, (0...30).contains(decimals) else { return .null }

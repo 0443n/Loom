@@ -273,7 +273,7 @@ extension VM {
             guard args.count == 3, let from = ColorRef(first), let to = ColorRef(second), let fraction = args[2].asDouble, fraction.isFinite else { return .null }
             let text = ColorRef.mixedGenericRGB(from, to, fraction).string
             return text.utf8.count <= ColorRef.maxMixedLength ? .string(text) : .null
-        case .dateParts, .shortTime, .uses12HourClock, .datePattern, .formatPercent, .currencyName, .formatUnits:
+        case .dateParts, .shortTime, .uses12HourClock, .datePattern, .formatPercent, .currencyName, .formatUnits, .formatCompactNumber:
             return formatBuiltin(fn, args, env)
         case .bitAnd, .bitOr, .bitXor, .shiftLeft, .shiftRight, .wrapMul, .hash32:
             return integerBits(fn, args)

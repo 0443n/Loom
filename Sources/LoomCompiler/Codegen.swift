@@ -2640,6 +2640,7 @@ struct Codegen {
         if fn == .uses12HourClock, !(0...1).contains(args.count) { throw error("uses12HourClock takes an optional locale", l) }
         if fn == .datePattern, !(1...2).contains(args.count) { throw error("datePattern takes a date template and an optional locale", l) }
         if fn == .formatPercent, !(1...3).contains(args.count) { throw error("formatPercent takes a fraction, an optional maximum of fraction digits and an optional locale", l) }
+        if fn == .formatCompactNumber, !(1...2).contains(args.count) { throw error("formatCompactNumber takes an integer and an optional locale", l) }
         if fn == .currencyName, !(1...2).contains(args.count) { throw error("currencyName takes a currency code and an optional locale", l) }
         if fn == .formatUnits, !(2...6).contains(args.count) { throw error("formatUnits takes an integer, its decimals, optional maximum and minimum fraction digits and optional decimal and grouping separators", l) }
         if fn == .formatDate, !(1...4).contains(args.count) { throw error("formatDate takes Unix seconds, a style or date template, an optional locale and an optional time zone", l) }
