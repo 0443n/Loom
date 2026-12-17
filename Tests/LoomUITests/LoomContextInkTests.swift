@@ -72,6 +72,26 @@ final class LoomContextInkTests: XCTestCase {
         XCTAssertEqual(try pixels(scale: 1) { _ in view.draw(bounds) }, try pixels(scale: 1) { _ in })
     }
 
+    func testStockContextInkDrawsTextWithTheThemeFont() throws {
+        let accent = NSColor(srgbRed: 0.2, green: 0.5, blue: 0.8, alpha: 1)
+        let document = try LoomCompiler.compile("""
+        ZStack(alignment: .topLeading) {
+            Text("Hi").font(.body).color(.testAccent).offset(x: 4, y: 6)
+        }.fillWidth().fillHeight()
+        """)
+        var theme = LoomTheme.light
+        theme.colors["testAccent"] = accent.cgColor
+        let bounds = CGRect(x: 0, y: 0, width: 72, height: 40)
+        let view = LoomView(document: document, theme: theme, frame: bounds, trust: .app, usesContextInk: true)
+        let font = theme.font(FontSpec(style: "body"))
+        let expected = try pixels(scale: 2) { _ in
+            NSAttributedString(string: "Hi", attributes: [.font: font, .foregroundColor: accent]).draw(at: CGPoint(x: 4, y: 6))
+        }
+        let actual = try pixels(scale: 2) { _ in view.draw(bounds) }
+        XCTAssertNotEqual(actual, try pixels(scale: 2) { _ in })
+        XCTAssertEqual(actual, expected)
+    }
+
     func testAsymmetricInsetStrokeAndCircleMatchAppKitInTheOriginalContext() throws {
         let accent = NSColor(srgbRed: 0.2, green: 0.5, blue: 0.8, alpha: 0.81)
         let document = try LoomCompiler.compile("""

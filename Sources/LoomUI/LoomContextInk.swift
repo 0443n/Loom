@@ -221,7 +221,11 @@ public final class LoomContextInk {
         private var operations: [Paint]?
 
         func prepare(root: Element, theme: LoomTheme, fonts: [String: NSFont] = [:]) {
-            operations = LoomContextInk.paint(root, origin: .zero, theme: theme, fonts: fonts)
+            prepare(root: root, theme: theme, font: { spec in spec.style.flatMap { fonts[$0] } })
+        }
+
+        func prepare(root: Element, theme: LoomTheme, font: @escaping (FontSpec) -> NSFont?) {
+            operations = LoomContextInk.paint(root, origin: .zero, theme: theme, fonts: font)
         }
 
         @discardableResult
@@ -259,7 +263,7 @@ public final class LoomContextInk {
         displayList.draw(in: context, dirtyRect: dirtyRect)
     }
 
-    private static func paint(_ element: Element, origin: CGPoint, theme: LoomTheme, fonts: [String: NSFont]) -> [Paint]? {
+    private static func paint(_ element: Element, origin: CGPoint, theme: LoomTheme, fonts: (FontSpec) -> NSFont?) -> [Paint]? {
         let style = element.style
         if style.hidden { return [] }
         guard style.opacity == 1,
@@ -279,7 +283,7 @@ public final class LoomContextInk {
         }
     }
 
-    private static func mask(_ element: Element, frame bounds: CGRect, theme: LoomTheme, fonts: [String: NSFont]) -> Mask? {
+    private static func mask(_ element: Element, frame bounds: CGRect, theme: LoomTheme, fonts: (FontSpec) -> NSFont?) -> Mask? {
         let mask = element.style.mask
         let black = NSColor.black
         let shape: String
@@ -327,7 +331,7 @@ public final class LoomContextInk {
         }
     }
 
-    private static func unmasked(_ element: Element, frame: CGRect, theme: LoomTheme, fonts: [String: NSFont]) -> [Paint]? {
+    private static func unmasked(_ element: Element, frame: CGRect, theme: LoomTheme, fonts: (FontSpec) -> NSFont?) -> [Paint]? {
         let style = element.style
         if element.kind == .image {
             return image(element, frame: frame, theme: theme)
@@ -338,7 +342,7 @@ public final class LoomContextInk {
         }
         if element.kind == .text {
             guard style.gradient == .null, element.children.isEmpty, !style.clip, style.background == nil, style.borderWidth == 0,
-                  let name = element.effectiveFont.style, let font = fonts[name],
+                  let font = fonts(element.effectiveFont),
                   let color = NSColor(cgColor: theme.color(style.foreground, default: "text")) else { return nil }
             let text = NSAttributedString(string: style.text, attributes: [.font: font, .foregroundColor: color])
             return [.text(text, CGRect(origin: frame.origin, size: text.size()))]
@@ -452,7 +456,7 @@ public final class LoomContextInk {
         return .stroke(frame, path, color, width)
     }
 
-    private static func children(_ element: Element, origin: CGPoint, theme: LoomTheme, fonts: [String: NSFont]) -> [Paint]? {
+    private static func children(_ element: Element, origin: CGPoint, theme: LoomTheme, fonts: (FontSpec) -> NSFont?) -> [Paint]? {
         var operations: [Paint] = []
         for child in element.children where !child.style.maskContent {
             guard let childPaint = paint(child, origin: origin, theme: theme, fonts: fonts) else { return nil }

@@ -1983,7 +1983,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             contextInkSize = size
         }
         if relayout || force || !result.changed.isEmpty || !result.removed.isEmpty {
-            ink.prepare(root: runtime.root, theme: appliedTheme)
+            let textSystem = textSystem
+            ink.prepare(root: runtime.root, theme: appliedTheme, font: { textSystem.cachedFont($0) })
             contextInkRenderPasses += 1
             needsDisplay = true
         }
