@@ -23,6 +23,7 @@ extension LoomView {
             let local = convert(point, from: superview)
             return bounds.contains(local) && interactiveElement(at: local) != nil ? self : unhandledHit(at: point)
         }
+        if let overflowing = overflowingChildHit(point) { return overflowing }
         let view = resolveNativeHit(super.hitTest(point), point: point, root: self, rootHit: self)
         if passesThroughUnpainted, view === self, !takesClick(at: convert(point, from: superview)) {
             return unhandledHit(at: point)
@@ -46,7 +47,7 @@ extension LoomView {
         var candidate: NSView? = hit
         while let view = candidate, view !== root {
             for (id, control) in natives where control.view === view {
-                if passesHits(control, id: id) || (root === self && clippedAway(id, point: point)) { return view }
+                if passesHits(control, id: id) || (root === self && (control.clipsToScrollViewport || control.drawsOutsideFrame) && clippedAway(id, point: point)) { return view }
                 return control.hitPolicy == .subviews && hit === view ? view : nil
             }
             candidate = view.superview

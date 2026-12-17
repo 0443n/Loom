@@ -30,6 +30,10 @@ Fonts, line height, truncation, alignment, selection, markdown, spans from code 
 
 Tags that aren't four ASCII letters or digits are ignored, and a list with no valid tag inherits the parent's features. A process keeps up to 1,024 distinct feature lists; later new lists are ignored.
 
+### kerning
+
+`kerning(points)` adds that many points after every character, as `.kern` in an attributed string: `Text(address).font(size: 11.5).kerning(0.92)` lays out, wraps, truncates and draws with the kerned advances, so it matches host text built with the same `.kern`. `text.measure` and `text.clusters` take the same value as `kern` in the font record.
+
 ### lineHeight
 
 `lineHeight(1.4)` makes every line box 1.4 × the font size tall, and `lineHeight(points: 20)` (`lineHeightPoints`) 20 pt, with the extra space split above and below the glyphs as in CSS. It inherits like `font`.
@@ -114,9 +118,18 @@ Lines wrap at `maxWidth` (default unlimited) and the last of `lineLimit` lines e
     let size = text.measure(name, ["size": 26, "weight": "medium"], 300)
     Text(name).frame(width: size[0], height: size[1])
 
-- `font` is a size (`13`) or a record with `size`, `weight`, `design` (`"rounded"`, `"serif"`, `"monospaced"`), `monospaced`, `digits`, `features` (OpenType tags such as `["cv09"]`) and `name` (a PostScript font name, for a host whose text font is not the system font; `weight` is then ignored); it is the system font, 13 regular by default.
+- `font` is a size (`13`) or a record with `size`, `weight`, `design` (`"rounded"`, `"serif"`, `"monospaced"`), `monospaced`, `digits`, `features` (OpenType tags such as `["cv09"]`), `name` (a PostScript font name, for a host whose text font is not the system font; `weight` is then ignored) and `kern`; it is the system font, 13 regular by default.
+- `kern` adds that many points after every character, as `.kern` in an attributed string and `kerning` on a `Text`: `["name": "Menlo-Regular", "size": 11.5, "kern": 0.55]`.
+- Mixed fonts: pass a list of spans instead of a string, and they are shaped as one attributed string (line height from the first span's font, kerning across span boundaries), as `TextSystem.shapeAttributedText` does: `text.measure([["text": whole, "size": 15], ["text": fraction, "size": 12]], ["weight": "semibold"])`.
+  A span's `size`, `weight`, `design`, `monospaced` (`mono`), `rounded`, `digits`, `features`, `name`, `kern` or `font` record override the `font` argument; `text.size` and `text.clusters` take spans too (at most 512).
 - Empty text measures `[0, 0, 0]`. Results are cached, and the function is pure, so it is the same in the app, `loom shot` and `test` blocks (call it in the document; a test expression reads the elements that use it).
 - It measures a host-shaped string, not a `Text` box: a `Text` adds the theme's line height rules (the `Text box height` above).
+
+### text.size
+
+`text.size(string, font, maxWidth, lineLimit)` is `text.measure` without rounding: `width` is the widest line's fractional typographic width, the width `NSAttributedString.size()` gives for the same string, font and kern (trailing spaces are not counted, as in `text.measure`).
+
+Use it where legacy code computed from the unrounded size: `floor((text.size("End-to-end Encrypted", 13)[0] + 104) * 1.2)` is 287 where `text.measure` gives 288.
 
 ### text.clusters
 
@@ -131,7 +144,22 @@ A ligature is one cluster holding all its characters. Use it to give each charac
         }
     }
 
-Joined scripts (Arabic) draw contextual forms only in the whole text: a cluster drawn alone takes its isolated form, so animate those with `alongPath` or whole-text effects.
+A `Text(c.text)` drawn alone takes its isolated form in joined scripts (Arabic); draw pieces with `glyphRange` instead, which keeps the joined forms.
+
+### glyphRange
+
+`Text(name).glyphRange(from, to)` lays out the whole text as usual (same frame, wrapping and truncation) but draws only the glyphs of the UTF-16 range `from..<to`, shaped in context. Stack one piece per cluster and give each its own track; at rest the pieces are pixel-equal to the whole `Text`:
+
+    ZStack(alignment: .topLeading) {
+        for c in text.clusters(name, ["size": 15, "weight": "semibold"], 260, 1) key c.index {
+            Text(name).font(size: 15, weight: .semibold).lineLimit(1).frame(width: 260, alignment: .leading)
+                .glyphRange(c.index, c.index + max(1, c.length)).keyframes(y: [-24, 0], duration: 0.5, delay: c.x / 600)
+        }
+    }
+
+- The ellipsis of a truncated line has index -1, so the cluster record's `index ..< index + max(1, length)` selects it.
+- In a right-to-left run (Arabic, Hebrew) a piece is the run as the whole text draws it, cut at the pixel-aligned pen positions of its glyphs, so joins and overlapping strokes match exactly; elsewhere a piece draws its own glyphs, overhangs included.
+- Spoilers, inline images, custom emoji, span backgrounds, quotes, underlines and host text are not split: such a `Text` draws whole. Each piece rasterizes once, like any `Text`.
 
 ## Text along a path
 

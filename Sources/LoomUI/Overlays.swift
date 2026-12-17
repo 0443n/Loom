@@ -29,6 +29,12 @@ public final class LoomWindowOverlay {
         return view.convert(source.rect(of: element), from: source)
     }
 
+    @discardableResult
+    public func handOff(elementId: String, to presenter: LoomView, elementId target: String) -> Bool {
+        guard let control = view.releaseNativeControl(id: elementId) else { return false }
+        return presenter.adoptNative(control, forElementId: target)
+    }
+
     public func syncTheme() {
         if let presenter { view.theme = presenter.theme }
     }

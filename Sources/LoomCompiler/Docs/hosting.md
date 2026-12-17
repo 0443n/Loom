@@ -10,8 +10,9 @@ Host text, native fonts, hosted glass and glass groups, several ScrollViews in o
 ### aboveNatives details
 
 `aboveNatives()` (or `aboveNatives(cond)`) draws the view and its subtree above every native view of the screen (hosted `Media`, text fields, search fields, native scroll hosts). Without it, Loom layers always draw under native views, so a bottom panel over a hosted native block is hidden.
-Inside a horizontal `ScrollView` or `HList` (not a `Pager`, and not one inside a vertical `ScrollView`) the raised part follows the scrolled tile, is clipped to its clipping ancestor (`.cornerRadius(6).clip()` on the tile) and to the strip's viewport, and keeps the tile's taps, hover and wheel: a caption over a hosted video tile is ordinary markup.
-Hosted playback controls in such a strip stop once their tile leaves the strip's viewport (no slack), within one visibility scan.
+Inside a horizontal `ScrollView` or `HList` the modifier is ignored unless it says `.aboveNatives(inScroll: true)`.
+With it (not in a `Pager`, and not inside a vertical `ScrollView`) the raised part follows the scrolled tile, is clipped to its clipping ancestor (`.cornerRadius(6).clip()` on the tile) and to the strip's viewport, and keeps the tile's taps, hover and wheel: a caption over a hosted video tile is ordinary markup.
+A hosted playback control whose `clipsToScrollViewport` is true (default false) stops once its tile leaves the strip's viewport (no slack), within one visibility scan.
 A layer-hosting native view (a Metal capture surface whose layer is the view's own) is hosted as is: Loom attaches it to the `LoomView` (window, superview, frame from the slot, a non-empty `visibleRect` while on screen), never adds subviews to it or replaces its layer, masks it to the tile and the strip, and stacks raised siblings above it;
 give its control `hitPolicy = .none` to keep clicks for the tile.
 - **How it draws.** The subtree's layers move into one extra layer-backed view that the screen keeps above its native subviews, created only while such a view is shown. Native views inside the subtree move into that view too.
@@ -117,9 +118,10 @@ A document with `onLook` locks the pointer by itself on a click (see `onLook` in
 
 Content the host draws: the host's media factory (`LoomView.media`) turns the name into a native view, for example an animation or a sticker player; the name's format (schemes, suffixes) is the host's. Without a factory, or for a name the factory doesn't know, the box stays empty. The element's `.color(...)` reaches the factory, so a host can tint with it.
 The name can follow state (`Media(playing ? "\(id):play" : "\(id):still")` with `.onHover { playing = hovering }`), and the factory updates the view in place. Rigid; the size comes from `.frame`. Never flattened into a row bitmap.
-Inside a rounded clipping container (`.cornerRadius(r).clip()`) the view is masked to the container's rounded rect when it reaches a corner (with the container's `curve: "continuous"` corners on macOS 10.15 and later), unless the host view has its own layer mask;
-inside a horizontal `ScrollView` it is masked to the scroll view's viewport when it crosses its edge, and a click on a masked-away part doesn't reach it.
-A control that draws outside its own frame (an effect that expands over the whole card) returns true from `drawsOutsideFrame` (default false): it is always masked to every clipping ancestor, square ones included, so whatever it draws stays inside the card's shape; combine it with `hitPolicy = .subviews` so only its opaque part takes clicks.
+Inside a rounded clipping container (`.cornerRadius(r).clip()`) the view is masked to the container's rounded rect when it reaches a corner, unless the host view has its own layer mask;
+a control that returns true from `clipsToScrollViewport` (default false) is also masked to a horizontal `ScrollView`'s viewport when it crosses its edge, and a click on a masked-away part doesn't reach it.
+A control that draws outside its own frame (an effect that expands over the whole card) returns true from `drawsOutsideFrame` (default false): it is always masked to every clipping ancestor, square ones included, with the container's `curve: "continuous"` corners on macOS 10.15 and later, so whatever it draws stays inside the card's shape;
+combine it with `hitPolicy = .subviews` so only its opaque part takes clicks.
 `.padding` insets the hosted view (and the host's measured width) from the element's frame.
 A host control that returns true from `followsAncestorMotion` (default false; every other hosted view is left as it is) follows the animations that its ancestors' layers run while it is placed at the final frame: `x`/`y` and scale keyframes (with their `since:` start), a spring or eased `offset`/`scale` change (not a press scale or a swipe reveal, which have their own handling,
 and a rotation or blur: `rotation` keyframes and changes become an additive transform about the ancestor's centre sampled along their curve, `blur` keyframes and changes run on a blur filter the view's layer gets for as long as they run), the settle spring of a `Pager` or horizontal `ScrollView`, and, with `followsAncestorOpacity` (also default false), opacity keyframes and changes.
@@ -134,16 +136,6 @@ Every hosted view, opted in or not, also follows the moves its element and its a
 and the move of each animated layer above it (its position, and its size about the layer's anchor; the `Media`'s own layer about its centre, since the view keeps its final size) is copied onto the view's layer as an additive animation with the same curve, duration and start, in the same commit,
 so a reaction chip's emoji stays on its pill while the chip slides or grows, and a custom emoji stays in its row through the row's spring.
 Nothing is walked until such a move starts. A view that is moving on its own curve, a pressed one and a `LoomHostFramedControl` don't follow.
-
-### Child documents
-
-A screen can place another document as one of its views, with its own runtime, state, handlers, pointer state, clocks, image source, hosted layers and native views:
-the host registers it once, `view.childDocuments["wallet.card"] = LoomChildDocument(document: card, trust: .user, context: cardContext, images: stickerFrames, layers: stickerLayers)`, and the document writes `Media("wallet.card", state: ["balance": balance, "title": title]).frame(width: 340, height: 200).id("card")`.
-- The child is a `LoomView` the engine creates when the element appears, sizes to the element's frame and removes with it; it moves, clips and follows transitions like any hosted `Media`.
-  Without a `.frame` height it is as tall as its document lays out at the given width; it keeps its view and state through theme changes and takes the parent's theme.
-- `state:` (the `embedState` property) is a record whose fields are written into the child's state slots of the same names when the view is created and whenever a field changes (one update of the child per change); other child state is the child's own.
-- The host reaches the child with `view.childView(id: "card")` (a `LoomView`): `runtime.handle(name, args)` calls its `on` handlers and `runtime.value(of:)` reads its state, synchronously.
-- The child runs at the lower of `LoomChildDocument.trust` (default `.user`) and the parent's trust, and sees only the context, libraries, images, media and layers given to `LoomChildDocument`, never the parent's. `configure` runs on each new child view for anything else (a pointer-transform reference, a native-control factory).
 
 ### Host switches and control protocols
 
@@ -160,6 +152,10 @@ the host registers it once, `view.childDocuments["wallet.card"] = LoomChildDocum
   A host control that conforms to `LoomHostFramedControl` (opt-in per hosted view: the screen's media factory returns such a control for the `Media` names it wants to own) keeps the frame its host gives it: Loom never sets its frame, never animates its appear, move or exit and never masks it to a rounded ancestor, so the host's own frame code and transitions stay as they are.
   Loom still creates it, updates it, stacks it (with `nativesFollowPaintOrder`) and removes it at once with its element, and calls `slotChanged(_ frame:)` with the rect its layout gives the `Media` (after `.padding`, in the `LoomView`'s coordinates, or the scroll document's inside a natively hosted `ScrollView`) when the view is created and whenever that rect changes;
   the default implementation ignores it.
+- **Animated parameters.** A host control that conforms to `LoomNativeAnimatedControl` gets `.keyframes(params:events:…)` of its `Media` as `apply(_ values: [String: Double])` once per display frame while they run, and `handle(event:arguments:)` for their timed events (the `animation` topic, keyframes); use it for a Metal renderer's width, speed or progress that a layer transform can't express.
+- **Handing a live view to another document.** `releaseNativeControl(id:)` takes a hosted control out of one `LoomView` (as `releaseNative(id:)`, which returns only its view) and `adoptNative(_ control:, forElementId:)` places it at the `Media` of that id in another, in the same call: the view moves to its new superview and frame without being re-created, without the factory,
+  without an appear animation, and then follows that document's scrolling, clipping and motion like its own.
+  Adopted before the element exists, it is used when the element appears. `LoomWindowOverlay.handOff(elementId:to:elementId:)` does both for a flight that ends in the presenter (a diamond that flew in an overlay and keeps spinning in its row). The control keeps the change callback of its first document.
 - **Element snapshots for a hosted renderer.** `Media(m).snapshotSource(["amount", "currency"], padding: 2)` hands a host control that conforms to `LoomNativeSnapshotControl` a bitmap of those elements of the same document.
   `snapshotChanged(_ snapshot: LoomElementSnapshot?)` gets one premultiplied sRGB `CGImage` at the backing `scale` with every listed element drawn at its place, and its `rect` (the union of their frames grown by `padding`) in points from the `Media`'s top-left corner.
   Use it where a native renderer refracts, blurs or reflects text the document lays out, instead of shaping the same text again in Swift. The listed stacks are kept as layers.

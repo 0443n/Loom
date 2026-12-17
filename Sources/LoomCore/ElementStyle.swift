@@ -63,6 +63,8 @@ public struct ElementStyle {
     public var matchedGeometry: String { element.storedStyle.matchedGeometry }
     public var onDrag: Int32? { element.storedStyle.onDrag }
     public var firstLineIndent: CGFloat { element.storedStyle.firstLineIndent }
+    public var kerning: CGFloat { element.storedStyle.kerning }
+    public var glyphRange: Value { element.storedStyle.glyphRange }
     public var truncation: UInt8 { element.storedStyle.truncation }
     public var checkmark: String { element.storedStyle.checkmark }
     public var hardEdges: Bool { element.storedStyle.hardEdges }
@@ -174,6 +176,7 @@ public struct ElementStyle {
     public var roundCenter: Bool { element.storedStyle.roundCenter }
     public var ceilShares: Bool { element.storedStyle.ceilShares }
     public var aboveNatives: Bool { element.storedStyle.aboveNatives }
+    public var aboveNativesInScroll: Bool { element.storedStyle.aboveNativesInScroll }
     public var belowNatives: Bool { element.storedStyle.belowNatives }
     public var scrollIndicators: Bool { element.storedStyle.scrollIndicators }
     public var bendsBottom: Bool { element.storedStyle.bendsBottom }

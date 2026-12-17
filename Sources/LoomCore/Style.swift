@@ -344,6 +344,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var pixelShares: Bool = false
     var ceilShares: Bool = false
     var aboveNatives: Bool = false
+    var aboveNativesInScroll: Bool = false
     var belowNatives: Bool = false
     var scrollIndicators: Bool = true
     var bendsBottom: Bool = false
@@ -1046,6 +1047,14 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { text?.v.firstLineIndent ?? 0 }
         set { mutateText { $0.firstLineIndent = newValue } }
     }
+    var kerning: CGFloat {
+        get { text?.v.kerning ?? 0 }
+        set { mutateText { $0.kerning = newValue } }
+    }
+    var glyphRange: Value {
+        get { text?.v.glyphRange ?? .null }
+        set { mutateText { $0.glyphRange = newValue } }
+    }
     var truncation: UInt8 {
         get { text?.v.truncation ?? 0 }
         set { mutateText { $0.truncation = newValue } }
@@ -1277,6 +1286,8 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var alongPath: Value = .null
     @usableFromInline var truncation: UInt8 = 0
     @usableFromInline var firstLineIndent: CGFloat = 0
+    @usableFromInline var kerning: CGFloat = 0
+    @usableFromInline var glyphRange: Value = .null
     @usableFromInline var smoothFonts: Bool = false
     @usableFromInline var rich: Value = .null
     @usableFromInline static let defaults = RareText()
@@ -1653,6 +1664,14 @@ public struct Style: Hashable {
     public var firstLineIndent: CGFloat {
         get { rare?.v.text?.v.firstLineIndent ?? 0 }
         set { mutateRare { $0.firstLineIndent = newValue } }
+    }
+    public var kerning: CGFloat {
+        get { rare?.v.text?.v.kerning ?? 0 }
+        set { mutateRare { $0.kerning = newValue } }
+    }
+    public var glyphRange: Value {
+        get { rare?.v.text?.v.glyphRange ?? .null }
+        set { mutateRare { $0.glyphRange = newValue } }
     }
     public var truncation: UInt8 {
         get { rare?.v.text?.v.truncation ?? 0 }
@@ -2124,6 +2143,10 @@ public struct Style: Hashable {
     public var aboveNatives: Bool {
         get { rare?.v.aboveNatives ?? false }
         set { mutateRare { $0.aboveNatives = newValue } }
+    }
+    public var aboveNativesInScroll: Bool {
+        get { rare?.v.aboveNativesInScroll ?? false }
+        set { mutateRare { $0.aboveNativesInScroll = newValue } }
     }
 
     public var belowNatives: Bool {
@@ -2800,7 +2823,14 @@ public struct Style: Hashable {
             let l = (v.asList ?? []).map { CGFloat($0.asDouble ?? 0) }
             badge = l.count == 4 ? CGRect(x: l[0], y: l[1], width: l[2], height: l[3]) : nil
         case .ceilShares: ceilShares = v.isTruthy
-        case .aboveNatives: aboveNatives = v.isTruthy
+        case .aboveNatives:
+            if case let .record(r) = v {
+                aboveNatives = r["value"]?.isTruthy ?? true
+                aboveNativesInScroll = aboveNatives && (r["inScroll"]?.isTruthy ?? false)
+            } else {
+                aboveNatives = v.isTruthy
+                if aboveNativesInScroll { aboveNativesInScroll = false }
+            }
         case .belowNatives: belowNatives = v.isTruthy
         case .scrollIndicators: scrollIndicators = v.isTruthy
         case .bendsBottom: bendsBottom = v.isTruthy
@@ -2882,6 +2912,8 @@ public struct Style: Hashable {
         case .reveal: reveal = v
         case .loadMore: loadMore = v
         case .firstLineIndent: firstLineIndent = max(0, Style.finite(v) ?? 0)
+        case .kerning: kerning = max(-100, min(100, Style.finite(v) ?? 0))
+        case .glyphRange: glyphRange = v
         case .truncation:
             switch v.text {
             case "middle": truncation = 1

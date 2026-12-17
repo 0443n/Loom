@@ -2572,6 +2572,7 @@ final class Renderer {
             l.geometryOnly = false
             l.curve = nil
             if let k = l.keyframes, k.values["reveal"] != nil, k == s.keyframes, sizeChanged || (l as? TextLayer)?.box !== revealBox { l.keyframes = nil }
+            if let k = l.keyframes, k.lists["text"] != nil, k == s.keyframes, (l as? TextLayer)?.textTrackStale == true { l.keyframes = nil }
             if s.keyframes != nil || l.keyframes != nil { applyKeyframes(e, l) }
             if s.zIndex != 0 || l.zIndexed { applyZIndex(s, l) }
             if created && !promoted && !initial && !reattaching && !Renderer.realizedRow(e) && !((animation > 0 || s.animation > 0) && moveMatched(e, l, host: host)) { appear(e, l) }
@@ -3415,6 +3416,10 @@ final class Renderer {
             result.layers += 1
             result.properties += bits.rawValue.nonzeroBitCount
             if !recolor(element, layer, bits) { result.reshaped += 1 }
+            if let text = layer as? TextLayer, text.textTrack != nil, text.textTrackStale {
+                text.keyframes = nil
+                applyKeyframes(element, text)
+            }
         }
         FlatRasterizer.shared.endThemeSync()
         TextRasterizer.shared.endThemeSync()

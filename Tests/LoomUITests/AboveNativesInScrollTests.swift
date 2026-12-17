@@ -28,7 +28,7 @@ final class AboveNativesInScrollTests: XCTestCase {
         "4. The raised button takes its clicks over the native; the native keeps clicks outside the button's painted shape",
         "5. A native added to the scroll later stays under the raised view",
         "6. Removing the subtree removes the raised view; turning the switch off moves the layers back into the content",
-        "7. Lists and nested scrolls still ignore the modifier; a top-level horizontal scroll raises into the view's plane",
+        "7. Lists, horizontal scrolls and nested scrolls still ignore the modifier; aboveNatives(inScroll: true) in a top-level horizontal scroll raises into the view's plane",
         "8. Works with a host-framed Media and pass-through together (the profile head inside a page)",
     ]
 
@@ -188,11 +188,14 @@ final class AboveNativesInScrollTests: XCTestCase {
         XCTAssertTrue(isDescendant(try layer(view, "edit"), of: view.content), Self.behaviors[5])
     }
 
-    func testListsAndNestedScrollsStillIgnoreItAndAHorizontalScrollRaisesIntoTheViewPlane() throws {
+    func testListsHorizontalAndNestedScrollsStillIgnoreIt() throws {
         let (view, _) = try makeView("""
         VStack(spacing: 0) {
             ScrollView(.horizontal) {
                 HStack(spacing: 0) { Rect().frame(width: 40, height: 40).background("#000000").aboveNatives().id("h"); Rect().frame(width: 600, height: 40) }
+            }.frame(height: 40)
+            ScrollView(.horizontal) {
+                HList(spacing: 0) { Rect().frame(width: 40, height: 40).background("#000000").aboveNatives().id("hl"); Rect().frame(width: 600, height: 40) }
             }.frame(height: 40)
             ScrollView {
                 VStack(spacing: 0) {
@@ -202,11 +205,36 @@ final class AboveNativesInScrollTests: XCTestCase {
             }
         }
         """)
+        XCTAssertTrue(view.renderer.raised.isEmpty, Self.behaviors[6])
+        XCTAssertTrue(view.scrollRaisedViews.isEmpty, Self.behaviors[6])
+        XCTAssertTrue(isDescendant(try layer(view, "h"), of: view.content), Self.behaviors[6])
+        XCTAssertTrue(isDescendant(try layer(view, "hl"), of: view.content), Self.behaviors[6])
+        XCTAssertTrue(isDescendant(try layer(view, "nested"), of: view.content), Self.behaviors[6])
+    }
+
+    func testInScrollOptsATopLevelHorizontalScrollIntoTheViewPlane() throws {
+        let (view, _) = try makeView("""
+        VStack(spacing: 0) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) { Rect().frame(width: 40, height: 40).background("#000000").aboveNatives(inScroll: true).id("h"); Rect().frame(width: 600, height: 40) }
+            }.frame(height: 40)
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) { Rect().frame(width: 40, height: 40).background("#000000").aboveNatives(false, inScroll: true).id("off"); Rect().frame(width: 600, height: 40) }
+            }.frame(height: 40)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ScrollView(.horizontal) { HStack(spacing: 0) { Rect().frame(width: 40, height: 40).background("#000000").aboveNatives(inScroll: true).id("nested"); Rect().frame(width: 400, height: 40) } }.frame(height: 40)
+                    Rect().frame(width: 40, height: 800)
+                }
+            }
+        }
+        """)
         let h = try XCTUnwrap(view.element(id: "h"))
         XCTAssertEqual(view.renderer.raised.count, 1, Self.behaviors[6])
-        XCTAssertNotNil(view.renderer.raised[ObjectIdentifier(h)], "a horizontal scroll at the top level raises into the view's plane")
+        XCTAssertNotNil(view.renderer.raised[ObjectIdentifier(h)], "inScroll: true raises inside a top-level horizontal scroll")
         XCTAssertTrue(view.scrollRaisedViews.isEmpty, Self.behaviors[6])
-        XCTAssertTrue(isDescendant(try layer(view, "nested"), of: view.content), Self.behaviors[6])
+        XCTAssertTrue(isDescendant(try layer(view, "off"), of: view.content), "a false condition stays off with inScroll")
+        XCTAssertTrue(isDescendant(try layer(view, "nested"), of: view.content), "a horizontal scroll inside a vertical one still ignores it")
     }
 
     func testTheProfileHeadShapeInsideAPage() throws {

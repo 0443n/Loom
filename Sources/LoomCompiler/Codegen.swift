@@ -1911,6 +1911,11 @@ struct Codegen {
             return
         }
         if Codegen.shaderModifiers.contains(m.name) { props.append(Prop(.shader, try shaderValue(m.args, fill: false, via: m.name, scope: scope, loc: m.loc))); return }
+        if m.name == "glyphRange" {
+            guard m.args.count == 2, m.args.allSatisfy({ $0.label == nil }), case let .expr(from) = m.args[0].value, case let .expr(to) = m.args[1].value else { throw error("glyphRange takes the first and the end UTF-16 index of the glyphs to draw: glyphRange(from, to)", m.loc) }
+            props.append(Prop(.glyphRange, try propValue(.list([from, to]), scope)))
+            return
+        }
         if m.name == "snapshotSource" { props.append(Prop(.snapshotSource, try snapshotSourceValue(m.args, scope: scope, loc: m.loc))); return }
         if let key = Codegen.effectKey(m.name), m.args.contains(where: { $0.label != nil }) {
             var fields: [(String, ExprAST)] = []
@@ -1967,6 +1972,17 @@ struct Codegen {
                 fields.append((a.label ?? "value", e))
             }
             props.append(Prop(m.name == "animation" ? .animation : (m.name == "keyframes" ? .keyframes : .colorAnimation), try propValue(.record(fields), scope)))
+            return
+        }
+        if m.name == "aboveNatives", m.args.contains(where: { $0.label != nil }) {
+            var fields: [(String, ExprAST)] = []
+            for a in m.args {
+                guard case let .expr(e) = a.value else { throw error("aboveNatives takes values, not actions", m.loc) }
+                let label = a.label ?? "value"
+                guard label == "value" || label == "inScroll" else { throw error("aboveNatives takes a condition and inScroll:", m.loc) }
+                fields.append((label, e))
+            }
+            props.append(Prop(.aboveNatives, try propValue(.record(fields), scope)))
             return
         }
         if m.name == "crossfade", m.args.contains(where: { $0.label != nil }) {
@@ -2632,6 +2648,7 @@ struct Codegen {
         if fn == .oklchToRGB, !(1...3).contains(args.count) { throw error("oklchToRGB takes an OKLCH colour [l, c, h], optional steps and an optional chroma factor", l) }
         if fn == .log, !(1...2).contains(args.count) { throw error("log takes a positive number and an optional base", l) }
         if fn == .mixColors, args.count != 3 { throw error("mixColors takes two colours and a fraction from 0 to 1", l) }
+        if [.bitAnd, .bitOr, .bitXor, .shiftLeft, .shiftRight, .wrapMul, .hash32].contains(fn), args.count != 2 { throw error("\(fn) takes two integers", l) }
         if fn == .capitalize, args.count != 1 { throw error("capitalize takes one string", l) }
         if fn == .symbolAvailable, args.count != 1 { throw error("symbolAvailable takes one SF Symbol name", l) }
         if fn == .imageSize, args.count != 1 { throw error("imageSize takes one image name", l) }

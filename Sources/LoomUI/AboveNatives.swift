@@ -219,10 +219,10 @@ extension Renderer {
             if x.kind == .list {
                 guard !inList, scroll == nil, raisedScrollHost != nil, liftsOverMedia, followsMedia else { return nil }
                 inList = true
-            } else if x.kind == .hlist || (x.kind == .hscroll && !x.style.pager) {
+            } else if e.style.aboveNativesInScroll, x.kind == .hlist || (x.kind == .hscroll && !x.style.pager) {
                 guard scroll == nil, !inList else { return nil }
                 horizontal = true
-            } else if x.kind.isScroll {
+            } else if x.kind.isScroll || x.kind == .hlist {
                 guard scroll == nil, !horizontal, x.kind == .scroll else { return nil }
                 scroll = x
             }

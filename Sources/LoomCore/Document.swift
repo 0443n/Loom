@@ -205,6 +205,8 @@ public enum PropKey: UInt16, CaseIterable {
     case embedState
 
     case symbol
+    case kerning
+    case glyphRange
 
     case changeOf, onChangeOf
 

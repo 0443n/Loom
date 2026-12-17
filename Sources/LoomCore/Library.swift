@@ -272,6 +272,12 @@ public struct LoomCall {
     }
 }
 
+public protocol LoomThemeReader: AnyObject {
+    var loomThemeKey: Value { get }
+    func loomColorComponents(_ color: Value) -> Value
+    func loomObserveTheme(_ changed: @escaping () -> Void) -> () -> Void
+}
+
 public protocol LoomFrameDriver: AnyObject {
     func loomFrames(maxFps: Double, _ tick: @escaping (Double) -> Void) -> () -> Void
 }
@@ -687,7 +693,7 @@ public final class LoomLibraries {
     #endif
 
     public static let standard: LoomLibraries = {
-        let l = LoomLibraries([LoomStandardLibrary.format, LoomStandardLibrary.text, LoomStandardLibrary.time, LoomStandardLibrary.motion, LoomStandardLibrary.p2d, LoomStandardLibrary.g3d, LoomStandardLibrary.audio, LoomDocumentScope.events, LoomDocumentScope.journal, LoomStandardLibrary.scroll, LoomStandardLibrary.haptic, LoomStandardLibrary.effects])
+        let l = LoomLibraries([LoomStandardLibrary.format, LoomStandardLibrary.text, LoomStandardLibrary.time, LoomStandardLibrary.motion, LoomStandardLibrary.theme, LoomStandardLibrary.p2d, LoomStandardLibrary.g3d, LoomStandardLibrary.audio, LoomDocumentScope.events, LoomDocumentScope.journal, LoomStandardLibrary.scroll, LoomStandardLibrary.haptic, LoomStandardLibrary.effects])
         LoomStandardLibrary.implement(l)
         l.implementAction("events.send") { _, _ in }
         l.implementAction("journal.print") { _, _ in }

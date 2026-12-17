@@ -253,17 +253,31 @@ public struct LoomCurve: Hashable {
     }
 }
 
+public struct LoomKeyframeEvent: Hashable {
+    public var at: Double
+    public var name: String
+    public var arguments: [Value]
+
+    public init(at: Double, name: String, arguments: [Value] = []) {
+        self.at = at
+        self.name = name
+        self.arguments = arguments
+    }
+}
+
 public struct LoomKeyframes: Hashable {
     public static let tracks = ["opacity", "scale", "rotation", "x", "y", "width", "height", "scaleX", "scaleY", "shadowOpacity", "blur", "strokeStart", "strokeEnd", "lineDashPhase", "reveal", "lineWidth", "startAngle", "cornerRadius", "maskWidth", "maskHeight", "maskRadius", "maskX", "maskY"]
     public static let maskTracks: Set<String> = ["maskWidth", "maskHeight", "maskRadius", "maskX", "maskY"]
     public static let shapeTracks: Set<String> = ["strokeStart", "strokeEnd", "lineDashPhase", "lineWidth"]
     public static let colorTracks = ["background", "foreground"]
-    public static let listTracks = ["path", "gradientColors", "gradientStops"]
+    public static let listTracks = ["path", "gradientColors", "gradientStops", "text", "matrix", "maskRect"]
     public static let maxFrames = 512
 
     public var values: [String: [Double]]
     public var colors: [String: [Value]] = [:]
     public var lists: [String: [Value]] = [:]
+    public var params: [String: [Double]] = [:]
+    public var events: [LoomKeyframeEvent] = []
     public var restart: Value = .null
     public var since: Double?
     public var offset: Double = 0
@@ -283,7 +297,7 @@ public struct LoomKeyframes: Hashable {
         return "bezier"
     }
 
-    public var trackCount: Int { values.count + colors.count + lists.count }
+    public var trackCount: Int { values.count + colors.count + lists.count + params.count }
 
     private static let memoLock = NSLock()
     private static var memo: (Value, LoomKeyframes?)?
@@ -327,13 +341,27 @@ public struct LoomKeyframes: Hashable {
         var lists: [String: [Value]] = [:]
         for track in listTracks {
             guard let list = r[track]?.asList else { continue }
-            let items = list.prefix(maxFrames).filter { track == "path" ? $0.asString != nil : $0.asList != nil }
+            let items = list.prefix(maxFrames).filter { LoomKeyframes.isFrame($0, of: track) }
             if items.count >= 2 {
                 lists[track] = items
                 if items.count > count { count = items.count }
             }
         }
-        guard count > 0 else { return nil }
+        var params: [String: [Double]] = [:]
+        if case let .record(fields)? = r["params"] {
+            for (name, value) in fields {
+                let numbers = (value.asList ?? []).prefix(maxFrames).compactMap { $0.asDouble }.filter { $0.isFinite }
+                if numbers.count >= 2 {
+                    params[name] = numbers
+                    if numbers.count > count { count = numbers.count }
+                }
+            }
+        }
+        let events: [LoomKeyframeEvent] = (r["events"]?.asList ?? []).prefix(maxFrames).compactMap { item in
+            guard case let .record(e) = item, let name = e["name"]?.asString else { return nil }
+            return LoomKeyframeEvent(at: min(1, max(0, e["at"]?.asDouble ?? 0)), name: name, arguments: e["args"]?.asList ?? e["arguments"]?.asList ?? [])
+        }.sorted { $0.at < $1.at }
+        guard count > 0 || !events.isEmpty else { return nil }
         var times: [Double]?
         if let t = r["times"]?.asList?.compactMap({ $0.asDouble }), t.count == count {
             times = t.map { min(1, max(0, $0)) }
@@ -351,6 +379,8 @@ public struct LoomKeyframes: Hashable {
         var k = LoomKeyframes(values: values, times: times, duration: max(0.01, min(60, r["duration"]?.asDouble ?? 1)), repeatCount: repeatCount, autoreverse: r["autoreverse"]?.isTruthy ?? false, delay: max(0, r["delay"]?.asDouble ?? 0), timing: LoomTiming.parse(r["curve"]) ?? .named("linear"), curves: curves)
         k.colors = colors
         k.lists = lists
+        k.params = params
+        k.events = events
         func addTrackCurve(_ track: String) {
             let named = track == "lineDashPhase" && r["lineDashPhaseCurve"] == nil ? "dashPhaseCurve" : (track == "foreground" && r["foregroundCurve"] == nil ? "colorCurve" : track + "Curve")
             if let raw = r[named], let timing = LoomTiming.parse(raw) { k.trackCurves[track] = timing }
@@ -364,6 +394,19 @@ public struct LoomKeyframes: Hashable {
         if let offset = r["offset"]?.asDouble, offset.isFinite, offset > 0 { k.offset = min(offset, 3600) }
         if let settle = r["settle"]?.asDouble, settle.isFinite, settle > 0 { k.settle = min(settle, 60) }
         return k
+    }
+
+    static func isFrame(_ v: Value, of track: String) -> Bool {
+        switch track {
+        case "path", "text": return v.asString != nil
+        case "matrix":
+            guard let numbers = v.asList, numbers.count == 6 || numbers.count == 16 else { return false }
+            return numbers.allSatisfy { $0.asDouble?.isFinite == true }
+        case "maskRect":
+            guard let numbers = v.asList, numbers.count == 4 else { return false }
+            return numbers.allSatisfy { $0.asDouble?.isFinite == true }
+        default: return v.asList != nil
+        }
     }
 
     public init(values: [String: [Double]], times: [Double]? = nil, duration: Double, repeatCount: Float = 0, autoreverse: Bool = false, delay: Double = 0, timing: LoomTiming = .named("linear"), curves: [LoomTiming]? = nil) {

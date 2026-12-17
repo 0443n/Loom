@@ -140,3 +140,16 @@ as a full-height panel at the leading edge (trailing in right-to-left) above ano
 - **A window transition.** A document that samples analytic springs (`motion.springSamples`, `motion.springSettle`, the `stdlib` topic) into linear keyframes, with `width`/`height`/`cornerRadius`/`shadowOpacity` tracks on a bubble and its shadow (the shadow path follows them), and the `mask` tracks on the element whose keyframes the borrowed content mirrors,
   reproduces a sampled Core Animation window transition frame for frame; tracks take up to 512 keyframes (about 4 s at 120 Hz).
 
+### Child documents
+
+A screen can place another document as one of its views, with its own runtime, state, handlers, pointer state, clocks, image source, hosted layers and native views:
+the host registers it once, `view.childDocuments["wallet.card"] = LoomChildDocument(document: card, trust: .user, context: cardContext, images: stickerFrames, layers: stickerLayers)`, and the document writes `Media("wallet.card", state: ["balance": balance, "title": title]).frame(width: 340, height: 200).id("card")`.
+- The child is a `LoomView` the engine creates when the element appears, sizes to the element's frame and removes with it; it moves, clips and follows transitions like any hosted `Media`.
+  Without a `.frame` height it is as tall as its document lays out at the given width; it keeps its view and state through theme changes and takes the parent's theme.
+- `state:` (the `embedState` property) is a record whose fields are written into the child's state slots of the same names when the view is created and whenever a field changes (one update of the child per change); other child state is the child's own.
+- The host reaches the child with `view.childView(id: "card")` (a `LoomView`): `runtime.handle(name, args)` calls its `on` handlers and `runtime.value(of:)` reads its state, synchronously.
+- The child runs at the lower of `LoomChildDocument.trust` (default `.user`) and the parent's trust, and sees only the context, libraries, images, media and layers given to `LoomChildDocument`, never the parent's. `configure` runs on each new child view for anything else (a pointer-transform reference, a native-control factory).
+- The child is a hosted view, so it follows its ancestors only when its `LoomChildDocument` opts in, with the same meaning as on a `LoomNativeControl`: `followsAncestorOpacity` (static `.opacity`, `withAnimation` and `.keyframes(opacity:)` on the `Media` or an ancestor fade the child), `followsAncestorMotion` (ancestor and own keyframes, springs and pager settles),
+  `followsAncestorTransforms` (static and pointer 3D transforms of the ancestors, outside a natively hosted `ScrollView` as for any hosted view) and `hitPolicy`.
+  The engine hosts the child `LoomView` in a plain container view that takes these transforms, masks and animations, so AppKit's layout of the child never resets them.
+  With `drawsOutsideFrame = true` the child draws past its frame (a sticker's selection handle above the card) and its parts outside the frame take clicks: the parent routes a click outside the child's frame to the child's hosted views, or to the child where it has a tap or gesture there, before its own hit test.

@@ -10,6 +10,11 @@ public final class LoomChildDocument {
     public var layers: LoomHostedLayerFactory?
     public var initialState: [String: Value]
     public var configure: ((LoomView) -> Void)?
+    public var followsAncestorOpacity = false
+    public var followsAncestorMotion = false
+    public var followsAncestorTransforms = false
+    public var drawsOutsideFrame = false
+    public var hitPolicy: LoomNativeHitPolicy = .view
 
     public init(document: Document, trust: LoomTrust = .user, context: LoomUIContext? = nil, images: LoomImageSource? = nil,
                 media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil, initialState: [String: Value] = [:],
@@ -49,15 +54,31 @@ struct LoomPendingChildView {
 
 final class LoomChildDocumentControl: LoomNativeControl {
     let child: LoomView
+    let view = NSView()
+    let followsAncestorOpacity: Bool
+    let followsAncestorMotion: Bool
+    let followsAncestorTransforms: Bool
+    let drawsOutsideFrame: Bool
+    let hitPolicy: LoomNativeHitPolicy
     private var state: Value
     private var themeIdentity: Int?
 
-    init(child: LoomView, state: Value) {
+    init(child: LoomView, state: Value, spec: LoomChildDocument) {
         self.child = child
         self.state = state
+        followsAncestorOpacity = spec.followsAncestorOpacity
+        followsAncestorMotion = spec.followsAncestorMotion
+        followsAncestorTransforms = spec.followsAncestorTransforms
+        drawsOutsideFrame = spec.drawsOutsideFrame
+        hitPolicy = spec.hitPolicy
+        child.frame = view.bounds
+        child.autoresizingMask = [.width, .height]
+        view.addSubview(child)
+        if drawsOutsideFrame, #available(macOS 14.0, *) {
+            view.clipsToBounds = false
+            child.clipsToBounds = false
+        }
     }
-
-    var view: NSView { child }
 
     func update(_ element: Element, theme: LoomTheme, animated: Bool) {
         if themeIdentity != theme.identity {
@@ -103,7 +124,24 @@ extension LoomView {
     func makeChildDocumentControl(_ e: Element) -> LoomNativeControl? {
         guard let spec = childDocuments[e.style.image] else { return nil }
         let child = pendingChildViews.removeValue(forKey: ObjectIdentifier(e)).flatMap { $0.element === e ? $0.view : nil } ?? spec.makeView(parentTrust: trust, theme: theme, state: e.style.embedState)
-        return LoomChildDocumentControl(child: child, state: e.style.embedState)
+        return LoomChildDocumentControl(child: child, state: e.style.embedState, spec: spec)
+    }
+
+    func overflowingChildHit(_ point: NSPoint) -> NSView? {
+        guard !childDocuments.isEmpty else { return nil }
+        for control in natives.values {
+            guard let control = control as? LoomChildDocumentControl, control.drawsOutsideFrame, control.hitPolicy != .none else { continue }
+            let child = control.child
+            guard let host = child.superview, !child.isHiddenOrHasHiddenAncestor else { continue }
+            let inHost = host.convert(point, from: superview)
+            guard !child.frame.contains(inHost) else { continue }
+            let local = child.convert(inHost, from: host)
+            for sub in child.subviews.reversed() where !sub.isHidden {
+                if let hit = sub.hitTest(local) { return hit }
+            }
+            if control.hitPolicy == .view, child.interactiveElement(at: local) != nil { return child }
+        }
+        return nil
     }
 
     func measureChildDocument(_ e: Element, maxWidth: CGFloat) -> CGSize? {

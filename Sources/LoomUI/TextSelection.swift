@@ -472,7 +472,7 @@ extension LoomView {
                     let rect = view.convert(view.bounds, to: self)
                     let area = slot.playing && dwell == 0 ? visible.insetBy(dx: -visible.width * 0.5, dy: -max(200, visible.height * 0.5)) : visible
                     playable = rect.intersects(area)
-                    if playable, let e = slot.element, let viewport = horizontalViewport(of: e) { playable = rect.intersects(viewport) }
+                    if playable, control.clipsToScrollViewport, let e = slot.element, let viewport = horizontalViewport(of: e) { playable = rect.intersects(viewport) }
                     if playable, dwell > 0, !slot.playing { leaves = renderer.leavesBeforeFirstFrame(rect, visible: visible) }
                 }
             }

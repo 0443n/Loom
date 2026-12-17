@@ -137,7 +137,7 @@ extension Renderer {
     var structuralCurve: LoomCurve { flushCurve ?? LoomCurve(kind: .timing("easeOut"), duration: animation, delay: 0) }
 
     static let keyframePaths: [String: String] = ["opacity": "opacity", "scale": "transform.scale", "rotation": "transform.rotation.z", "x": "transform.translation.x", "y": "transform.translation.y", "width": "bounds.size.width", "height": "bounds.size.height", "scaleX": "transform.scale.x", "scaleY": "transform.scale.y", "shadowOpacity": "shadowOpacity", "blur": LoomBlur.keyPath, "cornerRadius": "cornerRadius"]
-    static let keyframeKeys: [String] = LoomKeyframes.tracks.map { "loom.kf." + $0 } + LoomKeyframes.colorTracks.map { "loom.kf." + $0 } + ["loom.kf.width.edge", "loom.kf.height.edge", "loom.kf.shadowPath"]
+    static let keyframeKeys: [String] = LoomKeyframes.tracks.map { "loom.kf." + $0 } + LoomKeyframes.colorTracks.map { "loom.kf." + $0 } + ["loom.kf.width.edge", "loom.kf.height.edge", "loom.kf.shadowPath", "loom.kf.cornerRadius", LoomKeyframeGeometry.matrixKey]
     static let keyframeMaskName = "loom.kf.mask"
 
     static func circleRadii(_ widths: [Double]?, _ heights: [Double]?, bounds: CGRect) -> [NSNumber]? {
@@ -164,6 +164,7 @@ extension Renderer {
                     for track in LoomKeyframes.shapeTracks { shape.removeAnimation(forKey: "loom.kf." + track) }
                 }
             }
+            if let old = l.keyframes, old.lists["text"] != nil { (l as? TextLayer)?.endTextTrack() }
             if let old = l.keyframes, !old.lists.isEmpty || old.values["startAngle"] != nil {
                 for target in Renderer.listTargets(l) {
                     for key in Renderer.listKeys { target.removeAnimation(forKey: key) }
@@ -171,6 +172,7 @@ extension Renderer {
             }
             if l.hasFilters, e.style.blur == 0, l.animation(forKey: LoomBlur.animationKey) == nil { LoomBlur.remove(l) }
             if l.mask?.name == Renderer.keyframeMaskName { l.mask = nil }
+            if old.lists["maskRect"] != nil { LoomKeyframeGeometry.detachMask(from: l) }
         }
         l.keyframes = frames
         guard let k = frames else { return }
@@ -255,6 +257,7 @@ extension Renderer {
             }
             if LoomKeyframes.maskTracks.contains(track) { continue }
             guard let path = Renderer.keyframePaths[track] else { continue }
+            if LoomKeyframeGeometry.foldsOffset(k, track) { continue }
             if track == "blur" {
                 if !l.hasFilters { LoomBlur.install(l, radius: 0) }
                 LoomBlur.animate(l, make(path, values.map { NSNumber(value: min(Double(limits.blur), max(0, $0))) }, track: track), key: LoomBlur.keyframeKey)
@@ -303,6 +306,34 @@ extension Renderer {
                 for gradient in Renderer.gradientLayers(l) where gradient.colors?.count == first.count {
                     gradient.add(make("locations", frames, track: track), forKey: "loom.kf.gradientStops")
                 }
+            case "text":
+                guard let text = l as? TextLayer, let system = textSystem, !TextLayer.reducesMotion() else { continue }
+                guard text.box != nil, text.bounds.width > 0, text.bounds.height > 0 else {
+                    text.textTrackPending = true
+                    continue
+                }
+                var drawn: [String: Any] = [:]
+                let images: [Any] = values.map { value in
+                    let string = value.asString ?? ""
+                    if let known = drawn[string] { return known }
+                    let key = TextSystem.key(text: string, like: e)
+                    let image = system.box(for: key, width: text.bounds.width).flatMap { box in
+                        TextRasterizer.shared.frame(box, color: text.color, size: text.bounds.size, scale: text.contentsScale, inset: text.inset, align: text.align, space: text.rasterSpace)
+                    }
+                    let frame: Any = image.map { $0 as Any } ?? NSNull()
+                    drawn[string] = frame
+                    return frame
+                }
+                let steps = Renderer.discreteSteps(make("contents", images, track: track), count: images.count, times: k.times)
+                text.startTextTrack(steps, hide: make("opacity", [NSNumber(value: 0), NSNumber(value: 0)], track: track))
+            case "matrix":
+                guard let matrices = LoomKeyframeGeometry.matrices(k, model: l.transform) else { continue }
+                let a = make("transform", matrices.map { NSValue(caTransform3D: $0) }, track: track)
+                a.setValue(true, forKey: LoomKeyframeGeometry.marker)
+                l.add(a, forKey: LoomKeyframeGeometry.matrixKey)
+            case "maskRect":
+                guard let paths = LoomKeyframeGeometry.maskPaths(k, layer: l) else { continue }
+                LoomKeyframeGeometry.install(paths, on: l, animation: make("path", paths, track: track))
             case "path":
                 var paths = values.compactMap { $0.asString.flatMap(LoomEffects.path) }
                 guard paths.count == values.count else { continue }
@@ -355,6 +386,21 @@ extension Renderer {
             let numbers = values.map { NSNumber(value: offset ? ($0 - last) * sign : max(0, $0)) }
             mask.add(make(path, numbers, offset, track), forKey: "loom.kf." + track)
         }
+    }
+
+    static func discreteSteps(_ a: CAAnimation, count: Int, times: [Double]?) -> CAAnimation {
+        if let group = a as? CAAnimationGroup {
+            group.animations?.forEach { _ = discreteSteps($0, count: count, times: times) }
+        } else if let k = a as? CAKeyframeAnimation {
+            k.calculationMode = .discrete
+            k.timingFunctions = nil
+            if let times, times.count == count {
+                k.keyTimes = (times + [1]).map { NSNumber(value: $0) }
+            } else {
+                k.keyTimes = (0 ... count).map { NSNumber(value: Double($0) / Double(max(1, count))) }
+            }
+        }
+        return a
     }
 
     static let settleTracks = ["opacity", "scale", "scaleX", "scaleY", "rotation", "x", "y"]
