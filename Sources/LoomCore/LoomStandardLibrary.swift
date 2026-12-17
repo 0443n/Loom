@@ -12,9 +12,11 @@ public enum LoomStandardLibrary {
         LoomFunction("dateTime", ["seconds"], parameterTypes: ["number"], returnType: "string?", example: "format.dateTime(timestamp)", summary: "A timestamp (seconds since 1970) as a relative medium date and a short time in the system locale and time zone, as legacy DateFormatter rows show it: \"Today at 3:00 PM\", \"Mar 5, 2027 at 9:30 AM\" in English. nil for a missing timestamp."),
         LoomFunction("time", ["seconds"], parameterTypes: ["number"], returnType: "string?", example: "format.time(timestamp)", summary: "A timestamp (seconds since 1970) as a short time in the system locale and time zone: \"3:00 PM\" in English. nil for a missing timestamp."),
         LoomFunction("currency", ["amount", "currency"], parameterTypes: ["int", "string"], returnType: "string?", example: "format.currency(1999, \"USD\")", summary: "An amount in the currency's minor units (cents for USD) written with the currency's symbol, separators and number of digits: format.currency(1999, \"USD\") is \"$19.99\", format.currency(123456, \"EUR\") is \"1 234,56 €\", format.currency(1500, \"JPY\") is \"¥1,500\". Unknown currencies are written as USD."),
+        LoomFunction("double", ["value"], parameterTypes: ["number"], returnType: "string?", example: "format.double(0.1 * 3)", summary: "A number as Swift's String(describing: Double) writes it: the shortest text that reads back to the same double, \"3.0\" for a whole number, \"0.30000000000000004\" for 0.1 * 3, an exponent such as \"1e+16\" from 1e16 and \"5e-05\" below 1e-4. For matching legacy text built with \"\\(value)\". nil for a non-finite value."),
     ])
 
     public static let text = LoomLibrary(name: "text", summary: "Reading text typed by the user and measuring shaped text. Pure and available to every document.", functions: [
+        LoomFunction("double", ["text"], parameterTypes: ["string"], returnType: "double?", example: "text.double(field) ?? 0", summary: "The finite number text spells as Swift's Double(String) reads it, or nil: no whitespace is trimmed (\" 1\" is nil), \".5\", \"5.\", \"1e3\" and hexadecimal \"0x1p3\" parse, and \"inf\", \"nan\" or a value too large for a double are nil. For matching legacy input parsing exactly; parseDouble trims."),
         LoomFunction("digits", ["text"], parameterTypes: ["string"], returnType: "string", example: "text.digits(\"1,2a3\")", summary: "Only the digits 0-9 of text: text.digits(\"1,2a3\") is \"123\"."),
         LoomFunction("number", ["text"], parameterTypes: ["string"], returnType: "int?", example: "text.number(\"1,234\")", summary: "The integer written by text's digits, or nil when it has none: text.number(\"1,234\") is 1234."),
         LoomFunction("withoutEmoji", ["text"], parameterTypes: ["string"], returnType: "string", example: "text.withoutEmoji(title)", summary: "text without the characters that are only emoji, as legacy rank and title fields filter typed text: text.withoutEmoji(\"Bot 🤖\") is \"Bot \"."),
@@ -717,6 +719,14 @@ public enum LoomStandardLibrary {
             #else
             return .null
             #endif
+        }
+        l.implement("text.double") { args in
+            guard args.count == 1, case let .string(text) = args[0], text.utf8.count <= 1024, let value = Double(text), value.isFinite else { return .null }
+            return .double(value)
+        }
+        l.implement("format.double") { args in
+            guard args.count == 1, let value = args[0].asDouble, value.isFinite else { return .null }
+            return .string("\(value)")
         }
         l.implement("text.number") { args in
             parseDigitNumber(args.first?.text ?? "").map { .int($0) } ?? .null
