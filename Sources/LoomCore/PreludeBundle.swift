@@ -138,3 +138,68 @@ public enum LoomPreludeNames {
         isIdentifierStart(byte) || isDigit(byte)
     }
 }
+
+public struct LoomPreludeChanges {
+    public let changed: Set<String>
+    private let reaching: Set<String>
+
+    public init(base: String, prelude: String) {
+        let before = Self.definitions(in: base)
+        let after = Self.definitions(in: prelude)
+        var changed = Set<String>()
+        for (name, body) in after where before[name] != body { changed.insert(name) }
+        for name in before.keys where after[name] == nil { changed.insert(name) }
+        self.changed = changed
+        var callers: [String: [String]] = [:]
+        for (name, body) in before {
+            for word in LoomPreludeNames.identifiers(in: body) where word != name && before[word] != nil {
+                callers[word, default: []].append(name)
+            }
+        }
+        var reaching = changed
+        var queue = Array(changed)
+        while let next = queue.popLast() {
+            for caller in callers[next] ?? [] where reaching.insert(caller).inserted {
+                queue.append(caller)
+            }
+        }
+        self.reaching = reaching
+    }
+
+    public var isEmpty: Bool { changed.isEmpty }
+
+    public func affects(_ source: String) -> Bool {
+        guard !reaching.isEmpty else { return false }
+        var hit = false
+        LoomPreludeNames.forEachIdentifier(in: source) { word in
+            if !hit, reaching.contains(word) { hit = true }
+        }
+        return hit
+    }
+
+    static func definitions(in text: String) -> [String: String] {
+        var definitions: [String: String] = [:]
+        var name: String?
+        var lines: [Substring] = []
+        func close() {
+            guard let name else { return }
+            while let last = lines.last, last.allSatisfy({ $0 == " " || $0 == "\t" }) { lines.removeLast() }
+            definitions[name] = lines.joined(separator: "\n")
+        }
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix(LoomPreludeBundle.marker) {
+                close()
+                name = nil
+                lines = []
+            } else if let declared = LoomPreludeNames.declared(in: String(line)).first {
+                close()
+                name = declared
+                lines = [line]
+            } else if name != nil {
+                lines.append(line)
+            }
+        }
+        close()
+        return definitions
+    }
+}

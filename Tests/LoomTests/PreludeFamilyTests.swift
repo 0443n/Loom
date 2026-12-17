@@ -61,6 +61,21 @@ final class PreludeFamilyTests: XCTestCase {
         XCTAssertEqual(plain.text, core + "\ncomponent Card(title) { Text(\"y\") }\n")
     }
 
+    func testChangesReachTheComponentsThatCallAChangedOne() {
+        let base = bundle(chat: "component ChatBubble(text) { HStack { Card(title: text); StarBadge(count: 2) } }")
+        let skinned = LoomPreludeComposition(base.text).appending("component StarBadge(count) { Text(\"★\") }", declaring: "StarBadge")
+        let changes = LoomPreludeChanges(base: base.text, prelude: skinned.text)
+        XCTAssertEqual(changes.changed, ["StarBadge"])
+        XCTAssertTrue(changes.affects("ChatBubble(text: \"x\")"))
+        XCTAssertTrue(changes.affects("StarBadge(count: 1)"))
+        XCTAssertFalse(changes.affects("Card(title: \"x\")"))
+        let tokens = LoomPreludeChanges(base: base.text, prelude: base.text.replacingOccurrences(of: "pageInset = 20", with: "pageInset = 16"))
+        XCTAssertEqual(tokens.changed, ["pageInset"])
+        XCTAssertTrue(tokens.affects("ChatBubble(text: \"x\")"))
+        XCTAssertFalse(tokens.affects("StarBadge(count: 1)"))
+        XCTAssertTrue(LoomPreludeChanges(base: base.text, prelude: base.text).isEmpty)
+    }
+
     func testFolderBuildRecompilesOnlyTheScreensOfAChangedFamily() throws {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appendingPathComponent("loom-families-\(UUID().uuidString)")

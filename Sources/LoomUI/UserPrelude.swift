@@ -31,6 +31,7 @@ public final class LoomUserPrelude {
         public let cached: Int
         public let failed: Int
         public let skipped: Int
+        public let unaffected: Int
         public let seconds: Double
     }
 
@@ -51,6 +52,7 @@ public final class LoomUserPrelude {
         case memory(Data)
         case file(URL)
         case failure(String)
+        case served
     }
 
     private struct Entry: Equatable {
@@ -72,6 +74,7 @@ public final class LoomUserPrelude {
         case cached
         case failed
         case skipped
+        case unaffected
         case transient(String)
         case stale
     }
@@ -132,6 +135,7 @@ public final class LoomUserPrelude {
         private(set) var cached = 0
         private(set) var failed = 0
         private(set) var skipped = 0
+        private(set) var unaffected = 0
         private(set) var transient: Set<String> = []
 
         func add(_ outcome: Outcome) {
@@ -142,6 +146,7 @@ public final class LoomUserPrelude {
             case .cached: cached += 1
             case .failed: failed += 1
             case .skipped: skipped += 1
+            case .unaffected: unaffected += 1
             case let .transient(id): transient.insert(id)
             case .stale: break
             }
@@ -173,6 +178,7 @@ public final class LoomUserPrelude {
     private let sessionSigner: LoomOverrideSigner
     private var cacheSigner: LoomOverrideSigner?
     private var environment: (abi: String, cacheDirectory: URL?)?
+    private var analyses: [(key: String, changes: LoomPreludeChanges)] = []
 
     public init() {
         decoded.countLimit = Self.decodedCount
@@ -280,6 +286,7 @@ public final class LoomUserPrelude {
         if case let .failure(reason) = entry.compiled {
             return (bundled, .userPreludeFallback(url, reason))
         }
+        if case .served = entry.compiled { return nil }
         guard let document = document(for: entry, id: id, host: host) else {
             rewarm(id)
             return (bundled, .userPreludeFallback(url, Self.missingReason))
@@ -450,7 +457,7 @@ public final class LoomUserPrelude {
                 queue.asyncAfter(deadline: .now() + retryDelay) { [weak self] in self?.begin(transient, generation: nil) }
             }
         }
-        onWarm?(Summary(screens: ordered.count, compiled: tally.compiled, cached: tally.cached, failed: tally.failed, skipped: tally.skipped, seconds: Date().timeIntervalSince(started)))
+        onWarm?(Summary(screens: ordered.count, compiled: tally.compiled, cached: tally.cached, failed: tally.failed, skipped: tally.skipped, unaffected: tally.unaffected, seconds: Date().timeIntervalSince(started)))
         if tally.compiled > 0 { relieveAllocator() }
     }
 
@@ -472,6 +479,16 @@ public final class LoomUserPrelude {
             record(screen, key: "", .failure(Self.noSourceReason), generation: generation)
             return .failed
         }
+        if let text = try? LoomFile.source(data, fileName: screen.id + ".loom") {
+            if skin != nil, text.contains("sensitive"), LoomSourceCatalog.isSensitive(text) {
+                return skip(screen.id, generation: generation)
+            }
+            if let base = resolver.prelude, !LoomCompilation.mayImportModules(text),
+               !changes(base: base, prelude: prelude, key: preludeKey).affects(text) {
+                record(screen, key: "", .served, generation: generation)
+                return .unaffected
+            }
+        }
         let key = cacheKey(id: screen.id, source: data, preludeKey: preludeKey, host: host)
         if let cached = loadCached(key: key, id: screen.id, host: host) {
             record(screen, key: key, cached, generation: generation)
@@ -482,9 +499,6 @@ public final class LoomUserPrelude {
         let compiled: Compiled
         do {
             let source = try LoomFile.source(data, fileName: screen.id + ".loom")
-            if skin != nil, source.contains("sensitive"), LoomSourceCatalog.isSensitive(source) {
-                return skip(screen.id, generation: generation)
-            }
             let libraries = resolver.overrideLibraries
             let trust = resolver.documentTrust
             let bytes = try LoomCompilation.encoded(source, prelude: prelude, libraries: libraries, trust: trust, modules: recorder.wrap(screen.modules), sourceID: screen.sourceID)
@@ -505,6 +519,17 @@ public final class LoomUserPrelude {
         record(screen, key: key, stored, generation: generation)
         if case .failure = stored { return .failed }
         return .compiled
+    }
+
+    private func changes(base: String, prelude: String, key: String) -> LoomPreludeChanges {
+        if let known = locked({ analyses.first { $0.key == key }?.changes }) { return known }
+        let made = LoomPreludeChanges(base: base, prelude: prelude)
+        locked {
+            analyses.removeAll { $0.key == key }
+            analyses.insert((key, made), at: 0)
+            if analyses.count > 2 { analyses.removeLast() }
+        }
+        return made
     }
 
     private func skip(_ id: String, generation: Int) -> Outcome {
@@ -566,7 +591,7 @@ public final class LoomUserPrelude {
         case let .failure(reason):
             header["failure"] = reason
             body = Data()
-        case .file:
+        case .file, .served:
             return compiled
         }
         guard let json = try? JSONSerialization.data(withJSONObject: header, options: [.sortedKeys]) else { return compiled }
@@ -607,7 +632,7 @@ public final class LoomUserPrelude {
         case let .file(url):
             guard let (_, body) = Self.readCache(url, signer: signer(host)) else { return nil }
             data = body
-        case .failure:
+        case .failure, .served:
             return nil
         }
         guard let document = try? Document(data: data, limits: .bundled) else {

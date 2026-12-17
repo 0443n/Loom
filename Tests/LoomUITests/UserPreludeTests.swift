@@ -165,6 +165,32 @@ final class UserPreludeTests: XCTestCase {
         XCTAssertEqual(text(resolver.resolve(id: "settings.main", bundled: try bundled("settings.main")).0), "33")
     }
 
+    func testOnlyScreensThatUseWhatTheSkinChangesRecompile() throws {
+        let store = LoomUserPrelude()
+        var summary: LoomUserPrelude.Summary?
+        store.onWarm = { summary = $0 }
+        let skin = LoomScreenResolver.Skin(prelude: prelude + "\ncomponent Inset() { VStack(spacing: 0) { content }.padding(h: 3) }",
+                                           source: directory.appendingPathComponent("rows.tgskin"),
+                                           isLocked: { _ in false }, replacement: { _ in nil }, failed: { _ in false })
+        LoomScreenResolver.activeSkin = { skin }
+        defer { LoomScreenResolver.activeSkin = nil }
+        let resolver = install(store)
+        XCTAssertEqual(store.compiles, 1)
+        XCTAssertEqual(summary?.unaffected, 2)
+        for id in ["settings.main", "player"] {
+            let original = try bundled(id)
+            let (document, origin) = resolver.resolve(id: id, bundled: original)
+            XCTAssertEqual(origin, .bundled, id)
+            XCTAssertEqual(document, original, id)
+            XCTAssertEqual(store.status(id: id), .applied, id)
+        }
+        let rows = try bundled("settings.rows")
+        let (recompiled, origin) = resolver.resolve(id: "settings.rows", bundled: rows)
+        XCTAssertEqual(origin, .userPrelude(skin.source))
+        XCTAssertNotEqual(recompiled, rows)
+        XCTAssertEqual(store.status(id: "pay.sheet"), .inactive)
+    }
+
     func testProtectedScreensTakeOnlyTheProtectedPreludeOfAnOfficialSkin() throws {
         sources["alerts.modal"] = "Text(pageInset)"
         servedSources = sources
