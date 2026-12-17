@@ -1343,6 +1343,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             }
         }
         imageReleaseTimer?.invalidate()
+        for observer in visibleRectObservers { NotificationCenter.default.removeObserver(observer) }
         DispatchQueue.main.async { TextRasterizer.shared.removeOrphans() }
         if let placed = pendingReveal?.takePlacementCompletion() {
             if Thread.isMainThread { placed() } else { DispatchQueue.main.async(execute: placed) }
@@ -1407,6 +1408,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var onHostAppearanceChange: (() -> Void)?
     public var onHostUnhide: (() -> Void)?
     public var onHostScrollWheel: ((NSEvent) -> Bool)?
+    public var onVisibleRectChange: ((CGRect) -> Void)? {
+        didSet { observeVisibleRect() }
+    }
+    var visibleRectObservers: [NSObjectProtocol] = []
+    var reportedVisibleRect: CGRect?
     public var usesAppKitAccessibility = false
     public var hostAccessibilityChildren: ((() -> [Any]?) -> [Any]?)?
     public var hostAccessibilityParent: ((() -> Any?) -> Any?)?
@@ -6118,6 +6124,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             refreshFireTimers()
         }
         onWindowChange?(.attachment(window))
+        observeVisibleRect()
+    }
+
+    public override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        if window != nil { observeVisibleRect() }
     }
 
     @available(macOS 10.14, *)

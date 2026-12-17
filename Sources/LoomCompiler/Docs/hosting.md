@@ -143,6 +143,7 @@ A host can hand media bytes to a document at run time instead of naming a bundle
   A host control that conforms to `LoomHostFramedControl` (opt-in per hosted view: the screen's media factory returns such a control for the `Media` names it wants to own) keeps the frame its host gives it: Loom never sets its frame, never animates its appear, move or exit and never masks it to a rounded ancestor, so the host's own frame code and transitions stay as they are.
   Loom still creates it, updates it, stacks it (with `nativesFollowPaintOrder`) and removes it at once with its element, and calls `slotChanged(_ frame:)` with the rect its layout gives the `Media` (after `.padding`, in the `LoomView`'s coordinates, or the scroll document's inside a natively hosted `ScrollView`) when the view is created and whenever that rect changes;
   the default implementation ignores it.
+- **Visible rect.** `LoomView.onVisibleRectChange = { rect in … }` reports the view's `visibleRect` whenever it changes while the view is in a window: live and programmatic scrolls of every enclosing `NSClipView` (bounds), clip view resizes and the view's own frame changes, deduplicated, and once when set or attached. A host that culls content to what is on screen uses it instead of observing `NSClipView` notifications itself; nil stops observing, and leaving the window stops reports.
 
 ### Presentation hosts
 
