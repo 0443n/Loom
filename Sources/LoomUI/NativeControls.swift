@@ -15,6 +15,7 @@ public protocol LoomNativeControl: AnyObject {
     var followsAncestorMotion: Bool { get }
     var followsAncestorTransforms: Bool { get }
     var hitPolicy: LoomNativeHitPolicy { get }
+    var drawsOutsideFrame: Bool { get }
 }
 
 public extension LoomNativeControl {
@@ -23,6 +24,7 @@ public extension LoomNativeControl {
     var followsAncestorMotion: Bool { false }
     var followsAncestorTransforms: Bool { false }
     var hitPolicy: LoomNativeHitPolicy { .view }
+    var drawsOutsideFrame: Bool { false }
 }
 
 public protocol LoomNativePlaybackControl: LoomNativeControl {

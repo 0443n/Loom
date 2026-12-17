@@ -33,7 +33,7 @@ extension LoomView {
     func resolveNativeHit(_ hit: NSView?, point: NSPoint, root: NSView, rootHit: NSView?) -> NSView? {
         guard var current = hit, current !== root, !natives.isEmpty else { return hit }
         var skips = 0
-        while let skipped = passingNative(owning: current, root: root) {
+        while let skipped = passingNative(owning: current, root: root, point: point) {
             skips += 1
             guard skips <= 16, let below = nativeHit(below: skipped, point: point, root: root, rootHit: rootHit) else { return skips > 16 ? nil : rootHit }
             if below === root || below === rootHit || below === self { return below }
@@ -42,16 +42,30 @@ extension LoomView {
         return current
     }
 
-    private func passingNative(owning hit: NSView, root: NSView) -> NSView? {
+    private func passingNative(owning hit: NSView, root: NSView, point: NSPoint) -> NSView? {
         var candidate: NSView? = hit
         while let view = candidate, view !== root {
             for (id, control) in natives where control.view === view {
-                if passesHits(control, id: id) { return view }
+                if passesHits(control, id: id) || (root === self && clippedAway(id, point: point)) { return view }
                 return control.hitPolicy == .subviews && hit === view ? view : nil
             }
             candidate = view.superview
         }
         return nil
+    }
+
+    private func clippedAway(_ id: ObjectIdentifier, point: NSPoint) -> Bool {
+        guard !clipOwners.isEmpty, let owners = clipOwners[id], !owners.isEmpty, let e = renderer.controls[id] else { return false }
+        let local = convert(point, from: superview)
+        var ancestor = e.parent
+        while let candidate = ancestor {
+            ancestor = candidate.parent
+            guard owners.contains(ObjectIdentifier(candidate)), let rect = renderer.layerFrameInRoot(candidate) else { continue }
+            let radius = min(candidate.style.cornerRadius, min(rect.width, rect.height) / 2)
+            let inside = radius > 0 ? CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil).contains(local) : rect.contains(local)
+            if !inside { return true }
+        }
+        return false
     }
 
     private func passesHits(_ control: LoomNativeControl, id: ObjectIdentifier) -> Bool {

@@ -44,6 +44,19 @@ private final class PolicyNative: LoomNativeControl {
     func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
 }
 
+private final class OverflowNative: LoomNativeControl {
+    let view = NSView()
+    let part = NSView(frame: CGRect(x: 15, y: 15, width: 10, height: 10))
+    let drawsOutsideFrame: Bool
+    let hitPolicy: LoomNativeHitPolicy
+    init(overflows: Bool, policy: LoomNativeHitPolicy) {
+        drawsOutsideFrame = overflows
+        hitPolicy = policy
+        view.addSubview(part)
+    }
+    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+}
+
 final class NativeHostingTests: XCTestCase {
     private var windows: [NSWindow] = []
 
@@ -204,27 +217,104 @@ final class NativeHostingTests: XCTestCase {
     }
 
     func testAHitThroughNativeInsideAScrolledMediaContainerPassesClicksToTheDocument() throws {
-        var made: [PolicyNative] = []
+        var made: [String: PolicyNative] = [:]
         let (view, container) = try host("""
         ScrollView {
             VStack(spacing: 0) {
-                Media("row").frame(width: 40, height: 40).hitThrough().margin(leading: 10, top: 10)
-                Media("row").frame(width: 40, height: 40).margin(leading: 10, top: 10)
+                Media("a").frame(width: 40, height: 40).hitThrough().margin(leading: 10, top: 10)
+                Media("b").frame(width: 40, height: 40).margin(leading: 10, top: 10)
                 Rect().frame(width: 10, height: 600)
             }
         }.fillWidth().fillHeight()
         """) { view in
             view.mediaFollowsScroll = true
             view.hostedViewsFollowScroll = true
-            view.media = { _, _ in
+            view.media = { e, _ in
                 let control = PolicyNative(.view)
-                made.append(control)
+                made[e.style.image] = control
                 return control
             }
         }
         XCTAssertEqual(made.count, 2)
-        XCTAssertTrue(made[0].view.superview is LoomMediaScrollContainer.Document)
+        XCTAssertTrue(made["a"]?.view.superview is LoomMediaScrollContainer.Document)
         XCTAssertIdentical(hit(container, CGPoint(x: 15, y: 15)), view)
-        XCTAssertIdentical(hit(container, CGPoint(x: 15, y: 65)), made[1].view)
+        XCTAssertIdentical(hit(container, CGPoint(x: 15, y: 65)), made["b"]?.view)
+    }
+
+    func testAnOverflowingNativeIsMaskedByItsClippedAncestorAndOnlyItsPartTakesClicks() throws {
+        var made: [String: OverflowNative] = [:]
+        let (view, container) = try host("""
+        state taps = 0
+        VStack(spacing: 10) {
+            ZStack {
+                Rect().background("#336699").fillWidth().fillHeight()
+                Media("diamond").frame(width: 40, height: 40)
+            }.frame(width: 200, height: 120).cornerRadius(20, curve: "continuous").clip().onTap { taps += 1 }.id("card")
+            ZStack {
+                Media("plain").frame(width: 40, height: 40)
+            }.frame(width: 200, height: 60).cornerRadius(20).clip()
+        }.frame(width: 300, height: 200)
+        """) { view in
+            view.media = { e, _ in
+                let control = OverflowNative(overflows: e.style.image == "diamond", policy: e.style.image == "diamond" ? .subviews : .view)
+                made[e.style.image] = control
+                return control
+            }
+        }
+        let diamond = try XCTUnwrap(made["diamond"])
+        let plain = try XCTUnwrap(made["plain"])
+        XCTAssertNil(plain.view.layer?.mask)
+        let mask = try XCTUnwrap(diamond.view.layer?.mask as? CAShapeLayer)
+        XCTAssertEqual(mask.name, LoomNativeFollow.clipMaskName)
+        let card = try XCTUnwrap(view.element(id: "card"))
+        let cardRect = try XCTUnwrap(view.renderer.layerFrameInRoot(card))
+        let frame = diamond.view.frame
+        if #available(macOS 10.15, *) {
+            let shape = try XCTUnwrap(mask.sublayers?.first { $0.name == LoomView.continuousClipName })
+            XCTAssertEqual(shape.cornerCurve, .continuous)
+            XCTAssertEqual(shape.cornerRadius, 20)
+            XCTAssertEqual(shape.frame.size, cardRect.size)
+            XCTAssertEqual(shape.frame.minX, cardRect.minX - frame.minX, accuracy: 0.5)
+            XCTAssertNil(mask.path)
+        } else {
+            XCTAssertNotNil(mask.path)
+        }
+        let partCenter = CGPoint(x: frame.midX, y: frame.midY)
+        XCTAssertIdentical(hit(container, partCenter), diamond.part)
+        XCTAssertIdentical(hit(container, CGPoint(x: frame.minX + 3, y: frame.minY + 3)), view)
+        view.mouseDown(with: try mouse(.leftMouseDown, view, CGPoint(x: frame.minX + 3, y: frame.minY + 3)))
+        view.mouseUp(with: try mouse(.leftMouseUp, view, CGPoint(x: frame.minX + 3, y: frame.minY + 3)))
+        XCTAssertEqual(view.runtime.value(of: "taps")?.asInt, 1)
+    }
+
+    func testANativeIsClippedToItsHorizontalScrollViewportAndTakesNoClicksOutsideIt() throws {
+        var made: [OverflowNative] = []
+        let (view, container) = try host("""
+        ZStack(alignment: .topLeading) {
+            ScrollView(.horizontal) {
+                HList(spacing: 0) {
+                    for i in [0, 1, 2, 3] key i { Media("tile").frame(width: 80, height: 60) }
+                }
+            }.frame(width: 200, height: 60).margin(leading: 20, top: 20)
+        }.frame(width: 300, height: 200)
+        """) { view in
+            view.media = { _, _ in
+                let control = OverflowNative(overflows: false, policy: .view)
+                made.append(control)
+                return control
+            }
+        }
+        let tiles = made.filter { $0.view.superview != nil }.sorted { $0.view.frame.minX < $1.view.frame.minX }
+        XCTAssertGreaterThanOrEqual(tiles.count, 3)
+        XCTAssertNil(tiles[0].view.layer?.mask)
+        XCTAssertNil(tiles[1].view.layer?.mask)
+        let cut = tiles[2]
+        XCTAssertEqual(cut.view.frame.minX, 180, accuracy: 0.5)
+        let mask = try XCTUnwrap(cut.view.layer?.mask as? CAShapeLayer)
+        let path = try XCTUnwrap(mask.path)
+        XCTAssertEqual(path.boundingBox.intersection(CGRect(origin: .zero, size: cut.view.frame.size)).width, 40, accuracy: 0.5)
+        _ = view
+        XCTAssertIdentical(hit(container, CGPoint(x: 190, y: 50)), cut.view)
+        XCTAssertFalse(hit(container, CGPoint(x: 240, y: 50)) === cut.view)
     }
 }

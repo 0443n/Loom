@@ -2223,7 +2223,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 pressedBy.views.add(control.view)
                 followPress(control.view, pressedBy, spring: nil)
             }
-            if e.kind == .media || e.kind == .colorPicker, container == nil || !mediaFollowsScroll { clipToRoundedAncestor(control.view, e, frame, in: presentationHost?.layer ?? container?.content, followsScroll: container != nil, unposed: followsTransforms) }
+            if e.kind == .media || e.kind == .colorPicker, container == nil || !mediaFollowsScroll { clipToRoundedAncestor(control.view, e, frame, in: presentationHost?.layer ?? container?.content, followsScroll: container != nil, unposed: followsTransforms, overflows: control.drawsOutsideFrame) }
             if e.kind == .media, mediaFollowsScroll, raisedView == nil, scrollRaisedViews.isEmpty, let container,
                control.view.superview === container.view.document {
                 var ancestor = e.parent
@@ -2371,22 +2371,24 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func textField(for e: Element) -> NSTextField? { fields[ObjectIdentifier(e)] }
 
-    private func clipToRoundedAncestor(_ view: NSView, _ e: Element, _ frame: CGRect, in content: CALayer? = nil, followsScroll: Bool = false, unposed: Bool = false) {
+    private func clipToRoundedAncestor(_ view: NSView, _ e: Element, _ frame: CGRect, in content: CALayer? = nil, followsScroll: Bool = false, unposed: Bool = false, overflows: Bool = false) {
         var paths: [CGPath] = []
         var owners: [ObjectIdentifier] = []
         var roundedBounds: (rect: CGRect, radius: CGFloat)?
+        var continuousBounds: (rect: CGRect, radius: CGFloat)?
         var ancestor = e.parent
         let flipsY = view.isFlipped != isFlipped
         while let candidate = ancestor {
             if followsScroll, candidate.kind == .scroll { break }
             ancestor = candidate.parent
-            guard candidate.style.clip else { continue }
-            var corners = LoomCornerRadii(candidate.style.corners, fallback: candidate.style.cornerRadius)
-            let maximum = corners.map { max($0.topLeading, $0.topTrailing, $0.bottomLeading, $0.bottomTrailing) } ?? candidate.style.cornerRadius
-            guard maximum > 0,
+            let viewport = candidate.kind == .hscroll && !candidate.style.pager
+            guard candidate.style.clip || viewport else { continue }
+            var corners = viewport ? nil : LoomCornerRadii(candidate.style.corners, fallback: candidate.style.cornerRadius)
+            let maximum = viewport ? 0 : corners.map { max($0.topLeading, $0.topTrailing, $0.bottomLeading, $0.bottomTrailing) } ?? candidate.style.cornerRadius
+            guard maximum > 0 || viewport || overflows,
                   let rect = unposed ? unposedFrameInRoot(candidate) : content.flatMap({ renderer.layerFrame(candidate, in: $0) }) ?? renderer.layerFrameInRoot(candidate) else { continue }
             let radius = corners?.masked == true ? maximum : min(maximum, min(rect.width, rect.height) / 2)
-            guard !rect.insetBy(dx: radius, dy: 0).contains(frame), !rect.insetBy(dx: 0, dy: radius).contains(frame) else { continue }
+            guard overflows || (!rect.insetBy(dx: radius, dy: 0).contains(frame) && !rect.insetBy(dx: 0, dy: radius).contains(frame)) else { continue }
 
             var local = rect.offsetBy(dx: -frame.minX, dy: -frame.minY)
             if flipsY {
@@ -2401,11 +2403,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             owners.append(ObjectIdentifier(candidate))
             let uniform = corners.map { $0.topLeading == $0.topTrailing && $0.topLeading == $0.bottomLeading && $0.topLeading == $0.bottomTrailing } ?? true
             roundedBounds = uniform ? (local, radius) : nil
+            continuousBounds = uniform && radius > 0 && (corners?.continuous ?? false) && paths.count == 1 ? (local, radius) : nil
         }
         clipOwners[ObjectIdentifier(e)] = owners.isEmpty ? nil : owners
 
         let maskName = LoomNativeFollow.clipMaskName
-        if paths.count == 1, let rounded = roundedBounds, let layer = view.layer, layer.masksToBounds, abs(layer.cornerRadius - rounded.radius) < 0.5,
+        if paths.count == 1, !overflows, let rounded = roundedBounds, let layer = view.layer, layer.masksToBounds, abs(layer.cornerRadius - rounded.radius) < 0.5,
            abs(rounded.rect.minX) < 0.5, abs(rounded.rect.minY) < 0.5, abs(rounded.rect.width - frame.width) < 0.5, abs(rounded.rect.height - frame.height) < 0.5 {
             paths = []
         }
@@ -2425,12 +2428,38 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 parent.mask = mask
             }
             mask.frame = CGRect(origin: .zero, size: frame.size)
-            if mask.path != path { mask.path = path }
+            if paths.count == 1, let continuous = continuousBounds, LoomView.shapesContinuousClip(mask, continuous.rect, radius: continuous.radius) {
+                if mask.path != nil { mask.path = nil }
+            } else {
+                LoomView.shapesContinuousClip(mask, nil, radius: 0)
+                if mask.path != path { mask.path = path }
+            }
             parent = mask
         }
         if parent.mask?.name == maskName { parent.mask = nil }
         CATransaction.commit()
     }
+
+    @discardableResult
+    static func shapesContinuousClip(_ mask: CAShapeLayer, _ rect: CGRect?, radius: CGFloat) -> Bool {
+        let existing = mask.sublayers?.first { $0.name == continuousClipName }
+        guard let rect, #available(macOS 10.15, *) else {
+            existing?.removeFromSuperlayer()
+            return false
+        }
+        let shape = existing ?? CALayer()
+        if existing == nil {
+            shape.name = continuousClipName
+            shape.backgroundColor = CGColor(gray: 0, alpha: 1)
+            shape.cornerCurve = .continuous
+            mask.addSublayer(shape)
+        }
+        if shape.frame != rect { shape.frame = rect }
+        if shape.cornerRadius != radius { shape.cornerRadius = radius }
+        return true
+    }
+
+    static let continuousClipName = "loom.clip.continuous"
 
     private func retire(_ control: AnyObject?) {
         guard let control else { return }
