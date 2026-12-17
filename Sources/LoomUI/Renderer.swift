@@ -33,8 +33,8 @@ extension ColorRef {
         switch self {
         case .rgba: return true
         case let .alpha(base, _): return base.isLiteral
-        case let .mix(from, to, _): return from.isLiteral && to.isLiteral
-        case .token, .themed: return false
+        case let .mix(a, b, _), let .blend(a, b, _): return a.isLiteral && b.isLiteral
+        case .token, .themed, .shade: return false
         }
     }
 }
@@ -279,12 +279,12 @@ final class Renderer {
     }
 
     enum ImageHandoffKey: Hashable {
-        case name(String, LoomImageOptions?, CGColorSpace?)
-        case identity(String)
+        case name(String, LoomImageOptions?, CGColorSpace?, UInt64?)
+        case identity(String, UInt64?)
 
         init(_ key: ImageLayer.SourceKey, source: LoomImageSource) {
             let identity = source.contentIdentity(key.name)
-            self = identity == key.name ? .name(key.name, key.options, key.space) : .identity(identity)
+            self = identity == key.name ? .name(key.name, key.options, key.space, key.tint) : .identity(identity, key.tint)
         }
     }
 
@@ -342,6 +342,9 @@ final class Renderer {
     var textSystem: TextSystem?
     var pointerTransforms: LoomPointerTransforms?
     weak var hostView: NSView?
+    weak var mediaVisibilityView: NSView?
+    var onMediaPlaybackEvent: ((Element, Value) -> Void)?
+    var mediaOwnerView: NSView? { mediaVisibilityView ?? hostView }
     var scrollerInsets = NSEdgeInsets()
     weak var hoverTarget: Element?
     weak var pressTarget: Element?
@@ -351,6 +354,7 @@ final class Renderer {
     let emojiLayers = NSHashTable<TextLayer>.weakObjects()
     let inlineMediaLayers = NSHashTable<TextLayer>.weakObjects()
     let playingHosts = NSHashTable<LoomLayer>.weakObjects()
+    let dataHostedLayers = NSHashTable<LoomLayer>.weakObjects()
     let activeHosts = NSHashTable<LoomLayer>.weakObjects()
     let viewportPlaybackHosts = NSHashTable<LoomLayer>.weakObjects()
     var hostedStartDwell: CFTimeInterval = 0

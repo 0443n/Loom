@@ -133,6 +133,11 @@ extension LoomView {
     }
 
     public override func keyDown(with event: NSEvent) {
+        if let documentTextInput {
+            if !hasMarkedText(), documentTextInput.handleKey(event) { return }
+            if inputContext?.handleEvent(event) != true { super.keyDown(with: event) }
+            return
+        }
         if event.keyCode == 53 { releasePointerLock() }
         if !plugins.isEmpty, plugins.contains(where: { $0.keyDown(self, event: event) }) { return }
         if routesKeys, let name = LoomView.keyName(event) ?? (routesShortcutKeys ? LoomView.shortcutKeyName(event) : nil), !focusTakesKey(name),

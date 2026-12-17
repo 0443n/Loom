@@ -1,0 +1,209 @@
+import AppKit
+import CoreText
+import XCTest
+@testable import LoomCompiler
+@testable import LoomCore
+@testable import LoomUI
+
+final class HostSpansTests: XCTestCase {
+    override func tearDown() {
+        LoomHostText.shared.removeAll()
+        super.tearDown()
+    }
+
+    private let samples = ["Alice", "🤡 Bob Smith", "Hello world ", " lead", "中文测试 群组", "Ünïcødé façade", "1", "99+",
+                           "Pinned chat with a very long title that goes on and on past the edge", "a\u{0301}e\u{0308}", "👨‍👩‍👧‍👦 family",
+                           "fi fl ffi", "Привет мир", "🇺🇸🇯🇵", "x  ", " "]
+
+    private let specs: [(FontSpec, NSFont)] = [
+        (FontSpec(size: 13, weight: "regular"), .systemFont(ofSize: 13, weight: .regular)),
+        (FontSpec(size: 11, weight: "medium"), .systemFont(ofSize: 11, weight: .medium)),
+        (FontSpec(size: 10, weight: "semibold"), .systemFont(ofSize: 10, weight: .semibold)),
+        (FontSpec(size: 12), .systemFont(ofSize: 12)),
+        (FontSpec(size: 14, weight: "medium"), .systemFont(ofSize: 14, weight: .medium)),
+    ]
+
+    func testWidthMatchesAttributedStringDrawingAndCoreTextLines() {
+        for (spec, font) in specs {
+            for text in samples {
+                let attributed = NSAttributedString(string: text, attributes: [.font: font])
+                let line = CTLineCreateWithAttributedString(attributed)
+                let trimmed = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
+                XCTAssertEqual(LoomTextMetrics.width(text, font: spec), attributed.size().width, "\(text) \(font.pointSize)")
+                XCTAssertEqual(LoomTextMetrics.width(text, font: spec, trailingWhitespace: false), trimmed, "\(text) \(font.pointSize)")
+            }
+            XCTAssertEqual(LoomTextMetrics.width("", font: spec), 0)
+        }
+    }
+
+    func testDrawingContainerAndHostSizesMatchTheAppKitMeasurementsTheyReplace() {
+        let rtl = ["مرحبا بالعالم ", "  اعل   ", "שלום עולם "]
+        for (spec, font) in specs {
+            for text in samples + rtl {
+                let attributed = NSAttributedString(string: text, attributes: [.font: font])
+                XCTAssertEqual(LoomTextMetrics.drawingSize(text, font: spec), attributed.size(), text)
+                let storage = NSTextStorage(attributedString: attributed)
+                let container = NSTextContainer(size: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
+                let manager = NSLayoutManager()
+                manager.addTextContainer(container)
+                storage.addLayoutManager(manager)
+                manager.glyphRange(forBoundingRect: CGRect(origin: .zero, size: container.size), in: container)
+                XCTAssertEqual(LoomTextMetrics.containerSize(text, font: spec), manager.usedRect(for: container).size, text)
+                for (width, limit) in [(CGFloat.greatestFiniteMagnitude, nil), (60, 1), (0.5, 1), (0, 1)] as [(CGFloat, Int?)] {
+                    let expected = TextSystem.shapeAttributedText(attributed, maxWidth: width, alignment: .natural, lineLimit: limit)?.size ?? .zero
+                    XCTAssertEqual(LoomTextMetrics.hostSize(text, font: spec, maxWidth: width, lineLimit: limit), expected, text)
+                }
+            }
+        }
+    }
+
+    func testSettingHostFontsMovesTheRevisionCachesKeyOn() {
+        let before = LoomTextMetrics.fontsRevision
+        LoomTextMetrics.setHostFonts { size, weight in .systemFont(ofSize: size, weight: weight) }
+        XCTAssertEqual(LoomTextMetrics.fontsRevision, before + 1)
+        LoomTextMetrics.setHostFonts(nil)
+        XCTAssertEqual(LoomTextMetrics.fontsRevision, before + 2)
+    }
+
+    func testHostFontsResolveSizedSpecsAndStyledSpecsStayWithTheTheme() throws {
+        let family = try XCTUnwrap(NSFont(name: "Menlo-Regular", size: 13))
+        var requests: [(CGFloat, NSFont.Weight)] = []
+        LoomTextMetrics.setHostFonts { size, weight in
+            requests.append((size, weight))
+            return NSFont(name: "Menlo-Regular", size: size) ?? .systemFont(ofSize: size)
+        }
+        defer { LoomTextMetrics.setHostFonts(nil) }
+        let expected = NSAttributedString(string: "Family", attributes: [.font: family]).size().width
+        XCTAssertEqual(LoomTextMetrics.width("Family", font: FontSpec(size: 13, weight: "semibold")), expected)
+        XCTAssertEqual(requests.last?.0, 13)
+        XCTAssertEqual(requests.last?.1, .semibold)
+        let mono = NSAttributedString(string: "Family", attributes: [.font: LoomTheme.light.font(FontSpec(size: 13, monospaced: true))]).size().width
+        XCTAssertEqual(LoomTextMetrics.width("Family", font: FontSpec(size: 13, monospaced: true)), mono)
+        let styled = NSAttributedString(string: "Family", attributes: [.font: LoomTheme.light.font(FontSpec(style: "caption"))]).size().width
+        XCTAssertEqual(LoomTextMetrics.width("Family", font: FontSpec(style: "caption")), styled)
+        LoomTextMetrics.setHostFonts(nil)
+        XCTAssertEqual(LoomTextMetrics.width("Family", font: FontSpec(size: 13, weight: "semibold")),
+                       NSAttributedString(string: "Family", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold)]).size().width)
+    }
+
+    func testLineHeightsMatchTheFontTheyStandFor() {
+        for (spec, font) in specs {
+            XCTAssertEqual(LoomTextMetrics.lineHeight(spec), floor(CTFontGetAscent(font) + CTFontGetDescent(font)))
+            XCTAssertEqual(LoomTextMetrics.singleLineHeight(spec), TextSystem.singleLineHeight(for: font))
+        }
+    }
+
+    func testLineFramesMatchAttributedParagraphShapes() {
+        for (spec, font) in specs {
+            for text in samples + ["Topic title\n", "Line one\nLine two\nLine three"] {
+                for width: CGFloat in [40, 120, 400] {
+                    let attributed = NSAttributedString(string: text, attributes: [.font: font])
+                    let expected = TextSystem.shapeAttributedParagraph(attributed, width: width, lineLimit: 2).lines.map(\.frame)
+                    XCTAssertEqual(LoomTextMetrics.lineFrames(text, font: spec, width: width, lineLimit: 2), expected, "\(text) \(width)")
+                }
+            }
+        }
+    }
+
+    func testStyledLineFramesMatchTheEquivalentAttributedString() {
+        let text = "Bold then italic code"
+        var bold = LoomRun(location: 0, length: 4)
+        bold.weight = "semibold"
+        var italic = LoomRun(location: 10, length: 6)
+        italic.italic = true
+        var sized = LoomRun(location: 17, length: 4)
+        sized.size = 11
+        let rich = LoomRichText(string: text, runs: [bold, italic, sized])
+        let base = NSFont.systemFont(ofSize: 13)
+        let attributed = NSMutableAttributedString(string: text, attributes: [.font: base])
+        attributed.addAttribute(.font, value: NSFont.systemFont(ofSize: 13, weight: .semibold), range: NSRange(location: 0, length: 4))
+        let descriptor = base.fontDescriptor.withSymbolicTraits(base.fontDescriptor.symbolicTraits.union(.italic))
+        attributed.addAttribute(.font, value: NSFont(descriptor: descriptor, size: 13)!, range: NSRange(location: 10, length: 6))
+        attributed.addAttribute(.font, value: NSFont.systemFont(ofSize: 11), range: NSRange(location: 17, length: 4))
+        for width: CGFloat in [60, 300] {
+            let expected = TextSystem.shapeAttributedParagraph(attributed, width: width, lineLimit: nil).lines.map(\.frame)
+            XCTAssertEqual(LoomTextMetrics.lineFrames(rich, font: FontSpec(size: 13, weight: "regular"), width: width), expected)
+        }
+    }
+
+    func testShapedSpansMatchTheAttributedLayoutAndResolveTokensThroughTheTheme() throws {
+        let text = "Price 🤡 50 · open"
+        let marker = (text as NSString).range(of: "🤡")
+        let open = (text as NSString).range(of: "open")
+        var accent = LoomRun(location: 0, length: 5)
+        accent.color = .token("accent")
+        var emoji = LoomRun(location: marker.location, length: marker.length)
+        emoji.emoji = "star"
+        var link = LoomRun(location: open.location, length: open.length)
+        link.link = "open"
+        let rich = LoomRichText(string: text, runs: [accent, emoji, link])
+        let spec = FontSpec(size: 13, weight: "medium")
+
+        for theme in [LoomTheme.light, LoomTheme.dark] {
+            let layout = try XCTUnwrap(TextSystem.shapeSpans(rich, font: spec, color: .rgba(0x112233ff), theme: theme, maxWidth: 400))
+            let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+            let attributed = NSMutableAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor(cgColor: LoomTheme.rgb(0x112233))!])
+            attributed.addAttribute(.foregroundColor, value: NSColor(cgColor: theme.color(.token("accent"), default: "text"))!, range: NSRange(location: 0, length: 5))
+            attributed.addAttribute(.foregroundColor, value: NSColor.clear, range: marker)
+            attributed.addAttribute(.foregroundColor, value: NSColor(cgColor: theme.color(.token("link"), default: "accent"))!, range: open)
+            let expected = try XCTUnwrap(TextSystem.shapeAttributedText(attributed, maxWidth: 400, alignment: .natural))
+
+            XCTAssertEqual(layout.size, expected.size)
+            XCTAssertEqual(layout.origins, expected.origins)
+            XCTAssertEqual(layout.lineHeight, expected.lineHeight)
+            XCTAssertEqual(layout.lines.count, 1)
+            XCTAssertEqual(layout.paletteIdentity, theme.identity)
+            XCTAssertEqual(layout.emojis.map(\.id), ["star"])
+            XCTAssertEqual(layout.emojis.first?.range, marker)
+            XCTAssertEqual(layout.emojis.first?.rect, expected.embeddedRect(for: marker))
+            XCTAssertEqual(layout.links.map(\.target), ["open"])
+            XCTAssertEqual(layout.links.first?.range, open)
+
+            let runs = CTLineGetGlyphRuns(layout.lines[0]) as! [CTRun]
+            let inks = runs.compactMap { (CTRunGetAttributes($0) as NSDictionary)[NSAttributedString.Key.foregroundColor] as? NSColor }.map(\.cgColor)
+            XCTAssertTrue(inks.contains(theme.color(.token("accent"), default: "text")))
+            XCTAssertTrue(inks.contains(LoomTheme.rgb(0x112233)))
+            XCTAssertEqual(CTLineGetTypographicBounds(layout.lines[0], nil, nil, nil), CTLineGetTypographicBounds(expected.lines[0], nil, nil, nil))
+        }
+        XCTAssertNotEqual(LoomTheme.light.color(.token("accent"), default: "text"), LoomTheme.dark.color(.token("accent"), default: "text"))
+    }
+
+    func testShapedSpansWrapAndTruncateLikeAttributedText() throws {
+        let text = "A long caption that wraps over several lines and then gets cut at the end of the second line"
+        let shaped = try XCTUnwrap(TextSystem.shapeSpans(text, font: FontSpec(size: 12), theme: .light, maxWidth: 120, alignment: .center, lineLimit: 2))
+        let attributed = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor(cgColor: LoomTheme.light.color(nil, default: "text"))!])
+        let expected = try XCTUnwrap(TextSystem.shapeAttributedText(attributed, maxWidth: 120, alignment: .center, lineLimit: 2))
+        XCTAssertEqual(shaped.lines.count, 2)
+        XCTAssertEqual(shaped.size, expected.size)
+        XCTAssertEqual(shaped.origins, expected.origins)
+    }
+
+    func testUnsupportedSpanFeaturesFallBackToTheDocument() {
+        var background = LoomRun(location: 0, length: 3)
+        background.background = .token("accent")
+        XCTAssertNil(TextSystem.shapeSpans(LoomRichText(string: "abc", runs: [background]), font: FontSpec(size: 13), theme: .light, maxWidth: 100))
+        var spoiler = LoomRun(location: 0, length: 3)
+        spoiler.spoiler = true
+        XCTAssertNil(TextSystem.shapeSpans(LoomRichText(string: "abc", runs: [spoiler]), font: FontSpec(size: 13), theme: .light, maxWidth: 100))
+        XCTAssertNil(TextSystem.shapeSpans("", font: FontSpec(size: 13), theme: .light, maxWidth: 100))
+    }
+
+    func testShapedSpansDrawThroughTheHostTextRegistry() throws {
+        let layout = try XCTUnwrap(TextSystem.shapeSpans("Hosted caption", font: FontSpec(size: 13), color: .token("accent"), theme: .light, maxWidth: 200))
+        let generation = LoomHostText.shared.register("spans/caption", layout)
+        let source = """
+        state message = []
+        ZStack {
+            Text(spans: message).font(size: 13).id("t")
+        }
+        """
+        let view = LoomView(document: try LoomCompiler.compile(source), theme: .light,
+                            initialState: ["message": LoomHostText.spans(id: "spans/caption", generation: generation, text: "Hosted caption")],
+                            frame: NSRect(x: 0, y: 0, width: 300, height: 120), trust: .app, rendersInitially: false)
+        view.updateNow()
+        let box = try XCTUnwrap(view.element(id: "t")?.textLayout as? TextBox)
+        XCTAssertEqual(box.size, layout.size)
+        XCTAssertEqual(box.lines.count, 1)
+        XCTAssertTrue(box.lines[0] === layout.lines[0])
+    }
+}

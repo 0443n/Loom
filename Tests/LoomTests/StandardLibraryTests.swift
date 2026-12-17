@@ -16,8 +16,8 @@ final class StandardLibraryTests: XCTestCase {
         func localized(_ key: String) -> String { key }
     }
 
-    private func eval(_ expression: String, env: LoomEnvironment? = nil) throws -> Value {
-        let doc = try LoomCompiler.compile("state out = nil\non run { out = \(expression) }\nText(\"\")")
+    private func eval(_ expression: String, env: LoomEnvironment? = nil, functions: String = "") throws -> Value {
+        let doc = try LoomCompiler.compile("\(functions)\nstate out = nil\non run { out = \(expression) }\nText(\"\")")
         let runtime = LoomRuntime(document: doc, environment: env)
         _ = runtime.handle("run")
         return runtime.value(of: "out") ?? .null
@@ -37,6 +37,39 @@ final class StandardLibraryTests: XCTestCase {
         XCTAssertThrowsError(try LoomCompiler.compile("Text(str(log()))"))
         XCTAssertThrowsError(try LoomCompiler.compile("Text(str(log(1, 2, 3)))"))
         XCTAssertNoThrow(try LoomCompiler.compile("func log(x) = x\nText(str(log(1)))"))
+    }
+
+    func testDarkerLighterAndMixDeriveColourValues() throws {
+        XCTAssertEqual(try eval("darker(\"#ff8000\", 0.5)"), .string("#804000ff"))
+        XCTAssertEqual(try eval("lighter(\"#804000\", 1)"), .string("#ff8000ff"))
+        XCTAssertEqual(try eval("lighter(\"#ff8000\", 1)"), .string("#ff8000ff"))
+        XCTAssertEqual(try eval("darker(.accent)"), .string("accent*0.85"))
+        XCTAssertEqual(try eval("lighter(.accent)"), .string("accent*1.15"))
+        XCTAssertEqual(try eval("darker(darker(.accent, 0.5), 0.5)"), .string("accent*0.25"))
+        XCTAssertEqual(try eval("darker(color(.accent, opacity: 0.5), 0.2)"), .string("accent*0.8@0.5"))
+        XCTAssertEqual(try eval("mix(\"#000000\", \"#ffffff\")"), .string("#808080ff"))
+        XCTAssertEqual(try eval("mix(\"#ff0000\", .clear, 0.25)"), .string("#ff0000bf"))
+        XCTAssertEqual(try eval("mix(.accent, .white, 0.3)"), .string("accent+white~0.3"))
+        XCTAssertEqual(try eval("mix(.accent, .white, 0)"), .string("accent"))
+        XCTAssertEqual(try eval("mix(.accent, .white, 2)"), .string("white"))
+        XCTAssertEqual(try eval("color(mix(.accent, .white, 0.3), opacity: 0.5)"), .string("accent@0.5+white@0.5~0.3"))
+        XCTAssertEqual(try eval("mix(color(light: \"#000000\", dark: \"#ffffff\"), .accent, 0.5)"), .string("#000000ff+accent~0.5|#ffffffff+accent~0.5"))
+        XCTAssertEqual(try eval("mix(mix(.accent, .white, 0.5), .red)"), .null)
+        for invalid in ["darker(1)", "darker(nil)", "darker(.accent, \"a\")", "mix(.accent, 3)", "mix(.accent, .white, nil)"] {
+            XCTAssertEqual(try eval(invalid), .null, invalid)
+        }
+        XCTAssertThrowsError(try LoomCompiler.compile("Text(str(darker()))"))
+        XCTAssertThrowsError(try LoomCompiler.compile("Text(str(lighter(.accent, 1, 2)))"))
+        XCTAssertThrowsError(try LoomCompiler.compile("Text(str(mix(.accent)))"))
+        XCTAssertNoThrow(try LoomCompiler.compile("func mix(a, b) = a\nText(str(mix(1, 2)))"))
+        for name in ["darker", "lighter", "mix"] {
+            XCTAssertEqual(try eval("\(name)(3, 4) + 1", functions: "func \(name)(a, b) = a * b"), .int(13), name)
+            XCTAssertNoThrow(try LoomCompiler.compile("func \(name)(a, b) = a * b\nRect().frame(width: \(name)(3, 4) + 1)"), name)
+        }
+        let local = try LoomCompiler.compile("state p = 0.5\nstate out = 0\non run {\n    let mix = p >= 1 ? 1 : p\n    out = mix * 4\n}\nRect().frame(width: out)")
+        let runtime = LoomRuntime(document: local)
+        _ = runtime.handle("run")
+        XCTAssertEqual(runtime.value(of: "out")?.asDouble, 2)
     }
 
     func testOklchConvertsSRGBBothWaysAndFitsChromaIntoTheGamut() throws {

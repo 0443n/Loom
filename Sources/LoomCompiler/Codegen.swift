@@ -2077,6 +2077,7 @@ struct Codegen {
         case "onChange": return .onChange
         case "onMenu": return .onMenu
         case "onLink": return .onLink
+        case "onTextAction": return .onTextAction
         case "onDrag": return .onDrag
         case "onMove": return .onMove
         case "reveal", "onReveal", "onSwipeDrag": return .onReveal
@@ -2105,7 +2106,7 @@ struct Codegen {
         }
     }
 
-    static let actionModifierNames = ["onTap", "onChange", "onMenu", "onLongPress", "onDoubleTap", "onMagnify", "onRotate", "onPress", "onScroll", "onLook", "onHover", "onDrag", "onSwipe", "onSwipeDrag", "onFocus", "onLink", "onRemove", "onScrub", "onPage", "onDrop", "onDropHover", "onZoom", "onZoomOut", "reveal", "onReveal", "accessibilityAction", "onAccessibilityAction", "onAccessibilityPress", "onAppear", "onDisappear"]
+    static let actionModifierNames = ["onTap", "onChange", "onMenu", "onLongPress", "onDoubleTap", "onMagnify", "onRotate", "onPress", "onScroll", "onLook", "onHover", "onDrag", "onSwipe", "onSwipeDrag", "onFocus", "onLink", "onTextAction", "onRemove", "onScrub", "onPage", "onDrop", "onDropHover", "onZoom", "onZoomOut", "reveal", "onReveal", "accessibilityAction", "onAccessibilityAction", "onAccessibilityPress", "onAppear", "onDisappear"]
 
     static func modifierActionKey(_ name: String) -> PropKey? {
         guard actionModifierNames.contains(name) else { return nil }
@@ -2154,13 +2155,18 @@ struct Codegen {
         scored.sort { $0.distance != $1.distance ? $0.distance < $1.distance : $0.name < $1.name }
         let near: [String] = scored.prefix(3).map { "." + $0.name }
         let suggestion = near.isEmpty ? "" : " (did you mean \(near.joined(separator: ", "))?)"
-        return "unknown \(what)\(suggestion); a block goes on .onTap, .onChange, .onMenu, .onLongPress, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .onHover, .onDrag, .onSwipe, .onFocus, .onLink, .onRemove, .onDrop, .onDropHover, .onScrub, .onPage, .onZoom, .onZoomOut, .reveal or .accessibilityAction"
+        return "unknown \(what)\(suggestion); a block goes on .onTap, .onChange, .onMenu, .onLongPress, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .onHover, .onDrag, .onSwipe, .onFocus, .onLink, .onTextAction, .onRemove, .onDrop, .onDropHover, .onScrub, .onPage, .onZoom, .onZoomOut, .reveal or .accessibilityAction"
     }
 
     func actionScope(_ key: PropKey, _ scope: Scope) -> Scope {
         switch key {
         case .onChange: return changeScope(scope)
         case .onLink: return linkScope(scope)
+        case .onTextAction:
+            let inner = Scope(parent: scope)
+            for (i, name) in ["phase", "id", "payload", "x", "y", "width", "height"].enumerated() { inner.locals[name] = scope.localCount + Int32(i) }
+            inner.localCount = scope.localCount + 7
+            return inner
         case .onDrag:
             let inner = Scope(parent: scope)
             for (i, name) in Codegen.dragFields.enumerated() { inner.locals[name] = scope.localCount + Int32(i) }
@@ -2613,28 +2619,35 @@ struct Codegen {
             try emitJSONDecode(args, scope, &code, loc: l)
             return
         }
-        if [.jsonParse, .jsonEncode, .dateParse, .parseInt, .parseDouble].contains(fn), args.count != 1 { throw error("\(name) takes one argument", l) }
-        if [.dateFormat, .dateDayRange].contains(fn), !(1...2).contains(args.count) { throw error("\(name) takes a date and an optional time zone", l) }
-        if fn == .regexExtract, !(2...3).contains(args.count) { throw error("regexExtract takes string, pattern and optional group", l) }
-        if fn == .regexFindAll, !(2...4).contains(args.count) { throw error("regexFindAll takes string, pattern, optional limit and optional group", l) }
-        if fn == .mergeRecord, !(1...16).contains(args.count) { throw error("mergeRecord takes 1…16 records", l) }
-        if fn == .indexOf, !(2...3).contains(args.count) { throw error("indexOf takes a text or a list, the part to find and an optional start index", l) }
-        if fn == .removeAt, args.count != 2 { throw error("removeAt takes a list and an index", l) }
-        if fn == .oklch, args.count != 1 { throw error("oklch takes an sRGB colour [r, g, b]", l) }
-        if fn == .oklchToRGB, !(1...3).contains(args.count) { throw error("oklchToRGB takes an OKLCH colour [l, c, h], optional steps and an optional chroma factor", l) }
-        if fn == .log, !(1...2).contains(args.count) { throw error("log takes a positive number and an optional base", l) }
-        if fn == .mixColors, args.count != 3 { throw error("mixColors takes two colours and a fraction from 0 to 1", l) }
-        if [.bitAnd, .bitOr, .bitXor, .shiftLeft, .shiftRight, .wrapMul, .hash32].contains(fn), args.count != 2 { throw error("\(fn) takes two integers", l) }
-        if fn == .dateParts, !(1...2).contains(args.count) { throw error("dateParts takes Unix seconds and an optional time zone", l) }
-        if fn == .shortTime, !(2...3).contains(args.count) { throw error("shortTime takes an hour, a minute and an optional locale", l) }
-        if fn == .uses12HourClock, !(0...1).contains(args.count) { throw error("uses12HourClock takes an optional locale", l) }
-        if fn == .datePattern, !(1...2).contains(args.count) { throw error("datePattern takes a date template and an optional locale", l) }
-        if fn == .formatPercent, !(1...3).contains(args.count) { throw error("formatPercent takes a fraction, an optional maximum of fraction digits and an optional locale", l) }
-        if fn == .currencyName, !(1...2).contains(args.count) { throw error("currencyName takes a currency code and an optional locale", l) }
-        if fn == .formatUnits, !(2...6).contains(args.count) { throw error("formatUnits takes an integer, its decimals, optional maximum and minimum fraction digits and optional decimal and grouping separators", l) }
-        if fn == .formatDate, !(1...4).contains(args.count) { throw error("formatDate takes Unix seconds, a style or date template, an optional locale and an optional time zone", l) }
+        try checkArgumentCount(fn, name, args.count, l)
         for a in args { try emit(a, scope, &code) }
         code.append(.call(fn, UInt8(clamping: args.count)))
+    }
+
+    @inline(never)
+    func checkArgumentCount(_ fn: Builtin, _ name: String, _ count: Int, _ l: Location) throws {
+        if [.jsonParse, .jsonEncode, .dateParse, .parseInt, .parseDouble].contains(fn), count != 1 { throw error("\(name) takes one argument", l) }
+        if [.dateFormat, .dateDayRange].contains(fn), !(1...2).contains(count) { throw error("\(name) takes a date and an optional time zone", l) }
+        if fn == .regexExtract, !(2...3).contains(count) { throw error("regexExtract takes string, pattern and optional group", l) }
+        if fn == .regexFindAll, !(2...4).contains(count) { throw error("regexFindAll takes string, pattern, optional limit and optional group", l) }
+        if fn == .mergeRecord, !(1...16).contains(count) { throw error("mergeRecord takes 1…16 records", l) }
+        if fn == .indexOf, !(2...3).contains(count) { throw error("indexOf takes a text or a list, the part to find and an optional start index", l) }
+        if fn == .removeAt, count != 2 { throw error("removeAt takes a list and an index", l) }
+        if fn == .oklch, count != 1 { throw error("oklch takes an sRGB colour [r, g, b]", l) }
+        if fn == .oklchToRGB, !(1...3).contains(count) { throw error("oklchToRGB takes an OKLCH colour [l, c, h], optional steps and an optional chroma factor", l) }
+        if fn == .log, !(1...2).contains(count) { throw error("log takes a positive number and an optional base", l) }
+        if fn == .mixColors, count != 3 { throw error("mixColors takes two colours and a fraction from 0 to 1", l) }
+        if [.bitAnd, .bitOr, .bitXor, .shiftLeft, .shiftRight, .wrapMul, .hash32].contains(fn), count != 2 { throw error("\(fn) takes two integers", l) }
+        if fn == .dateParts, !(1...2).contains(count) { throw error("dateParts takes Unix seconds and an optional time zone", l) }
+        if fn == .shortTime, !(2...3).contains(count) { throw error("shortTime takes an hour, a minute and an optional locale", l) }
+        if fn == .uses12HourClock, !(0...1).contains(count) { throw error("uses12HourClock takes an optional locale", l) }
+        if fn == .datePattern, !(1...2).contains(count) { throw error("datePattern takes a date template and an optional locale", l) }
+        if fn == .formatPercent, !(1...3).contains(count) { throw error("formatPercent takes a fraction, an optional maximum of fraction digits and an optional locale", l) }
+        if fn == .currencyName, !(1...2).contains(count) { throw error("currencyName takes a currency code and an optional locale", l) }
+        if fn == .formatUnits, !(2...6).contains(count) { throw error("formatUnits takes an integer, its decimals, optional maximum and minimum fraction digits and optional decimal and grouping separators", l) }
+        if fn == .formatDate, !(1...4).contains(count) { throw error("formatDate takes Unix seconds, a style or date template, an optional locale and an optional time zone", l) }
+        if fn == .darker || fn == .lighter, !(1...2).contains(count) { throw error("\(name) takes a colour and an optional amount 0…1", l) }
+        if fn == .mix, !(2...3).contains(count) { throw error("mix takes two colours and an optional amount 0…1 of the second", l) }
     }
 
     mutating func emitMatch(_ args: [ExprAST], _ scope: Scope, _ code: inout [Instr], loc: Location) throws {

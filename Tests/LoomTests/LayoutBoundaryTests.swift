@@ -34,6 +34,49 @@ final class LayoutBoundaryTests: XCTestCase {
         }
     }
 
+    func testAlignsOverflowCentresAChildTallerThanItsStack() throws {
+        func frames(_ modifier: String) throws -> [String: CGRect] {
+            let document = try LoomCompiler.compile("""
+            VStack(spacing: 0) {
+                ZStack {
+                    Text("long text that wraps over a few lines here").frame(maxWidth: 120).id("text")
+                }.frame(width: 200, height: 36)\(modifier).id("z")
+                ZStack(alignment: .bottom) {
+                    Rect().frame(width: 40, height: 64).id("bottom")
+                }.frame(width: 200, height: 36)\(modifier)
+                HStack(spacing: 0) {
+                    Rect().frame(width: 40, height: 50).id("cross")
+                }.frame(width: 200, height: 30)\(modifier)
+                VStack(spacing: 0) {
+                    Rect().frame(width: 40, height: 30).id("first")
+                    Rect().frame(width: 40, height: 30)
+                }.frame(width: 200, height: 40)\(modifier)
+            }.frame(width: 200)
+            """)
+            let runtime = LoomRuntime(document: document)
+            let bytes = document.encoded()
+            XCTAssertEqual(try Document(data: bytes).encoded(), bytes)
+            LayoutEngine(measurer: M()).layout(runtime.root, in: CGSize(width: 200, height: 400))
+            var result: [String: CGRect] = [:]
+            for id in ["text", "z", "bottom", "cross", "first"] { result[id] = try XCTUnwrap(LayoutEngine.descendant(of: runtime.root, id: id)).frame }
+            return result
+        }
+        let pinned = try frames("")
+        XCTAssertEqual(pinned["text"]?.height, 51)
+        XCTAssertEqual(pinned["text"]?.minY, 0)
+        XCTAssertEqual(pinned["bottom"]?.minY, 0)
+        XCTAssertEqual(pinned["cross"]?.minY, 0)
+        XCTAssertEqual(pinned["first"]?.minY, 0)
+
+        let aligned = try frames(".alignsOverflow()")
+        XCTAssertEqual(aligned["z"], pinned["z"])
+        XCTAssertEqual(aligned["text"]?.minY, -8)
+        XCTAssertEqual(aligned["text"]?.height, 51)
+        XCTAssertEqual(aligned["bottom"]?.minY, -28)
+        XCTAssertEqual(aligned["cross"]?.minY, -10)
+        XCTAssertEqual(aligned["first"]?.minY, -10)
+    }
+
     func testPixelSharesSplitFreeSpaceAtDevicePixels() throws {
         let document = try LoomCompiler.compile("""
         VStack(spacing: 0) {
