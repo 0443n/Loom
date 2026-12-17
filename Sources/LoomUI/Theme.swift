@@ -372,7 +372,8 @@ public struct LoomUIContext {
     }
 }
 
-final class ContextEnvironment: LoomEnvironment {
+final class ContextEnvironment: LoomEnvironment, LoomTextFontProvider {
+    var theme: LoomTheme
     let localize: (String) -> String
     let locale: Locale?
     let timeZone: TimeZone?
@@ -380,6 +381,7 @@ final class ContextEnvironment: LoomEnvironment {
     var loomTimeZone: TimeZone { timeZone ?? LoomEnvironmentDefaults.timeZone }
     let format: ((String, [Value]) -> String?)?
     init(_ context: LoomUIContext) {
+        self.theme = context.theme
         self.localize = context.localize
         self.locale = context.locale
         self.timeZone = context.timeZone
@@ -387,4 +389,7 @@ final class ContextEnvironment: LoomEnvironment {
     }
     func localized(_ key: String) -> String { localize(key) }
     func formatted(_ key: String, _ args: [Value]) -> String? { format?(key, args) }
+    func loomTextFont(style: String, weight: String?, size: CGFloat?) -> NSFont? {
+        theme.font(FontSpec(style: style, size: size, weight: weight))
+    }
 }

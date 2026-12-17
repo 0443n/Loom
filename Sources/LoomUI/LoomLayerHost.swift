@@ -278,6 +278,10 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
 
     private func applyTheme(_ next: LoomTheme) {
         let old = appliedTheme
+        if let environment = runtime.environment as? ContextEnvironment {
+            environment.theme = next
+            if !next.sameFonts(old) { runtime.refreshEnvironment() }
+        }
         appliedTheme = next
         content.backgroundColor = backgroundToken.flatMap { next.colorOrNil(.token($0)) }
         guard committed else {

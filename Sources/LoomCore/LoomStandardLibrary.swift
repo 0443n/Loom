@@ -16,12 +16,13 @@ public enum LoomStandardLibrary {
     ])
 
     public static let text = LoomLibrary(name: "text", summary: "Reading text typed by the user and measuring shaped text. Pure and available to every document.", functions: [
+        LoomFunction("replacing", ["text", "target", "replacement"], parameterTypes: ["string", "string", "string"], returnType: "string?", example: "text.replacing(note, \"\\n\\n\\n\", \"\\n\\n\")", summary: "text with every occurrence of target replaced as Foundation's replacingOccurrences(of:with:) does without options: matches compare canonically equivalent characters (a precomposed é matches e followed by U+0301) and never split a composed character sequence, unlike replace, which matches the exact scalars. text is returned unchanged for an empty target; nil past 65,536 UTF-16 units of input or output."),
         LoomFunction("double", ["text"], parameterTypes: ["string"], returnType: "double?", example: "text.double(field) ?? 0", summary: "The finite number text spells as Swift's Double(String) reads it, or nil: no whitespace is trimmed (\" 1\" is nil), \".5\", \"5.\", \"1e3\" and hexadecimal \"0x1p3\" parse, and \"inf\", \"nan\" or a value too large for a double are nil. For matching legacy input parsing exactly; parseDouble trims."),
         LoomFunction("digits", ["text"], parameterTypes: ["string"], returnType: "string", example: "text.digits(\"1,2a3\")", summary: "Only the digits 0-9 of text: text.digits(\"1,2a3\") is \"123\"."),
         LoomFunction("number", ["text"], parameterTypes: ["string"], returnType: "int?", example: "text.number(\"1,234\")", summary: "The integer written by text's digits, or nil when it has none: text.number(\"1,234\") is 1234."),
         LoomFunction("withoutEmoji", ["text"], parameterTypes: ["string"], returnType: "string", example: "text.withoutEmoji(title)", summary: "text without the characters that are only emoji, as legacy rank and title fields filter typed text: text.withoutEmoji(\"Bot 🤖\") is \"Bot \"."),
         LoomFunction("glyphCount", ["text"], parameterTypes: ["string"], returnType: "int?", example: "text.glyphCount(emoji) == 1", summary: "The number of glyphs CoreText draws for text as a plain attributed string (default font with system fallback), as CTLineGetGlyphCount: an emoji sequence the system font joins into one picture is 1, so text.glyphCount(emojiWithSkinTone(e, \"🏻\")) == 1 tells whether e takes a skin tone. nil past 4096 UTF-16 units."),
-        LoomFunction("measure", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["any", "any", "number", "int"], optional: 3, returnType: "[number]", example: "text.measure(title, [\"size\": 13, \"weight\": \"medium\"], 300)", summary: "The size of text shaped by CoreText as [width, height, lineCount], equal to TextSystem.shapeAttributedText for the same string and font: lines wrap at maxWidth (default unlimited), the last of lineLimit lines is truncated with an ellipsis, width is the widest line rounded up and height is lines × (floor(ascent + descent) + 12 % spacing). font is a size or a record [\"size\": 13, \"weight\": \"medium\", \"design\": \"rounded\", \"monospaced\": false, \"digits\": false, \"features\": [\"cv09\"], \"name\": \"PostScript name\", \"kern\": 0.9] (system font unless name is set, default 13 regular; kern adds that many points after every character, like NSAttributedString .kern). text may also be a list of spans [[\"text\": \"12\", \"weight\": \"semibold\", \"size\": 15], [\"text\": \".5\", \"size\": 12]] shaped as one attributed string, each span's size, weight, design, monospaced (mono), digits, features, name, kern or font record overriding font; line height then comes from the first span's font, as TextSystem.shapeAttributedText. Empty text is [0, 0, 0]. Works the same in the app, loom shot and test blocks."),
+        LoomFunction("measure", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["any", "any", "number", "int"], optional: 3, returnType: "[number]", example: "text.measure(title, [\"size\": 13, \"weight\": \"medium\"], 300)", summary: "The size of text shaped by CoreText as [width, height, lineCount], equal to TextSystem.shapeAttributedText for the same string and font: lines wrap at maxWidth (default unlimited), the last of lineLimit lines is truncated with an ellipsis, width is the widest line rounded up and height is lines × (floor(ascent + descent) + 12 % spacing). font is a size or a record [\"size\": 13, \"weight\": \"medium\", \"design\": \"rounded\", \"monospaced\": false, \"digits\": false, \"features\": [\"cv09\"], \"name\": \"PostScript name\", \"kern\": 0.9] (system font unless name is set, default 13 regular; kern adds that many points after every character, like NSAttributedString .kern). text may also be a list of spans [[\"text\": \"12\", \"weight\": \"semibold\", \"size\": 15], [\"text\": \".5\", \"size\": 12]] shaped as one attributed string, each span's size, weight, design, monospaced (mono), digits, features, name, kern or font record overriding font; line height then comes from the first span's font, as TextSystem.shapeAttributedText. Empty text is [0, 0, 0]. Works the same in the app, loom shot and test blocks. Font records also take style, the name of a host font style (as .font(\"style\") draws it: the theme's native font for that style, its style.weight variant when weight is given, the theme size otherwise), measured with the font the renderer uses and measured again when the theme's fonts change; markdown (\"medium\", \"bold\" or \"links\"), which measures the text as .markdown(mode) draws it, links as their text and **bold** in that weight; and truncation (\"middle\" or \"start\") for the last of lineLimit lines."),
         LoomFunction("size", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["any", "any", "number", "int"], optional: 3, returnType: "[number]", example: "text.size(\"End-to-end Encrypted\", 13)", summary: "text.measure without rounding the width: [width, height, lineCount] where width is the widest line's fractional typographic width, the width NSAttributedString.size() gives for the same string and font (kern included). For layouts that legacy code computed from the unrounded size, such as floor((size.width + 104) * 1.2)."),
         LoomFunction("clusters", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["any", "any", "number", "int"], optional: 3, returnType: "[record]", example: "text.clusters(name, [\"size\": 15, \"weight\": \"semibold\"], 260, 1)", summary: "Every grapheme cluster of text shaped like text.measure, in visual order per line, as [\"text\", \"index\", \"length\", \"line\", \"x\", \"width\", \"top\", \"baseline\", \"truncation\", \"font\", \"size\"]: x and width are the cluster's pen position and advance, top and baseline its line's offsets from the top, font and size the run's font (a fallback or emoji font where CoreText chose one). A ligature is one cluster with all its characters; the ellipsis of a truncated last line is a cluster with truncation true. For animating each character on its own track."),
     ])
@@ -182,6 +183,21 @@ public enum LoomStandardLibrary {
     public static var pluginActions: [String: ([Value], LoomCall) -> Void] = [:]
     public static var pluginQueries: [String: ([Value]) -> Value] = [:]
     public static var scopedPluginQueries: [String: ([Value], AnyObject?) -> Value] = [:]
+    public static var environmentQueries: [String: ([Value], LoomEnvironment?) -> Value] = {
+        var queries: [String: ([Value], LoomEnvironment?) -> Value] = [:]
+        #if canImport(AppKit)
+        queries["text.measure"] = { args, env in
+            LoomTextMeasure.value(LoomTextMeasure.measure(args.first ?? .null, font: args.count > 1 ? args[1] : .null, maxWidth: args.count > 2 ? args[2] : nil, lineLimit: args.count > 3 ? args[3] : nil, fonts: env as? LoomTextFontProvider))
+        }
+        queries["text.size"] = { args, env in
+            LoomTextMeasure.value(LoomTextMeasure.measure(args.first ?? .null, font: args.count > 1 ? args[1] : .null, maxWidth: args.count > 2 ? args[2] : nil, lineLimit: args.count > 3 ? args[3] : nil, exact: true, fonts: env as? LoomTextFontProvider))
+        }
+        queries["text.clusters"] = { args, env in
+            LoomTextMeasure.clusterValues(args.first ?? .null, font: args.count > 1 ? args[1] : .null, maxWidth: args.count > 2 ? args[2] : nil, lineLimit: args.count > 3 ? args[3] : nil, fonts: env as? LoomTextFontProvider)
+        }
+        #endif
+        return queries
+    }()
     public static var pluginSources: [String: ([Value], LoomCall, @escaping (Value) -> Void) -> () -> Void] = [:]
 
     public static var reduceMotionOverride: Bool?
@@ -719,6 +735,13 @@ public enum LoomStandardLibrary {
             #else
             return .null
             #endif
+        }
+        l.implement("text.replacing") { args in
+            guard args.count == 3, case let .string(text) = args[0], case let .string(target) = args[1], case let .string(replacement) = args[2],
+                  text.utf16.count <= 65_536, target.utf16.count <= 65_536, replacement.utf16.count <= 65_536 else { return .null }
+            guard !target.isEmpty else { return .string(text) }
+            let result = text.replacingOccurrences(of: target, with: replacement)
+            return result.utf16.count <= 65_536 ? .string(result) : .null
         }
         l.implement("text.double") { args in
             guard args.count == 1, case let .string(text) = args[0], text.utf8.count <= 1024, let value = Double(text), value.isFinite else { return .null }

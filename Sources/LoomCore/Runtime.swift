@@ -1281,6 +1281,10 @@ public final class LoomRuntime {
                 bindings.pure[index] = { [weak self] args in query(args, self?.delegate) }
             }
         }
+        for (index, name) in document.functions.enumerated() where bindings.pure[index] != nil {
+            guard let query = LoomStandardLibrary.environmentQueries[name] else { continue }
+            bindings.pure[index] = { [weak self] args in query(args, self?.environment) }
+        }
         #if DEBUG || LOOM_DIAGNOSTICS
         var resolved = bindings
         if let diagnostics, diagnostics.onEntry != nil {

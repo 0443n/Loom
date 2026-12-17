@@ -688,6 +688,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func applyTheme(_ next: LoomTheme, force: Bool = false) {
         let old = appliedTheme
+        if let environment = runtime.environment as? ContextEnvironment {
+            environment.theme = next
+            if !next.sameFonts(old) { runtime.refreshEnvironment() }
+        }
         defer { if !themeListeners.isEmpty, appliedTheme.identity != old.identity || appliedTheme.isDark != old.isDark { notifyThemeListeners() } }
         if contextInk != nil {
             appliedTheme = next
