@@ -13,6 +13,15 @@ Register with `LoomHostText.shared.register` using the palette of the LoomView t
 If `LoomHostTextLayout.init` returns `nil`, for example after an edit adds custom emoji, register a layout with `supported: false` and push its `gen`, or unregister the id and push a span without `host`. Leaving the old registration in place keeps its generation on screen.
 On a palette switch, re-register every host id for the new palette before assigning the theme, with no layout pass between registration and theme assignment. Missing, unsupported or evicted registrations, layouts for a different palette, and trust below `.app` use the span's fallback text.
 
+### Host text from spans
+
+A host that needs a pre-shaped layout or a measurement doesn't have to build platform text. It hands the same span data a document takes: a `LoomRichText` (text plus `LoomRun` ranges), a base `FontSpec` and a base `ColorRef`.
+- `TextSystem.shapeSpans(text, font:, color:, theme:, maxWidth:, alignment:, lineLimit:)` shapes the spans into a `LoomHostTextLayout` stamped with `theme.identity`. Colours resolve through the theme: tokens (`"accent"`), hex and `light|dark` pairs.
+- A run's `weight`, `size`, `italic`, `mono`, `rounded` and `code` change its font, and `strike` strikes it through. `link` collects the link (in the `link` colour unless the run has one), and `emoji` leaves a clear placeholder whose rect goes to the layout's `emojis`.
+- Runs with a `background`, `image`, `quote`, `spoiler`, `underline`, `badge` or `block` return `nil`; pass those spans to the document instead.
+- `LoomTextMetrics.width(text, font:, trailingWhitespace:)` is the typographic width of one line (the AppKit `NSAttributedString.size()` width, or the CoreText line width without trailing whitespace). `lineHeight(font)` and `singleLineHeight(font)` are the host-text line metrics, and `lineFrames(text, font:, width:, lineLimit:)` the line frames of a wrapped paragraph.
+- A `FontSpec` with a `size` and no `style` resolves through the host fonts the platform layer installs with `LoomTextMetrics.setHostFonts { size, weight in … }` (Telegram installs its font family there), and otherwise through the system font. A `style` resolves through the theme passed in, or the light theme.
+
 ### Native fonts
 
 A host can register exact AppKit fonts for named text styles through `LoomTheme.nativeFonts`. A matching style at its registered size uses the native font and standard-resolution smoothing. Other styles and sizes keep regular Loom font resolution.
