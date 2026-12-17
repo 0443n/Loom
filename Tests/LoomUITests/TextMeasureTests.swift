@@ -102,6 +102,23 @@ final class TextMeasureTests: XCTestCase {
         XCTAssertEqual(cut.last?.caret, cut.last?.x)
     }
 
+    func testClusterCaretEndIsTheLineCaretOffsetAfterTheCluster() {
+        let font = NSFont.systemFont(ofSize: 10)
+        let text = "12:34, 999.9 KB / 1.0 GB"
+        let whole = LoomTextMeasure.clusters(text, font: font, maxWidth: .greatestFiniteMagnitude, lineLimit: nil)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        for cluster in whole {
+            XCTAssertEqual(cluster.caretEnd, CTLineGetOffsetForStringIndex(line, cluster.location + cluster.length, nil), accuracy: 0.0001)
+        }
+        let cut = LoomTextMeasure.clusters(text, font: font, maxWidth: 60, lineLimit: 1)
+        guard let token = cut.last, token.token, let before = cut.dropLast().last else { return XCTFail("expected a truncated line") }
+        XCTAssertEqual(token.caretEnd, token.x + token.advance, accuracy: 0.0001)
+        XCTAssertGreaterThan(before.caretEnd, token.caret)
+        let values = LoomTextMeasure.clusterValues(.string(text), font: .double(10), maxWidth: .double(60), lineLimit: .int(1))
+        guard case let .list(records) = values, case let .record(first)? = records.first else { return XCTFail("expected records") }
+        XCTAssertEqual(first["caretEnd"]?.asDouble ?? 0, Double(cut[0].caretEnd), accuracy: 0.0001)
+    }
+
     func testFontRecordNameSelectsANamedFont() {
         let menlo = LoomTextMeasure.font(.record(["size": .double(11.5), "name": .string("Menlo-Regular")]))
         XCTAssertEqual(menlo.fontName, "Menlo-Regular")
