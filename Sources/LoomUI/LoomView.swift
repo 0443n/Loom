@@ -604,7 +604,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 live.map { $0.contents != nil } ?? (layer.image != nil || layer.hasTiles), layer.contentsScale)
     }
     #endif
-    public var renderPasses: Int { renderer.renders }
+    private let contextInk: LoomContextInk.DisplayList?
+    private var contextInkSize = CGSize.zero
+    private var contextInkRenderPasses = 0
+
+    public var renderPasses: Int { contextInk == nil ? renderer.renders : contextInkRenderPasses }
     public var layerDetaches: Int { renderer.detaches }
     public var themeBindingCount: Int {
         renderer.themeBindings.reduce(0) { count, layer in
@@ -662,6 +666,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func applyTheme(_ next: LoomTheme, force: Bool = false) {
         let old = appliedTheme
+        if contextInk != nil {
+            appliedTheme = next
+            themeStats.full += 1
+            update(force: true)
+            return
+        }
         let sameCompactSegments = next.compactSegmentStyle == old.compactSegmentStyle
         let resizedImages = textSystem.themedImagesResized(under: next)
         if !force, resizedImages.isEmpty {
@@ -1208,7 +1218,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
 
-    public init(document: Document, theme: LoomTheme = .light, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], frame: NSRect = .zero, native: LoomUIContext? = nil, images: LoomImageSource? = nil, models: LoomModelAssetSource? = nil, media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil, trust: LoomTrust = .untrusted, startsSources: Bool = true, rendersInitially: Bool = true, hostTextRegistry: LoomHostText? = nil) {
+    public init(document: Document, theme: LoomTheme = .light, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], frame: NSRect = .zero, native: LoomUIContext? = nil, images: LoomImageSource? = nil, models: LoomModelAssetSource? = nil, media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil, trust: LoomTrust = .untrusted, startsSources: Bool = true, rendersInitially: Bool = true, hostTextRegistry: LoomHostText? = nil, usesContextInk: Bool = false) {
+        contextInk = usesContextInk && trust == .app ? LoomContextInk.DisplayList() : nil
         #if DEBUG
         _ = LoomMainStall.installed
         if let appearance = native?.liveAppearance {
@@ -1241,7 +1252,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         textSystem.images = images
         self.layoutEngine = LayoutEngine(measurer: textSystem)
         self.renderer = Renderer(theme: theme, root: content)
-        if document.meta["pixelSnap"] != nil {
+        if contextInk != nil || document.meta["pixelSnap"] != nil {
             layoutEngine.fractionalFrames = true
             renderer.fractionalFrames = true
         }
@@ -1285,12 +1296,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             renderer.nativeKinds.insert(.media)
         }
         wantsLayer = true
-        layerUsesCoreImageFilters = true
-        layerContentsRedrawPolicy = .never
+        if contextInk == nil {
+            layerUsesCoreImageFilters = true
+            layerContentsRedrawPolicy = .never
+        }
         content.anchorPoint = .zero
         content.actions = ["bounds": NSNull(), "position": NSNull(), "sublayers": NSNull()]
         content.backgroundColor = appliedTheme.colorOrNil(.token(backgroundToken))
-        layer?.addSublayer(content)
+        if contextInk == nil { layer?.addSublayer(content) }
         runtime.delegate = self
         if let margin = document.meta["lazyMargin"]?.asDouble, margin.isFinite, margin >= 0 { lazyMargin = CGFloat(margin) }
         if let margin = document.meta["lazyGridMargin"]?.asDouble, margin.isFinite, margin >= 0 { lazyGridMargin = CGFloat(margin) }
@@ -1379,7 +1392,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if raisedView != nil, subview !== raisedView, !(subview is LoomLiftView), !(subview is LoomGlassHostView) { raiseAboveNatives() }
     }
 
-    public override func makeBackingLayer() -> CALayer { LoomRootLayer() }
+    public override func makeBackingLayer() -> CALayer {
+        if contextInk != nil { return super.makeBackingLayer() }
+        return LoomRootLayer()
+    }
+
+    public override func draw(_ dirtyRect: NSRect) {
+        guard let contextInk, let context = NSGraphicsContext.current?.cgContext else { return }
+        contextInk.draw(in: context, dirtyRect: dirtyRect)
+    }
 
     public var onWindowWillChange: ((NSWindow?) -> Void)?
     public var onWindowChange: ((LoomWindowChange) -> Void)?
@@ -1758,6 +1779,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         listScrollWindow = nil
         accessibilityGroupContext = nil
         scheduled = false
+        if let contextInk {
+            updateContextInk(contextInk, force: force)
+            return
+        }
         let first = !committed
         let wasUpdating = updating
         defer { if !wasUpdating, !scrollRequests.isEmpty { performScrollRequests() } }
@@ -1958,6 +1983,28 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard finishLazyRowRemovals(removed) else { return }
         onUpdate?(metrics)
         checkLoadMore()
+    }
+
+    private func updateContextInk(_ ink: LoomContextInk.DisplayList, force: Bool) {
+        let first = !committed
+        let result = runtime.flush()
+        let size = bounds.size
+        let relayout = first || size != contextInkSize || result.needsLayout
+        if relayout || force {
+            layoutEngine.layout(runtime.root, in: size)
+            contextInkSize = size
+        }
+        if relayout || force || !result.changed.isEmpty || !result.removed.isEmpty {
+            ink.prepare(root: runtime.root, theme: appliedTheme)
+            contextInkRenderPasses += 1
+            needsDisplay = true
+        }
+        committed = true
+        if first, scheduled { scheduleFlush() }
+        metrics.elements = runtime.liveElements
+        metrics.evaluations = runtime.stats.evaluations
+        metrics.measures = layoutEngine.measureCount
+        onUpdate?(metrics)
     }
 
     private func realizeRevealedRows() {
