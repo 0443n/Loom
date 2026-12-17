@@ -44,6 +44,33 @@ final class BlurAnimationTests: XCTestCase {
         XCTAssertEqual(LoomKeyframes.parse(.record(["scale": .list([.int(1), .int(2)]), "offset": .double(1e9)]))?.offset, 3600)
     }
 
+    func testGlobalPhaseLocksEveryInstanceToTheSameAbsoluteClock() throws {
+        let view = try view("""
+        state extra = false
+        VStack {
+            Rect().frame(width: 40, height: 40).fill(.accent).keyframes(scale: [0.9, 1.1], duration: 2, repeat: true, autoreverse: true, phase: "global").id("a")
+            if extra {
+                Rect().frame(width: 40, height: 40).fill(.accent).keyframes(scale: [0.9, 1.1], duration: 2, repeat: true, autoreverse: true, phase: "global", offset: 0.5).id("b")
+            }
+            Rect().frame(width: 40, height: 40).fill(.accent).keyframes(scale: [0.9, 1.1], duration: 2, repeat: true, autoreverse: true).id("c")
+        }
+        """)
+        let a = try layer(view, "a")
+        let first = try XCTUnwrap(a.animation(forKey: "loom.kf.scale"))
+        XCTAssertEqual(first.beginTime, a.convertTime(LoomKeyframes.globalEpoch, from: nil), accuracy: 1e-9)
+        XCTAssertEqual(first.repeatCount, .infinity)
+        view.runtime.set("extra", .bool(true))
+        view.updateNow()
+        let b = try layer(view, "b")
+        let later = try XCTUnwrap(b.animation(forKey: "loom.kf.scale"))
+        XCTAssertEqual(later.beginTime, b.convertTime(LoomKeyframes.globalEpoch, from: nil), accuracy: 1e-9)
+        XCTAssertEqual(later.timeOffset, 0.5, accuracy: 1e-9)
+        let c = try layer(view, "c")
+        XCTAssertEqual(try XCTUnwrap(c.animation(forKey: "loom.kf.scale")).beginTime, 0)
+        XCTAssertEqual(LoomKeyframes.parse(.record(["scale": .list([.int(1), .int(2)]), "phase": .string("global"), "since": .double(42)]))?.since, 42)
+        XCTAssertNil(LoomKeyframes.parse(.record(["scale": .list([.int(1), .int(2)]), "phase": .string("local")]))?.since)
+    }
+
     func testKeyframeSettleEasesTheShownValueBackWhenTheTimelineStops() throws {
         let view = try view("""
         state playing = true
