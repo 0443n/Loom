@@ -143,9 +143,12 @@ public indirect enum LoomContextPaint {
 
     @discardableResult
     public func draw(in context: CGContext, dirtyRect: CGRect) -> Bool {
-        guard NSGraphicsContext.current?.cgContext === context else { return false }
-        replay(in: context, dirtyRect: dirtyRect)
-        return true
+        LoomContextInk.drawing(in: context, flipped: nil) { replay(in: context, dirtyRect: dirtyRect) }
+    }
+
+    @discardableResult
+    public func draw(in context: CGContext, dirtyRect: CGRect, flipped: Bool) -> Bool {
+        LoomContextInk.drawing(in: context, flipped: flipped) { replay(in: context, dirtyRect: dirtyRect) }
     }
 
     private func replay(in context: CGContext, dirtyRect: CGRect) {

@@ -229,11 +229,25 @@ public final class LoomContextInk {
         }
 
         @discardableResult
-        func draw(in context: CGContext, dirtyRect: CGRect) -> Bool {
-            guard let operations, NSGraphicsContext.current?.cgContext === context else { return false }
-            for op in operations { op.draw(in: context, dirtyRect: dirtyRect) }
+        func draw(in context: CGContext, dirtyRect: CGRect, flipped: Bool? = nil) -> Bool {
+            guard let operations else { return false }
+            return LoomContextInk.drawing(in: context, flipped: flipped) {
+                for op in operations { op.draw(in: context, dirtyRect: dirtyRect) }
+            }
+        }
+    }
+
+    static func drawing(in context: CGContext, flipped: Bool?, _ body: () -> Void) -> Bool {
+        if NSGraphicsContext.current?.cgContext === context {
+            body()
             return true
         }
+        guard let flipped else { return false }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: flipped)
+        body()
+        return true
     }
 
     private let runtime: LoomRuntime
@@ -261,6 +275,11 @@ public final class LoomContextInk {
     @discardableResult
     public func draw(in context: CGContext, dirtyRect: CGRect) -> Bool {
         displayList.draw(in: context, dirtyRect: dirtyRect)
+    }
+
+    @discardableResult
+    public func draw(in context: CGContext, dirtyRect: CGRect, flipped: Bool) -> Bool {
+        displayList.draw(in: context, dirtyRect: dirtyRect, flipped: flipped)
     }
 
     private static func paint(_ element: Element, origin: CGPoint, theme: LoomTheme, fonts: (FontSpec) -> NSFont?) -> [Paint]? {

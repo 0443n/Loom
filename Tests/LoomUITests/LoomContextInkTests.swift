@@ -311,7 +311,49 @@ final class LoomContextInkTests: XCTestCase {
         }
     }
 
-    private func pixels(scale: CGFloat, draw: (CGContext) -> Void) throws -> Data {
+    func testBareBitmapContextDrawsOnlyWhenTheCallerNamesItsOrientation() throws {
+        let accent = NSColor(srgbRed: 0.2, green: 0.5, blue: 0.8, alpha: 1)
+        let document = try LoomCompiler.compile("""
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 20, height: 10).offset(x: 4, y: 6).background(.testAccent).cornerRadius(3)
+            Text("Hi").font(.body).color(.testAccent).offset(x: 30, y: 6)
+        }.fillWidth().fillHeight()
+        """)
+        var theme = LoomTheme.light
+        theme.colors["testAccent"] = accent.cgColor
+        let font = theme.font(FontSpec(style: "body"))
+        let ink = LoomContextInk(document: document)
+        ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: theme, fonts: ["body": font])
+        let dirty = CGRect(x: 0, y: 0, width: 72, height: 40)
+        let expected = try pixels(scale: 2) { context in
+            XCTAssertTrue(ink.draw(in: context, dirtyRect: dirty))
+        }
+        var refused = true
+        _ = try pixels(scale: 2, installsGraphicsContext: false) { context in
+            refused = !ink.draw(in: context, dirtyRect: dirty)
+        }
+        XCTAssertTrue(refused)
+        let actual = try pixels(scale: 2, installsGraphicsContext: false) { context in
+            XCTAssertTrue(ink.draw(in: context, dirtyRect: dirty, flipped: false))
+            XCTAssertNil(NSGraphicsContext.current)
+        }
+        XCTAssertNotEqual(actual, try pixels(scale: 2) { _ in })
+        XCTAssertEqual(actual, expected)
+
+        let paint = LoomContextPaint.group([
+            .fill(.rect(CGRect(x: 4, y: 6, width: 20, height: 10)), .appKit(accent)),
+            .text(LoomContextText(NSAttributedString(string: "Hi", attributes: [.font: font, .foregroundColor: accent]), at: CGPoint(x: 30, y: 6))),
+            .prepared(ink),
+        ])
+        let paintExpected = try pixels(scale: 2) { context in XCTAssertTrue(paint.draw(in: context, dirtyRect: dirty)) }
+        let paintActual = try pixels(scale: 2, installsGraphicsContext: false) { context in
+            XCTAssertFalse(paint.draw(in: context, dirtyRect: dirty))
+            XCTAssertTrue(paint.draw(in: context, dirtyRect: dirty, flipped: false))
+        }
+        XCTAssertEqual(paintActual, paintExpected)
+    }
+
+    private func pixels(scale: CGFloat, installsGraphicsContext: Bool = true, draw: (CGContext) -> Void) throws -> Data {
         let width = Int(72 * scale)
         let height = Int(40 * scale)
         let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
@@ -320,6 +362,13 @@ final class LoomContextInkTests: XCTestCase {
         context.setFillColor(CGColor(gray: 0.18, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         context.scaleBy(x: scale, y: scale)
+        guard installsGraphicsContext else {
+            let previous = NSGraphicsContext.current
+            NSGraphicsContext.current = nil
+            defer { NSGraphicsContext.current = previous }
+            draw(context)
+            return try XCTUnwrap(context.makeImage()?.dataProvider?.data) as Data
+        }
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
         defer { NSGraphicsContext.restoreGraphicsState() }
