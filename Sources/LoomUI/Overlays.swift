@@ -10,6 +10,8 @@ public final class LoomWindowOverlay {
         self.view = view
         self.presenter = presenter
         view.hostHitTest = { _, _ in nil }
+        view.backgroundToken = "clear"
+        view.acceptsFocus = false
     }
 
     func attach() -> Bool {
@@ -68,6 +70,7 @@ public final class LoomOverlayWindow {
     struct Borrowed {
         let view: NSView
         weak var superview: NSView?
+        weak var contentWindow: NSWindow?
         let frame: CGRect
         weak var above: NSView?
     }
@@ -90,6 +93,8 @@ public final class LoomOverlayWindow {
         view = LoomView(document: document, theme: theme, initialState: initialState, frame: CGRect(origin: .zero, size: screenFrame.size),
                         images: images, media: media, layers: layers, trust: trust)
         view.hostHitTest = { _, _ in nil }
+        view.backgroundToken = "clear"
+        view.acceptsFocus = false
         view.autoresizingMask = [.width, .height]
         window.contentView = view
     }
@@ -117,7 +122,13 @@ public final class LoomOverlayWindow {
             let siblings = hosted.superview?.subviews ?? []
             let index = siblings.firstIndex { $0 === hosted }
             let below = index.flatMap { $0 > 0 ? siblings[$0 - 1] : nil }
-            borrowed.append(Borrowed(view: hosted, superview: hosted.superview, frame: hosted.frame, above: below))
+            let contentWindow = hosted.window.flatMap { $0.contentView === hosted ? $0 : nil }
+            borrowed.append(Borrowed(view: hosted, superview: hosted.superview, contentWindow: contentWindow, frame: hosted.frame, above: below))
+            if let contentWindow {
+                let placeholder = NSView(frame: hosted.frame)
+                placeholder.autoresizingMask = hosted.autoresizingMask
+                contentWindow.contentView = placeholder
+            }
         }
         if hosted.superview !== view { view.addSubview(hosted, positioned: .above, relativeTo: nil) }
         hosted.frame = frame
@@ -126,6 +137,11 @@ public final class LoomOverlayWindow {
     public func giveBack(_ hosted: NSView) {
         guard let index = borrowed.firstIndex(where: { $0.view === hosted }) else { return }
         let record = borrowed.remove(at: index)
+        if let contentWindow = record.contentWindow {
+            hosted.removeFromSuperview()
+            contentWindow.contentView = hosted
+            return
+        }
         guard let home = record.superview else {
             hosted.removeFromSuperview()
             return
