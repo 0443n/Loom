@@ -91,6 +91,8 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     var dropCaretIndex: Int?
     var pendingDrag: (event: NSEvent, range: NSRange, index: Int)?
     var draggedRange: NSRange?
+    var autoscrollTimer: Timer?
+    var autoscrollEvent: NSEvent?
     var pendingUpstream = false
     var spellDocumentTag: Int?
     var pendingCheckRange: NSRange?
@@ -113,6 +115,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
 
     deinit {
         blinkTimer?.invalidate()
+        autoscrollTimer?.invalidate()
         if let spellDocumentTag { NSSpellChecker.shared.closeSpellDocument(withTag: spellDocumentTag) }
     }
 
@@ -457,6 +460,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
             }
             guard let origin = dragOrigin else { return true }
             _ = view.autoscroll(with: event)
+            keepAutoscrolling(event, outside: !view.visibleRect.contains(point))
             let index = self.index(at: point)
             let target: NSRange
             switch dragGranularity {
@@ -483,6 +487,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
                 pendingDrag = nil
                 moveHead(to: pending.index, extending: false)
             }
+            stopAutoscrolling()
             dragOrigin = nil
             return true
         default:
@@ -938,6 +943,27 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         let length = textStorage.length
         guard length > 0 else { return NSRange(location: 0, length: 0) }
         return textStorage.doubleClick(at: min(index, length - 1))
+    }
+
+    func stopAutoscrolling() {
+        autoscrollEvent = nil
+        autoscrollTimer?.invalidate()
+        autoscrollTimer = nil
+    }
+
+    func keepAutoscrolling(_ event: NSEvent, outside: Bool) {
+        guard outside else { return stopAutoscrolling() }
+        autoscrollEvent = event
+        guard autoscrollTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            guard let self, let view = self.view, let event = self.autoscrollEvent, self.dragOrigin != nil else {
+                self?.stopAutoscrolling()
+                return
+            }
+            _ = self.handlePointer(event, at: view.convert(event.locationInWindow, from: nil))
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        autoscrollTimer = timer
     }
 
     func setFocused(_ value: Bool) {

@@ -9,8 +9,12 @@ extension LoomTextKitEditor: NSDraggingSource {
     }
 
     public func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        finishTextDrag(operation: operation)
+    }
+
+    func finishTextDrag(operation: NSDragOperation) {
         defer { draggedRange = nil }
-        guard operation == .delete, let range = draggedRange, NSMaxRange(range) <= textStorage.length else { return }
+        guard operation.contains(.move) || operation.contains(.delete), let range = draggedRange, NSMaxRange(range) <= textStorage.length else { return }
         _ = edit(.other, replacing: range, with: NSAttributedString(), checks: true)
     }
 }

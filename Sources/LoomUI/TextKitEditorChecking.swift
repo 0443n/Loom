@@ -321,8 +321,8 @@ extension LoomTextKitEditor {
     }
 
     @objc func changeSpelling(_ sender: Any?) {
-        guard isEditable, selection.length > 0,
-              let replacement = (sender as? NSObject)?.value(forKeyPath: "selectedCell.stringValue") as? String, !replacement.isEmpty else { return }
+        guard isEditable, selection.length > 0, let source = sender as? NSObject, source.responds(to: NSSelectorFromString("selectedCell")),
+              let replacement = source.value(forKeyPath: "selectedCell.stringValue") as? String, !replacement.isEmpty else { return }
         let attributes = textStorage.attributes(at: selection.location, effectiveRange: nil)
         _ = edit(.other, replacing: selection, with: NSAttributedString(string: replacement, attributes: attributes), checks: true)
     }

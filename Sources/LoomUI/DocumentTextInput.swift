@@ -161,8 +161,11 @@ extension LoomView: NSTextInputClient, NSUserInterfaceValidations {
     @objc public func redo(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(redo(_:)), sender: sender) }
 
     static let documentTextInputActions: Set<Selector> = Set([
-        "cut:", "paste:", "undo:", "redo:", "toggleBoldface:", "toggleItalics:", "toggleUnderline:", "delete:", "pasteAsPlainText:",
-        "toggleContinuousSpellChecking:", "toggleGrammarChecking:", "toggleAutomaticSpellingCorrection:", "toggleAutomaticQuoteSubstitution:",
+        "cut:", "paste:", "undo:", "redo:", "toggleBoldface:", "toggleItalics:", "toggleUnderline:",
+    ].map(NSSelectorFromString))
+
+    static let documentTextInputOptionalActions: Set<Selector> = Set([
+        "delete:", "pasteAsPlainText:", "toggleContinuousSpellChecking:", "toggleGrammarChecking:", "toggleAutomaticSpellingCorrection:", "toggleAutomaticQuoteSubstitution:",
         "toggleAutomaticDashSubstitution:", "toggleAutomaticTextReplacement:", "checkSpelling:", "showGuessPanel:", "ignoreSpelling:", "changeSpelling:",
     ].map(NSSelectorFromString))
 

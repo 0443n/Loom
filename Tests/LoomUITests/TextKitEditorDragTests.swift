@@ -68,6 +68,21 @@ final class TextKitEditorDragTests: XCTestCase {
         XCTAssertEqual(editor.string, "one two three")
     }
 
+    func testMovingTheDragElsewhereRemovesTheSourceText() {
+        let (editor, _, _) = makeEditor()
+        editor.setAttributedText(NSAttributedString(string: "one two three"))
+        editor.draggedRange = NSRange(location: 4, length: 4)
+        editor.finishTextDrag(operation: .copy)
+        XCTAssertEqual(editor.string, "one two three")
+        XCTAssertNil(editor.draggedRange)
+        editor.draggedRange = NSRange(location: 4, length: 4)
+        editor.finishTextDrag(operation: .move)
+        XCTAssertEqual(editor.string, "one three")
+        editor.draggedRange = NSRange(location: 0, length: 4)
+        editor.finishTextDrag(operation: .delete)
+        XCTAssertEqual(editor.string, "three")
+    }
+
     func testClickInsideTheSelectionWaitsForADragAndCollapsesOnRelease() throws {
         let (editor, view, window) = makeEditor()
         window.contentView?.addSubview(view)
@@ -96,7 +111,14 @@ final class TextKitEditorDragTests: XCTestCase {
         let before = scroll.contentView.bounds.origin.y
         view.mouseDragged(with: try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDragged, location: NSPoint(x: start.x, y: -30), modifierFlags: [], timestamp: 0,
                                                                  windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
-        XCTAssertGreaterThan(scroll.contentView.bounds.origin.y, before)
+        let first = scroll.contentView.bounds.origin.y
+        XCTAssertGreaterThan(first, before)
         XCTAssertGreaterThan(editor.selection.length, 0)
+        XCTAssertNotNil(editor.autoscrollTimer)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        XCTAssertGreaterThan(scroll.contentView.bounds.origin.y, first)
+        view.mouseUp(with: try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: NSPoint(x: start.x, y: -30), modifierFlags: [], timestamp: 0,
+                                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        XCTAssertNil(editor.autoscrollTimer)
     }
 }

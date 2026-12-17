@@ -6157,6 +6157,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if let aSelector, LoomView.documentTextInputActions.contains(aSelector) {
             return documentTextInput != nil
         }
+        if let aSelector, LoomView.documentTextInputOptionalActions.contains(aSelector) {
+            return documentTextInput?.allowsCommand(aSelector) != nil
+        }
         if aSelector == #selector(copy(_:)), documentTextInput != nil { return true }
         if aSelector == #selector(copy(_:)) { return textSelectionPermitted && (hostedTextSelection != nil || selectedText != nil) }
         return super.responds(to: aSelector)

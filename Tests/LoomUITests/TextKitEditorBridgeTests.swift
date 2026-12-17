@@ -68,4 +68,44 @@ final class TextKitEditorBridgeTests: XCTestCase {
         XCTAssertFalse(view.responds(to: NSSelectorFromString("toggleContinuousSpellChecking:")))
         XCTAssertFalse(view.responds(to: NSSelectorFromString("paste:")))
     }
+
+    func testOtherDocumentInputsOnlyClaimTheActionsTheyAnswer() {
+        let view = LoomView(document: Document(nodes: [Node(kind: .spacer)]), trust: .app, usesContextInk: true)
+        let input = MinimalInput()
+        view.documentTextInput = input
+        XCTAssertTrue(view.responds(to: NSSelectorFromString("paste:")))
+        for name in ["delete:", "pasteAsPlainText:", "toggleContinuousSpellChecking:", "checkSpelling:", "changeSpelling:"] {
+            XCTAssertFalse(view.responds(to: NSSelectorFromString(name)), name)
+        }
+        XCTAssertNil(view.validRequestor(forSendType: .string, returnType: nil) as? LoomView)
+        withExtendedLifetime(input) {}
+    }
+
+    func testChangeSpellingIgnoresSendersWithoutASelectedCell() {
+        let (editor, view, _) = makeEditor()
+        editor.setAttributedText(NSAttributedString(string: "qwzx"))
+        editor.select(NSRange(location: 0, length: 4))
+        view.perform(NSSelectorFromString("changeSpelling:"), with: NSMenuItem(title: "x", action: nil, keyEquivalent: ""))
+        XCTAssertEqual(editor.string, "qwzx")
+    }
+}
+
+private final class MinimalInput: LoomDocumentTextInput {
+    var selection = NSRange(location: 0, length: 0)
+    var markedRange = NSRange(location: NSNotFound, length: 0)
+    var undoManager: UndoManager? { nil }
+    var accessibility: LoomEditorAccessibility {
+        LoomEditorAccessibility(label: nil, placeholder: nil, value: "", selection: selection, selectedText: "", lines: [])
+    }
+    func insert(_ text: NSAttributedString, replacing range: NSRange) {}
+    func mark(_ text: NSAttributedString, selecting selection: NSRange, replacing range: NSRange) {}
+    func unmark() {}
+    func substring(in proposedRange: NSRange) -> (text: NSAttributedString, range: NSRange)? { nil }
+    func rect(for proposedRange: NSRange) -> (rect: NSRect, range: NSRange)? { nil }
+    func index(at point: NSPoint) -> Int { 0 }
+    func accessibilitySelect(_ range: NSRange) {}
+    func accessibilityRange(at point: NSPoint) -> NSRange { NSRange(location: 0, length: 0) }
+    func accessibilityRect(for range: NSRange) -> NSRect { .zero }
+    func allowsCommand(_ action: Selector) -> Bool? { NSStringFromSelector(action) == "paste:" ? true : nil }
+    func performCommand(_ action: Selector, sender: Any?) -> Bool { false }
 }
