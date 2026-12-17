@@ -128,6 +128,12 @@ ZStack { Circle().frame(width: 24, height: 24).fill("red") }
 - `fit: true`: scales the posed element about its centre so its projected corners stay within its own width.
 - `thickness`: the depth of a card in points. Its back edge shifts by the rotated depth; `fit` keeps the shifted edge inside the width too. `shift: true` moves the element by that shift (the visible edge under the face), and `shiftOpacity: px` shows it only while the shift is longer than `px` device pixels.
 - `rotate`: degrees about the view axis at the horizontal edge. `raw: true` drives `rotate`, the parallax and `shaderArgument` with the pointer position before the hover ramp; pitch and yaw always follow the ramp.
+- `roll: radians`, `suspended: bool` and `frozen: bool` are driven by state, and changing them keeps the pose and its motion:
+  `.pointerTransform(reference: "card", pitch: 6, yaw: 6, perspective: 800, roll: sway, suspended: selected != nil, frozen: offscreen)`.
+  - `roll` adds to the yaw of an element with a `yaw` and turns its perspective on fully; it is added to a roll the host sets, and the sum stays within ±π.
+  - `suspended: true` lets the element return to rest and ignore the pointer until it is false again.
+  - `frozen: true` holds the pose where it is and asks for no frames; the roll still applies. Setting it back moves the element toward the latest pointer.
+  - They act on the element they are written on, so give every layer of one card the same values.
 - A host adds a roll to every binding whose `reference` has an ID with `LoomView.setPointerRoll(radians, reference: id)`: the roll adds to the yaw of bindings with a yaw and turns their perspective on fully, as a spinning object on a card sways it.
   - While pointer frames run, a new roll is applied once with the next frame, together with the pose and under the `shaderFps` cap; at rest it is applied at once.
   - `LoomView.pointerState(of: id)` reads the applied pitch, yaw, hover and roll, and `observePointer` runs after every pointer frame.

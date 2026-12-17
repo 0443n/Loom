@@ -58,6 +58,110 @@ final class PointerTransformTests: XCTestCase {
         XCTAssertTrue(CATransform3DEqualToTransform(face.transform, CATransform3DMakeTranslation(12, 0, 0)))
     }
 
+    @MainActor private func stage(_ body: String, state: String = "") throws -> (LoomView, LoomTestAnimationClock) {
+        let source = "state sway = 0.0\nstate selected = false\nstate still = false\n\(state)ZStack { \(body) }.frame(width: 100, height: 64).id(\"tile\")"
+        let view = LoomView(document: try Document(data: LoomCompiler.compile(source).encoded()), frame: CGRect(x: 0, y: 0, width: 100, height: 64), trust: .app, rendersInitially: false)
+        let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 120))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        addTeardownBlock { window.close() }
+        return (view, clock)
+    }
+
+    @MainActor private func point(_ view: LoomView, _ clock: LoomTestAnimationClock, _ p: CGPoint) throws {
+        let timestamp = clock.time
+        view.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: view.convert(p, to: nil), modifierFlags: [], timestamp: timestamp, windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)))
+    }
+
+    private func set(_ view: LoomView, _ name: String, _ value: Value) {
+        view.runtime.set(name, value)
+        view.updateNow()
+    }
+
+    private let controlled = """
+    Rect().fill("blue").frame(width: 100, height: 64).pointerTransform(reference: "tile", pitch: 6, yaw: 6, perspective: 800, returnSpring: 0, roll: sway, suspended: selected, frozen: still).id("face")
+    """
+
+    @MainActor func testStateRollEqualsTheHostRoll() throws {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
+        let (view, clock) = try stage(controlled)
+        let (host, hostClock) = try stage(controlled)
+        let face = try XCTUnwrap(view.element(id: "face")?.renderObject as? LoomLayer), other = try XCTUnwrap(host.element(id: "face")?.renderObject as? LoomLayer)
+        let binding = try XCTUnwrap(face.surface?.pointer)
+        XCTAssertTrue(CATransform3DIsIdentity(face.transform))
+        set(view, "sway", 0.2)
+        host.setPointerRoll(0.2, reference: "tile")
+        XCTAssertFalse(CATransform3DIsIdentity(face.transform))
+        XCTAssertTrue(CATransform3DEqualToTransform(face.transform, other.transform))
+        XCTAssertEqual(view.pointerState(of: "face")?.roll ?? 0, 0.2, accuracy: 1e-9)
+        try point(view, clock, CGPoint(x: 75, y: 48))
+        try point(host, hostClock, CGPoint(x: 75, y: 48))
+        for i in 0..<240 {
+            if i == 10 {
+                set(view, "sway", -0.1)
+                host.setPointerRoll(-0.1, reference: "tile")
+            }
+            clock.advance()
+            hostClock.advance()
+        }
+        XCTAssertTrue(CATransform3DEqualToTransform(face.transform, other.transform))
+        XCTAssertTrue(face.surface?.pointer === binding, "a new roll keeps the binding")
+        view.setPointerRoll(0.3, reference: "tile")
+        XCTAssertEqual(view.pointerState(of: "face")?.roll ?? 0, 0.2, accuracy: 1e-9, "both rolls add up")
+    }
+
+    @MainActor func testSuspendedReturnsToRestAndIgnoresThePointerUntilItIsSetBack() throws {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
+        let (view, clock) = try stage(controlled)
+        let face = try XCTUnwrap(view.element(id: "face")?.renderObject as? LoomLayer)
+        try point(view, clock, CGPoint(x: 75, y: 48))
+        for _ in 0..<240 { clock.advance() }
+        let tilted = face.transform
+        XCTAssertFalse(CATransform3DIsIdentity(tilted))
+        set(view, "selected", true)
+        XCTAssertTrue(CATransform3DEqualToTransform(face.transform, tilted), "it leaves from where it was")
+        XCTAssertEqual(view.frameClock?.subscriberCount, 1)
+        for _ in 0..<400 { clock.advance() }
+        XCTAssertTrue(CATransform3DIsIdentity(face.transform))
+        XCTAssertEqual(view.frameClock?.subscriberCount, 0)
+        try point(view, clock, CGPoint(x: 20, y: 10))
+        XCTAssertEqual(view.frameClock?.subscriberCount, 0)
+        try point(view, clock, CGPoint(x: 75, y: 48))
+        set(view, "selected", false)
+        for _ in 0..<240 { clock.advance() }
+        XCTAssertTrue(CATransform3DEqualToTransform(face.transform, tilted))
+    }
+
+    @MainActor func testFrozenHoldsThePoseWithoutFramesAndThenMovesToTheLatestPointer() throws {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
+        let (view, clock) = try stage(controlled)
+        let face = try XCTUnwrap(view.element(id: "face")?.renderObject as? LoomLayer)
+        try point(view, clock, CGPoint(x: 75, y: 48))
+        for _ in 0..<4 { clock.advance() }
+        let held = face.transform
+        XCTAssertFalse(CATransform3DIsIdentity(held))
+        set(view, "still", true)
+        clock.advance()
+        XCTAssertEqual(view.frameClock?.subscriberCount, 0)
+        try point(view, clock, CGPoint(x: 25, y: 16))
+        for _ in 0..<60 { clock.advance() }
+        XCTAssertTrue(CATransform3DEqualToTransform(face.transform, held))
+        set(view, "still", false)
+        for _ in 0..<240 { clock.advance() }
+        XCTAssertLessThan(view.pointerState(of: "face")?.x ?? 0, -0.49)
+    }
+
+    @MainActor func testASpecificationWithoutControlsIsUsedAsWritten() throws {
+        let value: Value = ["reference": "tile", "pitch": 6, "yaw": 6]
+        let split = LoomPointerControls.split(value)
+        XCTAssertEqual(split.specification, value)
+        XCTAssertEqual(split.controls, LoomPointerControls())
+        let controlled = LoomPointerControls.split(["reference": "tile", "roll": 9, "suspended": true, "frozen": false])
+        XCTAssertEqual(controlled.specification, ["reference": "tile"])
+        XCTAssertEqual(controlled.controls, LoomPointerControls(roll: .pi, suspended: true, frozen: false))
+    }
+
     private func project(_ point: CGPoint, _ m: CATransform3D) -> CGPoint {
         let w = point.x * m.m14 + point.y * m.m24 + m.m44
         return CGPoint(x: (point.x * m.m11 + point.y * m.m21 + m.m41) / w, y: (point.x * m.m12 + point.y * m.m22 + m.m42) / w)

@@ -29,7 +29,11 @@ final class LoomPointerBinding {
     private(set) var pose = SIMD3<Double>.zero
     private var velocity = SIMD3<Double>.zero
     private var target = SIMD3<Double>.zero
+    private var hostRoll: Double = 0
+    private var documentRoll: Double = 0
     private(set) var roll: Double = 0
+    private(set) var suspended = false
+    private(set) var frozen = false
     private(set) var transform: CATransform3D?
     private(set) var shiftVisible = false
     var referenceId: String? { reference?.style.id }
@@ -86,7 +90,7 @@ final class LoomPointerBinding {
 
     func aim(_ point: CGPoint?, in view: LoomView) {
         target = .zero
-        guard let point, let reference, !reference.style.hidden, !reference.style.disabled else { return }
+        guard !suspended, let point, let reference, !reference.style.hidden, !reference.style.disabled else { return }
         let frame = reference.frame
         let parentPoint: CGPoint
         if let parent = reference.parent {
@@ -97,7 +101,7 @@ final class LoomPointerBinding {
         target = SIMD3((parentPoint.x - frame.midX) * 2 / frame.width, (parentPoint.y - frame.midY) * 2 / frame.height, 1)
     }
 
-    var moving: Bool { pose != target || velocity != .zero }
+    var moving: Bool { !frozen && (pose != target || velocity != .zero) }
 
     func reset() {
         target = .zero
@@ -113,10 +117,23 @@ final class LoomPointerBinding {
 
     @discardableResult
     func setRoll(_ value: Double) -> Bool {
-        let value = value.isFinite ? min(.pi, max(-.pi, value)) : 0
+        hostRoll = value.isFinite ? min(.pi, max(-.pi, value)) : 0
+        return sumRolls()
+    }
+
+    private func sumRolls() -> Bool {
+        let value = min(.pi, max(-.pi, hostRoll + documentRoll))
         guard value != roll else { return false }
         roll = value
         return true
+    }
+
+    func apply(_ controls: LoomPointerControls) -> (aims: Bool, rolls: Bool) {
+        let aims = suspended != controls.suspended || frozen != controls.frozen
+        suspended = controls.suspended
+        frozen = controls.frozen
+        documentRoll = controls.roll
+        return (aims, sumRolls())
     }
 
     func shaderDue(throttled: Bool) -> Bool {
@@ -209,6 +226,24 @@ final class LoomPointerBinding {
     }
 }
 
+struct LoomPointerControls: Equatable {
+    static let fields = ["roll", "suspended", "frozen"]
+    var roll: Double = 0
+    var suspended = false
+    var frozen = false
+
+    static func split(_ specification: Value) -> (specification: Value, controls: LoomPointerControls) {
+        guard case let .record(record) = specification, fields.contains(where: { record[$0] != nil }) else { return (specification, LoomPointerControls()) }
+        var controls = LoomPointerControls()
+        if let roll = record["roll"]?.asDouble, roll.isFinite { controls.roll = min(.pi, max(-.pi, roll)) }
+        controls.suspended = record["suspended"]?.isTruthy ?? false
+        controls.frozen = record["frozen"]?.isTruthy ?? false
+        var rest: [String: Value] = [:]
+        for (key, value) in record where !fields.contains(key) { rest[key] = value }
+        return (.record(LoomRecord(rest)), controls)
+    }
+}
+
 public struct LoomPointerState: Equatable {
     public var x: Double
     public var y: Double
@@ -283,6 +318,23 @@ final class LoomPointerTransforms {
             }
         }
         view?.pointerPosesChanged()
+    }
+
+    func update(_ binding: LoomPointerBinding, _ controls: LoomPointerControls) {
+        guard let view else { return }
+        let changed = binding.apply(controls)
+        if changed.aims {
+            binding.aim(point, in: view)
+            startIfNeeded()
+        }
+        guard changed.rolls else { return }
+        if cancel != nil {
+            binding.rollPending = true
+            return
+        }
+        binding.compose()
+        apply(binding)
+        view.pointerPosesChanged()
     }
 
     func state(of layer: LoomLayer) -> LoomPointerState? {
@@ -395,7 +447,7 @@ final class LoomPointerTransforms {
 extension Renderer {
     func bindPointer(_ layer: LoomLayer, _ element: Element) {
         guard let view = hostView as? LoomView else { return }
-        let spec = element.style.pointerTransform
+        let (spec, controls) = LoomPointerControls.split(element.style.pointerTransform)
         var reference: Element? = element
         if let id = LoomSurfaceValues.field(spec, "reference")?.asString {
             while let candidate = reference, candidate.style.id != id { reference = candidate.parent }
@@ -408,6 +460,7 @@ extension Renderer {
             return
         }
         if let binding = previous, binding.specification == spec, binding.reference === reference {
+            pointerTransforms?.update(binding, controls)
             if binding.dependsOnSize {
                 binding.compose()
                 pointerTransforms?.apply(binding)
@@ -420,6 +473,7 @@ extension Renderer {
         pointerTransforms = driver
         let binding = LoomPointerBinding(layer: layer, reference: reference, specification: spec, colors: pointerColors(spec))
         if previous?.hasColors == true, !binding.hasColors { layer.backgroundColor = theme.colorOrNil(element.style.background) }
+        _ = binding.apply(controls)
         driver.bind(binding, to: layer)
         driver.apply(binding)
     }
