@@ -80,6 +80,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public let layoutEngine: LayoutEngine
     let renderer: Renderer
     let content = CALayer()
+    weak var renderLayerHost: CALayer?
     var interactionProxies: [String: LoomInteractionView] = [:]
     var interactionHidden: Set<String> = []
     var raisedView: LoomRaisedView?
@@ -1309,6 +1310,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     required init?(coder: NSCoder) { fatalError() }
 
     deinit {
+        if renderLayerHost != nil {
+            let content = content
+            if Thread.isMainThread {
+                content.removeFromSuperlayer()
+            } else {
+                DispatchQueue.main.async { content.removeFromSuperlayer() }
+            }
+        }
         imageReleaseTimer?.invalidate()
         DispatchQueue.main.async { TextRasterizer.shared.removeOrphans() }
         if let placed = pendingReveal?.takePlacementCompletion() {
@@ -2781,9 +2790,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             for h in hits where match(h.0) { return h }
             return nil
         }
-        if hitTransforms { return walkHitMapped(e, p) { x, _ in match(x) } }
-        if hitPosing { return walkPosingHit(e, p, true) { x, _ in match(x) } }
-        return walkHit(e, p) { x, _ in match(x) }
+        let point = e === runtime.root ? projectedPoint(fromView: p) : p
+        if hitTransforms { return walkHitMapped(e, point) { x, _ in match(x) } }
+        if hitPosing { return walkPosingHit(e, point, true) { x, _ in match(x) } }
+        return walkHit(e, point) { x, _ in match(x) }
     }
 
     private func walkHitMapped(_ e: Element, _ p: CGPoint, _ match: (Element, CGPoint) -> Bool) -> (Element, CGPoint)? {
@@ -2928,7 +2938,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         pointerHits = nil
     }
 
-    private func collectPointerHits(at p: CGPoint) -> [(Element, CGPoint)] {
+    private func collectPointerHits(at point: CGPoint) -> [(Element, CGPoint)] {
+        let p = projectedPoint(fromView: point)
         var hits: [(Element, CGPoint)] = []
         if hitTransforms {
             _ = walkHitMapped(runtime.root, p) { e, local in
@@ -3843,7 +3854,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func rect(of e: Element) -> CGRect {
-        renderer.contentFrameInRoot(e) ?? renderer.layerFrameInRoot(e) ?? drawnFrameInRoot(e)
+        let rect = renderer.contentFrameInRoot(e) ?? renderer.layerFrameInRoot(e) ?? drawnFrameInRoot(e)
+        return viewRect(fromProjection: rect)
     }
 
     func pickSegment(_ e: Element, _ index: Int, changed: Bool) {

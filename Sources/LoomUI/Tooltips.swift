@@ -29,13 +29,17 @@ extension LoomView {
         if hasTooltips { syncTooltips() }
     }
 
-    func syncTooltips() {
+    func syncTooltips(includingProjection: Bool = false) {
+        guard renderLayerHost == nil || includingProjection else { return }
         guard runtime.realizedTooltipCount > 0 else {
             if !tooltipTags.isEmpty { setTooltips([]) }
             return
         }
         var found: [(CGRect, String)] = []
-        collectTooltips(runtime.root, toRoot: .identity, clip: bounds, into: &found)
+        collectTooltips(runtime.root, toRoot: .identity, clip: projectedRect(fromView: bounds), into: &found)
+        if renderLayerHost != nil {
+            found = found.map { (viewRect(fromProjection: $0.0), $0.1) }
+        }
         setTooltips(found)
     }
 
