@@ -257,7 +257,7 @@ public enum LoomStandardLibrary {
 
     static let grouping: NumberFormatter = {
         let f = NumberFormatter()
-        f.locale = Locale.current
+        f.locale = LoomEnvironmentDefaults.locale
         f.numberStyle = .decimal
         return f
     }()
