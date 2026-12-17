@@ -595,6 +595,7 @@ public enum LoomStandardLibrary {
             return .list((0..<n).map { i in
                 i == n - 1 ? .double(to) : .double(to + (from - to) * spring.remaining(at: Double(i) / Double(n - 1) * duration))
             })
+        }
         l.implementSource("theme.key") { _, call, emit in
             guard let reader = call.origin as? LoomThemeReader else {
                 emit(.null)
