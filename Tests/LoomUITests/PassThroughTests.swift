@@ -100,6 +100,40 @@ final class PassThroughTests: XCTestCase {
         XCTAssertIdentical(hit(container, point), native.view)
     }
 
+    func testOwnerCanInterceptNativeWheelInputAndKeepClickHits() throws {
+        let native = Box()
+        let (view, _, container) = try makeView(Self.shapes, media: { _, _ in native })
+        let point = CGPoint(x: 185, y: 25)
+        var routeWheel = false
+        view.claimsHitBeforeSubviews = { _ in routeWheel }
+        XCTAssertIdentical(hit(container, point), native.view)
+        routeWheel = true
+        XCTAssertIdentical(hit(container, point), view)
+
+        var wheels = 0
+        view.onHostScrollWheel = { _ in
+            wheels += 1
+            return true
+        }
+        let scroll = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: 10, wheel3: 0))
+        view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: scroll)))
+        XCTAssertEqual(wheels, 1)
+    }
+
+    func testHostedSelectionUsesOwnerCopyAndClearActions() throws {
+        let (view, _, _) = try makeView("Rect().fillWidth().fillHeight()", media: { _, _ in nil })
+        let copy = NSSelectorFromString("copy:")
+        XCTAssertFalse(view.responds(to: copy))
+        var copies = 0
+        var clears = 0
+        view.hostedTextSelection = LoomHostedTextSelection(hasSelection: { true }, copy: { copies += 1 }, clear: { clears += 1 })
+        XCTAssertTrue(view.responds(to: copy))
+        XCTAssertTrue(view.tryToPerform(copy, with: nil))
+        XCTAssertEqual(copies, 1)
+        _ = view.resignFirstResponder()
+        XCTAssertEqual(clears, 1)
+    }
+
     func testUnpaintedPointsPassThrough() throws {
         var native: Box?
         let (view, below, container) = try makeView(Self.shapes, media: { _, _ in

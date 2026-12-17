@@ -210,6 +210,18 @@ final class LoomTextSelection {
     var hasSelection: Bool { element != nil && range.location != NSNotFound }
 }
 
+public struct LoomHostedTextSelection {
+    public let hasSelection: () -> Bool
+    public let copy: () -> Void
+    public let clear: () -> Void
+
+    public init(hasSelection: @escaping () -> Bool, copy: @escaping () -> Void, clear: @escaping () -> Void) {
+        self.hasSelection = hasSelection
+        self.copy = copy
+        self.clear = clear
+    }
+}
+
 extension LoomView {
     func textBox(_ e: Element) -> TextBox? {
         guard e.kind == .text, !e.style.hidden else { return nil }
@@ -527,6 +539,10 @@ extension LoomView {
     }
 
     @objc func copy(_ sender: Any?) {
+        if let hostedTextSelection {
+            hostedTextSelection.copy()
+            return
+        }
         guard let text = selectedText else { return }
         if let copier = copyAttributedText, let attributed = selectedAttributedText, copier(attributed) { return }
         if copyText?(text) == true { return }

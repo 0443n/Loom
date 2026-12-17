@@ -9,6 +9,10 @@ extension LoomView {
             let local = convert(point, from: superview)
             guard hitTestRegions.contains(where: { $0.contains(local) }) else { return unhandledHit(at: point) }
         }
+        if let claimsHitBeforeSubviews, !isHiddenOrHasHiddenAncestor {
+            let local = convert(point, from: superview)
+            if bounds.contains(local), claimsHitBeforeSubviews(local) { return self }
+        }
         if passesThroughNonInteractive {
             guard !isHiddenOrHasHiddenAncestor else { return nil }
             let local = convert(point, from: superview)

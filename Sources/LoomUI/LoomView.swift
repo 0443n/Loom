@@ -146,6 +146,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var hitTestRegions: [CGRect]?
     public var allowsHitTest: ((CGPoint) -> Bool)?
     public var claimsUnhandledHit: ((CGPoint) -> Bool)?
+    public var claimsHitBeforeSubviews: ((CGPoint) -> Bool)?
     public var passesThroughNonInteractive = false
     public var bypassesLoomParentResponder = false
     public var hostedSubviewPressRegions: [LoomHostedSubviewPressRegion] = []
@@ -1370,6 +1371,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var onWindowWillChange: ((NSWindow?) -> Void)?
     public var onWindowChange: ((LoomWindowChange) -> Void)?
     public var onHostLayout: (() -> Void)?
+    public var onHostUnhide: (() -> Void)?
+    public var onHostScrollWheel: ((NSEvent) -> Bool)?
     public var usesAppKitAccessibility = false
     public var hostAccessibilityChildren: ((() -> [Any]?) -> [Any]?)?
     public var hostAccessibilityParent: ((() -> Any?) -> Any?)?
@@ -4001,6 +4004,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func scrollWheel(with event: NSEvent) {
+        if onHostScrollWheel?(event) == true { return }
         if pointerLockState != nil, routeCapturedPointer(event) { return }
         scrollWheel(with: event, at: convert(event.locationInWindow, from: nil))
     }
@@ -5929,6 +5933,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public var onKeyboardFocus: ((Bool) -> Void)?
+    public var hostedTextSelection: LoomHostedTextSelection?
 
     public override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
@@ -5937,6 +5942,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func resignFirstResponder() -> Bool {
+        hostedTextSelection?.clear()
         clearTextSelection()
         let resigned = super.resignFirstResponder()
         if resigned {
@@ -6006,6 +6012,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func viewDidUnhide() {
         super.viewDidUnhide()
+        onHostUnhide?()
         noteImageVisibility()
         refreshAfterReveal {
             frameClock?.refresh()
@@ -6019,7 +6026,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func responds(to aSelector: Selector!) -> Bool {
-        if aSelector == #selector(copy(_:)) { return selectedText != nil }
+        if aSelector == #selector(copy(_:)) { return hostedTextSelection != nil || selectedText != nil }
         return super.responds(to: aSelector)
     }
 
