@@ -59,4 +59,22 @@ final class WindowReturnTests: XCTestCase {
         spin(0.3)
         XCTAssertEqual(view.runtime.value(of: "fired"), .bool(true), "new timers run after the return")
     }
+
+    func testAnAnimatedShaderPaintedWithoutAWindowRunsOnceItGetsOne() throws {
+        guard LoomShaders.isAvailable else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 100)), shown = window(holder)
+        XCTAssertTrue(shown.isVisible)
+        let view = LoomView(document: try LoomCompiler.compile("Text(\"x\").shader(\"shimmer\", animated: true).id(\"v\")"), frame: holder.bounds, trust: .app)
+        view.updateNow()
+        let shader = try XCTUnwrap((view.element(id: "v")?.renderObject as? LoomLayer)?.shader)
+        XCTAssertFalse(LoomShaderTicker.shared.isRunning)
+        let draws = shader.draws
+        holder.addSubview(view)
+        XCTAssertTrue(LoomShaderTicker.shared.isRunning)
+        spin(0.3)
+        XCTAssertGreaterThan(shader.draws, draws + 1)
+        view.removeFromSuperview()
+        spin(0.1)
+        XCTAssertFalse(LoomShaderTicker.shared.isRunning)
+    }
 }

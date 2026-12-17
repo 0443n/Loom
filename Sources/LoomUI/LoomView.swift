@@ -6277,6 +6277,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if window == nil { clearTextSelection(); updateLinkCursor(nil); updateTextActionHover(nil) }
         if window != nil {
             joinedWindow = true
+            LoomShaderTicker.shared.wake()
             refreshAfterReveal {
                 renderer.reviveAnimations()
                 frameClock?.reattach()
