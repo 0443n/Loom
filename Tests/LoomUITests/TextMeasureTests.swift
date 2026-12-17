@@ -87,6 +87,21 @@ final class TextMeasureTests: XCTestCase {
         for c in lines { XCTAssertEqual(c.baseline, legacy.origins[c.line].y, accuracy: 0.001) }
     }
 
+    func testClusterCaretIsTheLineCaretOffsetBeforeKerning() {
+        let font = NSFont.systemFont(ofSize: 14, weight: .medium)
+        let text = "Add to News"
+        let clusters = LoomTextMeasure.clusters(text, font: font, maxWidth: .greatestFiniteMagnitude, lineLimit: nil)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        XCTAssertEqual(clusters.count, (text as NSString).length)
+        for cluster in clusters {
+            XCTAssertEqual(cluster.caret, CTLineGetOffsetForStringIndex(line, cluster.location, nil), accuracy: 0.0001)
+        }
+        XCTAssertEqual(clusters[0].caret, 0)
+        XCTAssertGreaterThan(clusters[1].caret - clusters[1].x, 0.1)
+        let cut = LoomTextMeasure.clusters("Anna-Maria Kowalski-Brandt", font: font, maxWidth: 90, lineLimit: 1)
+        XCTAssertEqual(cut.last?.caret, cut.last?.x)
+    }
+
     func testFontRecordNameSelectsANamedFont() {
         let menlo = LoomTextMeasure.font(.record(["size": .double(11.5), "name": .string("Menlo-Regular")]))
         XCTAssertEqual(menlo.fontName, "Menlo-Regular")

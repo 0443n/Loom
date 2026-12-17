@@ -321,6 +321,7 @@ public enum LoomTextMeasure {
         public let length: Int
         public let line: Int
         public let x: CGFloat
+        public let caret: CGFloat
         public let advance: CGFloat
         public let top: CGFloat
         public let baseline: CGFloat
@@ -377,13 +378,13 @@ public enum LoomTextMeasure {
                 let runEnd = runRange.location + runRange.length
                 for group in groups {
                     if group.location < 0 {
-                        out.append(Cluster(text: "…", location: -1, length: 0, line: li, x: group.x, advance: group.advance, top: top, baseline: baseline, token: true, fontName: fontName, fontSize: fontSize))
+                        out.append(Cluster(text: "…", location: -1, length: 0, line: li, x: group.x, caret: group.x, advance: group.advance, top: top, baseline: baseline, token: true, fontName: fontName, fontSize: fontSize))
                         continue
                     }
                     let next = starts.first { $0 > group.location } ?? runEnd
                     let end = max(NSMaxRange(string.rangeOfComposedCharacterSequence(at: group.location)), min(next, runEnd))
                     let range = NSRange(location: group.location, length: max(0, min(end, string.length) - group.location))
-                    out.append(Cluster(text: string.substring(with: range), location: range.location, length: range.length, line: li, x: group.x, advance: group.advance, top: top, baseline: baseline, token: false, fontName: fontName, fontSize: fontSize))
+                    out.append(Cluster(text: string.substring(with: range), location: range.location, length: range.length, line: li, x: group.x, caret: CTLineGetOffsetForStringIndex(line, range.location, nil), advance: group.advance, top: top, baseline: baseline, token: false, fontName: fontName, fontSize: fontSize))
                 }
             }
         }
@@ -403,7 +404,7 @@ public enum LoomTextMeasure {
         return .list(list.map { c in
             .record([
                 "text": .string(c.text), "index": .int(c.location), "length": .int(c.length), "line": .int(c.line),
-                "x": .double(Double(c.x)), "width": .double(Double(c.advance)), "top": .double(Double(c.top)), "baseline": .double(Double(c.baseline)),
+                "x": .double(Double(c.x)), "caret": .double(Double(c.caret)), "width": .double(Double(c.advance)), "top": .double(Double(c.top)), "baseline": .double(Double(c.baseline)),
                 "truncation": .bool(c.token), "font": .string(c.fontName), "size": .double(Double(c.fontSize)),
             ])
         })
