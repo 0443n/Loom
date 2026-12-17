@@ -60,6 +60,17 @@ final class UnicodeBuiltinsTests: XCTestCase {
         XCTAssertEqual(try run("emojiWithSkinTone(v, fromCodepoints([127997]))", inputs), cases.map { .string($0.3) })
     }
 
+    func testStringLiteralsKeepCombiningScalarsAfterTheOpeningQuote() throws {
+        let doc = try LoomCompiler.compile("state tones = [\"🏻\", \"🏽🏿\", \"\u{301}x\", \"\u{FE0F}\"]\nstate word = \"caf\u{65}\u{301}\"\nText(\"\u{FE0F}\" + \"🏽\")")
+        let runtime = LoomRuntime(document: doc)
+        XCTAssertEqual(runtime.value(of: "tones"), .list([.string("🏻"), .string("🏽🏿"), .string("\u{301}x"), .string("\u{FE0F}")]))
+        XCTAssertEqual(runtime.value(of: "word"), .string("caf\u{65}\u{301}"))
+        XCTAssertEqual(runtime.root.style.text, "\u{FE0F}🏽")
+        let long = String(repeating: "x", count: 600)
+        let compact = try LoomCompiler.compile("state tone = \"🏽\"\nstate pad = \"\(long)\"\nText(tone)")
+        XCTAssertEqual(LoomRuntime(document: compact).value(of: "tone"), .string("🏽"))
+    }
+
     func testBuiltinsRejectWrongArity() {
         XCTAssertThrowsError(try LoomCompiler.compile("state x = splitWhitespace(\"a\", \"b\")\nText(\"\")"))
         XCTAssertThrowsError(try LoomCompiler.compile("state x = emojiWithSkinTone(\"a\")\nText(\"\")"))

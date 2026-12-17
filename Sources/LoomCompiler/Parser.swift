@@ -331,6 +331,11 @@ struct Parser {
             let value = try expr()
             bindings.append(PureBinding(name: bname, type: btype, value: value, loc: bl))
         }
+        if isIdent("if") {
+            let body = try pureReturns()
+            try expect("}")
+            return (bindings, body)
+        }
         if isIdent("return") {
             next()
             let body = try expr()
@@ -343,6 +348,31 @@ struct Parser {
             return (bindings, body)
         }
         throw error("not a pure let/return block")
+    }
+
+    mutating func pureReturns() throws -> ExprAST {
+        if isIdent("return") {
+            next()
+            return try expr()
+        }
+        guard isIdent("if") else { throw error("not a pure let/return block") }
+        next()
+        let condition = try expr()
+        let then = try pureBranch()
+        if isIdent("else") {
+            next()
+            let otherwise = isIdent("if") ? try pureReturns() : try pureBranch()
+            guard isSymbol("}") else { throw error("not a pure let/return block") }
+            return .ternary(condition, then, otherwise)
+        }
+        return .ternary(condition, then, try pureReturns())
+    }
+
+    mutating func pureBranch() throws -> ExprAST {
+        try expect("{")
+        let body = try pureReturns()
+        try expect("}")
+        return body
     }
 
     func isQualifiedCall(at offset: Int = 0, importedOnly: Bool = true) -> Bool {
