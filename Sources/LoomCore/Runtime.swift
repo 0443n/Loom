@@ -4854,6 +4854,7 @@ public final class LoomRuntime {
                     case .onChange: e.updateStyle { $0.onChange = a }
                     case .onMenu: e.updateStyle { $0.onMenu = a }
                     case .onLink: e.updateStyle { $0.onLink = a }
+                    case .onTextAction: e.updateStyle { $0.onTextAction = a }
                     case .onDrag: e.updateStyle { $0.onDrag = a }
                     case .onMove: e.updateStyle { $0.onMove = a }
                     case .onReveal: e.updateStyle { $0.onReveal = a }

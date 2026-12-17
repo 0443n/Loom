@@ -363,6 +363,9 @@ extension Codegen {
             case "uses12HourClock" where pureDeclaration(symbol) == nil: return .optional(.named("bool"))
             case "shortTime", "datePattern", "formatPercent", "currencyName", "formatUnits":
                 return pureDeclaration(symbol) == nil ? .optional(.named("string")) : .unknown
+            case "darker" where pureDeclaration(symbol) == nil, "lighter" where pureDeclaration(symbol) == nil,
+                 "mix" where pureDeclaration(symbol) == nil:
+                return .optional(.named("string"))
             case "removeAt" where pureDeclaration(symbol) == nil:
                 return arguments.first.map(infer) ?? .unknown
             case "filter", "sort", "sortBy", "reverse", "slice", "unique":

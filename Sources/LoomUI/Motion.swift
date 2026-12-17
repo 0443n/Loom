@@ -181,6 +181,7 @@ extension Renderer {
         let begin = scrubbed ? 1e-6 : 0
         let delay = scrubbed ? 0 : min(k.delay, limits.duration)
         let duration = min(k.duration, limits.duration)
+        let globalStart = CACurrentMediaTime() + delay
         let main = LoomCurve.timingFunction(k.timing)
         let segments = k.curves.map { $0.map(LoomCurve.timingFunction) }
         func make(_ path: String, _ values: [Any], additive: Bool = false, track: String? = nil, sampled: [Double]? = nil) -> CAAnimation {
@@ -212,6 +213,12 @@ extension Renderer {
             if let since = k.since, !scrubbed {
                 a.beginTime = l.convertTime(since, from: nil) + delay
                 a.fillMode = .backwards
+                return a
+            }
+            if k.globalPhase, !scrubbed {
+                let period = duration * (k.autoreverse ? 2 : 1)
+                a.beginTime = l.convertTime(globalStart, from: nil)
+                a.timeOffset = (period > 0 ? fmod(globalStart, period) : 0) + k.offset
                 return a
             }
             return delay > 0 ? LoomCurve.afterCommit(a, delay: delay, layer: l) : a

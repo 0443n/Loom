@@ -158,6 +158,8 @@ final class MenuPanelChromeTests: XCTestCase {
         let topSize = NSSize(width: 260, height: 70)
         let frame = LoomMenuPresenter.topPanelFrame(menu: menuFrame, size: topSize, extra: 40)
         XCTAssertEqual(frame.maxX, visibleMenuMaxX + LoomMenuPresenter.topPanelOverlap)
+        let outer = LoomMenuPresenter.topPanelFrame(menu: menuFrame, size: topSize, extra: 40, alignsToOuterFrame: true)
+        XCTAssertEqual(outer, frame.offsetBy(dx: LoomMenuSurface.inset, dy: 0))
         XCTAssertEqual(frame.minY, menuFrame.maxY - LoomMenuPresenter.topPanelDrop - 40)
         XCTAssertEqual(frame.size, NSSize(width: 260, height: 110))
     }

@@ -73,7 +73,8 @@ Shapes. `.fill`/`.background` colours them, `.cornerRadius` rounds a `Rect`, `.b
 
 `Path("M0 0 L10 0 L5 8 Z")`
 
-SVG path data (`M L H V C Q Z`, absolute or relative) scaled to fit its frame, keeping its aspect ratio; filled with `.fill`/`.foreground`, stroked with `.border(color, width)`, partly drawn with `stroke(start:end:)`.
+SVG path data (`M L H V C S Q T A Z`, absolute or relative) scaled to fit its frame, keeping its aspect ratio; filled with `.fill`/`.foreground`, stroked with `.border(color, width)`, partly drawn with `stroke(start:end:)`.
+The data is parsed as SVG parses it: repeated parameters, compact numbers such as `.5.5` and `1e1-2`, compact arc flags, smooth `S`/`T` reflecting the previous control point, elliptical arcs, and a command after `Z` starting a new subpath at the closed one's start.
 Give it a `.frame`. Each path is fitted by its own bounding box, so paths that must line up (a chart line and its area) need the same box: start both with `M0 0 L0 0` and end with `M<w> <h>`.
 
 ### Svg
@@ -97,6 +98,7 @@ A rectangle whose pixels a Metal fill function generates (arguments as in `.shad
 
 Content the host draws: the host's media factory turns the name into a native view (an animation, a sticker, a video); the name's format is the host's. Without a host, or for a name the host doesn't know, the box stays empty and shots draw nothing.
 The name can follow state (`Media(playing ? "\(id):play" : "\(id):still")`), and the view updates in place. The size comes from `.frame`. A hosted view is native: it paints above Loom's layers, like a text field (the `overlays` topic, rule 5). How hosted views follow animations and clipping: the `hosting` topic.
+Bytes the host supplies at run time (Lottie JSON it downloaded) use `Media("lottie:data:<id>")` with playback flags (`loop`, `paused`, `from=N`, `to=N`, `play=<token>`) and an `onChange` end event: the `hosting` topic, runtime media data.
 
 ### Particles
 

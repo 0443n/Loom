@@ -101,28 +101,36 @@ extension LoomView {
     }
 
     public override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if let operation = documentTextInput?.dragOperation(sender, at: convert(sender.draggingLocation, from: nil)) { return operation }
         endDropSession()
         dropSession = LoomDropSession(sender.draggingPasteboard)
         return dragOperation(sender)
     }
 
     public override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        dragOperation(sender)
+        if let operation = documentTextInput?.dragOperation(sender, at: convert(sender.draggingLocation, from: nil)) { return operation }
+        return dragOperation(sender)
     }
 
     public override func draggingExited(_ sender: NSDraggingInfo?) {
+        documentTextInput?.endDrag()
         endDropSession()
     }
 
     public override func draggingEnded(_ sender: NSDraggingInfo) {
+        documentTextInput?.endDrag()
         endDropSession()
     }
 
     public override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        dropSession != nil
+        dropSession != nil || documentTextInput != nil
     }
 
     public override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if let input = documentTextInput, let handled = input.performDrop(sender, at: convert(sender.draggingLocation, from: nil)) {
+            input.endDrag()
+            return handled
+        }
         guard let session = dropSession else { return false }
         let p = convert(sender.draggingLocation, from: nil)
         let target = hit(runtime.root, p, { self.accepts($0, session.kinds) && $0.style.onDrop != nil })?.0

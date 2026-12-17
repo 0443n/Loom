@@ -1551,7 +1551,7 @@ final class TextLayer: LoomLayer {
                 let m = media.layer
                 m.frame = frame
                 replaceSublayer(l, with: m)
-                media.hosted(in: renderer?.hostView)
+                media.hosted(in: renderer?.mediaOwnerView)
                 key.tint = tint
                 emoji[i] = EmojiSlot(layer: m, key: key, media: media)
                 needsPlaybackCheck = true
@@ -1623,6 +1623,10 @@ final class TextLayer: LoomLayer {
     }
 
     func dropEmoji() { removeEmoji() }
+
+    func rehostEmoji(in view: NSView?) {
+        for slot in emoji { slot.media?.hosted(in: view) }
+    }
 
     private func removeSlot(_ slot: EmojiSlot) {
         slot.request?.cancel()
@@ -1838,11 +1842,13 @@ final class ImageLayer: LoomLayer {
         let scale: CGFloat
         let options: LoomImageOptions?
         var space: CGColorSpace? = nil
+        var tint: UInt64? = nil
 
         var hasBakedBlur: Bool { (options?.blur ?? 0) > 0 }
     }
     private var plainKey: RenderKey?
     private(set) var sourceKey: SourceKey?
+    private var sourceTint: CGColor?
 
     struct Fixed {
         let mode: String
@@ -1925,8 +1931,8 @@ final class ImageLayer: LoomLayer {
         }
         plainKey = nil
         sourceKey = nil
-        load(e, from: source)
-        guard contents == nil, let thumbnail = source.thumbnailImage(e.style.image, size: bounds.size, scale: contentsScale) ?? fallback else { return }
+        load(e, from: source, tint: sourceTint)
+        guard contents == nil, let thumbnail = source.thumbnailImage(e.style.image, size: bounds.size, scale: contentsScale).map({ image in sourceTint.flatMap { ImageLayer.tinted(image, $0) } ?? image }) ?? fallback else { return }
         contents = thumbnail
         fadesFromThumbnail = true
     }
@@ -1986,7 +1992,7 @@ final class ImageLayer: LoomLayer {
         return k
     }
 
-    private func load(_ e: Element, from source: LoomImageSource) {
+    private func load(_ e: Element, from source: LoomImageSource, tint: CGColor?) {
         let name = e.style.image
         let size = bounds.size
         let scale = contentsScale
@@ -2004,7 +2010,7 @@ final class ImageLayer: LoomLayer {
             hasFilters = false
         }
         let space = sourceRasterSpace(e, source)
-        let k = SourceKey(name: name, width: size.width, height: size.height, scale: scale, options: transforms ? options : nil, space: space)
+        let k = SourceKey(name: name, width: size.width, height: size.height, scale: scale, options: transforms ? options : nil, space: space, tint: tint.map(ImageLayer.colorKey))
         guard k != sourceKey else { return }
         let sameContent = contents != nil && sourceKey.map { source.contentIdentity($0.name) == source.contentIdentity(name) } == true
         let hideClearImage = k.hasBakedBlur && sourceKey?.hasBakedBlur != true
@@ -2016,6 +2022,7 @@ final class ImageLayer: LoomLayer {
         reset(keepContents: !hideClearImage)
         sourceKey = k
         swapFade = fade
+        sourceTint = tint
         guard size.width > 0, size.height > 0 else {
             contents = nil
             return
@@ -2037,7 +2044,8 @@ final class ImageLayer: LoomLayer {
                 self.deliveredNow = true
                 if let image, image === LoomImageLoad.offered { return }
             }
-            let image = space.flatMap { space in image.map { LoomRasterSpace.drawn($0, space: space) } } ?? image
+            let drawn = space.flatMap { space in image.map { LoomRasterSpace.drawn($0, space: space) } } ?? image
+            let image = tint.flatMap { tint in drawn.flatMap { ImageLayer.tinted($0, tint) } } ?? drawn
             guard !loading, LoomFrameCommit.queuesHostWork else {
                 self.applyLoaded(image, animated: animated)
                 return
@@ -2137,7 +2145,7 @@ final class ImageLayer: LoomLayer {
 
     override func configure(_ e: Element, theme: LoomTheme) {
         if let source = source, source.handles(e.style.image) {
-            load(e, from: source)
+            load(e, from: source, tint: stateTint ?? ImageLayer.ownTint(e, theme: theme))
             return
         }
         bakesTransforms = false

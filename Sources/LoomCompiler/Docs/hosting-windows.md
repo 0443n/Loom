@@ -1,0 +1,103 @@
+# Windows, drawers and child documents
+
+The last part of the host guide after `hosting` and `hosting-surfaces`: glyph masks and released views for native renderers, presentation hosts, drawers, window overlays and window transitions, documents placed inside other documents, and documents in a plain layer.
+
+[Native renderers](#native-renderers) · [Windows](#windows) · [Child documents](#child-documents) · [Layer hosts](#layer-hosts)
+
+## Native renderers
+
+### Glyph masks for native renderers
+
+A native renderer that needs a glyph shape the document chose (a refraction source, a mask) reads it from its element instead of drawing text itself.
+
+The document puts the text and a font record into the value the control already reads (a property of its element or a record the host hands it), for example `["glyph": digit, "font": ["size": 34, "weight": "bold", "design": "rounded"]]`, and the control calls `LoomGlyphMask.make(text, font: record["font"], scale: backingScale)` when it changes.
+It returns the glyph outlines filled white on black as an 8-bit grey bitmap (`bytes`, `width` × `height` pixels, rows top to bottom, no padding) and `rect`, the bitmap's frame in points around the text's horizontal centre and baseline (y down), padded 2 px and snapped to pixels. Upload `bytes` as an `r8Unorm` texture; masks are cached per text, font and scale.
+The font record is the one `text.measure` takes (`size`, `weight`, `design`, `monospaced`, `digits`, `features`).
+
+### Releasing a hosted view
+
+`LoomView.releaseNative(id:)` (or `releaseNative(for: element)`) hands a live `Media` control's view to the host, for a flight into another window or surface: it returns the view and from then on Loom never sets its frame, opacity, transform, hidden state, mask or superview again, through updates, context refreshes, the element's removal and the `LoomView`'s teardown.
+Loom strips what it put on the view (followed animations, its clip mask, followed opacity, the playback slot) at release, and the element stays empty while it lives; an element created later (the same `Media` shown again) gets a fresh control from the factory. The host owns the view: reparent it right away.
+
+## Windows
+
+### Presentation hosts
+
+A host can render one subtree in a view of its own, to move, morph or fade it as a unit (a modal's container over its dim, a row flying to its destination): `LoomView.setPresentationHosts([(element, host)])` with a `LoomPresentationHost` the host creates and places (an empty list ends it).
+- **Drawing.** The subtree draws in the host's layer with the element at its origin; the host gives the view its frame, usually `layoutFrame(of: element)` (the element's laid-out frame in the `LoomView`, before any projection) read after each update.
+  Hosted views of the subtree (`Media`, fields, glass) become subviews of the host in paint order, and its `aboveNatives()` views draw in the host's foreground plane above them, so a page `Media` can sit between a container's background and its header.
+  The foreground plane exists only while the subtree has an `aboveNatives()` part, and a childless `Media` that paints nothing has no layer of its own, so a plain container costs one layer plus its hosted views.
+- **Clicks.** Over a painted `aboveNatives()` part of the subtree the click goes to the `LoomView`, which hit-tests the element as usual (keep the host at the element's frame while it takes clicks); elsewhere it reaches the host's hosted views; over the subtree's other layers it falls through to the views below the host.
+- **Accessibility.** Hosted views keep their place in the `LoomView`'s accessibility children; the host view itself is not an element.
+
+### Drawer
+
+`LoomDrawer(content: view, motion: .named("desktop", milliseconds: 230))` shows a `LoomView` the host built (its own document, trust, images, layers and libraries, such as a `.user` page from a package)
+as a full-height panel at the leading edge (trailing in right-to-left) above another view, with a black scrim behind it: `drawer.present(in: window.contentView)`.
+- The panel is `min(maximumPanelWidth, width - minimumGap)` wide (304 and 36 by default) and follows resizes; the child keeps its view, state, focus and anchors (`popoverAnchor(id:)`) through resizes and the slide. `replaceContent(_:)` swaps the page in place.
+- It slides in on `motion.enter` while the scrim goes from 0 to `scrimOpacity` (0.32), and `dismiss()` slides back on `motion.exit` from wherever the slide is, then removes the drawer and calls `onDismiss`.
+  `LoomDrawerMotion.named` knows `desktop` (cubic 0.16,0.72,0.24,1 in, 0.4,0,0.8,0.4 out), `easeInOut`, `easeOut`, and otherwise easeOut in, easeIn out; Reduce Motion (`LoomDrawer.reducesMotion`) makes both instant.
+- Escape and a click outside the panel dismiss it; while it is open other key presses without Command are swallowed. Presenting a drawer removes any other drawer in the same view.
+- The slide runs on the child's layer, so a test that pauses the child with `LoomTestAnimationClock` samples it frame by frame.
+
+### Window overlays
+
+- **Above the window.** `view.presentWindowOverlay(document, initialState:, images:, layers:)` puts a second document above everything in the presenter's window (over sibling native views such as a hosted card), clipped to the window content and event-less, at the presenter's theme (`syncTheme()` after a change) and at most its trust.
+  It is removed by `close()` or when the presenter leaves its window. `overlay.rect(ofElement: id, in: source)` gives an element's rect of any `LoomView` in the overlay's coordinates, to fly a sticker from a grid tile to a card.
+- **Driving a view outside the document.** `view.mirrorKeyframes(of: "content", onto: nativeView, holdsLastFrame:, completion:)` plays the element's `keyframes` on any `NSView` (a borrowed call view, a button in another window), in the same commit as the document's own: `x`/`y` move it, `scale`/`scaleX`/`scaleY`/`rotation` turn and scale it about its centre, `opacity` multiplies its own opacity,
+  and the `mask` tracks clip it to a centred rounded rect in its own points.
+  It replays when the element's keyframes change, `completion` runs once when the first run ends (not when it is stopped), and `stopMirroringKeyframes(onto:)` removes every animation and the mask, so the view shows its own transform and opacity again. With `holdsLastFrame: true` the view keeps the last frame after the run until it is stopped (a borrowed view that is handed back later).
+  The view's model values are never changed.
+  Give the tracks of a mirrored `keyframes` the same count; tracks with other counts are resampled linearly. Nothing is checked while no view is mirrored.
+- **Across windows.** `LoomOverlayWindow(document:, screenFrame:, level:)` is a borderless, transparent, click-through window for a transition between two windows; `show(above: target)` orders it at the target's level without a flash.
+  `LoomOverlayWindow.screenFrame(spanning: [sourceRect, windowFrame], margin: 100)` is the union grown by `margin` and cut to the one screen that holds every rect's centre, or nil when none does (fall back to `LoomWindowPop`); `spanning(_:)` is the plain union.
+  `borrow(view, at: frame)` moves a live native view (a call's video or Metal surface) into it without re-creating it; `borrow(view, into: "content", completion:)` places it at that element's frame and mirrors the element's keyframes onto it, holding the last frame.
+  `giveBack(view)` returns it to its superview, frame and place (or as its window's content view), `giveBack(view, to: window)` makes it `window`'s content view with screen updates held until the next flush (no frame without it), `release(view)` only takes it out,
+  `finish()` gives every borrowed view back and orders the window out but lets the runs it started on other windows' views play out, and `close()` (cancel) also stops every mirror.
+  `mirror("sourceControl", onto: button)` drives a view of another window from the overlay's document; `beforeNextWait { … }` runs once before the main run loop next waits (after the current event's updates have drawn).
+- **Fallbacks.** `LoomOverlayWindow.reducesMotion` reads Reduce Motion. `LoomWindowPop.show(window, content:)` fades the window in over 0.2 s while its content shrinks from 1.04 over 0.3 s, `hide(window, content:, completion:)` grows it to 1.04 while fading out over 0.3 s, then orders it out and restores alpha; with Reduce Motion they only fade.
+  `fadeInTitlebar(of: window)` fades the traffic-light buttons and title in over 0.2 s.
+- **Snapshots of other views.** `LoomSnapshotImages.capture(view, maximumPointSize: 72)` renders a view of any window once into a `CGImage`; `LoomSnapshotImages` serves such images by name (`set(image, for: "source")`, with an optional `fallback` source) to `Image("source")`.
+- **A window transition.** A document that samples analytic springs (`motion.springSamples`, `motion.springSettle`, the `stdlib` topic) into linear keyframes, with `width`/`height`/`cornerRadius`/`shadowOpacity` tracks on a bubble and its shadow (the shadow path follows them), and the `mask` tracks on the element whose keyframes the borrowed content mirrors,
+  reproduces a sampled Core Animation window transition frame for frame; tracks take up to 512 keyframes (about 4 s at 120 Hz).
+
+## Child documents
+
+### Child document views
+
+A screen can place another document as one of its views, with its own runtime, state, handlers, pointer state, clocks, image source, hosted layers and native views:
+the host registers it once, `view.childDocuments["wallet.card"] = LoomChildDocument(document: card, trust: .user, context: cardContext, images: stickerFrames, layers: stickerLayers)`, and the document writes `Media("wallet.card", state: ["balance": balance, "title": title]).frame(width: 340, height: 200).id("card")`.
+- The child is a `LoomView` the engine creates when the element appears, sizes to the element's frame and removes with it; it moves, clips and follows transitions like any hosted `Media`.
+  Without a `.frame` height it is as tall as its document lays out at the given width; it keeps its view and state through theme changes and takes the parent's theme.
+- `state:` (the `embedState` property) is a record whose fields are written into the child's state slots of the same names when the view is created and whenever a field changes (one update of the child per change); other child state is the child's own.
+- The host reaches the child with `view.childView(id: "card")` (a `LoomView`): `runtime.handle(name, args)` calls its `on` handlers and `runtime.value(of:)` reads its state, synchronously.
+- The child runs at the lower of `LoomChildDocument.trust` (default `.user`) and the parent's trust, and sees only the context, libraries, images, media and layers given to `LoomChildDocument`, never the parent's. `configure` runs on each new child view for anything else (a pointer-transform reference, a native-control factory).
+- The child is a hosted view, so it follows its ancestors only when its `LoomChildDocument` opts in, with the same meaning as on a `LoomNativeControl`: `followsAncestorOpacity` (static `.opacity`, `withAnimation` and `.keyframes(opacity:)` on the `Media` or an ancestor fade the child), `followsAncestorMotion` (ancestor and own keyframes, springs and pager settles),
+  `followsAncestorTransforms` (static and pointer 3D transforms of the ancestors, outside a natively hosted `ScrollView` as for any hosted view) and `hitPolicy`.
+  The engine hosts the child `LoomView` in a plain container view that takes these transforms, masks and animations, so AppKit's layout of the child never resets them.
+  With `drawsOutsideFrame = true` the child draws past its frame (a sticker's selection handle above the card) and its parts outside the frame take clicks: the parent routes a click outside the child's frame to the child's hosted views, or to the child where it has a tap or gesture there, before its own hit test.
+
+## Layer hosts
+
+`LoomLayerHost` renders a document into a plain `CALayer` instead of an `NSView`, for components that callers embed as sublayers (a status badge, an inline emoji, a shimmer).
+It drives the same pipeline as `LoomView` (runtime, layout engine, text system and renderer), so state, `on` handlers, `emit`, transitions and `.animation`, shimmer and other Core Animation effects, hosted layers and theme recolouring behave the same.
+```swift
+let host = LoomLayerHost(document: document, theme: theme, size: CGSize(width: 20, height: 20), layers: makeStatusLayer, trust: .app)
+parent.addSublayer(host.layer)
+host.set("emoji", .string(id))
+host.onEmit = { name, args in … }
+```
+- **Lifetime.** `layer` holds its host weakly: keep the `LoomLayerHost` alive as long as its layer is shown. The host's root layer has `anchorPoint` zero; place it with `position` or `frame`.
+- **Init.** `init(document:theme:environment:initialState:size:libraries:images:layers:trust:scale:startsSources:rendersInitially:hostTextRegistry:)`, or `init(document:context:…)` with a `LoomUIContext`. `scale` defaults to the main screen's;
+  set `host.scale` when the layer moves to another backing scale. With `rendersInitially: false` nothing renders, not even after setting `size`, `theme` or state, until `updateNow()`.
+- **State and actions.** `set(_:_:)`, `publish(_:_:)` (any thread), `value(of:)`, `handle(_:_:)` runs an `on` handler, `onEmit` receives events the document doesn't handle.
+  Changes render on the next main-queue turn, or at once with `updateNow()`; `hasPendingUpdate` tells whether one is waiting. `onUpdate` runs after each pass.
+- **Sizing.** The document fills `layer.bounds`: set `host.size`, or the layer's `bounds`/`frame` (the host re-lays out in the layer's `layoutSublayers`). `intrinsicSize` is the document's natural size (measured with an unbounded proposal, or `fittingWidth` wide) after each pass, and `onIntrinsicSizeChange` reports changes.
+  With `sizesToFit` the host sets `layer.bounds` to that size itself. `fittingSize(for:)` measures any proposal.
+- **Theme.** `theme` recolours in place when only colours change and re-renders otherwise. `backgroundToken` (default none) paints the root with a theme colour; the layer is transparent by default.
+- **Hosted layers.** `Media` elements get `LoomHostedLayer`s from `layers:`/`hostedLayers`, as in a `LoomView`. Players stay paused until the owner sets `playsMedia = true` (for example while the owner's view is in a visible window) and pause again when it is set back.
+  A hosted layer or inline emoji media gets `hosted(in: nil)` because a layer host has no view; set `mediaVisibilityView` to the view that shows the host's layer (a row or cell view) and every hosted layer and inline media gets `hosted(in: thatView)`, now and when created later, so players that track window visibility through a view keep playing. Setting it back to nil hands them nil again.
+- **Clicks.** The host takes no events. An owner that wants clicks forwards them in the layer's coordinates: `takesClick(at:)` tells whether an element with `.onTap` (or a bound `Toggle`) is under the point, `click(at:)` runs it (with `tapPoint` arguments),
+  and `element(at:where:)`, `element(id:)` and `frame(of:)` find elements and their frames.
+- **Not supported.** Pointer, keyboard, focus, hover, press states, scrolling input, text selection, accessibility, native controls and native `Media` views (`media:` factories),
+  glass, shaders, charts' frame-driven animations, the fire timer, lazy lists (lists are built eagerly) and hosted players that wait for a visible ancestor (`playbackVisibleAncestorID`). Use a `LoomView` for those.

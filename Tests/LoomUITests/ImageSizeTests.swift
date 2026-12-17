@@ -55,6 +55,15 @@ final class ImageSizeTests: XCTestCase {
         XCTAssertEqual(text(view), "11x13")
     }
 
+    func testFollowsTheThemeInALayerHost() throws {
+        let host = LoomLayerHost(document: try LoomCompiler.compile(source), theme: theme(image(30, 42), imageScale: 2), size: CGSize(width: 200, height: 200))
+        host.updateNow()
+        XCTAssertEqual(host.element(id: "size")?.style.text, "15x21")
+        host.theme = theme(image(20, 10), imageScale: 2)
+        host.updateNow()
+        XCTAssertEqual(host.element(id: "size")?.style.text, "10x5")
+    }
+
     private final class SizedImages: LoomImageSource {
         func handles(_ name: String) -> Bool { name.hasPrefix("peer:") }
         func loadImage(_ name: String, size: CGSize, scale: CGFloat, update: @escaping (CGImage?, Bool) -> Void) -> LoomImageRequest? { nil }

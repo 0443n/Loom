@@ -122,6 +122,7 @@ public struct ElementStyle {
     public var onDrop: Int32? { element.storedStyle.onDrop }
     public var onDropHover: Int32? { element.storedStyle.onDropHover }
     public var onDoubleTap: Int32? { element.storedStyle.onDoubleTap }
+    public var onTextAction: Int32? { element.storedStyle.onTextAction }
     public var onMagnify: Int32? { element.storedStyle.onMagnify }
     public var onRotate: Int32? { element.storedStyle.onRotate }
     public var onPress: Int32? { element.storedStyle.onPress }

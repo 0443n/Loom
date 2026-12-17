@@ -137,6 +137,11 @@ A one-line `TextField` stays aligned with its label when its top and bottom marg
 
 `justify(.start/.center/.end/.spaceBetween)` distributes children along a stack's main axis.
 
+### alignsOverflow
+
+`alignsOverflow()` (or `alignsOverflow(cond)`) on a `ZStack`, `VStack` or `HStack` places a child that is taller or wider than the stack by the stack's alignment, as SwiftUI does: centred by default, past the bottom edge for `.top`, past the top edge for `.bottom`. Without it an overflowing child starts at the top or leading edge.
+`ZStack { Text(longText).frame(maxWidth: 120) }.frame(width: 200, height: 36).alignsOverflow()` puts a 64-point paragraph at y = -14. A stack whose children together overflow its main axis follows `justify` the same way (centred unless `.start`/`.end`). The overflow is not clipped unless the stack also has `clip()`.
+
 ### spacing
 
 `spacing(n)` between stack children; the first positional argument of a stack.

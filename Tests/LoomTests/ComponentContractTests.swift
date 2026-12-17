@@ -53,6 +53,20 @@ final class ComponentContractTests: XCTestCase {
     func testAnIfAtTheRootIsRefusedWhenTheBuiltInHasOneRootView() {
         let branching = compose([layer("desk", #"if title == "" { Text("x") } else { Text(title) }"#)])
         XCTAssertTrue(branching.failures["component.Pill"]?.contains("one root view") == true)
+        XCTAssertNotNil(compose([layer("desk", "Group { BuiltIn() }")]).failures["component.Pill"])
+    }
+
+    func testInheritedRootKeepsSkinAndCallerModifiersOnTheButton() throws {
+        let result = compose([layer("base", "BuiltIn()"), layer("child", "BuiltIn().opacity(0.3)")])
+        XCTAssertEqual(result.failures, [:])
+        let document = try LoomCompiler.compile(#"Pill(title: "Go").offset(x: 7, y: 3).id("apply")"#,
+                                                prelude: LoomCompiler.PreparedPrelude(result.prelude), libraries: LoomLibraries(), trust: .user)
+        let root = document.nodes[Int(document.root)]
+        XCTAssertEqual(root.kind, .button)
+        XCTAssertEqual(root.props.first { $0.key == .opacity }?.value, .constant(.double(0.3)))
+        XCTAssertEqual(root.props.first { $0.key == .id }?.value, .constant("apply"))
+        XCTAssertTrue(root.props.contains { $0.key == .offsetX })
+        XCTAssertTrue(root.props.contains { $0.key == .offsetY })
     }
 
     func testBuiltInExpandsToTheNextImplementationDownTheChain() throws {

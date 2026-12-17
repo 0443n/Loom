@@ -39,7 +39,7 @@ extension TextBox {
     }
 
     private func isBeforeNativeParagraphLeadingEdge(_ point: CGPoint, line: Int, enabled: Bool) -> Bool {
-        enabled && point.x < floor(origins[line].x) && (hostDecoration?.selectionGeometry?.constrainsLeadingEdge(line) ?? (key.align != .center))
+        enabled && point.x < floor(origins[line].x) && (selectionGeometry?.constrainsLeadingEdge(line) ?? (key.align != .center))
     }
 
     func findCharacterIndex(_ point: CGPoint, nativeParagraph: Bool = false) -> Int {
@@ -81,7 +81,7 @@ extension TextBox {
         for i in stride(from: anchor.line, through: cursor.line, by: reversed ? -1 : 1) {
             let line = lines[i]
             let r = lineRange(i)
-            let dx = hostDecoration?.selectionGeometry?.dragX(i) ?? origins[i].x
+            let dx = selectionGeometry?.dragX(i) ?? origins[i].x
             var startIndex = r.location
             var endIndex = NSMaxRange(r)
             if i == first.line {
@@ -190,7 +190,7 @@ extension TextBox {
             rect.origin.x = origins[i].x + startOffset
             rect.origin.y = rect.minY - rect.height + rect.height * 0.12
             rect.size.height += ceil(descent - leading)
-            if let selectionX = hostDecoration?.selectionGeometry?.paintX {
+            if let selectionX = selectionGeometry?.paintX {
                 rect.origin.x = selectionX(i, rect.origin)
             }
             rects.append(rect)
@@ -552,8 +552,13 @@ extension LoomView {
         return box.spoiler(at: CGPoint(x: local.x - o.x, y: local.y - o.y)) ? layer : nil
     }
 
+    public func concealsSpoiler(at point: CGPoint) -> Bool {
+        spoiler(at: point) != nil
+    }
+
     func textCursor(at p: CGPoint) -> NSCursor? {
         if spoiler(at: p) != nil { return .pointingHand }
+        if let cursor = textActionCursor(at: p) { return cursor }
         if link(at: p) != nil { return .pointingHand }
         if lazyField(at: p) != nil { return .iBeam }
         guard pointerCensus.contains(.selectableText), let (e, _) = hitTextInteraction(at: p, matching: { $0.kind == .text && $0.style.selectable }), let box = textBox(e) else { return nil }
@@ -570,6 +575,7 @@ extension LoomView {
     }
 
     @objc func copy(_ sender: Any?) {
+        if documentTextInput?.performCommand(#selector(copy(_:)), sender: sender) == true { return }
         guard textSelectionPermitted else { return }
         if let hostedTextSelection {
             hostedTextSelection.copy()

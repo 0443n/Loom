@@ -10,6 +10,35 @@ public final class LoomHostGlyphInk {
     }
 }
 
+public struct LoomHostTextAction {
+    public enum Area: Equatable {
+        case range(NSRange)
+        case rect(CGRect)
+    }
+
+    public let area: Area
+    public let id: String
+    public let payload: Value
+    public let cursor: String
+    public let label: String?
+
+    public init(range: NSRange, id: String, payload: Value = .null, cursor: String = "pointingHand", label: String? = nil) {
+        area = .range(range)
+        self.id = id
+        self.payload = payload
+        self.cursor = cursor
+        self.label = label
+    }
+
+    public init(rect: CGRect, id: String, payload: Value = .null, cursor: String = "pointingHand", label: String? = nil) {
+        area = .rect(rect)
+        self.id = id
+        self.payload = payload
+        self.cursor = cursor
+        self.label = label
+    }
+}
+
 public struct LoomHostTextLayout {
     public let lines: [CTLine]
     public let origins: [CGPoint]
@@ -17,6 +46,7 @@ public struct LoomHostTextLayout {
     public let lineHeight: CGFloat
     public let string: NSString
     public private(set) var links: [(range: NSRange, target: String)]
+    public private(set) var actions: [LoomHostTextAction] = []
     public let backgroundFills: [(rect: CGRect, color: CGColor)]
     public let fills: [(rect: CGRect, color: CGColor)]
     public let lineFills: [[(rect: CGRect, color: CGColor)]]
@@ -34,6 +64,7 @@ public struct LoomHostTextLayout {
     private(set) var estimatedCost: Int
     private(set) var glyphInk: LoomHostGlyphInk?
     private(set) var usesRectangularSelection = false
+    private(set) var selectionGeometry: LoomHostTextDecoration.SelectionGeometry?
 
     public init?(
         lines: [CTLine], origins: [CGPoint], size: CGSize, lineHeight: CGFloat,
@@ -134,6 +165,13 @@ public struct LoomHostTextLayout {
         return result
     }
 
+    public func withActions(_ actions: [LoomHostTextAction]) -> Self {
+        var result = self
+        result.actions = supported ? actions : []
+        result.estimatedCost += (result.actions.count - self.actions.count) * 96
+        return result
+    }
+
     public func withPaletteIdentity(_ identity: Int) -> Self {
         var result = self
         result.paletteIdentity = identity
@@ -156,6 +194,13 @@ public struct LoomHostTextLayout {
             }
             if let inner { inner.draw(context, pass, drawGlyphs) } else { drawGlyphs() }
         }
+        return result
+    }
+
+    public func withSelectionGeometry(_ geometry: LoomHostTextDecoration.SelectionGeometry) -> Self {
+        guard supported else { return self }
+        var result = self
+        result.selectionGeometry = geometry
         return result
     }
 
