@@ -183,6 +183,22 @@ final class TextKitEditorTests: XCTestCase {
         XCTAssertFalse(editor.undoManager?.canUndo ?? true)
     }
 
+    func testDirectUndoManagerCallsKeepGroupingBalanced() throws {
+        let (editor, view, _) = makeEditor()
+        for letter in ["a", "b", "c"] { view.insertText(letter, replacementRange: notFound) }
+        try XCTUnwrap(view.undoManager).undo()
+        XCTAssertEqual(editor.string, "")
+        view.insertText("d", replacementRange: notFound)
+        view.insertText("e", replacementRange: notFound)
+        XCTAssertEqual(editor.string, "de")
+        try XCTUnwrap(editor.undoManager).undo()
+        XCTAssertEqual(editor.string, "")
+        view.redo(nil)
+        XCTAssertEqual(editor.string, "de")
+        view.undo(nil)
+        XCTAssertEqual(editor.string, "")
+    }
+
     func testDeletionAndMovementCommands() {
         let (editor, view, _) = makeEditor()
         view.insertText("one two 👍🏽", replacementRange: notFound)
@@ -294,27 +310,83 @@ final class TextKitEditorTests: XCTestCase {
 
     func testPaintDrawsTextSelectionAndCaret() throws {
         let (editor, view, window) = makeEditor(width: 120)
-        editor.selectionColor = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
-        editor.caretColor = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
+        let red = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+        let blue = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
+        editor.selectionColor = red
+        editor.caretColor = blue
         editor.caretWidth = 2
         window.makeFirstResponder(view)
         view.insertText("MMMM", replacementRange: notFound)
         editor.select(NSRange(location: 0, length: 2))
         let selection = try XCTUnwrap(editor.rect(for: NSRange(location: 0, length: 2))).rect
-        var image = try render(editor.paint, size: CGSize(width: 120, height: 40))
-        assertColor(color(in: image, at: CGPoint(x: selection.minX + 1, y: selection.minY + 1)), red: 1, green: 0, blue: 0)
+        var image = try render(editor.paint, size: CGSize(width: 120, height: 40), reference: red)
+        assertSame(color(in: image, at: CGPoint(x: selection.minX + 1, y: selection.minY + 1)), color(in: image, at: CGPoint(x: 115, y: 35)))
         editor.select(NSRange(location: 4, length: 0))
         let caret = editor.caretRect(at: 4)
-        image = try render(editor.paint, size: CGSize(width: 120, height: 40))
-        assertColor(color(in: image, at: CGPoint(x: caret.midX, y: caret.midY)), red: 0, green: 0, blue: 1)
+        image = try render(editor.paint, size: CGSize(width: 120, height: 40), reference: blue)
+        assertSame(color(in: image, at: CGPoint(x: caret.midX, y: caret.midY)), color(in: image, at: CGPoint(x: 115, y: 35)))
+        XCTAssertGreaterThan(darkPixels(in: image, from: 6, to: Int(caret.minX), y: caret.midY), 4)
+    }
+
+    func testPointerClicksFocusPlaceTheCaretAndSelectWords() throws {
+        let (editor, view, window) = makeEditor()
+        view.insertText("hello brave world", replacementRange: notFound)
+        window.makeFirstResponder(nil)
+        func event(_ type: NSEvent.EventType, at index: Int, clicks: Int = 1, flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            let caret = editor.caretRect(at: index)
+            let point = view.convert(NSPoint(x: caret.minX + 1, y: caret.midY), to: nil)
+            return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber,
+                                                    context: nil, eventNumber: 0, clickCount: clicks, pressure: 1))
+        }
+        view.mouseDown(with: try event(.leftMouseDown, at: 3))
+        view.mouseUp(with: try event(.leftMouseUp, at: 3))
+        XCTAssertTrue(window.firstResponder === view)
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 3, length: 0))
+        view.mouseDown(with: try event(.leftMouseDown, at: 14, flags: .shift))
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 3, length: 11))
+        view.mouseDown(with: try event(.leftMouseDown, at: 8, clicks: 2))
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 6, length: 5))
+        view.mouseDragged(with: try event(.leftMouseDragged, at: 15, clicks: 2))
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 6, length: 11))
+        view.mouseUp(with: try event(.leftMouseUp, at: 15, clicks: 2))
+    }
+
+    func testHostedViewDrawsTheEditorPaint() throws {
+        let (editor, view, window) = makeEditor(width: 120)
+        editor.caretColor = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
+        editor.caretWidth = 2
+        window.makeFirstResponder(view)
+        view.insertText("MMMM", replacementRange: notFound)
+        let caret = editor.caretRect(at: 4)
+        let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: image)
+        let scale = CGFloat(image.pixelsWide) / view.bounds.width
+        let pixel = try XCTUnwrap(image.colorAt(x: Int(caret.midX * scale), y: Int(caret.midY * scale))?.usingColorSpace(.sRGB))
+        XCTAssertGreaterThan(pixel.blueComponent, 0.8)
+        XCTAssertLessThan(pixel.redComponent, 0.3)
         var dark = 0
-        for x in 6..<Int(caret.minX) {
-            if let pixel = color(in: image, at: CGPoint(x: CGFloat(x) + 0.5, y: caret.midY)), pixel.brightnessComponent < 0.5 { dark += 1 }
+        for x in Int(6 * scale)..<Int(caret.minX * scale) {
+            if let value = image.colorAt(x: x, y: Int(caret.midY * scale))?.usingColorSpace(.sRGB), value.alphaComponent > 0.5, value.brightnessComponent < 0.5 { dark += 1 }
         }
         XCTAssertGreaterThan(dark, 4)
     }
 
-    private func render(_ paint: LoomContextPaint, size: CGSize) throws -> NSBitmapImageRep {
+    private func darkPixels(in image: NSBitmapImageRep, from start: Int, to end: Int, y: CGFloat) -> Int {
+        var dark = 0
+        for x in start..<end {
+            if let pixel = color(in: image, at: CGPoint(x: CGFloat(x) + 0.5, y: y)), pixel.brightnessComponent < 0.5 { dark += 1 }
+        }
+        return dark
+    }
+
+    private func assertSame(_ actual: NSColor?, _ expected: NSColor?, file: StaticString = #filePath, line: UInt = #line) {
+        guard let actual, let expected else { return XCTFail("no pixel", file: file, line: line) }
+        XCTAssertEqual(actual.redComponent, expected.redComponent, accuracy: 0.01, file: file, line: line)
+        XCTAssertEqual(actual.greenComponent, expected.greenComponent, accuracy: 0.01, file: file, line: line)
+        XCTAssertEqual(actual.blueComponent, expected.blueComponent, accuracy: 0.01, file: file, line: line)
+    }
+
+    private func render(_ paint: LoomContextPaint, size: CGSize, reference: NSColor) throws -> NSBitmapImageRep {
         let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
                                               bytesPerRow: Int(size.width) * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
@@ -325,17 +397,10 @@ final class TextKitEditorTests: XCTestCase {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
         XCTAssertTrue(paint.draw(in: context, dirtyRect: CGRect(origin: .zero, size: size)))
+        reference.setFill()
+        CGRect(x: size.width - 10, y: size.height - 10, width: 10, height: 10).fill()
         NSGraphicsContext.restoreGraphicsState()
         return NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage()))
-    }
-
-    private func assertColor(_ color: NSColor?, red: CGFloat, green: CGFloat, blue: CGFloat, file: StaticString = #filePath, line: UInt = #line) {
-        guard let color else { return XCTFail("no pixel", file: file, line: line) }
-        let measured = [color.redComponent, color.greenComponent, color.blueComponent]
-        let expected = [red, green, blue]
-        for (value, target) in zip(measured, expected) {
-            XCTAssertTrue(target == 1 ? value > 0.8 : value < 0.35, "\(measured) is not \(expected)", file: file, line: line)
-        }
     }
 
     private func color(in image: NSBitmapImageRep, at point: CGPoint) -> NSColor? {

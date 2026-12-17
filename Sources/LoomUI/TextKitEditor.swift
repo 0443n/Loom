@@ -50,7 +50,7 @@ public final class LoomTextKitEditor: LoomDocumentTextInput {
     public var markedAttributes: [NSAttributedString.Key] { [.underlineStyle, .markedClauseSegment] }
     public var undoManager: UndoManager? { history }
 
-    private let history = UndoManager()
+    private let history = EditorUndoManager()
     private var anchor = 0
     private var head = 0
     private var goalX: CGFloat?
@@ -69,6 +69,8 @@ public final class LoomTextKitEditor: LoomDocumentTextInput {
         typingAttributes = attributes
         history.groupsByEvent = false
         history.levelsOfUndo = 100
+        history.closesPendingGroup = { [weak self] in self?.closeUndoGroup() }
+        history.hasPendingGroup = { [weak self] in self?.openGroup != nil }
         textContainer.lineFragmentPadding = 0
         textContainer.widthTracksTextView = false
         layoutManager.addTextContainer(textContainer)
@@ -285,7 +287,7 @@ public final class LoomTextKitEditor: LoomDocumentTextInput {
         case "copy:": return selection.length > 0
         case "cut:", "delete:": return isEditable && selection.length > 0
         case "paste:", "pasteAsPlainText:": return isEditable && pasteboard.availableType(from: [.string, .rtf]) != nil
-        case "undo:": return isEditable && (openGroup != nil || history.canUndo)
+        case "undo:": return isEditable && history.canUndo
         case "redo:": return isEditable && history.canRedo
         case "selectAll:": return textStorage.length > 0
         case "toggleBoldface:", "toggleItalics:", "toggleUnderline:": return false
@@ -583,6 +585,7 @@ public final class LoomTextKitEditor: LoomDocumentTextInput {
         let before = self.selection
         textStorage.replaceCharacters(in: range, with: text)
         registerUndo(range: NSRange(location: range.location, length: text.length), text: replaced, selection: before)
+        openGroup = nil
         lastEditLocation = nil
         anchor = selection.location
         head = NSMaxRange(selection)
@@ -593,10 +596,10 @@ public final class LoomTextKitEditor: LoomDocumentTextInput {
     }
 
     private func closeUndoGroup() {
-        guard openGroup != nil else { return }
+        let wasOpen = openGroup != nil
         openGroup = nil
         lastEditLocation = nil
-        history.endUndoGrouping()
+        if wasOpen, history.groupingLevel > 0 { history.endUndoGrouping() }
     }
 
     private func finishComposition() {
@@ -895,5 +898,29 @@ public final class LoomTextKitEditor: LoomDocumentTextInput {
 
     private func refresh() {
         view?.setContextualPaint(paint)
+    }
+}
+
+private final class EditorUndoManager: UndoManager {
+    var closesPendingGroup: (() -> Void)?
+    var hasPendingGroup: (() -> Bool)?
+
+    override var canUndo: Bool {
+        hasPendingGroup?() == true || super.canUndo
+    }
+
+    override func undo() {
+        closesPendingGroup?()
+        super.undo()
+    }
+
+    override func redo() {
+        closesPendingGroup?()
+        super.redo()
+    }
+
+    override func undoNestedGroup() {
+        closesPendingGroup?()
+        super.undoNestedGroup()
     }
 }
