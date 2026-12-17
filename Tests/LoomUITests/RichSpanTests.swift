@@ -518,4 +518,27 @@ final class RichSpanTests: XCTestCase {
             _ = window
         }
     }
+
+    func testMarkdownLinkColorTakesAThemeToken() throws {
+        for theme in [LoomTheme.light, LoomTheme.dark] {
+            var themed = theme
+            themed.colors["accent"] = LoomTheme.rgb(0x11AA33)
+            themed.colors["link"] = LoomTheme.rgb(0x2255EE)
+            let doc = try Document(data: LoomCompiler.compile("VStack { Text(\"Allow [screen recording](x)\").markdown([\"links\": true, \"linkColor\": .accent]) }").encoded())
+            let view = LoomView(document: doc, theme: themed, frame: NSRect(x: 0, y: 0, width: 500, height: 100))
+            view.updateNow()
+            let box = try XCTUnwrap(texts(view).first?.textLayout as? TextBox)
+            let location = box.string.range(of: "screen").location
+            var found: NSColor?
+            for line in box.lines {
+                for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+                    let r = CTRunGetStringRange(run)
+                    if location >= r.location, location < r.location + r.length { found = (CTRunGetAttributes(run) as NSDictionary)[NSAttributedString.Key.foregroundColor] as? NSColor }
+                }
+            }
+            let color = try XCTUnwrap(found?.usingColorSpace(.sRGB))
+            XCTAssertEqual(color.greenComponent, CGFloat(0xAA) / 255, accuracy: 0.01)
+            XCTAssertEqual(color.blueComponent, CGFloat(0x33) / 255, accuracy: 0.01)
+        }
+    }
 }
