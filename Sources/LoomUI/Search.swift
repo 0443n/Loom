@@ -79,8 +79,14 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     private var loomEditor: LoomSearchEditorControl?
     private var loomFacts: Value = .null
     private var loomStateChanging = false
+    private var loomEditorPolicy: LoomRuntime?
 
     public override var window: NSWindow? { loomPresentation?.window ?? super.window }
+
+    public func installEditorPolicy(_ document: Document) {
+        guard editorOnly else { return }
+        loomEditorPolicy = LoomRuntime(document: document, trust: .app)
+    }
 
     public func makeLoomPresentation(document: Document) -> LoomView {
         precondition(editorOnly)
@@ -119,8 +125,8 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         }
         if let editor = editor as? LoomSearchInput {
             editor.activateForAccessibility = { [weak self] in
-                guard let self, state == .none, isEmpty else { return }
-                change(state: .focus, animated: true)
+                guard let self else { return }
+                if !routeLoomEditor(.accessibility), state == .none, isEmpty { change(state: .focus, animated: true) }
             }
             editor.presentationAccessibilityFrame = { [weak self, weak presentation] in
                 guard let self, let presentation, let window, !showsText else { return nil }
@@ -135,7 +141,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         presentation.onWindowWillChange = { [weak self] next in
             guard let self else { return }
             if let window, window !== next { onWindowDeparture?() }
-            if next == nil, isEmpty { change(state: .none, animated: false) }
+            if next == nil, !routeLoomEditor(.windowDetached), isEmpty { change(state: .none, animated: false) }
         }
         presentation.onWindowChange = { [weak self] _ in self?.applyStyle() }
         presentation.hostHitTest = { [weak self, weak presentation] point, fallback in
@@ -156,7 +162,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
             guard let self else { return }
             if event == "searchClear" {
                 requestCancel()
-            } else if event == "searchFocus" {
+            } else if event == "searchFocus", !routeLoomEditor(.pointer) {
                 if state != .focus {
                     change(state: .focus, animated: true)
                 } else if !isResponder {
@@ -167,6 +173,34 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         applyStyle()
         presentation.updateNow()
         return presentation
+    }
+
+    private enum LoomEditorEvent: String {
+        case pointer
+        case accessibility
+        case became
+        case resigned
+        case editingBegan
+        case editingEnded
+        case windowDetached
+        case cancel
+    }
+
+    private func routeLoomEditor(_ event: LoomEditorEvent) -> Bool {
+        guard let policy = loomEditorPolicy else { return false }
+        if policy.handle("searchEditorEvent", [.string(event.rawValue), .bool(state == .focus), .bool(!query.isEmpty),
+                                               .bool(hasTokens), .bool(isResponder)]),
+           case let .record(action)? = policy.value(of: "editorAction") {
+            let animated = action["animated"] == .bool(true)
+            switch action["name"]?.asString {
+            case "activate": change(state: .focus, animated: animated)
+            case "refocus": window?.makeFirstResponder(makeInput())
+            case "dismiss": change(state: .none, animated: animated)
+            case "clear": setString("")
+            default: break
+            }
+        }
+        return true
     }
 
     private func publishLoomChrome(animated: Bool) {
@@ -511,18 +545,18 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
             guard let self, !self.isResponder else { return }
             self.isResponder = true
             self.onResponder?(true)
-            if self.state != .focus {
-                self.becoming = true
+            self.becoming = true
+            if !self.routeLoomEditor(.became), self.state != .focus {
                 self.change(state: .focus, animated: true)
-                self.becoming = false
             }
+            self.becoming = false
             self.report()
         }
         made.input.onResign = { [weak self] in
             guard let self, self.isResponder else { return }
             self.isResponder = false
             self.onResponder?(false)
-            if self.isEmpty, self.state == .focus, !self.lock {
+            if !self.lock, !self.routeLoomEditor(.resigned), self.isEmpty, self.state == .focus {
                 self.change(state: .none, animated: true)
             }
             self.report()
@@ -646,6 +680,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     }
 
     public func cancelSearch() {
+        if routeLoomEditor(.cancel) { return }
         if query.isEmpty {
             change(state: .none, animated: true)
         } else {
@@ -658,6 +693,14 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     }
 
     public func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
+        if let policy = loomEditorPolicy {
+            let insertsAtStart = affectedCharRange.location == 0 && affectedCharRange.length == 0
+            let hasOnlyWhitespace = replacementString.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+            let empty = textView.textStorage.map { $0.length == 0 } ?? textView.string.isEmpty
+            guard policy.handle("searchValidateReplacement", [.bool(insertsAtStart), .bool(hasOnlyWhitespace), .bool(replacementString == "\n"), .bool(empty)]),
+                  case let .bool(allowed)? = policy.value(of: "allowsReplacement") else { return false }
+            return allowed
+        }
         if let r = replacementString, r.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, affectedCharRange.location == 0, affectedCharRange.length == 0, textView.string.isEmpty {
             return false
         }
@@ -710,11 +753,11 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     }
 
     public func textDidBeginEditing(_ notification: Notification) {
-        change(state: .focus, animated: true)
+        if !routeLoomEditor(.editingBegan) { change(state: .focus, animated: true) }
     }
 
     public func textDidEndEditing(_ notification: Notification) {
-        if isEmpty { change(state: .none, animated: true) }
+        if !routeLoomEditor(.editingEnded), isEmpty { change(state: .none, animated: true) }
     }
 
     public override func scrollWheel(with event: NSEvent) {
