@@ -1,6 +1,46 @@
 import AppKit
 import LoomCore
 
+public struct LoomIconBitmap {
+    public let image: CGImage
+    public let color: CGColor?
+
+    public var isMask: Bool { color != nil }
+    public var bytes: Int { image.bytesPerRow * image.height }
+
+    public func colored(tint: CGColor? = nil) -> CGImage? {
+        guard let fill = tint ?? color else { return image }
+        let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        return LoomBitmap.draw(width: image.width, height: image.height, space: LoomRasterSpace.sRGB) { ctx in
+            paint(in: ctx, rect: rect, fill: fill)
+        }
+    }
+
+    public func draw(in ctx: CGContext, rect: CGRect, tint: CGColor? = nil) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        guard let fill = tint ?? color else {
+            ctx.draw(image, in: rect)
+            return
+        }
+        paint(in: ctx, rect: rect, fill: fill)
+    }
+
+    private func paint(in ctx: CGContext, rect: CGRect, fill: CGColor) {
+        ctx.saveGState()
+        if isMask {
+            ctx.clip(to: rect, mask: image)
+        } else {
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            ctx.draw(image, in: rect)
+            ctx.setBlendMode(.sourceIn)
+        }
+        ctx.setFillColor(fill)
+        ctx.fill(rect)
+        if !isMask { ctx.endTransparencyLayer() }
+        ctx.restoreGState()
+    }
+}
+
 public final class LoomIconRaster {
     public struct Statistics: Equatable {
         public var hits: Int
@@ -17,27 +57,73 @@ public final class LoomIconRaster {
     private let cache: LoomImageCache<VectorRasterKey>
     private var hits = 0
     private var misses = 0
+    private var recent: (digest: UInt64, prepared: VectorPrepared)?
 
     public init(byteLimit: Int, countLimit: Int) {
         self.cache = LoomImageCache(byteLimit: byteLimit, countLimit: countLimit)
     }
 
-    public func image(_ vector: LoomVector, size: CGSize? = nil, scale: CGFloat, tint: CGColor? = nil) -> CGImage? {
+    public static func solidColor(_ content: VectorContent) -> UInt32? {
+        var rgb: UInt32?
+        for node in content.nodes where !node.group {
+            for (paint, opacity, drawn) in [(node.fill, node.fillOpacity, true), (node.stroke, node.strokeOpacity, node.strokeWidth > 0)] where drawn && opacity > 0 {
+                let value: UInt32
+                switch paint {
+                case .none: continue
+                case .gradient: return nil
+                case .current: value = 0
+                case let .color(c):
+                    if c & 0xff == 0 { continue }
+                    value = c >> 8
+                }
+                if let rgb, rgb != value { return nil }
+                rgb = value
+            }
+        }
+        return (rgb ?? 0) << 8 | 0xff
+    }
+
+    public func bitmap(_ vector: LoomVector, size: CGSize? = nil, scale: CGFloat) -> LoomIconBitmap? {
         let size = size ?? vector.size
         guard size.width > 0, size.height > 0, scale > 0, scale <= 8 else { return nil }
         let pw = Int((size.width * scale).rounded(.up)), ph = Int((size.height * scale).rounded(.up))
         guard pw > 0, ph > 0, pw <= 4096, ph <= 4096 else { return nil }
-        let key = VectorRasterKey(digest: vector.digest, width: pw, height: ph, current: 0x0000_00ff, tint: tint.map(LoomVectorRender.rgba) ?? 1)
+        let solid = LoomIconRaster.solidColor(vector.content)
+        let color = solid.map { LoomVectorRender.color($0) }
+        let key = VectorRasterKey(digest: vector.digest, width: pw, height: ph, current: 0x0000_00ff, tint: solid == nil ? 1 : 0)
         lock.lock()
         defer { lock.unlock() }
         if let hit = cache.get(key) {
             hits += 1
-            return hit
+            return hit.map { LoomIconBitmap(image: $0, color: color) }
         }
         misses += 1
-        let image = LoomVectorRender.render(vector, VectorPrepared(vector.content), width: pw, height: ph, size: size, current: LoomIconRaster.black, tint: tint)
+        let prepared: VectorPrepared
+        if let recent, recent.digest == vector.digest {
+            prepared = recent.prepared
+            self.recent = nil
+        } else {
+            prepared = VectorPrepared(vector.content)
+            recent = (vector.digest, prepared)
+        }
+        let image = solid == nil
+            ? LoomVectorRender.render(vector, prepared, width: pw, height: ph, size: size, current: LoomIconRaster.black, tint: nil)
+            : LoomIconRaster.mask(vector, prepared, width: pw, height: ph, size: size)
         cache.set(key, image)
-        return image
+        return image.map { LoomIconBitmap(image: $0, color: color) }
+    }
+
+    public func image(_ vector: LoomVector, size: CGSize? = nil, scale: CGFloat, tint: CGColor? = nil) -> CGImage? {
+        bitmap(vector, size: size, scale: scale)?.colored(tint: tint)
+    }
+
+    static func mask(_ vector: LoomVector, _ prepared: VectorPrepared, width pw: Int, height ph: Int, size: CGSize) -> CGImage? {
+        guard let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: pw, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return nil }
+        ctx.scaleBy(x: CGFloat(pw) / size.width, y: CGFloat(ph) / size.height)
+        ctx.translateBy(x: 0, y: size.height)
+        ctx.scaleBy(x: 1, y: -1)
+        LoomVectorRender.draw(vector, prepared, in: ctx, rect: CGRect(origin: .zero, size: size), current: LoomIconRaster.black, tint: nil)
+        return ctx.makeImage()
     }
 
     public var statistics: Statistics {
@@ -49,6 +135,7 @@ public final class LoomIconRaster {
     public func removeAll() {
         lock.lock()
         cache.removeAll()
+        recent = nil
         lock.unlock()
     }
 }
@@ -105,12 +192,73 @@ public final class LoomIconImageRep: NSImageRep {
     }
 }
 
+final class LoomIconColoredMemo: @unchecked Sendable {
+    private let lock = NSLock()
+    private weak var image: CGImage?
+
+    func image(_ bitmap: LoomIconBitmap) -> CGImage? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let image { return image }
+        let made = bitmap.colored()
+        image = made
+        return made
+    }
+
+    var isHeld: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return image != nil
+    }
+}
+
+public final class LoomIconMaskRep: NSImageRep {
+    public let bitmap: LoomIconBitmap
+    private let memo = LoomIconColoredMemo()
+
+    public init(_ bitmap: LoomIconBitmap, size: NSSize) {
+        self.bitmap = bitmap
+        super.init()
+        self.size = size
+        hasAlpha = true
+        isOpaque = false
+        pixelsWide = bitmap.image.width
+        pixelsHigh = bitmap.image.height
+    }
+
+    public required init?(coder: NSCoder) {
+        return nil
+    }
+
+    public var colored: CGImage? { memo.image(bitmap) }
+
+    public var holdsColored: Bool { memo.isHeld }
+
+    func bitmapRep() -> NSImageRep {
+        guard let image = colored else { return self }
+        let rep = NSBitmapImageRep(cgImage: image)
+        rep.size = size
+        return rep
+    }
+
+    public override func draw() -> Bool {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+        bitmap.draw(in: ctx, rect: CGRect(origin: .zero, size: size))
+        return true
+    }
+
+    public override func copy(with zone: NSZone? = nil) -> Any {
+        LoomIconMaskRep(bitmap, size: size)
+    }
+}
+
 final class LoomIconImageState: @unchecked Sendable {
     let lock = NSRecursiveLock()
     var vector: LoomVector?
     var scaling: LoomVectorTable.Scaling = .vector
     var raster: LoomIconRaster?
     var rastered: Set<Int> = []
+    var masks: [LoomIconMaskRep] = []
 }
 
 public final class LoomIconImage: NSImage, @unchecked Sendable {
@@ -138,10 +286,16 @@ public final class LoomIconImage: NSImage, @unchecked Sendable {
     public func prepare(scale: Int) {
         state.lock.lock()
         defer { state.lock.unlock() }
-        guard scale == 1 || scale == 2, let vector = state.vector, let raster = state.raster, !state.rastered.contains(scale), let image = raster.image(vector, size: vector.size, scale: CGFloat(scale)) else { return }
-        let rep = NSBitmapImageRep(cgImage: image)
-        rep.size = vector.size
-        addRepresentation(rep)
+        guard scale == 1 || scale == 2, let vector = state.vector, let raster = state.raster, !state.rastered.contains(scale), let bitmap = raster.bitmap(vector, size: vector.size, scale: CGFloat(scale)) else { return }
+        if bitmap.isMask {
+            let rep = LoomIconMaskRep(bitmap, size: vector.size)
+            state.masks.append(rep)
+            addRepresentation(rep)
+        } else {
+            let rep = NSBitmapImageRep(cgImage: bitmap.image)
+            rep.size = vector.size
+            addRepresentation(rep)
+        }
         state.rastered.insert(scale)
     }
 
@@ -154,7 +308,10 @@ public final class LoomIconImage: NSImage, @unchecked Sendable {
             prepare(scale: 1)
             prepare(scale: 2)
         }
-        return super.bestRepresentation(for: rect, context: context, hints: hints)
+        let best = super.bestRepresentation(for: rect, context: context, hints: hints)
+        guard let best, best.pixelsWide > 0 else { return best }
+        let mask = (best as? LoomIconMaskRep) ?? state.masks.first { $0.pixelsWide == best.pixelsWide && $0.pixelsHigh == best.pixelsHigh }
+        return mask?.bitmapRep() ?? best
     }
 
     public override func copy(with zone: NSZone? = nil) -> Any {
