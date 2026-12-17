@@ -2582,6 +2582,7 @@ struct Codegen {
         if fn == .oklch, args.count != 1 { throw error("oklch takes an sRGB colour [r, g, b]", l) }
         if fn == .oklchToRGB, !(1...3).contains(args.count) { throw error("oklchToRGB takes an OKLCH colour [l, c, h], optional steps and an optional chroma factor", l) }
         if fn == .log, !(1...2).contains(args.count) { throw error("log takes a positive number and an optional base", l) }
+        if fn == .mixColors, args.count != 3 { throw error("mixColors takes two colours and a fraction from 0 to 1", l) }
         if fn == .dateParts, !(1...2).contains(args.count) { throw error("dateParts takes Unix seconds and an optional time zone", l) }
         if fn == .shortTime, !(2...3).contains(args.count) { throw error("shortTime takes an hour, a minute and an optional locale", l) }
         if fn == .uses12HourClock, !(0...1).contains(args.count) { throw error("uses12HourClock takes an optional locale", l) }

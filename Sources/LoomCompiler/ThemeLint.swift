@@ -71,6 +71,7 @@ extension Codegen {
         case .rgba: return []
         case let .themed(light, dark): return tokens(in: light) + tokens(in: dark)
         case let .alpha(base, _): return tokens(in: base)
+        case let .mix(from, to, _): return tokens(in: from) + tokens(in: to)
         }
     }
 

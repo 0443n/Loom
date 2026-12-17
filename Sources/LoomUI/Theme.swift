@@ -129,7 +129,32 @@ public struct LoomTheme {
         case let .alpha(base, o):
             guard let c = resolve(base) else { return nil }
             return c.copy(alpha: c.alpha * CGFloat(o)) ?? c
+        case let .mix(from, to, fraction):
+            guard let a = resolve(from), let b = resolve(to) else { return nil }
+            return LoomTheme.mixed(a, b, CGFloat(fraction))
         }
+    }
+
+    struct MixKey: Hashable {
+        let from: CGColor
+        let to: CGColor
+        let fraction: CGFloat
+    }
+
+    static var mixes: [MixKey: CGColor] = [:]
+
+    static func mixed(_ from: CGColor, _ to: CGColor, _ fraction: CGFloat) -> CGColor? {
+        let key = MixKey(from: from, to: to, fraction: fraction)
+        if let known = mixes[key] { return known }
+        guard let blendSpace = NSColorSpace.genericRGB.cgColorSpace, let outputSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let a = from.converted(to: blendSpace, intent: .defaultIntent, options: nil),
+              let b = to.converted(to: blendSpace, intent: .defaultIntent, options: nil),
+              let x = a.components, let y = b.components, x.count == 4, y.count == 4,
+              let blended = CGColor(colorSpace: blendSpace, components: (0..<4).map { x[$0] + (y[$0] - x[$0]) * fraction }),
+              let made = blended.converted(to: outputSpace, intent: .defaultIntent, options: nil) else { return nil }
+        if mixes.count > 64 { mixes.removeAll() }
+        mixes[key] = made
+        return made
     }
 
     func shade(_ token: String) -> CGColor? {

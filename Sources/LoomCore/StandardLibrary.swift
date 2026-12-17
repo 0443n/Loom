@@ -259,6 +259,10 @@ extension VM {
             return fill(template, values.map(\.text)).map(Value.string) ?? .null
         case .formatNumber, .formatCurrency, .formatDate, .relativeDate, .formatFileSize, .formatDuration:
             return localizedFormat(fn, args, env)
+        case .mixColors:
+            guard args.count == 3, let from = ColorRef(first), let to = ColorRef(second), let fraction = args[2].asDouble, fraction.isFinite else { return .null }
+            let text = ColorRef.mixed(from, to, fraction).string
+            return text.utf8.count <= ColorRef.maxMixedLength ? .string(text) : .null
         case .dateParts, .shortTime, .uses12HourClock, .datePattern, .formatPercent, .currencyName, .formatUnits:
             return formatBuiltin(fn, args, env)
         default: return .null

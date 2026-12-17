@@ -6,8 +6,10 @@ public enum ColorRef: Hashable {
     case rgba(UInt32)
     indirect case themed(ColorRef, ColorRef)
     indirect case alpha(ColorRef, Double)
+    indirect case mix(ColorRef, ColorRef, Double)
 
     public static let maxLength = 64
+    public static let maxMixedLength = 160
 
     public init?(_ v: Value) {
         guard case let .string(s) = v else { return nil }
@@ -15,7 +17,7 @@ public enum ColorRef: Hashable {
     }
 
     public init?(string s: String) {
-        guard !s.isEmpty, s != "clear", s != "none", s.utf8.count <= ColorRef.maxLength else { return nil }
+        guard !s.isEmpty, s != "clear", s != "none", s.utf8.count <= ColorRef.maxLength || (s.utf8.count <= ColorRef.maxMixedLength && s.hasPrefix("mix(")) || (s.utf8.count <= ColorRef.maxMixedLength && s.contains("|mix(")) else { return nil }
         if let bar = s.utf8.firstIndex(of: UInt8(ascii: "|")) {
             let rest = s[s.utf8.index(after: bar)...]
             guard !rest.utf8.contains(UInt8(ascii: "|")), let light = ColorRef(side: s[..<bar]), let dark = ColorRef(side: rest) else { return nil }
@@ -27,6 +29,20 @@ public enum ColorRef: Hashable {
     }
 
     init?(side: Substring) {
+        if side.hasPrefix("mix(") {
+            guard let close = side.utf8.firstIndex(of: UInt8(ascii: ")")) else { return nil }
+            let parts = side[side.index(side.startIndex, offsetBy: 4)..<close].split(separator: ",", omittingEmptySubsequences: false)
+            guard parts.count == 3, let from = ColorRef(side: parts[0]), let to = ColorRef(side: parts[1]), let fraction = Double(parts[2]), fraction.isFinite else { return nil }
+            let rest = side[side.index(after: close)...]
+            let mixed = ColorRef.mix(from, to, Swift.max(0, Swift.min(1, fraction)))
+            if rest.isEmpty {
+                self = mixed
+                return
+            }
+            guard rest.hasPrefix("@"), let o = Double(rest.dropFirst()), o.isFinite else { return nil }
+            self = ColorRef.withOpacity(mixed, o)
+            return
+        }
         if let at = side.utf8.firstIndex(of: UInt8(ascii: "@")) {
             guard let base = ColorRef(base: side[..<at]), let o = Double(side[side.utf8.index(after: at)...]), o.isFinite else { return nil }
             self = ColorRef.withOpacity(base, o)
@@ -63,7 +79,19 @@ public enum ColorRef: Hashable {
             return .rgba(v & 0xffffff00 | UInt32(a))
         case let .alpha(base, existing): return o == 1 ? c : .alpha(base, existing * o)
         case let .themed(l, d): return .themed(withOpacity(l, o), withOpacity(d, o))
-        case .token: return o == 1 ? c : .alpha(c, o)
+        case .token, .mix: return o == 1 ? c : .alpha(c, o)
+        }
+    }
+
+    public static func mixed(_ from: ColorRef, _ to: ColorRef, _ fraction: Double) -> ColorRef {
+        let f = fraction.isFinite ? Swift.max(0, Swift.min(1, fraction)) : 0
+        switch (from, to) {
+        case let (.themed(light, dark), _):
+            let other = to
+            if case let .themed(otherLight, otherDark) = other { return .themed(mixed(light, otherLight, f), mixed(dark, otherDark, f)) }
+            return .themed(mixed(light, other, f), mixed(dark, other, f))
+        case let (_, .themed(light, dark)): return .themed(mixed(from, light, f), mixed(from, dark, f))
+        default: return f == 0 ? from : (f == 1 ? to : .mix(from, to, f))
         }
     }
 
@@ -73,6 +101,7 @@ public enum ColorRef: Hashable {
         case let .rgba(v): return "#" + String(format: "%08x", v)
         case let .themed(l, d): return l.string + "|" + d.string
         case let .alpha(base, o): return base.string + "@" + ColorRef.format(o)
+        case let .mix(from, to, f): return "mix(" + from.string + "," + to.string + "," + ColorRef.format(f) + ")"
         }
     }
 
