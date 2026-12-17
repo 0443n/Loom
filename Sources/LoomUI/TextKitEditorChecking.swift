@@ -351,6 +351,7 @@ extension LoomTextKitEditor {
 
 extension LoomTextKitEditor: NSTextStorageDelegate {
     public func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions, range editedRange: NSRange, changeInLength delta: Int) {
+        onProcessEditing?(editedMask, editedRange, delta)
         guard editedMask.contains(.editedCharacters) else { return }
         var range = editedRange
         if let pending = pendingCheckRange {

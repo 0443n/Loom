@@ -36,7 +36,9 @@ extension LoomTextKitEditor {
     }
 
     public func readSelection(from pasteboard: NSPasteboard) -> Bool {
-        guard isEditable, let text = readText(from: pasteboard, rich: allowsRichPaste) else { return false }
+        guard isEditable else { return false }
+        if let pasteboardHandler, pasteboardHandler(pasteboard) { return true }
+        guard let text = readText(from: pasteboard, rich: allowsRichPaste) else { return false }
         unmark()
         return edit(.other, replacing: selection, with: text, checks: true)
     }

@@ -21,7 +21,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
 
     public let textStorage = NSTextStorage()
     public let layoutManager = NSLayoutManager()
-    public let textContainer = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+    public let textContainer: NSTextContainer
     public private(set) weak var view: LoomView?
 
     public var typingAttributes: [NSAttributedString.Key: Any]
@@ -64,6 +64,21 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         NSSpellChecker.shared.guesses(forWordRange: range, in: text, language: nil, inSpellDocumentWithTag: tag) ?? []
     }
     public var onSelectionChange: (() -> Void)?
+    public var onProcessEditing: ((NSTextStorageEditActions, NSRange, Int) -> Void)?
+    public var selectionFilter: ((_ proposed: NSRange, _ current: NSRange) -> NSRange)?
+    public var insertionHandler: ((Any, () -> Void) -> Void)?
+    public var allowsInputChanges: (() -> Bool)?
+    public var pressHandler: ((NSEvent, CGPoint, () -> Bool) -> Bool)?
+    public var pasteboardHandler: ((NSPasteboard) -> Bool)?
+    public var onFocusChange: ((Bool) -> Void)?
+    public var allowsHistoryChanges: (() -> Bool)? {
+        get { history.allowsChanges }
+        set { history.allowsChanges = newValue }
+    }
+    public var onHistoryApplied: (() -> Void)? {
+        get { history.didApply }
+        set { history.didApply = newValue }
+    }
 
     public private(set) var markedRange = NSRange(location: NSNotFound, length: 0)
     public var markedAttributes: [NSAttributedString.Key] { [.underlineStyle, .markedClauseSegment] }
@@ -98,7 +113,8 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     var pendingCheckRange: NSRange?
     var skippedCheckRange: NSRange?
 
-    public init(attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: NSColor.textColor]) {
+    public init(attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: NSColor.textColor], textContainer: NSTextContainer? = nil) {
+        self.textContainer = textContainer ?? NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         defaultAttributes = attributes
         typingAttributes = attributes
         super.init()
@@ -106,9 +122,9 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         history.levelsOfUndo = 100
         history.closesPendingGroup = { [weak self] in self?.closeUndoGroup() }
         history.hasPendingGroup = { [weak self] in self?.openGroup != nil }
-        textContainer.lineFragmentPadding = 0
-        textContainer.widthTracksTextView = false
-        layoutManager.addTextContainer(textContainer)
+        self.textContainer.lineFragmentPadding = 0
+        self.textContainer.widthTracksTextView = false
+        layoutManager.addTextContainer(self.textContainer)
         textStorage.addLayoutManager(layoutManager)
         textStorage.delegate = self
     }
@@ -122,7 +138,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     public func attach(to view: LoomView) {
         self.view = view
         view.documentTextInput = self
-        view.onHostPrimaryPointer = { [weak self] event, point in self?.handlePointer(event, at: point) ?? false }
+        view.onHostPrimaryPointer = { [weak self] event, point in self?.routePointer(event, at: point) ?? false }
         view.onKeyboardFocus = { [weak self] focused in self?.setFocused(focused) }
         view.onHostLayout = { [weak self] in self?.layout() }
         focused = view.window?.firstResponder === view
@@ -204,7 +220,12 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     }
 
     public func insert(_ text: NSAttributedString, replacing replacementRange: NSRange) {
-        guard isEditable else { return }
+        guard isEditable, allowsInputChanges?() != false else { return }
+        guard let insertionHandler else { return performInsert(text, replacing: replacementRange) }
+        insertionHandler(text) { self.performInsert(text, replacing: replacementRange) }
+    }
+
+    func performInsert(_ text: NSAttributedString, replacing replacementRange: NSRange) {
         let typed = NSAttributedString(string: text.string, attributes: composition?.attributes ?? typingAttributes)
         if composition != nil {
             let range = replacementRange.location == NSNotFound ? markedRange : clamp(replacementRange)
@@ -219,7 +240,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     }
 
     public func mark(_ text: NSAttributedString, selecting selectedRange: NSRange, replacing replacementRange: NSRange) {
-        guard isEditable else { return }
+        guard isEditable, allowsInputChanges?() != false else { return }
         let range: NSRange
         if replacementRange.location != NSNotFound {
             range = clamp(replacementRange)
@@ -251,7 +272,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     }
 
     public func unmark() {
-        guard composition != nil else { return }
+        guard composition != nil, allowsInputChanges?() != false else { return }
         finishComposition()
         view?.inputContext?.discardMarkedText()
     }
@@ -411,6 +432,11 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
             return performTextCheckingCommand(name, sender: sender)
         }
         return true
+    }
+
+    func routePointer(_ event: NSEvent, at point: CGPoint) -> Bool {
+        guard event.type == .leftMouseDown, let pressHandler else { return handlePointer(event, at: point) }
+        return pressHandler(event, point) { self.handlePointer(event, at: point) }
     }
 
     public func handlePointer(_ event: NSEvent, at point: CGPoint) -> Bool {
@@ -594,12 +620,14 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         let clamped = min(max(0, index), textStorage.length)
         upstreamIndex = pendingUpstream && !extending ? clamped : nil
         pendingUpstream = false
+        let current = selection
         if extending {
             head = clamped
         } else {
             anchor = clamped
             head = clamped
         }
+        applySelectionFilter(from: current)
         goalX = nil
         closeUndoGroup()
         updateTypingAttributes()
@@ -609,14 +637,30 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     func setSelection(_ range: NSRange, user: Bool) {
         upstreamIndex = nil
         pendingUpstream = false
+        let current = selection
         anchor = range.location
         head = NSMaxRange(range)
+        if user { applySelectionFilter(from: current) }
         goalX = nil
         if user {
             closeUndoGroup()
             updateTypingAttributes()
         }
         selectionDidChange()
+    }
+
+    func applySelectionFilter(from current: NSRange) {
+        guard let selectionFilter, composition == nil else { return }
+        let proposed = selection
+        let filtered = clamp(selectionFilter(proposed, current))
+        guard filtered != proposed else { return }
+        if head >= anchor {
+            anchor = filtered.location
+            head = NSMaxRange(filtered)
+        } else {
+            anchor = NSMaxRange(filtered)
+            head = filtered.location
+        }
     }
 
     func updateTypingAttributes() {
@@ -783,6 +827,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     func paste(rich: Bool) -> Bool {
         guard isEditable else { return false }
         unmark()
+        if let pasteboardHandler, pasteboardHandler(pasteboard) { return true }
         guard let text = readText(from: pasteboard, rich: rich) else { return false }
         return edit(.other, replacing: selection, with: text, checks: true)
     }
@@ -967,7 +1012,9 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     }
 
     func setFocused(_ value: Bool) {
+        let changed = focused != value
         focused = value
+        if changed { onFocusChange?(value) }
         restartBlink()
         refreshSelection()
     }
@@ -1102,23 +1149,40 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
 final class EditorUndoManager: UndoManager {
     var closesPendingGroup: (() -> Void)?
     var hasPendingGroup: (() -> Bool)?
+    var allowsChanges: (() -> Bool)?
+    var didApply: (() -> Void)?
 
     override var canUndo: Bool {
-        hasPendingGroup?() == true || super.canUndo
+        allowsChanges?() != false && (hasPendingGroup?() == true || super.canUndo)
+    }
+
+    override var canRedo: Bool {
+        allowsChanges?() != false && super.canRedo
+    }
+
+    private var applying = false
+
+    private func apply(_ action: () -> Void) {
+        guard allowsChanges?() != false else { return }
+        closesPendingGroup?()
+        let outermost = !applying
+        applying = true
+        action()
+        if outermost {
+            applying = false
+            didApply?()
+        }
     }
 
     override func undo() {
-        closesPendingGroup?()
-        super.undo()
+        apply { super.undo() }
     }
 
     override func redo() {
-        closesPendingGroup?()
-        super.redo()
+        apply { super.redo() }
     }
 
     override func undoNestedGroup() {
-        closesPendingGroup?()
-        super.undoNestedGroup()
+        apply { super.undoNestedGroup() }
     }
 }
