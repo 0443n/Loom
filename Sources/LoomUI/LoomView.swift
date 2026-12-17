@@ -79,6 +79,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public let textSystem: TextSystem
     private let startsWithColdTextCache: Bool
     public let layoutEngine: LayoutEngine
+    let pipeline: LoomPipeline
     let renderer: Renderer
     let content = CALayer()
     weak var renderLayerHost: CALayer?
@@ -698,17 +699,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         themeStats.full += 1
-        textSystem.theme = next
-        textSystem.reset()
-        forgetWarmRanges()
-        renderer.theme = next
-        renderer.detach(runtime.root)
-        if next.nativeFonts == old.nativeFonts, sameCompactSegments {
-            invalidateLayout(runtime.root)
-        } else {
-            runtime.invalidateAllLayout()
-        }
-        invalidateThemedText(runtime.root, identity: next.identity)
+        pipeline.retheme(next, runtime: runtime, keepsLayout: next.nativeFonts == old.nativeFonts && sameCompactSegments, beforeRenderer: forgetWarmRanges)
         content.backgroundColor = next.colorOrNil(.token(backgroundToken))
         update(force: true)
     }
@@ -724,12 +715,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func recolor(relayout: Bool = false) {
         themeStats.recolored += 1
-        textSystem.theme = appliedTheme
-        renderer.theme = appliedTheme
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         content.backgroundColor = appliedTheme.colorOrNil(.token(backgroundToken))
-        let result = renderer.recolor()
+        let result = pipeline.recolor(appliedTheme)
         let press = renderer.pressTarget
         if let hovered {
             applyStateBackground(hovered, pressed: press === hovered, animated: false)
@@ -1235,13 +1224,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         let theme = liveTheme?(theme) ?? theme
         #endif
-        if !Self.startedTextPreparation, document.nodes.contains(where: { $0.kind == .text }) {
-            Self.startedTextPreparation = true
-            let emphasized = document.nodes.contains { node in
-                node.kind == .text && node.props.contains { $0.key == .fontWeight || $0.key == .font }
-            }
-            Self.shapingQueue.async { TextSystem.prepareGlyphDrawing(emphasized: emphasized) }
-        }
         _ = LoomView.installScrollLibrary
         _ = LoomHaptics.installed
         self.appliedTheme = theme
@@ -1253,29 +1235,18 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         self.hitTestDepthContainerID = document.meta["hitTestDepthContainer"]?.asString
         self.textInteractionOccluderID = document.meta["textInteractionOccluder"]?.asString
         self.publishedRuntime = initialRuntime
-        self.textSystem = TextSystem(theme: theme, hostTextRegistry: hostTextRegistry)
+        let usesScreenScale = (native != nil || images != nil) && (theme.images == nil || theme.imageScale != nil)
+        let pipeline = LoomPipeline(document: document, theme: theme, root: content, trust: trust, images: images, hostedLayers: layers,
+                                    hostTextRegistry: hostTextRegistry, fractionalFrames: contextInk != nil,
+                                    scale: usesScreenScale ? NSScreen.main?.backingScaleFactor ?? 2 : nil, pagers: initialRuntime.hasPagers)
+        self.pipeline = pipeline
+        self.textSystem = pipeline.textSystem
         self.startsWithColdTextCache = textSystem.sharedBoxes?.count == 0
-        textSystem.hostTextTrust = trust
-        textSystem.images = images
-        self.layoutEngine = LayoutEngine(measurer: textSystem)
-        self.renderer = Renderer(theme: theme, root: content)
-        if contextInk != nil || document.meta["pixelSnap"] != nil {
-            layoutEngine.fractionalFrames = true
-            renderer.fractionalFrames = true
-        }
-        if native != nil || images != nil, theme.images == nil || theme.imageScale != nil {
-            renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
-            layoutEngine.scale = renderer.scale
-        }
-        textSystem.scale = renderer.scale
-        renderer.textSystem = textSystem
-        renderer.pagers = initialRuntime.hasPagers
+        self.layoutEngine = pipeline.layoutEngine
+        self.renderer = pipeline.renderer
         super.init(frame: frame)
         registerLayoutDirection()
         refreshTooltipDocument()
-        renderer.trust = trust
-        renderer.images = images
-        renderer.hostedLayers = layers
         renderer.hostView = self
         textSystem.onHostLayoutInvalidated = { [weak self] e in
             guard let self else { return }
@@ -1307,8 +1278,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             layerUsesCoreImageFilters = true
             layerContentsRedrawPolicy = .never
         }
-        content.anchorPoint = .zero
-        content.actions = ["bounds": NSNull(), "position": NSNull(), "sublayers": NSNull()]
+        LoomPipeline.prepareContentLayer(content)
         content.backgroundColor = appliedTheme.colorOrNil(.token(backgroundToken))
         if contextInk == nil { layer?.addSublayer(content) }
         runtime.delegate = self
@@ -1338,8 +1308,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         #endif
         if rendersInitially { update(force: true) }
     }
-
-    private static var startedTextPreparation = false
 
     required init?(coder: NSCoder) { fatalError() }
 
@@ -1569,11 +1537,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func invalidateThemedText(_ root: Element, identity: Int) {
-        root.forEachDescendant { e in
-            guard let b = e.textLayout as? TextBox, b.themed, b.key.host == nil, b.paletteIdentity != identity else { return }
-            e.invalidateLayout()
-            e.dirty.insert(.layout)
-        }
+        LoomPipeline.invalidateThemedText(root, identity: identity)
     }
 
     private func settleMotionMarks(_ changed: [Element]) {
@@ -1587,8 +1551,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func invalidateLayout(_ e: Element) {
-        e.forEachDescendant { $0.touched = true }
-        e.touched = true
+        LoomPipeline.touchSubtree(e)
     }
 
     private func invalidateHostedText() -> Bool {
@@ -1656,7 +1619,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var heldUpdate: UpdateResult?
     private var heldPins: [ScrollPin]?
     private(set) var committed = false
-    private static let shapingQueue = DispatchQueue(label: "loom.text.shape", qos: .userInitiated)
+    private static var shapingQueue: DispatchQueue { LoomPipeline.shapingQueue }
 
     public var hasPendingUpdate: Bool {
         scheduled || shapingInFlight || heldUpdate != nil || runtime.hasPendingChanges || runtime.hasPendingLazyRowRemovals
