@@ -8,13 +8,21 @@ public enum LoomTextMetrics {
     private static let lock = NSLock()
     private static var fonts: [FontSpec: NSFont] = [:]
     private static var hostFonts: HostFonts?
+    private static var revision = 0
     private static let fontLimit = 64
 
     public static func setHostFonts(_ provider: HostFonts?) {
         lock.lock()
         hostFonts = provider
+        revision += 1
         fonts.removeAll(keepingCapacity: true)
         lock.unlock()
+    }
+
+    public static var fontsRevision: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return revision
     }
 
     static func font(_ spec: FontSpec, theme: LoomTheme? = nil) -> NSFont {
@@ -40,6 +48,25 @@ public enum LoomTextMetrics {
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font(spec)]))
         let width = CTLineGetTypographicBounds(line, nil, nil, nil)
         return CGFloat(trailingWhitespace ? width : width - CTLineGetTrailingWhitespaceWidth(line))
+    }
+
+    public static func drawingSize(_ text: String, font spec: FontSpec) -> CGSize {
+        NSAttributedString(string: text, attributes: [.font: font(spec)]).size()
+    }
+
+    public static func containerSize(_ text: String, font spec: FontSpec, width: CGFloat = .greatestFiniteMagnitude) -> CGSize {
+        let storage = NSTextStorage(string: text, attributes: [.font: font(spec)])
+        let container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
+        let manager = NSLayoutManager()
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+        manager.glyphRange(forBoundingRect: CGRect(origin: .zero, size: container.size), in: container)
+        return manager.usedRect(for: container).size
+    }
+
+    public static func hostSize(_ text: String, font spec: FontSpec, maxWidth: CGFloat = .greatestFiniteMagnitude, lineLimit: Int? = nil) -> CGSize {
+        let string = NSAttributedString(string: text, attributes: [.font: font(spec)])
+        return TextSystem.shapeAttributedText(string, maxWidth: max(1, maxWidth), alignment: .natural, lineLimit: lineLimit)?.size ?? .zero
     }
 
     public static func lineHeight(_ spec: FontSpec) -> CGFloat {

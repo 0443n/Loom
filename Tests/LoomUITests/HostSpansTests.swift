@@ -36,6 +36,35 @@ final class HostSpansTests: XCTestCase {
         }
     }
 
+    func testDrawingContainerAndHostSizesMatchTheAppKitMeasurementsTheyReplace() {
+        let rtl = ["مرحبا بالعالم ", "  اعل   ", "שלום עולם "]
+        for (spec, font) in specs {
+            for text in samples + rtl {
+                let attributed = NSAttributedString(string: text, attributes: [.font: font])
+                XCTAssertEqual(LoomTextMetrics.drawingSize(text, font: spec), attributed.size(), text)
+                let storage = NSTextStorage(attributedString: attributed)
+                let container = NSTextContainer(size: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
+                let manager = NSLayoutManager()
+                manager.addTextContainer(container)
+                storage.addLayoutManager(manager)
+                manager.glyphRange(forBoundingRect: CGRect(origin: .zero, size: container.size), in: container)
+                XCTAssertEqual(LoomTextMetrics.containerSize(text, font: spec), manager.usedRect(for: container).size, text)
+                for (width, limit) in [(CGFloat.greatestFiniteMagnitude, nil), (60, 1), (0, 1)] as [(CGFloat, Int?)] {
+                    let expected = TextSystem.shapeAttributedText(attributed, maxWidth: max(1, width), alignment: .natural, lineLimit: limit)?.size ?? .zero
+                    XCTAssertEqual(LoomTextMetrics.hostSize(text, font: spec, maxWidth: width, lineLimit: limit), expected, text)
+                }
+            }
+        }
+    }
+
+    func testSettingHostFontsMovesTheRevisionCachesKeyOn() {
+        let before = LoomTextMetrics.fontsRevision
+        LoomTextMetrics.setHostFonts { size, weight in .systemFont(ofSize: size, weight: weight) }
+        XCTAssertEqual(LoomTextMetrics.fontsRevision, before + 1)
+        LoomTextMetrics.setHostFonts(nil)
+        XCTAssertEqual(LoomTextMetrics.fontsRevision, before + 2)
+    }
+
     func testHostFontsResolveSizedSpecsAndStyledSpecsStayWithTheTheme() throws {
         let family = try XCTUnwrap(NSFont(name: "Menlo-Regular", size: 13))
         var requests: [(CGFloat, NSFont.Weight)] = []

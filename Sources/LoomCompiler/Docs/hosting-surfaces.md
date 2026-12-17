@@ -19,8 +19,10 @@ A host that needs a pre-shaped layout or a measurement doesn't have to build pla
 - `TextSystem.shapeSpans(text, font:, color:, theme:, maxWidth:, alignment:, lineLimit:)` shapes the spans into a `LoomHostTextLayout` stamped with `theme.identity`. Colours resolve through the theme: tokens (`"accent"`), hex and `light|dark` pairs.
 - A run's `weight`, `size`, `italic`, `mono`, `rounded` and `code` change its font, and `strike` strikes it through. `link` collects the link (in the `link` colour unless the run has one), and `emoji` leaves a clear placeholder whose rect goes to the layout's `emojis`.
 - Runs with a `background`, `image`, `quote`, `spoiler`, `underline`, `badge` or `block` return `nil`; pass those spans to the document instead.
-- `LoomTextMetrics.width(text, font:, trailingWhitespace:)` is the typographic width of one line (the AppKit `NSAttributedString.size()` width, or the CoreText line width without trailing whitespace). `lineHeight(font)` and `singleLineHeight(font)` are the host-text line metrics, and `lineFrames(text, font:, width:, lineLimit:)` the line frames of a wrapped paragraph.
+- `LoomTextMetrics.width(text, font:, trailingWhitespace:)` is the typographic width of one line. `hostSize(text, font:, maxWidth:, lineLimit:)` is the size of the host layout `shapeSpans` would make, and `lineFrames(text, font:, width:, lineLimit:)` the line frames of a wrapped paragraph.
+- `drawingSize(text, font:)` and `containerSize(text, font:, width:)` are the platform's own string measurements (on macOS `NSAttributedString.size()` and a text container's used rect with its 5 pt line padding), for hosts that must keep a native layout's exact numbers. `lineHeight(font)` and `singleLineHeight(font)` are the host-text line metrics.
 - A `FontSpec` with a `size` and no `style` resolves through the host fonts the platform layer installs with `LoomTextMetrics.setHostFonts { size, weight in … }` (Telegram installs its font family there), and otherwise through the system font. A `style` resolves through the theme passed in, or the light theme.
+- `setHostFonts` moves `fontsRevision`; a host that caches measurements keys them on the spec and the revision.
 
 ### Native fonts
 
