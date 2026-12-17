@@ -42,9 +42,15 @@ public final class LoomChildDocument {
     }
 }
 
+struct LoomPendingChildView {
+    weak var element: Element?
+    let view: LoomView
+}
+
 final class LoomChildDocumentControl: LoomNativeControl {
     let child: LoomView
     private var state: Value
+    private var themeIdentity: Int?
 
     init(child: LoomView, state: Value) {
         self.child = child
@@ -54,6 +60,10 @@ final class LoomChildDocumentControl: LoomNativeControl {
     var view: NSView { child }
 
     func update(_ element: Element, theme: LoomTheme, animated: Bool) {
+        if themeIdentity != theme.identity {
+            if themeIdentity != nil { child.theme = theme }
+            themeIdentity = theme.identity
+        }
         let next = element.style.embedState
         guard next != state else { return }
         let previous = state
@@ -77,9 +87,14 @@ extension LoomView {
 
     func childDocumentsChanged(from old: [String: LoomChildDocument]) {
         if !childDocuments.isEmpty { renderer.nativeKinds.insert(.media) } else if media == nil { renderer.nativeKinds.remove(.media) }
+        textSystem.measureChildDocument = childDocuments.isEmpty ? nil : { [weak self] element, maxWidth in self?.measureChildDocument(element, maxWidth: maxWidth) }
         let names = Set(old.keys).symmetricDifference(childDocuments.keys)
         var affected = false
-        runtime.root.forEachDescendant { if $0.kind == .media, names.contains($0.style.image) { affected = true } }
+        runtime.root.forEachDescendant { e in
+            guard e.kind == .media, names.contains(e.style.image) else { return }
+            e.invalidateLayout()
+            affected = true
+        }
         guard affected, committed else { return }
         renderer.detach(runtime.root)
         update(force: true)
@@ -87,7 +102,24 @@ extension LoomView {
 
     func makeChildDocumentControl(_ e: Element) -> LoomNativeControl? {
         guard let spec = childDocuments[e.style.image] else { return nil }
-        let child = spec.makeView(parentTrust: trust, theme: theme, state: e.style.embedState)
+        let child = pendingChildViews.removeValue(forKey: ObjectIdentifier(e)).flatMap { $0.element === e ? $0.view : nil } ?? spec.makeView(parentTrust: trust, theme: theme, state: e.style.embedState)
         return LoomChildDocumentControl(child: child, state: e.style.embedState)
+    }
+
+    func measureChildDocument(_ e: Element, maxWidth: CGFloat) -> CGSize? {
+        guard let spec = childDocuments[e.style.image] else { return nil }
+        let id = ObjectIdentifier(e)
+        let child: LoomView
+        if let hosted = (natives[id] as? LoomChildDocumentControl)?.child {
+            child = hosted
+        } else if let pending = pendingChildViews[id], pending.element === e {
+            child = pending.view
+        } else {
+            pendingChildViews = pendingChildViews.filter { $0.value.element != nil }
+            child = spec.makeView(parentTrust: trust, theme: theme, state: e.style.embedState)
+            pendingChildViews[id] = LoomPendingChildView(element: e, view: child)
+        }
+        let width = maxWidth.isFinite ? maxWidth : 10_000
+        return child.layoutEngine.size(child.runtime.root, CGSize(width: width, height: .infinity))
     }
 }

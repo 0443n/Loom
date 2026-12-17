@@ -417,6 +417,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var pressAnchor: LoomLazyAnchor?
     var lazyAppearances: LoomLazyAppearances?
     public internal(set) var windowOverlays: [LoomWindowOverlay] = []
+    var pendingChildViews: [ObjectIdentifier: LoomPendingChildView] = [:]
     weak var scrollTarget: Element?
     weak var scrollMomentumTarget: Element?
     var scrollMomentumClaimed = false

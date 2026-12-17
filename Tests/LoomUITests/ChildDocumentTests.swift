@@ -68,4 +68,35 @@ final class ChildDocumentTests: XCTestCase {
         XCTAssertNil(view.childView(id: "card"))
         XCTAssertNil(child.superview)
     }
+
+    func testThemeChangesKeepTheChildAndItsStateAndReachIt() throws {
+        let view = try makeParent()
+        let child = try XCTUnwrap(view.childView(id: "card"))
+        XCTAssertTrue(child.runtime.handle("bump", [.int(2)]))
+        view.theme = .dark
+        view.updateNow()
+        XCTAssertTrue(view.childView(id: "card") === child)
+        XCTAssertEqual(child.runtime.value(of: "taps"), .int(2))
+        XCTAssertEqual(child.theme.isDark, true)
+    }
+
+    func testAChildWithoutAHeightTakesItsDocumentsHeight() throws {
+        let doc = try LoomCompiler.compile("""
+        VStack(spacing: 0) { Media("wallet.card", state: ["title": "A"]).fillWidth().id("card"); Text("below").id("below") }
+        """)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 300, height: 400), trust: .app)
+        view.childDocuments["wallet.card"] = LoomChildDocument(document: try LoomCompiler.compile("""
+        state title = ""
+        VStack(spacing: 0) { Text(title); Rect().frame(height: 120) }.fillWidth()
+        """))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        windows.append(window)
+        view.updateNow()
+        let child = try XCTUnwrap(view.childView(id: "card"))
+        XCTAssertEqual(child.frame.width, 300)
+        XCTAssertGreaterThan(child.frame.height, 120)
+        XCTAssertTrue(view.pendingChildViews.isEmpty)
+    }
 }

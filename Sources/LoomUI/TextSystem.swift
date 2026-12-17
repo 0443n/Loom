@@ -1304,6 +1304,7 @@ public final class TextSystem: TextMeasurer {
 
     public var measureNativeControl: LoomNativeControlMeasure?
     public var measureMedia: LoomNativeControlMeasure?
+    var measureChildDocument: LoomNativeControlMeasure?
 
     public var warmed: Int {
         lock.lock()
@@ -1482,7 +1483,7 @@ public final class TextSystem: TextMeasurer {
     }
 
     public func measureControl(_ element: Element, maxWidth: CGFloat) -> CGSize? {
-        if element.kind == .media { return measureMedia?(element, maxWidth) }
+        if element.kind == .media { return measureChildDocument?(element, maxWidth) ?? measureMedia?(element, maxWidth) }
         if element.kind == .stepSlider {
             _ = stepSliderBox(element)
             return measureNativeControl?(element, maxWidth)
