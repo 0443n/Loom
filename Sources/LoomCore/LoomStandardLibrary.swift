@@ -171,6 +171,11 @@ public enum LoomStandardLibrary {
         LoomFunction("fly", ["name", "from", "to", "options"], parameterTypes: ["any", "any", "string", "record"], optional: 1, kind: .action, example: "effects.fly(\"sticker:7\", origin, \"status\", [\"then\": \"landed\"])", summary: "Flies the picture from a rect [x, y, w, h] in the view's points (or an element id) to the centre of the element with id to along a parabola that bends elevation points (default 50) away from the target's side, growing to scale (default 2) halfway, in duration seconds (default 0.2, linear), then removes it and calls the on handler named then. size defaults to the target's size. With Reduce Motion it doesn't fly and calls then at once."),
     ])
 
+    public static let theme = LoomLibrary(name: "theme", summary: "The view's live theme as values, for documents that hand colours to a shader or a native renderer as numbers, or key a cache by the theme. Sources only, public; both update when the view's theme changes (light and dark, palette, accent).", functions: [
+        LoomFunction("components", ["color"], parameterTypes: ["any"], kind: .source, returnType: "[number]?", example: "state ink = [0, 0, 0, 1] from theme.components(.text)", summary: "The sRGB [r, g, b, a] (0...1) of a colour (a theme token, a hex string, a light|dark pair, mixColors or color(...) value) resolved against the view's current theme, or a list of them for a list of colours: state inks = [] from theme.components([.text, .accent]). nil for a colour the theme doesn't know."),
+        LoomFunction("key", [], kind: .source, returnType: "int", example: "state themeKey = 0 from theme.key()", summary: "An opaque integer that changes whenever the theme's colours, fonts or light/dark mode change, for cache keys such as a Media name. It is not stable across launches; compare it, never store it."),
+    ])
+
     public static var pluginActions: [String: ([Value], LoomCall) -> Void] = [:]
     public static var pluginQueries: [String: ([Value]) -> Value] = [:]
     public static var scopedPluginQueries: [String: ([Value], AnyObject?) -> Value] = [:]
@@ -590,6 +595,28 @@ public enum LoomStandardLibrary {
             return .list((0..<n).map { i in
                 i == n - 1 ? .double(to) : .double(to + (from - to) * spring.remaining(at: Double(i) / Double(n - 1) * duration))
             })
+        l.implementSource("theme.key") { _, call, emit in
+            guard let reader = call.origin as? LoomThemeReader else {
+                emit(.null)
+                return {}
+            }
+            emit(reader.loomThemeKey)
+            return reader.loomObserveTheme { [weak reader] in
+                guard let reader else { return }
+                emit(reader.loomThemeKey)
+            }
+        }
+        l.implementSource("theme.components") { args, call, emit in
+            let color = args.first ?? .null
+            guard let reader = call.origin as? LoomThemeReader else {
+                emit(.null)
+                return {}
+            }
+            emit(reader.loomColorComponents(color))
+            return reader.loomObserveTheme { [weak reader] in
+                guard let reader else { return }
+                emit(reader.loomColorComponents(color))
+            }
         }
         l.implementSource("motion.reduced") { _, _, emit in
             emit(.bool(reduceMotion))

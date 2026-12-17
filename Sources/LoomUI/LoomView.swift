@@ -623,6 +623,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
     private var appliedTheme: LoomTheme
+    var themeListeners: [Int: () -> Void] = [:]
+    var nextThemeListener = 0
     private var pendingTheme: LoomTheme?
     private var pendingThemeForced = false
     private var themeUpdateScheduled = false
@@ -672,6 +674,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func applyTheme(_ next: LoomTheme, force: Bool = false) {
         let old = appliedTheme
+        defer { if !themeListeners.isEmpty, appliedTheme.identity != old.identity || appliedTheme.isDark != old.isDark { notifyThemeListeners() } }
         if contextInk != nil {
             appliedTheme = next
             themeStats.full += 1
