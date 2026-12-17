@@ -52,6 +52,8 @@ A theme image, else an SF Symbol tinted with the foreground colour; without a fr
 - `contentMode("fit" / "fill" / "center" / "stretch")` places theme images and host photos in their frames. `fill` and `center` clip to the frame. Changing the mode of a photo delivered as an original bitmap updates its placement in the same frame without loading it again. `contentMode("slice T L B R")` stretches a theme image as a nine-slice.
 - `crossfade()` (or `crossfade(seconds)`) cross-fades a changed name.
   An image the host's image source delivers (an avatar, a photo) fades only with `hosted: true`: `Image(on ? "call:mute:active" : "call:mute:normal").crossfade(0.2, hosted: true)`.
+- `holdsFirst()` (or `holdsFirst(revealing)`) keeps the first picture the host's image source delivers for a name, also under a `layerEffect`.
+  A later picture for the same name waits and shows, without a fade, in the frame the modifier turns off; a new name starts over.
   The old image stays until the source delivers the new one, which then fades over it, whatever the source answers for `animated`. The first image, the same name at a new size and an unchanged content identity do not fade.
 - `symbol(size: 18, weight: .semibold)` draws an SF Symbol with `NSImage.SymbolConfiguration(pointSize: 18, weight: .semibold)` at its natural size, centred, shrinking it only when it doesn't fit the frame, then fills it with the foreground colour.
   Without a `frame` the view is as large as that symbol. Without `size:` the point size is 0.8 of the frame's shorter side and the glyph is scaled to fit. `weight` defaults to the font weight.

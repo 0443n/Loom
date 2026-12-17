@@ -1871,6 +1871,8 @@ final class ImageLayer: LoomLayer {
     private var request: LoomImageRequest?
     private var generation = 0
     private var deliveredNow = false
+    private var firstName: String?
+    private var kept: (image: CGImage?, animated: Bool)?
     private(set) var released = false
     private var releasedThumbnail: CGImage?
     private var fadesFromThumbnail = false
@@ -1890,6 +1892,8 @@ final class ImageLayer: LoomLayer {
 
     func reset(keepContents: Bool = false) {
         endRequest()
+        firstName = nil
+        kept = nil
         if plainKey != nil, contentsCenter != ImageLayer.fullCenter { contentsCenter = ImageLayer.fullCenter }
         fixed = nil
         plainKey = nil
@@ -2021,7 +2025,9 @@ final class ImageLayer: LoomLayer {
         if plainKey != nil, animation(forKey: "opacity")?.value(forKey: Self.iconFadeKey) as? Bool == true {
             removeAnimation(forKey: "opacity")
         }
+        let first = sourceKey?.name == name && !hideClearImage ? firstName : nil
         reset(keepContents: !hideClearImage)
+        firstName = first
         sourceKey = k
         swapFade = fade
         sourceTint = tint
@@ -2036,6 +2042,7 @@ final class ImageLayer: LoomLayer {
                 swapFade = 0
             }
             contents = previous
+            firstName = name
         }
         let g = generation
         deliveredNow = false
@@ -2073,6 +2080,11 @@ final class ImageLayer: LoomLayer {
     }
 
     private func applyLoaded(_ image: CGImage?, animated: Bool) {
+        if owner?.style.holdsFirst == true, paintedContents != nil, let firstName, firstName == sourceKey?.name {
+            kept = (image, animated)
+            return
+        }
+        if image != nil { firstName = sourceKey?.name }
         let fromThumbnail = fadesFromThumbnail
         fadesFromThumbnail = false
         let swapDuration = image == nil ? 0 : swapFade
@@ -2148,6 +2160,10 @@ final class ImageLayer: LoomLayer {
     override func configure(_ e: Element, theme: LoomTheme) {
         if let source = source, source.handles(e.style.image) {
             load(e, from: source, tint: stateTint ?? ImageLayer.ownTint(e, theme: theme))
+            if !e.style.holdsFirst, let kept {
+                self.kept = nil
+                applyLoaded(kept.image, animated: false)
+            }
             return
         }
         bakesTransforms = false
