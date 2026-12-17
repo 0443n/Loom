@@ -144,7 +144,22 @@ A ligature is one cluster holding all its characters. Use it to give each charac
         }
     }
 
-Joined scripts (Arabic) draw contextual forms only in the whole text: a cluster drawn alone takes its isolated form, so animate those with `alongPath` or whole-text effects.
+A `Text(c.text)` drawn alone takes its isolated form in joined scripts (Arabic); draw pieces with `glyphRange` instead, which keeps the joined forms.
+
+### glyphRange
+
+`Text(name).glyphRange(from, to)` lays out the whole text as usual (same frame, wrapping and truncation) but draws only the glyphs of the UTF-16 range `from..<to`, shaped in context. Stack one piece per cluster and give each its own track; at rest the pieces are pixel-equal to the whole `Text`:
+
+    ZStack(alignment: .topLeading) {
+        for c in text.clusters(name, ["size": 15, "weight": "semibold"], 260, 1) key c.index {
+            Text(name).font(size: 15, weight: .semibold).lineLimit(1).frame(width: 260, alignment: .leading)
+                .glyphRange(c.index, c.index + max(1, c.length)).keyframes(y: [-24, 0], duration: 0.5, delay: c.x / 600)
+        }
+    }
+
+- The ellipsis of a truncated line has index -1, so the cluster record's `index ..< index + max(1, length)` selects it.
+- In a right-to-left run (Arabic, Hebrew) a piece is the run as the whole text draws it, cut at the pixel-aligned pen positions of its glyphs, so joins and overlapping strokes match exactly; elsewhere a piece draws its own glyphs, overhangs included.
+- Spoilers, inline images, custom emoji, span backgrounds, quotes, underlines and host text are not split: such a `Text` draws whole. Each piece rasterizes once, like any `Text`.
 
 ## Text along a path
 

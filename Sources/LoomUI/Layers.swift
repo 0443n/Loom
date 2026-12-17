@@ -953,7 +953,14 @@ final class TextLayer: LoomLayer {
     }
 
     override func configure(_ e: Element, theme: LoomTheme) {
-        let newBox = e.textLayout as? TextBox
+        var newBox = e.textLayout as? TextBox
+        if let whole = newBox, let range = TextBox.pieceRange(e.style.glyphRange), whole.supportsPieces {
+            if let current = box, current.isPiece(of: whole, range) {
+                newBox = current
+            } else {
+                newBox = whole.piece(range)
+            }
+        }
         let c = stateColor ?? theme.color(e.effectiveForeground, default: "text")
         if selection != nil, newBox?.string != box?.string { selection = nil }
         if revealed, !keepsReveal(newBox) {

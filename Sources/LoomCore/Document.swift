@@ -206,6 +206,7 @@ public enum PropKey: UInt16, CaseIterable {
 
     case symbol
     case kerning
+    case glyphRange
 
     static let byName: [String: PropKey] = {
         var r: [String: PropKey] = [:]
