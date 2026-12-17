@@ -138,6 +138,14 @@ Nothing is walked until such a move starts. A view that is moving on its own cur
   The capture runs after an update that changed a listed element (text, colour, frame, a loaded image), and only then; while one of them animates it runs on the frame clock, at most 60 times a second, and stops when they settle.
   An element that is hidden, under `preventsCapture`, or contains the `Media` itself is left out; with nothing left the control gets `nil`. Native views above the document and Metal drawables are not in the bitmap. Controls that don't conform pay nothing.
 
+### Glyph masks for native renderers
+
+A native renderer that needs a glyph shape the document chose (a refraction source, a mask) reads it from its element instead of drawing text itself.
+
+The document passes the text and a font record, `Media("diamond", ["glyph": digit, "font": ["size": 34, "weight": "bold", "design": "rounded"]])`, and the control's `update(_ element:theme:animated:)` calls `LoomGlyphMask.make(text, font: fields["font"], scale: backingScale)`.
+It returns the glyph outlines filled white on black as an 8-bit grey bitmap (`bytes`, `width` × `height` pixels, rows top to bottom, no padding) and `rect`, the bitmap's frame in points around the text's horizontal centre and baseline (y down), padded 2 px and snapped to pixels. Upload `bytes` as an `r8Unorm` texture; masks are cached per text, font and scale.
+The font record is the one `text.measure` takes (`size`, `weight`, `design`, `monospaced`, `digits`, `features`).
+
 ### Presentation hosts
 
 A host can render one subtree in a view of its own, to move, morph or fade it as a unit (a modal's container over its dim, a row flying to its destination): `LoomView.setPresentationHosts([(element, host)])` with a `LoomPresentationHost` the host creates and places (an empty list ends it).

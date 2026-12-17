@@ -10,6 +10,7 @@ public enum LoomTextMeasure {
         public var design: String
         public var monospaced: Bool
         public var digits: Bool
+        public var features: String = ""
     }
 
     struct MeasureKey: Hashable {
@@ -43,6 +44,9 @@ public enum LoomTextMeasure {
             if let design = r["design"]?.asString, design != "default" { key.design = design }
             key.monospaced = r["monospaced"]?.isTruthy ?? false
             key.digits = r["digits"]?.isTruthy ?? false
+            if case let .list(tags)? = r["features"] {
+                key.features = tags.compactMap { $0.asString }.filter { tag in tag.utf8.count == 4 && tag.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 | 0x20 >= 97 && $0 | 0x20 <= 122) } }.joined(separator: ",")
+            }
         default:
             if let size = value.asDouble, size.isFinite { key.size = CGFloat(max(1, min(200, size))) }
         }
@@ -73,6 +77,12 @@ public enum LoomTextMeasure {
             default: system = .monospaced
             }
             if let descriptor = made.fontDescriptor.withDesign(system), let designed = NSFont(descriptor: descriptor, size: key.size) { made = designed }
+        }
+        if !key.features.isEmpty {
+            let settings: [[NSFontDescriptor.FeatureKey: Any]] = key.features.split(separator: ",").map {
+                [NSFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureTag as String): String($0), NSFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureValue as String): 1]
+            }
+            made = NSFont(descriptor: made.fontDescriptor.addingAttributes([.featureSettings: settings]), size: key.size) ?? made
         }
         lock.lock()
         if fonts.count > 64 { fonts.removeAll() }
