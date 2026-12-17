@@ -1,0 +1,71 @@
+import AppKit
+import LoomCore
+import LoomUI
+import XCTest
+
+final class HostedAccessibilityChildrenTests: XCTestCase {
+    func testHostOrderOverridesNativeEnumerationAndCanDeferToIt() throws {
+        _ = NSApplication.shared
+        let frame = NSRect(x: 0, y: 0, width: 240, height: 160)
+        let view = LoomView(document: Document(nodes: [Node(kind: .group)]), frame: frame, trust: .app)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = view
+        view.usesAppKitAccessibility = true
+
+        let history = NSButton(frame: NSRect(x: 20, y: 20, width: 110, height: 30))
+        let toolbar = NSButton(frame: NSRect(x: 20, y: 70, width: 110, height: 30))
+        history.title = "History"
+        toolbar.title = "Toolbar"
+        view.addSubview(history)
+        view.addSubview(toolbar)
+        let nativeLabels = labels(view.accessibilityChildren())
+        XCTAssertEqual(Set(nativeLabels), ["History", "Toolbar"])
+
+        let rect = toolbar.accessibilityFrame()
+        let point = NSPoint(x: rect.midX, y: rect.midY)
+        let nativeHit = view.accessibilityHitTest(point)
+        let ordered = NSAccessibility.unignoredChildren(from: [toolbar, history])
+        view.hostAccessibilityChildren = { _ in ordered }
+        XCTAssertEqual(labels(view.accessibilityChildren()), ["Toolbar", "History"])
+        XCTAssertTrue((view.accessibilityHitTest(point) as AnyObject?) === (nativeHit as AnyObject?))
+
+        view.hostAccessibilityChildren = { _ in [] }
+        XCTAssertEqual(view.accessibilityChildren()?.count, 0)
+        view.hostAccessibilityChildren = { fallback in fallback().map { Array($0.reversed()) } }
+        XCTAssertEqual(labels(view.accessibilityChildren()), Array(nativeLabels.reversed()))
+        view.hostAccessibilityChildren = { fallback in fallback() }
+        XCTAssertEqual(labels(view.accessibilityChildren()), nativeLabels)
+    }
+
+    func testHostParentCanRetainReplaceOrSuppressTheNativeParent() throws {
+        _ = NSApplication.shared
+        let frame = NSRect(x: 0, y: 0, width: 240, height: 160)
+        let view = LoomView(document: Document(nodes: [Node(kind: .group)]), frame: frame, trust: .app)
+        view.usesAppKitAccessibility = true
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let parent = NSBox(frame: frame)
+        parent.setAccessibilityElement(true)
+        window.contentView = parent
+        parent.addSubview(view)
+        let native = try XCTUnwrap(view.accessibilityParent()) as AnyObject
+        view.hostAccessibilityParent = { fallback in fallback() }
+        XCTAssertTrue((view.accessibilityParent() as AnyObject?) === native)
+        view.hostAccessibilityParent = { _ in parent }
+        XCTAssertTrue((view.accessibilityParent() as AnyObject?) === parent)
+        view.hostAccessibilityParent = { _ in nil }
+        XCTAssertNil(view.accessibilityParent())
+        view.hostAccessibilityParent = nil
+        XCTAssertTrue((view.accessibilityParent() as AnyObject?) === native)
+    }
+
+    private func labels(_ children: [Any]?) -> [String] {
+        (children ?? []).compactMap {
+            guard let element = $0 as? NSAccessibilityProtocol else { return nil }
+            return element.accessibilityLabel() ?? element.accessibilityTitle()
+        }
+    }
+}

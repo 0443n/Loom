@@ -1361,6 +1361,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var onWindowChange: ((LoomWindowChange) -> Void)?
     public var onHostLayout: (() -> Void)?
     public var usesAppKitAccessibility = false
+    public var hostAccessibilityChildren: ((() -> [Any]?) -> [Any]?)?
+    public var hostAccessibilityParent: ((() -> Any?) -> Any?)?
     public var accessibilityHitFallback: ((NSPoint) -> Any?)?
 
     public override func layout() {

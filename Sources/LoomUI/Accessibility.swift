@@ -723,6 +723,11 @@ extension LoomView {
     }
 
     public override func accessibilityChildren() -> [Any]? {
+        if let hostAccessibilityChildren { return hostAccessibilityChildren(defaultAccessibilityChildren) }
+        return defaultAccessibilityChildren()
+    }
+
+    private func defaultAccessibilityChildren() -> [Any]? {
         if usesAppKitAccessibility { return super.accessibilityChildren() }
         if let list = activeHostedAccessibilityList {
             return list.rows() + NSAccessibility.unignoredChildren(from: list.supplementaryViews())
@@ -748,6 +753,11 @@ extension LoomView {
     }
 
     public override func accessibilityParent() -> Any? {
+        if let hostAccessibilityParent { return hostAccessibilityParent(defaultAccessibilityParent) }
+        return defaultAccessibilityParent()
+    }
+
+    private func defaultAccessibilityParent() -> Any? {
         if !usesAppKitAccessibility, trust == .app, let hostedAccessibilityList, !hostedAccessibilityList.isEnabled() {
             return nil
         }
