@@ -7,6 +7,10 @@ public protocol LoomTextFontProvider: AnyObject {
     func loomTextFont(style: String, weight: String?, size: CGFloat?) -> NSFont?
 }
 
+public protocol LoomSpanTextLayout: AnyObject {
+    func loomSpanTextSize(_ spans: Value, style: Style, maxWidth: CGFloat, lineLimit: Int?) -> (size: CGSize, lines: Int)?
+}
+
 public enum LoomTextMeasure {
     public struct FontKey: Hashable {
         public var size: CGFloat
@@ -424,6 +428,35 @@ public enum LoomTextMeasure {
             names.append("\(style.name)@\(style.size)")
         }
         return names.isEmpty ? nil : StyleKey(name: names.joined(separator: "|"), size: 0)
+    }
+
+    static let measuredFontFields: [(String, PropKey)] = [("style", .font), ("size", .fontSize), ("weight", .fontWeight), ("design", .fontDesign), ("features", .fontFeatures), ("kern", .kerning), ("truncation", .truncation), ("markdown", .markdown)]
+
+    public static func rendererStyle(_ font: Value) -> Style? {
+        var style = Style()
+        switch font {
+        case let .record(r):
+            guard r["name"] == nil else { return nil }
+            for (field, key) in measuredFontFields {
+                if let value = r[field] { style.apply(key, value) }
+            }
+            if r["monospaced"]?.isTruthy == true {
+                style.apply(.monospaced, .bool(true))
+            } else if r["digits"]?.isTruthy == true {
+                style.apply(.monospaced, .string("digits"))
+            }
+        case .int, .double:
+            style.apply(.font, font)
+        default:
+            return nil
+        }
+        return style
+    }
+
+    static func rendererMeasure(_ source: Value, font: Value, maxWidth: Value?, lineLimit: Value?, layout: LoomSpanTextLayout?) -> [Double]? {
+        guard let layout, case .list = source, !LoomSpans.plainText(source).isEmpty, let style = rendererStyle(font),
+              let shaped = layout.loomSpanTextSize(source, style: style, maxWidth: width(maxWidth), lineLimit: self.lineLimit(lineLimit)) else { return nil }
+        return [Double(shaped.size.width), Double(shaped.size.height), Double(shaped.lines)]
     }
 
     static func value(_ size: [Double]) -> Value {

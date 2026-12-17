@@ -2578,6 +2578,16 @@ public final class TextSystem: TextMeasurer {
         return box(element, key: k, width: width).size
     }
 
+    static func key(spans: Value, style s: Style, lineLimit: Int?) -> TextKey {
+        var k = TextKey(text: "", font: s.font, lineLimit: lineLimit ?? 0, align: .start, strike: false, underline: false, markdown: s.markdown, spans: spans, truncation: s.truncation)
+        k.kern = s.kerning
+        return k
+    }
+
+    func spanSize(_ spans: Value, style: Style, maxWidth: CGFloat, lineLimit: Int?) -> (size: CGSize, lines: Int)? {
+        box(for: TextSystem.key(spans: spans, style: style, lineLimit: lineLimit), width: maxWidth).map { ($0.size, $0.lines.count) }
+    }
+
     func box(for k: TextKey, width: CGFloat) -> TextBox? {
         let w = TextSystem.width(width)
         if let b = cached(k, width: w) { hits += 1; return b }

@@ -1191,6 +1191,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         retired.cancelPendingAwaits()
         if let document { LoomVectorRender.carryPreparation(from: retired.document.vectors, to: document.vectors) }
         runtime = LoomRuntime(document: document ?? retired.document, environment: ContextEnvironment(context), initialState: state, lazy: context.virtualizesLists, libraries: context.libraries, trust: trust, maximumElements: context.maximumElements, profiler: context.profiler ?? retired.profiler)
+        (runtime.environment as? ContextEnvironment)?.textSystem = textSystem
         hitTestDepthContainerID = runtime.document.meta["hitTestDepthContainer"]?.asString
         hitDepthOrder = nil
         textInteractionOccluderID = runtime.document.meta["textInteractionOccluder"]?.asString
@@ -1238,7 +1239,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         textMenu = context.textMenu
         copyText = context.copyText
         copyAttributedText = context.copyAttributedText
-        runtime.environment = ContextEnvironment(context)
+        let environment = ContextEnvironment(context)
+        environment.textSystem = textSystem
+        runtime.environment = environment
         runtime.adopt(libraries: context.libraries)
         runtime.refreshEnvironment()
         runtime.invalidateAllLayout()
@@ -1289,6 +1292,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                                     scale: usesScreenScale ? NSScreen.main?.backingScaleFactor ?? 2 : nil, pagers: initialRuntime.hasPagers)
         self.pipeline = pipeline
         self.textSystem = pipeline.textSystem
+        (environment as? ContextEnvironment)?.textSystem = pipeline.textSystem
         self.startsWithColdTextCache = textSystem.sharedBoxes?.count == 0
         self.layoutEngine = pipeline.layoutEngine
         self.renderer = pipeline.renderer

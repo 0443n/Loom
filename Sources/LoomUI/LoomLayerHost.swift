@@ -43,6 +43,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         pipeline = LoomPipeline(document: document, theme: theme, root: content, trust: trust, images: images, hostedLayers: layers,
                                 hostTextRegistry: hostTextRegistry, fractionalFrames: false, scale: scale ?? NSScreen.main?.backingScaleFactor ?? 2,
                                 pagers: runtime.hasPagers)
+        (environment as? ContextEnvironment)?.textSystem = pipeline.textSystem
         _ = LoomView.installScrollLibrary
         root.host = self
         root.anchorPoint = .zero
