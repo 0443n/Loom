@@ -134,8 +134,8 @@ extension Codegen {
                 fields.append(("animatesArgs", e))
             case "clock":
                 if case let .record(items) = e {
-                    for (key, _) in items where !["speed", "boost", "boostDuration", "boostCurve", "key", "name"].contains(key) {
-                        throw error("unknown shader clock field \(key); a clock takes speed, boost, boostDuration, boostCurve, key and name", loc)
+                    for (key, _) in items where !["speed", "boost", "boostDuration", "boostCurve", "key", "name", "since", "from", "to", "duration", "curve"].contains(key) {
+                        throw error("unknown shader clock field \(key); a clock takes speed, boost, boostDuration, boostCurve, key, name, since, from, to, duration and curve", loc)
                     }
                 }
                 fields.append(("clock", e))

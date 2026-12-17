@@ -278,6 +278,19 @@ Swap the effect for the plain view when the last cell is sharp, so nothing ticks
 `clock: ["speed": 0.5, "boost": 0.5, "boostDuration": 2, "boostCurve": "easeInOut", "key": k]` on an animated shader makes `u.time` a phase that advances `speed` per second instead of the plain seconds.
 When `key` changes, the speed is multiplied by `1 + boost` and eases back over `boostDuration` along `boostCurve`, so a state change speeds the motion up without a jump.
 A changed `speed` also keeps the phase continuous. Shaders of one view whose clocks share a `"name"` share one phase, so a copy mounted later shows the same frame. It advances only while a shader that uses it draws, by at most 0.1 s a frame, so it pauses with the shader (occluded window, Low Power Mode, Reduce Motion).
+`clock: ["since": t]` anchors `u.time` at a moment of the host's media clock (`CACurrentMediaTime()` seconds, like `keyframes(since:)`): it is `from` (default 0) plus the seconds since `t`, computed each frame, so a view mounted later or a document that moved the anchor shows the same frame. Before `t` it holds at `from`; a `since` of 0 or less leaves the plain clock.
+With `"to": b, "duration": d, "curve": c` the time goes from `from` to `b` over `d` seconds after `t` along the timing curve `c` (a curve name, `cubicBezier(…)` or a 4-number list; default linear), then runs on in real time from `b`. `[1/3, 0, 2/3, 1]` is exactly smoothstep, `p²(3 − 2p)`. An anchored clock ignores `speed` and `boost`.
+
+```loom
+state finishing = false
+state openingStart = 0.0
+state finishStart = 0.0
+state finishFrom = 0.0
+let starts = map(range(24), (i) => 0.1 + 0.02 * (i % 6) + 0.05 * floor(i / 6))
+func warp() = finishing ? ["since": finishStart, "from": finishFrom, "to": 2.1, "duration": 0.15, "curve": [0.333333, 0, 0.666667, 1]] : ["since": openingStart]
+Image("avatar").layerEffect("mosaic", [6, 4], 0.08, [2, 4], [0.5, 0.5], textures: [["values": starts, "width": 6, "height": 4]], animated: true, clock: warp())
+```
+
 `animatesArgs: true` lets arguments follow the view's `.animation`: a colour set cross-fades and a number eases instead of jumping. Nothing is computed for shaders without these fields.
 
 ## Call backdrop: mesh gradient and blob mask

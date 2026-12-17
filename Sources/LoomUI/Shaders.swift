@@ -1044,6 +1044,7 @@ final class LoomShaderState {
 
     var shaderTime: Double {
         guard let clock else { return time }
+        if let anchor = clock.spec.anchor { return anchor.time(at: clockNow) }
         return clock.advance(to: clockNow)
     }
 

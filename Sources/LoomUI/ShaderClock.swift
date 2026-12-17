@@ -7,6 +7,37 @@ struct LoomShaderClock {
     let boostCurve: LoomCurve?
     let key: Value
     let name: String?
+    let anchor: Anchor?
+
+    struct Anchor: Equatable {
+        let since: Double
+        let from: Double
+        let to: Double?
+        let curve: LoomCurve?
+
+        init?(_ r: LoomRecord) {
+            guard let since = r["since"]?.asDouble, since.isFinite, since > 0 else { return nil }
+            self.since = since
+            let from = r["from"]?.asDouble ?? 0
+            self.from = from.isFinite ? from : 0
+            let to = r["to"]?.asDouble
+            let duration = r["duration"]?.asDouble ?? 0
+            if let to, to.isFinite, duration.isFinite, duration > 0 {
+                self.to = to
+                curve = LoomCurve.timed(LoomTiming.parse(r["curve"]) ?? .named("linear"), duration: min(duration, 3600), delay: 0)
+            } else {
+                self.to = nil
+                curve = nil
+            }
+        }
+
+        func time(at now: Double) -> Double {
+            let elapsed = max(0, now - since)
+            guard let to, let curve else { return from + elapsed }
+            guard elapsed < curve.duration else { return to + (elapsed - curve.duration) }
+            return from + (to - from) * curve.progress(at: elapsed)
+        }
+    }
 
     init?(_ value: Value) {
         guard case let .record(r) = value else { return nil }
@@ -20,6 +51,7 @@ struct LoomShaderClock {
         boostCurve = duration.isFinite && duration > 0 ? LoomCurve(kind: .timing(curveName), duration: min(duration, 60), delay: 0) : nil
         key = r["key"] ?? .null
         name = r["name"]?.asString.flatMap { $0.isEmpty ? nil : $0 }
+        anchor = Anchor(r)
     }
 
     func rate(sinceKick elapsed: Double?) -> Double {
