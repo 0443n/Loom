@@ -36,6 +36,12 @@ public final class LoomLiveRegistry {
     private var themeURL: URL? { tooling.themeOverridePath.map { root.appendingPathComponent($0) } }
     private let preludePath: String?
     private var preludeURL: URL? { preludePath.map { root.appendingPathComponent($0) } }
+    private let preludeFamiliesDirectory: String?
+
+    private func isPreludeFamily(_ path: String) -> Bool {
+        guard let preludeFamiliesDirectory else { return false }
+        return path.hasPrefix(preludeFamiliesDirectory) && Self.hasSuffix(path, ".loom")
+    }
 
     public var prelude: String {
         lock.lock()
@@ -153,7 +159,7 @@ public final class LoomLiveRegistry {
         }
     }
 
-    public init(root: URL, prelude: String, preludePath: String? = nil, libraries: LoomLibraries, readPrelude: @escaping () -> String? = { nil },
+    public init(root: URL, prelude: String, preludePath: String? = nil, preludeFamiliesPath: String? = nil, libraries: LoomLibraries, readPrelude: @escaping () -> String? = { nil },
                 librariesPath: String? = nil, readLibraries: @escaping () -> LoomLibraries? = { nil },
                 readStrings: @escaping () -> [String: [String: String]]? = { nil }, tooling: LoomHostTooling = LoomHostProfile.current.tooling,
                 debounce: TimeInterval = 0.15, longestDelay: TimeInterval = 1) {
@@ -165,6 +171,8 @@ public final class LoomLiveRegistry {
         self.currentPrelude = prelude
         self.readPrelude = readPrelude
         self.preludePath = preludePath
+        let canonicalRoot = self.root
+        self.preludeFamiliesDirectory = preludeFamiliesPath.map { canonicalRoot.appendingPathComponent($0).path + "/" }
         self.readStrings = readStrings
         self.bundledLibraries = libraries
         self.currentLibraries = libraries
@@ -335,7 +343,7 @@ public final class LoomLiveRegistry {
         for package in entries {
             let sources = package.appendingPathComponent("Sources")
             guard let files = manager.enumerator(at: sources, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]) else { continue }
-            for case let file as URL in files where file.pathExtension == "loom" && !file.lastPathComponent.hasSuffix(".test.loom") && !file.lastPathComponent.hasSuffix(".mock.loom") {
+            for case let file as URL in files where file.pathExtension == "loom" && !file.lastPathComponent.hasSuffix(".test.loom") && !file.lastPathComponent.hasSuffix(".mock.loom") && !isPreludeFamily(file.path) {
                 let id = file.deletingPathExtension().lastPathComponent
                 if indexed.updateValue(file, forKey: id) != nil { ambiguous.insert(id) }
             }
@@ -349,7 +357,10 @@ public final class LoomLiveRegistry {
     private func startPolling() {
         let directory = tooling.localizationDirectory.map { root.appendingPathComponent($0) }
         let localizations = directory.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) } ?? []
-        let sharedPaths = (themeURL.map { [$0.path] } ?? []) + (preludeURL.map { [$0.path] } ?? []) + (librariesURL.map { [$0.path] } ?? []) + localizations.filter { $0.pathExtension == "lproj" }
+        let families = preludeFamiliesDirectory.map { directory in
+            ((try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []).filter { Self.hasSuffix($0, ".loom") }.sorted().map { directory + $0 }
+        } ?? []
+        let sharedPaths = (themeURL.map { [$0.path] } ?? []) + (preludeURL.map { [$0.path] } ?? []) + families + (librariesURL.map { [$0.path] } ?? []) + localizations.filter { $0.pathExtension == "lproj" }
             .map { $0.appendingPathComponent("Localizable.strings").path }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(80), leeway: .milliseconds(10))
@@ -472,9 +483,9 @@ public final class LoomLiveRegistry {
 
     private func changed(_ changedPaths: [String], rescan: Bool) {
         let changes = Set(changedPaths)
-        let sources = changes.filter(Self.isScreenSource)
+        let sources = changes.filter { Self.isScreenSource($0) && !isPreludeFamily($0) }
         let themePath = themeURL?.path
-        let preludeChanged = rescan || preludeURL.map { changes.contains($0.path) } == true
+        let preludeChanged = rescan || preludeURL.map { changes.contains($0.path) } == true || changes.contains(where: isPreludeFamily)
         let resourcesChanged = changes.contains { Self.hasSuffix($0, "/Localizable.strings") || $0 == themePath }
         if preludeChanged { reloadPrelude() }
         let librariesChanged = (rescan || librariesURL.map { changes.contains($0.path) } == true) && reloadLibraries()
