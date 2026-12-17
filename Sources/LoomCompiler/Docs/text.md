@@ -2,7 +2,7 @@
 
 Fonts, line height, truncation, alignment, selection, markdown, spans from code and from data, a search highlight, inline images and emoji, spoilers and animated counters. Read it when a `Text` needs more than a string and a font style; the font styles themselves are in the `theme` topic.
 
-[Rules](#rules) · [Font and lines](#font-and-lines) · [Markdown](#markdown) · [Spans](#spans) · [Counters and rolling digits](#counters-and-rolling-digits) · [Secret text](#secret-text) · [Text field properties](#text-field-properties)
+[Rules](#rules) · [Font and lines](#font-and-lines) · [Markdown](#markdown) · [Spans](#spans) · [Measuring text](#measuring-text) · [Counters and rolling digits](#counters-and-rolling-digits) · [Secret text](#secret-text) · [Text field properties](#text-field-properties)
 
 ## Rules
 
@@ -102,6 +102,21 @@ A span record with `background` and `block: true` joins neighbouring block runs 
 ### Inline images, emoji and spoilers
 
 `Span("#").image("icon.x")` draws a theme image inside the sentence. `Span("👍").emoji(fileId)` keeps the emoji's place for a custom emoji the host's image source draws (the `hosting` topic). `||hidden||` with `markdown(.rich)`, or `Span("…").spoiler()`, hides the glyphs under animated dust until a click reveals them.
+
+## Measuring text
+
+### text.measure
+
+`import text`, then `text.measure(string, font, maxWidth, lineLimit)` returns `[width, height, lineCount]` of the string shaped by CoreText exactly as hosts shape an attributed string (`TextSystem.shapeAttributedText`).
+
+Lines wrap at `maxWidth` (default unlimited) and the last of `lineLimit` lines ends in an ellipsis; `width` is the widest line rounded up and `height` is `lines × (floor(ascent + descent) + floor(12 %))`.
+
+    let size = text.measure(name, ["size": 26, "weight": "medium"], 300)
+    Text(name).frame(width: size[0], height: size[1])
+
+- `font` is a size (`13`) or a record with `size`, `weight`, `design` (`"rounded"`, `"serif"`, `"monospaced"`), `monospaced` and `digits`; it is the system font, 13 regular by default.
+- Empty text measures `[0, 0, 0]`. Results are cached, and the function is pure, so it is the same in the app, `loom shot` and `test` blocks (call it in the document; a test expression reads the elements that use it).
+- It measures a host-shaped string, not a `Text` box: a `Text` adds the theme's line height rules (the `Text box height` above).
 
 ## Counters and rolling digits
 
