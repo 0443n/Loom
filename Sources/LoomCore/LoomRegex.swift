@@ -15,6 +15,7 @@ package enum LoomRegex {
         case space(inverted: Bool)
         case range(UInt32, UInt32, inverted: Bool)
         case ranges([ClosedRange<UInt32>], inverted: Bool)
+        case categories(Categories, [ClosedRange<UInt32>], inverted: Bool)
 
         @inline(__always)
         func accepts(_ scalar: UInt32) -> Bool {
@@ -36,6 +37,31 @@ package enum LoomRegex {
             case let .ranges(ranges, inverted):
                 for range in ranges where range.contains(scalar) { return !inverted }
                 return inverted
+            case let .categories(categories, ranges, inverted):
+                if categories.contains(scalar) { return !inverted }
+                for range in ranges where range.contains(scalar) { return !inverted }
+                return inverted
+            }
+        }
+    }
+
+    struct Categories: OptionSet {
+        let rawValue: UInt8
+        static let letter = Categories(rawValue: 1)
+        static let mark = Categories(rawValue: 2)
+        static let number = Categories(rawValue: 4)
+
+        func contains(_ scalar: UInt32) -> Bool {
+            if scalar < 128 {
+                let folded = scalar | 0x20
+                return (contains(.letter) && folded >= 97 && folded <= 122) || (contains(.number) && scalar >= 48 && scalar <= 57)
+            }
+            guard let category = Unicode.Scalar(scalar)?.properties.generalCategory else { return false }
+            switch category {
+            case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter: return contains(.letter)
+            case .nonspacingMark, .spacingMark, .enclosingMark: return contains(.mark)
+            case .decimalNumber, .letterNumber, .otherNumber: return contains(.number)
+            default: return false
             }
         }
     }
@@ -428,6 +454,7 @@ package enum LoomRegex {
             case digit
             case word
             case space
+            case category(Categories)
 
             func append(to ranges: inout [ClosedRange<UInt32>]) {
                 switch self {
@@ -435,6 +462,7 @@ package enum LoomRegex {
                 case .digit: ranges.append(48...57)
                 case .word: ranges.append(contentsOf: [48...57, 65...90, 95...95, 97...122])
                 case .space: ranges.append(contentsOf: [9...13, 32...32])
+                case .category: break
                 }
             }
         }
@@ -508,6 +536,7 @@ package enum LoomRegex {
 
         private mutating func characterClass(inverted: Bool) -> Predicate? {
             var ranges: [ClosedRange<UInt32>] = []
+            var categories: Categories = []
             while let item = current, item != "]" {
                 guard let start = classItem() else { return nil }
                 if current == "-" {
@@ -520,10 +549,12 @@ package enum LoomRegex {
                         continue
                     }
                 }
+                if case let .category(category) = start { categories.formUnion(category) }
                 start.append(to: &ranges)
             }
-            guard current == "]", !ranges.isEmpty else { return nil }
+            guard current == "]", !ranges.isEmpty || !categories.isEmpty else { return nil }
             advance()
+            if !categories.isEmpty { return .categories(categories, ranges, inverted: inverted) }
             if ranges.count == 1 {
                 let only = ranges[0]
                 if !inverted, only.lowerBound == only.upperBound {
@@ -546,6 +577,9 @@ package enum LoomRegex {
             case "D": advance(); return .digit(inverted: true)
             case "W": advance(); return .word(inverted: true)
             case "S": advance(); return .space(inverted: true)
+            case "P":
+                advance()
+                return category().map { .categories($0, [], inverted: true) }
             default:
                 guard let atom = escapeAtom() else { return nil }
                 switch atom {
@@ -553,8 +587,25 @@ package enum LoomRegex {
                 case .digit: return .digit(inverted: false)
                 case .word: return .word(inverted: false)
                 case .space: return .space(inverted: false)
+                case let .category(category): return .categories(category, [], inverted: false)
                 }
             }
+        }
+
+        private mutating func category() -> Categories? {
+            guard current == "{" else { return nil }
+            advance()
+            let category: Categories
+            switch current {
+            case "L": category = .letter
+            case "M": category = .mark
+            case "N": category = .number
+            default: return nil
+            }
+            advance()
+            guard current == "}" else { return nil }
+            advance()
+            return category
         }
 
         private mutating func escapeAtom() -> ClassAtom? {
@@ -567,6 +618,7 @@ package enum LoomRegex {
             case "n": return .single(10)
             case "r": return .single(13)
             case "t": return .single(9)
+            case "p": return category().map { .category($0) }
             case "\\", ".", "[", "]", "(", ")", "{", "}", "|", "?", "*", "+", "^", "$", "-":
                 return .single(scalar.value)
             default: return nil

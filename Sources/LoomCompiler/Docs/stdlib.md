@@ -46,6 +46,8 @@ Functions can also use method syntax, for example `names.unique().join(", ")`.
 
 `parseInt` and `parseDouble` skip trimming when the input starts and ends with printable nonspace ASCII. Other string inputs still trim whitespace and newlines before conversion.
 
+`\\p{L}`, `\\p{M}` and `\\p{N}` match a letter, a combining mark and a number of any script, alone or in a class; `\\P{L}` matches anything else. `\\w` and `\\d` stay ASCII.
+To trim what is not a letter, mark or number from both ends: `regexExtract(text, "[\\p{L}\\p{M}\\p{N}]((.|\\n|\\r)*[\\p{L}\\p{M}\\p{N}])?") ?? ""`.
 A regex searches for a substring unless anchored. Extraction includes empty matches.
 For example, `regexFindAll("receipt", "$")` returns `[""]` with one match at the end.
 It supports literals, dot,
