@@ -185,6 +185,7 @@ A text whose shadow shows a state, such as being covered, fades the shadow with 
 
 - All tracks of one call share one timeline; `times` are 0…1 key times (evenly spaced without them), `rotation` is in degrees, `x`/`y` translate. When it ends the view shows its own values again, so end on them.
 - Tracks: `opacity`, `scale`, `scaleX`, `scaleY`, `rotation`, `x`, `y`, `width`, `height`, `cornerRadius`, `blur`, `shadowOpacity`, `background`, `foreground` (`color`); stroke tracks `strokeStart`, `strokeEnd`, `lineDashPhase`, `lineWidth`; `path` for a path mask or a `Path`; `gradientColors`, `gradientStops`, `startAngle` on a gradient; `reveal: [from, to]` shows a `Text` glyph by glyph.
+  `text` steps a `Text` through strings (below).
 - `curve` sets one curve for every segment, `curves: [...]` one per segment, `<track>Curve:` one per track (`opacityCurve:`, `strokeEndCurve:`).
 - `repeat: true` repeats forever, `repeat: n` n times; `autoreverse` plays back and forth.
 - `restart: value` replays the timeline whenever `value` changes: `shakes += 1` in an action shakes the bell again. A changed argument also restarts it, and removing `keyframes` stops it.
@@ -195,6 +196,8 @@ A text whose shadow shows a state, such as being covered, fades the shadow with 
 - Mask tracks clip the view (and the native view that mirrors it) to a rounded rect centred on it, in its own points: `maskWidth`, `maskHeight`, `maskRadius`, and `maskX`/`maskY` to move its centre; `maskCurve: "continuous"` gives it continuous corners (macOS 10.15 and later).
   The mask stays at the last values until the keyframes are removed: `.keyframes(maskWidth: [40, 300], maskHeight: [40, 200], maskRadius: [20, 10], duration: 0.4)` opens an iris.
 - Every track takes up to 512 keyframes, so a spring sampled at 120 Hz (`motion.springSamples`) runs about 4 s.
+- `text: [...]` on a `Text` steps its content through the strings on Core Animation (no document evaluation per step): `Text(c.text).keyframes(text: glyphs, duration: count(glyphs) * 0.045, since: start)` shows each string for an equal share of the timeline, or from `times[i]` to `times[i + 1]`.
+  Every string is drawn once (shared between views with the same font, colour and size) in the `Text`'s own box with its own font, alignment and padding, so the view's string sets the size; the text shows again when the timeline ends. A new size, colour or theme redraws the strings and restarts the timeline unless it is anchored with `since`. Reduce Motion shows the plain text.
 
 ### speed, timeOffset, beginTime
 

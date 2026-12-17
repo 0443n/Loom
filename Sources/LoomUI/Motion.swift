@@ -164,6 +164,7 @@ extension Renderer {
                     for track in LoomKeyframes.shapeTracks { shape.removeAnimation(forKey: "loom.kf." + track) }
                 }
             }
+            if let old = l.keyframes, old.lists["text"] != nil { (l as? TextLayer)?.endTextTrack() }
             if let old = l.keyframes, !old.lists.isEmpty || old.values["startAngle"] != nil {
                 for target in Renderer.listTargets(l) {
                     for key in Renderer.listKeys { target.removeAnimation(forKey: key) }
@@ -303,6 +304,22 @@ extension Renderer {
                 for gradient in Renderer.gradientLayers(l) where gradient.colors?.count == first.count {
                     gradient.add(make("locations", frames, track: track), forKey: "loom.kf.gradientStops")
                 }
+            case "text":
+                guard let text = l as? TextLayer, let system = textSystem, text.box != nil, text.bounds.width > 0, text.bounds.height > 0, !TextLayer.reducesMotion() else { continue }
+                var drawn: [String: Any] = [:]
+                let images: [Any] = values.map { value in
+                    let string = value.asString ?? ""
+                    if let known = drawn[string] { return known }
+                    let key = TextSystem.key(text: string, like: e)
+                    let image = system.box(for: key, width: text.bounds.width).flatMap { box in
+                        TextRasterizer.shared.frame(box, color: text.color, size: text.bounds.size, scale: text.contentsScale, inset: text.inset, align: text.align, space: text.rasterSpace)
+                    }
+                    let frame: Any = image.map { $0 as Any } ?? NSNull()
+                    drawn[string] = frame
+                    return frame
+                }
+                let steps = Renderer.discreteSteps(make("contents", images, track: track), count: images.count, times: k.times)
+                text.startTextTrack(steps, hide: make("opacity", [NSNumber(value: 0), NSNumber(value: 0)], track: track))
             case "path":
                 var paths = values.compactMap { $0.asString.flatMap(LoomEffects.path) }
                 guard paths.count == values.count else { continue }
@@ -355,6 +372,21 @@ extension Renderer {
             let numbers = values.map { NSNumber(value: offset ? ($0 - last) * sign : max(0, $0)) }
             mask.add(make(path, numbers, offset, track), forKey: "loom.kf." + track)
         }
+    }
+
+    static func discreteSteps(_ a: CAAnimation, count: Int, times: [Double]?) -> CAAnimation {
+        if let group = a as? CAAnimationGroup {
+            group.animations?.forEach { _ = discreteSteps($0, count: count, times: times) }
+        } else if let k = a as? CAKeyframeAnimation {
+            k.calculationMode = .discrete
+            k.timingFunctions = nil
+            if let times, times.count == count {
+                k.keyTimes = (times + [1]).map { NSNumber(value: $0) }
+            } else {
+                k.keyTimes = (0 ... count).map { NSNumber(value: Double($0) / Double(max(1, count))) }
+            }
+        }
+        return a
     }
 
     static let settleTracks = ["opacity", "scale", "scaleX", "scaleY", "rotation", "x", "y"]

@@ -350,6 +350,14 @@ final class TextRasterizer {
 
     func waitForPending() { queue.sync(flags: .barrier) {} }
 
+    func frame(_ box: TextBox, color: CGColor, size: CGSize, scale: CGFloat, inset: Insets, align: Align, space: CGColorSpace) -> CGImage? {
+        let key = TextRasterizer.key(box, color, size, scale, inset, align, space, mode: 3)
+        if let cached = cache.get(key, owner: box.rasterOwner) { return cached }
+        let image = TextRasterizer.draw(box, color: color, size: size, scale: scale, inset: inset, align: align, space: space)
+        cache.set(key, image, owner: box.rasterOwner)
+        return image
+    }
+
     static func draw(_ box: TextBox, color: CGColor, size: CGSize, scale: CGFloat, inset: Insets, align: Align, space: CGColorSpace, selection: (range: NSRange, color: CGColor)? = nil, spoiler: TextBox.SpoilerMode = .hidden) -> CGImage? {
         let o = TextLayer.outset
         guard size.width > 0, size.height > 0, let (bw, bh) = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale) else { return nil }
@@ -668,7 +676,7 @@ final class TextLayer: LoomLayer {
     }
 
     private func liftGlyphs(_ requested: Bool) {
-        let lift = requested || (rectangularSelectionLayer != nil && glyphs != nil)
+        let lift = requested || textTrack != nil || (rectangularSelectionLayer != nil && glyphs != nil)
         guard lift != (glyphs != nil) else { return }
         if lift {
             let g = LoomLayer()
@@ -1004,6 +1012,49 @@ final class TextLayer: LoomLayer {
         updateRectangularSelection()
         placeRoll()
         if pathSpec != nil || pathLetters != nil { updatePathLetters() }
+    }
+
+    private(set) var textTrack: CALayer?
+    private var textTrackSignature: (color: CGColor, size: CGSize, scale: CGFloat, box: UInt64)?
+    static let textTrackKey = "loom.kf.text"
+
+    var textTrackStale: Bool {
+        guard let signature = textTrackSignature else { return false }
+        return !CFEqual(signature.color, color) || signature.size != bounds.size || signature.scale != contentsScale || signature.box != (box?.serial ?? 0)
+    }
+
+    func startTextTrack(_ contents: CAAnimation, hide: CAAnimation) {
+        endTextTrack()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let track = LoomLayer()
+        track.anchorPoint = .zero
+        track.frame = bounds
+        track.contentsGravity = .center
+        track.contentsScale = contentsScale
+        textTrack = track
+        dropLive()
+        liftGlyphs(true)
+        addSublayer(track)
+        track.add(contents, forKey: TextLayer.textTrackKey)
+        glyphs?.add(hide, forKey: TextLayer.textTrackKey)
+        textTrackSignature = (color, bounds.size, contentsScale, box?.serial ?? 0)
+        renderedKey = nil
+        syncOnce = true
+        CATransaction.commit()
+        refresh()
+    }
+
+    func endTextTrack() {
+        guard let track = textTrack else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        textTrack = nil
+        textTrackSignature = nil
+        track.removeFromSuperlayer()
+        glyphs?.removeAnimation(forKey: TextLayer.textTrackKey)
+        liftGlyphs(roll != nil || pathLetters != nil || hasEffectSublayers && sublayers?.contains { $0 is LoomGradientLayer || $0 is LoomPathLayer } == true)
+        CATransaction.commit()
     }
 
     private(set) var pathLetters: TextPathLetters?

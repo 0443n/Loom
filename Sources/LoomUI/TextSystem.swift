@@ -2686,6 +2686,14 @@ public final class TextSystem: TextMeasurer {
         return box(element, key: k, width: width).size
     }
 
+    func box(for k: TextKey, width: CGFloat) -> TextBox? {
+        let w = TextSystem.width(width)
+        if let b = cached(k, width: w) { hits += 1; return b }
+        guard let b = layout(k, width: w, generation: nil) else { return nil }
+        insert(b, generation: nil)
+        return b
+    }
+
     func box(for k: TextKey) -> TextBox {
         if let b = cached(k, width: .greatestFiniteMagnitude) { hits += 1; return b }
         let b = layout(k, width: .greatestFiniteMagnitude, generation: nil) ?? TextBox(key: k, width: .greatestFiniteMagnitude, lines: [], origins: [], size: .zero)

@@ -258,7 +258,7 @@ public struct LoomKeyframes: Hashable {
     public static let maskTracks: Set<String> = ["maskWidth", "maskHeight", "maskRadius", "maskX", "maskY"]
     public static let shapeTracks: Set<String> = ["strokeStart", "strokeEnd", "lineDashPhase", "lineWidth"]
     public static let colorTracks = ["background", "foreground"]
-    public static let listTracks = ["path", "gradientColors", "gradientStops"]
+    public static let listTracks = ["path", "gradientColors", "gradientStops", "text"]
     public static let maxFrames = 512
 
     public var values: [String: [Double]]
@@ -327,7 +327,7 @@ public struct LoomKeyframes: Hashable {
         var lists: [String: [Value]] = [:]
         for track in listTracks {
             guard let list = r[track]?.asList else { continue }
-            let items = list.prefix(maxFrames).filter { track == "path" ? $0.asString != nil : $0.asList != nil }
+            let items = list.prefix(maxFrames).filter { track == "path" || track == "text" ? $0.asString != nil : $0.asList != nil }
             if items.count >= 2 {
                 lists[track] = items
                 if items.count > count { count = items.count }
