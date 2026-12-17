@@ -984,8 +984,10 @@ final class TextLayer: LoomLayer {
         inset = style.padding
         align = style.textAlign
         if style.roll != .null || roll != nil { updateRoll(TextRollSpec(style.roll)) }
-        liftGlyphs(roll != nil || hasEffectSublayers && sublayers?.contains { $0 is LoomGradientLayer || $0 is LoomPathLayer } == true)
-        glyphs?.opacity = roll == nil ? 1 : 0
+        pathSpec = LoomTextPathSpec(style.alongPath)
+        liftGlyphs(roll != nil || pathSpec != nil || hasEffectSublayers && sublayers?.contains { $0 is LoomGradientLayer || $0 is LoomPathLayer } == true)
+        glyphs?.opacity = roll == nil && pathSpec == nil ? 1 : 0
+        updatePathLetters()
         updateRectangularSelection()
         refresh()
     }
@@ -994,6 +996,33 @@ final class TextLayer: LoomLayer {
         if let g = glyphs, g.frame != bounds { g.frame = bounds }
         updateRectangularSelection()
         placeRoll()
+        if pathSpec != nil || pathLetters != nil { updatePathLetters() }
+    }
+
+    private(set) var pathLetters: TextPathLetters?
+    private var pathSpec: LoomTextPathSpec?
+
+    private func updatePathLetters() {
+        guard let spec = pathSpec, let box, bounds.width > 0, bounds.height > 0 else {
+            if let current = pathLetters {
+                pathLetters = nil
+                current.remove()
+            }
+            return
+        }
+        if let current = pathLetters, !current.matches(box, color, bounds.size, contentsScale) {
+            pathLetters = nil
+            current.remove()
+        }
+        if pathLetters == nil {
+            guard let made = TextPathLetters(box: box, color: color, bounds: bounds, scale: contentsScale, inset: inset, align: align, space: rasterSpace) else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            addSublayer(made.container)
+            CATransaction.commit()
+            pathLetters = made
+        }
+        pathLetters?.place(spec, bounds: bounds, animate: !TextLayer.reducesMotion())
     }
 
     override func layoutContent() {

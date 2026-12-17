@@ -997,6 +997,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { text?.v.roll ?? .null }
         set { mutateText { $0.roll = newValue } }
     }
+    var alongPath: Value {
+        get { text?.v.alongPath ?? .null }
+        set { mutateText { $0.alongPath = newValue } }
+    }
     var shader: Value {
         get { fx?.v.shader ?? .null }
         set { mutateFx { $0.shader = newValue } }
@@ -1260,6 +1264,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var counterKerned: Bool = false
     @usableFromInline var counterReversed: Bool = false
     @usableFromInline var roll: Value = .null
+    @usableFromInline var alongPath: Value = .null
     @usableFromInline var truncation: UInt8 = 0
     @usableFromInline var firstLineIndent: CGFloat = 0
     @usableFromInline var smoothFonts: Bool = false
@@ -1506,6 +1511,10 @@ public struct Style: Hashable {
     public var roll: Value {
         get { rare?.v.text?.v.roll ?? .null }
         set { mutateRare { $0.roll = newValue } }
+    }
+    public var alongPath: Value {
+        get { rare?.v.text?.v.alongPath ?? .null }
+        set { mutateRare { $0.alongPath = newValue } }
     }
     public var markdownInk: ColorRef? {
         get { rare?.v.text?.v.markdownInk ?? nil }
@@ -2816,6 +2825,7 @@ public struct Style: Hashable {
         case .counterKerned: counterKerned = v.isTruthy
         case .counterReversed: counterReversed = v.isTruthy
         case .roll: roll = v
+        case .alongPath: alongPath = v
         case .shader: shader = v
         case .physics: physics = v
         case .body: body = v

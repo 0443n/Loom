@@ -29,6 +29,7 @@ public struct ElementStyle {
     public var counterKerned: Bool { element.storedStyle.counterKerned }
     public var counterReversed: Bool { element.storedStyle.counterReversed }
     public var roll: Value { element.storedStyle.roll }
+    public var alongPath: Value { element.storedStyle.alongPath }
     public var markdownInk: ColorRef? { element.storedStyle.markdownInk }
     public var markdownLink: String { element.storedStyle.markdownLink }
     public var markdownLinkInk: ColorRef? { element.storedStyle.markdownLinkInk }

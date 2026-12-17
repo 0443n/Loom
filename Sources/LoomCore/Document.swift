@@ -197,6 +197,7 @@ public enum PropKey: UInt16, CaseIterable {
     case fit
 
     case snapshotSource
+    case alongPath
 
     static let byName: [String: PropKey] = {
         var r: [String: PropKey] = [:]

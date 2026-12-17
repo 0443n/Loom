@@ -1568,6 +1568,7 @@ struct Codegen {
         case "stroke": return .stroke
         case "scrub": return .scrub
         case "roll": return .roll
+        case "alongPath": return .alongPath
         case "cube": return .cube
         default: return nil
         }

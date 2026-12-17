@@ -2,7 +2,7 @@
 
 Fonts, line height, truncation, alignment, selection, markdown, spans from code and from data, a search highlight, inline images and emoji, spoilers and animated counters. Read it when a `Text` needs more than a string and a font style; the font styles themselves are in the `theme` topic.
 
-[Rules](#rules) · [Font and lines](#font-and-lines) · [Markdown](#markdown) · [Spans](#spans) · [Measuring text](#measuring-text) · [Counters and rolling digits](#counters-and-rolling-digits) · [Secret text](#secret-text) · [Text field properties](#text-field-properties)
+[Rules](#rules) · [Font and lines](#font-and-lines) · [Markdown](#markdown) · [Spans](#spans) · [Measuring text](#measuring-text) · [Text along a path](#text-along-a-path) · [Counters and rolling digits](#counters-and-rolling-digits) · [Secret text](#secret-text) · [Text field properties](#text-field-properties)
 
 ## Rules
 
@@ -117,6 +117,17 @@ Lines wrap at `maxWidth` (default unlimited) and the last of `lineLimit` lines e
 - `font` is a size (`13`) or a record with `size`, `weight`, `design` (`"rounded"`, `"serif"`, `"monospaced"`), `monospaced` and `digits`; it is the system font, 13 regular by default.
 - Empty text measures `[0, 0, 0]`. Results are cached, and the function is pure, so it is the same in the app, `loom shot` and `test` blocks (call it in the document; a test expression reads the elements that use it).
 - It measures a host-shaped string, not a `Text` box: a `Text` adds the theme's line height rules (the `Text box height` above).
+
+## Text along a path
+
+### alongPath
+
+`Text(address).alongPath(rect: [0, 0, 284, 316], radius: 34, offset: 0, speed: 18, inset: 4)` sets each grapheme cluster of the shaped text on the perimeter of a rounded rectangle, at the distance of its centre on the line, turned to the tangent. Ligatures, fallback fonts, emoji and right-to-left runs keep their shaped advances.
+
+- `rect` is in the Text's own coordinates (default its bounds); `radius` rounds the corners (half the shorter side makes a capsule or circle). The path starts at the left end of the top edge and runs clockwise.
+- `offset` moves the text along the path in points; `inset` moves the baselines towards the inside.
+- `speed` (points per second) runs the text around the path forever as Core Animation keyframes, with no main-thread work per frame; Reduce Motion keeps it still. Changing any argument restarts it from `offset`.
+- A wrapped text continues along the path line after line. The clusters are drawn once into a glyph atlas when the text, colour or size changes; `loom shot` draws them at `offset`.
 
 ## Counters and rolling digits
 
