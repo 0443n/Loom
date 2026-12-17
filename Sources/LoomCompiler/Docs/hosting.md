@@ -142,7 +142,7 @@ Nothing is walked until such a move starts. A view that is moving on its own cur
 
 A native renderer that needs a glyph shape the document chose (a refraction source, a mask) reads it from its element instead of drawing text itself.
 
-The document passes the text and a font record, `Media("diamond", ["glyph": digit, "font": ["size": 34, "weight": "bold", "design": "rounded"]])`, and the control's `update(_ element:theme:animated:)` calls `LoomGlyphMask.make(text, font: fields["font"], scale: backingScale)`.
+The document puts the text and a font record into the value the control already reads (a property of its element or a record the host hands it), for example `["glyph": digit, "font": ["size": 34, "weight": "bold", "design": "rounded"]]`, and the control calls `LoomGlyphMask.make(text, font: record["font"], scale: backingScale)` when it changes.
 It returns the glyph outlines filled white on black as an 8-bit grey bitmap (`bytes`, `width` × `height` pixels, rows top to bottom, no padding) and `rect`, the bitmap's frame in points around the text's horizontal centre and baseline (y down), padded 2 px and snapped to pixels. Upload `bytes` as an `r8Unorm` texture; masks are cached per text, font and scale.
 The font record is the one `text.measure` takes (`size`, `weight`, `design`, `monospaced`, `digits`, `features`).
 

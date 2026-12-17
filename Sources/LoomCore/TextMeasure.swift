@@ -11,6 +11,7 @@ public enum LoomTextMeasure {
         public var monospaced: Bool
         public var digits: Bool
         public var features: String = ""
+        public var name: String = ""
     }
 
     struct MeasureKey: Hashable {
@@ -45,6 +46,7 @@ public enum LoomTextMeasure {
             if let design = r["design"]?.asString, design != "default" { key.design = design }
             key.monospaced = r["monospaced"]?.isTruthy ?? false
             key.digits = r["digits"]?.isTruthy ?? false
+            if let name = r["name"]?.asString, name.utf8.count <= 128 { key.name = name }
             if case let .list(tags)? = r["features"] {
                 key.features = tags.compactMap { $0.asString }.filter { tag in tag.utf8.count == 4 && tag.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 | 0x20 >= 97 && $0 | 0x20 <= 122) } }.joined(separator: ",")
             }
@@ -67,6 +69,8 @@ public enum LoomTextMeasure {
             made = NSFont.monospacedDigitSystemFont(ofSize: key.size, weight: weight)
         } else if key.monospaced {
             if #available(macOS 10.15, *) { made = NSFont.monospacedSystemFont(ofSize: key.size, weight: weight) } else { made = NSFont.monospacedDigitSystemFont(ofSize: key.size, weight: weight) }
+        } else if !key.name.isEmpty, let named = NSFont(name: key.name, size: key.size) {
+            made = named
         } else {
             made = NSFont.systemFont(ofSize: key.size, weight: weight)
         }

@@ -86,4 +86,34 @@ final class TextMeasureTests: XCTestCase {
         let legacy = TextSystem.shapeAttributedText(NSAttributedString(string: "one two three four", attributes: [.font: font]), maxWidth: 50, alignment: .leading)!
         for c in lines { XCTAssertEqual(c.baseline, legacy.origins[c.line].y, accuracy: 0.001) }
     }
+
+    func testFontRecordNameSelectsANamedFont() {
+        let menlo = LoomTextMeasure.font(.record(["size": .double(11.5), "name": .string("Menlo-Regular")]))
+        XCTAssertEqual(menlo.fontName, "Menlo-Regular")
+        XCTAssertEqual(menlo.pointSize, 11.5)
+        let measured = LoomTextMeasure.measure("UQAR EBVW", font: .record(["size": .double(11.5), "name": .string("Menlo-Regular")]), maxWidth: nil, lineLimit: nil)
+        let legacy = TextSystem.shapeAttributedText(NSAttributedString(string: "UQAR EBVW", attributes: [.font: NSFont(name: "Menlo-Regular", size: 11.5)!]), maxWidth: .greatestFiniteMagnitude, alignment: .leading)!
+        XCTAssertEqual(measured[0], Double(legacy.size.width), accuracy: 0.01)
+        XCTAssertEqual(LoomTextMeasure.font(.record(["size": .int(13), "name": .string("NoSuchFont-Regular")])), NSFont.systemFont(ofSize: 13))
+    }
+
+    func testClustersMatchTheGlyphsARenderedTextDraws() throws {
+        for (source, font) in [("Kowalski office", "font(size: 15, weight: .semibold)"), ("Hi 👨‍👩‍👧‍👦 🇺🇸 ok", "font(size: 15, weight: .semibold)"), ("UQAR EBVW 7c2G", "font(size: 13)")] {
+            let doc = try Document(data: LoomCompiler.compile("ZStack { Text(\"\(source)\").\(font).id(\"t\") }").encoded())
+            let view = LoomView(document: doc, theme: .light, frame: NSRect(x: 0, y: 0, width: 600, height: 200))
+            view.updateNow()
+            var box: TextBox?
+            view.runtime.root.forEachDescendant { if $0.style.id == "t" { box = $0.textLayout as? TextBox } }
+            let rendered = try XCTUnwrap(box)
+            let pens = TextPathLetters.pens(rendered)
+            let record: Value = font.contains("semibold") ? .record(["size": .int(15), "weight": .string("semibold")]) : .int(13)
+            let clusters = LoomTextMeasure.clusters(source, font: LoomTextMeasure.font(record), maxWidth: .greatestFiniteMagnitude, lineLimit: nil)
+            XCTAssertEqual(clusters.count, pens.count, source)
+            for c in clusters {
+                let pen = try XCTUnwrap(pens[TextPathLetters.PenKey(line: 0, location: c.location)], "\(source) \(c.text)")
+                XCTAssertEqual(c.x, pen.x, accuracy: 0.01, "\(source) \(c.text)")
+                XCTAssertEqual(c.advance, pen.advance, accuracy: 0.01, "\(source) \(c.text)")
+            }
+        }
+    }
 }
