@@ -1921,6 +1921,15 @@ struct Codegen {
             guard m.args.count == 1, m.args[0].label == nil, case let .expr(e) = m.args[0].value else { throw error("hitShape takes \"circle\" or \"rect\"", m.loc) }
             if let shape = try constant(e, scope), shape != .string("circle"), shape != .string("rect") { throw error("hitShape takes \"circle\" or \"rect\"", m.loc) }
         }
+        if m.name == "grayscale" {
+            guard m.args.count == 1, m.args[0].label == "linear", case let .expr(e) = m.args[0].value else { throw error("grayscale takes linear: and applies to an Image; .colorEffect(\"grayscale\", amount) is the shader", m.loc) }
+            props.append(Prop(.grayscale, try propValue(e, scope)))
+            return
+        }
+        if m.name == "renderingMode" {
+            guard m.args.count == 1, m.args[0].label == nil, case let .expr(e) = m.args[0].value else { throw error("renderingMode takes \"original\" or \"template\"", m.loc) }
+            if let mode = try constant(e, scope), mode != .string("original"), mode != .string("template") { throw error("renderingMode takes \"original\" or \"template\"", m.loc) }
+        }
         if m.name == "glyphRange" {
             guard m.args.count == 2, m.args.allSatisfy({ $0.label == nil }), case let .expr(from) = m.args[0].value, case let .expr(to) = m.args[1].value else { throw error("glyphRange takes the first and the end UTF-16 index of the glyphs to draw: glyphRange(from, to)", m.loc) }
             props.append(Prop(.glyphRange, try propValue(.list([from, to]), scope)))

@@ -195,6 +195,8 @@ public struct ElementStyle {
     public var hitThrough: Bool { element.storedStyle.hitThrough }
     public var roundHit: Bool { element.storedStyle.roundHit }
     public var holdsFirst: Bool { element.storedStyle.holdsFirst }
+    public var linearGray: Bool { element.storedStyle.linearGray }
+    public var originalColors: Bool { element.storedStyle.originalColors }
     public var stripWheel: Bool { element.storedStyle.stripWheel }
     public var blocksPaging: Bool { element.storedStyle.blocksPaging }
     public var swallowsScroll: Bool { element.storedStyle.swallowsScroll }

@@ -44,7 +44,7 @@ public enum LoomImageLoad {
     }
 
     public static var shownImage: CGImage? {
-        guard let layer = loading, let contents = layer.contents else { return nil }
+        guard let layer = loading, layer.offersShown, let contents = layer.contents else { return nil }
         let object = contents as AnyObject
         guard CFGetTypeID(object) == CGImage.typeID else { return nil }
         let image = object as! CGImage

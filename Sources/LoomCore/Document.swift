@@ -219,6 +219,7 @@ public enum PropKey: UInt16, CaseIterable {
     case hitShape
     case glassWave
     case holdsFirst
+    case grayscale, renderingMode
 
     static let byName: [String: PropKey] = {
         var r: [String: PropKey] = [:]
@@ -276,7 +277,7 @@ public enum PropKey: UInt16, CaseIterable {
             return false
         case .changeOf, .onChangeOf:
             return false
-        case .hitShape, .holdsFirst:
+        case .hitShape, .holdsFirst, .grayscale, .renderingMode:
             return false
         default:
             return true
