@@ -16,6 +16,7 @@ public enum LoomStandardLibrary {
     ])
 
     public static let text = LoomLibrary(name: "text", summary: "Reading text typed by the user and measuring shaped text. Pure and available to every document.", functions: [
+        LoomFunction("trimCharacters", ["text"], parameterTypes: ["string"], returnType: "string?", example: "text.trimCharacters(field)", summary: "text without surrounding whitespace and newlines, trimmed the way legacy String.trimmed did: line separators U+2028 become newlines, leading whitespace scalars are dropped one at a time, and a trailing character (grapheme) that contains a whitespace or newline scalar is dropped from that scalar on, so \"x \\u{301}\" becomes \"x\" where trim keeps the combining mark. nil past 65,536 UTF-16 units."),
         LoomFunction("find", ["text", "target"], parameterTypes: ["string", "string"], returnType: "int?", example: "text.find(note, \"\\n\\n\\n\") != nil", summary: "The UTF-16 offset of the first occurrence of target in text as Foundation's range(of:) finds it without options (canonically equivalent characters match and a composed character sequence such as \\r\\n is never split), or nil. The search text.replacing uses can match where this one does not, so legacy loops that test range(of:) before replacing need both. nil for an empty target or past 65,536 UTF-16 units."),
         LoomFunction("replacing", ["text", "target", "replacement"], parameterTypes: ["string", "string", "string"], returnType: "string?", example: "text.replacing(note, \"\\n\\n\\n\", \"\\n\\n\")", summary: "text with every occurrence of target replaced as Foundation's replacingOccurrences(of:with:) does without options: matches compare canonically equivalent characters (a precomposed é matches e followed by U+0301) and never split a composed character sequence, unlike replace, which matches the exact scalars. text is returned unchanged for an empty target; nil past 65,536 UTF-16 units of input or output."),
         LoomFunction("double", ["text"], parameterTypes: ["string"], returnType: "double?", example: "text.double(field) ?? 0", summary: "The finite number text spells as Swift's Double(String) reads it, or nil: no whitespace is trimmed (\" 1\" is nil), \".5\", \"5.\", \"1e3\" and hexadecimal \"0x1p3\" parse, and \"inf\", \"nan\" or a value too large for a double are nil. For matching legacy input parsing exactly; parseDouble trims."),
@@ -183,6 +184,17 @@ public enum LoomStandardLibrary {
 
     public static var pluginActions: [String: ([Value], LoomCall) -> Void] = [:]
     public static var pluginQueries: [String: ([Value]) -> Value] = [:]
+    static func trimCharacters(_ text: String) -> String {
+        var string = text.replacingOccurrences(of: "\u{2028}", with: "\n")
+        while !string.isEmpty, let range = string.rangeOfCharacter(from: .whitespacesAndNewlines), range.lowerBound == string.startIndex {
+            string = String(string[range.upperBound...])
+        }
+        while !string.isEmpty, let range = string.rangeOfCharacter(from: .whitespacesAndNewlines, options: .literal, range: string.index(before: string.endIndex)..<string.endIndex) {
+            string = String(string[..<range.lowerBound])
+        }
+        return string
+    }
+
     public static var scopedPluginQueries: [String: ([Value], AnyObject?) -> Value] = [:]
     public static var environmentQueries: [String: ([Value], LoomEnvironment?) -> Value] = {
         var queries: [String: ([Value], LoomEnvironment?) -> Value] = [:]
@@ -739,6 +751,10 @@ public enum LoomStandardLibrary {
             #else
             return .null
             #endif
+        }
+        l.implement("text.trimCharacters") { args in
+            guard args.count == 1, case let .string(text) = args[0], text.utf16.count <= 65_536 else { return .null }
+            return .string(trimCharacters(text))
         }
         l.implement("text.find") { args in
             guard args.count == 2, case let .string(text) = args[0], case let .string(target) = args[1], !target.isEmpty,
