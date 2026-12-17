@@ -28,7 +28,9 @@ Colours are theme tokens (`.accent`, `.secondary`, `.card`, …) or `"#rrggbb"`/
 
 An unknown token or a malformed hex literal is a strict lint: an error in `loomc check`, a warning elsewhere, with the nearest known names. Standalone `loomc` checks names against this table; with a host profile only hex literals are checked, because the host may add tokens at run time.
 
-**Colour filter (host).** A host whose palette is filtered (a monochrome or tinted appearance) sets `theme.colorFilter = LoomColorFilter(saturation: 0…1, tint: 0xRRGGBB)`. Loom applies it to every literal colour a document resolves, `"#rrggbb"` fills, gradients, mixes with literals and particle `color`/`colors`, through a luma matrix (Rec. 601 weights blended by saturation, then the tint scales each channel). Token colours are the host's: filter them in the palette the host passes, so both agree. A filter change re-renders the view; an identity filter is stored as nil. Not filtered: images and particle `redRange`/`greenRange`/`blueRange`.
+**Colour filter (host).** A host whose palette is filtered (a monochrome or tinted appearance) sets `theme.colorFilter = LoomColorFilter(saturation: 0…1, tint: 0xRRGGBB)`.
+Loom applies it to every literal colour a document resolves, `"#rrggbb"` fills, gradients, mixes with literals and particle `color`/`colors`, through a luma matrix (Rec. 601 weights blended by saturation, then the tint scales each channel). Token colours are the host's: filter them in the palette the host passes, so both agree.
+A filter change re-renders the view; an identity filter is stored as nil. Not filtered: images and particle `redRange`/`greenRange`/`blueRange`.
 
 ## Colour modifiers
 

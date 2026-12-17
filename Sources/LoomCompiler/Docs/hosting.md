@@ -1,7 +1,7 @@
 # Hosting
 
-How a host embeds documents: native views over and under Loom's layers, click routing, the text menu, rendered-text find, pointer lock, hosted media that follows animations, host switches on `LoomView`, the particles engine and layer hosts (`LoomLayerHost`).
-Host text, native fonts, hosted glass and glass groups, several ScrollViews in one view, gradient spaces and the other host hooks are in `hosting-surfaces`. Read it when you write the Swift side of a host; a document author needs only the reference topics.
+How a host embeds documents: native views over and under Loom's layers, click routing, the text menu, pointer lock, hosted media that follows animations, host switches on `LoomView`, the particles engine and layer hosts (`LoomLayerHost`).
+Host text, native fonts, hosted glass and glass groups, several ScrollViews in one view, rendered-text find, the visible-rect hook, gradient spaces and the other host hooks are in `hosting-surfaces`. Read it when you write the Swift side of a host; a document author needs only the reference topics.
 
 [Native views and click routing](#native-views-and-click-routing) · [Hosted media](#hosted-media) · [Layer hosts](#layer-hosts) · more in `hosting-surfaces`: Host text, Glass, Other host hooks
 
@@ -60,28 +60,6 @@ A plain click on such a text (no link, no spoiler, no selection) reaches the nea
 - **Precedence:** a text's own `onMenu` wins over the text menu, and the text menu wins over its containers' `onMenu`.
 - **Copy:** the menu's Copy and Cmd+C go through `LoomUIContext.copyText` when the host sets it.
 
-### Rendered-text find
-
-All find APIs run on the main thread. `LoomView.renderedTextSnapshot(maximumGlyphs:)` reads the existing renderer without performing layout. The immutable snapshot contains separate UTF-16 `segments`, a `generation`, and `omissions`; `isComplete` is false when content is not yet realized, work exceeds the glyph budget, or a rendering mode cannot be represented safely.
-Do not present an incomplete snapshot as a whole-document result.
-
-`snapshot.matches(query)` performs literal, case-insensitive search independently in each segment. Hidden ancestors, transparent runs, concealed spoilers, inline replacements, clipped-away glyphs and truncation tokens are excluded. Glyph-cluster geometry preserves ligatures, composed characters and bidirectional runs.
-Scroll clipping affects `view.rects(for: match)` rather than the searchable text of an already-rendered row. Rectangles use the view's flipped coordinates and are clipped to its viewport. Custom host text, masks, rounded clipping, shader text and animated text modes can produce `unsupportedContent`; they are not approximated by searching the document's raw string.
-
-`setFindHighlights(_:selected:color:selectedColor:)` and `clearFindHighlights()` manage an independent, viewport-limited overlay. They never alter ordinary selection or copy state. `reveal(match)` scrolls the actual match. Snapshot creation replaces the previous generation and clears its highlights.
-Rendering, scrolling, text replacement, recycling, theme changes and spoiler revelation invalidate snapshots; `isCurrent(snapshot)` and result operations reject stale IDs. `onRenderedTextInvalidated` coalesces notifications onto the next main-queue turn. Rebuild the snapshot and overlays there; never cache glyph rectangles across updates.
-
-For an app-trusted lazy vertical list, `makeTextSearch(in:query:projection:)` starts an opt-in `LoomLazyTextSearch`. Call `advance(maximumRows:)` on successive main-queue turns, or `cancel()`. Each batch stops after at most 64 rows and checks an 8 ms deadline between rows. Each row has a 2,048-element limit; a search has a 1,048,576-glyph and 16,384-result limit.
-A single row is not preempted during layout. `status` distinguishes `searching`, `complete`, `incomplete`, `invalidated` and `cancelled`; only `complete` is a whole-list result.
-
-The search projects one row at a time through the production runtime, layout and renderer, retaining only logical matches, not all rows or layouts. It does not activate sources, actions, native controls, live host libraries or row-resource bindings.
-`LoomTextFindProjection` explicitly supplies read-only localization, pure-function and image lookups when needed; these callbacks must be deterministic and side-effect-free, and return nil for unsupported requests. No live host callback is inherited automatically. Resource-bound rows, unsupported controls or effects and exhausted budgets yield `incomplete`.
-Nested horizontal tables and fixed-frame media slots are supported; hosted native text is not searched. Existing revealed spoiler state is copied only from a matching live text layer; recycled spoilers remain concealed.
-
-While a lazy search is alive, only the row containing ordinary selection is protected from recycling. Cancellation, invalidation and deallocation release that protection; no historical selected rows accumulate. Hidden host views, interaction-hidden content, inactive fit alternatives and lists inside pagers are rejected rather than projected.
-Logical matches survive viewport recycling, not relevant content, width, theme, row reordering or reveal-state changes. `search.reveal(match)` realizes and validates the selected row before returning a fresh rendered match. `search.renderedMatch(_:in:)` maps a logical result to a current snapshot without realizing it.
-An opaque `location(of:)` can be used with a replacement search's `match(at:)` to preserve the same row, text path and UTF-16 range across a rebuild. A host should still handle failure when the text changed or disappeared.
-
 ### Menus and drags in the host
 
 `onMenu { actions }`: runs on right click, Control-click and VoiceOver "show menu" over the view; the nearest one under the pointer wins, and Control-click never taps. While it runs, `LoomView.menuEvent` holds the triggering event, so the host can show a menu at it.
@@ -127,11 +105,14 @@ A host can hand media bytes to a document at run time instead of naming a bundle
 - **Registering.** `LoomMediaData.register(json, kind: "lottie", id: "welcome")` (main thread) stores the bytes and returns the source `"lottie:data:welcome"`; a library function returns that string and the document shows it with `Media(source)`.
   Registering the id again replaces the bytes with a new `revision` and calls `update(_:theme:animated:)` on every hosted control showing it, and `update(_:size:scale:space:theme:)` on every `LoomHostedLayer` showing it (in a `LoomView` or a `LoomLayerHost`), so a host that resolves `Media` to a layer needs no view per row; `LoomMediaData.remove(id:)` drops them.
 - **Resolving.** The host's media factory resolves the source on the path it already uses for that kind: `LoomMediaSource(element.style.image)` parses `<kind>:<name>` or `<kind>:data:<id>`, and its `payload` returns the registered bytes (only when the kinds match). The engine draws nothing itself; a factory that doesn't know the source leaves the box empty, as for any name.
-- **Playback.** Flags after the name, which can follow state like any source: `loop`, `once`, `still`, `paused` (hold the frame), `manual` (no autoplay: wait for a `play=` token), `from=N` and `to=N` (a frame range; `frameRange(count:)` clamps it), `play=<token>` (a new token restarts from `from`), `at=N` (frame triggers: comma-separated or repeated, `frameTriggers` sorted, `frameTriggers(count:)` keeps those inside the animation).
+- **Playback.** Flags after the name, which can follow state like any source: `loop`, `once`, `still`, `paused` (hold the frame), `manual` (no autoplay: wait for a `play=` token), `from=N` and `to=N` (a frame range;
+  `frameRange(count:)` clamps it), `play=<token>` (a new token restarts from `from`), `at=N` (frame triggers: comma-separated or repeated, `frameTriggers` sorted, `frameTriggers(count:)` keeps those inside the animation).
   Other flags (`tint`, host-specific ones) stay in `flags`.
   A hosted control, or a hosted layer that adopts `LoomHostedPlaybackLayer`, is kept when only the flags change (same kind and name or data id, `LoomMediaSource.identity`) and gets `update` with the new source; other hosted layers are re-created for any change of the source string.
   `Media("lottie:data:\(anim):from=0:to=59:play=\(taps)").onChange { if newValue.event == "end" { done = true } }`
-- **Events.** A control that adopts `LoomMediaPlaybackControl`, or a hosted layer that adopts `LoomHostedPlaybackLayer`, gets `onPlaybackEvent`; calling it with `LoomMediaPlaybackEvent.ended(frame:)` (`["event": "end", "frame": n]`), `.looped(frame:)`, `.reached(frame:)` (`["event": "frame", "frame": n]`, once per `at=` trigger the player passes) or `.loaded(frames:)` (`["event": "load", "frames": count]`, the animation's frame count once the player has parsed it) runs the element's own `onChange`. Unlike the `changed` callback, a playback event never falls through to an ancestor's `onTap`.
+- **Events.** A control that adopts `LoomMediaPlaybackControl`, or a hosted layer that adopts `LoomHostedPlaybackLayer`, gets `onPlaybackEvent`.
+  Calling it with `LoomMediaPlaybackEvent.ended(frame:)` (`["event": "end", "frame": n]`), `.looped(frame:)`, `.reached(frame:)` (`["event": "frame", "frame": n]`, once per `at=` trigger the player passes) or `.loaded(frames:)` (`["event": "load", "frames": count]`, the animation's frame count once the player has parsed it) runs the element's own `onChange`.
+  Unlike the `changed` callback, a playback event never falls through to an ancestor's `onTap`.
 
 ### Host switches and control protocols
 
@@ -144,7 +125,6 @@ A host can hand media bytes to a document at run time instead of naming a bundle
   A host control that conforms to `LoomHostFramedControl` (opt-in per hosted view: the screen's media factory returns such a control for the `Media` names it wants to own) keeps the frame its host gives it: Loom never sets its frame, never animates its appear, move or exit and never masks it to a rounded ancestor, so the host's own frame code and transitions stay as they are.
   Loom still creates it, updates it, stacks it (with `nativesFollowPaintOrder`) and removes it at once with its element, and calls `slotChanged(_ frame:)` with the rect its layout gives the `Media` (after `.padding`, in the `LoomView`'s coordinates, or the scroll document's inside a natively hosted `ScrollView`) when the view is created and whenever that rect changes;
   the default implementation ignores it.
-- **Visible rect.** `LoomView.onVisibleRectChange = { rect in … }` reports the view's `visibleRect` whenever it changes while the view is in a window: live and programmatic scrolls of every enclosing `NSClipView` (bounds), frame changes of the view and every ancestor (a row moving inside its table), deduplicated, and once when set or attached. A host that culls content to what is on screen uses it instead of observing `NSClipView` notifications itself; nil stops observing, and leaving the window stops reports.
 
 ### Presentation hosts
 

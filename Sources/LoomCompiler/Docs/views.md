@@ -68,7 +68,8 @@ Shapes. `.fill`/`.background` colours them, `.cornerRadius` rounds a `Rect`, `.b
 
 `Path("M0 0 L10 0 L5 8 Z")`
 
-SVG path data (`M L H V C S Q T A Z`, absolute or relative, parsed as SVG does: repeated parameters, compact numbers such as `.5.5` and `1e1-2`, compact arc flags, smooth `S`/`T` reflecting the previous control point, elliptical arcs, and a command after `Z` starting a new subpath at the closed one's start) scaled to fit its frame, keeping its aspect ratio; filled with `.fill`/`.foreground`, stroked with `.border(color, width)`, partly drawn with `stroke(start:end:)`.
+SVG path data (`M L H V C S Q T A Z`, absolute or relative) scaled to fit its frame, keeping its aspect ratio; filled with `.fill`/`.foreground`, stroked with `.border(color, width)`, partly drawn with `stroke(start:end:)`.
+The data is parsed as SVG parses it: repeated parameters, compact numbers such as `.5.5` and `1e1-2`, compact arc flags, smooth `S`/`T` reflecting the previous control point, elliptical arcs, and a command after `Z` starting a new subpath at the closed one's start.
 Give it a `.frame`. Each path is fitted by its own bounding box, so paths that must line up (a chart line and its area) need the same box: start both with `M0 0 L0 0` and end with `M<w> <h>`.
 
 ### Svg
