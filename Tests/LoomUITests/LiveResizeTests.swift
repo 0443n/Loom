@@ -247,6 +247,43 @@ final class LiveResizeTests: XCTestCase {
         XCTAssertFalse(live.needsDisplay())
     }
 
+    func testBatchedLiveTextMatchesTheDirectDrawBeforeTheTransactionCommits() throws {
+        let source = """
+        state prefix = "Row"
+        VStack(spacing: 4) {
+            for i in range(12) { Text(prefix + " \\(i) with a longer caption").id("row\\(i)").font(size: 13).fillWidth() }
+        }.fillWidth()
+        """
+        let doc = try LoomCompiler.compile(source)
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 320, height: 400), rendersInitially: false)
+        CATransaction.begin()
+        defer { CATransaction.commit() }
+        view.updateNow()
+        func liveLayers() throws -> [LiveTextLayer] {
+            try (0..<12).map { i in
+                let label = try XCTUnwrap(view.element(id: "row\(i)")?.renderObject as? TextLayer)
+                return try XCTUnwrap(label.sublayers?.first { $0 is LiveTextLayer } as? LiveTextLayer)
+            }
+        }
+        func assertDrawn(_ layers: [LiveTextLayer], _ expected: String) throws {
+            for (i, live) in layers.enumerated() {
+                XCTAssertFalse(live.needsDisplay())
+                XCTAssertEqual(live.box?.key.text, "\(expected) \(i) with a longer caption")
+                let drawn = try XCTUnwrap(live.contents.map { $0 as! CGImage })
+                let box = try XCTUnwrap(live.box)
+                let direct = try XCTUnwrap(LiveTextLayer.Raster(box: box, color: live.color, offset: live.offset, scale: live.contentsScale, width: drawn.width, height: drawn.height, space: try XCTUnwrap(drawn.colorSpace)).draw())
+                XCTAssertEqual(drawn.dataProvider?.data as Data?, direct.dataProvider?.data as Data?)
+            }
+        }
+        let layers = try liveLayers()
+        try assertDrawn(layers, "Row")
+        let versions = layers.map(\.version)
+        view.runtime.set("prefix", .string("Line"))
+        view.updateNow()
+        XCTAssertEqual(try liveLayers().map(\.version), versions.map { $0 + 1 })
+        try assertDrawn(try liveLayers(), "Line")
+    }
+
     func testLiveTextLayerDoesNotRedrawWhenOnlyContainerWidthChanges() throws {
         let source = """
         VStack(spacing: 8) {
