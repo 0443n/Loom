@@ -1,8 +1,8 @@
 # Hosting surfaces
 
-The rest of the host guide after `hosting`: host text layouts and native fonts, hosted glass and glass groups, several ScrollViews in one view, elastic tab selection, gradient spaces and row thumbnails. Read it when you write the Swift side of a host.
+The rest of the host guide after `hosting`: host text layouts and native fonts, hosted glass and glass groups, several ScrollViews in one view, elastic tab selection, gradient spaces, row thumbnails, presentation hosts, drawers, window overlays and window transitions. Read it when you write the Swift side of a host.
 
-[Host text](#host-text) · [Glass](#glass) · [Other host hooks](#other-host-hooks)
+[Host text](#host-text) · [Glass](#glass) · [Other host hooks](#other-host-hooks) · [Windows](#windows)
 
 ## Host text
 
@@ -98,6 +98,17 @@ The font record is the one `text.measure` takes (`size`, `weight`, `design`, `mo
 `LoomView.releaseNative(id:)` (or `releaseNative(for: element)`) hands a live `Media` control's view to the host, for a flight into another window or surface: it returns the view and from then on Loom never sets its frame, opacity, transform, hidden state, mask or superview again, through updates, context refreshes, the element's removal and the `LoomView`'s teardown.
 Loom strips what it put on the view (followed animations, its clip mask, followed opacity, the playback slot) at release, and the element stays empty while it lives; an element created later (the same `Media` shown again) gets a fresh control from the factory. The host owns the view: reparent it right away.
 
+## Windows
+
+### Presentation hosts
+
+A host can render one subtree in a view of its own, to move, morph or fade it as a unit (a modal's container over its dim, a row flying to its destination): `LoomView.setPresentationHosts([(element, host)])` with a `LoomPresentationHost` the host creates and places (an empty list ends it).
+- **Drawing.** The subtree draws in the host's layer with the element at its origin; the host gives the view its frame, usually `layoutFrame(of: element)` (the element's laid-out frame in the `LoomView`, before any projection) read after each update.
+  Hosted views of the subtree (`Media`, fields, glass) become subviews of the host in paint order, and its `aboveNatives()` views draw in the host's foreground plane above them, so a page `Media` can sit between a container's background and its header.
+  The foreground plane exists only while the subtree has an `aboveNatives()` part, and a childless `Media` that paints nothing has no layer of its own, so a plain container costs one layer plus its hosted views.
+- **Clicks.** Over a painted `aboveNatives()` part of the subtree the click goes to the `LoomView`, which hit-tests the element as usual (keep the host at the element's frame while it takes clicks); elsewhere it reaches the host's hosted views; over the subtree's other layers it falls through to the views below the host.
+- **Accessibility.** Hosted views keep their place in the `LoomView`'s accessibility children; the host view itself is not an element.
+
 ### Drawer
 
 `LoomDrawer(content: view, motion: .named("desktop", milliseconds: 230))` shows a `LoomView` the host built (its own document, trust, images, layers and libraries, such as a `.user` page from a package)
@@ -112,16 +123,18 @@ as a full-height panel at the leading edge (trailing in right-to-left) above ano
 
 - **Above the window.** `view.presentWindowOverlay(document, initialState:, images:, layers:)` puts a second document above everything in the presenter's window (over sibling native views such as a hosted card), clipped to the window content and event-less, at the presenter's theme (`syncTheme()` after a change) and at most its trust.
   It is removed by `close()` or when the presenter leaves its window. `overlay.rect(ofElement: id, in: source)` gives an element's rect of any `LoomView` in the overlay's coordinates, to fly a sticker from a grid tile to a card.
-- **Across windows.** `LoomOverlayWindow(document:, screenFrame: LoomOverlayWindow.spanning([sourceRect, windowFrame]), level:)` is a borderless, transparent, click-through window for a transition between two windows; `show(above: target)` orders it at the target's level.
-  `borrow(view, at: frame)` moves a live native view (a call's video or Metal surface) into it without re-creating it, and `close()` gives every borrowed view back to its superview, frame and place.
+- **Driving a view outside the document.** `view.mirrorKeyframes(of: "content", onto: nativeView, completion:)` plays the element's `keyframes` on any `NSView` (a borrowed call view, a button in another window), in the same commit as the document's own: `x`/`y` move it, `scale`/`scaleX`/`scaleY`/`rotation` turn and scale it about its centre, `opacity` multiplies its own opacity,
+  and the `mask` tracks clip it to a centred rounded rect in its own points.
+  It replays when the element's keyframes change, `completion` runs once when the first run ends (not when it is stopped), and `stopMirroringKeyframes(onto:)` removes every animation and the mask, so the view shows its own transform and opacity again. The view's model values are never changed.
+  Give the tracks of a mirrored `keyframes` the same count; tracks with other counts are resampled linearly. Nothing is checked while no view is mirrored.
+- **Across windows.** `LoomOverlayWindow(document:, screenFrame:, level:)` is a borderless, transparent, click-through window for a transition between two windows; `show(above: target)` orders it at the target's level without a flash.
+  `LoomOverlayWindow.screenFrame(spanning: [sourceRect, windowFrame], margin: 100)` is the union grown by `margin` and cut to the one screen that holds every rect's centre, or nil when none does (fall back to `LoomWindowPop`); `spanning(_:)` is the plain union.
+  `borrow(view, at: frame)` moves a live native view (a call's video or Metal surface) into it without re-creating it; `borrow(view, into: "content", completion:)` places it at that element's frame and mirrors the element's keyframes onto it.
+  `giveBack(view)` returns it to its superview, frame and place (or as its window's content view), `giveBack(view, to: window)` makes it `window`'s content view with screen updates held until the next flush (no frame without it), `release(view)` only takes it out, and `close()` gives every borrowed view back and stops every mirror.
+  `mirror("sourceControl", onto: button)` drives a view of another window from the overlay's document; `beforeNextWait { … }` runs once before the main run loop next waits (after the current event's updates have drawn).
+- **Fallbacks.** `LoomOverlayWindow.reducesMotion` reads Reduce Motion. `LoomWindowPop.show(window, content:)` fades the window in over 0.2 s while its content shrinks from 1.04 over 0.3 s, `hide(window, content:, completion:)` grows it to 1.04 while fading out over 0.3 s, then orders it out and restores alpha; with Reduce Motion they only fade.
+  `fadeInTitlebar(of: window)` fades the traffic-light buttons and title in over 0.2 s.
 - **Snapshots of other views.** `LoomSnapshotImages.capture(view, maximumPointSize: 72)` renders a view of any window once into a `CGImage`; `LoomSnapshotImages` serves such images by name (`set(image, for: "source")`, with an optional `fallback` source) to `Image("source")`.
+- **A window transition.** A document that samples analytic springs (`motion.springSamples`, `motion.springSettle`, the `stdlib` topic) into linear keyframes, with `width`/`height`/`cornerRadius`/`shadowOpacity` tracks on a bubble and its shadow (the shadow path follows them), and the `mask` tracks on the element whose keyframes the borrowed content mirrors,
+  reproduces a sampled Core Animation window transition frame for frame; tracks take up to 512 keyframes (about 4 s at 120 Hz).
 
-### Child documents
-
-A screen can place another document as one of its views, with its own runtime, state, handlers, pointer state, clocks, image source, hosted layers and native views:
-the host registers it once, `view.childDocuments["wallet.card"] = LoomChildDocument(document: card, trust: .user, context: cardContext, images: stickerFrames, layers: stickerLayers)`, and the document writes `Media("wallet.card", state: ["balance": balance, "title": title]).frame(width: 340, height: 200).id("card")`.
-- The child is a `LoomView` the engine creates when the element appears, sizes to the element's frame and removes with it; it moves, clips and follows transitions like any hosted `Media`.
-  Without a `.frame` height it is as tall as its document lays out at the given width; it keeps its view and state through theme changes and takes the parent's theme.
-- `state:` (the `embedState` property) is a record whose fields are written into the child's state slots of the same names when the view is created and whenever a field changes (one update of the child per change); other child state is the child's own.
-- The host reaches the child with `view.childView(id: "card")` (a `LoomView`): `runtime.handle(name, args)` calls its `on` handlers and `runtime.value(of:)` reads its state, synchronously.
-- The child runs at the lower of `LoomChildDocument.trust` (default `.user`) and the parent's trust, and sees only the context, libraries, images, media and layers given to `LoomChildDocument`, never the parent's. `configure` runs on each new child view for anything else (a pointer-transform reference, a native-control factory).

@@ -417,6 +417,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var pressAnchor: LoomLazyAnchor?
     var lazyAppearances: LoomLazyAppearances?
     public internal(set) var windowOverlays: [LoomWindowOverlay] = []
+    var keyframeMirrors: [LoomKeyframeMirror] = []
     var pendingChildViews: [ObjectIdentifier: LoomPendingChildView] = [:]
     weak var scrollTarget: Element?
     weak var scrollMomentumTarget: Element?
@@ -1963,6 +1964,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if belowView != nil || !renderer.lowered.isEmpty { syncBelowView(animation: animation) }
         if inactivePaused { syncInactivePause() }
         syncFields(animation: animation, resizeOnly: result.changed.isEmpty && isLiveResizing)
+        if !keyframeMirrors.isEmpty { syncKeyframeMirrors() }
         clearFocusOnUnselectedPage()
         if animation > 0 {
             if tracksListMoveRows { fadeInListMoves(crossfades, duration: animation) }

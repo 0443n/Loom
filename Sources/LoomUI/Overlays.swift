@@ -79,6 +79,32 @@ public final class LoomOverlayWindow {
         rects.reduce(CGRect.null) { $0.union($1) }.integral
     }
 
+    public static var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    public static func commonScreen(_ rects: [CGRect], screens: [CGRect]? = nil) -> CGRect? {
+        guard !rects.isEmpty else { return nil }
+        let frames = screens ?? NSScreen.screens.map { $0.frame }
+        return frames.first { screen in rects.allSatisfy { screen.contains(CGPoint(x: $0.midX, y: $0.midY)) } }
+    }
+
+    public static func screenFrame(spanning rects: [CGRect], margin: CGFloat = 0, screens: [CGRect]? = nil) -> CGRect? {
+        guard let screen = commonScreen(rects, screens: screens) else { return nil }
+        let frame = rects.reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -margin, dy: -margin).intersection(screen)
+        return frame.isEmpty ? nil : frame
+    }
+
+    public static func beforeNextWait(_ body: @escaping () -> Void) {
+        var pending: (() -> Void)? = body
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue, false, 1_999_999) { _, _ in
+            autoreleasepool {
+                let run = pending
+                pending = nil
+                run?()
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+
     public init(document: Document, screenFrame: CGRect, level: NSWindow.Level = .normal, theme: LoomTheme = .light,
                 initialState: [String: Value] = [:], images: LoomImageSource? = nil, media: LoomNativeControlFactory? = nil,
                 layers: LoomHostedLayerFactory? = nil, trust: LoomTrust = .user) {
@@ -100,6 +126,7 @@ public final class LoomOverlayWindow {
     }
 
     public func show(above target: NSWindow?) {
+        window.disableScreenUpdatesUntilFlush()
         if let target {
             window.level = target.level
             window.order(.above, relativeTo: target.windowNumber)
@@ -134,10 +161,35 @@ public final class LoomOverlayWindow {
         hosted.frame = frame
     }
 
+    public func borrow(_ hosted: NSView, into id: String, completion: (() -> Void)? = nil) {
+        view.updateNow()
+        borrow(hosted, at: rect(ofElement: id) ?? hosted.frame)
+        view.mirrorKeyframes(of: id, onto: hosted, completion: completion)
+    }
+
+    public func mirror(_ id: String, onto foreign: NSView, completion: (() -> Void)? = nil) {
+        view.mirrorKeyframes(of: id, onto: foreign, completion: completion)
+    }
+
+    public func giveBack(_ hosted: NSView, to target: NSWindow) {
+        target.disableScreenUpdatesUntilFlush()
+        release(hosted)
+        target.contentView = hosted
+    }
+
+    public func release(_ hosted: NSView) {
+        view.stopMirroringKeyframes(onto: hosted)
+        guard let index = borrowed.firstIndex(where: { $0.view === hosted }) else { return }
+        borrowed.remove(at: index)
+        hosted.removeFromSuperview()
+    }
+
     public func giveBack(_ hosted: NSView) {
+        view.stopMirroringKeyframes(onto: hosted)
         guard let index = borrowed.firstIndex(where: { $0.view === hosted }) else { return }
         let record = borrowed.remove(at: index)
         if let contentWindow = record.contentWindow {
+            contentWindow.disableScreenUpdatesUntilFlush()
             hosted.removeFromSuperview()
             contentWindow.contentView = hosted
             return
@@ -156,6 +208,7 @@ public final class LoomOverlayWindow {
 
     public func close() {
         for record in borrowed.reversed() { giveBack(record.view) }
+        for mirror in view.keyframeMirrors { if let target = mirror.target { view.stopMirroringKeyframes(onto: target) } }
         window.orderOut(nil)
         window.contentView = nil
     }
@@ -208,5 +261,68 @@ public final class LoomSnapshotImages: LoomImageSource {
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         }
         return context.makeImage()
+    }
+}
+
+public enum LoomWindowPop {
+    public static let scale: CGFloat = 1.04
+    static let key = "loom.windowPop"
+
+    public static func show(_ window: NSWindow, content: NSView?, fade: Double = 0.2, scaleDuration: Double = 0.3) {
+        window.alphaValue = 0
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+        if let content, !LoomOverlayWindow.reducesMotion() { scaleCenter(content, from: scale, to: 1, duration: scaleDuration, holds: false) }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = fade
+            window.animator().alphaValue = 1
+        }, completionHandler: nil)
+    }
+
+    public static func hide(_ window: NSWindow, content: NSView?, duration: Double = 0.3, completion: (() -> Void)? = nil) {
+        if let content, !LoomOverlayWindow.reducesMotion() { scaleCenter(content, from: 1, to: scale, duration: duration, holds: true) }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = duration
+            window.animator().alphaValue = 0
+        }, completionHandler: {
+            window.orderOut(nil)
+            window.alphaValue = 1
+            content?.layer?.removeAnimation(forKey: key)
+            completion?()
+        })
+    }
+
+    public static func fadeInTitlebar(of window: NSWindow, duration: Double = 0.2) {
+        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
+        var views: [NSView] = buttons
+        if window.titleVisibility == .visible, !window.title.isEmpty, let titlebar = buttons.first?.superview {
+            views += titlebar.subviews.filter { $0 is NSTextField }
+        }
+        let alphas = views.map { ($0, $0.alphaValue) }
+        alphas.forEach { $0.0.alphaValue = 0 }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = duration
+            alphas.forEach { $0.0.animator().alphaValue = $0.1 }
+        }, completionHandler: nil)
+    }
+
+    static func scaleCenter(_ content: NSView, from: CGFloat, to: CGFloat, duration: Double, holds: Bool) {
+        if content.layer == nil { content.wantsLayer = true }
+        guard let layer = content.layer else { return }
+        let backing = content.window?.backingScaleFactor ?? 2
+        let center = CGPoint(x: (content.frame.width / 2 * backing).rounded(.down) / backing, y: (content.frame.height / 2 * backing).rounded(.down) / backing)
+        func scaled(_ s: CGFloat) -> NSValue {
+            var t = CATransform3DMakeTranslation(center.x, center.y, 0)
+            t = CATransform3DScale(t, s, s, 1)
+            return NSValue(caTransform3D: CATransform3DTranslate(t, -center.x, -center.y, 0))
+        }
+        let animation = CABasicAnimation(keyPath: "transform")
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        animation.fromValue = scaled(from)
+        animation.toValue = scaled(to)
+        animation.duration = duration
+        animation.fillMode = .forwards
+        animation.isRemovedOnCompletion = !holds
+        layer.add(animation, forKey: key)
     }
 }
