@@ -101,6 +101,7 @@ These builtins read the environment's locale and time zone (`loomLocale`, `loomT
   today.
 - `shortTime(hour, minute, locale?)` writes a time of day in the locale's short style (`13:05`, or `1:05 PM`); `uses12HourClock(locale?)` says whether the locale writes an AM/PM marker; `datePattern(template, locale?)` is the locale's pattern for a
   template (`datePattern("MdY")` is `M/d/y` in en_US), so a document can read the separator and the order of month and day.
+- `formatDatePattern(ts, pattern, locale?, zone?, calendar?)` writes a timestamp with an exact pattern (`DateFormatter.dateFormat`), not a localized template: `formatDatePattern(ts, "dd MMMM yyyy", "en")` is `05 March 2027`. calendar is `"locale"` (default) or `"current"`, the system calendar, for hosts that format with `Calendar.current`.
 - `formatPercent(fraction, maxDigits?, locale?)` writes a fraction in the locale's percent style (`formatPercent(0.0125, 2)` is `1.25%`, `1,25 %` in French); `currencyName(code, locale?)` is the locale's name for a currency code with the English name
   as fallback.
 - `formatCompactNumber(value, locale?)` abbreviates a count as Telegram counters do: `999`, `1.2K`, `15.3K`, `1M`, with the locale's decimal separator, and nil from 10^15.

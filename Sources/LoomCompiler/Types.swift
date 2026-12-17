@@ -366,7 +366,7 @@ extension Codegen {
                 return pureDeclaration(symbol) == nil ? .named("string") : .unknown
             case "dateParts" where pureDeclaration(symbol) == nil: return .optional(.named("record"))
             case "uses12HourClock" where pureDeclaration(symbol) == nil: return .optional(.named("bool"))
-            case "shortTime", "datePattern", "formatPercent", "currencyName", "formatUnits", "formatCompactNumber":
+            case "shortTime", "datePattern", "formatPercent", "currencyName", "formatUnits", "formatCompactNumber", "formatDatePattern":
                 return pureDeclaration(symbol) == nil ? .optional(.named("string")) : .unknown
             case "removeAt" where pureDeclaration(symbol) == nil:
                 return arguments.first.map(infer) ?? .unknown

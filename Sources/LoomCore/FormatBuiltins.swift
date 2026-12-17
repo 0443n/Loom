@@ -3,7 +3,7 @@ import Foundation
 extension Builtin {
     var isFormatBuiltin: Bool {
         switch self {
-        case .dateParts, .shortTime, .uses12HourClock, .datePattern, .formatPercent, .currencyName, .formatUnits, .formatCompactNumber: return true
+        case .dateParts, .shortTime, .uses12HourClock, .datePattern, .formatPercent, .currencyName, .formatUnits, .formatCompactNumber, .formatDatePattern: return true
         default: return false
         }
     }
@@ -19,6 +19,13 @@ enum LoomLocaleFormatters {
         let pattern: String
     }
 
+    private struct PatternKey: Hashable {
+        let locale: Locale
+        let timeZone: TimeZone
+        let pattern: String
+        let currentCalendar: Bool
+    }
+
     private struct PercentKey: Hashable {
         let locale: Locale
         let maxFractionDigits: Int?
@@ -31,6 +38,7 @@ enum LoomLocaleFormatters {
 
     private static var templateFormatters: [ZoneLocaleKey: DateFormatter] = [:]
     private static var shortTimeFormatters: [Locale: DateFormatter] = [:]
+    private static var patternFormatters: [PatternKey: DateFormatter] = [:]
     private static var patterns: [ZoneLocaleKey: String] = [:]
     private static var clocks: [Locale: Bool] = [:]
     private static var percentFormatters: [PercentKey: NumberFormatter] = [:]
@@ -81,6 +89,21 @@ enum LoomLocaleFormatters {
             f.locale = locale
             f.timeZone = timeZone
             f.dateFormat = DateFormatter.dateFormat(fromTemplate: template, options: 0, locale: locale) ?? template
+            return f
+        }
+        return formatter.string(from: date)
+    }
+
+    static func formatPattern(_ date: Date, pattern: String, locale: Locale, timeZone: TimeZone, currentCalendar: Bool) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        let key = PatternKey(locale: locale, timeZone: timeZone, pattern: pattern, currentCalendar: currentCalendar)
+        let formatter = cached(&patternFormatters, key) {
+            let f = DateFormatter()
+            f.locale = locale
+            if currentCalendar { f.calendar = Calendar.current }
+            f.timeZone = timeZone
+            f.dateFormat = pattern
             return f
         }
         return formatter.string(from: date)
@@ -283,6 +306,14 @@ extension VM {
             guard let code = argument(0)?.asString, code.utf8.count == 3, code.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) }),
                   let locale = LoomLocaleFormatters.locale(argument(1), fallback: environmentLocale) else { return .null }
             return string(LoomLocaleFormatters.currencyName(code.uppercased(), locale: locale))
+        case .formatDatePattern:
+            guard let seconds = argument(0)?.asDouble, seconds.isFinite, seconds.magnitude <= 253_402_300_799,
+                  let pattern = argument(1)?.asString, !pattern.isEmpty, pattern.utf8.count <= 64,
+                  let locale = LoomLocaleFormatters.locale(argument(2), fallback: environmentLocale),
+                  let zone = LoomLocaleFormatters.timeZone(argument(3), fallback: environmentZone) else { return .null }
+            let calendar = argument(4)
+            guard calendar == nil || calendar == .null || calendar?.asString == "current" || calendar?.asString == "locale" else { return .null }
+            return string(LoomLocaleFormatters.formatPattern(Date(timeIntervalSince1970: seconds), pattern: pattern, locale: locale, timeZone: zone, currentCalendar: calendar?.asString == "current"))
         case .formatCompactNumber:
             guard let value = argument(0), let number = LoomLocaleFormatters.compactNumberInput(value),
                   let locale = LoomLocaleFormatters.locale(argument(1), fallback: environmentLocale) else { return .null }
