@@ -360,8 +360,13 @@ public final class LoomLiveRegistry {
         let families = preludeFamiliesDirectory.map { directory in
             ((try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []).filter { Self.hasSuffix($0, ".loom") }.sorted().map { directory + $0 }
         } ?? []
-        let sharedPaths = (themeURL.map { [$0.path] } ?? []) + (preludeURL.map { [$0.path] } ?? []) + families + (librariesURL.map { [$0.path] } ?? []) + localizations.filter { $0.pathExtension == "lproj" }
-            .map { $0.appendingPathComponent("Localizable.strings").path }
+        let strings: [String] = localizations.filter { $0.pathExtension == "lproj" }.map { $0.appendingPathComponent("Localizable.strings").path }
+        var sharedPaths: [String] = []
+        if let themeURL { sharedPaths.append(themeURL.path) }
+        if let preludeURL { sharedPaths.append(preludeURL.path) }
+        sharedPaths += families
+        if let librariesURL { sharedPaths.append(librariesURL.path) }
+        sharedPaths += strings
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(80), leeway: .milliseconds(10))
         timer.setEventHandler { [weak self] in self?.poll(sharedPaths: sharedPaths) }
