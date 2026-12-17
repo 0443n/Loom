@@ -502,9 +502,9 @@ final class TextRasterizer {
 
     func beginSync() { syncDepth += 1 }
 
-    func endSync() { endSync(useRasterWorkers: false) }
+    func endSync() { drainSync() }
 
-    func endThemeSync() { endSync(useRasterWorkers: true) }
+    func endThemeSync() { drainSync() }
 
     func deferLive(_ layer: LiveTextLayer, _ raster: LiveTextLayer.Raster) -> Bool {
         guard syncDepth > 0 else { return false }
@@ -521,10 +521,10 @@ final class TextRasterizer {
         return true
     }
 
-    @inline(__always) private func endSync(useRasterWorkers: Bool) {
+    @inline(__always) private func drainSync() {
         syncDepth -= 1
         guard syncDepth == 0 else { return }
-        if !syncJobs.isEmpty || !liveJobs.isEmpty { drawSyncJobs(useRasterWorkers: useRasterWorkers) }
+        if !syncJobs.isEmpty || !liveJobs.isEmpty { drawSyncJobs() }
         guard !hostRasters.isEmpty else { return }
         var hosted: [HostRaster] = []
         swap(&hosted, &hostRasters)
@@ -532,7 +532,7 @@ final class TextRasterizer {
         for h in hosted { h.layer.finishContents(h.image, version: h.version) }
     }
 
-    private func drawSyncJobs(useRasterWorkers: Bool) {
+    private func drawSyncJobs() {
         var taken: [Job] = []
         swap(&taken, &syncJobs)
         var live: [LiveJob] = []
@@ -558,12 +558,7 @@ final class TextRasterizer {
             let j = jobs[first[k]]
             return TextRasterizer.raster(j.plan, box: j.box, color: j.color, scale: j.scale)
         }
-        let images: [CGImage?]
-        if (useRasterWorkers || live.count >= 8), count >= 8 {
-            images = LoomParallel.mapOnWorkers(count, queue: queue, draw)
-        } else {
-            images = LoomParallel.map(count, draw)
-        }
+        let images = LoomParallel.mapOffMain(count, queue: queue, draw)
         for (k, i) in first.enumerated() {
             if let image = images[k] { store(jobs[i].plan.key, image, box: jobs[i].box) }
         }
