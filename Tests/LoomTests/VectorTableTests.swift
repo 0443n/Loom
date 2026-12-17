@@ -20,6 +20,29 @@ final class VectorTableTests: XCTestCase {
         XCTAssertNil(table.vector(named: "Icon_Missing"))
     }
 
+    func testTableKeepsEachEntrysScaling() throws {
+        let v = try vector("<rect width=\"4\" height=\"4\"/>")
+        let bytes = try LoomVectorTable.encode([LoomVectorTable.Entry(name: "drawn", vector: v), LoomVectorTable.Entry(name: "bitmap", vector: v, scaling: .raster)])
+        let table = try LoomVectorTable(bytes: bytes)
+        XCTAssertEqual(table.scaling(named: "drawn"), .vector)
+        XCTAssertEqual(table.scaling(named: "bitmap"), .raster)
+        XCTAssertNil(table.scaling(named: "missing"))
+        var damaged = bytes
+        let flag = 4 + 4 + 1 + "bitmap".utf8.count
+        XCTAssertEqual(damaged[flag], LoomVectorTable.Scaling.raster.rawValue)
+        damaged[flag] = 7
+        XCTAssertThrowsError(try LoomVectorTable(bytes: damaged))
+    }
+
+    func testScalingComesFromTheRootElement() {
+        XCTAssertEqual(LoomVectorTable.scaling(ofSVG: "<svg width=\"4\" height=\"4\"></svg>"), .vector)
+        XCTAssertEqual(LoomVectorTable.scaling(ofSVG: "<svg data-loom-scaling=\"raster\" width=\"4\"></svg>"), .raster)
+        XCTAssertEqual(LoomVectorTable.scaling(ofSVG: "<svg data-loom-scaling=\"vector\"><g data-loom-scaling=\"raster\"/></svg>"), .vector)
+        XCTAssertEqual(LoomVectorTable.scaling(ofSVG: "<svg width=\"4\"><g data-loom-scaling=\"raster\"/></svg>"), .vector)
+        XCTAssertNil(LoomVectorTable.scaling(ofSVG: "<svg data-loom-scaling=\"bitmap\"></svg>"))
+        XCTAssertNil(LoomVectorTable.scaling(ofSVG: "<svg data-loom-scaling=\"raster></svg>"))
+    }
+
     func testTableDecodesEachVectorOnce() throws {
         let table = try LoomVectorTable(bytes: LoomVectorTable.encode([("a", vector("<rect width=\"4\" height=\"4\"/>"))]))
         let first = try XCTUnwrap(table.vector(named: "a"))

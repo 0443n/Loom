@@ -12,6 +12,8 @@ public enum LoomImageNames {
         }
     }
 
+    public static var named: (String) -> NSImage? = { NSImage(named: $0) }
+
     static var watched: [String: Int] = [:]
     static var layers: [String: [ObjectIdentifier: Entry]] = [:]
 

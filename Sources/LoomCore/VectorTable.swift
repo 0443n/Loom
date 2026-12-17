@@ -5,13 +5,31 @@ public final class LoomVectorTable {
         public let description: String
     }
 
-    public static let magic: [UInt8] = Array("LVT1".utf8)
+    public enum Scaling: UInt8 {
+        case vector = 0
+        case raster = 1
+    }
+
+    public struct Entry {
+        public var name: String
+        public var vector: LoomVector
+        public var scaling: Scaling
+
+        public init(name: String, vector: LoomVector, scaling: Scaling = .vector) {
+            self.name = name
+            self.vector = vector
+            self.scaling = scaling
+        }
+    }
+
+    public static let magic: [UInt8] = Array("LVT2".utf8)
     public static let maxEntries = 16_384
     public static let maxBytes = 64 << 20
     public static let maxNameBytes = 128
 
     private let bytes: [UInt8]
     private let ranges: [String: Range<Int>]
+    private let scalings: [String: Scaling]
     private let limits: VectorLimits
     private let lock = NSLock()
     private var decoded: [String: LoomVector] = [:]
@@ -19,6 +37,21 @@ public final class LoomVectorTable {
 
     public var names: [String] { ranges.keys.sorted() }
     public var count: Int { ranges.count }
+
+    public static let scalingAttribute = "data-loom-scaling"
+
+    public static func scaling(ofSVG text: String) -> Scaling? {
+        guard let open = text.range(of: "<svg"), let close = text.range(of: ">", range: open.upperBound..<text.endIndex) else { return .vector }
+        let tag = text[open.upperBound..<close.lowerBound]
+        guard let attribute = tag.range(of: scalingAttribute + "=\"") else { return .vector }
+        let rest = tag[attribute.upperBound...]
+        guard let end = rest.firstIndex(of: "\"") else { return nil }
+        switch rest[..<end] {
+        case "vector": return .vector
+        case "raster": return .raster
+        default: return nil
+        }
+    }
 
     public static func isValidName(_ name: String) -> Bool {
         let utf8 = Array(name.utf8)
@@ -29,6 +62,10 @@ public final class LoomVectorTable {
     }
 
     public static func encode(_ entries: [(name: String, vector: LoomVector)]) throws -> [UInt8] {
+        try encode(entries.map { Entry(name: $0.name, vector: $0.vector) })
+    }
+
+    public static func encode(_ entries: [Entry]) throws -> [UInt8] {
         guard entries.count <= maxEntries else { throw FormatError(description: "more than \(maxEntries) vectors") }
         var out = magic
         appendU32(&out, UInt32(entries.count))
@@ -40,6 +77,7 @@ public final class LoomVectorTable {
             let body = entry.vector.encoded()
             out.append(UInt8(name.count))
             out += name
+            out.append(entry.scaling.rawValue)
             appendU32(&out, UInt32(body.count))
             out += body
             guard out.count <= maxBytes else { throw FormatError(description: "table is larger than \(maxBytes) bytes") }
@@ -54,27 +92,34 @@ public final class LoomVectorTable {
         guard count <= LoomVectorTable.maxEntries else { throw FormatError(description: "too many vectors") }
         var pos = 8
         var ranges: [String: Range<Int>] = [:]
+        var scalings: [String: Scaling] = [:]
         ranges.reserveCapacity(count)
         for _ in 0..<count {
             guard pos < bytes.count else { throw FormatError(description: "truncated name") }
             let nameLength = Int(bytes[pos])
             pos += 1
-            guard nameLength > 0, pos + nameLength + 4 <= bytes.count else { throw FormatError(description: "truncated name") }
+            guard nameLength > 0, pos + nameLength + 5 <= bytes.count else { throw FormatError(description: "truncated name") }
             guard let name = String(bytes: bytes[pos..<pos + nameLength], encoding: .utf8), LoomVectorTable.isValidName(name) else { throw FormatError(description: "bad vector name") }
             pos += nameLength
+            guard let scaling = Scaling(rawValue: bytes[pos]) else { throw FormatError(description: "bad scaling for \(name)") }
+            pos += 1
             let length = Int(LoomVectorTable.readU32(bytes, pos))
             pos += 4
             guard length > 0, length <= bytes.count - pos else { throw FormatError(description: "truncated vector \(name)") }
             guard ranges.updateValue(pos..<pos + length, forKey: name) == nil else { throw FormatError(description: "duplicate vector name \(name)") }
+            scalings[name] = scaling
             pos += length
         }
         guard pos == bytes.count else { throw FormatError(description: "trailing bytes") }
         self.bytes = bytes
         self.ranges = ranges
+        self.scalings = scalings
         self.limits = limits
     }
 
     public func contains(_ name: String) -> Bool { ranges[name] != nil }
+
+    public func scaling(named name: String) -> Scaling? { scalings[name] }
 
     public func vector(named name: String) -> LoomVector? {
         guard let range = ranges[name] else { return nil }
