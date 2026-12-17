@@ -120,6 +120,8 @@ Lines wrap at `maxWidth` (default unlimited) and the last of `lineLimit` lines e
 
 - `font` is a size (`13`) or a record with `size`, `weight`, `design` (`"rounded"`, `"serif"`, `"monospaced"`), `monospaced`, `digits`, `features` (OpenType tags such as `["cv09"]`), `name` (a PostScript font name, for a host whose text font is not the system font; `weight` is then ignored) and `kern`; it is the system font, 13 regular by default.
 - `kern` adds that many points after every character, as `.kern` in an attributed string and `kerning` on a `Text`: `["name": "Menlo-Regular", "size": 11.5, "kern": 0.55]`.
+- Mixed fonts: pass a list of spans instead of a string, and they are shaped as one attributed string (line height from the first span's font, kerning across span boundaries), as `TextSystem.shapeAttributedText` does: `text.measure([["text": whole, "size": 15], ["text": fraction, "size": 12]], ["weight": "semibold"])`.
+  A span's `size`, `weight`, `design`, `monospaced` (`mono`), `rounded`, `digits`, `features`, `name`, `kern` or `font` record override the `font` argument; `text.size` and `text.clusters` take spans too (at most 512).
 - Empty text measures `[0, 0, 0]`. Results are cached, and the function is pure, so it is the same in the app, `loom shot` and `test` blocks (call it in the document; a test expression reads the elements that use it).
 - It measures a host-shaped string, not a `Text` box: a `Text` adds the theme's line height rules (the `Text box height` above).
 

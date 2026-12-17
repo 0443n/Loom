@@ -160,7 +160,7 @@ final class TextMeasureTests: XCTestCase {
             XCTAssertEqual(exact[0], Double(attributed.size().width), accuracy: 0.01, text)
             let plain = LoomTextMeasure.measure(text, font: .record(["size": .double(11.5), "name": .string("Menlo-Regular")]), maxWidth: nil, lineLimit: nil, exact: true)
             XCTAssertEqual(exact[0] - plain[0], Double(kern) * Double(text.utf16.count), accuracy: 0.01, text)
-            let clusters = LoomTextMeasure.clusterValues(text, font: record, maxWidth: nil, lineLimit: nil).asList ?? []
+            let clusters = LoomTextMeasure.clusterValues(.string(text), font: record, maxWidth: nil, lineLimit: nil).asList ?? []
             let line = CTLineCreateWithAttributedString(attributed)
             var pens: [Int: CGFloat] = [:]
             for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
@@ -178,7 +178,68 @@ final class TextMeasureTests: XCTestCase {
                 XCTAssertEqual(width, Double(zero + kern), accuracy: 0.01, "\(text) \(index)")
             }
         }
-        let cut = LoomTextMeasure.clusterValues("EQDtFpEwcFAEcRe5mLVh2N6C0x", font: record, maxWidth: .int(90), lineLimit: .int(1)).asList ?? []
+        let cut = LoomTextMeasure.clusterValues(.string("EQDtFpEwcFAEcRe5mLVh2N6C0x"), font: record, maxWidth: .int(90), lineLimit: .int(1)).asList ?? []
         XCTAssertEqual(cut.last.flatMap { if case let .record(r) = $0 { return r["truncation"] } else { return nil } }, .bool(true))
+    }
+
+    func testSpansMeasureAsOneAttributedString() throws {
+        var state: UInt64 = 3
+        func next(_ n: Int) -> Int {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Int((state >> 33) % UInt64(n))
+        }
+        let semibold15 = NSFont.systemFont(ofSize: 15, weight: .semibold), semibold12 = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        let medium20 = NSFont.systemFont(ofSize: 20, weight: .medium), medium15 = NSFont.systemFont(ofSize: 15, weight: .medium)
+        let names = ["Plush Pepe", "Durov's Cap", "Precious Peach", "Astral Shard", "Signet Ring of the Very Long Collectible Name"]
+        for k in 0 ..< 1000 {
+            let parts: [(String, NSFont, Value)]
+            let width: CGFloat
+            let limit: Int?
+            if k % 2 == 0 {
+                let integral = (next(3) == 0 ? "-" : "+") + String(next(100_000))
+                let fraction = next(4) == 0 ? "" : "." + String(next(1_000_000_000))
+                parts = [(integral, semibold15, .record(["text": .string(integral), "size": .int(15), "weight": .string("semibold")])),
+                         (fraction, semibold12, .record(["text": .string(fraction), "font": .record(["size": .int(12), "weight": .string("semibold")])]))]
+                width = .greatestFiniteMagnitude
+                limit = nil
+            } else {
+                let name = names[next(names.count)]
+                let serial = " #" + String(next(100_000))
+                parts = [(name, medium20, .record(["text": .string(name), "size": .int(20)])), (serial, medium15, .record(["text": .string(serial), "size": .int(15)]))]
+                width = [CGFloat(140), 220, 600][next(3)]
+                limit = next(2) == 0 ? nil : 2
+            }
+            let attributed = NSMutableAttributedString()
+            for (text, font, _) in parts where !text.isEmpty { attributed.append(NSAttributedString(string: text, attributes: [.font: font])) }
+            let spans = Value.list(parts.map(\.2))
+            let base: Value = .record(["weight": .string(k % 2 == 0 ? "semibold" : "medium")])
+            let measured = LoomTextMeasure.measure(spans, font: base, maxWidth: width < 1e10 ? .double(Double(width)) : nil, lineLimit: limit.map { .int($0) })
+            let legacy = try XCTUnwrap(TextSystem.shapeAttributedText(attributed, maxWidth: width, alignment: .leading, lineLimit: limit))
+            XCTAssertEqual(measured[0], Double(legacy.size.width), accuracy: 0.01, attributed.string)
+            XCTAssertEqual(measured[1], Double(legacy.size.height), accuracy: 0.01, attributed.string)
+            XCTAssertEqual(Int(measured[2]), legacy.lines.count, attributed.string)
+            if k % 2 == 0 {
+                let exact = LoomTextMeasure.measure(spans, font: base, maxWidth: nil, lineLimit: nil, exact: true)
+                XCTAssertEqual(exact[0], Double(attributed.size().width), accuracy: 0.01, attributed.string)
+            }
+        }
+        let doc = try Document(data: LoomCompiler.compile("""
+        import text
+        VStack {
+            let size = text.measure([["text": "Plush Pepe", "size": 20], ["text": " #12345", "size": 15]], ["weight": "medium"], 120)
+            Text(str(size[1])).id("h")
+            Text(str(count(text.clusters([["text": "12", "weight": "semibold"], ["text": ".5", "size": 12]], 15)))).id("c")
+        }
+        """).encoded())
+        let view = LoomView(document: doc, theme: .light, frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        view.updateNow()
+        var shown: [String: String] = [:]
+        view.runtime.root.forEachDescendant { if !$0.style.id.isEmpty { shown[$0.style.id] = $0.style.text } }
+        let title = NSMutableAttributedString(string: "Plush Pepe", attributes: [.font: medium20])
+        title.append(NSAttributedString(string: " #12345", attributes: [.font: medium15]))
+        let legacy = try XCTUnwrap(TextSystem.shapeAttributedText(title, maxWidth: 120, alignment: .leading))
+        XCTAssertEqual(legacy.lines.count, 2)
+        XCTAssertEqual(shown["h"], Value.double(Double(legacy.size.height)).text)
+        XCTAssertEqual(shown["c"], "4")
     }
 }

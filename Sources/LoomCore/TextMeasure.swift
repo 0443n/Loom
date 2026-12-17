@@ -21,6 +21,7 @@ public enum LoomTextMeasure {
         let width: CGFloat
         let lineLimit: Int
         let exact: Bool
+        var spans: Value = .null
     }
 
     public struct Shaped {
@@ -128,14 +129,20 @@ public enum LoomTextMeasure {
     }
 
     public static func shape(_ text: String, font: NSFont, kern: CGFloat = 0, maxWidth: CGFloat, lineLimit: Int?, exact: Bool = false) -> Shaped? {
-        guard !text.isEmpty, maxWidth.isFinite, maxWidth > 0 else { return nil }
         var attributes: [NSAttributedString.Key: Any] = [.font: font]
         if kern != 0 { attributes[.kern] = kern }
-        let attributed = NSAttributedString(string: text, attributes: attributes)
+        return shape(NSAttributedString(string: text, attributes: attributes), maxWidth: maxWidth, lineLimit: lineLimit, exact: exact)
+    }
+
+    public static func shape(_ attributed: NSAttributedString, maxWidth: CGFloat, lineLimit: Int?, exact: Bool = false) -> Shaped? {
+        guard attributed.length > 0, maxWidth.isFinite, maxWidth > 0,
+              let font = attributed.attribute(.font, at: 0, effectiveRange: nil) as? NSFont else { return nil }
+        var attributes: [NSAttributedString.Key: Any] = [.font: font]
+        if let kern = attributed.attribute(.kern, at: 0, effectiveRange: nil) { attributes[.kern] = kern }
         let typesetter = CTTypesetterCreateWithAttributedString(attributed)
         let lineHeight = floor(CTFontGetAscent(font) + CTFontGetDescent(font))
         let spacing = floor(lineHeight * 0.12)
-        let string = text as NSString
+        let string = attributed.string as NSString
         let length = attributed.length
         var lines: [CTLine] = []
         var width: CGFloat = 0
@@ -163,6 +170,60 @@ public enum LoomTextMeasure {
             lines.append(line)
         }
         return Shaped(lines: lines, width: width, lineHeight: lineHeight, spacing: spacing, font: font)
+    }
+
+    public static let spanLimit = 512
+
+    static let spanFontFields = ["size", "weight", "design", "monospaced", "digits", "features", "name", "kern"]
+
+    public static func spanFont(_ span: LoomRecord, base: Value) -> FontKey {
+        var fields: [String: Value] = [:]
+        switch base {
+        case let .record(r): for (k, v) in r { fields[k] = v }
+        case .null: break
+        default: fields["size"] = base
+        }
+        for name in spanFontFields { if let v = span[name], v != .null { fields[name] = v } }
+        if let mono = span["mono"], mono != .null { fields["monospaced"] = mono }
+        if span["rounded"]?.isTruthy == true { fields["design"] = .string("rounded") }
+        switch span["font"] {
+        case let .record(r)?: for (k, v) in r { fields[k] = v }
+        case let v? where v.asDouble != nil: fields["size"] = v
+        default: break
+        }
+        return fontKey(.record(LoomRecord(fields)))
+    }
+
+    public static func attributed(_ spans: [Value], font base: Value) -> NSAttributedString? {
+        guard spans.count <= spanLimit else { return nil }
+        let out = NSMutableAttributedString()
+        for item in spans {
+            guard case let .record(span) = item, let text = span["text"]?.asString, !text.isEmpty else { continue }
+            let key = spanFont(span, base: base)
+            var attributes: [NSAttributedString.Key: Any] = [.font: font(key)]
+            if key.kern != 0 { attributes[.kern] = key.kern }
+            out.append(NSAttributedString(string: text, attributes: attributes))
+            guard out.length <= 65_536 else { return nil }
+        }
+        return out
+    }
+
+    public static func measure(_ source: Value, font: Value, maxWidth: Value?, lineLimit: Value?, exact: Bool = false) -> [Double] {
+        guard case let .list(spans) = source else { return measure(source.text, font: font, maxWidth: maxWidth, lineLimit: lineLimit, exact: exact) }
+        let key = MeasureKey(text: "", font: fontKey(font), width: width(maxWidth), lineLimit: self.lineLimit(lineLimit) ?? 0, exact: exact, spans: source)
+        lock.lock()
+        let cached = sizes[key]
+        lock.unlock()
+        if let cached { return cached }
+        var result: [Double] = [0, 0, 0]
+        if let string = attributed(spans, font: font), let shaped = shape(string, maxWidth: key.width, lineLimit: key.lineLimit == 0 ? nil : key.lineLimit, exact: exact) {
+            result = [Double(shaped.width), Double(shaped.height), Double(shaped.lines.count)]
+        }
+        lock.lock()
+        if sizes.count >= cacheLimit { sizes.removeAll(keepingCapacity: true) }
+        sizes[key] = result
+        lock.unlock()
+        return result
     }
 
     public static func measure(_ text: String, font: Value, maxWidth: Value?, lineLimit: Value?, exact: Bool = false) -> [Double] {
@@ -199,8 +260,15 @@ public enum LoomTextMeasure {
     }
 
     public static func clusters(_ text: String, font: NSFont, kern: CGFloat = 0, maxWidth: CGFloat, lineLimit: Int?) -> [Cluster] {
-        guard let shaped = shape(text, font: font, kern: kern, maxWidth: maxWidth, lineLimit: lineLimit) else { return [] }
-        let string = text as NSString
+        var attributes: [NSAttributedString.Key: Any] = [.font: font]
+        if kern != 0 { attributes[.kern] = kern }
+        return clusters(NSAttributedString(string: text, attributes: attributes), maxWidth: maxWidth, lineLimit: lineLimit)
+    }
+
+    public static func clusters(_ attributed: NSAttributedString, maxWidth: CGFloat, lineLimit: Int?) -> [Cluster] {
+        guard let shaped = shape(attributed, maxWidth: maxWidth, lineLimit: lineLimit) else { return [] }
+        let font = shaped.font
+        let string = attributed.string as NSString
         var out: [Cluster] = []
         for (li, line) in shaped.lines.enumerated() {
             let top = CGFloat(li) * (shaped.lineHeight + shaped.spacing)
@@ -252,9 +320,15 @@ public enum LoomTextMeasure {
         return out
     }
 
-    public static func clusterValues(_ text: String, font: Value, maxWidth: Value?, lineLimit: Value?) -> Value {
-        let key = fontKey(font)
-        let list = clusters(text, font: self.font(key), kern: key.kern, maxWidth: width(maxWidth), lineLimit: self.lineLimit(lineLimit))
+    public static func clusterValues(_ source: Value, font: Value, maxWidth: Value?, lineLimit: Value?) -> Value {
+        let list: [Cluster]
+        if case let .list(spans) = source {
+            guard let string = attributed(spans, font: font) else { return .null }
+            list = clusters(string, maxWidth: width(maxWidth), lineLimit: self.lineLimit(lineLimit))
+        } else {
+            let key = fontKey(font)
+            list = clusters(source.text, font: self.font(key), kern: key.kern, maxWidth: width(maxWidth), lineLimit: self.lineLimit(lineLimit))
+        }
         guard list.count <= 4096 else { return .null }
         return .list(list.map { c in
             .record([
