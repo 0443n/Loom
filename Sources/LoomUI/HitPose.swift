@@ -7,6 +7,15 @@ extension LoomView {
     static let hitMovedChild: UInt8 = 4
     static let hitPosedBelow: UInt8 = 8
 
+    @inline(__always) static func inHitShape(_ e: Element, _ p: CGPoint) -> Bool {
+        !e.style.roundHit || inHitCircle(e.frame.size, p)
+    }
+
+    static func inHitCircle(_ size: CGSize, _ p: CGPoint) -> Bool {
+        let radius = min(size.width, size.height) / 2, x = p.x - size.width / 2, y = p.y - size.height / 2
+        return x * x + y * y <= radius * radius
+    }
+
     static func poseCenter(_ e: Element) -> CGPoint {
         var box = e.frame
         switch e.kind {

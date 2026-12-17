@@ -3065,7 +3065,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if e.kind.isScroll { local.x += e.scrollOffset.x; local.y += e.scrollOffset.y }
         if let m = composer?.contentTransform(e) { local = local.applying(m) }
         for c in hitChildren(e).reversed() { if let r = walkHitMapped(c, local, match) { return r } }
-        return inside && match(e, own) ? (e, own) : nil
+        return inside && LoomView.inHitShape(e, own) && match(e, own) ? (e, own) : nil
     }
 
     @inline(__always) func ordersHitsByDepth(_ element: Element) -> Bool {
@@ -3114,7 +3114,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         var local = own
         if e.kind.isScroll { local.x += e.scrollOffset.x; local.y += e.scrollOffset.y }
         for c in hitChildren(e).reversed() { if let r = walkHit(c, local, match) { return r } }
-        return match(e, own) ? (e, own) : nil
+        return LoomView.inHitShape(e, own) && match(e, own) ? (e, own) : nil
     }
 
     private func walkPosingHit(_ e: Element, _ p: CGPoint, _ careful: Bool, _ match: (Element, CGPoint) -> Bool) -> (Element, CGPoint)? {
@@ -3142,7 +3142,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if e.kind.isScroll { local.x += e.scrollOffset.x; local.y += e.scrollOffset.y }
         let kids = (careful ? flags : e.hitFlags) & LoomView.hitMovedChild != 0
         for c in hitChildren(e).reversed() { if let r = walkPosingHit(c, local, kids, match) { return r } }
-        return inside && match(e, own) ? (e, own) : nil
+        return inside && LoomView.inHitShape(e, own) && match(e, own) ? (e, own) : nil
     }
 
     private var hitPosing: Bool { runtime.root.hitFlags & LoomView.hitPosedBelow != 0 }

@@ -147,6 +147,14 @@ ZStack {
 
 While hovering, the pose follows the pointer by 20% per 60 Hz frame. On exit a critically damped spring returns it to rest; `returnSpring` sets its response in seconds, and 0 selects an exponential return of 10% per 60 Hz frame. The driver stops at rest. Reduce Motion turns the pointer contribution off; the element's own transform still applies.
 
+### hitShape
+
+`hitShape("circle")` makes a view take the pointer only inside the circle inscribed in its frame (centred, as wide as the shorter side), for the cursor, hover, taps, presses, drags, menus and click routing to native views. A point in a corner reaches what lies below the view.
+
+    Rect().frame(width: 84, height: 84).hitShape("circle").cursor("openHand").onDrag { move(dx, dy) }
+
+It shapes only the view it is written on: children keep their own hit areas, and a hosted native view keeps its own. `"rect"` is the default, so the shape can follow state: `hitShape(round ? "circle" : "rect")`.
+
 ### rotation3D
 
 `rotation3D(angle, axis: "x"/"y"/"z", perspective: 500)` rotates in 3D after offset, scale and `rotation`; `perspective` is the eye distance in points (0 = none).

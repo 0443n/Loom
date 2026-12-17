@@ -240,7 +240,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         if e.kind.isScroll { local.x += e.scrollOffset.x; local.y += e.scrollOffset.y }
         let children = e.kind == .fits ? e.children.filter { e.hostsChosenAlternative($0) } : e.children
         for c in children.reversed() { if let r = hit(c, local, match) { return r } }
-        return match(e, own) ? (e, own) : nil
+        return LoomView.inHitShape(e, own) && match(e, own) ? (e, own) : nil
     }
 
     public func loomRuntime(_ runtime: LoomRuntime, emitted name: String, args: [Value]) {

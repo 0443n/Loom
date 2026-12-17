@@ -214,6 +214,8 @@ public enum PropKey: UInt16, CaseIterable {
 
     case changeOf, onChangeOf
 
+    case hitShape
+
     static let byName: [String: PropKey] = {
         var r: [String: PropKey] = [:]
         for k in PropKey.allCases where !k.isSlotTarget && k != .menuPoint && k != .tapPoint && k != .changeOf && k != .onChangeOf { r[String(describing: k)] = k }
@@ -269,6 +271,8 @@ public enum PropKey: UInt16, CaseIterable {
         case .symbol:
             return false
         case .changeOf, .onChangeOf:
+            return false
+        case .hitShape:
             return false
         default:
             return true
