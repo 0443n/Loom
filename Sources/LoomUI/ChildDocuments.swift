@@ -54,6 +54,7 @@ struct LoomPendingChildView {
 
 final class LoomChildDocumentControl: LoomNativeControl {
     let child: LoomView
+    let view = NSView()
     let followsAncestorOpacity: Bool
     let followsAncestorMotion: Bool
     let followsAncestorTransforms: Bool
@@ -70,10 +71,14 @@ final class LoomChildDocumentControl: LoomNativeControl {
         followsAncestorTransforms = spec.followsAncestorTransforms
         drawsOutsideFrame = spec.drawsOutsideFrame
         hitPolicy = spec.hitPolicy
-        if drawsOutsideFrame, #available(macOS 14.0, *) { child.clipsToBounds = false }
+        child.frame = view.bounds
+        child.autoresizingMask = [.width, .height]
+        view.addSubview(child)
+        if drawsOutsideFrame, #available(macOS 14.0, *) {
+            view.clipsToBounds = false
+            child.clipsToBounds = false
+        }
     }
-
-    var view: NSView { child }
 
     func update(_ element: Element, theme: LoomTheme, animated: Bool) {
         if themeIdentity != theme.identity {
@@ -134,7 +139,7 @@ extension LoomView {
             for sub in child.subviews.reversed() where !sub.isHidden {
                 if let hit = sub.hitTest(local) { return hit }
             }
-            if control.hitPolicy == .view, child.takesClick(at: local) { return child }
+            if control.hitPolicy == .view, child.interactiveElement(at: local) != nil { return child }
         }
         return nil
     }

@@ -66,7 +66,7 @@ final class ChildDocumentTests: XCTestCase {
         view.runtime.set("shown", .bool(false))
         view.updateNow()
         XCTAssertNil(view.childView(id: "card"))
-        XCTAssertNil(child.superview)
+        XCTAssertFalse(child.isDescendant(of: view))
     }
 
     func testThemeChangesKeepTheChildAndItsStateAndReachIt() throws {
@@ -128,11 +128,11 @@ final class ChildDocumentTests: XCTestCase {
         followed.runtime.set("faded", .bool(true))
         followed.updateNow()
         let child = try XCTUnwrap(followed.childView(id: "card"))
-        XCTAssertEqual(try XCTUnwrap(child.layer).opacity, 0.4, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(child.superview?.layer).opacity, 0.4, accuracy: 0.001)
         let plain = try makeHost(source) { _ in }
         plain.runtime.set("faded", .bool(true))
         plain.updateNow()
-        XCTAssertEqual(try XCTUnwrap(plain.childView(id: "card")?.layer).opacity, 1, accuracy: 0.001)
+        XCTAssertEqual(plain.childView(id: "card")?.superview?.layer?.opacity ?? 1, 1, accuracy: 0.001)
     }
 
     func testAChildThatFollowsAncestorTransformsKeepsTheAncestorsMatrixThroughAppKitLayout() throws {
@@ -141,13 +141,13 @@ final class ChildDocumentTests: XCTestCase {
         VStack { Media("wallet.card").frame(width: 100, height: 60).id("card") }.transform(matrix: [1, 0, 0, 1, 30 + x, 0])
         """
         let followed = try makeHost(source) { $0.followsAncestorTransforms = true }
-        XCTAssertEqual(try XCTUnwrap(followed.childView(id: "card")?.layer).sublayerTransform.m41, 30, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(followed.childView(id: "card")?.superview?.layer).transform.m41, 30, accuracy: 0.01)
         followed.runtime.set("x", .int(10))
         followed.updateNow()
         CATransaction.flush()
-        XCTAssertEqual(try XCTUnwrap(followed.childView(id: "card")?.layer).sublayerTransform.m41, 40, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(followed.childView(id: "card")?.superview?.layer).transform.m41, 40, accuracy: 0.01)
         let plain = try makeHost(source) { _ in }
-        XCTAssertTrue(CATransform3DIsIdentity(try XCTUnwrap(plain.childView(id: "card")?.layer).sublayerTransform))
+        XCTAssertTrue(CATransform3DIsIdentity(try XCTUnwrap(plain.childView(id: "card")?.superview?.layer?.transform ?? CATransform3DIdentity)))
     }
 
     func testAChildThatDrawsOutsideItsFrameTakesClicksOnItsOverflow() throws {
@@ -163,9 +163,63 @@ final class ChildDocumentTests: XCTestCase {
         let point = child.convert(local, to: overflowing.superview)
         XCTAssertFalse(child.frame.contains(overflowing.convert(point, from: overflowing.superview)))
         XCTAssertTrue(overflowing.hitTest(point) === child)
+        let beside = child.convert(CGPoint(x: local.x + 60, y: local.y), to: overflowing.superview)
+        XCTAssertFalse(overflowing.hitTest(beside) === child)
         let clipped = try makeHost(source) { _ in }
         let clippedChild = try XCTUnwrap(clipped.childView(id: "card"))
         XCTAssertFalse(clipped.hitTest(clippedChild.convert(local, to: clipped.superview)) === clippedChild)
     }
-}
 
+    func testAChildFollowingTransformsUnderAPerspectiveAncestorProjectsLikeTheAncestorAndKeepsItsRoundedClip() throws {
+        let source = """
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                Media("wallet.card").frame(width: 200, height: 120).id("card")
+            }.frame(width: 200, height: 120).cornerRadius(20).clip()
+                .transform(matrix: [0.75, 0, 0, 0, 0, 0.75, 0, 0, 0, 0, 1, -0.0005, 25, 15, 0, 1]).id("face")
+        }.frame(width: 300, height: 200)
+        """
+        let view = try makeHost(source) { $0.followsAncestorTransforms = true }
+        let host = try XCTUnwrap(view.childView(id: "card")?.superview)
+        let layer = try XCTUnwrap(host.layer)
+        XCTAssertFalse(CATransform3DIsIdentity(layer.transform))
+        let total = view.ancestorTransform(of: try XCTUnwrap(view.element(id: "card")))
+        let frame = view.unposedFrameInRoot(try XCTUnwrap(view.element(id: "card")))
+        let root = try XCTUnwrap(view.layer)
+        for corner in [CGPoint(x: 0, y: 0), CGPoint(x: 200, y: 0), CGPoint(x: 0, y: 120), CGPoint(x: 200, y: 120)] {
+            let shown = root.convert(host.isFlipped == view.isFlipped ? corner : CGPoint(x: corner.x, y: 120 - corner.y), from: layer)
+            let p = CGPoint(x: frame.minX + corner.x, y: frame.minY + corner.y)
+            let w = p.x * total.m14 + p.y * total.m24 + total.m44
+            XCTAssertEqual(shown.x, (p.x * total.m11 + p.y * total.m21 + total.m41) / w, accuracy: 1e-6)
+            XCTAssertEqual(shown.y, (p.x * total.m12 + p.y * total.m22 + total.m42) / w, accuracy: 1e-6)
+        }
+        let mask = try XCTUnwrap(layer.mask as? CAShapeLayer)
+        XCTAssertEqual(try XCTUnwrap(mask.path).boundingBoxOfPath.width, 200, accuracy: 1e-6)
+    }
+
+    func testAChildFollowingMotionTakesItsMatrixAndMaskKeyframesInsideARoundedClip() throws {
+        let source = """
+        state go = false
+        ZStack {
+            Media("wallet.card").frame(width: 100, height: 60)
+                .keyframes(matrix: go ? [[1, 0, 0, 0, 0, 0.8, 0.6, -0.002, 0, -0.6, 0.8, 0, 10, 20, 0, 1], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]] : [],
+                           maskRect: go ? [[-1000, 20, 2000, 1000], [-1000, -1000, 2000, 2000]] : [], duration: 0.5).id("card")
+        }.frame(width: 100, height: 60).cornerRadius(12).clip()
+        """
+        let view = try makeHost(source) { $0.followsAncestorMotion = true; $0.drawsOutsideFrame = true }
+        view.runtime.set("go", .bool(true))
+        view.updateNow()
+        let layer = try XCTUnwrap(view.childView(id: "card")?.superview?.layer)
+        let keys = layer.animationKeys() ?? []
+        XCTAssertTrue(keys.contains { ($0.hasPrefix(LoomNativeFollow.keyPrefix)) && (layer.animation(forKey: $0) as? CAKeyframeAnimation)?.keyPath == "transform" })
+        XCTAssertEqual(layer.mask?.name, LoomNativeFollow.clipMaskName)
+        XCTAssertNotNil(LoomKeyframeGeometry.mask(of: layer)?.animation(forKey: LoomKeyframeGeometry.maskKey))
+        view.updateNow()
+        XCTAssertEqual(layer.mask?.name, LoomNativeFollow.clipMaskName)
+        XCTAssertNotNil(LoomKeyframeGeometry.mask(of: layer))
+        view.runtime.set("go", .bool(false))
+        view.updateNow()
+        XCTAssertNil(LoomKeyframeGeometry.mask(of: layer))
+        XCTAssertEqual(layer.mask?.name, LoomNativeFollow.clipMaskName)
+    }
+}
