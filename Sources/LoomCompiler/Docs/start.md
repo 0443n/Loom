@@ -67,7 +67,7 @@ A document sees only its state slots, its handlers' arguments and its libraries.
 | Not in a document (SwiftUI names) | Do this instead |
 |---|---|
 | Clipboard (`UIPasteboard`, `NSPasteboard`) | `emit("copy", text)`; the host copies. `Text(…).selectable()` copies with Cmd+C. `onDrop` gets dropped text |
-| Appear and disappear (`onAppear`, `onDisappear`, `task`) | The host sets state or calls an `on` handler when it shows the screen. Timers (`after`, `every`) start from actions |
+| Appear and disappear of the screen (`task`) | The host sets state or calls an `on` handler when it shows the screen. Timers (`after`, `every`) start from actions. A view's own `.onAppear`/`.onDisappear` run when it is created and removed (the `input` topic) |
 | Sheets, popovers, alerts, menus (`sheet`, `popover`, `alert`, `confirmationDialog`, `Menu`, `Picker`, `popup`, `dropdown`, `toast`, `modal`) | An `if open { … }` overlay in the root `ZStack` (the `overlays` topic); in a host, also `ui.confirm` and `ui.menu` |
 | Navigation (`NavigationStack`, `NavigationLink`, `navigationDestination`) | `emit("open", id)`; the host pushes the next screen. Inside one screen, swap the page with `if` (the `layout` topic, Responsive layouts) |
 

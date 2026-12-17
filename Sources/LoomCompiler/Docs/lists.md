@@ -17,6 +17,7 @@ Lazy lists and grids, keys, scroll views and their offset, scrolling from an act
 8. On every update the scroll view keeps an anchor row where it was, so content on screen does not jump.
 9. Inserted, removed and moved rows animate when the change is made in `withAnimation` and the row has a `.transition`, such as `"grow@0.9|shrink@0.9"` (the `animation` topic, Lists and structure). Rows that appear by scrolling never animate.
 10. Large data comes from the host or from `"state"` in the mock file, not from a `state` initialiser.
+11. `.onAppear { … }` and `.onDisappear { … }` in a row run once when its key is realised (scrolled near, prefetched, inserted) and once when it is released or its item removed; re-renders and recycled rows with the same key run neither, and keys never realised run nothing. Start and stop per-item loading there: `for it in items key it.id { Tile(it).onAppear { emit("load", it.id) } }`.
 
 ## A searchable, sectioned list
 

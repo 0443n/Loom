@@ -351,6 +351,8 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var declinesFocus: Bool = false
     var dragThreshold: CGFloat? = nil
     var longPressDelay: Double? = nil
+    var onAppear: Int32? = nil
+    var onDisappear: Int32? = nil
     var skipsTab: Bool = false
     var busy: Bool = false
     var hitThrough: Bool = false
@@ -2145,6 +2147,14 @@ public struct Style: Hashable {
         get { rare?.v.longPressDelay }
         set { mutateRare { $0.longPressDelay = newValue } }
     }
+    public var onAppear: Int32? {
+        get { rare?.v.onAppear }
+        set { mutateRare { $0.onAppear = newValue } }
+    }
+    public var onDisappear: Int32? {
+        get { rare?.v.onDisappear }
+        set { mutateRare { $0.onDisappear = newValue } }
+    }
     public var skipsTab: Bool {
         get { rare?.v.skipsTab ?? false }
         set { mutateRare { $0.skipsTab = newValue } }
@@ -2879,6 +2889,7 @@ public struct Style: Hashable {
         case .chartRange: chartRange = v
         case .chartVisible: chartVisible = v
         case .chartOptions: chartOptions = v
+        case .onAppear, .onDisappear: break
         case .onTap, .onChange, .onMenu, .onLink, .onDrag, .onMove, .onLongPress, .onSwipe, .onHover, .onRemove, .onScrub, .onAccessibilityAction, .onAccessibilityPress, .onAccessibilityAdjust, .onReveal, .binding, .condition, .items, .key, .sticky, .section, .onDrop, .onDropHover, .onPage, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .onFocus, .onZoom, .onZoomOut: break
         }
     }

@@ -392,7 +392,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var scheduled = false
     private var pendingHostTextLayout: [ObjectIdentifier: Element] = [:]
     private var handling = 0
-    private var updating = false
+    var updating = false
     public var isUpdating: Bool { updating }
     var inlinePlaybackScheduled = false
     var inlinePlaybackRuns = 0
@@ -415,6 +415,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var rotateResolved = false
     weak var pressElement: Element?
     var pressAnchor: LoomLazyAnchor?
+    var lazyAppearances: LoomLazyAppearances?
     weak var scrollTarget: Element?
     weak var scrollMomentumTarget: Element?
     var scrollMomentumClaimed = false
@@ -1793,6 +1794,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let first = !committed
         let wasUpdating = updating
         defer { if !wasUpdating, !scrollRequests.isEmpty { performScrollRequests() } }
+        defer { if !wasUpdating, lazyAppearances?.enabled != false { flushLazyAppearances() } }
         updating = true
         defer {
             updating = wasUpdating
@@ -5374,6 +5376,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 metrics.idleLayout += (CACurrentMediaTime() - t1) * 1000
             }
         }
+        if lazyAppearances?.enabled == true { scheduleLazyAppearances() }
         return removed
     }
 

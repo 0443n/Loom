@@ -21,6 +21,7 @@ Pointer actions and the values they receive, pointer feedback, keys and the orde
 | `onDoubleTap` | on the second click's mouse up | `x`, `y` in the view |
 | `onLongPress` | after a 0.35 s hold without moving | none |
 | `onHover` | when the pointer enters and leaves | `hovering` |
+| `onAppear`, `onDisappear` | after the update that creates the view, and after the one that removes it; in a lazy list once per realised key | none |
 | `onDrag` | while dragging (after 3 pt) and once on release | `dx`, `dy` since mouse down, `ended`, `x`, `y` of the mouse-down point, `vx`, `vy` velocity, `began` on the first call |
 | `onPress` | on mouse down (`pressed` true) and on mouse up or cancel (`pressed` false) | `pressed`, `x`, `y` in the view |
 | `onScroll` | on every trackpad or wheel scroll event over the view | `dx`, `dy`, `phase`, `momentum`, `x`, `y` in the view, `t`, `precise`, `modifiers` |
@@ -51,7 +52,7 @@ A block that reads `x`, `y` gets the click point in the view and `rootX`, `rootY
 
 `onLongPress(delay: seconds) { actions }` (or `.longPressDelay(seconds)` next to it) holds for that view's own delay instead of 0.35 s (`LoomView.longPressDelay`); a shorter click still taps.
 
-When the view, or a view around it, also has `onDrag`, the long press starts that drag at once: every later pointer move, even 1 pt, runs the `onDrag` block (`dx`, `dy` from the mouse-down point), and the release runs it with `ended` instead of tapping. Hold to lift and drag:
+With an `onDrag` on the view or around it, the long press starts that drag: every later move, even 1 pt, runs `onDrag`, and the release runs it with `ended` instead of tapping:
 
     Tile(item).onLongPress(delay: 0.25) { lifted = item.id }
         .onDrag { if ended { drop(item.id, dx, dy); lifted = "" } else { liftOffset = [dx, dy] } }
@@ -63,6 +64,10 @@ When the view, or a view around it, also has `onDrag`, the long press starts tha
 ### onHover
 
 `onHover { actions }`: runs with `hovering` true when the pointer enters the view and false when it leaves: `.onHover { playing = hovering }`.
+
+### onAppear, onDisappear
+
+`onAppear { actions }` runs once after the update that creates the view, `onDisappear { actions }` once after the update that removes it; disappears run first. In a lazy list they follow the row key (the `lists` topic): `Tile(it).onAppear { emit("load", it.id) }`.
 
 ### onDrag
 
@@ -80,7 +85,7 @@ A release after the pointer rested for more than 80 ms reports 0. `began` is tru
     .onDrag { if ended { withAnimation(.spring) { pos = abs(vx) > 600 ? (vx > 0 ? 160 : -160) : 0 } } else { pos = dx } }
 
 
-In a keyed `List`, `LazyGrid` or lazy stack the drag and an `onPress` stay with the item's key, not the view instance: when the row is recycled or rebuilt mid-drag (wheel scroll, a data publish), later moves, the one `ended` call and `onPress(false)` go to the view of the same key with its current item, `dx`, `dy` still measured from the original mouse-down point. If the key is gone, the original view's block finishes the gesture.
+In a lazy list the drag and `onPress` follow the row key: if the row is recycled mid-drag, later moves, the one `ended` and `onPress(false)` reach the view of that key (`dx`, `dy` still from the mouse-down point), or the original view's block if the key is gone.
 ### dragThreshold
 
 `dragThreshold(points)` on a view with `onDrag` sets how far the mouse must move from the mouse-down point before that drag starts. `dragThreshold(0)` starts it on the first moved point, so a 1 pt or 2 pt move already runs the block, and a release away from the mouse-down point with no drag event runs it once with `ended`; a press released without moving is still a tap.

@@ -180,6 +180,8 @@ public struct ElementStyle {
     public var declinesFocus: Bool { element.storedStyle.declinesFocus }
     public var dragThreshold: CGFloat? { element.storedStyle.dragThreshold }
     public var longPressDelay: Double? { element.storedStyle.longPressDelay }
+    public var onAppear: Int32? { element.storedStyle.onAppear }
+    public var onDisappear: Int32? { element.storedStyle.onDisappear }
     public var skipsTab: Bool { element.storedStyle.skipsTab }
     public var busy: Bool { element.storedStyle.busy }
     public var hitThrough: Bool { element.storedStyle.hitThrough }

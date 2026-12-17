@@ -4835,6 +4835,8 @@ public final class LoomRuntime {
                         lookHandlers = true
                     case .onZoom: e.updateStyle { $0.onZoom = a }
                     case .onZoomOut: e.updateStyle { $0.onZoomOut = a }
+                    case .onAppear: e.updateStyle { $0.onAppear = a }
+                    case .onDisappear: e.updateStyle { $0.onDisappear = a }
                     default: e.storedStyle.onTap = a
                     }
                 }

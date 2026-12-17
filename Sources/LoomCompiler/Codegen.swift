@@ -2060,13 +2060,15 @@ struct Codegen {
         case "onLook": return .onLook
         case "onZoom": return .onZoom
         case "onZoomOut": return .onZoomOut
+        case "onAppear": return .onAppear
+        case "onDisappear": return .onDisappear
         case "accessibilityAction", "onAccessibilityAction": return .onAccessibilityAction
         case "onAccessibilityPress": return .onAccessibilityPress
         default: return .onTap
         }
     }
 
-    static let actionModifierNames = ["onTap", "onChange", "onMenu", "onLongPress", "onDoubleTap", "onMagnify", "onRotate", "onPress", "onScroll", "onLook", "onHover", "onDrag", "onSwipe", "onSwipeDrag", "onFocus", "onLink", "onRemove", "onScrub", "onPage", "onDrop", "onDropHover", "onZoom", "onZoomOut", "reveal", "onReveal", "accessibilityAction", "onAccessibilityAction", "onAccessibilityPress"]
+    static let actionModifierNames = ["onTap", "onChange", "onMenu", "onLongPress", "onDoubleTap", "onMagnify", "onRotate", "onPress", "onScroll", "onLook", "onHover", "onDrag", "onSwipe", "onSwipeDrag", "onFocus", "onLink", "onRemove", "onScrub", "onPage", "onDrop", "onDropHover", "onZoom", "onZoomOut", "reveal", "onReveal", "accessibilityAction", "onAccessibilityAction", "onAccessibilityPress", "onAppear", "onDisappear"]
 
     static func modifierActionKey(_ name: String) -> PropKey? {
         guard actionModifierNames.contains(name) else { return nil }
@@ -2085,8 +2087,6 @@ struct Codegen {
     static let swiftUIActionHints: [String: String] = [
         "onScrollGeometryChange": "bind the offset with ScrollView(offset: $y) or the extents with .geometry($g); .onChange { … } on the ScrollView runs as it scrolls",
         "onScrollPhaseChange": "bind the offset with ScrollView(offset: $y) or the extents with .geometry($g); .onChange { … } on the ScrollView runs as it scrolls",
-        "onAppear": "a document has no appear or disappear event; the host sets state or calls an `on` handler",
-        "onDisappear": "a document has no appear or disappear event; the host sets state or calls an `on` handler",
         "task": "a document has no appear event; the host sets state or calls an `on` handler",
         "onSubmit": "a TextField runs its .onTap { … } on Return",
         "onCommit": "a TextField runs its .onTap { … } on Return",
