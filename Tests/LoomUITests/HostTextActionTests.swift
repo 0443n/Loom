@@ -18,7 +18,7 @@ final class HostTextActionTests: XCTestCase {
     private let mention = NSRange(location: 5, length: 5)
     private let hotspot = CGRect(x: 250, y: 0, width: 40, height: 16)
 
-    private func makeView(handler: Bool = true) throws -> (LoomView, Element) {
+    private func makeView(handler: Bool = true, textModifiers: String = "") throws -> (LoomView, Element) {
         let string = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.black])
         let layout = try XCTUnwrap(TextSystem.prepareParagraph(string, maxWidth: 300, centered: false)).withFixedColors().withActions([
             LoomHostTextAction(range: mention, id: "mention", payload: .record(["peer": .int(42)])),
@@ -33,9 +33,10 @@ final class HostTextActionTests: XCTestCase {
         state action = ""
         state lastPayload = 0
         state rect = []
+        state taps = 0
         ZStack(alignment: .topLeading) {
-            Text(spans: message.spans).font(size: 13).frame(width: 300).id("t")
-        }\(handler ? """
+            Text(spans: message.spans).font(size: 13).frame(width: 300).id("t")\(textModifiers)
+        }.onTap { taps = taps + 1 }\(handler ? """
         .onTextAction {
                 count = count + 1
                 lastPhase = phase
@@ -155,7 +156,48 @@ final class HostTextActionTests: XCTestCase {
         let p = try point(view, element, action: 0)
         XCTAssertNil(view.textActionHit(at: p))
         XCTAssertFalse(view.textCursor(at: p) === NSCursor.crosshair)
-        XCTAssertEqual(view.accessibilityRole(for: element), .staticText)
+        XCTAssertNotEqual(view.accessibilityRole(for: element), .group)
+    }
+
+    func testAnActionTapDoesNotAlsoTapItsContainer() throws {
+        let (view, element) = try makeView()
+        click(view, try point(view, element, action: 0))
+        XCTAssertEqual(view.runtime.value(of: "action"), .string("mention"))
+        XCTAssertEqual(view.runtime.value(of: "taps"), .int(0))
+        let frame = view.rect(of: element)
+        click(view, CGPoint(x: frame.minX + 3, y: frame.midY))
+        XCTAssertEqual(view.runtime.value(of: "taps"), .int(1))
+    }
+
+    func testADragThatStartsOnAnActionSelectsInsteadOfTapping() throws {
+        let (view, element) = try makeView(textModifiers: ".selectable()")
+        let start = try point(view, element, action: 0)
+        let frame = view.rect(of: element)
+        let end = CGPoint(x: frame.minX + 200, y: start.y)
+        view.mouseDown(with: event(view, .leftMouseDown, start))
+        view.mouseDragged(with: event(view, .leftMouseDragged, CGPoint(x: start.x + 40, y: start.y)))
+        view.mouseDragged(with: event(view, .leftMouseDragged, end))
+        view.mouseUp(with: event(view, .leftMouseUp, end))
+        XCTAssertTrue(view.textSelection.hasSelection)
+        XCTAssertEqual(view.runtime.value(of: "count"), .int(0))
+    }
+
+    func testTheHostQueryAndCursorWorkUnderHostPointerClosures() throws {
+        let (view, element) = try makeView()
+        view.pointerCursor = { _ in .iBeam }
+        view.allowsHitTest = { [weak view] point in view?.textAction(at: point) != nil }
+        let p = try point(view, element, action: 1)
+        let action = try XCTUnwrap(view.textAction(at: p))
+        XCTAssertEqual(action.id, "copy")
+        XCTAssertEqual(action.payload, .string("code"))
+        XCTAssertTrue(action.cursor === NSCursor.crosshair)
+        let frame = view.rect(of: element)
+        XCTAssertEqual(action.frame, hotspot.offsetBy(dx: frame.minX, dy: frame.minY))
+        XCTAssertTrue(view.hitTest(view.convert(p, to: view.superview)) === view)
+        XCTAssertNil(view.hitTest(view.convert(CGPoint(x: frame.minX + 3, y: frame.midY), to: view.superview)))
+        view.mouseMoved(with: event(view, .mouseMoved, p))
+        XCTAssertTrue(NSCursor.current === NSCursor.crosshair)
+        XCTAssertEqual(view.runtime.value(of: "lastPhase"), .string("enter"))
     }
 
     func testTheModifierRoundTripsThroughTheBinaryFormat() throws {

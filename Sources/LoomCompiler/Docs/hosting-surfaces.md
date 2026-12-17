@@ -15,8 +15,10 @@ On a palette switch, re-register every host id for the new palette before assign
 
 ### Host text actions
 
-`layout.withActions([LoomHostTextAction(range:id:payload:cursor:label:), LoomHostTextAction(rect:id:payload:cursor:label:)])` attaches action ranges and region hotspots to a host layout (a mention, a code block's copy area). A range takes its glyph rects, a hotspot a rect in the layout's coordinates; `payload` is any Loom value, `cursor` a `cursor()` name (default `pointingHand`), `label` the accessibility label (a range defaults to its text).
-They are live only under a view with `onTextAction` (the `input` topic): the pointer shows the action's cursor, a click on the action runs `tap` instead of starting a selection, hovering runs `enter` and `exit`, a right-click runs `menu` with `menuEvent` set, and each action is an accessibility link whose press and show-menu run `tap` and `menu`.
+`layout.withActions([...])` attaches actions to a host layout: `LoomHostTextAction(range:id:payload:cursor:label:)` for a range such as a mention, `LoomHostTextAction(rect:id:payload:cursor:label:)` for a hotspot such as a code block's copy area.
+A range takes its glyph rects, a hotspot a rect in the layout's coordinates inside the `Text` frame. `payload` is any Loom value, `cursor` a `cursor()` name (default `pointingHand`), `label` the accessibility label (a range defaults to its text).
+Actions are live only under a view with `onTextAction` (the `input` topic). The pointer shows the action's cursor, even over a host `pointerCursor`. A click runs `tap` unless it made a selection, hovering runs `enter` and `exit`, and a right-click runs `menu` with `menuEvent` set.
+Each action is an accessibility link whose press and show-menu run `tap` and `menu`. A host that filters clicks with `allowsHitTest` asks `loomView.textAction(at:)` for the id, payload, frame and cursor under a point.
 
 ### Native fonts
 

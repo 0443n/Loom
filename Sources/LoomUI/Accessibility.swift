@@ -364,10 +364,10 @@ extension LoomView {
         if let role = LoomView.role(named: explicit) { return role }
         switch e.kind {
         case .text:
+            if textBox(e)?.actions.isEmpty == false, textActionHandler(e) != nil { return .group }
             if e.layoutParent?.kind == .button || e.layoutParent?.style.onTap != nil { return nil }
             if accessibilityPressAction(for: e) != nil { return .button }
             if singleLink(e) != nil { return .link }
-            if textBox(e)?.actions.isEmpty == false, textActionHandler(e) != nil { return .group }
             return accessibilityTextLinks(e)?.links.isEmpty == false ? .group : .staticText
         case .button: return .button
         case .toggle: return .checkBox

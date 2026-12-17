@@ -3505,7 +3505,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func resolvedCursor(at p: CGPoint) -> NSCursor? {
-        if let pointerCursor { return pointerCursor(p) }
+        if let pointerCursor { return textActionCursor(at: p) ?? pointerCursor(p) }
         return textCursor(at: p) ?? elementCursor(at: p)
     }
 
@@ -3551,17 +3551,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         pressedTextAction = nil
-        if let hit = textActionHit(at: p) {
-            clearTextSelection()
-            pressedTextAction = hit
-            return
-        }
         pressBegin(at: p)
         if event.clickCount != 1, usesTableRowPointerActivation { return }
         if preservesResponderForSelectionOnlyMenu(at: p, passiveOnly: true) {
             if let concealed = spoiler(at: p) {
                 clearTextSelection()
                 pressedSpoiler = concealed
+            } else if let hit = textActionHit(at: p) {
+                pressedTextAction = hit
             } else {
                 pressedLink = link(at: p)
             }
@@ -3582,6 +3579,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let onText = !keepsSelection && selectionMouseDown(event, p)
         if usesNativeParagraphTextInteraction, !onText, !event.modifierFlags.contains(.shift) {
             window?.makeFirstResponder(nil)
+        }
+        if let hit = textActionHit(at: p) {
+            if !usesNativeParagraphTextInteraction { takeFocus(at: p) }
+            pressedTextAction = hit
+            return
         }
         if let l = link(at: p) {
             if !usesNativeParagraphTextInteraction { takeFocus(at: p) }
@@ -3711,7 +3713,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         windowPointerPress?.trackDrag(to: event.locationInWindow, threshold: pressSlop)
         if pressElement != nil { pressedPoint = convert(event.locationInWindow, from: nil) }
         if selectionMouseDragged(event) {
-            if textSelection.hasSelection { pressedLink = nil }
+            if textSelection.hasSelection {
+                pressedLink = nil
+                pressedTextAction = nil
+            }
             return
         }
         let p = convert(event.locationInWindow, from: nil)
@@ -3864,14 +3869,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if spoiler(at: convert(event.locationInWindow, from: nil)) === s { s.reveal() }
             return
         }
+        let selecting = pressed.map { preservesSelection(on: $0) } != true && selectionMouseUp(event)
         if let pressedAction = pressedTextAction {
             pressedTextAction = nil
-            if event.clickCount == 1, let now = textActionHit(at: convert(event.locationInWindow, from: nil)), now.same(as: pressedAction) {
+            if event.clickCount == 1, !textSelection.hasSelection, let now = textActionHit(at: convert(event.locationInWindow, from: nil)), now.same(as: pressedAction) {
                 performTextAction("tap", now)
             }
             return
         }
-        let selecting = pressed.map { preservesSelection(on: $0) } != true && selectionMouseUp(event)
         if let (e, target) = pressedLink {
             pressedLink = nil
             let p = convert(event.locationInWindow, from: nil)
@@ -6091,7 +6096,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if window == nil { cancelToggleDrag(); removeToggleEscape() }
         if window == nil { plugin(LoomTabGroupPlugin.self)?.cancelSelection(animated: false) }
         observeKeyWindow(window)
-        if window == nil { clearTextSelection(); updateLinkCursor(nil) }
+        if window == nil { clearTextSelection(); updateLinkCursor(nil); updateTextActionHover(nil) }
         if window != nil {
             joinedWindow = true
             refreshAfterReveal {
