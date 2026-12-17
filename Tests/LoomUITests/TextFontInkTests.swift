@@ -40,4 +40,38 @@ final class TextFontInkTests: XCTestCase {
             XCTAssertLessThan(r["descender"]?.asDouble ?? 0, 0)
         }
     }
+
+    private func rect(_ value: Value) throws -> CGRect {
+        let v = try XCTUnwrap(value.asList?.compactMap(\.asDouble))
+        XCTAssertEqual(v.count, 4)
+        return CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
+    }
+
+    private func assertSame(_ a: CGRect, _ b: CGRect, _ message: String) {
+        for (x, y) in [(a.minX, b.minX), (a.minY, b.minY), (a.width, b.width), (a.height, b.height)] { XCTAssertEqual(x, y, accuracy: 0.001, message) }
+    }
+
+    func testInkEqualsTheGlyphPathBoundsFlippedAroundTheBaseline() throws {
+        let value: Value = ["size": 22.667, "weight": "bold", "design": "rounded"]
+        for text in ["$", "€", "0", ".", "gj", "fi"] {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: rounded(22.667, .bold)]))
+            let bounds = CTLineGetBoundsWithOptions(line, [.useGlyphPathBounds])
+            assertSame(try rect(run("text.ink(a, b)", [.string(text), value])), CGRect(x: bounds.minX, y: -bounds.maxY, width: bounds.width, height: bounds.height), text)
+        }
+        XCTAssertEqual(try run("text.ink(a, b)", [" ", value]), .null)
+        XCTAssertEqual(try run("text.ink(a, b)", ["", value]), .null)
+        XCTAssertEqual(try run("text.ink(a, b)", [.string(String(repeating: "a", count: 2000)), value]), .null)
+    }
+
+    func testScaledInkEqualsTheGlyphMaskOutlineBox() throws {
+        let value: Value = ["size": 34, "weight": "bold", "design": "rounded"]
+        for scale in [1, 2, 3] {
+            for c in "0123456789.," {
+                let expected = try XCTUnwrap(LoomGlyphMask.outline(String(c), font: rounded(34, .bold), scale: CGFloat(scale))).rect
+                assertSame(try rect(run("text.ink(a, b, c)", [.string(String(c)), value, .int(scale)])), expected, "\(c) \(scale)")
+            }
+        }
+        XCTAssertEqual(try run("text.ink(a, b, c)", [" ", value, 2]), .null)
+        XCTAssertEqual(try run("text.ink(a, b, c)", ["1", value, 0]), .null)
+    }
 }

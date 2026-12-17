@@ -100,6 +100,49 @@ public enum LoomTextMeasure {
         return made
     }
 
+    public static func outline(_ text: String, font: NSFont, scale: CGFloat) -> (path: CGPath, rect: CGRect)? {
+        guard scale > 0 else { return nil }
+        let advance = (text as NSString).size(withAttributes: [.font: font]).width
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        let path = CGMutablePath()
+        for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+            let count = CTRunGetGlyphCount(run)
+            guard count > 0, let runFont = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] else { continue }
+            let ctFont = runFont as! CTFont
+            var glyphs = [CGGlyph](repeating: 0, count: count)
+            var positions = [CGPoint](repeating: .zero, count: count)
+            CTRunGetGlyphs(run, CFRange(location: 0, length: count), &glyphs)
+            CTRunGetPositions(run, CFRange(location: 0, length: count), &positions)
+            for i in 0..<count {
+                guard let glyphPath = CTFontCreatePathForGlyph(ctFont, glyphs[i], nil) else { continue }
+                path.addPath(glyphPath, transform: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: positions[i].x - advance / 2, ty: -positions[i].y))
+            }
+        }
+        guard !path.isEmpty else { return nil }
+        let ink = path.boundingBoxOfPath.insetBy(dx: -2 / scale, dy: -2 / scale)
+        let rect = CGRect(x: floor(ink.minX * scale) / scale, y: floor(ink.minY * scale) / scale, width: ceil(ink.width * scale + 1) / scale, height: ceil(ink.height * scale + 1) / scale)
+        return (path, rect)
+    }
+
+    static let inkLimit = 1024
+
+    static func ink(_ text: String, font value: Value, scale: Value) -> Value {
+        guard !text.isEmpty, text.utf16.count <= inkLimit else { return .null }
+        let key = fontKey(value)
+        let rect: CGRect
+        if scale != .null {
+            guard let scale = scale.asDouble, scale > 0, scale <= 16, let outline = outline(text, font: font(key), scale: CGFloat(scale)) else { return .null }
+            rect = outline.rect
+        } else {
+            var attributes: [NSAttributedString.Key: Any] = [.font: font(key)]
+            if key.kern != 0 { attributes[.kern] = key.kern }
+            let bounds = CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes)), .useGlyphPathBounds)
+            rect = CGRect(x: bounds.minX, y: -bounds.maxY, width: bounds.width, height: bounds.height)
+        }
+        guard !rect.isNull, !rect.isInfinite, rect.width > 0, rect.height > 0 else { return .null }
+        return .list([.double(Double(rect.minX)), .double(Double(rect.minY)), .double(Double(rect.width)), .double(Double(rect.height))])
+    }
+
     static func fontMetrics(_ value: Value) -> Value {
         let font = self.font(value)
         return .record([

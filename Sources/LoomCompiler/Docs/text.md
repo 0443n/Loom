@@ -153,6 +153,13 @@ A `Text(c.text)` drawn alone takes its isolated form in joined scripts (Arabic);
     let f = text.font(["size": 34, "weight": "bold", "design": "rounded"])
     Rect().frame(width: 2, height: ceil(f.ascender - f.descender))
 
+### text.ink
+
+`text.ink(string, font)` returns `[x, y, width, height]` of the glyph outlines of one line, `x` from the pen origin and `y` down from the baseline (negative above it), as `CTLineGetBoundsWithOptions` with glyph path bounds.
+Use it to place a glyph by what it draws, not by its advance: `offset(x: -text.ink("$", symbolFont)[0])` removes the side bearing. It is `nil` for text without ink (a space) and for more than 1024 UTF-16 units.
+
+`text.ink(string, font, scale)` returns the box of the text's glyph mask at that backing scale instead: `x` from the middle of the advance, a margin of two device pixels on every side, snapped outwards to pixels; it ignores `kern`.
+
 ### glyphRange
 
 `Text(name).glyphRange(from, to)` lays out the whole text as usual (same frame, wrapping and truncation) but draws only the glyphs of the UTF-16 range `from..<to`, shaped in context. Stack one piece per cluster and give each its own track; at rest the pieces are pixel-equal to the whole `Text`:

@@ -22,6 +22,7 @@ public enum LoomStandardLibrary {
         LoomFunction("size", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["any", "any", "number", "int"], optional: 3, returnType: "[number]", example: "text.size(\"End-to-end Encrypted\", 13)", summary: "text.measure without rounding the width: [width, height, lineCount] where width is the widest line's fractional typographic width, the width NSAttributedString.size() gives for the same string and font (kern included). For layouts that legacy code computed from the unrounded size, such as floor((size.width + 104) * 1.2)."),
         LoomFunction("clusters", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["any", "any", "number", "int"], optional: 3, returnType: "[record]", example: "text.clusters(name, [\"size\": 15, \"weight\": \"semibold\"], 260, 1)", summary: "Every grapheme cluster of text shaped like text.measure, in visual order per line, as [\"text\", \"index\", \"length\", \"line\", \"x\", \"width\", \"top\", \"baseline\", \"truncation\", \"font\", \"size\"]: x and width are the cluster's pen position and advance, top and baseline its line's offsets from the top, font and size the run's font (a fallback or emoji font where CoreText chose one). A ligature is one cluster with all its characters; the ellipsis of a truncated last line is a cluster with truncation true. For animating each character on its own track."),
         LoomFunction("font", ["font"], parameterTypes: ["any"], optional: 1, returnType: "record", example: "text.font([\"size\": 34, \"weight\": \"bold\", \"design\": \"rounded\"]).capHeight", summary: "The metrics of a font as NSFont reports them, in points and unrounded: [\"ascender\", \"descender\" (negative), \"leading\", \"capHeight\", \"xHeight\"]. font is the size or record text.measure takes."),
+        LoomFunction("ink", ["text", "font", "scale"], parameterTypes: ["string", "any", "number"], optional: 2, returnType: "[number]?", example: "text.ink(\"$\", [\"size\": 22, \"weight\": \"bold\"])[0]", summary: "The bounds of the glyph outlines of one line of text as [x, y, width, height] in points, x from the pen origin and y down from the baseline (negative above it), as CTLineGetBoundsWithOptions with glyph path bounds. With scale, the device-pixel box a glyph mask of the text has at that backing scale: x from the middle of the advance, two pixels of margin on each side, snapped outwards. nil for text without ink, such as a space."),
     ])
 
     public static let time = LoomLibrary(name: "time", summary: "A clock for live documents (countdowns, typewriters, tickers) and async delays. Public: tick and now are main-queue timers that fire at most every 33 ms, frame follows the display, and sleep suspends an action; all stop when the screen closes. A source restarts when one of its arguments changes value. Motion belongs in animation and keyframes; use these only for content that changes with time.", functions: [
@@ -714,6 +715,13 @@ public enum LoomStandardLibrary {
         l.implement("text.font") { args in
             #if canImport(AppKit)
             return LoomTextMeasure.fontMetrics(args.first ?? .null)
+            #else
+            return .null
+            #endif
+        }
+        l.implement("text.ink") { args in
+            #if canImport(AppKit)
+            return LoomTextMeasure.ink(args.first?.text ?? "", font: args.count > 1 ? args[1] : .null, scale: args.count > 2 ? args[2] : .null)
             #else
             return .null
             #endif
