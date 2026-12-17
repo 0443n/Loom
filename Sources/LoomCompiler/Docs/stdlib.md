@@ -77,7 +77,8 @@ Text(l10nPlural("Inbox.Messages", count(messages)))
 `formatCurrency` takes a three-letter currency code. `formatFileSize` takes
 bytes, and `formatDuration` takes elapsed seconds. `formatDate` and
 `relativeDate` take Unix seconds. Absolute date styles are `short`, `medium`, `long`,
-`time` and `dateTime`. Relative dates take an explicit reference time, so
+`time`, `dateTime` (medium date, short time) and `dateTimeSeconds` (medium
+date, medium time with seconds). Relative dates take an explicit reference time, so
 the same input and locale give the same result. File sizes use decimal units.
 `l10nPlural` resolves the catalog's `_other` key with the count as its first
 argument. The host can supply language-specific plural rules through its
