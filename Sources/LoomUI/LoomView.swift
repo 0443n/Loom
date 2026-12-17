@@ -809,6 +809,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var media: LoomNativeControlFactory? {
         didSet {
             if media != nil { renderer.nativeKinds.insert(.media) } else { renderer.nativeKinds.remove(.media) }
+            NotificationCenter.default.removeObserver(self, name: LoomMediaData.didChange, object: nil)
+            if media != nil { NotificationCenter.default.addObserver(self, selector: #selector(mediaDataChanged(_:)), name: LoomMediaData.didChange, object: nil) }
             var hasMedia = false
             runtime.root.forEachDescendant { if $0.kind == .media { hasMedia = true } }
             guard hasMedia, committed else { return }
@@ -859,6 +861,19 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             found = true
         }
         if found, committed { update(force: true) }
+    }
+
+    @objc private func mediaDataChanged(_ notification: Notification) {
+        guard let id = notification.userInfo?[LoomMediaData.changedIDKey] as? String else { return }
+        for (key, e) in renderer.controls where e.kind == .media {
+            guard let control = natives[key], LoomMediaSource(e.style.image)?.dataID == id else { continue }
+            control.update(e, theme: appliedTheme, animated: true)
+        }
+    }
+
+    private func mediaPlaybackEvent(_ e: Element, _ event: Value) {
+        guard let a = e.style.onChange else { return }
+        runtime.perform(action: a, on: e, arguments: [event])
     }
 
     private func makeControl(_ e: Element, _ changed: @escaping (Value) -> Void) -> LoomNativeControl? {
@@ -2407,6 +2422,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }) else { return nil }
         retire(natives.updateValue(n, forKey: id))
         accessibilityGroupContext = nil
+        if let player = n as? LoomMediaPlaybackControl {
+            player.onPlaybackEvent = { [weak self, weak e] event in
+                guard let self, let e else { return }
+                self.mediaPlaybackEvent(e, event)
+            }
+        }
         if let playback = n as? LoomNativePlaybackControl, renderer.nativePlayback[ObjectIdentifier(playback)] == nil {
             renderer.nativePlayback[ObjectIdentifier(playback)] = NativePlayback(playback)
             renderer.inlineMediaAdded()

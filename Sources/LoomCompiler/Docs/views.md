@@ -92,6 +92,7 @@ A rectangle whose pixels a Metal fill function generates (arguments as in `.shad
 
 Content the host draws: the host's media factory turns the name into a native view (an animation, a sticker, a video); the name's format is the host's. Without a host, or for a name the host doesn't know, the box stays empty and shots draw nothing.
 The name can follow state (`Media(playing ? "\(id):play" : "\(id):still")`), and the view updates in place. The size comes from `.frame`. A hosted view is native: it paints above Loom's layers, like a text field (the `overlays` topic, rule 5). How hosted views follow animations and clipping: the `hosting` topic.
+Bytes the host supplies at run time (Lottie JSON it downloaded) use `Media("lottie:data:<id>")` with playback flags (`loop`, `paused`, `from=N`, `to=N`, `play=<token>`) and an `onChange` end event: the `hosting` topic, runtime media data.
 
 ### Particles
 

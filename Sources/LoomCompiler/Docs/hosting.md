@@ -121,6 +121,17 @@ and the move of each animated layer above it (its position, and its size about t
 so a reaction chip's emoji stays on its pill while the chip slides or grows, and a custom emoji stays in its row through the row's spring.
 Nothing is walked until such a move starts. A view that is moving on its own curve, a pressed one and a `LoomHostFramedControl` don't follow.
 
+### Runtime media data
+
+A host can hand media bytes to a document at run time instead of naming a bundled asset, for example Lottie JSON it downloaded or generated.
+- **Registering.** `LoomMediaData.register(json, kind: "lottie", id: "welcome")` (main thread) stores the bytes and returns the source `"lottie:data:welcome"`; a library function returns that string and the document shows it with `Media(source)`.
+  Registering the id again replaces the bytes with a new `revision` and calls `update(_:theme:animated:)` on every hosted control showing it; `LoomMediaData.remove(id:)` drops them.
+- **Resolving.** The host's media factory resolves the source on the path it already uses for that kind: `LoomMediaSource(element.style.image)` parses `<kind>:<name>` or `<kind>:data:<id>`, and its `payload` returns the registered bytes (only when the kinds match). The engine draws nothing itself; a factory that doesn't know the source leaves the box empty, as for any name.
+- **Playback.** Flags after the name, which can follow state like any source: `loop`, `once`, `still`, `paused` (hold the frame), `manual` (no autoplay: wait for a `play=` token), `from=N` and `to=N` (a frame range; `frameRange(count:)` clamps it), `play=<token>` (a new token restarts from `from`).
+  Other flags (`tint`, host-specific ones) stay in `flags`.
+  `Media("lottie:data:\(anim):from=0:to=59:play=\(taps)").onChange { if newValue.event == "end" { done = true } }`
+- **Events.** A control that adopts `LoomMediaPlaybackControl` gets `onPlaybackEvent`; calling it with `LoomMediaPlaybackEvent.ended(frame:)` (`["event": "end", "frame": n]`) or `.looped(frame:)` runs the element's own `onChange`. Unlike the `changed` callback, a playback event never falls through to an ancestor's `onTap`.
+
 ### Host switches and control protocols
 
 - **Hosted media.** Hosted `Media` views take the same appear, exit and move from the nearest view at or above them with an `"in|out"` transition: with `Media(m).transition("springGrow|springShrink").animation(duration: 0.2)` the native view springs in, shrinks about its centre and fades before it is removed, and slides to its new frame.
