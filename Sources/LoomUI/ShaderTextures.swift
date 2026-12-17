@@ -8,11 +8,12 @@ struct LoomShaderTextureSpec: Equatable {
         case noise(UInt32, Int, Int)
         case element(String)
         case glyphs(LoomGlyphAtlasSpec)
+        case values([Float], Int, Int)
     }
 
     let source: Source
     let wrap: MTLSamplerAddressMode
-    let filter: MTLSamplerMinMagFilter
+    var filter: MTLSamplerMinMagFilter
     var mipmapped = false
     var columns = 1
     var rows = 1
@@ -44,6 +45,21 @@ struct LoomShaderTextureSpec: Equatable {
         if fields["glyphs"] != nil {
             guard !mipmapped, fields["asset"] == nil, fields["noise"] == nil, fields["element"] == nil, fields["grid"] == nil, let glyphs = LoomGlyphAtlasSpec(fields) else { return nil }
             source = .glyphs(glyphs)
+            return
+        }
+        if let values = fields["values"] {
+            guard !mipmapped, fields["asset"] == nil, fields["noise"] == nil, fields["element"] == nil, fields["grid"] == nil,
+                  let list = values.asList, let width = fields["width"]?.asDouble.flatMap(Int.init(exactly:)),
+                  let height = fields["height"]?.asDouble.flatMap(Int.init(exactly:)),
+                  Self.valid(width, height), width * height <= 65_536, list.count == width * height else { return nil }
+            var numbers: [Float] = []
+            numbers.reserveCapacity(list.count)
+            for item in list {
+                guard let number = item.asDouble, number.isFinite else { return nil }
+                numbers.append(Float(number))
+            }
+            source = .values(numbers, width, height)
+            filter = .nearest
             return
         }
         switch (fields["asset"], fields["noise"], fields["element"]) {
@@ -249,6 +265,10 @@ final class LoomShaderTextures {
                 width = w
                 height = h
                 signature.combine(seed)
+            case let .values(numbers, w, h):
+                width = w
+                height = h
+                signature.combine(numbers)
             case let .asset(name):
                 guard let asset = renderer.theme.images?(name) else { clear(slot); continue }
                 width = asset.width
@@ -367,7 +387,7 @@ final class LoomShaderTextures {
         }
     }
 
-    private static func hash(_ layer: CALayer, into h: inout Hasher, active: inout Bool, playing: inout Bool) {
+    static func hash(_ layer: CALayer, into h: inout Hasher, active: inout Bool, playing: inout Bool) {
         h.combine(ObjectIdentifier(layer))
         h.combine(layer.contents.map { ObjectIdentifier($0 as AnyObject) })
         h.combine(layer.backgroundColor)
@@ -415,6 +435,19 @@ final class LoomShaderTextures {
                 rng = rng &* 1664525 &+ 1013904223
                 return UInt8(rng >> 24)
             }
+        case let .values(numbers, _, _):
+            format = .r32Float
+            stride = width * 4
+            var packed: [UInt8] = []
+            packed.reserveCapacity(numbers.count * 4)
+            for number in numbers {
+                let bits = number.bitPattern
+                packed.append(UInt8(truncatingIfNeeded: bits))
+                packed.append(UInt8(truncatingIfNeeded: bits >> 8))
+                packed.append(UInt8(truncatingIfNeeded: bits >> 16))
+                packed.append(UInt8(truncatingIfNeeded: bits >> 24))
+            }
+            bytes = packed
         case .asset, .element, .glyphs:
             format = .bgra8Unorm
             guard let image, let ctx = LoomShaderState.context(width, height) else { return nil }

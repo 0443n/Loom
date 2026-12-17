@@ -2,7 +2,7 @@
 
 The colour tokens with their light and dark values, colour values and modifiers, and the font styles. Read it before you pick a colour or a font.
 
-[Colour tokens](#colour-tokens) · [Colour modifiers](#colour-modifiers) · [Font styles](#font-styles)
+[Colour tokens](#colour-tokens) · [Colour modifiers](#colour-modifiers) · [Theme values](#theme-values) · [Font styles](#font-styles)
 
 ## Colour tokens
 
@@ -48,6 +48,16 @@ A filter change re-renders the view; an identity filter is stored as nil. Not fi
 ### tint
 
 `tint(.token)` for controls (switch track, slider, progress). On an `Image` it recolours any theme icon, SF Symbol or host image source picture as a template, bitmaps the host drew in a fixed colour included; on an `Svg` it recolours the whole drawing.
+
+## Theme values
+
+### theme.components, theme.key
+
+`import theme`, then `state ink = [0, 0, 0, 1] from theme.components(.text)` holds the sRGB `[r, g, b, a]` (0…1) of a colour resolved against the view's theme, for a shader or native renderer argument that takes numbers. A list of colours gives a list of components: `theme.components([.text, .accent, "#ff000080"])`; a colour the theme doesn't know is `nil`.
+
+`state themeKey = 0 from theme.key()` is an opaque integer that changes with the theme's colours, fonts or dark mode, for a cache key such as a Media name. It differs between launches: compare it, never store it.
+
+Both are sources: they update when the view's theme changes (including a light/dark switch that only recolours), and a document that doesn't use them adds no theme listener.
 
 ## Font styles
 

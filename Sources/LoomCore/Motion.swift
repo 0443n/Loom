@@ -253,16 +253,31 @@ public struct LoomCurve: Hashable {
     }
 }
 
+public struct LoomKeyframeEvent: Hashable {
+    public var at: Double
+    public var name: String
+    public var arguments: [Value]
+
+    public init(at: Double, name: String, arguments: [Value] = []) {
+        self.at = at
+        self.name = name
+        self.arguments = arguments
+    }
+}
+
 public struct LoomKeyframes: Hashable {
-    public static let tracks = ["opacity", "scale", "rotation", "x", "y", "width", "height", "scaleX", "scaleY", "shadowOpacity", "blur", "strokeStart", "strokeEnd", "lineDashPhase", "reveal", "lineWidth", "startAngle"]
+    public static let tracks = ["opacity", "scale", "rotation", "x", "y", "width", "height", "scaleX", "scaleY", "shadowOpacity", "blur", "strokeStart", "strokeEnd", "lineDashPhase", "reveal", "lineWidth", "startAngle", "cornerRadius", "maskWidth", "maskHeight", "maskRadius", "maskX", "maskY"]
+    public static let maskTracks: Set<String> = ["maskWidth", "maskHeight", "maskRadius", "maskX", "maskY"]
     public static let shapeTracks: Set<String> = ["strokeStart", "strokeEnd", "lineDashPhase", "lineWidth"]
     public static let colorTracks = ["background", "foreground"]
-    public static let listTracks = ["path", "gradientColors", "gradientStops"]
-    public static let maxFrames = 128
+    public static let listTracks = ["path", "gradientColors", "gradientStops", "text", "matrix", "maskRect"]
+    public static let maxFrames = 512
 
     public var values: [String: [Double]]
     public var colors: [String: [Value]] = [:]
     public var lists: [String: [Value]] = [:]
+    public var params: [String: [Double]] = [:]
+    public var events: [LoomKeyframeEvent] = []
     public var restart: Value = .null
     public var since: Double?
     public var globalPhase = false
@@ -276,13 +291,14 @@ public struct LoomKeyframes: Hashable {
     public var timing: LoomTiming
     public var curves: [LoomTiming]?
     public var trackCurves: [String: LoomTiming] = [:]
+    public var maskContinuous = false
 
     public var curve: String {
         if case let .named(n) = timing { return n }
         return "bezier"
     }
 
-    public var trackCount: Int { values.count + colors.count + lists.count }
+    public var trackCount: Int { values.count + colors.count + lists.count + params.count }
 
     private static let memoLock = NSLock()
     private static var memo: (Value, LoomKeyframes?)?
@@ -326,13 +342,27 @@ public struct LoomKeyframes: Hashable {
         var lists: [String: [Value]] = [:]
         for track in listTracks {
             guard let list = r[track]?.asList else { continue }
-            let items = list.prefix(maxFrames).filter { track == "path" ? $0.asString != nil : $0.asList != nil }
+            let items = list.prefix(maxFrames).filter { LoomKeyframes.isFrame($0, of: track) }
             if items.count >= 2 {
                 lists[track] = items
                 if items.count > count { count = items.count }
             }
         }
-        guard count > 0 else { return nil }
+        var params: [String: [Double]] = [:]
+        if case let .record(fields)? = r["params"] {
+            for (name, value) in fields {
+                let numbers = (value.asList ?? []).prefix(maxFrames).compactMap { $0.asDouble }.filter { $0.isFinite }
+                if numbers.count >= 2 {
+                    params[name] = numbers
+                    if numbers.count > count { count = numbers.count }
+                }
+            }
+        }
+        let events: [LoomKeyframeEvent] = (r["events"]?.asList ?? []).prefix(maxFrames).compactMap { item in
+            guard case let .record(e) = item, let name = e["name"]?.asString else { return nil }
+            return LoomKeyframeEvent(at: min(1, max(0, e["at"]?.asDouble ?? 0)), name: name, arguments: e["args"]?.asList ?? e["arguments"]?.asList ?? [])
+        }.sorted { $0.at < $1.at }
+        guard count > 0 || !events.isEmpty else { return nil }
         var times: [Double]?
         if let t = r["times"]?.asList?.compactMap({ $0.asDouble }), t.count == count {
             times = t.map { min(1, max(0, $0)) }
@@ -350,6 +380,8 @@ public struct LoomKeyframes: Hashable {
         var k = LoomKeyframes(values: values, times: times, duration: max(0.01, min(60, r["duration"]?.asDouble ?? 1)), repeatCount: repeatCount, autoreverse: r["autoreverse"]?.isTruthy ?? false, delay: max(0, r["delay"]?.asDouble ?? 0), timing: LoomTiming.parse(r["curve"]) ?? .named("linear"), curves: curves)
         k.colors = colors
         k.lists = lists
+        k.params = params
+        k.events = events
         func addTrackCurve(_ track: String) {
             let named = track == "lineDashPhase" && r["lineDashPhaseCurve"] == nil ? "dashPhaseCurve" : (track == "foreground" && r["foregroundCurve"] == nil ? "colorCurve" : track + "Curve")
             if let raw = r[named], let timing = LoomTiming.parse(raw) { k.trackCurves[track] = timing }
@@ -358,11 +390,25 @@ public struct LoomKeyframes: Hashable {
         for track in colors.keys { addTrackCurve(track) }
         for track in lists.keys { addTrackCurve(track) }
         k.restart = r["restart"] ?? .null
+        k.maskContinuous = r["maskCurve"]?.asString == "continuous"
         if let since = r["since"]?.asDouble, since.isFinite, since > 0 { k.since = since }
         k.globalPhase = k.since == nil && r["phase"]?.asString == "global"
         if let offset = r["offset"]?.asDouble, offset.isFinite, offset > 0 { k.offset = min(offset, 3600) }
         if let settle = r["settle"]?.asDouble, settle.isFinite, settle > 0 { k.settle = min(settle, 60) }
         return k
+    }
+
+    static func isFrame(_ v: Value, of track: String) -> Bool {
+        switch track {
+        case "path", "text": return v.asString != nil
+        case "matrix":
+            guard let numbers = v.asList, numbers.count == 6 || numbers.count == 16 else { return false }
+            return numbers.allSatisfy { $0.asDouble?.isFinite == true }
+        case "maskRect":
+            guard let numbers = v.asList, numbers.count == 4 else { return false }
+            return numbers.allSatisfy { $0.asDouble?.isFinite == true }
+        default: return v.asList != nil
+        }
     }
 
     public init(values: [String: [Double]], times: [Double]? = nil, duration: Double, repeatCount: Float = 0, autoreverse: Bool = false, delay: Double = 0, timing: LoomTiming = .named("linear"), curves: [LoomTiming]? = nil) {
@@ -374,5 +420,47 @@ public struct LoomKeyframes: Hashable {
         self.delay = delay
         self.timing = timing
         self.curves = curves
+    }
+}
+
+public struct LoomSpringCurve: Hashable {
+    public let omega: Double
+    public let damping: Double
+
+    public init(omega: Double, damping: Double) {
+        self.omega = omega.isFinite ? max(0, omega) : 0
+        self.damping = damping.isFinite ? max(0, damping) : 1
+    }
+
+    public func remaining(at time: Double) -> Double {
+        guard time.isFinite else { return 0 }
+        if damping < 1 {
+            let dampedOmega = omega * (1 - damping * damping).squareRoot()
+            guard dampedOmega > 0 else { return 1 }
+            return exp(-damping * omega * time) * (cos(dampedOmega * time) + damping * omega / dampedOmega * sin(dampedOmega * time))
+        }
+        return (1 + omega * time) * exp(-omega * time)
+    }
+
+    public func impulse(at time: Double) -> Double {
+        guard damping < 1, time.isFinite else { return 0 }
+        let dampedOmega = omega * (1 - damping * damping).squareRoot()
+        guard dampedOmega > 0 else { return 0 }
+        let peak = atan(dampedOmega / (damping * omega)) / dampedOmega
+        let scale = sin(dampedOmega * peak)
+        guard scale != 0 else { return 0 }
+        return exp(-damping * omega * (time - peak)) * sin(dampedOmega * time) / scale
+    }
+
+    public func settlingTime(distance: Double, tolerance: Double, rate: Double = 120, limit: Double = 2) -> Double {
+        guard distance.isFinite, tolerance.isFinite, rate.isFinite, limit.isFinite, rate > 0, limit > 0 else { return 0 }
+        let distance = abs(distance)
+        let step = 1 / max(1, min(1000, rate))
+        let limit = min(limit, 60)
+        var time = limit
+        while time > 0, distance * abs(remaining(at: time)) <= tolerance {
+            time -= step
+        }
+        return min(limit, max(0, time + step))
     }
 }

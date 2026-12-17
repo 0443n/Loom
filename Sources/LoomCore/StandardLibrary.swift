@@ -12,7 +12,7 @@ extension Builtin {
     public var requiresEnvironment: Bool {
         switch self {
         case .l10n, .l10nPlural, .formatNumber, .formatCurrency, .formatDate, .relativeDate, .formatFileSize, .formatDuration: return true
-        default: return false
+        default: return isFormatBuiltin
         }
     }
 
@@ -269,6 +269,45 @@ extension VM {
             return fill(template, values.map(\.text)).map(Value.string) ?? .null
         case .formatNumber, .formatCurrency, .formatDate, .relativeDate, .formatFileSize, .formatDuration:
             return localizedFormat(fn, args, env)
+        case .mixColors:
+            guard args.count == 3, let from = ColorRef(first), let to = ColorRef(second), let fraction = args[2].asDouble, fraction.isFinite else { return .null }
+            let text = ColorRef.mixedGenericRGB(from, to, fraction).string
+            return text.utf8.count <= ColorRef.maxMixedLength ? .string(text) : .null
+        case .dateParts, .shortTime, .uses12HourClock, .datePattern, .formatPercent, .currencyName, .formatUnits:
+            return formatBuiltin(fn, args, env)
+        case .bitAnd, .bitOr, .bitXor, .shiftLeft, .shiftRight, .wrapMul, .hash32:
+            return integerBits(fn, args)
+        default: return .null
+        }
+    }
+
+    static func exactInt(_ value: Value) -> Int? {
+        switch value {
+        case let .int(i): return i
+        case let .double(d): return Int(exactly: d)
+        case let .bool(b): return b ? 1 : 0
+        default: return nil
+        }
+    }
+
+    static func hash32(_ a: Int, _ salt: Int) -> UInt32 {
+        var x = UInt32(truncatingIfNeeded: (a &* 73_856_093) ^ (salt &* 19_349_663))
+        x ^= x >> 13
+        x = x &* 0x5bd1_e995
+        x ^= x >> 15
+        return x
+    }
+
+    static func integerBits(_ fn: Builtin, _ args: ValueBuffer) -> Value {
+        guard args.count == 2, let a = exactInt(args[0]), let b = exactInt(args[1]) else { return .null }
+        switch fn {
+        case .bitAnd: return .int(a & b)
+        case .bitOr: return .int(a | b)
+        case .bitXor: return .int(a ^ b)
+        case .shiftLeft: return .int(a << b)
+        case .shiftRight: return .int(a >> b)
+        case .wrapMul: return .int(a &* b)
+        case .hash32: return .int(Int(hash32(a, b)))
         default: return .null
         }
     }
@@ -425,8 +464,8 @@ extension VM {
     private static func localizedFormat(_ fn: Builtin, _ args: ValueBuffer, _ env: LoomEnvironment?) -> Value {
         guard let input = args.first, let value = input.asDouble, value.isFinite else { return .null }
         let option = args.count > 1 ? args[1] : .null
-        let locale = env?.loomLocale ?? .current
-        let timeZone = env?.loomTimeZone ?? .current
+        let locale = env?.loomLocale ?? LoomEnvironmentDefaults.locale
+        let timeZone = env?.loomTimeZone ?? LoomEnvironmentDefaults.timeZone
         switch fn {
         case .formatNumber, .formatCurrency:
             let currencyCode: String?
@@ -445,8 +484,14 @@ extension VM {
             return LoomFormatters.formatNumber(number, locale: locale, currencyCode: currencyCode, maxFractionDigits: maxFractionDigits).map(string) ?? .null
         case .formatDate:
             guard value.magnitude <= 253_402_300_799,
-                  let style = LoomFormatters.DateStyle(option.asString ?? "medium") else { return .null }
-            return string(LoomFormatters.formatDate(Date(timeIntervalSince1970: value), locale: locale, timeZone: timeZone, style: style))
+                  let zoned = LoomLocaleFormatters.locale(args.count > 2 ? args[2] : nil, fallback: locale),
+                  let zone = LoomLocaleFormatters.timeZone(args.count > 3 ? args[3] : nil, fallback: timeZone) else { return .null }
+            let name = option.isNull ? "medium" : option.asString ?? ""
+            if let style = LoomFormatters.DateStyle(name) {
+                return string(LoomFormatters.formatDate(Date(timeIntervalSince1970: value), locale: zoned, timeZone: zone, style: style))
+            }
+            guard LoomLocaleFormatters.isTemplate(name) else { return .null }
+            return string(LoomLocaleFormatters.formatTemplate(Date(timeIntervalSince1970: value), template: name, locale: zoned, timeZone: zone))
         case .relativeDate:
             guard let reference = option.asDouble, reference.isFinite,
                   reference.magnitude <= 253_402_300_799, value.magnitude <= 253_402_300_799 else { return .null }

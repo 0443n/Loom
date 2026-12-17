@@ -213,13 +213,17 @@ extension Renderer {
     private func raisedTarget(_ e: Element, _ existing: LoomRaisedAnchor?) -> (CALayer, CALayer?)? {
         var scroll: Element?
         var inList = false
+        var horizontal = false
         var p = e.parent
         while let x = p {
             if x.kind == .list {
                 guard !inList, scroll == nil, raisedScrollHost != nil, liftsOverMedia, followsMedia else { return nil }
                 inList = true
+            } else if e.style.aboveNativesInScroll, x.kind == .hlist || (x.kind == .hscroll && !x.style.pager) {
+                guard scroll == nil, !inList else { return nil }
+                horizontal = true
             } else if x.kind.isScroll || x.kind == .hlist {
-                guard scroll == nil, x.kind == .scroll else { return nil }
+                guard scroll == nil, !horizontal, x.kind == .scroll else { return nil }
                 scroll = x
             }
             p = x.parent
@@ -454,25 +458,44 @@ extension Renderer {
         let origin = space.convert(a.offset, from: source)
         var clip = space.bounds
         var radius: CGFloat = 0
+        var viewport: CGRect?
+        var clipped = false
         var p = e.parent
         while let x = p {
-            if x.style.clip, let l = x.renderObject as? CALayer, Renderer.reaches(l, space) {
+            if !clipped, x.style.clip, let l = x.renderObject as? CALayer, Renderer.reaches(l, space) {
                 clip = l.convert(l.bounds, to: space).intersection(space.bounds)
                 radius = min(x.style.cornerRadius, min(clip.width, clip.height) / 2)
-                break
+                clipped = true
+                if a.inScroll { break }
+            } else if !a.inScroll, x.kind == .hscroll || x.kind == .hlist, !x.style.pager, let l = x.renderObject as? CALayer, Renderer.reaches(l, space) {
+                let rect = l.convert(l.bounds, to: space)
+                viewport = viewport.map { $0.intersection(rect) } ?? rect
             }
             p = x.parent
         }
         if clip.isNull { clip = .zero }
         a.origin = origin
-        a.clip = clip
+        let visible = viewport.map { clip.intersection($0) } ?? clip
+        a.clip = visible.isNull ? .zero : visible
         let bounds = CGRect(x: clip.minX - origin.x, y: clip.minY - origin.y, width: clip.width, height: clip.height)
         let l = a.layer
-        guard l.bounds != bounds || l.position != clip.origin || l.cornerRadius != radius else { return true }
+        let cut = viewport.map { !$0.contains(clip) } ?? false
+        let maskFrame = cut ? CGRect(x: a.clip.minX - origin.x, y: a.clip.minY - origin.y, width: a.clip.width, height: a.clip.height) : nil
+        guard l.bounds != bounds || l.position != clip.origin || l.cornerRadius != radius || l.mask?.frame != maskFrame else { return true }
         openPlacement(&open)
         if l.bounds != bounds { l.bounds = bounds }
         if l.position != clip.origin { l.position = clip.origin }
         if l.cornerRadius != radius { l.cornerRadius = radius }
+        if let maskFrame {
+            let mask = l.mask ?? CALayer()
+            if l.mask == nil {
+                mask.backgroundColor = CGColor(gray: 0, alpha: 1)
+                l.mask = mask
+            }
+            mask.frame = maskFrame
+        } else if l.mask != nil {
+            l.mask = nil
+        }
         return true
     }
 

@@ -130,6 +130,15 @@ extension Codegen {
                 fields.append(("textures", e))
             case "animated":
                 fields.append(("animated", e))
+            case "animatesArgs":
+                fields.append(("animatesArgs", e))
+            case "clock":
+                if case let .record(items) = e {
+                    for (key, _) in items where !["speed", "boost", "boostDuration", "boostCurve", "key", "name", "since", "from", "to", "duration", "curve"].contains(key) {
+                        throw error("unknown shader clock field \(key); a clock takes speed, boost, boostDuration, boostCurve, key, name, since, from, to, duration and curve", loc)
+                    }
+                }
+                fields.append(("clock", e))
             case "still":
                 guard fill else { throw error("still: belongs to MetalView", loc) }
                 fields.append(("still", e))
@@ -156,6 +165,33 @@ extension Codegen {
         fields.insert(("value", n), at: 0)
         fields.append(("args", .list(positional)))
         if fill { fields.append(("fill", .literal(.bool(true)))) }
+        return try propValue(.record(fields), scope)
+    }
+
+    mutating func snapshotSourceValue(_ args: [Arg], scope: Scope, loc: Location) throws -> PropValue {
+        var fields: [(String, ExprAST)] = []
+        for (i, a) in args.enumerated() {
+            guard case let .expr(e) = a.value else { throw error("snapshotSource takes values, not actions", loc) }
+            switch a.label ?? (i == 0 ? "ids" : "") {
+            case "ids":
+                if case let .list(items) = e {
+                    guard items.count <= 8 else { throw error("snapshotSource takes at most 8 ids", loc) }
+                    for item in items {
+                        if case let .literal(.string(id)) = item { textureSourceIDs.insert(id) } else { dynamicTextureSource = true }
+                    }
+                } else if case let .literal(.string(id)) = e {
+                    textureSourceIDs.insert(id)
+                } else {
+                    dynamicTextureSource = true
+                }
+                fields.append(("ids", e))
+            case "padding":
+                fields.append(("padding", e))
+            default:
+                throw error("snapshotSource takes ids and padding:", loc)
+            }
+        }
+        guard fields.contains(where: { $0.0 == "ids" }) else { throw error("snapshotSource needs the ids of the elements to capture", loc) }
         return try propValue(.record(fields), scope)
     }
 }

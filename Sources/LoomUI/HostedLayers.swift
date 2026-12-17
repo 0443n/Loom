@@ -7,6 +7,7 @@ public protocol LoomHostedLayer: AnyObject {
     func hosted(in view: NSView?)
     var playsMedia: Bool { get }
     var playbackVisibleAncestorID: String? { get }
+    var playsInBackgroundWindow: Bool { get }
     func setPlayable(_ playable: Bool)
 }
 
@@ -14,6 +15,7 @@ public extension LoomHostedLayer {
     func hosted(in view: NSView?) {}
     var playsMedia: Bool { false }
     var playbackVisibleAncestorID: String? { nil }
+    var playsInBackgroundWindow: Bool { false }
     func setPlayable(_ playable: Bool) {}
 }
 
@@ -26,6 +28,7 @@ public typealias LoomHostedLayerFilter = (_ element: Element) -> Bool
 
 final class NativePlayback {
     weak var control: LoomNativePlaybackControl?
+    weak var element: Element?
     var playing = false
     var visibleSince: CFTimeInterval = 0
 
@@ -60,6 +63,7 @@ extension Renderer {
                     }
                 }
                 if h.playsMedia {
+                    if h.playsInBackgroundWindow { playsInBackgroundWindow = true }
                     if let ancestorID = h.playbackVisibleAncestorID {
                         var ancestor = e.parent
                         while let candidate = ancestor, candidate.style.id != ancestorID {
@@ -148,7 +152,9 @@ extension Renderer {
             }
             var playable = false
             var leaves = false
-            if visible != nil, let target = playbackPresentation(for: l) {
+            if backgroundPlayback, !h.playsInBackgroundWindow {
+                playable = false
+            } else if visible != nil, let target = playbackPresentation(for: l) {
                 playable = Self.attachedScrollContent(l, to: target) != nil
             } else if let visible {
                 if l.hostedGeneration != LoomLayer.geometryGeneration {

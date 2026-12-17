@@ -15,6 +15,11 @@ The built-in functions every document can call without an import: collections, n
   `oklchToRGB([l, c, h], steps, factor)` turns it back into sRGB 0…1, multiplying the chroma by `factor` (default 0.95) up to `steps` times (default 40) until the colour fits in sRGB. Both return `nil` unless the colour is a list of three numbers.
 - More numbers: `sin`, `cos`, `tan` (radians), `atan2(y, x)`, `pow(x, y)` (an integer for integer arguments), `sqrt` (nil below 0), `random(seed)` (a deterministic 0…1 number for an integer seed; `random(seed, n)` is an integer 0…n-1). The result is the same on every run, so a document can scatter or shuffle without a clock.
   `log(x)` is the natural logarithm and `log(x, base)` the logarithm in `base`, so `log(abs(d), 25) * 25` is a rubber-band resistance; both are nil unless `x` and `base` are positive and `base` isn't 1.
+- `mixColors(from, to, fraction)` blends two colours in the Generic RGB space, exactly as `NSColor.blended(withFraction:of:)` does: `mixColors(.background, .text, 0.06)` is a colour 6% of the way from the background to the text colour. Both colours may be theme tokens, hex
+  strings or `color(...)` values; the blend is made when the colour is drawn, against the live theme, so it follows dark mode and palette changes. `color(c, opacity: o)` sets the alpha of a colour or of a blend. A blend of themed colours keeps both
+  variants.
+- Integer bits: `bitAnd(a, b)`, `bitOr(a, b)`, `bitXor(a, b)`, `shiftLeft(a, n)`, `shiftRight(a, n)` and `wrapMul(a, b)` work on 64-bit integers exactly as Swift's `&`, `|`, `^`, `<<`, `>>` and `&*` on `Int` (a plain `*` that overflows becomes a double). `bitAnd(x, 4294967295)` truncates to 32 bits like `UInt32(truncatingIfNeeded:)`.
+  `hash32(a, salt)` is a deterministic 32-bit mix (`a &* 73856093 ^ salt &* 19349663`, then `x ^= x >> 13`, `x &*= 0x5bd1e995`, `x ^= x >> 15` in `UInt32`), so `hash32(i, 52) % 10000 / 10000.0` is per-item noise and `bitAnd(bitXor(bitXor(wrapMul(i, 2654435761), wrapMul(tick, 40503)), wrapMul(salt, 97)), 2147483647) % 62` picks a glyph. They return `nil` unless both arguments are integers.
 - Strings: `str` (`string`), `upper`, `lower`, `trim`, `isEmpty`, `count(text)` (characters as the user sees them: `count("😀a")` is 2), `substring(s, from, to)` in the same characters (`to` optional), `padStart(s, width, pad)` and `padEnd` (`pad` defaults to a space), `parseInt(value)`, `parseDouble(value)`.
 - `utf16(text)` (`length`) is the length in UTF-16 units (`utf16("😀a")` is 3), as a host counts a length limit; it is not an index for `substring`.
 - `contains(text, part)` is true when `part` is `""`. `indexOf(text, part, from)` is the character index of the first `part` at or after `from` (optional, default 0), or -1; on a list it finds an equal item.
@@ -78,6 +83,24 @@ the same input and locale give the same result. File sizes use decimal units.
 argument. The host can supply language-specific plural rules through its
 localization formatter. A plain lookup host falls back to `_one` and `_other`.
 Locale-dependent calls use the rendering environment and run when evaluated.
+
+### Locale, date and number helpers
+
+These builtins read the environment's locale and time zone (`loomLocale`, `loomTimeZone`), so a host that sets them to the app language gets the app's formatting, and tests that pass a fixed environment get fixed output. A trailing `locale` argument
+(an identifier such as `"ru"`) or `zone` argument (an IANA name) overrides them for one call. The command-line tools take them from `LOOM_LOCALE` and `LOOM_TIMEZONE` when set. Every function returns `nil` for a bad argument.
+
+- `formatDate(ts, template, locale?, zone?)`: besides the five styles, any other string made of ICU date-template letters is a template localized for the locale (`setLocalizedDateFormatFromTemplate`): `formatDate(ts, "d MMM yyyy")` is `15 Mar 2024`
+  in British English and `15 мар. 2024 г.` in Russian.
+- `dateParts(ts, zone?)` is a record of the local time: `year`, `month` (1-12), `day`, `hour`, `minute`, `second`, `weekday` (1 is Sunday), `dayOfYear` (1-based) and `tzOffset` in seconds. Pass the current time from `time.now` to compare a date with
+  today.
+- `shortTime(hour, minute, locale?)` writes a time of day in the locale's short style (`13:05`, or `1:05 PM`); `uses12HourClock(locale?)` says whether the locale writes an AM/PM marker; `datePattern(template, locale?)` is the locale's pattern for a
+  template (`datePattern("MdY")` is `M/d/y` in en_US), so a document can read the separator and the order of month and day.
+- `formatPercent(fraction, maxDigits?, locale?)` writes a fraction in the locale's percent style (`formatPercent(0.0125, 2)` is `1.25%`, `1,25 %` in French); `currencyName(code, locale?)` is the locale's name for a currency code with the English name
+  as fallback.
+- `formatUnits(value, decimals, maxDigits?, minDigits?, decimalSeparator?, groupingSeparator?)` writes an integer, or a string of up to 80 digits, as a decimal number by moving the point `decimals` places, without going through a `double`:
+  `formatUnits(amount, 9, 2)` shows 1234567890123456789 as `1,234,567,890.12`. Extra fraction digits are cut, not rounded; trailing zeros are dropped down to `minDigits`; the integer part is grouped in threes; the separators default to the locale's.
+  Runtime integers are exact in 64 bits (`+`, `-`, `*` and `%` stay integer until they overflow, `parseInt` reads a digit string and a host passes an `int`), but `/` is a real division and a literal above 9e15 in the source is a `double`, so show a
+  nanogram amount with `formatUnits`, not with a division.
 
 `join`, `plural` and formatted `l10n` accept output up to 1 MiB in UTF-8.
 The output count includes inserted separators and rendered text. The localization

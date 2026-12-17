@@ -23,11 +23,73 @@ extension LoomView {
             let local = convert(point, from: superview)
             return bounds.contains(local) && interactiveElement(at: local) != nil ? self : unhandledHit(at: point)
         }
-        let view = super.hitTest(point)
+        if let overflowing = overflowingChildHit(point) { return overflowing }
+        let view = resolveNativeHit(super.hitTest(point), point: point, root: self, rootHit: self)
         if passesThroughUnpainted, view === self, !takesClick(at: convert(point, from: superview)) {
             return unhandledHit(at: point)
         }
         return view ?? unhandledHit(at: point)
+    }
+
+    func resolveNativeHit(_ hit: NSView?, point: NSPoint, root: NSView, rootHit: NSView?) -> NSView? {
+        guard var current = hit, current !== root, !natives.isEmpty else { return hit }
+        var skips = 0
+        while let skipped = passingNative(owning: current, root: root, point: point) {
+            skips += 1
+            guard skips <= 16, let below = nativeHit(below: skipped, point: point, root: root, rootHit: rootHit) else { return skips > 16 ? nil : rootHit }
+            if below === root || below === rootHit || below === self { return below }
+            current = below
+        }
+        return current
+    }
+
+    private func passingNative(owning hit: NSView, root: NSView, point: NSPoint) -> NSView? {
+        var candidate: NSView? = hit
+        while let view = candidate, view !== root {
+            for (id, control) in natives where control.view === view {
+                if passesHits(control, id: id) || (root === self && (control.clipsToScrollViewport || control.drawsOutsideFrame) && clippedAway(id, point: point)) { return view }
+                return control.hitPolicy == .subviews && hit === view ? view : nil
+            }
+            candidate = view.superview
+        }
+        return nil
+    }
+
+    private func clippedAway(_ id: ObjectIdentifier, point: NSPoint) -> Bool {
+        guard !clipOwners.isEmpty, let owners = clipOwners[id], !owners.isEmpty, let e = renderer.controls[id] else { return false }
+        let local = convert(point, from: superview)
+        var ancestor = e.parent
+        while let candidate = ancestor {
+            ancestor = candidate.parent
+            guard owners.contains(ObjectIdentifier(candidate)), let rect = renderer.layerFrameInRoot(candidate) else { continue }
+            let radius = min(candidate.style.cornerRadius, min(rect.width, rect.height) / 2)
+            let inside = radius > 0 ? CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil).contains(local) : rect.contains(local)
+            if !inside { return true }
+        }
+        return false
+    }
+
+    private func passesHits(_ control: LoomNativeControl, id: ObjectIdentifier) -> Bool {
+        control.hitPolicy == .none
+    }
+
+    private func nativeHit(below skipped: NSView, point: NSPoint, root: NSView, rootHit: NSView?) -> NSView? {
+        let outer = root.superview
+        var child = skipped
+        while let parent = child.superview {
+            let local = outer.map { parent.convert(point, from: $0) } ?? parent.convert(point, from: nil)
+            if let index = parent.subviews.firstIndex(where: { $0 === child }) {
+                for sibling in parent.subviews[..<index].reversed() {
+                    if let found = sibling.hitTest(local) { return found }
+                }
+            }
+            if parent === root { return rootHit }
+            if let raised = parent as? LoomRaisedView, let owner = raised.owner, !raised.isHidden {
+                if owner.renderer.raisedHit(local, in: raised.content) { return owner }
+            }
+            child = parent
+        }
+        return nil
     }
 
     private func unhandledHit(at point: CGPoint) -> NSView? {

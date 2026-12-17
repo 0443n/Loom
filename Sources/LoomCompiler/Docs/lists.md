@@ -3,7 +3,7 @@
 Lazy lists and grids, keys, scroll views and their offset, scrolling from an action, sections and sticky headers, paging, swipe actions and reordering. Read it before you show more than a handful of rows or anything that scrolls.
 
 [Rules](#rules) · [A searchable, sectioned list](#a-searchable-sectioned-list) · [Scroll views](#scroll-views) · [Loops and keys](#loops-and-keys) · [Lazy lists and grids](#lazy-lists-and-grids) ·
-[Sections and sticky headers](#sections-and-sticky-headers) · [What stays put when a list changes](#what-stays-put-when-a-list-changes) · [Paging and swipe actions](#paging-and-swipe-actions) · [Reordering](#reordering)
+[Sections and sticky headers](#sections-and-sticky-headers) · [What stays put when a list changes](#what-stays-put-when-a-list-changes) · [Paging and swipe actions](#paging-and-swipe-actions) · [Reordering](#reordering) · [Keyboard selection in a list](#keyboard-selection-in-a-list)
 
 ## Rules
 
@@ -17,6 +17,7 @@ Lazy lists and grids, keys, scroll views and their offset, scrolling from an act
 8. On every update the scroll view keeps an anchor row where it was, so content on screen does not jump.
 9. Inserted, removed and moved rows animate when the change is made in `withAnimation` and the row has a `.transition`, such as `"grow@0.9|shrink@0.9"` (the `animation` topic, Lists and structure). Rows that appear by scrolling never animate.
 10. Large data comes from the host or from `"state"` in the mock file, not from a `state` initialiser.
+11. `.onAppear { … }` and `.onDisappear { … }` in a row run once when its key is realised (scrolled near, prefetched, inserted) and once when it is released or its item removed; re-renders and recycled rows with the same key run neither, and keys never realised run nothing. Start and stop per-item loading there: `for it in items key it.id { Tile(it).onAppear { emit("load", it.id) } }`.
 
 ## A searchable, sectioned list
 
@@ -91,6 +92,13 @@ A scroll container, vertical by default. A fling's momentum runs on the render s
         ScrollView(offset: $y) { List { for r in rows key r.id { Row(r) } } }.grow().id("feed")
     }
 
+A state machine on the scroll position, such as a header that collapses at 60% of its range and expands again below 50%, belongs in an `.onChange` on the ScrollView: the handler runs after each offset write with `newValue`, and the slot it changes is written only when the offset crosses a threshold, so the rest of the document does not update while the offset stays inside the band:
+
+    ScrollView(offset: $y) { … }.onChange {
+        if !collapsed && newValue >= 60 { collapsed = true }
+        else if collapsed && newValue <= 50 { collapsed = false }
+    }
+
 `.geometry($g)` on a ScrollView writes its extents: `g.width`, `g.height` (the viewport), `g.x`, `g.y` (the offsets), `g.contentWidth`, `g.contentHeight`, `g.fromBottom` and `g.fromTrailing` (how far the end is). `.onChange { … }` on it runs after each value it writes, with `newValue`: `.onChange { if g.fromBottom < 40 { unread = 0 } }`.
 
 **Scrolling from an action.** `import scroll`, then:
@@ -134,7 +142,8 @@ A tab strip drawn over the pages gets `.blocksPaging()` so a swipe over the stri
 
 ### inline for
 
-`inline for item in [ … ] { … }`, `inline for item, index in rows { … }`: the compiler repeats the block once per item of a list it sees when compiling, so each copy is code for one known item. The list is a literal, written in place or passed through component parameters, record fields and `slice` with literal numbers, of at most 256 items. A list known only at run time is an error: use `for`.
+`inline for item in [ … ] { … }`, `inline for item, index in rows { … }`: the compiler repeats the block once per item of a list it sees when compiling, so each copy is code for one known item. The list is a literal, written in place or passed through component parameters, record fields and `slice` with literal numbers, of at most 256 items.
+A list known only at run time is an error: use `for`.
 
 - **Folding.** In a copy, `if` on a constant field keeps one branch and skips compiling the other, `item.field == nil` folds when the field is missing or holds a literal, and `any` or `all` over a literal list folds item by item. Fields that read state (`"on": prefs.badge`) stay live.
 - **Bindings.** A record field can hold a `$binding`: `["value": $flag]` passes the slot, and an action in the copy writes through it (`value = !value`).
@@ -270,3 +279,32 @@ ScrollView {
 ### moveDisabled
 
 `.moveDisabled(cond)` on a row's top element keeps that row from lifting; a dragged row never lands in or across fixed rows. Keep every row in one loop.
+
+## Keyboard selection in a list
+
+Move a selection with the arrow keys: keep the selected id in a slot, step through the list's ids in `on key`, and scroll the row into view; `scroll.to` creates a lazy row first:
+
+```loom
+import scroll
+state rows = map(range(300), i => ["id": i + 1, "title": "Row \(i + 1)"])
+state sel = 1
+func step(by) {
+    let i = clamp(findIndex(rows, r => r.id == sel) + by, 0, count(rows) - 1)
+    sel = rows[i].id
+    scroll.to("row-\(sel)", "nearest", false)
+}
+on key(name) {
+    if name == "down" { step(1) }
+    else if name == "up" { step(-1) }
+    else if name == "return" { emit("open", sel) }
+}
+ScrollView {
+    List(spacing: 0) {
+        for r in rows key r.id {
+            Text(r.title).padding(h: 16, v: 12).fillWidth().background(sel == r.id ? .surface : .card).onTap { sel = r.id }.id("row-\(r.id)")
+        }
+    }
+}.grow().id("list")
+```
+
+A test: `tap("row-17")`, five `key("down")`, then `expect(state("sel") == 22 && element("row-22").visible)`. Over a filtered list, step through the filtered list instead of `rows`.

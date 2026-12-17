@@ -356,6 +356,13 @@ extension Codegen {
             case "darker" where pureDeclaration(symbol) == nil, "lighter" where pureDeclaration(symbol) == nil,
                  "mix" where pureDeclaration(symbol) == nil:
                 return .optional(.named("string"))
+            case "mixColors" where pureDeclaration(symbol) == nil: return .optional(.named("string"))
+            case "bitAnd", "bitOr", "bitXor", "shiftLeft", "shiftRight", "wrapMul", "hash32":
+                return pureDeclaration(symbol) == nil ? .optional(.named("int")) : .unknown
+            case "dateParts" where pureDeclaration(symbol) == nil: return .optional(.named("record"))
+            case "uses12HourClock" where pureDeclaration(symbol) == nil: return .optional(.named("bool"))
+            case "shortTime", "datePattern", "formatPercent", "currencyName", "formatUnits":
+                return pureDeclaration(symbol) == nil ? .optional(.named("string")) : .unknown
             case "removeAt" where pureDeclaration(symbol) == nil:
                 return arguments.first.map(infer) ?? .unknown
             case "filter", "sort", "sortBy", "reverse", "slice", "unique":

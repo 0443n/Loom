@@ -558,6 +558,15 @@ final class LoomShaderState {
     var budget: Double = 0.008
     private var overBudget = 0
     var args: [Float] = Array(repeating: 0, count: 32)
+    private var argStart: [Float]?
+    private var argCurve: LoomCurve?
+    private var argElapsed: Double = 0
+    private var clock: LoomShaderClockState?
+    var shownArgs: [Float] {
+        guard let argCurve, let argStart else { return args }
+        let k = Float(argCurve.progress(at: argElapsed))
+        return zip(argStart, args).map { $0 + ($1 - $0) * k }
+    }
     var fill = false
     var animated = false
     var contents: Any?
@@ -703,8 +712,15 @@ final class LoomShaderState {
             passElapsed += dt
             if passElapsed >= c.duration + c.delay { passCurve = nil }
         }
+        if let c = argCurve {
+            argElapsed += dt
+            if argElapsed >= c.duration + c.delay {
+                argCurve = nil
+                argStart = nil
+            }
+        }
         instanceMotion?.step(dt)
-        if passCurve == nil && instanceMotion?.isMoving != true {
+        if passCurve == nil && argCurve == nil && instanceMotion?.isMoving != true {
             stopMotionFrames?()
             stopMotionFrames = nil
         }
@@ -768,6 +784,8 @@ final class LoomShaderState {
         var passValue: Value?
         var instanceValue: Value?
         var still = false
+        var tween = false
+        var clockValue: Value = .null
         switch v {
         case let .string(s): name = s
         case let .record(r):
@@ -778,8 +796,11 @@ final class LoomShaderState {
             passValue = r["passes"]
             instanceValue = r["instances"]
             still = r["still"]?.isTruthy ?? false
+            tween = r["animatesArgs"]?.isTruthy ?? false
+            clockValue = r["clock"] ?? .null
         default: break
         }
+        setClock(LoomShaderClock(clockValue))
         let space = fill ? LoomRasterSpace.sRGB : displaySpace
         if let passValue, passValue != .null {
             guard var list = LoomShaderPass.list(passValue, trusted: !bounded, theme: theme, space: space) else { return false }
@@ -808,6 +829,15 @@ final class LoomShaderState {
             packed[offset + 3] = argument.w
         }
         if name != self.name || packed != args || fill != self.fill {
+            if tween, let curve, draws > 0, name == self.name, fill == self.fill {
+                argStart = shownArgs
+                argCurve = curve
+                argElapsed = 0
+                startMotion()
+            } else {
+                argStart = nil
+                argCurve = nil
+            }
             if draws > 0 { dynamic = true }
             self.name = name
             self.args = packed
@@ -992,6 +1022,32 @@ final class LoomShaderState {
         return CACurrentMediaTime() - start - offset
     }
 
+    private var clockNow: Double {
+        #if DEBUG || LOOM_TEST_CLOCK
+        if let manualClock { return manualClock.frameTarget }
+        #endif
+        return CACurrentMediaTime()
+    }
+
+    private func setClock(_ next: LoomShaderClock?) {
+        guard let next else {
+            clock = nil
+            return
+        }
+        let now = clockNow
+        if let clock, clock.name == next.name {
+            clock.set(next, now: now)
+        } else {
+            clock = LoomShaderClockState.make(next, view: host, now: now)
+        }
+    }
+
+    var shaderTime: Double {
+        guard let clock else { return time }
+        if let anchor = clock.spec.anchor { return anchor.time(at: clockNow) }
+        return clock.advance(to: clockNow)
+    }
+
     func pause() {
         if pausedAt == nil { pausedAt = CACurrentMediaTime() - start }
     }
@@ -1045,7 +1101,7 @@ final class LoomShaderState {
             steps = resolved
             builtins = b
         }
-        let uniforms = LoomShaderState.uniforms(size: size, scale: scale, time: still && !continuous ? 0 : Float(time.truncatingRemainder(dividingBy: 3600)), args: args)
+        let uniforms = LoomShaderState.uniforms(size: size, scale: scale, time: still && !continuous ? 0 : Float(shaderTime.truncatingRemainder(dividingBy: 3600)), args: argCurve == nil ? args : shownArgs)
         let fragmentTexture = fill ? s.placeholder : (texture ?? s.placeholder)
         let ownContent = fill ? nil : texture
         let time = uniforms[2]

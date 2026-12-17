@@ -175,7 +175,7 @@ final class CompilerDiagnosticsTests: XCTestCase {
         XCTAssertEqual(scroll?.line, 2)
         XCTAssertEqual(scroll?.message.hasPrefix("unknown action modifier .onScrollGeometryChange: bind the offset with ScrollView(offset: $y)"), true)
         XCTAssertEqual(scroll?.message.hasSuffix("(`loomc docs onScrollGeometryChange`)"), true)
-        XCTAssertEqual(compileError("state y = 0\nText(\"x\").onAppear { y = 5 }")?.message.hasPrefix("unknown action modifier .onAppear: a document has no appear"), true)
+        XCTAssertEqual(compileError("state y = 0\nText(\"x\").task { y = 5 }")?.message.hasPrefix("unknown action modifier .task: a document has no appear"), true)
         XCTAssertEqual(compileError("state y = 0\nText(\"x\").onTapp { y = 5 }")?.message.hasPrefix("unknown action modifier .onTapp (did you mean .onTap?)"), true)
         XCTAssertEqual(compileError("state y = 0\nText(\"x\").banana { y = 5 }")?.message.hasPrefix("unknown action modifier .banana; a block goes on .onTap"), true)
         XCTAssertEqual(compileError("state y = 0\nButton(\"x\", onScrollGeometryChange: { y = 2 })")?.message.hasPrefix("unknown action argument onScrollGeometryChange: bind the offset"), true)

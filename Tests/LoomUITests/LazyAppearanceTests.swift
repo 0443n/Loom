@@ -1,0 +1,118 @@
+import AppKit
+import XCTest
+@testable import LoomCompiler
+@testable import LoomCore
+@testable import LoomUI
+
+final class LazyAppearanceTests: XCTestCase {
+    var windows: [NSWindow] = []
+
+    override func tearDown() {
+        windows.forEach { $0.contentView = nil; $0.close() }
+        windows = []
+    }
+
+    private func makeView() throws -> LoomView {
+        let doc = try Document(data: LoomCompiler.compile("""
+        state items = range(0, 300)
+        state appeared = []
+        state disappeared = []
+        state tick = 0
+        ScrollView {
+            LazyGrid(columns: 3, spacing: 2, cellHeight: 60) {
+                for it in items key it {
+                    Text("\\(it) \\(tick)").frame(height: 60)
+                        .onAppear { appeared = appeared + [it] }
+                        .onDisappear { disappeared = disappeared + [it] }
+                        .id("tile-\\(it)")
+                }
+            }
+        }.frame(width: 300, height: 300)
+        """).encoded())
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 300, height: 300))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        windows.append(window)
+        view.updateNow()
+        return view
+    }
+
+    private func ints(_ view: LoomView, _ name: String) -> [Int] {
+        if case let .list(items)? = view.runtime.value(of: name) { return items.compactMap { $0.asInt } }
+        return []
+    }
+
+    private func realizedKeys(_ view: LoomView) -> Set<Int> {
+        guard let grid = view.runtime.lazyForEaches.first else { return [] }
+        return Set(grid.children.compactMap { view.runtime.rowKey(of: $0)?.asInt })
+    }
+
+    func testEveryRealizedItemAppearsOnceAndNeverRealizedOnesDoNot() throws {
+        let view = try makeView()
+        let appeared = ints(view, "appeared")
+        XCTAssertFalse(appeared.isEmpty)
+        XCTAssertEqual(Set(appeared), realizedKeys(view))
+        XCTAssertEqual(appeared.count, Set(appeared).count)
+        XCTAssertFalse(appeared.contains(299))
+        XCTAssertEqual(ints(view, "disappeared"), [])
+    }
+
+    func testRerenderingWithTheSameKeysFiresNothing() throws {
+        let view = try makeView()
+        let before = ints(view, "appeared")
+        view.runtime.set("tick", .int(1))
+        view.updateNow()
+        view.runtime.set("tick", .int(2))
+        view.updateNow()
+        XCTAssertEqual(ints(view, "appeared"), before)
+        XCTAssertEqual(ints(view, "disappeared"), [])
+    }
+
+    func testAnUnrealizedItemDisappearsAndAppearsAgainWhenRealized() throws {
+        let view = try makeView()
+        let grid = try XCTUnwrap(view.runtime.lazyForEaches.first)
+        let count = ints(view, "appeared").count
+        view.runtime.unrealize(grid, row: 0)
+        view.flushLazyAppearances()
+        XCTAssertEqual(ints(view, "disappeared"), [0])
+        view.runtime.realize(grid, row: 0)
+        view.flushLazyAppearances()
+        XCTAssertEqual(ints(view, "appeared").count, count + 1)
+        XCTAssertEqual(ints(view, "appeared").last, 0)
+    }
+
+    func testRemovedItemsDisappear() throws {
+        let view = try makeView()
+        view.runtime.set("items", .list((2..<300).map { .int($0) }))
+        view.updateNow()
+        XCTAssertEqual(Set(ints(view, "disappeared")), [0, 1])
+        XCTAssertEqual(Set(ints(view, "appeared")), realizedKeys(view).union([0, 1]))
+    }
+}
+
+final class ViewAppearanceTests: XCTestCase {
+    func testAConditionalViewAppearsAndDisappearsOncePerCreation() throws {
+        let doc = try Document(data: LoomCompiler.compile("""
+        state open = false
+        state tick = 0
+        state log = []
+        VStack {
+            Text("\\(tick)")
+            if open { Text("details").onAppear { log = log + ["in"] }.onDisappear { log = log + ["out"] }.id("details") }
+        }
+        """).encoded())
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 200, height: 200))
+        view.updateNow()
+        func log() -> [String] { (view.runtime.value(of: "log")?.asList ?? []).map { $0.text } }
+        XCTAssertEqual(log(), [])
+        view.runtime.set("open", .bool(true))
+        view.updateNow()
+        view.runtime.set("tick", .int(1))
+        view.updateNow()
+        XCTAssertEqual(log(), ["in"])
+        view.runtime.set("open", .bool(false))
+        view.updateNow()
+        XCTAssertEqual(log(), ["in", "out"])
+    }
+}

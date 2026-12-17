@@ -8,9 +8,11 @@ public enum ColorRef: Hashable {
     indirect case alpha(ColorRef, Double)
     indirect case shade(ColorRef, Double)
     indirect case mix(ColorRef, ColorRef, Double)
+    indirect case mixColors(ColorRef, ColorRef, Double)
 
     public static let maxLength = 64
     public static let shadeAmount = 0.15
+    public static let maxMixedLength = 160
 
     public init?(_ v: Value) {
         guard case let .string(s) = v else { return nil }
@@ -18,7 +20,7 @@ public enum ColorRef: Hashable {
     }
 
     public init?(string s: String) {
-        guard !s.isEmpty, s != "clear", s != "none", s.utf8.count <= ColorRef.maxLength else { return nil }
+        guard !s.isEmpty, s != "clear", s != "none", s.utf8.count <= ColorRef.maxLength || (s.utf8.count <= ColorRef.maxMixedLength && s.hasPrefix("mix(")) || (s.utf8.count <= ColorRef.maxMixedLength && s.contains("|mix(")) else { return nil }
         if let bar = s.utf8.firstIndex(of: UInt8(ascii: "|")) {
             let rest = s[s.utf8.index(after: bar)...]
             guard !rest.utf8.contains(UInt8(ascii: "|")), let light = ColorRef(side: s[..<bar]), let dark = ColorRef(side: rest) else { return nil }
@@ -30,6 +32,20 @@ public enum ColorRef: Hashable {
     }
 
     init?(side: Substring) {
+        if side.hasPrefix("mix(") {
+            guard let close = side.utf8.firstIndex(of: UInt8(ascii: ")")) else { return nil }
+            let parts = side[side.index(side.startIndex, offsetBy: 4)..<close].split(separator: ",", omittingEmptySubsequences: false)
+            guard parts.count == 3, let from = ColorRef(side: parts[0]), let to = ColorRef(side: parts[1]), let fraction = Double(parts[2]), fraction.isFinite else { return nil }
+            let rest = side[side.index(after: close)...]
+            let mixed = ColorRef.mixColors(from, to, Swift.max(0, Swift.min(1, fraction)))
+            if rest.isEmpty {
+                self = mixed
+                return
+            }
+            guard rest.hasPrefix("@"), let o = Double(rest.dropFirst()), o.isFinite else { return nil }
+            self = ColorRef.withOpacity(mixed, o)
+            return
+        }
         if let plus = side.utf8.firstIndex(of: UInt8(ascii: "+")) {
             let rest = side[side.utf8.index(after: plus)...]
             guard !rest.utf8.contains(UInt8(ascii: "+")), let tilde = rest.utf8.lastIndex(of: UInt8(ascii: "~")),
@@ -67,6 +83,7 @@ public enum ColorRef: Hashable {
 
     var isMix: Bool {
         if case .mix = self { return true }
+        if case .mixColors = self { return true }
         return false
     }
 
@@ -90,6 +107,9 @@ public enum ColorRef: Hashable {
         case let .mix(a, b, t):
             guard let a = shaded(a, k), let b = shaded(b, k) else { return nil }
             return mixed(a, b, t)
+        case let .mixColors(a, b, t):
+            guard let a = shaded(a, k), let b = shaded(b, k) else { return nil }
+            return .mixColors(a, b, t)
         }
     }
 
@@ -171,8 +191,20 @@ public enum ColorRef: Hashable {
             return .rgba(v & 0xffffff00 | UInt32(a))
         case let .alpha(base, existing): return o == 1 ? c : .alpha(base, existing * o)
         case let .themed(l, d): return .themed(withOpacity(l, o), withOpacity(d, o))
-        case .token, .shade: return o == 1 ? c : .alpha(c, o)
+        case .token, .shade, .mixColors: return o == 1 ? c : .alpha(c, o)
         case let .mix(a, b, t): return .mix(withOpacity(a, o), withOpacity(b, o), t)
+        }
+    }
+
+    public static func mixedGenericRGB(_ from: ColorRef, _ to: ColorRef, _ fraction: Double) -> ColorRef {
+        let f = fraction.isFinite ? Swift.max(0, Swift.min(1, fraction)) : 0
+        switch (from, to) {
+        case let (.themed(light, dark), _):
+            let other = to
+            if case let .themed(otherLight, otherDark) = other { return .themed(mixedGenericRGB(light, otherLight, f), mixedGenericRGB(dark, otherDark, f)) }
+            return .themed(mixedGenericRGB(light, other, f), mixedGenericRGB(dark, other, f))
+        case let (_, .themed(light, dark)): return .themed(mixedGenericRGB(from, light, f), mixedGenericRGB(from, dark, f))
+        default: return f == 0 ? from : (f == 1 ? to : .mixColors(from, to, f))
         }
     }
 
@@ -184,6 +216,7 @@ public enum ColorRef: Hashable {
         case let .alpha(base, o): return base.string + "@" + ColorRef.format(o)
         case let .shade(base, k): return base.string + "*" + ColorRef.format(k)
         case let .mix(a, b, t): return a.string + "+" + b.string + "~" + ColorRef.format(t)
+        case let .mixColors(from, to, f): return "mix(" + from.string + "," + to.string + "," + ColorRef.format(f) + ")"
         }
     }
 
@@ -426,12 +459,18 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var pixelShares: Bool = false
     var ceilShares: Bool = false
     var aboveNatives: Bool = false
+    var aboveNativesInScroll: Bool = false
     var belowNatives: Bool = false
     var scrollIndicators: Bool = true
     var bendsBottom: Bool = false
     var yieldsToControls: Bool = false
     var declinesFocus: Bool = false
     var dragThreshold: CGFloat? = nil
+    var longPressDelay: Double? = nil
+    var onAppear: Int32? = nil
+    var onDisappear: Int32? = nil
+    var embedState: Value = .null
+    var symbol: Value = .null
     var skipsTab: Bool = false
     var busy: Bool = false
     var hitThrough: Bool = false
@@ -517,6 +556,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var markdownLink: String {
         get { text?.v.markdownLink ?? "" }
         set { mutateText { $0.markdownLink = newValue } }
+    }
+    var markdownLinkInk: ColorRef? {
+        get { text?.v.markdownLinkInk ?? nil }
+        set { mutateText { $0.markdownLinkInk = newValue } }
     }
     var colorCurve: LoomCurve? {
         get { motion?.v.colorCurve ?? nil }
@@ -1080,6 +1123,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { text?.v.roll ?? .null }
         set { mutateText { $0.roll = newValue } }
     }
+    var alongPath: Value {
+        get { text?.v.alongPath ?? .null }
+        set { mutateText { $0.alongPath = newValue } }
+    }
     var shader: Value {
         get { fx?.v.shader ?? .null }
         set { mutateFx { $0.shader = newValue } }
@@ -1115,6 +1162,14 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var firstLineIndent: CGFloat {
         get { text?.v.firstLineIndent ?? 0 }
         set { mutateText { $0.firstLineIndent = newValue } }
+    }
+    var kerning: CGFloat {
+        get { text?.v.kerning ?? 0 }
+        set { mutateText { $0.kerning = newValue } }
+    }
+    var glyphRange: Value {
+        get { text?.v.glyphRange ?? .null }
+        set { mutateText { $0.glyphRange = newValue } }
     }
     var truncation: UInt8 {
         get { text?.v.truncation ?? 0 }
@@ -1163,6 +1218,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var audio: Value {
         get { fx?.v.audio ?? .null }
         set { mutateFx { $0.audio = newValue } }
+    }
+    var snapshotSource: Value {
+        get { fx?.v.snapshotSource ?? .null }
+        set { mutateFx { $0.snapshotSource = newValue } }
     }
     var offTint: ColorRef? {
         get { control?.v.offTint ?? nil }
@@ -1304,6 +1363,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var game: Value = .null
     @usableFromInline var sound: Value = .null
     @usableFromInline var audio: Value = .null
+    @usableFromInline var snapshotSource: Value = .null
     @usableFromInline static let defaults = RareFx()
 }
 
@@ -1312,6 +1372,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var markdown: String = ""
     @usableFromInline var markdownInk: ColorRef? = nil
     @usableFromInline var markdownLink: String = ""
+    @usableFromInline var markdownLinkInk: ColorRef? = nil
     @usableFromInline var placeholderLines: Int = 1
     @usableFromInline var strikethrough: Bool = false
     @usableFromInline var underline: Bool = false
@@ -1337,8 +1398,11 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var counterKerned: Bool = false
     @usableFromInline var counterReversed: Bool = false
     @usableFromInline var roll: Value = .null
+    @usableFromInline var alongPath: Value = .null
     @usableFromInline var truncation: UInt8 = 0
     @usableFromInline var firstLineIndent: CGFloat = 0
+    @usableFromInline var kerning: CGFloat = 0
+    @usableFromInline var glyphRange: Value = .null
     @usableFromInline var smoothFonts: Bool = false
     @usableFromInline var rich: Value = .null
     @usableFromInline static let defaults = RareText()
@@ -1585,6 +1649,10 @@ public struct Style: Hashable {
         get { rare?.v.text?.v.roll ?? .null }
         set { mutateRare { $0.roll = newValue } }
     }
+    public var alongPath: Value {
+        get { rare?.v.text?.v.alongPath ?? .null }
+        set { mutateRare { $0.alongPath = newValue } }
+    }
     public var markdownInk: ColorRef? {
         get { rare?.v.text?.v.markdownInk ?? nil }
         set { mutateRare { $0.markdownInk = newValue } }
@@ -1592,6 +1660,10 @@ public struct Style: Hashable {
     public var markdownLink: String {
         get { rare?.v.text?.v.markdownLink ?? "" }
         set { mutateRare { $0.markdownLink = newValue } }
+    }
+    public var markdownLinkInk: ColorRef? {
+        get { rare?.v.text?.v.markdownLinkInk ?? nil }
+        set { mutateRare { $0.markdownLinkInk = newValue } }
     }
     public var animation: Double {
         get { rare?.v.animation ?? 0 }
@@ -1704,6 +1776,14 @@ public struct Style: Hashable {
     public var firstLineIndent: CGFloat {
         get { rare?.v.text?.v.firstLineIndent ?? 0 }
         set { mutateRare { $0.firstLineIndent = newValue } }
+    }
+    public var kerning: CGFloat {
+        get { rare?.v.text?.v.kerning ?? 0 }
+        set { mutateRare { $0.kerning = newValue } }
+    }
+    public var glyphRange: Value {
+        get { rare?.v.text?.v.glyphRange ?? .null }
+        set { mutateRare { $0.glyphRange = newValue } }
     }
     public var truncation: UInt8 {
         get { rare?.v.text?.v.truncation ?? 0 }
@@ -2057,6 +2137,10 @@ public struct Style: Hashable {
         get { rare?.v.fx?.v.audio ?? .null }
         set { mutateRare { $0.audio = newValue } }
     }
+    public var snapshotSource: Value {
+        get { rare?.v.fx?.v.snapshotSource ?? .null }
+        set { mutateRare { $0.snapshotSource = newValue } }
+    }
     public var particles: Value {
         get { rare?.v.fx?.v.particles ?? .null }
         set { mutateRare { $0.particles = newValue } }
@@ -2176,6 +2260,10 @@ public struct Style: Hashable {
         get { rare?.v.aboveNatives ?? false }
         set { mutateRare { $0.aboveNatives = newValue } }
     }
+    public var aboveNativesInScroll: Bool {
+        get { rare?.v.aboveNativesInScroll ?? false }
+        set { mutateRare { $0.aboveNativesInScroll = newValue } }
+    }
 
     public var belowNatives: Bool {
         get { rare?.v.belowNatives ?? false }
@@ -2204,6 +2292,26 @@ public struct Style: Hashable {
     public var dragThreshold: CGFloat? {
         get { rare?.v.dragThreshold }
         set { mutateRare { $0.dragThreshold = newValue } }
+    }
+    public var longPressDelay: Double? {
+        get { rare?.v.longPressDelay }
+        set { mutateRare { $0.longPressDelay = newValue } }
+    }
+    public var onAppear: Int32? {
+        get { rare?.v.onAppear }
+        set { mutateRare { $0.onAppear = newValue } }
+    }
+    public var onDisappear: Int32? {
+        get { rare?.v.onDisappear }
+        set { mutateRare { $0.onDisappear = newValue } }
+    }
+    public var embedState: Value {
+        get { rare?.v.embedState ?? .null }
+        set { mutateRare { $0.embedState = newValue } }
+    }
+    public var symbol: Value {
+        get { rare?.v.symbol ?? .null }
+        set { mutateRare { $0.symbol = newValue } }
     }
     public var skipsTab: Bool {
         get { rare?.v.skipsTab ?? false }
@@ -2743,13 +2851,16 @@ public struct Style: Hashable {
             case let .bool(on):
                 markdown = on ? "semibold" : ""
                 markdownLink = ""
+                markdownLinkInk = nil
             case let .record(r):
-                markdown = r["weight"].map { $0.text } ?? "semibold"
+                markdown = r["links"]?.isTruthy == true ? "links" : r["weight"].map { $0.text } ?? "semibold"
                 markdownInk = r["color"].flatMap(ColorRef.init)
                 markdownLink = r["link"].map { $0.text } ?? ""
+                markdownLinkInk = r["linkColor"].flatMap(ColorRef.init)
             default:
                 markdown = v.text
                 markdownLink = ""
+                markdownLinkInk = nil
             }
         case .steps: steps = v
         case .markers: markers = v
@@ -2833,13 +2944,21 @@ public struct Style: Hashable {
             let l = (v.asList ?? []).map { CGFloat($0.asDouble ?? 0) }
             badge = l.count == 4 ? CGRect(x: l[0], y: l[1], width: l[2], height: l[3]) : nil
         case .ceilShares: ceilShares = v.isTruthy
-        case .aboveNatives: aboveNatives = v.isTruthy
+        case .aboveNatives:
+            if case let .record(r) = v {
+                aboveNatives = r["value"]?.isTruthy ?? true
+                aboveNativesInScroll = aboveNatives && (r["inScroll"]?.isTruthy ?? false)
+            } else {
+                aboveNatives = v.isTruthy
+                if aboveNativesInScroll { aboveNativesInScroll = false }
+            }
         case .belowNatives: belowNatives = v.isTruthy
         case .scrollIndicators: scrollIndicators = v.isTruthy
         case .bendsBottom: bendsBottom = v.isTruthy
         case .yieldsToControls: yieldsToControls = v.isTruthy
         case .takesFocus: declinesFocus = !v.isTruthy
         case .dragThreshold: dragThreshold = Style.finite(v).map { max(0, $0) }
+        case .longPressDelay: longPressDelay = Style.finite(v).map { min(10, max(0, Double($0))) }
         case .focusable: skipsTab = v != .null && !v.isTruthy
         case .busy: if v.isTruthy || busy { busy = v.isTruthy }
         case .hitThrough: hitThrough = v.isTruthy
@@ -2893,6 +3012,7 @@ public struct Style: Hashable {
         case .counterKerned: counterKerned = v.isTruthy
         case .counterReversed: counterReversed = v.isTruthy
         case .roll: roll = v
+        case .alongPath: alongPath = v
         case .shader: shader = v
         case .physics: physics = v
         case .body: body = v
@@ -2903,9 +3023,12 @@ public struct Style: Hashable {
         case .game: game = v
         case .sound: sound = v
         case .audio: audio = v
+        case .snapshotSource: snapshotSource = v
         case .reveal: reveal = v
         case .loadMore: loadMore = v
         case .firstLineIndent: firstLineIndent = max(0, Style.finite(v) ?? 0)
+        case .kerning: kerning = max(-100, min(100, Style.finite(v) ?? 0))
+        case .glyphRange: glyphRange = v
         case .truncation:
             switch v.text {
             case "middle": truncation = 1
@@ -2939,6 +3062,9 @@ public struct Style: Hashable {
         case .chartRange: chartRange = v
         case .chartVisible: chartVisible = v
         case .chartOptions: chartOptions = v
+        case .onAppear, .onDisappear: break
+        case .embedState: embedState = v
+        case .symbol: symbol = v
         case .onTap, .onChange, .onMenu, .onLink, .onTextAction, .onDrag, .onMove, .onLongPress, .onSwipe, .onHover, .onRemove, .onScrub, .onAccessibilityAction, .onAccessibilityPress, .onAccessibilityAdjust, .onReveal, .binding, .condition, .items, .key, .sticky, .section, .onDrop, .onDropHover, .onPage, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .onFocus, .onZoom, .onZoomOut: break
         }
     }

@@ -1376,6 +1376,9 @@ struct Codegen {
             case (.tokenField, "failed"):
                 props.append(Prop(.markers, try propValue(e, scope)))
                 return
+            case (.media, "state"):
+                props.append(Prop(.embedState, try propValue(e, scope)))
+                return
             case (.waveform, "from"):
                 props.append(Prop(.minValue, try propValue(e, scope)))
                 return
@@ -1568,6 +1571,7 @@ struct Codegen {
         case "stroke": return .stroke
         case "scrub": return .scrub
         case "roll": return .roll
+        case "alongPath": return .alongPath
         case "cube": return .cube
         default: return nil
         }
@@ -1784,6 +1788,23 @@ struct Codegen {
             props.append(Prop(.sound, try propValue(.record(fields), scope)))
             return
         }
+        if m.name == "symbol" {
+            var fields: [(String, ExprAST)] = []
+            for a in m.args {
+                guard case let .expr(e) = a.value, let label = a.label, Codegen.symbolLabels.contains(label) else {
+                    throw error("symbol takes \(Codegen.symbolLabels.sorted().map { $0 + ":" }.joined(separator: ", "))", m.loc)
+                }
+                guard !fields.contains(where: { $0.0 == label }) else { throw error("symbol repeats \(label)", m.loc) }
+                if label == "weight", case let .enumCase(weight) = e {
+                    fields.append((label, .literal(.string(weight))))
+                } else {
+                    fields.append((label, e))
+                }
+            }
+            guard !fields.isEmpty else { throw error(".symbol takes size:, weight: or fallback:", m.loc) }
+            props.append(Prop(.symbol, try propValue(.record(fields), scope)))
+            return
+        }
         if m.name == "audio" {
             var fields: [(String, ExprAST)] = []
             for a in m.args {
@@ -1880,6 +1901,12 @@ struct Codegen {
             return
         }
         if Codegen.shaderModifiers.contains(m.name) { props.append(Prop(.shader, try shaderValue(m.args, fill: false, via: m.name, scope: scope, loc: m.loc))); return }
+        if m.name == "glyphRange" {
+            guard m.args.count == 2, m.args.allSatisfy({ $0.label == nil }), case let .expr(from) = m.args[0].value, case let .expr(to) = m.args[1].value else { throw error("glyphRange takes the first and the end UTF-16 index of the glyphs to draw: glyphRange(from, to)", m.loc) }
+            props.append(Prop(.glyphRange, try propValue(.list([from, to]), scope)))
+            return
+        }
+        if m.name == "snapshotSource" { props.append(Prop(.snapshotSource, try snapshotSourceValue(m.args, scope: scope, loc: m.loc))); return }
         if let key = Codegen.effectKey(m.name), m.args.contains(where: { $0.label != nil }) {
             var fields: [(String, ExprAST)] = []
             for a in m.args {
@@ -1937,6 +1964,17 @@ struct Codegen {
             props.append(Prop(m.name == "animation" ? .animation : (m.name == "keyframes" ? .keyframes : .colorAnimation), try propValue(.record(fields), scope)))
             return
         }
+        if m.name == "aboveNatives", m.args.contains(where: { $0.label != nil }) {
+            var fields: [(String, ExprAST)] = []
+            for a in m.args {
+                guard case let .expr(e) = a.value else { throw error("aboveNatives takes values, not actions", m.loc) }
+                let label = a.label ?? "value"
+                guard label == "value" || label == "inScroll" else { throw error("aboveNatives takes a condition and inScroll:", m.loc) }
+                fields.append((label, e))
+            }
+            props.append(Prop(.aboveNatives, try propValue(.record(fields), scope)))
+            return
+        }
         if m.name == "counter", m.args.contains(where: { $0.label == nil || $0.label == "mode" }) {
             throw error("counter() has one behaviour; it takes count:, kerned: and reversed:", m.loc)
         }
@@ -1976,6 +2014,7 @@ struct Codegen {
                 case "border": key = label == "width" ? .borderWidth : (label == "color" ? .borderColor : (label == "dash" ? .dash : nil))
                 case "accessibility": key = Self.accessibilityLabels[label]
                 case "counter": key = Self.counterLabels[label]
+                case "onLongPress": key = label == "delay" ? .longPressDelay : nil
                 default: key = PropKey.named(label)
                 }
             } else if i == 0 {
@@ -2018,6 +2057,7 @@ struct Codegen {
         }
     }
 
+    static let symbolLabels: Set<String> = ["size", "weight", "fallback"]
     static let soundLabels: Set<String> = ["name", "loop", "volume", "pitch", "pan", "playing", "trigger", "spatial", "range", "voices", "fade"]
 
     static let audioLabels: Set<String> = ["music", "musicVolume", "loopMusic", "crossfade", "volume", "effectsVolume", "paused", "listener", "range", "rolloff", "spatial", "voices"]
@@ -2029,6 +2069,7 @@ struct Codegen {
     static let revealLabels: Set<String> = ["leading", "trailing", "trailingInset", "style", "surface", "surfaceRadius", "surfaceInset", "edge", "drag"]
     static let swipeDragLabels: Set<String> = ["leading", "trailing", "edge"]
     static let swipeDragFields = ["phase", "progress", "velocity", "translation"]
+    static let dragFields = ["dx", "dy", "ended", "x", "y", "vx", "vy", "began"]
     static let adjustDirection = "#increment"
 
     static func actionKey(_ name: String?) -> PropKey {
@@ -2057,13 +2098,15 @@ struct Codegen {
         case "onLook": return .onLook
         case "onZoom": return .onZoom
         case "onZoomOut": return .onZoomOut
+        case "onAppear": return .onAppear
+        case "onDisappear": return .onDisappear
         case "accessibilityAction", "onAccessibilityAction": return .onAccessibilityAction
         case "onAccessibilityPress": return .onAccessibilityPress
         default: return .onTap
         }
     }
 
-    static let actionModifierNames = ["onTap", "onChange", "onMenu", "onLongPress", "onDoubleTap", "onMagnify", "onRotate", "onPress", "onScroll", "onLook", "onHover", "onDrag", "onSwipe", "onSwipeDrag", "onFocus", "onLink", "onTextAction", "onRemove", "onScrub", "onPage", "onDrop", "onDropHover", "onZoom", "onZoomOut", "reveal", "onReveal", "accessibilityAction", "onAccessibilityAction", "onAccessibilityPress"]
+    static let actionModifierNames = ["onTap", "onChange", "onMenu", "onLongPress", "onDoubleTap", "onMagnify", "onRotate", "onPress", "onScroll", "onLook", "onHover", "onDrag", "onSwipe", "onSwipeDrag", "onFocus", "onLink", "onTextAction", "onRemove", "onScrub", "onPage", "onDrop", "onDropHover", "onZoom", "onZoomOut", "reveal", "onReveal", "accessibilityAction", "onAccessibilityAction", "onAccessibilityPress", "onAppear", "onDisappear"]
 
     static func modifierActionKey(_ name: String) -> PropKey? {
         guard actionModifierNames.contains(name) else { return nil }
@@ -2082,8 +2125,6 @@ struct Codegen {
     static let swiftUIActionHints: [String: String] = [
         "onScrollGeometryChange": "bind the offset with ScrollView(offset: $y) or the extents with .geometry($g); .onChange { … } on the ScrollView runs as it scrolls",
         "onScrollPhaseChange": "bind the offset with ScrollView(offset: $y) or the extents with .geometry($g); .onChange { … } on the ScrollView runs as it scrolls",
-        "onAppear": "a document has no appear or disappear event; the host sets state or calls an `on` handler",
-        "onDisappear": "a document has no appear or disappear event; the host sets state or calls an `on` handler",
         "task": "a document has no appear event; the host sets state or calls an `on` handler",
         "onSubmit": "a TextField runs its .onTap { … } on Return",
         "onCommit": "a TextField runs its .onTap { … } on Return",
@@ -2128,8 +2169,8 @@ struct Codegen {
             return inner
         case .onDrag:
             let inner = Scope(parent: scope)
-            for (i, name) in ["dx", "dy", "ended", "x", "y"].enumerated() { inner.locals[name] = scope.localCount + Int32(i) }
-            inner.localCount = scope.localCount + 5
+            for (i, name) in Codegen.dragFields.enumerated() { inner.locals[name] = scope.localCount + Int32(i) }
+            inner.localCount = scope.localCount + Int32(Codegen.dragFields.count)
             return inner
         case .onReveal, .onAccessibilityAction:
             let inner = Scope(parent: scope)
@@ -2590,6 +2631,16 @@ struct Codegen {
         if fn == .log, !(1...2).contains(args.count) { throw error("log takes a positive number and an optional base", l) }
         if fn == .darker || fn == .lighter, !(1...2).contains(args.count) { throw error("\(name) takes a colour and an optional amount 0…1", l) }
         if fn == .mix, !(2...3).contains(args.count) { throw error("mix takes two colours and an optional amount 0…1 of the second", l) }
+        if fn == .mixColors, args.count != 3 { throw error("mixColors takes two colours and a fraction from 0 to 1", l) }
+        if [.bitAnd, .bitOr, .bitXor, .shiftLeft, .shiftRight, .wrapMul, .hash32].contains(fn), args.count != 2 { throw error("\(fn) takes two integers", l) }
+        if fn == .dateParts, !(1...2).contains(args.count) { throw error("dateParts takes Unix seconds and an optional time zone", l) }
+        if fn == .shortTime, !(2...3).contains(args.count) { throw error("shortTime takes an hour, a minute and an optional locale", l) }
+        if fn == .uses12HourClock, !(0...1).contains(args.count) { throw error("uses12HourClock takes an optional locale", l) }
+        if fn == .datePattern, !(1...2).contains(args.count) { throw error("datePattern takes a date template and an optional locale", l) }
+        if fn == .formatPercent, !(1...3).contains(args.count) { throw error("formatPercent takes a fraction, an optional maximum of fraction digits and an optional locale", l) }
+        if fn == .currencyName, !(1...2).contains(args.count) { throw error("currencyName takes a currency code and an optional locale", l) }
+        if fn == .formatUnits, !(2...6).contains(args.count) { throw error("formatUnits takes an integer, its decimals, optional maximum and minimum fraction digits and optional decimal and grouping separators", l) }
+        if fn == .formatDate, !(1...4).contains(args.count) { throw error("formatDate takes Unix seconds, a style or date template, an optional locale and an optional time zone", l) }
         for a in args { try emit(a, scope, &code) }
         code.append(.call(fn, UInt8(clamping: args.count)))
     }

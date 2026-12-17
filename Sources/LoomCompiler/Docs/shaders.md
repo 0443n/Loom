@@ -11,8 +11,8 @@ MetalView("aurora", "accent", "#FF2D55", "#34C759", 0.5, animated: true).frame(w
 
 | Document trust | Shaders it may use | Numeric arguments | GPU budget per frame |
 |---|---|---|---|
-| `app` (screens the host ships, or a folder the host runs at app trust) | The 13 built-ins, its own `shader` blocks, and shaders the host registers from a package | Not clamped | 8 ms |
-| `user` (overrides, agent documents) and `untrusted` (third-party widgets) | The 13 built-ins only | Clamped to ±64 | 2 ms |
+| `app` (screens the host ships, or a folder the host runs at app trust) | The 16 built-ins, its own `shader` blocks, and shaders the host registers from a package | Not clamped | 8 ms |
+| `user` (overrides, agent documents) and `untrusted` (third-party widgets) | The 16 built-ins only | Clamped to ±64 | 2 ms |
 
 - Custom Metal needs `app` trust at compile time and at render time. Below it, a `shader` block is a compile error, and so is a call to a name that is not a built-in.
 - A shader that goes over its budget three frames in a row is switched off and the plain view is shown.
@@ -30,9 +30,12 @@ MetalView("aurora", "accent", "#FF2D55", "#34C759", 0.5, animated: true).frame(w
 | `wave` | `.distortionEffect`, `animated: true` | amplitude, wavelength, speed |
 | `ripple` | `.layerEffect`, `animated: true` | `[x, y, 1]` origin, amplitude, frequency, decay, speed, period |
 | `pixellate` | `.layerEffect` | cell size |
+| `mosaic` | `.layerEffect`, `animated: true` | `[columns, rows]`, stage seconds, `[coarse, fine]` divisors, `[x, y]` block offset (below) |
 | `glow` | `.layerEffect` | colour, radius, strength |
 | `aurora` | `MetalView`, `animated: true` | three colours, speed |
 | `gradient` | `MetalView` | two colours, angle in degrees |
+| `meshGradient` | `MetalView`, `animated: true` | four colours, phase offset, `[brightness, saturation, white]`, `[x, y, w, h]` canvas (below) |
+| `blob` | `MetalView`, `animated: true` | colour, `[seed, points, radius, wave]`, `[layers, inset, alpha]` (below) |
 | `atlas` | `MetalView(instances:)` | optional tint colour |
 | `quad` | `MetalView(instances:)` | colour |
 
@@ -80,6 +83,7 @@ Text("Premium").padding(8).background("accent").cornerRadius(8).colorEffect("glo
 ## Pitfalls
 
 - `u.time` stays at 0 without `animated: true`.
+- Shader arguments jump to new values unless the call has `animatesArgs: true`; then, under the view's `.animation`, numbers and colours move along its curve.
 - Animated shaders tick only while their window is visible, and pause when occluded, in Low Power Mode and with Reduce Motion.
 - Native controls (switches, text fields, hosted media) sit above the layer tree and are never shaded.
 - A slow shader is switched off without an error; keep effects well under the budget.
@@ -94,6 +98,7 @@ App documents can pass `textures:` to `MetalView`, `.layerEffect`, `.colorEffect
 |---|---|
 | Image from the host theme's image registry | `"asset": "paper"` |
 | Seeded single-channel noise | `"noise": 7, "width": 256, "height": 256`. The seed is an unsigned 32-bit integer. Sample the red channel. |
+| Numbers, one per texel | `"values": [0, 0.15, …], "width": 2, "height": 1`. At most 65,536, as many as `width × height`. A 32-bit float texture read with nearest filtering: `inputs.sample0(uv).r` is the number. |
 | A layer-backed subtree of this document | `"element": "label"`. The compiler retains referenced stacks as layers. Asynchronous images and text invalidate their capture. Native AppKit views above the document and Metal drawables are outside the layer bitmap. |
 
 Each input has its own `"wrap"` (`"clamp"`, `"repeat"`, `"mirror"`, `"zero"`) and `"filter"` (`"nearest"`, `"linear"`, `"trilinear"`). Defaults are clamp and linear. Missing or protected inputs sample transparent black. Texture dimensions are limited to 2,048 per axis and 1,048,576 pixels per input.
@@ -253,3 +258,59 @@ ZStack {
 
 - `.shader(name, args: [...], textures: [...])`: up to 8 arguments and 2 texture inputs. Nodes with the same mesh, shader and arguments draw in one call.
 - `Model` nodes and `.ascii` scenes draw their built-in materials instead.
+
+## Staged mosaic reveal
+
+`layerEffect("mosaic", [columns, rows], step, [coarse, fine], [x, y], animated: true)` splits the view into a grid of cells and reveals each cell in three stages: blocks of the cell size divided by `coarse` (default 2), then by `fine` (default 4), then the sharp content, `step` seconds each (default 0.08). Before its start a cell is transparent.
+Blocks follow the cell's shape, so a wide cell gets wide blocks. Each block shows the content sampled at its centre, like `CIPixellate`; `[x, y]` shifts the block grid by that fraction of a block (`[0.5, 0.5]` matches `CIPixellate` with its centre at half a block).
+Every cell starts at 0 s of the shader's clock unless texture input 0 is a `"values"` texture with one start time per cell (`width: columns, height: rows`, row by row), which needs app trust:
+
+```loom
+let starts = map(range(24), (i) => 0.1 + 0.02 * (i % 6) + 0.05 * floor(i / 6))
+Image("avatar").frame(width: 60, height: 42).cornerRadius(21).clip()
+    .layerEffect("mosaic", [6, 4], 0.08, [2, 4], [0.5, 0.5], textures: [["values": starts, "width": 6, "height": 4]], animated: true)
+```
+
+Swap the effect for the plain view when the last cell is sharp, so nothing ticks after the reveal.
+
+## Shader clock and argument animation
+
+`clock: ["speed": 0.5, "boost": 0.5, "boostDuration": 2, "boostCurve": "easeInOut", "key": k]` on an animated shader makes `u.time` a phase that advances `speed` per second instead of the plain seconds.
+When `key` changes, the speed is multiplied by `1 + boost` and eases back over `boostDuration` along `boostCurve`, so a state change speeds the motion up without a jump.
+A changed `speed` also keeps the phase continuous. Shaders of one view whose clocks share a `"name"` share one phase, so a copy mounted later shows the same frame. It advances only while a shader that uses it draws, by at most 0.1 s a frame, so it pauses with the shader (occluded window, Low Power Mode, Reduce Motion).
+`clock: ["since": t]` anchors `u.time` at a moment of the host's media clock (`CACurrentMediaTime()` seconds, like `keyframes(since:)`): it is `from` (default 0) plus the seconds since `t`, computed each frame, so a view mounted later or a document that moved the anchor shows the same frame. Before `t` it holds at `from`; a `since` of 0 or less leaves the plain clock.
+With `"to": b, "duration": d, "curve": c` the time goes from `from` to `b` over `d` seconds after `t` along the timing curve `c` (a curve name, `cubicBezier(…)` or a 4-number list; default linear), then runs on in real time from `b`. `[1/3, 0, 2/3, 1]` is exactly smoothstep, `p²(3 − 2p)`. An anchored clock ignores `speed` and `boost`.
+
+```loom
+state finishing = false
+state openingStart = 0.0
+state finishStart = 0.0
+state finishFrom = 0.0
+let starts = map(range(24), (i) => 0.1 + 0.02 * (i % 6) + 0.05 * floor(i / 6))
+func warp() = finishing ? ["since": finishStart, "from": finishFrom, "to": 2.1, "duration": 0.15, "curve": [0.333333, 0, 0.666667, 1]] : ["since": openingStart]
+Image("avatar").layerEffect("mosaic", [6, 4], 0.08, [2, 4], [0.5, 0.5], textures: [["values": starts, "width": 6, "height": 4]], animated: true, clock: warp())
+```
+
+`animatesArgs: true` lets arguments follow the view's `.animation`: a colour set cross-fades and a number eases instead of jumping. Nothing is computed for shaders without these fields.
+
+## Call backdrop: mesh gradient and blob mask
+
+`meshGradient` is the four-colour wallpaper gradient of the call screen on the GPU. Its argument 4 is added to the phase (`u.time`), which cycles through 8 steps of the colour points. Argument 5 adjusts the result: brightness and saturation factors (0 means 1) and a white overlay amount.
+Argument 6 is the gradient's canvas in fractions of the view, `[-0.1, -0.1, 1.2, 1.2]` for a canvas 10 % larger on every side. `blob` draws `layers` wavy discs, each `inset` smaller and `alpha` opaque, whose outline (`points` control points at `radius`, waving by `wave`) moves with `u.time`; the seed picks the waves.
+
+```loom
+state stateIndex = 0
+state level = 0.0
+func colors() = [["#568FD6", "#626ED5", "#A667D5", "#7664DA"], ["#ACBD65", "#459F8D", "#53A4D1", "#3E917A"]][stateIndex % 2]
+ZStack {
+    MetalView("meshGradient", colors()[0], colors()[1], colors()[2], colors()[3], 0, [1, 1, 0], [-0.1, -0.1, 1.2, 1.2],
+              animated: true, animatesArgs: true, clock: ["speed": 0.5, "boost": 0.5, "boostDuration": 2, "key": stateIndex, "name": "call"])
+        .animation(duration: 0.3, curve: "easeInOut")
+    MetalView("meshGradient", colors()[0], colors()[1], colors()[2], colors()[3], 0, [0.9, 1.1, 0.2], [-0.1, -0.1, 1.2, 1.2],
+              animated: true, animatesArgs: true, clock: ["speed": 0.5, "boost": 0.5, "boostDuration": 2, "key": stateIndex, "name": "call"])
+        .animation(duration: 0.3, curve: "easeInOut")
+        .mask { MetalView("blob", "#FFFFFF", [7], animated: true).frame(width: 170, height: 170).scale(1 + level * 0.1) }
+}.frame(width: 300, height: 400)
+```
+
+Without a Metal device (old Intel Macs, tests without a GPU) both views stay empty: put the static `gradient(type: "wallpaper", colors: colors())` behind them.

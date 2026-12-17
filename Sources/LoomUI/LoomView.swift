@@ -393,7 +393,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var scheduled = false
     private var pendingHostTextLayout: [ObjectIdentifier: Element] = [:]
     private var handling = 0
-    private var updating = false
+    var updating = false
     public var isUpdating: Bool { updating }
     var inlinePlaybackScheduled = false
     var inlinePlaybackRuns = 0
@@ -411,9 +411,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var inputCaptureHint: String?
     var captureHintPill: LoomCaptureHintPill?
     weak var magnifyTarget: Element?
+    var pinchRoutingMonitor: Any?
     var magnifyResolved = false
     var rotateResolved = false
     weak var pressElement: Element?
+    var pressAnchor: LoomLazyAnchor?
+    var lazyAppearances: LoomLazyAppearances?
+    public internal(set) var windowOverlays: [LoomWindowOverlay] = []
+    var keyframeMirrors: [LoomKeyframeMirror] = []
+    var pendingChildViews: [ObjectIdentifier: LoomPendingChildView] = [:]
     weak var scrollTarget: Element?
     weak var scrollMomentumTarget: Element?
     var scrollMomentumClaimed = false
@@ -631,6 +637,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
     private var appliedTheme: LoomTheme
+    var themeListeners: [Int: () -> Void] = [:]
+    var nextThemeListener = 0
     private var pendingTheme: LoomTheme?
     private var pendingThemeForced = false
     private var themeUpdateScheduled = false
@@ -680,6 +688,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func applyTheme(_ next: LoomTheme, force: Bool = false) {
         let old = appliedTheme
+        defer { if !themeListeners.isEmpty, appliedTheme.identity != old.identity || appliedTheme.isDark != old.isDark { notifyThemeListeners() } }
         if contextInk != nil {
             appliedTheme = next
             themeStats.full += 1
@@ -800,11 +809,19 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     let followedTargets = NSHashTable<CALayer>.weakObjects()
     var followSuppressed: [ObjectIdentifier: CFTimeInterval] = [:]
     private(set) var nativeStamps: [ObjectIdentifier: NativeStamp] = [:]
+    var nativeSnapshots: [ObjectIdentifier: LoomNativeSnapshotState] = [:]
+    var overlayState: LoomOverlayEffects?
+    public var overlayEffects: LoomOverlayEffectFactory?
     private var mediaRects: [ObjectIdentifier: CGRect] = [:]
     private(set) var followFast: [ObjectIdentifier: ObjectIdentifier] = [:]
     private var spareWalkedControls = Set<ObjectIdentifier>()
     private var nativeExits: [ObjectIdentifier: LoomNativeMotion] = [:]
     private var hostSlots: [ObjectIdentifier: CGRect] = [:]
+    private let releasedNatives = NSHashTable<Element>.weakObjects()
+    var controlTimelines: [ObjectIdentifier: LoomControlTimeline] = [:]
+    var adoptedNatives: [String: LoomNativeControl] = [:]
+    var adoptedNativeIds = Set<ObjectIdentifier>()
+    var controlTimelineStop: (() -> Void)?
     private var lastLiveNatives = Set<ObjectIdentifier>()
     private var nativeAppearSuppressed = false
     private var eventPassed = false
@@ -812,9 +829,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var nativeOrder: [ObjectIdentifier: Int]?
     var spriteViews: [ObjectIdentifier: LoomSpriteView] = [:]
 
+    public var childDocuments: [String: LoomChildDocument] = [:] {
+        didSet { childDocumentsChanged(from: oldValue) }
+    }
+
     public var media: LoomNativeControlFactory? {
         didSet {
-            if media != nil { renderer.nativeKinds.insert(.media) } else { renderer.nativeKinds.remove(.media) }
+            if media != nil || !childDocuments.isEmpty { renderer.nativeKinds.insert(.media) } else { renderer.nativeKinds.remove(.media) }
             NotificationCenter.default.removeObserver(self, name: LoomMediaData.didChange, object: nil)
             if media != nil { NotificationCenter.default.addObserver(self, selector: #selector(mediaDataChanged(_:)), name: LoomMediaData.didChange, object: nil) }
             var hasMedia = false
@@ -890,6 +911,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if e.kind == .codeField { return LoomCodeFieldControl(e, theme: appliedTheme, digitName: codeFieldDigitName, changed: changed) }
         if e.kind == .keyEntry { return LoomKeyEntryControl(e, changed: changed) }
         guard e.kind == .media else { return makeNative?(e, changed) }
+        if !childDocuments.isEmpty, let child = makeChildDocumentControl(e) { return child }
         if var list = reusableMedia[e.style.image], let reused = list.popLast() {
             reusableMedia[e.style.image] = list.isEmpty ? nil : list
             return reused
@@ -1247,6 +1269,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         #endif
         _ = LoomView.installScrollLibrary
         _ = LoomHaptics.installed
+        _ = LoomView.installEffectsLibrary
         self.appliedTheme = theme
         self.images = images
         self.models = models
@@ -1787,6 +1810,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let first = !committed
         let wasUpdating = updating
         defer { if !wasUpdating, !scrollRequests.isEmpty { performScrollRequests() } }
+        defer { if !wasUpdating, lazyAppearances?.enabled != false { flushLazyAppearances() } }
         updating = true
         defer {
             updating = wasUpdating
@@ -1948,6 +1972,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if belowView != nil || !renderer.lowered.isEmpty { syncBelowView(animation: animation) }
         if inactivePaused { syncInactivePause() }
         syncFields(animation: animation, resizeOnly: result.changed.isEmpty && isLiveResizing)
+        if !keyframeMirrors.isEmpty { syncKeyframeMirrors() }
         clearFocusOnUnselectedPage()
         if animation > 0 {
             if tracksListMoveRows { fadeInListMoves(crossfades, duration: animation) }
@@ -2125,6 +2150,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let scalesNative = nativesFollowAncestorScale && container == nil && raisedSpace == nil && raisedParent == nil && e.kind == .media && hasStaticScale(from: e)
             if scalesNative { rect = unposedFrameInRoot(e) }
             if natives[id] == nil, showPreview(e) { continue }
+            if releasedNatives.count > 0, natives[id] == nil, releasedNatives.contains(e) { continue }
             liveNative.insert(id)
             let control: LoomNativeControl
             let created: Bool
@@ -2164,6 +2190,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 if let placed { mediaRects[id] = placed }
                 control.update(e, theme: appliedTheme, animated: !created)
             }
+            if control is LoomNativeSnapshotControl { syncNativeSnapshot(control, e, id: id) }
+            if let animated = control as? LoomNativeAnimatedControl { syncControlTimeline(animated, e, id: id) }
             let frame = control.frame(for: rect)
             if let framed = control as? LoomHostFramedControl {
                 if !nativeExits.isEmpty { nativeExits[id] = nil }
@@ -2184,7 +2212,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 if control.followsAncestorOpacity { followStaticOpacity(control, e, container?.view) } else { resetFollowedOpacity(control.view) }
                 if !control.followsAncestorMotion, let layer = control.view.layer { LoomNativeFollow.apply([:], to: layer, tracked: followedTargets) }
             }
-            if created, committed, !nativeAppearSuppressed, !renderer.quietAppears, let motion, container == nil || LoomView.drawsAppear(e), !lastLiveNatives.contains(id) {
+            if created, committed, !nativeAppearSuppressed, !renderer.quietAppears, let motion, !adoptedNativeIds.contains(id), container == nil || LoomView.drawsAppear(e), !lastLiveNatives.contains(id),
+               !natives.contains(where: { $0.key != id && $0.value.view === control.view }) {
                 control.view.frame = frame
                 motion.appear(control, springPivot: nativeAppearanceSpringPivot?(e, control.view))
             } else if control.view.frame != frame {
@@ -2215,11 +2244,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             } else if nativesFollowAncestorScale, container == nil, raisedSpace == nil, raisedParent == nil, e.kind == .media, let layer = control.view.layer ?? { control.view.wantsLayer = true; return control.view.layer }() {
                 setStaticScale(scalesNative ? staticScale(from: e, target: layer) : CATransform3DIdentity, on: layer)
             }
+            if !adoptedNativeIds.isEmpty { adoptedNativeIds.remove(id) }
             if let pressedBy {
                 pressedBy.views.add(control.view)
                 followPress(control.view, pressedBy, spring: nil)
             }
-            if e.kind == .media || e.kind == .colorPicker, container == nil || !mediaFollowsScroll { clipToRoundedAncestor(control.view, e, frame, in: presentationHost?.layer ?? container?.content, followsScroll: container != nil, unposed: followsTransforms) }
+            let keyframeMask = control.followsAncestorMotion && e.kind == .media ? LoomKeyframeGeometry.detachMask(from: control.view.layer) : nil
+            if e.kind == .media || e.kind == .colorPicker, container == nil || !mediaFollowsScroll { clipToRoundedAncestor(control.view, e, frame, in: presentationHost?.layer ?? container?.content, followsScroll: container != nil, unposed: followsTransforms, overflows: control.drawsOutsideFrame, viewportClip: control.clipsToScrollViewport) }
+            if control.followsAncestorMotion, e.kind == .media { syncKeyframeMask(control.view, e, detached: keyframeMask) }
             if e.kind == .media, mediaFollowsScroll, raisedView == nil, scrollRaisedViews.isEmpty, let container,
                control.view.superview === container.view.document {
                 var ancestor = e.parent
@@ -2239,8 +2271,23 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 return
             }
         }
+        var liveNativeViews: Set<ObjectIdentifier>?
         for (id, n) in natives where !liveNative.contains(id) {
             let exit = nativeExits.removeValue(forKey: id)
+            if liveNativeViews == nil {
+                liveNativeViews = Set(natives.lazy.filter { liveNative.contains($0.key) }.map { ObjectIdentifier($0.value.view) })
+            }
+            if !controlTimelines.isEmpty { controlTimelines[id] = nil }
+            if liveNativeViews?.contains(ObjectIdentifier(n.view)) == true {
+                retire(natives.removeValue(forKey: id))
+                clipOwners[id] = nil
+                followSuppressed[id] = nil
+                nativeStamps[id] = nil
+                if !mediaRects.isEmpty { mediaRects[id] = nil }
+                if !hostSlots.isEmpty { hostSlots[id] = nil }
+                followFast[id] = nil
+                continue
+            }
             n.view.layer?.removeAnimation(forKey: LoomView.pressFollowKey)
             if retainsFollowedMedia, n.view.superview is LoomMediaScrollContainer.Document, retainsFollowedMediaControl?(n) ?? true {
                 resetFollowedOpacity(n.view)
@@ -2257,6 +2304,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             clipOwners[id] = nil
             followSuppressed[id] = nil
             nativeStamps[id] = nil
+            dropNativeSnapshot(id)
             if !mediaRects.isEmpty { mediaRects[id] = nil }
             if !hostSlots.isEmpty { hostSlots[id] = nil }
             followFast[id] = nil
@@ -2352,22 +2400,24 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func textField(for e: Element) -> NSTextField? { fields[ObjectIdentifier(e)] }
 
-    private func clipToRoundedAncestor(_ view: NSView, _ e: Element, _ frame: CGRect, in content: CALayer? = nil, followsScroll: Bool = false, unposed: Bool = false) {
+    private func clipToRoundedAncestor(_ view: NSView, _ e: Element, _ frame: CGRect, in content: CALayer? = nil, followsScroll: Bool = false, unposed: Bool = false, overflows: Bool = false, viewportClip: Bool = false) {
         var paths: [CGPath] = []
         var owners: [ObjectIdentifier] = []
         var roundedBounds: (rect: CGRect, radius: CGFloat)?
+        var continuousBounds: (rect: CGRect, radius: CGFloat)?
         var ancestor = e.parent
         let flipsY = view.isFlipped != isFlipped
         while let candidate = ancestor {
             if followsScroll, candidate.kind == .scroll { break }
             ancestor = candidate.parent
-            guard candidate.style.clip else { continue }
-            var corners = LoomCornerRadii(candidate.style.corners, fallback: candidate.style.cornerRadius)
-            let maximum = corners.map { max($0.topLeading, $0.topTrailing, $0.bottomLeading, $0.bottomTrailing) } ?? candidate.style.cornerRadius
-            guard maximum > 0,
+            let viewport = viewportClip && candidate.kind == .hscroll && !candidate.style.pager
+            guard candidate.style.clip || viewport else { continue }
+            var corners = viewport ? nil : LoomCornerRadii(candidate.style.corners, fallback: candidate.style.cornerRadius)
+            let maximum = viewport ? 0 : corners.map { max($0.topLeading, $0.topTrailing, $0.bottomLeading, $0.bottomTrailing) } ?? candidate.style.cornerRadius
+            guard maximum > 0 || viewport || overflows,
                   let rect = unposed ? unposedFrameInRoot(candidate) : content.flatMap({ renderer.layerFrame(candidate, in: $0) }) ?? renderer.layerFrameInRoot(candidate) else { continue }
             let radius = corners?.masked == true ? maximum : min(maximum, min(rect.width, rect.height) / 2)
-            guard !rect.insetBy(dx: radius, dy: 0).contains(frame), !rect.insetBy(dx: 0, dy: radius).contains(frame) else { continue }
+            guard overflows || (!rect.insetBy(dx: radius, dy: 0).contains(frame) && !rect.insetBy(dx: 0, dy: radius).contains(frame)) else { continue }
 
             var local = rect.offsetBy(dx: -frame.minX, dy: -frame.minY)
             if flipsY {
@@ -2382,11 +2432,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             owners.append(ObjectIdentifier(candidate))
             let uniform = corners.map { $0.topLeading == $0.topTrailing && $0.topLeading == $0.bottomLeading && $0.topLeading == $0.bottomTrailing } ?? true
             roundedBounds = uniform ? (local, radius) : nil
+            continuousBounds = overflows && uniform && radius > 0 && (corners?.continuous ?? false) && paths.count == 1 ? (local, radius) : nil
         }
         clipOwners[ObjectIdentifier(e)] = owners.isEmpty ? nil : owners
 
         let maskName = LoomNativeFollow.clipMaskName
-        if paths.count == 1, let rounded = roundedBounds, let layer = view.layer, layer.masksToBounds, abs(layer.cornerRadius - rounded.radius) < 0.5,
+        if paths.count == 1, !overflows, let rounded = roundedBounds, let layer = view.layer, layer.masksToBounds, abs(layer.cornerRadius - rounded.radius) < 0.5,
            abs(rounded.rect.minX) < 0.5, abs(rounded.rect.minY) < 0.5, abs(rounded.rect.width - frame.width) < 0.5, abs(rounded.rect.height - frame.height) < 0.5 {
             paths = []
         }
@@ -2406,12 +2457,38 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 parent.mask = mask
             }
             mask.frame = CGRect(origin: .zero, size: frame.size)
-            if mask.path != path { mask.path = path }
+            if paths.count == 1, let continuous = continuousBounds, LoomView.shapesContinuousClip(mask, continuous.rect, radius: continuous.radius) {
+                if mask.path != nil { mask.path = nil }
+            } else {
+                LoomView.shapesContinuousClip(mask, nil, radius: 0)
+                if mask.path != path { mask.path = path }
+            }
             parent = mask
         }
         if parent.mask?.name == maskName { parent.mask = nil }
         CATransaction.commit()
     }
+
+    @discardableResult
+    static func shapesContinuousClip(_ mask: CAShapeLayer, _ rect: CGRect?, radius: CGFloat) -> Bool {
+        let existing = mask.sublayers?.first { $0.name == continuousClipName }
+        guard let rect, #available(macOS 10.15, *) else {
+            existing?.removeFromSuperlayer()
+            return false
+        }
+        let shape = existing ?? CALayer()
+        if existing == nil {
+            shape.name = continuousClipName
+            shape.backgroundColor = CGColor(gray: 0, alpha: 1)
+            shape.cornerCurve = .continuous
+            mask.addSublayer(shape)
+        }
+        if shape.frame != rect { shape.frame = rect }
+        if shape.cornerRadius != radius { shape.cornerRadius = radius }
+        return true
+    }
+
+    static let continuousClipName = "loom.clip.continuous"
 
     private func retire(_ control: AnyObject?) {
         guard let control else { return }
@@ -2430,7 +2507,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func attachNative(_ e: Element, id: ObjectIdentifier, into container: NSView? = nil) -> LoomNativeControl? {
-        guard let n = makeControl(e, { [weak self, weak e] value in
+        guard let n = takeAdoptedNative(e) ?? makeControl(e, { [weak self, weak e] value in
             guard let self = self, let e = e else { return }
             self.nativeChanged(e, value)
         }) else { return nil }
@@ -2443,7 +2520,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             }
         }
         if let playback = n as? LoomNativePlaybackControl, renderer.nativePlayback[ObjectIdentifier(playback)] == nil {
-            renderer.nativePlayback[ObjectIdentifier(playback)] = NativePlayback(playback)
+            if playback.playsInBackgroundWindow { renderer.playsInBackgroundWindow = true }
+            let slot = NativePlayback(playback)
+            slot.element = e
+            renderer.nativePlayback[ObjectIdentifier(playback)] = slot
             renderer.inlineMediaAdded()
         }
         if let input = n as? LoomNativeTextInput {
@@ -2812,7 +2892,78 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func nativeView(for e: Element) -> NSView? { natives[ObjectIdentifier(e)]?.view }
 
+    @discardableResult
+    public func releaseNative(id: String) -> NSView? {
+        guard let e = element(id: id) else { return nil }
+        return releaseNative(for: e)
+    }
+
+    @discardableResult
+    public func releaseNative(for e: Element) -> NSView? {
+        releaseNativeControl(for: e)?.view
+    }
+
+    @discardableResult
+    public func releaseNativeControl(for e: Element) -> LoomNativeControl? {
+        let id = ObjectIdentifier(e)
+        guard let control = natives.removeValue(forKey: id) else { return nil }
+        controlTimelines[id] = nil
+        releasedNatives.add(e)
+        let view = control.view
+        if let layer = view.layer {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            LoomNativeFollow.apply([:], to: layer, tracked: followedTargets)
+            followedTargets.remove(layer)
+            layer.removeAnimation(forKey: LoomView.pressFollowKey)
+            if layer.mask?.name == LoomNativeFollow.clipMaskName { layer.mask = nil }
+            CATransaction.commit()
+        }
+        followedOpacity.removeObject(forKey: view)
+        for pressed in pressedGlass.values { pressed.views.remove(view) }
+        if let playback = control as? LoomNativePlaybackControl { renderer.nativePlayback[ObjectIdentifier(playback)] = nil }
+        for (key, list) in reusableMedia where list.contains(where: { $0 === control }) {
+            reusableMedia[key] = list.filter { $0 !== control }
+        }
+        nativeExits[id] = nil
+        clipOwners[id] = nil
+        followSuppressed[id] = nil
+        nativeStamps[id] = nil
+        mediaRects[id] = nil
+        hostSlots[id] = nil
+        followFast[id] = nil
+        lastLiveNatives.remove(id)
+        renderer.followHub.pending.remove(id)
+        accessibilityGroupContext = nil
+        return control
+    }
+
     func nativeControl(for e: Element) -> LoomNativeControl? { natives[ObjectIdentifier(e)] }
+
+    @discardableResult
+    public func releaseNativeControl(id: String) -> LoomNativeControl? {
+        element(id: id).flatMap { releaseNativeControl(for: $0) }
+    }
+
+    @discardableResult
+    public func adoptNative(_ control: LoomNativeControl, forElementId id: String) -> Bool {
+        adoptedNatives[id] = control
+        guard let e = element(id: id) else { return false }
+        if let old = natives[ObjectIdentifier(e)], old !== control {
+            releaseNativeControl(for: e)
+            old.view.removeFromSuperview()
+        }
+        releasedNatives.remove(e)
+        guard committed else { return false }
+        syncFields()
+        return natives[ObjectIdentifier(e)] === control
+    }
+
+    func takeAdoptedNative(_ e: Element) -> LoomNativeControl? {
+        guard !adoptedNatives.isEmpty, !e.style.id.isEmpty, let control = adoptedNatives.removeValue(forKey: e.style.id) else { return nil }
+        adoptedNativeIds.insert(ObjectIdentifier(e))
+        return control
+    }
 
     public func controlTextDidChange(_ obj: Notification) {
         guard let f = obj.object as? NSTextField, let (id, _) = fields.first(where: { $0.value === f }), let e = renderer.controls[id] else { return }
@@ -3323,10 +3474,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 guard abs(self.pointer.x - self.pressPoint.x) <= 2, abs(self.pointer.y - self.pressPoint.y) <= 2 else { return }
             }
             self.firedLongPress = true
+            self.armDragAfterLongPress(e)
             self.runtime.perform(action: action, on: e)
         }
         longPress = item
-        LoomView.scheduleLongPressWork(LoomView.longPressDelay, item)
+        LoomView.scheduleLongPressWork(e.style.longPressDelay ?? LoomView.longPressDelay, item)
     }
 
     public static var longPressDelay: Double = 0.35
@@ -3605,7 +3757,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         if onText { return }
         if usesNativeParagraphTextInteraction, hit(runtime.root, p, isInteractive) == nil { return }
-        gestureMouseDown(p)
+        gestureMouseDown(p, time: event.timestamp)
         reorderMouseDown(p)
         guard let (e, local) = hit(runtime.root, p, isInteractive) else {
             if let (target, _) = hit(runtime.root, p, { _ in true }), focusTextInput(near: target) { return }
@@ -3724,7 +3876,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if pointerLockState != nil, routeCapturedPointer(event) { return }
         if LoomOpeningPress.consume(event, from: self) { return }
         windowPointerPress?.trackDrag(to: event.locationInWindow, threshold: pressSlop)
-        if pressElement != nil { pressedPoint = convert(event.locationInWindow, from: nil) }
+        if pressElement != nil || pressAnchor != nil { pressedPoint = convert(event.locationInWindow, from: nil) }
         if selectionMouseDragged(event) {
             if textSelection.hasSelection {
                 pressedLink = nil
@@ -3775,7 +3927,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         if dragToggle(to: p) { return }
-        if gestureMouseDragged(p) {
+        if gestureMouseDragged(p, time: event.timestamp) {
             dropToggle()
             if let e = pressed { pressed = nil; firedOnPress = false; setPressed(e, false) }
             return
@@ -3795,6 +3947,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func mouseUp(with event: NSEvent) {
         if let onHostPrimaryPointer, onHostPrimaryPointer(event, convert(event.locationInWindow, from: nil)) { return }
+        defer { if pinchRoutingMonitor != nil { endPinchRouting() } }
         hostedSubviewPress?.end(in: self)
         if LoomOpeningPress.consume(event, from: self) { return }
         let windowPress = windowPointerPress
@@ -3907,7 +4060,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !plugins.isEmpty, plugins.contains(where: { $0.mouseUp(self, at: convert(event.locationInWindow, from: nil)) }) { return }
         if reorderMouseUp() { return }
         let release = convert(event.locationInWindow, from: nil)
-        let dragged = gestureMouseUp(release)
+        let dragged = gestureMouseUp(release, time: event.timestamp)
         if !dragged, windowPress?.hasDragged != true {
             doubleTapMouseUp(release, clicks: event.clickCount)
         }
@@ -4927,6 +5080,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         for (id, stamp) in nativeStamps {
             guard let rowID = stamp.listRow, let move = byRow[rowID], let native = natives.removeValue(forKey: id) else { continue }
             nativeStamps.removeValue(forKey: id)
+            dropNativeSnapshot(id)
             mediaRects.removeValue(forKey: id)
             clipOwners.removeValue(forKey: id)
             nativeExits.removeValue(forKey: id)
@@ -5304,6 +5458,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 metrics.idleLayout += (CACurrentMediaTime() - t1) * 1000
             }
         }
+        if lazyAppearances?.enabled == true { scheduleLazyAppearances() }
         return removed
     }
 
@@ -6094,6 +6249,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window == nil, pinchRoutingMonitor != nil { updatePinchRouting() }
+        if window == nil, !windowOverlays.isEmpty { closeWindowOverlays() }
         accessibilityGroupContext = nil
         noteImageVisibility()
         if window == nil {

@@ -2,7 +2,7 @@
 
 Pointer actions and the values they receive, pointer feedback, keys and the order they are routed in, focus, text input, keyboard selection in a list, and drag and drop. Read it when a view reacts to the user.
 
-[Rules](#rules) · [Pointer actions](#pointer-actions) · [Pointer feedback](#pointer-feedback) · [Keys](#keys) · [Focus](#focus) · [Text input](#text-input) · [Keyboard selection in a list](#keyboard-selection-in-a-list) · [Drag and drop](#drag-and-drop)
+[Rules](#rules) · [Pointer actions](#pointer-actions) · [Pointer feedback](#pointer-feedback) · [Keys](#keys) · [Focus](#focus) · [Text input](#text-input) · [Keyboard selection in a list](lists.md#keyboard-selection-in-a-list) · [Drag and drop](#drag-and-drop)
 
 ## Rules
 
@@ -21,7 +21,8 @@ Pointer actions and the values they receive, pointer feedback, keys and the orde
 | `onDoubleTap` | on the second click's mouse up | `x`, `y` in the view |
 | `onLongPress` | after a 0.35 s hold without moving | none |
 | `onHover` | when the pointer enters and leaves | `hovering` |
-| `onDrag` | while dragging (after 3 pt) and once on release | `dx`, `dy` since mouse down, `ended`, `x`, `y` of the mouse-down point |
+| `onAppear`, `onDisappear` | after the update that creates the view, and after the one that removes it; in a lazy list once per realised key | none |
+| `onDrag` | while dragging (after 3 pt) and once on release | `dx`, `dy` since mouse down, `ended`, `x`, `y` of the mouse-down point, `vx`, `vy` velocity, `began` on the first call |
 | `onPress` | on mouse down (`pressed` true) and on mouse up or cancel (`pressed` false) | `pressed`, `x`, `y` in the view |
 | `onScroll` | on every trackpad or wheel scroll event over the view | `dx`, `dy`, `phase`, `momentum`, `x`, `y` in the view, `t`, `precise`, `modifiers` |
 | `onMagnify` | on every trackpad pinch event over the view | `magnification` (change since the last event), `ended`, `x`, `y` in the view, `cancelled` |
@@ -50,6 +51,13 @@ A block that reads `x`, `y` gets the click point in the view and `rootX`, `rootY
 
 `onLongPress { actions }`: runs when the view is held for 0.35 s without moving more than 2 pt; the mouse up that follows does not tap.
 
+`onLongPress(delay: seconds) { actions }` (or `.longPressDelay(seconds)` next to it) holds for that view's own delay instead of 0.35 s (`LoomView.longPressDelay`); a shorter click still taps.
+
+With a `delay:` and an `onDrag` on the view or around it, the long press starts that drag: every later move, even 1 pt, runs `onDrag`, and the release runs it with `ended` instead of tapping:
+
+    Tile(item).onLongPress(delay: 0.25) { lifted = item.id }
+        .onDrag { if ended { drop(item.id, dx, dy); lifted = "" } else { liftOffset = [dx, dy] } }
+
 ### tapOnPress
 
 `tapOnPress()`: runs `onTap` on mouse down instead of mouse up.
@@ -57,6 +65,10 @@ A block that reads `x`, `y` gets the click point in the view and `rootX`, `rootY
 ### onHover
 
 `onHover { actions }`: runs with `hovering` true when the pointer enters the view and false when it leaves: `.onHover { playing = hovering }`.
+
+### onAppear, onDisappear
+
+`onAppear { actions }` runs once after the update that creates the view, `onDisappear { actions }` once after the update that removes it; disappears run first. In a lazy list they follow the row key (the `lists` topic): `Tile(it).onAppear { emit("load", it.id) }`.
 
 ### onDrag
 
@@ -68,6 +80,13 @@ A block that reads `x`, `y` gets the click point in the view and `rootX`, `rootY
 
 Runs while the mouse drags over the view, after it moved 3 pt (see `dragThreshold`), with `dx`, `dy` (the translation since mouse down), `ended` (true once, on release) and `x`, `y` (the mouse-down point in the view). Follow the pointer with state the drag writes, and settle on `ended`. A drag never taps.
 
+The block also reads `vx`, `vy`: the pointer velocity in points per second, measured over the last 80 ms of moves (the estimate `NSPanGestureRecognizer` gives; `vx` follows the reading direction like `dx`).
+A release after the pointer rested for more than 80 ms reports 0. `began` is true on the first call of the drag only, also when that call is the release. Fling on release with the velocity:
+
+    .onDrag { if ended { withAnimation(.spring) { pos = abs(vx) > 600 ? (vx > 0 ? 160 : -160) : 0 } } else { pos = dx } }
+
+
+In a lazy list the drag and `onPress` follow the row key: if the row is recycled mid-drag, later moves, the one `ended` and `onPress(false)` reach the view of that key (`dx`, `dy` still from the mouse-down point), or the original view's block if the key is gone.
 ### dragThreshold
 
 `dragThreshold(points)` on a view with `onDrag` sets how far the mouse must move from the mouse-down point before that drag starts. `dragThreshold(0)` starts it on the first moved point, so a 1 pt or 2 pt move already runs the block, and a release away from the mouse-down point with no drag event runs it once with `ended`; a press released without moving is still a tap.
@@ -99,6 +118,7 @@ A gesture that began over no handler is left to the normal scrolling, and so are
 ### onMagnify, onRotate
 
 `onMagnify { actions }` and `onRotate { actions }`: the deepest view with the handler under the pointer when a trackpad pinch or rotation begins gets every event of that gesture.
+While the mouse is down on a view whose `onDrag` or `onPress` is running, a pinch or rotation that begins anywhere in the window, also over hosted native views or outside the view, goes to that view's own `onMagnify` or `onRotate` instead, so a lifted item can be scaled and turned while it is dragged.
 `onMagnify` runs with `magnification` (the change since the previous event, as `NSEvent.magnification`: scale by `1 + magnification`) and `ended`.
 `onRotate` runs with `degrees` (the change since the previous event, counterclockwise positive) and `ended`. `ended` is true on the final event of the gesture.
 Both also get `x`, `y`, the pointer in the view, and `cancelled`, true on the last event when the system cancelled the gesture (`ended` is true then too).
@@ -316,35 +336,6 @@ Inside a `Pager`, they visit only the selected page, and changing pages clears f
 - `.allow("[0-9.,]")` rejects edits that don't match, `.secure()` hides the text, `.limit(n)` caps its length.
 - `.secretField("name")` keeps a password or code out of state: no `text:` / `code:` binding, `onChange` gets only `kind` and `length`, `onTap` no arguments, and the host receives the text through `LoomView.bindSecretField` (the `controls` topic).
 - Tests type with `type("id", "text")` (appends), and press Return with `focus("id")` then `key("return")`.
-
-## Keyboard selection in a list
-
-Move a selection with the arrow keys: keep the selected id in a slot, step through the list's ids in `on key`, and scroll the row into view; `scroll.to` creates a lazy row first:
-
-```loom
-import scroll
-state rows = map(range(300), i => ["id": i + 1, "title": "Row \(i + 1)"])
-state sel = 1
-func step(by) {
-    let i = clamp(findIndex(rows, r => r.id == sel) + by, 0, count(rows) - 1)
-    sel = rows[i].id
-    scroll.to("row-\(sel)", "nearest", false)
-}
-on key(name) {
-    if name == "down" { step(1) }
-    else if name == "up" { step(-1) }
-    else if name == "return" { emit("open", sel) }
-}
-ScrollView {
-    List(spacing: 0) {
-        for r in rows key r.id {
-            Text(r.title).padding(h: 16, v: 12).fillWidth().background(sel == r.id ? .surface : .card).onTap { sel = r.id }.id("row-\(r.id)")
-        }
-    }
-}.grow().id("list")
-```
-
-A test: `tap("row-17")`, five `key("down")`, then `expect(state("sel") == 22 && element("row-22").visible)`. Over a filtered list, step through the filtered list instead of `rows`.
 
 ## Drag and drop
 

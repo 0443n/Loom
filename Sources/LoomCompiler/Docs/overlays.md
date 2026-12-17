@@ -140,3 +140,31 @@ Tests open it with `menu("bubble-1", x: 20, y: 10)`. A tap gives no pointer posi
 | Escape in `on key` | The same; call `ui.pass()` for keys the screen does not take |
 
 The `ui` library exists only with a host; standalone `loomc` reports `unknown library ui`, so build the overlay in the document when it must work everywhere.
+
+## One-shot effects and flights
+
+`import effects`, then call it from an action. Both draw a picture from the host's overlay effect factory above the document and its native views, never take clicks, remove it when done and call the `on` handler named `then:`. Without a factory, or for a name it doesn't know, nothing is drawn and `then` still runs.
+
+```loom
+import effects
+state flying = false
+state statusId = 5
+on statusChanged(origin) {
+    flying = true
+    effects.fly("sticker:\(statusId)", origin, "status", ["then": "landed"])
+}
+on landed() {
+    flying = false
+    effects.play("effect:\(statusId)", "status", ["size": 160])
+}
+Image("status:\(statusId)").frame(width: 20, height: 20).opacity(flying ? 0 : 1).id("status")
+```
+
+- `effects.play(name, at, options)` centres the effect on the element `at`, or with `"anchor": "leading" | "trailing" | "top" | "bottom"` puts its centre `"inset"` points in from that edge (leading and trailing follow right-to-left layout).
+  `"size"` is a number or `[w, h]` (default the element's size). It is removed when the host reports the animation finished, or after `"duration"` seconds (default 3).
+- `effects.fly(name, from, to, options)` flies the picture from `from` (a rect `[x, y, w, h]` in the view's points, or an element id) to the centre of the element `to` in `"duration"` seconds (default 0.2, linear).
+  The path is the parabola of a reaction flight: through the midpoint `"elevation"` points (default 50) below the start when the target is above it, above the start otherwise. It grows to `"scale"` (default 2) at half time and back. `"size"` defaults to the target's size.
+- The flight is Core Animation only, so the main thread does nothing per frame; under the test animation clock it is sampled frame by frame and lands on the clock. With Reduce Motion `fly` draws nothing and calls `then` at once. Lite modes and per-screen switches stay in the document: skip the call.
+- At most 8 overlays run at once in user and untrusted documents (64 in app documents); a call past the limit draws nothing and calls `then` at once. The overlay lives in the view's own layer, so a flight that starts outside the view is clipped where the view clips.
+- Hide the target while the picture flies (`.opacity(flying ? 0 : 1)`) and show it in the `then` handler, as above.
+- The host supplies pictures with `LoomView.overlayEffects = { name, size in … }`, returning a `LoomOverlayEffect`: its `layer`, and `play(finished:)`, which starts the animation and calls `finished` when a one-shot effect ends.

@@ -418,9 +418,13 @@ extension LoomView {
             stopInlinePlayback()
             return
         }
-        let playbackWindow = LoomView.nativeEmojiPlayback
-            ? (window.isKeyWindow || !window.canBecomeKey) && (LoomFrameClock.assumeVisible || window.occlusionState.contains(.visible))
+        let windowVisible = LoomFrameClock.assumeVisible || window.occlusionState.contains(.visible)
+        let foregroundWindow = LoomView.nativeEmojiPlayback
+            ? (window.isKeyWindow || !window.canBecomeKey) && windowVisible
             : window.isKeyWindow
+        let background = !foregroundWindow && renderer.playsInBackgroundWindow && windowVisible
+        let playbackWindow = foregroundWindow || background
+        renderer.backgroundPlayback = background
         guard playbackWindow || renderer.viewportPlaybackHosts.count > 0 else {
             stopInlinePlayback()
             return
@@ -446,6 +450,7 @@ extension LoomView {
     }
 
     private func stopInlinePlayback() {
+        renderer.backgroundPlayback = false
         if !renderer.nativePlayback.isEmpty { updateNativePlayback(visible: nil) }
         renderer.updateInlinePlayback(visible: nil)
     }
@@ -461,12 +466,13 @@ extension LoomView {
             }
             var playable = false
             var leaves = false
-            if let visible {
+            if let visible, !renderer.backgroundPlayback || control.playsInBackgroundWindow {
                 let view = control.view
                 if view.window != nil, !view.isHidden, view.superview != nil {
                     let rect = view.convert(view.bounds, to: self)
                     let area = slot.playing && dwell == 0 ? visible.insetBy(dx: -visible.width * 0.5, dy: -max(200, visible.height * 0.5)) : visible
                     playable = rect.intersects(area)
+                    if playable, control.clipsToScrollViewport, let e = slot.element, let viewport = horizontalViewport(of: e) { playable = rect.intersects(viewport) }
                     if playable, dwell > 0, !slot.playing { leaves = renderer.leavesBeforeFirstFrame(rect, visible: visible) }
                 }
             }
@@ -484,6 +490,17 @@ extension LoomView {
             control.setPlayable(playable)
         }
         renderer.hostedStartBudget = budget
+    }
+
+    private func horizontalViewport(of e: Element) -> CGRect? {
+        var viewport: CGRect?
+        var ancestor = e.parent
+        while let x = ancestor {
+            ancestor = x.parent
+            guard x.kind == .hscroll, !x.style.pager, let rect = renderer.layerFrameInRoot(x) else { continue }
+            viewport = viewport.map { $0.intersection(rect) } ?? rect
+        }
+        return viewport
     }
 
     func noteHostedScroll(_ offset: CGPoint) {

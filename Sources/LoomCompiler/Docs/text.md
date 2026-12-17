@@ -2,7 +2,7 @@
 
 Fonts, line height, truncation, alignment, selection, markdown, spans from code and from data, a search highlight, inline images and emoji, spoilers and animated counters. Read it when a `Text` needs more than a string and a font style; the font styles themselves are in the `theme` topic.
 
-[Rules](#rules) · [Font and lines](#font-and-lines) · [Markdown](#markdown) · [Spans](#spans) · [Counters and rolling digits](#counters-and-rolling-digits) · [Secret text](#secret-text) · [Text field properties](#text-field-properties)
+[Rules](#rules) · [Font and lines](#font-and-lines) · [Markdown](#markdown) · [Spans](#spans) · [Measuring text](#measuring-text) · [Text along a path](#text-along-a-path) · [Counters and rolling digits](#counters-and-rolling-digits) · [Secret text](#secret-text) · [Text field properties](#text-field-properties)
 
 ## Rules
 
@@ -29,6 +29,10 @@ Fonts, line height, truncation, alignment, selection, markdown, spans from code 
 `fontFeatures(["cv09"])` (also `font(size: 24, weight: .bold, design: .rounded, features: ["cv09"])`) turns on OpenType features by their four-letter tags: a character variant (`cv01`…`cv99`), such as `cv09`, the system font's alternate dollar sign, or a stylistic set (`ss01`…`ss20`). It inherits like `font`.
 
 Tags that aren't four ASCII letters or digits are ignored, and a list with no valid tag inherits the parent's features. A process keeps up to 1,024 distinct feature lists; later new lists are ignored.
+
+### kerning
+
+`kerning(points)` adds that many points after every character, as `.kern` in an attributed string: `Text(address).font(size: 11.5).kerning(0.92)` lays out, wraps, truncates and draws with the kerned advances, so it matches host text built with the same `.kern`. `text.measure` and `text.clusters` take the same value as `kern` in the font record.
 
 ### lineHeight
 
@@ -63,6 +67,7 @@ A `Text` box is `lines × (lineHeight + spacing)` tall, the interline spacing ad
     Text("Read the **terms** and [privacy policy](https://example.com/privacy)").markdown().onLink { emit("open", url) }
 
 - `markdown("medium")` sets the weight of bold runs; `markdown(["weight": "medium", "color": "text"])` also their colour; `markdown("links")` reads only links.
+- `markdown(["links": true, "linkColor": .accent])` reads only links and draws them in another colour (a theme token or hex) instead of the `link` token, in every theme; `linkColor` also works with `weight` and on `Text(spans:)`.
 - `markdown(.rich)` adds `` `code` ``, `~~strike~~`, `*italic*` and `||spoiler||`; `\` escapes a marker.
 - On `Text(spans:)` it reads the markers inside each span, keeping the span's style.
 
@@ -101,6 +106,73 @@ A span record with `background` and `block: true` joins neighbouring block runs 
 ### Inline images, emoji and spoilers
 
 `Span("#").image("icon.x")` draws a theme image inside the sentence. `Span("👍").emoji(fileId)` keeps the emoji's place for a custom emoji the host's image source draws (the `hosting` topic). `||hidden||` with `markdown(.rich)`, or `Span("…").spoiler()`, hides the glyphs under animated dust until a click reveals them.
+
+## Measuring text
+
+### text.measure
+
+`import text`, then `text.measure(string, font, maxWidth, lineLimit)` returns `[width, height, lineCount]` of the string shaped by CoreText exactly as hosts shape an attributed string (`TextSystem.shapeAttributedText`).
+
+Lines wrap at `maxWidth` (default unlimited) and the last of `lineLimit` lines ends in an ellipsis; `width` is the widest line rounded up and `height` is `lines × (floor(ascent + descent) + floor(12 %))`.
+
+    let size = text.measure(name, ["size": 26, "weight": "medium"], 300)
+    Text(name).frame(width: size[0], height: size[1])
+
+- `font` is a size (`13`) or a record with `size`, `weight`, `design` (`"rounded"`, `"serif"`, `"monospaced"`), `monospaced`, `digits`, `features` (OpenType tags such as `["cv09"]`), `name` (a PostScript font name, for a host whose text font is not the system font; `weight` is then ignored) and `kern`; it is the system font, 13 regular by default.
+- `kern` adds that many points after every character, as `.kern` in an attributed string and `kerning` on a `Text`: `["name": "Menlo-Regular", "size": 11.5, "kern": 0.55]`.
+- Mixed fonts: pass a list of spans instead of a string, and they are shaped as one attributed string (line height from the first span's font, kerning across span boundaries), as `TextSystem.shapeAttributedText` does: `text.measure([["text": whole, "size": 15], ["text": fraction, "size": 12]], ["weight": "semibold"])`.
+  A span's `size`, `weight`, `design`, `monospaced` (`mono`), `rounded`, `digits`, `features`, `name`, `kern` or `font` record override the `font` argument; `text.size` and `text.clusters` take spans too (at most 512).
+- Empty text measures `[0, 0, 0]`. Results are cached, and the function is pure, so it is the same in the app, `loom shot` and `test` blocks (call it in the document; a test expression reads the elements that use it).
+- It measures a host-shaped string, not a `Text` box: a `Text` adds the theme's line height rules (the `Text box height` above).
+
+### text.size
+
+`text.size(string, font, maxWidth, lineLimit)` is `text.measure` without rounding: `width` is the widest line's fractional typographic width, the width `NSAttributedString.size()` gives for the same string, font and kern (trailing spaces are not counted, as in `text.measure`).
+
+Use it where legacy code computed from the unrounded size: `floor((text.size("End-to-end Encrypted", 13)[0] + 104) * 1.2)` is 287 where `text.measure` gives 288.
+
+### text.clusters
+
+`text.clusters(string, font, maxWidth, lineLimit)` shapes the string like `text.measure` and returns one record per grapheme cluster, in visual order per line.
+
+Each record has `text`, `index` and `length` (UTF-16, as in spans), `line`, `x` and `width` (pen position and advance), `top` and `baseline` (from the top of the text), `font` and `size` (the run's font, a fallback or emoji font where CoreText chose one) and `truncation` (true for the ellipsis of a truncated last line).
+A ligature is one cluster holding all its characters. Use it to give each character its own track while it lands where the whole text draws:
+
+    ZStack(alignment: .topLeading) {
+        for c in text.clusters(name, ["size": 15, "weight": "semibold"], 260, 1) key c.index {
+            Text(c.text).font(size: 15, weight: .semibold).offset(x: c.x).keyframes(y: [-24, 0], opacity: [0, 1], duration: 0.5, delay: c.x / 600, restart: run)
+        }
+    }
+
+A `Text(c.text)` drawn alone takes its isolated form in joined scripts (Arabic); draw pieces with `glyphRange` instead, which keeps the joined forms.
+
+### glyphRange
+
+`Text(name).glyphRange(from, to)` lays out the whole text as usual (same frame, wrapping and truncation) but draws only the glyphs of the UTF-16 range `from..<to`, shaped in context. Stack one piece per cluster and give each its own track; at rest the pieces are pixel-equal to the whole `Text`:
+
+    ZStack(alignment: .topLeading) {
+        for c in text.clusters(name, ["size": 15, "weight": "semibold"], 260, 1) key c.index {
+            Text(name).font(size: 15, weight: .semibold).lineLimit(1).frame(width: 260, alignment: .leading)
+                .glyphRange(c.index, c.index + max(1, c.length)).keyframes(y: [-24, 0], duration: 0.5, delay: c.x / 600)
+        }
+    }
+
+- The ellipsis of a truncated line has index -1, so the cluster record's `index ..< index + max(1, length)` selects it.
+- In a right-to-left run (Arabic, Hebrew) a piece is the run as the whole text draws it, cut at the pixel-aligned pen positions of its glyphs, so joins and overlapping strokes match exactly; elsewhere a piece draws its own glyphs, overhangs included.
+- Spoilers, inline images, custom emoji, span backgrounds, quotes, underlines and host text are not split: such a `Text` draws whole. Each piece rasterizes once, like any `Text`.
+
+## Text along a path
+
+### alongPath
+
+`Text(address).alongPath(rect: [0, 0, 284, 316], radius: 34, offset: 0, speed: 18, inset: 4)` sets each grapheme cluster of the shaped text on the perimeter of a rounded rectangle, at the distance of its centre on the line, turned to the tangent. Ligatures, fallback fonts, emoji and right-to-left runs keep their shaped advances.
+
+- `rect` is in the Text's own coordinates (default its bounds); `radius` rounds the corners (half the shorter side makes a capsule or circle). The path starts at the left end of the top edge and runs clockwise.
+- `offset` moves the text along the path in points (`offset: (w - 2 * radius) / 2` starts it at the middle of the top edge); `inset` moves the baselines towards the inside.
+- `anchor: "center"` puts the middle of each line box on the path instead of the baseline; `tracking: t` adds `t` points after every cluster; `repeat: n` (up to 8) sets `n` copies of the text, a path length / `n` apart.
+- `speed` (points per second) runs the text around the path forever as Core Animation keyframes on the view's own clock, with no main-thread work per frame; Reduce Motion keeps it still.
+- When the view pauses its repeating animations (an inactive app, a hidden window) the text pauses with them and resumes at the same distance; a new colour or size keeps the distance travelled, and changing an `alongPath` argument restarts it from `offset`.
+- A wrapped text continues along the path line after line. The clusters are drawn once into a glyph atlas when the text, colour or size changes; `loom shot` draws them at `offset`.
 
 ## Counters and rolling digits
 

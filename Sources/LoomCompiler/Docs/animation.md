@@ -59,6 +59,9 @@ How changes animate: the model, curves and timing, enter and exit transitions, l
 - How a view appears and disappears in `if` and keyed `for` changes. The timing comes from the view's `animation(duration:curve:)`, else the update's; without either the view appears at once.
 - `"in|out"` names the two sides: appear `grow`, `springGrow`, `softGrow`, `fade`; exit `shrink`, `springShrink`, `softShrink`, `fade`. Either side may be empty (`"|shrink"`: exit only).
 - Suffixes on a side: `/0.2` its own duration, `@0.5` its start or end scale, `+blur6` a blur, `+x20` a slide along x on exit: `"grow@0.9|shrink@0.9"`, `"fade|shrink@0.01+x20"`.
+- `+x-120` and `+y8` on the appear side start the view that far from its slot and move it in with the side's curve, or the view's own `animation` (a spring stays a spring), while later moves of the kept view use that same animation; on the exit side they drift it away.
+  The view's own scale and fade still play: `"springGrow@0.01+x\(centre - slot)|fade/0.2/easeOut"` springs a new button out of the centre and fades a removed one 0.2 s easeOut. Offsets are in screen points, not mirrored.
+- `+below` on the exit side keeps the removed view under the views that replace it: after the update it is moved below the lowest live sibling whose `.id` shares its prefix (the id up to its last `_` or `-`), so a retiring `tooltip_3` fades under the new `tooltip_4`.
 - `/0.25/easeOut` after a side's duration gives that side its own curve (`linear`, `easeIn`, `easeOut`, `easeInOut`, `spring`), so the two sides can differ while the view's `animation(duration:curve:)` covers both: `"fade/0.25/easeOut|fade/0.25/spring"` fades in easeOut and out on the soft spring. A side without a curve keeps today's timing.
 - `slideRight`, `slideLeft`, `slideBottom` and `slideTop` (also `slideRightFade` and so on) on either side slide the view from or to that edge without a fade; `@distance` sets the travel in points (the view's own width or height by default) and `/0.4/spring` plays the soft spring: `"slideRight/0.4/spring|slideRight/0.4/spring"`. Hosted `Media` slides with its owner the same way.
 - A `.fade` view with its own `animation(duration:curve:)` fades with that timing also in an update without `withAnimation`.
@@ -181,7 +184,9 @@ A text whose shadow shows a state, such as being covered, fades the shadow with 
     Image("bell").keyframes(rotation: [0, -15, 15, -10, 0], times: [0, 0.2, 0.5, 0.8, 1], duration: 0.5, restart: shakes).id("bell")
 
 - All tracks of one call share one timeline; `times` are 0…1 key times (evenly spaced without them), `rotation` is in degrees, `x`/`y` translate. When it ends the view shows its own values again, so end on them.
-- Tracks: `opacity`, `scale`, `scaleX`, `scaleY`, `rotation`, `x`, `y`, `width`, `height`, `blur`, `shadowOpacity`, `background`, `foreground` (`color`); stroke tracks `strokeStart`, `strokeEnd`, `lineDashPhase`, `lineWidth`; `path` for a path mask or a `Path`; `gradientColors`, `gradientStops`, `startAngle` on a gradient; `reveal: [from, to]` shows a `Text` glyph by glyph.
+- Tracks: `opacity`, `scale`, `scaleX`, `scaleY`, `rotation`, `x`, `y`, `matrix`, `maskRect`, `params` (numbers for a hosted control), `width`, `height`, `cornerRadius`, `blur`, `shadowOpacity`, `background`, `foreground` (`color`); stroke tracks `strokeStart`, `strokeEnd`, `lineDashPhase`, `lineWidth`; `path` for a path mask or a `Path`;
+  `gradientColors`, `gradientStops`, `startAngle` on a gradient; `reveal: [from, to]` shows a `Text` glyph by glyph.
+  `text` steps a `Text` through strings (below).
 - `curve` sets one curve for every segment, `curves: [...]` one per segment, `<track>Curve:` one per track (`opacityCurve:`, `strokeEndCurve:`).
 - `repeat: true` repeats forever, `repeat: n` n times; `autoreverse` plays back and forth.
 - `restart: value` replays the timeline whenever `value` changes: `shakes += 1` in an action shakes the bell again. A changed argument also restarts it, and removing `keyframes` stops it.
@@ -190,7 +195,24 @@ A text whose shadow shows a state, such as being covered, fades the shadow with 
   Add `offset` to stagger them by a fixed amount; `since` wins when both are given. Meant for `repeat: true` (or a repeat count, which then counts from when the view appears).
 - `offset: s` starts the timeline `s` seconds in (the animation's `timeOffset`), so views that start together can run out of phase: `.keyframes(scale: [0.9, 1.1], duration: 2, repeat: true, autoreverse: true, offset: i * 0.7)`.
 - `settle: s` eases what is on screen back to the view's own values over `s` seconds (linear) when the timeline stops, for `opacity`, `scale`, `scaleX`, `scaleY`, `rotation`, `x` and `y`; without it a stopped timeline snaps back. Playing bars stop with `.keyframes(scaleY: playing ? [1, 4] : [], duration: 0.4, repeat: true, autoreverse: true, settle: 0.25)`.
-- Every track takes up to 128 keyframes.
+- `cornerRadius` animates the view's own corner radius; a view with a `shadow` keeps its shadow on the rounded rect that `width`, `height` and `cornerRadius` draw.
+- Mask tracks clip the view (and the native view that mirrors it) to a rounded rect centred on it, in its own points: `maskWidth`, `maskHeight`, `maskRadius`, and `maskX`/`maskY` to move its centre; `maskCurve: "continuous"` gives it continuous corners (macOS 10.15 and later).
+  The mask stays at the last values until the keyframes are removed: `.keyframes(maskWidth: [40, 300], maskHeight: [40, 200], maskRadius: [20, 10], duration: 0.4)` opens an iris.
+- Every track takes up to 512 keyframes, so a spring sampled at 120 Hz (`motion.springSamples`) runs about 4 s.
+- `text: [...]` on a `Text` steps its content through the strings on Core Animation (no document evaluation per step): `Text(c.text).keyframes(text: glyphs, duration: count(glyphs) * 0.045, since: start)` shows each string for an equal share of the timeline, or from `times[i]` to `times[i + 1]`.
+  Every string is drawn once (shared between views with the same font, colour and size) in the `Text`'s own box with its own font, alignment and padding, so the view's string sets the size; the text shows again when the timeline ends. A new size, colour or theme redraws the strings and restarts the timeline unless it is anchored with `since`. Reduce Motion shows the plain text.
+  The frames are whole strings: `glyphRange` doesn't apply to them, so a scramble runs on its own `Text` and the glyph piece fades in after it.
+- `matrix: [[16 numbers], …]` (a 4×4 matrix row by row, as `transform(matrix:)`, or 6 affine numbers) runs a 3D pose on the view about its `anchor`, composed before its own transform like `transform(matrix:)`; perspective (`m34`) and pitch, yaw and roll all play on Core Animation.
+  With `x:`/`y:` of the same length the offsets are folded into each frame after the projection (a screen-space move of the posed view), so a flight is one `matrix` track plus its centre path. Sample a pose function in an action once (121 frames for 0…1 in steps of 1/120) and hand the lists to `keyframes` with `times:` and `since:`; nothing is evaluated per frame.
+- `maskRect: [[x, y, w, h], …]` clips what the view shows to a rectangle in its own layout space (its frame's top-left is 0, 0), after its `matrix` frames: the rectangle stays put while the view tilts and flies through it, as a card rising out of a slot below `y`.
+  Use a large rectangle (`[-10000, -10000, 20000, 20000]`) for unclipped frames, and repeat a frame with the same key time to switch at once (`times: [0, 0.5, 0.5, 1]`); end on an unclipped frame, since the last frame's clip stays until the keyframes are removed.
+- A hosted `Media` (a native control or a child document) whose control has `followsAncestorMotion` runs the `matrix` frames of its own and its ancestors' keyframes on its view (additively, about the element's anchor, flipped into the view's coordinates) and its own `maskRect` frames on a mask of its view's layer, with the same `since:` start.
+  Like the other followed tracks they need a timeline that ends: `repeat` and `scrub` timelines are not followed.
+- `params: ["width": [...], "speed": [...]]` drives numbers of a hosted control instead of a layer. On a `Media` whose control conforms to `LoomNativeAnimatedControl` the engine samples them on the display frame clock with the call's `times`, `curve`/`curves`, `duration`, `delay`, `since`, `offset`, `repeat` and `autoreverse`.
+  It calls `apply(["width": w, "speed": s])` once per frame while they change: nothing runs per frame in the document, the frame clock stops when they end, and the last values stay.
+  `events: [["at": 0.6, "name": "spin", "args": [7, 0.7]]]` calls `handle(event:arguments:)` once per run when the timeline passes `at` (0…1 of the first pass), so a diamond spins as it lands:
+  `Media("transfer").keyframes(params: ["width": [34, 50, 18], "speed": [0.24, 6.5, 6.5]], events: [["at": 0.62, "name": "spin", "args": [7, 0.7]]], times: [0, 0.62, 1], duration: 1.1, since: start)`.
+  Under Reduce motion the control gets the last values at once and no events. A changed argument or `restart:` runs it again; removing it stops it. A host test reads a sample with `view.controlParameters(id:elapsed:)`.
 
 ### speed, timeOffset, beginTime
 
@@ -223,6 +245,18 @@ State that follows the pointer or the scroll position changes on every event, so
     Text(title).contentTransition(reduce ? "fade" : "push")
 
 `textMorph` already cross-fades while Reduce motion is on; other motion follows the document's choice.
+
+### Spring samples
+
+Pure functions of `motion` for keyframes sampled from analytic springs on a fixed clock (a window transition that must match a Core Animation original frame for frame): `motion.springRemaining(t, omega, damping)` is the part of the way left after `t` seconds (1 at 0), `motion.springImpulse(t, omega, damping)` a struck underdamped spring scaled to peak 1 (a bounce),
+`motion.springSettle(distance, tolerance, omega, damping, rate, limit)` the seconds until it stays within `tolerance` (scanned back from `limit` in `1 / rate` steps), and `motion.springSamples(from, to, omega, damping, count, duration)` `count` values at even times ending exactly on `to`:
+
+    import motion
+    state open = false
+    ZStack {
+        let d = motion.springSettle(300, 0.2, 21, 0.84)
+        Rect().frame(width: 40, height: 40).keyframes(x: open ? motion.springSamples(0, 300, 21, 0.84, ceil(d * 120) + 1, d) : [], duration: d)
+    }
 
 ### Limits
 

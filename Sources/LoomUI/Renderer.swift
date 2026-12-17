@@ -33,7 +33,7 @@ extension ColorRef {
         switch self {
         case .rgba: return true
         case let .alpha(base, _): return base.isLiteral
-        case let .mix(a, b, _): return a.isLiteral && b.isLiteral
+        case let .mix(a, b, _), let .mixColors(a, b, _): return a.isLiteral && b.isLiteral
         case .token, .themed, .shade: return false
         }
     }
@@ -365,6 +365,8 @@ final class Renderer {
     var hostedStartClock: () -> CFTimeInterval = CACurrentMediaTime
     var viewportImages: [ObjectIdentifier: ViewportImage] = [:]
     var nativePlayback: [ObjectIdentifier: NativePlayback] = [:]
+    var playsInBackgroundWindow = false
+    var backgroundPlayback = false
     var hasPlayableMedia: Bool { inlineMediaLayers.count > 0 || playingHosts.count > 0 || viewportPlaybackHosts.count > 0 || !nativePlayback.isEmpty }
     var onInlineMedia: (() -> Void)?
     var onPagerSettled: ((Element) -> Void)?
@@ -391,7 +393,7 @@ final class Renderer {
         guard inlineMediaLayers.count > 0 else { return }
         for t in inlineMediaLayers.allObjects {
             if t.hasInlineMedia {
-                t.updateInlinePlayback(visible: visible, in: root)
+                t.updateInlinePlayback(visible: backgroundPlayback ? nil : visible, in: root)
             } else {
                 inlineMediaLayers.remove(t)
             }
@@ -960,14 +962,6 @@ final class Renderer {
         return (kind[..<at], Double(kind[kind.index(after: at)...]).map { CGFloat($0) })
     }
 
-    static func drift(_ kind: Substring) -> CGFloat? {
-        guard let plus = kind.firstIndex(of: "+") else { return nil }
-        for part in kind[kind.index(after: plus)...].split(separator: "+") where part.hasPrefix("x") {
-            if let value = Double(part.dropFirst()), value.isFinite { return CGFloat(value) }
-        }
-        return nil
-    }
-
     static func exitKind(_ e: Element) -> Substring? {
         let t = e.style.transition
         if t == "none" { return "none" }
@@ -1065,6 +1059,7 @@ final class Renderer {
             return
         }
         let (kind, duration, timing) = Renderer.motion(side, owner: owner)
+        noteSinkingExit(l, side: side, owner: owner)
         let (slideName, slideDistance) = Renderer.scaled(kind)
         if let slide = LoomSlide(slideName) {
             let spring = Renderer.sideCurve(side) == "spring"
@@ -1101,10 +1096,10 @@ final class Renderer {
             scale.isRemovedOnCompletion = false
             l.add(scale, forKey: "retireScale")
         }
-        if let dx = Renderer.drift(side), dx != 0 {
+        if let shift = Renderer.transitionOffset(side), shift != .zero {
             let drift = CABasicAnimation(keyPath: "position")
             drift.fromValue = NSValue(point: .zero)
-            drift.toValue = NSValue(point: NSPoint(x: dx, y: 0))
+            drift.toValue = NSValue(point: NSPoint(x: shift.x, y: shift.y))
             drift.isAdditive = true
             drift.duration = duration
             drift.timingFunction = timing
@@ -1178,6 +1173,7 @@ final class Renderer {
     }
 
     private var pendingGhosts: [Value: CALayer] = [:]
+    var pendingSinks: [(LoomLayer, String)] = []
     private var ghostClips: [CALayer] = []
 
     func applyGhostClips(for duration: Double) {
@@ -1664,6 +1660,7 @@ final class Renderer {
         glassMotionPassStart = glassPlacementClock()
         presentationRoutesChanged = false
         walk(rootElement, host: root, offset: .zero, forced: false, visible: nil)
+        if !pendingSinks.isEmpty { sinkRetiringLayers() }
         FlatRasterizer.shared.endSync()
         TextRasterizer.shared.endSync()
         TextRasterizer.shared.flushBatch()
@@ -2579,6 +2576,7 @@ final class Renderer {
             l.geometryOnly = false
             l.curve = nil
             if let k = l.keyframes, k.values["reveal"] != nil, k == s.keyframes, sizeChanged || (l as? TextLayer)?.box !== revealBox { l.keyframes = nil }
+            if let k = l.keyframes, k.lists["text"] != nil, k == s.keyframes, (l as? TextLayer)?.textTrackStale == true { l.keyframes = nil }
             if s.keyframes != nil || l.keyframes != nil { applyKeyframes(e, l) }
             if s.zIndex != 0 || l.zIndexed { applyZIndex(s, l) }
             if created && !promoted && !initial && !reattaching && !Renderer.realizedRow(e) && !((animation > 0 || s.animation > 0) && moveMatched(e, l, host: host)) { appear(e, l) }
@@ -3182,7 +3180,10 @@ final class Renderer {
         let (appearKind, duration, timing) = Renderer.motion(side, owner: e)
         let (appearName, appearScale) = Renderer.scaled(appearKind)
         if appearName == "none" { return }
-        defer { appearBlur(l, kind: side, duration: duration, timing: timing) }
+        defer {
+            appearBlur(l, kind: side, duration: duration, timing: timing)
+            appearOffset(e, l, side: side, duration: duration, timing: timing)
+        }
         if let slide = LoomSlide(appearName) {
             let offset = slide.offset(distance: appearScale, size: l.bounds.size, flipped: true)
             l.add(LoomSlide.position(from: offset, to: .zero, spring: Renderer.sideCurve(side) == "spring", duration: duration, timing: timing), forKey: "appear")
@@ -3419,6 +3420,10 @@ final class Renderer {
             result.layers += 1
             result.properties += bits.rawValue.nonzeroBitCount
             if !recolor(element, layer, bits) { result.reshaped += 1 }
+            if let text = layer as? TextLayer, text.textTrack != nil, text.textTrackStale {
+                text.keyframes = nil
+                applyKeyframes(element, text)
+            }
         }
         FlatRasterizer.shared.endThemeSync()
         TextRasterizer.shared.endThemeSync()

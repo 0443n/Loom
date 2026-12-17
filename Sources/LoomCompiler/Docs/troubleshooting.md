@@ -20,7 +20,7 @@ Messages from `loomc` and surprises at run time, each with its cause and fix. Re
 | A loop warning about records without an id | Rows that move or animate need a stable key | `for item in list key item.id` |
 | `Button takes ("title") { actions } or { label views }.onTap { actions }, not two blocks` | The SwiftUI form `Button { action } { label }` | Use one of the two forms |
 | `send(…) is emit(…), which needs an event name …` | A function of your own is named `send` | Rename it (`sendDraft`) |
-| `unknown action modifier .onScrollGeometryChange: …` (also `.onAppear`, `.onSubmit`) | SwiftUI events that do not reach a document | The `start` topic, What a document cannot see or do |
+| `unknown action modifier .onScrollGeometryChange: …` (also `.task`, `.onSubmit`) | SwiftUI events that do not reach a document | The `start` topic, What a document cannot see or do |
 | `unknown name rootX` in `.onTap` | Only `.onMenu` gets the pointer position | Anchor a drop-down at its control (the `overlays` topic) |
 | `unknown view Picker` (also `Menu`, `Sheet`) | Loom has no such views | `Segments`, or an overlay (the `overlays` topic) |
 | `unknown library ui` | `ui` is a host library | Build the overlay in the document, or pass `--profile` / `--library` |

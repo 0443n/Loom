@@ -276,7 +276,7 @@ final class EmbeddedDocPagesTests: XCTestCase {
     }
 
     func testSwiftUINamesLoomLacksPrintWhatToDoInstead() throws {
-        for (name, row) in [("onAppear", "Appear and disappear"), ("sheet", "Sheets"), ("NSPasteboard", "Clipboard")] {
+        for (name, row) in [("task", "Appear and disappear"), ("sheet", "Sheets"), ("NSPasteboard", "Clipboard")] {
             let text = try XCTUnwrap(LoomDocs.lookup(name), name)
             XCTAssertTrue(text.hasPrefix("start topic, What a document cannot see or do"), name)
             XCTAssertTrue(text.contains(row), name)

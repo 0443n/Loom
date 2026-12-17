@@ -29,8 +29,10 @@ public struct ElementStyle {
     public var counterKerned: Bool { element.storedStyle.counterKerned }
     public var counterReversed: Bool { element.storedStyle.counterReversed }
     public var roll: Value { element.storedStyle.roll }
+    public var alongPath: Value { element.storedStyle.alongPath }
     public var markdownInk: ColorRef? { element.storedStyle.markdownInk }
     public var markdownLink: String { element.storedStyle.markdownLink }
+    public var markdownLinkInk: ColorRef? { element.storedStyle.markdownLinkInk }
     public var animation: Double { element.storedStyle.animation }
     public var offsetX: CGFloat {
         let x = element.storedStyle.offsetX
@@ -60,6 +62,8 @@ public struct ElementStyle {
     public var matchedGeometry: String { element.storedStyle.matchedGeometry }
     public var onDrag: Int32? { element.storedStyle.onDrag }
     public var firstLineIndent: CGFloat { element.storedStyle.firstLineIndent }
+    public var kerning: CGFloat { element.storedStyle.kerning }
+    public var glyphRange: Value { element.storedStyle.glyphRange }
     public var truncation: UInt8 { element.storedStyle.truncation }
     public var checkmark: String { element.storedStyle.checkmark }
     public var hardEdges: Bool { element.storedStyle.hardEdges }
@@ -148,6 +152,7 @@ public struct ElementStyle {
     public var game: Value { element.storedStyle.game }
     public var sound: Value { element.storedStyle.sound }
     public var audio: Value { element.storedStyle.audio }
+    public var snapshotSource: Value { element.storedStyle.snapshotSource }
     public var particles: Value { element.storedStyle.particles }
     public var replicate: Value { element.storedStyle.replicate }
     public var transform: Value { element.storedStyle.transform }
@@ -171,12 +176,18 @@ public struct ElementStyle {
     public var roundCenter: Bool { element.storedStyle.roundCenter }
     public var ceilShares: Bool { element.storedStyle.ceilShares }
     public var aboveNatives: Bool { element.storedStyle.aboveNatives }
+    public var aboveNativesInScroll: Bool { element.storedStyle.aboveNativesInScroll }
     public var belowNatives: Bool { element.storedStyle.belowNatives }
     public var scrollIndicators: Bool { element.storedStyle.scrollIndicators }
     public var bendsBottom: Bool { element.storedStyle.bendsBottom }
     public var yieldsToControls: Bool { element.storedStyle.yieldsToControls }
     public var declinesFocus: Bool { element.storedStyle.declinesFocus }
     public var dragThreshold: CGFloat? { element.storedStyle.dragThreshold }
+    public var longPressDelay: Double? { element.storedStyle.longPressDelay }
+    public var onAppear: Int32? { element.storedStyle.onAppear }
+    public var onDisappear: Int32? { element.storedStyle.onDisappear }
+    public var embedState: Value { element.storedStyle.embedState }
+    public var symbol: Value { element.storedStyle.symbol }
     public var skipsTab: Bool { element.storedStyle.skipsTab }
     public var busy: Bool { element.storedStyle.busy }
     public var hitThrough: Bool { element.storedStyle.hitThrough }

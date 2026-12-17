@@ -14,10 +14,13 @@ public enum LoomStandardLibrary {
         LoomFunction("currency", ["amount", "currency"], parameterTypes: ["int", "string"], returnType: "string?", example: "format.currency(1999, \"USD\")", summary: "An amount in the currency's minor units (cents for USD) written with the currency's symbol, separators and number of digits: format.currency(1999, \"USD\") is \"$19.99\", format.currency(123456, \"EUR\") is \"1 234,56 €\", format.currency(1500, \"JPY\") is \"¥1,500\". Unknown currencies are written as USD."),
     ])
 
-    public static let text = LoomLibrary(name: "text", summary: "Reading text typed by the user. Pure and available to every document.", functions: [
+    public static let text = LoomLibrary(name: "text", summary: "Reading text typed by the user and measuring shaped text. Pure and available to every document.", functions: [
         LoomFunction("digits", ["text"], parameterTypes: ["string"], returnType: "string", example: "text.digits(\"1,2a3\")", summary: "Only the digits 0-9 of text: text.digits(\"1,2a3\") is \"123\"."),
         LoomFunction("number", ["text"], parameterTypes: ["string"], returnType: "int?", example: "text.number(\"1,234\")", summary: "The integer written by text's digits, or nil when it has none: text.number(\"1,234\") is 1234."),
         LoomFunction("withoutEmoji", ["text"], parameterTypes: ["string"], returnType: "string", example: "text.withoutEmoji(title)", summary: "text without the characters that are only emoji, as legacy rank and title fields filter typed text: text.withoutEmoji(\"Bot 🤖\") is \"Bot \"."),
+        LoomFunction("measure", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["any", "any", "number", "int"], optional: 3, returnType: "[number]", example: "text.measure(title, [\"size\": 13, \"weight\": \"medium\"], 300)", summary: "The size of text shaped by CoreText as [width, height, lineCount], equal to TextSystem.shapeAttributedText for the same string and font: lines wrap at maxWidth (default unlimited), the last of lineLimit lines is truncated with an ellipsis, width is the widest line rounded up and height is lines × (floor(ascent + descent) + 12 % spacing). font is a size or a record [\"size\": 13, \"weight\": \"medium\", \"design\": \"rounded\", \"monospaced\": false, \"digits\": false, \"features\": [\"cv09\"], \"name\": \"PostScript name\", \"kern\": 0.9] (system font unless name is set, default 13 regular; kern adds that many points after every character, like NSAttributedString .kern). text may also be a list of spans [[\"text\": \"12\", \"weight\": \"semibold\", \"size\": 15], [\"text\": \".5\", \"size\": 12]] shaped as one attributed string, each span's size, weight, design, monospaced (mono), digits, features, name, kern or font record overriding font; line height then comes from the first span's font, as TextSystem.shapeAttributedText. Empty text is [0, 0, 0]. Works the same in the app, loom shot and test blocks."),
+        LoomFunction("size", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["any", "any", "number", "int"], optional: 3, returnType: "[number]", example: "text.size(\"End-to-end Encrypted\", 13)", summary: "text.measure without rounding the width: [width, height, lineCount] where width is the widest line's fractional typographic width, the width NSAttributedString.size() gives for the same string and font (kern included). For layouts that legacy code computed from the unrounded size, such as floor((size.width + 104) * 1.2)."),
+        LoomFunction("clusters", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["any", "any", "number", "int"], optional: 3, returnType: "[record]", example: "text.clusters(name, [\"size\": 15, \"weight\": \"semibold\"], 260, 1)", summary: "Every grapheme cluster of text shaped like text.measure, in visual order per line, as [\"text\", \"index\", \"length\", \"line\", \"x\", \"width\", \"top\", \"baseline\", \"truncation\", \"font\", \"size\"]: x and width are the cluster's pen position and advance, top and baseline its line's offsets from the top, font and size the run's font (a fallback or emoji font where CoreText chose one). A ligature is one cluster with all its characters; the ellipsis of a truncated last line is a cluster with truncation true. For animating each character on its own track."),
     ])
 
     public static let time = LoomLibrary(name: "time", summary: "A clock for live documents (countdowns, typewriters, tickers) and async delays. Public: tick and now are main-queue timers that fire at most every 33 ms, frame follows the display, and sleep suspends an action; all stop when the screen closes. A source restarts when one of its arguments changes value. Motion belongs in animation and keyframes; use these only for content that changes with time.", functions: [
@@ -30,7 +33,11 @@ public enum LoomStandardLibrary {
         LoomFunction("dateParts", ["timestamp", "utc"], parameterTypes: ["number", "bool"], optional: 1, returnType: "record?", example: "time.dateParts(now)", summary: "Calendar components { year, month, day, hour, minute, second, weekday, tzOffset } in local time or UTC."),
     ])
 
-    public static let motion = LoomLibrary(name: "motion", summary: "The system's motion preferences. A source only, public.", functions: [
+    public static let motion = LoomLibrary(name: "motion", summary: "The system's motion preferences (a source) and analytic spring curves for sampling keyframes (pure). Public.", functions: [
+        LoomFunction("springRemaining", ["t", "omega", "damping"], parameterTypes: ["number", "number", "number"], returnType: "double", example: "motion.springRemaining(0.1, 21, 0.84)", summary: "The part of the way a spring released at rest still has to go after t seconds: 1 at t = 0, settling to 0. omega is the natural frequency (radians per second, sqrt(stiffness / mass)) and damping the damping ratio (below 1 it overshoots, 1 is critical). A value at time t is to + (from - to) * motion.springRemaining(t, omega, damping)."),
+        LoomFunction("springImpulse", ["t", "omega", "damping"], parameterTypes: ["number", "number", "number"], returnType: "double", example: "1 - 0.14 * motion.springImpulse(t, 20, 0.45)", summary: "The displacement of an underdamped spring (damping below 1) struck at rest, scaled so its first peak is 1: 0 at t = 0, rising to 1 and ringing back to 0. A bounce of depth d is 1 - d * motion.springImpulse(t, omega, damping). 0 when damping is 1 or more."),
+        LoomFunction("springSettle", ["distance", "tolerance", "omega", "damping", "rate", "limit"], parameterTypes: ["number", "number", "number", "number", "number", "number"], optional: 2, returnType: "double", example: "motion.springSettle(abs(to - from), 0.2, 21, 0.84, 120, 2)", summary: "Seconds until a spring over distance stays within tolerance of its target: scanning back from limit (default 2 s) in steps of 1 / rate (default 120), the first sample whose remaining distance exceeds tolerance, plus one step, at most limit. 0 when it never exceeds tolerance."),
+        LoomFunction("springSamples", ["from", "to", "omega", "damping", "count", "duration"], parameterTypes: ["number", "number", "number", "number", "int", "number"], returnType: "[double]", example: "motion.springSamples(0, 1, 21, 1, 61, 0.5)", summary: "count values of a spring from from to to at evenly spaced times 0 … duration, the last exactly to (count 2…512): keyframes for a spring sampled on a fixed clock, .keyframes(x: motion.springSamples(0, 300, 21, 0.84, n, d), duration: d)."),
         LoomFunction("reduced", [], kind: .source, returnType: "bool", example: "state reduce = false from motion.reduced()", summary: "True while System Settings > Accessibility > Display > Reduce motion is on, updated when it changes: state reduce = false from motion.reduced(). Branch on it where legacy checks accessibilityDisplayShouldReduceMotion (a fade instead of a push or a spring)."),
     ])
 
@@ -157,6 +164,16 @@ public enum LoomStandardLibrary {
     public static let haptic = LoomLibrary(name: "haptic", summary: "Force Touch trackpad feedback (NSHapticFeedbackManager), public, no grant. A tap is felt only while a finger rests on a Force Touch trackpad; elsewhere (a mouse, a Mac without one) it does nothing. Nothing plays while the view is hidden, occluded or minimised or the app is in the background. Untrusted and user documents (add-ons) feel it only as the result of a user action: within 2 s of a click, key or command the view handled, at most 4 calls per action and 8 taps a second; app documents have no action rule and 30 taps a second.", functions: [
         LoomFunction("tap", ["kind", "timing"], parameterTypes: ["string", "string"], optional: 2, kind: .action, example: "haptic.tap(\"levelChange\")", summary: "Plays one tap: kind \"generic\" (the default), \"alignment\" (a snap into place) or \"levelChange\" (a step to a new level, the strongest). timing \"now\" (the default) or \"drawCompleted\", which waits for the window's next display pass so the tap lands with the frame that shows the change."),
         LoomFunction("pattern", ["steps"], parameterTypes: ["[any]"], kind: .action, example: "haptic.pattern([\"generic\", 60, \"generic\", 120, \"levelChange\"])", summary: "Plays a short rhythm: each string is a tap of that kind, each number a pause in milliseconds before the next tap (taps are at least 20 ms apart). At most 8 taps within 1 s for untrusted and user documents (16 within 2 s for app documents); later steps are dropped. A new pattern replaces the one still playing, and a tap is skipped when the view is hidden by then."),
+    ])
+
+    public static let effects = LoomLibrary(name: "effects", summary: "One-shot overlay effects drawn above the document and its native views, public: an animation played once at an element, and a parabolic flight of a picture from one place to an element. Names go to the host's overlay effect factory (LoomView.overlayEffects); without a factory, or for a name it doesn't know, nothing is drawn and the completion event still arrives. Overlays never take clicks.", functions: [
+        LoomFunction("play", ["name", "at", "options"], parameterTypes: ["string", "string", "record"], optional: 1, kind: .action, example: "effects.play(\"effect:7\", \"row-7\", [\"size\": 80, \"anchor\": \"trailing\", \"inset\": 14])", summary: "Plays the effect once above the element with id at: its centre sits at anchor (\"center\" or an edge such as \"trailing\"), inset points in from that edge, at size (a number or [w, h]; default the element's size), and removes it when the host reports it finished or after duration seconds (default 3). then names an on handler called when it is removed."),
+        LoomFunction("fly", ["name", "from", "to", "options"], parameterTypes: ["any", "any", "string", "record"], optional: 1, kind: .action, example: "effects.fly(\"sticker:7\", origin, \"status\", [\"then\": \"landed\"])", summary: "Flies the picture from a rect [x, y, w, h] in the view's points (or an element id) to the centre of the element with id to along a parabola that bends elevation points (default 50) away from the target's side, growing to scale (default 2) halfway, in duration seconds (default 0.2, linear), then removes it and calls the on handler named then. size defaults to the target's size. With Reduce Motion it doesn't fly and calls then at once."),
+    ])
+
+    public static let theme = LoomLibrary(name: "theme", summary: "The view's live theme as values, for documents that hand colours to a shader or a native renderer as numbers, or key a cache by the theme. Sources only, public; both update when the view's theme changes (light and dark, palette, accent).", functions: [
+        LoomFunction("components", ["color"], parameterTypes: ["any"], kind: .source, returnType: "[number]?", example: "state ink = [0, 0, 0, 1] from theme.components(.text)", summary: "The sRGB [r, g, b, a] (0...1) of a colour (a theme token, a hex string, a light|dark pair, mixColors or color(...) value) resolved against the view's current theme, or a list of them for a list of colours: state inks = [] from theme.components([.text, .accent]). nil for a colour the theme doesn't know."),
+        LoomFunction("key", [], kind: .source, returnType: "int", example: "state themeKey = 0 from theme.key()", summary: "An opaque integer that changes whenever the theme's colours, fonts or light/dark mode change, for cache keys such as a Media name. It is not stable across launches; compare it, never store it."),
     ])
 
     public static var pluginActions: [String: ([Value], LoomCall) -> Void] = [:]
@@ -534,7 +551,7 @@ public enum LoomStandardLibrary {
     }
 
     static func implement(_ l: LoomLibraries) {
-        for f in p2d.functions + g3d.functions + audio.functions + scroll.functions + haptic.functions {
+        for f in p2d.functions + g3d.functions + audio.functions + scroll.functions + haptic.functions + effects.functions {
             let name = f.name
             switch f.kind {
             case .action: l.implementAction(name) { args, call in pluginActions[name]?(args, call) }
@@ -554,6 +571,52 @@ public enum LoomStandardLibrary {
                 count += 1
                 emit(.int(count))
                 return limit == 0 || count < limit
+            }
+        }
+        l.implement("motion.springRemaining") { args in
+            guard args.count >= 3, let t = args[0].asDouble, let omega = args[1].asDouble, let damping = args[2].asDouble else { return .null }
+            return .double(LoomSpringCurve(omega: omega, damping: damping).remaining(at: t))
+        }
+        l.implement("motion.springImpulse") { args in
+            guard args.count >= 3, let t = args[0].asDouble, let omega = args[1].asDouble, let damping = args[2].asDouble else { return .null }
+            return .double(LoomSpringCurve(omega: omega, damping: damping).impulse(at: t))
+        }
+        l.implement("motion.springSettle") { args in
+            guard args.count >= 4, let distance = args[0].asDouble, let tolerance = args[1].asDouble, let omega = args[2].asDouble, let damping = args[3].asDouble else { return .null }
+            let rate = args.count > 4 ? args[4].asDouble ?? 120 : 120
+            let limit = args.count > 5 ? args[5].asDouble ?? 2 : 2
+            return .double(LoomSpringCurve(omega: omega, damping: damping).settlingTime(distance: distance, tolerance: tolerance, rate: rate, limit: limit))
+        }
+        l.implement("motion.springSamples") { args in
+            guard args.count >= 6, let from = args[0].asDouble, let to = args[1].asDouble, let omega = args[2].asDouble, let damping = args[3].asDouble,
+                  let count = args[4].asInt, let duration = args[5].asDouble, duration.isFinite else { return .null }
+            let n = max(2, min(LoomKeyframes.maxFrames, count))
+            let spring = LoomSpringCurve(omega: omega, damping: damping)
+            return .list((0..<n).map { i in
+                i == n - 1 ? .double(to) : .double(to + (from - to) * spring.remaining(at: Double(i) / Double(n - 1) * duration))
+            })
+        }
+        l.implementSource("theme.key") { _, call, emit in
+            guard let reader = call.origin as? LoomThemeReader else {
+                emit(.null)
+                return {}
+            }
+            emit(reader.loomThemeKey)
+            return reader.loomObserveTheme { [weak reader] in
+                guard let reader else { return }
+                emit(reader.loomThemeKey)
+            }
+        }
+        l.implementSource("theme.components") { args, call, emit in
+            let color = args.first ?? .null
+            guard let reader = call.origin as? LoomThemeReader else {
+                emit(.null)
+                return {}
+            }
+            emit(reader.loomColorComponents(color))
+            return reader.loomObserveTheme { [weak reader] in
+                guard let reader else { return }
+                emit(reader.loomColorComponents(color))
             }
         }
         l.implementSource("motion.reduced") { _, _, emit in
@@ -625,6 +688,27 @@ public enum LoomStandardLibrary {
         }
         l.implement("text.withoutEmoji") { args in
             .string(withoutEmoji(args.first?.text ?? ""))
+        }
+        l.implement("text.measure") { args in
+            #if canImport(AppKit)
+            return LoomTextMeasure.value(LoomTextMeasure.measure(args.first ?? .null, font: args.count > 1 ? args[1] : .null, maxWidth: args.count > 2 ? args[2] : nil, lineLimit: args.count > 3 ? args[3] : nil))
+            #else
+            return .null
+            #endif
+        }
+        l.implement("text.size") { args in
+            #if canImport(AppKit)
+            return LoomTextMeasure.value(LoomTextMeasure.measure(args.first ?? .null, font: args.count > 1 ? args[1] : .null, maxWidth: args.count > 2 ? args[2] : nil, lineLimit: args.count > 3 ? args[3] : nil, exact: true))
+            #else
+            return .null
+            #endif
+        }
+        l.implement("text.clusters") { args in
+            #if canImport(AppKit)
+            return LoomTextMeasure.clusterValues(args.first ?? .null, font: args.count > 1 ? args[1] : .null, maxWidth: args.count > 2 ? args[2] : nil, lineLimit: args.count > 3 ? args[3] : nil)
+            #else
+            return .null
+            #endif
         }
         l.implement("text.number") { args in
             parseDigitNumber(args.first?.text ?? "").map { .int($0) } ?? .null
