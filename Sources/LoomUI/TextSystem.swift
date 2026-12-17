@@ -2731,6 +2731,8 @@ public final class TextSystem: TextMeasurer {
             } else if let size = TextSystem.themedImageSize(image: s.image, checkmark: s.checkmark, theme: theme, scale: scale) {
                 noteThemedImage(element, size: size)
                 return size
+            } else if let size = LoomSymbolStyle.naturalSize(element) {
+                return size
             }
         }
         let w = s.width.flatMap { $0.isFinite ? $0 : nil }
