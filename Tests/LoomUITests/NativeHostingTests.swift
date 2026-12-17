@@ -70,6 +70,12 @@ private final class RecordingView: NSView {
     var recorded: RecordingLayer? { layer as? RecordingLayer }
 }
 
+private final class FadingNative: LoomNativeControl {
+    let view: NSView = RecordingView()
+    var followsAncestorOpacity: Bool { true }
+    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+}
+
 private final class MotionNative: LoomNativeControl {
     let view: NSView = RecordingView()
     var followsAncestorMotion: Bool { true }
@@ -410,6 +416,79 @@ final class NativeHostingTests: XCTestCase {
             if let g = animation as? CAAnimationGroup, let a = g.animations?.first(where: { ($0 as? CAPropertyAnimation)?.keyPath == "opacity" }) as? CAPropertyAnimation { return a }
         }
         return nil
+    }
+
+    private func fadeView(_ body: String, scrolls: Bool = false) throws -> (LoomView, FadingNative) {
+        var made: FadingNative?
+        let (view, _) = try host("""
+        state o = 1
+        state m = 1
+        on fade(to, animated) { if animated { withAnimation(0.15) { o = to } } else { o = to } }
+        on fadeMedia(to, animated) { if animated { withAnimation(0.15) { m = to } } else { m = to } }
+        \(body)
+        """) { view in
+            view.structuralAnimation = 0.2
+            view.mediaFollowsScroll = scrolls
+            view.hostedViewsFollowScroll = scrolls
+            view.media = { _, _ in
+                let control = FadingNative()
+                made = control
+                return control
+            }
+        }
+        return (view, try XCTUnwrap(made))
+    }
+
+    private func checkFade(_ body: String, handler: String, scrolls: Bool = false, checksMirror: Bool = true, file: StaticString = #filePath, line: UInt = #line) throws {
+        let (view, native) = try fadeView(body, scrolls: scrolls)
+        let target = { scrolls ? (native.view.superview?.superview?.layer ?? native.view.layer) : native.view.layer }
+        func shown() -> Float { (native.view.layer?.opacity ?? 1) * (scrolls ? (native.view.superview?.superview?.layer?.opacity ?? 1) : 1) }
+        XCTAssertEqual(shown(), 1, accuracy: 0.001, file: file, line: line)
+        XCTAssertTrue(view.handle(handler, [.double(0.5), .bool(false)]), file: file, line: line)
+        view.updateNow()
+        XCTAssertEqual(shown(), 0.5, accuracy: 0.001, "a static opacity change after creation reaches the native", file: file, line: line)
+        XCTAssertTrue(view.handle(handler, [.double(0), .bool(true)]), file: file, line: line)
+        let early = opacityMirror(target())
+        view.updateNow()
+        XCTAssertEqual(shown(), 0, accuracy: 0.001, "the animated change ends at the new opacity", file: file, line: line)
+        let mirror = early ?? opacityMirror(target()) ?? opacityMirror(native.view.layer)
+        if checksMirror { XCTAssertNotNil(mirror, "the animated change runs on the native with the document's curve", file: file, line: line) }
+        if let basic = mirror as? CABasicAnimation {
+            XCTAssertEqual(basic.duration, 0.15, accuracy: 0.001, file: file, line: line)
+            XCTAssertEqual((basic.fromValue as? NSNumber)?.floatValue ?? -1, 0.5, accuracy: 0.001, file: file, line: line)
+        }
+        XCTAssertTrue(view.handle(handler, [.double(1), .bool(false)]), file: file, line: line)
+        view.updateNow()
+        XCTAssertEqual(shown(), 1, accuracy: 0.001, file: file, line: line)
+    }
+
+    func testDocumentOpacityOfAnAncestorFadesAHostedNative() throws {
+        try checkFade("""
+        ZStack(alignment: .topLeading) {
+            ZStack { Media("d").frame(width: 40, height: 40) }.frame(width: 60, height: 60).opacity(o)
+        }.frame(width: 300, height: 200)
+        """, handler: "fade")
+    }
+
+    func testDocumentOpacityOfTheMediaItselfFadesTheHostedNative() throws {
+        try checkFade("""
+        ZStack(alignment: .topLeading) {
+            Media("d").frame(width: 40, height: 40).opacity(m)
+        }.frame(width: 300, height: 200)
+        """, handler: "fadeMedia")
+    }
+
+    func testDocumentOpacityOfAScreenFadesANativeInsideAScrolledContainer() throws {
+        try checkFade("""
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    Media("d").frame(width: 40, height: 40)
+                    Rect().frame(width: 10, height: 600)
+                }
+            }.fillWidth().fillHeight()
+        }.frame(width: 300, height: 200).opacity(o)
+        """, handler: "fade", scrolls: true, checksMirror: false)
     }
 
     func testANativeFollowsAncestorRotationAndBlurKeyframesAboutItsCentre() throws {
