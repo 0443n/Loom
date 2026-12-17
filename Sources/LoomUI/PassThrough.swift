@@ -23,6 +23,7 @@ extension LoomView {
             let local = convert(point, from: superview)
             return bounds.contains(local) && interactiveElement(at: local) != nil ? self : unhandledHit(at: point)
         }
+        if let overflowing = overflowingChildHit(point) { return overflowing }
         let view = resolveNativeHit(super.hitTest(point), point: point, root: self, rootHit: self)
         if passesThroughUnpainted, view === self, !takesClick(at: convert(point, from: superview)) {
             return unhandledHit(at: point)

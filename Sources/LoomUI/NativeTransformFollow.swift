@@ -65,10 +65,11 @@ extension LoomView {
             transform.m33 = 1
             transform.m43 = 0
         }
-        guard !CATransform3DEqualToTransform(layer.transform, transform) else { return }
+        let ownsGeometry = control is LoomChildDocumentControl
+        guard !CATransform3DEqualToTransform(ownsGeometry ? layer.sublayerTransform : layer.transform, transform) else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.transform = transform
+        if ownsGeometry { layer.sublayerTransform = transform } else { layer.transform = transform }
         CATransaction.commit()
     }
 }

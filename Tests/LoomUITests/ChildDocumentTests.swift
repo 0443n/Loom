@@ -99,4 +99,73 @@ final class ChildDocumentTests: XCTestCase {
         XCTAssertGreaterThan(child.frame.height, 120)
         XCTAssertTrue(view.pendingChildViews.isEmpty)
     }
+
+    private func makeHost(_ source: String, configure: (LoomChildDocument) -> Void) throws -> LoomView {
+        let view = LoomView(document: try LoomCompiler.compile(source), frame: NSRect(x: 0, y: 0, width: 300, height: 200), trust: .app)
+        let spec = LoomChildDocument(document: try LoomCompiler.compile("""
+        state taps = 0
+        ZStack {
+            Rect().fill(.accent).frame(width: 20, height: 20).offset(y: -40).onTap { taps += 1 }.id("handle")
+        }.frame(width: 100, height: 60)
+        """))
+        configure(spec)
+        view.childDocuments["wallet.card"] = spec
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        windows.append(window)
+        view.updateNow()
+        CATransaction.flush()
+        return view
+    }
+
+    func testAChildThatFollowsAncestorOpacityTakesStaticAndAnimatedOpacity() throws {
+        let source = """
+        state faded = false
+        VStack { Media("wallet.card").frame(width: 100, height: 60).id("card") }.opacity(faded ? 0.4 : 1).animation(0.3)
+        """
+        let followed = try makeHost(source) { $0.followsAncestorOpacity = true }
+        followed.runtime.set("faded", .bool(true))
+        followed.updateNow()
+        let child = try XCTUnwrap(followed.childView(id: "card"))
+        XCTAssertEqual(try XCTUnwrap(child.layer).opacity, 0.4, accuracy: 0.001)
+        let plain = try makeHost(source) { _ in }
+        plain.runtime.set("faded", .bool(true))
+        plain.updateNow()
+        XCTAssertEqual(try XCTUnwrap(plain.childView(id: "card")?.layer).opacity, 1, accuracy: 0.001)
+    }
+
+    func testAChildThatFollowsAncestorTransformsKeepsTheAncestorsMatrixThroughAppKitLayout() throws {
+        let source = """
+        state x = 0
+        VStack { Media("wallet.card").frame(width: 100, height: 60).id("card") }.transform(matrix: [1, 0, 0, 1, 30 + x, 0])
+        """
+        let followed = try makeHost(source) { $0.followsAncestorTransforms = true }
+        XCTAssertEqual(try XCTUnwrap(followed.childView(id: "card")?.layer).sublayerTransform.m41, 30, accuracy: 0.01)
+        followed.runtime.set("x", .int(10))
+        followed.updateNow()
+        CATransaction.flush()
+        XCTAssertEqual(try XCTUnwrap(followed.childView(id: "card")?.layer).sublayerTransform.m41, 40, accuracy: 0.01)
+        let plain = try makeHost(source) { _ in }
+        XCTAssertTrue(CATransform3DIsIdentity(try XCTUnwrap(plain.childView(id: "card")?.layer).sublayerTransform))
+    }
+
+    func testAChildThatDrawsOutsideItsFrameTakesClicksOnItsOverflow() throws {
+        let source = """
+        VStack { Media("wallet.card").frame(width: 100, height: 60).id("card") }.frame(width: 300, height: 200)
+        """
+        let overflowing = try makeHost(source) { $0.drawsOutsideFrame = true }
+        let child = try XCTUnwrap(overflowing.childView(id: "card"))
+        let handle = try XCTUnwrap(child.element(id: "handle"))
+        let frame = try XCTUnwrap(child.renderer.layerFrameInRoot(handle))
+        let local = CGPoint(x: frame.midX, y: frame.midY)
+        XCTAssertTrue(child.takesClick(at: local))
+        let point = child.convert(local, to: overflowing.superview)
+        XCTAssertFalse(child.frame.contains(overflowing.convert(point, from: overflowing.superview)))
+        XCTAssertTrue(overflowing.hitTest(point) === child)
+        let clipped = try makeHost(source) { _ in }
+        let clippedChild = try XCTUnwrap(clipped.childView(id: "card"))
+        XCTAssertFalse(clipped.hitTest(clippedChild.convert(local, to: clipped.superview)) === clippedChild)
+    }
 }
+
