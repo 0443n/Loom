@@ -6199,7 +6199,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return hit(runtime.root, point, { $0 === element })?.1
     }
 
-    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { documentTextInput?.acceptsFirstMouse(event) ?? true }
 
     public func hasControl(at point: CGPoint) -> Bool {
         guard !isHidden, bounds.contains(point) else { return false }

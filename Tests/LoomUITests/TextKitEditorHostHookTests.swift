@@ -34,7 +34,7 @@ final class TextKitEditorHostHookTests: XCTestCase {
         view.insertText("abc", replacementRange: notFound)
         XCTAssertEqual(edits.last?.0, NSRange(location: 0, length: 3))
         XCTAssertEqual(edits.last?.1, 3)
-        XCTAssertEqual(editor.caretRect(at: 0).minX, 20, accuracy: 0.5)
+        XCTAssertEqual(editor.caretRect(at: 0).minX, 20 + container.lineFragmentPadding, accuracy: 0.5)
         XCTAssertEqual(container.size.width, 300)
     }
 

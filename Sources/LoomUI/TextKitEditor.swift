@@ -53,7 +53,14 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     public var isAutomaticQuoteSubstitutionEnabled = NSSpellChecker.isAutomaticQuoteSubstitutionEnabled { didSet { textCheckingSettingsChanged() } }
     public var isAutomaticDashSubstitutionEnabled = NSSpellChecker.isAutomaticDashSubstitutionEnabled { didSet { textCheckingSettingsChanged() } }
     public var isAutomaticTextReplacementEnabled = NSSpellChecker.isAutomaticTextReplacementEnabled { didSet { textCheckingSettingsChanged() } }
-    public var showsTextCheckingMenu = true
+    public var showsStandardMenu = true
+    public var usesCalibratedTextDrawing = false { didSet { refresh() } }
+    public var backgroundColor: NSColor? { didSet { applyBackground() } }
+    public var menuConfigurator: ((NSMenu) -> NSMenu?)?
+    public var acceptsTextServices = true
+    public var smartInsertDeleteEnabled = true { didSet { onTextCheckingSettingsChange?() } }
+    public var isAutomaticLinkDetectionEnabled = false { didSet { onTextCheckingSettingsChange?() } }
+    public var isAutomaticDataDetectionEnabled = false { didSet { onTextCheckingSettingsChange?() } }
     public var spellingMarkColor = NSColor.systemRed { didSet { refresh() } }
     public var grammarMarkColor = NSColor.systemGreen { didSet { refresh() } }
     public var textCheckingMenuTitles = TextCheckingMenuTitles()
@@ -71,6 +78,12 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     public var pressHandler: ((NSEvent, CGPoint, () -> Bool) -> Bool)?
     public var pasteboardHandler: ((NSPasteboard) -> Bool)?
     public var onFocusChange: ((Bool) -> Void)?
+    public var firstMouseHandler: ((NSEvent, CGPoint) -> Bool)?
+    public var revealHandler: ((CGRect) -> Bool)?
+    public var onContentSizeChange: ((CGSize) -> Void)?
+    public var textContainerTracksViewWidth = true { didSet { layout() } }
+    public var alignsParagraphsByWritingDirection = false { didSet { applyInterfaceAlignment() } }
+    public var interfaceRightToLeft = false { didSet { if interfaceRightToLeft != oldValue { applyInterfaceAlignment() } } }
     public var allowsHistoryChanges: (() -> Bool)? {
         get { history.allowsChanges }
         set { history.allowsChanges = newValue }
@@ -80,7 +93,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         set { history.didApply = newValue }
     }
 
-    public private(set) var markedRange = NSRange(location: NSNotFound, length: 0)
+    public internal(set) var markedRange = NSRange(location: NSNotFound, length: 0)
     public var markedAttributes: [NSAttributedString.Key] { [.underlineStyle, .markedClauseSegment] }
     public var undoManager: UndoManager? { history }
 
@@ -112,6 +125,9 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     var spellDocumentTag: Int?
     var pendingCheckRange: NSRange?
     var skippedCheckRange: NSRange?
+    var ownedStorageEdits = 0
+    var externalRefreshPending = false
+    var reportedContentSize: CGSize?
 
     public init(attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: NSColor.textColor], textContainer: NSTextContainer? = nil) {
         self.textContainer = textContainer ?? NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
@@ -122,8 +138,10 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         history.levelsOfUndo = 100
         history.closesPendingGroup = { [weak self] in self?.closeUndoGroup() }
         history.hasPendingGroup = { [weak self] in self?.openGroup != nil }
-        self.textContainer.lineFragmentPadding = 0
-        self.textContainer.widthTracksTextView = false
+        if textContainer == nil {
+            self.textContainer.lineFragmentPadding = 0
+            self.textContainer.widthTracksTextView = false
+        }
         layoutManager.addTextContainer(self.textContainer)
         textStorage.addLayoutManager(layoutManager)
         textStorage.delegate = self
@@ -143,6 +161,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         view.onHostLayout = { [weak self] in self?.layout() }
         focused = view.window?.firstResponder === view
         Self.registerServiceTypes()
+        applyBackground()
         layout()
     }
 
@@ -154,6 +173,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         view.onKeyboardFocus = nil
         view.onHostLayout = nil
         view.setContextualPaint(nil)
+        if backgroundColor != nil { view.layer?.backgroundColor = nil }
         setFocused(false)
         self.view = nil
     }
@@ -183,7 +203,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         }
         closeUndoGroup()
         history.removeAllActions()
-        textStorage.setAttributedString(text)
+        mutateStorage { textStorage.setAttributedString(text) }
         setSelection(NSRange(location: textStorage.length, length: 0), user: false)
         textDidChange()
     }
@@ -212,10 +232,11 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     public func layout() {
         guard let view else { return }
         let width = max(0, view.bounds.width - textInset.width * 2)
-        if textContainer.size.width != width {
+        if textContainerTracksViewWidth, textContainer.size.width != width {
             textContainer.size = CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)
         }
         reportAttachmentFrames()
+        reportContentSize()
         refresh()
     }
 
@@ -229,7 +250,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         let typed = NSAttributedString(string: text.string, attributes: composition?.attributes ?? typingAttributes)
         if composition != nil {
             let range = replacementRange.location == NSNotFound ? markedRange : clamp(replacementRange)
-            textStorage.replaceCharacters(in: range, with: typed)
+            mutateStorage { textStorage.replaceCharacters(in: range, with: typed) }
             setSelection(NSRange(location: range.location + typed.length, length: 0), user: false)
             finishComposition()
             return
@@ -260,7 +281,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
             composition = Composition(text: attributedText, selection: selection, attributes: typingAttributes)
         }
         let marked = NSAttributedString(string: text.string, attributes: composition?.attributes ?? typingAttributes)
-        textStorage.replaceCharacters(in: range, with: marked)
+        mutateStorage { textStorage.replaceCharacters(in: range, with: marked) }
         markedRange = NSRange(location: range.location, length: marked.length)
         let location = selectedRange.location == NSNotFound ? marked.length : min(max(0, selectedRange.location), marked.length)
         let length = min(max(0, selectedRange.length), marked.length - location)
@@ -345,7 +366,11 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     }
 
     public func menu(for event: NSEvent) -> NSMenu? {
-        textCheckingMenu(for: event, base: menuProvider?(event))
+        if let menuProvider { return menuProvider(event) }
+        guard showsStandardMenu else { return nil }
+        let menu = standardMenu(for: event)
+        guard let menuConfigurator else { return menu }
+        return menuConfigurator(menu)
     }
 
     public func validateItem(_ item: NSValidatedUserInterfaceItem) -> Bool? {
@@ -710,7 +735,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         }
         let replaced = textStorage.attributedSubstring(from: range)
         let before = selection
-        textStorage.replaceCharacters(in: range, with: text)
+        mutateStorage { textStorage.replaceCharacters(in: range, with: text) }
         registerUndo(range: NSRange(location: range.location, length: text.length), text: replaced, selection: before)
         lastEditLocation = range.location + text.length
         upstreamIndex = nil
@@ -734,7 +759,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     func applyHistory(range: NSRange, text: NSAttributedString, selection: NSRange) {
         let replaced = textStorage.attributedSubstring(from: range)
         let before = self.selection
-        textStorage.replaceCharacters(in: range, with: text)
+        mutateStorage { textStorage.replaceCharacters(in: range, with: text) }
         registerUndo(range: NSRange(location: range.location, length: text.length), text: replaced, selection: before)
         openGroup = nil
         lastEditLocation = nil
@@ -769,7 +794,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         let replaced = original.text.attributedSubstring(from: NSRange(location: prefix, length: initial.length - prefix - suffix))
         if changed.length > 0 || replaced.length > 0 {
             if let shouldChangeText, !shouldChangeText(NSRange(location: prefix, length: replaced.length), textStorage.attributedSubstring(from: changed)) {
-                textStorage.setAttributedString(original.text)
+                mutateStorage { textStorage.setAttributedString(original.text) }
                 anchor = original.selection.location
                 head = NSMaxRange(original.selection)
                 textDidChange()
@@ -790,7 +815,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         composition = nil
         markedRange = NSRange(location: NSNotFound, length: 0)
         clearMarkedPresentation()
-        textStorage.setAttributedString(original.text)
+        mutateStorage { textStorage.setAttributedString(original.text) }
         anchor = original.selection.location
         head = NSMaxRange(original.selection)
         textDidChange()
@@ -909,8 +934,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         }
         if index == length, length == 0 || endsWithNewline() {
             let extra = layoutManager.extraLineFragmentRect
-            let paragraph = typingAttributes[.paragraphStyle] as? NSParagraphStyle
-            let x = (paragraph?.firstLineHeadIndent ?? 0) + textContainer.lineFragmentPadding
+            let x = emptyLineCaretX(typingAttributes)
             let y = length == 0 ? 0 : extra.minY
             return CGRect(x: x, y: y, width: caretWidth, height: lineHeight(for: typingAttributes))
         }
@@ -943,6 +967,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         guard character < length else { return length }
         let text = textStorage.string as NSString
         if text.character(at: character) == 10 { return character }
+        if let bidi = bidiIndex(at: point, character: character) { return bidi }
         let composed = text.rangeOfComposedCharacterSequence(at: character)
         return fraction > 0.5 ? NSMaxRange(composed) : composed.location
     }
@@ -1036,6 +1061,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         cachedBasePaint = nil
         checkPendingText()
         reportAttachmentFrames()
+        reportContentSize()
         onTextChange?()
         if let view { NSAccessibility.post(element: view, notification: .valueChanged) }
     }
@@ -1047,7 +1073,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         onSelectionChange?()
         guard let view else { return }
         NSAccessibility.post(element: view, notification: .selectedTextChanged)
-        if focused, view.enclosingScrollView != nil { view.scrollToVisible(caretRect(at: head)) }
+        if focused { revealCaret() }
     }
 
     public var paint: LoomContextPaint {
@@ -1065,9 +1091,9 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
             }
         }
         if textStorage.length == 0, let placeholder {
-            items.append(.text(LoomContextText(placeholder, at: CGPoint(x: textInset.width + textContainer.lineFragmentPadding, y: textInset.height))))
+            items.append(.text(LoomContextText(placeholder, at: CGPoint(x: textInset.width + textContainer.lineFragmentPadding, y: textInset.height)).calibrated(usesCalibratedTextDrawing)))
         }
-        items.append(.text(LoomContextText(layoutManager, container: textContainer, at: CGPoint(x: textInset.width, y: textInset.height))))
+        items.append(.text(LoomContextText(layoutManager, container: textContainer, at: CGPoint(x: textInset.width, y: textInset.height)).calibrated(usesCalibratedTextDrawing)))
         items.append(contentsOf: spellingMarkPaint())
         if let dropCaretIndex {
             items.append(.fill(.rect(caretRect(at: dropCaretIndex)), .appKit(caretColor)))
