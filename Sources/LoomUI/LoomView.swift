@@ -799,6 +799,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var followSuppressed: [ObjectIdentifier: CFTimeInterval] = [:]
     private(set) var nativeStamps: [ObjectIdentifier: NativeStamp] = [:]
     var nativeSnapshots: [ObjectIdentifier: LoomNativeSnapshotState] = [:]
+    var overlayState: LoomOverlayEffects?
+    public var overlayEffects: LoomOverlayEffectFactory?
     private var mediaRects: [ObjectIdentifier: CGRect] = [:]
     private(set) var followFast: [ObjectIdentifier: ObjectIdentifier] = [:]
     private var spareWalkedControls = Set<ObjectIdentifier>()
@@ -1238,6 +1240,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         _ = LoomView.installScrollLibrary
         _ = LoomHaptics.installed
+        _ = LoomView.installEffectsLibrary
         self.appliedTheme = theme
         self.images = images
         self.models = models
