@@ -354,6 +354,7 @@ final class Renderer {
     let emojiLayers = NSHashTable<TextLayer>.weakObjects()
     let inlineMediaLayers = NSHashTable<TextLayer>.weakObjects()
     let playingHosts = NSHashTable<LoomLayer>.weakObjects()
+    let dataHostedLayers = NSHashTable<LoomLayer>.weakObjects()
     let activeHosts = NSHashTable<LoomLayer>.weakObjects()
     let viewportPlaybackHosts = NSHashTable<LoomLayer>.weakObjects()
     var hostedStartDwell: CFTimeInterval = 0

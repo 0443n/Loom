@@ -215,4 +215,39 @@ final class MediaDataTests: XCTestCase {
         host.updateNow()
         XCTAssertEqual(host.value(of: "ended"), .int(89))
     }
+
+    func testHostedPlaybackLayersFollowFlagChangesWithoutBeingRecreated() throws {
+        let source = LoomMediaData.register(mockJSON(60), id: id)
+        var layers: [MockLottieLayer] = []
+        let host = LoomLayerHost(document: try LoomCompiler.compile("""
+        state paused = false
+        state taps = 0
+        state other = false
+        HStack(spacing: 0) {
+            Media(other ? "lottie:data:mock.other" : paused ? "\(source):paused:play=\\(taps)" : "\(source):play=\\(taps)").frame(width: 16, height: 16)
+        }
+        """), size: CGSize(width: 16, height: 16), layers: { _ in
+            let layer = MockLottieLayer()
+            layers.append(layer)
+            return layer
+        })
+        let layer = try XCTUnwrap(layers.first)
+        XCTAssertTrue(layer.source?.playing == true)
+        host.set("paused", .bool(true))
+        host.set("taps", .int(1))
+        host.updateNow()
+        XCTAssertEqual(layers.count, 1)
+        XCTAssertTrue(layer.source?.playing == false)
+        XCTAssertEqual(layer.source?.replay, "1")
+        LoomMediaData.register(mockJSON(90), id: id)
+        XCTAssertEqual(layer.revisions.count, 2)
+        host.set("other", .bool(true))
+        host.updateNow()
+        XCTAssertEqual(layers.count, 2)
+        XCTAssertEqual(layers.last?.source?.dataID, "mock.other")
+        LoomMediaData.register(mockJSON(30), id: id)
+        XCTAssertEqual(layer.revisions.count, 2)
+        XCTAssertEqual(LoomMediaSource("lottie:data:a:loop")?.identity, LoomMediaSource("lottie:data:a:paused:play=2")?.identity)
+        XCTAssertNotEqual(LoomMediaSource("lottie:data:a")?.identity, LoomMediaSource("lottie:a")?.identity)
+    }
 }

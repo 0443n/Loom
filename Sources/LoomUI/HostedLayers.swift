@@ -37,6 +37,10 @@ final class NativePlayback {
 extension Renderer {
     func hostMedia(_ e: Element, _ l: LoomLayer) {
         let key = e.style.image
+        if l.hostedKey != key, l.hosted is LoomHostedPlaybackLayer, let old = l.hostedKey,
+           let previous = LoomMediaSource(old), let next = LoomMediaSource(key), previous.identity == next.identity {
+            l.hostedKey = key
+        }
         if l.hostedKey != key {
             stopHosted(l)
             if let old = l.hosted?.layer, old.superlayer === l {
@@ -70,7 +74,11 @@ extension Renderer {
                 }
             }
         }
-        guard let h = l.hosted else { return }
+        guard let h = l.hosted else {
+            dataHostedLayers.remove(l)
+            return
+        }
+        if LoomMediaSource(key)?.isData == true { dataHostedLayers.add(l) } else { dataHostedLayers.remove(l) }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if h.layer.frame != l.bounds { h.layer.frame = l.bounds }
@@ -79,15 +87,11 @@ extension Renderer {
     }
 
     func reloadHostedMedia(dataID: String) {
-        var stack: [CALayer] = [root]
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        while let layer = stack.popLast() {
-            if let l = layer as? LoomLayer, let h = l.hosted, let e = l.owner, e.kind == .media,
-               LoomMediaSource(e.style.image)?.dataID == dataID {
-                h.update(e, size: l.bounds.size, scale: scale, space: space, theme: theme)
-            }
-            if let sublayers = layer.sublayers { stack.append(contentsOf: sublayers) }
+        for l in dataHostedLayers.allObjects {
+            guard let h = l.hosted, let e = l.owner, e.kind == .media, LoomMediaSource(e.style.image)?.dataID == dataID else { continue }
+            h.update(e, size: l.bounds.size, scale: scale, space: space, theme: theme)
         }
         CATransaction.commit()
     }
@@ -110,6 +114,7 @@ extension Renderer {
         }
         l.hosted = nil
         l.hostedKey = nil
+        dataHostedLayers.remove(l)
     }
 
     private func stopHosted(_ l: LoomLayer) {

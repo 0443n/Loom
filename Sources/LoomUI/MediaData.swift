@@ -87,6 +87,8 @@ public struct LoomMediaSource: Equatable {
 
     public var dataID: String? { isData ? name : nil }
 
+    public var identity: String { isData ? "\(kind):\(LoomMediaData.dataMarker):\(name)" : "\(kind):\(name)" }
+
     public var payload: LoomMediaPayload? {
         guard let id = dataID, let payload = LoomMediaData.payload(id: id), payload.kind == kind else { return nil }
         return payload
