@@ -164,7 +164,7 @@ public final class LoomOverlayWindow {
     public func borrow(_ hosted: NSView, into id: String, completion: (() -> Void)? = nil) {
         view.updateNow()
         borrow(hosted, at: rect(ofElement: id) ?? hosted.frame)
-        view.mirrorKeyframes(of: id, onto: hosted, completion: completion)
+        view.mirrorKeyframes(of: id, onto: hosted, holdsLastFrame: true, completion: completion)
     }
 
     public func mirror(_ id: String, onto foreign: NSView, completion: (() -> Void)? = nil) {
@@ -204,6 +204,13 @@ public final class LoomOverlayWindow {
             home.addSubview(hosted, positioned: .below, relativeTo: nil)
         }
         hosted.frame = record.frame
+    }
+
+    public func finish() {
+        for record in borrowed.reversed() { giveBack(record.view) }
+        view.forgetKeyframeMirrors()
+        window.orderOut(nil)
+        window.contentView = nil
     }
 
     public func close() {

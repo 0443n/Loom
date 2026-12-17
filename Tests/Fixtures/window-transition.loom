@@ -66,7 +66,7 @@ ZStack(alignment: .topLeading) {
     let ecx = content[0] + content[2] / 2
     let ecy = content[1] + content[3] / 2
     Rect().frame(width: last.w, height: last.h).cornerRadius(last.r, curve: "continuous")
-        .shadow(color: "#000000", radius: 20.5, x: 0, y: 18, opacity: 0)
+        .fill("#00000000").shadow(color: "#000000", radius: 20.5, x: 0, y: 18, opacity: 0.69 * last.o * last.alpha)
         .margin(leading: last.cx - last.w / 2, top: last.cy - last.h / 2).anchor(.center)
         .keyframes(x: map(rows, r => r.cx - last.cx), y: map(rows, r => r.cy - last.cy), width: map(rows, r => r.w), height: map(rows, r => r.h),
                    cornerRadius: map(rows, r => r.r), shadowOpacity: map(rows, r => 0.69 * r.o * r.alpha), duration: d).id("shadow")
@@ -77,7 +77,7 @@ ZStack(alignment: .topLeading) {
     Rect().fill("#00000000").frame(width: content[2], height: content[3]).margin(leading: content[0], top: content[1]).anchor(.center)
         .keyframes(x: map(rows, r => r.cx - ecx - (fcx - ecx) * r.s), y: map(rows, r => r.cy - ecy - (fcy - ecy) * r.s), scale: map(rows, r => r.s),
                    opacity: map(rows, r => r.alpha), maskWidth: map(rows, r => r.w / r.s), maskHeight: map(rows, r => r.h / r.s), maskRadius: map(rows, r => r.r / r.s),
-                   maskX: [fcx - ecx, fcx - ecx], maskY: [fcy - ecy, fcy - ecy], duration: d).id("content")
+                   maskX: [fcx - ecx, fcx - ecx], maskY: [fcy - ecy, fcy - ecy], maskCurve: "continuous", duration: d).id("content")
     if snapshot {
         Image("source").frame(width: source[2], height: source[3]).margin(leading: last.cx - source[2] / 2, top: last.cy - source[3] / 2).anchor(.center).aboveNatives()
             .opacity(1 - smooth(0.15, 0.7, last.o))

@@ -6,10 +6,12 @@ final class LoomKeyframeMirror {
     weak var target: NSView?
     var applied: LoomKeyframes?
     var completion: (() -> Void)?
+    let holdsLastFrame: Bool
 
-    init(id: String, target: NSView, completion: (() -> Void)?) {
+    init(id: String, target: NSView, holdsLastFrame: Bool, completion: (() -> Void)?) {
         self.id = id
         self.target = target
+        self.holdsLastFrame = holdsLastFrame
         self.completion = completion
     }
 }
@@ -53,7 +55,7 @@ enum LoomKeyframeMirroring {
     }
 
     @discardableResult
-    static func apply(_ k: LoomKeyframes, to view: NSView, maximumDuration: Double, maximumRepeats: Float, completion: (() -> Void)?) -> Bool {
+    static func apply(_ k: LoomKeyframes, to view: NSView, maximumDuration: Double, maximumRepeats: Float, holdsLastFrame: Bool = false, completion: (() -> Void)?) -> Bool {
         if view.layer == nil { view.wantsLayer = true }
         guard let layer = view.layer else { return false }
         remove(from: view)
@@ -78,10 +80,14 @@ enum LoomKeyframeMirroring {
             a.repeatCount = min(k.repeatCount, maximumRepeats)
             a.autoreverses = k.autoreverse
             if a.repeatCount == .infinity { a.isRemovedOnCompletion = false }
+            if holdsLastFrame {
+                a.isRemovedOnCompletion = false
+                a.fillMode = .forwards
+            }
             if k.delay > 0 || k.since != nil {
                 let start = k.since.map { layer.convertTime($0, from: nil) } ?? layer.convertTime(CACurrentMediaTime(), from: nil)
                 a.beginTime = start + min(k.delay, maximumDuration)
-                a.fillMode = .backwards
+                a.fillMode = holdsLastFrame ? .both : .backwards
             }
             if let delegate = end {
                 a.delegate = delegate
@@ -143,9 +149,9 @@ enum LoomKeyframeMirroring {
 
 extension LoomView {
     @discardableResult
-    public func mirrorKeyframes(of id: String, onto target: NSView, completion: (() -> Void)? = nil) -> Bool {
+    public func mirrorKeyframes(of id: String, onto target: NSView, holdsLastFrame: Bool = false, completion: (() -> Void)? = nil) -> Bool {
         stopMirroringKeyframes(onto: target)
-        let mirror = LoomKeyframeMirror(id: id, target: target, completion: completion)
+        let mirror = LoomKeyframeMirror(id: id, target: target, holdsLastFrame: holdsLastFrame, completion: completion)
         keyframeMirrors.append(mirror)
         sync(mirror)
         return mirror.applied != nil
@@ -157,6 +163,10 @@ extension LoomView {
             if let view = mirror.target { LoomKeyframeMirroring.remove(from: view) }
             return true
         }
+    }
+
+    public func forgetKeyframeMirrors() {
+        keyframeMirrors.removeAll()
     }
 
     func syncKeyframeMirrors() {
@@ -175,6 +185,6 @@ extension LoomView {
         }
         let completion = mirror.completion
         mirror.completion = nil
-        LoomKeyframeMirroring.apply(frames, to: target, maximumDuration: renderer.limits.duration, maximumRepeats: renderer.limits.repeats, completion: completion)
+        LoomKeyframeMirroring.apply(frames, to: target, maximumDuration: renderer.limits.duration, maximumRepeats: renderer.limits.repeats, holdsLastFrame: mirror.holdsLastFrame, completion: completion)
     }
 }

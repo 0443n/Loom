@@ -341,7 +341,7 @@ extension Renderer {
         mask.name = name
         mask.actions = FireTimerLayer.noActions
         mask.backgroundColor = LoomTheme.rgb(0)
-        if #available(macOS 10.15, *) { mask.cornerCurve = l.cornerCurve }
+        if #available(macOS 10.15, *) { mask.cornerCurve = k.maskContinuous ? .continuous : l.cornerCurve }
         let width = k.values["maskWidth"]?.last ?? Double(l.bounds.width), height = k.values["maskHeight"]?.last ?? Double(l.bounds.height)
         mask.bounds = CGRect(x: 0, y: 0, width: max(0, width), height: max(0, height))
         mask.position = CGPoint(x: l.bounds.midX + CGFloat(k.values["maskX"]?.last ?? 0), y: l.bounds.midY + CGFloat((k.values["maskY"]?.last ?? 0) * ySign))

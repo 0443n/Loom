@@ -192,7 +192,8 @@ A text whose shadow shows a state, such as being covered, fades the shadow with 
 - `offset: s` starts the timeline `s` seconds in (the animation's `timeOffset`), so views that start together can run out of phase: `.keyframes(scale: [0.9, 1.1], duration: 2, repeat: true, autoreverse: true, offset: i * 0.7)`.
 - `settle: s` eases what is on screen back to the view's own values over `s` seconds (linear) when the timeline stops, for `opacity`, `scale`, `scaleX`, `scaleY`, `rotation`, `x` and `y`; without it a stopped timeline snaps back. Playing bars stop with `.keyframes(scaleY: playing ? [1, 4] : [], duration: 0.4, repeat: true, autoreverse: true, settle: 0.25)`.
 - `cornerRadius` animates the view's own corner radius; a view with a `shadow` keeps its shadow on the rounded rect that `width`, `height` and `cornerRadius` draw.
-- Mask tracks clip the view (and the native view that mirrors it) to a rounded rect centred on it, in its own points: `maskWidth`, `maskHeight`, `maskRadius`, and `maskX`/`maskY` to move its centre. The mask stays at the last values until the keyframes are removed: `.keyframes(maskWidth: [40, 300], maskHeight: [40, 200], maskRadius: [20, 10], duration: 0.4)` opens an iris.
+- Mask tracks clip the view (and the native view that mirrors it) to a rounded rect centred on it, in its own points: `maskWidth`, `maskHeight`, `maskRadius`, and `maskX`/`maskY` to move its centre; `maskCurve: "continuous"` gives it continuous corners (macOS 10.15 and later).
+  The mask stays at the last values until the keyframes are removed: `.keyframes(maskWidth: [40, 300], maskHeight: [40, 200], maskRadius: [20, 10], duration: 0.4)` opens an iris.
 - Every track takes up to 512 keyframes, so a spring sampled at 120 Hz (`motion.springSamples`) runs about 4 s.
 
 ### speed, timeOffset, beginTime
