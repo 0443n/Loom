@@ -14,6 +14,10 @@ final class TextKitEditorTests: XCTestCase {
         window.contentView?.addSubview(view)
         let editor = LoomTextKitEditor(attributes: [.font: font, .foregroundColor: NSColor.black])
         editor.caretBlinkInterval = 0
+        editor.isAutomaticSpellingCorrectionEnabled = false
+        editor.isAutomaticQuoteSubstitutionEnabled = false
+        editor.isAutomaticDashSubstitutionEnabled = false
+        editor.isAutomaticTextReplacementEnabled = false
         editor.textInset = CGSize(width: 6, height: 4)
         editor.attach(to: view)
         return (editor, view, window)

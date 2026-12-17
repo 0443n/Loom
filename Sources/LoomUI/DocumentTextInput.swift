@@ -36,6 +36,7 @@ public protocol LoomDocumentTextInput: AnyObject {
     func accessibilityRect(for range: NSRange) -> NSRect
     func handleKey(_ event: NSEvent) -> Bool
     func allowsCommand(_ action: Selector) -> Bool?
+    func validateItem(_ item: NSValidatedUserInterfaceItem) -> Bool?
     func performCommand(_ action: Selector, sender: Any?) -> Bool
     func menu(for event: NSEvent) -> NSMenu?
 }
@@ -44,6 +45,7 @@ public extension LoomDocumentTextInput {
     func setAccessibilityLabel(_ label: String?) {}
     var markedAttributes: [NSAttributedString.Key] { [] }
     func handleKey(_ event: NSEvent) -> Bool { false }
+    func validateItem(_ item: NSValidatedUserInterfaceItem) -> Bool? { nil }
     func menu(for event: NSEvent) -> NSMenu? { nil }
 }
 
@@ -120,7 +122,8 @@ extension LoomView: NSTextInputClient, NSUserInterfaceValidations {
 
     public func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         guard let action = item.action else { return false }
-        return documentTextInput?.allowsCommand(action) ?? true
+        guard let documentTextInput else { return true }
+        return documentTextInput.validateItem(item) ?? documentTextInput.allowsCommand(action) ?? true
     }
 
     @objc public func cut(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(cut(_:)), sender: sender) }
