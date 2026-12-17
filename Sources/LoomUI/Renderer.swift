@@ -278,12 +278,12 @@ final class Renderer {
     }
 
     enum ImageHandoffKey: Hashable {
-        case name(String, LoomImageOptions?, CGColorSpace?)
-        case identity(String)
+        case name(String, LoomImageOptions?, CGColorSpace?, UInt64?)
+        case identity(String, UInt64?)
 
         init(_ key: ImageLayer.SourceKey, source: LoomImageSource) {
             let identity = source.contentIdentity(key.name)
-            self = identity == key.name ? .name(key.name, key.options, key.space) : .identity(identity)
+            self = identity == key.name ? .name(key.name, key.options, key.space, key.tint) : .identity(identity, key.tint)
         }
     }
 

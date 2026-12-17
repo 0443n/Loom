@@ -41,7 +41,7 @@ An unknown token or a malformed hex literal is a strict lint: an error in `loomc
 
 ### tint
 
-`tint(.token)` for controls (switch track, slider, progress). On an `Image` it recolours any theme icon or SF Symbol as a template, bitmaps the host drew in a fixed colour included; on an `Svg` it recolours the whole drawing.
+`tint(.token)` for controls (switch track, slider, progress). On an `Image` it recolours any theme icon, SF Symbol or host image source picture as a template, bitmaps the host drew in a fixed colour included; on an `Svg` it recolours the whole drawing.
 
 ## Font styles
 
