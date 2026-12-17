@@ -83,6 +83,9 @@ bytes, and `formatDuration` takes elapsed seconds. `formatDate` and
 `time`, `dateTime` (a medium date and a short time) and `mediumDateTime` (a medium date and a time
 with seconds, `DateFormatter` medium and medium, with the locale's own joining words). Relative dates take an explicit reference time, so
 the same input and locale give the same result. File sizes use decimal units.
+A record instead of the style fixes the format: `formatDate(ts, ["pattern": "MMM d", "calendar": "gregorian"])` writes exactly that
+`DateFormatter` pattern, with no template lookup, and `"calendar": "gregorian"` keeps the Gregorian calendar where the locale uses another
+one (`ar_SA`, `fa`, `th_TH`). `["style": "medium", "calendar": "gregorian"]` is a named style in that calendar. An unknown field, style or calendar gives `nil`.
 `l10nPlural` resolves the catalog's `_other` key with the count as its first
 argument. The host can supply language-specific plural rules through its
 localization formatter. A plain lookup host falls back to `_one` and `_other`.

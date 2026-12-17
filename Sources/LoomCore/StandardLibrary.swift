@@ -500,6 +500,10 @@ extension VM {
             guard value.magnitude <= 253_402_300_799,
                   let zoned = LoomLocaleFormatters.locale(args.count > 2 ? args[2] : nil, fallback: locale),
                   let zone = LoomLocaleFormatters.timeZone(args.count > 3 ? args[3] : nil, fallback: timeZone) else { return .null }
+            if case let .record(format) = option {
+                guard let fixed = LoomFormatters.FixedDate(format) else { return .null }
+                return string(LoomFormatters.formatDate(Date(timeIntervalSince1970: value), locale: zoned, timeZone: zone, fixed: fixed))
+            }
             let name = option.isNull ? "medium" : option.asString ?? ""
             if let style = LoomFormatters.DateStyle(name) {
                 return string(LoomFormatters.formatDate(Date(timeIntervalSince1970: value), locale: zoned, timeZone: zone, style: style))
@@ -552,6 +556,40 @@ enum LoomFormatters {
         }
     }
 
+    struct FixedDate: Hashable {
+        let pattern: String?
+        let style: DateStyle
+        let gregorian: Bool
+
+        init?(_ record: LoomRecord) {
+            guard record.allSatisfy({ ["pattern", "style", "calendar"].contains($0.0) }) else { return nil }
+            switch record["calendar"] ?? .null {
+            case .null: gregorian = false
+            case .string("gregorian"): gregorian = true
+            default: return nil
+            }
+            switch (record["pattern"] ?? .null, record["style"] ?? .null) {
+            case let (.string(text), .null) where !text.isEmpty && text.utf8.count <= 64:
+                pattern = text
+                style = .medium
+            case (.null, .null):
+                pattern = nil
+                style = .medium
+            case let (.null, .string(name)):
+                guard let named = DateStyle(name) else { return nil }
+                pattern = nil
+                style = named
+            default: return nil
+            }
+        }
+    }
+
+    private struct FixedDateKey: Hashable {
+        let locale: Locale
+        let timeZone: TimeZone
+        let format: FixedDate
+    }
+
     private struct BoundedCache<Key: Hashable, Entry> {
         private var entries: [Key: Entry] = [:]
         private let limit: Int
@@ -594,6 +632,7 @@ enum LoomFormatters {
     private static let lock = NSLock()
     private static var numberCache = BoundedCache<NumberKey, NumberFormatter>()
     private static var dateCache = BoundedCache<DateKey, DateFormatter>()
+    private static var fixedDateCache = BoundedCache<FixedDateKey, DateFormatter>()
     #if canImport(Darwin)
     private static var durationCache = BoundedCache<Locale, DateComponentsFormatter>()
     #endif
@@ -636,14 +675,37 @@ enum LoomFormatters {
             let f = DateFormatter()
             f.locale = locale
             f.timeZone = timeZone
-            switch style {
-            case .short: f.dateStyle = .short
-            case .medium: f.dateStyle = .medium
-            case .long: f.dateStyle = .long
-            case .time: f.timeStyle = .short
-            case .dateTime: f.dateStyle = .medium; f.timeStyle = .short
-            case .mediumDateTime: f.dateStyle = .medium; f.timeStyle = .medium
+            set(style, on: f)
+            return f
+        }
+        return formatter.string(from: date)
+    }
+
+    private static func set(_ style: DateStyle, on f: DateFormatter) {
+        switch style {
+        case .short: f.dateStyle = .short
+        case .medium: f.dateStyle = .medium
+        case .long: f.dateStyle = .long
+        case .time: f.timeStyle = .short
+        case .dateTime: f.dateStyle = .medium; f.timeStyle = .short
+        case .mediumDateTime: f.dateStyle = .medium; f.timeStyle = .medium
+        }
+    }
+
+    static func formatDate(_ date: Date, locale: Locale, timeZone: TimeZone, fixed: FixedDate) -> String {
+        let key = FixedDateKey(locale: locale, timeZone: timeZone, format: fixed)
+        lock.lock()
+        defer { lock.unlock() }
+        let formatter = fixedDateCache.value(for: key) {
+            let f = DateFormatter()
+            f.locale = locale
+            if fixed.gregorian {
+                var calendar = Calendar(identifier: .gregorian)
+                calendar.timeZone = timeZone
+                f.calendar = calendar
             }
+            f.timeZone = timeZone
+            if let pattern = fixed.pattern { f.dateFormat = pattern } else { set(fixed.style, on: f) }
             return f
         }
         return formatter.string(from: date)

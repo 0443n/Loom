@@ -79,6 +79,32 @@ final class HostDependentBuiltinTests: XCTestCase {
         }
     }
 
+    func testAFixedPatternAndAGregorianStyleEqualDateFormatterForEveryDayOf2024() throws {
+        let zone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let days = (0 ..< 366).map { 1_704_067_200 + $0 * 86_400 }
+        for locale in ["en", "ru", "ar_SA", "fa", "ja", "th_TH"] {
+            for (format, pattern) in [("[\"pattern\": \"MMM d\", \"calendar\": \"gregorian\"]", "MMM d"), ("[\"style\": \"medium\", \"calendar\": \"gregorian\"]", nil)] as [(String, String?)] {
+                let reference = DateFormatter()
+                reference.locale = Locale(identifier: locale)
+                reference.calendar = calendar
+                reference.timeZone = zone
+                if let pattern {
+                    reference.dateFormat = pattern
+                } else {
+                    reference.dateStyle = .medium
+                    reference.timeStyle = .none
+                }
+                let expected = days.map { Value.string(reference.string(from: Date(timeIntervalSince1970: TimeInterval($0)))) }
+                XCTAssertEqual(try run("map(arg, d => formatDate(d, \(format), \"\(locale)\", \"UTC\"))", .list(days.map { .int($0) })), .list(expected), "\(locale) \(format)")
+            }
+        }
+        for bad in ["[\"pattern\": \"d\", \"style\": \"short\"]", "[\"style\": \"huge\"]", "[\"calendar\": \"mayan\"]", "[\"format\": \"d\"]", "[\"pattern\": \"\"]"] {
+            XCTAssertEqual(try run("formatDate(0, \(bad))"), .null, bad)
+        }
+    }
+
     func testSymbolAvailableFollowsTheSystemAndIsNeverFolded() throws {
         var system = false
         if #available(macOS 11.0, *) { system = NSImage(systemSymbolName: "lock.shield.fill", accessibilityDescription: nil) != nil }
