@@ -1042,6 +1042,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { text?.v.firstLineIndent ?? 0 }
         set { mutateText { $0.firstLineIndent = newValue } }
     }
+    var kerning: CGFloat {
+        get { text?.v.kerning ?? 0 }
+        set { mutateText { $0.kerning = newValue } }
+    }
     var truncation: UInt8 {
         get { text?.v.truncation ?? 0 }
         set { mutateText { $0.truncation = newValue } }
@@ -1272,6 +1276,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var alongPath: Value = .null
     @usableFromInline var truncation: UInt8 = 0
     @usableFromInline var firstLineIndent: CGFloat = 0
+    @usableFromInline var kerning: CGFloat = 0
     @usableFromInline var smoothFonts: Bool = false
     @usableFromInline var rich: Value = .null
     @usableFromInline static let defaults = RareText()
@@ -1644,6 +1649,10 @@ public struct Style: Hashable {
     public var firstLineIndent: CGFloat {
         get { rare?.v.text?.v.firstLineIndent ?? 0 }
         set { mutateRare { $0.firstLineIndent = newValue } }
+    }
+    public var kerning: CGFloat {
+        get { rare?.v.text?.v.kerning ?? 0 }
+        set { mutateRare { $0.kerning = newValue } }
     }
     public var truncation: UInt8 {
         get { rare?.v.text?.v.truncation ?? 0 }
@@ -2866,6 +2875,7 @@ public struct Style: Hashable {
         case .reveal: reveal = v
         case .loadMore: loadMore = v
         case .firstLineIndent: firstLineIndent = max(0, Style.finite(v) ?? 0)
+        case .kerning: kerning = max(-100, min(100, Style.finite(v) ?? 0))
         case .truncation:
             switch v.text {
             case "middle": truncation = 1

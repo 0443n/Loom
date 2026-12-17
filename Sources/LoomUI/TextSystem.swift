@@ -66,6 +66,7 @@ public struct TextKey: Hashable {
     var naturalAlignment = false
     var secret = false
     var linkInk: ColorRef? = nil
+    var kern: CGFloat = 0
 
     static let balance: UInt8 = 3
     var truncates: Bool { truncation == 1 || truncation == 2 }
@@ -81,6 +82,7 @@ public struct TextKey: Hashable {
         if firstLineIndent > 0 { h.combine(firstLineIndent) }
         if let host { h.combine(host) }
         if naturalAlignment { h.combine(naturalAlignment) }
+        if kern != 0 { h.combine(kern) }
     }
 }
 
@@ -1617,11 +1619,14 @@ public final class TextSystem: TextMeasurer {
         if !secretName.isEmpty {
             var secretKey = TextKey(text: secretText(for: secretName) ?? "", font: e.effectiveFont, lineLimit: s.lineLimit, align: s.textAlign, strike: s.strikethrough, underline: s.underline, truncation: s.truncation, smooth: s.smoothFonts, legacyStrike: s.legacyStrike, firstLineIndent: s.firstLineIndent, naturalAlignment: s.naturalTextAlignment)
             secretKey.secret = true
+            secretKey.kern = s.kerning
             return secretKey
         }
         let spans = s.spans
         let text = spans.isNull ? s.rawText : ""
-        return TextKey(text: text, font: e.effectiveFont, lineLimit: s.lineLimit, align: s.textAlign, strike: s.strikethrough, underline: s.underline, markdown: s.markdown, ink: TextSystem.ink(text, e, s), boldInk: s.markdownInk, spans: spans, linkWeight: s.markdownLink, truncation: s.truncation, smooth: s.smoothFonts, legacyStrike: s.legacyStrike, firstLineIndent: s.firstLineIndent, naturalAlignment: s.naturalTextAlignment, linkInk: s.markdownLinkInk)
+        var k = TextKey(text: text, font: e.effectiveFont, lineLimit: s.lineLimit, align: s.textAlign, strike: s.strikethrough, underline: s.underline, markdown: s.markdown, ink: TextSystem.ink(text, e, s), boldInk: s.markdownInk, spans: spans, linkWeight: s.markdownLink, truncation: s.truncation, smooth: s.smoothFonts, legacyStrike: s.legacyStrike, firstLineIndent: s.firstLineIndent, naturalAlignment: s.naturalTextAlignment, linkInk: s.markdownLinkInk)
+        k.kern = s.kerning
+        return k
     }
 
     private typealias HostEntry = (layout: LoomHostTextLayout, generation: UInt64)
@@ -2121,7 +2126,9 @@ public final class TextSystem: TextMeasurer {
     public static func key(text: String, like e: Element) -> TextKey {
         let s = e.style
         let text = s.spans.isNull ? text : ""
-        return TextKey(text: text, font: e.effectiveFont, lineLimit: s.lineLimit, align: s.textAlign, strike: s.strikethrough, underline: s.underline, markdown: s.markdown, ink: TextSystem.ink(text, e, s), boldInk: s.markdownInk, spans: s.spans, linkWeight: s.markdownLink, truncation: s.truncation, smooth: s.smoothFonts, legacyStrike: s.legacyStrike, firstLineIndent: s.firstLineIndent, naturalAlignment: s.naturalTextAlignment, linkInk: s.markdownLinkInk)
+        var k = TextKey(text: text, font: e.effectiveFont, lineLimit: s.lineLimit, align: s.textAlign, strike: s.strikethrough, underline: s.underline, markdown: s.markdown, ink: TextSystem.ink(text, e, s), boldInk: s.markdownInk, spans: s.spans, linkWeight: s.markdownLink, truncation: s.truncation, smooth: s.smoothFonts, legacyStrike: s.legacyStrike, firstLineIndent: s.firstLineIndent, naturalAlignment: s.naturalTextAlignment, linkInk: s.markdownLinkInk)
+        k.kern = s.kerning
+        return k
     }
 
     public func warm(_ keys: [TextKey]) {
@@ -2187,7 +2194,7 @@ public final class TextSystem: TextMeasurer {
         private var entries: [String: (font: NSFont, typesetter: CTTypesetter)] = [:]
 
         func typesetter(for key: TextKey, font: NSFont, string: NSAttributedString) -> CTTypesetter? {
-            guard !key.secret, key.spans.isNull, key.markdown.isEmpty, !key.underline, !key.strike, key.text.utf8.count <= 256 else { return nil }
+            guard !key.secret, key.spans.isNull, key.markdown.isEmpty, !key.underline, !key.strike, key.kern == 0, key.text.utf8.count <= 256 else { return nil }
             if let index = entries.index(forKey: key.text) {
                 let entry = entries[index]
                 guard entry.value.font === font, entry.key.utf8.elementsEqual(key.text.utf8) else { return nil }
@@ -2234,6 +2241,7 @@ public final class TextSystem: TextMeasurer {
             lock.unlock()
         }
         var attrs = base.1
+        if k.kern != 0 { attrs[.kern] = k.kern }
         if usesNativeFont, k.lineLimit == 1, k.align == .start, !k.text.isEmpty,
            k.font.lineHeightBits == 0, k.spans.isNull, k.markdown.isEmpty, k.firstLineIndent == 0, !k.strike, !k.underline {
             let original: CTLine

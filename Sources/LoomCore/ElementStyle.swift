@@ -62,6 +62,7 @@ public struct ElementStyle {
     public var matchedGeometry: String { element.storedStyle.matchedGeometry }
     public var onDrag: Int32? { element.storedStyle.onDrag }
     public var firstLineIndent: CGFloat { element.storedStyle.firstLineIndent }
+    public var kerning: CGFloat { element.storedStyle.kerning }
     public var truncation: UInt8 { element.storedStyle.truncation }
     public var checkmark: String { element.storedStyle.checkmark }
     public var hardEdges: Bool { element.storedStyle.hardEdges }

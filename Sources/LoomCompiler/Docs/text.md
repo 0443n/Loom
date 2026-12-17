@@ -30,6 +30,10 @@ Fonts, line height, truncation, alignment, selection, markdown, spans from code 
 
 Tags that aren't four ASCII letters or digits are ignored, and a list with no valid tag inherits the parent's features. A process keeps up to 1,024 distinct feature lists; later new lists are ignored.
 
+### kerning
+
+`kerning(points)` adds that many points after every character, as `.kern` in an attributed string: `Text(address).font(size: 11.5).kerning(0.92)` lays out, wraps, truncates and draws with the kerned advances, so it matches host text built with the same `.kern`. `text.measure` and `text.clusters` take the same value as `kern` in the font record.
+
 ### lineHeight
 
 `lineHeight(1.4)` makes every line box 1.4 × the font size tall, and `lineHeight(points: 20)` (`lineHeightPoints`) 20 pt, with the extra space split above and below the glyphs as in CSS. It inherits like `font`.
