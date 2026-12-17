@@ -5,6 +5,13 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
+private extension Value {
+    subscript(field: String) -> Value? {
+        guard case let .record(r) = self else { return nil }
+        return r[field]
+    }
+}
+
 final class TextFontInkTests: XCTestCase {
     private func run(_ expression: String, _ arguments: [Value] = [], trust: LoomTrust = .untrusted) throws -> Value {
         let doc = try LoomCompiler.compile("import text\nstate out = nil\non run(a, b, c) { out = \(expression) }\nText(\"\")")
@@ -73,5 +80,29 @@ final class TextFontInkTests: XCTestCase {
         }
         XCTAssertEqual(try run("text.ink(a, b, c)", [" ", value, 2]), .null)
         XCTAssertEqual(try run("text.ink(a, b, c)", ["1", value, 0]), .null)
+    }
+
+    func testClustersCountTheirGlyphsInVisualOrder() throws {
+        let value: Value = ["size": 26, "weight": "medium"]
+        for text in ["Zoe\u{308}", "x\u{308}\u{323}y", "office", "👨‍👩‍👧‍👦a", "مُحَمَّد", "ab مر cd", "one\ntwo"] {
+            let records = try XCTUnwrap(run("text.clusters(a, b)", [.string(text), value]).asList)
+            let shaped = try XCTUnwrap(LoomTextMeasure.shape(text, font: LoomTextMeasure.font(value), maxWidth: .greatestFiniteMagnitude, lineLimit: nil))
+            for (li, line) in shaped.lines.enumerated() {
+                let own = records.filter { $0["line"] == .int(li) }
+                XCTAssertEqual(own.compactMap { $0["glyphs"]?.asInt }.reduce(0, +), CTLineGetGlyphCount(line), text)
+                var next = 0
+                for r in own {
+                    XCTAssertEqual(r["glyphIndex"], .int(next), text)
+                    next += r["glyphs"]?.asInt ?? 0
+                }
+            }
+        }
+        func last(_ text: String) throws -> Int? { try run("text.clusters(a, b)", [.string(text), value]).asList?.last?["glyphs"]?.asInt }
+        func glyphCount(_ text: String) -> Int { CTLineGetGlyphCount(CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: LoomTextMeasure.font(value)]))) }
+        XCTAssertEqual(try last("Zoe\u{308}"), glyphCount("e\u{308}"))
+        XCTAssertEqual(try last("x\u{323}"), glyphCount("x\u{323}"))
+        XCTAssertEqual(try last("👨‍👩‍👧‍👦"), 1)
+        let menlo: Value = ["size": 26, "name": "Menlo-Regular"]
+        XCTAssertEqual(try run("text.clusters(a, b)", ["ab", menlo]).asList?.compactMap { $0["glyphs"]?.asInt }, [1, 1])
     }
 }

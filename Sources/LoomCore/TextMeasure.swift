@@ -308,6 +308,8 @@ public enum LoomTextMeasure {
         public let token: Bool
         public let fontName: String
         public let fontSize: CGFloat
+        public let glyphs: Int
+        public let glyphIndex: Int
     }
 
     public static func clusters(_ text: String, font: NSFont, kern: CGFloat = 0, maxWidth: CGFloat, lineLimit: Int?) -> [Cluster] {
@@ -324,9 +326,12 @@ public enum LoomTextMeasure {
         for (li, line) in shaped.lines.enumerated() {
             let top = CGFloat(li) * (shaped.lineHeight + shaped.spacing)
             let baseline = top + shaped.lineHeight - shaped.spacing * 2
+            var lineGlyphs = 0
             for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
                 let n = CTRunGetGlyphCount(run)
                 guard n > 0 else { continue }
+                let firstGlyph = lineGlyphs
+                lineGlyphs += n
                 let attributes = CTRunGetAttributes(run) as NSDictionary
                 let token = attributes[tokenKey.rawValue] != nil
                 let runFont = attributes[kCTFontAttributeName as String].map { $0 as! CTFont }
@@ -339,7 +344,7 @@ public enum LoomTextMeasure {
                 CTRunGetStringIndices(run, CFRange(location: 0, length: 0), &indices)
                 CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
                 CTRunGetAdvances(run, CFRange(location: 0, length: 0), &advances)
-                var groups: [(location: Int, x: CGFloat, advance: CGFloat)] = []
+                var groups: [(location: Int, x: CGFloat, advance: CGFloat, glyphs: Int, glyphIndex: Int)] = []
                 var g = 0
                 while g < n {
                     let i = indices[g]
@@ -351,20 +356,20 @@ public enum LoomTextMeasure {
                         minX = min(minX, positions[k].x)
                         maxX = max(maxX, positions[k].x + advances[k].width)
                     }
-                    groups.append((token ? -1 : cluster.location, minX, max(0, maxX - minX)))
+                    groups.append((token ? -1 : cluster.location, minX, max(0, maxX - minX), e - g, firstGlyph + g))
                     g = e
                 }
                 let starts = groups.map(\.location).filter { $0 >= 0 }.sorted()
                 let runEnd = runRange.location + runRange.length
                 for group in groups {
                     if group.location < 0 {
-                        out.append(Cluster(text: "…", location: -1, length: 0, line: li, x: group.x, advance: group.advance, top: top, baseline: baseline, token: true, fontName: fontName, fontSize: fontSize))
+                        out.append(Cluster(text: "…", location: -1, length: 0, line: li, x: group.x, advance: group.advance, top: top, baseline: baseline, token: true, fontName: fontName, fontSize: fontSize, glyphs: group.glyphs, glyphIndex: group.glyphIndex))
                         continue
                     }
                     let next = starts.first { $0 > group.location } ?? runEnd
                     let end = max(NSMaxRange(string.rangeOfComposedCharacterSequence(at: group.location)), min(next, runEnd))
                     let range = NSRange(location: group.location, length: max(0, min(end, string.length) - group.location))
-                    out.append(Cluster(text: string.substring(with: range), location: range.location, length: range.length, line: li, x: group.x, advance: group.advance, top: top, baseline: baseline, token: false, fontName: fontName, fontSize: fontSize))
+                    out.append(Cluster(text: string.substring(with: range), location: range.location, length: range.length, line: li, x: group.x, advance: group.advance, top: top, baseline: baseline, token: false, fontName: fontName, fontSize: fontSize, glyphs: group.glyphs, glyphIndex: group.glyphIndex))
                 }
             }
         }
@@ -386,6 +391,7 @@ public enum LoomTextMeasure {
                 "text": .string(c.text), "index": .int(c.location), "length": .int(c.length), "line": .int(c.line),
                 "x": .double(Double(c.x)), "width": .double(Double(c.advance)), "top": .double(Double(c.top)), "baseline": .double(Double(c.baseline)),
                 "truncation": .bool(c.token), "font": .string(c.fontName), "size": .double(Double(c.fontSize)),
+                "glyphs": .int(c.glyphs), "glyphIndex": .int(c.glyphIndex),
             ])
         })
     }

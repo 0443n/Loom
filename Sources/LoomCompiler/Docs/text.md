@@ -136,6 +136,7 @@ Use it where legacy code computed from the unrounded size: `floor((text.size("En
 `text.clusters(string, font, maxWidth, lineLimit)` shapes the string like `text.measure` and returns one record per grapheme cluster, in visual order per line.
 
 Each record has `text`, `index` and `length` (UTF-16, as in spans), `line`, `x` and `width` (pen position and advance), `top` and `baseline` (from the top of the text), `font` and `size` (the run's font, a fallback or emoji font where CoreText chose one) and `truncation` (true for the ellipsis of a truncated last line).
+`glyphs` is how many glyphs the cluster draws (2 for a letter whose combining mark stays a glyph of its own, 1 for a ligature or an emoji sequence) and `glyphIndex` is the visual index of its first glyph on its line.
 A ligature is one cluster holding all its characters. Use it to give each character its own track while it lands where the whole text draws:
 
     ZStack(alignment: .topLeading) {
