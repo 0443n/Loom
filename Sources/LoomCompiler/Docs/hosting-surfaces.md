@@ -1,8 +1,8 @@
 # Hosting surfaces
 
-The rest of the host guide after `hosting`: host text layouts and native fonts, hosted glass and glass groups, several ScrollViews in one view, elastic tab selection, gradient spaces, row thumbnails and contextual ink. Read it when you write the Swift side of a host.
+The rest of the host guide after `hosting`: host text layouts and native fonts, editable document text, hosted glass and glass groups, several ScrollViews in one view, elastic tab selection, gradient spaces, row thumbnails and contextual ink. Read it when you write the Swift side of a host.
 
-[Host text](#host-text) · [Glass](#glass) · [Other host hooks](#other-host-hooks)
+[Host text](#host-text) · [Editable document text](#editable-document-text) · [Glass](#glass) · [Other host hooks](#other-host-hooks)
 
 ## Host text
 
@@ -23,6 +23,32 @@ Each action is an accessibility link whose press and show-menu run `tap` and `me
 ### Native fonts
 
 A host can register exact AppKit fonts for named text styles through `LoomTheme.nativeFonts`. A matching style at its registered size uses the native font and standard-resolution smoothing. Other styles and sizes keep regular Loom font resolution.
+
+## Editable document text
+
+### Document text input
+
+A `LoomView` made with `trust: .app, usesContextInk: true` can host an editor without a native text view. Set `documentTextInput` to an object that conforms to `LoomDocumentTextInput`.
+The view then becomes the `NSTextInputClient`, routes keys, editing commands, the Edit menu (cut, copy, paste, undo, redo, select all) and VoiceOver (`textArea` role, value, selection, lines) to it. The property is weak: the host keeps the editor alive. The editor paints with `setContextualPaint(_:)`, which does nothing on a view without context ink.
+- **Ranges** are UTF-16 offsets. `rect(for:)` and `accessibilityRect(for:)` return view coordinates; the view converts them to the screen for the input method's candidate window.
+- **Marked text.** `mark` replaces the marked range (or the selection) and selects inside it; an empty string cancels the composition. The view calls `unmark()` when it resigns first responder.
+
+### TextKit 1 editor
+
+`LoomTextKitEditor` is the stock `LoomDocumentTextInput`. It runs on macOS 10.13 and later on `NSTextStorage`, `NSLayoutManager` and `NSTextContainer`. A host that has its own TextKit 2 editor picks it with `if #available(macOS 12, *)` and falls back to this one.
+```swift
+let view = LoomView(document: Document(nodes: [Node(kind: .spacer)]), trust: .app, usesContextInk: true)
+let editor = LoomTextKitEditor(attributes: [.font: font, .foregroundColor: color])
+editor.textInset = CGSize(width: 8, height: 6)
+editor.attach(to: view)
+```
+- **Attach** sets `documentTextInput`, `onHostPrimaryPointer` (click, double-click word, triple-click paragraph, shift-click, drag), `onKeyboardFocus` and `onHostLayout`; the text container follows the view width. `detach()` clears them.
+- **Text.** `attributedText`, `string`, `setAttributedText(_:undoable:)`, `replace(_:with:)`, `select(_:)`, `selection`, `contentSize` (size the view from `onTextChange`), `caretRect(at:)`. Keyboard and input-method text takes `typingAttributes`, which follow the caret like `NSTextView`.
+- **Commands.** Inserting newlines and tabs, deleting by character, word, line and paragraph, every `move*` command with its `AndModifySelection` form (up and down keep the column), select all, cut, copy, paste, paste as plain text, undo and redo. `commandHandler` runs first (send on Return).
+`commandValidator` answers menu validation, `keyHandler` sees key events before the input context and `menuProvider` supplies the context menu.
+- **Undo.** Typing and deleting coalesce until the selection moves; a composition is one step that restores the text before it. `shouldChangeText` can refuse any edit, including a committed composition.
+- **Pasteboard.** Copy writes the attributed selection (RTF and plain text). Paste is plain text in the typing attributes unless `allowsRichPaste` is on; `copyHandler` and `pasteHandler` replace both for custom formats. `pasteboard` defaults to the general pasteboard.
+- **Paint.** Selection (`selectionColor`, unemphasized when unfocused), the glyphs through `LoomContextText(layoutManager, container:, at:)`, a `placeholder` while empty and a blinking caret (`caretColor`, `caretWidth`, `caretBlinkInterval`, 0 to stop blinking). Marked text is underlined with layout-manager temporary attributes, the selected clause thick.
 
 ## Glass
 
