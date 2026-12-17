@@ -1,4 +1,5 @@
 import AppKit
+import IOSurface
 import Metal
 import XCTest
 @testable import LoomCompiler
@@ -99,18 +100,98 @@ final class GlassWaveTests: XCTestCase {
         let device = try XCTUnwrap(LoomShaders.shared.device), queue = try XCTUnwrap(LoomShaders.shared.queue), p = try XCTUnwrap(LoomShaders.shared.glassWave)
         let heights = try XCTUnwrap(device.makeBuffer(length: 3 * 128 * 4, options: .storageModePrivate))
         let buffer = try XCTUnwrap(queue.makeCommandBuffer())
-        let targets = try zip(Self.passes, [p.content, p.multiply, p.mask, p.displacement]).map { pass, pipeline -> LoomGlassWaveDrawing.Target in
-            let width = Int(ceil(size.width * (pass.narrow ? 1 : scale))), height = Int(ceil(size.height * scale))
-            return .init(pipeline: pipeline, texture: try XCTUnwrap(LoomShaders.shared.makeTexture(width: width, height: height, renderTarget: true)), width: width, height: height)
-        }
-        XCTAssertTrue(LoomGlassWaveDrawing.encode(buffer, pipelines: p, heights: heights, parameters: parameters, targets: targets) {
-            LoomGlassWaveDrawing.uniforms(colors: colors, size: size, width: $0.width, height: $0.height, mode: mode, dark: dark, crests: 3)
+        let layout = LoomGlassWaveAtlas.layout(Self.passes.map { (Int(ceil(size.width * ($0.narrow ? 1 : scale))), Int(ceil(size.height * scale))) })
+        let texture = try XCTUnwrap(LoomShaders.shared.makeTexture(width: layout.width, height: layout.height, renderTarget: true)), slots = layout.slots[1]
+        XCTAssertTrue(LoomGlassWaveDrawing.encode(buffer, pipelines: p, heights: heights, parameters: parameters, texture: texture, fresh: true, draws: Array(zip([p.content, p.multiply, p.mask, p.displacement], slots))) {
+            LoomGlassWaveDrawing.uniforms(colors: colors, size: size, slot: $0, mode: mode, dark: dark, crests: 3)
         })
-        let results = try targets.map { try read($0.texture, buffer) }
+        let atlas = try read(texture, buffer)
         buffer.commit()
         buffer.waitUntilCompleted()
         XCTAssertNil(buffer.error)
-        return results.map { $0() }
+        return slots.map { crop(atlas(), width: texture.width, $0) }
+    }
+
+    private func crop(_ pixels: Pixels, width: Int, _ slot: LoomGlassWaveDrawing.Slot) -> Pixels {
+        Pixels(bytes: (slot.y ..< slot.y + slot.height).flatMap { pixels.bytes[($0 * width + slot.x) * 4 ..< ($0 * width + slot.x + slot.width) * 4] })
+    }
+
+    func testSlotsNeverOverlapAndMapsShareARow() {
+        for sizes in [[(1952, 160), (1952, 160), (976, 160), (976, 160)], [(300, 80), (300, 80), (300, 80), (300, 80)], [(601, 83)]] as [[(width: Int, height: Int)]] {
+            let layout = LoomGlassWaveAtlas.layout(sizes)
+            let cells = layout.slots.flatMap { $0 }.map { CGRect(x: $0.x - 1, y: $0.y - 1, width: $0.width + 2, height: $0.height + 2) }
+            XCTAssertEqual(cells.count, sizes.count * LoomGlassWaveAtlas.phases)
+            for (i, a) in cells.enumerated() {
+                XCTAssertTrue(CGRect(x: 0, y: 0, width: layout.width, height: layout.height).contains(a))
+                for b in cells[(i + 1)...] { XCTAssertTrue(a.intersection(b).isEmpty) }
+            }
+        }
+        XCTAssertEqual(LoomGlassWaveAtlas.layout([(1952, 160), (1952, 160), (976, 160), (976, 160)]).height, 3 * 3 * 162)
+    }
+
+    func testEveryLayerShowsItsOwnSlotUprightAndKeepsItsSurface() throws {
+        guard LoomShaders.isAvailable else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        LoomGlassWaves.enabled = { true }
+        let (view, _, wave) = try stage()
+        set(view, "l", .double(1))
+        let queue = try XCTUnwrap(LoomShaders.shared.queue)
+        var seen = Set<CGFloat>(), surface: AnyObject?
+        for step in 0 ..< 4 {
+            for _ in 0 ..< 8 { wave.step(1.0 / 60) }
+            let atlas = try XCTUnwrap(wave.atlas), width = atlas.texture.width
+            if let surface { XCTAssertTrue(surface === atlas.surface, "one surface for every frame") }
+            surface = atlas.surface
+            seen.insert(wave.content.contentsRect.minY)
+            let buffer = try XCTUnwrap(queue.makeCommandBuffer()), finish = try read(atlas.texture, buffer)
+            buffer.commit()
+            buffer.waitUntilCompleted()
+            let all = finish()
+            for (i, layer) in [wave.content, wave.multiply, wave.backdrop?.mask, wave.backdrop?.displacement].enumerated() {
+                guard let layer else { continue }
+                XCTAssertTrue(layer.contents as AnyObject? === atlas.surface)
+                let r = layer.contentsRect, h = CGFloat(atlas.texture.height)
+                let slot = LoomGlassWaveDrawing.Slot(x: Int((r.minX * CGFloat(width)).rounded()), y: Int((r.minY * h).rounded()), width: Int((r.width * CGFloat(width)).rounded()), height: Int((r.height * h).rounded()))
+                let expected = crop(all, width: width, slot)
+                let drawn = try composite(atlas.surface, r, width: slot.width, height: slot.height)
+                XCTAssertFalse(expected.isBlank)
+                XCTAssertLessThanOrEqual(drawn.worst(expected), 1, "layer \(i) frame \(step)")
+            }
+        }
+        XCTAssertEqual(seen.count, LoomGlassWaveAtlas.phases)
+    }
+
+    private func composite(_ surface: IOSurface, _ rect: CGRect, width: Int, height: Int) throws -> Pixels {
+        let queue = try XCTUnwrap(LoomShaders.shared.queue), target = try XCTUnwrap(LoomShaders.shared.makeTexture(width: width, height: height, renderTarget: true))
+        let clear = MTLRenderPassDescriptor()
+        clear.colorAttachments[0].texture = target
+        clear.colorAttachments[0].loadAction = .clear
+        clear.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        clear.colorAttachments[0].storeAction = .store
+        let first = try XCTUnwrap(queue.makeCommandBuffer())
+        try XCTUnwrap(first.makeRenderCommandEncoder(descriptor: clear)).endEncoding()
+        first.commit()
+        let canvas = LoomShaderSource(), holder = LoomShaderSource(), layer = LoomShaderSource(), box = CGRect(x: 0, y: 0, width: width, height: height)
+        canvas.anchorPoint = .zero
+        canvas.sublayerTransform = CATransform3DScale(CATransform3DMakeTranslation(0, CGFloat(height), 0), 1, -1, 1)
+        holder.isGeometryFlipped = true
+        for part in [canvas, holder, layer] { part.frame = box }
+        layer.contents = surface
+        layer.contentsRect = rect
+        holder.addSublayer(layer)
+        canvas.addSublayer(holder)
+        let space = IOSurfaceCopyValue(surface, kIOSurfaceColorSpace).flatMap { CGColorSpace(propertyListPlist: $0) } ?? LoomRasterSpace.sRGB
+        let renderer = CARenderer(mtlTexture: target, options: [kCARendererColorSpace: space, kCARendererMetalCommandQueue: queue])
+        renderer.layer = canvas
+        renderer.bounds = box
+        CATransaction.flush()
+        renderer.beginFrame(atTime: CACurrentMediaTime(), timeStamp: nil)
+        renderer.addUpdate(box)
+        renderer.render()
+        renderer.endFrame()
+        let last = try XCTUnwrap(queue.makeCommandBuffer()), finish = try read(target, last)
+        last.commit()
+        last.waitUntilCompleted()
+        return finish()
     }
 
     func testEveryPassMatchesTheReferenceShaderInEveryMode() throws {
@@ -162,10 +243,10 @@ final class GlassWaveTests: XCTestCase {
         let (view, window, wave) = try stage()
         XCTAssertEqual(wave.bounds.height, LoomGlassWaveSpec().height)
         XCTAssertTrue(wave.framesRunning)
-        XCTAssertNotNil(wave.content.layer.contents)
+        XCTAssertNotNil(wave.content.contents)
         view.isHidden = true
         XCTAssertFalse(wave.framesRunning)
-        XCTAssertNil(wave.content.layer.contents, "surfaces are freed out of sight")
+        XCTAssertNil(wave.content.contents, "surfaces are freed out of sight")
         let draws = wave.draws
         set(view, "l", .double(1))
         XCTAssertEqual(wave.draws, draws, "nothing is drawn while hidden")
@@ -224,21 +305,21 @@ final class GlassWaveTests: XCTestCase {
         let blur = try XCTUnwrap(glass.backdrop.filters?.first as? NSObject)
         XCTAssertEqual(blur.value(forKey: "name") as? String, "gaussianBlur")
         XCTAssertEqual(blur.value(forKey: "inputRadius") as? Double, 1)
-        XCTAssertTrue(glass.backdrop.mask === glass.mask.layer)
+        XCTAssertTrue(glass.backdrop.mask === glass.mask)
         let displace = try XCTUnwrap(glass.container.filters?.first as? NSObject)
         XCTAssertEqual(displace.value(forKey: "name") as? String, "displacementMap")
         XCTAssertEqual(displace.value(forKey: "inputAmount") as? Double, -32)
         XCTAssertEqual((displace.value(forKey: "inputOffset") as? NSValue)?.pointValue, CGPoint(x: 0.5, y: 0.5))
-        XCTAssertEqual(displace.value(forKey: "inputSourceSublayerName") as? String, glass.displacement.layer.name)
-        XCTAssertEqual(glass.displacement.layer.zPosition, -1)
-        XCTAssertEqual(wave.multiply?.layer.compositingFilter as? String, "multiplyBlendMode")
-        XCTAssertEqual(wave.content.layer.compositingFilter as? String, "plusL")
-        for surface in [glass.mask, glass.displacement] { XCTAssertNotNil(surface.layer.contents) }
+        XCTAssertEqual(displace.value(forKey: "inputSourceSublayerName") as? String, glass.displacement.name)
+        XCTAssertEqual(glass.displacement.zPosition, -1)
+        XCTAssertEqual(wave.multiply?.compositingFilter as? String, "multiplyBlendMode")
+        XCTAssertEqual(wave.content.compositingFilter as? String, "plusL")
+        for surface in [glass.mask, glass.displacement] { XCTAssertNotNil(surface.contents) }
         LoomGlassWaves.enabled = { false }
         set(view, "hot", .bool(true))
         XCTAssertNil(wave.backdrop)
         XCTAssertNil(wave.multiply)
-        XCTAssertNil(wave.content.layer.compositingFilter)
+        XCTAssertNil(wave.content.compositingFilter)
         XCTAssertFalse(wave.stack.sublayers?.contains { $0 === glass.container } ?? true)
     }
 

@@ -391,6 +391,8 @@ struct LoomGlassWaveUniforms {
     float amount;
     float mode;
     float first;
+    float2 origin;
+    float2 reserved;
 };
 
 struct LoomGlassWaveEdge {
@@ -431,7 +433,7 @@ static void loom_glasswave_over(thread LoomGlassWaveMix &m, float3 color, float 
 }
 
 static LoomGlassWaveMix loom_glasswave_mix(float2 position, constant LoomGlassWaveUniforms &u, constant float *heights) {
-    float2 point = position * u.size / u.pixels;
+    float2 point = (position - u.origin) * u.size / u.pixels;
     float scale = u.pixels.y / u.size.y;
     int first = int(u.first);
     float3 gradient = mix(u.colors[0].rgb, u.colors[1].rgb, saturate(point.x / u.gradient));
@@ -440,33 +442,36 @@ static LoomGlassWaveMix loom_glasswave_mix(float2 position, constant LoomGlassWa
     m.addend = float3(0.0);
     LoomGlassWaveEdge edges[3];
     float coverage[3] = { 0.0, 0.0, 0.0 };
-    for (int i = first; i < 3; i++) {
+    for (int i = 0; i < 3; i++) {
         edges[i] = loom_glasswave_edge(heights, i, point, u.spacing);
-        coverage[i] = loom_glasswave_coverage(edges[i].distance, scale);
+        coverage[i] = i < first ? 0.0 : loom_glasswave_coverage(edges[i].distance, scale);
     }
     if (u.mode == 2.0) {
         loom_glasswave_over(m, gradient * coverage[2], coverage[2]);
         return m;
     }
-    float drop = edges[first].distance - u.shadowDrop * edges[first].normal.y;
+    LoomGlassWaveEdge top = edges[0];
+    if (first == 1) top = edges[1];
+    if (first == 2) top = edges[2];
+    float drop = top.distance - u.shadowDrop * top.normal.y;
     loom_glasswave_over(m, float3(0.0), u.shadowStrength * loom_glasswave_blurred(drop, u.shadowBlur));
     if (u.mode == 0.0) {
         float clear = 1.0;
-        for (int i = first; i < 3; i++) clear *= 1.0 - u.rim[i].z * coverage[i];
+        for (int i = 0; i < 3; i++) clear *= 1.0 - u.rim[i].z * coverage[i];
         loom_glasswave_over(m, gradient * (1.0 - clear), 1.0 - clear);
         return m;
     }
-    for (int i = first; i < 3; i++) {
+    for (int i = 0; i < 3; i++) {
         float fill = u.style[i].x * u.style[i].y, matte = u.style[i].w * u.style[i].x;
         loom_glasswave_over(m, (gradient * fill * (1.0 - matte) + matte) * coverage[i], (fill + matte - fill * matte) * coverage[i]);
     }
-    for (int i = first; i < 3; i++) {
+    for (int i = 0; i < 3; i++) {
         float3 factor = 1.0 - u.style[i].z * coverage[i] * (1.0 - gradient);
         m.multiplier *= factor;
         m.addend *= factor;
     }
-    for (int i = first; i < 3; i++) {
-        float line = saturate((0.5 * u.rimWidth - abs(edges[i].distance)) * scale + 0.5);
+    for (int i = 0; i < 3; i++) {
+        float line = i < first ? 0.0 : saturate((0.5 * u.rimWidth - abs(edges[i].distance)) * scale + 0.5);
         float alpha = u.rim[i].x * u.rimScale * line;
         loom_glasswave_over(m, float3(alpha), alpha);
     }
@@ -485,17 +490,20 @@ fragment half4 loom_glasswave_multiply(LoomVertexOut in [[stage_in]], constant L
 }
 
 fragment half4 loom_glasswave_mask(LoomVertexOut in [[stage_in]], constant LoomGlassWaveUniforms &u [[buffer(0)]], constant float *heights [[buffer(1)]]) {
-    float2 point = in.position.xy * u.size / u.pixels;
+    float2 point = (in.position.xy - u.origin) * u.size / u.pixels;
     float coverage = 0.0;
-    for (int i = int(u.first); i < 3; i++) coverage = max(coverage, loom_glasswave_coverage(loom_glasswave_edge(heights, i, point, u.spacing).distance, u.pixels.y / u.size.y));
+    for (int i = 0; i < 3; i++) {
+        if (i < int(u.first)) continue;
+        coverage = max(coverage, loom_glasswave_coverage(loom_glasswave_edge(heights, i, point, u.spacing).distance, u.pixels.y / u.size.y));
+    }
     return half4(half(coverage));
 }
 
 fragment half4 loom_glasswave_displacement(LoomVertexOut in [[stage_in]], constant LoomGlassWaveUniforms &u [[buffer(0)]], constant float *heights [[buffer(1)]]) {
-    float2 point = in.position.xy * u.size / u.pixels;
+    float2 point = (in.position.xy - u.origin) * u.size / u.pixels;
     float2 shift = float2(0.0);
-    for (int i = int(u.first); i < 3; i++) {
-        if (u.rim[i].y == 0.0) continue;
+    for (int i = 0; i < 3; i++) {
+        if (i < int(u.first) || u.rim[i].y == 0.0) continue;
         LoomGlassWaveEdge e = loom_glasswave_edge(heights, i, point, u.spacing);
         float falloff = 1.0 - saturate(max(e.distance, 0.0) / u.band);
         shift += e.normal * (u.shift * falloff * falloff * loom_glasswave_coverage(e.distance, u.pixels.y / u.size.y));

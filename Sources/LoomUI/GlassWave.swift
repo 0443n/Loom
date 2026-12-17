@@ -25,23 +25,25 @@ enum LoomGlassWaveDrawing {
     static let style: [Float] = [0.35, 0.5, 0, 0, 0.55, 0.5, 0, 0, 1, 0, 1, 0.3]
     static let rim: [Float] = [0.3, 1, 0.35, 0, 0.3, 1, 0.55, 0, 0.3, 1, 1, 0]
 
-    struct Target {
-        let pipeline: MTLRenderPipelineState
-        let texture: MTLTexture
+    struct Slot {
+        let x: Int
+        let y: Int
         let width: Int
         let height: Int
     }
 
-    static func uniforms(colors: [Float], size: CGSize, width: Int, height: Int, mode: LoomGlassWaveMode, dark: Bool, crests: Int) -> [Float] {
+    static func uniforms(colors: [Float], size: CGSize, slot: Slot, mode: LoomGlassWaveMode, dark: Bool, crests: Int) -> [Float] {
         colors + style + rim + [
-            Float(size.width), Float(size.height), Float(width), Float(height),
+            Float(size.width), Float(size.height), Float(slot.width), Float(slot.height),
             Float(size.width * 2), Float(size.width / CGFloat(sampleCount - 1)), 0.07, Float(LoomGlassWaveSpec.shadowBlur),
             Float(LoomGlassWaveSpec.shadowDrop), dark ? 0.45 : 1, Float(LoomGlassWaveSpec.rimWidth), 20,
             10, displacementAmount, mode.rawValue, Float(3 - crests),
+            Float(slot.x), Float(slot.y), 0, 0,
         ]
     }
 
-    static func encode(_ buffer: MTLCommandBuffer, pipelines: LoomGlassWavePipelines, heights: MTLBuffer, parameters: [Float], targets: [Target], uniforms: (Target) -> [Float]) -> Bool {
+    static func encode(_ buffer: MTLCommandBuffer, pipelines: LoomGlassWavePipelines, heights: MTLBuffer, parameters: [Float], texture: MTLTexture, fresh: Bool,
+                       draws: [(pipeline: MTLRenderPipelineState, slot: Slot)], uniforms: (Slot) -> [Float]) -> Bool {
         guard let kernel = buffer.makeComputeCommandEncoder() else { return false }
         kernel.setComputePipelineState(pipelines.crests)
         kernel.setBytes(parameters, length: parameters.count * MemoryLayout<Float>.size, index: 0)
@@ -49,32 +51,89 @@ enum LoomGlassWaveDrawing {
         let threads = min(sampleCount, pipelines.crests.maxTotalThreadsPerThreadgroup)
         kernel.dispatchThreadgroups(MTLSize(width: 3, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: threads, height: 1, depth: 1))
         kernel.endEncoding()
-        for target in targets {
-            let pass = MTLRenderPassDescriptor()
-            pass.colorAttachments[0].texture = target.texture
-            pass.colorAttachments[0].loadAction = .clear
-            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-            pass.colorAttachments[0].storeAction = .store
-            guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
-            encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(target.width), height: Double(target.height), znear: 0, zfar: 1))
-            let values = uniforms(target)
-            encoder.setRenderPipelineState(target.pipeline)
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = texture
+        pass.colorAttachments[0].loadAction = fresh ? .clear : .load
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
+        encoder.setFragmentBuffer(heights, offset: 0, index: 1)
+        let edge = LoomGlassWaveAtlas.edge
+        for (pipeline, slot) in draws {
+            let values = uniforms(slot)
+            encoder.setViewport(MTLViewport(originX: Double(slot.x - edge), originY: Double(slot.y - edge), width: Double(slot.width + 2 * edge), height: Double(slot.height + 2 * edge), znear: 0, zfar: 1))
+            encoder.setRenderPipelineState(pipeline)
             encoder.setFragmentBytes(values, length: values.count * MemoryLayout<Float>.size, index: 0)
-            encoder.setFragmentBuffer(heights, offset: 0, index: 1)
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-            encoder.endEncoding()
         }
+        encoder.endEncoding()
         return true
     }
 }
 
-final class LoomGlassWaveSurface {
-    let layer = LoomShaderSource()
-    let frames = LoomShaderFrames()
+final class LoomGlassWaveAtlas {
+    static let edge = 1
+    static let phases = 3
+    static let largestSide = 16384
 
-    func clear() {
-        frames.removeAll()
-        layer.contents = nil
+    let surface: IOSurface
+    let texture: MTLTexture
+    let sizes: [(width: Int, height: Int)]
+    let space: CGColorSpace
+    private let slots: [[LoomGlassWaveDrawing.Slot]]
+    private var phase = 0
+    private(set) var fresh = true
+
+    static func layout(_ sizes: [(width: Int, height: Int)]) -> (width: Int, height: Int, slots: [[LoomGlassWaveDrawing.Slot]]) {
+        let widest = (sizes.map(\.width).max() ?? 0) + 4 * edge
+        var slots: [[LoomGlassWaveDrawing.Slot]] = []
+        var x = 0, y = 0, row = 0
+        for _ in 0 ..< phases {
+            var frame: [LoomGlassWaveDrawing.Slot] = []
+            for size in sizes {
+                let width = size.width + 2 * edge, height = size.height + 2 * edge
+                if x > 0, x + width > widest {
+                    x = 0
+                    y += row
+                    row = 0
+                }
+                frame.append(.init(x: x + edge, y: y + edge, width: size.width, height: size.height))
+                x += width
+                row = max(row, height)
+            }
+            slots.append(frame)
+            x = 0
+            y += row
+            row = 0
+        }
+        return (widest, y, slots)
+    }
+
+    init?(_ sizes: [(width: Int, height: Int)], space: CGColorSpace) {
+        let layout = Self.layout(sizes)
+        guard layout.width <= Self.largestSide, layout.height <= Self.largestSide,
+              let made = LoomShaders.shared.makeStillTarget(width: layout.width, height: layout.height, space: space.copyPropertyList()) else { return nil }
+        (surface, texture) = made
+        self.sizes = sizes
+        self.space = space
+        slots = layout.slots
+    }
+
+    func fits(_ sizes: [(width: Int, height: Int)], space: CGColorSpace) -> Bool {
+        space === self.space && sizes.elementsEqual(self.sizes) { $0 == $1 }
+    }
+
+    func next() -> [LoomGlassWaveDrawing.Slot] { slots[phase] }
+
+    func advance() {
+        phase = (phase + 1) % Self.phases
+        fresh = false
+    }
+
+    func show(_ slot: LoomGlassWaveDrawing.Slot, in layer: CALayer) {
+        if layer.contents as AnyObject? !== surface { layer.contents = surface }
+        let width = CGFloat(texture.width), height = CGFloat(texture.height)
+        layer.contentsRect = CGRect(x: CGFloat(slot.x) / width, y: CGFloat(slot.y) / height, width: CGFloat(slot.width) / width, height: CGFloat(slot.height) / height)
     }
 }
 
@@ -82,8 +141,8 @@ final class LoomGlassWaveBackdrop {
     static let sourceName = "loom.glassWave.displacement"
     let container = LoomShaderSource()
     let backdrop: CALayer
-    let mask = LoomGlassWaveSurface()
-    let displacement = LoomGlassWaveSurface()
+    let mask = LoomShaderSource()
+    let displacement = LoomShaderSource()
 
     static var available: Bool {
         #if arch(arm64)
@@ -102,13 +161,13 @@ final class LoomGlassWaveBackdrop {
             blur.setValue(1.0, forKey: "inputRadius")
             backdrop.filters = [blur]
         }
-        mask.layer.magnificationFilter = .linear
-        backdrop.mask = mask.layer
+        mask.magnificationFilter = .linear
+        backdrop.mask = mask
         container.addSublayer(backdrop)
-        displacement.layer.name = Self.sourceName
-        displacement.layer.zPosition = -1
-        displacement.layer.magnificationFilter = .linear
-        container.addSublayer(displacement.layer)
+        displacement.name = Self.sourceName
+        displacement.zPosition = -1
+        displacement.magnificationFilter = .linear
+        container.addSublayer(displacement)
         filter.setValue(Self.sourceName, forKey: "inputSourceSublayerName")
         filter.setValue(-LoomGlassWaveDrawing.displacementAmount, forKey: "inputAmount")
         filter.setValue(NSValue(point: CGPoint(x: 0.5, y: 0.5)), forKey: "inputOffset")
@@ -117,7 +176,7 @@ final class LoomGlassWaveBackdrop {
 
     func layout(_ bounds: CGRect, scale: CGFloat) {
         container.rasterizationScale = scale
-        for layer in [container, backdrop, mask.layer, displacement.layer] { layer.frame = bounds }
+        for layer in [container, backdrop, mask, displacement] { layer.frame = bounds }
     }
 }
 
@@ -158,8 +217,8 @@ final class GlassWaveLayer: LoomLayer {
     private(set) var spec = LoomGlassWaveSpec()
     private(set) var model: LoomGlassWaveModel?
     private(set) var backdrop: LoomGlassWaveBackdrop?
-    private(set) var multiply: LoomGlassWaveSurface?
-    let content = LoomGlassWaveSurface()
+    private(set) var multiply: LoomShaderSource?
+    let content = LoomShaderSource()
     let stack = LoomShaderSource()
     private(set) var shape: LoomGlassWaveMask?
     private(set) var draws = 0
@@ -171,6 +230,8 @@ final class GlassWaveLayer: LoomLayer {
     private var stopFrames: (() -> Void)?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var heights: MTLBuffer?
+    private(set) var atlas: LoomGlassWaveAtlas?
+    private var converted: (palette: [CGColor], space: CGColorSpace, values: [Float])?
 
     var framesRunning: Bool { stopFrames != nil }
 
@@ -219,7 +280,7 @@ final class GlassWaveLayer: LoomLayer {
             let mask = LoomGlassWaveMask()
             shape = mask
             stack.mask = mask.layer
-            stack.addSublayer(content.layer)
+            stack.addSublayer(content)
             addSublayer(stack)
         }
         let resized = next.rest != spec.rest
@@ -256,7 +317,7 @@ final class GlassWaveLayer: LoomLayer {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let box = CGRect(origin: .zero, size: bounds.size)
-        for layer in [stack, content.layer] + [multiply?.layer].compactMap({ $0 }) { layer.frame = box }
+        for layer in [stack, content] + [multiply].compactMap({ $0 }) { layer.frame = box }
         backdrop?.layout(box, scale: contentsScale)
         if box.width > 0 { shape?.layout(box.size, spec: spec) }
         CATransaction.commit()
@@ -270,16 +331,16 @@ final class GlassWaveLayer: LoomLayer {
         guard on, let glass = LoomGlassWaveBackdrop() else {
             backdrop?.container.removeFromSuperlayer()
             backdrop = nil
-            multiply?.layer.removeFromSuperlayer()
+            multiply?.removeFromSuperlayer()
             multiply = nil
-            content.layer.compositingFilter = nil
+            content.compositingFilter = nil
             return
         }
-        let darkening = LoomGlassWaveSurface()
-        darkening.layer.compositingFilter = "multiplyBlendMode"
+        let darkening = LoomShaderSource()
+        darkening.compositingFilter = "multiplyBlendMode"
         stack.insertSublayer(glass.container, at: 0)
-        stack.insertSublayer(darkening.layer, below: content.layer)
-        content.layer.compositingFilter = "plusL"
+        stack.insertSublayer(darkening, below: content)
+        content.compositingFilter = "plusL"
         backdrop = glass
         multiply = darkening
         place()
@@ -288,7 +349,8 @@ final class GlassWaveLayer: LoomLayer {
     private func releaseSurfaces() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for surface in [content, multiply, backdrop?.mask, backdrop?.displacement] { surface?.clear() }
+        atlas = nil
+        for layer in [content, multiply, backdrop?.mask, backdrop?.displacement] { layer?.contents = nil }
         CATransaction.commit()
     }
 
@@ -327,7 +389,13 @@ final class GlassWaveLayer: LoomLayer {
     }
 
     private func colors(in space: CGColorSpace) -> [Float] {
-        let target = palette.flatMap { LoomGlassWaveLayerColor.components($0, in: space) }
+        let target: [Float]
+        if let converted, converted.space === space, converted.palette == palette {
+            target = converted.values
+        } else {
+            target = palette.flatMap { LoomGlassWaveLayerColor.components($0, in: space) }
+            converted = (palette, space, target)
+        }
         guard let fade, fade.from.count == target.count else { return target }
         let k = Float(min(1, fade.elapsed / Self.colorDuration))
         return zip(fade.from, target).map { $0 + ($1 - $0) * k }
@@ -342,29 +410,25 @@ final class GlassWaveLayer: LoomLayer {
         if heights == nil { heights = device.makeBuffer(length: 3 * LoomGlassWaveDrawing.sampleCount * MemoryLayout<Float>.size, options: .storageModePrivate) }
         guard let heights, let buffer = queue.makeCommandBuffer() else { return }
         let space = rasterSpace
-        var passes: [(LoomGlassWaveSurface, MTLRenderPipelineState, Int)] = [(content, pipelines.content, width)]
+        var passes: [(layer: CALayer, pipeline: MTLRenderPipelineState, width: Int)] = [(content, pipelines.content, width)]
         if let backdrop, let multiply { passes += [(multiply, pipelines.multiply, width), (backdrop.mask, pipelines.mask, narrow), (backdrop.displacement, pipelines.displacement, narrow)] }
-        var taken: [(surface: LoomGlassWaveSurface, index: Int, image: IOSurface)] = []
-        var targets: [LoomGlassWaveDrawing.Target] = []
-        for (surface, pipeline, width) in passes {
-            guard let frame = surface.frames.next(width: width, height: height, space: space) else { return }
-            taken.append((surface, frame.index, frame.surface))
-            targets.append(.init(pipeline: pipeline, texture: frame.texture, width: width, height: height))
-        }
+        let sizes = passes.map { (width: $0.width, height: height) }
+        if atlas?.fits(sizes, space: space) != true { atlas = LoomGlassWaveAtlas(sizes, space: space) }
+        guard let atlas else { return }
+        let slots = atlas.next()
         shown = colors(in: space)
         let colors = shown, mode = mode, dark = dark, crests = spec.crests
-        guard LoomGlassWaveDrawing.encode(buffer, pipelines: pipelines, heights: heights, parameters: model.parameters(width: size.width, spec: spec), targets: targets, uniforms: {
-            LoomGlassWaveDrawing.uniforms(colors: colors, size: size, width: $0.width, height: $0.height, mode: mode, dark: dark, crests: crests)
+        guard LoomGlassWaveDrawing.encode(buffer, pipelines: pipelines, heights: heights, parameters: model.parameters(width: size.width, spec: spec), texture: atlas.texture, fresh: atlas.fresh,
+                                          draws: zip(passes, slots).map { ($0.pipeline, $1) }, uniforms: {
+            LoomGlassWaveDrawing.uniforms(colors: colors, size: size, slot: $0, mode: mode, dark: dark, crests: crests)
         }) else { return }
         buffer.commit()
         buffer.waitUntilScheduled()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for (surface, index, image) in taken {
-            surface.frames.show(index)
-            surface.layer.contents = image
-        }
+        for (pass, slot) in zip(passes, slots) { atlas.show(slot, in: pass.layer) }
         CATransaction.commit()
+        atlas.advance()
         draws += 1
     }
 }
