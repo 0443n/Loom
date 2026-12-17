@@ -174,6 +174,9 @@ public struct LoomTheme {
         case let .alpha(base, o):
             guard let c = resolve(base) else { return nil }
             return c.copy(alpha: c.alpha * CGFloat(o)) ?? c
+        case let .fixed(base, o):
+            guard let c = resolve(base) else { return nil }
+            return c.copy(alpha: CGFloat(o)) ?? c
         case let .shade(base, k):
             guard let c = resolve(base) else { return nil }
             return LoomTheme.shaded(c, CGFloat(k))

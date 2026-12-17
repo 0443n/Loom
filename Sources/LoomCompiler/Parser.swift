@@ -866,7 +866,7 @@ struct Parser {
         var positional: [ExprAST] = []
         for (a, label) in zip(args, labels) {
             if let label = label {
-                guard ["light", "dark", "opacity", "alpha"].contains(label) else { throw CompileError(message: "color() takes light:, dark: and opacity:, not \(label):", line: l.line, column: l.column) }
+                guard ["light", "dark", "opacity", "alpha", "setAlpha"].contains(label) else { throw CompileError(message: "color() takes light:, dark:, opacity: and setAlpha:, not \(label):", line: l.line, column: l.column) }
                 named[label == "alpha" ? "opacity" : label] = a
             } else {
                 positional.append(a)
@@ -876,6 +876,10 @@ struct Parser {
         if let light = named["light"] { out.append(light) }
         if let dark = named["dark"] { out.append(dark) }
         if let o = named["opacity"] { out.append(o) }
+        if let a = named["setAlpha"] {
+            guard named["opacity"] == nil else { throw CompileError(message: "color() takes opacity: or setAlpha:, not both", line: l.line, column: l.column) }
+            out.append(.list([a]))
+        }
         guard out.count <= 3 else { throw CompileError(message: "too many color() arguments", line: l.line, column: l.column) }
         return out
     }

@@ -1654,7 +1654,12 @@ public enum VM {
             c = .themed(base, dark)
             rest = rest.dropFirst()
         }
-        if let o = rest.first?.asDouble { c = ColorRef.withOpacity(c, o) }
+        if case let .list(fixed)? = rest.first {
+            guard let alpha = fixed.first?.asDouble, let made = ColorRef.withAlpha(c, alpha) else { return .null }
+            c = made
+        } else if let o = rest.first?.asDouble {
+            c = ColorRef.withOpacity(c, o)
+        }
         let s = c.string
         return s.utf8.count <= ColorRef.maxLength ? .string(s) : .null
     }
