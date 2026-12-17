@@ -41,6 +41,9 @@ public protocol LoomDocumentTextInput: AnyObject {
     func dragOperation(_ info: NSDraggingInfo, at point: NSPoint) -> NSDragOperation?
     func performDrop(_ info: NSDraggingInfo, at point: NSPoint) -> Bool?
     func endDrag()
+    func acceptsService(sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Bool
+    func writeSelection(to pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool
+    func readSelection(from pasteboard: NSPasteboard) -> Bool
     func performCommand(_ action: Selector, sender: Any?) -> Bool
     func menu(for event: NSEvent) -> NSMenu?
 }
@@ -54,7 +57,25 @@ public extension LoomDocumentTextInput {
     func dragOperation(_ info: NSDraggingInfo, at point: NSPoint) -> NSDragOperation? { nil }
     func performDrop(_ info: NSDraggingInfo, at point: NSPoint) -> Bool? { nil }
     func endDrag() {}
+    func acceptsService(sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Bool { false }
+    func writeSelection(to pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool { false }
+    func readSelection(from pasteboard: NSPasteboard) -> Bool { false }
     func menu(for event: NSEvent) -> NSMenu? { nil }
+}
+
+extension LoomView: NSServicesMenuRequestor {
+    public override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Any? {
+        if let documentTextInput, documentTextInput.acceptsService(sendType: sendType, returnType: returnType) { return self }
+        return super.validRequestor(forSendType: sendType, returnType: returnType)
+    }
+
+    public func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        documentTextInput?.writeSelection(to: pboard, types: types) ?? false
+    }
+
+    public func readSelection(from pboard: NSPasteboard) -> Bool {
+        documentTextInput?.readSelection(from: pboard) ?? false
+    }
 }
 
 extension LoomView: NSTextInputClient, NSUserInterfaceValidations {

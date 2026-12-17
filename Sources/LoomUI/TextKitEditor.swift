@@ -119,6 +119,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         view.onKeyboardFocus = { [weak self] focused in self?.setFocused(focused) }
         view.onHostLayout = { [weak self] in self?.layout() }
         focused = view.window?.firstResponder === view
+        Self.registerServiceTypes()
         layout()
     }
 
