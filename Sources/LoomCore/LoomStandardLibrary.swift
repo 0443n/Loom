@@ -16,6 +16,7 @@ public enum LoomStandardLibrary {
     ])
 
     public static let text = LoomLibrary(name: "text", summary: "Reading text typed by the user and measuring shaped text. Pure and available to every document.", functions: [
+        LoomFunction("find", ["text", "target"], parameterTypes: ["string", "string"], returnType: "int?", example: "text.find(note, \"\\n\\n\\n\") != nil", summary: "The UTF-16 offset of the first occurrence of target in text as Foundation's range(of:) finds it without options (canonically equivalent characters match and a composed character sequence such as \\r\\n is never split), or nil. The search text.replacing uses can match where this one does not, so legacy loops that test range(of:) before replacing need both. nil for an empty target or past 65,536 UTF-16 units."),
         LoomFunction("replacing", ["text", "target", "replacement"], parameterTypes: ["string", "string", "string"], returnType: "string?", example: "text.replacing(note, \"\\n\\n\\n\", \"\\n\\n\")", summary: "text with every occurrence of target replaced as Foundation's replacingOccurrences(of:with:) does without options: matches compare canonically equivalent characters (a precomposed é matches e followed by U+0301) and never split a composed character sequence, unlike replace, which matches the exact scalars. text is returned unchanged for an empty target; nil past 65,536 UTF-16 units of input or output."),
         LoomFunction("double", ["text"], parameterTypes: ["string"], returnType: "double?", example: "text.double(field) ?? 0", summary: "The finite number text spells as Swift's Double(String) reads it, or nil: no whitespace is trimmed (\" 1\" is nil), \".5\", \"5.\", \"1e3\" and hexadecimal \"0x1p3\" parse, and \"inf\", \"nan\" or a value too large for a double are nil. For matching legacy input parsing exactly; parseDouble trims."),
         LoomFunction("digits", ["text"], parameterTypes: ["string"], returnType: "string", example: "text.digits(\"1,2a3\")", summary: "Only the digits 0-9 of text: text.digits(\"1,2a3\") is \"123\"."),
@@ -735,6 +736,11 @@ public enum LoomStandardLibrary {
             #else
             return .null
             #endif
+        }
+        l.implement("text.find") { args in
+            guard args.count == 2, case let .string(text) = args[0], case let .string(target) = args[1], !target.isEmpty,
+                  text.utf16.count <= 65_536, target.utf16.count <= 65_536, let range = text.range(of: target) else { return .null }
+            return .int(text.utf16.distance(from: text.utf16.startIndex, to: range.lowerBound))
         }
         l.implement("text.replacing") { args in
             guard args.count == 3, case let .string(text) = args[0], case let .string(target) = args[1], case let .string(replacement) = args[2],

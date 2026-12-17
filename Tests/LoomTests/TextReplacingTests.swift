@@ -22,6 +22,8 @@ final class TextReplacingTests: XCTestCase {
         ("x\u{2028}y", "\u{2028}", "\n"),
         ("ÅÅ", "A\u{30A}", "a"),
         ("한글", "ㅎ", "h"),
+        ("a\r\n\n\n\nb", "\n\n\n", "\n\n"),
+        ("a\r\n\n\nb", "\n\n\n", "\n\n"),
     ]
 
     func testReplacingMatchesFoundationWithoutOptions() {
@@ -29,6 +31,15 @@ final class TextReplacingTests: XCTestCase {
             let expected = target.isEmpty ? text : text.replacingOccurrences(of: target, with: replacement)
             XCTAssertEqual(libs.callPure("text.replacing", [.string(text), .string(target), .string(replacement)]), .string(expected), "\(text.debugDescription) \(target.debugDescription)")
         }
+    }
+
+    func testFindMatchesFoundationRangeOf() {
+        for (text, target, _) in Self.corpus {
+            let expected: Value = target.isEmpty ? .null : text.range(of: target).map { .int(text.utf16.distance(from: text.utf16.startIndex, to: $0.lowerBound)) } ?? .null
+            XCTAssertEqual(libs.callPure("text.find", [.string(text), .string(target)]), expected, "\(text.debugDescription) \(target.debugDescription)")
+        }
+        XCTAssertEqual(libs.callPure("text.find", [.string("a\r\n\n\nb"), .string("\n\n\n")]), .null)
+        XCTAssertEqual(libs.callPure("text.find", [.string("a\r\n\n\n\nb"), .string("\n\n\n")]), .int(3))
     }
 
     func testReplacingRejectsOversizedInput() {
