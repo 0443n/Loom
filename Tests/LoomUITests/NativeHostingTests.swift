@@ -57,6 +57,25 @@ private final class OverflowNative: LoomNativeControl {
     func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
 }
 
+private final class RecordingLayer: CALayer {
+    var added: [(String, CAAnimation)] = []
+    override func add(_ anim: CAAnimation, forKey key: String?) {
+        added.append((key ?? "", anim))
+        super.add(anim, forKey: key)
+    }
+}
+
+private final class RecordingView: NSView {
+    override func makeBackingLayer() -> CALayer { RecordingLayer() }
+    var recorded: RecordingLayer? { layer as? RecordingLayer }
+}
+
+private final class MotionNative: LoomNativeControl {
+    let view: NSView = RecordingView()
+    var followsAncestorMotion: Bool { true }
+    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+}
+
 final class NativeHostingTests: XCTestCase {
     private var windows: [NSWindow] = []
 
@@ -384,4 +403,59 @@ final class NativeHostingTests: XCTestCase {
         XCTAssertEqual(native.layer?.opacity, 0.75)
     }
 
+    private func opacityMirror(_ layer: CALayer?) -> CAPropertyAnimation? {
+        let added = (layer as? RecordingLayer)?.added ?? (layer?.animationKeys() ?? []).compactMap { key in layer?.animation(forKey: key).map { (key, $0) } }
+        for (key, animation) in added.reversed() where key.hasPrefix(LoomNativeFollow.keyPrefix) {
+            if let a = animation as? CAPropertyAnimation, a.keyPath == "opacity" { return a }
+            if let g = animation as? CAAnimationGroup, let a = g.animations?.first(where: { ($0 as? CAPropertyAnimation)?.keyPath == "opacity" }) as? CAPropertyAnimation { return a }
+        }
+        return nil
+    }
+
+    func testANativeFollowsAncestorRotationAndBlurKeyframesAboutItsCentre() throws {
+        var made: MotionNative?
+        let (view, _) = try host("""
+        state run = 0
+        on pulse() { run += 1 }
+        ZStack(alignment: .topLeading) {
+            ZStack { Media("d").frame(width: 60, height: 40) }.frame(width: 60, height: 40)
+                .keyframes(scale: run > 0 ? [1, 1.2, 1] : [], rotation: run > 0 ? [0, 12, 0] : [], blur: run > 0 ? [0, 4, 0] : [], duration: 0.42, curve: "easeInOut")
+                .margin(leading: 50, top: 30)
+        }.frame(width: 300, height: 200)
+        """) { view in
+            view.media = { _, _ in
+                let control = MotionNative()
+                made = control
+                return control
+            }
+        }
+        let native = try XCTUnwrap(made)
+        let layer = try XCTUnwrap(native.view.layer)
+        XCTAssertTrue(view.handle("pulse"))
+        view.updateNow()
+        let follows = ((layer as? RecordingLayer)?.added ?? []).filter { $0.0.hasPrefix(LoomNativeFollow.keyPrefix) }.map(\.1)
+        func leaf(_ a: CAAnimation) -> CAPropertyAnimation? { (a as? CAAnimationGroup)?.animations?.first as? CAPropertyAnimation ?? a as? CAPropertyAnimation }
+        let rotation = try XCTUnwrap(follows.compactMap(leaf).first { a in
+            guard a.keyPath == "transform", let k = a as? CAKeyframeAnimation, let values = k.values as? [NSValue] else { return false }
+            return values.contains { abs(atan2($0.caTransform3DValue.m12, $0.caTransform3DValue.m11)) > 0.1 }
+        } as? CAKeyframeAnimation)
+        XCTAssertTrue(rotation.isAdditive)
+        XCTAssertEqual(rotation.duration, 0.42, accuracy: 0.001)
+        let values = try XCTUnwrap(rotation.values as? [NSValue]).map { $0.caTransform3DValue }
+        XCTAssertGreaterThan(values.count, 8)
+        let peak = values.map { abs(atan2($0.m12, $0.m11)) }.max() ?? 0
+        XCTAssertEqual(Double(peak), 12 * .pi / 180, accuracy: 0.01)
+        let size = native.view.bounds.size
+        let anchor = CGPoint(x: layer.anchorPoint.x * size.width, y: layer.anchorPoint.y * size.height)
+        for m in values {
+            let c = CGPoint(x: size.width / 2 - anchor.x, y: size.height / 2 - anchor.y)
+            let x = c.x * m.m11 + c.y * m.m21 + m.m41
+            let y = c.x * m.m12 + c.y * m.m22 + m.m42
+            XCTAssertEqual(x, c.x, accuracy: 0.5)
+            XCTAssertEqual(y, c.y, accuracy: 0.5)
+        }
+        let blur = try XCTUnwrap(follows.compactMap(leaf).first { $0.keyPath == LoomBlur.keyPath } as? CAKeyframeAnimation)
+        XCTAssertEqual((blur.values as? [NSNumber])?.map(\.doubleValue), [0, 4, 0])
+        XCTAssertTrue(layer.filters?.contains { ($0 as? NSObject)?.value(forKey: "name") as? String == "gaussianBlur" } ?? false)
+    }
 }

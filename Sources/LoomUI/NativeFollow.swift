@@ -31,7 +31,9 @@ enum LoomNativeFollow {
     static var serial: UInt64 = 0
     static let keyPrefix = "loom.follow."
     static let transformPaths: Set<String> = ["transform", "transform.translation.x", "transform.translation.y", "transform.scale", "transform.scale.x", "transform.scale.y"]
-    static let layerPaths: Set<String> = transformPaths.union(["opacity"])
+    static let rotationPaths: Set<String> = ["transform.rotation.z", "transform.rotation"]
+    static let nativeMotionPaths: Set<String> = transformPaths.union(rotationPaths).union([LoomBlur.keyPath])
+    static let layerPaths: Set<String> = nativeMotionPaths.union(["opacity"])
     static let opacityPaths: Set<String> = ["opacity"]
     static let contentPaths: Set<String> = ["position", "position.x", "position.y"]
     static let none: Set<String> = []
@@ -98,7 +100,27 @@ enum LoomNativeFollow {
         t.m11 == 1 && t.m22 == 1 && t.m33 == 1 && t.m44 == 1 && t.m43 == 0 && t.m12 == 0 && t.m13 == 0 && t.m14 == 0 && t.m21 == 0 && t.m23 == 0 && t.m24 == 0 && t.m31 == 0 && t.m32 == 0 && t.m34 == 0
     }
 
+    static func blurs(_ animation: CAAnimation) -> Bool {
+        if let group = animation as? CAAnimationGroup { return group.animations?.contains(where: blurs) ?? false }
+        return (animation as? CAPropertyAnimation)?.keyPath == LoomBlur.keyPath
+    }
+
+    static let followedBlurName = "loom.follow.blur"
+
+    static func followBlur(_ desired: [String: CAAnimation], on target: CALayer) {
+        let wants = desired.values.contains(where: blurs)
+        let installed = target.filters?.contains { ($0 as? NSObject)?.value(forKey: "name") as? String == "gaussianBlur" } ?? false
+        if wants, !installed {
+            target.filters = (target.filters ?? []) + [LoomBlur.filter(0)]
+            target.setValue(true, forKey: followedBlurName)
+        } else if !wants, installed, target.value(forKey: followedBlurName) as? Bool == true {
+            target.filters = target.filters?.filter { ($0 as? NSObject)?.value(forKey: "name") as? String != "gaussianBlur" }
+            target.setValue(nil, forKey: followedBlurName)
+        }
+    }
+
     static func apply(_ desired: [String: CAAnimation], to target: CALayer, tracked: NSHashTable<CALayer>) {
+        if !(target is LoomLayer), desired.isEmpty ? target.value(forKey: followedBlurName) != nil : true { followBlur(desired, on: target) }
         if desired.isEmpty {
             guard tracked.contains(target) else { return }
             tracked.remove(target)
@@ -270,8 +292,68 @@ enum LoomNativeFollow {
         case "transform.scale": return scale(copy, path: path, source: source, geometry: g, x: true, y: true)
         case "transform.scale.x": return scale(copy, path: path, source: source, geometry: g, x: true, y: false)
         case "transform.scale.y": return scale(copy, path: path, source: source, geometry: g, x: false, y: true)
+        case "transform.rotation.z", "transform.rotation": return rotation(copy, path: path, source: source, geometry: g)
+        case LoomBlur.keyPath: return [(".blur", copy)]
         default: return []
         }
+    }
+
+    private static func rotation(_ copy: CAPropertyAnimation, path: String, source: CALayer, geometry g: Geometry) -> [(String, CAAnimation)] {
+        guard !(copy is CASpringAnimation) else { return [] }
+        let model = number(source.value(forKeyPath: path)) ?? 0
+        let rest = copy.isAdditive ? 0 : model
+        var angles: [Double]
+        var keys: [Double]?
+        var functions: [CAMediaTimingFunction]?
+        if let keyframes = copy as? CAKeyframeAnimation {
+            angles = (keyframes.values ?? []).compactMap(number)
+            guard angles.count == keyframes.values?.count, angles.count >= 2 else { return [] }
+            keys = keyframes.keyTimes?.map { $0.doubleValue }
+            functions = keyframes.timingFunctions
+        } else if let basic = copy as? CABasicAnimation, let from = number(basic.fromValue) {
+            angles = [from, number(basic.toValue) ?? (copy.isAdditive ? 0 : model)]
+            functions = basic.timingFunction.map { [$0] }
+        } else {
+            return []
+        }
+        let mirrored = g.sx * g.sy < 0
+        func matrix(_ angle: Double) -> NSValue {
+            let relative = CGFloat(angle - rest) * (mirrored ? -1 : 1)
+            return NSValue(caTransform3D: g.relative(CATransform3DMakeRotation(relative, 0, 0, 1)))
+        }
+        let count = angles.count
+        let times = keys.flatMap { $0.count == count ? $0 : nil } ?? (0..<count).map { Double($0) / Double(count - 1) }
+        var values = [matrix(angles[0])]
+        var sampled = [times[0]]
+        for i in 0..<(count - 1) {
+            let f = functions.flatMap { $0.isEmpty ? nil : $0[min(i, $0.count - 1)] }
+            var c1: [Float] = [0, 0], c2: [Float] = [1, 1]
+            f?.getControlPoint(at: 1, values: &c1)
+            f?.getControlPoint(at: 2, values: &c2)
+            let linear = f == nil || (c1 == [0, 0] && c2 == [1, 1])
+            let delta = angles[i + 1] - angles[i]
+            let n = delta == 0 ? 1 : min(48, max(linear ? 2 : 8, Int((abs(delta) / (.pi / 48)).rounded(.up))))
+            for j in 1...n {
+                let u = Double(j) / Double(n)
+                let eased = linear ? u : LoomTransformComposer.bezier(Double(c1[0]), Double(c1[1]), Double(c2[0]), Double(c2[1]), u)
+                values.append(matrix(angles[i] + delta * eased))
+                sampled.append(times[i] + (times[i + 1] - times[i]) * u)
+            }
+        }
+        let a = CAKeyframeAnimation(keyPath: "transform")
+        a.values = values
+        a.keyTimes = sampled.map { NSNumber(value: $0) }
+        a.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .linear), count: values.count - 1)
+        a.isAdditive = true
+        a.duration = copy.duration
+        a.beginTime = copy.beginTime
+        a.repeatCount = copy.repeatCount
+        a.autoreverses = copy.autoreverses
+        a.fillMode = copy.fillMode
+        a.speed = copy.speed
+        a.timeOffset = copy.timeOffset
+        a.isRemovedOnCompletion = copy.isRemovedOnCompletion
+        return [(".rotation", a)]
     }
 
     private static func opacity(_ copy: CAPropertyAnimation, source: CALayer, factor: Float) -> [(String, CAAnimation)] {
@@ -541,7 +623,7 @@ extension LoomView {
                     followSuppressed[id] = nil
                 }
             }
-            let paths = transforms ? (opacity ? LoomNativeFollow.layerPaths : LoomNativeFollow.transformPaths) : (opacity ? LoomNativeFollow.opacityPaths : LoomNativeFollow.none)
+            let paths = transforms ? (opacity ? LoomNativeFollow.layerPaths : LoomNativeFollow.nativeMotionPaths) : (opacity ? LoomNativeFollow.opacityPaths : LoomNativeFollow.none)
             var appearing: Element?
             if runtime.hasTransitions, document == nil || (opacity && LoomView.drawsAppear(e)) {
                 var x: Element? = e
@@ -568,7 +650,7 @@ extension LoomView {
                     let union = seen | want
                     processed[stop] = union
                     let unionTransforms = union & 1 != 0, unionOpacity = union & 2 != 0, unionMoves = union & 4 != 0
-                    let unionPaths = unionTransforms ? (unionOpacity ? LoomNativeFollow.layerPaths : LoomNativeFollow.transformPaths) : (unionOpacity ? LoomNativeFollow.opacityPaths : LoomNativeFollow.none)
+                    let unionPaths = unionTransforms ? (unionOpacity ? LoomNativeFollow.layerPaths : LoomNativeFollow.nativeMotionPaths) : (unionOpacity ? LoomNativeFollow.opacityPaths : LoomNativeFollow.none)
                     let outer = followedMotion(shared: &shared, from: scroll, until: nil, target: containerLayer, space: space, own: nil, appearing: nil, ownContent: scroll, paths: unionPaths, transforms: unionTransforms, opacity: unionOpacity, moves: unionMoves)
                     LoomNativeFollow.apply(outer.animations, to: containerLayer, tracked: followedTargets)
                     if unionOpacity {
