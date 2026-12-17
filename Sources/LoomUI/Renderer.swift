@@ -958,14 +958,6 @@ final class Renderer {
         return (kind[..<at], Double(kind[kind.index(after: at)...]).map { CGFloat($0) })
     }
 
-    static func drift(_ kind: Substring) -> CGFloat? {
-        guard let plus = kind.firstIndex(of: "+") else { return nil }
-        for part in kind[kind.index(after: plus)...].split(separator: "+") where part.hasPrefix("x") {
-            if let value = Double(part.dropFirst()), value.isFinite { return CGFloat(value) }
-        }
-        return nil
-    }
-
     static func exitKind(_ e: Element) -> Substring? {
         let t = e.style.transition
         if t == "none" { return "none" }
@@ -1063,6 +1055,7 @@ final class Renderer {
             return
         }
         let (kind, duration, timing) = Renderer.motion(side, owner: owner)
+        noteSinkingExit(l, side: side, owner: owner)
         let (slideName, slideDistance) = Renderer.scaled(kind)
         if let slide = LoomSlide(slideName) {
             let spring = Renderer.sideCurve(side) == "spring"
@@ -1099,10 +1092,10 @@ final class Renderer {
             scale.isRemovedOnCompletion = false
             l.add(scale, forKey: "retireScale")
         }
-        if let dx = Renderer.drift(side), dx != 0 {
+        if let shift = Renderer.transitionOffset(side), shift != .zero {
             let drift = CABasicAnimation(keyPath: "position")
             drift.fromValue = NSValue(point: .zero)
-            drift.toValue = NSValue(point: NSPoint(x: dx, y: 0))
+            drift.toValue = NSValue(point: NSPoint(x: shift.x, y: shift.y))
             drift.isAdditive = true
             drift.duration = duration
             drift.timingFunction = timing
@@ -1176,6 +1169,7 @@ final class Renderer {
     }
 
     private var pendingGhosts: [Value: CALayer] = [:]
+    var pendingSinks: [(LoomLayer, String)] = []
     private var ghostClips: [CALayer] = []
 
     func applyGhostClips(for duration: Double) {
@@ -1662,6 +1656,7 @@ final class Renderer {
         glassMotionPassStart = glassPlacementClock()
         presentationRoutesChanged = false
         walk(rootElement, host: root, offset: .zero, forced: false, visible: nil)
+        if !pendingSinks.isEmpty { sinkRetiringLayers() }
         FlatRasterizer.shared.endSync()
         TextRasterizer.shared.endSync()
         TextRasterizer.shared.flushBatch()
@@ -3180,7 +3175,10 @@ final class Renderer {
         let (appearKind, duration, timing) = Renderer.motion(side, owner: e)
         let (appearName, appearScale) = Renderer.scaled(appearKind)
         if appearName == "none" { return }
-        defer { appearBlur(l, kind: side, duration: duration, timing: timing) }
+        defer {
+            appearBlur(l, kind: side, duration: duration, timing: timing)
+            appearOffset(e, l, side: side, duration: duration, timing: timing)
+        }
         if let slide = LoomSlide(appearName) {
             let offset = slide.offset(distance: appearScale, size: l.bounds.size, flipped: true)
             l.add(LoomSlide.position(from: offset, to: .zero, spring: Renderer.sideCurve(side) == "spring", duration: duration, timing: timing), forKey: "appear")
