@@ -146,6 +146,10 @@ public enum LoomScreenBuild {
         private var verifiedBytes: [String: Data] = [:]
         let prelude: [String: Input]
 
+        init(prelude: [String: Input]) {
+            self.prelude = prelude
+        }
+
         mutating func matches(_ record: Record) -> Bool {
             for (index, input) in record.inputs.enumerated() {
                 if input.path.hasPrefix(LoomScreenBuild.preludeInputPrefix) {
