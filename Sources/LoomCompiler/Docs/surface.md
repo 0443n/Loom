@@ -190,6 +190,9 @@ ZStack {
 
 `backdrop(blur: 20, saturation: 1.8, brightness: 0)` blurs and tints what is behind the view, inside its bounds. `backdrop(material: "window", tint: "#00000040")` uses a system material instead: `"window"`, `"hudWindow"`, `"titlebar"`, `"menu"`, `"selection"`, `"light"`, `"dark"`, `"ultraDark"`.
 `followsWindow: true` shows the flat inactive look while the window is not key (see the `effect-metrics` topic).
+`backdrop(material: "menu", blending: "behindWindow")` blurs what is behind the window (the desktop, other apps) instead of the window's own content: the material is cloned from a `.behindWindow` `NSVisualEffectView` with its whole layer group (the window-server-aware backdrop and its tone layers), and `tint` defaults to clear.
+The host window must be non-opaque with a clear background (a borderless transparent panel) and the view a clear `backgroundToken`. It combines with `cornerRadius`, `.mask { … }` (a bar plus a tail circle), `tint` and `shadow`; `followsWindow` and reduced transparency apply. Without a behind-window backdrop to clone the within-window one is used. The default `blending` is `"withinWindow"`.
+
 `backdrop(material: "variableBlur", blur: 1, fade: "bottom", edgeSize: 80)` blurs fully and fades to none over the last `edgeSize` points (a bar over scrolling content).
 
 ### glass
