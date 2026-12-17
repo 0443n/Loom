@@ -77,7 +77,7 @@ extension LoomView {
     }
 
     func openTextMenu(_ e: Element, event: NSEvent, at p: CGPoint) -> Bool {
-        guard let present = textMenu, let kind = textMenuKind(e), let box = textBox(e) else { return false }
+        guard textSelectionPermitted, let present = textMenu, let kind = textMenuKind(e), let box = textBox(e) else { return false }
         let local = textPoint(e, box, root: p)
         guard local.x >= 0, local.y >= 0, local.x <= box.size.width, local.y <= box.size.height else { return false }
         let selectionOnly = selectionOnlyTextMenu?(e) == true
@@ -113,7 +113,7 @@ extension LoomView {
     }
 
     public func nativeParagraphWordRange(at point: CGPoint) -> NSRange? {
-        guard usesNativeParagraphTextInteraction,
+        guard textSelectionPermitted, usesNativeParagraphTextInteraction,
               let (element, _) = hit(runtime.root, point, { $0.kind == .text && !$0.style.disabled }),
               let box = textBox(element), box.key.host != nil else { return nil }
         return box.wordRange(at: textPoint(element, box, root: point), nativeParagraph: true)

@@ -1183,6 +1183,32 @@ final class HostTextTests: XCTestCase {
         }
     }
 
+    func testHostCanProtectTextFromSelectionWhileKeepingDefaultExplicitSelection() throws {
+        let document = try LoomCompiler.compile(#"Text("Mock protected preview").selectable(false).id("body")"#)
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 220, height: 60), trust: .app)
+        let element = try XCTUnwrap(view.element(id: "body"))
+        let range = NSRange(location: 0, length: 4)
+        view.setTextSelection(element, range)
+        XCTAssertEqual(view.selectedText, "Mock")
+        var permitted = false
+        view.permitsTextSelection = { permitted }
+        XCTAssertNil(view.selectedTextRange)
+        view.setTextSelection(element, range)
+        XCTAssertNil(view.selectedTextRange)
+        XCTAssertNil(view.selectedAttributedText)
+        XCTAssertFalse(view.hasTextSelection(in: element))
+        XCTAssertFalse(view.responds(to: NSSelectorFromString("copy:")))
+
+        permitted = true
+        view.setTextSelection(element, range)
+        XCTAssertEqual(view.selectedText, "Mock")
+        permitted = false
+        XCTAssertNil(view.selectedTextRange)
+        XCTAssertNil(view.selectedAttributedText)
+        XCTAssertFalse(view.hasTextSelection(in: element))
+        XCTAssertFalse(view.responds(to: NSSelectorFromString("copy:")))
+    }
+
     func testHostedSelectionRasterMatchesLegacyUnderATranslucentFill() throws {
         let id = "chat/selection-raster"
         let host = try drawingLayout(backgroundAlpha: 0.45)

@@ -250,7 +250,7 @@ extension LoomView {
     }
 
     public var selectedTextRange: NSRange? {
-        guard textSelection.hasSelection, textSelection.range.length > 0 else { return nil }
+        guard textSelectionPermitted, textSelection.hasSelection, textSelection.range.length > 0 else { return nil }
         return textSelection.range
     }
 
@@ -266,6 +266,7 @@ extension LoomView {
     }
 
     public func setTextSelection(_ e: Element?, _ range: NSRange) {
+        guard e == nil || textSelectionPermitted else { return }
         let previous = textSelection.element
         textSelection.element = range.location == NSNotFound ? nil : e
         textSelection.range = textSelection.element == nil ? NSRange(location: NSNotFound, length: 0) : range
@@ -288,7 +289,7 @@ extension LoomView {
     }
 
     public func hasTextSelection(in element: Element) -> Bool {
-        textSelection.element === element && textSelection.hasSelection && textSelection.range.length > 0
+        textSelectionPermitted && textSelection.element === element && textSelection.hasSelection && textSelection.range.length > 0
     }
 
     public func clearTextSelection(in element: Element) {
@@ -304,6 +305,7 @@ extension LoomView {
     }
 
     func refreshSelectionColor() {
+        guard textSelectionPermitted else { clearTextSelection(); return }
         guard let e = textSelection.element else { return }
         (e.renderObject as? TextLayer)?.selection = (textSelection.range, selectionColor(for: e))
     }
@@ -328,6 +330,10 @@ extension LoomView {
     }
 
     func selectionMouseDown(_ event: NSEvent, _ p: CGPoint) -> Bool {
+        guard textSelectionPermitted else {
+            clearTextSelection()
+            return false
+        }
         let shift = event.modifierFlags.contains(.shift)
         if !shift { clearTextSelection() }
         guard let (e, box, local) = selectableText(at: p),
@@ -343,6 +349,10 @@ extension LoomView {
     }
 
     func selectionMouseDragged(_ event: NSEvent) -> Bool {
+        guard textSelectionPermitted else {
+            clearTextSelection()
+            return false
+        }
         guard let e = textSelection.anchorElement, let anchor = textSelection.anchor, let box = textBox(e) else { return false }
         if let down = textSelection.downLocation {
             let old = (ceil(down.x), ceil(down.y))
@@ -359,6 +369,10 @@ extension LoomView {
     }
 
     func selectionMouseUp(_ event: NSEvent) -> Bool {
+        guard textSelectionPermitted else {
+            clearTextSelection()
+            return false
+        }
         let p = convert(event.locationInWindow, from: nil)
         let anchored = textSelection.anchorElement
         textSelection.anchor = nil
@@ -532,13 +546,14 @@ extension LoomView {
     }
 
     public var selectedAttributedText: NSAttributedString? {
-        guard textSelection.hasSelection, let e = textSelection.element, let box = textBox(e) else { return nil }
+        guard textSelectionPermitted, textSelection.hasSelection, let e = textSelection.element, let box = textBox(e) else { return nil }
         let r = textSelection.range
         guard r.location + r.length <= box.string.length, r.length > 0 else { return nil }
         return attributedText(in: r, element: e, box: box)
     }
 
     @objc func copy(_ sender: Any?) {
+        guard textSelectionPermitted else { return }
         if let hostedTextSelection {
             hostedTextSelection.copy()
             return

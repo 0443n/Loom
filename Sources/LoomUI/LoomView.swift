@@ -3309,6 +3309,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var textMenu: LoomTextMenuPresenter?
     public var selectionOnlyTextMenu: ((Element) -> Bool)?
     public var textSelectionColor: ((Element) -> CGColor?)?
+    public var permitsTextSelection: (() -> Bool)? {
+        didSet {
+            if !textSelectionPermitted { clearTextSelection() }
+        }
+    }
+    var textSelectionPermitted: Bool { permitsTextSelection?() != false }
     public var copyText: LoomTextCopier?
     public var copyAttributedText: LoomAttributedTextCopier?
     public var originalTextForCopy: ((Element) -> NSAttributedString?)?
@@ -6026,7 +6032,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func responds(to aSelector: Selector!) -> Bool {
-        if aSelector == #selector(copy(_:)) { return hostedTextSelection != nil || selectedText != nil }
+        if aSelector == #selector(copy(_:)) { return textSelectionPermitted && (hostedTextSelection != nil || selectedText != nil) }
         return super.responds(to: aSelector)
     }
 
