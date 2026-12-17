@@ -2,9 +2,14 @@ import AppKit
 import LoomCore
 
 final class LoomLazyAppearances {
+    struct Row {
+        let instance: ObjectIdentifier
+        let handlers: [Element]
+    }
+
     struct Tracked {
         weak var list: Element?
-        var rows: [Value: [Element]]
+        var rows: [Value: Row]
     }
 
     weak var runtime: LoomRuntime?
@@ -13,6 +18,7 @@ final class LoomLazyAppearances {
     var views: [ObjectIdentifier: Element] = [:]
     var nodesWithHandlers: [Int32: Bool] = [:]
     var flushing = false
+    var generation = -1
     var scheduled = false
 
     init(runtime: LoomRuntime) {
@@ -57,9 +63,20 @@ extension LoomView {
         tracker.flushing = true
         defer { tracker.flushing = false }
         for _ in 0..<4 {
+            guard runtime.hierarchyGeneration != tracker.generation else { break }
+            tracker.generation = runtime.hierarchyGeneration
             guard runLazyAppearances(tracker) else { break }
             update(force: false)
         }
+    }
+
+    private func handlers(in row: Element) -> [Element] {
+        var found: [Element] = []
+        if row.style.onAppear != nil || row.style.onDisappear != nil { found.append(row) }
+        row.forEachDescendant { e in
+            if e.style.onAppear != nil || e.style.onDisappear != nil { found.append(e) }
+        }
+        return found
     }
 
     private func runLazyAppearances(_ tracker: LoomLazyAppearances) -> Bool {
@@ -84,30 +101,26 @@ extension LoomView {
             let id = ObjectIdentifier(list)
             live.insert(id)
             var previous = tracker.lists[id]?.rows ?? [:]
-            var current: [Value: [Element]] = [:]
+            var current: [Value: LoomLazyAppearances.Row] = [:]
             for row in list.children {
                 guard let key = runtime.rowKey(of: row) else { continue }
                 if let kept = previous.removeValue(forKey: key) {
-                    current[key] = kept
+                    current[key] = kept.instance == ObjectIdentifier(row) ? kept : LoomLazyAppearances.Row(instance: ObjectIdentifier(row), handlers: handlers(in: row))
                     continue
                 }
-                var handlers: [Element] = []
-                if row.style.onAppear != nil || row.style.onDisappear != nil { handlers.append(row) }
-                row.forEachDescendant { e in
-                    if e.style.onAppear != nil || e.style.onDisappear != nil { handlers.append(e) }
-                }
-                current[key] = handlers
-                for e in handlers { if let action = e.style.onAppear { appeared.append((e, action)) } }
+                let found = handlers(in: row)
+                current[key] = LoomLazyAppearances.Row(instance: ObjectIdentifier(row), handlers: found)
+                for e in found { if let action = e.style.onAppear { appeared.append((e, action)) } }
             }
-            for handlers in previous.values {
-                for e in handlers { if let action = e.style.onDisappear { disappeared.append((e, action)) } }
+            for row in previous.values {
+                for e in row.handlers { if let action = e.style.onDisappear { disappeared.append((e, action)) } }
             }
             tracker.lists[id] = LoomLazyAppearances.Tracked(list: list, rows: current)
         }
         visit(runtime.root)
         for (id, tracked) in tracker.lists where !live.contains(id) {
-            for handlers in tracked.rows.values {
-                for e in handlers { if let action = e.style.onDisappear { disappeared.append((e, action)) } }
+            for row in tracked.rows.values {
+                for e in row.handlers { if let action = e.style.onDisappear { disappeared.append((e, action)) } }
             }
             tracker.lists[id] = nil
         }
