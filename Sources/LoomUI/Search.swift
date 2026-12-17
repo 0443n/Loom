@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 
 public final class LoomSearchView: NSView, NSTextViewDelegate {
     public enum State: Equatable {
@@ -72,6 +73,129 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     public var isEmpty: Bool { query.isEmpty && !hasTokens }
     public var hasTokens = false
 
+    private let editorOnly: Bool
+    private weak var loomPresentation: LoomView?
+    private var loomImages: LoomSearchImages?
+    private var loomEditor: LoomSearchEditorControl?
+    private var loomFacts: Value = .null
+    private var loomStateChanging = false
+
+    public override var window: NSWindow? { loomPresentation?.window ?? super.window }
+
+    public func makeLoomPresentation(document: Document) -> LoomView {
+        precondition(editorOnly)
+        if let loomPresentation { return loomPresentation }
+        let assets = LoomSearchImages()
+        let presentation = LoomView(document: document, initialState: ["width": .double(frame.width), "height": .double(frame.height)], frame: frame,
+                                    images: assets, trust: .app, rendersInitially: false)
+        loomPresentation = presentation
+        loomImages = assets
+        presentation.backgroundToken = "clear"
+        presentation.acceptsFocus = false
+        presentation.usesAppKitAccessibility = true
+        presentation.pointerTrackingRects = []
+        presentation.onHostPrimaryPointer = { [weak presentation] event, point in
+            guard let presentation else { return false }
+            if event.type == .leftMouseDown {
+                _ = presentation.handle("searchPointerDown", [.double(point.x), .double(point.y)])
+            } else if event.type == .leftMouseUp {
+                _ = presentation.handle("searchPointerUp", [.double(point.x), .double(point.y)])
+            }
+            return true
+        }
+        presentation.onHostScrollWheel = { [weak self] event in
+            guard let onScroll = self?.onScroll else { return false }
+            onScroll(event)
+            return true
+        }
+        clearElement.setAccessibilityParent(presentation)
+        let editor = makeInput()
+        if let scroll {
+            scroll.removeFromSuperview()
+            scroll.isHidden = false
+            loomEditor = LoomSearchEditorControl(view: scroll) { [weak self] size in
+                self?.sizeEditor(for: size)
+            }
+        }
+        if let editor = editor as? LoomSearchInput {
+            editor.activateForAccessibility = { [weak self] in
+                guard let self, state == .none, isEmpty else { return }
+                change(state: .focus, animated: true)
+            }
+            editor.presentationAccessibilityFrame = { [weak self, weak presentation] in
+                guard let self, let presentation, let window, !showsText else { return nil }
+                return window.convertToScreen(presentation.convert(presentation.bounds, to: nil))
+            }
+            editor.showsSearchCursor = { [weak self] in self?.showsText == true }
+            editor.permitsSearchFocus = { [weak self] in self?.showsText == true }
+        }
+        presentation.media = { [weak self] element, _ in
+            element.style.image == "search.editor" ? self?.loomEditor : nil
+        }
+        presentation.onWindowWillChange = { [weak self] next in
+            guard let self else { return }
+            if let window, window !== next { onWindowDeparture?() }
+            if next == nil, isEmpty { change(state: .none, animated: false) }
+        }
+        presentation.onWindowChange = { [weak self] _ in self?.applyStyle() }
+        presentation.hostHitTest = { [weak self, weak presentation] point, fallback in
+            let hit = fallback()
+            guard let self, let presentation, let hit else { return hit }
+            if !showsText, let scroll, hit === scroll || hit.isDescendant(of: scroll) {
+                return presentation.bounds.contains(presentation.convert(point, from: presentation.superview)) ? presentation : nil
+            }
+            return hit
+        }
+        presentation.hostAccessibilityChildren = { [weak self, weak presentation] defaults in
+            guard let self, let presentation else { return defaults() }
+            let children = defaults() ?? []
+            guard clearAccessibilityLabel != nil, loomClearFrame(in: presentation) != nil else { return children }
+            return children + [clearElement]
+        }
+        presentation.onEmit = { [weak self] event, _ in
+            guard let self else { return }
+            if event == "searchClear" {
+                requestCancel()
+            } else if event == "searchFocus" {
+                if state != .focus {
+                    change(state: .focus, animated: true)
+                } else if !isResponder {
+                    window?.makeFirstResponder(makeInput())
+                }
+            }
+        }
+        applyStyle()
+        presentation.updateNow()
+        return presentation
+    }
+
+    private func publishLoomChrome(animated: Bool) {
+        guard let loomPresentation else { return }
+        let value: Value = .record([
+            "focused": .bool(state == .focus), "leftOriented": .bool(isLeftOriented),
+            "hasText": .bool(!query.isEmpty), "hasTokens": .bool(hasTokens),
+            "loading": .bool(isLoading), "clearHidden": .bool(isClearHidden),
+            "tokensWidth": .double(tokensWidth), "inset": .double(inset), "leftInset": .double(leftInset),
+            "placeholder": .string(loomImages?.placeholder ?? ""),
+            "placeholderW": .double(placeholderSize.width), "placeholderH": .double(placeholderSize.height),
+            "icon": .string(loomImages?.search ?? ""), "iconW": .double(CGFloat(style.searchImage.width) / max(1, style.imageScale)),
+            "iconH": .double(CGFloat(style.searchImage.height) / max(1, style.imageScale)),
+            "clear": .string(loomImages?.clear ?? ""), "clearW": .double(clearSize.width), "clearH": .double(clearSize.height),
+            "background": .string(LoomSearchImages.color(style.background)), "radius": .double(style.cornerRadius),
+            "spinnerColor": .string(LoomSearchImages.color(style.textColor.usingColorSpace(.sRGB)?.cgColor ?? style.textColor.cgColor)),
+        ])
+        guard value != loomFacts else { return }
+        loomFacts = value
+        if let input { window?.invalidateCursorRects(for: input) }
+        _ = loomPresentation.handle("searchChrome", [value, .bool(animated)])
+    }
+
+    private func loomClearFrame(in view: LoomView) -> CGRect? {
+        guard let element = view.element(id: "search-clear"), !element.style.hidden else { return nil }
+        let frame = view.rect(of: element)
+        return frame.isEmpty ? nil : frame
+    }
+
     public var tokensWidth: CGFloat = 0 {
         didSet { if tokensWidth != oldValue { layoutParts(animated: false) } }
     }
@@ -87,11 +211,11 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     let leftInset: CGFloat = 10
     let iconSize = NSSize(width: 20, height: 20)
 
-    let holder = CALayer()
-    let icon = CALayer()
-    let placeholder = CALayer()
-    let clear = CALayer()
-    let spinner = CALayer()
+    lazy var holder = CALayer()
+    lazy var icon = CALayer()
+    lazy var placeholder = CALayer()
+    lazy var clear = CALayer()
+    lazy var spinner = CALayer()
     let spinnerSize = NSSize(width: 18, height: 18)
     private(set) var scroll: NSClipView?
     private(set) var input: LoomSearchInput?
@@ -101,9 +225,15 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     private var becoming = false
     private var pressedClear = false
 
-    public init(frame: NSRect, style: Style) {
+    public convenience init(frame: NSRect, style: Style) {
+        self.init(frame: frame, style: style, editorOnly: false)
+    }
+
+    public init(frame: NSRect, style: Style, editorOnly: Bool) {
         self.style = style
+        self.editorOnly = editorOnly
         super.init(frame: frame)
+        guard !editorOnly else { return }
         wantsLayer = true
         layerContentsRedrawPolicy = .never
         layer?.loomContinuousCorners = true
@@ -141,9 +271,22 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     var scale: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
 
     private func applyStyle() {
+        if editorOnly && loomPresentation == nil { return }
+        let image = LoomSearchView.placeholderImage(style.placeholder, font: style.font, color: style.placeholderColor, scale: scale)
+        if let loomImages {
+            placeholderSize = image.size
+            let imageScale = max(1, style.imageScale)
+            clearSize = NSSize(width: CGFloat(style.clearImage.width) / imageScale, height: CGFloat(style.clearImage.height) / imageScale)
+            loomImages.update(search: style.searchImage, clear: style.clearImage, placeholder: image.image)
+            input?.textColor = style.textColor
+            input?.insertionPointColor = style.textColor
+            input?.setAccessibilityLabel(style.placeholder)
+            input?.setAccessibilityPlaceholderValue(style.placeholder)
+            publishLoomChrome(animated: false)
+            return
+        }
         layer?.backgroundColor = style.background
         layer?.cornerRadius = style.cornerRadius
-        let image = LoomSearchView.placeholderImage(style.placeholder, font: style.font, color: style.placeholderColor, scale: scale)
         placeholderSize = image.size
         placeholder.contents = image.image
         placeholder.contentsScale = scale
@@ -171,6 +314,10 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     var showsSpinner: Bool { isLoading && state == .focus }
 
     private func updateLoading() {
+        if editorOnly {
+            if !loomStateChanging { publishLoomChrome(animated: false) }
+            return
+        }
         let loading = showsSpinner
         spinner.isHidden = !loading
         clear.isHidden = !showsText || loading || isClearHidden
@@ -271,6 +418,12 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     }
 
     public func setSize(_ size: NSSize, animated: Bool) {
+        if editorOnly {
+            guard let loomPresentation, loomPresentation.frame.size != size else { return }
+            _ = loomPresentation.handle("searchResize", [.bool(animated)])
+            loomPresentation.setFrameSize(size)
+            return
+        }
         guard animated, size != frame.size, let layer else {
             setFrameSize(size)
             return
@@ -289,6 +442,10 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     }
 
     private func layoutParts(animated: Bool) {
+        if editorOnly {
+            if !loomStateChanging { publishLoomChrome(animated: animated) }
+            return
+        }
         let h = holderFrame(state)
         let iconFrame = NSRect(x: 0, y: ((h.height - iconSize.height) / 2).rounded() - 1, width: iconSize.width, height: iconSize.height)
         let imageScale = max(1, style.imageScale)
@@ -319,13 +476,19 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     }
 
     private func layoutInput() {
-        if let scroll, let input {
+        guard let scroll else { return }
+        if !editorOnly {
             let frame = inputFrame
             if scroll.frame != frame { scroll.frame = frame }
-            let used = usedSize(input)
-            let target = NSRect(x: 0, y: 0, width: max(used.width + 10, frame.width), height: used.height)
-            if input.frame != target { input.frame = target }
         }
+        sizeEditor(for: scroll.frame.size)
+    }
+
+    private func sizeEditor(for size: CGSize) {
+        guard let input else { return }
+        let used = usedSize(input)
+        let target = NSRect(x: 0, y: 0, width: max(used.width + 10, size.width), height: used.height)
+        if input.frame != target { input.frame = target }
     }
 
     private var measured: (string: String, size: NSSize)?
@@ -340,7 +503,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
 
     func makeInput() -> NSTextView {
         if let input { return input }
-        let made = LoomSearchView.makeField(frame: inputFrame, font: style.font)
+        let made = LoomSearchView.makeField(frame: editorOnly ? .zero : inputFrame, font: style.font)
         made.input.textColor = style.textColor
         made.input.insertionPointColor = style.textColor
         made.input.delegate = self
@@ -366,8 +529,8 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         }
         made.input.setAccessibilityLabel(style.placeholder)
         made.input.setAccessibilityPlaceholderValue(style.placeholder)
-        made.scroll.isHidden = state != .focus
-        addSubview(made.scroll)
+        made.scroll.isHidden = !editorOnly && state != .focus
+        if !editorOnly { addSubview(made.scroll) }
         scroll = made.scroll
         input = made.input
         layoutInput()
@@ -422,29 +585,35 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     public func change(state: State, animated: Bool) {
         guard state != self.state, !lock else { return }
         self.state = state
+        loomStateChanging = true
         lock = true
         if state == .focus {
             let input = makeInput()
             if scroll?.isHidden == true { scroll?.isHidden = false }
             if !becoming { window?.makeFirstResponder(input) }
             lock = false
-            clear.isHidden = false
-            clear.opacity = 1
-            if animated { fadeClear(from: 0, to: 1) }
+            if !editorOnly {
+                clear.isHidden = false
+                clear.opacity = 1
+                if animated { fadeClear(from: 0, to: 1) }
+            }
         } else {
             if let input, window?.firstResponder === input { window?.makeFirstResponder(nil) }
-            scroll?.isHidden = true
+            if !editorOnly { scroll?.isHidden = true }
             if let input, !input.string.isEmpty { input.string = "" }
-            placeholder.isHidden = false
-            clear.isHidden = true
             lock = false
-            if animated { fadeClear(from: 1, to: 0) }
-            clear.opacity = 0
+            if !editorOnly {
+                placeholder.isHidden = false
+                clear.isHidden = true
+                if animated { fadeClear(from: 1, to: 0) }
+                clear.opacity = 0
+            }
         }
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         updateLoading()
         onState?(state, state == .none ? nil : text, animated)
         report()
+        loomStateChanging = false
         layoutParts(animated: animated)
     }
 
@@ -504,6 +673,11 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         }
         onText?(trimmed.trimmingCharacters(in: .whitespacesAndNewlines))
         report()
+        if editorOnly {
+            layoutInput()
+            if !loomStateChanging { publishLoomChrome(animated: false) }
+            return
+        }
         let hidden = !input.string.isEmpty
         if placeholder.isHidden != hidden { placeholder.isHidden = hidden }
         if state == .none {
@@ -554,11 +728,13 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     }
 
     public override func mouseDown(with event: NSEvent) {
+        guard !editorOnly else { return }
         let p = convert(event.locationInWindow, from: nil)
         pressedClear = showsText && !showsSpinner && !isClearHidden && clear.frame.insetBy(dx: -4, dy: -4).contains(p)
     }
 
     public override func mouseUp(with event: NSEvent) {
+        guard !editorOnly else { return }
         let p = convert(event.locationInWindow, from: nil)
         guard bounds.contains(p) else { return }
         if showsSpinner, spinner.frame.contains(p) {
@@ -604,17 +780,82 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
 
     public override func accessibilityChildren() -> [Any]? {
         let children = super.accessibilityChildren() ?? []
-        guard clearAccessibilityLabel != nil, !clear.isHidden || showsSpinner else { return children }
+        guard !editorOnly, clearAccessibilityLabel != nil, !clear.isHidden || showsSpinner else { return children }
         return children + [clearElement]
     }
 
     var clearScreenFrame: NSRect {
         guard let window else { return .zero }
+        if editorOnly {
+            guard let loomPresentation, let frame = loomClearFrame(in: loomPresentation) else { return .zero }
+            return window.convertToScreen(loomPresentation.convert(frame, to: nil))
+        }
         return window.convertToScreen(convert(showsSpinner ? spinner.frame : clear.frame, to: nil))
     }
 
     func pressClear() {
         requestCancel()
+    }
+}
+
+private final class LoomSearchEditorControl: LoomNativeMotionControl {
+    let view: NSView
+    private weak var clip: NSClipView?
+    private let resize: (CGSize) -> Void
+    private static let motionKey = "loom.search.editor.slide"
+
+    init(view: NSClipView, resize: @escaping (CGSize) -> Void) {
+        self.view = view
+        self.clip = view
+        self.resize = resize
+    }
+
+    func update(_ element: Element, theme: LoomTheme, animated: Bool) {
+        resize(element.frame.size)
+    }
+
+    func move(to frame: CGRect, curve: LoomCurve?) {
+        let previousX = view.frame.minX
+        view.frame = frame
+        guard previousX != frame.minX, let layer = clip?.documentView?.layer else { return }
+        let renderedOffset = layer.presentation()?.transform.m41 ?? 0
+        layer.removeAnimation(forKey: Self.motionKey)
+        guard let curve else { return }
+        let offset = previousX + renderedOffset - frame.minX
+        let animation = curve.animation(keyPath: "transform.translation.x", from: offset, to: 0)
+        layer.add(animation, forKey: Self.motionKey)
+    }
+}
+
+private final class LoomSearchImages: LoomImageSource {
+    private var images: [String: CGImage] = [:]
+    private var revision = 0
+    private(set) var search = ""
+    private(set) var clear = ""
+    private(set) var placeholder = ""
+
+    func update(search: CGImage, clear: CGImage, placeholder: CGImage?) {
+        revision += 1
+        self.search = "loom.search.icon.\(revision)"
+        self.clear = "loom.search.clear.\(revision)"
+        self.placeholder = placeholder == nil ? "" : "loom.search.placeholder.\(revision)"
+        images = [self.search: search, self.clear: clear]
+        images[self.placeholder] = placeholder
+    }
+
+    func handles(_ name: String) -> Bool { name.hasPrefix("loom.search.") }
+
+    func loadImage(_ name: String, size: CGSize, scale: CGFloat, update: @escaping (CGImage?, Bool) -> Void) -> LoomImageRequest? {
+        update(images[name], false)
+        return nil
+    }
+
+    static func color(_ color: CGColor) -> String {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let components = color.converted(to: space, intent: .defaultIntent, options: nil)?.components,
+              components.count == 4 else { return "#00000000" }
+        let channels = components.map { Int((min(1, max(0, $0)) * 255).rounded()) }
+        return String(format: "#%02x%02x%02x%02x", channels[0], channels[1], channels[2], channels[3])
     }
 }
 
@@ -640,11 +881,37 @@ final class LoomSearchClearElement: NSAccessibilityElement {
 public final class LoomSearchInput: NSTextView {
     var onBecome: (() -> Void)?
     var onResign: (() -> Void)?
+    var activateForAccessibility: (() -> Void)?
+    var presentationAccessibilityFrame: (() -> NSRect?)?
+    var showsSearchCursor: (() -> Bool)?
+    var permitsSearchFocus: (() -> Bool)?
+
+    public override var acceptsFirstResponder: Bool { permitsSearchFocus?() != false && super.acceptsFirstResponder }
+
+    public override func resetCursorRects() {
+        if showsSearchCursor?() != false { super.resetCursorRects() }
+    }
+
+    public override func accessibilityFrame() -> NSRect {
+        presentationAccessibilityFrame?() ?? super.accessibilityFrame()
+    }
+
+    public override func accessibilityPerformPress() -> Bool {
+        guard let activateForAccessibility else { return super.accessibilityPerformPress() }
+        activateForAccessibility()
+        return true
+    }
+
+    public override func setAccessibilityFocused(_ accessibilityFocused: Bool) {
+        if accessibilityFocused { activateForAccessibility?() }
+        super.setAccessibilityFocused(accessibilityFocused)
+    }
 
     public override func accessibilityRole() -> NSAccessibility.Role? { .textField }
     public override func accessibilitySubrole() -> NSAccessibility.Subrole? { .searchField }
 
     public override func setAccessibilityValue(_ accessibilityValue: Any?) {
+        activateForAccessibility?()
         let text = (accessibilityValue as? String) ?? (accessibilityValue as? NSAttributedString)?.string ?? ""
         string = text.replacingOccurrences(of: "\n", with: " ")
         delegate?.textDidChange?(Notification(name: NSText.didChangeNotification, object: self))

@@ -1,5 +1,7 @@
 import AppKit
 import XCTest
+import LoomCompiler
+import LoomCore
 @testable import LoomUI
 
 final class SearchTests: XCTestCase {
@@ -48,6 +50,49 @@ final class SearchTests: XCTestCase {
         XCTAssertEqual(states, [.focus, .none])
         XCTAssertEqual(v.holder.frame, idle)
         w.close()
+    }
+
+    func testHostPrimaryPointerCanConsumeControlClickBeforeTheDefaultMenu() throws {
+        let document = try Document(data: LoomCompiler.compile("""
+        Rect().frame(width: 80, height: 30).fill(.text).onMenu { emit("menu") }
+        """).encoded())
+        let (window, _) = make()
+        defer { window.close() }
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 80, height: 30))
+        window.contentView = view
+        view.updateNow()
+        var events: [String] = []
+        view.onEmit = { action, _ in events.append(action) }
+        let point = CGPoint(x: 20, y: 15)
+
+        func controlClick() throws {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseDragged, .leftMouseUp] {
+                let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil), modifierFlags: [.control],
+                                                            timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                            eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+                switch type {
+                case .leftMouseDown: view.mouseDown(with: event)
+                case .leftMouseDragged: view.mouseDragged(with: event)
+                default: view.mouseUp(with: event)
+                }
+            }
+        }
+
+        try controlClick()
+        XCTAssertEqual(events, ["menu"])
+        view.onHostPrimaryPointer = { _, _ in false }
+        try controlClick()
+        XCTAssertEqual(events, ["menu", "menu"])
+        var intercepted: [NSEvent.EventType] = []
+        view.onHostPrimaryPointer = { event, location in
+            XCTAssertTrue(event.modifierFlags.contains(.control))
+            XCTAssertEqual(location, point)
+            intercepted.append(event.type)
+            return true
+        }
+        try controlClick()
+        XCTAssertEqual(events, ["menu", "menu"])
+        XCTAssertEqual(intercepted, [.leftMouseDown, .leftMouseDragged, .leftMouseUp])
     }
 
     func testTextHidesThePlaceholderAndClearSearchEmptiesBeforeClosing() {
