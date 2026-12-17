@@ -77,6 +77,31 @@ final class BelowNativesTests: XCTestCase {
         XCTAssertLessThan(belowZ, view.content.zPosition)
     }
 
+    func testTheBelowPlaneDrawsUnderASubviewTheHostAttachedAboveTheDocument() throws {
+        let view = try makeView("""
+        ZStack(alignment: .topLeading) {
+            Rect().background("#336699").frame(width: 120, height: 60).belowNatives().id("underlay")
+            Rect().background("#ff0000").frame(width: 20, height: 20).id("over")
+        }
+        """)
+        let hosted = NSView(frame: NSRect(x: 10, y: 10, width: 100, height: 40))
+        hosted.wantsLayer = true
+        hosted.layer?.zPosition = 1
+        view.addSubview(hosted)
+        view.updateNow()
+        CATransaction.flush()
+        let below = try XCTUnwrap(view.belowView)
+        XCTAssertTrue(Renderer.reaches(try layer(view, "underlay"), below.content))
+        XCTAssertTrue(Renderer.reaches(try layer(view, "over"), view.content))
+        let belowZ = try XCTUnwrap(below.layer?.zPosition)
+        XCTAssertLessThan(belowZ, try XCTUnwrap(hosted.layer?.zPosition))
+        XCTAssertLessThan(belowZ, view.content.zPosition)
+        let siblings = try XCTUnwrap(view.layer?.sublayers)
+        let belowIndex = try XCTUnwrap(siblings.firstIndex { $0 === below.layer })
+        let hostedIndex = try XCTUnwrap(siblings.firstIndex { $0 === hosted.layer })
+        XCTAssertLessThan(belowIndex, hostedIndex)
+    }
+
     func testClicksOverTheBelowPlaneReachTheLoomView() throws {
         let view = try makeView(scene)
         XCTAssertTrue(view.hitTest(CGPoint(x: 250, y: 150)) === view)

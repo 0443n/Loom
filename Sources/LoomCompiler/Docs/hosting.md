@@ -31,6 +31,7 @@ Host text, native fonts, hosted glass and glass groups, several ScrollViews in o
 
 `belowNatives()` (or `belowNatives(cond)`) is the mirror of `aboveNatives()`: the view and its subtree draw in a layer plane under every hosted native view, including natives the host sank below the document with a negative `zPosition`.
 Use it for a window backdrop or material that must sit under native video views, which an ordinary first child cannot do because it draws over them.
+Subviews the host attaches to the `LoomView` itself (with any `zPosition` above the plane, such as a content layer at 1) count as natives too, so an underlay for host text or media is `Rect().belowNatives()`.
 - **How it draws.** The subtree renders into its own anchor layer inside one `LoomBelowView`, a layer-backed subview created on first use and removed when the last such view leaves. Its layer sits at `LoomView.belowPlaneZ` (-1000), under the document and under any host `zPosition` above that. A document without the modifier creates nothing.
 - **Clipping and motion.** The nearest `clip()` ancestor clips it (with its corner radius), as for `aboveNatives()`. Ancestors' opacity, transforms and masks don't apply to it, and its frame follows the view's laid-out frame.
 - **Clicks.** The plane never takes a click: a click over it reaches the `LoomView`, so `onTap`, hover and menus of the subtree work as usual, and natives above it keep theirs.
