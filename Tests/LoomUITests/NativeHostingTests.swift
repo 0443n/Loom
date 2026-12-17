@@ -205,14 +205,14 @@ final class NativeHostingTests: XCTestCase {
             eventNumber: 0, clickCount: type == .mouseMoved ? 0 : 1, pressure: type == .leftMouseUp || type == .mouseMoved ? 0 : 1))
     }
 
-    func testHitThroughAndHitPoliciesLetClicksAndHoverReachTheDocumentUnderAHostedNative() throws {
+    func testHitPoliciesLetClicksAndHoverReachTheDocumentUnderAHostedNative() throws {
         var controls: [String: PolicyNative] = [:]
         let (view, container) = try host("""
         state taps = 0
         state over = 0
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
-                Media("through").frame(width: 40, height: 40).hitThrough()
+                Media("through").frame(width: 40, height: 40)
             }.frame(width: 40, height: 40).margin(leading: 10, top: 10).onTap { taps += 1 }.onHover { over = hovering ? 1 : 0 }
             Media("none").frame(width: 40, height: 40).margin(leading: 60, top: 10)
             Media("subviews").frame(width: 40, height: 40).margin(leading: 110, top: 10)
@@ -223,7 +223,7 @@ final class NativeHostingTests: XCTestCase {
         """) { view in
             view.media = { e, _ in
                 let name = e.style.image
-                let policy: LoomNativeHitPolicy = name == "none" || name == "over" ? .none : name == "subviews" ? .subviews : .view
+                let policy: LoomNativeHitPolicy = name == "none" || name == "over" || name == "through" ? .none : name == "subviews" ? .subviews : .view
                 let control = PolicyNative(policy)
                 controls[name] = control
                 return control
@@ -252,12 +252,12 @@ final class NativeHostingTests: XCTestCase {
         XCTAssertEqual(view.runtime.value(of: "over")?.asInt, 0)
     }
 
-    func testAHitThroughNativeInsideAScrolledMediaContainerPassesClicksToTheDocument() throws {
+    func testAClickTransparentNativeInsideAScrolledMediaContainerPassesClicksToTheDocument() throws {
         var made: [String: PolicyNative] = [:]
         let (view, container) = try host("""
         ScrollView {
             VStack(spacing: 0) {
-                Media("a").frame(width: 40, height: 40).hitThrough().margin(leading: 10, top: 10)
+                Media("a").frame(width: 40, height: 40).margin(leading: 10, top: 10)
                 Media("b").frame(width: 40, height: 40).margin(leading: 10, top: 10)
                 Rect().frame(width: 10, height: 600)
             }
@@ -266,7 +266,7 @@ final class NativeHostingTests: XCTestCase {
             view.mediaFollowsScroll = true
             view.hostedViewsFollowScroll = true
             view.media = { e, _ in
-                let control = PolicyNative(.view)
+                let control = PolicyNative(e.style.image == "a" ? .none : .view)
                 made[e.style.image] = control
                 return control
             }

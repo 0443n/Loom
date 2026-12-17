@@ -69,13 +69,7 @@ extension LoomView {
     }
 
     private func passesHits(_ control: LoomNativeControl, id: ObjectIdentifier) -> Bool {
-        if control.hitPolicy == .none { return true }
-        var element = renderer.controls[id]
-        while let e = element {
-            if e.style.hitThrough { return true }
-            element = e.parent
-        }
-        return false
+        control.hitPolicy == .none
     }
 
     private func nativeHit(below skipped: NSView, point: NSPoint, root: NSView, rootHit: NSView?) -> NSView? {
