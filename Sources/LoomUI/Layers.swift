@@ -52,6 +52,8 @@ class LoomLayer: CALayer {
     }
     var hostedKey: String?
     var hostedPlaying = false
+    var hostedShown = false
+    var hostedSize: CGSize?
     var hostedVisibleSince: CFTimeInterval = 0
     weak var hostedPlaybackAncestor: Element?
     var hostedRect = CGRect.null

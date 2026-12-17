@@ -23,6 +23,37 @@ public protocol LoomHostedPlaybackLayer: LoomHostedLayer {
     var onPlaybackEvent: ((Value) -> Void)? { get set }
 }
 
+public protocol LoomHostedMotionLayer: LoomHostedLayer {
+    func resize(to size: CGSize, curve: LoomCurve?)
+    func setShown(_ shown: Bool)
+}
+
+public extension LoomHostedMotionLayer {
+    func setShown(_ shown: Bool) {}
+}
+
+public extension LoomCurve {
+    static func place(_ layer: CALayer, in frame: CGRect, curve: LoomCurve?) {
+        let from = layer.presentation() ?? layer
+        let position = from.position, bounds = from.bounds
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.frame = frame
+        CATransaction.commit()
+        guard let curve, curve.duration > 0 else {
+            layer.removeAnimation(forKey: "position")
+            layer.removeAnimation(forKey: "bounds")
+            return
+        }
+        if position != layer.position {
+            layer.add(curve.animation(keyPath: "position", from: NSValue(point: position), to: NSValue(point: layer.position)), forKey: "position")
+        }
+        if bounds != layer.bounds {
+            layer.add(curve.animation(keyPath: "bounds", from: NSValue(rect: bounds), to: NSValue(rect: layer.bounds)), forKey: "bounds")
+        }
+    }
+}
+
 public typealias LoomHostedLayerFactory = (_ element: Element) -> LoomHostedLayer?
 public typealias LoomHostedLayerFilter = (_ element: Element) -> Bool
 
@@ -56,6 +87,7 @@ extension Renderer {
                 l.insertSublayer(h.layer, at: 0)
                 if let sampling = l.surface?.sampling, !sampling.isEmpty { LoomSurfaceValues.applySampling(sampling, to: h.layer) }
                 h.hosted(in: mediaOwnerView)
+                if h is LoomHostedMotionLayer { motionHosts.add(l) }
                 if let player = h as? LoomHostedPlaybackLayer {
                     player.onPlaybackEvent = { [weak self, weak l] event in
                         guard let self, let element = l?.owner else { return }
@@ -85,9 +117,36 @@ extension Renderer {
         if LoomMediaSource(key)?.isData == true { dataHostedLayers.add(l) } else { dataHostedLayers.remove(l) }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if h.layer.frame != l.bounds { h.layer.frame = l.bounds }
+        if let motion = h as? LoomHostedMotionLayer {
+            let size = l.bounds.size
+            if l.hostedSize != size {
+                let curve = l.hostedSize == nil || !l.animating ? nil : l.curve.flatMap { $0.duration > 0 ? $0 : nil }
+                l.hostedSize = size
+                motion.resize(to: size, curve: curve)
+            }
+        } else if h.layer.frame != l.bounds {
+            h.layer.frame = l.bounds
+        }
         h.update(e, size: l.bounds.size, scale: scale, space: space, theme: theme)
         CATransaction.commit()
+        if h is LoomHostedMotionLayer { showHosted(l, hostsShown) }
+    }
+
+    var hostsShown: Bool {
+        if hostView is LoomView { return (hostView as? LoomView)?.showsHostedLayers ?? false }
+        return layerHostShown
+    }
+
+    func updateHostedVisibility() {
+        guard motionHosts.count > 0 else { return }
+        let shown = hostsShown
+        for l in motionHosts.allObjects { showHosted(l, shown) }
+    }
+
+    private func showHosted(_ l: LoomLayer, _ shown: Bool) {
+        guard let motion = l.hosted as? LoomHostedMotionLayer, l.hostedShown != shown else { return }
+        l.hostedShown = shown
+        motion.setShown(shown)
     }
 
     func reloadHostedMedia(dataID: String) {
@@ -122,6 +181,14 @@ extension Renderer {
     }
 
     private func stopHosted(_ l: LoomLayer) {
+        if let motion = l.hosted as? LoomHostedMotionLayer {
+            motionHosts.remove(l)
+            l.hostedSize = nil
+            if l.hostedShown {
+                l.hostedShown = false
+                if motion.layer.superlayer === l { motion.setShown(false) }
+            }
+        }
         guard let h = l.hosted, h.playsMedia else { return }
         playingHosts.remove(l)
         activeHosts.remove(l)

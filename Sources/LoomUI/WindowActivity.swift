@@ -61,7 +61,10 @@ final class LoomWindowActivity {
         }
         observers.append(center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main) { [weak self] note in
             self?.views(of: note.object).forEach { view in
-                guard LoomView.nativeEmojiPlayback || view.renderer.playsInBackgroundWindow else { return }
+                guard LoomView.nativeEmojiPlayback || view.renderer.playsInBackgroundWindow else {
+                    view.renderer.updateHostedVisibility()
+                    return
+                }
                 view.refreshInlinePlayback()
             }
         })

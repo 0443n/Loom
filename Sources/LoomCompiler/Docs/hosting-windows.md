@@ -77,6 +77,24 @@ the host registers it once, `view.childDocuments["wallet.card"] = LoomChildDocum
   The engine hosts the child `LoomView` in a plain container view that takes these transforms, masks and animations, so AppKit's layout of the child never resets them.
   With `drawsOutsideFrame = true` the child draws past its frame (a sticker's selection handle above the card) and its parts outside the frame take clicks: the parent routes a click outside the child's frame to the child's hosted views, or to the child where it has a tap or gesture there, before its own hit test.
 
+## Hosted layers that move
+
+A hosted layer takes its element's size at once, while the element's own layer may be springing to it. One whose own sublayers must move with the element adopts `LoomHostedMotionLayer`:
+```swift
+final class VideoMedia: LoomHostedMotionLayer {
+    let layer = CALayer(), video = VideoLayer()
+    func resize(to size: CGSize, curve: LoomCurve?) {
+        LoomCurve.place(layer, in: CGRect(origin: .zero, size: size), curve: curve)
+        LoomCurve.place(video, in: CGRect(origin: .zero, size: size), curve: curve)
+    }
+    func setShown(_ shown: Bool) { video.renders = shown }
+    func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+}
+```
+- `resize(to:curve:)` replaces the silent `layer.frame = bounds`: it runs when the layer is first hosted (`curve` nil) and whenever the element's size changes, with the curve the element's own layer takes (its `.animation`, or the structural one) or nil for an immediate change. The host sets the frame of `layer` and of every sublayer.
+- `LoomCurve.place(_:in:curve:)` sets a layer's frame and animates its position and bounds from what is on screen on that curve; with nil it moves at once and drops a running move.
+- `setShown(_:)` reports whether the layer is hosted in a `LoomView` whose window is on screen (not hidden, not fully covered). It does not depend on the key window, the viewport or `playsMedia`, so a live video can render in a background window. In a `LoomLayerHost` it follows `playsMedia`.
+
 ## Layer hosts
 
 `LoomLayerHost` renders a document into a plain `CALayer` instead of an `NSView`, for components that callers embed as sublayers (a status badge, an inline emoji, a shimmer).

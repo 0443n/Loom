@@ -356,6 +356,8 @@ final class Renderer {
     let playingHosts = NSHashTable<LoomLayer>.weakObjects()
     let dataHostedLayers = NSHashTable<LoomLayer>.weakObjects()
     let activeHosts = NSHashTable<LoomLayer>.weakObjects()
+    let motionHosts = NSHashTable<LoomLayer>.weakObjects()
+    var layerHostShown = false
     let viewportPlaybackHosts = NSHashTable<LoomLayer>.weakObjects()
     var hostedStartDwell: CFTimeInterval = 0
     var hostedStartBudget = Int.max
