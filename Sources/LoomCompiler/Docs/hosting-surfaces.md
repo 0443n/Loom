@@ -134,7 +134,7 @@ The view keeps the function, so capture the host weakly. Scrolls inside the docu
 ### Contextual ink
 
 `LoomView(…, trust: .app, usesContextInk: true)` and `LoomContextInk(document:)` draw a small document straight into the host's `CGContext` (inside `draw(_:)`) instead of building layers, in Loom's top-down coordinates.
-- Drawn: backgrounds, rounded and per-corner borders, `Circle`, clips, `Path`, `Text` (one line of plain text; `LoomView` resolves every font the way its text system does, `LoomContextInk.prepare(…, fonts:)` by style name) and `gradient` (linear by `angle` or `start`/`end`, and `radial`, with `stops`).
+- Drawn: backgrounds, rounded and per-corner borders, `Circle`, clips, `Path`, `Text` (one line of plain text, measured and drawn with the same text system as `LoomView`, so stacks place its neighbours without host-supplied sizes; `LoomContextInk.prepare(…, fonts:)` overrides theme fonts by style name, as `LoomTheme.nativeFonts` does) and `gradient` (linear by `angle` or `start`/`end`, and `radial`, with `stops`).
 - Masks: `mask { views }` by the subtree's alpha (a gradient `Rect` fades text out), `mask("circle")`, `mask("capsule")`, `mask(path:)` and `mask(image:)`.
 - `Image` from theme images or SF Symbols in every content mode but slicing, with `tint` and `cornerRadius`; a name only a `LoomImageSource` handles draws nothing.
 - `draw` returns false, and the host draws nothing for the document, when it holds anything else: opacity, transforms, shadows, shaders, conic, shimmer, wallpaper or `space` gradients, shimmer and row masks, sliced images or checkmarks.

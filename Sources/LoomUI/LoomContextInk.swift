@@ -2,25 +2,6 @@ import AppKit
 import LoomCore
 
 public final class LoomContextInk {
-    private final class GeometryMeasurer: TextMeasurer {
-        var theme = LoomTheme.light
-
-        func measureText(_ element: Element, maxWidth: CGFloat) -> CGSize { .zero }
-
-        func imageSize(_ element: Element) -> CGSize {
-            let s = element.style
-            if s.width == nil, s.height == nil, !s.image.isEmpty,
-               let size = TextSystem.themedImageSize(image: s.image, checkmark: s.checkmark, theme: theme, scale: 2) {
-                return size
-            }
-            let font = element.effectiveFont
-            let side = font.size ?? theme.fontSizes[font.style ?? "body"]?.0 ?? 16
-            let w = s.width.flatMap { $0.isFinite ? $0 : nil }
-            let h = s.height.flatMap { $0.isFinite ? $0 : nil }
-            return CGSize(width: w ?? h ?? side + 4, height: h ?? w ?? side + 4)
-        }
-    }
-
     private enum Mask {
         case none
         case alpha([Paint])
@@ -251,8 +232,8 @@ public final class LoomContextInk {
     }
 
     private let runtime: LoomRuntime
-    private let measurer = GeometryMeasurer()
-    private lazy var layout = LayoutEngine(measurer: measurer)
+    private let textSystem = TextSystem(theme: .light)
+    private lazy var layout = LayoutEngine(measurer: textSystem)
     private let displayList = DisplayList()
 
     public init(document: Document) {
@@ -267,9 +248,17 @@ public final class LoomContextInk {
     public func prepare(state: [String: Value], size: CGSize, theme: LoomTheme, fonts: [String: NSFont]) {
         for (name, value) in state { runtime.set(name, value) }
         _ = runtime.flush()
-        measurer.theme = theme
+        var resolved = theme
+        if !fonts.isEmpty { resolved.nativeFonts.merge(fonts) { _, override in override } }
+        let refonts = !textSystem.theme.sameFonts(resolved)
+        textSystem.theme = resolved
+        if refonts {
+            textSystem.reset()
+            runtime.invalidateAllLayout()
+        }
         layout.layout(runtime.root, in: size)
-        displayList.prepare(root: runtime.root, theme: theme, fonts: fonts)
+        let textSystem = textSystem
+        displayList.prepare(root: runtime.root, theme: resolved, font: { textSystem.cachedFont($0) })
     }
 
     @discardableResult

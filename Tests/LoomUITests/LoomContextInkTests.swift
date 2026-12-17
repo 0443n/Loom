@@ -353,6 +353,38 @@ final class LoomContextInkTests: XCTestCase {
         XCTAssertEqual(paintActual, paintExpected)
     }
 
+    func testStandaloneInkMeasuresTextLikeTheViewSoStacksPlaceItsNeighbours() throws {
+        let accent = NSColor(srgbRed: 0.2, green: 0.5, blue: 0.8, alpha: 1)
+        let document = try LoomCompiler.compile("""
+        VStack(spacing: 2) {
+            HStack(spacing: 3) {
+                Text("Hello").font(.body).color(.testAccent)
+                Rect().frame(width: 6, height: 6).background(.testAccent)
+            }
+            Text("centred").font(.caption).color(.testAccent)
+        }.fillWidth().fillHeight()
+        """)
+        var theme = LoomTheme.light
+        theme.colors["testAccent"] = accent.cgColor
+        let bounds = CGRect(x: 0, y: 0, width: 72, height: 40)
+        let view = LoomView(document: document, theme: theme, frame: bounds, trust: .app, usesContextInk: true)
+        let ink = LoomContextInk(document: document)
+        ink.prepare(state: [:], size: bounds.size, theme: theme)
+        let expected = try pixels(scale: 2) { _ in view.draw(bounds) }
+        let actual = try pixels(scale: 2) { context in XCTAssertTrue(ink.draw(in: context, dirtyRect: bounds)) }
+        XCTAssertNotEqual(actual, try pixels(scale: 2) { _ in })
+        XCTAssertEqual(actual, expected)
+
+        let wide = NSFont.systemFont(ofSize: 20)
+        ink.prepare(state: [:], size: bounds.size, theme: theme, fonts: ["body": wide])
+        var wideTheme = theme
+        wideTheme.nativeFonts["body"] = wide
+        let wideView = LoomView(document: document, theme: wideTheme, frame: bounds, trust: .app, usesContextInk: true)
+        let wideExpected = try pixels(scale: 2) { _ in wideView.draw(bounds) }
+        XCTAssertNotEqual(wideExpected, expected)
+        XCTAssertEqual(try pixels(scale: 2) { context in XCTAssertTrue(ink.draw(in: context, dirtyRect: bounds)) }, wideExpected)
+    }
+
     private func pixels(scale: CGFloat, installsGraphicsContext: Bool = true, draw: (CGContext) -> Void) throws -> Data {
         let width = Int(72 * scale)
         let height = Int(40 * scale)
