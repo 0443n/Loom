@@ -265,6 +265,39 @@ extension VM {
             return text.utf8.count <= ColorRef.maxMixedLength ? .string(text) : .null
         case .dateParts, .shortTime, .uses12HourClock, .datePattern, .formatPercent, .currencyName, .formatUnits:
             return formatBuiltin(fn, args, env)
+        case .bitAnd, .bitOr, .bitXor, .shiftLeft, .shiftRight, .wrapMul, .hash32:
+            return integerBits(fn, args)
+        default: return .null
+        }
+    }
+
+    static func exactInt(_ value: Value) -> Int? {
+        switch value {
+        case let .int(i): return i
+        case let .double(d): return Int(exactly: d)
+        case let .bool(b): return b ? 1 : 0
+        default: return nil
+        }
+    }
+
+    static func hash32(_ a: Int, _ salt: Int) -> UInt32 {
+        var x = UInt32(truncatingIfNeeded: (a &* 73_856_093) ^ (salt &* 19_349_663))
+        x ^= x >> 13
+        x = x &* 0x5bd1_e995
+        x ^= x >> 15
+        return x
+    }
+
+    static func integerBits(_ fn: Builtin, _ args: ValueBuffer) -> Value {
+        guard args.count == 2, let a = exactInt(args[0]), let b = exactInt(args[1]) else { return .null }
+        switch fn {
+        case .bitAnd: return .int(a & b)
+        case .bitOr: return .int(a | b)
+        case .bitXor: return .int(a ^ b)
+        case .shiftLeft: return .int(a << b)
+        case .shiftRight: return .int(a >> b)
+        case .wrapMul: return .int(a &* b)
+        case .hash32: return .int(Int(hash32(a, b)))
         default: return .null
         }
     }
