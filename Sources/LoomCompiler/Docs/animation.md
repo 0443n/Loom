@@ -198,6 +198,7 @@ A text whose shadow shows a state, such as being covered, fades the shadow with 
 - Every track takes up to 512 keyframes, so a spring sampled at 120 Hz (`motion.springSamples`) runs about 4 s.
 - `text: [...]` on a `Text` steps its content through the strings on Core Animation (no document evaluation per step): `Text(c.text).keyframes(text: glyphs, duration: count(glyphs) * 0.045, since: start)` shows each string for an equal share of the timeline, or from `times[i]` to `times[i + 1]`.
   Every string is drawn once (shared between views with the same font, colour and size) in the `Text`'s own box with its own font, alignment and padding, so the view's string sets the size; the text shows again when the timeline ends. A new size, colour or theme redraws the strings and restarts the timeline unless it is anchored with `since`. Reduce Motion shows the plain text.
+  The frames are whole strings: `glyphRange` doesn't apply to them, so a scramble runs on its own `Text` and the glyph piece fades in after it.
 
 ### speed, timeOffset, beginTime
 

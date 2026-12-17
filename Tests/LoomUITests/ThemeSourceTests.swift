@@ -15,8 +15,8 @@ final class ThemeSourceTests: XCTestCase {
     func testComponentsAndKeyFollowTheViewThemeAcrossARecolor() throws {
         let source = """
         import theme
-        state ink = nil from theme.components("text")
-        state pair = nil from theme.components(["accent", "#ff000080", "mix(background,text,0.5)", "nosuchtoken"])
+        state ink = nil from theme.components(.text)
+        state pair = nil from theme.components([.accent, "#ff000080", "mix(background,text,0.5)", "nosuchtoken"])
         state key = 0 from theme.key()
         VStack { Text(str(key)) }
         """
