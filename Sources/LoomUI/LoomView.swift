@@ -2488,7 +2488,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         accessibilityGroupContext = nil
         if let playback = n as? LoomNativePlaybackControl, renderer.nativePlayback[ObjectIdentifier(playback)] == nil {
             if playback.playsInBackgroundWindow { renderer.playsInBackgroundWindow = true }
-            renderer.nativePlayback[ObjectIdentifier(playback)] = NativePlayback(playback)
+            let slot = NativePlayback(playback)
+            slot.element = e
+            renderer.nativePlayback[ObjectIdentifier(playback)] = slot
             renderer.inlineMediaAdded()
         }
         if let input = n as? LoomNativeTextInput {

@@ -82,6 +82,17 @@ private final class MotionNative: LoomNativeControl {
     func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
 }
 
+private final class LayerHostingNative: LoomNativeControl {
+    let view = NSView()
+    let surface = CAMetalLayer()
+    var hitPolicy: LoomNativeHitPolicy { .none }
+    init() {
+        view.layer = surface
+        view.wantsLayer = true
+    }
+    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+}
+
 final class NativeHostingTests: XCTestCase {
     private var windows: [NSWindow] = []
 
@@ -536,5 +547,114 @@ final class NativeHostingTests: XCTestCase {
         let blur = try XCTUnwrap(follows.compactMap(leaf).first { $0.keyPath == LoomBlur.keyPath } as? CAKeyframeAnimation)
         XCTAssertEqual((blur.values as? [NSNumber])?.map(\.doubleValue), [0, 4, 0])
         XCTAssertTrue(layer.filters?.contains { ($0 as? NSObject)?.value(forKey: "name") as? String == "gaussianBlur" } ?? false)
+    }
+
+    func testRaisedCaptionsInAHorizontalStripPaintAboveTheirNativesFollowScrollingAndClipToTheStrip() throws {
+        LoomFrameClock.assumeVisible = true
+        defer { LoomFrameClock.assumeVisible = false }
+        var tiles: [String: PlaybackNative] = [:]
+        let (view, container) = try host("""
+        state picked = ""
+        state hovered = ""
+        ZStack(alignment: .topLeading) {
+            ScrollView(.horizontal) {
+                HList(spacing: 0) {
+                    for t in ["a", "b", "c", "d", "e", "f", "g", "h"] key t {
+                        ZStack(alignment: .topLeading) {
+                            ZStack(alignment: .topLeading) {
+                                Media("tile:" + t).fillWidth().fillHeight()
+                                VStack(spacing: 0) {
+                                    Spacer()
+                                    Text(t).font(size: 12).color("white").padding(bottom: 8)
+                                }.fillWidth().fillHeight().background("#00000099").aboveNatives().id("caption-" + t)
+                            }.frame(width: 70, height: 50).cornerRadius(6).clip().margin(leading: 5, top: 5)
+                        }.frame(width: 80, height: 60).id(t)
+                            .onTap { picked = t }
+                            .onHover { hovered = hovering ? t : (hovered == t ? "" : hovered) }
+                    }
+                }
+            }.frame(width: 200, height: 60).margin(leading: 20, top: 20).id("strip")
+        }.frame(width: 600, height: 200)
+        """, size: NSSize(width: 600, height: 200)) { view in
+            view.media = { e, _ in
+                let control = PlaybackNative(background: false)
+                tiles[e.style.image] = control
+                return control
+            }
+        }
+        let a = try XCTUnwrap(tiles["tile:a"]?.view)
+        let caption = try XCTUnwrap(view.element(id: "caption-a"))
+        let anchor = try XCTUnwrap(view.renderer.raised[ObjectIdentifier(caption)])
+        let raised = try XCTUnwrap(view.raisedView)
+        XCTAssertTrue(view.subviews.firstIndex(of: raised)! > view.subviews.firstIndex(of: a)!, "the caption plane is above the tile's native")
+        XCTAssertEqual(anchor.layer.position.x, a.frame.minX, accuracy: 0.5)
+        XCTAssertEqual(anchor.clip, a.frame)
+        let c = try XCTUnwrap(view.element(id: "caption-c"))
+        let cut = try XCTUnwrap(view.renderer.raised[ObjectIdentifier(c)])
+        XCTAssertEqual(cut.clip.maxX, 220, accuracy: 0.5, "a caption crossing the strip's edge is clipped to the strip")
+        XCTAssertEqual(cut.layer.mask?.frame.width ?? 0, 220 - 185, accuracy: 0.5)
+        XCTAssertIdentical(hit(container, CGPoint(x: 40, y: 50)), view, "the caption takes the click over the native")
+        view.mouseDown(with: try mouse(.leftMouseDown, view, CGPoint(x: 40, y: 50)))
+        view.mouseUp(with: try mouse(.leftMouseUp, view, CGPoint(x: 40, y: 50)))
+        XCTAssertEqual(view.runtime.value(of: "picked")?.asString, "a")
+        view.mouseMoved(with: try mouse(.mouseMoved, view, CGPoint(x: 120, y: 50)))
+        XCTAssertEqual(view.runtime.value(of: "hovered")?.asString, "b")
+        view.refreshInlinePlayback()
+        XCTAssertEqual(tiles["tile:a"]?.playable.last, true)
+        let farTile = try XCTUnwrap(tiles["tile:d"])
+        XCTAssertNotEqual(farTile.playable.last, true, "a tile outside the strip's viewport doesn't play")
+        let strip = try XCTUnwrap(view.element(id: "strip"))
+        let before = anchor.layer.position.x
+        view.scroll(strip, byX: 10)
+        view.updateNow()
+        CATransaction.flush()
+        XCTAssertEqual(anchor.layer.position.x, before - 10, accuracy: 0.5, "the caption follows the strip")
+        XCTAssertEqual(anchor.layer.position.x, a.frame.minX, accuracy: 0.5)
+        XCTAssertEqual(anchor.clip.minX, 20, accuracy: 0.5)
+        XCTAssertEqual(anchor.layer.mask?.frame.width ?? 0, 70 - 5, accuracy: 0.5)
+        view.scroll(strip, byX: 50)
+        view.updateNow()
+        view.refreshInlinePlayback()
+        XCTAssertEqual(farTile.playable.last, true, "a tile scrolled into the strip starts")
+        view.scroll(strip, byX: 150)
+        view.updateNow()
+        view.refreshInlinePlayback()
+        XCTAssertEqual(tiles["tile:a"]?.playable.last, false, "a tile scrolled out of the strip stops within one scan")
+    }
+
+    func testALayerHostingSurfaceIsAttachedWithAWindowAndAVisibleRectWithoutAFeatureContainer() throws {
+        var made: [String: LayerHostingNative] = [:]
+        let (view, container) = try host("""
+        state picked = ""
+        ZStack(alignment: .topLeading) {
+            ScrollView(.horizontal) {
+                HList(spacing: 0) {
+                    for t in ["a", "b", "c", "d"] key t {
+                        ZStack(alignment: .topLeading) {
+                            Media("surface:" + t).fillWidth().fillHeight()
+                            Text(t).font(size: 12).aboveNatives()
+                        }.frame(width: 80, height: 60).cornerRadius(6).clip().onTap { picked = t }
+                    }
+                }
+            }.frame(width: 200, height: 60).margin(leading: 20, top: 20)
+        }.frame(width: 300, height: 200)
+        """) { view in
+            view.media = { e, _ in
+                let control = LayerHostingNative()
+                made[e.style.image] = control
+                return control
+            }
+        }
+        let a = try XCTUnwrap(made["surface:a"])
+        XCTAssertNotNil(a.view.window)
+        XCTAssertIdentical(a.view.superview, view)
+        XCTAssertIdentical(a.view.layer, a.surface, "the engine never swaps a layer-hosting view's layer")
+        XCTAssertTrue(a.view.subviews.isEmpty, "the engine never adds subviews to a hosted view")
+        XCTAssertFalse(a.view.visibleRect.isEmpty)
+        XCTAssertEqual(a.view.frame.size, CGSize(width: 80, height: 60))
+        XCTAssertIdentical(hit(container, CGPoint(x: 40, y: 70)), view)
+        view.mouseDown(with: try mouse(.leftMouseDown, view, CGPoint(x: 40, y: 70)))
+        view.mouseUp(with: try mouse(.leftMouseUp, view, CGPoint(x: 40, y: 70)))
+        XCTAssertEqual(view.runtime.value(of: "picked")?.asString, "a")
     }
 }

@@ -472,6 +472,7 @@ extension LoomView {
                     let rect = view.convert(view.bounds, to: self)
                     let area = slot.playing && dwell == 0 ? visible.insetBy(dx: -visible.width * 0.5, dy: -max(200, visible.height * 0.5)) : visible
                     playable = rect.intersects(area)
+                    if playable, let e = slot.element, let viewport = horizontalViewport(of: e) { playable = rect.intersects(viewport) }
                     if playable, dwell > 0, !slot.playing { leaves = renderer.leavesBeforeFirstFrame(rect, visible: visible) }
                 }
             }
@@ -489,6 +490,17 @@ extension LoomView {
             control.setPlayable(playable)
         }
         renderer.hostedStartBudget = budget
+    }
+
+    private func horizontalViewport(of e: Element) -> CGRect? {
+        var viewport: CGRect?
+        var ancestor = e.parent
+        while let x = ancestor {
+            ancestor = x.parent
+            guard x.kind == .hscroll, !x.style.pager, let rect = renderer.layerFrameInRoot(x) else { continue }
+            viewport = viewport.map { $0.intersection(rect) } ?? rect
+        }
+        return viewport
     }
 
     func noteHostedScroll(_ offset: CGPoint) {

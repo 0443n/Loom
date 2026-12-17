@@ -24,6 +24,7 @@ public typealias LoomHostedLayerFilter = (_ element: Element) -> Bool
 
 final class NativePlayback {
     weak var control: LoomNativePlaybackControl?
+    weak var element: Element?
     var playing = false
     var visibleSince: CFTimeInterval = 0
 

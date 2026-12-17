@@ -28,7 +28,7 @@ final class AboveNativesInScrollTests: XCTestCase {
         "4. The raised button takes its clicks over the native; the native keeps clicks outside the button's painted shape",
         "5. A native added to the scroll later stays under the raised view",
         "6. Removing the subtree removes the raised view; turning the switch off moves the layers back into the content",
-        "7. Lists, horizontal scrolls and nested scrolls still ignore the modifier",
+        "7. Lists and nested scrolls still ignore the modifier; a top-level horizontal scroll raises into the view's plane",
         "8. Works with a host-framed Media and pass-through together (the profile head inside a page)",
     ]
 
@@ -188,7 +188,7 @@ final class AboveNativesInScrollTests: XCTestCase {
         XCTAssertTrue(isDescendant(try layer(view, "edit"), of: view.content), Self.behaviors[5])
     }
 
-    func testListsHorizontalAndNestedScrollsStillIgnoreIt() throws {
+    func testListsAndNestedScrollsStillIgnoreItAndAHorizontalScrollRaisesIntoTheViewPlane() throws {
         let (view, _) = try makeView("""
         VStack(spacing: 0) {
             ScrollView(.horizontal) {
@@ -202,9 +202,10 @@ final class AboveNativesInScrollTests: XCTestCase {
             }
         }
         """)
-        XCTAssertTrue(view.renderer.raised.isEmpty, Self.behaviors[6])
+        let h = try XCTUnwrap(view.element(id: "h"))
+        XCTAssertEqual(view.renderer.raised.count, 1, Self.behaviors[6])
+        XCTAssertNotNil(view.renderer.raised[ObjectIdentifier(h)], "a horizontal scroll at the top level raises into the view's plane")
         XCTAssertTrue(view.scrollRaisedViews.isEmpty, Self.behaviors[6])
-        XCTAssertTrue(isDescendant(try layer(view, "h"), of: view.content), Self.behaviors[6])
         XCTAssertTrue(isDescendant(try layer(view, "nested"), of: view.content), Self.behaviors[6])
     }
 
