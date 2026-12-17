@@ -1616,7 +1616,7 @@ final class LiveTextLayer: CALayer {
 
     func prepareContents(space: CGColorSpace) {
         let scale = contentsScale
-        if space === LoomRasterSpace.sRGB, let box, box.key.host == nil, box.emojis.isEmpty,
+        if let box, box.key.host == nil, box.emojis.isEmpty,
            let size = LoomRuntimeLimits.bitmap(width: bounds.width, height: bounds.height, scale: scale),
            CGFloat(size.width) == bounds.width * scale, CGFloat(size.height) == bounds.height * scale {
             func paint(_ ctx: CGContext) {
