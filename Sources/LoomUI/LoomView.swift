@@ -416,6 +416,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     weak var pressElement: Element?
     var pressAnchor: LoomLazyAnchor?
     var lazyAppearances: LoomLazyAppearances?
+    public internal(set) var windowOverlays: [LoomWindowOverlay] = []
     weak var scrollTarget: Element?
     weak var scrollMomentumTarget: Element?
     var scrollMomentumClaimed = false
@@ -6164,6 +6165,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil, pinchRoutingMonitor != nil { updatePinchRouting() }
+        if window == nil, !windowOverlays.isEmpty { closeWindowOverlays() }
         accessibilityGroupContext = nil
         noteImageVisibility()
         if window == nil {

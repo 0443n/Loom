@@ -184,6 +184,14 @@ as a full-height panel at the leading edge (trailing in right-to-left) above ano
 - Escape and a click outside the panel dismiss it; while it is open other key presses without Command are swallowed. Presenting a drawer removes any other drawer in the same view.
 - The slide runs on the child's layer, so a test that pauses the child with `LoomTestAnimationClock` samples it frame by frame.
 
+### Window overlays
+
+- **Above the window.** `view.presentWindowOverlay(document, initialState:, images:, layers:)` puts a second document above everything in the presenter's window (over sibling native views such as a hosted card), clipped to the window content and event-less, at the presenter's theme (`syncTheme()` after a change) and at most its trust.
+  It is removed by `close()` or when the presenter leaves its window. `overlay.rect(ofElement: id, in: source)` gives an element's rect of any `LoomView` in the overlay's coordinates, to fly a sticker from a grid tile to a card.
+- **Across windows.** `LoomOverlayWindow(document:, screenFrame: LoomOverlayWindow.spanning([sourceRect, windowFrame]), level:)` is a borderless, transparent, click-through window for a transition between two windows; `show(above: target)` orders it at the target's level.
+  `borrow(view, at: frame)` moves a live native view (a call's video or Metal surface) into it without re-creating it, and `close()` gives every borrowed view back to its superview, frame and place.
+- **Snapshots of other views.** `LoomSnapshotImages.capture(view, maximumPointSize: 72)` renders a view of any window once into a `CGImage`; `LoomSnapshotImages` serves such images by name (`set(image, for: "source")`, with an optional `fallback` source) to `Image("source")`.
+
 ### Particles engine
 
 A particle emitter filling its frame. Arguments are those of `particles(…)`. Core Animation (CAEmitterLayer) by default, on the render server; `Particles("name.sks")` (an Xcode particle file in the host's bundle) or `engine: "spritekit"` runs SpriteKit in a hosted view that pauses when hidden, culled or occluded and is released when it leaves. Give it a `.frame`.
