@@ -618,8 +618,10 @@ extension LoomView {
             let pressed = !pressedGlass.isEmpty && pressedGlass(over: e) != nil
             var transforms = motion && !pressed
             var moves = !framed && !pressed
+            var ownOnly = false
             if let until = followSuppressed[id] {
                 if until > now {
+                    ownOnly = transforms
                     transforms = false
                     moves = false
                 } else {
@@ -666,7 +668,12 @@ extension LoomView {
             if control.view.layer == nil, motion || opacity { control.view.wantsLayer = true }
             guard let layer = control.view.layer, let space = layer.superlayer ?? superview.layer else { continue }
             let followed = followedMotion(shared: &shared, from: e, until: stop, target: layer, space: space, own: e, appearing: appearing, ownContent: nil, paths: pressed ? LoomNativeFollow.none : paths, transforms: transforms, opacity: opacity, moves: moves)
-            LoomNativeFollow.apply(followed.animations, to: layer, tracked: followedTargets)
+            var animations = followed.animations
+            if ownOnly, let parent = e.parent {
+                let own = followedMotion(shared: &shared, from: e, until: ObjectIdentifier(parent), target: layer, space: space, own: e, appearing: appearing, ownContent: nil, paths: LoomNativeFollow.nativeMotionPaths, transforms: true, opacity: false, moves: false)
+                for (key, animation) in own.animations { animations[key] = animation }
+            }
+            LoomNativeFollow.apply(animations, to: layer, tracked: followedTargets)
             if let owners = clipOwners[id], !owners.isEmpty {
                 let motionPaths = pressed || !transforms ? LoomNativeFollow.none : LoomNativeFollow.transformPaths
                 var inner: [String: CAAnimation] = [:]
