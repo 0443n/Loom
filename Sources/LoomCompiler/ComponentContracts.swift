@@ -21,14 +21,20 @@ public enum LoomComponentContracts {
             throw failure("Write exactly one component: no state, on, func, import, meta or root views")
         }
         var contractParser = Parser(baseTokens)
-        if let contractComponent = try contractParser.file().components.values.first, let component = file.components.values.first,
-           Self.isSingleView(contractComponent.body), !Self.isSingleView(component.body) {
+        guard let component = file.components.values.first else { throw failure("Missing component") }
+        let single = try contractParser.file().components.values.first.map { Self.isSingleView($0.body) } ?? false
+        if single && !Self.isSingleView(component.body) {
             throw failure("Keep one root view, as the built-in \(component.name) has: callers put modifiers on it")
         }
         guard let body = Self.body(of: base) else { throw failure("Invalid base component") }
         let uses = Self.builtInCalls(in: source)
         guard uses.count <= maximumBuiltInUses else { throw failure("Use BuiltIn() at most \(maximumBuiltInUses) times") }
         var text = source
+        if single, uses.count == 1, let range = uses.first, let root = component.body.last,
+           case .call("BuiltIn", _, nil, nil, _, _) = root {
+            text.replaceSubrange(range, with: body + "\n")
+            return text
+        }
         for range in uses.reversed() {
             text.replaceSubrange(range, with: "Group {\n" + body + "\n}")
         }
@@ -48,8 +54,8 @@ public enum LoomComponentContracts {
 
     static func isSingleView(_ body: [ViewAST]) -> Bool {
         let roots = body.filter { if case .local = $0 { return false }; return true }
-        guard roots.count == 1, case .call = roots[0] else { return false }
-        return true
+        guard roots.count == 1, case let .call(name, _, _, _, _, _) = roots[0] else { return false }
+        return name != "Group"
     }
 
     static func body(of definition: String) -> String? {
