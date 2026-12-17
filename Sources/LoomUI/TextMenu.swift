@@ -69,6 +69,11 @@ extension LoomView {
 
     @discardableResult
     func openContextMenu(_ event: NSEvent, at p: CGPoint) -> Bool {
+        if let hit = textActionHit(at: p) {
+            menuEvent = event
+            defer { menuEvent = nil }
+            return performTextAction("menu", hit)
+        }
         guard let e = contextMenuElement(at: p) else { return false }
         if e.style.onMenu != nil { return openMenu(e, event: event) }
         if openTextMenu(e, event: event, at: p) { return true }

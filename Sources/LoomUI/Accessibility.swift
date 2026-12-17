@@ -31,6 +31,9 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
     weak var element: Element?
     var prefix = ""
     var link: (text: String, target: String, range: NSRange)?
+    var textAction: (index: Int, id: String, label: String)? {
+        didSet { if let textAction { link = (textAction.label, "", NSRange(location: NSNotFound, length: 0)) } }
+    }
     var hostLink: HostTextIdentity?
     var groupChildren: [Any]?
     var scrollArea = false
@@ -64,6 +67,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
 
     private var info: LoomAccessibilityInfo? {
         guard isCurrentRowProxyModel, let view = view, let element = element, isCurrentLink(element) else { return nil }
+        if let textAction { return LoomAccessibilityInfo(role: .link, label: textAction.label, value: nil, help: nil, enabled: true) }
         if let link = link { return LoomAccessibilityInfo(role: .link, label: link.text, value: nil, help: nil, enabled: true) }
         return view.accessibilityInfo(for: element, prefix: prefix)
     }
@@ -126,6 +130,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
     }
 
     private func linkRect(in view: LoomView, element: Element) -> CGRect? {
+        if let textAction { return view.textActionRect(element, index: textAction.index) }
         guard view.usesAccessibilityLinkFrames,
               let box = element.textLayout as? TextBox else { return nil }
         let range = link?.range ?? (view.singleLink(element) != nil ? box.links.first?.range : nil)
@@ -176,6 +181,9 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
             if isVirtualRowProxy { _ = view.prepareAccessibilityRowAction(element) }
             return false
         }
+        if let textAction {
+            return view.performAccessibilityTextAction("tap", element: element, index: textAction.index, id: textAction.id)
+        }
         if let link = link {
             view.openLink(element, link.target)
             return true
@@ -217,6 +225,9 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
 
     override func accessibilityPerformShowMenu() -> Bool {
         guard mountedRowProxy != false, let view = view, let element = element else { return false }
+        if let textAction {
+            return view.performAccessibilityTextAction("menu", element: element, index: textAction.index, id: textAction.id)
+        }
         if isActionlessGroupRowProxy {
             return isVirtualRowProxy ? view.prepareAccessibilityRowAction(element) : !isDetachedVisibleRowProxy
         }
@@ -356,6 +367,7 @@ extension LoomView {
             if e.layoutParent?.kind == .button || e.layoutParent?.style.onTap != nil { return nil }
             if accessibilityPressAction(for: e) != nil { return .button }
             if singleLink(e) != nil { return .link }
+            if textBox(e)?.actions.isEmpty == false, textActionHandler(e) != nil { return .group }
             return accessibilityTextLinks(e)?.links.isEmpty == false ? .group : .staticText
         case .button: return .button
         case .toggle: return .checkBox
@@ -516,9 +528,10 @@ extension LoomView {
     }
 
     func linkChildren(of e: Element, parent: LoomAccessibilityElement) -> [Any]? {
-        guard let text = accessibilityTextLinks(e), !text.links.isEmpty, singleLink(e) == nil else { return nil }
+        let actions = textActionAccessibilityChildren(of: e, parent: parent)
+        guard let text = accessibilityTextLinks(e), !text.links.isEmpty, singleLink(e) == nil else { return actions.isEmpty ? nil : actions }
         let host = (e.textLayout as? TextBox)?.key.host
-        return text.links.map { link in
+        return actions + text.links.map { link in
             let ax = LoomAccessibilityElement()
             ax.view = self
             ax.element = e

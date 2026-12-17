@@ -3039,6 +3039,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         static let cursor = PointerCensus(rawValue: 2)
         static let markupText = PointerCensus(rawValue: 4)
         static let selectableText = PointerCensus(rawValue: 8)
+        static let textActions = PointerCensus(rawValue: 16)
     }
 
     private var pointerCensusCache: (renders: Int, marks: Int, elements: Int, census: PointerCensus)?
@@ -3051,6 +3052,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let style = e.style
             if style.hoverColor != nil { census.insert(.hoverColor) }
             if !style.cursor.isEmpty || e.kind == .stepSlider { census.insert(.cursor) }
+            if style.onTextAction != nil { census.insert(.textActions) }
             if e.kind == .text {
                 if TextSystem.hasMarkup(e) { census.insert(.markupText) }
                 if style.selectable { census.insert(.selectableText) }
@@ -3448,6 +3450,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private var pressedLink: (Element, String)?
+    private var pressedTextAction: LoomTextActionHit?
+    var hoveredTextAction: LoomTextActionHit?
     private weak var pressedSpoiler: TextLayer?
     private var linkCursor = false
     let textSelection = LoomTextSelection()
@@ -3544,6 +3548,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
            hit(runtime.root, p, isInteractive).map({ $0.0.kind == .segments && $0.0.style.overlapping }) != true {
             if !usesNativeParagraphTextInteraction, !preservesResponderForSelectionOnlyMenu(at: p) { takeFocus(at: p) }
             if event.clickCount == 1 { openContextMenu(event, at: p) }
+            return
+        }
+        pressedTextAction = nil
+        if let hit = textActionHit(at: p) {
+            clearTextSelection()
+            pressedTextAction = hit
             return
         }
         pressBegin(at: p)
@@ -3852,6 +3862,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if let s = pressedSpoiler {
             pressedSpoiler = nil
             if spoiler(at: convert(event.locationInWindow, from: nil)) === s { s.reveal() }
+            return
+        }
+        if let pressedAction = pressedTextAction {
+            pressedTextAction = nil
+            if event.clickCount == 1, let now = textActionHit(at: convert(event.locationInWindow, from: nil)), now.same(as: pressedAction) {
+                performTextAction("tap", now)
+            }
             return
         }
         let selecting = pressed.map { preservesSelection(on: $0) } != true && selectionMouseUp(event)
@@ -6204,6 +6221,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let p = convert(windowPoint, from: nil)
         withPointerHits(at: p) {
             updateLinkCursor(p)
+            updateTextActionHover(p)
             updateHover(p)
             updateChartHover(p)
             if !renderer.scrolls.isEmpty { layerScrollMotion.hover(at: p) }
@@ -6226,6 +6244,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private func clearPointerHover() {
         hasPointerHover = false
         updateLinkCursor(nil)
+        updateTextActionHover(nil)
         updateHover(nil)
         updateChartHover(nil)
         layerScroll?.hover(at: nil)

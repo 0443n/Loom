@@ -537,6 +537,7 @@ extension LoomView {
 
     func textCursor(at p: CGPoint) -> NSCursor? {
         if spoiler(at: p) != nil { return .pointingHand }
+        if let cursor = textActionCursor(at: p) { return cursor }
         if link(at: p) != nil { return .pointingHand }
         if lazyField(at: p) != nil { return .iBeam }
         guard pointerCensus.contains(.selectableText), let (e, _) = hitTextInteraction(at: p, matching: { $0.kind == .text && $0.style.selectable }), let box = textBox(e) else { return nil }

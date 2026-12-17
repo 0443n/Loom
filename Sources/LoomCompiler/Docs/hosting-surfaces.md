@@ -13,6 +13,11 @@ Register with `LoomHostText.shared.register` using the palette of the LoomView t
 If `LoomHostTextLayout.init` returns `nil`, for example after an edit adds custom emoji, register a layout with `supported: false` and push its `gen`, or unregister the id and push a span without `host`. Leaving the old registration in place keeps its generation on screen.
 On a palette switch, re-register every host id for the new palette before assigning the theme, with no layout pass between registration and theme assignment. Missing, unsupported or evicted registrations, layouts for a different palette, and trust below `.app` use the span's fallback text.
 
+### Host text actions
+
+`layout.withActions([LoomHostTextAction(range:id:payload:cursor:label:), LoomHostTextAction(rect:id:payload:cursor:label:)])` attaches action ranges and region hotspots to a host layout (a mention, a code block's copy area). A range takes its glyph rects, a hotspot a rect in the layout's coordinates; `payload` is any Loom value, `cursor` a `cursor()` name (default `pointingHand`), `label` the accessibility label (a range defaults to its text).
+They are live only under a view with `onTextAction` (the `input` topic): the pointer shows the action's cursor, a click on the action runs `tap` instead of starting a selection, hovering runs `enter` and `exit`, a right-click runs `menu` with `menuEvent` set, and each action is an accessibility link whose press and show-menu run `tap` and `menu`.
+
 ### Native fonts
 
 A host can register exact AppKit fonts for named text styles through `LoomTheme.nativeFonts`. A matching style at its registered size uses the native font and standard-resolution smoothing. Other styles and sizes keep regular Loom font resolution.

@@ -189,6 +189,7 @@ final class TextBox {
     let origins: [CGPoint]
     let size: CGSize
     var links: [(range: NSRange, target: String)] = []
+    var actions: [LoomHostTextAction] = []
     var backgrounds: [(range: NSRange, color: CGColor, ascent: CGFloat, descent: CGFloat, badge: Bool, block: Bool, pad: CGFloat)] = []
     var string: NSString = ""
     var lineHeight: CGFloat = 0
@@ -1695,6 +1696,10 @@ public final class TextSystem: TextMeasurer {
                 box.paletteIdentity = layout.paletteIdentity
                 box.links = layout.links.filter { link in
                     let range = link.range
+                    return range.location >= 0 && range.location <= layout.string.length && range.length > 0 && range.length <= layout.string.length - range.location
+                }
+                box.actions = layout.actions.filter { action in
+                    guard case let .range(range) = action.area else { return true }
                     return range.location >= 0 && range.location <= layout.string.length && range.length > 0 && range.length <= layout.string.length - range.location
                 }
                 box.backgroundFills = layout.backgroundFills

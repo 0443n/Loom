@@ -698,6 +698,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { interact?.v.onDoubleTap ?? nil }
         set { mutateInteract { $0.onDoubleTap = newValue } }
     }
+    var onTextAction: Int32? {
+        get { interact?.v.onTextAction ?? nil }
+        set { mutateInteract { $0.onTextAction = newValue } }
+    }
     var onMagnify: Int32? {
         get { interact?.v.onMagnify ?? nil }
         set { mutateInteract { $0.onMagnify = newValue } }
@@ -1465,6 +1469,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var onFocus: Int32? = nil
     @usableFromInline var dropKinds: UInt8 = DropKinds.all
     @usableFromInline var onDoubleTap: Int32? = nil
+    @usableFromInline var onTextAction: Int32? = nil
     @usableFromInline var onMagnify: Int32? = nil
     @usableFromInline var onRotate: Int32? = nil
     @usableFromInline var onPress: Int32? = nil
@@ -1927,6 +1932,10 @@ public struct Style: Hashable {
     public var onDoubleTap: Int32? {
         get { rare?.v.interact?.v.onDoubleTap ?? nil }
         set { mutateRare { $0.onDoubleTap = newValue } }
+    }
+    public var onTextAction: Int32? {
+        get { rare?.v.interact?.v.onTextAction ?? nil }
+        set { mutateRare { $0.onTextAction = newValue } }
     }
     public var onMagnify: Int32? {
         get { rare?.v.interact?.v.onMagnify ?? nil }
@@ -2930,7 +2939,7 @@ public struct Style: Hashable {
         case .chartRange: chartRange = v
         case .chartVisible: chartVisible = v
         case .chartOptions: chartOptions = v
-        case .onTap, .onChange, .onMenu, .onLink, .onDrag, .onMove, .onLongPress, .onSwipe, .onHover, .onRemove, .onScrub, .onAccessibilityAction, .onAccessibilityPress, .onAccessibilityAdjust, .onReveal, .binding, .condition, .items, .key, .sticky, .section, .onDrop, .onDropHover, .onPage, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .onFocus, .onZoom, .onZoomOut: break
+        case .onTap, .onChange, .onMenu, .onLink, .onTextAction, .onDrag, .onMove, .onLongPress, .onSwipe, .onHover, .onRemove, .onScrub, .onAccessibilityAction, .onAccessibilityPress, .onAccessibilityAdjust, .onReveal, .binding, .condition, .items, .key, .sticky, .section, .onDrop, .onDropHover, .onPage, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .onFocus, .onZoom, .onZoomOut: break
         }
     }
 }
