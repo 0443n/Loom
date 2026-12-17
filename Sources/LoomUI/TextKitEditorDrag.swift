@@ -53,7 +53,7 @@ extension LoomTextKitEditor {
     public func endDrag() {
         guard dropCaretIndex != nil else { return }
         dropCaretIndex = nil
-        refresh()
+        refreshSelection()
     }
 
     public func dropOperation(pasteboard: NSPasteboard, at point: NSPoint, fromSelf: Bool, allowed: NSDragOperation) -> NSDragOperation? {
@@ -65,7 +65,7 @@ extension LoomTextKitEditor {
         }
         if dropCaretIndex != index {
             dropCaretIndex = index
-            refresh()
+            refreshSelection()
         }
         if fromSelf, allowed.contains(.move) { return .move }
         if allowed.contains(.copy) { return .copy }

@@ -613,6 +613,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         contextualPaint = paint
         needsDisplay = true
     }
+
+    public func setContextualPaint(_ paint: LoomContextPaint?, invalidating rect: CGRect) {
+        guard contextInk != nil else { return }
+        contextualPaint = paint
+        if !rect.isNull, !rect.isEmpty { setNeedsDisplay(rect) }
+    }
     private var contextInkSize = CGSize.zero
     private var contextInkRenderPasses = 0
 

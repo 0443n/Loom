@@ -84,6 +84,10 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     var label: String?
     var upstreamIndex: Int?
     var groupsEdits = false
+    var cachedBasePaint: [LoomContextPaint]?
+    var needsFullRedraw = true
+    var paintedArea = CGRect.null
+    var invalidatedArea: CGRect?
     var dropCaretIndex: Int?
     var pendingDrag: (event: NSEvent, range: NSRange, index: Int)?
     var draggedRange: NSRange?
@@ -939,7 +943,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     func setFocused(_ value: Bool) {
         focused = value
         restartBlink()
-        refresh()
+        refreshSelection()
     }
 
     func restartBlink() {
@@ -948,15 +952,15 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         caretVisible = true
         guard focused, caretBlinkInterval > 0, view != nil else { return }
         let timer = Timer(timeInterval: caretBlinkInterval, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            self.caretVisible.toggle()
-            self.refresh()
+            self?.blinkCaret()
         }
         RunLoop.main.add(timer, forMode: .common)
         blinkTimer = timer
     }
 
     func textDidChange() {
+        needsFullRedraw = true
+        cachedBasePaint = nil
         checkPendingText()
         reportAttachmentFrames()
         onTextChange?()
@@ -964,9 +968,9 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     }
 
     func selectionDidChange() {
-        recheckSkippedWord()
+        if recheckSkippedWord() { needsFullRedraw = true }
         if blinkTimer != nil { restartBlink() }
-        refresh()
+        refreshSelection()
         onSelectionChange?()
         guard let view else { return }
         NSAccessibility.post(element: view, notification: .selectedTextChanged)
@@ -974,6 +978,10 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     }
 
     public var paint: LoomContextPaint {
+        .group(basePaint() + caretPaint())
+    }
+
+    func basePaint() -> [LoomContextPaint] {
         layoutManager.ensureLayout(for: textContainer)
         var items: [LoomContextPaint] = []
         let range = selection
@@ -988,13 +996,24 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         }
         items.append(.text(LoomContextText(layoutManager, container: textContainer, at: CGPoint(x: textInset.width, y: textInset.height))))
         items.append(contentsOf: spellingMarkPaint())
-        if focused, caretVisible, isEditable, range.length == 0 {
-            items.append(.fill(.rect(caretRect(at: range.location)), .appKit(caretColor)))
-        }
         if let dropCaretIndex {
             items.append(.fill(.rect(caretRect(at: dropCaretIndex)), .appKit(caretColor)))
         }
-        return .group(items)
+        return items
+    }
+
+    func caretPaint() -> [LoomContextPaint] {
+        guard focused, caretVisible, isEditable, selection.length == 0 else { return [] }
+        return [.fill(.rect(caretRect(at: selection.location)), .appKit(caretColor))]
+    }
+
+    func selectionArea() -> CGRect {
+        var area = selection.length == 0 ? caretRect(at: selection.location) : .null
+        if selection.length > 0 {
+            for rect in selectionRects(selection) { area = area.union(rect.offsetBy(dx: textInset.width, dy: textInset.height)) }
+        }
+        if let dropCaretIndex { area = area.union(caretRect(at: dropCaretIndex)) }
+        return area
     }
 
     var inactiveSelectionColor: NSColor {
@@ -1020,7 +1039,37 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     }
 
     func refresh() {
-        view?.setContextualPaint(paint)
+        cachedBasePaint = nil
+        needsFullRedraw = true
+        publishPaint()
+    }
+
+    func refreshSelection() {
+        cachedBasePaint = nil
+        publishPaint()
+    }
+
+    func blinkCaret() {
+        caretVisible.toggle()
+        publishPaint()
+    }
+
+    func publishPaint() {
+        guard let view else { return }
+        let base = cachedBasePaint ?? basePaint()
+        cachedBasePaint = base
+        let paint = LoomContextPaint.group(base + caretPaint())
+        let area = selectionArea()
+        if needsFullRedraw {
+            needsFullRedraw = false
+            invalidatedArea = nil
+            view.setContextualPaint(paint)
+        } else {
+            let dirty = area.union(paintedArea).insetBy(dx: -2, dy: -2)
+            invalidatedArea = dirty
+            view.setContextualPaint(paint, invalidating: dirty)
+        }
+        paintedArea = area
     }
 }
 

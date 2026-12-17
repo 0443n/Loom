@@ -60,12 +60,13 @@ extension LoomTextKitEditor {
         checkText(in: range, skippingCaretWord: openGroup == .typing)
     }
 
-    func recheckSkippedWord() {
-        guard let skipped = skippedCheckRange else { return }
+    func recheckSkippedWord() -> Bool {
+        guard let skipped = skippedCheckRange else { return false }
         let caret = selection.location
-        if selection.length == 0, caret >= skipped.location, caret <= NSMaxRange(skipped) { return }
+        if selection.length == 0, caret >= skipped.location, caret <= NSMaxRange(skipped) { return false }
         skippedCheckRange = nil
         checkText(in: skipped, skippingCaretWord: false)
+        return true
     }
 
     func checkText(in proposed: NSRange, skippingCaretWord: Bool) {
