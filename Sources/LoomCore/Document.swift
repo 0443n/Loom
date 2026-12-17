@@ -18,6 +18,7 @@ public enum NodeKind: UInt8, CaseIterable {
     case chart, chartPreview, chartLegend
     case storyRing
     case keyEntry
+    case glassWave
 
     public static func named(_ name: String) -> NodeKind? {
         switch name {
@@ -65,6 +66,7 @@ public enum NodeKind: UInt8, CaseIterable {
         case "ChartPreview": return .chartPreview
         case "ChartLegend": return .chartLegend
         case "StoryRing": return .storyRing
+        case "GlassWave": return .glassWave
         case "KeyEntry": return .keyEntry
         default: return nil
         }
@@ -215,6 +217,7 @@ public enum PropKey: UInt16, CaseIterable {
     case changeOf, onChangeOf
 
     case hitShape
+    case glassWave
 
     static let byName: [String: PropKey] = {
         var r: [String: PropKey] = [:]

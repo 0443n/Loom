@@ -18,7 +18,7 @@ final class LoomVariableBlur {
         CGColor(gray: 0, alpha: $0)
     }
 
-    private static let backdropClass: CALayer.Type? = NSClassFromString("CABackdropLayer") as? CALayer.Type
+    static let backdropClass: CALayer.Type? = NSClassFromString("CABackdropLayer") as? CALayer.Type
 
     static func filter(_ name: String) -> NSObject? {
         guard let cls = NSClassFromString("CAFilter"), let object = cls as AnyObject as? NSObjectProtocol else { return nil }

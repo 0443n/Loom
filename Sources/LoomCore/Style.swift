@@ -1265,6 +1265,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { control?.v.storyRing ?? .null }
         set { mutateControl { $0.storyRing = newValue } }
     }
+    var glassWave: Value {
+        get { control?.v.glassWave ?? .null }
+        set { mutateControl { $0.glassWave = newValue } }
+    }
     var glassGroup: CGFloat {
         get { control?.v.glassGroup ?? -1 }
         set { mutateControl { $0.glassGroup = newValue } }
@@ -1461,6 +1465,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var cellHeight: CGFloat = 0
     @usableFromInline var bars: Value = .null
     @usableFromInline var storyRing: Value = .null
+    @usableFromInline var glassWave: Value = .null
     @usableFromInline var glassGroup: CGFloat = -1
     @usableFromInline var linear: Value = .null
     @usableFromInline var playback: Value = .null
@@ -1843,6 +1848,10 @@ public struct Style: Hashable {
     public var storyRing: Value {
         get { rare?.v.control?.v.storyRing ?? .null }
         set { if newValue == .null && rare?.v.control == nil { return }; mutateRare { $0.storyRing = newValue } }
+    }
+    public var glassWave: Value {
+        get { rare?.v.control?.v.glassWave ?? .null }
+        set { if newValue == .null && rare?.v.control == nil { return }; mutateRare { $0.glassWave = newValue } }
     }
     public var glassGroup: CGFloat {
         get { rare?.v.control?.v.glassGroup ?? -1 }
@@ -2828,6 +2837,7 @@ public struct Style: Hashable {
         case .peaks: peaks = v
         case .bars: bars = v
         case .storyRing: storyRing = v
+        case .glassWave: glassWave = v
         case .glassGroup: glassGroup = v == .null || v == .bool(false) ? -1 : max(0, Style.finite(v) ?? 0)
         case .linear: linear = v
         case .playback: playback = v

@@ -77,6 +77,7 @@ public struct ElementStyle {
     public var peaks: Value { element.storedStyle.peaks }
     public var bars: Value { element.storedStyle.bars }
     public var storyRing: Value { element.storedStyle.storyRing }
+    public var glassWave: Value { element.storedStyle.glassWave }
     public var glassGroup: CGFloat { element.storedStyle.glassGroup }
     public var blobs: Value { element.storedStyle.blobs }
     public var linear: Value { element.storedStyle.linear }

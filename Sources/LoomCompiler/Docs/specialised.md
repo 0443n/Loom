@@ -36,6 +36,22 @@ Speaking rings around an avatar: three shapes (`blobs:` lists the small, medium 
 `level` (0…`max`) scales the blobs, smoothed by `0.9` per 60 Hz frame and played as one keyframe animation with fitted timing; `animated: true` starts the morph and springs the rings from 0.1 (mass 5, stiffness 900, damping 88), `false` freezes the shapes and springs them back to 0.1 (mass 3, stiffness 1000, damping 500, 0.5 s).
 Nothing runs on the main thread between cycles or at rest. 40x40 unless `.frame` sets the size.
 
+### GlassWave
+
+`GlassWave(level: l, max: 1.5, rest: 35, crests: 3, amplitude: 20, travel: 16, colors: [a, b], flat: false, animated: true)`
+
+A capsule bar whose bottom edge runs in waves that follow an audio level (a call's status bar). The bar is `rest` points high; below it up to three stacked crests move and a soft shadow falls, so without a `.frame` height the view is as tall as the bar with its deepest wave.
+The arguments other than `level` are stored as one record in the `glassWave` property.
+
+    GlassWave(level: audioLevel, rest: 35, colors: speaking ? ["#33c659", "#0078ff"] : ["#0078ff", "#59c7f8"]).fillWidth()
+
+- `level` (0…`max`) is smoothed by 0.93 per 60 Hz frame; it raises the speed and height of the next wave shapes and lowers the back crests by up to `travel` points. `amplitude` scales the shapes, `crests` (1…3) is how many are stacked, the last one opaque.
+- `colors` are the left and right colour of a gradient twice as wide as the bar (default the text colour or accent); a change runs over 0.3 s.
+- With liquid glass (macOS 26 on Apple silicon, unless the host turns it off with `LoomGlassWaves.enabled`) the bar refracts what is behind it, with a tinted fill, a matte front crest and light rims. Elsewhere the crests are translucent colour. `flat: true` draws only the still bar, with no glass and no frames.
+- It draws on the GPU, once per display frame while it moves. There are no frames while the window is hidden, covered or minimised, the app is inactive, Reduce Motion is on, or `animated: false`; the last shape stays, and its surfaces are freed when the view leaves the window.
+- `seed: n` makes the shapes repeatable for tests: every draw comes from `LoomGlassWaveRandom(seed: n)`, crest by crest from the back, first all the current shape's points and then the next one's, two draws a point (position, height). Without it they are random.
+- The wave is drawn by Metal, so it stays blank in `loom shot`.
+
 ### Waveform
 
 `Waveform(peaks, from: lo, to: hi, progress: x, color: c, outside: c2, played: c3, bars: ["width": 2, "gap": 1, "min": 2, "max": 11, "radius": 1])`

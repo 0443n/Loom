@@ -961,6 +961,12 @@ struct Codegen {
                 props.append(Prop(.storyRing, try propValue(.record(try storyRingFields(args, loc)), scope)))
                 plain = []
             }
+            if kind == .glassWave {
+                let fields = try glassWaveFields(args, loc)
+                if let level = fields.first(where: { $0.0 == "level" }) { props.append(Prop(.value, try propValue(level.1, scope))) }
+                props.append(Prop(.glassWave, try propValue(.record(fields.filter { $0.0 != "level" }), scope)))
+                plain = []
+            }
             let metal3D = kind == .scene3D && Codegen.isScene3D(args)
             if metal3D {
                 props.append(try scene3DProps(args, scope: scope, loc: loc))

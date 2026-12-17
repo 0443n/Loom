@@ -1,0 +1,254 @@
+import AppKit
+import Metal
+import XCTest
+@testable import LoomCompiler
+@testable import LoomCore
+@testable import LoomUI
+
+final class GlassWaveTests: XCTestCase {
+    private var active = true
+    private var reduced = false
+
+    override func setUp() {
+        super.setUp()
+        GlassWaveLayer.isActive = { [unowned self] in self.active }
+        GlassWaveLayer.reducesMotion = { [unowned self] in self.reduced }
+    }
+
+    override func tearDown() {
+        GlassWaveLayer.isActive = { NSApp?.isActive ?? false }
+        GlassWaveLayer.reducesMotion = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+        LoomGlassWaves.enabled = { LoomControlLens.enabled() }
+        LoomFrameClock.assumeVisible = false
+        super.tearDown()
+    }
+
+    private struct Pixels {
+        let bytes: [UInt8]
+        func worst(_ other: Pixels) -> Int { zip(bytes, other.bytes).map { abs(Int($0) - Int($1)) }.max() ?? 255 }
+        var isBlank: Bool { bytes.allSatisfy { $0 == 0 } }
+    }
+
+    private func read(_ texture: MTLTexture, _ buffer: MTLCommandBuffer) throws -> () -> Pixels {
+        if texture.storageMode == .managed {
+            let blit = try XCTUnwrap(buffer.makeBlitCommandEncoder())
+            blit.synchronize(resource: texture)
+            blit.endEncoding()
+        }
+        return {
+            var bytes = [UInt8](repeating: 0, count: texture.width * texture.height * 4)
+            texture.getBytes(&bytes, bytesPerRow: texture.width * 4, from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
+            return Pixels(bytes: bytes)
+        }
+    }
+
+    private static let passes: [(name: String, narrow: Bool)] = [("Content", false), ("Multiply", false), ("Mask", true), ("Displacement", true)]
+
+    private func reference(_ parameters: [Float], colors: [Float], size: CGSize, scale: CGFloat, mode: Int32, dark: Bool) throws -> [Pixels] {
+        let device = try XCTUnwrap(LoomShaders.shared.device), queue = try XCTUnwrap(LoomShaders.shared.queue)
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/liquid-glass-shapes.metal")
+        let library = try device.makeLibrary(source: String(contentsOf: url, encoding: .utf8), options: nil)
+        let kernel = try device.makeComputePipelineState(function: XCTUnwrap(library.makeFunction(name: "liquidGlassCrestKernel")))
+        let heights = try XCTUnwrap(device.makeBuffer(length: 3 * 128 * 4, options: .storageModePrivate))
+        let buffer = try XCTUnwrap(queue.makeCommandBuffer())
+        let compute = try XCTUnwrap(buffer.makeComputeCommandEncoder())
+        compute.setComputePipelineState(kernel)
+        compute.setBytes(parameters, length: parameters.count * 4, index: 0)
+        compute.setBuffer(heights, offset: 0, index: 1)
+        compute.dispatchThreadgroups(MTLSize(width: 3, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: min(128, kernel.maxTotalThreadsPerThreadgroup), height: 1, depth: 1))
+        compute.endEncoding()
+        var results: [() -> Pixels] = []
+        for pass in Self.passes {
+            let constants = MTLFunctionConstantValues()
+            var kind: Int32 = 0
+            constants.setConstantValue(&kind, type: .int, index: 0)
+            let d = MTLRenderPipelineDescriptor()
+            d.vertexFunction = library.makeFunction(name: "liquidGlassShapesVertex")
+            d.fragmentFunction = try library.makeFunction(name: "liquidGlassShapes\(pass.name)Fragment", constantValues: constants)
+            d.colorAttachments[0].pixelFormat = .bgra8Unorm
+            let pipeline = try device.makeRenderPipelineState(descriptor: d)
+            let width = Int(ceil(size.width * (pass.narrow ? 1 : scale))), height = Int(ceil(size.height * scale))
+            let target = try XCTUnwrap(LoomShaders.shared.makeTexture(width: width, height: height, renderTarget: true))
+            let descriptor = MTLRenderPassDescriptor()
+            descriptor.colorAttachments[0].texture = target
+            descriptor.colorAttachments[0].loadAction = .clear
+            descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            descriptor.colorAttachments[0].storeAction = .store
+            let uniforms: [Float] = colors + [0.35, 0.5, 0, 0, 0.55, 0.5, 0, 0, 1, 0, 1, 0.3] + [0.3, 1, 0.35, 0, 0.3, 1, 0.55, 0, 0.3, 1, 1, 0] + [
+                Float(size.width), Float(size.height), Float(width), Float(height), 0, Float(size.width * 2), Float(size.width / 127),
+                0.07, 6, 2, dark ? 0.45 : 1, 1, 20, 10, 32, Float(bitPattern: UInt32(bitPattern: mode)), 0, 0, 0, 0,
+            ]
+            XCTAssertEqual(uniforms.count, 52)
+            let encoder = try XCTUnwrap(buffer.makeRenderCommandEncoder(descriptor: descriptor))
+            let rect: [Float] = [0, 0, 1, 1]
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setVertexBytes(rect, length: 16, index: 0)
+            encoder.setFragmentBytes(uniforms, length: uniforms.count * 4, index: 0)
+            encoder.setFragmentBuffer(heights, offset: 0, index: 1)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+            encoder.endEncoding()
+            results.append(try read(target, buffer))
+        }
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        XCTAssertNil(buffer.error)
+        return results.map { $0() }
+    }
+
+    private func ours(_ parameters: [Float], colors: [Float], size: CGSize, scale: CGFloat, mode: LoomGlassWaveMode, dark: Bool) throws -> [Pixels] {
+        let device = try XCTUnwrap(LoomShaders.shared.device), queue = try XCTUnwrap(LoomShaders.shared.queue), p = try XCTUnwrap(LoomShaders.shared.glassWave)
+        let heights = try XCTUnwrap(device.makeBuffer(length: 3 * 128 * 4, options: .storageModePrivate))
+        let buffer = try XCTUnwrap(queue.makeCommandBuffer())
+        let targets = try zip(Self.passes, [p.content, p.multiply, p.mask, p.displacement]).map { pass, pipeline -> LoomGlassWaveDrawing.Target in
+            let width = Int(ceil(size.width * (pass.narrow ? 1 : scale))), height = Int(ceil(size.height * scale))
+            return .init(pipeline: pipeline, texture: try XCTUnwrap(LoomShaders.shared.makeTexture(width: width, height: height, renderTarget: true)), width: width, height: height)
+        }
+        XCTAssertTrue(LoomGlassWaveDrawing.encode(buffer, pipelines: p, heights: heights, parameters: parameters, targets: targets) {
+            LoomGlassWaveDrawing.uniforms(colors: colors, size: size, width: $0.width, height: $0.height, mode: mode, dark: dark, crests: 3)
+        })
+        let results = try targets.map { try read($0.texture, buffer) }
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        XCTAssertNil(buffer.error)
+        return results.map { $0() }
+    }
+
+    func testEveryPassMatchesTheReferenceShaderInEveryMode() throws {
+        guard LoomShaders.isAvailable else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let colors: [Float] = [0.2, 0.78, 0.35, 1, 0, 0.47, 1, 1]
+        for (width, scale) in [(300.5, 2.0), (420, 1)] as [(CGFloat, CGFloat)] {
+            var spec = LoomGlassWaveSpec()
+            let size = CGSize(width: width, height: spec.height)
+            var model = LoomGlassWaveModel(seed: 11)
+            for frame in 0 ..< 90 {
+                if frame == 20 { model.setLevel(0.9) }
+                model.advance(by: 1.0 / 60)
+                guard frame % 30 == 29 else { continue }
+                for mode in [LoomGlassWaveMode.plain, .glass, .flat] {
+                    spec.flat = mode == .flat
+                    let parameters = model.parameters(width: width, spec: spec)
+                    for dark in [false, true] {
+                        let a = try ours(parameters, colors: colors, size: size, scale: scale, mode: mode, dark: dark)
+                        let b = try reference(parameters, colors: colors, size: size, scale: scale, mode: Int32(mode.rawValue), dark: dark)
+                        for (i, pass) in Self.passes.enumerated() {
+                            XCTAssertLessThanOrEqual(a[i].worst(b[i]), 1, "\(pass.name) \(mode) dark \(dark) frame \(frame) scale \(scale)")
+                        }
+                        XCTAssertFalse(a[0].isBlank)
+                    }
+                }
+            }
+        }
+    }
+
+    private func stage(_ arguments: String = "") throws -> (LoomView, NSWindow, GlassWaveLayer) {
+        LoomFrameClock.assumeVisible = true
+        let source = "state l = 0.0\nstate flat = false\nstate hot = false\nVStack { GlassWave(level: l, colors: hot ? [\"#ff0000\", \"#ff8800\"] : [\"#33c659\", \"#0078ff\"], flat: flat, seed: 5\(arguments)).frame(width: 300).id(\"wave\") }"
+        let view = LoomView(document: try Document(data: LoomCompiler.compile(source).encoded()), frame: NSRect(x: 0, y: 0, width: 300, height: 120), trust: .app, rendersInitially: false)
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        addTeardownBlock { window.close() }
+        view.updateNow()
+        return (view, window, try XCTUnwrap(view.element(id: "wave")?.renderObject as? GlassWaveLayer))
+    }
+
+    private func set(_ view: LoomView, _ name: String, _ value: Value) {
+        view.runtime.set(name, value)
+        view.updateNow()
+    }
+
+    func testFramesStopWhenHiddenInactiveFlatOrUnderReduceMotion() throws {
+        guard LoomShaders.isAvailable else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let (view, window, wave) = try stage()
+        XCTAssertEqual(wave.bounds.height, LoomGlassWaveSpec().height)
+        XCTAssertTrue(wave.framesRunning)
+        XCTAssertNotNil(wave.content.layer.contents)
+        view.isHidden = true
+        XCTAssertFalse(wave.framesRunning)
+        XCTAssertNil(wave.content.layer.contents, "surfaces are freed out of sight")
+        let draws = wave.draws
+        set(view, "l", .double(1))
+        XCTAssertEqual(wave.draws, draws, "nothing is drawn while hidden")
+        view.isHidden = false
+        XCTAssertTrue(wave.framesRunning)
+        XCTAssertGreaterThan(wave.draws, draws)
+        active = false
+        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: nil)
+        XCTAssertFalse(wave.framesRunning)
+        active = true
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        XCTAssertTrue(wave.framesRunning)
+        reduced = true
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        XCTAssertFalse(wave.framesRunning)
+        let still = wave.model?.parameters(width: 300, spec: wave.spec)
+        set(view, "hot", .bool(true))
+        XCTAssertFalse(wave.framesRunning, "a colour changes at once under Reduce Motion")
+        XCTAssertEqual(wave.model?.parameters(width: 300, spec: wave.spec), still)
+        reduced = false
+        wave.refreshFrames()
+        XCTAssertTrue(wave.framesRunning)
+        set(view, "flat", .bool(true))
+        XCTAssertFalse(wave.framesRunning)
+        XCTAssertNil(wave.backdrop)
+        window.contentView = nil
+        XCTAssertFalse(wave.framesRunning)
+        LoomFrameClock.assumeVisible = false
+        window.contentView = view
+        XCTAssertFalse(view.frameClockRunning, "a covered window runs no frames")
+    }
+
+    func testAColourChangeRunsOver300Milliseconds() throws {
+        guard LoomShaders.isAvailable else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let (view, _, wave) = try stage(", animated: false")
+        XCTAssertFalse(wave.framesRunning)
+        set(view, "hot", .bool(true))
+        XCTAssertTrue(wave.framesRunning)
+        for _ in 0 ..< 5 { wave.step(0.05) }
+        XCTAssertTrue(wave.framesRunning)
+        for _ in 0 ..< 2 { wave.step(0.05) }
+        XCTAssertFalse(wave.framesRunning)
+    }
+
+    func testGlassLayersAreTheReferenceOnesAndFallBackToPlain() throws {
+        guard LoomShaders.isAvailable else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        LoomGlassWaves.enabled = { true }
+        let (view, _, wave) = try stage()
+        guard LoomGlassWaveBackdrop.available else {
+            XCTAssertNil(wave.backdrop)
+            throw XCTSkip("Liquid glass needs macOS 26 on Apple silicon")
+        }
+        let glass = try XCTUnwrap(wave.backdrop)
+        XCTAssertTrue(wave.stack.sublayers?.first === glass.container)
+        XCTAssertEqual(glass.backdrop.value(forKey: "scale") as? Double, 1)
+        let blur = try XCTUnwrap(glass.backdrop.filters?.first as? NSObject)
+        XCTAssertEqual(blur.value(forKey: "name") as? String, "gaussianBlur")
+        XCTAssertEqual(blur.value(forKey: "inputRadius") as? Double, 1)
+        XCTAssertTrue(glass.backdrop.mask === glass.mask.layer)
+        let displace = try XCTUnwrap(glass.container.filters?.first as? NSObject)
+        XCTAssertEqual(displace.value(forKey: "name") as? String, "displacementMap")
+        XCTAssertEqual(displace.value(forKey: "inputAmount") as? Double, -32)
+        XCTAssertEqual((displace.value(forKey: "inputOffset") as? NSValue)?.pointValue, CGPoint(x: 0.5, y: 0.5))
+        XCTAssertEqual(displace.value(forKey: "inputSourceSublayerName") as? String, glass.displacement.layer.name)
+        XCTAssertEqual(glass.displacement.layer.zPosition, -1)
+        XCTAssertEqual(wave.multiply?.layer.compositingFilter as? String, "multiplyBlendMode")
+        XCTAssertEqual(wave.content.layer.compositingFilter as? String, "plusL")
+        for surface in [glass.mask, glass.displacement] { XCTAssertNotNil(surface.layer.contents) }
+        LoomGlassWaves.enabled = { false }
+        set(view, "hot", .bool(true))
+        XCTAssertNil(wave.backdrop)
+        XCTAssertNil(wave.multiply)
+        XCTAssertNil(wave.content.layer.compositingFilter)
+        XCTAssertFalse(wave.stack.sublayers?.contains { $0 === glass.container } ?? true)
+    }
+
+    func testTheShapeMaskIsTheBarAndItsFadedOverflow() throws {
+        let mask = LoomGlassWaveMask()
+        let spec = LoomGlassWaveSpec()
+        mask.layout(CGSize(width: 300, height: 80), spec: spec)
+        XCTAssertEqual(mask.bar.path, CGPath(roundedRect: CGRect(x: 0, y: 0, width: 300, height: 35), cornerWidth: 17.5, cornerHeight: 17.5, transform: nil))
+        XCTAssertEqual(mask.overflow.frame, CGRect(x: 0, y: 35, width: 300, height: 45))
+        let edge = 17.5 / 300
+        XCTAssertEqual(try XCTUnwrap(mask.overflow.locations).map(\.doubleValue), [0, edge * 0.5, edge, 1 - edge, 1 - edge * 0.5, 1])
+    }
+}
