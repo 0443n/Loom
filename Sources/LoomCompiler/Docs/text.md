@@ -147,6 +147,22 @@ A ligature is one cluster holding all its characters. Use it to give each charac
 
 A `Text(c.text)` drawn alone takes its isolated form in joined scripts (Arabic); draw pieces with `glyphRange` instead, which keeps the joined forms.
 
+### text.lines
+
+`text.lines(string, font, maxWidth)` returns the lines the string wraps into, each as a record: `text`, `index` and `length` (UTF-16), `width` (typographic, without trailing spaces), `baseline` (from the top of a one-line `Text` in that font) and `ink`.
+`ink` is `[x, y, width, height]` of what the line draws, `x` from the pen origin and `y` down from the baseline (negative above it), emoji included; a blank line has none (`nil`).
+
+Use it to centre and stack lines by what they draw. This puts each line's ink in the middle of a 320 pt box, 24 pt apart:
+
+    let lines = filter(text.lines(caption, ["size": 15, "weight": "medium"], 300), l => l.ink != nil)
+    for i in range(count(lines)) key i {
+        let l = lines[i]
+        Text(trim(l.text)).font(size: 15, weight: .medium).lineLimit(1).pixelSnap(false)
+            .offset(x: (320 - l.ink[2]) / 2 - l.ink[0], y: 20 + i * 24 - l.baseline)
+    }
+
+`text` may be a list of spans, as for `text.measure`. Text over 16,384 UTF-16 units gives `nil`.
+
 ### text.font
 
 `text.font(font)` returns the metrics `NSFont` reports for the font `text.measure` would use, unrounded: `ascender`, `descender` (negative), `leading`, `capHeight` and `xHeight`.

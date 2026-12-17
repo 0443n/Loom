@@ -124,6 +124,39 @@ public enum LoomTextMeasure {
         return (path, rect)
     }
 
+    static let linesLimit = 16_384
+
+    static func lineValues(_ source: Value, font: Value, maxWidth: Value?) -> Value {
+        let string: NSAttributedString
+        if case let .list(spans) = source {
+            guard let shaped = attributed(spans, font: font) else { return .null }
+            string = shaped
+        } else {
+            let key = fontKey(font)
+            var attributes: [NSAttributedString.Key: Any] = [.font: self.font(key)]
+            if key.kern != 0 { attributes[.kern] = key.kern }
+            string = NSAttributedString(string: source.text, attributes: attributes)
+        }
+        guard string.length > 0 else { return .list([]) }
+        guard string.length <= linesLimit, let base = string.attribute(.font, at: 0, effectiveRange: nil) as? NSFont else { return .null }
+        let lineHeight = floor(CTFontGetAscent(base) + CTFontGetDescent(base)), baseline = Double(lineHeight - floor(lineHeight * 0.12) * 2)
+        let typesetter = CTTypesetterCreateWithAttributedString(string), characters = string.string as NSString, width = Double(width(maxWidth))
+        var lines: [Value] = []
+        var start = 0
+        while start < string.length {
+            let count = max(1, CTTypesetterSuggestLineBreak(typesetter, start, width))
+            let line = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count))
+            let ink = CTLineGetImageBounds(line, nil)
+            lines.append(.record([
+                "text": .string(characters.substring(with: NSRange(location: start, length: count))), "index": .int(start), "length": .int(count),
+                "width": .double(Double(lineWidth(line))), "baseline": .double(baseline),
+                "ink": ink.isNull || ink.isEmpty ? .null : .list([.double(Double(ink.minX)), .double(Double(-ink.maxY)), .double(Double(ink.width)), .double(Double(ink.height))]),
+            ]))
+            start += count
+        }
+        return .list(lines)
+    }
+
     static let inkLimit = 1024
 
     static func ink(_ text: String, font value: Value, scale: Value) -> Value {
