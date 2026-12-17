@@ -13,10 +13,10 @@ extension LoomView {
         visibleRectObservers.append(center.addObserver(forName: NSView.frameDidChangeNotification, object: self, queue: nil, using: report))
         var ancestor = superview
         while let view = ancestor {
+            visibleRectObservers.append(center.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: nil, using: report))
             if let clip = view as? NSClipView {
                 clip.postsBoundsChangedNotifications = true
                 visibleRectObservers.append(center.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: nil, using: report))
-                visibleRectObservers.append(center.addObserver(forName: NSView.frameDidChangeNotification, object: clip, queue: nil, using: report))
             }
             ancestor = view.superview
         }

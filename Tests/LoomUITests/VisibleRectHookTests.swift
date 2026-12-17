@@ -45,4 +45,23 @@ final class VisibleRectHookTests: XCTestCase {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 0))
         XCTAssertEqual(again.count, removed)
     }
+
+    func testReportsWhenAnIntermediateAncestorMoves() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless], backing: .buffered, defer: true)
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        let document = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 1000))
+        let row = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 60))
+        let view = LoomView(document: try LoomCompiler.compile("VStack { Rect().frame(width: 200, height: 60) }"), frame: NSRect(x: 0, y: 0, width: 200, height: 60))
+        row.addSubview(view)
+        document.addSubview(row)
+        scroll.documentView = document
+        window.contentView = scroll
+        var reported: [CGRect] = []
+        view.onVisibleRectChange = { reported.append($0) }
+        XCTAssertEqual(reported.last, view.visibleRect)
+        let count = reported.count
+        row.setFrameOrigin(NSPoint(x: 0, y: 70))
+        XCTAssertEqual(reported.count, count + 1)
+        XCTAssertEqual(reported.last, view.visibleRect)
+    }
 }
