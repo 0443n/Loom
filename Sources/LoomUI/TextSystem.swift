@@ -218,6 +218,7 @@ final class TextBox {
     var hostInlineMediaTint: CGColor?
     var hostDecoration: LoomHostTextDecoration?
     var hostRollSource: NSAttributedString?
+    var usesRectangularSelection = false
     var rastersOnMain: Bool { hostDecoration != nil }
 
     static let inkKey = NSAttributedString.Key("LoomInk")
@@ -537,7 +538,11 @@ final class TextBox {
         let rects = selectionRects(selection.range)
         guard let height = rects.map(\.height).min() else { return }
         ctx.setFillColor(selection.color)
-        ctx.addPath(LoomSelectionShape.path(rects, radius: LoomSelectionShape.radius(lineHeight: height)))
+        if usesRectangularSelection {
+            ctx.addRects(rects.map(\.standardized))
+        } else {
+            ctx.addPath(LoomSelectionShape.path(rects, radius: LoomSelectionShape.radius(lineHeight: height)))
+        }
         ctx.fillPath()
     }
 
@@ -1645,6 +1650,7 @@ public final class TextSystem: TextMeasurer {
                 box.hostDecoration = layout.decoration
                 box.hostGlyphInk = layout.glyphInk?.bounds
                 box.hostRollSource = layout.rollSource
+                box.usesRectangularSelection = layout.usesRectangularSelection
                 box.hostContentFilter = filter
                 box.string = layout.string
                 box.lineHeight = layout.lineHeight

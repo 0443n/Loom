@@ -33,6 +33,7 @@ public struct LoomHostTextLayout {
     public private(set) var decoration: LoomHostTextDecoration?
     private(set) var estimatedCost: Int
     private(set) var glyphInk: LoomHostGlyphInk?
+    private(set) var usesRectangularSelection = false
 
     public init?(
         lines: [CTLine], origins: [CGPoint], size: CGSize, lineHeight: CGFloat,
@@ -155,6 +156,12 @@ public struct LoomHostTextLayout {
             }
             if let inner { inner.draw(context, pass, drawGlyphs) } else { drawGlyphs() }
         }
+        return result
+    }
+
+    public func withRectangularSelection() -> Self {
+        var result = self
+        result.usesRectangularSelection = true
         return result
     }
 

@@ -596,10 +596,19 @@ final class TextLayer: LoomLayer {
     var placedAlone = false
     var selection: (range: NSRange, color: CGColor)? {
         didSet {
+            if box?.usesRectangularSelection == true {
+                updateRectangularSelection()
+                return
+            }
             if let selection, let oldValue, selection.range == oldValue.range, selection.color == oldValue.color, image != nil || hasTiles { return }
             renderedKey = nil
             refresh()
         }
+    }
+
+    private var rectangularSelectionLayer: CAShapeLayer?
+    private var rasterSelection: (range: NSRange, color: CGColor)? {
+        box?.usesRectangularSelection == true ? nil : selection
     }
 
     static let outset = CGSize(width: 2, height: 3)
@@ -648,6 +657,7 @@ final class TextLayer: LoomLayer {
     var image: Any? {
         get { (glyphs ?? self).contents }
         set {
+            if newValue != nil, rectangularSelectionLayer != nil, glyphs == nil { liftGlyphs(true) }
             (glyphs ?? self).contents = newValue
             let next = newValue == nil ? nil : box
             if displayedBox !== next {
@@ -657,7 +667,8 @@ final class TextLayer: LoomLayer {
         }
     }
 
-    private func liftGlyphs(_ lift: Bool) {
+    private func liftGlyphs(_ requested: Bool) {
+        let lift = requested || (rectangularSelectionLayer != nil && glyphs != nil)
         guard lift != (glyphs != nil) else { return }
         if lift {
             let g = LoomLayer()
@@ -677,6 +688,34 @@ final class TextLayer: LoomLayer {
             for tile in tiles { insertSublayer(tile, at: 0) }
             g.removeFromSuperlayer()
         }
+    }
+
+    private func updateRectangularSelection() {
+        guard let box, box.usesRectangularSelection, let selection, selection.range.length > 0 else {
+            if let layer = rectangularSelectionLayer {
+                rectangularSelectionLayer = nil
+                layer.removeFromSuperlayer()
+                liftGlyphs(roll != nil || hasEffectSublayers && sublayers?.contains { $0 is LoomGradientLayer || $0 is LoomPathLayer } == true)
+            }
+            return
+        }
+        let origin = Self.origin(box, bounds: bounds, inset: inset, align: align)
+        let path = CGMutablePath()
+        for rect in box.selectionRects(selection.range) {
+            path.addRect(rect.standardized.offsetBy(dx: origin.x, dy: origin.y))
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if contents != nil { liftGlyphs(true) }
+        let layer = rectangularSelectionLayer ?? CAShapeLayer()
+        layer.frame = bounds
+        layer.path = path
+        layer.fillColor = selection.color
+        if rectangularSelectionLayer == nil {
+            insertSublayer(layer, at: 0)
+            rectangularSelectionLayer = layer
+        }
+        CATransaction.commit()
     }
 
     private var gravityMode: UInt8 = 0
@@ -878,6 +917,8 @@ final class TextLayer: LoomLayer {
         configured = false
         syncOnce = false
         placedAlone = false
+        rectangularSelectionLayer?.removeFromSuperlayer()
+        rectangularSelectionLayer = nil
         glyphs?.removeFromSuperlayer()
         glyphs = nil
         if revealed { (renderer?.hostView as? LoomView)?.textVisibilityGeneration &+= 1 }
@@ -945,11 +986,13 @@ final class TextLayer: LoomLayer {
         if style.roll != .null || roll != nil { updateRoll(TextRollSpec(style.roll)) }
         liftGlyphs(roll != nil || hasEffectSublayers && sublayers?.contains { $0 is LoomGradientLayer || $0 is LoomPathLayer } == true)
         glyphs?.opacity = roll == nil ? 1 : 0
+        updateRectangularSelection()
         refresh()
     }
 
     func layoutAttachments() {
         if let g = glyphs, g.frame != bounds { g.frame = bounds }
+        updateRectangularSelection()
         placeRoll()
     }
 
@@ -1192,7 +1235,7 @@ final class TextLayer: LoomLayer {
         let currentGeneration = generation
         let spoiler: TextBox.SpoilerMode = revealed && revealing == nil ? .shown : .hidden
         tileWork?.cancel()
-        tileWork = TextRasterizer.shared.drawTiles(box, key: key, pixels: pixels, selection: selection, spoiler: spoiler) { [weak self, weak box] images in
+        tileWork = TextRasterizer.shared.drawTiles(box, key: key, pixels: pixels, selection: rasterSelection, spoiler: spoiler) { [weak self, weak box] images in
             guard let self, let box, self.generation == currentGeneration, self.box === box else { return }
             self.dropTiles()
             self.dropLive()
@@ -1244,9 +1287,9 @@ final class TextLayer: LoomLayer {
         let scale = contentsScale
         if let g = glyphs, g.contentsScale != scale { g.contentsScale = scale }
         if !box.emojis.isEmpty || !emoji.isEmpty { updateEmoji(box) }
-        if selection != nil || !box.spoilers.isEmpty || box.hostDecoration?.clipsGlyphsToSelection == true {
+        if rasterSelection != nil || !box.spoilers.isEmpty || box.hostDecoration?.clipsGlyphsToSelection == true {
             applyGravity(0)
-            if box.hostDecoration?.drawsLiveWithConcealedSpoilers == true, selection == nil, !revealed,
+            if box.hostDecoration?.drawsLiveWithConcealedSpoilers == true, rasterSelection == nil, !revealed,
                revealing == nil, glyphs == nil, shader == nil, roll == nil, emoji.isEmpty {
                 generation += 1
                 renderedKey = nil
@@ -1256,7 +1299,7 @@ final class TextLayer: LoomLayer {
                 generation += 1
                 renderedKey = nil
                 dropLive()
-                image = TextRasterizer.draw(box, color: color, size: size, scale: scale, inset: inset, align: align, space: rasterSpace, selection: selection, spoiler: revealed && revealing == nil ? .shown : .hidden)
+                image = TextRasterizer.draw(box, color: color, size: size, scale: scale, inset: inset, align: align, space: rasterSpace, selection: rasterSelection, spoiler: revealed && revealing == nil ? .shown : .hidden)
             }
             updateDust(box)
             return
