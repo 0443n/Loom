@@ -48,7 +48,7 @@ A styled run inside one `Text` paragraph; not a view of its own (the `text` topi
 
 A theme image, else an SF Symbol tinted with the foreground colour; without a frame it takes the image's own size, and `Image("")` shows nothing. A name the host's image source owns (an avatar, a photo) loads asynchronously; give it a `frame`.
 - `Image("icon.chatHeaderTranslate").tint(.accent)` fills the image's alpha with the current accent colour. Apply `tint` directly to the `Image`. It tracks theme changes. Theme bitmaps keep their original colours by default. `color` affects only SF Symbols.
-- A picture with one grey channel (black or white artwork an asset catalog stores that way) ignores `tint`. `tint(.accent, grey: true)` tints it too, like the same picture in RGB.
+- A picture with one grey channel (black or white artwork an asset catalog stores that way) ignores `tint`. `tint(.accent, grey: true)` (the property `greyTint`) tints it too, like the same picture in RGB.
 - `hoverTint` and `pressTint` override the tint when you hover over or press the enclosing button. Host-loaded photos and stickers ignore these tints.
 - `contentMode("fit" / "fill" / "center" / "stretch")` places theme images and host photos in their frames. `fill` and `center` clip to the frame. Changing the mode of a photo delivered as an original bitmap updates its placement in the same frame without loading it again. `contentMode("slice T L B R")` stretches a theme image as a nine-slice.
 - `crossfade()` (or `crossfade(seconds)`) cross-fades a changed name.
