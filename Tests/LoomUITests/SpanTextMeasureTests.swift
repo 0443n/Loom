@@ -112,4 +112,74 @@ final class SpanTextMeasureTests: XCTestCase {
         XCTAssertEqual(style.truncation, 1)
         XCTAssertEqual(LoomTextMeasure.rendererStyle(.int(11))?.font.size, 11)
     }
+    private func runFonts(_ box: TextBox) -> [String: String] {
+        var fonts: [String: String] = [:]
+        let string = box.string as String? ?? ""
+        let ns = string as NSString
+        for line in box.lines {
+            for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+                let range = CTRunGetStringRange(run)
+                guard range.location >= 0, range.location + range.length <= ns.length,
+                      let font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName as String] else { continue }
+                fonts[ns.substring(with: NSRange(location: range.location, length: range.length))] = CTFontCopyPostScriptName(font as! CTFont) as String
+            }
+        }
+        return fonts
+    }
+
+    func testSpanStyleDrawsAndMeasuresTheThemesNativeFaceOfEachRun() throws {
+        var theme = try theme()
+        theme.nativeFonts["probe.italic"] = try XCTUnwrap(NSFont(name: "Palatino-Italic", size: 14))
+        theme.nativeFonts["probe.bold"] = try XCTUnwrap(NSFont(name: "Georgia-Bold", size: 14))
+        theme.nativeFonts["probe.mono"] = try XCTUnwrap(NSFont(name: "Menlo-Regular", size: 14))
+        let spans: [Value] = [
+            .record(["text": .string("plain "), "style": .string("probe")]),
+            .record(["text": .string("slanted "), "style": .string("probe.italic"), "italic": .bool(true)]),
+            .record(["text": .string("heavy "), "style": .string("probe"), "weight": .string("bold")]),
+            .record(["text": .string("code "), "style": .string("probe.mono"), "mono": .bool(true)]),
+            .record(["text": .string("unknown"), "style": .string("missing"), "italic": .bool(true)]),
+        ]
+        for width in [120.0, 1000] {
+            let view = try mount(spans, width: width, theme: theme)
+            let box = try rendered(view)
+            let fonts = runFonts(box)
+            XCTAssertEqual(fonts["slanted "], "Palatino-Italic", "a styled run takes the native face and no italic trait on top")
+            XCTAssertEqual(fonts["heavy "], "Georgia-Bold", "a styled run with a weight takes the style.weight variant")
+            XCTAssertEqual(fonts["code "], "Menlo-Regular", "a styled mono run keeps the native face instead of the system monospaced font")
+            if width == 1000 {
+                XCTAssertEqual(fonts["plain "], "Georgia")
+                XCTAssertEqual(fonts["unknown"], "Georgia-Italic", "an unknown style falls back to the element font with the run's traits")
+            }
+            let size = try measured(view)
+            XCTAssertEqual(size[0], Double(box.size.width), accuracy: 0.001)
+            XCTAssertEqual(size[1], Double(box.size.height), accuracy: 0.001)
+            let shaped = LoomTextMeasure.measure(.list(spans), font: .record(["style": "probe"]), maxWidth: .double(width), lineLimit: nil, fonts: ContextEnvironmentFonts(theme: theme))
+            XCTAssertEqual(shaped[2], size[2], "the attributed-string fallback resolves span styles through the same fonts")
+        }
+    }
+
+    func testMeasuredSpansAndTheirTextShareOneShapedBox() throws {
+        let theme = try theme()
+        let spans: [Value] = [
+            .record(["text": .string("Reply header "), "style": .string("probe"), "weight": .string("medium")]),
+            .record(["text": .string("and its message"), "style": .string("probe")]),
+        ]
+        let view = try mount(spans, width: 400, theme: theme)
+        let box = try rendered(view)
+        XCTAssertEqual(view.textShapings, 2, "the span list is shaped once for text.measure and the rendered Text, plus the label that prints the size")
+        XCTAssertGreaterThan(view.textSystem.hits, 0)
+        XCTAssertEqual(try measured(view)[0], Double(box.size.width), accuracy: 0.001)
+        let before = view.textSystem.hits
+        view.runtime.set("width", .double(390))
+        view.updateNow()
+        XCTAssertGreaterThan(view.textSystem.hits, before, "a new width that still fits reuses the same box for both")
+    }
+}
+
+private final class ContextEnvironmentFonts: LoomTextFontProvider {
+    let theme: LoomTheme
+    init(theme: LoomTheme) { self.theme = theme }
+    func loomTextFont(style: String, weight: String?, size: CGFloat?) -> NSFont? {
+        theme.font(FontSpec(style: style, size: size, weight: weight))
+    }
 }

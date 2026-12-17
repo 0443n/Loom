@@ -2506,17 +2506,19 @@ public final class TextSystem: TextMeasurer {
         }
         for run in rich.runs where NSMaxRange(run.range) <= out.length {
             var font = baseFont
-            if run.weight != nil || run.mono || run.size != nil || run.code {
+            if let style = run.style, let styled = theme.nativeFont(FontSpec(style: style, size: run.size.map { CGFloat($0) }, weight: run.weight)) {
+                font = styled
+            } else if run.weight != nil || run.mono || run.size != nil || run.code {
                 var spec = k.font
                 if let w = run.weight { spec.weight = w }
                 if run.mono { spec.monospaced = true; spec.digits = nil }
                 if let size = run.size { spec.size = CGFloat(size) } else if run.code { spec.size = max(1, (spec.size ?? theme.font(k.font).pointSize) - 1) }
                 font = theme.font(spec)
             }
-            if run.rounded, #available(macOS 10.15, *), let d = font.fontDescriptor.withDesign(.rounded), let r = NSFont(descriptor: d, size: font.pointSize) {
+            if run.style == nil || font === baseFont, run.rounded, #available(macOS 10.15, *), let d = font.fontDescriptor.withDesign(.rounded), let r = NSFont(descriptor: d, size: font.pointSize) {
                 font = r
             }
-            if run.italic {
+            if run.style == nil || font === baseFont, run.italic {
                 let d = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(.italic))
                 font = NSFont(descriptor: d, size: font.pointSize) ?? font
             }

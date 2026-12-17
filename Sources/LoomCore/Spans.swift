@@ -17,6 +17,7 @@ public struct LoomRun: Hashable {
         @usableFromInline var image: String? = nil
         @usableFromInline var quote: QuoteBox? = nil
         @usableFromInline var backgroundPadding: Double? = nil
+        @usableFromInline var style: String? = nil
 
         @usableFromInline init() {}
         @usableFromInline init(copy o: Rare) {
@@ -28,14 +29,15 @@ public struct LoomRun: Hashable {
             image = o.image
             quote = o.quote
             backgroundPadding = o.backgroundPadding
+            style = o.style
         }
 
         @usableFromInline var isDefault: Bool {
-            customWeight == nil && color == nil && background == nil && link == nil && emoji == nil && image == nil && quote == nil && backgroundPadding == nil
+            customWeight == nil && color == nil && background == nil && link == nil && emoji == nil && image == nil && quote == nil && backgroundPadding == nil && style == nil
         }
 
         @usableFromInline static func == (a: Rare, b: Rare) -> Bool {
-            a === b || (a.customWeight == b.customWeight && a.color == b.color && a.background == b.background && a.link == b.link && a.emoji == b.emoji && a.image == b.image && a.quote == b.quote && a.backgroundPadding == b.backgroundPadding)
+            a === b || (a.customWeight == b.customWeight && a.color == b.color && a.background == b.background && a.link == b.link && a.emoji == b.emoji && a.image == b.image && a.quote == b.quote && a.backgroundPadding == b.backgroundPadding && a.style == b.style)
         }
 
         @usableFromInline func hash(into h: inout Hasher) {
@@ -47,6 +49,7 @@ public struct LoomRun: Hashable {
             h.combine(image)
             h.combine(quote)
             h.combine(backgroundPadding)
+            h.combine(style)
         }
     }
 
@@ -233,6 +236,10 @@ public struct LoomRun: Hashable {
     public var image: String? {
         get { rare?.image }
         set { if newValue == nil && rare == nil { return }; mutateRare { $0.image = newValue } }
+    }
+    public var style: String? {
+        get { rare?.style }
+        set { if newValue == nil && rare == nil { return }; mutateRare { $0.style = newValue } }
     }
     public var quote: LoomQuote? {
         get { rare?.quote?.value }
@@ -442,6 +449,7 @@ public final class LoomParsedSpans: Hashable {
             if run.spoiler { d["spoiler"] = .bool(true) }
             if let e = run.emoji { d["emoji"] = .string(e) }
             if let i = run.image { d["image"] = .string(i) }
+            if let st = run.style { d["style"] = .string(st) }
             if let q = run.quote {
                 var qr: [String: Value] = ["id": .string(q.id), "color": .string(q.color.string), "space": .double(q.space)]
                 if let s = q.secondary { qr["secondary"] = .string(s.string) }
@@ -553,6 +561,7 @@ public enum LoomSpans {
                     case "spoiler": run.spoiler = val.isTruthy
                     case "emoji": if val != .null { let e = val.text; if !e.isEmpty { run.emoji = e } }
                     case "image": if val != .null { let i = val.text; if !i.isEmpty { run.image = i } }
+                    case "style": if val != .null { let st = val.text; if !st.isEmpty, st.utf8.count <= 64 { run.style = st } }
                     case "quote": run.quote = LoomQuote.parse(val)
                     default: break
                     }
