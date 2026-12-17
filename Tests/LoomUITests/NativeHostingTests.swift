@@ -323,6 +323,31 @@ final class NativeHostingTests: XCTestCase {
         XCTAssertEqual(view.runtime.value(of: "taps")?.asInt, 1)
     }
 
+    func testANativeInsideItsFrameKeepsTheCircularCornerPathUnderAContinuousClip() throws {
+        var made: OverflowNative?
+        _ = try host("""
+        VStack {
+            ZStack {
+                Media("page").frame(width: 200, height: 120)
+            }.frame(width: 200, height: 120).cornerRadius(20, curve: "continuous").clip()
+        }.frame(width: 300, height: 200)
+        """) { view in
+            view.media = { _, _ in
+                let control = OverflowNative(overflows: false, policy: .view)
+                made = control
+                return control
+            }
+        }
+        let native = try XCTUnwrap(made)
+        let mask = try XCTUnwrap(native.view.layer?.mask as? CAShapeLayer)
+        XCTAssertEqual(mask.name, LoomNativeFollow.clipMaskName)
+        XCTAssertNil(mask.sublayers?.first { $0.name == LoomView.continuousClipName })
+        let path = try XCTUnwrap(mask.path)
+        XCTAssertEqual(path.boundingBox, CGRect(x: 0, y: 0, width: 200, height: 120))
+        XCTAssertTrue(path.contains(CGPoint(x: 20 - 20 * cos(.pi / 4) + 0.5, y: 20 - 20 * sin(.pi / 4) + 0.5)))
+        XCTAssertFalse(path.contains(CGPoint(x: 20 - 20 * cos(.pi / 4) - 0.5, y: 20 - 20 * sin(.pi / 4) - 0.5)))
+    }
+
     func testANativeIsClippedToItsHorizontalScrollViewportAndTakesNoClicksOutsideIt() throws {
         var made: [OverflowNative] = []
         let (view, container) = try host("""

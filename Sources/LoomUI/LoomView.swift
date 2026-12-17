@@ -2430,7 +2430,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             owners.append(ObjectIdentifier(candidate))
             let uniform = corners.map { $0.topLeading == $0.topTrailing && $0.topLeading == $0.bottomLeading && $0.topLeading == $0.bottomTrailing } ?? true
             roundedBounds = uniform ? (local, radius) : nil
-            continuousBounds = uniform && radius > 0 && (corners?.continuous ?? false) && paths.count == 1 ? (local, radius) : nil
+            continuousBounds = overflows && uniform && radius > 0 && (corners?.continuous ?? false) && paths.count == 1 ? (local, radius) : nil
         }
         clipOwners[ObjectIdentifier(e)] = owners.isEmpty ? nil : owners
 
