@@ -1757,6 +1757,7 @@ final class ImageLayer: LoomLayer {
         var tint: UInt64?
         var symbolSize: CGFloat = 0
         var symbolFallback = false
+        var hidesMissingSymbol = false
     }
 
     static let cache = LoomImageCache<RenderKey>(byteLimit: 16 << 20, countLimit: 512)
@@ -1801,7 +1802,7 @@ final class ImageLayer: LoomLayer {
     private(set) var released = false
     private var releasedThumbnail: CGImage?
     private var fadesFromThumbnail = false
-    private var swapFade: Double = 0
+    private(set) var swapFade: Double = 0
 
     var isSourceBacked: Bool { sourceKey != nil }
 
@@ -1833,7 +1834,7 @@ final class ImageLayer: LoomLayer {
     }
 
     var releasableImage: CGImage? {
-        guard isSourceBacked, !released, source != nil, let shown = contents else { return nil }
+        guard isSourceBacked, !released, swapFade == 0, source != nil, let shown = contents else { return nil }
         let object = shown as AnyObject
         guard CFGetTypeID(object) == CGImage.typeID else { return nil }
         return (object as! CGImage)
@@ -1914,7 +1915,10 @@ final class ImageLayer: LoomLayer {
         let symbol = LoomSymbolStyle.of(element, name: name)
         let weight = isSymbolName(name) ? (symbol?.weight ?? element.effectiveFont.weight) : nil
         var k = RenderKey(name: name, width: size.width, height: size.height, color: color, scale: scale, weight: weight == "regular" ? nil : weight)
-        if let symbol { k.symbolSize = symbol.size }
+        if let symbol {
+            k.symbolSize = symbol.size
+            k.hidesMissingSymbol = symbol.fallback == nil
+        }
         return k
     }
 
@@ -1940,7 +1944,7 @@ final class ImageLayer: LoomLayer {
         guard k != sourceKey else { return }
         let sameContent = contents != nil && sourceKey.map { source.contentIdentity($0.name) == source.contentIdentity(name) } == true
         let hideClearImage = k.hasBakedBlur && sourceKey?.hasBakedBlur != true
-        let fade = e.style.crossfade > 0 && !sameContent && contents != nil && sourceKey.map { $0.name != name } == true ? e.style.crossfade : 0
+        let fade = hostedSwapFade(e, to: name, sameContent: sameContent)
         if isSourceBacked || plainKey != nil, !sameContent || hideClearImage { removeAnimation(forKey: "contents") }
         if plainKey != nil, animation(forKey: "opacity")?.value(forKey: Self.iconFadeKey) as? Bool == true {
             removeAnimation(forKey: "opacity")
@@ -1953,7 +1957,13 @@ final class ImageLayer: LoomLayer {
             return
         }
         let handedOff = imageRenderer?.handedOffImage(for: k, source: source)
-        if let previous = handedOff { contents = previous }
+        if let previous = handedOff {
+            if fade > 0 {
+                crossfade(fade)
+                swapFade = 0
+            }
+            contents = previous
+        }
         let g = generation
         deliveredNow = false
         let deliver: (CGImage?, Bool) -> Void = { [weak self] image, animated in
@@ -1979,7 +1989,13 @@ final class ImageLayer: LoomLayer {
         request = transforms ? source.loadImage(name, size: size, scale: scale, options: options, update: deliver) : source.loadImage(name, size: size, scale: scale, update: deliver)
         (LoomImageLoad.loading, LoomImageLoad.offered) = outer
         if request?.tracksViewportPriority == true { imageRenderer?.trackImagePriority(self) }
-        if !deliveredNow, handedOff == nil, !sameContent, generation == g, contents != nil { contents = nil }
+        if !deliveredNow, handedOff == nil, !sameContent, fade == 0, generation == g, contents != nil { contents = nil }
+    }
+
+    private func hostedSwapFade(_ e: Element, to name: String, sameContent: Bool) -> Double {
+        guard e.style.crossfadesHosted, contents != nil, let shown = sourceKey?.name else { return 0 }
+        if shown == name { return swapFade }
+        return sameContent && swapFade == 0 ? 0 : e.style.crossfade
     }
 
     private func applyLoaded(_ image: CGImage?, animated: Bool) {
@@ -2040,14 +2056,14 @@ final class ImageLayer: LoomLayer {
             cache.set(k, nil)
             return nil
         }
-        let resolved = resolve(name, size: size, color: color, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolsOnly: theme.symbolsOnly)
+        let resolved = resolve(name, size: size, color: color, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolsOnly: theme.symbolsOnly, hidesMissingSymbol: k.hidesMissingSymbol)
         if resolved.found { cache.set(k, resolved.image) }
         return resolved.image
     }
 
     static func directlyTinted(_ name: String, key k: RenderKey, tint: CGColor, size: CGSize, scale: CGFloat, theme: LoomTheme) -> CGImage? {
         guard k.symbolSize > 0, !k.symbolFallback, LoomSymbolStyle.isAvailable(name), !LoomImageNames.isWatched(name), theme.images?(name) == nil else { return nil }
-        return resolve(name, size: size, color: tint, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolsOnly: theme.symbolsOnly).image
+        return resolve(name, size: size, color: tint, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolsOnly: theme.symbolsOnly, hidesMissingSymbol: k.hidesMissingSymbol).image
     }
 
     static func ownTint(_ e: Element, theme: LoomTheme) -> CGColor? {
@@ -2117,7 +2133,7 @@ final class ImageLayer: LoomLayer {
             } else {
                 let themed = theme.images?(name).map { image in symbolFallback == nil ? image : ImageLayer.tinted(image, color) ?? image }
                 ImageLayer.noteThemed(name, themed != nil)
-                let resolved: (image: CGImage?, found: Bool) = themed.map { ($0, true) } ?? (!theme.symbolsOnly && LoomImageNames.isWatched(name) ? (nil, true) : ImageLayer.resolve(name, size: size, color: color, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolsOnly: theme.symbolsOnly))
+                let resolved: (image: CGImage?, found: Bool) = themed.map { ($0, true) } ?? (!theme.symbolsOnly && LoomImageNames.isWatched(name) ? (nil, true) : ImageLayer.resolve(name, size: size, color: color, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolsOnly: theme.symbolsOnly, hidesMissingSymbol: k.hidesMissingSymbol))
                 plain = resolved.image.map { image in space.map { LoomRasterSpace.drawn(image, space: $0) } ?? image }.map { image in LoomImageTransform.nine(mode).flatMap { ImageLayer.nine(image, insets: $0, size: size, scale: scale) } ?? image }
                 found = resolved.found
                 if found { ImageLayer.cache.set(base, plain) }
@@ -2174,11 +2190,11 @@ final class ImageLayer: LoomLayer {
         !name.isEmpty && name.utf8.allSatisfy { ($0 >= 97 && $0 <= 122) || ($0 >= 48 && $0 <= 57) || $0 == 46 }
     }
 
-    static func render(_ name: String, size: CGSize, color: CGColor, scale: CGFloat, weight: String?, symbolSize: CGFloat = 0, symbolsOnly: Bool = false) -> CGImage? {
-        resolve(name, size: size, color: color, scale: scale, weight: weight, symbolSize: symbolSize, symbolsOnly: symbolsOnly).image
+    static func render(_ name: String, size: CGSize, color: CGColor, scale: CGFloat, weight: String?, symbolSize: CGFloat = 0, symbolsOnly: Bool = false, hidesMissingSymbol: Bool = false) -> CGImage? {
+        resolve(name, size: size, color: color, scale: scale, weight: weight, symbolSize: symbolSize, symbolsOnly: symbolsOnly, hidesMissingSymbol: hidesMissingSymbol).image
     }
 
-    static func resolve(_ name: String, size: CGSize, color: CGColor, scale: CGFloat, weight: String?, symbolSize: CGFloat = 0, symbolsOnly: Bool = false) -> (image: CGImage?, found: Bool) {
+    static func resolve(_ name: String, size: CGSize, color: CGColor, scale: CGFloat, weight: String?, symbolSize: CGFloat = 0, symbolsOnly: Bool = false, hidesMissingSymbol: Bool = false) -> (image: CGImage?, found: Bool) {
         guard let (pw, ph) = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale, rounding: .towardZero),
               !symbolsOnly || pw * ph <= 512 * 512 else { return (nil, true) }
         var image: NSImage? = nil
@@ -2189,6 +2205,7 @@ final class ImageLayer: LoomLayer {
         }
         if symbolsOnly && image == nil { return (nil, true) }
         if image == nil, !scheme, LoomRuntimeLimits.isPlainImageName(name) { image = NSImage(named: name) }
+        if image == nil, hidesMissingSymbol { return (nil, false) }
         guard let bitmap = LoomBitmap(width: pw, height: ph, space: LoomRasterSpace.sRGB) else { return (nil, true) }
         let ctx = bitmap.context
         ctx.scaleBy(x: scale, y: scale)

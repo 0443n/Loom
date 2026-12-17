@@ -1038,7 +1038,19 @@ public final class LoomRuntime {
     private var slotSizes: [Int] = []
     private var remainingStateBytes = LoomRuntimeLimits.stateBytes
     public private(set) var lastActionError: String?
-    private var hostEnvironment: HostEnvironment?
+    private var hostEnvironment: HostEnvironment? {
+        didSet { hostEnvironment?.imageSizes = imageSizes }
+    }
+
+    public var imageSizes: ((String) -> CGSize?)? {
+        didSet {
+            if hostEnvironment == nil { hostEnvironment = HostEnvironment(inner: environment, pure: []) }
+            hostEnvironment?.imageSizes = imageSizes
+        }
+    }
+    public private(set) lazy var readsImageSizes: Bool = document.exprs.contains { expr in
+        expr.code.contains { if case .call(.imageSize, _) = $0 { return true } else { return false } }
+    }
     private var hostActions: [(([Value], LoomCall) -> Void)?] = []
     private var asyncState: LoomAsyncState?
     private var handlerDepth = 0
@@ -1258,7 +1270,7 @@ public final class LoomRuntime {
         markEpoch = saved
         if !boundaries.isEmpty { handOffBoundaries() }
         refreshing = false
-        if !pending.changed.isEmpty || pending.needsLayout { delegate?.loomRuntimeNeedsFlush(self) }
+        if !pending.changed.isEmpty || pending.needsLayout || !valueChanges.isEmpty { delegate?.loomRuntimeNeedsFlush(self) }
     }
 
     private func resolveHost() {
@@ -2133,11 +2145,11 @@ public final class LoomRuntime {
 
     private let maximumElements: Int
 
-    public convenience init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil) {
-        self.init(document: document, environment: environment, initialState: initialState, lazy: lazy, libraries: libraries, trust: trust, sharesStaticStyles: true, maximumElements: maximumElements, profiler: profiler)
+    public convenience init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil, imageSizes: ((String) -> CGSize?)? = nil) {
+        self.init(document: document, environment: environment, initialState: initialState, lazy: lazy, libraries: libraries, trust: trust, sharesStaticStyles: true, maximumElements: maximumElements, profiler: profiler, imageSizes: imageSizes)
     }
 
-    init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, sharesStaticStyles: Bool, sharesDocument: Bool = true, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil) {
+    init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, sharesStaticStyles: Bool, sharesDocument: Bool = true, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil, imageSizes: ((String) -> CGSize?)? = nil) {
         let prepared = sharesDocument ? LoomDocumentCache.prepared(document) : nil
         self.prepared = prepared
         sharedKernels = prepared?.speculativeKernels() ?? []
@@ -2170,6 +2182,7 @@ public final class LoomRuntime {
         self.hasTabOptOuts = scan.hasTabOptOuts
         self.hasAdjustables = scan.hasAdjustables
         self.environment = environment
+        self.imageSizes = imageSizes
         self.slots = document.state.map { initialState[$0.name] ?? $0.initial }
         if trust < .app { resetSlotLimits() }
         resolveHost()
@@ -3960,14 +3973,48 @@ public final class LoomRuntime {
         perform(action: a, on: element, arguments: [])
     }
 
-    public var hasPendingChanges: Bool { !changedSlots.isEmpty || pending.needsLayout || !pending.changed.isEmpty }
+    private struct ValueChange {
+        let element: Element
+        let action: Int32
+        let old: Value
+        let new: Value
+    }
 
-    public func flush() -> UpdateResult {
-        guard !isPreparingLazyRowResource else { return UpdateResult() }
-        stats.flushes += 1
-        if trust < .app { frameWorkStart = work }
-        meterEnter()
-        defer { meterLeave() }
+    private var valueChanges: [ValueChange] = []
+
+    @inline(never)
+    private func noteValueChange(_ e: Element, dynamicIndex: Int, old: Value, new: Value) {
+        let plan = propPlan(Int(e.node)).dynamic
+        var rank = 0
+        for d in plan.prefix(dynamicIndex) where d.key == .changeOf { rank += 1 }
+        for p in nodes[Int(e.node)].props where p.key == .onChangeOf {
+            guard case let .action(a) = p.value else { continue }
+            if rank == 0 {
+                valueChanges.append(ValueChange(element: e, action: a, old: old, new: new))
+                return
+            }
+            rank -= 1
+        }
+    }
+
+    @inline(never)
+    private func runValueChanges() {
+        var pass = 0
+        while !valueChanges.isEmpty && pass < 8 {
+            pass += 1
+            var batch: [ValueChange] = []
+            swap(&batch, &valueChanges)
+            for change in batch where change.element.parent != nil || change.element === root {
+                perform(action: change.action, on: change.element, arguments: [change.new, change.old])
+            }
+            applyChangedSlots()
+        }
+        valueChanges.removeAll()
+    }
+
+    public var hasPendingChanges: Bool { !changedSlots.isEmpty || pending.needsLayout || !pending.changed.isEmpty || !valueChanges.isEmpty }
+
+    private func applyChangedSlots() {
         if sourcesStarted && !changedSlots.isEmpty && sourceDeps.intersects(changedSlots) {
             var pass = 0
             var before = SlotSet()
@@ -4004,6 +4051,16 @@ public final class LoomRuntime {
             markEpoch = saved
             if !boundaries.isEmpty { handOffBoundaries() }
         }
+    }
+
+    public func flush() -> UpdateResult {
+        guard !isPreparingLazyRowResource else { return UpdateResult() }
+        stats.flushes += 1
+        if trust < .app { frameWorkStart = work }
+        meterEnter()
+        defer { meterLeave() }
+        applyChangedSlots()
+        if !valueChanges.isEmpty { runValueChanges() }
         var result = UpdateResult()
         swap(&result, &pending)
         result.animation = pendingAnimation
@@ -4611,6 +4668,7 @@ public final class LoomRuntime {
     @inline(__always)
     private func applyProp(_ e: Element, _ i: Int, _ key: PropKey, _ v: Value, initial: Bool, dirty: inout Dirty, inherited: inout Bool, parentChange: inout ParentLayoutChange) {
             if !initial && e.values[i] == v { return }
+            if !initial, key == .changeOf { noteValueChange(e, dynamicIndex: i, old: e.values[i], new: v) }
             if !e.values.isEmpty { e.setValue(i, v) }
             switch key {
             case .loadMore:
@@ -4627,7 +4685,7 @@ public final class LoomRuntime {
                     busyGeneration &+= 1
                     if !initial { dirty.formUnion(.paint) }
                 }
-            case .condition, .items, .key:
+            case .condition, .items, .key, .changeOf, .onChangeOf:
                 return
             case .binding:
                 e.updateStyle { $0.apply(.value, v) }
@@ -4837,6 +4895,7 @@ public final class LoomRuntime {
                     case .onZoomOut: e.updateStyle { $0.onZoomOut = a }
                     case .onAppear: e.updateStyle { $0.onAppear = a }
                     case .onDisappear: e.updateStyle { $0.onDisappear = a }
+                    case .onChangeOf: break
                     default: e.storedStyle.onTap = a
                     }
                 }
@@ -4863,6 +4922,7 @@ public final class LoomRuntime {
             }
             if case .constant = p.value {} else {
                 if !initial && e.values[slot] == v { continue }
+                if !initial, p.key == .changeOf { noteValueChange(e, dynamicIndex: slot, old: e.values[slot], new: v) }
                 if !e.values.isEmpty { e.setValue(slot, v) }
             }
             switch p.key {
@@ -4884,7 +4944,7 @@ public final class LoomRuntime {
                     busyGeneration &+= 1
                     if !initial { dirty.formUnion(.paint) }
                 }
-            case .condition, .items, .key:
+            case .condition, .items, .key, .changeOf, .onChangeOf:
                 continue
             case .binding:
                 e.updateStyle { $0.apply(.value, v) }
@@ -7055,6 +7115,10 @@ final class HostEnvironment: LoomEnvironment {
     var loomLocale: Locale { inner?.loomLocale ?? .current }
     var loomTimeZone: TimeZone { inner?.loomTimeZone ?? .current }
     func formatted(_ key: String, _ args: [Value]) -> String? { inner?.formatted(key, args) }
+
+    var imageSizes: ((String) -> CGSize?)?
+
+    func imageSize(_ name: String) -> CGSize? { imageSizes?(name) ?? inner?.imageSize(name) }
 
     func host(_ index: Int32, _ args: [Value]) -> Value {
         guard index >= 0, Int(index) < pure.count, let body = pure[Int(index)] else { return .null }

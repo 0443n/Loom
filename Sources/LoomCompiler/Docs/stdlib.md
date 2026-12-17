@@ -16,6 +16,9 @@ The built-in functions every document can call without an import: collections, n
   strings or `color(...)` values; the blend is made when the colour is drawn, against the live theme, so it follows dark mode and palette changes. `color(c, opacity: o)` sets the alpha of a colour or of a blend. A blend of themed colours keeps both
   variants.
 - Strings: `str` (`string`), `upper`, `lower`, `trim`, `isEmpty`, `count(text)` (characters as the user sees them: `count("😀a")` is 2), `substring(s, from, to)` in the same characters (`to` optional), `padStart(s, width, pad)` and `padEnd` (`pad` defaults to a space), `parseInt(value)`, `parseDouble(value)`.
+- `capitalize(text)` is Foundation's `String.capitalized`: every word starts with its titlecase letter and goes on in lower case (`"snake_case_key"` → `"Snake_Case_Key"`, `"2nd place"` → `"2Nd Place"`, `"ß"` → `"Ss"`); a word starts after anything that is not a cased letter or a case-ignorable mark, so `'` stays inside (`"don't"` → `"Don't"`).
+- `symbolAvailable(name)` is true when the SF Symbol exists on this Mac (always false before macOS 11), so a document can show other content where it is missing: `if symbolAvailable("lock.shield.fill") { Image("lock.shield.fill").symbol(size: 15) } else { Text("On") }`.
+- `imageSize(name)` is `[width, height]` in points of the image the host draws for a theme or host image name at its natural size (what an unframed `Image(name)` measures), or `nil` when the host does not know it; `loom shot` and `loom test` answer from the exported theme images.
 - `utf16(text)` (`length`) is the length in UTF-16 units (`utf16("😀a")` is 3), as a host counts a length limit; it is not an index for `substring`.
 - `contains(text, part)` is true when `part` is `""`. `indexOf(text, part, from)` is the character index of the first `part` at or after `from` (optional, default 0), or -1; on a list it finds an equal item.
 - Localisation: `l10n("Key", args…)` (`tr`), `plural(n, "# file", "# files")`. With arguments, `l10n` fills `%1$@`, `%2$d` … by position, `%@` and `%d` in order and `{0}` by index in one pass (a filled value is never re-scanned), and turns `%%` into `%`.
@@ -72,7 +75,8 @@ Text(l10nPlural("Inbox.Messages", count(messages)))
 `formatCurrency` takes a three-letter currency code. `formatFileSize` takes
 bytes, and `formatDuration` takes elapsed seconds. `formatDate` and
 `relativeDate` take Unix seconds. Absolute date styles are `short`, `medium`, `long`,
-`time` and `dateTime`. Relative dates take an explicit reference time, so
+`time`, `dateTime` (a medium date and a short time) and `mediumDateTime` (a medium date and a time
+with seconds, `DateFormatter` medium and medium, with the locale's own joining words). Relative dates take an explicit reference time, so
 the same input and locale give the same result. File sizes use decimal units.
 `l10nPlural` resolves the catalog's `_other` key with the count as its first
 argument. The host can supply language-specific plural rules through its

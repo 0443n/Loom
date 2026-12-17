@@ -11,7 +11,7 @@ extension Builtin {
 
     public var requiresEnvironment: Bool {
         switch self {
-        case .l10n, .l10nPlural, .formatNumber, .formatCurrency, .formatDate, .relativeDate, .formatFileSize, .formatDuration: return true
+        case .l10n, .l10nPlural, .formatNumber, .formatCurrency, .formatDate, .relativeDate, .formatFileSize, .formatDuration, .symbolAvailable, .imageSize: return true
         default: return isFormatBuiltin
         }
     }
@@ -259,6 +259,16 @@ extension VM {
             return fill(template, values.map(\.text)).map(Value.string) ?? .null
         case .formatNumber, .formatCurrency, .formatDate, .relativeDate, .formatFileSize, .formatDuration:
             return localizedFormat(fn, args, env)
+        case .capitalize:
+            return string(first.text.capitalized)
+        case .symbolAvailable:
+            guard let name = first.asString else { return .bool(false) }
+            return .bool(LoomSymbolAvailability.isAvailable(name))
+        case .imageSize:
+            guard let name = first.asString, !name.isEmpty, let size = env?.imageSize(name),
+                  size.width.isFinite, size.height.isFinite, size.width >= 0, size.height >= 0 else { return .null }
+            func number(_ x: CGFloat) -> Value { x.rounded() == x && x < 1e9 ? .int(Int(x)) : .double(Double(x)) }
+            return .list([number(size.width), number(size.height)])
         case .mixColors:
             guard args.count == 3, let from = ColorRef(first), let to = ColorRef(second), let fraction = args[2].asDouble, fraction.isFinite else { return .null }
             let text = ColorRef.mixed(from, to, fraction).string
@@ -475,7 +485,7 @@ extension VM {
 
 enum LoomFormatters {
     enum DateStyle: Hashable {
-        case short, medium, long, time, dateTime
+        case short, medium, long, time, dateTime, mediumDateTime
 
         init?(_ raw: String) {
             switch raw {
@@ -484,6 +494,7 @@ enum LoomFormatters {
             case "long": self = .long
             case "time": self = .time
             case "dateTime": self = .dateTime
+            case "mediumDateTime": self = .mediumDateTime
             default: return nil
             }
         }
@@ -579,6 +590,7 @@ enum LoomFormatters {
             case .long: f.dateStyle = .long
             case .time: f.timeStyle = .short
             case .dateTime: f.dateStyle = .medium; f.timeStyle = .short
+            case .mediumDateTime: f.dateStyle = .medium; f.timeStyle = .medium
             }
             return f
         }

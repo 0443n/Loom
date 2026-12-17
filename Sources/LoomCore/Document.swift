@@ -206,9 +206,11 @@ public enum PropKey: UInt16, CaseIterable {
 
     case symbol
 
+    case changeOf, onChangeOf
+
     static let byName: [String: PropKey] = {
         var r: [String: PropKey] = [:]
-        for k in PropKey.allCases where !k.isSlotTarget && k != .menuPoint && k != .tapPoint { r[String(describing: k)] = k }
+        for k in PropKey.allCases where !k.isSlotTarget && k != .menuPoint && k != .tapPoint && k != .changeOf && k != .onChangeOf { r[String(describing: k)] = k }
         r["alignment"] = .align
         r["color"] = .foreground
         r["fill"] = .background
@@ -244,7 +246,7 @@ public enum PropKey: UInt16, CaseIterable {
 
     public static var aliases: [String: PropKey] { byName.filter { $0.key != String(describing: $0.value) } }
 
-    public var isInternal: Bool { self == .binding || self == .condition || self == .items || self == .key || isSlotTarget || self == .menuPoint || self == .tapPoint }
+    public var isInternal: Bool { self == .changeOf || self == .onChangeOf || self == .binding || self == .condition || self == .items || self == .key || isSlotTarget || self == .menuPoint || self == .tapPoint }
 
     public var isSlotTarget: Bool { self == .scrollBinding || self == .geometryBinding }
 
@@ -259,6 +261,8 @@ public enum PropKey: UInt16, CaseIterable {
         case .embedState:
             return false
         case .symbol:
+            return false
+        case .changeOf, .onChangeOf:
             return false
         default:
             return true

@@ -722,7 +722,7 @@ final class Renderer {
         if let f = l as? FlatLayer { f.clearOverlays() }
         if let i = l as? ImageLayer {
             i.sublayers?.first(where: { $0.name == ImageLayer.placeholderName })?.removeFromSuperlayer()
-            if let key = i.sourceKey, let contents = i.contents, let source = i.source, source === images {
+            if i.swapFade == 0, let key = i.sourceKey, let contents = i.contents, let source = i.source, source === images {
                 let identity = ImageHandoffKey(key, source: source)
                 if let previous = imageHandoff.updateValue((key, contents), forKey: identity), previous.key != key {
                     imageVariants[previous.key] = previous.contents

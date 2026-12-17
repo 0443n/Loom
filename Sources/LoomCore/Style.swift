@@ -956,6 +956,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { text?.v.crossfade ?? 0 }
         set { mutateText { $0.crossfade = newValue } }
     }
+    var crossfadesHosted: Bool {
+        get { text?.v.crossfadesHosted ?? false }
+        set { mutateText { $0.crossfadesHosted = newValue } }
+    }
     var step: Double? {
         get { control?.v.step ?? nil }
         set { mutateControl { $0.step = newValue } }
@@ -1264,6 +1268,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var spans: Value = .null
     @usableFromInline var contentMode: String = ""
     @usableFromInline var crossfade: Double = 0
+    @usableFromInline var crossfadesHosted: Bool = false
     @usableFromInline var counter: String = ""
     @usableFromInline var counterCount: String? = nil
     @usableFromInline var counterKerned: Bool = false
@@ -1496,6 +1501,10 @@ public struct Style: Hashable {
     public var crossfade: Double {
         get { rare?.v.text?.v.crossfade ?? 0 }
         set { mutateRare { $0.crossfade = newValue } }
+    }
+    public var crossfadesHosted: Bool {
+        get { rare?.v.text?.v.crossfadesHosted ?? false }
+        set { mutateRare { $0.crossfadesHosted = newValue } }
     }
     public var counter: String {
         get { rare?.v.text?.v.counter ?? "" }
@@ -2840,11 +2849,18 @@ public struct Style: Hashable {
             if !rawText.isEmpty { rawText = "" }
         case .contentMode: contentMode = v.text
         case .crossfade:
-            switch v {
+            var seconds = v
+            var hosted = false
+            if case let .record(r) = v {
+                seconds = r["value"] ?? .null
+                hosted = r["hosted"]?.isTruthy ?? false
+            }
+            switch seconds {
             case .null: crossfade = 0.2
             case let .bool(on): crossfade = on ? 0.2 : 0
-            default: crossfade = max(0, v.asDouble ?? 0.2)
+            default: crossfade = max(0, seconds.asDouble ?? 0.2)
             }
+            if hosted || crossfadesHosted { crossfadesHosted = hosted }
         case .counter:
             if case let .string(mode) = v { counter = mode } else { counter = v.isTruthy ? "numeric" : "" }
         case .counterCount: counterCount = v == .null ? nil : (v.asString ?? v.asInt.map { String($0) })
@@ -2902,6 +2918,7 @@ public struct Style: Hashable {
         case .onAppear, .onDisappear: break
         case .embedState: embedState = v
         case .symbol: symbol = v
+        case .changeOf, .onChangeOf: break
         case .onTap, .onChange, .onMenu, .onLink, .onDrag, .onMove, .onLongPress, .onSwipe, .onHover, .onRemove, .onScrub, .onAccessibilityAction, .onAccessibilityPress, .onAccessibilityAdjust, .onReveal, .binding, .condition, .items, .key, .sticky, .section, .onDrop, .onDropHover, .onPage, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .onFocus, .onZoom, .onZoomOut: break
         }
     }

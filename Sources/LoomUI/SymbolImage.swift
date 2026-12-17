@@ -24,22 +24,7 @@ struct LoomSymbolStyle: Hashable {
         return fallback
     }
 
-    private static let lock = NSLock()
-    private static var availability: [String: Bool] = [:]
-
-    static func isAvailable(_ name: String) -> Bool {
-        lock.lock()
-        let known = availability[name]
-        lock.unlock()
-        if let known { return known }
-        var found = false
-        if #available(macOS 11.0, *) { found = NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil }
-        lock.lock()
-        if availability.count >= 256 { availability.removeAll() }
-        availability[name] = found
-        lock.unlock()
-        return found
-    }
+    static func isAvailable(_ name: String) -> Bool { LoomSymbolAvailability.isAvailable(name) }
 
     static func drawRect(natural: CGSize, in size: CGSize, shrinkOnly: Bool) -> CGRect {
         let fit = min(size.width / max(natural.width, 1), size.height / max(natural.height, 1))

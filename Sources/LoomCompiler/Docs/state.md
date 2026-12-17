@@ -133,7 +133,17 @@ Nothing deeper is a target: `x[i].f[j].g = e` and `x.a.b = e` name the grammar i
 A pure function re-evaluates when the state it reads changes, so `.disabled(!valid(name))` follows every keystroke. An `if` or an assignment in a function body makes it an action function: calling it from a view is `x is an action function; call it inside an action`.
 A syntax error anywhere inside an action function's body is reported as `expected '}'` at the body's first line; when you see it, check every statement of the body against [Assignment targets](#assignment-targets).
 
-`on change(name)` runs after a source writes a new value into a slot, with the slot's name, before the screen redraws; host and handler writes do not run it.
+`on change(name)` runs after a source writes a new value into a slot, with the slot's name, before the screen redraws; host and handler writes do not run it. To react to any change of a value, whoever wrote it, use `onChange(of:)`.
+
+### onChange(of:)
+
+`.onChange(of: value) { actions }` on any view runs once after the update in which `value` changed, with `newValue` and `oldValue`.
+`value` is any expression, compared with `==`: an unrelated update, a change that gives the same value and the view's first value (also of a view created later) do not run it.
+It runs in the app, in `loom test` (also from timers under `advance`) and in headless runtimes, and what it writes shows in the same frame. A view can carry several; each runs its own block. A block that keeps changing its own value stops after 8 rounds in one update.
+
+    VStack { tooltip }.onChange(of: warningsKey(data)) { statusTick = 0; job.cancel(); job = every(4) { statusTick += 1 } }
+
+The bare `.onChange { … }` of a control is different: it runs when the user changes the control (the `controls` topic).
 
 ## What re-evaluates
 

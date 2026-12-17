@@ -2706,6 +2706,12 @@ public final class TextSystem: TextMeasurer {
         return CGSize(width: w ?? h ?? side + 4, height: h ?? w ?? side + 4)
     }
 
+    public func naturalImageSize(_ name: String) -> CGSize? {
+        guard !name.isEmpty else { return nil }
+        if let images, images.handles(name) { return images.imageSize(name, scale: theme.resolvedImageScale(fallback: scale)) }
+        return TextSystem.themedImageSize(image: name, checkmark: "", theme: theme, scale: scale)
+    }
+
     static func themedImageSize(image: String, checkmark: String, theme: LoomTheme, scale: CGFloat) -> CGSize? {
         guard let img = theme.images?(image) else { return nil }
         let imageScale = theme.resolvedImageScale(fallback: scale)

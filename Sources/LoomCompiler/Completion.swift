@@ -314,7 +314,7 @@ public enum LoomCompletion {
         case let c where imageCalls.contains(c):
             return LoomCompletionIndex.shared(for: data).stringCompletions(partial: partial, localization: false)
         case "formatDate":
-            return rankValues(["short", "medium", "long", "time", "dateTime", "d MMM yyyy", "MMMM d"], detail: "date style or template", partial: partial)
+            return rankValues(["short", "medium", "long", "time", "dateTime", "mediumDateTime", "d MMM yyyy", "MMMM d"], detail: "date style or template", partial: partial)
         case "cursor":
             return rankValues(cursorNames, detail: "cursor", partial: partial)
         case "accessibility":

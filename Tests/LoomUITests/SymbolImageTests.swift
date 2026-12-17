@@ -143,4 +143,23 @@ final class SymbolImageTests: XCTestCase {
             XCTAssertNotEqual(bytes(try contents(available, "a")), pixels, "an available symbol draws itself, not the fallback")
         }
     }
+
+    func testMissingSymbolWithoutFallbackDrawsNothing() throws {
+        let v = try view(##"VStack { Image("loom.no.such.symbol").symbol(size: 10).color("#FF0000").frame(width: 12, height: 12).id("a"); Image("loom.no.such.symbol").symbol(weight: .bold).frame(width: 12, height: 12).id("b"); Image("loom.no.such.symbol").frame(width: 12, height: 12).id("c") }"##, scale: 1)
+        for id in ["a", "b"] {
+            let layer = try XCTUnwrap(v.element(id: id)?.renderObject as? ImageLayer)
+            XCTAssertNil(layer.contents, id)
+        }
+        XCTAssertNotNil((v.element(id: "c")?.renderObject as? ImageLayer)?.contents, "a plain missing image keeps its placeholder")
+    }
+
+    func testMissingSymbolDrawsNothingInFlattenedAndTintedImagesAndKeepsItsFallbackDot() throws {
+        let v = try view(##"VStack { Image("loom.no.such.symbol").symbol(size: 10).frame(width: 12, height: 12).id("a"); Image("loom.no.such.symbol").symbol(size: 10).tint("#00FF00").frame(width: 12, height: 12).id("b"); Image("loom.no.such.symbol").frame(width: 12, height: 12).id("c"); Image("loom.no.such.symbol").symbol(size: 10, fallback: "loom.no.such.fallback").frame(width: 12, height: 12).id("d") }"##, scale: 1)
+        func flat(_ id: String) throws -> CGImage? { ImageLayer.image(for: try XCTUnwrap(v.element(id: id)), size: CGSize(width: 12, height: 12), theme: .light, scale: 1) }
+        XCTAssertNil(try flat("a"))
+        XCTAssertNil(try flat("b"))
+        XCTAssertNotNil(try flat("c"))
+        XCTAssertNotNil(try flat("d"), "a document that names a fallback draws what it drew before")
+        XCTAssertNotNil((v.element(id: "d")?.renderObject as? ImageLayer)?.contents)
+    }
 }

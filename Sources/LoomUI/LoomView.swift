@@ -680,7 +680,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         let sameCompactSegments = next.compactSegmentStyle == old.compactSegmentStyle
         let resizedImages = textSystem.themedImagesResized(under: next)
-        if !force, resizedImages.isEmpty {
+        let readsImageSizes = runtime.readsImageSizes
+        if !force, resizedImages.isEmpty, !readsImageSizes {
             let sameWallpaper = next.wallpaper == old.wallpaper && next.wallpaperPhase == old.wallpaperPhase && (!renderer.readsThemeWallpaper || (next.wallpaperProvider == nil && old.wallpaperProvider == nil))
             if next.samePalette(old), next.hostTextContentFilter?.id == old.hostTextContentFilter?.id, sameWallpaper, renderer.screenWallpapers.count == 0 {
                 themeStats.skipped += 1
@@ -690,6 +691,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         appliedTheme = next
         defer {
             if preservesTextSelectionOnThemeChange { refreshSelectionColor() }
+            if readsImageSizes { runtime.refreshEnvironment() }
         }
         for element in resizedImages { element.invalidateLayout() }
         if !force, next.sameFonts(old), next.imageScale == old.imageScale, sameCompactSegments {
@@ -778,6 +780,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             guard images !== oldValue else { return }
             renderer.images = images
             textSystem.images = images
+            if runtime.readsImageSizes { runtime.refreshEnvironment() }
             guard committed else { return }
             renderer.detach(runtime.root)
             invalidateLayout(runtime.root)
@@ -1162,7 +1165,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         textSystem.measureNativeControl = context.makeNativeControl != nil ? context.measureNativeControl : nil
         retired.cancelPendingAwaits()
         if let document { LoomVectorRender.carryPreparation(from: retired.document.vectors, to: document.vectors) }
-        runtime = LoomRuntime(document: document ?? retired.document, environment: ContextEnvironment(context), initialState: state, lazy: context.virtualizesLists, libraries: context.libraries, trust: trust, maximumElements: context.maximumElements, profiler: context.profiler ?? retired.profiler)
+        runtime = LoomRuntime(document: document ?? retired.document, environment: ContextEnvironment(context), initialState: state, lazy: context.virtualizesLists, libraries: context.libraries, trust: trust, maximumElements: context.maximumElements, profiler: context.profiler ?? retired.profiler, imageSizes: { [weak textSystem] name in textSystem?.naturalImageSize(name) })
         hitTestDepthContainerID = runtime.document.meta["hitTestDepthContainer"]?.asString
         hitDepthOrder = nil
         textInteractionOccluderID = runtime.document.meta["textInteractionOccluder"]?.asString
@@ -1257,15 +1260,17 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         self.images = images
         self.models = models
         storedTrust = trust
-        let initialRuntime = LoomRuntime(document: document, environment: environment, initialState: initialState, lazy: native?.virtualizesLists ?? true, libraries: native?.libraries ?? .standard, trust: trust, maximumElements: native?.maximumElements ?? LoomRuntimeLimits.elements, profiler: native?.profiler)
+        let textSystem = TextSystem(theme: theme, hostTextRegistry: hostTextRegistry)
+        self.textSystem = textSystem
+        textSystem.hostTextTrust = trust
+        textSystem.images = images
+        if native != nil || images != nil, theme.images == nil || theme.imageScale != nil { textSystem.scale = NSScreen.main?.backingScaleFactor ?? 2 }
+        let initialRuntime = LoomRuntime(document: document, environment: environment, initialState: initialState, lazy: native?.virtualizesLists ?? true, libraries: native?.libraries ?? .standard, trust: trust, maximumElements: native?.maximumElements ?? LoomRuntimeLimits.elements, profiler: native?.profiler, imageSizes: { [weak textSystem] name in textSystem?.naturalImageSize(name) })
         storedRuntime = initialRuntime
         self.hitTestDepthContainerID = document.meta["hitTestDepthContainer"]?.asString
         self.textInteractionOccluderID = document.meta["textInteractionOccluder"]?.asString
         self.publishedRuntime = initialRuntime
-        self.textSystem = TextSystem(theme: theme, hostTextRegistry: hostTextRegistry)
         self.startsWithColdTextCache = textSystem.sharedBoxes?.count == 0
-        textSystem.hostTextTrust = trust
-        textSystem.images = images
         self.layoutEngine = LayoutEngine(measurer: textSystem)
         self.renderer = Renderer(theme: theme, root: content)
         if contextInk != nil || document.meta["pixelSnap"] != nil {
@@ -1445,6 +1450,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             renderer.space = space
             layoutEngine.scale = s
             textSystem.scale = s
+            if runtime.readsImageSizes { runtime.refreshEnvironment() }
             runtime.root.invalidateSubtreeLayout()
             renderer.detach(runtime.root)
             update(force: true)
@@ -1461,6 +1467,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         renderer.scale = scale
         layoutEngine.scale = scale
         textSystem.scale = scale
+        if runtime.readsImageSizes { runtime.refreshEnvironment() }
         runtime.root.invalidateSubtreeLayout()
         renderer.detach(runtime.root)
         update(force: true)

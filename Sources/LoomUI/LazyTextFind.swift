@@ -350,6 +350,11 @@ private final class LoomFindProjectionEnvironment: LoomEnvironment {
         return result
     }
 
+    func imageSize(_ name: String) -> CGSize? {
+        unsupported = true
+        return nil
+    }
+
     func host(_ index: Int32, _ args: [Value]) -> Value {
         guard functions.indices.contains(Int(index)), let result = projection.evaluate?(functions[Int(index)], args) else { unsupported = true; return .null }
         return result

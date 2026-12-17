@@ -17,6 +17,7 @@ public enum Builtin: UInt8, CaseIterable {
     case removeAt, indexOf, oklch, oklchToRGB, log
     case dateParts, shortTime, uses12HourClock, datePattern, formatPercent, currencyName, formatUnits
     case mixColors
+    case capitalize, symbolAvailable, imageSize
 
     public static func named(_ name: String) -> Builtin? {
         switch name {
@@ -465,6 +466,7 @@ public protocol LoomEnvironment: AnyObject {
     func localized(_ key: String) -> String
     func formatted(_ key: String, _ args: [Value]) -> String?
     func host(_ index: Int32, _ args: [Value]) -> Value
+    func imageSize(_ name: String) -> CGSize?
 }
 
 public enum LoomEnvironmentDefaults {
@@ -484,6 +486,7 @@ extension LoomEnvironment {
     public var loomTimeZone: TimeZone { LoomEnvironmentDefaults.timeZone }
     public func formatted(_ key: String, _ args: [Value]) -> String? { nil }
     public func host(_ index: Int32, _ args: [Value]) -> Value { .null }
+    public func imageSize(_ name: String) -> CGSize? { nil }
 }
 
 public final class DefaultEnvironment: LoomEnvironment {

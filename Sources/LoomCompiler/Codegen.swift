@@ -1159,6 +1159,7 @@ struct Codegen {
         guard props.count > 1 else { return props }
         var seen = SIMD8<UInt64>.zero
         func insert(_ key: PropKey) -> Bool {
+            if key == .changeOf || key == .onChangeOf { return true }
             let index = Int(key.rawValue)
             let word = index / 64
             let bit = UInt64(1) << (index % 64)
@@ -1707,11 +1708,20 @@ struct Codegen {
         "lineLimit", "pixelCenter", "offset", "textAlign", "opacity", "clip", "pressOpacity", "pressScale"
     ]
 
+    private mutating func valueChange(_ m: Modifier, props: inout [Prop], scope: Scope) throws {
+        let usage = ".onChange(of: value) { … } takes one value and one action block, which reads newValue and oldValue"
+        guard m.args.count == 2, case let .expr(watched)? = m.args.first(where: { $0.label == "of" })?.value,
+              let block = m.args.first(where: { $0.label != "of" }), block.label == nil, case let .action(stmts) = block.value else { throw error(usage, m.loc) }
+        props.append(Prop(.changeOf, .expr(try exprRef(watched, scope))))
+        props.append(Prop(.onChangeOf, .action(try action(stmts, actionScope(.onChangeOf, scope), exclusive: false))))
+    }
+
     mutating func modifier(_ m: Modifier, props: inout [Prop], scope: Scope) throws {
         if Self.ordinaryModifiers.contains(m.name) {
             return try modifierArguments(m, props: &props, scope: scope)
         }
         if m.name == "onMove" { throw error(".onMove applies to a for loop", m.loc) }
+        if m.name == "onChange", m.args.contains(where: { $0.label == "of" }) { return try valueChange(m, props: &props, scope: scope) }
         if m.name == "geometry" {
             guard m.args.count == 1, m.args[0].label == nil, case let .expr(e) = m.args[0].value else { throw error(".geometry takes one state binding: .geometry($size)", m.loc) }
             props.append(Prop(.geometryBinding, try slotTarget(e, ".geometry takes one state binding: .geometry($size)", m.loc, scope)))
@@ -1959,6 +1969,15 @@ struct Codegen {
             props.append(Prop(m.name == "animation" ? .animation : (m.name == "keyframes" ? .keyframes : .colorAnimation), try propValue(.record(fields), scope)))
             return
         }
+        if m.name == "crossfade", m.args.contains(where: { $0.label != nil }) {
+            var fields: [(String, ExprAST)] = []
+            for a in m.args {
+                guard case let .expr(e) = a.value, a.label == nil || a.label == "hosted" else { throw error("crossfade takes seconds and hosted:", m.loc) }
+                fields.append((a.label ?? "value", e))
+            }
+            props.append(Prop(.crossfade, try propValue(.record(fields), scope)))
+            return
+        }
         if m.name == "counter", m.args.contains(where: { $0.label == nil || $0.label == "mode" }) {
             throw error("counter() has one behaviour; it takes count:, kerned: and reversed:", m.loc)
         }
@@ -2144,6 +2163,11 @@ struct Codegen {
     func actionScope(_ key: PropKey, _ scope: Scope) -> Scope {
         switch key {
         case .onChange: return changeScope(scope)
+        case .onChangeOf:
+            let inner = Scope(parent: scope)
+            for (i, name) in ["newValue", "oldValue"].enumerated() { inner.locals[name] = scope.localCount + Int32(i) }
+            inner.localCount = scope.localCount + 2
+            return inner
         case .onLink: return linkScope(scope)
         case .onDrag:
             let inner = Scope(parent: scope)
@@ -2608,6 +2632,9 @@ struct Codegen {
         if fn == .oklchToRGB, !(1...3).contains(args.count) { throw error("oklchToRGB takes an OKLCH colour [l, c, h], optional steps and an optional chroma factor", l) }
         if fn == .log, !(1...2).contains(args.count) { throw error("log takes a positive number and an optional base", l) }
         if fn == .mixColors, args.count != 3 { throw error("mixColors takes two colours and a fraction from 0 to 1", l) }
+        if fn == .capitalize, args.count != 1 { throw error("capitalize takes one string", l) }
+        if fn == .symbolAvailable, args.count != 1 { throw error("symbolAvailable takes one SF Symbol name", l) }
+        if fn == .imageSize, args.count != 1 { throw error("imageSize takes one image name", l) }
         if fn == .dateParts, !(1...2).contains(args.count) { throw error("dateParts takes Unix seconds and an optional time zone", l) }
         if fn == .shortTime, !(2...3).contains(args.count) { throw error("shortTime takes an hour, a minute and an optional locale", l) }
         if fn == .uses12HourClock, !(0...1).contains(args.count) { throw error("uses12HourClock takes an optional locale", l) }

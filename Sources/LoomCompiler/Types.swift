@@ -354,6 +354,9 @@ extension Codegen {
             case "oklchToRGB" where pureDeclaration(symbol) == nil: return .optional(.list(.named("double")))
             case "log" where pureDeclaration(symbol) == nil: return .optional(.named("double"))
             case "mixColors" where pureDeclaration(symbol) == nil: return .optional(.named("string"))
+            case "capitalize" where pureDeclaration(symbol) == nil: return .named("string")
+            case "symbolAvailable" where pureDeclaration(symbol) == nil: return .named("bool")
+            case "imageSize" where pureDeclaration(symbol) == nil: return .optional(.list(.named("double")))
             case "dateParts" where pureDeclaration(symbol) == nil: return .optional(.named("record"))
             case "uses12HourClock" where pureDeclaration(symbol) == nil: return .optional(.named("bool"))
             case "shortTime", "datePattern", "formatPercent", "currencyName", "formatUnits":
