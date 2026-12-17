@@ -482,10 +482,23 @@ final class TextRasterizer {
         let raster: LiveTextLayer.Raster
     }
 
+    private final class HostRaster {
+        let layer: LiveTextLayer
+        let version: Int
+        var image: CGImage?
+
+        init(layer: LiveTextLayer, version: Int) {
+            self.layer = layer
+            self.version = version
+        }
+    }
+
     private var batch: [Job] = []
     private var syncDepth = 0
     private var syncJobs: [Job] = []
     private var liveJobs: [LiveJob] = []
+    private var hostRasters: [HostRaster] = []
+    private let hostRasterGroup = DispatchGroup()
 
     func beginSync() { syncDepth += 1 }
 
@@ -495,6 +508,12 @@ final class TextRasterizer {
 
     func deferLive(_ layer: LiveTextLayer, _ raster: LiveTextLayer.Raster) -> Bool {
         guard syncDepth > 0 else { return false }
+        if raster.box.key.host != nil {
+            let pending = HostRaster(layer: layer, version: layer.version)
+            queue.async(group: hostRasterGroup) { pending.image = raster.draw() }
+            hostRasters.append(pending)
+            return true
+        }
         var jobs: [LiveJob] = []
         swap(&jobs, &liveJobs)
         jobs.append(LiveJob(layer: layer, version: layer.version, raster: raster))
@@ -504,7 +523,16 @@ final class TextRasterizer {
 
     @inline(__always) private func endSync(useRasterWorkers: Bool) {
         syncDepth -= 1
-        guard syncDepth == 0, !syncJobs.isEmpty || !liveJobs.isEmpty else { return }
+        guard syncDepth == 0 else { return }
+        if !syncJobs.isEmpty || !liveJobs.isEmpty { drawSyncJobs(useRasterWorkers: useRasterWorkers) }
+        guard !hostRasters.isEmpty else { return }
+        var hosted: [HostRaster] = []
+        swap(&hosted, &hostRasters)
+        hostRasterGroup.wait()
+        for h in hosted { h.layer.finishContents(h.image, version: h.version) }
+    }
+
+    private func drawSyncJobs(useRasterWorkers: Bool) {
         var taken: [Job] = []
         swap(&taken, &syncJobs)
         var live: [LiveJob] = []
@@ -1805,12 +1833,12 @@ final class LiveTextLayer: CALayer {
 
     func prepareContents(space: CGColorSpace) {
         let scale = contentsScale
-        if let box, box.key.host == nil, box.emojis.isEmpty,
+        if let box, box.emojis.isEmpty, !box.rastersOnMain,
            let size = LoomRuntimeLimits.bitmap(width: bounds.width, height: bounds.height, scale: scale),
            CGFloat(size.width) == bounds.width * scale, CGFloat(size.height) == bounds.height * scale {
             let raster = Raster(box: box, color: color, offset: offset, scale: scale, width: size.width, height: size.height, space: space)
             if TextRasterizer.shared.deferLive(self, raster) { return }
-            if let image = raster.draw() {
+            if box.key.host == nil, let image = raster.draw() {
                 contents = image
                 return
             }

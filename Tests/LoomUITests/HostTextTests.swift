@@ -223,6 +223,36 @@ final class HostTextTests: XCTestCase {
         return box
     }
 
+    func testHostLiveTextIsDrawnOffMainBeforeTheCommitAndMatchesTheLayerDraw() throws {
+        let string = NSAttributedString(string: "Navigation title", attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: NSColor.black])
+        let layout = try XCTUnwrap(TextSystem.prepareParagraph(string, maxWidth: 280, centered: false))
+        let registry = LoomHostText()
+        let generation = registry.register("title", layout.withFixedColors())
+        CATransaction.begin()
+        defer { CATransaction.commit() }
+        let loom = try view("title", text: "Navigation title", generation: generation, hostTextRegistry: registry)
+        let layer = try XCTUnwrap(loom.element(id: "t")?.renderObject as? TextLayer)
+        XCTAssertNotNil(layer.box?.key.host)
+        let live = try XCTUnwrap(layer.sublayers?.first { $0 is LiveTextLayer } as? LiveTextLayer)
+        XCTAssertFalse(live.needsDisplay())
+        let drawn = try XCTUnwrap(live.contents.map { $0 as! CGImage })
+        let direct = try bitmap(width: drawn.width, height: drawn.height) { context in
+            context.scaleBy(x: live.contentsScale, y: live.contentsScale)
+            if live.contentsAreFlipped() {
+                context.translateBy(x: 0, y: live.bounds.height)
+                context.scaleBy(x: 1, y: -1)
+            }
+            live.draw(in: context)
+        }
+        XCTAssertEqual(try pixels(drawn), try pixels(direct))
+        let version = live.version
+        let renamed = try XCTUnwrap(TextSystem.prepareParagraph(NSAttributedString(string: "Renamed title", attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: NSColor.black]), maxWidth: 280, centered: false))
+        push(loom, id: "title", text: "Renamed title", generation: registry.register("title", renamed.withFixedColors()))
+        XCTAssertEqual(live.version, version + 1)
+        XCTAssertFalse(live.needsDisplay())
+        XCTAssertFalse(try XCTUnwrap(live.contents.map { $0 as! CGImage }) === drawn)
+    }
+
     func testTallHostTextPaintsAtRetinaScaleAndStillSelects() throws {
         let text = (1...190).map { "\($0). Caption line." }.joined(separator: "\n")
         let string = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 18), .foregroundColor: NSColor.black])
