@@ -2633,6 +2633,8 @@ struct Codegen {
         if fn == .mix, !(2...3).contains(args.count) { throw error("mix takes two colours and an optional amount 0…1 of the second", l) }
         if fn == .mixColors, args.count != 3 { throw error("mixColors takes two colours and a fraction from 0 to 1", l) }
         if [.bitAnd, .bitOr, .bitXor, .shiftLeft, .shiftRight, .wrapMul, .hash32].contains(fn), args.count != 2 { throw error("\(fn) takes two integers", l) }
+        if [.splitWhitespace, .codepoints, .fromCodepoints, .emojiStripSkinTone, .emojiNormalize].contains(fn), args.count != 1 { throw error("\(fn) takes one argument", l) }
+        if fn == .emojiWithSkinTone, args.count != 2 { throw error("emojiWithSkinTone takes an emoji and a skin tone modifier", l) }
         if fn == .dateParts, !(1...2).contains(args.count) { throw error("dateParts takes Unix seconds and an optional time zone", l) }
         if fn == .shortTime, !(2...3).contains(args.count) { throw error("shortTime takes an hour, a minute and an optional locale", l) }
         if fn == .uses12HourClock, !(0...1).contains(args.count) { throw error("uses12HourClock takes an optional locale", l) }

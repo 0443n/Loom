@@ -125,6 +125,10 @@ Lines wrap at `maxWidth` (default unlimited) and the last of `lineLimit` lines e
 - Empty text measures `[0, 0, 0]`. Results are cached, and the function is pure, so it is the same in the app, `loom shot` and `test` blocks (call it in the document; a test expression reads the elements that use it).
 - It measures a host-shaped string, not a `Text` box: a `Text` adds the theme's line height rules (the `Text box height` above).
 
+### text.glyphCount
+
+`text.glyphCount(string)` is the number of glyphs CoreText draws for the string as a plain attributed string (default font, system fallback), as `CTLineGetGlyphCount`. An emoji sequence the emoji font joins into one picture is `1`: `text.glyphCount(emojiWithSkinTone(e, fromCodepoints([127995]))) == 1` tells whether `e` takes a skin tone. It is `nil` past 4096 UTF-16 units.
+
 ### text.size
 
 `text.size(string, font, maxWidth, lineLimit)` is `text.measure` without rounding: `width` is the widest line's fractional typographic width, the width `NSAttributedString.size()` gives for the same string, font and kern (trailing spaces are not counted, as in `text.measure`).

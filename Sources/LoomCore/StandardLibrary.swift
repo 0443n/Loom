@@ -277,6 +277,8 @@ extension VM {
             return formatBuiltin(fn, args, env)
         case .bitAnd, .bitOr, .bitXor, .shiftLeft, .shiftRight, .wrapMul, .hash32:
             return integerBits(fn, args)
+        case .splitWhitespace, .codepoints, .fromCodepoints, .emojiStripSkinTone, .emojiWithSkinTone, .emojiNormalize:
+            return LoomUnicode.call(fn, args)
         default: return .null
         }
     }

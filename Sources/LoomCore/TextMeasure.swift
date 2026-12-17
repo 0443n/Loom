@@ -124,6 +124,13 @@ public enum LoomTextMeasure {
         return n
     }
 
+    public static let glyphCountLimit = 4096
+
+    public static func glyphCount(_ text: String) -> Int? {
+        guard text.utf16.count <= glyphCountLimit else { return nil }
+        return CTLineGetGlyphCount(CTLineCreateWithAttributedString(NSAttributedString(string: text)))
+    }
+
     static func lineWidth(_ line: CTLine) -> CGFloat {
         CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
     }
