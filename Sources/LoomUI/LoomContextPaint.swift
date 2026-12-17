@@ -5,6 +5,7 @@ public struct LoomContextText {
         case point(NSAttributedString, CGPoint)
         case rect(NSAttributedString, CGRect)
         case layout(AnyObject, CGPoint)
+        case glyphs(NSLayoutManager, NSTextContainer, CGPoint)
     }
 
     private let storage: Storage
@@ -22,7 +23,11 @@ public struct LoomContextText {
         storage = .layout(manager, point)
     }
 
-    func draw(in context: CGContext) {
+    public init(_ layoutManager: NSLayoutManager, container: NSTextContainer, at point: CGPoint) {
+        storage = .glyphs(layoutManager, container, point)
+    }
+
+    func draw(in context: CGContext, dirtyRect: CGRect) {
         switch storage {
         case let .point(text, point):
             text.draw(at: point)
@@ -37,6 +42,12 @@ public struct LoomContextText {
                 return true
             }
             context.restoreGState()
+        case let .glyphs(manager, container, origin):
+            let visible = dirtyRect.offsetBy(dx: -origin.x, dy: -origin.y)
+            let glyphs = manager.glyphRange(forBoundingRect: visible, in: container)
+            guard glyphs.length > 0 else { return }
+            manager.drawBackground(forGlyphRange: glyphs, at: origin)
+            manager.drawGlyphs(forGlyphRange: glyphs, at: origin)
         }
     }
 }
@@ -177,7 +188,7 @@ public indirect enum LoomContextPaint {
             context.fill(bounds)
             context.restoreGState()
         case let .text(text):
-            text.draw(in: context)
+            text.draw(in: context, dirtyRect: dirtyRect)
         case let .prepared(ink):
             ink.draw(in: context, dirtyRect: dirtyRect)
         }
