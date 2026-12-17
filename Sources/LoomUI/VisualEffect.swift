@@ -135,15 +135,12 @@ enum LoomMaterialTemplates {
             cache[key] = data
             return data
         }
-        guard let backdrop = find(view.layer) else { return nil }
+        guard let backdrop = find(view.layer) else {
+            guard key.keepsWholeView, let flat = view.layer?.sublayers?.first else { return nil }
+            return keep(flat, key)
+        }
         if key.keepsWholeView, let group = backdrop.superlayer {
-            group.removeFromSuperlayer()
-            group.autoresizingMask = []
-            for s in group.sublayers ?? [] { s.autoresizingMask = [] }
-            guard let data = try? NSKeyedArchiver.archivedData(withRootObject: group, requiringSecureCoding: false) else { return nil }
-            if cache.count >= 16 { cache.removeAll() }
-            cache[key] = data
-            return data
+            return keep(group, key)
         }
         backdrop.filters = (backdrop.filters as? [NSObject])?.filter { kept.contains(String(describing: $0)) }
         backdrop.backgroundColor = nil
@@ -152,6 +149,16 @@ enum LoomMaterialTemplates {
         backdrop.sublayers = nil
         backdrop.mask = nil
         guard let data = try? NSKeyedArchiver.archivedData(withRootObject: backdrop, requiringSecureCoding: false) else { return nil }
+        if cache.count >= 16 { cache.removeAll() }
+        cache[key] = data
+        return data
+    }
+
+    private static func keep(_ group: CALayer, _ key: LoomMaterialKey) -> Data? {
+        group.removeFromSuperlayer()
+        group.autoresizingMask = []
+        for s in group.sublayers ?? [] { s.autoresizingMask = [] }
+        guard let data = try? NSKeyedArchiver.archivedData(withRootObject: group, requiringSecureCoding: false) else { return nil }
         if cache.count >= 16 { cache.removeAll() }
         cache[key] = data
         return data
