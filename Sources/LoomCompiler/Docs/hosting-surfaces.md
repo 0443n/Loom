@@ -1,6 +1,6 @@
 # Hosting surfaces
 
-The rest of the host guide after `hosting`: host text layouts and native fonts, hosted glass and glass groups, several ScrollViews in one view, elastic tab selection, gradient spaces and row thumbnails. Read it when you write the Swift side of a host.
+The rest of the host guide after `hosting`: host text layouts and native fonts, hosted glass and glass groups, several ScrollViews in one view, elastic tab selection, gradient spaces, row thumbnails and contextual ink. Read it when you write the Swift side of a host.
 
 [Host text](#host-text) · [Glass](#glass) · [Other host hooks](#other-host-hooks)
 
@@ -84,3 +84,11 @@ The view keeps the function, so capture the host weakly. Scrolls inside the docu
 - `mask("row")` marks a row container. While a coloured `mask("thumb")` icon is inside it, the element renders as one masked group over the nearest ancestor background, 1 pt deeper than its frame, and the icon is a 16-bit bitmap in the window's colour space, so Core Animation dithers it like a native row thumbnail.
   In an sRGB window nothing is dithered, so the icon stays 8-bit and the row is not grouped; otherwise it costs nothing.
 - A `LoomImageSource` image gets the same treatment when the source returns true from `drawsRowThumbInWindowSpace(name)` (default false), so a host source delivers plain images and the engine converts them; the conversion follows window colour-space changes.
+
+### Contextual ink
+
+`LoomView(…, trust: .app, usesContextInk: true)` and `LoomContextInk(document:)` draw a small document straight into the host's `CGContext` (inside `draw(_:)`) instead of building layers, in Loom's top-down coordinates.
+- Drawn: backgrounds, rounded and per-corner borders, `Circle`, clips, `Path`, `Text` in a resolved font and `gradient` (linear by `angle` or `start`/`end`, and `radial`, with `stops`).
+- Masks: `mask { views }` by the subtree's alpha (a gradient `Rect` fades text out), `mask("circle")`, `mask("capsule")`, `mask(path:)` and `mask(image:)`.
+- `Image` from theme images or SF Symbols in every content mode but slicing, with `tint` and `cornerRadius`; a name only a `LoomImageSource` handles draws nothing.
+- `draw` returns false, and the host draws nothing for the document, when it holds anything else: opacity, transforms, shadows, shaders, conic, shimmer, wallpaper or `space` gradients, shimmer and row masks, sliced images or checkmarks.

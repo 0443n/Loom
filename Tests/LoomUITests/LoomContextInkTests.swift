@@ -148,6 +148,149 @@ final class LoomContextInkTests: XCTestCase {
         }
     }
 
+    func testGradientFillFollowsStateAndRunsTopToBottomInLoomSpace() throws {
+        let document = try LoomCompiler.compile("""
+        state w = 100
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: w, height: 40).gradient(colors: [.white, color(.white, 0)], start: [0.75, 0], end: [1, 0])
+            Rect().frame(width: 100, height: 40).offset(y: 40).gradient(colors: ["#ff0000", "#0000ff"], angle: 90)
+            Circle().frame(width: 20, height: 20).offset(x: 40, y: 80).gradient(colors: ["#00ff00", "#000000"], type: "radial")
+        }.fillWidth().fillHeight()
+        """)
+        let ink = LoomContextInk(document: document)
+        let size = CGSize(width: 100, height: 100)
+        ink.prepare(state: [:], size: size, theme: .light)
+        var image = try loomPixels(size) { XCTAssertTrue(ink.draw(in: $0, dirtyRect: CGRect(origin: .zero, size: size))) }
+        assertPixel(image, 10, 20, [255, 255, 255, 255])
+        assertPixel(image, 80, 20, [209, 209, 209, 255], tolerance: 8)
+        assertPixel(image, 99, 20, [64, 64, 64, 255], tolerance: 8)
+        assertPixel(image, 50, 41, [250, 0, 5, 255], tolerance: 8)
+        assertPixel(image, 50, 78, [8, 0, 247, 255], tolerance: 10)
+        assertPixel(image, 50, 90, [0, 250, 0, 255], tolerance: 12)
+        assertPixel(image, 41, 81, background)
+        ink.prepare(state: ["w": .int(50)], size: size, theme: .light)
+        image = try loomPixels(size) { XCTAssertTrue(ink.draw(in: $0, dirtyRect: CGRect(origin: .zero, size: size))) }
+        assertPixel(image, 20, 20, [255, 255, 255, 255])
+        assertPixel(image, 70, 20, background)
+    }
+
+    func testSubtreeAndShapeMasksKeepOnlyTheMaskAlpha() throws {
+        let document = try LoomCompiler.compile("""
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 40, height: 40).background("#ff0000").mask { Circle().frame(width: 40, height: 40).background(.white) }
+            Rect().frame(width: 40, height: 40).background("#0000ff")
+                .mask { Rect().frame(width: 40, height: 40).gradient(colors: [.white, color(.white, 0)], angle: 0) }.offset(x: 50)
+            Rect().frame(width: 40, height: 20).offset(y: 50).background("#00ff00").mask("capsule")
+            Rect().frame(width: 20, height: 20).offset(x: 50, y: 50).background("#00ff00").mask(path: "M0 0 L10 0 L10 20 L0 20 Z")
+        }.fillWidth().fillHeight()
+        """)
+        let ink = LoomContextInk(document: document)
+        let size = CGSize(width: 100, height: 80)
+        ink.prepare(state: [:], size: size, theme: .light)
+        let image = try loomPixels(size) { XCTAssertTrue(ink.draw(in: $0, dirtyRect: CGRect(origin: .zero, size: size))) }
+        assertPixel(image, 20, 20, [255, 0, 0, 255])
+        assertPixel(image, 2, 2, background)
+        assertPixel(image, 37, 37, background)
+        assertPixel(image, 52, 20, [0, 0, 250, 255], tolerance: 10)
+        assertPixel(image, 88, 20, background, tolerance: 10)
+        assertPixel(image, 20, 60, [0, 255, 0, 255])
+        assertPixel(image, 1, 51, background)
+        assertPixel(image, 55, 60, [0, 255, 0, 255])
+        assertPixel(image, 65, 60, background)
+    }
+
+    func testGradientSubtreeMaskFadesTextOut() throws {
+        let font = NSFont.systemFont(ofSize: 20, weight: .bold)
+        let body = "Text(\"MMMMMMMMMMMMMMMMMMMMMMMM\").font(.resolved).color(.white).frame(width: 200, height: 30)"
+        let plain = try LoomCompiler.compile("ZStack(alignment: .topLeading) { \(body) }.fillWidth().fillHeight()")
+        let faded = try LoomCompiler.compile("""
+        ZStack(alignment: .topLeading) {
+            \(body).mask { Rect().frame(width: 200, height: 30).gradient(colors: [.white, color(.white, 0)], start: [0.6, 0], end: [0.9, 0]) }
+        }.fillWidth().fillHeight()
+        """)
+        let size = CGSize(width: 200, height: 30)
+        func render(_ document: Document) throws -> CGImage {
+            let ink = LoomContextInk(document: document)
+            ink.prepare(state: [:], size: size, theme: .light, fonts: ["resolved": font])
+            return try loomPixels(size) { XCTAssertTrue(ink.draw(in: $0, dirtyRect: CGRect(origin: .zero, size: size))) }
+        }
+        let before = try render(plain), after = try render(faded)
+        let a = try XCTUnwrap(before.dataProvider?.data as Data?), b = try XCTUnwrap(after.dataProvider?.data as Data?)
+        var inked = 0
+        for y in 0..<30 {
+            for x in 0..<200 {
+                let i = y * before.bytesPerRow + x * 4
+                if x < 110 {
+                    XCTAssertLessThanOrEqual(abs(Int(a[i]) - Int(b[i])), 2, "(\(x), \(y))")
+                    if a[i] > 200 { inked += 1 }
+                } else if x >= 185 {
+                    XCTAssertEqual(Array(b[i..<(i + 4)]), background, "(\(x), \(y))")
+                }
+            }
+        }
+        XCTAssertGreaterThan(inked, 100)
+        XCTAssertFalse((185..<200).allSatisfy { x in (0..<30).allSatisfy { y in a[y * before.bytesPerRow + x * 4] == background[0] } })
+    }
+
+    func testThemeImagesDrawUprightTintedAndAtTheirNaturalSize() throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 8, width: 16, height: 8))
+        context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 16, height: 8))
+        let icon = try XCTUnwrap(context.makeImage())
+        var theme = LoomTheme.light
+        theme.images = { $0 == "inkProbe" ? icon : nil }
+        theme.imageScale = 1
+        theme.colors["testAccent"] = CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
+        let document = try LoomCompiler.compile("""
+        ZStack(alignment: .topLeading) {
+            Image("inkProbe").frame(width: 16, height: 16)
+            Image("inkProbe").frame(width: 16, height: 16).tint(.testAccent).offset(x: 20)
+            Image("inkProbe").offset(x: 40)
+        }.fillWidth().fillHeight()
+        """)
+        let ink = LoomContextInk(document: document)
+        let size = CGSize(width: 60, height: 20)
+        ink.prepare(state: [:], size: size, theme: theme)
+        let image = try loomPixels(size) { XCTAssertTrue(ink.draw(in: $0, dirtyRect: CGRect(origin: .zero, size: size))) }
+        assertPixel(image, 4, 2, [255, 0, 0, 255])
+        assertPixel(image, 4, 13, [0, 0, 255, 255])
+        assertPixel(image, 24, 2, [0, 255, 0, 255])
+        assertPixel(image, 24, 13, [0, 255, 0, 255])
+        assertPixel(image, 44, 2, [255, 0, 0, 255])
+        assertPixel(image, 44, 13, [0, 0, 255, 255])
+        assertPixel(image, 44, 18, background)
+    }
+
+    private let background: [UInt8] = [60, 60, 60, 255]
+
+    private func loomPixels(_ size: CGSize, draw: (CGContext) -> Void) throws -> CGImage {
+        let width = Int(size.width), height = Int(size.height)
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                              bytesPerRow: width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(gray: 0.18, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.translateBy(x: 0, y: size.height)
+        context.scaleBy(x: 1, y: -1)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        draw(context)
+        return try XCTUnwrap(context.makeImage())
+    }
+
+    private func assertPixel(_ image: CGImage, _ x: Int, _ y: Int, _ expected: [UInt8], tolerance: Int = 3, file: StaticString = #filePath, line: UInt = #line) {
+        guard let data = image.dataProvider?.data as Data? else { return XCTFail("no pixels", file: file, line: line) }
+        let offset = y * image.bytesPerRow + x * 4
+        let got = Array(data[offset..<(offset + 4)])
+        for (a, b) in zip(got, expected) where abs(Int(a) - Int(b)) > tolerance {
+            return XCTFail("pixel (\(x), \(y)) is \(got), expected \(expected)", file: file, line: line)
+        }
+    }
+
     private func pixels(scale: CGFloat, draw: (CGContext) -> Void) throws -> Data {
         let width = Int(72 * scale)
         let height = Int(40 * scale)
