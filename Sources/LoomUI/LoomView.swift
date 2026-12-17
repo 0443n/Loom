@@ -2187,7 +2187,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 if control.followsAncestorOpacity { followStaticOpacity(control, e, container?.view) } else { resetFollowedOpacity(control.view) }
                 if !control.followsAncestorMotion, let layer = control.view.layer { LoomNativeFollow.apply([:], to: layer, tracked: followedTargets) }
             }
-            if created, committed, !nativeAppearSuppressed, !renderer.quietAppears, let motion, container == nil || LoomView.drawsAppear(e), !lastLiveNatives.contains(id) {
+            if created, committed, !nativeAppearSuppressed, !renderer.quietAppears, let motion, container == nil || LoomView.drawsAppear(e), !lastLiveNatives.contains(id),
+               !natives.contains(where: { $0.key != id && $0.value.view === control.view }) {
                 control.view.frame = frame
                 motion.appear(control, springPivot: nativeAppearanceSpringPivot?(e, control.view))
             } else if control.view.frame != frame {
@@ -2242,8 +2243,22 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 return
             }
         }
+        var liveNativeViews: Set<ObjectIdentifier>?
         for (id, n) in natives where !liveNative.contains(id) {
             let exit = nativeExits.removeValue(forKey: id)
+            if liveNativeViews == nil {
+                liveNativeViews = Set(natives.lazy.filter { liveNative.contains($0.key) }.map { ObjectIdentifier($0.value.view) })
+            }
+            if liveNativeViews?.contains(ObjectIdentifier(n.view)) == true {
+                retire(natives.removeValue(forKey: id))
+                clipOwners[id] = nil
+                followSuppressed[id] = nil
+                nativeStamps[id] = nil
+                if !mediaRects.isEmpty { mediaRects[id] = nil }
+                if !hostSlots.isEmpty { hostSlots[id] = nil }
+                followFast[id] = nil
+                continue
+            }
             n.view.layer?.removeAnimation(forKey: LoomView.pressFollowKey)
             if retainsFollowedMedia, n.view.superview is LoomMediaScrollContainer.Document, retainsFollowedMediaControl?(n) ?? true {
                 resetFollowedOpacity(n.view)
