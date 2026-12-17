@@ -2275,6 +2275,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if liveNativeViews == nil {
                 liveNativeViews = Set(natives.lazy.filter { liveNative.contains($0.key) }.map { ObjectIdentifier($0.value.view) })
             }
+            if !controlTimelines.isEmpty { controlTimelines[id] = nil }
             if liveNativeViews?.contains(ObjectIdentifier(n.view)) == true {
                 retire(natives.removeValue(forKey: id))
                 clipOwners[id] = nil

@@ -16,8 +16,11 @@ final class LoomControlTimeline {
         var events: [LoomKeyframeEvent] = []
     }
 
+    static var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
     let keyframes: LoomKeyframes
     let start: CFTimeInterval
+    weak var control: LoomNativeAnimatedControl?
     private let keys: [Double]
     private let segments: [(Double, Double, Double, Double)?]
     private var fired = 0
@@ -67,6 +70,10 @@ final class LoomControlTimeline {
         return out
     }
 
+    func redeliver() {
+        delivered = nil
+    }
+
     func step(at now: CFTimeInterval, reduced: Bool) -> Step {
         let k = keyframes
         let duration = max(0.001, k.duration)
@@ -111,24 +118,32 @@ extension LoomView {
 
     func syncControlTimeline(_ control: LoomNativeAnimatedControl, _ e: Element, id: ObjectIdentifier) {
         let k = e.style.keyframes.flatMap { $0.params.isEmpty && $0.events.isEmpty ? nil : $0 }
-        if let current = controlTimelines[id], current.keyframes == k { return }
+        if let current = controlTimelines[id], current.keyframes == k {
+            guard current.control !== control else { return }
+            current.control = control
+            current.redeliver()
+            tickControlTimelines(force: true)
+            return
+        }
         guard let k else {
             if controlTimelines.removeValue(forKey: id) != nil { stopControlTimelinesIfIdle() }
             return
         }
         let anchor = k.since.map { since in layer.map { $0.convertTime(since, from: nil) } ?? since } ?? animationLocalTime
-        controlTimelines[id] = LoomControlTimeline(k, start: anchor + k.delay)
+        let timeline = LoomControlTimeline(k, start: anchor + k.delay)
+        timeline.control = control
+        controlTimelines[id] = timeline
         tickControlTimelines()
         if controlTimelineStop == nil, controlTimelines.values.contains(where: { !$0.finished }) {
             controlTimelineStop = loomFrames(maxFps: 0) { [weak self] _ in self?.tickControlTimelines() }
         }
     }
 
-    func tickControlTimelines() {
+    func tickControlTimelines(force: Bool = false) {
         let now = animationLocalTime
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        for (id, timeline) in controlTimelines where !timeline.finished {
-            guard let control = natives[id] as? LoomNativeAnimatedControl else {
+        let reduced = LoomControlTimeline.reducesMotion()
+        for (id, timeline) in controlTimelines where !timeline.finished || force {
+            guard let control = timeline.control else {
                 controlTimelines[id] = nil
                 continue
             }

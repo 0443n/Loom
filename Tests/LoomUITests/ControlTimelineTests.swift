@@ -62,8 +62,37 @@ final class ControlTimelineTests: XCTestCase {
         for _ in 0..<10 { clock.advance() }
         XCTAssertEqual(probe.applied.count, settled)
         XCTAssertEqual(probe.events.count, 1)
-        XCTAssertFalse(view.frameClockRunning)
+        XCTAssertNil(view.controlTimelineStop)
         let quarter = try XCTUnwrap(view.controlParameters(id: "d", elapsed: 0.25))
         XCTAssertEqual(quarter["width"] ?? -1, 47, accuracy: 1e-6)
+    }
+
+    func testReduceMotionFreezesOnTheLastValuesWithoutEventsAndARecreatedControlGetsTheCurrentValues() throws {
+        let saved = LoomControlTimeline.reducesMotion
+        defer { LoomControlTimeline.reducesMotion = saved }
+        LoomControlTimeline.reducesMotion = { true }
+        var probes: [AnimatedProbe] = []
+        let source = """
+        state go = false
+        VStack {
+            Media("diamond").frame(width: 50, height: 50)
+                .keyframes(params: go ? ["width": [34, 60, 18]] : nil, events: go ? [["at": 0.5, "name": "spin"]] : [], duration: 1).id("d")
+        }
+        """
+        let view = LoomView(document: try LoomCompiler.compile(source), frame: NSRect(x: 0, y: 0, width: 200, height: 200), trust: .app)
+        view.media = { _, _ in let p = AnimatedProbe(); probes.append(p); return p }
+        host(view)
+        view.updateNow()
+        view.runtime.set("go", .bool(true))
+        view.updateNow()
+        let probe = try XCTUnwrap(probes.last)
+        XCTAssertEqual(probe.applied.count, 1)
+        XCTAssertEqual(probe.applied.last?["width"] ?? -1, 18, accuracy: 1e-9)
+        XCTAssertTrue(probe.events.isEmpty)
+        XCTAssertNil(view.controlTimelineStop)
+        let e = try XCTUnwrap(view.element(id: "d"))
+        let replacement = AnimatedProbe()
+        view.syncControlTimeline(replacement, e, id: ObjectIdentifier(e))
+        XCTAssertEqual(replacement.applied.last?["width"] ?? -1, 18, accuracy: 1e-9)
     }
 }
