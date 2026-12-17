@@ -45,6 +45,8 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     public var pasteHandler: ((NSPasteboard) -> NSAttributedString?)?
     public var onTextChange: (() -> Void)?
     public var onTextCheckingSettingsChange: (() -> Void)?
+    public var onAttachmentFrames: (([LoomTextAttachmentFrame]) -> Void)?
+    var lastAttachmentFrames: [LoomTextAttachmentFrame] = []
     public var isContinuousSpellCheckingEnabled = false { didSet { textCheckingSettingsChanged() } }
     public var isGrammarCheckingEnabled = false { didSet { textCheckingSettingsChanged() } }
     public var isAutomaticSpellingCorrectionEnabled = NSSpellChecker.isAutomaticSpellingCorrectionEnabled { didSet { textCheckingSettingsChanged() } }
@@ -177,6 +179,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         if textContainer.size.width != width {
             textContainer.size = CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)
         }
+        reportAttachmentFrames()
         refresh()
     }
 
@@ -697,8 +700,8 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     func copySelection() -> Bool {
         let range = selection
         guard range.length > 0 else { return false }
-        let text = textStorage.attributedSubstring(from: range)
-        if let copyHandler, copyHandler(text, pasteboard) { return true }
+        if let copyHandler, copyHandler(textStorage.attributedSubstring(from: range), pasteboard) { return true }
+        let text = exportedText(in: range)
         pasteboard.clearContents()
         return pasteboard.writeObjects([text])
     }
@@ -872,6 +875,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
 
     func textDidChange() {
         checkPendingText()
+        reportAttachmentFrames()
         onTextChange?()
         if let view { NSAccessibility.post(element: view, notification: .valueChanged) }
     }
