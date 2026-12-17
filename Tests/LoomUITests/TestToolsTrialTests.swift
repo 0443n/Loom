@@ -109,7 +109,7 @@ final class TestToolsTrialTests: XCTestCase {
     func testDocsLookupFindsHandlersTestCommandsAndConcepts() throws {
         let expectations: [(String, String)] = [
             ("scroll.to", "lists topic"), ("scroll.to", "`scroll.to("), ("binding", "state topic, Bindings"), ("binding", "$slot"),
-            ("keyboard", "input topic"), ("focus", "input topic, Focus"), ("on key", "input topic, on key"),
+            ("keyboard", "lists topic, Keyboard selection in a list"), ("focus", "input topic, Focus"), ("on key", "input topic, on key"),
             ("handle", "`handle(\"name\""), ("expect", "testing topic"), ("move", "`move(\"row-id\", to: 2)`"),
         ]
         for (query, needle) in expectations {
