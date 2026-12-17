@@ -39,9 +39,7 @@ final class SeveralScenesTests: XCTestCase {
     func hosted(_ source: String) throws -> (LoomView, NSWindow, LoomScenePlugin) {
         let doc = try LoomCompiler.compile(source)
         let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 400, height: 300), trust: .app)
-        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = view
+        let window = SnapshotWindow(hosting: view)
         view.startSources()
         view.updateNow()
         return (view, window, try XCTUnwrap(view.plugin(LoomScenePlugin.self)))

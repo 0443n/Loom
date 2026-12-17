@@ -65,6 +65,17 @@ final class NativeMediaOrderMotionTests: XCTestCase {
         XCTAssertEqual(material.tint.backgroundColor?.alpha ?? 0, 0, Self.behaviors[0])
     }
 
+    func testSelectionMaterialIsTheWholeSystemMaterial() throws {
+        let view = try makeView("Circle().frame(width: 30, height: 30).backdrop(material: \"selection\", appearance: \"dark\").cornerRadius(15).id(\"m\")", media: { _, _ in nil })
+        let layer = try XCTUnwrap(view.element(id: "m")?.renderObject as? LoomLayer)
+        let material = try XCTUnwrap(layer.surface?.material)
+        XCTAssertEqual(material.key?.material, LoomMaterialTemplates.selectionRaw)
+        XCTAssertEqual(material.key?.dark, true)
+        XCTAssertTrue(LoomMaterialTemplates.isFull(LoomMaterialTemplates.selectionRaw))
+        XCTAssertEqual(LoomMaterialTemplates.material("selection"), .selection)
+        XCTAssertEqual(material.tint.backgroundColor?.alpha ?? 0, 0)
+    }
+
     private static let swapped = """
     state order = ["a", "b"]
     ZStack(alignment: .topLeading) {

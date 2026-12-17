@@ -51,6 +51,8 @@ final class AccessibilityScrollAreaTests: XCTestCase {
         let left = NSAccessibility.Action(rawValue: "AXScrollLeftByPage")
         let right = NSAccessibility.Action(rawValue: "AXScrollRightByPage")
         XCTAssertEqual(area.accessibilityRole(), .scrollArea)
+        XCTAssertNil(area.accessibilityLabel())
+        XCTAssertNil(outerArea.accessibilityLabel())
         XCTAssertEqual(area.accessibilityActionNames(), [left, right])
         XCTAssertEqual(area.accessibilityValue() as? Double, 0)
         XCTAssertEqual((area.accessibilityChildren()?.first as? LoomAccessibilityElement)?.accessibilityLabel(), "Browse")
@@ -70,5 +72,24 @@ final class AccessibilityScrollAreaTests: XCTestCase {
         let child = try XCTUnwrap((view.accessibilityChildren()?.first as? LoomAccessibilityElement)?.accessibilityChildren()?.first as? LoomAccessibilityElement)
         XCTAssertEqual(child.accessibilityRole(), .button)
         XCTAssertEqual(child.accessibilityLabel(), "Browse")
+    }
+
+    func testScrollAreaKeepsAnExplicitLabel() throws {
+        let doc = try LoomCompiler.compile("""
+        ScrollView(.horizontal) {
+            Button("Browse") {}.frame(width: 400, height: 50)
+        }.frame(width: 200, height: 50).accessibility("Reactions")
+        """)
+        let frame = NSRect(x: 0, y: 0, width: 200, height: 50)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let view = LoomView(document: doc, frame: frame)
+        window.contentView = view
+        view.updateNow()
+        let area = try XCTUnwrap(view.accessibilityChildren()?.first as? LoomAccessibilityElement)
+        XCTAssertTrue(area.scrollArea)
+        XCTAssertEqual(area.accessibilityLabel(), "Reactions")
+        XCTAssertEqual((area.accessibilityChildren()?.first as? LoomAccessibilityElement)?.accessibilityLabel(), "Browse")
     }
 }

@@ -211,7 +211,7 @@ A swipe that starts farther in pages the `Pager`; while a row with `edge` is ope
 
 ### hoverImage, pressImage
 
-`hoverImage("name")` and `pressImage("name")` on an `Image`: the image shown while the enclosing button is hovered or pressed; `hoverTint(.token)` and `pressTint(.token)` tint an image or colour a text instead.
+`hoverImage("name")` and `pressImage("name")` on an `Image`: the image shown while the enclosing button is hovered or pressed; `hoverTint(.token)` and `pressTint(.token)` tint an image (as a template, like `tint`, replacing the image's own `tint` while the state lasts) or colour a text instead.
 
 ### cursor
 

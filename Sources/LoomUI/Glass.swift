@@ -5,9 +5,14 @@ final class LoomGlassLayer: CALayer {
     override func action(forKey event: String) -> CAAction? { NSNull() }
 }
 
+final class LoomGlassOutlineMask: CAShapeLayer {
+    override func action(forKey event: String) -> CAAction? { NSNull() }
+}
+
 struct LoomGlassKey: Hashable {
     let dark: Bool
     let tint: [CGFloat]
+    var shaped = false
 }
 
 enum LoomGlassTemplates {
@@ -84,6 +89,7 @@ final class LoomGlass {
     private var size: CGSize = .zero
     private var radius: CGFloat = -1
     private var fallback = false
+    private var fill: CAShapeLayer?
 
     init() {
         root.anchorPoint = .zero
@@ -95,12 +101,13 @@ final class LoomGlass {
         guard key != self.key else { return }
         self.key = key
         root.sublayers = nil
+        fill = nil
         sized = []
         rounded = []
         backdrop = nil
         size = .zero
         radius = -1
-        if let parts = LoomGlassTemplates.clone(key) {
+        if !key.shaped, let parts = LoomGlassTemplates.clone(key) {
             fallback = false
             root.backgroundColor = nil
             root.borderWidth = 0
@@ -176,6 +183,31 @@ final class LoomGlass {
                 b.setValue(v, forKeyPath: path)
             }
         }
+    }
+
+    func outline(_ path: CGPath?, tint: CGColor?) {
+        guard fallback else { return }
+        guard let path, let tint else {
+            if let fill {
+                fill.removeFromSuperlayer()
+                self.fill = nil
+                root.backgroundColor = tint
+                root.borderWidth = 0.5
+                root.masksToBounds = true
+            }
+            return
+        }
+        let layer = fill ?? LoomGlassOutlineMask()
+        if fill == nil {
+            fill = layer
+            root.insertSublayer(layer, at: 0)
+        }
+        root.backgroundColor = nil
+        root.borderWidth = 0
+        root.masksToBounds = false
+        layer.frame = root.bounds
+        layer.path = path
+        layer.fillColor = tint
     }
 
     func reset() {
@@ -427,14 +459,43 @@ extension Renderer {
             slot.generation = themeGeneration
         }
         if case let .record(r) = e.style.mask, let name = r["image"]?.text, let image = theme.images?(name) {
-            let mask = hl.mask ?? CALayer()
+            let mask = hl.mask.flatMap { $0 is LoomGlassOutlineMask ? nil : $0 } ?? CALayer()
             mask.frame = CGRect(origin: .zero, size: size)
             mask.contents = image
             if hl.mask !== mask { hl.mask = mask }
+        } else if !e.style.pathData.isEmpty {
+            shapeGlass(hl, l, e)
         } else if hl.mask != nil {
             hl.mask = nil
         }
         CATransaction.commit()
+    }
+
+    func glassOutline(_ l: CALayer, _ e: Element) -> CGPath? {
+        let data = e.style.pathData
+        guard !data.isEmpty, let path = LoomEffects.path(data) else { return nil }
+        var fit = LoomEffects.fit(path.boundingBoxOfPath, in: l.bounds)
+        return path.copy(using: &fit)
+    }
+
+    func shapeGlass(_ target: CALayer, _ l: LoomLayer, _ e: Element, offset: CGFloat = 0) {
+        guard let outline = glassOutline(l, e) else {
+            if target.mask is LoomGlassOutlineMask { target.mask = nil }
+            return
+        }
+        var shift = target.isGeometryFlipped
+            ? CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: offset, ty: target.bounds.height - offset)
+            : CGAffineTransform(translationX: offset, y: offset)
+        let path = outline.copy(using: &shift) ?? outline
+        let mask = target.mask as? LoomGlassOutlineMask ?? LoomGlassOutlineMask()
+        let frame = CGRect(origin: .zero, size: target.bounds.size)
+        if mask.frame != frame { mask.frame = frame }
+        if l.animating, !l.geometryOnly, let curve = l.curve, let old = (mask.presentation() ?? mask).path, old != path,
+           LoomSurfaceValues.elementCount(old) == LoomSurfaceValues.elementCount(path) {
+            mask.add(curve.animation(keyPath: "path", from: old), forKey: "path")
+        }
+        if mask.path != path { mask.path = path }
+        if target.mask !== mask { target.mask = mask }
     }
 
     func recycleHostedGlass(_ slot: LoomHostedGlassSlot) {
@@ -523,7 +584,7 @@ extension Renderer {
         let comps = (srgb.components ?? []).map { ($0 * 1000).rounded() / 1000 }
         let rgba = comps.count == 2 ? [comps[0], comps[0], comps[0], comps[1]] : comps
         let border = dark ? LoomTheme.rgb(0xFFFFFF, 0.10) : LoomTheme.rgb(0, 0.04)
-        let key = LoomGlassKey(dark: dark, tint: rgba)
+        let key = LoomGlassKey(dark: dark, tint: rgba, shaped: !e.style.pathData.isEmpty)
         let surface = l.surfaceIfNeeded()
         let g: LoomGlass
         if let existing = surface.glass {
@@ -540,6 +601,8 @@ extension Renderer {
         g.configure(key: key, tint: tint, border: border)
         let radius = LoomSurfaceValues.number(v, "radius", "cornerRadius", default: e.style.cornerRadius > 0 ? e.style.cornerRadius : 16)
         g.layout(size: l.bounds.size, radius: radius, curve: l.animating ? l.curve : nil)
+        shapeGlass(g.root, l, e)
+        g.outline((g.root.mask as? LoomGlassOutlineMask)?.path, tint: tint)
     }
 
     static var lazyHostedGlass = ProcessInfo.processInfo.environment["TG_LOOM_LAZY_GLASS"] == "1"

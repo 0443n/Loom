@@ -84,6 +84,7 @@ final class HostedMediaDeclaredMoveTests: XCTestCase {
                 HStack(spacing: 8, alignment: .center) {
                     Text("Row \\(r)").font(size: 13)
                     Media("emoji:\\(r)").frame(width: 20, height: 20).id("emoji_\\(r)")
+                    Media("badge:\\(r)").frame(width: 16, height: 16).id("badge_\\(r)")
                 }.padding(h: 12, v: 8).frame(height: r == 1 && tall ? 140 : 44).fillWidth().background("#f0f0f0")
                     .animation(spring: 0.4, bounce: 0.25).id("row_\\(r)")
             }
@@ -97,6 +98,7 @@ final class HostedMediaDeclaredMoveTests: XCTestCase {
         view.hostedViewsFollowScroll = true
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        view.adoptBacking(of: window)
         window.contentView = view
         windows.append(window)
         return (view, try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 120)))
@@ -161,12 +163,14 @@ final class HostedMediaDeclaredMoveTests: XCTestCase {
         let (view, clock) = try host(Self.rows, media: { PlainMedia() })
         let row = try layer("row_2", view)
         let emoji = try native("emoji_2", view)
-        let settle = try drift(view, clock, pairs: [(row, emoji)], frames: 72) {
+        let badge = try native("badge_2", view)
+        let settle = try drift(view, clock, pairs: [(row, emoji), (row, badge)], frames: 72) {
             view.runtime.set("tall", .bool(true))
             view.updateNow()
             XCTAssertNotNil(row.animation(forKey: "position") as? CASpringAnimation, "the row moves on its own spring")
         }
         XCTAssertEqual(settle[0].max() ?? 0, 0, "emoji offset from its row per frame through the spring: \(settle[0])")
+        XCTAssertEqual(settle[1].max() ?? 0, 0)
         XCTAssertFalse(view.renderer.followHub.active, "following a move doesn't switch on opacity tracking for views that never asked for it")
     }
 

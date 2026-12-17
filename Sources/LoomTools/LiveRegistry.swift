@@ -46,6 +46,7 @@ public final class LoomLiveRegistry {
     private var currentLibraries: LoomLibraries
     private var librariesRevision = 0
     private var librariesAreBundled = true
+    private var serviceRefused = false
     private let librariesPath: String?
     private var librariesURL: URL? { librariesPath.map { root.appendingPathComponent($0) } }
     private let readLibraries: () -> LoomLibraries?
@@ -524,7 +525,7 @@ public final class LoomLiveRegistry {
         lock.lock()
         let libraries = currentLibraries
         let librariesRevision = self.librariesRevision
-        let compilesInProcess = !librariesAreBundled
+        let compilesInProcess = !librariesAreBundled || serviceRefused
         lock.unlock()
         let observed = revisions.observedIDs
         for id in ids.intersection(observed).sorted() + ids.subtracting(observed).sorted() {
@@ -555,10 +556,22 @@ public final class LoomLiveRegistry {
                 compileCounts[id, default: 0] += 1
                 let modules = LoomModules.fileResolver(root: path.deletingLastPathComponent(), validate: recorder.record)
                 let sourceID = Self.canonicalURL(path).path
-                let document = try Self.onCompileThread {
-                    compilesInProcess
-                        ? try LoomCompilation.inProcess(source, prelude: prelude, libraries: libraries, trust: .app, modules: modules, sourceID: sourceID).document
-                        : try LoomCompilation.document(source, prelude: prelude, libraries: libraries, trust: .app, modules: modules, sourceID: sourceID)
+                let inProcess = {
+                    try Self.onCompileThread { try LoomCompilation.inProcess(source, prelude: prelude, libraries: libraries, trust: .app, modules: modules, sourceID: sourceID).document }
+                }
+                let document: Document
+                if compilesInProcess {
+                    document = try inProcess()
+                } else {
+                    do {
+                        document = try Self.onCompileThread { try LoomCompilation.document(source, prelude: prelude, libraries: libraries, trust: .app, modules: modules, sourceID: sourceID) }
+                    } catch let failure as LoomCompilation.Failure where failure.transient {
+                        lock.lock()
+                        serviceRefused = true
+                        lock.unlock()
+                        NSLog("Loom checkout %@: compiling in-process, the compile service failed: %@", id, failure.message)
+                        document = try inProcess()
+                    }
                 }
                 if let bundled, let baseline = baseline(id: id, bundledSource: bundled) {
                     if let problem = LoomScreenResolver.contractViolation(document, against: baseline) { throw LoomOverrideError(problem) }

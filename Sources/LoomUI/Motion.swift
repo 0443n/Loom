@@ -137,7 +137,17 @@ extension Renderer {
     var structuralCurve: LoomCurve { flushCurve ?? LoomCurve(kind: .timing("easeOut"), duration: animation, delay: 0) }
 
     static let keyframePaths: [String: String] = ["opacity": "opacity", "scale": "transform.scale", "rotation": "transform.rotation.z", "x": "transform.translation.x", "y": "transform.translation.y", "width": "bounds.size.width", "height": "bounds.size.height", "scaleX": "transform.scale.x", "scaleY": "transform.scale.y", "shadowOpacity": "shadowOpacity", "blur": LoomBlur.keyPath]
-    static let keyframeKeys: [String] = LoomKeyframes.tracks.map { "loom.kf." + $0 } + LoomKeyframes.colorTracks.map { "loom.kf." + $0 } + ["loom.kf.width.edge", "loom.kf.height.edge"]
+    static let keyframeKeys: [String] = LoomKeyframes.tracks.map { "loom.kf." + $0 } + LoomKeyframes.colorTracks.map { "loom.kf." + $0 } + ["loom.kf.width.edge", "loom.kf.height.edge", "loom.kf.cornerRadius"]
+
+    static func circleRadii(_ widths: [Double]?, _ heights: [Double]?, bounds: CGRect) -> [NSNumber]? {
+        guard widths != nil || heights != nil else { return nil }
+        if let widths, let heights, widths.count != heights.count { return nil }
+        let count = widths?.count ?? heights?.count ?? 0
+        return (0..<count).map { i in
+            let width = widths?[i] ?? Double(bounds.width), height = heights?[i] ?? Double(bounds.height)
+            return NSNumber(value: max(0, min(width, height)) / 2)
+        }
+    }
 
     func applyKeyframes(_ e: Element, _ l: LoomLayer) {
         let frames = e.style.keyframes
@@ -255,6 +265,9 @@ extension Renderer {
                 let anchor = horizontal ? l.anchorPoint.x : l.anchorPoint.y
                 l.add(make(horizontal ? "position.x" : "position.y", values.map { NSNumber(value: ($0 - Double(size)) * Double(anchor)) }, additive: true, track: track), forKey: "loom.kf.\(track).edge")
             }
+        }
+        if e.kind == .circle, let radii = Renderer.circleRadii(k.values["width"], k.values["height"], bounds: l.bounds) {
+            l.add(make("cornerRadius", radii, track: k.values["width"] != nil ? "width" : "height"), forKey: "loom.kf.cornerRadius")
         }
         for (track, values) in k.colors {
             let colors = values.map { ColorRef($0).map { theme.color($0, default: "text") } ?? CGColor.clear }

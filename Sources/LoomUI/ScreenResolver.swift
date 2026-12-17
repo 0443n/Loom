@@ -69,17 +69,27 @@ public struct LoomScreenResolver {
     #endif
     public struct Skin {
         public let prelude: String?
+        public let protectedPrelude: String?
         public let source: URL
         public let isLocked: (String) -> Bool
+        public let isProtected: (String) -> Bool
         public let replacement: (String) -> Document?
         public let failed: (String) -> Bool
 
-        public init(prelude: String?, source: URL, isLocked: @escaping (String) -> Bool, replacement: @escaping (String) -> Document?, failed: @escaping (String) -> Bool) {
+        public init(prelude: String?, protectedPrelude: String? = nil, source: URL, isLocked: @escaping (String) -> Bool,
+                    isProtected: @escaping (String) -> Bool = { _ in false }, replacement: @escaping (String) -> Document?, failed: @escaping (String) -> Bool) {
             self.prelude = prelude
+            self.protectedPrelude = protectedPrelude
             self.source = source
             self.isLocked = isLocked
+            self.isProtected = isProtected
             self.replacement = replacement
             self.failed = failed
+        }
+
+        public func prelude(for id: String, base: String) -> String? {
+            guard !isLocked(id) else { return nil }
+            return isProtected(id) ? protectedPrelude : base
         }
     }
 
@@ -394,7 +404,7 @@ public struct LoomScreenResolver {
             if let skin = Self.activeSkin?() {
                 guard !skin.isLocked(id), Self.lockedScreen?(id) != true, bundled.meta["sensitive"]?.isTruthy != true,
                       !skin.failed(id) else { return (bundled, .bundled) }
-                if var candidate = skin.replacement(id) {
+                if !skin.isProtected(id), var candidate = skin.replacement(id) {
                     guard LoomScreenContract(bundled).accepts(LoomScreenContract(candidate)) else { return (bundled, .bundled) }
                     candidate.meta = bundled.meta
                     candidate.title = bundled.title

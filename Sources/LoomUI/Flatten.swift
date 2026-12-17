@@ -298,13 +298,12 @@ enum Flattener {
 
     static func draw(_ ops: [DrawOp], size full: CGSize, scale: CGFloat, space: CGColorSpace) -> CGImage? {
         let size = CGSize(width: usedWidth(ops, size: full), height: full.height)
-        guard let (pw, ph) = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale), let bitmap = LoomBitmap(width: pw, height: ph, space: space) else { return nil }
-        let ctx = bitmap.context
+        guard let (pw, ph) = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale), let ctx = LoomRasterSpace.context(width: pw, height: ph, space: space) else { return nil }
         ctx.scaleBy(x: scale, y: scale)
         ctx.translateBy(x: 0, y: size.height)
         ctx.scaleBy(x: 1, y: -1)
         draw(ops, in: ctx, scale: scale)
-        return bitmap.makeImage()
+        return ctx.makeImage()
     }
 
     private static func draw(_ ops: [DrawOp], in ctx: CGContext, scale: CGFloat) {
@@ -338,7 +337,9 @@ enum Flattener {
                 ctx.addPath(CGPath(roundedRect: rr, cornerWidth: min(radius, rr.width / 2), cornerHeight: min(radius, rr.height / 2), transform: nil))
                 ctx.strokePath()
             case let .text(r, box, c, inset, align):
+                ctx.saveGState()
                 TextLayer.drawText(box, in: ctx, bounds: r, color: c, inset: inset, align: align, backingScale: scale)
+                ctx.restoreGState()
             case let .vector(r, v, prepared, current, tint):
                 LoomVectorRender.draw(v, prepared, in: ctx, rect: r, current: current, tint: tint)
             case let .image(r, img, mode, imgScale, alpha, radius):
@@ -416,6 +417,7 @@ final class FlatRasterizer {
     typealias Job = (FlatLayer, Int, [DrawOp], CGSize, CGFloat, CGColorSpace)
     private var batch: [Job] = []
     private var syncDepth = 0
+    private var hasDrawnText = false
     private var syncJobs: [Job] = []
     private var repaints: [Job] = []
     static let syncRepaintLimit = 4
@@ -433,6 +435,18 @@ final class FlatRasterizer {
         guard syncDepth == 0, !syncJobs.isEmpty else { return }
         var taken: [Job] = []
         swap(&taken, &syncJobs)
+        if !hasDrawnText, let i = taken.firstIndex(where: { job in
+            job.2.contains {
+                if case .text = $0 { return true }
+                return false
+            }
+        }) {
+            hasDrawnText = true
+            let job = taken.remove(at: i)
+            let image = Flattener.draw(job.2, size: job.3, scale: job.4, space: job.5)
+            if job.0.generation == job.1 { job.0.contents = image }
+            if taken.isEmpty { return }
+        }
         let jobs = taken
         let images: [CGImage?]
         if useRasterWorkers, jobs.count >= 8 {

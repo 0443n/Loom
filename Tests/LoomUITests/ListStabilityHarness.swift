@@ -5,10 +5,6 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-private final class ListTestWindow: NSWindow {
-    override var backingScaleFactor: CGFloat { screen == nil ? 2 : super.backingScaleFactor }
-}
-
 private final class ListTestRenderer {
     private static let device = MTLCreateSystemDefaultDevice()
     private static let queue = device?.makeCommandQueue()
@@ -119,7 +115,7 @@ final class ListStabilityHarness {
         self.seed = seed
         let doc = try Document(data: LoomCompiler.compile(ListStabilityHarness.source(mode: mode, spacing: spacing)).encoded())
         view = LoomView(document: doc, frame: NSRect(origin: .zero, size: size))
-        window = ListTestWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window = RetinaTestWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = view
         view.adoptBacking(of: window)

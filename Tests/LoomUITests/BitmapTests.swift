@@ -38,6 +38,25 @@ final class BitmapTests: XCTestCase {
         }
     }
 
+    func testSharedStrideKeepsImageWidthAndClearsReusedColumns() throws {
+        let space = LoomRasterSpace.sRGB
+        let sizes = [(205, 22), (199, 22), (208, 22), (193, 22), (205, 22), (401, 50)]
+        var snapshots: [(CGImage, CGImage)] = []
+        for (width, height) in sizes {
+            let reference = try XCTUnwrap(LoomRasterSpace.context(width: width, height: height, space: space))
+            BitmapTests.paint(reference, width, height)
+            let image = try XCTUnwrap(LoomBitmap.draw(width: width, height: height, space: space, shareStride: true) {
+                BitmapTests.paint($0, width, height)
+            })
+            XCTAssertEqual(image.width, width)
+            XCTAssertEqual(image.height, height)
+            snapshots.append((image, try XCTUnwrap(reference.makeImage())))
+        }
+        for (image, expected) in snapshots {
+            XCTAssertEqual(BitmapTests.pixels(image), BitmapTests.pixels(expected))
+        }
+    }
+
     func testRowsAreAlignedSoCoreAnimationUsesTheImageWithoutACopy() {
         for w in [1, 7, 13, 17, 48, 130, 601, 803] {
             let small = LoomBitmap(width: w, height: 3, space: LoomRasterSpace.sRGB)!

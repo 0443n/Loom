@@ -73,7 +73,8 @@ struct LoomNativeMotion {
     static func owner(_ e: Element) -> LoomNativeMotion? {
         var current: Element? = e
         while let x = current {
-            if x.style.transition.contains("|") { return LoomNativeMotion(x) }
+            let transition = x.style.transition
+            if !transition.isEmpty && transition.contains("|") { return LoomNativeMotion(x) }
             current = x.parent
         }
         return nil

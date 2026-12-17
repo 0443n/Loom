@@ -643,7 +643,7 @@ final class PagerTests: XCTestCase {
 
     func testDetachedPagesAreHiddenFromVoiceOver() throws {
         let view = try make()
-        let labels = (view.accessibilityChildren() ?? []).compactMap { ($0 as? NSAccessibilityElement)?.accessibilityLabel() }
+        let labels = view.accessibilityChildrenThroughScrollAreas().compactMap { ($0 as? NSAccessibilityElement)?.accessibilityLabel() }
         XCTAssertTrue(labels.contains("a0"))
         XCTAssertFalse(labels.contains("b0"))
     }

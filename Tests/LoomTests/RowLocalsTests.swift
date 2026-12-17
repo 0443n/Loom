@@ -239,6 +239,28 @@ final class RowLocalsTests: XCTestCase {
         }
     }
 
+    func testOrderedRowsKeepTheirPrefixAndObserveSimultaneousStateChanges() throws {
+        let doc = try LoomCompiler.compile("""
+        state items = []
+        state suffix = "!"
+        VStack {
+            for it in items key it.id { Text(it.name + suffix) }
+        }
+        """)
+        let rt = LoomRuntime(document: doc, initialState: ["items": .list([record(1, "a"), record(2, "b"), record(3, "c")])])
+        let rows = try XCTUnwrap(rt.root.children.first)
+        let old = rows.children
+        rt.set("items", .list([record(1, "a"), record(2, "b"), record(4, "d"), record(3, "c")]))
+        _ = rt.flush()
+        XCTAssertEqual(texts(rows), ["a!", "b!", "d!", "c!"])
+        XCTAssertTrue(rows.children[0] === old[0] && rows.children[1] === old[1] && rows.children[3] === old[2])
+        rt.set("items", .list([record(1, "a"), record(2, "B")]))
+        rt.set("suffix", .string("?"))
+        _ = rt.flush()
+        XCTAssertEqual(texts(rows), ["a?", "B?"])
+        XCTAssertTrue(rows.children[0] === old[0] && rows.children[1] === old[1])
+    }
+
     func testAChangedRowItemReachesEveryDescendant() throws {
         let doc = try LoomCompiler.compile("""
         state items = []

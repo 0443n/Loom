@@ -198,6 +198,8 @@ public final class LoomTimePickerView: NSView {
             s.configure(string: ":", color: style.separator, fill: nil, scale: scale)
         }
         layoutFields()
+        for layer in fieldLayers { layer.displayIfNeeded() }
+        for layer in separators { layer.displayIfNeeded() }
         CATransaction.commit()
     }
 

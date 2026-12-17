@@ -190,6 +190,28 @@ final class LiveRegistryTests: XCTestCase {
         XCTAssertEqual(document(registry, "screen"), try expected(registry, source, "screen"))
     }
 
+    func testCheckoutEditsCompileInProcessWhenTheCompileServiceRefusesToRun() throws {
+        LoomCompilation.compile = { _, _, _, _ in
+            throw LoomCompilation.Failure(message: "the Loom compiler service is unavailable", transient: true)
+        }
+        LoomCompilation.compileWithModules = { _, _, _, _, _, _ in
+            throw LoomCompilation.Failure(message: "the Loom compiler service is unavailable", transient: true)
+        }
+        try write("let label = \"one\"", "parts.loom")
+        let source = """
+        import "./parts.loom"
+        Text(label)
+        """
+        let (registry, publishes) = try start("screen", source: source)
+        try next(publishes) { try write("let label = \"two\"", "parts.loom") }
+        settle(publishes)
+        XCTAssertEqual(publishes.total, 2)
+        LoomCompilation.compileWithModules = { source, prelude, libraries, trust, modules, sourceID in
+            try LoomCompilation.inProcess(source, prelude: prelude, libraries: libraries, trust: trust, modules: modules, sourceID: sourceID)
+        }
+        XCTAssertEqual(document(registry, "screen"), try expected(registry, source, "screen"))
+    }
+
     func testFailedCompileRetriesWhenAMissingModuleAppears() throws {
         let source = """
         import parts from "./parts.loom"

@@ -809,6 +809,19 @@ public enum VM {
                 }
             case let .call(fn, argc):
                 let n = min(Int(argc), stack.count - bottom)
+                if n == 1, fn == .lower || fn == .upper {
+                    let value = stack.removeLast()
+                    steps += size(value)
+                    stack.append(steps > stepLimit ? .null : LoomText.changeCase(fn, value))
+                    break
+                }
+                if n == 2, fn == .contains, case let .string(text) = stack[stack.count - 2] {
+                    let part = stack.removeLast()
+                    _ = stack.removeLast()
+                    steps += (text.utf8.count >> 5) + size(part)
+                    stack.append(steps > stepLimit ? .null : .bool(LoomText.contains(text, part.text)))
+                    break
+                }
                 let r: Value
                 do {
                     let args = stack.top(n)
@@ -1381,6 +1394,16 @@ public enum VM {
         return lhs.lowercased() < rhs.lowercased()
     }
 
+    static func contains(_ a0: Value, _ a1: Value) -> Value {
+        switch a0 {
+        case let .list(l): return .bool(l.contains { equal($0, a1) })
+        case let .string(s):
+            return .bool(LoomText.contains(s, a1.text))
+        case let .record(r): return .bool(r[a1.text] != nil)
+        default: return .bool(false)
+        }
+    }
+
     static func call(_ fn: Builtin, _ args: [Value], _ env: LoomEnvironment?) -> Value {
         call(fn, ValueBuffer(args), env)
     }
@@ -1417,13 +1440,7 @@ public enum VM {
             let digits = Swift.max(0, Swift.min(10, a1.asInt ?? 0))
             return .string(String(format: "%.\(digits)f", a0.asDouble ?? 0))
         case .contains:
-            switch a0 {
-            case let .list(l): return .bool(l.contains { equal($0, a1) })
-            case let .string(s):
-                return .bool(LoomText.contains(s, a1.text))
-            case let .record(r): return .bool(r[a1.text] != nil)
-            default: return .bool(false)
-            }
+            return contains(a0, a1)
         case .join:
             let separator = args.count > 1 ? a1.text : ", "
             let separatorBytes = separator.utf8.count

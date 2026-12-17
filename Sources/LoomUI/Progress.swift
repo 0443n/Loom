@@ -752,7 +752,7 @@ final class RadialProgressLayer: LoomLayer {
             startTicking()
             return
         }
-        draw(at: time)
+        displayFrame(at: time)
         if wraps { CATransaction.commit() }
         if horizon > time { startTicking() } else { stopTicking() }
     }
@@ -812,10 +812,17 @@ final class RadialProgressLayer: LoomLayer {
         }
     }
 
+    private func displayFrame(at time: CFTimeInterval) {
+        draw(at: time)
+        body.displayIfNeeded()
+        arc.displayIfNeeded()
+        cut.displayIfNeeded()
+    }
+
     func tick(at time: CFTimeInterval? = nil) {
         ticks += 1
         let t = time ?? now()
-        draw(at: min(t, horizon))
+        displayFrame(at: min(t, horizon))
         if t >= horizon {
             stopTicking()
             if appliedRotation != nil, appliedRotation?.2.isFinite == true {

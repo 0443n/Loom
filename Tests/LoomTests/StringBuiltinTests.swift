@@ -170,36 +170,36 @@ final class StringBuiltinTests: XCTestCase {
 
     func testRowTextMemoReusesOnlyByteIdenticalInputs() {
         var memo = KTextMemo()
-        let first = memo.call(.lower, ValueBuffer([.string("Caf\u{E9} ONE")]), nil)
+        let first = memo.call(.lower, .string("Caf\u{E9} ONE"))
         XCTAssertEqual(bytes(first), Array("caf\u{E9} one".utf8))
         memo.at = 0
-        let decomposed = memo.call(.lower, ValueBuffer([.string("Cafe\u{301} ONE")]), nil)
+        let decomposed = memo.call(.lower, .string("Cafe\u{301} ONE"))
         XCTAssertEqual(bytes(decomposed), Array("cafe\u{301} one".utf8))
         memo.at = 0
-        XCTAssertEqual(bytes(memo.call(.lower, ValueBuffer([.string("\u{212A}")]), nil)), [0x6B])
+        XCTAssertEqual(bytes(memo.call(.lower, .string("\u{212A}"))), [0x6B])
         memo.at = 0
-        XCTAssertEqual(bytes(memo.call(.lower, ValueBuffer([.string("K")]), nil)), [0x6B])
+        XCTAssertEqual(bytes(memo.call(.lower, .string("K"))), [0x6B])
         memo.at = 0
-        XCTAssertEqual(bytes(memo.call(.upper, ValueBuffer([.string("\u{37E}")]), nil)), Array("\u{37E}".utf8))
+        XCTAssertEqual(bytes(memo.call(.upper, .string("\u{37E}"))), Array("\u{37E}".utf8))
         memo.at = 0
-        XCTAssertEqual(bytes(memo.call(.upper, ValueBuffer([.string(";")]), nil)), [0x3B])
+        XCTAssertEqual(bytes(memo.call(.upper, .string(";"))), [0x3B])
         memo.at = 0
-        XCTAssertEqual(bytes(memo.call(.upper, ValueBuffer([.string("A\u{301}\u{316}")]), nil)), Array("A\u{301}\u{316}".utf8))
+        XCTAssertEqual(bytes(memo.call(.upper, .string("A\u{301}\u{316}"))), Array("A\u{301}\u{316}".utf8))
         memo.at = 0
-        XCTAssertEqual(bytes(memo.call(.upper, ValueBuffer([.string("a\u{316}\u{301}")]), nil)), Array("A\u{316}\u{301}".utf8))
+        XCTAssertEqual(bytes(memo.call(.upper, .string("a\u{316}\u{301}"))), Array("A\u{316}\u{301}".utf8))
         memo.at = 0
-        XCTAssertEqual(bytes(memo.call(.lower, ValueBuffer([.string("X;Y")]), nil)), Array("x;y".utf8))
+        XCTAssertEqual(bytes(memo.call(.lower, .string("X;Y"))), Array("x;y".utf8))
         memo.at = 0
-        XCTAssertEqual(bytes(memo.call(.lower, ValueBuffer([.string("X\u{37E}")]), nil)), Array("x\u{37E}".utf8))
+        XCTAssertEqual(bytes(memo.call(.lower, .string("X\u{37E}"))), Array("x\u{37E}".utf8))
         memo.at = 0
-        XCTAssertEqual(bytes(memo.call(.lower, ValueBuffer([.string("X\u{1FEF}")]), nil)), Array("x\u{1FEF}".utf8))
+        XCTAssertEqual(bytes(memo.call(.lower, .string("X\u{1FEF}"))), Array("x\u{1FEF}".utf8))
         memo.at = 0
-        XCTAssertEqual(bytes(memo.call(.lower, ValueBuffer([.string("X`")]), nil)), Array("x`".utf8))
+        XCTAssertEqual(bytes(memo.call(.lower, .string("X`"))), Array("x`".utf8))
         let copy = String(decoding: Array("X`".utf8), as: UTF8.self)
         memo.at = 0
-        XCTAssertEqual(bytes(memo.call(.lower, ValueBuffer([.string(copy)]), nil)), Array("x`".utf8))
+        XCTAssertEqual(bytes(memo.call(.lower, .string(copy))), Array("x`".utf8))
         memo.at = 0
-        XCTAssertEqual(memo.call(.lower, ValueBuffer([.int(5)]), nil), .string("5"))
+        XCTAssertEqual(memo.call(.lower, .int(5)), .string("5"))
         XCTAssertEqual(memo.inputs.count, 1)
         XCTAssertEqual(memo.ascii, [true])
     }

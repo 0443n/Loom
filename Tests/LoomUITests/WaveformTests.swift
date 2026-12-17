@@ -26,7 +26,7 @@ final class WaveformTests: XCTestCase {
     private func makeView() throws -> (LoomView, WaveformLayer) {
         let doc = try LoomCompiler.compile(Self.source)
         let view = LoomView(document: try Document(data: doc.encoded()), frame: NSRect(x: 0, y: 0, width: 30, height: 20))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 30, height: 20), styleMask: [.borderless], backing: .buffered, defer: true)
+        let window = RetinaTestWindow(contentRect: NSRect(x: 0, y: 0, width: 30, height: 20), styleMask: [.borderless], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         window.contentView = view
         windows.append(window)

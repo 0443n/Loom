@@ -332,6 +332,53 @@ final class SurfaceTests: XCTestCase {
         _ = window
     }
 
+    func testCircleSizeKeyframesKeepTheCircleRound() throws {
+        let (view, window) = try render("""
+        ZStack(alignment: .topLeading) {
+            Circle().border("accent", width: 3).frame(width: 12, height: 12).anchor(.center)
+                .keyframes(width: [4, 12, 20], height: [4, 12, 20], times: [0, 0.25, 1], duration: 1, repeat: true).id("ring")
+            Circle().frame(width: 10, height: 10).keyframes(height: [10, 30], duration: 1).id("tall")
+            Rect().cornerRadius(2).frame(width: 10, height: 10).keyframes(width: [10, 30], duration: 1).id("bar")
+        }
+        """)
+        let ring = try XCTUnwrap(try layer(view, "ring").animation(forKey: "loom.kf.cornerRadius") as? CAKeyframeAnimation)
+        XCTAssertEqual(ring.values as? [NSNumber], [2, 6, 10])
+        XCTAssertEqual(ring.keyTimes, [0, 0.25, 1])
+        XCTAssertEqual(ring.repeatCount, .infinity)
+        let tall = try XCTUnwrap(try layer(view, "tall").animation(forKey: "loom.kf.cornerRadius") as? CAKeyframeAnimation)
+        XCTAssertEqual(tall.values as? [NSNumber], [5, 5])
+        XCTAssertNil(try layer(view, "bar").animation(forKey: "loom.kf.cornerRadius"))
+        _ = window
+    }
+
+    func testRowsScrolledAwayLeaveTheInactivePauseSet() throws {
+        let (view, window) = try render("""
+        ScrollView {
+            List(spacing: 0) {
+                for i in range(200) {
+                    ZStack(alignment: .topLeading) {
+                        Circle().frame(width: 10, height: 10).keyframes(scale: [1, 0.5], duration: 1, repeat: true).id("d\\(i)")
+                    }.frame(height: 40).fillWidth().id("r\\(i)")
+                }
+            }
+        }
+        """)
+        view.pausesWhenInactive = true
+        let first = try layer(view, "d0")
+        XCTAssertEqual(first.speed, 0)
+        XCTAssertTrue(view.inactivePausedLayers.contains(first))
+        let scroll = try XCTUnwrap(view.firstScroll())
+        view.scroll(scroll, by: 150 * 40)
+        XCTAssertNil(view.element(id: "d0")?.renderObject)
+        let realized = (0..<200).compactMap { view.element(id: "d\($0)")?.renderObject as? CALayer }
+        XCTAssertFalse(realized.isEmpty)
+        XCTAssertTrue(realized.allSatisfy { $0.speed == 0 && view.inactivePausedLayers.contains($0) })
+        XCTAssertEqual(view.inactivePausedLayers.allObjects.count, realized.count)
+        view.pausesWhenInactive = false
+        XCTAssertTrue(realized.allSatisfy { $0.speed == 1 })
+        _ = window
+    }
+
     func testUntrustedKeyframesAreCapped() throws {
         let (view, window) = try render("""
         Rect().frame(width: 20, height: 20).keyframes(opacity: [0, 1], duration: 1000, repeat: true).id("k")

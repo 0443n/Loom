@@ -36,6 +36,7 @@ enum LoomMaterialTemplates {
     static let darkRaw = 2
     static let ultraDarkRaw = 9
     static let menuRaw = NSVisualEffectView.Material.menu.rawValue
+    static let selectionRaw = NSVisualEffectView.Material.selection.rawValue
 
     static func material(_ name: String) -> NSVisualEffectView.Material? {
         switch name {
@@ -48,11 +49,12 @@ enum LoomMaterialTemplates {
             return nil
         case "titlebar": return .titlebar
         case "menu": return .menu
+        case "selection": return .selection
         default: return nil
         }
     }
 
-    static func isFull(_ material: Int) -> Bool { material == lightRaw || material == ultraDarkRaw || material == darkRaw || material == menuRaw }
+    static func isFull(_ material: Int) -> Bool { material == lightRaw || material == ultraDarkRaw || material == darkRaw || material == menuRaw || material == selectionRaw }
 
     static func data(_ key: LoomMaterialKey) -> Data? {
         if let d = cache[key] { return d }

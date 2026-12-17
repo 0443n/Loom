@@ -1,6 +1,10 @@
 import Foundation
 
 enum LoomText {
+    static func changeCase(_ fn: Builtin, _ value: Value) -> Value {
+        fn == .lower ? lower(value) : upper(value)
+    }
+
     static func lower(_ value: Value) -> Value {
         guard case let .string(text) = value else { return VM.string(value.text.lowercased()) }
         return keeps(text, from: 65) ? same(value, text) : VM.string(text.lowercased())
@@ -82,11 +86,19 @@ enum LoomText {
     static func contains(_ text: String, _ part: String) -> Bool {
         if part.isEmpty { return true }
         if #available(macOS 26, *) {
-            let needle = part.utf8.span
-            if isPlain(needle) {
-                let bytes = text.utf8.span
-                if isPlain(bytes) { return search(bytes, needle) }
+            #if compiler(>=6.3)
+            let query = part.utf8Span
+            let input = text.utf8Span
+            let needle = query.span
+            let bytes = input.span
+            if query.isKnownASCII, input.isKnownASCII, needle[0] != 10, needle[needle.count - 1] != 13 {
+                return search(bytes, needle)
             }
+            #else
+            let needle = part.utf8.span
+            let bytes = text.utf8.span
+            #endif
+            if isPlain(needle), isPlain(bytes) { return search(bytes, needle) }
         } else if isPlain(part.utf8), isPlain(text.utf8) {
             return search(text.utf8, part.utf8)
         }

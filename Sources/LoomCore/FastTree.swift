@@ -622,6 +622,17 @@ final class FastTree {
     @inline(never)
     private static func call<C: FastTreeContext>(_ n: [Node], _ k: [Int32], _ fn: Builtin, _ first: Int32, _ count: Int32, _ slots: [Value], _ locals: ValueBuffer, _ env: C, _ steps: inout Int) -> Value? {
         let c = Int(count)
+        if c == 1, fn == .lower || fn == .upper {
+            guard let value = eval(n, k, k[Int(first)], slots, locals, env, &steps), step(&steps),
+                  step(&steps, VM.size(value)) else { return nil }
+            return LoomText.changeCase(fn, value)
+        }
+        if c == 2, fn == .contains {
+            guard let base = eval(n, k, k[Int(first)], slots, locals, env, &steps),
+                  let part = eval(n, k, k[Int(first) + 1], slots, locals, env, &steps), step(&steps),
+                  step(&steps, VM.size(base) + VM.size(part)) else { return nil }
+            return VM.contains(base, part)
+        }
         var values: [Value] = []
         values.reserveCapacity(c)
         var j = 0

@@ -5,6 +5,7 @@ enum LoomFrameCommit {
     private static var hostWork: [() -> Void] = []
     private static var refreshesShaders = false
     private static var frameWork: [() -> Void] = []
+    private static var retiredLayers: [CALayer] = []
     private static var frames = 0
     private static var drainScheduled = false
     private static var steppedSinceTick = false
@@ -50,6 +51,17 @@ enum LoomFrameCommit {
             return
         }
         hostWork.append(action)
+    }
+
+    static func retire(_ layer: CALayer) {
+        guard frames > 0 else { return }
+        if retiredLayers.isEmpty {
+            frameWork.append {
+                var releasing: [CALayer] = []
+                swap(&releasing, &retiredLayers)
+            }
+        }
+        retiredLayers.append(layer)
     }
 
     static func deferWork(_ work: @escaping () -> Void) -> Bool {

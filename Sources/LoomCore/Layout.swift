@@ -339,6 +339,11 @@ public final class LayoutEngine {
             guard heightFree(e) else { return false }
             return m.width == p.width || (m.width == .infinity && p.width >= a.width && naturalText(e))
         }
+        if e.kind == .spacer || (e.kind == .media && e.storedStyle.height != nil) {
+            return e.storedStyle.layoutBox == nil &&
+                e.storedStyle.width?.isFinite != false && e.storedStyle.maxWidth != .infinity &&
+                e.storedStyle.height?.isFinite != false && e.storedStyle.maxHeight != .infinity
+        }
         guard e.kind == .zstack, m.width == .infinity, p.width >= a.width, intrinsic(e, depth: 0) else { return false }
         e.setBit(Element.widenedBit, true)
         return true
@@ -349,6 +354,13 @@ public final class LayoutEngine {
         e.textMeasureWidth = -.infinity
         let r = measurer.measureText(e, maxWidth: maxWidth)
         e.textMeasureWidth = e.textMeasureWidth == -.infinity ? LayoutEngine.textWidthKey(maxWidth) : .nan
+        if let memo = e.measureMemo {
+            memo.textFloor = .nan
+            if e.storedStyle.maxWidth == .infinity, r.width < maxWidth, !e.textMeasureWidth.isNaN,
+               e.storedStyle.counter.isEmpty, measurer.textBrokeLines(e) == false {
+                memo.textFloor = LayoutEngine.textWidthKey(r.width)
+            }
+        }
         return r
     }
 
@@ -502,7 +514,10 @@ public final class LayoutEngine {
         let padding = e.storedStyle.padding
         let inner = CGSize(width: max(0, frame.width - padding.horizontal), height: max(0, frame.height - padding.vertical))
         if e.kind == .text {
-            if e.textMeasureWidth != LayoutEngine.textWidthKey(inner.width) { _ = measureText(e, inner.width) }
+            let width = LayoutEngine.textWidthKey(inner.width)
+            if e.textMeasureWidth != width && !(width < e.textMeasureWidth && width >= (e.measureMemo?.textFloor ?? .nan)) {
+                _ = measureText(e, inner.width)
+            }
         } else {
             storedArrangeCount &+= 1
             var range = MeasureWidthRange.exact
@@ -780,9 +795,10 @@ public final class LayoutEngine {
             return wrap(e, inner, place: place, origin: origin)
         case .text:
             let r = measureText(e, inner.width)
-            if inner.width.isFinite, r.width < inner.width, !e.textMeasureWidth.isNaN,
+            if r.width < inner.width, !e.textMeasureWidth.isNaN,
                LayoutEngine.acceptsRange(e), e.storedStyle.counter.isEmpty, measurer.textBrokeLines(e) == false {
-                range = .narrower
+                if inner.width.isFinite { range = .narrower }
+                if e.parent != nil, !e.textMeasureWidth.isNaN { e.textMeasureWidth = LayoutEngine.textWidthKey(r.width) }
             }
             if !e.needsLayout && !e.subtreeNeedsLayout { keepTextPlaceable(e, r, inner.width) }
             return r
@@ -1080,15 +1096,20 @@ public final class LayoutEngine {
         return scratch
     }
 
+    @inline(never)
     private func stack(_ e: Element, _ inner: CGSize, vertical: Bool, spacing: CGFloat, place: Bool, origin: CGPoint, range: inout MeasureWidthRange) -> CGSize {
         let children = e.layoutChildren
         guard !children.isEmpty else { return .zero }
         var scratch = takeScratch(children.count)
         defer { scratchBuffers.append(scratch) }
         if scratch.indices.count < children.count { scratch.indices = Array(repeating: 0, count: children.count) }
-        return stack(e, children, inner, vertical: vertical, spacing: spacing, place: place, origin: origin, range: &range, sizes: &scratch.sizes, indices: &scratch.indices)
+        if vertical {
+            return stack(e, children, inner, vertical: true, spacing: spacing, place: place, origin: origin, range: &range, sizes: &scratch.sizes, indices: &scratch.indices)
+        }
+        return stack(e, children, inner, vertical: false, spacing: spacing, place: place, origin: origin, range: &range, sizes: &scratch.sizes, indices: &scratch.indices)
     }
 
+    @inline(__always)
     private func stack(_ e: Element, _ children: [Element], _ inner: CGSize, vertical: Bool, spacing: CGFloat, place: Bool, origin: CGPoint, range: inout MeasureWidthRange, sizes: inout [CGSize], indices: inout [Int]) -> CGSize {
         let mainAvail = vertical ? inner.height : inner.width
         let crossAvail = vertical ? inner.width : inner.height
@@ -1154,10 +1175,9 @@ public final class LayoutEngine {
             var shrinkCount = 0
             func shrinkable(_ k: Int) -> Int { indices[count - 1 - k] }
             var i = 0
-            while i < count {
-                let c = children[i]
+            Element.withEach(children) { c in
                 defer { i += 1 }
-                if isFlexible(c, vertical: false) { addFlexible(i); continue }
+                if isFlexible(c, vertical: false) { addFlexible(i); return }
                 if isRigid(c) {
                     let pm = percentMain(c, vertical: false, mainAvail)
                     if pm.isFinite { percentFill = true }
@@ -1189,6 +1209,17 @@ public final class LayoutEngine {
                 let i = shrinkable(0)
                 sizes[i] = size(children[i], proposal(main: min(sizes[i].width, left.rounded(.down))))
                 used += sizes[i].width
+            } else if shrinkCount == 2 {
+                let a = shrinkable(0), b = shrinkable(1)
+                let pa = children[a].layoutPriority, pb = children[b].layoutPriority
+                let reversed = pa != pb ? pb > pa : sizes[b].width < sizes[a].width
+                let first = reversed ? b : a, second = reversed ? a : b
+                let share = pa > pb || pb > pa ? left : (left / 2).rounded(.down)
+                sizes[first] = size(children[first], proposal(main: min(sizes[first].width, share)))
+                used += sizes[first].width
+                let rest = (left - sizes[first].width).rounded(.down)
+                sizes[second] = size(children[second], proposal(main: min(sizes[second].width, rest)))
+                used += sizes[second].width
             } else {
                 var remaining = left
                 let order = (0..<shrinkCount).sorted {
@@ -1237,7 +1268,7 @@ public final class LayoutEngine {
             }
         }
 
-        if mainAvail.isFinite {
+        if mainAvail.isFinite && flexCount > 0 {
             func weight(_ c: Element) -> CGFloat { max(c.storedStyle.grow, c.kind == .spacer || c.storedStyle.grow == 0 ? 1 : 0) }
             var total: CGFloat = 0
             for k in 0..<flexCount { total += weight(children[indices[k]]) }
@@ -1255,21 +1286,17 @@ public final class LayoutEngine {
                 free = max(0, free - m)
                 total -= w
             }
-            var sum: CGFloat = 0
-            var k = 0
-            while k < count {
-                sum += main(sizes[k])
-                k += 1
-            }
-            used = totalSpacing + sum
         }
 
+        var sum: CGFloat = 0
         var cross: CGFloat = 0
         var j = 0
         while j < count {
+            sum += main(sizes[j])
             cross = max(cross, vertical ? sizes[j].width : sizes[j].height)
             j += 1
         }
+        if mainAvail.isFinite { used = totalSpacing + sum }
         if let fit = idealFitsAt, fit.ideal <= max(0, used - fit.fixed) {
             range = .idealRow
         } else if vertical, !place, band == nil, cross < crossAvail, crossAvail.isFinite,
@@ -1521,6 +1548,10 @@ public final class LayoutEngine {
         var changed: [(Int, CGFloat)] = []
         var firstRow: (Int, CGFloat) = (Int.max, 0)
         var processed: [Element] = []
+        if place && full {
+            placements.reserveCapacity(c.children.count)
+            processed.reserveCapacity(c.children.count)
+        }
         let estimate = c.estimatedRowHeight > 0 ? c.estimatedRowHeight : 44
         for row in c.children {
             if !full && !row.subtreeNeedsLayout { continue }
@@ -1543,7 +1574,7 @@ public final class LayoutEngine {
             for rc in row.layoutChildren {
                 let sz = size(rc, proposal)
                 let main = horizontal ? sz.width : sz.height
-                placements.append((rc, i, h, main))
+                if place { placements.append((rc, i, h, main)) }
                 h += main
             }
             let old = s.rowHeights[i]
@@ -1812,6 +1843,7 @@ final class MeasureMemo {
     private(set) var count: UInt8 = 0
     fileprivate var range1 = MeasureWidthRange.exact
     fileprivate var range2 = MeasureWidthRange.exact
+    fileprivate var textFloor = Float.nan
     fileprivate var proposal1 = CGSize.zero
     fileprivate var answer1 = CGSize.zero
     fileprivate var proposal2 = CGSize.zero

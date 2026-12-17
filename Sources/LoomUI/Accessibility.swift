@@ -70,6 +70,10 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
 
     override func accessibilityRole() -> NSAccessibility.Role? { scrollArea ? .scrollArea : info?.role ?? .unknown }
     override func accessibilityLabel() -> String? {
+        if scrollArea {
+            let explicit = element?.style.accessibilityLabel ?? ""
+            return explicit.isEmpty ? nil : explicit
+        }
         let label = info?.label
         if element?.style.accessibilityRole == "staticTextValue", label?.isEmpty == true {
             return nil

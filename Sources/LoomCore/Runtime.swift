@@ -732,6 +732,11 @@ public final class Element {
 
     fileprivate(set) var cachedLayoutChildren: [Element]?
     public var isLazy: Bool { lazyRows != nil }
+    package var hasDynamicRows: Bool {
+        guard let scroll else { return false }
+        return scroll.lazyRows != nil || scroll.pinnedRow != nil || scroll.stickyRows != nil
+    }
+    package var hasExtendedStyle: Bool { styleValue.rare != nil }
     public var rowHeightEstimate: CGFloat { estimatedRowHeight > 0 ? estimatedRowHeight : 44 }
     public var rowCount: Int { lazyRows?.count ?? 0 }
 
@@ -758,6 +763,10 @@ public final class Element {
 
     public var layoutChildren: [Element] {
         if let c = cachedLayoutChildren { return c }
+        if !storedChildren.contains(where: { $0.kind.isTransparent || $0.storedStyle.hidden }) {
+            cachedLayoutChildren = storedChildren
+            return storedChildren
+        }
         var r: [Element] = []
         r.reserveCapacity(children.count)
         appendLayoutChildren(into: &r)
@@ -951,6 +960,8 @@ public final class LoomRuntime {
     public let hasSwallowsScroll: Bool
     public let hasDragThresholds: Bool
     public let hasBusy: Bool
+    package let hasTransitions: Bool
+    package let hasOpacity: Bool
     public private(set) var busyGeneration = 0
     public let hasTabOptOuts: Bool
     public let hasAdjustables: Bool
@@ -1511,10 +1522,15 @@ public final class LoomRuntime {
         let lists = lazyLists
         var kept: [Element] = []
         var removed = false
-        for list in lists {
+        for (index, list) in lists.enumerated() {
             var x = list
             while let p = x.parent { x = p }
-            if x === r { kept.append(list) } else { removed = true }
+            if x === r {
+                if removed { kept.append(list) }
+            } else if !removed {
+                kept = Array(lists.prefix(index))
+                removed = true
+            }
         }
         if removed { editLazyLists { $0 = kept } }
     }
@@ -2149,6 +2165,8 @@ public final class LoomRuntime {
         self.hasSwallowsScroll = scan.hasSwallowsScroll
         self.hasDragThresholds = scan.hasDragThresholds
         self.hasBusy = scan.hasBusy
+        self.hasTransitions = scan.hasTransitions
+        self.hasOpacity = scan.hasOpacity
         self.hasTabOptOuts = scan.hasTabOptOuts
         self.hasAdjustables = scan.hasAdjustables
         self.environment = environment
@@ -4268,7 +4286,9 @@ public final class LoomRuntime {
         if node.kind == .forEach, let binding = forEachBinding(index) {
             boundLists[binding.target, default: [:]][ObjectIdentifier(e)] = e
         }
-        if exceeded == nil || trust == .app { buildChildren(e, node: node) }
+        if !node.children.isEmpty || node.kind == .conditional || node.kind == .forEach {
+            if exceeded == nil || trust == .app { buildChildren(e, node: node) }
+        }
         recomputeSubtree(e)
         return e
     }
@@ -5014,16 +5034,22 @@ public final class LoomRuntime {
         swap(&keys, &e.selectorKeys)
     }
 
-    private func unregisterSubtree(_ e: Element) {
+    private func unregisterSubtree(_ e: Element) -> Int {
         if realizedTooltipCount > 0 && !e.storedStyle.tooltip.isEmpty { realizedTooltipCount -= 1 }
-        var keys: [(slot: Int, key: Value)] = []
-        swap(&keys, &e.selectorKeys)
-        for k in keys { selectors[k.slot]?[k.key]?[ObjectIdentifier(e)] = nil }
-        if e.kind == .forEach, let binding = forEachBinding(e.node) { boundLists[binding.target]?[ObjectIdentifier(e)] = nil }
-        if !listProjections.isEmpty && e.kind == .forEach { _ = takeProjection(ObjectIdentifier(e)) }
-        if e.isLazy, let i = lazyLists.firstIndex(where: { $0 === e }) { editLazyLists { _ = $0.remove(at: i) } }
+        if !e.selectorKeys.isEmpty {
+            var keys: [(slot: Int, key: Value)] = []
+            swap(&keys, &e.selectorKeys)
+            for k in keys { selectors[k.slot]?[k.key]?[ObjectIdentifier(e)] = nil }
+        }
+        if e.kind == .forEach {
+            if let binding = forEachBinding(e.node) { boundLists[binding.target]?[ObjectIdentifier(e)] = nil }
+            if !listProjections.isEmpty { _ = takeProjection(ObjectIdentifier(e)) }
+            if e.isLazy, let i = lazyLists.firstIndex(where: { $0 === e }) { editLazyLists { _ = $0.remove(at: i) } }
+        }
         lazyRowResources?.unregister(e)
-        for c in e.children { unregisterSubtree(c) }
+        var count = 1
+        Element.withEach(e.children) { count += unregisterSubtree($0) }
+        return count
     }
 
     private func runSelectors(_ changed: SlotSet) {
@@ -5146,8 +5172,8 @@ public final class LoomRuntime {
     }
 
     private func remove(_ e: Element) {
-        liveElements -= e.subtreeCount
-        unregisterSubtree(e)
+        let count = unregisterSubtree(e)
+        liveElements -= count
         if let resources = lazyRowResources {
             resources.removed(e)
             if !resources.isActive { lazyRowResources = nil }
@@ -6945,7 +6971,6 @@ public final class LoomRuntime {
         }
         let current = e.children
         var next: [Element] = []
-        next.reserveCapacity(items.count)
         var structural = items.count != current.count
         var waiting = RowKeyQueues<Element>(capacity: 0)
         var inOrder = true
@@ -6960,9 +6985,17 @@ public final class LoomRuntime {
             var match: Element? = nil
             if inOrder {
                 if i < current.count && current[i].key == key {
-                    match = current[i]
+                    let row = current[i]
+                    if itemSlot == 0, !refreshing, !row.subtreeDeps.intersects(changed),
+                       row.scope.count == 2, row.scope[1] == .int(i), LazyEdit.same(row.scope[0], item) {
+                        if !LazyEdit.identical(row.scope[0], item) { row.scope.set(0, item) }
+                        continue
+                    }
+                    match = row
                 } else {
                     inOrder = false
+                    next.reserveCapacity(items.count)
+                    next.append(contentsOf: current.prefix(i))
                     waiting = RowKeyQueues(capacity: current.count - min(i, current.count))
                     for row in current[min(i, current.count)...] { waiting.append(row.key, row) }
                 }
@@ -6976,18 +7009,21 @@ public final class LoomRuntime {
                 updateMatchedRow(row, template: template, locals: locals, outer: &outer, changed: changed)
                 if stats.evaluations != before { stats.rowUpdates += 1 }
                 recomputeSubtree(row)
-                next.append(row)
+                if !inOrder { next.append(row) }
             } else if canAddElement() {
                 structural = true
                 next.append(makeRow(e, node: node, item: item, index: i))
             }
         }
         if inOrder {
-            for row in current[min(items.count, current.count)...] { remove(row) }
+            if items.count < current.count {
+                for row in current[items.count...] { remove(row) }
+                e.children = Array(current.prefix(items.count))
+            }
         } else {
             waiting.forEachRemaining(remove)
+            e.children = next
         }
-        e.children = next
         if structural { mark(e, .children) }
     }
 }

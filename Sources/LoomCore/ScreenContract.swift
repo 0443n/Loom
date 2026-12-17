@@ -42,8 +42,12 @@ public struct LoomScreenContract: Codable, Equatable {
         }).sorted()
     }
 
+    public var hostEvents: [String: [Int]] {
+        events.filter { handlers[$0.key] == nil }
+    }
+
     public func accepts(_ candidate: LoomScreenContract) -> Bool {
-        version == candidate.version && events == candidate.events &&
+        version == candidate.version && hostEvents == candidate.hostEvents &&
         states.allSatisfy { key, kind in
             guard let actual = candidate.states[key] else { return false }
             return kind == "any" || kind == actual

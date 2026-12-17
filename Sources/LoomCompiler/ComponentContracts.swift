@@ -1,0 +1,202 @@
+import Foundation
+import LoomCore
+
+public enum LoomComponentContracts {
+    public static let maximumBuiltInUses = 2
+
+    public static func implementation(_ source: String, contract definition: String, base: String) throws -> String {
+        var original = Lexer(definition)
+        var proposed = Lexer(source)
+        let baseTokens = try original.tokens()
+        let proposedTokens = try proposed.tokens()
+        guard let end = baseTokens.firstIndex(where: { $0.kind == .symbol("{") }), end < proposedTokens.count,
+              zip(baseTokens[...end], proposedTokens[...end]).allSatisfy({ $0.kind == $1.kind }) else {
+            throw failure("Keep the contract's parameters and defaults exactly")
+        }
+        var parser = Parser(proposedTokens)
+        let file = try parser.file()
+        guard file.components.count == 1, file.roots.isEmpty, file.imports.isEmpty, file.moduleImports.isEmpty, file.title.isEmpty,
+              file.types.isEmpty, file.state.isEmpty, file.meta.isEmpty, file.shaders.isEmpty, file.handlers.isEmpty,
+              file.functions.isEmpty, file.actionFunctions.isEmpty, file.gameAssets.isEmpty, file.voxels.isEmpty, file.sources.isEmpty else {
+            throw failure("Write exactly one component: no state, on, func, import, meta or root views")
+        }
+        var contractParser = Parser(baseTokens)
+        if let contractComponent = try contractParser.file().components.values.first, let component = file.components.values.first,
+           Self.isSingleView(contractComponent.body), !Self.isSingleView(component.body) {
+            throw failure("Keep one root view, as the built-in \(component.name) has: callers put modifiers on it")
+        }
+        guard let body = Self.body(of: base) else { throw failure("Invalid base component") }
+        let uses = Self.builtInCalls(in: source)
+        guard uses.count <= maximumBuiltInUses else { throw failure("Use BuiltIn() at most \(maximumBuiltInUses) times") }
+        var text = source
+        for range in uses.reversed() {
+            text.replaceSubrange(range, with: "Group {\n" + body + "\n}")
+        }
+        return text
+    }
+
+    public static func check(_ contract: LoomComponentContract, prelude: LoomCompiler.PreparedPrelude) throws {
+        let probe = contract.name + "(" + contract.sample + ")"
+        let document: Document
+        do {
+            document = try LoomCompiler.compile(probe, prelude: prelude, libraries: LoomLibraries(), trust: .user)
+        } catch {
+            throw failure("\(contract.name) doesn't compile with the contract's sample props: \(error)")
+        }
+        if let problem = contract.violation(in: document) { throw failure(problem) }
+    }
+
+    static func isSingleView(_ body: [ViewAST]) -> Bool {
+        let roots = body.filter { if case .local = $0 { return false }; return true }
+        guard roots.count == 1, case .call = roots[0] else { return false }
+        return true
+    }
+
+    static func body(of definition: String) -> String? {
+        guard let open = signatureEnd(definition), let close = definition.lastIndex(of: "}"), open < close else { return nil }
+        return String(definition[definition.index(after: open)..<close])
+    }
+
+    static func signatureEnd(_ text: String) -> String.Index? {
+        var depth = 0
+        var index = text.startIndex
+        var quoted = false
+        while index < text.endIndex {
+            let character = text[index]
+            if quoted {
+                if character == "\\" { index = text.index(after: index) } else if character == "\"" { quoted = false }
+            } else if character == "\"" {
+                quoted = true
+            } else if character == "(" || character == "[" {
+                depth += 1
+            } else if character == ")" || character == "]" {
+                depth -= 1
+            } else if character == "{" && depth == 0 {
+                return index
+            }
+            if index < text.endIndex { index = text.index(after: index) }
+        }
+        return nil
+    }
+
+    static func builtInCalls(in text: String) -> [Range<String.Index>] {
+        var ranges: [Range<String.Index>] = []
+        var index = text.startIndex
+        var quoted = false
+        func isIdentifier(_ character: Character) -> Bool { character.isLetter || character.isNumber || character == "_" }
+        while index < text.endIndex {
+            let character = text[index]
+            if quoted {
+                if character == "\\" {
+                    index = text.index(after: index)
+                } else if character == "\"" {
+                    quoted = false
+                }
+                if index < text.endIndex { index = text.index(after: index) }
+                continue
+            }
+            if character == "\"" {
+                quoted = true
+                index = text.index(after: index)
+                continue
+            }
+            if character == "/", text.index(after: index) < text.endIndex, text[text.index(after: index)] == "/" {
+                while index < text.endIndex, text[index] != "\n" { index = text.index(after: index) }
+                continue
+            }
+            if text[index...].hasPrefix("BuiltIn"), index == text.startIndex || !isIdentifier(text[text.index(before: index)]) {
+                var cursor = text.index(index, offsetBy: 7)
+                while cursor < text.endIndex, text[cursor] == " " { cursor = text.index(after: cursor) }
+                if cursor < text.endIndex, text[cursor] == "(" {
+                    cursor = text.index(after: cursor)
+                    while cursor < text.endIndex, text[cursor] == " " { cursor = text.index(after: cursor) }
+                    if cursor < text.endIndex, text[cursor] == ")" {
+                        let end = text.index(after: cursor)
+                        ranges.append(index..<end)
+                        index = end
+                        continue
+                    }
+                }
+            }
+            index = text.index(after: index)
+        }
+        return ranges
+    }
+
+    static func failure(_ message: String) -> CompileError {
+        CompileError(message: message, line: 1, column: 1)
+    }
+}
+
+public struct LoomSkinLayer {
+    public var id: String
+    public var official: Bool
+    public var components: [String: String]
+    public var versions: [String: Int]
+
+    public init(id: String, official: Bool, components: [String: String], versions: [String: Int]) {
+        self.id = id
+        self.official = official
+        self.components = components
+        self.versions = versions
+    }
+}
+
+public struct LoomSkinComposition: Equatable {
+    public var prelude: String
+    public var protectedPrelude: String?
+    public var failures: [String: String]
+    public var implementations: [String: String]
+}
+
+public enum LoomSkinComposer {
+    public static func compose(prelude base: String, protectedPrelude protectedBase: String, contracts: [String: LoomComponentContract],
+                               definition: (String) -> String?, layers: [LoomSkinLayer],
+                               legacy: (String, String) throws -> String) -> LoomSkinComposition {
+        var text = base
+        var protectedText = protectedBase
+        var protectedChanged = false
+        var current = [String: String]()
+        var failures = [String: String]()
+        var implementations = [String: String]()
+        for (position, layer) in layers.enumerated() {
+            let prefix = position == layers.count - 1 ? "component." : "component." + layer.id + "."
+            for name in layer.components.keys.sorted() {
+                guard let source = layer.components[name] else { continue }
+                do {
+                    guard let original = definition(name) else {
+                        throw LoomComponentContracts.failure("Unknown component \(name). Read the contracts with loom docs skins.")
+                    }
+                    guard let contract = contracts[name] else {
+                        text += "\n" + (try legacy(name, source)) + "\n"
+                        continue
+                    }
+                    guard let version = layer.versions[name] else {
+                        throw LoomComponentContracts.failure("Name the contract version of \(name) in manifest.contracts (the app has \(contract.version))")
+                    }
+                    guard version == contract.version else {
+                        throw LoomComponentContracts.failure("\(name) implements contract version \(version), the app has \(contract.version)")
+                    }
+                    guard !contract.protected || layer.official else {
+                        throw LoomComponentContracts.failure("\(name) frames protected screens, so only official skins implement it")
+                    }
+                    let resolved = try LoomComponentContracts.implementation(source, contract: original, base: current[name] ?? original)
+                    let candidate = text + "\n" + resolved + "\n"
+                    try LoomComponentContracts.check(contract, prelude: try LoomCompiler.PreparedPrelude(candidate))
+                    if contract.protected {
+                        let protectedCandidate = protectedText + "\n" + resolved + "\n"
+                        try LoomComponentContracts.check(contract, prelude: try LoomCompiler.PreparedPrelude(protectedCandidate))
+                        protectedText = protectedCandidate
+                        protectedChanged = true
+                    }
+                    text = candidate
+                    current[name] = resolved
+                    implementations[name] = layer.id
+                } catch {
+                    failures[prefix + name] = String(describing: error)
+                }
+            }
+        }
+        return LoomSkinComposition(prelude: text, protectedPrelude: protectedChanged ? protectedText : nil, failures: failures, implementations: implementations)
+    }
+}
