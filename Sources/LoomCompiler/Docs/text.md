@@ -125,7 +125,9 @@ Lines wrap at `maxWidth` (default unlimited) and the last of `lineLimit` lines e
 
 ### text.size
 
-`text.size(string, font, maxWidth, lineLimit)` is `text.measure` without rounding: `width` is the widest line's fractional typographic width, the width `NSAttributedString.size()` gives for the same string, font and kern. Use it where legacy code computed from the unrounded size: `floor((text.size("End-to-end Encrypted", 13)[0] + 104) * 1.2)` is 287 where `text.measure` gives 288.
+`text.size(string, font, maxWidth, lineLimit)` is `text.measure` without rounding: `width` is the widest line's fractional typographic width, the width `NSAttributedString.size()` gives for the same string, font and kern (trailing spaces are not counted, as in `text.measure`).
+
+Use it where legacy code computed from the unrounded size: `floor((text.size("End-to-end Encrypted", 13)[0] + 104) * 1.2)` is 287 where `text.measure` gives 288.
 
 ### text.clusters
 

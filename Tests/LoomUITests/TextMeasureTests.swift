@@ -132,6 +132,7 @@ final class TextMeasureTests: XCTestCase {
         VStack {
             Text(str(floor((text.size("End-to-end Encrypted", 13)[0] + 104) * 1.2))).id("key")
             Text(str(floor((text.measure("End-to-end Encrypted", 13)[0] + 104) * 1.2))).id("rounded")
+            Text(str(text.size("0000", ["name": "Menlo-Regular", "size": 11.5, "kern": 0.5])[0])).id("menlo")
         }
         """
         let doc = try Document(data: LoomCompiler.compile(source).encoded())
@@ -141,6 +142,11 @@ final class TextMeasureTests: XCTestCase {
         view.runtime.root.forEachDescendant { if !$0.style.id.isEmpty { shown[$0.style.id] = $0.style.text } }
         XCTAssertEqual(shown["key"], String(Int(legacyKey)))
         XCTAssertEqual(shown["rounded"], String(Int(legacyKey) + 1))
+        let menlo = NSAttributedString(string: "0000", attributes: [.font: NSFont(name: "Menlo-Regular", size: 11.5)!, .kern: CGFloat(0.5)]).size().width
+        XCTAssertEqual(Double(shown["menlo"] ?? "") ?? 0, Double(menlo), accuracy: 0.01)
+        let trailing = LoomTextMeasure.measure("Sample ", font: .int(13), maxWidth: nil, lineLimit: nil, exact: true)
+        let trimmed = NSAttributedString(string: "Sample", attributes: [.font: NSFont.systemFont(ofSize: 13)]).size().width
+        XCTAssertEqual(trailing[0], Double(trimmed), accuracy: 0.01)
     }
 
     func testKernInFontRecordsMatchesAttributedStringKern() {

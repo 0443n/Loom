@@ -5,9 +5,9 @@ import XCTest
 @testable import LoomUI
 
 final class TextKerningTests: XCTestCase {
-    private func box(_ source: String, width: CGFloat = 600) throws -> (TextBox, LoomView) {
-        let doc = try Document(data: LoomCompiler.compile("ZStack(alignment: .topLeading) { \(source) }").encoded())
-        let view = LoomView(document: doc, theme: .light, frame: NSRect(x: 0, y: 0, width: width, height: 200))
+    private func box(_ source: String, width: CGFloat = 600, theme: LoomTheme = .light, state: String = "") throws -> (TextBox, LoomView) {
+        let doc = try Document(data: LoomCompiler.compile("\(state)\nZStack(alignment: .topLeading) { \(source) }").encoded())
+        let view = LoomView(document: doc, theme: theme, frame: NSRect(x: 0, y: 0, width: width, height: 200))
         view.updateNow()
         var found: TextBox?
         view.runtime.root.forEachDescendant { if $0.style.id == "t" { found = $0.textLayout as? TextBox } }
@@ -51,5 +51,39 @@ final class TextKerningTests: XCTestCase {
         let (b, _) = try box("Text(\"abc\").kerning(2).id(\"t\")")
         XCTAssertNotEqual(a.key, b.key)
         XCTAssertLessThan(a.size.width, b.size.width)
+    }
+
+    func testKerningFollowsStateAndRelaysOut() throws {
+        let (first, view) = try box("Text(\"abc def\").kerning(k).id(\"t\")", state: "state k = 0\non wider { k = 2 }")
+        XCTAssertTrue(view.handle("wider"))
+        view.updateNow()
+        var element: Element?
+        view.runtime.root.forEachDescendant { if $0.style.id == "t" { element = $0 } }
+        let wider = try XCTUnwrap(element?.textLayout as? TextBox)
+        XCTAssertEqual(wider.size.width, first.size.width + 14, accuracy: 1)
+        XCTAssertEqual(Double(element?.frame.width ?? 0), Double(wider.size.width), accuracy: 0.5)
+    }
+
+    func testKerningOnANativeMenloFontMatchesTheHostAddressGrid() throws {
+        let menlo = try XCTUnwrap(NSFont(name: "Menlo-Regular", size: 11.5))
+        var theme = LoomTheme.light
+        theme.nativeFonts["address"] = menlo
+        let kern = 0.08 * NSAttributedString(string: "0", attributes: [.font: menlo]).size().width
+        for (text, width, lines) in [("EQDt FpEw cFAE", CGFloat(600), 1), ("EQDt FpEw cFAE cRe5 mLVh 2N6C 0xAb cdEF 1234 5678 9abc defg", CGFloat(120), 0)] {
+            let (kerned, _) = try box("Text(\"\(text)\").font(.address).kerning(\(kern)).id(\"t\")", width: width, theme: theme)
+            let attributed = NSAttributedString(string: text, attributes: [.font: menlo, .kern: kern])
+            let host = try XCTUnwrap(TextSystem.shapeAttributedText(attributed, maxWidth: width, alignment: .leading, lineLimit: lines == 0 ? nil : lines))
+            XCTAssertEqual(kerned.lines.count, host.lines.count, text)
+            XCTAssertEqual(kerned.size.width, host.size.width, accuracy: 0.01, text)
+            for (a, b) in zip(kerned.lines, host.lines) {
+                XCTAssertEqual(CTLineGetStringRange(a).location, CTLineGetStringRange(b).location, text)
+                let got = positions(a), want = positions(b)
+                XCTAssertEqual(got.count, want.count, text)
+                for (x, y) in zip(got, want) { XCTAssertEqual(x, y, accuracy: 0.001, text) }
+            }
+            let measured = LoomTextMeasure.measure(text, font: .record(["size": .double(11.5), "name": .string("Menlo-Regular"), "kern": .double(Double(kern))]), maxWidth: lines == 0 ? .double(Double(width)) : nil, lineLimit: nil)
+            XCTAssertEqual(measured[0], Double(host.size.width), accuracy: 0.01, text)
+            XCTAssertEqual(Int(measured[2]), host.lines.count, text)
+        }
     }
 }
