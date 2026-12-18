@@ -447,7 +447,7 @@ final class LoomTimeTextLayer: CALayer {
         let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
         let lineHeight = floor(font.ascender - font.descender)
         let spacing = floor(lineHeight * 0.12)
-        let m = Metrics(line: line, width: width, size: CGSize(width: ceil(width), height: ceil(lineHeight + spacing)), baseline: floor(lineHeight - spacing * 2))
+        let m = Metrics(line: line, width: width, size: CGSize(width: ceil(width), height: ceil(lineHeight + spacing)), baseline: floor(lineHeight - spacing * 2) + LoomTextBaseline.lift(font, lineHeight: lineHeight, spacing: spacing))
         cached = (string, m)
         return m
     }

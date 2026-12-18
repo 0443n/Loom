@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 
 public struct LoomInputToken: Equatable {
     public var id: Int64
@@ -259,7 +260,7 @@ public final class LoomTokenizedView: NSView, NSTextViewDelegate {
         let ctFont = font as CTFont
         let lineHeight = floor(CTFontGetAscent(ctFont) + CTFontGetDescent(ctFont))
         let spacing = floor(lineHeight * 0.12)
-        return (lineHeight + spacing, floor(lineHeight - spacing * 2))
+        return (lineHeight + spacing, floor(lineHeight - spacing * 2) + LoomTextBaseline.lift(font, lineHeight: lineHeight, spacing: spacing))
     }
 
     static func lineImage(_ string: String, font: NSFont, color: NSColor, maxWidth: CGFloat, scale: CGFloat) -> TitleRaster {

@@ -126,6 +126,75 @@ final class CounterTests: XCTestCase {
         XCTAssertEqual(after.size.width, box.size.width, accuracy: 0.01)
     }
 
+    private func makeView(_ source: String, family: LoomFontFamily?) throws -> LoomView {
+        let view = try makeView(source)
+        guard let family else { return view }
+        var theme = view.theme
+        theme.fontFamily = family
+        view.theme = theme
+        view.updateNow()
+        return view
+    }
+
+    private func staticTextLayer(_ view: LoomView) throws -> (Element, TextLayer) {
+        var found: Element?
+        view.runtime.root.forEachDescendant { if found == nil, $0.kind == .text { found = $0 } }
+        let e = try XCTUnwrap(found)
+        return (e, try XCTUnwrap(e.renderObject as? TextLayer))
+    }
+
+    func testCounterAtRestDrawsEveryGlyphWhereStaticTextDrawsItForAnyFont() throws {
+        let avenir = try XCTUnwrap(NSFont(name: "AvenirNext-Regular", size: 12), "Avenir Next ships with macOS")
+        XCTAssertGreaterThan(avenir.ascender - avenir.capHeight, NSFont.systemFont(ofSize: 12).ascender - NSFont.systemFont(ofSize: 12).capHeight, "a family with a taller ascender than the system font")
+        let family = LoomFontFamily(id: "avenir", font: { size, weight, _ in
+            NSFont(name: weight.rawValue >= NSFont.Weight.semibold.rawValue ? "AvenirNext-Bold" : "AvenirNext-Regular", size: size) ?? .systemFont(ofSize: size)
+        })
+        for family in [nil, family] {
+            for size in [10, 12, 13, 15] {
+                for text in ["250", "4.7 MB", "1,089"] {
+                    func badge(_ counter: Bool) -> String {
+                        "state t = \"\(text)\"\nVStack(alignment: .leading) { HStack(spacing: 0) { Text(t).font(size: \(size), weight: .bold).monospaced(\"digits\").lineLimit(1).padding(h: 5)\(counter ? ".counter()" : "") }.justify(.center).pixelCenter(\"round\").frame(minWidth: 19, height: 23) }"
+                    }
+                    let plain = try makeView(badge(false), family: family)
+                    let rolling = try makeView(badge(true), family: family)
+                    let (te, textLayer) = try staticTextLayer(plain)
+                    let (ce, layer) = try counter(rolling)
+                    let label = "\(family?.id ?? "system") \(size) \"\(text)\""
+                    let staticBox = try XCTUnwrap(te.textLayout as? TextBox, label)
+                    let counterBox = try XCTUnwrap(ce.textLayout as? CounterBox, label)
+                    XCTAssertEqual(plain.textSystem.theme.font(counterBox.key.font).fontName, plain.textSystem.theme.font(staticBox.key.font).fontName, label)
+                    if family != nil { XCTAssertTrue(plain.textSystem.theme.font(staticBox.key.font).fontName.hasPrefix("AvenirNext"), label) }
+                    XCTAssertEqual(ce.frame, te.frame, label)
+                    XCTAssertEqual(counterBox.size, staticBox.size, label)
+                    XCTAssertEqual(counterBox.baseline, staticBox.origins[0].y, label)
+                    let line = try XCTUnwrap(staticBox.lines.first, label)
+                    let textOrigin = TextLayer.origin(staticBox, bounds: textLayer.bounds, inset: textLayer.inset, align: textLayer.align)
+                    for scale: CGFloat in [1, 2] {
+                        layer.contentsScale = scale
+                        layer.rerasterize()
+                        let glyphs = glyphs(layer)
+                        XCTAssertEqual(glyphs.count, counterBox.segments.count, label)
+                        var u = 0
+                        for (i, g) in glyphs.enumerated() {
+                            let seg = counterBox.segments[i]
+                            XCTAssertTrue(CATransform3DIsIdentity(g.transform), label)
+                            XCTAssertEqual(g.opacity, 1, label)
+                            XCTAssertEqual(counterBox.boxes[i].origins[0].y, staticBox.origins[0].y, "\(label) segment \(seg.text) baseline")
+                            let x = counterBox.offsets[i]
+                            let frac = x - floor(x * scale) / scale
+                            let drawn = g.convert(CGPoint(x: CounterLayer.pad + frac + counterBox.boxes[i].origins[0].x, y: CounterLayer.pad + counterBox.boxes[i].origins[0].y), to: layer)
+                            let expected = CGPoint(x: textOrigin.x + staticBox.origins[0].x + CGFloat(CTLineGetOffsetForStringIndex(line, u, nil)), y: textOrigin.y + staticBox.origins[0].y)
+                            XCTAssertEqual(drawn.x, expected.x, accuracy: 0.001, "\(label) @\(scale)x glyph \(i) x")
+                            XCTAssertEqual(drawn.y, expected.y, accuracy: 0.001, "\(label) @\(scale)x glyph \(i) baseline")
+                            XCTAssertEqual(g.frame.minX * scale, (g.frame.minX * scale).rounded(), accuracy: 0.001, "\(label) @\(scale)x glyph \(i) is pixel aligned")
+                            u += seg.text.utf16.count
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     func testDigitSwapReusesTheWholeLineMetricsExactly() throws {
         let pairs: [(String, String, String?)] = [
             ("11", "10", nil), ("19", "20", nil), ("1,234", "9,876", nil), ("-42", "-57", nil), ("3.5%", "8.1%", nil),
