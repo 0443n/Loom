@@ -792,6 +792,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private var makeNative: LoomNativeControlFactory?
+    var focusedFieldObservation: NSKeyValueObservation?
+    var publishedFocusedField = ""
     private var previewNative: LoomNativeControlPreview?
     struct NativeStamp: Equatable {
         let style: UInt32
@@ -2746,7 +2748,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return nil
     }
 
-    private func fieldId(_ e: Element) -> String? {
+    func fieldId(_ e: Element) -> String? {
         var x: Element? = e
         while let c = x {
             if !c.style.id.isEmpty { return c.style.id }
@@ -6273,6 +6275,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if window == nil { cancelToggleDrag(); removeToggleEscape() }
         if window == nil { plugin(LoomTabGroupPlugin.self)?.cancelSelection(animated: false) }
         observeKeyWindow(window)
+        observeFocusedField(window)
         if window == nil { clearTextSelection(); updateLinkCursor(nil); updateTextActionHover(nil) }
         if window != nil {
             joinedWindow = true

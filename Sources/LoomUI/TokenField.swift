@@ -32,6 +32,7 @@ final class LoomTokenFieldControl: LoomNativeTextInput {
         self.changed = changed
         let key = LoomTokenFieldControl.key(element, theme)
         field = LoomTokenizedView(frame: NSRect(x: 0, y: 0, width: 200, height: 30), style: LoomTokenFieldControl.style(key, theme))
+        field.isBare = element.style.stripWheel
         self.key = key
         field.onText = { [weak self] text in self?.report(text) }
         field.onTokens = { [weak self] list in self?.removed(list) }
@@ -61,6 +62,7 @@ final class LoomTokenFieldControl: LoomNativeTextInput {
             self.key = key
             field.style = LoomTokenFieldControl.style(key, theme)
         }
+        if field.isBare != element.style.stripWheel { field.isBare = element.style.stripWheel }
         applying = true
         defer { applying = false }
         let list = LoomTokenFieldControl.tokens(element.style.steps)

@@ -164,6 +164,7 @@ A native text field. `onChange` runs after every edit with `newValue`, `onTap` o
 
 The native search field, 30 pt tall and as wide as offered, with a magnifier, a placeholder and a clear button; Escape clears it. Clicking the magnifier returns keyboard focus to an existing query.
 Each edit writes the trimmed text and runs `onChange`. `onFocus { … }` runs with `focused` and `responder` as it gains and loses focus; `.loading(true)` shows a spinner. In `loomc shot` the typed text is not drawn; tests read the slot.
+`chrome: false` draws only the input: the typed text, the caret and the selection, with no fill, border, corners, magnifier, placeholder, clear button or spinner, so a frame drawn around it supplies the look. The field covers its whole frame, so a click anywhere on it focuses it; its leading and trailing padding inset the text, and a click in the trailing padding clears the query (or ends an empty search) as the clear button does.
 
 ### TokenField
 
@@ -172,6 +173,7 @@ Each edit writes the trimmed text and runs `onChange`. `onFocus { … }` runs wi
 A text input with removable tokens before the typed text, growing with its rows. `tokens` is a list of `["id": Int, "title": String]`; a click on a token's clear glyph, or Backspace on a selected token, runs `onRemove` with `id`, and the screen drops it from `tokens`. `failed` paints those tokens red.
 
 During a width change, the control reuses title images that fit in full at the current backing scale. It rasterizes truncated titles for the new width.
+`chrome: false` leaves out the field's fill and corners; the tokens with their clear glyphs, the placeholder, the caret and the typed text stay. The field keeps its own height.
 
 ### CodeField
 

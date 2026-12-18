@@ -164,6 +164,10 @@ VoiceOver reads `Loading` after the control's value, announces `Loading` once th
 A wait shorter than 0.25 s announces nothing. A host sets the spoken words with `LoomView.busyLoadingText` and `LoomView.busyDoneText`, or takes them with `busyAnnouncer`.
 Pair it with `exclusive on` (the `state` topic) so the handler itself ignores a second run. Documents that never use the modifier do no extra work.
 
+### focusedField
+
+`focusedField` is the id of the text input that has the keyboard (a `TextField`, `SearchField`, `TokenField` or `CodeField`, or the nearest id above it), or `""` when none has. It is read-only and updates as focus moves, also after `focus("id")` in a test, so a frame drawn around a field can show its focused look: `FieldChrome(focused: focusedField == "search") { SearchField("Search", text: $query, chrome: false).id("search") }`.
+
 ### focusable
 
 `focusable(false)` (or `focusable(cond)` with a false value) keeps the view and every control inside it out of the Tab and Shift-Tab order: a tappable swatch, a button, a slider or a text field. The mouse, `onTap`, `onDrag`, VoiceOver actions and `ui.focus(id)` still reach it; only keyboard traversal skips it.

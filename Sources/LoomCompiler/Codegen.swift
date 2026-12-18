@@ -338,6 +338,7 @@ struct Codegen {
     private var actionIndices: [Action: Int32] = [:]
     private var indexedActionCount = 0
     var slots: [String: Int32] = [:]
+    var focusSlot: Int32?
     var expansionDepth = 0
     var sourceMap: [Int32: Int]?
     var libraries = LoomLibraries.standard
@@ -567,6 +568,7 @@ struct Codegen {
             meta["shaderTextureLayers"] = .list(indices.map(Value.int))
         }
         if nodes.contains(where: { $0.props.contains { $0.key == .pixelSnap } }) { meta["pixelSnap"] = .bool(true) }
+        if focusSlot != nil { state.append(StateSlot(name: Codegen.focusedFieldSlotName, initial: Codegen.noFocusedField)) }
         return Document(title: file.title, state: state, exprs: exprs, actions: actions, nodes: nodes, root: root, functions: functions, handlers: handlers, sources: sources, meta: meta, vectors: vectors)
     }
 
@@ -781,6 +783,17 @@ struct Codegen {
             return out
         }
         return out
+    }
+
+    static let focusedFieldName = "focusedField"
+    static let focusedFieldSlotName = "$focusedField"
+    static let noFocusedField: Value = .string("")
+
+    mutating func focusedFieldSlot() -> Int32 {
+        if let focusSlot { return focusSlot }
+        let slot = Int32(file.state.count)
+        focusSlot = slot
+        return slot
     }
 
     func modifierTargetLocals(_ index: Int32, callerLocals: Int32) -> Int32 {
@@ -1425,6 +1438,10 @@ struct Codegen {
                 return
             case (.codeField, "count"):
                 props.append(Prop(.columns, try propValue(e, scope)))
+                return
+            case (.searchField, "chrome"), (.tokenField, "chrome"), (.codeField, "chrome"):
+                guard case let .literal(.bool(drawn)) = e else { throw error("chrome: takes true or false", loc) }
+                if !drawn { props.append(Prop(.stripWheel, .constant(true))) }
                 return
             case (.keyEntry, "text"):
                 props.append(Prop(.text, try propValue(e, scope)))
@@ -2492,6 +2509,8 @@ struct Codegen {
             case nil:
                 if scope.module == 0, let slot = slots[name] {
                     code.append(.slot(slot))
+                } else if name == Codegen.focusedFieldName {
+                    code.append(.slot(focusedFieldSlot()))
                 } else if try !emitModuleConstant(name, scope: scope, code: &code) {
                     throw error("unknown name \(name)", l)
                 }

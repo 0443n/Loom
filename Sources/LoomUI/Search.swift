@@ -239,6 +239,15 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     }
 
     public var clearAccessibilityLabel: String?
+
+    public var bareInsets: NSEdgeInsets? {
+        didSet {
+            guard bareInsets?.left != oldValue?.left || bareInsets?.right != oldValue?.right || (bareInsets == nil) != (oldValue == nil) else { return }
+            if (bareInsets == nil) != (oldValue == nil) { applyStyle() } else { layoutParts(animated: false) }
+        }
+    }
+
+    var isBare: Bool { bareInsets != nil }
     private lazy var clearElement = LoomSearchClearElement(field: self)
 
     let inset: CGFloat = 10
@@ -319,14 +328,14 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
             publishLoomChrome(animated: false)
             return
         }
-        layer?.backgroundColor = style.background
-        layer?.cornerRadius = style.cornerRadius
+        layer?.backgroundColor = isBare ? nil : style.background
+        layer?.cornerRadius = isBare ? 0 : style.cornerRadius
         placeholderSize = image.size
-        placeholder.contents = image.image
+        placeholder.contents = isBare ? nil : image.image
         placeholder.contentsScale = scale
-        icon.contents = style.searchImage
+        icon.contents = isBare ? nil : style.searchImage
         icon.contentsScale = scale
-        clear.contents = style.clearImage
+        clear.contents = isBare ? nil : style.clearImage
         clear.contentsScale = scale
         let imageScale = max(1, style.imageScale)
         clearSize = NSSize(width: CGFloat(style.clearImage.width) / imageScale, height: CGFloat(style.clearImage.height) / imageScale)
@@ -345,7 +354,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         NSRect(x: bounds.width - inset - spinnerSize.width + 2, y: ((bounds.height - spinnerSize.height) / 2).rounded(), width: spinnerSize.width, height: spinnerSize.height)
     }
 
-    var showsSpinner: Bool { isLoading && state == .focus }
+    var showsSpinner: Bool { isLoading && state == .focus && !isBare }
 
     private func updateLoading() {
         if editorOnly {
@@ -440,6 +449,10 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     }
 
     var inputFrame: NSRect {
+        if let bareInsets {
+            let y = ((bounds.height - holderSize.height) / 2).rounded()
+            return NSRect(x: bareInsets.left - 2, y: y + 2, width: max(0, bounds.width - bareInsets.left - bareInsets.right + 2), height: holderSize.height)
+        }
         let h = holderFrame(state)
         return NSRect(x: h.minX + textInset - 2, y: h.minY + 2, width: bounds.width - inset * 3 - clearSize.width * 2 - 5, height: h.height)
     }
@@ -776,7 +789,12 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     public override func mouseDown(with event: NSEvent) {
         guard !editorOnly else { return }
         let p = convert(event.locationInWindow, from: nil)
-        pressedClear = showsText && !showsSpinner && !isClearHidden && clear.frame.insetBy(dx: -4, dy: -4).contains(p)
+        pressedClear = showsText && !showsSpinner && !isClearHidden && clearZone.contains(p)
+    }
+
+    private var clearZone: NSRect {
+        guard let bareInsets else { return clear.frame.insetBy(dx: -4, dy: -4) }
+        return NSRect(x: bounds.width - bareInsets.right, y: 0, width: bareInsets.right, height: bounds.height)
     }
 
     public override func mouseUp(with event: NSEvent) {
@@ -785,7 +803,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         guard bounds.contains(p) else { return }
         if showsSpinner, spinner.frame.contains(p) {
             requestCancel()
-        } else if pressedClear, clear.frame.insetBy(dx: -4, dy: -4).contains(p) {
+        } else if pressedClear, clearZone.contains(p) {
             requestCancel()
         } else if state != .focus {
             change(state: .focus, animated: true)

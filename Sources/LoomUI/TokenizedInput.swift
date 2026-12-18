@@ -201,12 +201,18 @@ public final class LoomTokenizedView: NSView, NSTextViewDelegate {
         input.onResign = { [weak self] in self?.resigned() }
     }
 
+    public var isBare = false {
+        didSet { if isBare != oldValue { applyStyle() } }
+    }
+
     private func applyStyle() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         titleCache.removeAll()
-        layer?.backgroundColor = style.background.cgColor
-        container.backgroundColor = style.grayBackground.cgColor
+        layer?.backgroundColor = isBare ? nil : style.background.cgColor
+        layer?.cornerRadius = isBare ? 0 : 10
+        container.backgroundColor = isBare ? nil : style.grayBackground.cgColor
+        container.cornerRadius = isBare ? 0 : 10
         input.font = style.inputFont
         input.textColor = style.textColor
         input.insertionPointColor = style.textColor
@@ -216,7 +222,7 @@ public final class LoomTokenizedView: NSView, NSTextViewDelegate {
         placeholderText.contents = image.image
         placeholderText.contentsScale = scale
         placeholderText.frame = LoomTokenizedView.padded(NSRect(origin: .zero, size: image.size))
-        placeholder.backgroundColor = style.grayBackground.cgColor
+        placeholder.backgroundColor = isBare ? nil : style.grayBackground.cgColor
         placeholder.bounds = NSRect(origin: .zero, size: image.size)
         let imageScale = max(1, style.imageScale)
         clearSize = NSSize(width: CGFloat(style.clearImage.width) / imageScale, height: CGFloat(style.clearImage.height) / imageScale)

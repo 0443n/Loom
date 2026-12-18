@@ -70,6 +70,7 @@ extension LoomView {
     public func focus(_ e: Element?) {
         if let e, e.style.disabled, e.kind == .textField || e.kind.isFieldInput { return }
         focused = e
+        defer { publishFocusedField() }
         guard let e = e else {
             focusRing.isHidden = true
             return

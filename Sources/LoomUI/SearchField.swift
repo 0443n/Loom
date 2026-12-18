@@ -27,6 +27,7 @@ final class LoomSearchFieldControl: LoomNativeTextInput {
         self.changed = changed
         let key = LoomSearchFieldControl.key(element, theme)
         search = LoomSearchView(frame: .zero, style: LoomSearchFieldControl.style(key, theme))
+        search.bareInsets = LoomSearchFieldControl.bareInsets(element)
         self.key = key
         search.onText = { [weak self] text in self?.report(text) }
         search.onState = { [weak self] state, _, animated in
@@ -52,7 +53,9 @@ final class LoomSearchFieldControl: LoomNativeTextInput {
             self.key = key
             search.style = LoomSearchFieldControl.style(key, theme)
         }
-        let width = element.style.borderWidth
+        let bare = LoomSearchFieldControl.bareInsets(element)
+        if bare?.left != search.bareInsets?.left || bare?.right != search.bareInsets?.right || (bare == nil) != (search.bareInsets == nil) { search.bareInsets = bare }
+        let width = bare == nil ? element.style.borderWidth : 0
         let color = width > 0 ? theme.colorOrNil(element.style.borderColor) : nil
         if width != border.width || color != border.color {
             border = (width, color)
@@ -69,6 +72,12 @@ final class LoomSearchFieldControl: LoomNativeTextInput {
     }
 
     func shake() {}
+
+    static func bareInsets(_ e: Element) -> NSEdgeInsets? {
+        guard e.style.stripWheel else { return nil }
+        let padding = e.style.padding
+        return NSEdgeInsets(top: 0, left: padding.leading, bottom: 0, right: padding.trailing)
+    }
 
     private static func key(_ e: Element, _ theme: LoomTheme) -> Key {
         Key(background: theme.color(e.style.background, default: "surface"), text: theme.color(e.style.foreground, default: "text"),
