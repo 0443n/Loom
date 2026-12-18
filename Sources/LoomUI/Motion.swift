@@ -179,7 +179,9 @@ extension Renderer {
             if l.mask?.name == Renderer.keyframeMaskName { l.mask = nil }
             if old.lists["maskRect"] != nil { LoomKeyframeGeometry.detachMask(from: l) }
         }
+        let retimes = frames?.timeline != l.keyframes?.timeline && sampled.count > 0
         l.keyframes = frames
+        if retimes { sampled.retime(e) }
         guard var k = frames else { return }
         if k.sampled, let rest = sampleKeyframes(e, l, k) { k = rest }
         let limits = self.limits

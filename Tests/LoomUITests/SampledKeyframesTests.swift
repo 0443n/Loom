@@ -150,4 +150,54 @@ final class SampledKeyframesTests: XCTestCase {
         clock.advance()
         XCTAssertEqual(sampled.opacity, animated.presentation()?.opacity ?? -1, accuracy: 1e-5)
     }
+    private static func unsmooth(_ y: Double) -> Double {
+        if y <= 0 { return 0 }
+        if y >= 1 { return 1 }
+        let k = 1 - 2 * y
+        return 0.5 - sin(atan2(k, (1 - k * k).squareRoot()) / 3)
+    }
+
+    func testATimelineRemapsItsSampledDescendantsWithoutTouchingTheirKeyframes() throws {
+        let keys = [0, 0.1, 0.3, 0.45, 0.7, 1.0]
+        let mapped = keys.map { Self.unsmooth(($0 * 2 - 0.5) / 1.5) }
+        let numbers: ([Double]) -> String = { "[" + $0.map { String($0) }.joined(separator: ", ") + "]" }
+        let source = """
+        state cut = false
+        on finish { cut = true }
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                Rect().frame(width: 10, height: 10).opacity(0).keyframes(opacity: [0, 0.3, 1, 0.2, 0.9, 1], y: [0, 4, 8, 2, 6, 0], times: \(numbers(keys)), duration: 2, curve: "linear", since: 1, sampled: true).id("s")
+            }.frame(width: 100, height: 100).keyframes(sampled: true, timeline: cut ? ["since": 1, "from": 0.5, "to": 2, "duration": 0.2, "curve": [0.333333, 0, 0.666667, 1]] : ["since": 1, "from": 0, "to": 2, "duration": 2]).id("clock")
+            if !cut {
+                Rect().frame(width: 10, height: 10).opacity(0).keyframes(opacity: [0, 0.3, 1, 0.2, 0.9, 1], y: [0, 4, 8, 2, 6, 0], times: \(numbers(keys)), duration: 2, curve: "linear", since: 1).id("c")
+            } else {
+                Rect().frame(width: 10, height: 10).opacity(0).keyframes(opacity: [0, 0.3, 1, 0.2, 0.9, 1], y: [0, 4, 8, 2, 6, 0], times: \(numbers(mapped)), duration: 0.2, curve: "linear", since: 1).id("f")
+            }
+        }
+        """
+        let (view, clock) = try make(source)
+        let sampled = try layer(view, "s")
+        for frame in 1 ... 40 {
+            clock.advance()
+            let shown = try XCTUnwrap(try layer(view, "c").presentation())
+            XCTAssertEqual(sampled.opacity, shown.opacity, accuracy: 1e-5, "running \(frame)")
+        }
+        let keyframes = sampled.keyframes
+        XCTAssertTrue(view.handle("finish"))
+        view.updateNow()
+        XCTAssertEqual(sampled.keyframes, keyframes)
+        let reference = try layer(view, "f")
+        XCTAssertEqual(sampled.opacity, 0.3, accuracy: 1e-5, "the cut shows the last key at or before the cut at once")
+        for frame in 1 ... 25 {
+            clock.advance()
+            if sampled.sampledTrack == nil { break }
+            let shown = try XCTUnwrap(reference.presentation())
+            XCTAssertEqual(sampled.opacity, shown.opacity, accuracy: 1e-5, "finishing \(frame)")
+            let y = (sampled.value(forKeyPath: "transform.translation.y") as? NSNumber)?.doubleValue ?? .nan
+            XCTAssertEqual(y, (shown.value(forKeyPath: "transform.translation.y") as? NSNumber)?.doubleValue ?? .nan, accuracy: 1e-4, "finishing y \(frame)")
+        }
+        for _ in 0 ..< 30 { clock.advance() }
+        XCTAssertEqual(view.renderer.sampled.count, 0)
+        XCTAssertEqual(sampled.opacity, 0)
+    }
 }

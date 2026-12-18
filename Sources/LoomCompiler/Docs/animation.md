@@ -213,6 +213,12 @@ A text whose shadow shows a state, such as being covered, fades the shadow with 
   `events: [["at": 0.6, "name": "spin", "args": [7, 0.7]]]` calls `handle(event:arguments:)` once per run when the timeline passes `at` (0…1 of the first pass), so a diamond spins as it lands:
   `Media("transfer").keyframes(params: ["width": [34, 50, 18], "speed": [0.24, 6.5, 6.5]], events: [["at": 0.62, "name": "spin", "args": [7, 0.7]]], times: [0, 0.62, 1], duration: 1.1, since: start)`.
   Under Reduce motion the control gets the last values at once and no events. A changed argument or `restart:` runs it again; removing it stops it. A host test reads a sample with `view.controlParameters(id:elapsed:)`.
+- `sampled: true` runs the `opacity`, `x`, `y` tracks and the `text` track of an empty `Text` on the frame clock as model writes, with Core Animation's interpolation; other tracks stay on Core Animation.
+  Use it for hundreds of short tracks that are replaced together (a glyph rain cut short): replacing them commits no animations.
+  It costs main-thread work per frame while tracks run and stops when they end; untrusted views and software snapshots keep Core Animation.
+- `keyframes(sampled: true, timeline: ["since": t, "from": a, "to": b, "duration": d, "curve": c])` on a container retimes its sampled descendants without touching their keyframes.
+  A key at `k` (second `k × duration` of its own track) plays at `t + d × curve⁻¹((k × duration − a) / (b − a))`, linear between keys, and the tracks end at `t + d`.
+  Change the record (a new `since`, `from`, `duration`) to cut every descendant short at once; without a timeline above them the descendants keep their own `since`.
 
 ### speed, timeOffset, beginTime
 

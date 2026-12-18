@@ -265,6 +265,30 @@ public struct LoomKeyframeEvent: Hashable {
     }
 }
 
+public struct LoomKeyframeTimeline: Hashable {
+    public var since: Double
+    public var from: Double
+    public var to: Double
+    public var duration: Double
+    public var curve: LoomTiming
+
+    public init(since: Double, from: Double, to: Double, duration: Double, curve: LoomTiming) {
+        self.since = since
+        self.from = from
+        self.to = to
+        self.duration = duration
+        self.curve = curve
+    }
+
+    static func parse(_ v: Value?) -> LoomKeyframeTimeline? {
+        guard case let .record(r)? = v, let since = r["since"]?.asDouble, since.isFinite, since > 0,
+              let duration = r["duration"]?.asDouble, duration.isFinite, duration > 0 else { return nil }
+        let from = r["from"]?.asDouble ?? 0, to = r["to"]?.asDouble ?? duration
+        guard from.isFinite, to.isFinite, to > from else { return nil }
+        return LoomKeyframeTimeline(since: since, from: from, to: to, duration: min(duration, 3600), curve: LoomTiming.parse(r["curve"]) ?? .named("linear"))
+    }
+}
+
 public struct LoomKeyframes: Hashable {
     public static let tracks = ["opacity", "scale", "rotation", "x", "y", "width", "height", "scaleX", "scaleY", "shadowOpacity", "blur", "strokeStart", "strokeEnd", "lineDashPhase", "reveal", "lineWidth", "startAngle", "cornerRadius", "maskWidth", "maskHeight", "maskRadius", "maskX", "maskY"]
     public static let maskTracks: Set<String> = ["maskWidth", "maskHeight", "maskRadius", "maskX", "maskY"]
@@ -293,6 +317,7 @@ public struct LoomKeyframes: Hashable {
     public var trackCurves: [String: LoomTiming] = [:]
     public var maskContinuous = false
     public var sampled = false
+    public var timeline: LoomKeyframeTimeline?
 
     public var curve: String {
         if case let .named(n) = timing { return n }
@@ -363,7 +388,8 @@ public struct LoomKeyframes: Hashable {
             guard case let .record(e) = item, let name = e["name"]?.asString else { return nil }
             return LoomKeyframeEvent(at: min(1, max(0, e["at"]?.asDouble ?? 0)), name: name, arguments: e["args"]?.asList ?? e["arguments"]?.asList ?? [])
         }.sorted { $0.at < $1.at }
-        guard count > 0 || !events.isEmpty else { return nil }
+        let timeline = LoomKeyframeTimeline.parse(r["timeline"])
+        guard count > 0 || !events.isEmpty || timeline != nil else { return nil }
         var times: [Double]?
         if let t = r["times"]?.asList?.compactMap({ $0.asDouble }), t.count == count {
             times = t.map { min(1, max(0, $0)) }
@@ -393,6 +419,7 @@ public struct LoomKeyframes: Hashable {
         k.restart = r["restart"] ?? .null
         k.maskContinuous = r["maskCurve"]?.asString == "continuous"
         k.sampled = r["sampled"]?.isTruthy ?? false
+        k.timeline = timeline
         if let since = r["since"]?.asDouble, since.isFinite, since > 0 { k.since = since }
         k.globalPhase = k.since == nil && r["phase"]?.asString == "global"
         if let offset = r["offset"]?.asDouble, offset.isFinite, offset > 0 { k.offset = min(offset, 3600) }

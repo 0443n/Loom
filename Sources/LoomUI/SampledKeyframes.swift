@@ -10,7 +10,20 @@ final class LoomSampledTrack {
         var shown: Double?
     }
 
+    struct Warp {
+        let u: Double
+        let t: Double
+        let timeline: LoomKeyframeTimeline
+        let duration: Double
+
+        func map(_ key: Double) -> Double {
+            let span = timeline.to - timeline.from
+            return LoomSampledTrack.inverse(timeline.curve, min(1, max(0, (key * duration - timeline.from) / span)))
+        }
+    }
+
     weak var layer: LoomLayer?
+    weak var clock: Element?
     let start: CFTimeInterval
     let duration: Double
     let repeatCount: Float
@@ -38,6 +51,16 @@ final class LoomSampledTrack {
     var writesOpacity: Bool { channels.contains { $0.path == "opacity" } }
     var writesTransform: Bool { channels.contains { $0.path != "opacity" } }
 
+    func warp(at now: CFTimeInterval, _ timeline: LoomKeyframeTimeline, since: CFTimeInterval) -> Warp? {
+        let u = (now - since) / timeline.duration
+        if u >= 1 {
+            finished = true
+            return nil
+        }
+        let t = u < 0 ? -Double.infinity : (timeline.from + (timeline.to - timeline.from) * LoomSampledTrack.forward(timeline.curve, u)) / duration
+        return Warp(u: max(0, u), t: t, timeline: timeline, duration: duration)
+    }
+
     func progress(at now: CFTimeInterval) -> Double? {
         let cycle = duration * (autoreverse ? 2 : 1)
         let total = repeatCount == .infinity ? Double.infinity : cycle * Double(max(1, repeatCount))
@@ -49,6 +72,18 @@ final class LoomSampledTrack {
         if elapsed <= 0 { return 0 }
         let phase = elapsed.truncatingRemainder(dividingBy: cycle) / duration
         return phase > 1 ? 2 - phase : phase
+    }
+
+    static func value(_ c: Channel, at w: Warp) -> Double {
+        let keys = c.keys, values = c.values
+        guard w.t >= keys[0] else { return values[0] }
+        guard w.t < keys[keys.count - 1] else { return values[values.count - 1] }
+        var index = 0
+        while index < keys.count - 2, w.t >= keys[index + 1] { index += 1 }
+        let m0 = w.map(keys[index]), m1 = w.map(keys[index + 1])
+        var f = m1 > m0 ? (w.u - m0) / (m1 - m0) : 1
+        if let curve = c.curves[min(index, c.curves.count - 1)] { f = LoomTransformComposer.bezier(curve.0, curve.1, curve.2, curve.3, f) }
+        return values[index] + (values[index + 1] - values[index]) * f
     }
 
     static func value(_ c: Channel, at u: Double) -> Double {
@@ -69,12 +104,21 @@ final class LoomSampledTrack {
         return index
     }
 
-    func apply(at now: CFTimeInterval, force: Bool) {
-        guard let layer, layer.sampledTrack === self, let u = progress(at: now) else { return }
+    func apply(at now: CFTimeInterval, timeline: (LoomKeyframeTimeline, CFTimeInterval)?, force: Bool) {
+        guard let layer, layer.sampledTrack === self else { return }
+        var warp: Warp?
+        var u = 0.0
+        if let timeline {
+            guard let w = self.warp(at: now, timeline.0, since: timeline.1) else { return }
+            warp = w
+        } else {
+            guard let p = progress(at: now) else { return }
+            u = p
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for index in channels.indices {
-            let v = LoomSampledTrack.value(channels[index], at: u)
+            let v = warp.map { LoomSampledTrack.value(channels[index], at: $0) } ?? LoomSampledTrack.value(channels[index], at: u)
             guard force || channels[index].shown != v else { continue }
             channels[index].shown = v
             if channels[index].path == "opacity" {
@@ -84,7 +128,7 @@ final class LoomSampledTrack {
             }
         }
         if !frames.isEmpty {
-            let index = frameIndex(at: u)
+            let index = frameIndex(at: warp?.t ?? u)
             if force || index != shownFrame {
                 shownFrame = index
                 let frame = frames[index]
@@ -92,6 +136,48 @@ final class LoomSampledTrack {
             }
         }
         CATransaction.commit()
+    }
+
+    static func controls(_ c: LoomTiming) -> (Double, Double, Double, Double)? {
+        switch c {
+        case let .bezier(a, b, x, y): return (a, b, x, y)
+        case let .named(name): return name == "linear" ? nil : points(LoomCurve.timingFunction(c))
+        }
+    }
+
+    static func smoothstep(_ p: (Double, Double, Double, Double)) -> Bool {
+        abs(p.0 - 1.0 / 3) < 1e-5 && abs(p.1) < 1e-9 && abs(p.2 - 2.0 / 3) < 1e-5 && abs(p.3 - 1) < 1e-9
+    }
+
+    static func cubic(_ a: Double, _ b: Double, _ s: Double) -> Double {
+        3 * (1 - s) * (1 - s) * s * a + 3 * (1 - s) * s * s * b + s * s * s
+    }
+
+    static func solve(_ target: Double, _ a: Double, _ b: Double) -> Double {
+        var lo = 0.0, hi = 1.0
+        for _ in 0 ..< 52 {
+            let mid = (lo + hi) / 2
+            if cubic(a, b, mid) < target { lo = mid } else { hi = mid }
+        }
+        return (lo + hi) / 2
+    }
+
+    static func forward(_ c: LoomTiming, _ x: Double) -> Double {
+        let x = min(1, max(0, x))
+        guard let p = controls(c) else { return x }
+        if smoothstep(p) { return x * x * (3 - 2 * x) }
+        return cubic(p.1, p.3, solve(x, p.0, p.2))
+    }
+
+    static func inverse(_ c: LoomTiming, _ y: Double) -> Double {
+        if y <= 0 { return 0 }
+        if y >= 1 { return 1 }
+        guard let p = controls(c) else { return y }
+        if smoothstep(p) {
+            let k = 1 - 2 * y
+            return 0.5 - sin(atan2(k, (max(0, 1 - k * k)).squareRoot()) / 3)
+        }
+        return cubic(p.0, p.2, solve(y, p.1, p.3))
     }
 
     static func points(_ f: CAMediaTimingFunction) -> (Double, Double, Double, Double)? {
@@ -110,6 +196,16 @@ final class LoomSampledKeyframes {
 
     weak var renderer: Renderer?
     private var tracks: [ObjectIdentifier: LoomSampledTrack] = [:]
+    private var anchors: [ObjectIdentifier: (LoomKeyframeTimeline, CFTimeInterval)] = [:]
+
+    func timeline(_ track: LoomSampledTrack) -> (LoomKeyframeTimeline, CFTimeInterval)? {
+        guard let clock = track.clock, let timeline = clock.style.keyframes?.timeline else { return nil }
+        let key = ObjectIdentifier(clock)
+        if let known = anchors[key], known.0 == timeline { return known }
+        let anchored = (timeline, local(timeline.since))
+        anchors[key] = anchored
+        return anchored
+    }
     private var stop: (() -> Void)?
 
     var count: Int { tracks.count }
@@ -121,7 +217,7 @@ final class LoomSampledKeyframes {
 
     var now: CFTimeInterval { local(CACurrentMediaTime()) }
 
-    private func local(_ media: CFTimeInterval) -> CFTimeInterval {
+    func local(_ media: CFTimeInterval) -> CFTimeInterval {
         guard let view = renderer?.hostView as? LoomView, let layer = view.layer else { return media }
         if layer.speed == 0 { return layer.timeOffset }
         return layer.convertTime(media, from: nil)
@@ -130,7 +226,7 @@ final class LoomSampledKeyframes {
     func add(_ track: LoomSampledTrack, to layer: LoomLayer) {
         layer.sampledTrack = track
         tracks[ObjectIdentifier(layer)] = track
-        track.apply(at: now, force: true)
+        track.apply(at: now, timeline: timeline(track), force: true)
         if track.finished {
             finish(track, layer)
             return
@@ -142,7 +238,7 @@ final class LoomSampledKeyframes {
 
     func reapply(_ layer: LoomLayer) {
         guard let track = layer.sampledTrack else { return }
-        track.apply(at: now, force: true)
+        track.apply(at: now, timeline: timeline(track), force: true)
         if track.finished { finish(track, layer) }
     }
 
@@ -154,6 +250,15 @@ final class LoomSampledKeyframes {
         stopIfIdle()
     }
 
+    func retime(_ owner: Element) {
+        let time = now
+        for (_, track) in tracks where track.clock === owner {
+            guard let layer = track.layer, layer.sampledTrack === track else { continue }
+            track.apply(at: time, timeline: timeline(track), force: true)
+            if track.finished { finish(track, layer) }
+        }
+    }
+
     func tick() {
         let target = (renderer?.hostView as? LoomView)?.frameClock?.frameTarget ?? 0
         let time = local(target > 0 ? target : CACurrentMediaTime())
@@ -162,7 +267,7 @@ final class LoomSampledKeyframes {
                 tracks[id] = nil
                 continue
             }
-            track.apply(at: time, force: false)
+            track.apply(at: time, timeline: track.clock == nil ? nil : timeline(track), force: false)
             if track.finished { finish(track, layer) }
         }
         stopIfIdle()
@@ -176,7 +281,9 @@ final class LoomSampledKeyframes {
     }
 
     private func stopIfIdle() {
-        guard tracks.isEmpty, let stop else { return }
+        guard tracks.isEmpty else { return }
+        anchors.removeAll()
+        guard let stop else { return }
         self.stop = nil
         stop()
     }
@@ -242,6 +349,16 @@ extension Renderer {
         timed.repeatCount = min(k.repeatCount, limits.repeats)
         let anchor = k.since.map { l.convertTime($0, from: nil) } ?? view.animationLocalTime
         let track = LoomSampledTrack(layer: l, start: anchor + timed.delay, keyframes: timed, channels: channels, frameKeys: frameKeys, frames: frames)
+        if timed.repeatCount == 0, !timed.autoreverse {
+            var parent = e.parent
+            while let p = parent {
+                if p.style.keyframes?.timeline != nil {
+                    track.clock = p
+                    break
+                }
+                parent = p.parent
+            }
+        }
         sampled.add(track, to: l)
         return rest
     }
