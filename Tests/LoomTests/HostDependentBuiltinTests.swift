@@ -72,6 +72,8 @@ final class HostDependentBuiltinTests: XCTestCase {
                     short.dateStyle = .medium
                     short.timeStyle = .short
                     XCTAssertEqual(try run("formatDate(arg, \"dateTime\")", .int(seconds), locale: locale, zone: zone), .string(short.string(from: Date(timeIntervalSince1970: TimeInterval(seconds)))), "\(locale) \(zone)")
+                    short.dateStyle = .long
+                    XCTAssertEqual(try run("formatDate(arg, \"longDateTime\")", .int(seconds), locale: locale, zone: zone), .string(short.string(from: Date(timeIntervalSince1970: TimeInterval(seconds)))), "\(locale) \(zone)")
                     XCTAssertEqual(try run("formatDate(arg, \"mediumDateTime\")", .int(seconds), locale: locale, zone: zone), .string(expected), "\(locale) \(zone)")
                     XCTAssertEqual(try run("formatDate(arg, \"mediumDateTime\", \"\(locale)\", \"\(zone)\")", .int(seconds), locale: "fr", zone: "UTC"), .string(expected), "\(locale) \(zone)")
                 }

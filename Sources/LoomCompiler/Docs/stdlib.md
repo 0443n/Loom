@@ -94,7 +94,7 @@ Text(l10nPlural("Inbox.Messages", count(messages)))
 `formatCurrency` takes a three-letter currency code. `formatFileSize` takes
 bytes, and `formatDuration` takes elapsed seconds. `formatDate` and
 `relativeDate` take Unix seconds. Absolute date styles are `short`, `medium`, `long`,
-`time`, `dateTime` (a medium date and a short time) and `mediumDateTime` (a medium date and a time
+`time`, `dateTime` (a medium date and a short time), `longDateTime` (a long date and a short time) and `mediumDateTime` (a medium date and a time
 with seconds, `DateFormatter` medium and medium, with the locale's own joining words; `dateTimeSeconds` is the same style). Relative dates take an explicit reference time, so
 the same input and locale give the same result. File sizes use decimal units.
 A record instead of the style fixes the format: `formatDate(ts, ["pattern": "MMM d", "calendar": "gregorian"])` writes exactly that
