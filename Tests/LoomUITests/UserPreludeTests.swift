@@ -153,7 +153,7 @@ final class UserPreludeTests: XCTestCase {
         defer { LoomScreenResolver.activeSkin = nil }
         let resolver = install(store)
         XCTAssertEqual(store.compiles, 2)
-        XCTAssertEqual(counter.counts.background, 2)
+        XCTAssertEqual(counter.counts.background, 4, "each screen the skin may change also compiles with the base prelude to see whether it does")
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: cacheDirectory.path).filter { $0.hasSuffix(".loomc") }.count, 2)
         for id in ["settings.locked", "pay.sheet", "player"] {
             XCTAssertEqual(store.status(id: id), .inactive, id)

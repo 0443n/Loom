@@ -68,8 +68,8 @@ public struct LoomScreenResolver {
     public static var developmentPrelude: (() -> String?)?
     #endif
     public struct Skin {
-        public let prelude: String?
-        public let protectedPrelude: String?
+        public let preludeText: LoomPreludeText?
+        public let protectedPreludeText: LoomPreludeText?
         public let source: URL
         public let isLocked: (String) -> Bool
         public let isProtected: (String) -> Bool
@@ -78,8 +78,14 @@ public struct LoomScreenResolver {
 
         public init(prelude: String?, protectedPrelude: String? = nil, source: URL, isLocked: @escaping (String) -> Bool,
                     isProtected: @escaping (String) -> Bool = { _ in false }, replacement: @escaping (String) -> Document?, failed: @escaping (String) -> Bool) {
-            self.prelude = prelude
-            self.protectedPrelude = protectedPrelude
+            self.init(preludeText: prelude.map(LoomPreludeText.init), protectedPreludeText: protectedPrelude.map(LoomPreludeText.init), source: source,
+                      isLocked: isLocked, isProtected: isProtected, replacement: replacement, failed: failed)
+        }
+
+        public init(preludeText: LoomPreludeText?, protectedPreludeText: LoomPreludeText? = nil, source: URL, isLocked: @escaping (String) -> Bool,
+                    isProtected: @escaping (String) -> Bool = { _ in false }, replacement: @escaping (String) -> Document?, failed: @escaping (String) -> Bool) {
+            self.preludeText = preludeText
+            self.protectedPreludeText = protectedPreludeText
             self.source = source
             self.isLocked = isLocked
             self.isProtected = isProtected
@@ -87,9 +93,19 @@ public struct LoomScreenResolver {
             self.failed = failed
         }
 
+        public var prelude: String? { preludeText?.text }
+
+        public var protectedPrelude: String? { protectedPreludeText?.text }
+
         public func prelude(for id: String, base: String) -> String? {
             guard !isLocked(id) else { return nil }
             return isProtected(id) ? protectedPrelude : base
+        }
+
+        func preludeText(for id: String) -> (text: LoomPreludeText, protected: Bool)? {
+            guard !isLocked(id) else { return nil }
+            if isProtected(id) { return protectedPreludeText.map { ($0, true) } }
+            return preludeText.map { ($0, false) }
         }
     }
 
