@@ -114,7 +114,7 @@ enum LoomSpanShaper {
             guard supports(run) else { return nil }
             guard run.location >= 0, run.length > 0, NSMaxRange(run.range) <= length else { continue }
             let range = run.range
-            if run.weight != nil || run.mono || run.size != nil || run.code || run.rounded || run.italic {
+            if run.weight != nil || run.mono || run.size != nil || run.code || run.rounded || run.italic || run.fontName != nil {
                 var variant = spec
                 if let weight = run.weight { variant.weight = weight }
                 if run.mono { variant.monospaced = true; variant.digits = nil }
@@ -124,6 +124,9 @@ enum LoomSpanShaper {
                     variant.size = max(1, (variant.size ?? baseFont.pointSize) - 1)
                 }
                 var font = LoomTextMetrics.font(variant, theme: theme)
+                if let name = run.fontName, let named = NSFont(name: name, size: font.pointSize) {
+                    font = named
+                }
                 if run.rounded, #available(macOS 10.15, *), let descriptor = font.fontDescriptor.withDesign(.rounded),
                    let rounded = NSFont(descriptor: descriptor, size: font.pointSize) {
                     font = rounded
