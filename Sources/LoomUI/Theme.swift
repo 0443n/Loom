@@ -200,7 +200,7 @@ public struct LoomTheme {
     ].merging(systemColors(dark: true)) { $1 }, fontSizes: baseFonts, isDark: true)
 
     public static func systemColors(dark: Bool) -> [String: CGColor] {
-        let named: [String: NSColor] = ["systemBlue": .systemBlue, "systemTeal": .systemTeal, "systemOrange": .systemOrange]
+        let named: [String: NSColor] = ["systemBlue": .systemBlue, "systemTeal": .systemTeal, "systemOrange": .systemOrange, "systemYellow": .systemYellow]
         var resolved: [String: CGColor] = [:]
         func resolve() {
             for (name, color) in named { resolved[name] = (color.usingColorSpace(.sRGB) ?? color).cgColor }
