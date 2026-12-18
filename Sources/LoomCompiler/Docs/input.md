@@ -119,11 +119,11 @@ A gesture that began over no handler is left to the normal scrolling, and so are
 
 ### on liveScroll, on windowInput
 
-`on liveScroll(phase, y, id)` runs when the user starts scrolling a vertical `ScrollView` of the document by trackpad or wheel ("began"), on every offset change while the gesture or its momentum lasts ("changed") and when it settles ("ended"). `y` is the offset from the top (negative while the top edge is stretched) and `id` the scroll view's `.id` or nil. Programmatic scrolls don't run it. Use it for pull gestures and rules that differ while the user is scrolling.
+`on liveScroll(phase, y, id, t)` runs when the user starts scrolling a vertical `ScrollView` of the document by trackpad or wheel ("began"), on every offset change while the gesture or its momentum lasts ("changed") and when it settles ("ended"). `y` is the offset from the top (negative while the top edge is stretched) `id` the scroll view's `.id` or nil and `t` the time of the step in seconds (`CACurrentMediaTime`). Programmatic scrolls don't run it. Use it for pull gestures and rules that differ while the user is scrolling.
 
 `on windowInput(kind, dx, dy, phase, precise, over, momentum)` runs for every scroll wheel (`kind` "scroll"), left click ("press") and right or Control click ("menu") anywhere in the document's window, before the window delivers it, and never consumes it. `dx`, `dy`, `phase`, `precise` and `momentum` are those of `onScroll` (zero and "" for clicks). `over` is true when the pointer is over this view and no other view covers it there, including hosted native views inside it. Use it to dismiss a hint on any click or scroll, or to watch wheel input that a scroll view or a native view under the pointer goes on to handle. The engine adds the event monitor only while the document declares the handler and the view is in a window.
 
-The compiler rejects either handler with more parameters than it receives. `loomc test` sends neither; call them with `handle("liveScroll", args: ["changed", -8, "feed"])`.
+The compiler rejects either handler with more parameters than it receives. `loomc test` sends neither; call them with `handle("liveScroll", args: ["changed", -8, "feed", 12.5])`.
 
 ### onMagnify, onRotate
 

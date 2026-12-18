@@ -15,14 +15,14 @@ extension LoomView {
             guard documentLiveScroll === e else { return }
             documentLiveScroll = nil
         }
-        _ = handle(Self.liveScrollHandler, [.string(started ? "began" : "ended"), .double(Double(offset)), scrollIdentifier(e)])
+        _ = handle(Self.liveScrollHandler, [.string(started ? "began" : "ended"), .double(Double(offset)), scrollIdentifier(e), .double(CACurrentMediaTime())])
     }
 
     func reportLiveScrollStep(_ e: Element) {
         let offset = documentScrollOffset(e)
         guard offset != documentLiveScrollOffset else { return }
         documentLiveScrollOffset = offset
-        _ = handle(Self.liveScrollHandler, [.string("changed"), .double(Double(offset)), scrollIdentifier(e)])
+        _ = handle(Self.liveScrollHandler, [.string("changed"), .double(Double(offset)), scrollIdentifier(e), .double(CACurrentMediaTime())])
     }
 
     private func scrollIdentifier(_ e: Element) -> Value {

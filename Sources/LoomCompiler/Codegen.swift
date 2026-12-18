@@ -2270,7 +2270,7 @@ struct Codegen {
     }
 
     static let engineHandlerParameters: [String: [String]] = [
-        "liveScroll": ["phase", "y", "id"],
+        "liveScroll": ["phase", "y", "id", "t"],
         "windowInput": ["kind", "dx", "dy", "phase", "precise", "over", "momentum"],
     ]
 

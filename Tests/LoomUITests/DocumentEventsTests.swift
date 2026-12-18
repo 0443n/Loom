@@ -21,7 +21,7 @@ final class DocumentEventsTests: XCTestCase {
     private let source = """
     state phases = []
     state inputs = []
-    on liveScroll(phase, y, id) { phases = phases + [[phase, y, id]] }
+    on liveScroll(phase, y, id, t) { phases = phases + [[phase, y, id, t > 0]] }
     on windowInput(kind, dx, dy, phase, precise, over, momentum) { inputs = inputs + [[kind, dy, phase, precise, over]] }
     ScrollView {
         VStack(spacing: 0) {
@@ -60,7 +60,8 @@ final class DocumentEventsTests: XCTestCase {
         view.layerScrollMotion.flush()
         let phases = list(view, "phases")
         XCTAssertEqual(phases.first?.first?.asString, "began")
-        XCTAssertEqual(phases.first?.last?.asString, "feed")
+        XCTAssertEqual(phases.first?[2].asString, "feed")
+        XCTAssertEqual(phases.first?.last, .bool(true))
         let changed = phases.filter { $0.first?.asString == "changed" }
         XCTAssertFalse(changed.isEmpty)
         XCTAssertEqual(changed.last?[1].asDouble ?? 0, 30, accuracy: 0.5)
@@ -93,7 +94,7 @@ final class DocumentEventsTests: XCTestCase {
     }
 
     func testCompilerRejectsExtraParameters() {
-        XCTAssertThrowsError(try LoomCompiler.compile("on liveScroll(phase, y, id, extra) {}\nText(\"x\")"))
+        XCTAssertThrowsError(try LoomCompiler.compile("on liveScroll(phase, y, id, t, extra) {}\nText(\"x\")"))
         XCTAssertThrowsError(try LoomCompiler.compile("on windowInput(a, b, c, d, e, f, g, h) {}\nText(\"x\")"))
         XCTAssertNoThrow(try LoomCompiler.compile("on liveScroll(phase) {}\nText(\"x\")"))
     }
