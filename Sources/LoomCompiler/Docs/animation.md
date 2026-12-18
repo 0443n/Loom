@@ -222,6 +222,9 @@ A text whose shadow shows a state, such as being covered, fades the shadow with 
 - `copies: ["count": c, "spacing": [...], "counts": [...], "alpha": [...], "weights": [[...]], "color": .secondary]` on a sampled `Text("")` with `text:` and `y:` tracks draws a smear: the element is copy 0, and copies 1 to c − 1 show the same frames in `color`.
   At key `j` copy `i` sits `spacing[j] × min(1, i / (counts[j] − 1))` above copy 0 (none when `counts[j]` ≤ 1) with opacity `alpha[j] × weights[counts[j]][i]`, or 0 when `counts[j]` ≤ `i`; both are linear between keys like the other tracks.
   The copies are sublayers computed in the engine, so one element replaces c elements; other paths ignore `copies`.
+- `fall: [...]` gives the engine a fall to sample instead of `text:`, `y:`, `opacity:`, `times:` and the `copies` lists: points on a `step` grid over `spans`, `u = (t − start) / duration`, path `1 + path[0]·(u−1)³ + path[1]·(u−1)²`, `y = travel × (path − 1) + base`.
+  Length is `min(max(speed[0]·(u−1)² + speed[1]·(u−1), 0) × travel / duration × scale, limit)`, copies `first + ⌊length / per⌋` (at most `most`) when length > `above`, else 1, and alpha `clamp(travel × path / line)²` (or `clamp(u / enter)` without `line`); opacity is alpha × `head`.
+  Each point shows `glyphs[⌊t / tick + 0.0001⌋ − firstTick]`, key times are `t / length`, and the tracks start empty and end empty like a hand-written smear. The document keeps every choice; the engine only samples.
 
 ### speed, timeOffset, beginTime
 
