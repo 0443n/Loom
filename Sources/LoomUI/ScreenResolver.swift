@@ -75,15 +75,19 @@ public struct LoomScreenResolver {
         public let isProtected: (String) -> Bool
         public let replacement: (String) -> Document?
         public let failed: (String) -> Bool
+        public let official: Bool
 
         public init(prelude: String?, protectedPrelude: String? = nil, source: URL, isLocked: @escaping (String) -> Bool,
-                    isProtected: @escaping (String) -> Bool = { _ in false }, replacement: @escaping (String) -> Document?, failed: @escaping (String) -> Bool) {
+                    isProtected: @escaping (String) -> Bool = { _ in false }, replacement: @escaping (String) -> Document?, failed: @escaping (String) -> Bool,
+                    official: Bool = false) {
             self.init(preludeText: prelude.map(LoomPreludeText.init), protectedPreludeText: protectedPrelude.map(LoomPreludeText.init), source: source,
-                      isLocked: isLocked, isProtected: isProtected, replacement: replacement, failed: failed)
+                      isLocked: isLocked, isProtected: isProtected, replacement: replacement, failed: failed, official: official)
         }
 
         public init(preludeText: LoomPreludeText?, protectedPreludeText: LoomPreludeText? = nil, source: URL, isLocked: @escaping (String) -> Bool,
-                    isProtected: @escaping (String) -> Bool = { _ in false }, replacement: @escaping (String) -> Document?, failed: @escaping (String) -> Bool) {
+                    isProtected: @escaping (String) -> Bool = { _ in false }, replacement: @escaping (String) -> Document?, failed: @escaping (String) -> Bool,
+                    official: Bool = false) {
+            self.official = official
             self.preludeText = preludeText
             self.protectedPreludeText = protectedPreludeText
             self.source = source
@@ -96,6 +100,10 @@ public struct LoomScreenResolver {
         public var prelude: String? { preludeText?.text }
 
         public var protectedPrelude: String? { protectedPreludeText?.text }
+
+        public func keepsSensitiveActions(_ id: String) -> Bool {
+            official && !takesOnlyProtectedComponents(id)
+        }
 
         public func takesOnlyProtectedComponents(_ id: String) -> Bool {
             isLocked(id) || isProtected(id) || LoomScreenResolver.lockedScreen?(id) == true

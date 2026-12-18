@@ -100,8 +100,8 @@ public final class LoomUserPrelude {
         private var done = false
         private var completion: (() -> Void)?
 
-        init(key: String, url: URL, completion: @escaping () -> Void) {
-            table = Table(key: key, url: url, entries: [:], ineligible: [])
+        init(key: String, url: URL, seed: Table? = nil, completion: @escaping () -> Void) {
+            table = seed ?? Table(key: key, url: url, entries: [:], ineligible: [])
             self.completion = completion
         }
 
@@ -477,6 +477,10 @@ public final class LoomUserPrelude {
         return .applied
     }
 
+    static func libraries(for id: String, skin: LoomScreenResolver.Skin?, resolver: LoomScreenResolver) -> LoomLibraries {
+        skin?.keepsSensitiveActions(id) == true ? resolver.libraries : resolver.overrideLibraries
+    }
+
     private func skin(from source: URL?) -> LoomScreenResolver.Skin? {
         guard let source, let skin = LoomScreenResolver.activeSkin?(), skin.source == source else { return nil }
         return skin
@@ -526,7 +530,7 @@ public final class LoomUserPrelude {
         }
         count { $0.contractChecks += 1 }
         let document = memo.document
-        var problem = resolver.overrideLibraries.violation(document, trust: trust) ?? LoomScreenResolver.contractViolation(document, against: bundled)
+        var problem = Self.libraries(for: id, skin: skin(from: url), resolver: resolver).violation(document, trust: trust) ?? LoomScreenResolver.contractViolation(document, against: bundled)
         if problem == nil, checksSkin, !LoomScreenContract(bundled).accepts(LoomScreenContract(document)) {
             problem = "screen contract changed"
         }
@@ -730,37 +734,52 @@ public final class LoomUserPrelude {
     public func isPrepared(_ skin: LoomScreenResolver.Skin) -> Bool {
         guard let text = skin.preludeText else { return true }
         let key = text.digest(after: "skin-v2\n")
-        return locked { (preludeKey == key && components == skin.source) || stashed.contains { $0.key == key && $0.url == skin.source } }
+        let open = subscribedIDs?() ?? []
+        return locked { missing(open, in: known(key: key, url: skin.source)).isEmpty }
     }
 
-    public func prepare(_ skin: LoomScreenResolver.Skin, within timeout: TimeInterval, completion: @escaping () -> Void) {
+    private func known(key: String, url: URL) -> Table? {
+        if preludeKey == key, components == url { return Table(key: key, url: url, entries: entries, ineligible: ineligible) }
+        return stashed.first { $0.key == key && $0.url == url }
+    }
+
+    private func missing(_ open: Set<String>, in table: Table?) -> Set<String> {
+        guard let table else { return open }
+        return open.filter { table.entries[$0] == nil && !table.ineligible.contains($0) }
+    }
+
+    public func prepare(_ skin: LoomScreenResolver.Skin, within timeout: TimeInterval, priority: QualityOfService = .userInitiated, completion: @escaping () -> Void) {
         guard let host = locked({ self.host }), let text = skin.preludeText, host.resolver.userComponents() == nil else {
             DispatchQueue.main.async(execute: completion)
             return
         }
         let key = text.digest(after: "skin-v2\n")
         let open = subscribedIDs?() ?? []
-        guard !open.isEmpty, !isPrepared(skin) else {
+        let (seed, wanted): (Table?, Set<String>) = locked {
+            let table = known(key: key, url: skin.source)
+            return (table, missing(open, in: table))
+        }
+        guard !wanted.isEmpty else {
             DispatchQueue.main.async(execute: completion)
             return
         }
-        let preparation = Preparation(key: key, url: skin.source, completion: completion)
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeout) { preparation.finish() }
+        let preparation = Preparation(key: key, url: skin.source, seed: seed, completion: completion)
+        DispatchQueue.global(qos: priority == .utility ? .utility : .userInitiated).asyncAfter(deadline: .now() + timeout) { preparation.finish() }
         locked { pending += 1 }
         host.screens { [weak self] list in
             guard let self else { return preparation.finish() }
-            DispatchQueue.global(qos: .userInitiated).async {
+            DispatchQueue.global(qos: priority == .utility ? .utility : .userInitiated).async {
                 defer {
                     preparation.finish()
                     self.finish()
                 }
                 guard let list else { return }
-                let wanted = list.filter { open.contains($0.id) }
+                let screens = list.filter { wanted.contains($0.id) }
                 let pass = WarmPass(open: [])
                 if let directory = self.resolved(host).cacheDirectory { try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
-                let work = WorkList(wanted)
+                let work = WorkList(screens)
                 let workers = DispatchGroup()
-                for _ in 0..<max(1, min(self.maxPreparing, wanted.count)) {
+                for _ in 0..<max(1, min(self.maxPreparing, screens.count)) {
                     workers.enter()
                     let worker = Thread { [weak self] in
                         defer { workers.leave() }
@@ -773,7 +792,7 @@ public final class LoomUserPrelude {
                     }
                     worker.name = "loom.user-prelude.prepare"
                     worker.stackSize = Self.workerStackSize
-                    worker.qualityOfService = .userInitiated
+                    worker.qualityOfService = priority
                     worker.start()
                 }
                 workers.wait()
@@ -781,7 +800,14 @@ public final class LoomUserPrelude {
                 let table = preparation.result
                 let merged: Set<String> = self.locked {
                     guard self.preludeKey == key, self.components == skin.source else {
-                        self.stash(table)
+                        if let current = self.stashed.first(where: { $0.key == key && $0.url == skin.source }) {
+                            var combined = current
+                            for (id, entry) in table.entries where combined.entries[id] == nil { combined.entries[id] = entry }
+                            combined.ineligible.formUnion(table.ineligible)
+                            self.stash(combined)
+                        } else {
+                            self.stash(table)
+                        }
                         return []
                     }
                     var added = Set<String>()
@@ -980,7 +1006,8 @@ public final class LoomUserPrelude {
                 return .unaffected
             }
         }
-        let key = cacheKey(id: screen.id, source: data, preludeKey: preludeKey, host: host)
+        let keepsSensitive = skin?.keepsSensitiveActions(screen.id) == true
+        let key = cacheKey(id: screen.id, source: data, preludeKey: preludeKey, host: host, keepsSensitive: keepsSensitive)
         if let cached = loadCached(key: key, id: screen.id, host: host, pass: pass) {
             record(screen, key: key, cached, generation: generation, prewarm: pass.open.contains(screen.id) ? host : nil, into: preparation)
             return .cached
@@ -991,7 +1018,7 @@ public final class LoomUserPrelude {
         let compiled: Compiled
         do {
             let source = try LoomFile.source(data, fileName: screen.id + ".loom")
-            let libraries = resolver.overrideLibraries
+            let libraries = Self.libraries(for: screen.id, skin: skin, resolver: resolver)
             let trust = resolver.documentTrust
             let bytes = try LoomCompilation.encoded(source, prelude: pass.text(prelude), libraries: libraries, trust: trust, modules: recorder.wrap(screen.modules), sourceID: screen.sourceID)
             let summary = try Document.summary(of: bytes, limits: .bundled)
@@ -1066,9 +1093,10 @@ public final class LoomUserPrelude {
         deliver?([screen.id])
     }
 
-    private func cacheKey(id: String, source: Data, preludeKey: String, host: Host) -> String {
+    private func cacheKey(id: String, source: Data, preludeKey: String, host: Host, keepsSensitive: Bool = false) -> String {
         let resolver = host.resolver
-        let parts = ["loom-user-prelude-v\(Self.cacheVersion)", resolved(host).abi, "trust \(resolver.documentTrust.rawValue)", resolver.refusesSensitive ? "refuses sensitive" : "allows sensitive", id, preludeKey, LoomOverrideRecord.sha256(source)]
+        let sensitive = resolver.refusesSensitive && !keepsSensitive ? "refuses sensitive" : "allows sensitive"
+        let parts = ["loom-user-prelude-v\(Self.cacheVersion)", resolved(host).abi, "trust \(resolver.documentTrust.rawValue)", sensitive, id, preludeKey, LoomOverrideRecord.sha256(source)]
         return LoomOverrideRecord.sha256(parts.joined(separator: "\n"))
     }
 

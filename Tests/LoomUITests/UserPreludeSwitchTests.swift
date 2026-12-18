@@ -54,11 +54,22 @@ extension UserPreludeTests {
         XCTAssertTrue(store.isPrepared(next))
         XCTAssertEqual(text(resolver.resolve(id: "settings.main", bundled: main).0), "23", "preparing never changes what the current skin shows")
 
+        store.subscribedIDs = { ["settings.main", "settings.rows"] }
+        XCTAssertFalse(store.isPrepared(next), "a screen opened since then isn't prepared yet")
+        let compiled = store.compiles
+        let more = expectation(description: "prepared again")
+        store.prepare(next, within: 30) { more.fulfill() }
+        wait(for: [more], timeout: 30)
+        XCTAssertTrue(store.waitUntilIdle())
+        XCTAssertTrue(store.isPrepared(next))
+        XCTAssertEqual(store.compiles, compiled + 1, "only the newly opened screen compiles")
+
         active = next
         store.componentsChanged()
         let (document, origin) = resolver.resolve(id: "settings.main", bundled: main)
         XCTAssertEqual(origin, .userPrelude(next.source))
         XCTAssertEqual(text(document), "31")
+        XCTAssertEqual(resolver.resolve(id: "settings.rows", bundled: try bundled("settings.rows")).1, .userPrelude(next.source))
         XCTAssertTrue(store.waitUntilIdle())
         XCTAssertEqual(text(resolver.resolve(id: "settings.rows", bundled: try bundled("settings.rows")).0), "14")
     }
@@ -99,5 +110,37 @@ extension UserPreludeTests {
         XCTAssertEqual(origin, .userPrelude(skinFile))
         XCTAssertEqual(text(document), "23")
         XCTAssertTrue(relaunch(abi: "abi-2").0.isPrimed, "the new build's index replaced the old one")
+    }
+
+    func testAnOfficialSkinKeepsTheSensitiveActionsOfUnprotectedScreensOnly() throws {
+        func official(protecting protected: Set<String>) -> LoomScreenResolver.Skin {
+            LoomScreenResolver.Skin(prelude: prelude.replacingOccurrences(of: "pageInset = 20", with: "pageInset = 27"),
+                                    protectedPrelude: prelude.replacingOccurrences(of: "pageInset = 20", with: "pageInset = 27"),
+                                    source: directory.appendingPathComponent("Skins/desk.tgskin"), isLocked: { _ in false },
+                                    isProtected: { protected.contains($0) }, replacement: { _ in nil }, failed: { _ in false }, official: true)
+        }
+        var active = official(protecting: [])
+        LoomScreenResolver.activeSkin = { active }
+        defer { LoomScreenResolver.activeSkin = nil }
+        let store = LoomUserPrelude()
+        let resolver = install(store)
+        let player = try bundled("player")
+        let (document, origin) = resolver.resolve(id: "player", bundled: player)
+        XCTAssertEqual(origin, .userPrelude(active.source), "the official skin keeps the screen's own sign-out action")
+        XCTAssertEqual(text(document), "27")
+
+        active = official(protecting: ["player"])
+        store.componentsChanged()
+        XCTAssertTrue(store.waitUntilIdle())
+        guard case let .userPreludeFallback(_, reason) = resolver.resolve(id: "player", bundled: player).1 else { return XCTFail("a protected screen still refuses it") }
+        XCTAssertTrue(reason.contains("host.logout"), reason)
+
+        let imported = LoomScreenResolver.Skin(prelude: prelude.replacingOccurrences(of: "pageInset = 20", with: "pageInset = 29"),
+                                               source: directory.appendingPathComponent("Skins/mine.tgskin"), isLocked: { _ in false },
+                                               replacement: { _ in nil }, failed: { _ in false })
+        LoomScreenResolver.activeSkin = { imported }
+        store.componentsChanged()
+        XCTAssertTrue(store.waitUntilIdle())
+        guard case .userPreludeFallback = resolver.resolve(id: "player", bundled: player).1 else { return XCTFail("an imported skin never keeps it") }
     }
 }
