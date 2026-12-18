@@ -367,12 +367,18 @@ extension Renderer {
         return true
     }
 
+    static func raisedScrollBounds(_ content: CALayer) -> CGRect {
+        var bounds = content.bounds
+        if let viewport = content.superlayer { bounds.size.height = max(bounds.height, viewport.bounds.height) }
+        return bounds
+    }
+
     @discardableResult
     func placeScrollRaised(_ a: LoomRaisedAnchor, animation: Double) -> Bool {
         guard let e = a.element, let scroll = a.scroll, let space = (scroll.renderObject as? ScrollLayer)?.content,
               let source = a.source, Renderer.reaches(source, space), a.layer.superlayer != nil else { return false }
         let origin = space.convert(a.offset, from: source)
-        var clip = space.bounds
+        var clip = Renderer.raisedScrollBounds(space)
         var radius: CGFloat = 0
         var p = e.parent
         while let x = p, x !== scroll {
@@ -456,7 +462,7 @@ extension Renderer {
         }
         guard Renderer.reaches(source, space) else { return false }
         let origin = space.convert(a.offset, from: source)
-        var clip = space.bounds
+        var clip = a.inScroll ? Renderer.raisedScrollBounds(space) : space.bounds
         var radius: CGFloat = 0
         var viewport: CGRect?
         var clipped = false
@@ -674,11 +680,11 @@ extension LoomView {
         }
         placeScrollContainer(container, scroll: x, layer: s)
         scrollRaisedViews[id]?.removeFromSuperview()
-        let v = LoomRaisedView(frame: container.document.bounds)
+        let v = LoomRaisedView(frame: container.raisedBounds)
         v.owner = self
         v.scroll = x
         v.space = s.content
-        v.fit(container.document.bounds)
+        v.fit(container.raisedBounds)
         container.document.addSubview(v)
         scrollRaisedViews[id] = v
         return v.content
@@ -696,7 +702,7 @@ extension LoomView {
                 placed.insert(id)
                 placeScrollContainer(c, scroll: x, layer: s)
             }
-            v.fit(c.document.bounds)
+            v.fit(c.raisedBounds)
             if c.document.subviews.last !== v { c.document.addSubview(v, positioned: .above, relativeTo: nil) }
             if c.superview === self { keepAboveNatives(c) }
         }

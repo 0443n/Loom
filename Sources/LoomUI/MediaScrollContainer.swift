@@ -94,6 +94,8 @@ final class LoomMediaScrollContainer: NSView {
         wantsLayer = true
         layer?.masksToBounds = true
         document.wantsLayer = true
+        document.clipsToBounds = false
+        document.layer?.masksToBounds = false
         addSubview(document)
     }
 
@@ -105,6 +107,12 @@ final class LoomMediaScrollContainer: NSView {
         return view === self ? nil : view
     }
     override func isAccessibilityElement() -> Bool { false }
+
+    var raisedBounds: CGRect {
+        var area = document.bounds
+        area.size.height = max(area.height, bounds.height)
+        return area
+    }
 
     private var visibleMask: CALayer?
 

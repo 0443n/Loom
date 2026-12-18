@@ -37,6 +37,7 @@ final class AboveNativesInScrollTests: XCTestCase {
         "6. Removing the subtree removes the raised view; turning the switch off moves the layers back into the content",
         "7. Lists, horizontal scrolls and nested scrolls still ignore the modifier; aboveNatives(inScroll: true) in a top-level horizontal scroll raises into the view's plane",
         "8. Works with a host-framed Media and pass-through together (the profile head inside a page)",
+        "9. On a page shorter than its viewport the raised subtree is cut by the viewport, not by the content, so it stays whole while the content shrinks around it",
     ]
 
     private var windows: [NSWindow] = []
@@ -134,6 +135,24 @@ final class AboveNativesInScrollTests: XCTestCase {
             XCTAssertLessThan(try XCTUnwrap(document.subviews.firstIndex(of: avatar)), try XCTUnwrap(document.subviews.firstIndex(of: raised)), Self.behaviors[1])
         }
         XCTAssertEqual(view.rect(of: try XCTUnwrap(view.element(id: "edit"))), CGRect(x: 50, y: 80, width: 40, height: 24), Self.behaviors[2])
+    }
+
+    func testAShortPageCutsTheRaisedSubtreeAtTheViewport() throws {
+        let (view, _) = try makeView("""
+        ScrollView {
+            ZStack(alignment: .topLeading) {
+                Media("avatar").frame(width: 100, height: 100)
+                Rect().frame(width: 40, height: 24).background("#000000").margin(leading: 50, top: 60).aboveNatives().id("edit")
+            }.frame(width: 300, height: 140)
+        }.frame(width: 300, height: 400).id("scroll")
+        """)
+        let raised = try XCTUnwrap(view.scrollRaisedViews.values.first, Self.behaviors[8])
+        XCTAssertEqual(raised.frame.height, 400, Self.behaviors[8])
+        let document = try XCTUnwrap(raised.superview as? LoomMediaScrollContainer.Document, Self.behaviors[8])
+        XCTAssertEqual(document.frame.height, 140, Self.behaviors[8])
+        XCTAssertFalse(document.layer?.masksToBounds ?? true, Self.behaviors[8])
+        let anchor = try XCTUnwrap(view.renderer.raised.values.first, Self.behaviors[8])
+        XCTAssertEqual(anchor.clip, CGRect(x: 0, y: 0, width: 300, height: 400), Self.behaviors[8])
     }
 
     func testTheButtonTakesItsClickAndTheNativeKeepsTheRest() throws {
