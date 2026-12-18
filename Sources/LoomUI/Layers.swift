@@ -780,7 +780,7 @@ final class TextLayer: LoomLayer {
     private var gravityMode: UInt8 = 0
 
     private func applyGravity(_ mode: UInt8) {
-        guard mode != gravityMode else { return }
+        guard !textTrackOnSelf, mode != gravityMode else { return }
         gravityMode = mode
         (glyphs ?? self).contentsGravity = TextRasterizer.Plan.gravity(mode)
     }
@@ -966,6 +966,7 @@ final class TextLayer: LoomLayer {
 
     func reset() {
         endTextTrack()
+        trackFrames = nil
         textTrackPending = false
         endLetters()
         dropMorph()
@@ -1082,22 +1083,60 @@ final class TextLayer: LoomLayer {
         return !CFEqual(signature.color, color) || signature.size != bounds.size || signature.scale != contentsScale || signature.box != (box?.serial ?? 0)
     }
 
+    private(set) var textTrackOnSelf = false
+
+    var textTrackLayer: CALayer? { textTrackOnSelf ? self : textTrack }
+
+    struct TrackFrames {
+        struct Signature: Equatable {
+            let style: TextKey
+            let color: CGColor
+            let size: CGSize
+            let scale: CGFloat
+            let inset: Insets
+            let align: Align
+            let space: CGColorSpace
+
+            static func same(_ a: CGColorSpace, _ b: CGColorSpace) -> Bool {
+                if a === b || CFEqual(a, b) { return true }
+                guard let name = a.name else { return false }
+                return name == b.name
+            }
+
+            static func == (a: Signature, b: Signature) -> Bool {
+                a.style == b.style && CFEqual(a.color, b.color) && a.size == b.size && a.scale == b.scale && a.inset == b.inset && a.align == b.align && Signature.same(a.space, b.space)
+            }
+        }
+
+        let texts: [Value]
+        let signature: Signature
+        let images: [Any]
+    }
+
+    var trackFrames: TrackFrames?
+
     func startTextTrack(_ contents: CAAnimation, hide: CAAnimation) {
         endTextTrack()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let track = LoomLayer()
-        track.anchorPoint = .zero
-        track.frame = bounds
-        track.contentsGravity = .center
-        track.contentsScale = contentsScale
-        textTrack = track
         textTrackPending = false
         dropLive()
-        liftGlyphs(true)
-        addSublayer(track)
-        track.add(contents, forKey: TextLayer.textTrackKey)
-        glyphs?.add(hide, forKey: TextLayer.textTrackKey)
+        if (box?.string.length ?? 0) == 0, glyphs == nil, roll == nil, pathLetters == nil, !hasEffectSublayers {
+            textTrackOnSelf = true
+            contentsGravity = .center
+            add(contents, forKey: TextLayer.textTrackKey)
+        } else {
+            let track = LoomLayer()
+            track.anchorPoint = .zero
+            track.frame = bounds
+            track.contentsGravity = .center
+            track.contentsScale = contentsScale
+            textTrack = track
+            liftGlyphs(true)
+            addSublayer(track)
+            track.add(contents, forKey: TextLayer.textTrackKey)
+            glyphs?.add(hide, forKey: TextLayer.textTrackKey)
+        }
         textTrackSignature = (color, bounds.size, contentsScale, box?.serial ?? 0)
         renderedKey = nil
         syncOnce = true
@@ -1106,6 +1145,16 @@ final class TextLayer: LoomLayer {
     }
 
     func endTextTrack() {
+        if textTrackOnSelf {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            textTrackOnSelf = false
+            textTrackSignature = nil
+            removeAnimation(forKey: TextLayer.textTrackKey)
+            gravityMode = .max
+            CATransaction.commit()
+            return
+        }
         guard let track = textTrack else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -1454,7 +1503,7 @@ final class TextLayer: LoomLayer {
             return
         }
         if !dust.isEmpty { removeDust() }
-        if glyphs == nil, shader == nil,
+        if glyphs == nil, shader == nil, !textTrackOnSelf,
            box.piece != nil || TextLayer.drawsLive(box, color: color, space: rasterSpace) || (renderer?.prefersSharedTextRasters != true && storesLive(box)) {
             if tileWork != nil || hasTiles { dropTiles() }
             generation += 1

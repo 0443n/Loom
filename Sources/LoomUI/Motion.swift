@@ -138,6 +138,7 @@ extension Renderer {
 
     static let keyframePaths: [String: String] = ["opacity": "opacity", "scale": "transform.scale", "rotation": "transform.rotation.z", "x": "transform.translation.x", "y": "transform.translation.y", "width": "bounds.size.width", "height": "bounds.size.height", "scaleX": "transform.scale.x", "scaleY": "transform.scale.y", "shadowOpacity": "shadowOpacity", "blur": LoomBlur.keyPath, "cornerRadius": "cornerRadius"]
     static let keyframeKeys: [String] = LoomKeyframes.tracks.map { "loom.kf." + $0 } + LoomKeyframes.colorTracks.map { "loom.kf." + $0 } + ["loom.kf.width.edge", "loom.kf.height.edge", "loom.kf.shadowPath", "loom.kf.cornerRadius", LoomKeyframeGeometry.matrixKey]
+    static let keyframeKeySet = Set(keyframeKeys)
     static let keyframeMaskName = "loom.kf.mask"
 
     static func circleRadii(_ widths: [Double]?, _ heights: [Double]?, bounds: CGRect) -> [NSNumber]? {
@@ -155,7 +156,7 @@ extension Renderer {
         guard l.keyframes != frames else { return }
         if let old = l.keyframes {
             let shown = Renderer.shownValues(l, settling: old)
-            for key in Renderer.keyframeKeys { l.removeAnimation(forKey: key) }
+            for key in l.animationKeys() ?? [] where Renderer.keyframeKeySet.contains(key) { l.removeAnimation(forKey: key) }
             Renderer.settle(l, from: shown, duration: min(old.settle, limits.duration))
             for sub in l.sublayers ?? [] where sub is LoomPathLayer { sub.removeAnimation(forKey: "loom.kf.foreground") }
             if l.keyframes?.values["reveal"] != nil, l.mask is LoomRevealMask { l.mask = nil }
@@ -184,10 +185,11 @@ extension Renderer {
         let globalStart = CACurrentMediaTime() + delay
         let main = LoomCurve.timingFunction(k.timing)
         let segments = k.curves.map { $0.map(LoomCurve.timingFunction) }
+        let keyTimes = k.times?.map { NSNumber(value: $0) }
         func make(_ path: String, _ values: [Any], additive: Bool = false, track: String? = nil, sampled: [Double]? = nil) -> CAAnimation {
             let a = CAKeyframeAnimation(keyPath: path)
             a.values = values
-            if let times = k.times, times.count == values.count { a.keyTimes = times.map { NSNumber(value: $0) } }
+            if let keyTimes, keyTimes.count == values.count { a.keyTimes = keyTimes }
             let n = max(1, values.count - 1)
             if let sampled, sampled.count == values.count {
                 a.keyTimes = sampled.map { NSNumber(value: $0) }
@@ -319,17 +321,25 @@ extension Renderer {
                     text.textTrackPending = true
                     continue
                 }
-                var drawn: [String: Any] = [:]
-                let images: [Any] = values.map { value in
-                    let string = value.asString ?? ""
-                    if let known = drawn[string] { return known }
-                    let key = TextSystem.key(text: string, like: e)
-                    let image = system.box(for: key, width: text.bounds.width).flatMap { box in
-                        TextRasterizer.shared.frame(box, color: text.color, size: text.bounds.size, scale: text.contentsScale, inset: text.inset, align: text.align, space: text.rasterSpace)
+                let signature = TextLayer.TrackFrames.Signature(style: TextSystem.key(text: "", like: e), color: text.color, size: text.bounds.size, scale: text.contentsScale,
+                                                                 inset: text.inset, align: text.align, space: text.rasterSpace)
+                let images: [Any]
+                if let kept = text.trackFrames, kept.texts == values, kept.signature == signature {
+                    images = kept.images
+                } else {
+                    var drawn: [String: Any] = [:]
+                    images = values.map { value in
+                        let string = value.asString ?? ""
+                        if let known = drawn[string] { return known }
+                        let key = TextSystem.key(text: string, like: e)
+                        let image = system.box(for: key, width: text.bounds.width).flatMap { box in
+                            TextRasterizer.shared.frame(box, color: text.color, size: text.bounds.size, scale: text.contentsScale, inset: text.inset, align: text.align, space: text.rasterSpace)
+                        }
+                        let frame: Any = image.map { $0 as Any } ?? NSNull()
+                        drawn[string] = frame
+                        return frame
                     }
-                    let frame: Any = image.map { $0 as Any } ?? NSNull()
-                    drawn[string] = frame
-                    return frame
+                    text.trackFrames = TextLayer.TrackFrames(texts: values, signature: signature, images: images)
                 }
                 let steps = Renderer.discreteSteps(make("contents", images, track: track), count: images.count, times: k.times)
                 text.startTextTrack(steps, hide: make("opacity", [NSNumber(value: 0), NSNumber(value: 0)], track: track))
