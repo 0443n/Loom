@@ -416,8 +416,23 @@ extension Renderer {
             } else {
                 k.keyTimes = (0 ... count).map { NSNumber(value: Double($0) / Double(max(1, count))) }
             }
+            mergeRepeatedSteps(k)
         }
         return a
+    }
+
+    static func mergeRepeatedSteps(_ k: CAKeyframeAnimation) {
+        guard let values = k.values, let times = k.keyTimes, values.count > 1, times.count == values.count + 1 else { return }
+        var keptValues: [Any] = [values[0]]
+        var keptTimes: [NSNumber] = [times[0]]
+        for index in 1 ..< values.count where (values[index] as AnyObject) !== (values[index - 1] as AnyObject) {
+            keptValues.append(values[index])
+            keptTimes.append(times[index])
+        }
+        guard keptValues.count < values.count else { return }
+        keptTimes.append(times[values.count])
+        k.values = keptValues
+        k.keyTimes = keptTimes
     }
 
     static let settleTracks = ["opacity", "scale", "scaleX", "scaleY", "rotation", "x", "y"]

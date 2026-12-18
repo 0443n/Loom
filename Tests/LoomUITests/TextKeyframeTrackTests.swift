@@ -219,4 +219,23 @@ final class TextKeyframeTrackTests: XCTestCase {
         view.updateNow()
         XCTAssertFalse(frames(textLayer(view))[0] === after[0])
     }
+    func testRepeatedFramesMergeIntoOneStepThatHoldsAsLong() throws {
+        let (_, clock, layer) = try make("Text(\"\").font(size: 20).frame(width: 40, height: 30).keyframes(text: [\"A\", \"A\", \"B\", \"B\", \"B\", \"A\", \"\", \"\"], duration: 0.8).id(\"t\")")
+        let animation = try XCTUnwrap(layer.textTrackLayer?.animation(forKey: TextLayer.textTrackKey) as? CAKeyframeAnimation)
+        let steps = try XCTUnwrap(animation.values)
+        XCTAssertEqual(steps.count, 4)
+        XCTAssertEqual(animation.keyTimes?.map(\.doubleValue), [0, 0.25, 0.625, 0.75, 1])
+        let a = steps[0] as AnyObject, b = steps[1] as AnyObject
+        var seen: [AnyObject?] = []
+        for frame in 1 ... 90 {
+            clock.advance()
+            if [5, 20, 35, 50, 65, 80].contains(frame) { seen.append(layer.presentation()?.contents as AnyObject?) }
+        }
+        XCTAssertTrue(seen[0] === a)
+        XCTAssertTrue(seen[1] === a)
+        XCTAssertTrue(seen[2] === b)
+        XCTAssertTrue(seen[3] === b)
+        XCTAssertTrue(seen[4] === a)
+        XCTAssertFalse(seen[5] === a || seen[5] === b)
+    }
 }
