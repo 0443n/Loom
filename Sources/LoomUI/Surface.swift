@@ -357,8 +357,8 @@ extension Renderer {
         let tint = theme.color(LoomSurfaceValues.field(v, "color").flatMap { ColorRef($0) } ?? e.style.foreground, default: "white")
         let playing = LoomSurfaceValues.field(v, "playing")?.isTruthy ?? true
         var spec = v
-        if case var .record(r) = v, r["playing"] != nil {
-            r["playing"] = nil
+        if case var .record(r) = v {
+            for placement in ["playing", "x", "y", "width", "height"] { r[placement] = nil }
             spec = .record(r)
         }
         let signature: Value = .list([spec, .string(e.style.image), .string(String(describing: tint.components ?? []))])

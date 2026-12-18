@@ -56,6 +56,27 @@ final class ParticleColorOverLifeTests: XCTestCase {
         XCTAssertNil(fx.value(forKey: LoomParticleColors.behaviorsKey))
     }
 
+    func testMovingTheEmitterKeepsItsCellsSoLiveParticlesStayWhereTheyWereBorn() throws {
+        let doc = try Document(data: LoomCompiler.compile("""
+        state at = 0.9
+        ZStack {
+            Particles(birthRate: 4, lifetime: 2, x: at, y: 0.8, width: 0, height: 0.25, shape: "rectangle").frame(width: 100, height: 20).id("fx")
+        }
+        """).encoded())
+        let host = LoomLayerHost(document: doc, size: CGSize(width: 100, height: 20), trust: .user)
+        let fx = try XCTUnwrap((host.element(id: "fx")?.renderObject as? LoomLayer)?.surface?.emitter)
+        let cells = try XCTUnwrap(fx.emitterCells)
+        let began = fx.beginTime
+        XCTAssertEqual(fx.emitterPosition, CGPoint(x: 90, y: 16))
+        XCTAssertEqual(fx.emitterSize, CGSize(width: 0, height: 5))
+        host.set("at", .double(0.4))
+        host.updateNow()
+        XCTAssertEqual(fx.emitterPosition, CGPoint(x: 40, y: 16))
+        XCTAssertTrue(fx.emitterCells?.first === cells.first)
+        XCTAssertEqual(fx.beginTime, began)
+        XCTAssertEqual(fx.birthRate, 1)
+    }
+
     func testPlayingTogglesOnlyTheBirthRateAndKeepsTheCells() throws {
         let doc = try Document(data: LoomCompiler.compile("""
         state on = true
