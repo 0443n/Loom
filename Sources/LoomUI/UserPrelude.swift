@@ -35,6 +35,22 @@ public final class LoomUserPrelude {
         public let seconds: Double
     }
 
+    public struct Counters: Equatable {
+        public var lookups: Int
+        public var reads: Int
+        public var verifications: Int
+        public var decodes: Int
+        public var contractChecks: Int
+
+        public init(lookups: Int = 0, reads: Int = 0, verifications: Int = 0, decodes: Int = 0, contractChecks: Int = 0) {
+            self.lookups = lookups
+            self.reads = reads
+            self.verifications = verifications
+            self.decodes = decodes
+            self.contractChecks = contractChecks
+        }
+    }
+
     public static let waitingReason = "the user prelude hasn't compiled this screen yet"
     public static let changedReason = "the screen changed, so it is compiling again with the user prelude"
     public static let sourcesUnavailableReason = "the screen sources aren't available yet"
@@ -174,6 +190,7 @@ public final class LoomUserPrelude {
     private var compileCount = 0
     private var sourceRequestCount = 0
     private var pending = 0
+    private var counts = Counters()
     private let decoded = NSCache<NSString, Decoded>()
     private let sessionSigner: LoomOverrideSigner
     private var cacheSigner: LoomOverrideSigner?
@@ -196,6 +213,12 @@ public final class LoomUserPrelude {
     public var compiles: Int { locked { compileCount } }
 
     public var sourceRequests: Int { locked { sourceRequestCount } }
+
+    public var counters: Counters { locked { counts } }
+
+    private func count(_ change: (inout Counters) -> Void) {
+        locked { change(&counts) }
+    }
 
     public var isActive: Bool { locked { components != nil } }
 
@@ -268,6 +291,7 @@ public final class LoomUserPrelude {
             lock.unlock()
             return nil
         }
+        counts.lookups += 1
         let entry = entries[id]
         let unavailable = sourcesUnavailable
         lock.unlock()
@@ -291,6 +315,7 @@ public final class LoomUserPrelude {
             rewarm(id)
             return (bundled, .userPreludeFallback(url, Self.missingReason))
         }
+        count { $0.contractChecks += 1 }
         if let problem = resolver.overrideLibraries.violation(document, trust: resolver.documentTrust) ?? LoomScreenResolver.contractViolation(document, against: bundled) {
             return (bundled, .userPreludeFallback(url, problem))
         }
@@ -611,8 +636,12 @@ public final class LoomUserPrelude {
     }
 
     private func loadCached(key: String, id: String, host: Host) -> Compiled? {
-        guard let url = cacheURL(key: key, host: host),
-              let (header, _) = Self.readCache(url, signer: signer(host)),
+        guard let url = cacheURL(key: key, host: host) else { return nil }
+        count {
+            $0.reads += 1
+            $0.verifications += 1
+        }
+        guard let (header, _) = Self.readCache(url, signer: signer(host)),
               header["v"] as? Int == Self.cacheVersion, header["id"] as? String == id, header["key"] as? String == key else { return nil }
         let modules = header["modules"] as? [String: String] ?? [:]
         for (path, hash) in modules {
@@ -630,11 +659,16 @@ public final class LoomUserPrelude {
         case let .memory(bytes):
             data = bytes
         case let .file(url):
+            count {
+                $0.reads += 1
+                $0.verifications += 1
+            }
             guard let (_, body) = Self.readCache(url, signer: signer(host)) else { return nil }
             data = body
         case .failure, .served:
             return nil
         }
+        count { $0.decodes += 1 }
         guard let document = try? Document(data: data, limits: .bundled) else {
             if case let .file(url) = entry.compiled {
                 try? FileManager.default.removeItem(at: url)
