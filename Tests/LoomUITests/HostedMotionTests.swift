@@ -6,11 +6,11 @@ import XCTest
 final class HostedMotionTests: XCTestCase {
     override func setUp() {
         super.setUp()
-        LoomLayerPresentation.readsRenderServer = false
+        LoomLayerPresentation.evaluatesAnimations = true
     }
 
     override func tearDown() {
-        LoomLayerPresentation.readsRenderServer = true
+        LoomLayerPresentation.evaluatesAnimations = false
         super.tearDown()
     }
 
@@ -147,10 +147,10 @@ final class HostedMotionTests: XCTestCase {
         let mask = CALayer()
         mask.bounds = CGRect(x: 0, y: 0, width: 200, height: 80)
         mask.add(group, forKey: "clip")
-        XCTAssertEqual(LoomLayerPresentation.bounds(of: mask).height, 60, accuracy: 0.001)
+        XCTAssertEqual(LoomLayerPresentation.shownBounds(of: mask)?.height ?? 0, 60, accuracy: 0.001)
         group.timingFunction = CAMediaTimingFunction(name: .easeOut)
         mask.add(group, forKey: "clip")
-        XCTAssertGreaterThan(LoomLayerPresentation.bounds(of: mask).height, 60)
-        XCTAssertLessThan(LoomLayerPresentation.bounds(of: mask).height, 80)
+        XCTAssertGreaterThan(LoomLayerPresentation.shownBounds(of: mask)?.height ?? 0, 60)
+        XCTAssertLessThan(LoomLayerPresentation.shownBounds(of: mask)?.height ?? 0, 80)
     }
 }

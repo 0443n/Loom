@@ -498,15 +498,16 @@ public final class LoomRowMotion {
 
     public static func frame(of layer: CALayer, presented: Bool, in root: CALayer) -> CGRect? {
         guard let superlayer = layer.superlayer else { return nil }
-        guard presented else { return root.convert(layer.frame, from: superlayer) }
-        let content = gliding(above: layer, below: root)
-        if let presentation = LoomLayerPresentation.presented(layer), let ancestor = LoomLayerPresentation.presented(root) {
-            if let content, let moving = LoomLayerPresentation.presented(content) {
+        if presented, LoomLayerPresentation.evaluatesAnimations {
+            return LoomLayerPresentation.frame(of: layer, in: root, through: gliding(above: layer, below: root))
+        }
+        if presented, let presentation = layer.presentation(), let ancestor = root.presentation() {
+            if let content = gliding(above: layer, below: root), let moving = content.presentation() {
                 return root.convert(presentation.convert(presentation.bounds, to: moving), from: content)
             }
             return presentation.convert(presentation.bounds, to: ancestor)
         }
-        return LoomLayerPresentation.frame(of: layer, in: root, through: content)
+        return root.convert(layer.frame, from: superlayer)
     }
 
     private static func gliding(above layer: CALayer, below root: CALayer) -> CALayer? {
@@ -536,8 +537,8 @@ public final class LoomRowMotion {
                let from = Self.frame(of: moving, presented: true, in: root), let to = Self.frame(of: moving, presented: false, in: root) {
                 frame.origin.y += from.minY - to.minY
             }
-            if let layer = layers.first(where: { $0.mask?.name == clipKey }), let mask = layer.mask {
-                frame.size.height = layer.convert(CGRect(origin: .zero, size: LoomLayerPresentation.bounds(of: mask).size), to: root).height
+            if let layer = layers.first(where: { $0.mask?.name == clipKey }), let mask = layer.mask, let shown = LoomLayerPresentation.shownBounds(of: mask) {
+                frame.size.height = layer.convert(CGRect(origin: .zero, size: shown.size), to: root).height
                 isClipping = true
             }
         }

@@ -18,23 +18,20 @@ public enum LoomLayerPresentation {
         return geometry
     }
 
-    public static var readsRenderServer = true
+    public static var evaluatesAnimations = false
 
-    public static func presented(_ layer: CALayer) -> CALayer? {
-        readsRenderServer ? layer.presentation() : nil
-    }
-
-    public static func bounds(of layer: CALayer, at time: CFTimeInterval = CACurrentMediaTime()) -> CGRect {
-        if let presentation = presented(layer) { return presentation.bounds }
-        return geometry(of: layer, at: time).bounds
+    public static func shownBounds(of layer: CALayer, at time: CFTimeInterval = CACurrentMediaTime()) -> CGRect? {
+        evaluatesAnimations ? geometry(of: layer, at: time).bounds : layer.presentation()?.bounds
     }
 
     public static func frame(of layer: CALayer, in root: CALayer, through stop: CALayer? = nil, at time: CFTimeInterval = CACurrentMediaTime()) -> CGRect? {
         guard let superlayer = layer.superlayer else { return nil }
         let own = geometry(of: layer, at: time)
-        let anchor = layer.anchorPoint
-        let local = CGRect(x: own.position.x - anchor.x * own.bounds.width, y: own.position.y - anchor.y * own.bounds.height,
-                           width: own.bounds.width, height: own.bounds.height)
+        var local = layer.frame
+        local.origin.x += own.position.x - layer.position.x - layer.anchorPoint.x * (own.bounds.width - layer.bounds.width)
+        local.origin.y += own.position.y - layer.position.y - layer.anchorPoint.y * (own.bounds.height - layer.bounds.height)
+        local.size.width += own.bounds.width - layer.bounds.width
+        local.size.height += own.bounds.height - layer.bounds.height
         var rect = root.convert(local, from: superlayer)
         var current = superlayer
         while current !== root, current !== stop, let parent = current.superlayer {
