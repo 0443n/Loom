@@ -19,6 +19,9 @@ public enum Builtin: UInt8, CaseIterable {
     case dateParts, shortTime, uses12HourClock, datePattern, formatPercent, currencyName, formatUnits
     case mixColors
     case bitAnd, bitOr, bitXor, shiftLeft, shiftRight, wrapMul, hash32
+    case splitWhitespace, codepoints, fromCodepoints, emojiStripSkinTone, emojiWithSkinTone, emojiNormalize
+    case formatCompactNumber
+    case formatDatePattern
 
     public static func named(_ name: String) -> Builtin? {
         switch name {

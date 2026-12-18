@@ -46,6 +46,7 @@ public protocol LoomDocumentTextInput: AnyObject {
     func readSelection(from pasteboard: NSPasteboard) -> Bool
     func performCommand(_ action: Selector, sender: Any?) -> Bool
     func menu(for event: NSEvent) -> NSMenu?
+    func acceptsFirstMouse(_ event: NSEvent?) -> Bool?
 }
 
 public extension LoomDocumentTextInput {
@@ -61,6 +62,7 @@ public extension LoomDocumentTextInput {
     func writeSelection(to pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool { false }
     func readSelection(from pasteboard: NSPasteboard) -> Bool { false }
     func menu(for event: NSEvent) -> NSMenu? { nil }
+    func acceptsFirstMouse(_ event: NSEvent?) -> Bool? { nil }
 }
 
 extension LoomView: NSServicesMenuRequestor {
@@ -167,6 +169,8 @@ extension LoomView: NSTextInputClient, NSUserInterfaceValidations {
     static let documentTextInputOptionalActions: Set<Selector> = Set([
         "delete:", "pasteAsPlainText:", "toggleContinuousSpellChecking:", "toggleGrammarChecking:", "toggleAutomaticSpellingCorrection:", "toggleAutomaticQuoteSubstitution:",
         "toggleAutomaticDashSubstitution:", "toggleAutomaticTextReplacement:", "checkSpelling:", "showGuessPanel:", "ignoreSpelling:", "changeSpelling:",
+        "toggleSmartInsertDelete:", "toggleAutomaticLinkDetection:", "toggleAutomaticDataDetection:", "uppercaseWord:", "lowercaseWord:", "capitalizeWord:",
+        "replaceQuotesInSelection:", "replaceDashesInSelection:", "replaceTextInSelection:", "orderFrontSubstitutionsPanel:", "startSpeaking:", "stopSpeaking:",
     ].map(NSSelectorFromString))
 
     @objc(delete:) public func deleteSelection(_ sender: Any?) { _ = documentTextInput?.performCommand(NSSelectorFromString("delete:"), sender: sender) }
@@ -181,6 +185,27 @@ extension LoomView: NSTextInputClient, NSUserInterfaceValidations {
     @objc public func showGuessPanel(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(showGuessPanel(_:)), sender: sender) }
     @objc public func ignoreSpelling(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(ignoreSpelling(_:)), sender: sender) }
     @objc public func changeSpelling(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(changeSpelling(_:)), sender: sender) }
+    @objc public func toggleSmartInsertDelete(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleSmartInsertDelete(_:)), sender: sender) }
+    @objc public func toggleAutomaticLinkDetection(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleAutomaticLinkDetection(_:)), sender: sender) }
+    @objc public func toggleAutomaticDataDetection(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleAutomaticDataDetection(_:)), sender: sender) }
+    @objc public func replaceQuotesInSelection(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(replaceQuotesInSelection(_:)), sender: sender) }
+    @objc public func replaceDashesInSelection(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(replaceDashesInSelection(_:)), sender: sender) }
+    @objc public func replaceTextInSelection(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(replaceTextInSelection(_:)), sender: sender) }
+    @objc public func orderFrontSubstitutionsPanel(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(orderFrontSubstitutionsPanel(_:)), sender: sender) }
+    @objc public func startSpeaking(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(startSpeaking(_:)), sender: sender) }
+    @objc public func stopSpeaking(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(stopSpeaking(_:)), sender: sender) }
+    public override func uppercaseWord(_ sender: Any?) {
+        if documentTextInput?.performCommand(#selector(uppercaseWord(_:)), sender: sender) == true { return }
+        super.uppercaseWord(sender)
+    }
+    public override func lowercaseWord(_ sender: Any?) {
+        if documentTextInput?.performCommand(#selector(lowercaseWord(_:)), sender: sender) == true { return }
+        super.lowercaseWord(sender)
+    }
+    public override func capitalizeWord(_ sender: Any?) {
+        if documentTextInput?.performCommand(#selector(capitalizeWord(_:)), sender: sender) == true { return }
+        super.capitalizeWord(sender)
+    }
 
     @objc public func toggleBoldface(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleBoldface(_:)), sender: sender) }
     @objc public func toggleItalics(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleItalics(_:)), sender: sender) }

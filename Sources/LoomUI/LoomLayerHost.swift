@@ -43,6 +43,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         pipeline = LoomPipeline(document: document, theme: theme, root: content, trust: trust, images: images, hostedLayers: layers,
                                 hostTextRegistry: hostTextRegistry, fractionalFrames: false, scale: scale ?? NSScreen.main?.backingScaleFactor ?? 2,
                                 pagers: runtime.hasPagers)
+        (environment as? ContextEnvironment)?.textSystem = pipeline.textSystem
         _ = LoomView.installScrollLibrary
         root.host = self
         root.anchorPoint = .zero
@@ -278,6 +279,10 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
 
     private func applyTheme(_ next: LoomTheme) {
         let old = appliedTheme
+        if let environment = runtime.environment as? ContextEnvironment {
+            environment.theme = next
+            if !next.sameFonts(old) { runtime.refreshEnvironment() }
+        }
         appliedTheme = next
         content.backgroundColor = backgroundToken.flatMap { next.colorOrNil(.token($0)) }
         guard committed else {

@@ -359,9 +359,14 @@ extension Codegen {
             case "mixColors" where pureDeclaration(symbol) == nil: return .optional(.named("string"))
             case "bitAnd", "bitOr", "bitXor", "shiftLeft", "shiftRight", "wrapMul", "hash32":
                 return pureDeclaration(symbol) == nil ? .optional(.named("int")) : .unknown
+            case "splitWhitespace" where pureDeclaration(symbol) == nil: return .list(.named("string"))
+            case "codepoints" where pureDeclaration(symbol) == nil: return .list(.named("int"))
+            case "fromCodepoints" where pureDeclaration(symbol) == nil: return .optional(.named("string"))
+            case "emojiStripSkinTone", "emojiWithSkinTone", "emojiNormalize":
+                return pureDeclaration(symbol) == nil ? .named("string") : .unknown
             case "dateParts" where pureDeclaration(symbol) == nil: return .optional(.named("record"))
             case "uses12HourClock" where pureDeclaration(symbol) == nil: return .optional(.named("bool"))
-            case "shortTime", "datePattern", "formatPercent", "currencyName", "formatUnits":
+            case "shortTime", "datePattern", "formatPercent", "currencyName", "formatUnits", "formatCompactNumber", "formatDatePattern":
                 return pureDeclaration(symbol) == nil ? .optional(.named("string")) : .unknown
             case "removeAt" where pureDeclaration(symbol) == nil:
                 return arguments.first.map(infer) ?? .unknown

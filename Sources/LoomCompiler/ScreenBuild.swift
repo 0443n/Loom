@@ -67,7 +67,8 @@ public enum LoomScreenBuild {
         let attributes = try? FileManager.default.attributesOfItem(atPath: path)
         let size = (attributes?[.size] as? NSNumber)?.int64Value ?? -1
         let modified = (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-        return "\(path):\(size):\(modified):\(prelude.map(digest) ?? "-")"
+        let modules = LoomBuiltinModules.hostSource
+        return "\(path):\(size):\(modified):\(prelude.map(digest) ?? "-")" + (modules.isEmpty ? "" : ":" + digest(modules))
     }
 
     public static func compile(file: URL, prelude: LoomCompiler.PreparedPrelude, libraries: LoomLibraries) throws -> Compiled {

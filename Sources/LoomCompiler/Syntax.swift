@@ -57,7 +57,7 @@ struct Lexer {
                 endIndex = codes.count
             } else {
                 codes = []
-                characters = Array(source)
+                characters = Array(source).flatMap { Self.delimiterPieces($0) ?? [$0] }
                 endIndex = characters.count
             }
         }
@@ -81,6 +81,18 @@ struct Lexer {
                     let length = character.utf8.count
                     if length == 1 {
                         codes[output] = byte
+                    } else if let pieces = delimiterPieces(character) {
+                        guard output + pieces.count <= input + length else { return nil }
+                        for (offset, piece) in pieces.enumerated() {
+                            if let ascii = piece.asciiValue {
+                                codes[output + offset] = ascii
+                            } else {
+                                guard let code = UInt8(exactly: table.count) else { return nil }
+                                codes[output + offset] = code
+                                table.append(piece)
+                            }
+                        }
+                        output += pieces.count - 1
                     } else {
                         guard let code = UInt8(exactly: table.count) else { return nil }
                         codes[output] = code
@@ -92,6 +104,12 @@ struct Lexer {
             }
             codes.removeLast(codes.count - output)
             return (codes, table)
+        }
+
+        static func delimiterPieces(_ character: Character) -> [Character]? {
+            let scalars = character.unicodeScalars
+            guard scalars.count > 1, let first = scalars.first, first == "\"" else { return nil }
+            return [Character(first)] + Array(String(String.UnicodeScalarView(scalars.dropFirst())))
         }
 
         func byte(at index: Int) -> UInt8? {

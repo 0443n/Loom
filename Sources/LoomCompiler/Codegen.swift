@@ -145,7 +145,7 @@ public enum LoomCompiler {
         var referencing = [source]
         if !file.moduleImports.isEmpty {
             let first = file.moduleImports[0]
-            let builtinOnly = file.moduleImports.allSatisfy { $0.path.hasPrefix("loom:") }
+            let builtinOnly = file.moduleImports.allSatisfy { LoomBuiltinModules.isBuiltin($0.path) }
             guard let resolver = modules ?? (builtinOnly ? LoomBuiltinModules.noFiles : nil) else { throw CompileError(message: "module imports require a resolver", line: first.loc.line, column: first.loc.column) }
             var linker = ModuleGraph.Linker(resolver: resolver, entry: file)
             if trust == .app, let moduleParseCache {
@@ -430,6 +430,9 @@ struct Codegen {
 
     mutating func hostFunction(_ name: String, _ argc: Int, kind: LoomFunction.Kind, _ l: Location, module: Int = 0) throws -> Int32 {
         let library = String(name.prefix { $0 != "." })
+        if let visible = modules?.visible[module], visible.keys.contains(where: { $0.hasPrefix(library + ".") }) {
+            throw error("\(name) is not a function \(library) exports: a module exports pure functions only, whose body is an expression or lets and ifs where every path returns", l)
+        }
         guard (modules?.imports[module] ?? file.imports).contains(library) else { throw error("add `import \(library)` to use \(name)", l) }
         guard libraries.libraries[library] != nil else { throw error("unknown library \(library)", l) }
         guard let f = libraries.function(name, kind: kind) else {
@@ -468,6 +471,10 @@ struct Codegen {
     static let literalChunk = 64
 
     func error(_ m: String, _ l: Location?) -> CompileError {
+        Self.compileError(m, l)
+    }
+
+    static func compileError(_ m: String, _ l: Location?) -> CompileError {
         CompileError(message: m, line: l?.line ?? 0, column: l?.column ?? 0)
     }
 
@@ -2512,119 +2519,171 @@ struct Codegen {
         switch e {
         case let .literal(v): code.append(.push(v))
         case let .enumCase(name): code.append(.push(.string(name)))
-        case let .ident(name, l):
-            if try emitPreludeConstant(name, loc: l, scope: scope, code: &code) { break }
-            switch scope.lookupReference(name) {
-            case let .local(index):
-                code.append(.local(index))
-            case let .parameter(expression, origin):
-                try emit(expression, origin, &code)
-            case nil:
-                if scope.module == 0, let slot = slots[name] {
-                    code.append(.slot(slot))
-                } else if name == Codegen.focusedFieldName {
-                    code.append(.slot(focusedFieldSlot()))
-                } else if try !emitModuleConstant(name, scope: scope, code: &code) {
-                    throw error("unknown name \(name)", l)
-                }
-            }
-        case let .binding(name, l):
-            guard scope.module == 0, let slot = slots[name] else { throw error("unknown state \(name)", l) }
-            code.append(.slot(slot))
-        case let .interpolation(parts):
-            guard parts.count <= Self.literalChunk * 2 else { throw error("a string with more than \(Self.literalChunk * 2) interpolated parts; split it", nil) }
-            for p in parts { try emit(p, scope, &code) }
-            code.append(.concat(UInt16(clamping: parts.count)))
-        case let .list(items):
-            guard items.count <= VM.collectionLimit else { throw error("a list literal with more than \(VM.collectionLimit) items", nil) }
-            var start = 0
-            repeat {
-                let chunk = items[start..<min(items.count, start + Self.literalChunk)]
-                for i in chunk { try emit(i, scope, &code) }
-                code.append(.makeList(UInt16(chunk.count)))
-                if start > 0 { code.append(.binary(.add)) }
-                start += Self.literalChunk
-            } while start < items.count
-        case let .record(fields):
-            guard fields.count <= Self.literalChunk * 2 else { throw error("a record literal with more than \(Self.literalChunk * 2) fields; nest it", nil) }
-            for (_, v) in fields { try emit(v, scope, &code) }
-            code.append(.makeRecord(fields.map { $0.0 }))
+        case let .ident(name, l): try emitIdentifier(name, l, scope, &code)
+        case let .binding(name, l): try emitBinding(name, l, scope, &code)
+        case let .interpolation(parts): try emitInterpolation(parts, scope, &code)
+        case let .list(items): try emitList(items, scope, &code)
+        case let .record(fields): try emitRecord(fields, scope, &code)
         case let .unary(op, x):
             try emit(x, scope, &code)
             code.append(.unary(op))
-        case let .binary(op, a, b):
-            if checksTypes, op == .eq || op == .ne {
-                try checkEnumComparison(a, b, scope: scope)
+        case let .binary(op, a, b): try emitBinary(op, a, b, scope, &code)
+        case let .ternary(c, a, b): try emitTernary(c, a, b, scope, &code)
+        case let .field(base, name, loc): try emitField(base, name, loc, scope, &code)
+        case let .index(base, i): try emitIndex(base, i, scope, &code)
+        case let .awaitCall(_, _, _, l): throw Self.compileError("await is only allowed inside actions", l)
+        case let .lambda(_, _, l): throw Self.compileError("a lambda only goes in map, filter, sum, sortBy, any, all, count, first, findIndex, minBy, maxBy groupBy or reduce", l)
+        case let .call(name, args, l): try emitCall(name, args, scope, &code, loc: l)
+        }
+        if code.count > 4096 { throw Self.compileError("expression too long", nil) }
+    }
+
+    private mutating func emitIdentifier(_ name: String, _ l: Location, _ scope: Scope, _ code: inout [Instr]) throws {
+        if try emitPreludeConstant(name, loc: l, scope: scope, code: &code) { return }
+        switch scope.lookupReference(name) {
+        case let .local(index):
+            code.append(.local(index))
+        case let .parameter(expression, origin):
+            try emit(expression, origin, &code)
+        case nil:
+            if scope.module == 0, let slot = slots[name] {
+                code.append(.slot(slot))
+            } else if name == Codegen.focusedFieldName {
+                code.append(.slot(focusedFieldSlot()))
+            } else if try !emitModuleConstant(name, scope: scope, code: &code) {
+                throw Self.compileError("unknown name \(name)", l)
             }
-            try emit(a, scope, &code)
-            if op.shortCircuits {
-                let test = code.count
-                code.append(.shortCircuit(op, 0))
-                try emit(b, scope, &code)
-                Self.closeShortCircuit(op, at: test, &code)
-            } else {
-                try emit(b, scope, &code)
-                code.append(.binary(op))
-            }
-        case let .ternary(c, a, b):
-            try emit(c, scope, &code)
-            let jf = code.count
-            code.append(.jumpIfFalse(0))
-            try emit(a, scope, &code)
-            let j = code.count
-            code.append(.jump(0))
-            code[jf] = .jumpIfFalse(Int32(code.count))
+        }
+    }
+
+    private mutating func emitBinding(_ name: String, _ l: Location, _ scope: Scope, _ code: inout [Instr]) throws {
+        guard scope.module == 0, let slot = slots[name] else { throw Self.compileError("unknown state \(name)", l) }
+        code.append(.slot(slot))
+    }
+
+    private mutating func emitInterpolation(_ parts: [ExprAST], _ scope: Scope, _ code: inout [Instr]) throws {
+        guard parts.count <= Self.literalChunk * 2 else { throw Self.compileError("a string with more than \(Self.literalChunk * 2) interpolated parts; split it", nil) }
+        for p in parts { try emit(p, scope, &code) }
+        code.append(.concat(UInt16(clamping: parts.count)))
+    }
+
+    private mutating func emitList(_ items: [ExprAST], _ scope: Scope, _ code: inout [Instr]) throws {
+        guard items.count <= VM.collectionLimit else { throw Self.compileError("a list literal with more than \(VM.collectionLimit) items", nil) }
+        var start = 0
+        repeat {
+            let chunk = items[start..<min(items.count, start + Self.literalChunk)]
+            for i in chunk { try emit(i, scope, &code) }
+            code.append(.makeList(UInt16(chunk.count)))
+            if start > 0 { code.append(.binary(.add)) }
+            start += Self.literalChunk
+        } while start < items.count
+    }
+
+    private mutating func emitRecord(_ fields: [(String, ExprAST)], _ scope: Scope, _ code: inout [Instr]) throws {
+        guard fields.count <= Self.literalChunk * 2 else { throw Self.compileError("a record literal with more than \(Self.literalChunk * 2) fields; nest it", nil) }
+        for (_, v) in fields { try emit(v, scope, &code) }
+        code.append(.makeRecord(fields.map { $0.0 }))
+    }
+
+    private mutating func emitBinary(_ op: BinaryOp, _ a: ExprAST, _ b: ExprAST, _ scope: Scope, _ code: inout [Instr]) throws {
+        if op == .eq || op == .ne { try checkComparison(a, b, scope) }
+        try emit(a, scope, &code)
+        if op.shortCircuits {
+            let test = code.count
+            code.append(.shortCircuit(op, 0))
             try emit(b, scope, &code)
-            code[j] = .jump(Int32(code.count))
-        case let .field(base, name, loc):
-            if case let .ident(prefix, site) = base {
-                let reference = scope.lookupReference(prefix)
-                let slot = reference == nil && scope.module == 0 ? slots[prefix] : nil
-                if reference == nil, slot == nil, modules != nil,
-                   try emitModuleConstant(prefix + "." + name, scope: scope, code: &code) { break }
-                if site.offset < LoomCompiler.preludeBase, !checksTypes {
-                    if let slot {
-                        code.append(.slot(slot))
-                        code.append(.field(name))
-                        break
-                    }
-                    if case let .local(index) = reference {
-                        code.append(.local(index))
-                        code.append(.field(name))
-                        break
-                    }
-                }
-            }
-            if name == "allCases", let enumName = enumReference(base, scope), let decl = file.types[enumName] {
-                code.append(.push(.list(decl.bareCases.map(Value.string))))
-                break
-            }
-            if checksTypes, let value = try checkMember(base, name, scope: scope, loc: loc) { code.append(.push(.string(value))); break }
-            if let (fields, s) = recordLiteral(base, scope), let v = fields.last(where: { $0.0 == name }) {
-                try emit(v.1, s, &code)
-                break
-            }
+            Self.closeShortCircuit(op, at: test, &code)
+        } else {
+            try emit(b, scope, &code)
+            code.append(.binary(op))
+        }
+    }
+
+    private mutating func checkComparison(_ a: ExprAST, _ b: ExprAST, _ scope: Scope) throws {
+        if checksTypes { try checkEnumComparison(a, b, scope: scope) }
+    }
+
+    private mutating func emitTernary(_ c: ExprAST, _ a: ExprAST, _ b: ExprAST, _ scope: Scope, _ code: inout [Instr]) throws {
+        try emit(c, scope, &code)
+        let jf = code.count
+        code.append(.jumpIfFalse(0))
+        try emit(a, scope, &code)
+        let j = code.count
+        code.append(.jump(0))
+        code[jf] = .jumpIfFalse(Int32(code.count))
+        try emit(b, scope, &code)
+        code[j] = .jump(Int32(code.count))
+    }
+
+    private enum FieldRoute {
+        case emitted
+        case literalField(ExprAST, Scope)
+        case base
+    }
+
+    private mutating func emitField(_ base: ExprAST, _ name: String, _ loc: Location?, _ scope: Scope, _ code: inout [Instr]) throws {
+        switch try fieldRoute(base, name, loc, scope, &code) {
+        case .emitted:
+            return
+        case let .literalField(value, origin):
+            try emit(value, origin, &code)
+        case .base:
             try emit(base, scope, &code)
             code.append(.field(name))
-        case let .index(base, i):
-            if checksTypes, case let .literal(.string(field)) = i {
-                _ = try checkMember(base, field, scope: scope, loc: nil)
-            }
-            if case let .literal(.int(k)) = i, let (items, s) = listLiteral(base, scope), k >= 0, k < items.count {
-                try emit(items[k], s, &code)
-                break
-            }
-            try emit(base, scope, &code)
-            try emit(i, scope, &code)
-            code.append(.index)
-        case let .awaitCall(_, _, _, l):
-            throw error("await is only allowed inside actions", l)
-        case let .lambda(_, _, l):
-            throw error("a lambda only goes in map, filter, sum, sortBy, any, all, count, first, findIndex, minBy, maxBy groupBy or reduce", l)
-        case let .call(name, args, l):
-            try emitCall(name, args, scope, &code, loc: l)
         }
-        if code.count > 4096 { throw error("expression too long", nil) }
+    }
+
+    private mutating func fieldRoute(_ base: ExprAST, _ name: String, _ loc: Location?, _ scope: Scope, _ code: inout [Instr]) throws -> FieldRoute {
+        if case let .ident(prefix, site) = base, try emitPrefixedField(prefix, site, name, scope, &code) { return .emitted }
+        if name == "allCases", let enumName = enumReference(base, scope), let decl = file.types[enumName] {
+            code.append(.push(.list(decl.bareCases.map(Value.string))))
+            return .emitted
+        }
+        if checksTypes, let value = try checkMember(base, name, scope: scope, loc: loc) {
+            code.append(.push(.string(value)))
+            return .emitted
+        }
+        if let (fields, origin) = recordLiteral(base, scope), let field = fields.last(where: { $0.0 == name }) {
+            return .literalField(field.1, origin)
+        }
+        return .base
+    }
+
+    private mutating func emitPrefixedField(_ prefix: String, _ site: Location, _ name: String, _ scope: Scope, _ code: inout [Instr]) throws -> Bool {
+        let reference = scope.lookupReference(prefix)
+        let slot = reference == nil && scope.module == 0 ? slots[prefix] : nil
+        if reference == nil, slot == nil, modules != nil,
+           try emitModuleConstant(prefix + "." + name, scope: scope, code: &code) { return true }
+        guard site.offset < LoomCompiler.preludeBase, !checksTypes else { return false }
+        if let slot {
+            code.append(.slot(slot))
+            code.append(.field(name))
+            return true
+        }
+        if case let .local(index) = reference {
+            code.append(.local(index))
+            code.append(.field(name))
+            return true
+        }
+        return false
+    }
+
+    private mutating func emitIndex(_ base: ExprAST, _ i: ExprAST, _ scope: Scope, _ code: inout [Instr]) throws {
+        if let (item, origin) = try literalListItem(base, i, scope) {
+            try emit(item, origin, &code)
+            return
+        }
+        try emit(base, scope, &code)
+        try emit(i, scope, &code)
+        code.append(.index)
+    }
+
+    private mutating func literalListItem(_ base: ExprAST, _ i: ExprAST, _ scope: Scope) throws -> (ExprAST, Scope)? {
+        if checksTypes, case let .literal(.string(field)) = i {
+            _ = try checkMember(base, field, scope: scope, loc: nil)
+        }
+        guard case let .literal(.int(k)) = i, let (items, origin) = listLiteral(base, scope), k >= 0, k < items.count else { return nil }
+        return (items[k], origin)
     }
 
     static func closeShortCircuit(_ op: BinaryOp, at test: Int, _ code: inout [Instr]) {
@@ -2657,104 +2716,182 @@ struct Codegen {
         }
     }
 
+    private enum CallRoute {
+        case cubicBezier
+        case enumConstructor(String, String)
+        case match
+        case closure(ExprAST, Scope)
+        case higherOrder
+        case user(String, Int32, Int)
+        case host
+        case action(isAsync: Bool)
+        case each(EachOp)
+        case builtin
+    }
+
     mutating func emitCall(_ name: String, _ args: [ExprAST], _ scope: Scope, _ code: inout [Instr], loc l: Location) throws {
-        if name == "cubicBezier" {
-            guard args.count == 4 else { throw error("cubicBezier takes 4 numbers: cubicBezier(x1, y1, x2, y2)", l) }
-            for a in args { try emit(a, scope, &code) }
-            code.append(.makeList(4))
-            return
+        switch callRoute(name, args, scope) {
+        case .cubicBezier: try emitCubicBezier(args, scope, &code, loc: l)
+        case let .enumConstructor(enumeration, member): try emitEnumConstructor(enumeration, member, args, scope, &code, loc: l)
+        case .match: try emitMatch(args, scope, &code, loc: l)
+        case let .closure(expression, origin): try emitClosureCall(name, expression, origin, args, scope, &code, loc: l)
+        case .higherOrder: try emitHigherOrder(name, args, scope, &code, loc: l)
+        case let .user(resolvedName, index, arity): try emitUserFunctionCall(name, resolvedName, index, arity, args, scope, &code, loc: l)
+        case .host: try emitHostCall(name, args, scope, &code, loc: l)
+        case let .action(isAsync): throw Self.compileError(isAsync ? "\(name) is async; call it with `await` inside an action" : "\(name) is an action function; call it inside an action", l)
+        case let .each(op): try emitEachCall(op, name, args, scope, &code, loc: l)
+        case .builtin: try emitBuiltinCall(name, args, scope, &code, loc: l)
         }
-        if let (enumeration, member) = enumConstructor(name, scope) {
-            if member == "from", let decl = file.types[enumeration] {
-                guard args.count == 1 else { throw error("\(enumeration).from takes one string argument", l) }
-                let allowed = Value.list(decl.bareCases.map(Value.string))
-                let ref = internExpr([.push(allowed), .local(0), .call(.contains, 2), .jumpIfFalse(6), .local(0), .jump(7), .push(.null)])
-                try emit(args[0], scope, &code)
-                code.append(.apply(ref, 1))
-                return
-            }
-            guard let payload = file.types[enumeration]?.payloads[member], args.count == 1 else { throw error("expected an enum case with one payload", l) }
-            try requireType(args[0], payload, scope: scope, loc: l)
-            code.append(.push(.string(enumeration)))
-            code.append(.push(.string(member)))
-            try emit(args[0], scope, &code)
-            code.append(.makeRecord(["$enum", "$case", "$payload"]))
-            return
-        }
-        if name == "match" && userFunctions[name] == nil {
-            try emitMatch(args, scope, &code, loc: l)
-            return
-        }
-        if let target = closure(named: name, in: scope) {
-            guard case let .lambda(parameters, body, _) = target.expression, parameters.count == args.count else { throw error("wrong number of closure arguments for \(name)", l) }
-            try emitScopedCall(args, parameters: parameters, body: body, caller: scope, closureScope: target.scope, bindings: [:], code: &code, loc: l)
-            return
-        }
+    }
+
+    private mutating func callRoute(_ name: String, _ args: [ExprAST], _ scope: Scope) -> CallRoute {
+        if name == "cubicBezier" { return .cubicBezier }
+        if let (enumeration, member) = enumConstructor(name, scope) { return .enumConstructor(enumeration, member) }
+        if name == "match" && userFunctions[name] == nil { return .match }
+        if let target = closure(named: name, in: scope) { return .closure(target.expression, target.scope) }
         let resolvedName = modules?.symbol(name, module: scope.module) ?? name
-        if file.functionTypes[resolvedName]?.isHigherOrder == true {
-            try emitHigherOrder(name, args, scope, &code, loc: l)
+        if file.functionTypes[resolvedName]?.isHigherOrder == true { return .higherOrder }
+        if let f = userFunctions[resolvedName] { return .user(resolvedName, f.index, f.arity) }
+        if name.utf8.contains(UInt8(ascii: ".")) { return .host }
+        if let af = resolvedActionFunctions[name] { return .action(isAsync: af.isAsync) }
+        if let op = EachOp.named(name), args.contains(where: { closure($0, in: scope) != nil }) || (Builtin.named(name) == nil && args.count == 2) { return .each(op) }
+        return .builtin
+    }
+
+    private mutating func emitCubicBezier(_ args: [ExprAST], _ scope: Scope, _ code: inout [Instr], loc l: Location) throws {
+        guard args.count == 4 else { throw Self.compileError("cubicBezier takes 4 numbers: cubicBezier(x1, y1, x2, y2)", l) }
+        for a in args { try emit(a, scope, &code) }
+        code.append(.makeList(4))
+    }
+
+    private mutating func emitEnumConstructor(_ enumeration: String, _ member: String, _ args: [ExprAST], _ scope: Scope, _ code: inout [Instr], loc l: Location) throws {
+        if member == "from", let decl = file.types[enumeration] {
+            guard args.count == 1 else { throw Self.compileError("\(enumeration).from takes one string argument", l) }
+            let allowed = Value.list(decl.bareCases.map(Value.string))
+            let ref = internExpr([.push(allowed), .local(0), .call(.contains, 2), .jumpIfFalse(6), .local(0), .jump(7), .push(.null)])
+            try emit(args[0], scope, &code)
+            code.append(.apply(ref, 1))
             return
         }
-        if let f = userFunctions[resolvedName] {
-            guard args.count == f.arity else { throw error("\(name) takes \(f.arity) argument\(f.arity == 1 ? "" : "s")", l) }
-            if let types = file.functionTypes[resolvedName],
-               let function = pureDeclaration(resolvedName) {
-                let bindings = types.generics.isEmpty ? [:] : try genericBindings(types, parameters: function.params, arguments: args, scope: scope, loc: l)
-                for (parameter, value) in zip(function.params, args) {
-                    if let type = types.parameters[parameter] { try requireType(value, substitute(type, generics: types.generics, bindings: bindings), scope: scope, loc: l) }
-                }
-            }
-            if try emitInlined(resolvedName, args, scope, &code) { return }
-            for a in args { try emit(a, scope, &code) }
-            code.append(.apply(f.index, UInt8(f.arity)))
-            return
+        guard let payload = file.types[enumeration]?.payloads[member], args.count == 1 else { throw Self.compileError("expected an enum case with one payload", l) }
+        try requirePayloadType(args[0], payload, scope, loc: l)
+        code.append(.push(.string(enumeration)))
+        code.append(.push(.string(member)))
+        try emit(args[0], scope, &code)
+        code.append(.makeRecord(["$enum", "$case", "$payload"]))
+    }
+
+    private mutating func requirePayloadType(_ value: ExprAST, _ payload: LoomType, _ scope: Scope, loc l: Location) throws {
+        try requireType(value, payload, scope: scope, loc: l)
+    }
+
+    private mutating func emitClosureCall(_ name: String, _ expression: ExprAST, _ origin: Scope, _ args: [ExprAST], _ scope: Scope, _ code: inout [Instr], loc l: Location) throws {
+        guard case let .lambda(parameters, body, _) = expression, parameters.count == args.count else { throw Self.compileError("wrong number of closure arguments for \(name)", l) }
+        try emitScopedCall(args, parameters: parameters, body: body, caller: scope, closureScope: origin, bindings: [:], code: &code, loc: l)
+    }
+
+    private mutating func emitUserFunctionCall(_ name: String, _ resolvedName: String, _ index: Int32, _ arity: Int, _ args: [ExprAST], _ scope: Scope, _ code: inout [Instr], loc l: Location) throws {
+        guard args.count == arity else { throw Self.compileError("\(name) takes \(arity) argument\(arity == 1 ? "" : "s")", l) }
+        try checkUserFunctionArguments(resolvedName, args, scope, loc: l)
+        if try emitInlined(resolvedName, args, scope, &code) { return }
+        for a in args { try emit(a, scope, &code) }
+        code.append(.apply(index, UInt8(arity)))
+    }
+
+    private mutating func checkUserFunctionArguments(_ resolvedName: String, _ args: [ExprAST], _ scope: Scope, loc l: Location) throws {
+        guard let types = file.functionTypes[resolvedName], let function = pureDeclaration(resolvedName) else { return }
+        let bindings = types.generics.isEmpty ? [:] : try genericBindings(types, parameters: function.params, arguments: args, scope: scope, loc: l)
+        for (parameter, value) in zip(function.params, args) {
+            if let type = types.parameters[parameter] { try requireType(value, substitute(type, generics: types.generics, bindings: bindings), scope: scope, loc: l) }
         }
-        if name.utf8.contains(UInt8(ascii: ".")) {
-            let index = try hostFunction(name, args.count, kind: .pure, l, module: scope.module)
-            for a in args { try emit(a, scope, &code) }
-            code.append(.host(index, UInt8(clamping: args.count)))
-            return
-        }
-        if let af = resolvedActionFunctions[name] {
-            throw error(af.isAsync ? "\(name) is async; call it with `await` inside an action" : "\(name) is an action function; call it inside an action", l)
-        }
-        if let op = EachOp.named(name), args.contains(where: { closure($0, in: scope) != nil }) || (Builtin.named(name) == nil && args.count == 2) {
-            if try emitUnrolledQuantifier(op, args, scope, &code) { return }
-            guard args.count == (op == .reduce ? 3 : 2) else { throw error(op == .reduce ? "reduce(list, initial, (acc, x) => …)" : "\(name)(list, x => …)", l) }
-            for a in args.dropLast() { try emit(a, scope, &code) }
-            let element = checksTypes ? typeOf(args[0], scope).element : nil
-            code.append(try lambda(op, args[args.count - 1], element: element, scope, l))
-            return
-        }
-        guard let fn = Builtin.named(name) else { throw error("unknown function \(name)" + Codegen.conversionHint(name), l) }
+    }
+
+    private mutating func emitHostCall(_ name: String, _ args: [ExprAST], _ scope: Scope, _ code: inout [Instr], loc l: Location) throws {
+        let index = try hostFunction(name, args.count, kind: .pure, l, module: scope.module)
+        for a in args { try emit(a, scope, &code) }
+        code.append(.host(index, UInt8(clamping: args.count)))
+    }
+
+    private mutating func emitEachCall(_ op: EachOp, _ name: String, _ args: [ExprAST], _ scope: Scope, _ code: inout [Instr], loc l: Location) throws {
+        if try emitUnrolledQuantifier(op, args, scope, &code) { return }
+        guard args.count == (op == .reduce ? 3 : 2) else { throw Self.compileError(op == .reduce ? "reduce(list, initial, (acc, x) => …)" : "\(name)(list, x => …)", l) }
+        for a in args.dropLast() { try emit(a, scope, &code) }
+        let element = elementType(of: args[0], scope)
+        code.append(try lambda(op, args[args.count - 1], element: element, scope, l))
+    }
+
+    private mutating func elementType(of list: ExprAST, _ scope: Scope) -> LoomType? {
+        checksTypes ? typeOf(list, scope).element : nil
+    }
+
+    private mutating func emitBuiltinCall(_ name: String, _ args: [ExprAST], _ scope: Scope, _ code: inout [Instr], loc l: Location) throws {
+        guard let fn = Builtin.named(name) else { throw Self.compileError("unknown function \(name)" + Codegen.conversionHint(name), l) }
         if fn == .jsonDecode {
             try emitJSONDecode(args, scope, &code, loc: l)
             return
         }
-        if [.jsonParse, .jsonEncode, .dateParse, .parseInt, .parseDouble].contains(fn), args.count != 1 { throw error("\(name) takes one argument", l) }
-        if [.dateFormat, .dateDayRange].contains(fn), !(1...2).contains(args.count) { throw error("\(name) takes a date and an optional time zone", l) }
-        if fn == .regexExtract, !(2...3).contains(args.count) { throw error("regexExtract takes string, pattern and optional group", l) }
-        if fn == .regexFindAll, !(2...4).contains(args.count) { throw error("regexFindAll takes string, pattern, optional limit and optional group", l) }
-        if fn == .mergeRecord, !(1...16).contains(args.count) { throw error("mergeRecord takes 1…16 records", l) }
-        if fn == .indexOf, !(2...3).contains(args.count) { throw error("indexOf takes a text or a list, the part to find and an optional start index", l) }
-        if fn == .removeAt, args.count != 2 { throw error("removeAt takes a list and an index", l) }
-        if fn == .oklch, args.count != 1 { throw error("oklch takes an sRGB colour [r, g, b]", l) }
-        if fn == .oklchToRGB, !(1...3).contains(args.count) { throw error("oklchToRGB takes an OKLCH colour [l, c, h], optional steps and an optional chroma factor", l) }
-        if fn == .log, !(1...2).contains(args.count) { throw error("log takes a positive number and an optional base", l) }
-        if fn == .darker || fn == .lighter, !(1...2).contains(args.count) { throw error("\(name) takes a colour and an optional amount 0…1", l) }
-        if fn == .mix, !(2...3).contains(args.count) { throw error("mix takes two colours and an optional amount 0…1 of the second", l) }
-        if fn == .mixColors, args.count != 3 { throw error("mixColors takes two colours and a fraction from 0 to 1", l) }
-        if [.bitAnd, .bitOr, .bitXor, .shiftLeft, .shiftRight, .wrapMul, .hash32].contains(fn), args.count != 2 { throw error("\(fn) takes two integers", l) }
-        if fn == .dateParts, !(1...2).contains(args.count) { throw error("dateParts takes Unix seconds and an optional time zone", l) }
-        if fn == .shortTime, !(2...3).contains(args.count) { throw error("shortTime takes an hour, a minute and an optional locale", l) }
-        if fn == .uses12HourClock, !(0...1).contains(args.count) { throw error("uses12HourClock takes an optional locale", l) }
-        if fn == .datePattern, !(1...2).contains(args.count) { throw error("datePattern takes a date template and an optional locale", l) }
-        if fn == .formatPercent, !(1...3).contains(args.count) { throw error("formatPercent takes a fraction, an optional maximum of fraction digits and an optional locale", l) }
-        if fn == .currencyName, !(1...2).contains(args.count) { throw error("currencyName takes a currency code and an optional locale", l) }
-        if fn == .formatUnits, !(2...6).contains(args.count) { throw error("formatUnits takes an integer, its decimals, optional maximum and minimum fraction digits and optional decimal and grouping separators", l) }
-        if fn == .formatDate, !(1...4).contains(args.count) { throw error("formatDate takes Unix seconds, a style or date template, an optional locale and an optional time zone", l) }
+        if let message = Codegen.builtinArityProblem(fn, name: name, count: args.count) { throw Self.compileError(message, l) }
         for a in args { try emit(a, scope, &code) }
         code.append(.call(fn, UInt8(clamping: args.count)))
+    }
+
+    static func builtinArityProblem(_ fn: Builtin, name: String, count: Int) -> String? {
+        switch fn {
+        case .jsonParse, .jsonEncode, .dateParse, .parseInt, .parseDouble:
+            return count == 1 ? nil : "\(name) takes one argument"
+        case .dateFormat, .dateDayRange:
+            return (1...2).contains(count) ? nil : "\(name) takes a date and an optional time zone"
+        case .regexExtract:
+            return (2...3).contains(count) ? nil : "regexExtract takes string, pattern and optional group"
+        case .regexFindAll:
+            return (2...4).contains(count) ? nil : "regexFindAll takes string, pattern, optional limit and optional group"
+        case .mergeRecord:
+            return (1...16).contains(count) ? nil : "mergeRecord takes 1…16 records"
+        case .indexOf:
+            return (2...3).contains(count) ? nil : "indexOf takes a text or a list, the part to find and an optional start index"
+        case .removeAt:
+            return count == 2 ? nil : "removeAt takes a list and an index"
+        case .oklch:
+            return count == 1 ? nil : "oklch takes an sRGB colour [r, g, b]"
+        case .oklchToRGB:
+            return (1...3).contains(count) ? nil : "oklchToRGB takes an OKLCH colour [l, c, h], optional steps and an optional chroma factor"
+        case .log:
+            return (1...2).contains(count) ? nil : "log takes a positive number and an optional base"
+        case .darker, .lighter:
+            return (1...2).contains(count) ? nil : "\(name) takes a colour and an optional amount 0…1"
+        case .mix:
+            return (2...3).contains(count) ? nil : "mix takes two colours and an optional amount 0…1 of the second"
+        case .mixColors:
+            return count == 3 ? nil : "mixColors takes two colours and a fraction from 0 to 1"
+        case .bitAnd, .bitOr, .bitXor, .shiftLeft, .shiftRight, .wrapMul, .hash32:
+            return count == 2 ? nil : "\(fn) takes two integers"
+        case .splitWhitespace, .codepoints, .fromCodepoints, .emojiStripSkinTone, .emojiNormalize:
+            return count == 1 ? nil : "\(fn) takes one argument"
+        case .emojiWithSkinTone:
+            return count == 2 ? nil : "emojiWithSkinTone takes an emoji and a skin tone modifier"
+        case .dateParts:
+            return (1...2).contains(count) ? nil : "dateParts takes Unix seconds and an optional time zone"
+        case .shortTime:
+            return (2...3).contains(count) ? nil : "shortTime takes an hour, a minute and an optional locale"
+        case .uses12HourClock:
+            return (0...1).contains(count) ? nil : "uses12HourClock takes an optional locale"
+        case .datePattern:
+            return (1...2).contains(count) ? nil : "datePattern takes a date template and an optional locale"
+        case .formatDatePattern:
+            return (2...5).contains(count) ? nil : "formatDatePattern takes Unix seconds, a date pattern, an optional locale, an optional time zone and an optional calendar (\"locale\" or \"current\")"
+        case .formatPercent:
+            return (1...3).contains(count) ? nil : "formatPercent takes a fraction, an optional maximum of fraction digits and an optional locale"
+        case .formatCompactNumber:
+            return (1...2).contains(count) ? nil : "formatCompactNumber takes an integer and an optional locale"
+        case .currencyName:
+            return (1...2).contains(count) ? nil : "currencyName takes a currency code and an optional locale"
+        case .formatUnits:
+            return (2...6).contains(count) ? nil : "formatUnits takes an integer, its decimals, optional maximum and minimum fraction digits and optional decimal and grouping separators"
+        case .formatDate:
+            return (1...4).contains(count) ? nil : "formatDate takes Unix seconds, a style or date template, an optional locale and an optional time zone"
+        default:
+            return nil
+        }
     }
 
     mutating func emitMatch(_ args: [ExprAST], _ scope: Scope, _ code: inout [Instr], loc: Location) throws {

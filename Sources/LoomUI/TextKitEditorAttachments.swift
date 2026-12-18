@@ -87,7 +87,7 @@ extension LoomTextKitEditor {
                 let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
                 let position = layoutManager.location(forGlyphAt: glyph)
                 let frame = CGRect(x: line.minX + position.x + textInset.width,
-                                   y: line.minY + position.y - attachment.size.height + textInset.height,
+                                   y: line.minY + position.y - attachment.size.height + textOriginY,
                                    width: attachment.size.width, height: attachment.size.height)
                 frames.append(LoomTextAttachmentFrame(attachment: attachment, range: NSRange(location: index, length: 1), frame: frame))
             }

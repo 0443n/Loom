@@ -255,10 +255,10 @@ struct ModuleGraph {
             edges += 1
             guard edges <= 256, stack.count < 32 else { throw ModuleFailure("too many module imports") }
             let input: LoomModuleSource
-            let builtinPath = path.hasPrefix("loom:")
+            let builtinPath = LoomBuiltinModules.isBuiltin(path)
             if builtinPath {
                 guard let builtin = LoomBuiltinModules.source(path) else {
-                    throw ModuleFailure("unknown built-in module \(path) (\(LoomBuiltinModules.names.joined(separator: ", ")))")
+                    throw ModuleFailure("unknown built-in module \(path) (\((LoomBuiltinModules.names + LoomBuiltinModules.hostNames).joined(separator: ", ")))")
                 }
                 input = builtin
             } else {

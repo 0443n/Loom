@@ -273,10 +273,12 @@ extension VM {
             guard args.count == 3, let from = ColorRef(first), let to = ColorRef(second), let fraction = args[2].asDouble, fraction.isFinite else { return .null }
             let text = ColorRef.mixedGenericRGB(from, to, fraction).string
             return text.utf8.count <= ColorRef.maxMixedLength ? .string(text) : .null
-        case .dateParts, .shortTime, .uses12HourClock, .datePattern, .formatPercent, .currencyName, .formatUnits:
+        case .dateParts, .shortTime, .uses12HourClock, .datePattern, .formatPercent, .currencyName, .formatUnits, .formatCompactNumber, .formatDatePattern:
             return formatBuiltin(fn, args, env)
         case .bitAnd, .bitOr, .bitXor, .shiftLeft, .shiftRight, .wrapMul, .hash32:
             return integerBits(fn, args)
+        case .splitWhitespace, .codepoints, .fromCodepoints, .emojiStripSkinTone, .emojiWithSkinTone, .emojiNormalize:
+            return LoomUnicode.call(fn, args)
         default: return .null
         }
     }
@@ -510,6 +512,10 @@ extension VM {
             #endif
             return string(ByteCountFormatter.string(fromByteCount: input.asInt.map(Int64.init) ?? Int64.max, countStyle: .file))
         case .formatDuration:
+            if option.asString == "full" {
+                guard value >= 0, value <= 253_402_300_799 else { return .null }
+                return LoomFormatters.formatFullDuration(value, locale: locale).map(string) ?? .null
+            }
             return duration(value, locale: locale)
         default: return .null
         }
@@ -523,7 +529,7 @@ extension VM {
 
 enum LoomFormatters {
     enum DateStyle: Hashable {
-        case short, medium, long, time, dateTime
+        case short, medium, long, time, dateTime, dateTimeSeconds
 
         init?(_ raw: String) {
             switch raw {
@@ -532,6 +538,7 @@ enum LoomFormatters {
             case "long": self = .long
             case "time": self = .time
             case "dateTime": self = .dateTime
+            case "dateTimeSeconds": self = .dateTimeSeconds
             default: return nil
             }
         }
@@ -627,6 +634,7 @@ enum LoomFormatters {
             case .long: f.dateStyle = .long
             case .time: f.timeStyle = .short
             case .dateTime: f.dateStyle = .medium; f.timeStyle = .short
+            case .dateTimeSeconds: f.dateStyle = .medium; f.timeStyle = .medium
             }
             return f
         }
@@ -681,7 +689,42 @@ enum LoomFormatters {
         }
         return formatter.string(from: seconds)
     }
+
+    private struct FullDurationKey: Hashable {
+        let locale: Locale
+        let hours: Bool
+    }
+
+    private static var fullDurationCache = BoundedCache<FullDurationKey, DateComponentsFormatter>()
+
+    static func formatFullDuration(_ seconds: Double, locale: Locale) -> String? {
+        let key = FullDurationKey(locale: locale, hours: seconds >= 3_600)
+        lock.lock()
+        defer { lock.unlock() }
+        let formatter = fullDurationCache.value(for: key) {
+            let f = DateComponentsFormatter()
+            var calendar = Calendar.current
+            calendar.locale = locale
+            f.calendar = calendar
+            f.allowedUnits = key.hours ? [.hour, .minute, .second] : [.minute, .second]
+            f.unitsStyle = .full
+            return f
+        }
+        return formatter.string(from: seconds)
+    }
     #else
+    static func formatFullDuration(_ seconds: Double, locale: Locale) -> String? {
+        var remaining = Int(seconds.rounded())
+        let units: [(length: Int, name: String)] = seconds >= 3_600 ? [(3_600, "hour"), (60, "minute"), (1, "second")] : [(60, "minute"), (1, "second")]
+        var parts: [String] = []
+        for unit in units {
+            let count = remaining / unit.length
+            remaining -= count * unit.length
+            if count > 0 { parts.append("\(count) \(unit.name)\(count == 1 ? "" : "s")") }
+        }
+        return parts.isEmpty ? "0 seconds" : parts.joined(separator: ", ")
+    }
+
     static func formatDuration(_ seconds: Double, locale: Locale) -> String? {
         var remaining = Int(seconds.rounded())
         let units: [(length: Int, suffix: String)] = [(86_400, "d"), (3_600, "h"), (60, "m"), (1, "s")]

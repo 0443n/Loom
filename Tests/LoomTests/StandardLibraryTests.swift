@@ -153,13 +153,14 @@ final class StandardLibraryTests: XCTestCase {
             case "long": f.dateStyle = .long
             case "time": f.timeStyle = .short
             case "dateTime": f.dateStyle = .medium; f.timeStyle = .short
+            case "dateTimeSeconds": f.dateStyle = .medium; f.timeStyle = .medium
             default: break
             }
             return f.string(from: Date(timeIntervalSince1970: ts))
         }
 
         XCTAssertEqual(try eval("formatDate(1700000000)", env: enUTC), .string(expectedDate(timestamp, style: "medium", env: enUTC)))
-        for style in ["short", "medium", "long", "time", "dateTime"] {
+        for style in ["short", "medium", "long", "time", "dateTime", "dateTimeSeconds"] {
             XCTAssertEqual(try eval("formatDate(1700000000, \"\(style)\")", env: enUTC), .string(expectedDate(timestamp, style: style, env: enUTC)), style)
             XCTAssertEqual(try eval("formatDate(1700000000, \"\(style)\")", env: enPlus3), .string(expectedDate(timestamp, style: style, env: enPlus3)), style)
         }

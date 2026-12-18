@@ -27,7 +27,7 @@ extension LoomTextKitEditor {
     func pointInSelection(_ point: CGPoint) -> Bool {
         guard selection.length > 0 else { return false }
         layoutManager.ensureLayout(for: textContainer)
-        return selectionRects(selection).contains { $0.offsetBy(dx: textInset.width, dy: textInset.height).contains(point) }
+        return selectionRects(selection).contains { $0.offsetBy(dx: textInset.width, dy: textOriginY).contains(point) }
     }
 
     func beginTextDrag(range: NSRange, event: NSEvent) {
