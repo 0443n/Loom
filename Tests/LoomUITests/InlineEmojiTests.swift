@@ -115,6 +115,30 @@ final class InlineEmojiTests: XCTestCase {
         XCTAssertEqual(batch[4], expected[9])
     }
 
+    func testAnEmojiNamingAThemeImageDrawsItInTheEmojiBox() throws {
+        let source = EmojiSource()
+        let ctx = CGContext(data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue)!
+        let lock = try XCTUnwrap(ctx.makeImage())
+        var theme = LoomTheme.light
+        theme.images = { $0 == "theme:lock:white" ? lock : nil }
+        let doc = try Document(data: LoomCompiler.compile("""
+        state label = []
+        Text(spans: label).id("line").frame(width: 240, height: 32)
+        """).encoded())
+        let view = LoomView(document: doc, theme: theme, frame: NSRect(x: 0, y: 0, width: 260, height: 44), images: source, trust: .app, rendersInitially: false)
+        view.runtime.set("label", .list([
+            .record(["text": .string("\u{1F921}"), "emoji": .string("theme:lock:white")]),
+            .record(["text": .string("\u{1F921}"), "emoji": .string("42")]),
+            .record(["text": .string(" Transfer")])
+        ]))
+        view.updateNow()
+        let layer = try XCTUnwrap(view.element(id: "line")?.renderObject as? TextLayer)
+        let boxes = (layer.sublayers ?? []).filter { $0.contentsGravity == .resize }
+        XCTAssertEqual(boxes.count, 2)
+        XCTAssertTrue(boxes.contains { ($0.contents as CFTypeRef?) === lock })
+        XCTAssertEqual(source.names, ["emoji:42"])
+    }
+
     func testOnlyVisibleRevealedEmojiPlay() throws {
         let source = MediaSource()
         let doc = try LoomCompiler.compile("""

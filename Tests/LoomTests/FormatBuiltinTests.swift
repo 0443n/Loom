@@ -291,6 +291,17 @@ final class FormatBuiltinTests: XCTestCase {
         XCTAssertEqual(runtime.value(of: "hour"), .int(19))
     }
 
+    func testSystemClockLocaleIsIndependentOfTheDocumentLocale() {
+        for includeDate in [true, false] {
+            let clock = LoomStandardLibrary.clockFormatter(includeDate: includeDate, environment: ["LOOM_CLOCK_LOCALE": "en_AU", "LOOM_LOCALE": "en_US"])
+            XCTAssertEqual(clock.locale.identifier, "en_AU")
+            XCTAssertEqual(clock.dateStyle, includeDate ? .medium : .none)
+            XCTAssertEqual(clock.timeStyle, .short)
+            let system = LoomStandardLibrary.clockFormatter(includeDate: includeDate, environment: [:])
+            XCTAssertEqual(system.locale.identifier, Locale.current.identifier)
+        }
+    }
+
     func testCompilerChecksTheArgumentCountsOfTheNewBuiltins() {
         for source in ["dateParts()", "dateParts(1, \"UTC\", 3)", "shortTime(1)", "uses12HourClock(\"en\", 1)", "datePattern()", "formatPercent()", "currencyName()", "formatUnits(1)", "formatUnits(1, 2, 3, 4, 5, 6, 7)", "formatDate()"] {
             XCTAssertThrowsError(try LoomCompiler.compile("Text(str(\(source)))"), source)
