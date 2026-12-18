@@ -3164,6 +3164,12 @@ public final class LoomRuntime {
         return false
     }
 
+    private lazy var handlerNames = Set(document.handlers.map(\.name))
+
+    public func hasHandler(_ name: String) -> Bool {
+        handlerNames.contains(name)
+    }
+
     @discardableResult
     public func handle(_ name: String, _ arguments: [Value] = [], directInput: Bool = false) -> Bool {
         guard !isPreparingLazyRowResource, let h = document.handlers.first(where: { $0.name == name }) else { return false }

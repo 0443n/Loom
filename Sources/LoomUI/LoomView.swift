@@ -61,6 +61,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             loadMoreTargets.removeAll()
             accessibilityGroupContext = nil
             refreshTooltipDocument()
+            updateWindowInputMonitor()
             LoomView.runtimeLock.lock()
             publishedRuntime = runtime
             LoomView.runtimeLock.unlock()
@@ -413,6 +414,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var captureHintPill: LoomCaptureHintPill?
     weak var magnifyTarget: Element?
     var pinchRoutingMonitor: Any?
+    var windowInputMonitor: Any?
+    weak var documentLiveScroll: Element?
+    var documentLiveScrollOffset: CGFloat = 0
     var magnifyResolved = false
     var rotateResolved = false
     weak var pressElement: Element?
@@ -5971,6 +5975,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if let s = e.renderObject as? ScrollLayer, s.horizontal, s.revealFrom != nil, s.revealTarget != e.scrollOffset.x { s.cancelReveal() }
         if e.kind == .scroll {
             onScroll?(e)
+            if documentLiveScroll === e { reportLiveScrollStep(e) }
             checkLoadMore(scrolled: e)
         }
         let publishedGeometry = runtime.hasGeometryBindings && publishGeometry(scrolled: e)
@@ -6343,6 +6348,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil, pinchRoutingMonitor != nil { updatePinchRouting() }
+        updateWindowInputMonitor()
         if window == nil, !windowOverlays.isEmpty { closeWindowOverlays() }
         accessibilityGroupContext = nil
         noteImageVisibility()
