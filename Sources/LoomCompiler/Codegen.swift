@@ -810,6 +810,29 @@ struct Codegen {
         return Int32(node.locals) + Int32(node.props.count)
     }
 
+    static let inputKinds: Set<NodeKind> = [.textField, .searchField, .tokenField, .codeField]
+    static let fieldModifiers: Set<String> = ["id", "onChange", "onFocus"]
+
+    func onlyField(below target: Int32, locals: Int32, modifiers: ArraySlice<Modifier>) -> (index: Int32, locals: Int32)? {
+        guard !Self.inputKinds.contains(nodes[Int(target)].kind),
+              modifiers.contains(where: { $0.name == "onChange" || $0.name == "onFocus" }) else { return nil }
+        var found: [(index: Int32, locals: Int32)] = []
+        var repeated = false
+        func visit(_ index: Int32, _ active: Int32, inLoop: Bool) {
+            let node = nodes[Int(index)]
+            if Self.inputKinds.contains(node.kind) {
+                found.append((index, active))
+                repeated = repeated || inLoop
+                return
+            }
+            let inner = node.kind == .bind ? max(active, Int32(node.locals) + Int32(node.props.count)) : active
+            for child in node.children { visit(child, inner, inLoop: inLoop || node.kind == .forEach) }
+        }
+        visit(target, locals, inLoop: false)
+        guard found.count == 1, !repeated else { return nil }
+        return found[0]
+    }
+
     mutating func modifierTarget(_ index: Int32) -> Int32 {
         let node = nodes[Int(index)]
         guard node.kind == .bind else { return index }
@@ -1330,7 +1353,20 @@ struct Codegen {
             var added: [(String, ArraySlice<Prop>)] = []
             let modifierScope = targetLocals > scope.localCount ? Scope(parent: scope) : scope
             if modifierScope !== scope { modifierScope.localCount = targetLocals }
+            let field = onlyField(below: target, locals: targetLocals, modifiers: modifiers[..<split])
+            var fieldNode = field.map { nodes[Int($0.index)] }
+            let fieldScope = field.map { found -> Scope in
+                guard found.locals > scope.localCount else { return scope }
+                let inner = Scope(parent: scope)
+                inner.localCount = found.locals
+                return inner
+            }
             for m in modifiers[..<split] {
+                if var routed = fieldNode, let fieldScope, Codegen.fieldModifiers.contains(m.name) {
+                    try modifier(m, props: &routed.props, scope: fieldScope)
+                    fieldNode = routed
+                    continue
+                }
                 let before = node.props.count
                 try modifier(m, props: &node.props, scope: modifierScope)
                 if node.kind.isTransparent { added.append((m.name, node.props[before...])) }
@@ -1338,6 +1374,10 @@ struct Codegen {
             if !added.isEmpty { lintTransparentModifiers(added, all: node.props, component: comp.name, kind: node.kind, scope: scope, loc: loc) }
             node.props = try Codegen.checkedProps(node.props, for: node.kind, at: loc)
             nodes[Int(target)] = node
+            if let field, var routed = fieldNode {
+                routed.props = try Codegen.checkedProps(routed.props, for: routed.kind, at: loc)
+                nodes[Int(field.index)] = routed
+            }
             if split < modifiers.count { out = [try masked(out[0], Array(modifiers[split...]), scope: scope)] }
         }
         return out

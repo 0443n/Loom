@@ -12,7 +12,7 @@ public enum LoomStandardLibrary {
         LoomFunction("percent", ["fraction", "digits"], parameterTypes: ["number", "int"], optional: 1, returnType: "string?", example: "format.percent(0.256, 1)", summary: "A 0…1 fraction as a percentage: format.percent(0.256) is \"26%\", format.percent(0.256, 1) is \"25.6%\"."),
         LoomFunction("dateTime", ["seconds"], parameterTypes: ["number"], returnType: "string?", example: "format.dateTime(timestamp)", summary: "A timestamp (seconds since 1970) as a relative medium date and a short time in the system locale and time zone, as legacy DateFormatter rows show it: \"Today at 3:00 PM\", \"Mar 5, 2027 at 9:30 AM\" in English. nil for a missing timestamp."),
         LoomFunction("time", ["seconds"], parameterTypes: ["number"], returnType: "string?", example: "format.time(timestamp)", summary: "A timestamp (seconds since 1970) as a short time in the system locale and time zone: \"3:00 PM\" in English. nil for a missing timestamp."),
-        LoomFunction("currency", ["amount", "currency"], parameterTypes: ["int", "string"], returnType: "string?", example: "format.currency(1999, \"USD\")", summary: "An amount in the currency's minor units (cents for USD) written with the currency's symbol, separators and number of digits: format.currency(1999, \"USD\") is \"$19.99\", format.currency(123456, \"EUR\") is \"1 234,56 €\", format.currency(1500, \"JPY\") is \"¥1,500\". Unknown currencies are written as USD."),
+        LoomFunction("currency", ["amount", "currency", "trimZeros"], parameterTypes: ["int", "string", "bool"], optional: 1, returnType: "string?", example: "format.currency(1999, \"USD\")", summary: "An amount in the currency's minor units (cents for USD) written with the currency's symbol, separators and number of digits: format.currency(1999, \"USD\") is \"$19.99\", format.currency(123456, \"EUR\") is \"1 234,56 €\", format.currency(1500, \"JPY\") is \"¥1,500\". trimZeros true drops trailing zero decimals and a separator left without digits, as an approximate figure reads: format.currency(1200, \"USD\", true) is \"$12\", format.currency(1230, \"USD\", true) is \"$12.3\". Unknown currencies are written as USD."),
         LoomFunction("double", ["value"], parameterTypes: ["number"], returnType: "string?", example: "format.double(0.1 * 3)", summary: "A number as Swift's String(describing: Double) writes it: the shortest text that reads back to the same double, \"3.0\" for a whole number, \"0.30000000000000004\" for 0.1 * 3, an exponent such as \"1e+16\" from 1e16 and \"5e-05\" below 1e-4. For matching legacy text built with \"\\(value)\". nil for a non-finite value."),
     ])
 
@@ -271,24 +271,22 @@ public enum LoomStandardLibrary {
         return f
     }()
 
-    static let dateTimeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = .autoupdatingCurrent
-        f.timeZone = .autoupdatingCurrent
-        f.doesRelativeDateFormatting = true
-        f.dateStyle = .medium
-        f.timeStyle = .short
-        return f
-    }()
+    static let dateTimeFormatter = clockFormatter(includeDate: true)
+    static let timeFormatter = clockFormatter(includeDate: false)
 
-    static let timeFormatter: DateFormatter = {
+    static func clockFormatter(includeDate: Bool, environment: [String: String] = ProcessInfo.processInfo.environment) -> DateFormatter {
         let f = DateFormatter()
-        f.locale = .autoupdatingCurrent
+        if let locale = environment["LOOM_CLOCK_LOCALE"], !locale.isEmpty {
+            f.locale = Locale(identifier: locale)
+        } else {
+            f.locale = .autoupdatingCurrent
+        }
         f.timeZone = .autoupdatingCurrent
-        f.dateStyle = .none
+        f.doesRelativeDateFormatting = includeDate
+        f.dateStyle = includeDate ? .medium : .none
         f.timeStyle = .short
         return f
-    }()
+    }
 
     private static let byteUnits = ["B", "KB", "MB", "GB", "TB"]
     private static let percentFormats = ["%.0f%%", "%.1f%%", "%.2f%%", "%.3f%%", "%.4f%%"]
@@ -342,7 +340,7 @@ public enum LoomStandardLibrary {
         }
     }
 
-    static func currency(_ amount: Int, _ code: String) -> String {
+    static func currency(_ amount: Int, _ code: String, trimZeros: Bool = false) -> String {
         let c = resolvedCurrency(code)
         var bytes: [UInt8] = []
         bytes.reserveCapacity(32)
@@ -381,6 +379,12 @@ public enum LoomStandardLibrary {
                 bytes[cursor] = UInt8(48 + frac % 10)
                 frac /= 10
                 cursor -= 1
+            }
+            if trimZeros {
+                var end = bytes.count
+                while end > start && bytes[end - 1] == 48 { end -= 1 }
+                bytes.removeSubrange(end...)
+                if end == start { bytes.removeLast(c.decimal.utf8.count) }
             }
         }
         if !c.left {
@@ -709,8 +713,8 @@ public enum LoomStandardLibrary {
             date(args).map { .string(formatDateTime($0)) } ?? .null
         }
         l.implement("format.currency") { args in
-            guard args.count == 2, let amount = args[0].asInt else { return .null }
-            return .string(currency(amount, args[1].text))
+            guard args.count == 2 || args.count == 3, let amount = args[0].asInt else { return .null }
+            return .string(currency(amount, args[1].text, trimZeros: args.count == 3 && args[2].isTruthy))
         }
         l.implement("format.time") { args in
             date(args).map { .string(formatTime($0)) } ?? .null

@@ -94,7 +94,7 @@ Text(l10nPlural("Inbox.Messages", count(messages)))
 `formatCurrency` takes a three-letter currency code. `formatFileSize` takes
 bytes, and `formatDuration` takes elapsed seconds. `formatDate` and
 `relativeDate` take Unix seconds. Absolute date styles are `short`, `medium`, `long`,
-`time`, `dateTime` (a medium date and a short time) and `mediumDateTime` (a medium date and a time
+`time`, `dateTime` (a medium date and a short time), `shortDateTime` and `longDateTime` (a short or long date and a short time) and `mediumDateTime` (a medium date and a time
 with seconds, `DateFormatter` medium and medium, with the locale's own joining words; `dateTimeSeconds` is the same style). Relative dates take an explicit reference time, so
 the same input and locale give the same result. File sizes use decimal units.
 A record instead of the style fixes the format: `formatDate(ts, ["pattern": "MMM d", "calendar": "gregorian"])` writes exactly that
@@ -109,6 +109,7 @@ Locale-dependent calls use the rendering environment and run when evaluated.
 
 These builtins read the environment's locale and time zone (`loomLocale`, `loomTimeZone`), so a host that sets them to the app language gets the app's formatting, and tests that pass a fixed environment get fixed output. A trailing `locale` argument
 (an identifier such as `"ru"`) or `zone` argument (an IANA name) overrides them for one call. The command-line tools take them from `LOOM_LOCALE` and `LOOM_TIMEZONE` when set. Every function returns `nil` for a bad argument.
+The system clock functions `format.time` and `format.dateTime` use the machine’s clock preferences. For reproducible CLI shots set `LOOM_CLOCK_LOCALE` and `TZ` alongside the document locale and time zone.
 
 - `formatDate(ts, template, locale?, zone?)`: besides the five styles, any other string made of ICU date-template letters is a template localized for the locale (`setLocalizedDateFormatFromTemplate`): `formatDate(ts, "d MMM yyyy")` is `15 Mar 2024`
   in British English and `15 мар. 2024 г.` in Russian.

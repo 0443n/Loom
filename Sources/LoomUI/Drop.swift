@@ -39,6 +39,14 @@ final class LoomDropSession {
     static let filenames = NSPasteboard.PasteboardType("NSFilenamesPboardType")
     static let types: [NSPasteboard.PasteboardType] = [.fileURL, filenames, .tiff, .png, .string]
 
+    static func types(_ kinds: UInt8) -> [NSPasteboard.PasteboardType] {
+        var types: [NSPasteboard.PasteboardType] = []
+        if kinds & DropKinds.files != 0 { types += [.fileURL, filenames] }
+        if kinds & DropKinds.image != 0 { types += [.tiff, .png] }
+        if kinds & DropKinds.text != 0 { types.append(.string) }
+        return types
+    }
+
     func hoverArguments(contents: Bool) -> [Value] {
         [DropKinds.list(kinds), .list(contents ? files.map { .string($0) } : []), .string(contents ? text : "")]
     }
@@ -52,10 +60,60 @@ public protocol LoomHostDropTarget: AnyObject {
     func exit()
 }
 
+final class LoomDropShieldView: NSView {
+    weak var owner: LoomView?
+    var kinds: UInt8 = 0
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func isAccessibilityElement() -> Bool { false }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { owner?.draggingEntered(sender) ?? [] }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { owner?.draggingUpdated(sender) ?? [] }
+    override func draggingExited(_ sender: NSDraggingInfo?) { owner?.draggingExited(sender) }
+    override func draggingEnded(_ sender: NSDraggingInfo) { owner?.draggingEnded(sender) }
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { owner?.prepareForDragOperation(sender) ?? false }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { owner?.performDragOperation(sender) ?? false }
+}
+
 extension LoomView {
     func hostDropTarget(for board: NSPasteboard) -> LoomHostDropTarget? {
         guard let hostDrop, board.availableType(from: hostDrop.dropTypes) != nil else { return nil }
         return hostDrop
+    }
+
+    func syncDropShield() {
+        var area = CGRect.null
+        var kinds: UInt8 = 0
+        for anchor in renderer.raised.values {
+            guard let e = anchor.element, e.rendered, e.style.onDrop != nil || e.style.onDropHover != nil, !e.style.disabled, !e.style.hidden else { continue }
+            area = area.union(rect(of: e))
+            kinds |= e.style.dropKinds
+        }
+        area = area.intersection(bounds)
+        guard !area.isNull, !area.isEmpty else {
+            if let shield = dropShield {
+                dropShield = nil
+                shield.unregisterDraggedTypes()
+                shield.removeFromSuperview()
+            }
+            return
+        }
+        let shield: LoomDropShieldView
+        if let existing = dropShield {
+            shield = existing
+        } else {
+            shield = LoomDropShieldView(frame: area)
+            shield.owner = self
+            dropShield = shield
+        }
+        if shield.kinds != kinds {
+            shield.kinds = kinds
+            shield.unregisterDraggedTypes()
+            shield.registerForDraggedTypes(LoomDropSession.types(kinds))
+        }
+        if shield.frame != area { shield.frame = area }
+        if shield.superview !== self || subviews.last !== shield { addSubview(shield, positioned: .above, relativeTo: nil) }
     }
 
     func registerDropTypesIfNeeded() {
