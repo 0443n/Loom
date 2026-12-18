@@ -548,7 +548,7 @@ public enum LoomCompletion {
             }
             return LoomCompletionIndex.rank(cams, partial: partial)
         } else if call == "truncation" || call == "lineBreak" {
-            return rankValues(["tail", "middle", "head", "balance"], detail: "truncation", partial: partial)
+            return rankValues(["tail", "middle", "head", "balance", "clip"], detail: "truncation", partial: partial)
         } else if call == "ScrollView" || call == "Scroll" || call == "List" {
             return rankValues(["horizontal", "vertical"], detail: "axis", partial: partial)
         } else if call == "Chart" || call == "ChartPreview" || call == "ChartLegend" {

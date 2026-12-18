@@ -48,7 +48,7 @@ Tags that aren't four ASCII letters or digits are ignored, and a list with no va
 
 ### lineBreak
 
-`lineBreak(.middle)` (`truncation`) puts the ellipsis in the middle of the last line (a file name keeps its ending); `.head` puts it first, `.tail` is the default. `lineBreak(.balance)` never truncates and wraps lines to even widths.
+`lineBreak(.middle)` (`truncation`) puts the ellipsis in the middle of the last line (a file name keeps its ending); `.head` puts it first, `.tail` is the default. `lineBreak(.balance)` never truncates and wraps lines to even widths. `lineBreak(.clip)` with `lineLimit(n)` keeps the first n lines where they wrap and adds no ellipsis, as a collapsed paragraph with a "More" link over its last line draws it; `text.measure` takes it as `"truncation": "clip"` with `"rendered": true`.
 
 ### firstLineIndent
 

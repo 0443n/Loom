@@ -69,6 +69,7 @@ public struct TextKey: Hashable {
     var kern: CGFloat = 0
 
     static let balance: UInt8 = 3
+    static let clip: UInt8 = 4
     var truncates: Bool { truncation == 1 || truncation == 2 }
 
     public func hash(into h: inout Hasher) {
@@ -2382,7 +2383,10 @@ public final class TextSystem: TextMeasurer {
                 let range = CFRange(location: start, length: count)
                 let line: CTLine
                 let isLast = lines.count + 1 == limit && start + count < length
-                if isLast {
+                if isLast && k.truncation == TextKey.clip {
+                    line = CTTypesetterCreateLine(typesetter, range)
+                    truncated = true
+                } else if isLast {
                     let rest: CTLine
                     if start == 0, let measuredLine {
                         rest = measuredLine
