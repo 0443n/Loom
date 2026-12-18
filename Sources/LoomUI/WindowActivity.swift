@@ -61,6 +61,7 @@ final class LoomWindowActivity {
         }
         observers.append(center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main) { [weak self] note in
             self?.views(of: note.object).forEach { view in
+                view.renderer.dustFrozen = view.freezesWindowParticles
                 guard LoomView.nativeEmojiPlayback || view.renderer.playsInBackgroundWindow else {
                     view.renderer.updateHostedVisibility()
                     return

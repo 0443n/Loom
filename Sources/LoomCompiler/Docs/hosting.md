@@ -157,7 +157,7 @@ A host can hand media bytes to a document at run time instead of naming a bundle
 
 ### Particles engine
 
-A particle emitter filling its frame. Arguments are those of `particles(…)`. Core Animation (CAEmitterLayer) by default, on the render server; `Particles("name.sks")` (an Xcode particle file in the host's bundle) or `engine: "spritekit"` runs SpriteKit in a hosted view that pauses when hidden, culled or occluded and is released when it leaves. Give it a `.frame`.
+A particle emitter filling its frame. Arguments are those of `particles(…)`. Core Animation (CAEmitterLayer) by default, on the render server, frozen in place while its window is not key (a window that can't become key counts as key), occluded or miniaturized; `Particles("name.sks")` (an Xcode particle file in the host's bundle) or `engine: "spritekit"` runs SpriteKit in a hosted view that pauses when hidden, culled or occluded and is released when it leaves. Give it a `.frame`.
 - **Colour over life on Core Animation.** `colors: […]` with `times: […]` keyframes every particle's colour over its life (`colors: ["#FFFFFF00", "#FFFFFF94", "#FFFFFF00"]` fades each speck in to 0.58 and out again).
   `times` are fractions of the life, one per colour, rising and clamped to 0…1; without them, or with another count, the colours are evenly spaced. Each channel is linear between keyframes and holds before the first and after the last.
   The keyframes run on the render server through the emitter's per-life value behaviours, replace the cell's `color` (set to the first keyframe), `colorRange`, `alphaRange` and `alphaSpeed`, and apply to every cell of the emitter (give the top-level `colors:`, not a `cells` record's).

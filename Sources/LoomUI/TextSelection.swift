@@ -405,8 +405,15 @@ extension LoomView {
         return textSelection.hasSelection || anchored != nil
     }
 
+    var freezesWindowParticles: Bool {
+        guard let window else { return true }
+        let foreground = window.isKeyWindow || !window.canBecomeKey
+        let shown = (LoomFrameClock.assumeVisible || window.occlusionState.contains(.visible)) && !window.isMiniaturized
+        return !(foreground && shown)
+    }
+
     func refreshSpoilerPlayback() {
-        renderer.dustFrozen = !(window.map { $0.isKeyWindow || !$0.canBecomeKey } ?? false)
+        renderer.dustFrozen = freezesWindowParticles
         refreshInlinePlayback()
     }
 

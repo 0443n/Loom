@@ -38,6 +38,20 @@ final class SurfaceTests: XCTestCase {
         _ = window
     }
 
+    func testParticleEmittersPauseWhileTheWindowIsInTheBackground() throws {
+        let (view, window) = try render("""
+        ZStack { Rect().frame(width: 100, height: 100).particles(birthRate: 20, lifetime: 2, velocity: 30).id("fx") }
+        """)
+        let emitter = try XCTUnwrap(try layer(view, "fx").surface?.emitter)
+        XCTAssertTrue(view.freezesWindowParticles, "a window that can become key but is not key is in the background")
+        XCTAssertEqual(emitter.speed, 0)
+        view.renderer.dustFrozen = false
+        XCTAssertEqual(emitter.speed, 1)
+        view.renderer.dustFrozen = true
+        XCTAssertEqual(emitter.speed, 0)
+        _ = window
+    }
+
     func testStationaryDustMatchesTheMediaBoundsAndFreezesWithTheWindow() throws {
         let (view, window) = try render("""
         state stationary = true
