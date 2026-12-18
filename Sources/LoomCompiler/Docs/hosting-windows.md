@@ -95,6 +95,7 @@ final class VideoMedia: LoomHostedMotionLayer {
 - `resize(to:curve:)` replaces the silent `layer.frame = bounds`: it runs when the layer is first hosted (`curve` nil) and whenever the element's size changes, with the curve the element's own layer takes (its `.animation`, or the structural one) or nil for an immediate change. The host sets the frame of `layer` and of every sublayer.
 - `LoomCurve.place(_:in:curve:)` sets a layer's frame and animates its position and bounds from what is on screen on that curve; with nil it moves at once and drops a running move.
 - `setShown(_:)` reports whether the layer is hosted in a `LoomView` whose window is on screen (not hidden, not fully covered). It does not depend on the key window, the viewport or `playsMedia`, so a live video can render in a background window. In a `LoomLayerHost` it follows `playsMedia`.
+- A hosted layer whose content moves every frame without a re-render (orbiting stickers, a canvas the host steps) can shape its `Media` element's hit area by adopting `LoomHostedHitShape`: `takesPointer(at:)` gets the point in the element's own coordinates and answers whether the element takes it. It acts like `hitShape` for the cursor, hover, taps, presses, drags, menus and the click routing of raised views, so `Media("orbit").fillWidth().fillHeight().onPress { … }.aboveNatives()` takes only the points the host draws something under and every other click reaches the views below.
 
 ## A container around a library's view
 

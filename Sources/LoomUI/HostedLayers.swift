@@ -23,6 +23,10 @@ public protocol LoomHostedPlaybackLayer: LoomHostedLayer {
     var onPlaybackEvent: ((Value) -> Void)? { get set }
 }
 
+public protocol LoomHostedHitShape: LoomHostedLayer {
+    func takesPointer(at point: CGPoint) -> Bool
+}
+
 public protocol LoomHostedMotionLayer: LoomHostedLayer {
     func resize(to size: CGSize, curve: LoomCurve?)
     func setShown(_ shown: Bool)

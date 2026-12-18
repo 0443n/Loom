@@ -77,6 +77,37 @@ final class HitShapeTests: XCTestCase {
         XCTAssertEqual(value(view, "taps"), .int(2))
     }
 
+    private final class StripeLayer: LoomHostedHitShape {
+        let layer = CALayer()
+        var taken: ClosedRange<CGFloat> = 40 ... 60
+        func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+        func takesPointer(at point: CGPoint) -> Bool { taken.contains(point.x) }
+    }
+
+    func testAHostedLayerShapesItsMediaHitArea() throws {
+        let stripe = StripeLayer()
+        let view = try view("""
+        state below = 0
+        state pressed = 0
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 200, height: 200).onTap { below += 1 }
+            Media("stripe").frame(width: 200, height: 200).margin(leading: 20).onTap { pressed += 10 }
+        }
+        """)
+        view.hostedLayers = { $0.style.image == "stripe" ? stripe : nil }
+        view.updateNow()
+        try click(view, CGPoint(x: 70, y: 100))
+        XCTAssertEqual(value(view, "pressed"), .int(10))
+        XCTAssertEqual(value(view, "below"), .int(0))
+        try click(view, CGPoint(x: 50, y: 100))
+        try click(view, CGPoint(x: 150, y: 100))
+        XCTAssertEqual(value(view, "below"), .int(2))
+        stripe.taken = 100 ... 140
+        try click(view, CGPoint(x: 150, y: 100))
+        XCTAssertEqual(value(view, "pressed"), .int(20))
+        XCTAssertEqual(value(view, "below"), .int(2))
+    }
+
     func testOnlyTheNamedShapesCompile() {
         XCTAssertThrowsError(try LoomCompiler.compile("Rect().hitShape(\"oval\")"))
         XCTAssertThrowsError(try LoomCompiler.compile("Rect().hitShape()"))

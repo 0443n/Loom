@@ -10,12 +10,14 @@ struct LoomShaderPass: Hashable {
     var scale: Float
     var scaleY: Float
     var extendsEdges: Bool
+    var within: SIMD4<Float>?
+    var linearLight = false
     var pointerSlot: Int?
 
     static let maxCount = 8
     static let maxRadius: Float = 100
     static let minScale: Float = 0.125
-    static let fields: Set<String> = ["blur", "shader", "args", "scale", "edge", "pointer"]
+    static let fields: Set<String> = ["blur", "shader", "args", "scale", "edge", "within", "linear", "pointer"]
 
     static func list(_ value: Value, trusted: Bool, theme: LoomTheme, space: CGColorSpace) -> [LoomShaderPass]? {
         guard case let .list(items) = value, items.count <= maxCount else { return nil }
@@ -28,14 +30,24 @@ struct LoomShaderPass: Hashable {
         return out
     }
 
-    init(name: String?, radius: Float, radiusY: Float? = nil, args: [Float], scale: Float, scaleY: Float? = nil, extendsEdges: Bool = false) {
+    init(name: String?, radius: Float, radiusY: Float? = nil, args: [Float], scale: Float, scaleY: Float? = nil, extendsEdges: Bool = false, within: SIMD4<Float>? = nil, linearLight: Bool = false) {
         self.name = name
         self.radius = radius
         self.radiusY = radiusY ?? radius
         self.args = args
         self.scale = scale
         self.scaleY = scaleY ?? scale
-        self.extendsEdges = extendsEdges
+        self.extendsEdges = extendsEdges || within != nil
+        self.within = within
+        self.linearLight = linearLight
+    }
+
+    static func rect(_ value: Value?) -> SIMD4<Float>?? {
+        guard let value else { return .some(nil) }
+        guard case let .list(items) = value, items.count == 4 else { return nil }
+        let numbers = items.compactMap(\.asDouble)
+        guard numbers.count == 4, numbers.allSatisfy(\.isFinite), numbers[2] > 0, numbers[3] > 0 else { return nil }
+        return .some(SIMD4(Float(numbers[0]), Float(numbers[1]), Float(numbers[2]), Float(numbers[3])))
     }
 
     static func axes(_ value: Value?, fallback: Double) -> (Double, Double)? {
@@ -57,19 +69,26 @@ struct LoomShaderPass: Hashable {
         scaleY = Float(max(minScale, min(1, requestedScale.1)))
         switch (fields["blur"], fields["shader"]) {
         case let (radius?, nil):
-            guard fields["args"] == nil, fields["pointer"] == nil, let r = LoomShaderPass.axes(radius, fallback: 0) else { return nil }
+            guard fields["args"] == nil, fields["pointer"] == nil, let r = LoomShaderPass.axes(radius, fallback: 0),
+                  let rect = LoomShaderPass.rect(fields["within"]) else { return nil }
             switch fields["edge"] {
-            case nil, .string("clear")?: extendsEdges = false
+            case nil, .string("clear")?: extendsEdges = rect != nil
             case .string("extend")?: extendsEdges = true
             default: return nil
             }
+            switch fields["linear"] {
+            case nil, .bool(false)?: linearLight = false
+            case .bool(true)?: linearLight = true
+            default: return nil
+            }
+            within = rect
             name = nil
             let maxRadius = Double(LoomShaderPass.maxRadius)
             self.radius = Float(max(0, min(maxRadius, r.0)))
             radiusY = Float(max(0, min(maxRadius, r.1)))
             args = []
         case let (nil, .string(shader)?):
-            guard trusted, fields["edge"] == nil, !shader.isEmpty, shader.utf8.count <= 200 else { return nil }
+            guard trusted, fields["edge"] == nil, fields["within"] == nil, fields["linear"] == nil, !shader.isEmpty, shader.utf8.count <= 200 else { return nil }
             let values = fields["args"].map { $0.asList ?? [] } ?? []
             guard values.count <= 8 else { return nil }
             name = shader
@@ -103,7 +122,8 @@ struct LoomShaderPass: Hashable {
     }
 
     func sameShape(_ other: LoomShaderPass) -> Bool {
-        name == other.name && scale == other.scale && scaleY == other.scaleY && extendsEdges == other.extendsEdges && args.count == other.args.count
+        name == other.name && scale == other.scale && scaleY == other.scaleY && extendsEdges == other.extendsEdges && linearLight == other.linearLight
+            && (within == nil) == (other.within == nil) && args.count == other.args.count
     }
 
     static func mix(_ a: [LoomShaderPass], _ b: [LoomShaderPass], _ t: Float) -> [LoomShaderPass] {
@@ -112,6 +132,7 @@ struct LoomShaderPass: Hashable {
         for i in out.indices where a[i].sameShape(b[i]) {
             out[i].radius = a[i].radius + (b[i].radius - a[i].radius) * t
             out[i].radiusY = a[i].radiusY + (b[i].radiusY - a[i].radiusY) * t
+            if let from = a[i].within, let to = b[i].within { out[i].within = from + (to - from) * t }
             for j in out[i].args.indices { out[i].args[j] = a[i].args[j] + (b[i].args[j] - a[i].args[j]) * t }
         }
         return out
@@ -325,15 +346,31 @@ enum LoomShaderChain {
         return true
     }
 
-    static func blurUniform(direction: (Float, Float), sigma: Float, extendsEdges: Bool = false) -> [Float] {
+    static func blurUniform(direction: (Float, Float), sigma: Float, extendsEdges: Bool = false, within: SIMD4<Float>? = nil, linearLight: Bool = false) -> [Float] {
         let taps = LoomShaderPass.blurTaps(sigma: sigma)
-        var out = [Float](repeating: 0, count: 4 + 128)
+        var out = [Float](repeating: 0, count: 4 + 128 + 8)
         out[0] = direction.0
         out[1] = direction.1
         out[2] = Float(taps.count / 2)
         out[3] = extendsEdges ? 1 : 0
         for (i, v) in taps.prefix(128).enumerated() { out[4 + i] = v }
+        if let within {
+            out[132] = within.x
+            out[133] = within.y
+            out[134] = within.z
+            out[135] = within.w
+        }
+        out[136] = linearLight ? 1 : 0
         return out
+    }
+
+    static func normalizedWithin(_ rect: SIMD4<Float>?, size: CGSize) -> SIMD4<Float>? {
+        guard let rect, size.width > 0, size.height > 0 else { return nil }
+        let w = Float(size.width), h = Float(size.height)
+        let minX = max(0, min(1, rect.x / w)), minY = max(0, min(1, rect.y / h))
+        let maxX = max(minX, min(1, (rect.x + rect.z) / w)), maxY = max(minY, min(1, (rect.y + rect.w) / h))
+        guard maxX > minX, maxY > minY else { return nil }
+        return SIMD4(minX, minY, maxX, maxY)
     }
 
     static func encode(queue: MTLCommandQueue, pipeline: MTLRenderPipelineState, builtins: Builtins, target: MTLTexture, size: CGSize, scale: CGFloat, time: Float, args: [Float], texture: MTLTexture?, inputs: [LoomShaderTexture?], steps: [Step], pool: LoomPassTexturePool = .shared) -> MTLCommandBuffer? {
@@ -401,12 +438,12 @@ enum LoomShaderChain {
             let outH = max(1, min(current.height, Int((CGFloat(ph) * sy).rounded())))
             guard let horizontal = frame.take(outW, current.height) else { return fail() }
             let sigmaX = sigmaPoints.0 * Float(scale) * Float(current.width) / Float(pw)
-            ok = ok && draw(buffer, builtins.blur, into: horizontal, uniforms: uniforms(size: size, scale: scale, time: time, args: noArgs, contentScale: scale, sourceScale: scale, target: horizontal), content: current, source: nil, inputs: [], blur: blurUniform(direction: (1, 0), sigma: sigmaX, extendsEdges: edge))
+            ok = ok && draw(buffer, builtins.blur, into: horizontal, uniforms: uniforms(size: size, scale: scale, time: time, args: noArgs, contentScale: scale, sourceScale: scale, target: horizontal), content: current, source: nil, inputs: [], blur: blurUniform(direction: (1, 0), sigma: sigmaX, extendsEdges: edge, within: normalizedWithin(step.pass.within, size: size), linearLight: step.pass.linearLight))
             frame.give(current)
             let toTarget = last && outW == pw && outH == ph
             guard let vertical = toTarget ? target : frame.take(outW, outH) else { return fail() }
             let sigmaY = sigmaPoints.1 * Float(scale) * Float(horizontal.height) / Float(ph)
-            ok = ok && draw(buffer, builtins.blur, into: vertical, uniforms: uniforms(size: size, scale: scale, time: time, args: noArgs, contentScale: scale, sourceScale: scale, target: vertical), content: horizontal, source: nil, inputs: [], blur: blurUniform(direction: (0, 1), sigma: sigmaY, extendsEdges: edge))
+            ok = ok && draw(buffer, builtins.blur, into: vertical, uniforms: uniforms(size: size, scale: scale, time: time, args: noArgs, contentScale: scale, sourceScale: scale, target: vertical), content: horizontal, source: nil, inputs: [], blur: blurUniform(direction: (0, 1), sigma: sigmaY, extendsEdges: edge, linearLight: step.pass.linearLight))
             frame.give(horizontal)
             current = vertical
         }

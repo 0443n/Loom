@@ -91,17 +91,23 @@ extension Codegen {
                 case "edge":
                     hasEdge = true
                     if case let .literal(.string(mode)) = value, mode != "clear", mode != "extend" { throw error("a blur edge is \"clear\" or \"extend\"", loc) }
+                case "within":
+                    hasEdge = true
+                    if case let .list(list) = value, list.count != 4 { throw error("a blur within is [x, y, width, height] in points", loc) }
+                case "linear":
+                    hasEdge = true
+                    if case let .literal(flag) = value, flag != .bool(true), flag != .bool(false) { throw error("a blur linear is true or false", loc) }
                 case "args":
                     if case let .list(list) = value { args = list }
                 case "pointer":
                     hasPointer = true
                     if case let .literal(slot) = value, !(slot.asInt.map { $0 >= 0 && $0 < 8 } ?? false) { throw error("a pass pointer is an argument slot from 0 to 7", loc) }
-                default: throw error("unknown shader pass field \(key); a pass takes blur (with edge) or shader (with args and pointer), and scale", loc)
+                default: throw error("unknown shader pass field \(key); a pass takes blur (with edge, within and linear) or shader (with args and pointer), and scale", loc)
                 }
             }
             if hasBlur == (shader != nil) { throw error("a shader pass takes exactly one of blur: or shader:", loc) }
             if hasBlur, args != nil { throw error("a blur pass takes no args", loc) }
-            if hasEdge, !hasBlur { throw error("edge: applies to blur passes only", loc) }
+            if hasEdge, !hasBlur { throw error("edge:, within: and linear: apply to blur passes only", loc) }
             if hasPointer, hasBlur { throw error("pointer: applies to shader passes only", loc) }
             guard let shader else { continue }
             guard trust == .app else { throw error("custom shader passes need app trust; a \(trust.name) document may use blur passes only", loc) }

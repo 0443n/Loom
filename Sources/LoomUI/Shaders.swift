@@ -63,6 +63,8 @@ public final class LoomShaders {
     }
 
     public static var isAvailable: Bool { shared.device != nil && shared.vertex != nil }
+    static var forcesSoftwarePasses = false
+    static var softwarePasses: Bool { forcesSoftwarePasses || !isAvailable }
 
     public static func register(bundle: Bundle) {
         if let s = instance { s.load(bundle) } else { pendingBundles.append(bundle) }
@@ -580,6 +582,8 @@ final class LoomShaderState {
     }
     var fill = false
     var animated = false
+    var software = false
+    private let softwareWork = LoomSoftwarePassWork()
     var contents: Any?
     var background: CGColor?
     var borderWidth: CGFloat = 0
@@ -982,6 +986,11 @@ final class LoomShaderState {
 
     func prepareCapture() {
         guard needsCapture, let owner = owner else { return }
+        if software {
+            texture = nil
+            renderer = nil
+            return
+        }
         let scale = owner.contentsScale
         let pw = Int((owner.bounds.width * scale).rounded(.up)), ph = Int((owner.bounds.height * scale).rounded(.up))
         let shaders = LoomShaders.shared
@@ -1072,6 +1081,10 @@ final class LoomShaderState {
 
     func draw() {
         guard let owner = owner else { return }
+        if software {
+            drawSoftware(owner)
+            return
+        }
         let s = LoomShaders.shared
         guard let queue = s.queue, let pipeline = instances != nil ? s.instancePipeline(name, library: library) : s.pipeline(name, library: library) else {
             owner.endShading()
@@ -1199,6 +1212,47 @@ final class LoomShaderState {
         if continuous, let metalLayer, metalLayer.isHidden { metalLayer.isHidden = false }
     }
 
+    private func drawSoftware(_ owner: LoomLayer) {
+        let shown = shownPasses
+        guard !fill, instances == nil, LoomSoftwarePasses.supports(name: name, passes: shown) else {
+            owner.endShading()
+            return
+        }
+        let scale = owner.contentsScale
+        let size = owner.bounds.size
+        let pw = Int((size.width * scale).rounded(.up)), ph = Int((size.height * scale).rounded(.up))
+        guard pw > 0, ph > 0 else { return }
+        guard let captured = LoomSoftwarePasses.capture(source, width: pw, height: ph, scale: scale) else {
+            owner.endShading()
+            return
+        }
+        if LoomShaderState.keepsCaptures { lastCapture = captured }
+        captures += 1
+        drawnSize = size
+        needsDraw = false
+        draws += 1
+        LoomShaders.drawCount += 1
+        let work = softwareWork
+        let generation = work.next()
+        LoomSoftwarePasses.queue.async { [weak self] in
+            guard work.isLatest(generation) else { return }
+            let blurred = LoomSoftwarePasses.apply(shown, to: captured, size: size, scale: scale)
+            DispatchQueue.main.async {
+                guard let self, work.isLatest(generation), let owner = self.owner, owner.shader === self else { return }
+                guard let blurred else {
+                    owner.endShading()
+                    return
+                }
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                self.dropFrames()
+                self.stillLayer.contents = blurred
+                self.placeStill(owner, scale: scale)
+                CATransaction.commit()
+            }
+        }
+    }
+
     private func showFrame(_ surface: IOSurface, owner: LoomLayer, scale: CGFloat, visible: CGRect) {
         if frameLayer.superlayer !== owner { owner.addSublayer(frameLayer) }
         if frameLayer.frame != owner.bounds { frameLayer.frame = owner.bounds }
@@ -1274,6 +1328,7 @@ final class LoomShaderState {
     }
 
     func dropStill() {
+        if software { softwareWork.next() }
         if let stillKey {
             LoomStillShaderCache.shared.release(stillKey)
             self.stillKey = nil
@@ -1500,14 +1555,20 @@ extension Renderer {
             l.endShading()
             return
         }
-        guard v != .null, !(l is ScrollLayer), !nativeKinds.contains(e.kind), LoomShaders.isAvailable,
+        let software = LoomShaders.softwarePasses && LoomSoftwarePasses.accepts(v, name: name)
+        guard v != .null, !(l is ScrollLayer), !nativeKinds.contains(e.kind),
               trusted || LoomShaderCode.curated.contains(name),
-              !LoomShaders.shared.tripped.contains("\(library ?? 0):\(name)"),
-              (LoomSurfaceValues.field(v, "instances") != nil ? LoomShaders.shared.instancePipeline(name, library: library) : LoomShaders.shared.pipeline(name, library: library)) != nil else {
+              software || LoomShaders.isAvailable && !LoomShaders.shared.tripped.contains("\(library ?? 0):\(name)")
+                && (LoomSurfaceValues.field(v, "instances") != nil ? LoomShaders.shared.instancePipeline(name, library: library) : LoomShaders.shared.pipeline(name, library: library)) != nil else {
             if l.shader != nil { l.endShading() }
             return
         }
         let s = l.beginShading()
+        if s.software != software {
+            s.software = software
+            s.dropStill()
+            s.dropFrames()
+        }
         #if DEBUG || LOOM_TEST_CLOCK
         if let clock = (hostView as? LoomView)?.frameClock, clock.manual { s.useManualTime(clock) }
         #endif

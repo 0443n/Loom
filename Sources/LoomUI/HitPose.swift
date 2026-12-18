@@ -8,7 +8,10 @@ extension LoomView {
     static let hitPosedBelow: UInt8 = 8
 
     @inline(__always) static func inHitShape(_ e: Element, _ p: CGPoint) -> Bool {
-        !e.style.roundHit || inHitCircle(e.frame.size, p)
+        if e.kind == .media, let shape = (e.renderObject as? LoomLayer)?.hosted as? LoomHostedHitShape {
+            return shape.takesPointer(at: p)
+        }
+        return !e.style.roundHit || inHitCircle(e.frame.size, p)
     }
 
     static func inHitCircle(_ size: CGSize, _ p: CGPoint) -> Bool {

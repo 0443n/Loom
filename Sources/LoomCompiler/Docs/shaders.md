@@ -16,7 +16,7 @@ MetalView("aurora", "accent", "#FF2D55", "#34C759", 0.5, animated: true).frame(w
 
 - Custom Metal needs `app` trust at compile time and at render time. Below it, a `shader` block is a compile error, and so is a call to a name that is not a built-in.
 - A shader that goes over its budget three frames in a row is switched off and the plain view is shown.
-- With no Metal device, or an unknown name at run time, the view is drawn plain.
+- With no Metal device, or an unknown name at run time, the view is drawn plain. The exception is `.layerEffect("identity", passes:)` with only `blur` passes: without Metal it is blurred on the CPU off the main thread, with the same `within`, `edge` and `linear` results.
 
 ## Built-in shaders
 
@@ -147,11 +147,13 @@ Image("qr").padding(12).frame(width: 64, height: 64)
 
 | Pass | Fields | Trust |
 |---|---|---|
-| Built-in Gaussian blur, horizontal then vertical | `"blur"`: σ in points, 0…100, or `[x, y]`; `"edge"`: `"clear"` or `"extend"`; `"scale"` | Every document |
+| Built-in Gaussian blur, horizontal then vertical | `"blur"`: σ in points, 0…100, or `[x, y]`; `"edge"`: `"clear"` or `"extend"`; `"within"`: `[x, y, w, h]`; `"linear"`: `true`; `"scale"` | Every document |
 | Your own shader | `"shader"`: a name; `"args"`: up to 8 values; `"scale"`; `"pointer"`: an argument slot | `app` only |
 
 - `"scale"` is the pass's resolution, 0.125…1 of the view's pixels (default 1), or `[x, y]` per axis. Large blurs are cheaper at 0.5 or 0.25 and look the same. A custom pass reads its output size in `u.targetSize` (pixels).
 - A blur reads transparent black past the view's edges; `"edge": "extend"` repeats the edge pixels instead, so a full-bleed image keeps its edges.
+- `"within": [x, y, w, h]` (points in the view) blurs as if only that rectangle were drawn and its edge pixels repeated out to the view's edges: a photo in the middle of a wider, taller view fills the whole view with its own clamped edges before the blur. It implies `"edge": "extend"`.
+- `"linear": true` mixes the colours in linear light instead of in sRGB values, so bright areas spread the way light does (a photo backdrop).
 - In a custom pass, `color` and `layer.sample(p)` read the previous output and `inputs.source(p)` reads the element's own content before any shader ran. `position` and `u.size` are in points at every resolution.
 - `"pointer": n` writes the element's `pointerTransform` `shaderArgument` value into the pass's argument `n` on every pointer frame, without a document update (the `surface` topic).
 - Under `.animation`, numeric pass values (blur radius, pass arguments) animate along the curve. Changing the number of passes, a shader name or a scale jumps.
