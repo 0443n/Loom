@@ -331,6 +331,11 @@ struct Parser {
             let value = try expr()
             bindings.append(PureBinding(name: bname, type: btype, value: value, loc: bl))
         }
+        if isIdent("if") {
+            let body = try pureReturns()
+            try expect("}")
+            return (bindings, body)
+        }
         if isIdent("return") {
             next()
             let body = try expr()
@@ -343,6 +348,31 @@ struct Parser {
             return (bindings, body)
         }
         throw error("not a pure let/return block")
+    }
+
+    mutating func pureReturns() throws -> ExprAST {
+        if isIdent("return") {
+            next()
+            return try expr()
+        }
+        guard isIdent("if") else { throw error("not a pure let/return block") }
+        next()
+        let condition = try expr()
+        let then = try pureBranch()
+        if isIdent("else") {
+            next()
+            let otherwise = isIdent("if") ? try pureReturns() : try pureBranch()
+            guard isSymbol("}") else { throw error("not a pure let/return block") }
+            return .ternary(condition, then, otherwise)
+        }
+        return .ternary(condition, then, try pureReturns())
+    }
+
+    mutating func pureBranch() throws -> ExprAST {
+        try expect("{")
+        let body = try pureReturns()
+        try expect("}")
+        return body
     }
 
     func isQualifiedCall(at offset: Int = 0, importedOnly: Bool = true) -> Bool {
@@ -758,8 +788,7 @@ struct Parser {
 
     mutating func expr() throws -> ExprAST {
         let c = try binary(0)
-        if isSymbol("?") {
-            next()
+        if consume("?") {
             let a = try expr()
             try expect(":")
             let b = try expr()
@@ -792,28 +821,46 @@ struct Parser {
     mutating func binary(_ minPrec: Int) throws -> ExprAST {
         var lhs = try unary()
         var operators = 0
-        while case let .symbol(s) = tok.kind, let op = Parser.infixOperator(s), op.precedence > minPrec {
-            operators += 1
-            guard operators <= Parser.maxDepth else { throw error("too many operators in one expression") }
-            next()
+        while let op = try consumeInfixOperator(above: minPrec, counted: &operators) {
             let rhs = try binary(op.precedence)
             lhs = .binary(op.operation, lhs, rhs)
         }
         return lhs
     }
 
+    private mutating func consumeInfixOperator(above minPrec: Int, counted operators: inout Int) throws -> (operation: BinaryOp, precedence: Int)? {
+        guard case let .symbol(s) = tok.kind, let op = Parser.infixOperator(s), op.precedence > minPrec else { return nil }
+        operators += 1
+        guard operators <= Parser.maxDepth else { throw error("too many operators in one expression") }
+        next()
+        return op
+    }
+
     mutating func unary() throws -> ExprAST {
         try enter()
         defer { depth -= 1 }
-        if isSymbol("!") { next(); return .unary(.not, try unary()) }
-        if isSymbol("-") { next(); return .unary(.neg, try unary()) }
-        if isIdent("await") {
-            let l = loc
-            next()
-            let target = try parseAwaitTarget()
-            return try postfix(.awaitCall(name: target.name, args: target.args, timeout: target.timeout, loc: l))
-        }
+        if consume("!") { return .unary(.not, try unary()) }
+        if consume("-") { return .unary(.neg, try unary()) }
+        if let l = consumeIdentifier("await") { return try awaitExpression(l) }
         return try postfix(try primary())
+    }
+
+    private mutating func awaitExpression(_ l: Location) throws -> ExprAST {
+        let target = try parseAwaitTarget()
+        return try postfix(.awaitCall(name: target.name, args: target.args, timeout: target.timeout, loc: l))
+    }
+
+    private mutating func consume(_ symbol: String) -> Bool {
+        guard isSymbol(symbol) else { return false }
+        next()
+        return true
+    }
+
+    private mutating func consumeIdentifier(_ name: String) -> Location? {
+        guard isIdent(name) else { return nil }
+        let l = loc
+        next()
+        return l
     }
 
     mutating func postfix(_ base: ExprAST) throws -> ExprAST {
@@ -860,7 +907,7 @@ struct Parser {
         }
     }
 
-    func colorArguments(_ args: [ExprAST], _ labels: [String?], _ l: Location) throws -> [ExprAST] {
+    static func colorArguments(_ args: [ExprAST], _ labels: [String?], _ l: Location) throws -> [ExprAST] {
         guard labels.contains(where: { $0 != nil }) else { return args }
         var named: [String: ExprAST] = [:]
         var positional: [ExprAST] = []
@@ -884,125 +931,193 @@ struct Parser {
         return out
     }
 
+    private enum PrimaryForm {
+        case number(Double, isInt: Bool)
+        case string(String)
+        case qualifiedCall
+        case lambda(String)
+        case parenthesizedLambda
+        case identifier(String)
+        case binding
+        case enumCase
+        case parenthesized
+        case spreadRecord
+        case bracket
+        case invalid
+    }
+
     mutating func primary() throws -> ExprAST {
         try enter()
         defer { depth -= 1 }
-        let l = loc
-        switch tok.kind {
+        let (form, l) = primaryForm()
+        switch form {
         case let .number(v, isInt):
             next()
             return .literal(isInt && v < 9e15 ? .int(Int(v)) : .double(v))
-        case let .string(s):
-            let starts = tok.interpolations
-            next()
-            return try interpolate(s, l, starts: starts)
-        case .ident where isQualifiedCall(importedOnly: false) && !isMethodCall():
-            let (name, args) = try qualifiedCall()
-            return .call(name, args, l)
-        case let .ident(name) where isSymbol("=>", at: 1):
-            next(); next()
-            return .lambda([name], try expr(), l)
-        case .symbol("(") where isLambdaHead():
-            next()
-            var params: [String] = []
-            while !isSymbol(")") {
-                params.append(try ident())
-                if isSymbol(",") { next() }
-            }
-            next(); next()
-            return .lambda(params, try expr(), l)
-        case let .ident(name):
-            next()
-            switch name {
-            case "true": return .literal(.bool(true))
-            case "false": return .literal(.bool(false))
-            case "nil", "null": return .literal(.null)
-            case "infinity": return .literal(.string("infinity"))
-            default: break
-            }
-            if isSymbol("(") {
-                next()
-                var args: [ExprAST] = []
-                var labels: [String?] = []
-                while !isSymbol(")") {
-                    if case let .ident(label) = tok.kind, isSymbol(":", at: 1) { labels.append(label); next(); next() } else { labels.append(nil) }
-                    args.append(try expr())
-                    if isSymbol(",") { next() } else if !isSymbol(")") { throw error("expected ',' or ')'") }
-                }
-                next()
-                if name == "color" || name == "colour" { args = try colorArguments(args, labels, l) }
-                return .call(name, args, l)
-            }
-            return .ident(name, l)
-        case .symbol("$"):
+        case let .string(s): return try stringLiteral(s, l)
+        case .qualifiedCall: return try qualifiedCallExpression(l)
+        case let .lambda(name): return try singleParameterLambda(name, l)
+        case .parenthesizedLambda: return try parenthesizedLambda(l)
+        case let .identifier(name): return try identifierExpression(name, l)
+        case .binding:
             next()
             return .binding(try ident(), l)
-        case .symbol("."):
-            next()
-            let name = try ident()
-            guard isSymbol("(") else { return .enumCase(name) }
-            next()
-            var fields: [(String, ExprAST)] = [("case", .literal(.string(name)))]
-            var position = 0
-            while !isSymbol(")") {
-                var key = "_\(position)"
-                if case let .ident(label) = tok.kind, isSymbol(":", at: 1) { key = label; next(); next() } else { position += 1 }
-                guard !fields.contains(where: { $0.0 == key }) else { throw error("duplicate argument \(key)") }
-                fields.append((key, try expr()))
-                guard fields.count <= 16 else { throw error("at most 16 arguments") }
-                if isSymbol(",") { next() } else if !isSymbol(")") { throw error("expected ',' or ')'") }
-            }
-            next()
-            return .record(fields)
-        case .symbol("("):
+        case .enumCase: return try enumCaseExpression(l)
+        case .parenthesized:
             next()
             let e = try expr()
             try expect(")")
             return e
-        case .symbol("{") where isSymbol("...", at: 1):
+        case .spreadRecord:
             next()
             return try parseSpreadRecord(closing: "}", loc: l)
-        case .symbol("["):
-            next()
-            if isSymbol(":") { next(); try expect("]"); return .record([]) }
-            if isSymbol("...") { return try parseSpreadRecord(closing: "]", loc: l) }
-            var items: [ExprAST] = []
-            var fields: [(String, ExprAST)] = []
-            var spreadParts: [ExprAST] = []
-            while !isSymbol("]") {
-                if isSymbol("...") {
-                    guard items.isEmpty else { throw error("record spread cannot mix with list items") }
-                    if !fields.isEmpty { spreadParts.append(.record(fields)); fields = [] }
-                    next()
-                    spreadParts.append(try expr())
-                } else {
-                    let first = try expr()
-                    if isSymbol(":") {
-                        next()
-                        let key: String
-                        switch first {
-                        case let .literal(v): key = v.text
-                        case let .ident(n, _): key = n
-                        default: throw error("record keys must be names or strings")
-                        }
-                        fields.append((key, try expr()))
-                    } else {
-                        guard spreadParts.isEmpty else { throw error("record spread entries need key: value") }
-                        items.append(first)
-                    }
-                }
-                if isSymbol(",") { next() } else if !isSymbol("]") { throw error("expected ',' or ']'") }
-            }
-            next()
-            if !spreadParts.isEmpty {
-                if !fields.isEmpty { spreadParts.append(.record(fields)) }
-                return .call("mergeRecord", spreadParts, l)
-            }
-            if !fields.isEmpty && items.isEmpty { return .record(fields) }
-            return .list(items)
-        default:
-            throw error("expected an expression")
+        case .bracket: return try bracketExpression(l)
+        case .invalid: throw unexpectedExpression()
         }
+    }
+
+    private mutating func primaryForm() -> (PrimaryForm, Location) {
+        let l = loc
+        switch tok.kind {
+        case let .number(v, isInt): return (.number(v, isInt: isInt), l)
+        case let .string(s): return (.string(s), l)
+        case .ident where isQualifiedCall(importedOnly: false) && !isMethodCall(): return (.qualifiedCall, l)
+        case let .ident(name) where isSymbol("=>", at: 1): return (.lambda(name), l)
+        case .symbol("(") where isLambdaHead(): return (.parenthesizedLambda, l)
+        case let .ident(name): return (.identifier(name), l)
+        case .symbol("$"): return (.binding, l)
+        case .symbol("."): return (.enumCase, l)
+        case .symbol("("): return (.parenthesized, l)
+        case .symbol("{") where isSymbol("...", at: 1): return (.spreadRecord, l)
+        case .symbol("["): return (.bracket, l)
+        default: return (.invalid, l)
+        }
+    }
+
+    private mutating func unexpectedExpression() -> CompileError {
+        error("expected an expression")
+    }
+
+    private mutating func stringLiteral(_ s: String, _ l: Location) throws -> ExprAST {
+        let starts = tok.interpolations
+        next()
+        return try interpolate(s, l, starts: starts)
+    }
+
+    private mutating func qualifiedCallExpression(_ l: Location) throws -> ExprAST {
+        let (name, args) = try qualifiedCall()
+        return .call(name, args, l)
+    }
+
+    private mutating func singleParameterLambda(_ name: String, _ l: Location) throws -> ExprAST {
+        next(); next()
+        return .lambda([name], try expr(), l)
+    }
+
+    private mutating func parenthesizedLambda(_ l: Location) throws -> ExprAST {
+        next()
+        var params: [String] = []
+        while !isSymbol(")") {
+            params.append(try ident())
+            if isSymbol(",") { next() }
+        }
+        next(); next()
+        return .lambda(params, try expr(), l)
+    }
+
+    private mutating func identifierExpression(_ name: String, _ l: Location) throws -> ExprAST {
+        next()
+        switch name {
+        case "true": return .literal(.bool(true))
+        case "false": return .literal(.bool(false))
+        case "nil", "null": return .literal(.null)
+        case "infinity": return .literal(.string("infinity"))
+        default: break
+        }
+        guard consume("(") else { return .ident(name, l) }
+        return try callExpression(name, l)
+    }
+
+    private mutating func callExpression(_ name: String, _ l: Location) throws -> ExprAST {
+        var args: [ExprAST] = []
+        var labels: [String?] = []
+        while !consume(")") {
+            labels.append(consumeArgumentLabel())
+            args.append(try expr())
+            try consumeArgumentSeparator()
+        }
+        if name == "color" || name == "colour" { args = try Parser.colorArguments(args, labels, l) }
+        return .call(name, args, l)
+    }
+
+    private mutating func consumeArgumentLabel() -> String? {
+        guard case let .ident(label) = tok.kind, isSymbol(":", at: 1) else { return nil }
+        next(); next()
+        return label
+    }
+
+    private mutating func consumeArgumentSeparator() throws {
+        if consume(",") { return }
+        if !isSymbol(")") { throw error("expected ',' or ')'") }
+    }
+
+    private mutating func enumCaseExpression(_ l: Location) throws -> ExprAST {
+        next()
+        let name = try ident()
+        guard isSymbol("(") else { return .enumCase(name) }
+        next()
+        var fields: [(String, ExprAST)] = [("case", .literal(.string(name)))]
+        var position = 0
+        while !isSymbol(")") {
+            var key = "_\(position)"
+            if case let .ident(label) = tok.kind, isSymbol(":", at: 1) { key = label; next(); next() } else { position += 1 }
+            guard !fields.contains(where: { $0.0 == key }) else { throw error("duplicate argument \(key)") }
+            fields.append((key, try expr()))
+            guard fields.count <= 16 else { throw error("at most 16 arguments") }
+            if isSymbol(",") { next() } else if !isSymbol(")") { throw error("expected ',' or ')'") }
+        }
+        next()
+        return .record(fields)
+    }
+
+    private mutating func bracketExpression(_ l: Location) throws -> ExprAST {
+        next()
+        if isSymbol(":") { next(); try expect("]"); return .record([]) }
+        if isSymbol("...") { return try parseSpreadRecord(closing: "]", loc: l) }
+        var items: [ExprAST] = []
+        var fields: [(String, ExprAST)] = []
+        var spreadParts: [ExprAST] = []
+        while !isSymbol("]") {
+            if isSymbol("...") {
+                guard items.isEmpty else { throw error("record spread cannot mix with list items") }
+                if !fields.isEmpty { spreadParts.append(.record(fields)); fields = [] }
+                next()
+                spreadParts.append(try expr())
+            } else {
+                let first = try expr()
+                if isSymbol(":") {
+                    next()
+                    let key: String
+                    switch first {
+                    case let .literal(v): key = v.text
+                    case let .ident(n, _): key = n
+                    default: throw error("record keys must be names or strings")
+                    }
+                    fields.append((key, try expr()))
+                } else {
+                    guard spreadParts.isEmpty else { throw error("record spread entries need key: value") }
+                    items.append(first)
+                }
+            }
+            if isSymbol(",") { next() } else if !isSymbol("]") { throw error("expected ',' or ']'") }
+        }
+        next()
+        if !spreadParts.isEmpty {
+            if !fields.isEmpty { spreadParts.append(.record(fields)) }
+            return .call("mergeRecord", spreadParts, l)
+        }
+        if !fields.isEmpty && items.isEmpty { return .record(fields) }
+        return .list(items)
     }
 
     mutating func parseSpreadRecord(closing: String, loc l: Location) throws -> ExprAST {

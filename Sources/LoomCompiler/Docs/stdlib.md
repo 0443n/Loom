@@ -31,6 +31,11 @@ The built-in functions every document can call without an import: collections, n
 - `symbolAvailable(name)` is true when the SF Symbol exists on this Mac (always false before macOS 11), so a document can show other content where it is missing: `if symbolAvailable("lock.shield.fill") { Image("lock.shield.fill").symbol(size: 15) } else { Text("On") }`.
 - `imageSize(name)` is `[width, height]` in points of the image the host draws for a theme or host image name at its natural size (what an unframed `Image(name)` measures), or `nil` when the host does not know it; `loom shot` and `loom test` answer from the exported theme images.
 - `utf16(text)` (`length`) is the length in UTF-16 units (`utf16("😀a")` is 3), as a host counts a length limit; it is not an index for `substring`.
+- Whitespace and Unicode scalars: `splitWhitespace(text)` splits at runs of Unicode whitespace (tabs, newlines, no-break and ideographic spaces, as Swift `Character.isWhitespace`) and drops empty pieces, so `lower(join(splitWhitespace(query), " "))` collapses a typed search query. `trim` strips the same characters only at the ends.
+  `codepoints(text)` lists the Unicode scalar values (`codepoints("👍🏽")` is `[128077, 127997]`) and `fromCodepoints(values)` builds the string back, or `nil` for a value that is not a scalar.
+- Emoji: `emojiStripSkinTone(e)` removes skin tone modifiers (U+1F3FB…U+1F3FF) and U+FE0F. `emojiNormalize(e)` adds U+FE0F after scalars that default to text presentation (`emojiNormalize("❤")` is `"❤️"`).
+  `emojiWithSkinTone(e, "🏽")` inserts a modifier before every zero width joiner, or appends it. A string literal may start with a lone modifier or combining mark.
+  Whether an emoji takes a skin tone depends on the font: `text.glyphCount(emojiWithSkinTone(e, "🏻")) == 1` (the `text` module).
 - `contains(text, part)` is true when `part` is `""`. `indexOf(text, part, from)` is the character index of the first `part` at or after `from` (optional, default 0), or -1; on a list it finds an equal item.
 - Localisation: `l10n("Key", args…)` (`tr`), `plural(n, "# file", "# files")`. With arguments, `l10n` fills `%1$@`, `%2$d` … by position, `%@` and `%d` in order and `{0}` by index in one pass (a filled value is never re-scanned), and turns `%%` into `%`.
   A host with its own localisation formatter receives the key and the arguments instead and may resolve plural forms: with a count, a `…_other` key can pick `_zero`/`_one`/`_few`/`_many` by the current language. The engine formatting above is the fallback for unknown keys and hosts without a formatter.
@@ -89,7 +94,7 @@ Text(l10nPlural("Inbox.Messages", count(messages)))
 bytes, and `formatDuration` takes elapsed seconds. `formatDate` and
 `relativeDate` take Unix seconds. Absolute date styles are `short`, `medium`, `long`,
 `time`, `dateTime` (a medium date and a short time) and `mediumDateTime` (a medium date and a time
-with seconds, `DateFormatter` medium and medium, with the locale's own joining words). Relative dates take an explicit reference time, so
+with seconds, `DateFormatter` medium and medium, with the locale's own joining words; `dateTimeSeconds` is the same style). Relative dates take an explicit reference time, so
 the same input and locale give the same result. File sizes use decimal units.
 A record instead of the style fixes the format: `formatDate(ts, ["pattern": "MMM d", "calendar": "gregorian"])` writes exactly that
 `DateFormatter` pattern, with no template lookup, and `"calendar": "gregorian"` keeps the Gregorian calendar where the locale uses another
@@ -110,8 +115,10 @@ These builtins read the environment's locale and time zone (`loomLocale`, `loomT
   today.
 - `shortTime(hour, minute, locale?)` writes a time of day in the locale's short style (`13:05`, or `1:05 PM`); `uses12HourClock(locale?)` says whether the locale writes an AM/PM marker; `datePattern(template, locale?)` is the locale's pattern for a
   template (`datePattern("MdY")` is `M/d/y` in en_US), so a document can read the separator and the order of month and day.
+- `formatDatePattern(ts, pattern, locale?, zone?, calendar?)` writes a timestamp with an exact pattern (`DateFormatter.dateFormat`), not a localized template: `formatDatePattern(ts, "dd MMMM yyyy", "en")` is `05 March 2027`. calendar is `"locale"` (default) or `"current"`, the system calendar, for hosts that format with `Calendar.current`.
 - `formatPercent(fraction, maxDigits?, locale?)` writes a fraction in the locale's percent style (`formatPercent(0.0125, 2)` is `1.25%`, `1,25 %` in French); `currencyName(code, locale?)` is the locale's name for a currency code with the English name
   as fallback.
+- `formatCompactNumber(value, locale?)` abbreviates a count as Telegram counters do: `999`, `1.2K`, `15.3K`, `1M`, with the locale's decimal separator, and nil from 10^15.
 - `formatUnits(value, decimals, maxDigits?, minDigits?, decimalSeparator?, groupingSeparator?)` writes an integer, or a string of up to 80 digits, as a decimal number by moving the point `decimals` places, without going through a `double`:
   `formatUnits(amount, 9, 2)` shows 1234567890123456789 as `1,234,567,890.12`. Extra fraction digits are cut, not rounded; trailing zeros are dropped down to `minDigits`; the integer part is grouped in threes; the separators default to the locale's.
   Runtime integers are exact in 64 bits (`+`, `-`, `*` and `%` stay integer until they overflow, `parseInt` reads a digit string and a host passes an `int`), but `/` is a real division and a literal above 9e15 in the source is a `double`, so show a

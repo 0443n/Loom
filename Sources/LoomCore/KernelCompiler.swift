@@ -727,7 +727,7 @@ struct KCompiler {
         }
         try emit(KI(op: .callV, d: d, a: start, b: Int32(args.count), c: Int32(fn.rawValue), e: memo))
         switch fn {
-        case .str, .upper, .lower, .trim, .join, .fixed, .hex, .compact, .substring, .padStart, .padEnd, .replace, .format, .l10n, .plural: strings.insert(d)
+        case .str, .upper, .lower, .trim, .join, .fixed, .hex, .compact, .substring, .padStart, .padEnd, .replace, .format, .l10n, .plural, .emojiStripSkinTone, .emojiWithSkinTone, .emojiNormalize: strings.insert(d)
         default: break
         }
         return .v(d)

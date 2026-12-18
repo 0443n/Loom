@@ -963,6 +963,7 @@ public final class LoomRuntime {
     package let hasTransitions: Bool
     package let hasOpacity: Bool
     public private(set) var busyGeneration = 0
+    public private(set) var hasBeenBusy: Bool
     public let hasTabOptOuts: Bool
     public let hasAdjustables: Bool
     private var scrollTargetBranches = Set<Int32>()
@@ -1294,6 +1295,10 @@ public final class LoomRuntime {
                 guard let query = LoomStandardLibrary.scopedPluginQueries[name] else { continue }
                 bindings.pure[index] = { [weak self] args in query(args, self?.delegate) }
             }
+        }
+        for (index, name) in document.functions.enumerated() where bindings.pure[index] != nil {
+            guard let query = LoomStandardLibrary.environmentQueries[name] else { continue }
+            bindings.pure[index] = { [weak self] args in query(args, self?.environment) }
         }
         #if DEBUG || LOOM_DIAGNOSTICS
         var resolved = bindings
@@ -2179,6 +2184,7 @@ public final class LoomRuntime {
         self.hasSwallowsScroll = scan.hasSwallowsScroll
         self.hasDragThresholds = scan.hasDragThresholds
         self.hasBusy = scan.hasBusy
+        self.hasBeenBusy = scan.hasConstantBusy
         self.hasTransitions = scan.hasTransitions
         self.hasOpacity = scan.hasOpacity
         self.hasTabOptOuts = scan.hasTabOptOuts
@@ -4685,6 +4691,7 @@ public final class LoomRuntime {
                 if v.isTruthy != e.storedStyle.busy {
                     e.updateStyle { $0.apply(key, v) }
                     busyGeneration &+= 1
+                    if v.isTruthy { hasBeenBusy = true }
                     if !initial { dirty.formUnion(.paint) }
                 }
             case .condition, .items, .key, .changeOf, .onChangeOf:
@@ -4897,6 +4904,7 @@ public final class LoomRuntime {
                     case .onZoom: e.updateStyle { $0.onZoom = a }
                     case .onZoomOut: e.updateStyle { $0.onZoomOut = a }
                     case .onAppear: e.updateStyle { $0.onAppear = a }
+                    case .onFlight: e.updateStyle { $0.onFlight = a }
                     case .onDisappear: e.updateStyle { $0.onDisappear = a }
                     case .onChangeOf: break
                     default: e.storedStyle.onTap = a
@@ -4945,6 +4953,7 @@ public final class LoomRuntime {
                 if v.isTruthy != e.storedStyle.busy {
                     e.updateStyle { $0.apply(p.key, v) }
                     busyGeneration &+= 1
+                    if v.isTruthy { hasBeenBusy = true }
                     if !initial { dirty.formUnion(.paint) }
                 }
             case .condition, .items, .key, .changeOf, .onChangeOf:

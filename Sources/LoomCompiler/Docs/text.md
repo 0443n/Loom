@@ -78,7 +78,8 @@ A `Text` box is `lines × (lineHeight + spacing)` tall, the interline spacing ad
 `Text { Span("Run "); Span("npm i").code(); Span(" now").bold().color(.red) }` · `Text(spans: list)`
 
 - A span takes `bold()`, `italic()`, `fontWeight`/`weight`, `font(size:weight:)`, `fontSize`, `monospaced()`, `rounded()`, `code()`, `color(…)`, `background(…)`, `strikethrough()`, `underline()`, `spoiler()`, `emoji(id)`, `image(name)` and `link(target)`.
-- From data, `Text(spans: item.parts)` takes a list of records with the fields `text`, `weight`, `italic`, `mono`, `rounded`, `code`, `size`, `color`, `background`, `backgroundPadding`, `block`, `strike`, `underline`, `spoiler`, `emoji`, `image`, `link` and `quote`.
+- From data, `Text(spans: item.parts)` takes a list of records with the fields `text`, `weight`, `italic`, `mono`, `rounded`, `code`, `size`, `color`, `background`, `backgroundPadding`, `block`, `strike`, `underline`, `spoiler`, `emoji`, `image`, `link`, `quote` and `style`.
+A span's `style` names a host font style (`"appText.italic"`): the run takes the theme's native font for that style, its `style.weight` variant when the span has a `weight`, in place of the element's font with `weight`, `mono`, `italic` or `rounded` applied, so a host can carry the exact face of each run of rich text it hands over; a style the theme does not know is ignored.
 - The paragraph is one text layout: spans add no layers or elements, and tests read only the plain `text`. At most 512 spans.
 
 ### Search highlight
@@ -122,8 +123,14 @@ Lines wrap at `maxWidth` (default unlimited) and the last of `lineLimit` lines e
 - `kern` adds that many points after every character, as `.kern` in an attributed string and `kerning` on a `Text`: `["name": "Menlo-Regular", "size": 11.5, "kern": 0.55]`.
 - Mixed fonts: pass a list of spans instead of a string, and they are shaped as one attributed string (line height from the first span's font, kerning across span boundaries), as `TextSystem.shapeAttributedText` does: `text.measure([["text": whole, "size": 15], ["text": fraction, "size": 12]], ["weight": "semibold"])`.
   A span's `size`, `weight`, `design`, `monospaced` (`mono`), `rounded`, `digits`, `features`, `name`, `kern` or `font` record override the `font` argument; `text.size` and `text.clusters` take spans too (at most 512).
+- Rich spans in a view: a list of spans measured with a font record that has `"rendered": true` (and no `name`) is laid out by the view's renderer exactly as `Text(spans:)` with the matching `.font`, `.fontWeight`, `.kerning`, `.truncation` and `.markdown` modifiers draws it, so inline custom emoji, italic,
+quotes and spoilers take the size the rendered box has and the line height comes from the base font: `text.measure(body, ["style": "body", "rendered": true], width - 40)` is the size of `Text(spans: body).font(.body).frame(maxWidth: width - 40)`. Without `rendered`, or without a view (a bare runtime), spans use the attributed-string shaping above.
 - Empty text measures `[0, 0, 0]`. Results are cached, and the function is pure, so it is the same in the app, `loom shot` and `test` blocks (call it in the document; a test expression reads the elements that use it).
 - It measures a host-shaped string, not a `Text` box: a `Text` adds the theme's line height rules (the `Text box height` above).
+
+### text.glyphCount
+
+`text.glyphCount(string)` is the number of glyphs CoreText draws for the string as a plain attributed string (default font, system fallback), as `CTLineGetGlyphCount`. An emoji sequence the emoji font joins into one picture is `1`: `text.glyphCount(emojiWithSkinTone(e, "🏻")) == 1` tells whether `e` takes a skin tone. It is `nil` past 4096 UTF-16 units.
 
 ### text.size
 
@@ -135,7 +142,9 @@ Use it where legacy code computed from the unrounded size: `floor((text.size("En
 
 `text.clusters(string, font, maxWidth, lineLimit)` shapes the string like `text.measure` and returns one record per grapheme cluster, in visual order per line.
 
-Each record has `text`, `index` and `length` (UTF-16, as in spans), `line`, `x` and `width` (pen position and advance), `top` and `baseline` (from the top of the text), `font` and `size` (the run's font, a fallback or emoji font where CoreText chose one) and `truncation` (true for the ellipsis of a truncated last line).
+Each record has `text`, `index` and `length` (UTF-16, as in spans), `line`, `x` and `width` (pen position and advance), `caret` (the line's caret offset before the cluster, `CTLineGetOffsetForStringIndex`: it leaves out the kerning between the cluster and the one before it, so it is where legacy code that placed each character at its caret offset drew it;
+`x` is where the whole line draws it), `caretEnd` (the caret offset after the cluster, `CTLineGetOffsetForStringIndex` at its end: on a truncated line, the offset where the hidden text starts, which leaves out the kerning before the ellipsis;
+`x + width` for the ellipsis itself), `top` and `baseline` (from the top of the text), `font` and `size` (the run's font, a fallback or emoji font where CoreText chose one) and `truncation` (true for the ellipsis of a truncated last line).
 `glyphs` is how many glyphs the cluster draws (2 for a letter whose combining mark stays a glyph of its own, 1 for a ligature or an emoji sequence) and `glyphIndex` is the visual index of its first glyph on its line.
 A ligature is one cluster holding all its characters. Use it to give each character its own track while it lands where the whole text draws:
 

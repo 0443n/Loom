@@ -8,7 +8,7 @@ extension LoomTextKitEditor {
     }
 
     public func acceptsService(sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Bool {
-        guard sendType != nil || returnType != nil else { return false }
+        guard acceptsTextServices, sendType != nil || returnType != nil else { return false }
         if let sendType, !(Self.serviceTypes.contains(sendType) && selection.length > 0) { return false }
         if let returnType, !(Self.serviceTypes.contains(returnType) && isEditable) { return false }
         return true
@@ -36,7 +36,9 @@ extension LoomTextKitEditor {
     }
 
     public func readSelection(from pasteboard: NSPasteboard) -> Bool {
-        guard isEditable, let text = readText(from: pasteboard, rich: allowsRichPaste) else { return false }
+        guard isEditable else { return false }
+        if let pasteboardHandler, pasteboardHandler(pasteboard) { return true }
+        guard let text = readText(from: pasteboard, rich: allowsRichPaste) else { return false }
         unmark()
         return edit(.other, replacing: selection, with: text, checks: true)
     }

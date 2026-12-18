@@ -9,6 +9,7 @@ public struct LoomContextText {
     }
 
     private let storage: Storage
+    private var calibrated = false
 
     public init(_ text: NSAttributedString, at point: CGPoint) {
         storage = .point(text, point)
@@ -27,7 +28,27 @@ public struct LoomContextText {
         storage = .glyphs(layoutManager, container, point)
     }
 
+    public func calibrated(_ enabled: Bool = true) -> LoomContextText {
+        var copy = self
+        copy.calibrated = enabled
+        return copy
+    }
+
     func draw(in context: CGContext, dirtyRect: CGRect) {
+        guard calibrated else { return drawText(in: context, dirtyRect: dirtyRect) }
+        let smooths = hypot(context.ctm.a, context.ctm.b) <= 1
+        context.saveGState()
+        context.setAllowsFontSubpixelPositioning(true)
+        context.setShouldSubpixelPositionFonts(true)
+        context.setAllowsAntialiasing(true)
+        context.setShouldAntialias(true)
+        context.setAllowsFontSmoothing(smooths)
+        context.setShouldSmoothFonts(smooths)
+        drawText(in: context, dirtyRect: dirtyRect)
+        context.restoreGState()
+    }
+
+    private func drawText(in context: CGContext, dirtyRect: CGRect) {
         switch storage {
         case let .point(text, point):
             text.draw(at: point)

@@ -12,6 +12,7 @@ let package = Package(
         .library(name: "LoomCore", targets: ["LoomCore"]),
         .library(name: "LoomCompiler", targets: ["LoomCompiler"]),
         .library(name: "LoomUI", targets: ["LoomUI"]),
+        .library(name: "LoomUIShared", targets: ["LoomUI"]),
         .library(name: "LoomNavigation", targets: ["LoomNavigation"]),
         .library(name: "LoomGeometry", type: .static, targets: ["LoomGeometry"]),
         .library(name: "LoomTools", targets: ["LoomTools"]),

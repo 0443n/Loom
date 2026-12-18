@@ -418,6 +418,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     weak var pressElement: Element?
     var pressAnchor: LoomLazyAnchor?
     var lazyAppearances: LoomLazyAppearances?
+    var flushingFlights = false
     public internal(set) var windowOverlays: [LoomWindowOverlay] = []
     var keyframeMirrors: [LoomKeyframeMirror] = []
     var pendingChildViews: [ObjectIdentifier: LoomPendingChildView] = [:]
@@ -697,6 +698,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let next = requested.applyingDocumentTokens(runtime.document.meta, state: appliedTokenState)
         tokenBase = LoomTheme.usesDocumentTokens(runtime.document.meta) ? requested : nil
         let old = appliedTheme
+        if let environment = runtime.environment as? ContextEnvironment {
+            environment.theme = next
+            if !next.sameFonts(old) { runtime.refreshEnvironment() }
+        }
         defer { if !themeListeners.isEmpty, appliedTheme.identity != old.identity || appliedTheme.isDark != old.isDark { notifyThemeListeners() } }
         if contextInk != nil {
             appliedTheme = next
@@ -819,6 +824,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var fallbackSecrets: [ObjectIdentifier: LoomFieldSecretInput] = [:]
     let followedOpacity = NSMapTable<NSView, NSNumber>(keyOptions: .weakMemory, valueOptions: .strongMemory)
     let followedTargets = NSHashTable<CALayer>.weakObjects()
+    let viewportFollowers = NSHashTable<NSView>.weakObjects()
     var followSuppressed: [ObjectIdentifier: CFTimeInterval] = [:]
     private(set) var nativeStamps: [ObjectIdentifier: NativeStamp] = [:]
     var nativeSnapshots: [ObjectIdentifier: LoomNativeSnapshotState] = [:]
@@ -1199,6 +1205,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         retired.cancelPendingAwaits()
         if let document { LoomVectorRender.carryPreparation(from: retired.document.vectors, to: document.vectors) }
         runtime = LoomRuntime(document: document ?? retired.document, environment: ContextEnvironment(context), initialState: state, lazy: context.virtualizesLists, libraries: context.libraries, trust: trust, maximumElements: context.maximumElements, profiler: context.profiler ?? retired.profiler, imageSizes: { [weak textSystem] name in textSystem?.naturalImageSize(name) })
+        (runtime.environment as? ContextEnvironment)?.textSystem = textSystem
         hitTestDepthContainerID = runtime.document.meta["hitTestDepthContainer"]?.asString
         hitDepthOrder = nil
         textInteractionOccluderID = runtime.document.meta["textInteractionOccluder"]?.asString
@@ -1246,7 +1253,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         textMenu = context.textMenu
         copyText = context.copyText
         copyAttributedText = context.copyAttributedText
-        runtime.environment = ContextEnvironment(context)
+        let environment = ContextEnvironment(context)
+        environment.textSystem = textSystem
+        runtime.environment = environment
         runtime.adopt(libraries: context.libraries)
         runtime.refreshEnvironment()
         runtime.invalidateAllLayout()
@@ -1305,6 +1314,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         self.hitTestDepthContainerID = document.meta["hitTestDepthContainer"]?.asString
         self.textInteractionOccluderID = document.meta["textInteractionOccluder"]?.asString
         self.publishedRuntime = initialRuntime
+        (environment as? ContextEnvironment)?.textSystem = pipeline.textSystem
         self.startsWithColdTextCache = pipeline.textSystem.sharedBoxes?.count == 0
         pipeline.renderer.pagers = initialRuntime.hasPagers
         super.init(frame: frame)
@@ -1841,6 +1851,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let wasUpdating = updating
         defer { if !wasUpdating, !scrollRequests.isEmpty { performScrollRequests() } }
         defer { if !wasUpdating, lazyAppearances?.enabled != false { flushLazyAppearances() } }
+        defer { if !wasUpdating, !LoomFlights.pending.isEmpty || !LoomFlights.landings.isEmpty { flushFlights() } }
         updating = true
         defer {
             updating = wasUpdating
@@ -5523,6 +5534,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             }
         }
         if lazyAppearances?.enabled == true { scheduleLazyAppearances() }
+        if !LoomFlights.pending.isEmpty || !LoomFlights.landings.isEmpty { flushFlights() }
         return removed
     }
 
@@ -6254,7 +6266,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return hit(runtime.root, point, { $0 === element })?.1
     }
 
-    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { documentTextInput?.acceptsFirstMouse(event) ?? true }
 
     public func hasControl(at point: CGPoint) -> Bool {
         guard !isHidden, bounds.contains(point) else { return false }

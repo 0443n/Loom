@@ -23,11 +23,11 @@ extension LoomView {
         return false
     }
 
-    public var hasBusyElement: Bool { runtime.hasBusy && LoomView.containsBusy(runtime.root) }
+    public var hasBusyElement: Bool { runtime.hasBeenBusy && LoomView.containsBusy(runtime.root) }
 
     func syncBusyAnnouncement() {
         busyAnnouncement.seenGeneration = runtime.busyGeneration
-        let busy = LoomView.containsBusy(runtime.root)
+        let busy = runtime.hasBeenBusy && LoomView.containsBusy(runtime.root)
         guard busy != busyAnnouncement.active else { return }
         busyAnnouncement.active = busy
         busyAnnouncement.generation &+= 1

@@ -188,6 +188,9 @@ public struct ElementStyle {
     public var longPressDelay: Double? { element.storedStyle.longPressDelay }
     public var onAppear: Int32? { element.storedStyle.onAppear }
     public var onDisappear: Int32? { element.storedStyle.onDisappear }
+    public var flightSource: String { element.storedStyle.flightSource }
+    public var flightTarget: Value { element.storedStyle.flightTarget }
+    public var onFlight: Int32? { element.storedStyle.onFlight }
     public var embedState: Value { element.storedStyle.embedState }
     public var symbol: Value { element.storedStyle.symbol }
     public var skipsTab: Bool { element.storedStyle.skipsTab }

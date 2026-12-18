@@ -5,14 +5,6 @@ extension LoomTextKitEditor {
         public var noGuesses = "No Guesses Found"
         public var ignoreSpelling = "Ignore Spelling"
         public var learnSpelling = "Learn Spelling"
-        public var spellingAndGrammar = "Spelling and Grammar"
-        public var checkWhileTyping = "Check Spelling While Typing"
-        public var checkGrammar = "Check Grammar With Spelling"
-        public var correctAutomatically = "Correct Spelling Automatically"
-        public var substitutions = "Substitutions"
-        public var smartQuotes = "Smart Quotes"
-        public var smartDashes = "Smart Dashes"
-        public var textReplacement = "Text Replacement"
 
         public init() {}
     }
@@ -132,7 +124,7 @@ extension LoomTextKitEditor {
             guard piece.length > 0 else { continue }
             let bounds = layoutManager.boundingRect(forGlyphRange: piece, in: textContainer)
             let baseline = line.rect.minY + layoutManager.location(forGlyphAt: piece.location).y
-            let y = min(baseline + 2, line.rect.maxY - 2.5) + textInset.height
+            let y = min(baseline + 2, line.rect.maxY - 2.5) + textOriginY
             var x = bounds.minX + textInset.width
             while x + 2.5 <= bounds.maxX + textInset.width {
                 path.addEllipse(in: CGRect(x: x, y: y, width: 2.5, height: 2.5))
@@ -193,60 +185,7 @@ extension LoomTextKitEditor {
         return nil
     }
 
-    func textCheckingMenu(for event: NSEvent, base: NSMenu?) -> NSMenu? {
-        guard showsTextCheckingMenu, let view else { return base }
-        let menu = base ?? NSMenu()
-        let index = self.index(at: view.convert(event.locationInWindow, from: nil))
-        var leading: [NSMenuItem] = []
-        if let range = misspelledRange(at: index) {
-            let word = (textStorage.string as NSString).substring(with: range)
-            let guesses = spellingGuesses(textStorage.string, range, documentTag)
-            if guesses.isEmpty {
-                let none = NSMenuItem(title: textCheckingMenuTitles.noGuesses, action: nil, keyEquivalent: "")
-                none.isEnabled = false
-                leading.append(none)
-            }
-            for guess in guesses.prefix(8) {
-                leading.append(item(guess, #selector(applySpellingGuess(_:)), SpellingChoice(range: range, word: word, replacement: guess)))
-            }
-            leading.append(.separator())
-            leading.append(item(textCheckingMenuTitles.ignoreSpelling, #selector(ignoreSpelling(_:)), SpellingChoice(range: range, word: word, replacement: nil)))
-            leading.append(item(textCheckingMenuTitles.learnSpelling, #selector(learnSpelling(_:)), SpellingChoice(range: range, word: word, replacement: nil)))
-            leading.append(.separator())
-        }
-        for (offset, entry) in leading.enumerated() { menu.insertItem(entry, at: offset) }
-        if menu.items.count > leading.count { menu.addItem(.separator()) }
-        let titles = textCheckingMenuTitles
-        menu.addItem(submenu(titles.spellingAndGrammar, [
-            item(titles.checkWhileTyping, #selector(toggleContinuousSpellChecking(_:)), nil),
-            item(titles.checkGrammar, #selector(toggleGrammarChecking(_:)), nil),
-            item(titles.correctAutomatically, #selector(toggleAutomaticSpellingCorrection(_:)), nil),
-        ]))
-        menu.addItem(submenu(titles.substitutions, [
-            item(titles.smartQuotes, #selector(toggleAutomaticQuoteSubstitution(_:)), nil),
-            item(titles.smartDashes, #selector(toggleAutomaticDashSubstitution(_:)), nil),
-            item(titles.textReplacement, #selector(toggleAutomaticTextReplacement(_:)), nil),
-        ]))
-        return menu
-    }
-
-    private func item(_ title: String, _ action: Selector, _ choice: SpellingChoice?) -> NSMenuItem {
-        let entry = NSMenuItem(title: title, action: action, keyEquivalent: "")
-        entry.target = self
-        entry.representedObject = choice
-        if let state = toggleState(action) { entry.state = state ? .on : .off }
-        return entry
-    }
-
-    private func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
-        let entry = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        let menu = NSMenu(title: title)
-        for item in items { menu.addItem(item) }
-        entry.submenu = menu
-        return entry
-    }
-
-    private func toggleState(_ action: Selector) -> Bool? {
+    func toggleState(_ action: Selector) -> Bool? {
         switch NSStringFromSelector(action) {
         case "toggleContinuousSpellChecking:": return isContinuousSpellCheckingEnabled
         case "toggleGrammarChecking:": return isGrammarCheckingEnabled
@@ -254,6 +193,9 @@ extension LoomTextKitEditor {
         case "toggleAutomaticQuoteSubstitution:": return isAutomaticQuoteSubstitutionEnabled
         case "toggleAutomaticDashSubstitution:": return isAutomaticDashSubstitutionEnabled
         case "toggleAutomaticTextReplacement:": return isAutomaticTextReplacementEnabled
+        case "toggleSmartInsertDelete:": return smartInsertDeleteEnabled
+        case "toggleAutomaticLinkDetection:": return isAutomaticLinkDetectionEnabled
+        case "toggleAutomaticDataDetection:": return isAutomaticDataDetectionEnabled
         default: return nil
         }
     }
@@ -269,7 +211,7 @@ extension LoomTextKitEditor {
         switch NSStringFromSelector(action) {
         case "checkSpelling:", "showGuessPanel:": return textStorage.length > 0
         case "ignoreSpelling:", "changeSpelling:", "learnSpelling:": return isEditable
-        default: return nil
+        default: return allowsStandardMenuCommand(action)
         }
     }
 
@@ -281,6 +223,9 @@ extension LoomTextKitEditor {
         case "toggleAutomaticQuoteSubstitution:": isAutomaticQuoteSubstitutionEnabled.toggle()
         case "toggleAutomaticDashSubstitution:": isAutomaticDashSubstitutionEnabled.toggle()
         case "toggleAutomaticTextReplacement:": isAutomaticTextReplacementEnabled.toggle()
+        case "toggleSmartInsertDelete:": smartInsertDeleteEnabled.toggle()
+        case "toggleAutomaticLinkDetection:": isAutomaticLinkDetectionEnabled.toggle()
+        case "toggleAutomaticDataDetection:": isAutomaticDataDetectionEnabled.toggle()
         case "checkSpelling:": return selectNextMisspelling()
         case "showGuessPanel:":
             NSSpellChecker.shared.spellingPanel.orderFront(sender)
@@ -288,7 +233,7 @@ extension LoomTextKitEditor {
         case "ignoreSpelling:": ignoreSpelling(sender)
         case "learnSpelling:": learnSpelling(sender)
         case "changeSpelling:": changeSpelling(sender)
-        default: return false
+        default: return performStandardMenuCommand(name, sender: sender)
         }
         return true
     }
@@ -351,6 +296,9 @@ extension LoomTextKitEditor {
 
 extension LoomTextKitEditor: NSTextStorageDelegate {
     public func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions, range editedRange: NSRange, changeInLength delta: Int) {
+        if ownedStorageEdits == 0 { followExternalEdit(editedMask, editedRange, delta) }
+        if alignsParagraphsByWritingDirection, editedMask.contains(.editedCharacters) || editedMask.contains(.editedAttributes) { alignParagraphs(around: editedRange) }
+        onProcessEditing?(editedMask, editedRange, delta)
         guard editedMask.contains(.editedCharacters) else { return }
         var range = editedRange
         if let pending = pendingCheckRange {

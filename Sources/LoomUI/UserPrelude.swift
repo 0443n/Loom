@@ -31,7 +31,24 @@ public final class LoomUserPrelude {
         public let cached: Int
         public let failed: Int
         public let skipped: Int
+        public let unaffected: Int
         public let seconds: Double
+    }
+
+    public struct Counters: Equatable {
+        public var lookups: Int
+        public var reads: Int
+        public var verifications: Int
+        public var decodes: Int
+        public var contractChecks: Int
+
+        public init(lookups: Int = 0, reads: Int = 0, verifications: Int = 0, decodes: Int = 0, contractChecks: Int = 0) {
+            self.lookups = lookups
+            self.reads = reads
+            self.verifications = verifications
+            self.decodes = decodes
+            self.contractChecks = contractChecks
+        }
     }
 
     public static let waitingReason = "the user prelude hasn't compiled this screen yet"
@@ -43,14 +60,16 @@ public final class LoomUserPrelude {
     static let cacheVersion = 1
     static let maxCacheBytes = 16 << 20
     static let maxRetries = 3
-    static let decodedCount = 4
-    static let decodedBytes = 1 << 20
+    static let retainedCount = 16
+    static let retainedBytes = 12 << 20
+    static let decodedCostFactor = 8
     static let workerStackSize = 16 << 20
 
     private enum Compiled: Equatable {
         case memory(Data)
         case file(URL)
         case failure(String)
+        case served
     }
 
     private struct Entry: Equatable {
@@ -72,13 +91,36 @@ public final class LoomUserPrelude {
         case cached
         case failed
         case skipped
+        case unaffected
         case transient(String)
         case stale
     }
 
-    private final class Decoded {
+    private struct Verdict {
+        weak var bundled: AnyObject?
+        let trust: LoomTrust
+        let states: Int
+        let refusesSensitive: Bool
+        let checksSkin: Bool
+        let problem: String?
+
+        func matches(_ bundled: Document, trust: LoomTrust, refusesSensitive: Bool, checksSkin: Bool) -> Bool {
+            self.bundled === bundled.identityToken && states == bundled.state.count && self.trust == trust &&
+                self.refusesSensitive == refusesSensitive && self.checksSkin == checksSkin
+        }
+    }
+
+    private final class Resolved {
+        let key: String
         let document: Document
-        init(_ document: Document) { self.document = document }
+        let cost: Int
+        var verdict: Verdict?
+
+        init(key: String, document: Document, cost: Int) {
+            self.key = key
+            self.document = document
+            self.cost = cost
+        }
     }
 
     private final class ModuleRecorder {
@@ -132,6 +174,7 @@ public final class LoomUserPrelude {
         private(set) var cached = 0
         private(set) var failed = 0
         private(set) var skipped = 0
+        private(set) var unaffected = 0
         private(set) var transient: Set<String> = []
 
         func add(_ outcome: Outcome) {
@@ -142,6 +185,7 @@ public final class LoomUserPrelude {
             case .cached: cached += 1
             case .failed: failed += 1
             case .skipped: skipped += 1
+            case .unaffected: unaffected += 1
             case let .transient(id): transient.insert(id)
             case .stale: break
             }
@@ -169,16 +213,33 @@ public final class LoomUserPrelude {
     private var compileCount = 0
     private var sourceRequestCount = 0
     private var pending = 0
-    private let decoded = NSCache<NSString, Decoded>()
+    private var counts = Counters()
+    private var resolved: [String: Resolved] = [:]
+    private var resolvedOrder: [String] = []
+    private var resolvedCost = 0
+    var retainedCount = LoomUserPrelude.retainedCount
+    var retainedBytes = LoomUserPrelude.retainedBytes
     private let sessionSigner: LoomOverrideSigner
     private var cacheSigner: LoomOverrideSigner?
     private var environment: (abi: String, cacheDirectory: URL?)?
+    private var analyses: [(key: String, changes: LoomPreludeChanges)] = []
+
+    private static let instancesLock = NSLock()
+    private static let instances = NSHashTable<LoomUserPrelude>.weakObjects()
 
     public init() {
-        decoded.countLimit = Self.decodedCount
-        decoded.totalCostLimit = Self.decodedBytes
         let key = Data((0..<LoomOverrideSigner.keyLength).map { _ in UInt8.random(in: 0...255) })
         sessionSigner = LoomOverrideSigner { key }
+        Self.instancesLock.lock()
+        Self.instances.add(self)
+        Self.instancesLock.unlock()
+    }
+
+    static func purgeRetained() {
+        instancesLock.lock()
+        let all = instances.allObjects
+        instancesLock.unlock()
+        for prelude in all { prelude.locked { prelude.dropAllRetained() } }
     }
 
     private func locked<T>(_ body: () -> T) -> T {
@@ -191,12 +252,22 @@ public final class LoomUserPrelude {
 
     public var sourceRequests: Int { locked { sourceRequestCount } }
 
+    public var counters: Counters { locked { counts } }
+
+    private func count(_ change: (inout Counters) -> Void) {
+        locked { change(&counts) }
+    }
+
     public var isActive: Bool { locked { components != nil } }
 
     public var isInstalled: Bool { locked { host != nil } }
 
     var retainedScreens: Int {
         locked { entries.count + ineligible.count + rewarming.count }
+    }
+
+    var retainedDocuments: (count: Int, cost: Int) {
+        locked { (resolved.count, resolvedCost) }
     }
 
     public func install(resolver: LoomScreenResolver, abi: @escaping @autoclosure () -> String, cacheDirectory: @escaping @autoclosure () -> URL?, servedKey: @escaping (String) -> String, screens: @escaping (@escaping ([Screen]?) -> Void) -> Void) {
@@ -262,6 +333,7 @@ public final class LoomUserPrelude {
             lock.unlock()
             return nil
         }
+        counts.lookups += 1
         let entry = entries[id]
         let unavailable = sourcesUnavailable
         lock.unlock()
@@ -280,18 +352,65 @@ public final class LoomUserPrelude {
         if case let .failure(reason) = entry.compiled {
             return (bundled, .userPreludeFallback(url, reason))
         }
-        guard let document = document(for: entry, id: id, host: host) else {
+        if case .served = entry.compiled { return nil }
+        guard let memo = retained(id: id, entry: entry, host: host) else {
             rewarm(id)
             return (bundled, .userPreludeFallback(url, Self.missingReason))
         }
-        if let problem = resolver.overrideLibraries.violation(document, trust: resolver.documentTrust) ?? LoomScreenResolver.contractViolation(document, against: bundled) {
-            return (bundled, .userPreludeFallback(url, problem))
+        let trust = resolver.documentTrust
+        let refusesSensitive = resolver.refusesSensitive
+        let checksSkin = LoomScreenResolver.activeSkin?()?.source == url
+        if let verdict = locked({ memo.verdict }), verdict.matches(bundled, trust: trust, refusesSensitive: refusesSensitive, checksSkin: checksSkin) {
+            return verdict.problem.map { (bundled, .userPreludeFallback(url, $0)) } ?? (memo.document, .userPrelude(url))
         }
-        if let skin = LoomScreenResolver.activeSkin?(), skin.source == url,
-           !LoomScreenContract(bundled).accepts(LoomScreenContract(document)) {
-            return (bundled, .userPreludeFallback(url, "screen contract changed"))
+        count { $0.contractChecks += 1 }
+        let document = memo.document
+        var problem = resolver.overrideLibraries.violation(document, trust: trust) ?? LoomScreenResolver.contractViolation(document, against: bundled)
+        if problem == nil, checksSkin, !LoomScreenContract(bundled).accepts(LoomScreenContract(document)) {
+            problem = "screen contract changed"
         }
-        return (document, .userPrelude(url))
+        let verdict = Verdict(bundled: bundled.identityToken, trust: trust, states: bundled.state.count, refusesSensitive: refusesSensitive, checksSkin: checksSkin, problem: problem)
+        locked { memo.verdict = verdict }
+        return problem.map { (bundled, .userPreludeFallback(url, $0)) } ?? (document, .userPrelude(url))
+    }
+
+    private func retained(id: String, entry: Entry, host: Host) -> Resolved? {
+        let hit: Resolved? = locked {
+            guard let memo = resolved[id], memo.key == entry.key else { return nil }
+            if let index = resolvedOrder.lastIndex(of: id), index != resolvedOrder.count - 1 {
+                resolvedOrder.remove(at: index)
+                resolvedOrder.append(id)
+            }
+            return memo
+        }
+        if let hit { return hit }
+        guard let (document, bytes) = document(for: entry, host: host) else { return nil }
+        let memo = Resolved(key: entry.key, document: document, cost: bytes * Self.decodedCostFactor)
+        return locked {
+            guard entries[id] == entry else { return memo }
+            if let existing = resolved[id], existing.key == entry.key { return existing }
+            dropRetained(id)
+            guard memo.cost <= retainedBytes, retainedCount > 0 else { return memo }
+            resolved[id] = memo
+            resolvedOrder.append(id)
+            resolvedCost += memo.cost
+            while resolvedOrder.count > retainedCount || resolvedCost > retainedBytes, let oldest = resolvedOrder.first, oldest != id {
+                dropRetained(oldest)
+            }
+            return memo
+        }
+    }
+
+    private func dropRetained(_ id: String) {
+        guard let memo = resolved.removeValue(forKey: id) else { return }
+        resolvedCost -= memo.cost
+        resolvedOrder.removeAll { $0 == id }
+    }
+
+    private func dropAllRetained() {
+        resolved = [:]
+        resolvedOrder = []
+        resolvedCost = 0
     }
 
     public func componentsChanged() {
@@ -306,7 +425,7 @@ public final class LoomUserPrelude {
         rewarming = []
         retries = 0
         preludeKey = nil
-        decoded.removeAllObjects()
+        dropAllRetained()
         let wasActive = components != nil
         if let url = host.resolver.componentsURL, FileManager.default.fileExists(atPath: url.path) {
             components = url
@@ -332,6 +451,7 @@ public final class LoomUserPrelude {
 
     private func forget(_ id: String) {
         locked {
+            dropRetained(id)
             entries[id] = nil
             rewarming.remove(id)
             ineligible.insert(id)
@@ -362,7 +482,7 @@ public final class LoomUserPrelude {
                 ineligible = []
                         rewarming = []
                 retries = 0
-                decoded.removeAllObjects()
+                dropAllRetained()
                 preludeKey = key
                 components = user.url
                 ids = nil
@@ -392,7 +512,7 @@ public final class LoomUserPrelude {
                 rewarming = []
             retries = 0
             generation += 1
-            decoded.removeAllObjects()
+            dropAllRetained()
             return wasActive ? ids : []
         }
         if !previous.isEmpty {
@@ -450,7 +570,7 @@ public final class LoomUserPrelude {
                 queue.asyncAfter(deadline: .now() + retryDelay) { [weak self] in self?.begin(transient, generation: nil) }
             }
         }
-        onWarm?(Summary(screens: ordered.count, compiled: tally.compiled, cached: tally.cached, failed: tally.failed, skipped: tally.skipped, seconds: Date().timeIntervalSince(started)))
+        onWarm?(Summary(screens: ordered.count, compiled: tally.compiled, cached: tally.cached, failed: tally.failed, skipped: tally.skipped, unaffected: tally.unaffected, seconds: Date().timeIntervalSince(started)))
         if tally.compiled > 0 { relieveAllocator() }
     }
 
@@ -472,6 +592,16 @@ public final class LoomUserPrelude {
             record(screen, key: "", .failure(Self.noSourceReason), generation: generation)
             return .failed
         }
+        if let text = try? LoomFile.source(data, fileName: screen.id + ".loom") {
+            if skin != nil, text.contains("sensitive"), LoomSourceCatalog.isSensitive(text) {
+                return skip(screen.id, generation: generation)
+            }
+            if let base = resolver.prelude, !LoomCompilation.mayImportModules(text),
+               !changes(base: base, prelude: prelude, key: preludeKey).affects(text) {
+                record(screen, key: "", .served, generation: generation)
+                return .unaffected
+            }
+        }
         let key = cacheKey(id: screen.id, source: data, preludeKey: preludeKey, host: host)
         if let cached = loadCached(key: key, id: screen.id, host: host) {
             record(screen, key: key, cached, generation: generation)
@@ -482,9 +612,6 @@ public final class LoomUserPrelude {
         let compiled: Compiled
         do {
             let source = try LoomFile.source(data, fileName: screen.id + ".loom")
-            if skin != nil, source.contains("sensitive"), LoomSourceCatalog.isSensitive(source) {
-                return skip(screen.id, generation: generation)
-            }
             let libraries = resolver.overrideLibraries
             let trust = resolver.documentTrust
             let bytes = try LoomCompilation.encoded(source, prelude: prelude, libraries: libraries, trust: trust, modules: recorder.wrap(screen.modules), sourceID: screen.sourceID)
@@ -507,11 +634,23 @@ public final class LoomUserPrelude {
         return .compiled
     }
 
+    private func changes(base: String, prelude: String, key: String) -> LoomPreludeChanges {
+        if let known = locked({ analyses.first { $0.key == key }?.changes }) { return known }
+        let made = LoomPreludeChanges(base: base, prelude: prelude)
+        locked {
+            analyses.removeAll { $0.key == key }
+            analyses.insert((key, made), at: 0)
+            if analyses.count > 2 { analyses.removeLast() }
+        }
+        return made
+    }
+
     private func skip(_ id: String, generation: Int) -> Outcome {
         let removed: Bool = locked {
             guard self.generation == generation else { return false }
             ineligible.insert(id)
             rewarming.remove(id)
+            dropRetained(id)
             return entries.removeValue(forKey: id) != nil
         }
         if removed { deliver?([id]) }
@@ -526,6 +665,7 @@ public final class LoomUserPrelude {
             ineligible.remove(screen.id)
             guard entries[screen.id] != entry else { return false }
             entries[screen.id] = entry
+            if resolved[screen.id]?.key != key { dropRetained(screen.id) }
             return true
         }
         if changed { deliver?([screen.id]) }
@@ -566,7 +706,7 @@ public final class LoomUserPrelude {
         case let .failure(reason):
             header["failure"] = reason
             body = Data()
-        case .file:
+        case .file, .served:
             return compiled
         }
         guard let json = try? JSONSerialization.data(withJSONObject: header, options: [.sortedKeys]) else { return compiled }
@@ -586,8 +726,12 @@ public final class LoomUserPrelude {
     }
 
     private func loadCached(key: String, id: String, host: Host) -> Compiled? {
-        guard let url = cacheURL(key: key, host: host),
-              let (header, _) = Self.readCache(url, signer: signer(host)),
+        guard let url = cacheURL(key: key, host: host) else { return nil }
+        count {
+            $0.reads += 1
+            $0.verifications += 1
+        }
+        guard let (header, _) = Self.readCache(url, signer: signer(host)),
               header["v"] as? Int == Self.cacheVersion, header["id"] as? String == id, header["key"] as? String == key else { return nil }
         let modules = header["modules"] as? [String: String] ?? [:]
         for (path, hash) in modules {
@@ -597,19 +741,22 @@ public final class LoomUserPrelude {
         return .file(url)
     }
 
-    private func document(for entry: Entry, id: String, host: Host) -> Document? {
-        let name = "\(id)\n\(entry.key)" as NSString
-        if let hit = decoded.object(forKey: name) { return hit.document }
+    private func document(for entry: Entry, host: Host) -> (Document, Int)? {
         let data: Data
         switch entry.compiled {
         case let .memory(bytes):
             data = bytes
         case let .file(url):
+            count {
+                $0.reads += 1
+                $0.verifications += 1
+            }
             guard let (_, body) = Self.readCache(url, signer: signer(host)) else { return nil }
             data = body
-        case .failure:
+        case .failure, .served:
             return nil
         }
+        count { $0.decodes += 1 }
         guard let document = try? Document(data: data, limits: .bundled) else {
             if case let .file(url) = entry.compiled {
                 try? FileManager.default.removeItem(at: url)
@@ -617,9 +764,7 @@ public final class LoomUserPrelude {
             }
             return nil
         }
-        let cost = data.count * 16
-        if cost <= Self.decodedBytes { decoded.setObject(Decoded(document), forKey: name, cost: cost) }
-        return document
+        return (document, data.count)
     }
 
     private func prune(_ host: Host) {

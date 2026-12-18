@@ -214,6 +214,8 @@ public enum PropKey: UInt16, CaseIterable {
     case kerning
     case glyphRange
 
+    case flightSource, flightTarget, onFlight
+
     case changeOf, onChangeOf
 
     case hitShape
@@ -275,6 +277,8 @@ public enum PropKey: UInt16, CaseIterable {
         case .longPressDelay:
             return false
         case .onAppear, .onDisappear:
+            return false
+        case .flightSource, .flightTarget, .onFlight:
             return false
         case .embedState:
             return false
@@ -600,6 +604,33 @@ final class LoomDocumentFacts {
         return appearanceScanCount
     }
 
+    private var targets: Bool?
+
+    func flightTargets(_ find: () -> Bool) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if let targets { return targets }
+        let found = find()
+        targets = found
+        return found
+    }
+
+    private var memos: [String: Any] = [:]
+
+    func memo<T>(_ key: String, _ make: () -> T) -> T {
+        lock.lock()
+        if let known = memos[key] as? T {
+            lock.unlock()
+            return known
+        }
+        lock.unlock()
+        let made = make()
+        lock.lock()
+        memos[key] = made
+        lock.unlock()
+        return made
+    }
+
     func appearanceHandlers(_ find: () -> Bool) -> Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -661,6 +692,12 @@ public struct Document: Hashable {
 
     var cacheIdentity: LoomDocumentFacts { facts.facts }
 
+    package var identityToken: AnyObject { facts.facts }
+
+    package func memoized<T>(_ key: String, _ make: () -> T) -> T {
+        facts.facts.memo(key, make)
+    }
+
     package var tooltipNodes: Set<Int32>? {
         facts.facts.tooltipNodes { findTooltipNodes() }
     }
@@ -672,6 +709,10 @@ public struct Document: Hashable {
     }
 
     package var appearanceHandlerScans: Int { facts.facts.appearanceScans }
+
+    package var hasFlightTargets: Bool {
+        facts.facts.flightTargets { nodes.contains { node in node.props.contains { $0.key == .flightTarget } } }
+    }
 
     private func findTooltipNodes() -> Set<Int32>? {
         guard nodes.contains(where: { $0.prop(.tooltip) != nil }) else { return nil }

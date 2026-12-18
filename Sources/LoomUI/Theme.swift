@@ -54,24 +54,25 @@ public struct LoomColorFilter: Hashable {
 
 public struct LoomTheme {
     public var colors: [String: CGColor] {
-        didSet { identity = LoomTheme.identity(colors, fontSizes, nativeFonts, isDark, colorFilter) }
+        didSet { refreshIdentity() }
     }
     public var fontSizes: [String: (CGFloat, String)] {
-        didSet { identity = LoomTheme.identity(colors, fontSizes, nativeFonts, isDark, colorFilter) }
+        didSet { refreshIdentity() }
     }
     public var nativeFonts: [String: NSFont] = [:] {
-        didSet { identity = LoomTheme.identity(colors, fontSizes, nativeFonts, isDark, colorFilter) }
+        didSet { refreshIdentity() }
     }
     public var isDark: Bool {
-        didSet { identity = LoomTheme.identity(colors, fontSizes, nativeFonts, isDark, colorFilter) }
+        didSet { refreshIdentity() }
     }
     public var colorFilter: LoomColorFilter? {
         didSet {
             if colorFilter?.isIdentity == true { colorFilter = nil }
-            identity = LoomTheme.identity(colors, fontSizes, nativeFonts, isDark, colorFilter)
+            refreshIdentity()
         }
     }
     public private(set) var identity: Int
+    private var holdsIdentity = false
     public var symbolsOnly = false
     public var images: ((String) -> CGImage?)?
     public var imageScale: CGFloat? = nil
@@ -88,6 +89,20 @@ public struct LoomTheme {
         self.isDark = isDark
         self.images = images
         self.identity = LoomTheme.identity(colors, self.fontSizes, [:], isDark, nil)
+    }
+
+    private mutating func refreshIdentity() {
+        guard !holdsIdentity else { return }
+        identity = LoomTheme.identity(colors, fontSizes, nativeFonts, isDark, colorFilter)
+    }
+
+    mutating func restyle(colors: [String: CGColor], fontSizes: [String: (CGFloat, String)], nativeFonts: [String: NSFont], identity: Int) {
+        holdsIdentity = true
+        self.colors = colors
+        self.fontSizes = fontSizes
+        self.nativeFonts = nativeFonts
+        holdsIdentity = false
+        self.identity = identity
     }
 
     static func identity(_ colors: [String: CGColor], _ fonts: [String: (CGFloat, String)], _ nativeFonts: [String: NSFont], _ dark: Bool, _ filter: LoomColorFilter?) -> Int {
@@ -398,7 +413,12 @@ public struct LoomUIContext {
     }
 }
 
-final class ContextEnvironment: LoomEnvironment {
+final class ContextEnvironment: LoomEnvironment, LoomTextFontProvider, LoomSpanTextLayout {
+    var theme: LoomTheme {
+        didSet { detachedTextSystem?.theme = theme }
+    }
+    weak var textSystem: TextSystem?
+    private var detachedTextSystem: TextSystem?
     let localize: (String) -> String
     let locale: Locale?
     let timeZone: TimeZone?
@@ -406,6 +426,7 @@ final class ContextEnvironment: LoomEnvironment {
     var loomTimeZone: TimeZone { timeZone ?? LoomEnvironmentDefaults.timeZone }
     let format: ((String, [Value]) -> String?)?
     init(_ context: LoomUIContext) {
+        self.theme = context.theme
         self.localize = context.localize
         self.locale = context.locale
         self.timeZone = context.timeZone
@@ -413,6 +434,85 @@ final class ContextEnvironment: LoomEnvironment {
     }
     func localized(_ key: String) -> String { localize(key) }
     func formatted(_ key: String, _ args: [Value]) -> String? { format?(key, args) }
+    func loomTextFont(style: String, weight: String?, size: CGFloat?) -> NSFont? {
+        theme.font(FontSpec(style: style, size: size, weight: weight))
+    }
+    func loomSpanTextSize(_ spans: Value, style: Style, maxWidth: CGFloat, lineLimit: Int?) -> (size: CGSize, lines: Int)? {
+        if let textSystem {
+            detachedTextSystem = nil
+            return textSystem.spanSize(spans, style: style, maxWidth: maxWidth, lineLimit: lineLimit)
+        }
+        let detached = detachedTextSystem ?? TextSystem(theme: theme, hostTextRegistry: nil)
+        detachedTextSystem = detached
+        return detached.spanSize(spans, style: style, maxWidth: maxWidth, lineLimit: lineLimit)
+    }
+}
+
+public final class LoomThemeStyle {
+    private struct Applied {
+        let baseIdentity: Int
+        let baseColors: [String: CGColor]
+        let baseFontSizes: [String: (CGFloat, String)]
+        let baseNativeFonts: [String: NSFont]
+        let isDark: Bool
+        let colorFilter: LoomColorFilter?
+        let colors: [String: CGColor]
+        let fontSizes: [String: (CGFloat, String)]
+        let nativeFonts: [String: NSFont]
+        let identity: Int
+
+        func matches(_ theme: LoomTheme) -> Bool {
+            baseIdentity == theme.identity && isDark == theme.isDark && colorFilter == theme.colorFilter && baseColors == theme.colors &&
+                baseNativeFonts == theme.nativeFonts && baseFontSizes.count == theme.fontSizes.count &&
+                baseFontSizes.allSatisfy { key, value in theme.fontSizes[key].map { $0.0 == value.0 && $0.1 == value.1 } ?? false }
+        }
+    }
+
+    public let colors: [String: CGColor]
+    public let fontSizes: [String: CGFloat]
+    private let lock = NSLock()
+    private var applied: Applied?
+    private var computeCount = 0
+
+    public init(colors: [String: CGColor] = [:], fontSizes: [String: CGFloat] = [:]) {
+        self.colors = colors
+        self.fontSizes = fontSizes
+    }
+
+    public var isEmpty: Bool { colors.isEmpty && fontSizes.isEmpty }
+
+    var computations: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return computeCount
+    }
+
+    public func apply(to theme: inout LoomTheme) {
+        guard !isEmpty else { return }
+        lock.lock()
+        let known = applied
+        lock.unlock()
+        if let known, known.matches(theme) {
+            theme.restyle(colors: known.colors, fontSizes: known.fontSizes, nativeFonts: known.nativeFonts, identity: known.identity)
+            return
+        }
+        var colors = theme.colors
+        for (key, color) in self.colors { colors[key] = color }
+        var fonts = theme.fontSizes
+        var native = theme.nativeFonts
+        for (key, size) in fontSizes {
+            fonts[key] = (size, theme.fontSizes[key]?.1 ?? "regular")
+            native[key] = nil
+        }
+        let identity = LoomTheme.identity(colors, fonts, native, theme.isDark, theme.colorFilter)
+        let made = Applied(baseIdentity: theme.identity, baseColors: theme.colors, baseFontSizes: theme.fontSizes, baseNativeFonts: theme.nativeFonts,
+                           isDark: theme.isDark, colorFilter: theme.colorFilter, colors: colors, fontSizes: fonts, nativeFonts: native, identity: identity)
+        lock.lock()
+        applied = made
+        computeCount += 1
+        lock.unlock()
+        theme.restyle(colors: colors, fontSizes: fonts, nativeFonts: native, identity: identity)
+    }
 }
 
 extension LoomTheme {

@@ -340,13 +340,7 @@ extension Codegen {
     }
 
     mutating func emitInlined(_ symbol: String, _ args: [ExprAST], _ scope: Scope, _ code: inout [Instr]) throws -> Bool {
-        guard let (body, s, folded) = inlinedBody(symbol, args, scope) else { return false }
-        if !folded {
-            let bodyNodes = nodeCount(body, s)
-            guard bodyNodes != .max else { return false }
-            let callNodes = args.reduce(1 + Self.inlineGrowthLimit) { Self.addNodeCounts($0, nodeCount($1, scope)) }
-            if bodyNodes > callNodes { return false }
-        }
+        guard let (body, s) = inlinableBody(symbol, args, scope) else { return false }
         inlining.insert(symbol)
         inlineDepth += 1
         defer {
@@ -355,5 +349,16 @@ extension Codegen {
         }
         try emit(body, s, &code)
         return true
+    }
+
+    private mutating func inlinableBody(_ symbol: String, _ args: [ExprAST], _ scope: Scope) -> (ExprAST, Scope)? {
+        guard let (body, s, folded) = inlinedBody(symbol, args, scope) else { return nil }
+        if !folded {
+            let bodyNodes = nodeCount(body, s)
+            guard bodyNodes != .max else { return nil }
+            let callNodes = args.reduce(1 + Self.inlineGrowthLimit) { Self.addNodeCounts($0, nodeCount($1, scope)) }
+            if bodyNodes > callNodes { return nil }
+        }
+        return (body, s)
     }
 }

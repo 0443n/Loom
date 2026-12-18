@@ -117,7 +117,7 @@ struct DocumentSymbols {
     let frames: [BraceFrame]
 
     private static let actionModifiers: Set<String> = [
-        "onTap", "onChange", "onMenu", "onLink", "onTextAction", "onHover", "onDrag", "onLongPress", "onAppear", "onDisappear",
+        "onTap", "onChange", "onMenu", "onLink", "onTextAction", "onHover", "onDrag", "onLongPress", "onAppear", "onDisappear", "onFlight",
         "onSwipe", "onMove", "onPage", "onScrub", "onDrop", "onDropHover",
         "onDoubleTap", "onMagnify", "onRotate", "onPress", "onScroll", "onLook", "onFocus", "onRemove", "onReveal", "accessibilityAction", "action"
     ]
@@ -822,14 +822,14 @@ extension LoomCompletion {
 
     private static func moduleImportPath(_ token: Token) -> String? {
         guard case let .string(path) = token.kind, path.utf8.count <= 512 else { return nil }
-        if LoomBuiltinModules.names.contains(path) { return path }
+        if LoomBuiltinModules.names.contains(path) || LoomBuiltinModules.isBuiltin(path) { return path }
         guard (path.hasPrefix("./") || path.hasPrefix("../")), path.hasSuffix(".loom") else { return nil }
         return path
     }
 
     private static func loadModuleItems(path: String, alias: String?, resolve: LoomModuleResolver?, sourceID: String?) -> [LoomCompletionItem] {
         let file: FileAST
-        if path.hasPrefix("loom:") {
+        if LoomBuiltinModules.isBuiltin(path) {
             guard let module = LoomBuiltinModules.source(path), let parsed = try? LoomBuiltinModules.parsed(module) else { return [] }
             file = parsed
         } else {

@@ -71,6 +71,32 @@ final class TextKitEditorTests: XCTestCase {
         XCTAssertEqual(editor.textStorage.attribute(.foregroundColor, at: 3, effectiveRange: nil) as? NSColor, NSColor.black)
     }
 
+    func testReplacingTheTextDuringACompositionEndsIt() {
+        let (editor, view, _) = makeEditor()
+        view.insertText("a long draft", replacementRange: notFound)
+        view.setMarkedText("prediction", selectedRange: NSRange(location: 0, length: 0), replacementRange: notFound)
+        editor.shouldChangeText = { range, _ in NSMaxRange(range) <= editor.textStorage.length }
+        editor.textStorage.setAttributedString(NSAttributedString(string: "Hi", attributes: editor.typingAttributes))
+        XCTAssertFalse(view.hasMarkedText())
+        view.insertText("!", replacementRange: NSRange(location: 2, length: 0))
+        XCTAssertEqual(editor.string, "Hi!")
+        view.setMarkedText("abc", selectedRange: NSRange(location: 3, length: 0), replacementRange: notFound)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertTrue(view.hasMarkedText())
+        view.unmarkText()
+        XCTAssertEqual(editor.string, "Hi!abc")
+    }
+
+    func testEditingOutsideTheMarkedTextKeepsTheComposition() {
+        let (editor, view, _) = makeEditor()
+        view.insertText("draft ", replacementRange: notFound)
+        view.setMarkedText("ab", selectedRange: NSRange(location: 2, length: 0), replacementRange: notFound)
+        editor.textStorage.replaceCharacters(in: NSRange(location: 0, length: 5), with: "x")
+        XCTAssertEqual(view.markedRange(), NSRange(location: 2, length: 2))
+        view.unmarkText()
+        XCTAssertEqual(editor.string, "x ab")
+    }
+
     func testEmptyMarkedTextCancelsCompositionAndRestoresSelection() {
         let (editor, view, _) = makeEditor()
         view.insertText("hello", replacementRange: notFound)

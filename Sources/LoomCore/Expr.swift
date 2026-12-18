@@ -19,6 +19,10 @@ public enum Builtin: UInt8, CaseIterable {
     case dateParts, shortTime, uses12HourClock, datePattern, formatPercent, currencyName, formatUnits
     case mixColors
     case bitAnd, bitOr, bitXor, shiftLeft, shiftRight, wrapMul, hash32
+    case splitWhitespace, codepoints, fromCodepoints, emojiStripSkinTone, emojiWithSkinTone, emojiNormalize
+    case formatCompactNumber
+    case formatDatePattern
+
     case capitalize, symbolAvailable, imageSize
     case percentEncode
     case placeDisc

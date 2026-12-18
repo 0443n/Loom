@@ -20,12 +20,42 @@ extension LoomTextKitEditor {
     func isRightToLeftParagraph(at index: Int) -> Bool {
         let text = textStorage.string as NSString
         guard text.length > 0 else { return false }
-        let paragraph = text.substring(with: text.paragraphRange(for: NSRange(location: min(index, text.length), length: 0)))
-        for scalar in paragraph.unicodeScalars {
-            if Self.isRightToLeft(scalar) { return true }
-            if CharacterSet.letters.contains(scalar) { return false }
+        var start = 0
+        var end = 0
+        var contentsEnd = 0
+        text.getParagraphStart(&start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: min(index, text.length), length: 0))
+        guard end > start else { return false }
+        return paragraphIsRightToLeft(contents: NSRange(location: start, length: contentsEnd - start), styleLocation: start)
+    }
+
+    func bidiIndex(at point: CGPoint, character: Int) -> Int? {
+        guard let line = bidiLine(at: character, upstream: false) else { return nil }
+        let text = textStorage.string as NSString
+        let rightToLeftRuns = (CTLineGetGlyphRuns(line.line) as? [CTRun] ?? []).compactMap { run -> NSRange? in
+            guard CTRunGetStatus(run).contains(.rightToLeft) else { return nil }
+            let range = CTRunGetStringRange(run)
+            return NSRange(location: line.range.location + range.location, length: range.length)
         }
-        return false
+        let used = layoutManager.lineFragmentUsedRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: line.range.location), effectiveRange: nil)
+        if point.x >= used.maxX { return line.rightToLeftBase ? line.range.location : NSMaxRange(line.range) }
+        if point.x < used.minX { return line.rightToLeftBase ? NSMaxRange(line.range) : line.range.location }
+        var nearest: (distance: CGFloat, index: Int)?
+        var location = line.range.location
+        while location < NSMaxRange(line.range) {
+            let composed = text.rangeOfComposedCharacterSequence(at: location)
+            let glyphs = layoutManager.glyphRange(forCharacterRange: composed, actualCharacterRange: nil)
+            location = NSMaxRange(composed)
+            guard glyphs.length > 0 else { continue }
+            let rect = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)
+            let rightToLeft = rightToLeftRuns.contains { NSLocationInRange(composed.location, $0) }
+            let leftEdge = rightToLeft ? NSMaxRange(composed) : composed.location
+            let rightEdge = rightToLeft ? composed.location : NSMaxRange(composed)
+            if point.x >= rect.minX, point.x < rect.maxX { return point.x < rect.midX ? leftEdge : rightEdge }
+            for (x, index) in [(rect.minX, leftEdge), (rect.maxX, rightEdge)] where nearest.map({ abs(point.x - x) < $0.distance }) ?? true {
+                nearest = (abs(point.x - x), index)
+            }
+        }
+        return nearest?.index
     }
 
     func bidiLine(at index: Int, upstream: Bool) -> BidiLine? {

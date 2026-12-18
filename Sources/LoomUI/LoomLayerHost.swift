@@ -55,6 +55,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         runtime = LoomRuntime(document: document, environment: environment, initialState: initialState, lazy: false, libraries: libraries, trust: trust,
                               imageSizes: { [weak textSystem = pipeline.textSystem] name in textSystem?.naturalImageSize(name) })
         pipeline.renderer.pagers = runtime.hasPagers
+        (environment as? ContextEnvironment)?.textSystem = pipeline.textSystem
         _ = LoomView.installScrollLibrary
         root.host = self
         root.anchorPoint = .zero
@@ -299,6 +300,10 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         appliedTokenState = tokensSlot.flatMap { runtime.value(of: $0) }
         let next = requested.applyingDocumentTokens(runtime.document.meta, state: appliedTokenState)
         let old = appliedTheme
+        if let environment = runtime.environment as? ContextEnvironment {
+            environment.theme = next
+            if !next.sameFonts(old) { runtime.refreshEnvironment() }
+        }
         appliedTheme = next
         defer { refreshImageSizes() }
         content.backgroundColor = backgroundToken.flatMap { next.colorOrNil(.token($0)) }

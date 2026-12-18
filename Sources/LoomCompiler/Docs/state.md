@@ -120,7 +120,7 @@ Nothing deeper is a target: `x[i].f[j].g = e` and `x.a.b = e` name the grammar i
 
 | Declaration | Body | Where it runs |
 |---|---|---|
-| `func name(a, b) = expr` or `{ let …; return expr }` | an expression | anywhere: views, conditions, actions, other functions |
+| `func name(a, b) = expr` or `{ let …; return expr }`, with `if c { return x } else { return y }` after the lets | an expression | anywhere: views, conditions, actions, other functions, an importing document |
 | `func name(a) { statements }` (`async func`) | actions | only in actions; may `return expr` |
 | `on name(a, b) { statements }` | actions | when the host calls it, a library replies, or the document emits `name` |
 
@@ -130,7 +130,20 @@ Nothing deeper is a target: `x[i].f[j].g = e` and `x.a.b = e` name the grammar i
     on reset() { name = "" }
     Button("Save") { save() }.disabled(!valid(name))
 
-A pure function re-evaluates when the state it reads changes, so `.disabled(!valid(name))` follows every keystroke. An `if` or an assignment in a function body makes it an action function: calling it from a view is `x is an action function; call it inside an action`.
+A pure function re-evaluates when the state it reads changes, so `.disabled(!valid(name))` follows every keystroke.
+An `if` whose every path ends in `return` keeps a function pure, so views and importing documents can call it; the lets come before the first `if`, and a branch holds only `return` or another `if`:
+
+    func size(n) {
+        let k = n / 1024
+        if k < 1 {
+            return str(n) + " B"
+        } else if k < 1024 {
+            return str(round(k)) + " KB"
+        }
+        return str(round(k / 1024)) + " MB"
+    }
+
+An assignment, or an `if` with a path that doesn't return, makes it an action function: calling it from a view is `x is an action function; call it inside an action`.
 A syntax error anywhere inside an action function's body is reported as `expected '}'` at the body's first line; when you see it, check every statement of the body against [Assignment targets](#assignment-targets).
 
 `on change(name)` runs after a source writes a new value into a slot, with the slot's name, before the screen redraws; host and handler writes do not run it. To react to any change of a value, whoever wrote it, use `onChange(of:)`.
