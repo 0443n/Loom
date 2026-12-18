@@ -88,5 +88,19 @@ final class UnicodeBuiltinsTests: XCTestCase {
         _ = runtime.handle("run")
         XCTAssertEqual(runtime.value(of: "out"), .list([.bool(true), .bool(true), .bool(false), .bool(false), .bool(false)]))
     }
+
+    func testRightToLeftReadsTheFirstGlyphRunsDirection() throws {
+        XCTAssertTrue(LoomTextMeasure.rightToLeft("عرض المزيد"))
+        XCTAssertTrue(LoomTextMeasure.rightToLeft("שלום עולם"))
+        XCTAssertFalse(LoomTextMeasure.rightToLeft("Show more"))
+        XCTAssertFalse(LoomTextMeasure.rightToLeft("Ещё"))
+        XCTAssertFalse(LoomTextMeasure.rightToLeft(""))
+        XCTAssertFalse(LoomTextMeasure.rightToLeft(String(repeating: "ש", count: 5000)))
+        XCTAssertEqual(LoomLibraries.standard.callPure("text.rightToLeft", [.string("عرض المزيد")]), .bool(true))
+        let doc = try LoomCompiler.compile("import text\nstate inputs = []\nstate out = []\non run { out = map(inputs, v => text.rightToLeft(v) ? 0 : 10) }\nText(\"\")")
+        let runtime = LoomRuntime(document: doc, initialState: ["inputs": .list(["Show more", "عرض المزيد"].map(Value.string))], libraries: LoomLibraries.standard)
+        _ = runtime.handle("run")
+        XCTAssertEqual(runtime.value(of: "out"), .list([.int(10), .int(0)]))
+    }
     #endif
 }

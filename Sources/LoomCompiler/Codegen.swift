@@ -1223,6 +1223,9 @@ struct Codegen {
                     fields.append(("badge", .literal(.bool(true))))
                 case "strikethrough": fields.append(("strike", value ?? .literal(.bool(true))))
                 case "underline": fields.append(("underline", value ?? .literal(.bool(true))))
+                case "kerning", "kern":
+                    guard let v = value else { throw error(".\(m.name) needs a spacing in points", m.loc) }
+                    fields.append(("kern", v))
                 case "spoiler": fields.append(("spoiler", value ?? .literal(.bool(true))))
                 case "emoji":
                     guard let v = value else { throw error(".emoji needs a custom emoji id", m.loc) }

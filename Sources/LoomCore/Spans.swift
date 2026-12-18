@@ -19,6 +19,7 @@ public struct LoomRun: Hashable {
         @usableFromInline var backgroundPadding: Double? = nil
         @usableFromInline var style: String? = nil
         @usableFromInline var fontName: String? = nil
+        @usableFromInline var kern: Double? = nil
 
         @usableFromInline init() {}
         @usableFromInline init(copy o: Rare) {
@@ -32,14 +33,15 @@ public struct LoomRun: Hashable {
             backgroundPadding = o.backgroundPadding
             style = o.style
             fontName = o.fontName
+            kern = o.kern
         }
 
         @usableFromInline var isDefault: Bool {
-            customWeight == nil && color == nil && background == nil && link == nil && emoji == nil && image == nil && quote == nil && backgroundPadding == nil && style == nil && fontName == nil
+            customWeight == nil && color == nil && background == nil && link == nil && emoji == nil && image == nil && quote == nil && backgroundPadding == nil && style == nil && fontName == nil && kern == nil
         }
 
         @usableFromInline static func == (a: Rare, b: Rare) -> Bool {
-            a === b || (a.customWeight == b.customWeight && a.color == b.color && a.background == b.background && a.link == b.link && a.emoji == b.emoji && a.image == b.image && a.quote == b.quote && a.backgroundPadding == b.backgroundPadding && a.style == b.style && a.fontName == b.fontName)
+            a === b || (a.customWeight == b.customWeight && a.color == b.color && a.background == b.background && a.link == b.link && a.emoji == b.emoji && a.image == b.image && a.quote == b.quote && a.backgroundPadding == b.backgroundPadding && a.style == b.style && a.fontName == b.fontName && a.kern == b.kern)
         }
 
         @usableFromInline func hash(into h: inout Hasher) {
@@ -53,6 +55,7 @@ public struct LoomRun: Hashable {
             h.combine(backgroundPadding)
             h.combine(style)
             h.combine(fontName)
+            h.combine(kern)
         }
     }
 
@@ -208,6 +211,10 @@ public struct LoomRun: Hashable {
         get { rare?.fontName }
         set { if newValue == nil && rare == nil { return }; mutateRare { $0.fontName = newValue } }
     }
+    public var kern: Double? {
+        get { rare?.kern }
+        set { if newValue == nil && rare == nil { return }; mutateRare { $0.kern = newValue } }
+    }
     public var badge: Bool {
         get { flags & Self.bitBadge != 0 }
         set { setFlag(Self.bitBadge, newValue) }
@@ -302,6 +309,9 @@ public struct LoomQuote: Hashable {
     public var tertiary: ColorRef? = nil
     public var icon: String? = nil
     public var space: Double = 4
+    public var code = false
+    public var header: String? = nil
+    public var link: String? = nil
 
     public init(id: String, color: ColorRef) {
         self.id = id
@@ -315,6 +325,9 @@ public struct LoomQuote: Hashable {
         q.tertiary = r["tertiary"].flatMap { $0 == .null ? nil : ColorRef($0) }
         if let i = r["icon"], i != .null, !i.text.isEmpty { q.icon = i.text }
         if let sp = r["space"]?.asDouble, sp.isFinite { q.space = Swift.max(0, Swift.min(40, sp)) }
+        q.code = r["code"]?.isTruthy == true
+        if let h = r["header"], h != .null { q.header = String(h.text.prefix(256)) }
+        if let l = r["link"], l != .null, !l.text.isEmpty { q.link = l.text }
         return q
     }
 }
@@ -449,6 +462,7 @@ public final class LoomParsedSpans: Hashable {
             if let bg = run.background { d["background"] = .string(bg.string) }
             if let pad = run.backgroundPadding { d["backgroundPadding"] = .double(pad) }
             if let name = run.fontName { d["name"] = .string(name) }
+            if let kern = run.kern { d["kern"] = .double(kern) }
             if run.badge { d["badge"] = .bool(true) }
             if run.block { d["block"] = .bool(true) }
             if run.strike { d["strike"] = .bool(true) }
@@ -463,6 +477,9 @@ public final class LoomParsedSpans: Hashable {
                 if let s = q.secondary { qr["secondary"] = .string(s.string) }
                 if let t = q.tertiary { qr["tertiary"] = .string(t.string) }
                 if let icon = q.icon { qr["icon"] = .string(icon) }
+                if q.code { qr["code"] = .bool(true) }
+                if let header = q.header { qr["header"] = .string(header) }
+                if let link = q.link { qr["link"] = .string(link) }
                 d["quote"] = .record(qr)
             }
             items.append(.record(d))
@@ -558,6 +575,7 @@ public enum LoomSpans {
                     case "rounded": run.rounded = val.isTruthy
                     case "name": if val != .null { let n = val.text; if !n.isEmpty && n.utf8.count <= 128 { run.fontName = n } }
                     case "code": run.code = val.isTruthy
+                    case "kern": if let v = val.asDouble, v.isFinite, v != 0 { run.kern = Swift.max(-100, Swift.min(100, v)) }
                     case "size": if let s = val.asDouble, s.isFinite { run.size = Swift.max(1, Swift.min(200, s)) }
                     case "color": run.color = ColorRef(val)
                     case "background": run.background = ColorRef(val)

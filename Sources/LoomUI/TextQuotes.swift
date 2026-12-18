@@ -8,14 +8,31 @@ struct TextQuote {
     var secondary: CGColor?
     var tertiary: CGColor?
     var icon: CGImage?
+    var code = false
+    var header: CTLine?
+    var headerAscent: CGFloat = 0
+    var headerHeight: CGFloat = 0
+    var link: String?
+
+    var headerFrame: CGRect? {
+        header == nil ? nil : CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: TextSystem.quoteHeaderBar)
+    }
 }
 
 extension TextSystem {
     static let quoteRadius: CGFloat = 3
     static let quoteBar: CGFloat = 3
     static let quoteGap: CGFloat = 20
+    static let quoteHeaderSpace: CGFloat = 20
+    static let quoteHeaderBar: CGFloat = 22
+    static let quoteHeaderInset: CGFloat = 8
 
-    static func quotedLines(_ typesetter: CTTypesetter, length: Int, width: CGFloat, limit: Int, quotes: [(range: NSRange, quote: LoomQuote)], lineHeight: CGFloat, spacing: CGFloat, truncation: Int, attrs: [NSAttributedString.Key: Any]) -> (lines: [CTLine], origins: [CGPoint], width: CGFloat, height: CGFloat, truncated: Bool, rects: [(frame: CGRect, quote: Int)], source: CTLine?) {
+    static func quotedLines(_ typesetter: CTTypesetter, length: Int, width: CGFloat, limit: Int, quotes: [(range: NSRange, quote: LoomQuote)], lineHeight: CGFloat, spacing: CGFloat, truncation: Int, attrs: [NSAttributedString.Key: Any], headerWidths: [CGFloat] = []) -> (lines: [CTLine], origins: [CGPoint], width: CGFloat, height: CGFloat, truncated: Bool, rects: [(frame: CGRect, quote: Int)], source: CTLine?) {
+        func header(_ qi: Int) -> CGFloat { quotes[qi].quote.header == nil ? 0 : quoteHeaderSpace }
+        func minimumWidth(_ qi: Int) -> CGFloat {
+            guard quotes[qi].quote.header != nil, qi < headerWidths.count else { return 0 }
+            return headerWidths[qi] + CGFloat(quotes[qi].quote.space) * 2 + quoteGap
+        }
         func quote(at index: Int) -> Int? {
             guard length > 0 else { return nil }
             let p = min(index, length - 1)
@@ -40,12 +57,16 @@ extension TextSystem {
             var offset: CGFloat = 0
             var additional: CGFloat = 0
             var quotedSpace: CGFloat?
+            var opens = false
             if let qi = quote(at: start) {
                 let space = CGFloat(quotes[qi].quote.space)
                 breakInset = space * 2 + quoteGap
                 offset = space * 2
                 additional = breakInset
-                if !wasQuoted { height += space + spacing }
+                if !wasQuoted {
+                    height += space + spacing + header(qi)
+                    opens = true
+                }
                 quotedSpace = space
                 wasQuoted = true
             } else {
@@ -94,7 +115,10 @@ extension TextSystem {
             maxW = max(maxW, lineWidth + additional)
             if let qi = quote(in: NSRange(location: start, length: count)) {
                 let space = CGFloat(quotes[qi].quote.space) * 2
-                rects.append((CGRect(x: 0, y: originY - lineHeight, width: lineWidth + max(space + quoteGap, additional), height: lineHeight + space), qi))
+                let top = opens ? header(qi) : 0
+                let boxWidth = max(lineWidth + max(space + quoteGap, additional), minimumWidth(qi))
+                maxW = max(maxW, boxWidth)
+                rects.append((CGRect(x: 0, y: originY - lineHeight - top, width: boxWidth, height: lineHeight + space + top), qi))
             }
             lines.append(line)
             origins.append(CGPoint(x: offset, y: originY))
@@ -109,6 +133,20 @@ extension TextSystem {
         }
         if lines.isEmpty { height = lineHeight + spacing }
         return (lines, origins, maxW, height, truncated, combine(rects), source)
+    }
+
+    static func quoteHeaderLines(_ quotes: [(range: NSRange, quote: LoomQuote)], k: TextKey, theme: LoomTheme) -> [(line: CTLine, width: CGFloat, ascent: CGFloat, height: CGFloat)?] {
+        guard quotes.contains(where: { $0.quote.header != nil }) else { return Array(repeating: nil, count: quotes.count) }
+        var spec = k.font
+        spec.weight = "medium"
+        let font = theme.font(spec)
+        return quotes.map { entry in
+            guard let title = entry.quote.header, !title.isEmpty else { return nil }
+            let ink = NSColor(cgColor: theme.color(entry.quote.color, default: "accent")) ?? NSColor.linkColor
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: ink]))
+            let ascent = CTFontGetAscent(font), descent = CTFontGetDescent(font)
+            return (line, ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))), ascent, ceil(ascent + descent))
+        }
     }
 
     static func combine(_ rects: [(frame: CGRect, quote: Int)]) -> [(frame: CGRect, quote: Int)] {
@@ -132,16 +170,43 @@ extension TextSystem {
 }
 
 extension TextBox {
+    func quoteLink(at p: CGPoint) -> String? {
+        for q in quotes {
+            if let target = q.link, let header = q.headerFrame, header.contains(p) { return target }
+        }
+        return nil
+    }
+
     func drawQuotes(in ctx: CGContext) {
         let radius = TextSystem.quoteRadius
         for q in quotes {
             let frame = q.frame
-            ctx.setFillColor(q.color.copy(alpha: q.color.alpha * 0.1) ?? q.color)
+            let fill = q.code ? (q.tertiary ?? q.color) : q.color
+            ctx.setFillColor(fill.copy(alpha: fill.alpha * (q.code ? 0.25 : 0.1)) ?? fill)
             ctx.addPath(CGPath(roundedRect: frame, cornerWidth: radius, cornerHeight: radius, transform: nil))
             ctx.fillPath()
+            if let line = q.header, let bar = q.headerFrame {
+                let path = CGMutablePath()
+                path.move(to: CGPoint(x: bar.minX, y: bar.maxY))
+                path.addLine(to: CGPoint(x: bar.minX, y: bar.minY + radius))
+                path.addArc(tangent1End: CGPoint(x: bar.minX, y: bar.minY), tangent2End: CGPoint(x: bar.minX + radius, y: bar.minY), radius: radius)
+                path.addLine(to: CGPoint(x: bar.maxX - radius, y: bar.minY))
+                path.addArc(tangent1End: CGPoint(x: bar.maxX, y: bar.minY), tangent2End: CGPoint(x: bar.maxX, y: bar.minY + radius), radius: radius)
+                path.addLine(to: CGPoint(x: bar.maxX, y: bar.maxY))
+                path.closeSubpath()
+                ctx.setFillColor(q.color.copy(alpha: q.color.alpha * 0.2) ?? q.color)
+                ctx.addPath(path)
+                ctx.fillPath()
+                ctx.saveGState()
+                ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+                ctx.textPosition = CGPoint(x: bar.minX + TextSystem.quoteHeaderInset, y: bar.minY + floor((bar.height - q.headerHeight) / 2) - 1 + ceil(q.headerAscent))
+                CTLineDraw(line, ctx)
+                ctx.restoreGState()
+            }
             if let icon = q.icon {
                 let size = CGSize(width: CGFloat(icon.width) / imageScale, height: CGFloat(icon.height) / imageScale)
-                let rect = CGRect(origin: CGPoint(x: frame.maxX - 4 - size.width, y: frame.minY + 4), size: size)
+                let rect = q.headerFrame.map { bar in CGRect(origin: CGPoint(x: bar.maxX - 3 - size.width, y: bar.minY + (bar.height - size.height) / 2), size: size) }
+                    ?? CGRect(origin: CGPoint(x: frame.maxX - 4 - size.width, y: frame.minY + 4), size: size)
                 ctx.saveGState()
                 ctx.translateBy(x: rect.midX, y: rect.midY)
                 ctx.scaleBy(x: 1, y: -1)
