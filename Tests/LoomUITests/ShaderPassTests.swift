@@ -189,6 +189,46 @@ final class ShaderPassTests: XCTestCase {
         XCTAssertGreaterThan(columnRange.1 - columnRange.0, 120)
     }
 
+    func testBlurWithinRepeatsTheRectangleEdgesAndLinearMixesInLight() throws {
+        XCTAssertNoThrow(try LoomCompiler.compile(#"Rect().layerEffect("identity", passes: [["blur": [4, 2], "within": [10, 0, 20, 30], "linear": true]])"#, trust: .user))
+        XCTAssertThrowsError(try LoomCompiler.compile(#"Rect().layerEffect("identity", passes: [["blur": 2, "within": [1, 2]]])"#, trust: .app))
+        XCTAssertThrowsError(try LoomCompiler.compile(#"Rect().layerEffect("identity", passes: [["blur": 2, "linear": 1]])"#, trust: .app))
+        XCTAssertThrowsError(try LoomCompiler.compile(#"Rect().layerEffect("identity", passes: [["shader": "grayscale", "within": [0, 0, 1, 1]]])"#, trust: .app))
+        let space = LoomRasterSpace.sRGB
+        let pass = try XCTUnwrap(LoomShaderPass.list(.list([.record(["blur": .int(2), "within": .list([.int(16), .int(16), .int(16), .double(16)]), "linear": .bool(true)])]), trusted: false, theme: .light, space: space)?.first)
+        XCTAssertEqual(pass.within, SIMD4(16, 16, 16, 16))
+        XCTAssertTrue(pass.extendsEdges)
+        XCTAssertTrue(pass.linearLight)
+        XCTAssertNil(LoomShaderPass.list(.list([.record(["blur": .int(2), "within": .list([.int(0), .int(0), .int(0), .int(4)])])]), trusted: true, theme: .light, space: space))
+        XCTAssertEqual(LoomShaderChain.normalizedWithin(SIMD4(12, 0, 24, 60), size: CGSize(width: 48, height: 48)), SIMD4(0.25, 0, 0.75, 1))
+
+        guard LoomShaders.isAvailable, LoomShaders.shared.passBuiltins != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
+        let width = 48, height = 48
+        let pool = LoomPassTexturePool()
+        let framed = try upload({ x, y in x >= 16 && x < 32 && y >= 16 && y < 32 ? 255 : (x + y) % 2 == 0 ? 255 : 0 }, width: width, height: height)
+        let within = LoomShaderPass(name: nil, radius: 2, args: [], scale: 1, within: SIMD4(16, 16, 16, 16))
+        let clamped = try run([.init(pipeline: nil, pass: within)], content: framed, width: width, height: height, pool: pool)
+        func alpha(_ p: [UInt8], _ x: Int, _ y: Int) -> Int { Int(p[(y * width + x) * 4 + 3]) }
+        for (x, y) in [(0, 0), (2, 24), (47, 47), (24, 45), (24, 24)] {
+            XCTAssertGreaterThanOrEqual(alpha(clamped, x, y), 254, "\(x), \(y)")
+        }
+
+        let texture = try XCTUnwrap(LoomShaders.shared.makeTexture(width: width, height: height))
+        var bytes = [UInt8](repeating: 255, count: width * height * 4)
+        for y in 0..<height {
+            for x in 0..<width where x % 2 == 1 {
+                for c in 0..<3 { bytes[(y * width + x) * 4 + c] = 0 }
+            }
+        }
+        texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: bytes, bytesPerRow: width * 4)
+        let gamma = try run([.init(pipeline: nil, pass: LoomShaderPass(name: nil, radius: 4, args: [], scale: 1, extendsEdges: true))], content: texture, width: width, height: height, pool: pool)
+        let light = try run([.init(pipeline: nil, pass: LoomShaderPass(name: nil, radius: 4, args: [], scale: 1, extendsEdges: true, linearLight: true))], content: texture, width: width, height: height, pool: pool)
+        let centre = (24 * width + 24) * 4
+        XCTAssertEqual(Int(gamma[centre]), 128, accuracy: 8)
+        XCTAssertEqual(Int(light[centre]), 188, accuracy: 8)
+        XCTAssertEqual(Int(light[centre + 3]), 255, accuracy: 1)
+    }
+
     @MainActor func testCustomPassReadsPreviousOutputAndSource() throws {
         guard LoomShaders.isAvailable, LoomShaders.shared.passBuiltins != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
         var document = try LoomCompiler.compile(#"""

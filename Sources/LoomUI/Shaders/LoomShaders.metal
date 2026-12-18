@@ -245,14 +245,51 @@ struct LoomBlurPass {
     float count;
     float edge;
     float2 taps[64];
+    float4 within;
+    float linearLight;
 };
 
-static float4 loom_blur_along(texture2d<half> source, sampler s, float2 uv, float2 step, constant LoomBlurPass &b) {
-    float4 sum = float4(source.sample(s, uv)) * b.taps[0].y;
+static float3 loom_blur_to_linear(float3 c) {
+    return select(pow((c + 0.055f) / 1.055f, float3(2.4f)), c / 12.92f, c <= 0.04045f);
+}
+
+static float3 loom_blur_to_srgb(float3 c) {
+    return select(1.055f * pow(c, float3(1.0f / 2.4f)) - 0.055f, c * 12.92f, c <= 0.0031308f);
+}
+
+static float4 loom_blur_fetch(texture2d<half> source, sampler s, float2 uv, constant LoomBlurPass &b, float2 lower, float2 upper) {
+    float4 c = float4(source.sample(s, b.within.z > b.within.x ? clamp(uv, lower, upper) : uv));
+    if (b.linearLight > 0.5f && c.a > 0.0f) {
+        c.rgb = loom_blur_to_linear(saturate(c.rgb / c.a)) * c.a;
+    }
+    return c;
+}
+
+static float4 loom_blur_along(texture2d<half> source, sampler s, sampler texel, float2 uv, float2 step, constant LoomBlurPass &b) {
+    float2 half_texel = 0.5f / float2(source.get_width(), source.get_height());
+    float2 lower = min(b.within.xy + half_texel, b.within.zw - half_texel);
+    float2 upper = max(b.within.zw - half_texel, lower);
     int n = min(int(b.count), 64);
-    for (int i = 1; i < n; i++) {
-        float2 o = step * b.taps[i].x;
-        sum += (float4(source.sample(s, uv + o)) + float4(source.sample(s, uv - o))) * b.taps[i].y;
+    float4 sum;
+    if (b.linearLight > 0.5f) {
+        sum = loom_blur_fetch(source, texel, uv, b, lower, upper) * b.taps[0].y;
+        for (int i = 1; i < n; i++) {
+            float k = floor(b.taps[i].x);
+            float f = b.taps[i].x - k;
+            float2 near = step * k;
+            float2 far = step * (k + 1.0f);
+            sum += (loom_blur_fetch(source, texel, uv + near, b, lower, upper) + loom_blur_fetch(source, texel, uv - near, b, lower, upper)) * (b.taps[i].y * (1.0f - f));
+            sum += (loom_blur_fetch(source, texel, uv + far, b, lower, upper) + loom_blur_fetch(source, texel, uv - far, b, lower, upper)) * (b.taps[i].y * f);
+        }
+        if (sum.a > 0.0f) {
+            sum.rgb = loom_blur_to_srgb(saturate(sum.rgb / sum.a)) * sum.a;
+        }
+    } else {
+        sum = loom_blur_fetch(source, s, uv, b, lower, upper) * b.taps[0].y;
+        for (int i = 1; i < n; i++) {
+            float2 o = step * b.taps[i].x;
+            sum += (loom_blur_fetch(source, s, uv + o, b, lower, upper) + loom_blur_fetch(source, s, uv - o, b, lower, upper)) * b.taps[i].y;
+        }
     }
     return sum;
 }
@@ -260,9 +297,11 @@ static float4 loom_blur_along(texture2d<half> source, sampler s, float2 uv, floa
 fragment half4 loom_pass_blur(float4 frag [[position]], constant LoomUniforms &u [[buffer(0)]], constant LoomBlurPass &b [[buffer(1)]], texture2d<half> source [[texture(0)]]) {
     constexpr sampler clear(coord::normalized, filter::linear, address::clamp_to_zero);
     constexpr sampler extend(coord::normalized, filter::linear, address::clamp_to_edge);
+    constexpr sampler clearTexel(coord::normalized, filter::nearest, address::clamp_to_zero);
+    constexpr sampler extendTexel(coord::normalized, filter::nearest, address::clamp_to_edge);
     float2 step = b.direction / float2(source.get_width(), source.get_height());
     float2 uv = frag.xy / u.targetSize;
-    return half4(b.edge > 0.5f ? loom_blur_along(source, extend, uv, step, b) : loom_blur_along(source, clear, uv, step, b));
+    return half4(b.edge > 0.5f ? loom_blur_along(source, extend, extendTexel, uv, step, b) : loom_blur_along(source, clear, clearTexel, uv, step, b));
 }
 
 fragment half4 loom_pass_copy(float4 frag [[position]], constant LoomUniforms &u [[buffer(0)]], texture2d<half> source [[texture(0)]]) {
