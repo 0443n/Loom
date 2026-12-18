@@ -234,4 +234,4 @@ HStack { Text("Next"); Image("icon.chevron").flipsForRightToLeft() }
 
 ### env.rtl
 
-`env.rtl` is true in a right-to-left interface, for the rare layout the mirror can't express, for example an arrow glyph inside a string: `Text(env.rtl ? "←" : "→")`. It is an ordinary state slot the host keeps up to date, so views that read it update when the direction changes.
+`env.rtl` is true in a right-to-left interface, for the rare layout the mirror can't express, for example an arrow glyph inside a string: `Text(env.rtl ? "←" : "→")`. It is an ordinary state slot the host keeps up to date, so views that read it update when the direction changes. `env.reduceMotion` and `env.reduceTransparency` follow the system display settings the same way (the `accessibility` topic).

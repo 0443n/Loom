@@ -23,6 +23,18 @@ VStack(spacing: 12) {
 }.padding(16)
 ```
 
+## Display settings
+
+### env.reduceMotion and env.reduceTransparency
+
+`env.reduceMotion` and `env.reduceTransparency` are true while the system's Reduce motion and Reduce transparency display settings are on. Like `env.rtl` they are ordinary state slots, declared only in a document that reads them, and every `LoomView` and `LoomLayerHost` keeps them up to date, so views and `onChange(of: env.reduceMotion)` follow a change while the screen is open:
+
+```loom
+Glow().opacity(env.reduceTransparency ? 1 : 0.6).animation(duration: env.reduceMotion ? 0 : 0.3)
+```
+
+A host decides how motion it steps itself reacts by reading the slots from the document (`runtime.value(of: "env.reduceMotion")`) instead of observing the system on its own. `LoomAccessibilityDisplay.reduceMotion` and `.reduceTransparency` are the sources the engine reads; a test replaces them and calls `LoomAccessibilityDisplay.refresh()`.
+
 ## Modifiers
 
 ### accessibility

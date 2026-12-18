@@ -52,6 +52,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         get { storedRuntime }
         set {
             storedRuntime = newValue
+            LoomAccessibilityDisplay.adopt(newValue)
             tokensSlot = newValue.document.meta["tokensState"]?.asString
             renderer.pagers = runtime.hasPagers
             firstScrollGeneration = -1
@@ -1212,7 +1213,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         textSystem.measureNativeControl = context.makeNativeControl != nil ? context.measureNativeControl : nil
         retired.cancelPendingAwaits()
         if let document { LoomVectorRender.carryPreparation(from: retired.document.vectors, to: document.vectors) }
-        runtime = LoomRuntime(document: document ?? retired.document, environment: ContextEnvironment(context), initialState: state, lazy: context.virtualizesLists, libraries: context.libraries, trust: trust, maximumElements: context.maximumElements, profiler: context.profiler ?? retired.profiler, imageSizes: { [weak textSystem] name in textSystem?.naturalImageSize(name) })
+        runtime = LoomRuntime(document: document ?? retired.document, environment: ContextEnvironment(context), initialState: LoomAccessibilityDisplay.seeded(state, for: document ?? retired.document), lazy: context.virtualizesLists, libraries: context.libraries, trust: trust, maximumElements: context.maximumElements, profiler: context.profiler ?? retired.profiler, imageSizes: { [weak textSystem] name in textSystem?.naturalImageSize(name) })
         (runtime.environment as? ContextEnvironment)?.textSystem = textSystem
         hitTestDepthContainerID = runtime.document.meta["hitTestDepthContainer"]?.asString
         hitDepthOrder = nil
@@ -1317,7 +1318,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         self.textSystem = pipeline.textSystem
         self.layoutEngine = pipeline.layoutEngine
         self.renderer = pipeline.renderer
-        let initialRuntime = LoomRuntime(document: document, environment: environment, initialState: initialState, lazy: native?.virtualizesLists ?? true, libraries: native?.libraries ?? .standard, trust: trust, maximumElements: native?.maximumElements ?? LoomRuntimeLimits.elements, profiler: native?.profiler, imageSizes: { [weak textSystem = pipeline.textSystem] name in textSystem?.naturalImageSize(name) })
+        let initialRuntime = LoomRuntime(document: document, environment: environment, initialState: LoomAccessibilityDisplay.seeded(initialState, for: document), lazy: native?.virtualizesLists ?? true, libraries: native?.libraries ?? .standard, trust: trust, maximumElements: native?.maximumElements ?? LoomRuntimeLimits.elements, profiler: native?.profiler, imageSizes: { [weak textSystem = pipeline.textSystem] name in textSystem?.naturalImageSize(name) })
         storedRuntime = initialRuntime
         self.hitTestDepthContainerID = document.meta["hitTestDepthContainer"]?.asString
         self.textInteractionOccluderID = document.meta["textInteractionOccluder"]?.asString
@@ -1329,6 +1330,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         self.startsWithColdTextCache = pipeline.textSystem.sharedBoxes?.count == 0
         pipeline.renderer.pagers = initialRuntime.hasPagers
         super.init(frame: frame)
+        LoomAccessibilityDisplay.adopt(initialRuntime)
         registerLayoutDirection()
         refreshTooltipDocument()
         renderer.hostView = self

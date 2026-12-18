@@ -52,9 +52,10 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
                                     hostTextRegistry: hostTextRegistry, fractionalFrames: false, scale: scale ?? NSScreen.main?.backingScaleFactor ?? 2,
                                     pagers: false)
         self.pipeline = pipeline
-        runtime = LoomRuntime(document: document, environment: environment, initialState: initialState, lazy: false, libraries: libraries, trust: trust,
+        runtime = LoomRuntime(document: document, environment: environment, initialState: LoomAccessibilityDisplay.seeded(initialState, for: document), lazy: false, libraries: libraries, trust: trust,
                               imageSizes: { [weak textSystem = pipeline.textSystem] name in textSystem?.naturalImageSize(name) })
         pipeline.renderer.pagers = runtime.hasPagers
+        LoomAccessibilityDisplay.adopt(runtime)
         if let environment = environment as? ContextEnvironment {
             environment.theme = theme
             environment.textSystem = pipeline.textSystem
