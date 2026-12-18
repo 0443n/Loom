@@ -28,6 +28,7 @@ extension TextSystem {
         var origins: [CGPoint] = []
         var rects: [(frame: CGRect, quote: Int)] = []
         var height: CGFloat = 0
+        let lift = (attrs[.font] as? NSFont).map { LoomTextBaseline.lift($0, lineHeight: lineHeight, spacing: spacing) } ?? 0
         var maxW: CGFloat = 0
         var first = true
         var wasQuoted = false
@@ -50,7 +51,7 @@ extension TextSystem {
             } else {
                 wasQuoted = false
             }
-            var originY = floor(height + lineHeight - spacing * 2)
+            var originY = floor(height + lineHeight - spacing * 2) + lift
             if !first { originY += spacing }
             let isLastAllowed = limit != Int.max && lines.count == limit - 1
             let breakWidth = width - breakInset

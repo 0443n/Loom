@@ -1289,7 +1289,7 @@ public final class TextSystem: TextMeasurer {
         let spacing = floor(lineHeight * 0.12)
         let size = CGSize(width: ceil(width(of: line)), height: lineHeight + spacing)
         let x = centered ? CGFloat(CTLineGetPenOffsetForFlush(line, 0.5, Double(size.width))) : 0
-        let origin = CGPoint(x: x, y: lineHeight - spacing * 2)
+        let origin = CGPoint(x: x, y: lineHeight - spacing * 2 + LoomTextBaseline.lift(font, lineHeight: lineHeight, spacing: spacing))
         return LoomHostTextLayout(lines: [line], origins: [origin], size: size, lineHeight: lineHeight,
                                   string: text, paletteIdentity: 0, supported: true)
     }
@@ -1367,6 +1367,7 @@ public final class TextSystem: TextMeasurer {
         let typesetter = CTTypesetterCreateWithAttributedString(text)
         let lineHeight = floor(CTFontGetAscent(font) + CTFontGetDescent(font))
         let spacing = floor(lineHeight * 0.12)
+        let lift = LoomTextBaseline.lift(font, lineHeight: lineHeight, spacing: spacing)
         var lines: [CTLine] = []
         var width: CGFloat = 0
         let string = text.string as NSString
@@ -1407,7 +1408,7 @@ public final class TextSystem: TextMeasurer {
                 flush = (rightAligned == (alignment == .natural)) ? 1 : 0
             }
             let x = flush == 0 && alignment != .naturalTrailing ? 0 : CGFloat(CTLineGetPenOffsetForFlush(line, flush, Double(width)))
-            return CGPoint(x: x, y: CGFloat(index) * (lineHeight + spacing) + lineHeight - spacing * 2)
+            return CGPoint(x: x, y: CGFloat(index) * (lineHeight + spacing) + lineHeight - spacing * 2 + lift)
         }
         let size = CGSize(width: width, height: CGFloat(lines.count) * (lineHeight + spacing))
         return LoomHostTextLayout(lines: lines, origins: origins, size: size, lineHeight: lineHeight,
@@ -2205,7 +2206,7 @@ public final class TextSystem: TextMeasurer {
             }
             let size = CGSize(width: ceil(TextSystem.attributedLineWidth(line)), height: base.2 + base.3)
             let x = TextSystem.attributedLineContainsRightToLeftRuns(line) ? CGFloat(CTLineGetPenOffsetForFlush(line, 1, Double(size.width))) : 0
-            let baseline = CGPoint(x: x, y: base.2 - base.3 * 2)
+            let baseline = CGPoint(x: x, y: base.2 - base.3 * 2 + LoomTextBaseline.lift(base.0, lineHeight: base.2, spacing: base.3))
             let box = TextBox(key: k, width: truncated ? width : .greatestFiniteMagnitude, lines: [line],
                               origins: [baseline], size: size, usesNativeFont: true)
             box.lineHeight = base.2
@@ -2303,10 +2304,11 @@ public final class TextSystem: TextMeasurer {
             let a = CTFontGetAscent(base.0), d = CTFontGetDescent(base.0)
             return (l - (a + d)) / 2 + a
         } ?? 0
+        let lift = css == nil ? LoomTextBaseline.lift(base.0, lineHeight: lineHeight, spacing: spacing) : 0
         func baseline(_ k: Int) -> CGFloat {
             if css != nil { return ((CGFloat(k) * lineHeight + cssBaseline) * 2).rounded() / 2 }
             let before = k == 0 ? 0 : CGFloat(k) * lineHeight + CGFloat(k - 1) * spacing
-            return floor(before + lineHeight - spacing * 2) + (k > 0 ? spacing : 0)
+            return floor(before + lineHeight - spacing * 2) + (k > 0 ? spacing : 0) + lift
         }
         let firstLineIndent = min(k.firstLineIndent, max(0, width - 1))
         let exceedsWidth = natural.map { !$0.wrapped && k.firstLineIndent == 0 && k.spans.isNull && k.markdown.isEmpty && $0.size.width > ceil(width) } ?? false

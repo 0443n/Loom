@@ -404,7 +404,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         let ctFont = font as CTFont
         let lineHeight = floor(CTFontGetAscent(ctFont) + CTFontGetDescent(ctFont))
         let spacing = floor(lineHeight * 0.12)
-        let originY = floor(lineHeight - spacing * 2)
+        let originY = floor(lineHeight - spacing * 2) + LoomTextBaseline.lift(font, lineHeight: lineHeight, spacing: spacing)
         let width = ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line)))
         let text = NSSize(width: width, height: ceil(lineHeight))
         let size = NSSize(width: text.width + 4, height: text.height)

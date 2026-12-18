@@ -197,7 +197,7 @@ public enum LoomTextMeasure {
         }
         guard string.length > 0 else { return .list([]) }
         guard string.length <= linesLimit, let base = string.attribute(.font, at: 0, effectiveRange: nil) as? NSFont else { return .null }
-        let lineHeight = floor(CTFontGetAscent(base) + CTFontGetDescent(base)), baseline = Double(lineHeight - floor(lineHeight * 0.12) * 2)
+        let lineHeight = floor(CTFontGetAscent(base) + CTFontGetDescent(base)), baseline = Double(LoomTextBaseline.first(base))
         let typesetter = CTTypesetterCreateWithAttributedString(string), characters = string.string as NSString, width = Double(width(maxWidth))
         var lines: [Value] = []
         var start = 0
@@ -456,7 +456,7 @@ public enum LoomTextMeasure {
         var out: [Cluster] = []
         for (li, line) in shaped.lines.enumerated() {
             let top = CGFloat(li) * (shaped.lineHeight + shaped.spacing)
-            let baseline = top + shaped.lineHeight - shaped.spacing * 2
+            let baseline = top + shaped.lineHeight - shaped.spacing * 2 + LoomTextBaseline.lift(font, lineHeight: shaped.lineHeight, spacing: shaped.spacing)
             var lineGlyphs = 0
             for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
                 let n = CTRunGetGlyphCount(run)

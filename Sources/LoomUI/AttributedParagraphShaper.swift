@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import LoomCore
 
 struct AttributedParagraphShaper {
     private typealias Block = TextSystem.AttributedParagraphBlock
@@ -20,6 +21,7 @@ struct AttributedParagraphShaper {
     private let font: NSFont
     private let height: CGFloat
     private let spacing: CGFloat
+    private let lift: CGFloat
     private let matchesTextView: Bool
     private var cursor = 0
     private var breakInset: CGFloat = 0
@@ -36,6 +38,7 @@ struct AttributedParagraphShaper {
         self.font = font
         height = floor(CTFontGetAscent(font) + CTFontGetDescent(font))
         spacing = options.lineSpacing ?? floor(height * 0.12)
+        lift = LoomTextBaseline.lift(font, lineHeight: height, spacing: spacing)
         matchesTextView = options.rules == .textView
         result = Shape(options: options)
         result.lineHeight = height
@@ -105,7 +108,7 @@ struct AttributedParagraphShaper {
             extraWidth = breakInset
             minimumWidth = block.headerSize.width + breakInset
         }
-        var baseline = options.baselineOffset + floor(result.size.height + height - spacing * 2)
+        var baseline = options.baselineOffset + floor(result.size.height + height - spacing * 2) + lift
         if !result.lines.isEmpty { baseline += spacing }
         var slot = Slot(baseline: baseline, leading: inset, breakWidth: width - breakInset, extraWidth: extraWidth, minimumWidth: minimumWidth)
         if let cutout = options.cutouts.topLeading ?? options.cutouts.topTrailing,
