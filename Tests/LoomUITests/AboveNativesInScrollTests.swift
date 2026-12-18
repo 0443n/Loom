@@ -20,6 +20,13 @@ private final class FramedBox: LoomHostFramedControl {
     func slotChanged(_ frame: CGRect) { slots.append(frame) }
 }
 
+private final class DiscShape: LoomHostedHitShape {
+    let layer = CALayer()
+    var center = CGPoint(x: 40, y: 40)
+    func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+    func takesPointer(at point: CGPoint) -> Bool { hypot(point.x - center.x, point.y - center.y) < 15 }
+}
+
 final class AboveNativesInScrollTests: XCTestCase {
     static let behaviors = [
         "1. Without LoomView.aboveNativesInScrolls, aboveNatives inside a ScrollView is ignored (unchanged default)",
@@ -140,6 +147,58 @@ final class AboveNativesInScrollTests: XCTestCase {
         view.mouseDown(with: event(.leftMouseDown, CGPoint(x: 70, y: 92)))
         view.mouseUp(with: event(.leftMouseUp, CGPoint(x: 70, y: 92)))
         XCTAssertEqual(view.runtime.value(of: "taps")?.asInt, 1, Self.behaviors[3])
+    }
+
+    func testARaisedHostedShapeTakesOnlyItsPointsAndPressesAndDragsThere() throws {
+        let inScroll = DiscShape()
+        let page = DiscShape()
+        page.center = CGPoint(x: 200, y: 300)
+        let source = """
+        state presses = []
+        state dragged = []
+        ZStack(alignment: .topLeading) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    ZStack(alignment: .topLeading) {
+                        Media("avatar").frame(width: 100, height: 100).margin(leading: 20, top: 10)
+                        ZStack(alignment: .topLeading) {
+                            Media("disc").frame(width: 300, height: 140)
+                                .onPress { presses = presses + [[pressed, x, y]] }
+                                .onDrag { dragged = dragged + [[x + dx, y + dy]] }.dragThreshold(0)
+                        }.frame(width: 300, height: 140).aboveNatives()
+                    }.frame(width: 300, height: 140)
+                    Media("below").frame(width: 300, height: 800)
+                }
+            }
+            Media("page").fillWidth().fillHeight().onPress { presses = presses + [["page", pressed]] }.aboveNatives()
+        }
+        """
+        let (view, _) = try makeView(source) { view in
+            view.hostedLayers = { e in e.style.image == "disc" ? inScroll : e.style.image == "page" ? page : nil }
+        }
+        let avatar = try XCTUnwrap(boxes["avatar"])
+        let below = try XCTUnwrap(boxes["below"])
+        XCTAssertTrue(hit(view, CGPoint(x: 40, y: 40)) === view)
+        XCTAssertTrue(hit(view, CGPoint(x: 80, y: 80)) === avatar)
+        XCTAssertTrue(hit(view, CGPoint(x: 200, y: 300)) === view)
+        XCTAssertTrue(hit(view, CGPoint(x: 150, y: 300)) === below)
+        inScroll.center = CGPoint(x: 80, y: 80)
+        XCTAssertTrue(hit(view, CGPoint(x: 80, y: 80)) === view)
+        XCTAssertTrue(hit(view, CGPoint(x: 40, y: 40)) === avatar)
+        func event(_ type: NSEvent.EventType, _ p: CGPoint) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: view.convert(p, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        view.mouseDown(with: event(.leftMouseDown, CGPoint(x: 80, y: 80)))
+        view.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: 81, y: 80)))
+        view.mouseUp(with: event(.leftMouseUp, CGPoint(x: 81, y: 80)))
+        view.updateNow()
+        XCTAssertEqual(view.runtime.value(of: "presses")?.asList?.count, 2)
+        XCTAssertEqual(view.runtime.value(of: "dragged")?.asList?.first?.asList?.compactMap(\.asDouble), [81, 80])
+        view.mouseDown(with: event(.leftMouseDown, CGPoint(x: 200, y: 300)))
+        view.mouseUp(with: event(.leftMouseUp, CGPoint(x: 200, y: 300)))
+        view.updateNow()
+        XCTAssertEqual(view.runtime.value(of: "presses")?.asList?.count, 4)
+        XCTAssertEqual(view.runtime.value(of: "presses")?.asList?.last, .list([.string("page"), .bool(false)]))
     }
 
     func testTheRaisedSubtreeScrollsWithTheRows() throws {
