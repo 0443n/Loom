@@ -63,7 +63,7 @@ public final class LoomDeveloperTools {
                 let registry = try fixtureRegistry(for: screen)
                 let doc: Document
                 do {
-                    doc = try compile(screen, registry: registry)
+                    doc = try compileFixtureScreen(screen, registry: registry)
                 } catch let error as CompileError {
                     results.append(.init(file: error.file ?? screen.path, name: "\(file.lastPathComponent) did not run, the screen does not compile",
                                          scenario: selected, line: error.line, error: error.message))
@@ -228,6 +228,16 @@ public final class LoomDeveloperTools {
 
     var themeVocabulary: LoomThemeVocabulary? {
         themes.isEmpty && profile.name == LoomHostProfile.engine.name ? Self.standaloneTheme : nil
+    }
+
+    func compileFixtureScreen(_ file: URL, registry: LoomLibraries) throws -> Document {
+        do {
+            return try compile(file, registry: registry)
+        } catch let error as CompileError where error.message == "no views" {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            guard LoomCompiler.isModuleSource(source) else { throw error }
+            return try compile(file, source: source + "\nSpacer()\n", registry: registry)
+        }
     }
 
     func compile(_ file: URL, source: String? = nil, registry: LoomLibraries? = nil, localizationReferences: (([(key: String, line: Int)]) -> Void)? = nil,

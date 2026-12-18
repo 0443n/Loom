@@ -128,4 +128,17 @@ final class TestFunctionCallTests: XCTestCase {
         """)
         XCTAssertEqual(found["renamed"], .some(nil))
     }
+
+    func testFixtureBesideAModuleCallsItsFunctions() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("loom-module-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        try "func double(n) = n * 2\nfunc label(n) = \"x\" + str(double(n))\n".write(to: url.appendingPathComponent("m.loom"), atomically: true, encoding: .utf8)
+        try "test \"module\" {\n    expect(label(2) == \"x4\")\n}\ntest \"fails\" {\n    expect(double(1) == 3)\n}\n".write(to: url.appendingPathComponent("m.test.loom"), atomically: true, encoding: .utf8)
+        let report = try LoomDeveloperTools().test(url.appendingPathComponent("m.test.loom"))
+        let found = Dictionary(uniqueKeysWithValues: report.tests.map { ($0.name, $0.error) })
+        XCTAssertEqual(found.count, 2, "\(found)")
+        XCTAssertEqual(found["module"], .some(nil))
+        XCTAssertNotNil(found["fails"] ?? nil)
+    }
 }
