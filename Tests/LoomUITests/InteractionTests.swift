@@ -559,22 +559,40 @@ final class InteractionTests: XCTestCase {
         }
     }
 
-    func testProxyTakesTheElementCornerRadiusFromItsStyleOrGlass() throws {
+    func testProxyTakesTheElementCornerRadiusOnlyWithMorphRadius() throws {
         let window = window()
         let view = try makeView("""
         VStack(alignment: .leading, spacing: 4) {
-            Rect().frame(width: 36, height: 36).glass(radius: 999).id("glass")
-            Rect().frame(width: 60, height: 30).fill(.red).cornerRadius(8).id("rounded")
-            Rect().frame(width: 25, height: 25).cornerRadius(12.5).id("bare")
-            Rect().frame(width: 40, height: 20).fill(.blue).cornerRadius(6).clip().id("clipped")
-            Rect().frame(width: 40, height: 20).fill(.blue).id("square")
+            Rect().frame(width: 36, height: 36).glass(radius: 999).morphRadius().id("glass")
+            Rect().frame(width: 60, height: 30).fill(.red).cornerRadius(8).morphRadius().id("rounded")
+            Rect().frame(width: 25, height: 25).morphRadius(12.5).id("bare")
+            Rect().frame(width: 20, height: 20).morphRadius(40).id("capped")
+            Rect().frame(width: 40, height: 20).fill(.blue).cornerRadius(6).clip().morphRadius().id("clipped")
+            Rect().frame(width: 40, height: 20).fill(.blue).morphRadius().id("square")
         }
         """, window: window)
         XCTAssertEqual(try XCTUnwrap(view.interactionView(id: "glass")).layer?.cornerRadius, 18)
         XCTAssertEqual(try XCTUnwrap(view.interactionView(id: "rounded")).layer?.cornerRadius, 8)
         XCTAssertEqual(try XCTUnwrap(view.interactionView(id: "bare")).layer?.cornerRadius, 12.5)
+        XCTAssertEqual(try XCTUnwrap(view.interactionView(id: "capped")).layer?.cornerRadius, 10)
         XCTAssertEqual(try XCTUnwrap(view.interactionView(id: "clipped")).layer?.cornerRadius, 6)
         XCTAssertEqual(try XCTUnwrap(view.interactionView(id: "square")).layer?.cornerRadius, 0)
+    }
+
+    func testProxyWithoutMorphRadiusKeepsTheClippedLayerRadius() throws {
+        let window = window()
+        let view = try makeView("""
+        VStack(alignment: .leading, spacing: 4) {
+            Rect().frame(width: 36, height: 36).glass(radius: 999).id("glass")
+            Rect().frame(width: 60, height: 30).fill(.red).cornerRadius(8).id("rounded")
+            Rect().frame(width: 40, height: 20).fill(.blue).cornerRadius(6).clip().id("clipped")
+        }
+        """, window: window)
+        for id in ["glass", "rounded", "clipped"] {
+            let e = try XCTUnwrap(view.element(id: id))
+            XCTAssertEqual(try XCTUnwrap(view.interactionView(id: id)).layer?.cornerRadius, (e.renderObject as? CALayer)?.cornerRadius ?? 0, id)
+        }
+        XCTAssertEqual(try XCTUnwrap(view.interactionView(id: "glass")).layer?.cornerRadius, 0)
     }
 
     func testProxySitsOverTheElementAndFollowsIt() throws {

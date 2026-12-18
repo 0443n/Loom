@@ -505,6 +505,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var greyTint: Bool = false
     var windowPointerPress: Bool = false
     var caretColor: ColorRef? = nil
+    var morphRadius: Value = .null
     var alignsOverflow: Bool = false
     var stripWheel: Bool = false
     var blocksPaging: Bool = false
@@ -2415,6 +2416,11 @@ public struct Style: Hashable {
         set { mutateRare { $0.caretColor = newValue } }
     }
 
+    public var morphRadius: Value {
+        get { rare?.v.morphRadius ?? .null }
+        set { mutateRare { $0.morphRadius = newValue } }
+    }
+
     public var alignsOverflow: Bool {
         get { rare?.v.alignsOverflow ?? false }
         set { mutateRare { $0.alignsOverflow = newValue } }
@@ -3058,6 +3064,14 @@ public struct Style: Hashable {
         case .grayscale: if v.isTruthy || linearGray { linearGray = v.isTruthy }
         case .greyTint: if v.isTruthy || greyTint { greyTint = v.isTruthy }
         case .caretColor: if v != .null || caretColor != nil { caretColor = ColorRef(v) }
+        case .morphRadius:
+            let next: Value
+            switch v {
+            case .null: next = .bool(true)
+            case .int, .double: next = .double(max(0, v.asDouble ?? 0))
+            default: next = .bool(v.isTruthy)
+            }
+            if next != .bool(false) || morphRadius != .null { morphRadius = next == .bool(false) ? .null : next }
         case .windowPointerPress: if v == .null || v.isTruthy || windowPointerPress { windowPointerPress = v == .null || v.isTruthy }
         case .renderingMode: if v == .string("original") || originalColors { originalColors = v == .string("original") }
         case .holdsFirst:

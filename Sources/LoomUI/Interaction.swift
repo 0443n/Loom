@@ -103,7 +103,11 @@ public extension LoomView {
     }
 
     internal static func interactionCornerRadius(_ e: Element, frame: CGRect) -> CGFloat {
-        var radius = (e.renderObject as? CALayer)?.cornerRadius ?? 0
+        let layerRadius = (e.renderObject as? CALayer)?.cornerRadius ?? 0
+        let declared = e.style.morphRadius
+        guard declared != .null else { return layerRadius }
+        if case let .double(fixed) = declared { return max(0, min(CGFloat(fixed), min(frame.width, frame.height) / 2)) }
+        var radius = layerRadius
         if radius <= 0 { radius = e.style.cornerRadius }
         if radius <= 0, LoomSurfaceValues.field(e.style.backdrop, "material")?.text == "glass" {
             radius = LoomSurfaceValues.number(e.style.backdrop, "radius", "cornerRadius", default: 16)

@@ -200,6 +200,7 @@ public struct ElementStyle {
     public var greyTint: Bool { element.storedStyle.greyTint }
     public var windowPointerPress: Bool { element.storedStyle.windowPointerPress }
     public var caretColor: ColorRef? { element.storedStyle.caretColor }
+    public var morphRadius: Value { element.storedStyle.morphRadius }
     public var stripWheel: Bool { element.storedStyle.stripWheel }
     public var blocksPaging: Bool { element.storedStyle.blocksPaging }
     public var swallowsScroll: Bool { element.storedStyle.swallowsScroll }

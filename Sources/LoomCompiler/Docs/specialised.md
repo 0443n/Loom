@@ -69,6 +69,8 @@ The line is `lineWidth` (2) when `active` (default `unseen > 0`), else `seenWidt
 `loading: true` cross-fades the ring (0.2 s easeOut) into loading dashes: 30 rotating dashes on the active radius, green/blue (green for `close`, `seen` when nothing is unseen; custom colours are ignored); `upload: p` draws a rotating arc in `colors` up to `p` (at least 2.8 %), animated 0.3 s between values.
 An open animation that starts from the avatar should start from the avatar element, never the ring: hand the host the avatar through `LoomView.interactionView(id:)` (a Loom `Image`) or a native avatar view. 40 pt unless `.frame` sets the size.
 
+`.morphRadius()` on the element rounds that proxy with the element's `cornerRadius` or glass radius (`.morphRadius(12.5)`: that radius), at most half the shorter side; without it the proxy keeps the clipped layer's radius.
+
 ### FireTimer
 
 `FireTimer(deadline: d, timeout: t, colors: […], disc: 36, paused: p)`
