@@ -74,4 +74,57 @@ final class KeyframeTrackTests: XCTestCase {
         view.updateNow()
         XCTAssertNil(b.mask)
     }
+
+    func testInvertedMaskKeepsEverythingOutsideTheRoundedRect() throws {
+        let view = LoomView(document: try LoomCompiler.compile("""
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#00ff00").frame(width: 200, height: 100)
+                .keyframes(maskWidth: [24, 300], maskHeight: [24, 300], maskRadius: [12, 150], maskX: [-60, -60], maskY: [20, 20], maskInvert: true, maskCurve: "circular", duration: 0.5, curve: [0.22, 1, 0.36, 1]).id("b")
+            Rect().fill("#ff0000").frame(width: 200, height: 100).margin(top: 120)
+                .keyframes(maskWidth: [24, 300], maskHeight: [24, 300], maskRadius: [12, 150], duration: 0.5).id("c")
+        }
+        """), frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        view.updateNow()
+        let b = try XCTUnwrap(view.element(id: "b")?.renderObject as? CALayer)
+        let mask = try XCTUnwrap(b.mask)
+        let ring: CGFloat = 200 + 100 + 2 * 60
+        XCTAssertNil(mask.backgroundColor)
+        XCTAssertNotNil(mask.borderColor)
+        XCTAssertEqual(mask.borderWidth, ring)
+        XCTAssertEqual(mask.bounds.size, CGSize(width: 300 + 2 * ring, height: 300 + 2 * ring))
+        XCTAssertEqual(mask.cornerRadius, 150 + ring)
+        XCTAssertEqual(mask.position.x, b.bounds.midX - 60)
+        let hole = mask.bounds.insetBy(dx: mask.borderWidth, dy: mask.borderWidth)
+        XCTAssertEqual(hole.size, CGSize(width: 300, height: 300))
+        XCTAssertEqual(mask.cornerRadius - mask.borderWidth, 150)
+        let far = [CGPoint(x: b.bounds.minX, y: b.bounds.minY), CGPoint(x: b.bounds.maxX, y: b.bounds.maxY), CGPoint(x: b.bounds.maxX, y: b.bounds.minY), CGPoint(x: b.bounds.minX, y: b.bounds.maxY)]
+        for corner in far {
+            XCTAssertLessThan(hypot(corner.x - mask.position.x, corner.y - mask.position.y), mask.bounds.width / 2)
+        }
+        let widths = try XCTUnwrap(mask.animation(forKey: "loom.kf.maskWidth") as? CAKeyframeAnimation)
+        XCTAssertEqual(widths.values?.compactMap { ($0 as? NSNumber)?.doubleValue }, [24 + 2 * Double(ring), 300 + 2 * Double(ring)])
+        XCTAssertEqual(widths.timingFunctions?.map(\.description), [CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1).description])
+        let radii = try XCTUnwrap(mask.animation(forKey: "loom.kf.maskRadius") as? CAKeyframeAnimation)
+        XCTAssertEqual(radii.values?.compactMap { ($0 as? NSNumber)?.doubleValue }, [12 + Double(ring), 150 + Double(ring)])
+        let c = try XCTUnwrap(view.element(id: "c")?.renderObject as? CALayer)
+        let plain = try XCTUnwrap(c.mask)
+        XCTAssertNotNil(plain.backgroundColor)
+        XCTAssertEqual(plain.borderWidth, 0)
+        XCTAssertEqual(plain.bounds.size, CGSize(width: 300, height: 300))
+
+        let target = NSView(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+        target.wantsLayer = true
+        XCTAssertTrue(view.mirrorKeyframes(of: "b", onto: target, holdsLastFrame: true))
+        if #available(macOS 10.15, *) { target.layer?.cornerCurve = .continuous }
+        XCTAssertTrue(view.mirrorKeyframes(of: "b", onto: target, holdsLastFrame: true))
+        let mirrored = try XCTUnwrap(target.layer?.mask)
+        if #available(macOS 10.15, *) { XCTAssertEqual(mirrored.cornerCurve, .circular) }
+        XCTAssertEqual(mirrored.borderWidth, ring)
+        XCTAssertNil(mirrored.backgroundColor)
+        XCTAssertEqual(mirrored.cornerRadius - mirrored.borderWidth, 150)
+        let mirroredWidths = try XCTUnwrap(mirrored.animation(forKey: "loom.mirror.maskWidth") as? CAKeyframeAnimation)
+        XCTAssertEqual(mirroredWidths.values?.compactMap { ($0 as? NSNumber)?.doubleValue }, [24 + 2 * Double(ring), 300 + 2 * Double(ring)])
+        view.stopMirroringKeyframes(onto: target)
+        XCTAssertNil(target.layer?.mask)
+    }
 }
