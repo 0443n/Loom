@@ -315,24 +315,6 @@ public enum LoomStandardLibrary {
 
     private static let defaultCurrency = Currency(symbol: "$", thousands: ",", decimal: ".", left: true, space: false, digits: 2)
 
-    static let currencies: [String: Currency] = [
-        "USD": defaultCurrency,
-        "EUR": Currency(symbol: "€", thousands: "\u{00A0}", decimal: ",", left: false, space: true, digits: 2),
-        "GBP": Currency(symbol: "£", thousands: ",", decimal: ".", left: true, space: false, digits: 2),
-        "RUB": Currency(symbol: "₽", thousands: "\u{00A0}", decimal: ",", left: false, space: true, digits: 2),
-        "UAH": Currency(symbol: "₴", thousands: "\u{00A0}", decimal: ",", left: false, space: false, digits: 2),
-        "INR": Currency(symbol: "₹", thousands: ",", decimal: ".", left: true, space: false, digits: 2),
-        "CNY": Currency(symbol: "¥", thousands: ",", decimal: ".", left: true, space: false, digits: 2),
-        "JPY": Currency(symbol: "¥", thousands: ",", decimal: ".", left: true, space: false, digits: 0),
-        "KRW": Currency(symbol: "₩", thousands: ",", decimal: ".", left: true, space: false, digits: 0),
-        "BRL": Currency(symbol: "R$", thousands: ".", decimal: ",", left: true, space: true, digits: 2),
-        "TRY": Currency(symbol: "TL", thousands: ".", decimal: ",", left: false, space: true, digits: 2),
-        "CHF": Currency(symbol: "CHF", thousands: "'", decimal: ".", left: false, space: true, digits: 2),
-        "IDR": Currency(symbol: "Rp", thousands: ".", decimal: ",", left: true, space: false, digits: 2),
-        "XTR": Currency(symbol: "", thousands: ",", decimal: ".", left: true, space: false, digits: 0),
-        "TON": Currency(symbol: "", thousands: ",", decimal: ".", left: true, space: false, digits: 9),
-    ]
-
     private static func resolvedCurrency(_ code: String) -> Currency {
         if let direct = currencies[code] { return direct }
         if code.utf8.contains(where: { $0 >= 97 && $0 <= 122 }) {
