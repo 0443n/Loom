@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 
 public struct LoomPageMetrics: Equatable {
     public var keepLeft: CGFloat
@@ -16,7 +17,7 @@ public struct LoomPageMetrics: Equatable {
     }
 
     public func keptLeft(in width: CGFloat) -> CGFloat {
-        width == keepLeft ? 0 : keepLeft
+        NavigationLayout.evaluate("anchor", [.double(width), .double(keepLeft)]).dimension("x")
     }
 }
 
@@ -43,10 +44,14 @@ public struct LoomStageGeometry: Equatable {
         self.slotTrailing = slotTrailing
     }
 
-    public var slotWidth: CGFloat { width - slotLeading - slotTrailing }
+    private var layout: LoomRecord {
+        NavigationLayout.evaluate("stage", [.double(width), .double(slotLeading), .double(slotTrailing)])
+    }
+
+    public var slotWidth: CGFloat { layout.dimension("slot") }
 
     public func scaled(_ base: CFTimeInterval) -> CFTimeInterval {
-        base * (1 + max(0, slotLeading) / max(1, width))
+        base * Double(layout.dimension("durationScale"))
     }
 
     public func motion(base: CFTimeInterval) -> LoomPageMotion {
@@ -71,31 +76,14 @@ public struct LoomTransitionPlan: Equatable {
     }
 
     public init(isPush: Bool, geometry: LoomStageGeometry, incoming: LoomPageMetrics, outgoing: LoomPageMetrics, outgoingX: CGFloat, interactiveX: CGFloat?) {
-        let width = geometry.width
-        let keepLeft = incoming.keptLeft(in: width)
-        let outgoingKeepsLeft = outgoing.keepLeft > 0 && outgoing.keepLeft != width
-        outgoingFrom = outgoingX
-        if isPush {
-            incomingFrom = interactiveX ?? width
-            incomingTo = keepLeft + incoming.insetLeft
-            if outgoingKeepsLeft {
-                outgoingTo = geometry.exitX
-            } else if keepLeft > 0 {
-                outgoingTo = 0
-            } else {
-                outgoingTo = LoomNavigationStage.retreat(width: geometry.slotWidth, fullSlide: incoming.fullSlide)
-            }
-        } else {
-            if let interactiveX {
-                incomingFrom = interactiveX
-            } else if outgoingKeepsLeft {
-                incomingFrom = 0
-            } else {
-                incomingFrom = LoomNavigationStage.retreat(width: geometry.slotWidth, fullSlide: outgoing.fullSlide)
-            }
-            incomingTo = incoming.insetLeft
-            outgoingTo = width
-        }
+        let plan = NavigationLayout.evaluate("transition", [.bool(isPush), .double(geometry.width), .double(geometry.exitX),
+            .double(geometry.slotWidth), .double(incoming.keepLeft), .double(outgoing.keepLeft), .double(incoming.insetLeft),
+            .double(outgoingX), interactiveX.map { .double($0) } ?? .null, .bool(isPush ? incoming.fullSlide : outgoing.fullSlide),
+            LoomNavigationStage.sectionMotion?.shift.map { .double($0) } ?? .null])
+        incomingFrom = plan.dimension("start")
+        incomingTo = plan.dimension("end")
+        outgoingFrom = plan.dimension("origin")
+        outgoingTo = plan.dimension("target")
     }
 }
 

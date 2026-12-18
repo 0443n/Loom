@@ -1,10 +1,25 @@
 #if canImport(AppKit)
 import Foundation
-import LoomCore
+@testable import LoomCore
 import LoomTools
 import XCTest
 
 final class TextMeasureDocumentTests: XCTestCase {
+    func testEvictionKeepsRecentMeasurementsAndCoalescesConcurrentMisses() {
+        var cache = LoomTextMeasure.MeasureCache<String>(limit: 2)
+        cache.insert([1], for: "a")
+        cache.insert([2], for: "b")
+        cache.insert([3], for: "b")
+        XCTAssertEqual(cache["a"], [1])
+        cache.insert([4], for: "c")
+        XCTAssertNil(cache["a"])
+        XCTAssertEqual(cache["b"], [3])
+        cache.insert([5], for: "d")
+        XCTAssertNil(cache["b"])
+        XCTAssertEqual(cache["c"], [4])
+        XCTAssertEqual(cache["d"], [5])
+    }
+
     func testTestBlocksMeasureTextWithTheSameShaping() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("loom-text-measure-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

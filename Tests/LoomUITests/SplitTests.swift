@@ -183,6 +183,25 @@ final class SplitTests: XCTestCase {
         XCTAssertTrue(split.subviews.firstIndex(of: left.view)! < split.subviews.firstIndex(of: sidebar.view)!)
     }
 
+    func testColumnPlanUpdatesWithSkinMetrics() {
+        let split = LoomSplitView(frame: NSRect(x: 0, y: 0, width: 700, height: 400))
+        let list = SplitTestPane(), main = SplitTestPane()
+        split.state = .dual
+        split.add(pane: list, proportion: LoomSplitProportion(min: 400, max: 400))
+        split.add(pane: main, proportion: LoomSplitProportion(min: 300, max: .greatestFiniteMagnitude))
+        split.layout()
+        XCTAssertEqual(main.slot.0, 350)
+        split.layoutTokens = ["splitContentMinimum": 420, "splitHandleWidth": 16]
+        split.layout()
+        XCTAssertEqual(list.view.frame.width, 280)
+        XCTAssertEqual(main.slot.0, 280)
+        XCTAssertEqual(split.handleFrame, CGRect(x: 272, y: 0, width: 16, height: 400))
+        split.layoutTokens = [:]
+        split.layout()
+        XCTAssertEqual(main.slot.0, 350)
+        XCTAssertEqual(split.handleFrame.width, 10)
+    }
+
     func testStateMachineFollowsWidth() {
         let split = LoomSplitView(frame: NSRect(x: 0, y: 0, width: 1000, height: 600))
         split.setProportion(LoomSplitProportion(min: 650, max: 1250), state: .dual)

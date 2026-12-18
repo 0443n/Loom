@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 
 public final class LoomNavigationController<Screen: AnyObject> {
     public let stage: LoomNavigationStage
@@ -92,7 +93,7 @@ public struct LoomSectionMotion: Equatable {
 public final class LoomNavigationStage: NSView {
     private static let positionKey = "position"
     private static let opacityKey = "opacity"
-    public static let standardHeaderMotion = LoomSectionMotion(duration: 0.2, timing: CAMediaTimingFunction(name: .easeOut))
+    public static var standardHeaderMotion: LoomSectionMotion { LoomSectionMotion(duration: NavigationLayout.metrics.dimension("header"), timing: CAMediaTimingFunction(name: .init(rawValue: NavigationLayout.metrics.layoutName("headerCurve")))) }
     public static var headerMotion = standardHeaderMotion
 
     private final class AnimationCompletion: NSObject, CAAnimationDelegate {
@@ -223,25 +224,18 @@ public final class LoomNavigationStage: NSView {
     }
 
     public static func pageX(_ x: CGFloat, width: CGFloat, in containerWidth: CGFloat) -> CGFloat {
-        rightToLeft ? containerWidth - x - width : x
+        NavigationLayout.evaluate("axis", [.double(x), .double(width), .double(containerWidth), .bool(rightToLeft)]).dimension("x")
     }
 
     public static var sectionMotion: LoomSectionMotion?
 
     public static func retreat(width: CGFloat, fullSlide: Bool) -> CGFloat {
-        if fullSlide { return -width }
-        if let shift = sectionMotion?.shift { return -min(width, shift) }
-        return -round(width / 3)
+        NavigationLayout.evaluate("retreat", [.double(width), .bool(fullSlide), sectionMotion?.shift.map { .double($0) } ?? .null]).dimension("x")
     }
 
     public static func swipePosition(delta: CGFloat, width: CGFloat, activeX: CGFloat, previousX: CGFloat, fullSlide: Bool) -> (position: CGFloat, previous: CGFloat, opacity: Float) {
-        let positive = max(0, delta)
-        let progress = min(1, positive / max(1, width))
-        return (
-            min(activeX + positive, width),
-            min(previousX + positive / (fullSlide ? 1 : 3), 0),
-            Float(1 - min(1, progress * (fullSlide ? 1 : 2)))
-        )
+        let frame = NavigationLayout.evaluate("swipe", [.double(delta), .double(width), .double(activeX), .double(previousX), .bool(fullSlide)])
+        return (frame.dimension("position"), frame.dimension("previous"), Float(frame.dimension("opacity")))
     }
 
     public static func move(_ view: NSView, to x: CGFloat, duration: CFTimeInterval, animated: Bool = true, curve: CAMediaTimingFunctionName? = nil, timing: CAMediaTimingFunction? = nil, completion: ((Bool) -> Void)? = nil) {
@@ -287,12 +281,13 @@ public final class LoomNavigationStage: NSView {
         } else {
             let spring = CASpringAnimation(keyPath: keyPath ?? key)
             spring.mass = 3
-            spring.stiffness = 1000
-            spring.damping = 500
+            let style = NavigationLayout.metrics
+            spring.stiffness = style.dimension("stiffness")
+            spring.damping = style.dimension("damping")
             spring.initialVelocity = 0
-            spring.duration = 0.5
+            spring.duration = style.dimension("duration")
             spring.speed = Float(spring.duration / duration)
-            spring.timingFunction = CAMediaTimingFunction(name: .linear)
+            spring.timingFunction = CAMediaTimingFunction(name: .init(rawValue: NavigationLayout.metrics.layoutName("springCurve")))
             animation = spring
         }
         animation.fromValue = from
