@@ -361,3 +361,7 @@ Inside a `Pager`, they visit only the selected page, and changing pages clears f
 ### onDrop
 
 `onDrop { actions }`: the innermost accepting view under the pointer takes the drop, with `kinds`, `files` (paths), `text` and `pasteboard` (the drag pasteboard's name, for a library). Native text fields take drags over themselves.
+
+### Host drop targets
+
+A host that accepts its own pasteboard type (a chat dragged onto a folder tab) sets `LoomView.hostDrop` to a `LoomHostDropTarget` instead of wrapping the view in an `NSView` subclass. The view registers the target's `dropTypes`, hands drags that carry one of them to `update`, `perform` and `exit`, and routes every other drag to the document as before. The view holds the target weakly.
