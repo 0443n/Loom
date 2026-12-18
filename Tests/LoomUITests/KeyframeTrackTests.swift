@@ -127,4 +127,22 @@ final class KeyframeTrackTests: XCTestCase {
         view.stopMirroringKeyframes(onto: target)
         XCTAssertNil(target.layer?.mask)
     }
+    func testMirroredBlurTrackInstallsAGaussianFilterAndAnimatesItsRadius() throws {
+        let view = LoomView(document: try LoomCompiler.compile("""
+        Rect().frame(width: 10, height: 10).keyframes(opacity: [1, 0], y: [0, -5], blur: [0, 5, 900], duration: 0.28, curve: "linear").id("dissolve")
+        """), frame: CGRect(x: 0, y: 0, width: 50, height: 20), trust: .app)
+        view.updateNow()
+        let layer = CALayer()
+        layer.frame = CGRect(x: 0, y: 0, width: 40, height: 20)
+        XCTAssertTrue(view.mirrorKeyframes(of: "dissolve", onto: layer))
+        XCTAssertTrue(LoomKeyframeMirroring.hasBlurFilter(layer))
+        let radii = try XCTUnwrap(layer.animation(forKey: "loom.mirror.blur") as? CAKeyframeAnimation)
+        XCTAssertEqual(radii.keyPath, "filters.gaussianBlur.inputRadius")
+        XCTAssertEqual(radii.values?.compactMap { ($0 as? NSNumber)?.doubleValue }, [0, 5, 200])
+        XCTAssertEqual(radii.duration, 0.28, accuracy: 1e-9)
+        XCTAssertTrue(view.mirrorKeyframes(of: "dissolve", onto: layer))
+        XCTAssertEqual(layer.filters?.count, 1)
+        view.stopMirroringKeyframes(onto: layer)
+        XCTAssertNil(layer.animation(forKey: "loom.mirror.blur"))
+    }
 }

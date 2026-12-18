@@ -26,11 +26,11 @@ final class LoomKeyframeMirror {
         if let layer { LoomKeyframeMirroring.remove(from: layer) }
     }
 
-    func apply(_ k: LoomKeyframes, maximumDuration: Double, maximumRepeats: Float, completion: (() -> Void)?) {
+    func apply(_ k: LoomKeyframes, maximumDuration: Double, maximumRepeats: Float, maximumBlur: Double, completion: (() -> Void)?) {
         if let target {
-            LoomKeyframeMirroring.apply(k, to: target, maximumDuration: maximumDuration, maximumRepeats: maximumRepeats, holdsLastFrame: holdsLastFrame, completion: completion)
+            LoomKeyframeMirroring.apply(k, to: target, maximumDuration: maximumDuration, maximumRepeats: maximumRepeats, maximumBlur: maximumBlur, holdsLastFrame: holdsLastFrame, completion: completion)
         } else if let layer {
-            LoomKeyframeMirroring.apply(k, to: layer, flippedParent: flipped, flipped: flipped, maximumDuration: maximumDuration, maximumRepeats: maximumRepeats, holdsLastFrame: holdsLastFrame, completion: completion)
+            LoomKeyframeMirroring.apply(k, to: layer, flippedParent: flipped, flipped: flipped, maximumDuration: maximumDuration, maximumRepeats: maximumRepeats, maximumBlur: maximumBlur, holdsLastFrame: holdsLastFrame, completion: completion)
         }
     }
 }
@@ -53,7 +53,7 @@ enum LoomKeyframeMirroring {
     static let keyPrefix = "loom.mirror."
     static let maskName = "loom.mirror.mask"
     static let transformTracks = ["x", "y", "scale", "scaleX", "scaleY", "rotation"]
-    static let keys = [keyPrefix + "transform", keyPrefix + "opacity", keyPrefix + "cornerRadius"] + LoomKeyframes.maskTracks.map { keyPrefix + $0 }
+    static let keys = [keyPrefix + "transform", keyPrefix + "opacity", keyPrefix + "cornerRadius", keyPrefix + "blur"] + LoomKeyframes.maskTracks.map { keyPrefix + $0 }
 
     static func remove(from view: NSView) {
         guard let layer = view.layer else { return }
@@ -78,14 +78,18 @@ enum LoomKeyframeMirroring {
     }
 
     @discardableResult
-    static func apply(_ k: LoomKeyframes, to view: NSView, maximumDuration: Double, maximumRepeats: Float, holdsLastFrame: Bool = false, completion: (() -> Void)?) -> Bool {
+    static func apply(_ k: LoomKeyframes, to view: NSView, maximumDuration: Double, maximumRepeats: Float, maximumBlur: Double = 0, holdsLastFrame: Bool = false, completion: (() -> Void)?) -> Bool {
         if view.layer == nil { view.wantsLayer = true }
         guard let layer = view.layer else { return false }
-        return apply(k, to: layer, flippedParent: view.superview?.isFlipped ?? false, flipped: view.isFlipped, maximumDuration: maximumDuration, maximumRepeats: maximumRepeats, holdsLastFrame: holdsLastFrame, completion: completion)
+        return apply(k, to: layer, flippedParent: view.superview?.isFlipped ?? false, flipped: view.isFlipped, maximumDuration: maximumDuration, maximumRepeats: maximumRepeats, maximumBlur: maximumBlur, holdsLastFrame: holdsLastFrame, completion: completion)
+    }
+
+    static func hasBlurFilter(_ layer: CALayer) -> Bool {
+        layer.filters?.contains { ($0 as? NSObject)?.value(forKey: "name") as? String == "gaussianBlur" } == true
     }
 
     @discardableResult
-    static func apply(_ k: LoomKeyframes, to layer: CALayer, flippedParent flippedSuperview: Bool, flipped: Bool, maximumDuration: Double, maximumRepeats: Float, holdsLastFrame: Bool = false, completion: (() -> Void)?) -> Bool {
+    static func apply(_ k: LoomKeyframes, to layer: CALayer, flippedParent flippedSuperview: Bool, flipped: Bool, maximumDuration: Double, maximumRepeats: Float, maximumBlur: Double = 0, holdsLastFrame: Bool = false, completion: (() -> Void)?) -> Bool {
         remove(from: layer)
         let duration = min(k.duration, maximumDuration)
         let main = LoomCurve.timingFunction(k.timing)
@@ -155,6 +159,10 @@ enum LoomKeyframeMirroring {
         }
         if let radii = k.values["cornerRadius"] {
             layer.add(make("cornerRadius", radii.map { NSNumber(value: max(0, $0)) }, additive: false, track: "cornerRadius", times: k.times), forKey: keyPrefix + "cornerRadius")
+        }
+        if let radii = k.values["blur"], maximumBlur > 0 {
+            if !hasBlurFilter(layer) { layer.filters = (layer.filters ?? []) + [LoomBlur.filter(0)] }
+            layer.add(make(LoomBlur.keyPath, radii.map { NSNumber(value: min(maximumBlur, max(0, $0))) }, additive: false, track: "blur", times: k.times), forKey: keyPrefix + "blur")
         }
         if k.values.keys.contains(where: LoomKeyframes.maskTracks.contains) {
             let down = layer.superlayer.map { layer.convert(CGPoint(x: 0, y: 1), to: $0).y - layer.convert(CGPoint.zero, to: $0).y } ?? (flipped == flippedSuperview ? 1 : -1)
@@ -232,6 +240,6 @@ extension LoomView {
         }
         let completion = mirror.completion
         mirror.completion = nil
-        mirror.apply(frames, maximumDuration: renderer.limits.duration, maximumRepeats: renderer.limits.repeats, completion: completion)
+        mirror.apply(frames, maximumDuration: renderer.limits.duration, maximumRepeats: renderer.limits.repeats, maximumBlur: Double(renderer.limits.blur), completion: completion)
     }
 }

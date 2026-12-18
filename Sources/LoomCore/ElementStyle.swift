@@ -90,6 +90,7 @@ public struct ElementStyle {
     public var geometryBinding: Int32? { element.storedStyle.geometryBinding }
     public var menuPoint: Bool { element.storedStyle.menuPoint }
     public var tapPoint: Bool { element.storedStyle.tapPoint }
+    public var hoverPoint: Bool { element.storedStyle.hoverPoint }
     public var onReveal: Int32? { element.storedStyle.onReveal }
     public var onMove: Int32? { element.storedStyle.onMove }
     public var transition: String { element.storedStyle.transition }

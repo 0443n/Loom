@@ -78,7 +78,7 @@ A `Text` box is `lines × (lineHeight + spacing)` tall, the interline spacing ad
 `Text { Span("Run "); Span("npm i").code(); Span(" now").bold().color(.red) }` · `Text(spans: list)`
 
 - A span takes `bold()`, `italic()`, `fontWeight`/`weight`, `font(size:weight:)`, `fontSize`, `monospaced()`, `rounded()`, `code()`, `color(…)`, `background(…)`, `strikethrough()`, `underline()`, `spoiler()`, `emoji(id)`, `image(name)` and `link(target)`.
-- From data, `Text(spans: item.parts)` takes a list of records with the fields `text`, `weight`, `italic`, `mono`, `rounded`, `code`, `size`, `color`, `background`, `backgroundPadding`, `block`, `strike`, `underline`, `spoiler`, `emoji`, `image`, `link`, `quote` and `style`.
+- From data, `Text(spans: item.parts)` takes a list of records with the fields `text`, `weight`, `italic`, `mono`, `rounded`, `code`, `size`, `name` (a PostScript font name, as in `measureText`), `color`, `background`, `backgroundPadding`, `block`, `strike`, `underline`, `spoiler`, `emoji`, `image`, `link`, `quote` and `style`.
 A span's `style` names a host font style (`"appText.italic"`): the run takes the theme's native font for that style, its `style.weight` variant when the span has a `weight`, in place of the element's font with `weight`, `mono`, `italic` or `rounded` applied, so a host can carry the exact face of each run of rich text it hands over; a style the theme does not know is ignored.
 - The paragraph is one text layout: spans add no layers or elements, and tests read only the plain `text`. At most 512 spans.
 

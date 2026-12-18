@@ -53,7 +53,7 @@ extension LoomView {
         g.reported = true
         let rtl = e.rightToLeft
         return [.double(Double(rtl ? -dx : dx)), .double(Double(dy)), .bool(ended), .double(Double(logicalX(g.grab.x, in: e))), .double(Double(g.grab.y)),
-                .double(Double(rtl ? -v.x : v.x)), .double(Double(v.y)), .bool(began)]
+                .double(Double(rtl ? -v.x : v.x)), .double(Double(v.y)), .bool(began), LoomView.keyModifiers(NSEvent.modifierFlags)]
     }
 
     func armDragAfterLongPress(_ pressed: Element) {

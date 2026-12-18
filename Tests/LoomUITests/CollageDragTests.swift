@@ -23,6 +23,19 @@ final class CollageDragTests: XCTestCase {
         return view
     }
 
+    func testDragReadsTheHeldModifiers() throws {
+        let view = try makeView("""
+        state mods = nil
+        state free = nil
+        Rect().frame(width: 80, height: 60).onDrag { mods = modifiers; free = contains(modifiers, "shift") }.id("tile")
+        """)
+        let frame = view.absoluteFrame(try XCTUnwrap(view.element(id: "tile")))
+        view.gestureMouseDown(CGPoint(x: frame.minX + 10, y: frame.minY + 10))
+        XCTAssertTrue(view.gestureMouseDragged(CGPoint(x: frame.minX + 30, y: frame.minY + 20)))
+        XCTAssertEqual(view.runtime.value(of: "mods"), LoomView.keyModifiers(NSEvent.modifierFlags))
+        XCTAssertEqual(view.runtime.value(of: "free"), .bool(NSEvent.modifierFlags.contains(.shift)))
+    }
+
     func testDragReportsTheGrabPointInTheViewsOwnCoordinates() throws {
         let view = try makeView("""
         state gx = -1
