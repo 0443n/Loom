@@ -115,6 +115,7 @@ These reach a document under other names. `loomc docs <SwiftUI name>` prints the
 | Find a view; text, images, shapes, SVG, hosted media | `views` |
 | Fonts, markdown, spans, highlights, counters | `text` |
 | Colour tokens and font styles; corners, borders, shadows, gradients, blur, glass | `theme`, `surface` |
+| Restyle a host's screens without changing their logic: skins, contract components, `BuiltIn()`, protected screens, making a skin live with an agent | `skins` |
 | Animate a change, transitions, lists, expand and collapse, text morph, keyframes | `animation` |
 | Tests, mock files, scenarios, screenshots, the element tree | `testing` |
 | A message from `loomc` you don't understand | `troubleshooting` |

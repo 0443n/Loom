@@ -38,6 +38,7 @@ Three topics are generated: `reference` (every view, property, function and comp
 ## Rules
 
 - Use theme tokens, prelude components (host only; standalone `loomc` has none) and `l10n` keys. Keep geometry on whole points.
+- To change how every screen looks rather than one screen (a design, a platform look, bubble shapes, accent colours), make a skin instead of editing screens: `loom_docs skins` covers contracts, the `loom_skin_*` tools and the live preview.
 - Write components for anything used twice (`loom_write_components`). To change spacing on every screen, redefine the prelude constant (`loom_read_components` lists them) instead of editing screens one by one.
 - Never remove state slots or change event names the host handles; the host relies on them.
 - Overrides and agent documents run at `user` trust: functions with `app` access and custom `shader` blocks don't compile there.

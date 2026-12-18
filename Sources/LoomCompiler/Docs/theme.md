@@ -4,6 +4,8 @@ The colour tokens with their light and dark values, colour values and modifiers,
 
 [Colour tokens](#colour-tokens) · [Colour modifiers](#colour-modifiers) · [Theme values](#theme-values) · [Font styles](#font-styles)
 
+A skin changes these values for a whole host (palette, font sizes, shared tokens, icon colour roles) and replaces contract components, without touching any screen: the `skins` topic.
+
 ## Colour tokens
 
 Colours are theme tokens (`.accent`, `.secondary`, `.card`, …) or `"#rrggbb"`/`"#rrggbbaa"`. The engine's default theme defines these tokens; a host theme may add tokens or change values, and `loomc docs reference` lists the ones in effect.
