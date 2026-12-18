@@ -128,6 +128,44 @@ extension UserPreludeTests {
         XCTAssertEqual(counts.decodes, 0, "the named screen was decoded ahead of its first open")
     }
 
+    func testARepeatedOpenSkipsTheChildScanUntilANamedScreenChangesOrLeavesMemory() throws {
+        let main = "state on = false\nstate next = \"\"\nText(pageInset).onTap { next = \"settings.rows\" }"
+        sources["settings.main"] = main
+        servedSources["settings.main"] = main
+        try writeComponents("let pageInset = 40\nlet rowInset = 9")
+        let store = LoomUserPrelude()
+        let resolver = install(store)
+        let opened = try bundled("settings.main")
+        func scans(_ document: Document? = nil) -> Int {
+            let before = store.childScanCount
+            _ = resolver.resolve(id: "settings.main", bundled: document ?? opened)
+            XCTAssertTrue(store.waitUntilIdle())
+            return store.childScanCount - before
+        }
+        XCTAssertEqual(scans(), 1)
+        XCTAssertEqual(store.counters.prewarms, 1)
+        XCTAssertEqual(scans(), 1, "the first open after the prewarm finds every named screen in memory")
+        XCTAssertEqual(scans(), 0, "later opens skip the scan")
+        XCTAssertEqual(scans(), 0)
+        sources["settings.rows"] = "state query = \"\"\nInset { Text(rowInset + 2) }"
+        store.refresh(ids: ["settings.rows"])
+        XCTAssertTrue(store.waitUntilIdle())
+        XCTAssertEqual(scans(), 1, "a changed named screen is scanned and prewarmed again")
+        XCTAssertEqual(store.counters.prewarms, 2)
+        XCTAssertEqual(scans(), 1)
+        XCTAssertEqual(scans(), 0)
+        LoomUserPrelude.purgeRetained()
+        XCTAssertEqual(scans(), 1, "documents dropped under memory pressure are prewarmed again")
+        XCTAssertEqual(store.counters.prewarms, 3)
+        XCTAssertEqual(scans(), 1)
+        XCTAssertEqual(scans(try bundled("settings.main")), 1, "a different bundled document is scanned")
+        let rows = try bundled("settings.rows")
+        let counts = try counted(store) {
+            XCTAssertEqual(text(resolver.resolve(id: "settings.rows", bundled: rows).0), "11")
+        }
+        XCTAssertEqual(counts.decodes, 0)
+    }
+
     func testPrewarmingNeverEvictsAnOpenedScreen() throws {
         let main = "state on = false\nstate next = \"\"\nText(pageInset).onTap { next = \"settings.rows\" }"
         sources["settings.main"] = main
