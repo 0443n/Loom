@@ -76,11 +76,11 @@ import LoomNavigation
     }
 
     func testUnfoldGrowsTheMenuClipFromThePointerCornerOnPanelAnimationTiming() throws {
-        let content = NSView(frame: .zero)
+        let content = MotionFlippedView(frame: .zero)
         content.wantsLayer = true
         let panel = LoomMenuPanel(content: content, backdrop: .veil, dark: false, fill: CGColor(gray: 1, alpha: 1), cornerRadius: 8)
         panel.frame = NSRect(x: 0, y: 0, width: 200, height: 100)
-        panel.animateUnfold(anchor: NSPoint(x: 4, y: 6), duration: 0.2)
+        panel.animateUnfold(anchor: NSPoint(x: 4, y: 94), duration: 0.2)
         let mask = try XCTUnwrap(content.layer?.mask as? CAShapeLayer)
         let unfold = try XCTUnwrap(mask.animation(forKey: "unfold") as? CAKeyframeAnimation)
         let alpha = try XCTUnwrap(panel.layer?.animation(forKey: "bubbleAlpha") as? CAKeyframeAnimation)
@@ -102,17 +102,33 @@ import LoomNavigation
     }
 
     func testUnfoldStartsAtTheFarCornerWhenThePointerIsThere() throws {
-        let content = NSView(frame: .zero)
+        let content = MotionFlippedView(frame: .zero)
         content.wantsLayer = true
         let panel = LoomMenuPanel(content: content, backdrop: .veil, dark: false, fill: CGColor(gray: 1, alpha: 1), cornerRadius: 8)
         panel.frame = NSRect(x: 0, y: 0, width: 200, height: 100)
-        panel.animateUnfold(anchor: NSPoint(x: 196, y: 94), duration: 0.2)
+        panel.animateUnfold(anchor: NSPoint(x: 196, y: 6), duration: 0.2)
         let unfold = try XCTUnwrap((content.layer?.mask as? CAShapeLayer)?.animation(forKey: "unfold") as? CAKeyframeAnimation)
         let first = try XCTUnwrap((unfold.values as? [CGPath])?.first).boundingBox
         XCTAssertEqual(first.maxX, 200, accuracy: 0.001)
         XCTAssertEqual(first.maxY, 100, accuracy: 0.001)
         XCTAssertEqual(first.width, 100, accuracy: 0.001)
         XCTAssertEqual(first.height, 30, accuracy: 0.001)
+    }
+
+    func testUnfoldFromAPointerAboveTheMenuOpensDownwardAndEndsCoveringThePanelBeforeItsLayersAreAttached() throws {
+        let content = MotionFlippedView(frame: .zero)
+        content.wantsLayer = true
+        let panel = LoomMenuPanel(content: content, backdrop: .veil, dark: false, fill: CGColor(gray: 1, alpha: 1), cornerRadius: 8)
+        let surface = LoomMenuSurface(panel: panel)
+        surface.frame = NSRect(x: 0, y: 0, width: 240, height: 140)
+        panel.animateUnfold(anchor: NSPoint(x: 190, y: 96), duration: 0.2)
+        let mask = try XCTUnwrap(content.layer?.mask as? CAShapeLayer)
+        XCTAssertEqual(mask.frame, CGRect(x: 0, y: 0, width: 200, height: 100))
+        let paths = try XCTUnwrap((mask.animation(forKey: "unfold") as? CAKeyframeAnimation)?.values as? [CGPath])
+        let first = try XCTUnwrap(paths.first).boundingBox
+        XCTAssertEqual(first.minY, 0, accuracy: 0.001)
+        XCTAssertEqual(first.maxX, 200, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(paths.last).boundingBox, CGRect(x: 0, y: 0, width: 200, height: 100))
     }
 
     func testMenuMotionShowsByUnfoldingAndHidesLinearly() {
@@ -155,6 +171,10 @@ import LoomNavigation
         XCTAssertEqual(move.duration, 0.24)
         XCTAssertEqual(Self.controlPoints(move.timingFunction), [0, 0.55, 0.45, 1], accuracy: 0.0001)
     }
+}
+
+private final class MotionFlippedView: NSView {
+    override var isFlipped: Bool { true }
 }
 
 private func XCTAssertEqual(_ a: [Double], _ b: [Double], accuracy: Double, file: StaticString = #filePath, line: UInt = #line) {

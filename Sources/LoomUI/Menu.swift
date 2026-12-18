@@ -357,8 +357,9 @@ public final class LoomMenuPanel: NSView {
         guard let selfLayer = layer, duration > 0 else { return }
         let shape = backdropRect ?? bounds
         guard shape.width > 0, shape.height > 0 else { return }
-        let leading = anchor.x <= shape.midX
-        let upper = anchor.y <= shape.midY
+        let pointer = NSPoint(x: anchor.x, y: bounds.height - anchor.y)
+        let leading = pointer.x <= shape.midX
+        let upper = pointer.y <= shape.midY
         let count = max(2, Int(ceil(duration * 120)) + 1)
         var keyTimes: [NSNumber] = []
         var rects: [CGRect] = []
@@ -371,20 +372,28 @@ public final class LoomMenuPanel: NSView {
             opacities.append(NSNumber(value: LoomMenuPanel.unfold(fraction, within: 0.3)))
             keyTimes.append(NSNumber(value: fraction))
         }
-        var targets = [fill.layer, content.layer, effect is NSVisualEffectView ? effect?.layer : nil].compactMap { $0 }
-        if hasRim { targets += [rimLayer, hairlineLayer] }
+        let views: [NSView] = [fill, content, effect is NSVisualEffectView ? effect : nil].compactMap { $0 }
+        var targets: [(layer: CALayer, size: CGSize, local: (CGRect) -> CGRect)] = views.compactMap { view in
+            view.layer.map { ($0, view.bounds.size, { rect in view.convert(rect, from: self) }) }
+        }
+        if hasRim {
+            targets += [rimLayer, hairlineLayer].map { sublayer in
+                let frame = sublayer.frame
+                return (sublayer, frame.size, { rect in rect.offsetBy(dx: -frame.minX, dy: -frame.minY) })
+            }
+        }
         var masks: [(CALayer, CAShapeLayer)] = []
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         CATransaction.setCompletionBlock {
             for (target, mask) in masks where target.mask === mask { target.mask = nil }
         }
-        for target in targets where target.mask == nil {
+        for (target, size, convert) in targets where target.mask == nil {
             let mask = CAShapeLayer()
-            mask.frame = target.bounds
+            mask.frame = CGRect(origin: .zero, size: size)
             mask.fillColor = CGColor(gray: 0, alpha: 1)
             let paths = rects.map { rect -> CGPath in
-                let local = target.convert(rect, from: selfLayer)
+                let local = convert(rect)
                 let corner = min(radius, local.width / 2, local.height / 2)
                 return CGPath(roundedRect: local, cornerWidth: corner, cornerHeight: corner, transform: nil)
             }
