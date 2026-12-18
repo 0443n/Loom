@@ -292,6 +292,7 @@ public struct LoomKeyframes: Hashable {
     public var curves: [LoomTiming]?
     public var trackCurves: [String: LoomTiming] = [:]
     public var maskContinuous = false
+    public var sampled = false
 
     public var curve: String {
         if case let .named(n) = timing { return n }
@@ -391,6 +392,7 @@ public struct LoomKeyframes: Hashable {
         for track in lists.keys { addTrackCurve(track) }
         k.restart = r["restart"] ?? .null
         k.maskContinuous = r["maskCurve"]?.asString == "continuous"
+        k.sampled = r["sampled"]?.isTruthy ?? false
         if let since = r["since"]?.asDouble, since.isFinite, since > 0 { k.since = since }
         k.globalPhase = k.since == nil && r["phase"]?.asString == "global"
         if let offset = r["offset"]?.asDouble, offset.isFinite, offset > 0 { k.offset = min(offset, 3600) }

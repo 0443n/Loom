@@ -343,6 +343,7 @@ final class Renderer {
     var textSystem: TextSystem?
     var pointerTransforms: LoomPointerTransforms?
     weak var hostView: NSView?
+    lazy var sampled = LoomSampledKeyframes(renderer: self)
     weak var mediaVisibilityView: NSView?
     var onMediaPlaybackEvent: ((Element, Value) -> Void)?
     var mediaOwnerView: NSView? { mediaVisibilityView ?? hostView }
@@ -719,6 +720,7 @@ final class Renderer {
             break
         }
         if l.keyframes != nil, l.mask is LoomRevealMask { l.mask = nil }
+        if l.sampledTrack != nil { sampled.cancel(l) }
         l.keyframes = nil
         l.curve = nil
         if l.isHidden { l.isHidden = false; LoomLayer.geometryGeneration &+= 1 }

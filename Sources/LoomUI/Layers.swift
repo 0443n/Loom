@@ -34,6 +34,7 @@ class LoomLayer: CALayer {
     final var pixelSteps = false
     final var zIndexed = false
     final var keyframes: LoomKeyframes?
+    final var sampledTrack: LoomSampledTrack?
     final var inactivePauseMark: UInt32 = 0
     weak var revealFlash: CALayer?
     var rasterSpace = LoomRasterSpace.sRGB
@@ -717,7 +718,7 @@ final class TextLayer: LoomLayer {
         get { (glyphs ?? self).contents }
         set {
             if newValue != nil, rectangularSelectionLayer != nil, glyphs == nil { liftGlyphs(true) }
-            (glyphs ?? self).contents = newValue
+            if glyphs != nil || !sampledContents { (glyphs ?? self).contents = newValue }
             let next = newValue == nil ? nil : box
             if displayedBox !== next {
                 displayedBox = next
@@ -780,7 +781,7 @@ final class TextLayer: LoomLayer {
     private var gravityMode: UInt8 = 0
 
     private func applyGravity(_ mode: UInt8) {
-        guard !textTrackOnSelf, mode != gravityMode else { return }
+        guard !textTrackOnSelf, !sampledContents, mode != gravityMode else { return }
         gravityMode = mode
         (glyphs ?? self).contentsGravity = TextRasterizer.Plan.gravity(mode)
     }
@@ -967,6 +968,7 @@ final class TextLayer: LoomLayer {
     func reset() {
         endTextTrack()
         trackFrames = nil
+        sampledContents = false
         textTrackPending = false
         endLetters()
         dropMorph()
@@ -1085,7 +1087,27 @@ final class TextLayer: LoomLayer {
 
     private(set) var textTrackOnSelf = false
 
-    var textTrackLayer: CALayer? { textTrackOnSelf ? self : textTrack }
+    var textTrackLayer: CALayer? { textTrackOnSelf || sampledContents ? self : textTrack }
+
+    private(set) var sampledContents = false
+
+    func beginSampledText() {
+        dropLive()
+        sampledContents = true
+        contentsGravity = .center
+        textTrackPending = false
+        textTrackSignature = (color, bounds.size, contentsScale, box?.serial ?? 0)
+    }
+
+    func endSampledText() {
+        guard sampledContents else { return }
+        sampledContents = false
+        textTrackSignature = nil
+        gravityMode = .max
+        renderedKey = nil
+        contents = nil
+        refresh()
+    }
 
     struct TrackFrames {
         struct Signature: Equatable {
@@ -1503,7 +1525,7 @@ final class TextLayer: LoomLayer {
             return
         }
         if !dust.isEmpty { removeDust() }
-        if glyphs == nil, shader == nil, !textTrackOnSelf,
+        if glyphs == nil, shader == nil, !textTrackOnSelf, !sampledContents,
            box.piece != nil || TextLayer.drawsLive(box, color: color, space: rasterSpace) || (renderer?.prefersSharedTextRasters != true && storesLive(box)) {
             if tileWork != nil || hasTiles { dropTiles() }
             generation += 1

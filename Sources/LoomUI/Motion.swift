@@ -153,7 +153,11 @@ extension Renderer {
 
     func applyKeyframes(_ e: Element, _ l: LoomLayer) {
         let frames = e.style.keyframes
-        guard l.keyframes != frames else { return }
+        guard l.keyframes != frames else {
+            if l.sampledTrack != nil { sampled.reapply(l) }
+            return
+        }
+        if l.sampledTrack != nil { sampled.cancel(l) }
         if let old = l.keyframes {
             let shown = Renderer.shownValues(l, settling: old)
             for key in l.animationKeys() ?? [] where Renderer.keyframeKeySet.contains(key) { l.removeAnimation(forKey: key) }
@@ -176,7 +180,8 @@ extension Renderer {
             if old.lists["maskRect"] != nil { LoomKeyframeGeometry.detachMask(from: l) }
         }
         l.keyframes = frames
-        guard let k = frames else { return }
+        guard var k = frames else { return }
+        if k.sampled, let rest = sampleKeyframes(e, l, k) { k = rest }
         let limits = self.limits
         let scrubbed = e.style.scrub != nil
         let begin = scrubbed ? 1e-6 : 0
@@ -316,31 +321,8 @@ extension Renderer {
                     gradient.add(make("locations", frames, track: track), forKey: "loom.kf.gradientStops")
                 }
             case "text":
-                guard let text = l as? TextLayer, let system = textSystem, !TextLayer.reducesMotion() else { continue }
-                guard text.box != nil, text.bounds.width > 0, text.bounds.height > 0 else {
-                    text.textTrackPending = true
-                    continue
-                }
-                let signature = TextLayer.TrackFrames.Signature(style: TextSystem.key(text: "", like: e), color: text.color, size: text.bounds.size, scale: text.contentsScale,
-                                                                 inset: text.inset, align: text.align, space: text.rasterSpace)
-                let images: [Any]
-                if let kept = text.trackFrames, kept.texts == values, kept.signature == signature {
-                    images = kept.images
-                } else {
-                    var drawn: [String: Any] = [:]
-                    images = values.map { value in
-                        let string = value.asString ?? ""
-                        if let known = drawn[string] { return known }
-                        let key = TextSystem.key(text: string, like: e)
-                        let image = system.box(for: key, width: text.bounds.width).flatMap { box in
-                            TextRasterizer.shared.frame(box, color: text.color, size: text.bounds.size, scale: text.contentsScale, inset: text.inset, align: text.align, space: text.rasterSpace)
-                        }
-                        let frame: Any = image.map { $0 as Any } ?? NSNull()
-                        drawn[string] = frame
-                        return frame
-                    }
-                    text.trackFrames = TextLayer.TrackFrames(texts: values, signature: signature, images: images)
-                }
+                guard let text = l as? TextLayer, !TextLayer.reducesMotion() else { continue }
+                guard let images = textFrames(e, text, values) else { continue }
                 let steps = Renderer.discreteSteps(make("contents", images, track: track), count: images.count, times: k.times)
                 text.startTextTrack(steps, hide: make("opacity", [NSNumber(value: 0), NSNumber(value: 0)], track: track))
             case "matrix":
@@ -403,6 +385,31 @@ extension Renderer {
             let numbers = values.map { NSNumber(value: offset ? ($0 - last) * sign : max(0, $0)) }
             mask.add(make(path, numbers, offset, track), forKey: "loom.kf." + track)
         }
+    }
+
+    func textFrames(_ e: Element, _ text: TextLayer, _ values: [Value]) -> [Any]? {
+        guard let system = textSystem else { return nil }
+        guard text.box != nil, text.bounds.width > 0, text.bounds.height > 0 else {
+            text.textTrackPending = true
+            return nil
+        }
+        let signature = TextLayer.TrackFrames.Signature(style: TextSystem.key(text: "", like: e), color: text.color, size: text.bounds.size, scale: text.contentsScale,
+                                                         inset: text.inset, align: text.align, space: text.rasterSpace)
+        if let kept = text.trackFrames, kept.texts == values, kept.signature == signature { return kept.images }
+        var drawn: [String: Any] = [:]
+        let images: [Any] = values.map { value in
+            let string = value.asString ?? ""
+            if let known = drawn[string] { return known }
+            let key = TextSystem.key(text: string, like: e)
+            let image = system.box(for: key, width: text.bounds.width).flatMap { box in
+                TextRasterizer.shared.frame(box, color: text.color, size: text.bounds.size, scale: text.contentsScale, inset: text.inset, align: text.align, space: text.rasterSpace)
+            }
+            let frame: Any = image.map { $0 as Any } ?? NSNull()
+            drawn[string] = frame
+            return frame
+        }
+        text.trackFrames = TextLayer.TrackFrames(texts: values, signature: signature, images: images)
+        return images
     }
 
     static func discreteSteps(_ a: CAAnimation, count: Int, times: [Double]?) -> CAAnimation {

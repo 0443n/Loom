@@ -58,6 +58,8 @@ extension LoomView {
         let glassCache = LoomGlassTemplates.cache
         let segmentsLens = LoomSegmentsLens.enabled
         let pieReduceMotion = PieChartLayer.reduceMotion
+        let samples = LoomSampledKeyframes.enabled
+        LoomSampledKeyframes.enabled = false
         LoomGlassTemplates.available = false
         LoomGlassTemplates.cache = [:]
         LoomSegmentsLens.enabled = { false }
@@ -67,6 +69,7 @@ extension LoomView {
             LoomGlassTemplates.cache = glassCache
             LoomSegmentsLens.enabled = segmentsLens
             PieChartLayer.reduceMotion = pieReduceMotion
+            LoomSampledKeyframes.enabled = samples
         }
         return try body()
     }
