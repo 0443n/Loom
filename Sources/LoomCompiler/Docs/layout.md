@@ -49,6 +49,7 @@ An eager grid with N equal columns (`columns(n)`): every cell is built. For long
 Also written `Flow`.
 
 Lays children in rows, wrapping when a row is full: tags, chips.
+A child that fills the width and has a minimum width (`.frame(minWidth: 80).fillWidth()`) takes the rest of its row when at least that much is left, and otherwise starts a new row and takes all of it: chips followed by a text field.
 
 ### Group
 

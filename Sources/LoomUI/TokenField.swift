@@ -36,6 +36,7 @@ final class LoomTokenFieldControl: LoomNativeTextInput {
         self.key = key
         field.onText = { [weak self] text in self?.report(text) }
         field.onTokens = { [weak self] list in self?.removed(list) }
+        field.onDeleteAtStart = { [weak self] in self?.changed(.record(["removed": .null])) }
     }
 
     private func report(_ text: String) {

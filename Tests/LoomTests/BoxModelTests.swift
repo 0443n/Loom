@@ -30,6 +30,32 @@ final class BoxModelTests: XCTestCase {
         return found!
     }
 
+    func testWrapFillChildTakesTheRestOfItsRow() throws {
+        let root = try layout("""
+        Wrap(spacing: 4) {
+            Rect().frame(width: 60, height: 20).id("a")
+            Rect().frame(width: 60, height: 20).id("b")
+            Rect().frame(height: 30).frame(minWidth: 50).fillWidth().id("field")
+        }.frame(width: 200)
+        """, CGSize(width: 200, height: CGFloat.infinity))
+        XCTAssertEqual(find(root, "field").frame, CGRect(x: 128, y: 0, width: 72, height: 30))
+        let wrapped = try layout("""
+        Wrap(spacing: 4) {
+            Rect().frame(width: 60, height: 20).id("a")
+            Rect().frame(width: 60, height: 20).id("b")
+            Rect().frame(height: 30).frame(minWidth: 80).fillWidth().id("field")
+        }.frame(width: 200)
+        """, CGSize(width: 200, height: CGFloat.infinity))
+        XCTAssertEqual(find(wrapped, "field").frame, CGRect(x: 0, y: 24, width: 200, height: 30))
+        let plain = try layout("""
+        Wrap(spacing: 4) {
+            Rect().frame(width: 60, height: 20).id("a")
+            Rect().frame(height: 30).fillWidth().id("field")
+        }.frame(width: 200)
+        """, CGSize(width: 200, height: CGFloat.infinity))
+        XCTAssertEqual(find(plain, "field").frame, CGRect(x: 0, y: 24, width: 200, height: 30))
+    }
+
     func testMarginIsOutsideTheFrame() throws {
         let root = try layout("""
         VStack(spacing: 0, alignment: .leading) {

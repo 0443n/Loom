@@ -91,6 +91,7 @@ public final class LoomTokenizedView: NSView, NSTextViewDelegate {
     public var onText: ((String) -> Void)?
     public var onHeight: ((CGFloat, Bool) -> Void)?
     public var onFocus: ((Bool) -> Void)?
+    public var onDeleteAtStart: (() -> Void)?
 
     public var query: String { input.string }
     public var responder: NSResponder? { input }
@@ -752,6 +753,10 @@ public final class LoomTokenizedView: NSView, NSTextViewDelegate {
             }
             if !tokens.isEmpty {
                 selectedIndex = tokens.count - 1
+                return true
+            }
+            if input.selectedRange().length == 0, let onDeleteAtStart {
+                onDeleteAtStart()
                 return true
             }
         }

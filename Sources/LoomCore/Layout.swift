@@ -1808,7 +1808,13 @@ public final class LayoutEngine {
         let limit = inner.width.isFinite ? inner.width : .greatestFiniteMagnitude
         var x: CGFloat = 0, y: CGFloat = 0, lineH: CGFloat = 0, maxW: CGFloat = 0
         for c in children {
-            let s = size(c, CGSize(width: inner.width, height: .infinity))
+            let rest = c.storedStyle.maxWidth == .infinity && inner.width.isFinite ? c.storedStyle.minWidth : nil
+            if let rest, x > 0, limit - x < rest {
+                y += lineH + spacing
+                x = 0
+                lineH = 0
+            }
+            let s = size(c, CGSize(width: rest == nil ? inner.width : max(0, limit - x), height: .infinity))
             if x > 0 && x + s.width > limit {
                 y += lineH + spacing
                 x = 0
