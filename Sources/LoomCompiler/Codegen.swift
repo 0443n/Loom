@@ -1969,6 +1969,18 @@ struct Codegen {
             return
         }
         if m.name == "snapshotSource" { props.append(Prop(.snapshotSource, try snapshotSourceValue(m.args, scope: scope, loc: m.loc))); return }
+        if m.name == "flightTarget" {
+            var fields: [(String, ExprAST)] = []
+            for (i, a) in m.args.enumerated() {
+                guard case let .expr(e) = a.value else { throw error("flightTarget takes values, not actions", m.loc) }
+                let label = a.label ?? (i == 0 ? "id" : "")
+                guard label == "id" || label == "hold" else { throw error("flightTarget takes the flight id and hold: seconds", m.loc) }
+                fields.append((label, e))
+            }
+            guard fields.contains(where: { $0.0 == "id" }) else { throw error("flightTarget needs the flight id: flightTarget(\"send\", hold: 0.5)", m.loc) }
+            props.append(Prop(.flightTarget, try propValue(.record(fields), scope)))
+            return
+        }
         if let key = Codegen.effectKey(m.name), m.args.contains(where: { $0.label != nil }) {
             var fields: [(String, ExprAST)] = []
             for a in m.args {
@@ -2162,13 +2174,14 @@ struct Codegen {
         case "onZoomOut": return .onZoomOut
         case "onAppear": return .onAppear
         case "onDisappear": return .onDisappear
+        case "onFlight": return .onFlight
         case "accessibilityAction", "onAccessibilityAction": return .onAccessibilityAction
         case "onAccessibilityPress": return .onAccessibilityPress
         default: return .onTap
         }
     }
 
-    static let actionModifierNames = ["onTap", "onChange", "onMenu", "onLongPress", "onDoubleTap", "onMagnify", "onRotate", "onPress", "onScroll", "onLook", "onHover", "onDrag", "onSwipe", "onSwipeDrag", "onFocus", "onLink", "onTextAction", "onRemove", "onScrub", "onPage", "onDrop", "onDropHover", "onZoom", "onZoomOut", "reveal", "onReveal", "accessibilityAction", "onAccessibilityAction", "onAccessibilityPress", "onAppear", "onDisappear"]
+    static let actionModifierNames = ["onTap", "onChange", "onMenu", "onLongPress", "onDoubleTap", "onMagnify", "onRotate", "onPress", "onScroll", "onLook", "onHover", "onDrag", "onSwipe", "onSwipeDrag", "onFocus", "onLink", "onTextAction", "onRemove", "onScrub", "onPage", "onDrop", "onDropHover", "onZoom", "onZoomOut", "reveal", "onReveal", "accessibilityAction", "onAccessibilityAction", "onAccessibilityPress", "onAppear", "onDisappear", "onFlight"]
 
     static func modifierActionKey(_ name: String) -> PropKey? {
         guard actionModifierNames.contains(name) else { return nil }
@@ -2252,6 +2265,11 @@ struct Codegen {
         case .onHover:
             let inner = Scope(parent: scope)
             inner.locals["hovering"] = scope.localCount
+            inner.localCount = scope.localCount + 1
+            return inner
+        case .onFlight:
+            let inner = Scope(parent: scope)
+            inner.locals["landing"] = scope.localCount
             inner.localCount = scope.localCount + 1
             return inner
         case .onRemove:

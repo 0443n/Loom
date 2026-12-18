@@ -2189,6 +2189,14 @@ final class ImageLayer: LoomLayer {
     }
 
     override func configure(_ e: Element, theme: LoomTheme) {
+        if e.style.image.hasPrefix(LoomFlights.ghostPrefix) {
+            plainKey = nil
+            fixed = nil
+            contentsGravity = ImageLayer.gravity(e.style.contentMode)
+            if ImageLayer.clips(e.style.contentMode), !masksToBounds { masksToBounds = true }
+            contents = LoomFlights.ghost(named: e.style.image)
+            return
+        }
         if let source = source, source.handles(e.style.image) {
             load(e, from: source, tint: stateTint ?? ImageLayer.ownTint(e, theme: theme))
             return

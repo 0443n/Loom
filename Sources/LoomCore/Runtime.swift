@@ -4840,6 +4840,7 @@ public final class LoomRuntime {
                     case .onZoom: e.updateStyle { $0.onZoom = a }
                     case .onZoomOut: e.updateStyle { $0.onZoomOut = a }
                     case .onAppear: e.updateStyle { $0.onAppear = a }
+                    case .onFlight: e.updateStyle { $0.onFlight = a }
                     case .onDisappear: e.updateStyle { $0.onDisappear = a }
                     default: e.storedStyle.onTap = a
                     }
