@@ -158,6 +158,7 @@ While hovering, the pose follows the pointer by 20% per 60 Hz frame. On exit a c
 ### cube
 
 `cube(progress: p, direction: "right"/"left", settle: true)` on a container with two children (the outgoing face, then the incoming one, each with `backface(false)`) turns a cube between them; `progress` 0…1 follows a drag, and with `settle` a change to 0 or 1 animates.
+`box: [x, y, w, h]` (in the container's points) turns the cube about that box instead of the container: faces larger than the cube, such as full-window pages around a centred card, turn about the card. A face that is a hosted `Media` turns with the cube too: its native view takes the face's projection, opacity and settle on its own layer and keeps its unturned slot frame.
 
 ### blend
 

@@ -812,6 +812,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     let followedTargets = NSHashTable<CALayer>.weakObjects()
     let viewportFollowers = NSHashTable<NSView>.weakObjects()
     var followSuppressed: [ObjectIdentifier: CFTimeInterval] = [:]
+    var cubeFollowers = Set<ObjectIdentifier>()
     private(set) var nativeStamps: [ObjectIdentifier: NativeStamp] = [:]
     var nativeSnapshots: [ObjectIdentifier: LoomNativeSnapshotState] = [:]
     var overlayState: LoomOverlayEffects?
@@ -2154,7 +2155,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let pressedBy = pressedGlass.isEmpty ? nil : pressedGlass(over: e)
             var rect = pressedBy.map { unpressedFrame(measured, by: $0, in: container?.content) } ?? measured
             let scalesNative = nativesFollowAncestorScale && container == nil && raisedSpace == nil && raisedParent == nil && e.kind == .media && hasStaticScale(from: e)
-            if scalesNative { rect = unposedFrameInRoot(e) }
+            let turnsWithCube = e.kind == .media && container == nil && raisedSpace == nil && raisedParent == nil && LoomView.cubeFace(of: e) != nil
+            if scalesNative || turnsWithCube { rect = unposedFrameInRoot(e) }
             if natives[id] == nil, showPreview(e) { continue }
             if releasedNatives.count > 0, natives[id] == nil, releasedNatives.contains(e) { continue }
             liveNative.insert(id)
@@ -2205,6 +2207,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                     hostSlots[id] = frame
                     framed.slotChanged(frame)
                 }
+                if turnsWithCube || cubeFollowers.contains(id) { followCube(control, e, id: id) }
                 continue
             }
             let motion = runtime.hasTransitions && e.kind == .media && (container == nil || control.followsAncestorOpacity) ? LoomNativeMotion.owner(e) : nil
@@ -2245,7 +2248,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                     control.view.frame = frame
                 }
             }
-            if followsTransforms {
+            if turnsWithCube || cubeFollowers.contains(id) {
+                followCube(control, e, id: id)
+            } else if followsTransforms {
                 followAncestorTransforms(control, e)
             } else if nativesFollowAncestorScale, container == nil, raisedSpace == nil, raisedParent == nil, e.kind == .media, let layer = control.view.layer ?? { control.view.wantsLayer = true; return control.view.layer }() {
                 setStaticScale(scalesNative ? staticScale(from: e, target: layer) : CATransform3DIdentity, on: layer)
@@ -2277,6 +2282,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 return
             }
         }
+        if !renderer.cubeSettles.isEmpty { renderer.cubeSettles.removeAll() }
+        if !cubeFollowers.isEmpty { cubeFollowers.formIntersection(liveNative) }
         var liveNativeViews: Set<ObjectIdentifier>?
         for (id, n) in natives where !liveNative.contains(id) {
             let exit = nativeExits.removeValue(forKey: id)

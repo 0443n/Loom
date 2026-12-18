@@ -49,7 +49,15 @@ extension LoomView {
         let view = control.view
         if view.layer == nil { view.wantsLayer = true }
         guard let layer = view.layer else { return }
-        let total = ancestorTransform(of: e)
+        let transform = nativeLayerTransform(ancestorTransform(of: e), view: view, layer: layer)
+        guard !CATransform3DEqualToTransform(layer.transform, transform) else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.transform = transform
+        CATransaction.commit()
+    }
+
+    func nativeLayerTransform(_ total: CATransform3D, view: NSView, layer: CALayer) -> CATransform3D {
         let bounds = view.bounds
         let anchorLocal = CGPoint(x: bounds.minX + layer.anchorPoint.x * bounds.width, y: bounds.minY + (view.isFlipped ? layer.anchorPoint.y : 1 - layer.anchorPoint.y) * bounds.height)
         let anchor = view.convert(anchorLocal, to: self)
@@ -65,10 +73,6 @@ extension LoomView {
             transform.m33 = 1
             transform.m43 = 0
         }
-        guard !CATransform3DEqualToTransform(layer.transform, transform) else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.transform = transform
-        CATransaction.commit()
+        return transform
     }
 }

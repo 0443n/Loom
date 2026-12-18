@@ -113,6 +113,7 @@ final class Renderer {
     var captureMasks: [LoomCaptureMask] = []
     var slicedMasks: [LoomSlicedImageMask] = []
     var cubes: [ObjectIdentifier: CGFloat] = [:]
+    var cubeSettles: [ObjectIdentifier: CGFloat] = [:]
     var glassPool: [LoomGlassKey: [LoomGlass]] = [:]
     var hostedGlassPool: [String: [LoomHostedGlassSlot]] = [:]
     var glassVisible: CGRect?
