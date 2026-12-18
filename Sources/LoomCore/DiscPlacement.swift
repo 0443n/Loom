@@ -3,6 +3,7 @@ import Foundation
 struct LoomDiscPlacement {
     static let cellLimit = 20_000
     static let obstacleLimit = 64
+    static let workLimit = 2_000_000
 
     enum Term {
         case size
@@ -34,6 +35,8 @@ struct LoomDiscPlacement {
               let discList = boxes(r["discs"], width: 3),
               let (xs, ys) = candidates(r, width: size[0], height: size[1]) else { return .null }
         let placement = LoomDiscPlacement(width: size[0], height: size[1], xs: xs, ys: ys, rects: rectList, discs: discList)
+        let terms = weighted(r["terms"]) ?? []
+        guard xs.count * (rectList.count / 4 + discList.count / 3 * (2 + terms.count)) <= workLimit else { return .null }
         switch r["mode"]?.asString {
         case "nearest":
             guard let to = numbers(r["to"]), to.count == 2, let inset = r["inset"]?.asDouble, let clearance = r["clearance"]?.asDouble else { return .null }
@@ -43,7 +46,7 @@ struct LoomDiscPlacement {
             guard let limit = r["limit"]?.asDouble, let minimum = r["min"]?.asDouble,
                   let room = numbers(r["room"]), room.count == 3,
                   let ease = numbers(r["ease"]), ease.count == 3,
-                  let terms = weighted(r["terms"]) else { return .null }
+                  !terms.isEmpty else { return .null }
             return placement.best(limit: limit, minimum: minimum, room: room, ease: ease, terms: terms).map { .list([.double($0.0), .double($0.1), .double($0.2)]) } ?? .null
         default:
             return .null
@@ -62,12 +65,16 @@ struct LoomDiscPlacement {
             return (xs, ys)
         }
         guard let step = r["step"]?.asDouble, step > 0, step.isFinite, let margin = r["margin"]?.asDouble, margin.isFinite, width.isFinite, height.isFinite else { return nil }
-        let columns = max(0, ((width - 2 * margin) / step).rounded(.down) + 1)
-        let rows = max(0, ((height - 2 * margin) / step).rounded(.down) + 1)
-        guard columns * rows <= Double(cellLimit) else { return nil }
+        let columns = ((width - 2 * margin) / step).rounded(.down) + 1
+        let rows = ((height - 2 * margin) / step).rounded(.down) + 1
+        guard columns >= 1, rows >= 1 else { return ([], []) }
+        guard columns * rows <= Double(cellLimit), margin + step > margin, height - margin + step > height - margin, width - margin + step > width - margin else { return nil }
         var xs: [Double] = [], ys: [Double] = []
+        var rowsLeft = Int(rows) + 1
         var y = margin
         while y <= height - margin {
+            rowsLeft -= 1
+            guard rowsLeft >= 0 else { return nil }
             var x = margin
             while x <= width - margin {
                 guard xs.count < cellLimit else { return nil }

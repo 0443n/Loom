@@ -166,6 +166,14 @@ final class DiscPlacementTests: XCTestCase {
         XCTAssertEqual(try place(spec(Scene(width: 360, height: 220, rects: Array(repeating: [0, 0, 1, 1], count: 65), discs: []), nearest)), .null)
         XCTAssertEqual(try place(spec(scene, nearest.merging(["terms": .string("x"), "mode": .string("best")]) { $1 })), .null)
         XCTAssertEqual(try place(.string("x")), .null)
+        XCTAssertEqual(try place(spec(Scene(width: 1, height: 1e12, rects: [], discs: []), nearest.merging(["step": .double(1)]) { $1 })), .null)
+        XCTAssertEqual(try place(spec(Scene(width: 4e19, height: 4e19, rects: [], discs: []), nearest.merging(["margin": .double(2e19 - 2), "inset": .double(1), "step": .double(1)]) { $1 })), .null)
+        XCTAssertEqual(try place(spec(Scene(width: 360, height: 220, rects: [], discs: []), nearest.merging(["margin": .double(1e19), "step": .double(1)]) { $1 })), .null)
+        let crowd = Scene(width: 400, height: 400, rects: [], discs: Array(repeating: [10, 10, 1], count: 64))
+        let terms: [Value] = Array(repeating: .record(["term": .string("gap"), "weight": .double(1), "spacing": .double(1), "overlap": .double(1), "cap": .double(1)]), count: 16)
+        let heavy: [String: Value] = ["mode": .string("best"), "step": .double(3), "margin": .double(0), "limit": .double(1), "min": .double(0), "room": list([1, 1, 1]), "ease": list([1, 0, 1]), "terms": .list(terms)]
+        XCTAssertEqual(try place(spec(crowd, heavy)), .null)
+        XCTAssertNotEqual(try place(spec(crowd, heavy.merging(["step": .double(40)]) { $1 })), .null)
         let fits: [String: Value] = ["mode": .string("nearest"), "to": list([50, 50]), "inset": .double(10), "clearance": .double(5), "points": .list([list([50, 50])])]
         XCTAssertEqual(try place(spec(scene, fits)), list([50, 50]))
         XCTAssertEqual(try place(spec(Scene(width: 360, height: 220, rects: [[52, 52, 10, 10]], discs: []), fits)), .null)
