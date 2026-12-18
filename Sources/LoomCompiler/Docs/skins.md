@@ -5,10 +5,10 @@ Core screens never branch on a skin; they call contracts and read tokens.
 
 This page is the engine's model, rules and pipeline, plus how to make a skin by hand or live through an agent. The host's own fields (Telegram's style keys, palette keys, drawer functions) are in `loom docs telegram-skins`; every prelude component and its signature is in `loom docs components`.
 
-[Layers](#layers) · [Contracts](#contracts) · [What a skin may change](#what-a-skin-may-change) · [Implementations](#writing-an-implementation) · [Package](#the-package) · [Inheritance](#inheritance) ·
+[Layers](#skin-layers) · [Contracts](#contracts) · [What a skin may change](#what-a-skin-may-change) · [Implementations](#writing-an-implementation) · [Package](#the-package) · [Inheritance](#inheritance) ·
 [Trust](#trust-protected-and-locked-screens) · [Pipeline](#compile-verify-and-cache) · [Performance](#performance) · [Step by step](#make-a-skin-step-by-step) · [With an agent](#make-a-skin-live-with-an-agent) · [Problems](#problems-and-fixes)
 
-## Layers
+## Skin (layers)
 
 ```
 core screen (.loom)    logic, state, data, events; calls contract components; reads tokens
