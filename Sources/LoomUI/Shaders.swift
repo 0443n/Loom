@@ -86,6 +86,7 @@ public final class LoomShaders {
         if let r = own.resourceURL { candidates.append(r.appendingPathComponent(name)) }
         candidates.append(own.bundleURL.deletingLastPathComponent().appendingPathComponent(name))
         if let exe = Bundle.main.executableURL { candidates.append(exe.deletingLastPathComponent().appendingPathComponent(name)) }
+        candidates += Bundle.allBundles.compactMap { $0.resourceURL?.appendingPathComponent(name) }
         for url in candidates {
             if let b = Bundle(url: url) { return b }
         }
