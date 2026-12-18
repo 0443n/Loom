@@ -10,7 +10,7 @@ Host text, native fonts, hosted glass and glass groups, several ScrollViews in o
 ### aboveNatives details
 
 `aboveNatives()` (or `aboveNatives(cond)`) draws the view and its subtree above every native view of the screen (hosted `Media`, text fields, search fields, native scroll hosts). Without it, Loom layers always draw under native views, so a bottom panel over a hosted native block is hidden.
-Inside a horizontal `ScrollView` or `HList` the modifier is ignored unless it says `.aboveNatives(inScroll: true)`.
+Inside a horizontal `ScrollView` or `HList` the modifier is ignored unless it says `.aboveNatives(inScroll: true)`. In a `LoomLayerHost` it draws in place unless the owner takes the host's `foreground` plane (the `hosting-windows` topic, Layer hosts).
 With it (not in a `Pager`, and not inside a vertical `ScrollView`) the raised part follows the scrolled tile, is clipped to its clipping ancestor (`.cornerRadius(6).clip()` on the tile) and to the strip's viewport, and keeps the tile's taps, hover and wheel: a caption over a hosted video tile is ordinary markup.
 A hosted playback control whose `clipsToScrollViewport` is true (default false) stops once its tile leaves the strip's viewport (no slack), within one visibility scan.
 A layer-hosting native view (a Metal capture surface whose layer is the view's own) is hosted as is: Loom attaches it to the `LoomView` (window, superview, frame from the slot, a non-empty `visibleRect` while on screen), never adds subviews to it or replaces its layer, masks it to the tile and the strip, and stacks raised siblings above it;

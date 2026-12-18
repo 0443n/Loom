@@ -170,6 +170,7 @@ final class Renderer {
     private var activePresentation: LoomPresentationHost?
     var raised: [ObjectIdentifier: LoomRaisedAnchor] = [:] { didSet { noteRaisedRoutes() } }
     var raisedHost: (() -> CALayer?)?
+    var raisedClipsToRoot = true
     var lowered: [ObjectIdentifier: LoomRaisedAnchor] = [:]
     var loweredHost: (() -> CALayer?)?
     var raisedScrollHost: ((Element) -> CALayer?)?

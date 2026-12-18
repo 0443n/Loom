@@ -24,6 +24,8 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
 
     let pipeline: LoomPipeline
     let content = CALayer()
+    private var foregroundLayer: CALayer?
+    weak var foregroundSlot: LoomLayerHostSlot?
     var renderer: Renderer { pipeline.renderer }
     private var appliedTheme: LoomTheme
     private var requestedTheme: LoomTheme
@@ -167,6 +169,18 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
 
     public var playsMedia = false {
         didSet { if playsMedia != oldValue { syncPlayback() } }
+    }
+
+    public var foreground: CALayer {
+        if let foregroundLayer { return foregroundLayer }
+        let plane = CALayer()
+        plane.anchorPoint = .zero
+        plane.actions = ["bounds": NSNull(), "position": NSNull(), "sublayers": NSNull()]
+        foregroundLayer = plane
+        renderer.raisedClipsToRoot = false
+        renderer.raisedHost = { [weak plane] in plane }
+        rebuild()
+        return plane
     }
 
     public var hasPendingUpdate: Bool { scheduled || runtime.hasPendingChanges }
@@ -374,6 +388,8 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
                             flushCurve: force ? nil : result.animationCurve, rootFrame: resized ? frame : nil)
             renderPasses += 1
         }
+        if !renderer.raised.isEmpty { renderer.syncRaised(animation: animation) }
+        foregroundSlot?.align()
         if renderer.hasPlayableMedia { syncPlayback() }
         committed = true
         let changedIntrinsic = measured != intrinsicSize
