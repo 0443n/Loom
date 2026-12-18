@@ -160,7 +160,7 @@ While hovering, the pose follows the pointer by 20% per 60 Hz frame. On exit a c
 
     Rect().frame(width: 84, height: 84).hitShape("circle").cursor("openHand").onDrag { move(dx, dy) }
 
-It shapes only the view it is written on: children keep their own hit areas, and a hosted native view keeps its own. `"rect"` is the default, so the shape can follow state: `hitShape(round ? "circle" : "rect")`.
+It shapes only the view it is written on: children keep their own hit areas, and a hosted native view keeps its own. `"rect"` is the default, so the shape can follow state: `hitShape(round ? "circle" : "rect")`. A `Media` element whose hosted layer adopts `LoomHostedHitShape` takes the pointer only where the layer's `takesPointer(at:)` says (the `hosting-windows` topic).
 
 ### rotation3D
 
