@@ -204,7 +204,10 @@ final class UserPreludeTests: XCTestCase {
         let resolver = install(LoomUserPrelude())
         XCTAssertEqual(text(resolver.resolve(id: "alerts.modal", bundled: try bundled("alerts.modal")).0), "44")
         XCTAssertEqual(text(resolver.resolve(id: "settings.main", bundled: try bundled("settings.main")).0), "33")
-        XCTAssertEqual(resolver.resolve(id: "settings.locked", bundled: try bundled("settings.locked")).1, .bundled)
+        let locked = resolver.resolve(id: "settings.locked", bundled: try bundled("settings.locked"))
+        XCTAssertEqual(text(locked.0), "44", "a locked screen takes the official skin's protected components, like a protected one")
+        XCTAssertEqual(locked.1, .userPrelude(official.source))
+        XCTAssertEqual(resolver.resolve(id: "pay.sheet", bundled: try bundled("pay.sheet")).1, .bundled, "a sensitive screen never takes a skin")
 
         let community = LoomScreenResolver.Skin(prelude: prelude.replacingOccurrences(of: "20", with: "33"),
                                                 source: directory.appendingPathComponent("user.tgskin"),
@@ -213,9 +216,19 @@ final class UserPreludeTests: XCTestCase {
         LoomScreenResolver.activeSkin = { community }
         let store = LoomUserPrelude()
         let plain = install(store)
-        XCTAssertEqual(store.status(id: "alerts.modal"), .inactive)
-        let original = try bundled("alerts.modal")
-        XCTAssertEqual(plain.resolve(id: "alerts.modal", bundled: original).0, original)
+        for id in ["alerts.modal", "settings.locked"] {
+            XCTAssertEqual(store.status(id: id), .inactive, id)
+            let original = try bundled(id)
+            XCTAssertEqual(plain.resolve(id: id, bundled: original).0, original, id)
+        }
+
+        try writeComponents("let pageInset = 40")
+        LoomScreenResolver.activeSkin = { official }
+        let users = LoomUserPrelude()
+        let withComponents = install(users)
+        let original = try bundled("settings.locked")
+        XCTAssertEqual(withComponents.resolve(id: "settings.locked", bundled: original).0, original, "user components never reach a locked screen, whatever the skin")
+        XCTAssertEqual(users.status(id: "settings.locked"), .inactive)
     }
 
     func testSkinLayoutCannotInjectExpressionsIntoAnAppDocument() throws {

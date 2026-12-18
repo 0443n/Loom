@@ -97,14 +97,16 @@ public struct LoomScreenResolver {
 
         public var protectedPrelude: String? { protectedPreludeText?.text }
 
+        public func takesOnlyProtectedComponents(_ id: String) -> Bool {
+            isLocked(id) || isProtected(id) || LoomScreenResolver.lockedScreen?(id) == true
+        }
+
         public func prelude(for id: String, base: String) -> String? {
-            guard !isLocked(id) else { return nil }
-            return isProtected(id) ? protectedPrelude : base
+            takesOnlyProtectedComponents(id) ? protectedPrelude : base
         }
 
         func preludeText(for id: String) -> (text: LoomPreludeText, protected: Bool)? {
-            guard !isLocked(id) else { return nil }
-            if isProtected(id) { return protectedPreludeText.map { ($0, true) } }
+            if takesOnlyProtectedComponents(id) { return protectedPreludeText.map { ($0, true) } }
             return preludeText.map { ($0, false) }
         }
     }
@@ -295,6 +297,16 @@ public struct LoomScreenResolver {
         return nil
     }
 
+    public func skinRefusal(id: String, bundled: Document?, skin: Skin) -> String? {
+        if moduleLock(id) != nil { return "\(id) is a locked module and can't be changed" }
+        if bundled?.meta["sensitive"]?.isTruthy == true { return "\(id) is a sensitive screen and never takes a skin" }
+        if skin.failed(id) { return "\(id) failed in the skin" }
+        if skin.takesOnlyProtectedComponents(id), skin.protectedPreludeText == nil {
+            return "\(id) takes only the protected components of an official skin"
+        }
+        return nil
+    }
+
     public func writeOverride(id: String, binary: Data) throws {
         throw LoomOverrideError("only .loom source files are accepted")
     }
@@ -418,9 +430,8 @@ public struct LoomScreenResolver {
         guard let url = overrideURL(id: id) else {
             if let changed = moduleOverridden(id: id, bundled: bundled) { return changed }
             if let skin = Self.activeSkin?() {
-                guard !skin.isLocked(id), Self.lockedScreen?(id) != true, bundled.meta["sensitive"]?.isTruthy != true,
-                      !skin.failed(id) else { return (bundled, .bundled) }
-                if !skin.isProtected(id), var candidate = skin.replacement(id) {
+                guard skinRefusal(id: id, bundled: bundled, skin: skin) == nil else { return (bundled, .bundled) }
+                if !skin.takesOnlyProtectedComponents(id), var candidate = skin.replacement(id) {
                     guard LoomScreenContract(bundled).accepts(LoomScreenContract(candidate)) else { return (bundled, .bundled) }
                     candidate.meta = bundled.meta
                     candidate.title = bundled.title

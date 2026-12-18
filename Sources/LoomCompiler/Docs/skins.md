@@ -26,7 +26,7 @@ host (native)          shows the document, passes window facts, performs side ef
 |---|---|---|
 | Core screen | State machines, validation, text, sorting, side effects through libraries | Reads the skin's id or branches on it |
 | Contract | Parameters, events, element ids, accessibility roles, sizes the host measures | Calls a library or holds business state |
-| Skin | Tokens, palette, icon roles, contract implementations, its own added screens | Changes logic, adds host events, reaches locked screens |
+| Skin | Tokens, palette, icon roles, contract implementations, its own added screens | Changes logic, adds host events, changes a locked screen beyond its protected contracts |
 | Host | Window facts, measured sizes, navigation, network, alerts | `if skin == …` |
 
 When a screen needs an `if` that only one design would need, a contract is missing: move both branches into a contract component, make the default branch the prelude's implementation, and put the other in the skin.
@@ -67,16 +67,16 @@ VStack(spacing: 0) {
 
 | Part | How | Reaches |
 |---|---|---|
-| Contract components | `components`: one implementation per contract, with its version in `manifest.contracts` | Every screen that calls the contract, except locked and sensitive ones; protected screens only for `protected` contracts of an official skin |
+| Contract components | `components`: one implementation per contract, with its version in `manifest.contracts` | Every screen that calls the contract, except sensitive ones; protected and locked screens only for `protected` contracts of an official skin |
 | Other prelude components | `components`: a layout override the host rebuilds from bounded numbers (spacing, padding) around `BuiltIn()` | As above |
 | Tokens | `style.tokens`: the prelude's shared constants (`pageInset`, `cardCornerRadius`, …) within the host's ranges | Every screen whose source uses the token |
 | Colours and fonts | `style.day`, `style.night` (theme colour keys to `#RRGGBB`); host palettes; font size tokens | Through `LoomThemeStyle` on every unlocked screen |
 | Icon colours | `theme.icons`: an icon key to a palette role (`accentIcon`, `grayIcon`, …) | Every place the host draws that icon |
-| Window style | Host keys (title bar, menus, scroll indicators, wallpaper, motion) | The host chrome |
+| Window style | Host keys (title bar, menus, scroll indicators, wallpaper, motion, toast timing) | The host chrome; the modal chrome and the toast timing around protected and locked screens only from an official chain |
 | Added screens | `screens` and `slots`: isolated documents at user trust with a restricted library | Only where the host opens a slot |
 | Replacements | `replacements`: a passive layout for a screen whose contract has no host events | That screen, after its contract check |
 
-A skin never changes state, handlers, libraries, data, navigation or the events a screen handles, and never reaches a locked or `meta sensitive` screen.
+A skin never changes state, handlers, libraries, data, navigation or the events a screen handles, and never reaches a `meta sensitive` screen.
 
 ## Writing an implementation
 
@@ -120,7 +120,7 @@ A skin is UTF-8 JSON (`.tgskin`), checked in as a folder (`manifest.json`, `them
 
 - `version` is a semantic version of the design; format 1's integer `N` reads as `N.0.0`. `platform` must match the app.
 - The build and Loom ranges are inclusive; a package outside them is refused whole with a reason.
-- Limits for an imported package: 2 MiB, 128 KiB per source, 32 components, 32 screens, 32 assets, 512 KiB of component text added to the prelude. Official layers may implement up to 2048 components. The resolved prelude stays under 3 MiB.
+- Limits for an imported package: 2 MiB, 128 KiB per source, 128 components (and 128 contract versions), 32 screens, 32 assets, 512 KiB of component text added to the prelude. Official layers may implement up to 2048 components. The resolved prelude stays under 3 MiB. Every imported component is probed, about 1.2 ms each in Release: 128 of the largest desktop components compile in 0.24 s (0.09 s without them) and raise the compiler's peak memory by about 32 MB, so the count stays far inside the 6 s request watchdog; the 512 KiB text limit bounds the rest.
 
 ## Inheritance
 
@@ -133,13 +133,19 @@ A skin is UTF-8 JSON (`.tgskin`), checked in as a folder (`manifest.json`, `them
 
 | Skin | Source | Reaches |
 |---|---|---|
-| Official | Bundled with the app or delivered signed (Ed25519 over a fixed prefix and the exact bytes) | Every unlocked, non-sensitive screen. Inside protected screens only its `protected` contracts, through the protected prelude |
+| Official | Bundled with the app or delivered signed (Ed25519 over a fixed prefix and the exact bytes) | Every non-sensitive screen. Inside protected and locked screens only its `protected` contracts, through the protected prelude |
 | Imported | A user file or an agent's draft | Unlocked, non-sensitive, unprotected screens; restricted added-screen capabilities |
 
-- Locked screens (sign-in, passcode, recovery, payments, wallet, privacy in Telegram) and documents with `meta sensitive` never take a skin.
-- Only official layers implement `protected` contracts; an imported layer's implementation is refused and listed in the failures. A package that claims to be official without a valid signature is imported.
-- An imported child of an official parent keeps the parent's protected implementations. Protected screens compile with the protected prelude: the prelude plus only those implementations, with no token or style change.
-- An agent's draft is always imported: it never reaches a protected or locked screen and never skips the probe.
+- A protected screen is one the host lists (`LoomSkinPolicy.isProtected` in Telegram). A locked screen (`LoomScreenResolver.lockedScreen`: sign-in, passcode, recovery, payments, wallet, privacy, confirmation alerts and toasts in Telegram) refuses every change to its source: overrides, user components, agent edits, skin replacements. For a skin it is a protected screen: it may take the official chain's `protected` contract implementations, which change how a part looks and never what the screen does.
+- What keeps a skin out of the logic of a protected or locked screen:
+  - **Components only.** The screen compiles with the protected prelude: the built-in prelude plus the `protected` implementations of the official layers. No tokens, no replacements, no slots, no added screens; the screen keeps the built-in palette and the bundled icons. A protected implementation that calls an unprotected contract gets the built-in one there, and a colour only the skin's theme defines resolves to the built-in key, so protected implementations draw their own colours as `"#day|#night"` literals.
+  - **Presentation only.** Every implementation passed the contract checks: no state, handlers, functions, imports or libraries, only the contract's events with their arities, its ids and roles.
+  - **Official only.** Only official layers implement `protected` contracts, and an official package is bundled or signed. An imported skin without an official parent's protected prelude leaves these screens untouched.
+  - **Same screen contract.** The recompiled document must keep the bundled document's state, library use and screen contract, or the bundled one shows (`userPreludeFallback`).
+  - **Gates.** The skin×screen matrix runs each protected screen's tests with each official skin's protected prelude, and its goldens pin the pixels.
+- Documents with `meta sensitive` never take a skin, official or not, and user components never reach a locked screen.
+- An imported child of an official parent keeps the parent's protected implementations.
+- An agent's draft is always imported: it never implements a protected contract and never skips the probe.
 
 ## Compile, verify and cache
 
@@ -185,7 +191,7 @@ A host that exposes skin tools to agents (Telegram: the `loom_skin_*` MCP tools 
 6. `loom_skin_screenshot {"skin": "violet", "screens": [...]}` renders screens offline, day and night, with sample data.
 7. `loom_skin_reset {}` ends the preview and returns to the user's own choice. `loom_skin_export` returns the skin as a folder of files to keep; `loom_skin_delete` removes the draft.
 
-The agent never signs, never writes an official skin, and never reaches a protected or locked screen; the user's saved choice changes only when the user picks a skin.
+The agent never signs, never writes an official skin, and never implements a protected contract, so its drafts change no protected or locked screen; the user's saved choice changes only when the user picks a skin.
 
 ## Problems and fixes
 
@@ -198,4 +204,4 @@ The agent never signs, never writes an official skin, and never reaches a protec
 | `Write exactly one component: no state, on, func, import, meta or root views` | Move logic out; keep presentation and modifiers |
 | `X doesn't compile with the contract's sample props` | Read the inner `line:column:`; the sample may pass `nil` for optional records, so guard them |
 | An event or id error | Emit only the contract's events; keep every listed `.id` and role |
-| A screen looks unchanged | It is locked, sensitive or protected, its source doesn't use the component, or the implementation failed: read `failures` |
+| A screen looks unchanged | It is sensitive, or protected or locked and the component isn't a `protected` contract of an official layer, its source doesn't use the component, or the implementation failed: read `failures` |

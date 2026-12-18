@@ -417,12 +417,23 @@ public final class LoomUserPrelude {
         }
         let entry = entries[id]
         let unavailable = sourcesUnavailable
+        let url = components
         lock.unlock()
-        if host.resolver.isLocked(id) { return .inactive }
+        if refusal(id: id, bundled: nil, resolver: host.resolver, source: url) != nil { return .inactive }
         guard let entry else { return .waiting(unavailable ? Self.sourcesUnavailableReason : Self.waitingReason) }
         guard entry.servedKey == host.servedKey(id) else { return .waiting(Self.changedReason) }
         if case let .failure(reason) = entry.compiled { return .fallback(reason) }
         return .applied
+    }
+
+    private func skin(from source: URL?) -> LoomScreenResolver.Skin? {
+        guard let source, let skin = LoomScreenResolver.activeSkin?(), skin.source == source else { return nil }
+        return skin
+    }
+
+    private func refusal(id: String, bundled: Document?, resolver: LoomScreenResolver, source: URL?) -> String? {
+        if let skin = skin(from: source) { return resolver.skinRefusal(id: id, bundled: bundled, skin: skin) }
+        return resolver.changeRefusal(id: id, bundled: bundled)
     }
 
     func lookup(id: String, bundled: Document, resolver: LoomScreenResolver) -> (Document, LoomScreenOrigin)? {
@@ -437,7 +448,7 @@ public final class LoomUserPrelude {
         lock.unlock()
         guard resolver.documentTrust == host.resolver.documentTrust, resolver.refusesSensitive == host.resolver.refusesSensitive else { return nil }
         defer { prewarmChildren(of: bundled, opening: id, host: host) }
-        guard resolver.changeRefusal(id: id, bundled: bundled) == nil else {
+        guard refusal(id: id, bundled: bundled, resolver: resolver, source: url) == nil else {
             if entry != nil { forget(id) }
             return nil
         }
@@ -777,16 +788,18 @@ public final class LoomUserPrelude {
     private func process(_ screen: Screen, skin: LoomScreenResolver.Skin?, prelude: LoomPreludeText, preludeKey: String, generation: Int, host: Host, pass: WarmPass) -> Outcome {
         guard isCurrent(generation) else { return .stale }
         let resolver = host.resolver
-        guard LoomScreenResolver.isValidScreenId(screen.id), !resolver.isLocked(screen.id) else { return skip(screen.id, generation: generation) }
+        guard LoomScreenResolver.isValidScreenId(screen.id) else { return skip(screen.id, generation: generation) }
         var prelude = prelude
         var preludeKey = preludeKey
         if let skin {
-            guard LoomScreenResolver.lockedScreen?(screen.id) != true, !skin.failed(screen.id),
+            guard resolver.skinRefusal(id: screen.id, bundled: nil, skin: skin) == nil,
                   let chosen = skin.preludeText(for: screen.id) else { return skip(screen.id, generation: generation) }
             if chosen.protected, chosen.text !== prelude {
                 preludeKey = chosen.text.digest(after: "skin-protected\n" + preludeKey + "\n")
                 prelude = chosen.text
             }
+        } else if resolver.isLocked(screen.id) {
+            return skip(screen.id, generation: generation)
         }
         guard let data = screen.source() else {
             record(screen, key: "", .failure(Self.noSourceReason), generation: generation)
