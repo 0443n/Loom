@@ -234,19 +234,13 @@ public enum LoomFlights {
     }
 
     static func conceal(_ layer: CALayer) {
-        let hide = CABasicAnimation(keyPath: "opacity")
-        hide.fromValue = 0
-        hide.toValue = 0
-        hide.duration = 1
-        hide.isRemovedOnCompletion = false
-        hide.fillMode = .both
-        layer.add(hide, forKey: concealKey)
+        LoomLayerConceal.hide([layer], key: concealKey)
     }
 
     static func reveal(_ record: LoomFlightRecord) {
         guard let source = record.launch.conceals else { return }
         let others = pending.contains { $0 !== record && $0.launch.conceals === source } || landings.contains { $0.record !== record && $0.record.launch.conceals === source }
-        if !others { source.removeAnimation(forKey: concealKey) }
+        if !others { LoomLayerConceal.show([source], key: concealKey) }
     }
 
     static func drop(_ record: LoomFlightRecord, animated: Bool) {
