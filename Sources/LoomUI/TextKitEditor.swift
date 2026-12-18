@@ -131,6 +131,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     var skippedCheckRange: NSRange?
     var ownedStorageEdits = 0
     var externalRefreshPending = false
+    var compositionWasReplaced = false
     var reportedContentSize: CGSize?
     var wheelGesture: WheelGesture?
     var bounceTimer: Timer?

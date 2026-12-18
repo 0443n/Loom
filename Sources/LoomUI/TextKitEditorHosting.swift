@@ -40,6 +40,14 @@ extension LoomTextKitEditor {
         ownedStorageEdits -= 1
     }
 
+    private func discardReplacedComposition() {
+        guard compositionWasReplaced else { return }
+        compositionWasReplaced = false
+        guard composition == nil else { return }
+        clearMarkedPresentation()
+        view?.inputContext?.discardMarkedText()
+    }
+
     func followExternalEdit(_ mask: NSTextStorageEditActions, _ range: NSRange, _ delta: Int) {
         if mask.contains(.editedCharacters) {
             let replacedEnd = NSMaxRange(range) - delta
@@ -59,7 +67,11 @@ extension LoomTextKitEditor {
                 head = follow(head)
             }
             lastEditLocation = lastEditLocation.map(follow)
-            if markedRange.location != NSNotFound {
+            if composition != nil, NSIntersectionRange(markedRange, replaced).length > 0 {
+                composition = nil
+                markedRange = NSRange(location: NSNotFound, length: 0)
+                compositionWasReplaced = true
+            } else if markedRange.location != NSNotFound {
                 let start = follow(markedRange.location)
                 markedRange = NSRange(location: start, length: max(0, follow(NSMaxRange(markedRange)) - start))
             }
@@ -75,6 +87,7 @@ extension LoomTextKitEditor {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.externalRefreshPending = false
+            self.discardReplacedComposition()
             self.reportAttachmentFrames()
             self.reportContentSize()
             self.refresh()
