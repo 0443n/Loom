@@ -21,6 +21,7 @@ public final class LoomLayerHostSlot: LoomHostedMotionLayer, LoomHostedHitShape 
             guard host !== oldValue else { return }
             if let oldValue { release(oldValue) }
             if plane == .foreground { host?.foregroundSlot = self }
+            if plane != .pointer, scale > 0 { host?.scale = scale }
             place()
         }
     }

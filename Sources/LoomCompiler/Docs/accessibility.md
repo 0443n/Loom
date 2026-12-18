@@ -33,7 +33,7 @@ VStack(spacing: 12) {
 Glow().opacity(env.reduceTransparency ? 1 : 0.6).animation(duration: env.reduceMotion ? 0 : 0.3)
 ```
 
-A host decides how motion it steps itself reacts by reading the slots from the document (`runtime.value(of: "env.reduceMotion")`) instead of observing the system on its own. `LoomAccessibilityDisplay.reduceMotion` and `.reduceTransparency` are the sources the engine reads; a test replaces them and calls `LoomAccessibilityDisplay.refresh()`.
+A host decides how motion it steps itself reacts by reading the slots from the document (`runtime.value(of: "env.reduceMotion")`) instead of observing the system on its own. `LoomAccessibilityDisplay.reduceMotion` and `.reduceTransparency` are the sources the engine reads; a test replaces them and calls `LoomAccessibilityDisplay.refresh()`. `loom test` runs every document test with both settings off, whatever the machine's settings, so a test of the reduced path sets the state the document derives from them.
 
 ## Modifiers
 

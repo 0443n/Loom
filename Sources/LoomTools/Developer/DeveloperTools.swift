@@ -115,6 +115,14 @@ public final class LoomDeveloperTools {
 
     private func run(_ cases: [LoomFixtureBlock], file: String, selected: String?, scenarios: LoomScenarioFile,
                      session make: (LoomScenario) throws -> LoomDeveloperSession) -> [LoomTestReport.Result] {
+        let reduceMotion = LoomAccessibilityDisplay.reduceMotion
+        let reduceTransparency = LoomAccessibilityDisplay.reduceTransparency
+        LoomAccessibilityDisplay.reduceMotion = { false }
+        LoomAccessibilityDisplay.reduceTransparency = { false }
+        defer {
+            LoomAccessibilityDisplay.reduceMotion = reduceMotion
+            LoomAccessibilityDisplay.reduceTransparency = reduceTransparency
+        }
         var results: [LoomTestReport.Result] = []
         for test in cases {
             var line = test.line
