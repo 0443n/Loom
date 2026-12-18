@@ -1,0 +1,62 @@
+import AppKit
+
+public struct LoomSwipeTracker: Equatable {
+    public enum Direction: Equatable {
+        case back
+        case forward
+    }
+
+    public static let commitFraction: CGFloat = 0.25
+    public static let flingWindow: TimeInterval = 0.08
+    public static let flingMinimumDistance: CGFloat = 36
+    public static let flingMinimumVelocity: CGFloat = 600
+    public static let flingProjection: CGFloat = 0.10
+
+    public let direction: Direction
+    public private(set) var distance: CGFloat = 0
+    public private(set) var moved = false
+    public private(set) var velocity: CGFloat = 0
+    private var lastTime: TimeInterval
+
+    public static func fingerDelta(scrollingDeltaX: CGFloat, inverted: Bool, rightToLeft: Bool) -> CGFloat {
+        let delta = inverted ? scrollingDeltaX : -scrollingDeltaX
+        return rightToLeft ? -delta : delta
+    }
+
+    public static func begins(scrollingDeltaX: CGFloat, scrollingDeltaY: CGFloat) -> Bool {
+        scrollingDeltaY == 0 && scrollingDeltaX != 0
+    }
+
+    public init(fingerDelta: CGFloat, at time: TimeInterval) {
+        direction = fingerDelta > 0 ? .back : .forward
+        lastTime = time
+    }
+
+    public mutating func track(fingerDelta: CGFloat, at time: TimeInterval) {
+        if moved {
+            distance += direction == .back ? fingerDelta : -fingerDelta
+        } else {
+            moved = true
+            distance = 0
+        }
+        if time > lastTime {
+            let elapsed = time - lastTime
+            let sample = fingerDelta / max(1.0 / 120, elapsed)
+            velocity = elapsed < 0.1 ? (velocity + sample) / 2 : 0
+        }
+        lastTime = time
+    }
+
+    public mutating func settle(at available: CGFloat) {
+        distance = available
+    }
+
+    public func shouldCommit(width: CGFloat, at time: TimeInterval, cancelled: Bool, flings: Bool) -> Bool {
+        let threshold = width * Self.commitFraction
+        guard flings else { return abs(distance) > threshold }
+        guard !cancelled, distance > 0 else { return false }
+        if distance > threshold { return true }
+        guard time - lastTime < Self.flingWindow, distance >= Self.flingMinimumDistance else { return false }
+        return velocity > Self.flingMinimumVelocity && distance + velocity * Self.flingProjection > threshold
+    }
+}

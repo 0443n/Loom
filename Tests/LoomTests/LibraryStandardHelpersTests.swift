@@ -78,6 +78,9 @@ final class LibraryStandardHelpersTests: XCTestCase {
         XCTAssertEqual(fmt(5_000, "XTR"), .string("5,000"))
         XCTAssertEqual(fmt(1_000_000_005, "TON"), .string("1.000000005"))
         XCTAssertEqual(fmt(-5, "ton"), .string("-0.000000005"))
+        XCTAssertEqual(fmt(1_234_567, "AED"), .string("د.إ.\u{200F} 12,345.67"))
+        XCTAssertEqual(fmt(1_234_567, "kwd"), .string("د.ك.\u{200F} 1,234.567"))
+        XCTAssertEqual(fmt(1_234_567, "VND"), .string("1.234.567 ₫"))
         XCTAssertEqual(fmt(123_456, "ZZZ"), .string("$1,234.56"))
         XCTAssertEqual(fmt(123_456, ""), .string("$1,234.56"))
 

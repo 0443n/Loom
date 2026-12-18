@@ -107,8 +107,6 @@ public final class LoomNavigationStage: NSView {
         }
     }
 
-    private var lastSwipeTime: TimeInterval?
-    private var swipeVelocity: CGFloat = 0
     public var swipeBackUsesDistanceThreshold = false
 
     public override init(frame: NSRect) {
@@ -122,27 +120,6 @@ public final class LoomNavigationStage: NSView {
 
     public override var isFlipped: Bool { true }
     public override var wantsDefaultClipping: Bool { false }
-
-    public func startTrackingSwipe(at time: TimeInterval) {
-        lastSwipeTime = time
-        swipeVelocity = 0
-    }
-
-    public func trackSwipe(delta: CGFloat, at time: TimeInterval) {
-        if let lastSwipeTime, time > lastSwipeTime {
-            let elapsed = time - lastSwipeTime
-            let velocity = delta / max(1.0 / 120, elapsed)
-            swipeVelocity = elapsed < 0.1 ? (swipeVelocity + velocity) / 2 : 0
-        }
-        lastSwipeTime = time
-    }
-
-    public func shouldCommitSwipe(distance: CGFloat, at time: TimeInterval, cancelled: Bool) -> Bool {
-        guard !cancelled, distance > 0 else { return false }
-        if distance > bounds.width / 4 { return true }
-        guard let lastSwipeTime, time - lastSwipeTime < 0.08, distance >= 36 else { return false }
-        return swipeVelocity > 600 && distance + swipeVelocity * 0.10 > bounds.width / 4
-    }
 
     public func prepareTransition(to incoming: NSView, from outgoing: NSView, isPush: Bool, updateHeaders: () -> Void) -> () -> Void {
         let layer = incoming.layer

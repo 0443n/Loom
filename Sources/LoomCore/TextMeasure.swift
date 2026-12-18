@@ -448,6 +448,8 @@ public enum LoomTextMeasure {
         public let fontSize: CGFloat
         public let glyphs: Int
         public let glyphIndex: Int
+        public var lineAscent: CGFloat = 0
+        public var lineDescent: CGFloat = 0
     }
 
     public static func clusters(_ text: String, font: NSFont, kern: CGFloat = 0, maxWidth: CGFloat, lineLimit: Int?) -> [Cluster] {
@@ -464,6 +466,9 @@ public enum LoomTextMeasure {
         for (li, line) in shaped.lines.enumerated() {
             let top = CGFloat(li) * (shaped.lineHeight + shaped.spacing)
             let baseline = top + shaped.lineHeight - shaped.spacing * 2 + LoomTextBaseline.lift(font, lineHeight: shaped.lineHeight, spacing: shaped.spacing)
+            var lineAscent: CGFloat = 0
+            var lineDescent: CGFloat = 0
+            _ = CTLineGetTypographicBounds(line, &lineAscent, &lineDescent, nil)
             var lineGlyphs = 0
             for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
                 let n = CTRunGetGlyphCount(run)
@@ -503,6 +508,8 @@ public enum LoomTextMeasure {
                     if group.location < 0 {
                         var token = Cluster(text: "…", location: -1, length: 0, line: li, x: group.x, caret: group.x, advance: group.advance, top: top, baseline: baseline, token: true, fontName: fontName, fontSize: fontSize, glyphs: group.glyphs, glyphIndex: group.glyphIndex)
                         token.caretEnd = group.x + group.advance
+                        token.lineAscent = lineAscent
+                        token.lineDescent = lineDescent
                         out.append(token)
                         continue
                     }
@@ -511,6 +518,8 @@ public enum LoomTextMeasure {
                     let range = NSRange(location: group.location, length: max(0, min(end, string.length) - group.location))
                     var cluster = Cluster(text: string.substring(with: range), location: range.location, length: range.length, line: li, x: group.x, caret: CTLineGetOffsetForStringIndex(line, range.location, nil), advance: group.advance, top: top, baseline: baseline, token: false, fontName: fontName, fontSize: fontSize, glyphs: group.glyphs, glyphIndex: group.glyphIndex)
                     cluster.caretEnd = CTLineGetOffsetForStringIndex(line, NSMaxRange(range), nil)
+                    cluster.lineAscent = lineAscent
+                    cluster.lineDescent = lineDescent
                     out.append(cluster)
                 }
             }
@@ -534,6 +543,7 @@ public enum LoomTextMeasure {
                 "x": .double(Double(c.x)), "caret": .double(Double(c.caret)), "caretEnd": .double(Double(c.caretEnd)), "width": .double(Double(c.advance)), "top": .double(Double(c.top)), "baseline": .double(Double(c.baseline)),
                 "truncation": .bool(c.token), "font": .string(c.fontName), "size": .double(Double(c.fontSize)),
                 "glyphs": .int(c.glyphs), "glyphIndex": .int(c.glyphIndex),
+                "lineAscent": .double(Double(c.lineAscent)), "lineDescent": .double(Double(c.lineDescent)),
             ])
         })
     }

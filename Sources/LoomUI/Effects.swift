@@ -991,7 +991,7 @@ extension Renderer {
         if applyWallpaper(l, e, s, &fx) { return }
         if applyShimmer(l, e, s, &fx) { return }
         if case let .record(g) = gradient, let name = g["space"]?.asString, !name.isEmpty {
-            applySpaceGradient(l, gradient, &fx, name: name, samples: LoomGradientSpaces.samples(g))
+            applySpaceGradient(l, gradient, &fx, name: name, samples: LoomGradientSpaces.samples(g), sampleAt: LoomGradientSpaces.sampleAt(g))
             return
         }
         let existing = fx.gradient

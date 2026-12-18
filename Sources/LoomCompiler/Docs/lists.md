@@ -13,7 +13,7 @@ Lazy lists and grids, keys, scroll views and their offset, scrolling from an act
 4. A `for` outside `List` and `LazyGrid` builds every row: bound it with `slice(items, 0, 50)` or use a `List`.
 5. One loop iteration may produce several views. The row's top element is the outermost view an iteration produces; `.sticky`, `.section`, `.reveal`, `.moveDisabled` and the row's `.id` go on it.
 6. Section headers come from comparing an item with the previous one (`i == 0 || key(item) != key(list[i - 1])`) or from header records in the data; either takes `.sticky()`.
-7. `ScrollView(offset: $y)` and `.geometry($g)` read the scroll position; `scroll.to` and `scroll.toOffset` change it. Writing `y` does not scroll.
+7. `ScrollView(offset: $y)` and `.geometry($g)` read the scroll position; `scroll.to`, `scroll.toOffset` and `scroll.by` change it. Writing `y` does not scroll.
 8. On every update the scroll view keeps an anchor row where it was, so content on screen does not jump.
 9. Inserted, removed and moved rows animate when the change is made in `withAnimation` and the row has a `.transition`, such as `"grow@0.9|shrink@0.9"` (the `animation` topic, Lists and structure). Rows that appear by scrolling never animate.
 10. Large data comes from the host or from `"state"` in the mock file, not from a `state` initialiser.
@@ -107,7 +107,9 @@ A state machine on the scroll position, such as a header that collapses at 60% o
 |---|---|
 | `scroll.to("feed", "bottom")` | the ScrollView with that id to an edge: `"top"`, `"bottom"`, `"leading"`, `"trailing"` |
 | `scroll.to("row-42", "center")` | the nearest ScrollView around that view: `"nearest"` (default, only as far as needed), `"top"`, `"center"`, `"bottom"` |
+| `scroll.to("row-42", "top", false, -5)` | the view to the top, then 5 pt further up (a fourth argument shifts any view anchor) |
 | `scroll.toOffset("feed", 0)` | to an offset in points |
+| `scroll.by("feed", -50)` | by 50 pt up from where it is (Page Up/Down style keys) |
 | `scroll.reveal("row-42", 16)` | the view to 16 pt under the top content inset (a header), and only when part of it is hidden behind an inset or an edge |
 
 They animate unless the third argument is `false`, and run after the action's changes are laid out, so a row the action appends can be the target; a lazy row that is not created yet is created first. `scroll.to(id, "bottom")` on a `ScrollView(anchor: .bottom)` pins it again.

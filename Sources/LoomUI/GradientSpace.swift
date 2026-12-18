@@ -11,11 +11,13 @@ struct LoomGradientSpaces {
     final class Binding {
         var space: String
         var samples: Int
+        var sampleAt: CGFloat?
         var sampled: (top: CGFloat, height: CGFloat, generation: Int)?
 
-        init(space: String, samples: Int) {
+        init(space: String, samples: Int, sampleAt: CGFloat?) {
             self.space = space
             self.samples = samples
+            self.sampleAt = sampleAt
         }
     }
 
@@ -48,7 +50,7 @@ struct LoomGradientSpaces {
         bindings?.object(forKey: layer)
     }
 
-    mutating func bind(_ layer: LoomGradientLayer, space: String, samples: Int) {
+    mutating func bind(_ layer: LoomGradientLayer, space: String, samples: Int, sampleAt: CGFloat? = nil) {
         let bindings: NSMapTable<LoomGradientLayer, Binding>
         if let existing = self.bindings {
             bindings = existing
@@ -57,13 +59,14 @@ struct LoomGradientSpaces {
             self.bindings = bindings
         }
         if let b = bindings.object(forKey: layer) {
-            if b.space != space || b.samples != samples {
+            if b.space != space || b.samples != samples || b.sampleAt != sampleAt {
                 b.space = space
                 b.samples = samples
+                b.sampleAt = sampleAt
                 b.sampled = nil
             }
         } else {
-            bindings.setObject(Binding(space: space, samples: samples), forKey: layer)
+            bindings.setObject(Binding(space: space, samples: samples, sampleAt: sampleAt), forKey: layer)
         }
     }
 
@@ -99,12 +102,21 @@ struct LoomGradientSpaces {
         let height = layer.bounds.height
         if let s = b.sampled, s.top == top, s.height == height, s.generation == space.generation { return }
         b.sampled = (top, height, space.generation)
-        layer.colors = LoomGradientSpaces.colors(top: top, height: height, samples: b.samples, color: space.color)
+        layer.colors = LoomGradientSpaces.colors(top: top, height: height, samples: b.samples, sampleAt: b.sampleAt, color: space.color)
     }
 
-    static func colors(top: CGFloat, height: CGFloat, samples: Int, color: (CGFloat) -> CGColor) -> [CGColor] {
+    static func colors(top: CGFloat, height: CGFloat, samples: Int, sampleAt: CGFloat? = nil, color: (CGFloat) -> CGColor) -> [CGColor] {
         let n = max(2, samples)
+        if let sampleAt {
+            let solid = color(top + sampleAt)
+            return Array(repeating: solid, count: n)
+        }
         return (0 ..< n).map { i in color(top + height * CGFloat(i) / CGFloat(n - 1)) }
+    }
+
+    static func sampleAt(_ g: LoomRecord) -> CGFloat? {
+        guard let y = g["sampleAt"]?.asDouble, y.isFinite else { return nil }
+        return CGFloat(y)
     }
 
     static func samples(_ g: LoomRecord) -> Int {
@@ -114,7 +126,7 @@ struct LoomGradientSpaces {
 }
 
 extension Renderer {
-    func applySpaceGradient(_ l: LoomLayer, _ gradient: Value, _ fx: inout LoomEffectSublayers, name: String, samples: Int) {
+    func applySpaceGradient(_ l: LoomLayer, _ gradient: Value, _ fx: inout LoomEffectSublayers, name: String, samples: Int, sampleAt: CGFloat?) {
         let layer = fx.gradient ?? LoomGradientLayer()
         if fx.gradient == nil {
             l.paintHost.insertSublayer(layer, at: 0)
@@ -134,7 +146,7 @@ extension Renderer {
             layer.startPoint = CGPoint(x: 0.5, y: 0)
             layer.endPoint = CGPoint(x: 0.5, y: 1)
         }
-        gradientSpaces.bind(layer, space: name, samples: samples)
+        gradientSpaces.bind(layer, space: name, samples: samples, sampleAt: sampleAt)
         gradientSpaces.resample(layer, in: root)
     }
 }
