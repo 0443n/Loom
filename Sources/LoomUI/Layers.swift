@@ -3389,19 +3389,27 @@ final class ScrollLayer: LoomLayer {
     }
 
     var scrollerInsets = NSEdgeInsets()
+    var chromeInsets = NSEdgeInsets()
+
+    var trackInsets: (top: CGFloat, bottom: CGFloat) {
+        let style = LoomScrollIndicator.style
+        return (style?.top.map { max(scrollerInsets.top, chromeInsets.top) + $0 } ?? scrollerInsets.top,
+                style?.bottom.map { max(scrollerInsets.bottom, chromeInsets.bottom) + $0 } ?? scrollerInsets.bottom)
+    }
 
     func knobRect(offset: CGFloat, contentSize: CGSize) -> CGRect {
         let s = max(1, contentsScale)
         let h = bounds.height
         guard contentSize.height > h else { return .zero }
         let maxY = contentSize.height - h
-        let track = max(ScrollLayer.minimumKnob, h - scrollerInsets.top - scrollerInsets.bottom)
+        let insets = trackInsets
+        let track = max(ScrollLayer.minimumKnob, h - insets.top - insets.bottom)
         let over = offset < 0 ? -offset : max(0, offset - maxY)
         let full = max(ScrollLayer.minimumKnob, track * h / contentSize.height)
         let ih = (max(ScrollLayer.squeezedKnob, full - over) * s).rounded() / s
-        let y = ((scrollerInsets.top + (track - ih) * min(1, max(0, offset / maxY))) * s).rounded() / s
+        let y = ((insets.top + (track - ih) * min(1, max(0, offset / maxY))) * s).rounded() / s
         let style = LoomScrollIndicator.style
-        let w = indicatorExpanded ? max(ScrollLayer.expandedKnobWidth, style?.width ?? 0) : style?.width ?? ScrollLayer.knobWidth
+        let w = indicatorExpanded ? style?.hoverWidth ?? max(ScrollLayer.expandedKnobWidth, style?.width ?? 0) : style?.width ?? ScrollLayer.knobWidth
         return CGRect(x: bounds.width - (style?.inset ?? ScrollLayer.knobInset) - w, y: y, width: w, height: ih)
     }
 
@@ -3639,10 +3647,11 @@ final class ScrollLayer: LoomLayer {
 
     func flashIndicator() {
         guard indicatorScrollable else { return }
-        indicatorHideAt = ScrollLayer.indicatorClock() + ScrollLayer.indicatorHold
+        let hold = LoomScrollIndicator.style?.hold ?? ScrollLayer.indicatorHold
+        indicatorHideAt = ScrollLayer.indicatorClock() + hold
         stopIndicatorFade()
         if indicator.opacity != 1 { indicator.opacity = 1 }
-        if !indicatorFadeScheduled { scheduleIndicatorFade(after: ScrollLayer.indicatorHold) }
+        if !indicatorFadeScheduled { scheduleIndicatorFade(after: hold) }
     }
 
     private func hideIndicator() {
@@ -3686,7 +3695,7 @@ final class ScrollLayer: LoomLayer {
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 1
         fade.toValue = 0
-        fade.duration = ScrollLayer.indicatorFade
+        fade.duration = LoomScrollIndicator.style?.fade ?? ScrollLayer.indicatorFade
         fade.isRemovedOnCompletion = true
         indicator.add(fade, forKey: "flash")
         indicatorFading = true
@@ -3703,13 +3712,24 @@ public enum LoomScrollIndicator {
         public var inset: CGFloat
         public var day: CGColor?
         public var night: CGColor?
+        public var top: CGFloat?
+        public var bottom: CGFloat?
+        public var hoverWidth: CGFloat?
+        public var hold: CFTimeInterval?
+        public var fade: CFTimeInterval?
 
-        public init(width: CGFloat, radius: CGFloat, inset: CGFloat, day: CGColor?, night: CGColor?) {
+        public init(width: CGFloat, radius: CGFloat, inset: CGFloat, day: CGColor?, night: CGColor?,
+                    top: CGFloat? = nil, bottom: CGFloat? = nil, hoverWidth: CGFloat? = nil, hold: CFTimeInterval? = nil, fade: CFTimeInterval? = nil) {
             self.width = width
             self.radius = radius
             self.inset = inset
             self.day = day
             self.night = night
+            self.top = top
+            self.bottom = bottom
+            self.hoverWidth = hoverWidth
+            self.hold = hold
+            self.fade = fade
         }
     }
 
