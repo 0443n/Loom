@@ -380,8 +380,10 @@ extension LoomView {
             fields["count"] = .int(targets.count)
             fields["index"] = .int(index)
             fields["id"] = .string(launch.id)
-            if let action = element.style.onFlight {
-                runtime.perform(action: action, on: element, arguments: [.record(LoomRecord(fields))])
+            var holder: Element? = element
+            while let current = holder, current.style.onFlight == nil { holder = current.parent }
+            if let holder, let action = holder.style.onFlight {
+                runtime.perform(action: action, on: holder, arguments: [.record(LoomRecord(fields))])
             }
             let expected = ObjectIdentifier(landing)
             DispatchQueue.main.asyncAfter(deadline: .now() + hold) {

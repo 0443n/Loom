@@ -166,6 +166,30 @@ final class FlightTests: XCTestCase {
         XCTAssertNotNil(layer.contents)
     }
 
+    func testOnFlightOfAnAncestorRunsForATargetInside() throws {
+        let content = makeWindow()
+        let list = try view("""
+        state rows = [1]
+        state got = []
+        VStack(alignment: .leading) {
+            for k in rows key k {
+                HStack {
+                    Rect().frame(width: 20, height: 20).flightTarget("send").id("button\\(k)")
+                    Text("row")
+                }.onFlight { got = got + [mergeRecord(landing, ["k": k])] }
+            }
+        }.frame(width: 400, height: 300, alignment: .topLeading)
+        """, frame: NSRect(x: 0, y: 100, width: 400, height: 300), in: content)
+        let input = try view(composer, frame: NSRect(x: 0, y: 0, width: 400, height: 60), in: content)
+        XCTAssertTrue(input.launchFlight("send"))
+        list.runtime.set("rows", .list([.int(1), .int(2)]))
+        list.updateNow()
+        XCTAssertEqual(landings(list).map { $0["k"]?.asInt }, [2])
+        XCTAssertEqual(landings(list).first?["tw"]?.asDouble, 20)
+        let button = try XCTUnwrap(list.element(id: "button2"))
+        XCTAssertTrue(list.renderer.presentations[ObjectIdentifier(button)]?.element === button)
+    }
+
     func testCompilerAcceptsTheModifiers() throws {
         XCTAssertNoThrow(try LoomCompiler.compile("""
         state seen = nil
