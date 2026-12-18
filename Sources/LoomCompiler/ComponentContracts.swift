@@ -153,6 +153,8 @@ public struct LoomSkinComposition: Equatable {
     public var protectedPrelude: String?
     public var failures: [String: String]
     public var implementations: [String: String]
+    public var probes = 0
+    public var preludeParses = 0
 }
 
 public enum LoomSkinComposer {
@@ -167,6 +169,13 @@ public enum LoomSkinComposer {
         var current = [String: String]()
         var failures = [String: String]()
         var implementations = [String: String]()
+        var probes = 0
+        var preludeParses = 0
+        func parsed(_ ready: LoomCompiler.PreparedPrelude?, _ text: LoomPreludeComposition) throws -> LoomCompiler.PreparedPrelude {
+            if let ready { return ready }
+            preludeParses += 1
+            return try LoomCompiler.PreparedPrelude(text.text)
+        }
         for (position, layer) in layers.enumerated() {
             let prefix = position == layers.count - 1 ? "component." : "component." + layer.id + "."
             let checks = checksOfficialLayers || !layer.official
@@ -193,10 +202,12 @@ public enum LoomSkinComposer {
                     }
                     let resolved = try LoomComponentContracts.implementation(source, contract: original, base: current[name] ?? original)
                     if checks {
-                        let candidate = try (prepared ?? LoomCompiler.PreparedPrelude(text.text)).appending(resolved)
+                        let candidate = try parsed(prepared, text).appending(resolved)
+                        probes += 1
                         try LoomComponentContracts.check(contract, prelude: candidate)
                         if contract.protected {
-                            let protectedCandidate = try (protectedPrepared ?? LoomCompiler.PreparedPrelude(protectedText.text)).appending(resolved)
+                            let protectedCandidate = try parsed(protectedPrepared, protectedText).appending(resolved)
+                            probes += 1
                             try LoomComponentContracts.check(contract, prelude: protectedCandidate)
                             protectedPrepared = protectedCandidate
                         }
@@ -218,6 +229,7 @@ public enum LoomSkinComposer {
                 }
             }
         }
-        return LoomSkinComposition(prelude: text.text, protectedPrelude: protectedChanged ? protectedText.text : nil, failures: failures, implementations: implementations)
+        return LoomSkinComposition(prelude: text.text, protectedPrelude: protectedChanged ? protectedText.text : nil, failures: failures, implementations: implementations,
+                                   probes: probes, preludeParses: preludeParses)
     }
 }

@@ -113,7 +113,7 @@ A skin is UTF-8 JSON (`.tgskin`), checked in as a folder (`manifest.json`, `them
                "minimumBuild": 0, "maximumBuild": 99999999, "minimumLoom": 9, "maximumLoom": 10},
   "style": {"tokens": {"cardCornerRadius": 12}, "day": {"accent": "#7347BE"}, "night": {"accent": "#C3A4FF"}},
   "theme": {"icons": {"chat_header_translate": "accentIcon"}},
-  "components": {"BubbleFrame": "component BubbleFrame(b, m, flip = true, torn = false, fly = nil) { … }"},
+  "components": {"BubbleFrame": "component BubbleFrame(b, m, flip = true, torn = false, fly = nil, selected = false) { … }"},
   "screens": {}, "slots": {}
 }
 ```

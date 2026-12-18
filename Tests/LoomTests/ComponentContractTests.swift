@@ -75,6 +75,11 @@ final class ComponentContractTests: XCTestCase {
         let result = compose([base, child])
         XCTAssertEqual(result.failures, [:])
         XCTAssertEqual(result.implementations, ["Pill": "child"])
+        XCTAssertEqual(result.probes, 2)
+        XCTAssertEqual(result.preludeParses, 1, "each probe appends to the prelude parsed once")
+        let unchecked = LoomSkinComposer.compose(prelude: pill, protectedPrelude: pill, contracts: ["Pill": contract()], definition: { $0 == "Pill" ? self.pill : nil },
+                                                 layers: [base, child], checksOfficialLayers: false, legacy: { _, _ in "" })
+        XCTAssertEqual(unchecked.probes, 1, "an official layer the packer already checked is not probed again")
         let outer = try XCTUnwrap(result.prelude.range(of: "ZStack { Group {"))
         let inner = try XCTUnwrap(result.prelude.range(of: "VStack { Group {", range: outer.upperBound..<result.prelude.endIndex))
         XCTAssertNotNil(result.prelude.range(of: "emit(\"pick\", title)", range: inner.upperBound..<result.prelude.endIndex))
@@ -117,5 +122,35 @@ final class ComponentContractTests: XCTestCase {
         """, libraries: LoomLibraries(), trust: .user)
         XCTAssertTrue(LoomScreenContract(handled).accepts(LoomScreenContract(restyled)))
         XCTAssertFalse(LoomScreenContract(handled).accepts(LoomScreenContract(leaking)))
+    }
+
+    func testFieldModifiersAtACallReachTheOnlyFieldWhenTheRootIsChrome() throws {
+        let prelude = try LoomCompiler.PreparedPrelude("""
+        component Framed(text) { ZStack(alignment: .leading) { Text("Search").opacity(0.5)
+            SearchField("", text: text).padding(leading: 30) }.frame(minHeight: 30) }
+        component Bare(text) { SearchField("", text: text) }
+        component Twin(text) { VStack { SearchField("", text: text)
+            SearchField("", text: text) } }
+        """)
+        func compiled(_ call: String) throws -> Document {
+            try LoomCompiler.compile("state q = \"\"\nstate seen = \"\"\n" + call, prelude: prelude, libraries: LoomLibraries(), trust: .user)
+        }
+        func node(_ document: Document, _ kind: NodeKind) -> Node? { document.nodes.first { $0.kind == kind } }
+        let framed = try compiled(#"Framed(text: $q).frame(height: 30).fillWidth().id("search").onChange { seen = newValue }.onFocus { seen = "focus" }"#)
+        let field = try XCTUnwrap(node(framed, .searchField))
+        let chrome = try XCTUnwrap(node(framed, .zstack))
+        XCTAssertEqual(field.prop(.id), .constant("search"))
+        XCTAssertNotNil(field.prop(.onChange))
+        XCTAssertNotNil(field.prop(.onFocus))
+        XCTAssertNil(chrome.prop(.id))
+        XCTAssertNil(chrome.prop(.onChange))
+        XCTAssertNotNil(chrome.prop(.height))
+        let bare = try XCTUnwrap(node(try compiled(#"Bare(text: $q).frame(height: 30).id("search").onChange { seen = newValue }"#), .searchField))
+        XCTAssertEqual(bare.prop(.id), .constant("search"))
+        XCTAssertNotNil(bare.prop(.height))
+        let plain = try compiled(#"Framed(text: $q).id("search")"#)
+        XCTAssertEqual(node(plain, .zstack)?.prop(.id), .constant("search"), "without field events the id stays on the root")
+        let twin = try compiled(#"Twin(text: $q).id("pair").onChange { seen = newValue }"#)
+        XCTAssertEqual(node(twin, .vstack)?.prop(.id), .constant("pair"), "two fields keep the modifiers on the root")
     }
 }

@@ -271,24 +271,22 @@ public enum LoomStandardLibrary {
         return f
     }()
 
-    static let dateTimeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = .autoupdatingCurrent
-        f.timeZone = .autoupdatingCurrent
-        f.doesRelativeDateFormatting = true
-        f.dateStyle = .medium
-        f.timeStyle = .short
-        return f
-    }()
+    static let dateTimeFormatter = clockFormatter(includeDate: true)
+    static let timeFormatter = clockFormatter(includeDate: false)
 
-    static let timeFormatter: DateFormatter = {
+    static func clockFormatter(includeDate: Bool, environment: [String: String] = ProcessInfo.processInfo.environment) -> DateFormatter {
         let f = DateFormatter()
-        f.locale = .autoupdatingCurrent
+        if let locale = environment["LOOM_CLOCK_LOCALE"], !locale.isEmpty {
+            f.locale = Locale(identifier: locale)
+        } else {
+            f.locale = .autoupdatingCurrent
+        }
         f.timeZone = .autoupdatingCurrent
-        f.dateStyle = .none
+        f.doesRelativeDateFormatting = includeDate
+        f.dateStyle = includeDate ? .medium : .none
         f.timeStyle = .short
         return f
-    }()
+    }
 
     private static let byteUnits = ["B", "KB", "MB", "GB", "TB"]
     private static let percentFormats = ["%.0f%%", "%.1f%%", "%.2f%%", "%.3f%%", "%.4f%%"]
