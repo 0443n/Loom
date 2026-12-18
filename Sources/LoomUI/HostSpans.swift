@@ -144,6 +144,7 @@ enum LoomSpanShaper {
                 }
                 if font !== baseFont { out.addAttribute(.font, value: font, range: range) }
             }
+            if let kern = run.kern { out.addAttribute(.kern, value: CGFloat(kern), range: range) }
             if let id = run.emoji {
                 emojis.append((range, id))
                 if resolvesInk { out.addAttribute(.foregroundColor, value: NSColor.clear, range: range) }
@@ -163,6 +164,12 @@ enum LoomSpanShaper {
 }
 
 extension TextSystem {
+    public static func attributedSpans(_ spans: Value, font: FontSpec, color: ColorRef? = nil, theme: LoomTheme) -> NSAttributedString? {
+        let rich = LoomSpans.parse(spans)
+        guard !rich.string.isEmpty else { return nil }
+        return LoomSpanShaper.attributed(rich, font: font, color: color, theme: theme, resolvesInk: true)?.text
+    }
+
     public static func shapeSpans(_ text: LoomRichText, font: FontSpec, color: ColorRef? = nil, theme: LoomTheme, maxWidth: CGFloat,
                                   alignment: AttributedTextAlignment = .natural, lineLimit: Int? = nil) -> LoomHostTextLayout? {
         guard let attributed = LoomSpanShaper.attributed(text, font: font, color: color, theme: theme, resolvesInk: true),

@@ -3735,7 +3735,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return (hit.element, hit.target)
         }
         guard !usesNativeParagraphTextInteraction else { return nil }
-        guard pointerCensus.contains(.markupText), let (e, local) = hitTextInteraction(at: p, matching: { $0.kind == .text && !$0.style.disabled && TextSystem.hasMarkup($0) }), let box = e.textLayout as? TextBox, !box.links.isEmpty else { return nil }
+        guard pointerCensus.contains(.markupText), let (e, local) = hitTextInteraction(at: p, matching: { $0.kind == .text && !$0.style.disabled && TextSystem.hasMarkup($0) }), let box = e.textLayout as? TextBox, !box.links.isEmpty || box.quotes.contains(where: { $0.link != nil }) else { return nil }
         let inset = e.style.padding
         let content = CGRect(x: inset.leading, y: inset.top, width: e.frame.width - inset.horizontal, height: e.frame.height - inset.vertical)
         let dx: CGFloat

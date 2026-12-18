@@ -273,6 +273,13 @@ public enum LoomTextMeasure {
         return CTLineGetGlyphCount(CTLineCreateWithAttributedString(NSAttributedString(string: text)))
     }
 
+    public static func rightToLeft(_ text: String) -> Bool {
+        guard !text.isEmpty, text.utf16.count <= glyphCountLimit else { return false }
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text))
+        guard let run = (CTLineGetGlyphRuns(line) as? [CTRun])?.first else { return false }
+        return CTRunGetStatus(run).contains(.rightToLeft)
+    }
+
     static func lineWidth(_ line: CTLine) -> CGFloat {
         CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
     }

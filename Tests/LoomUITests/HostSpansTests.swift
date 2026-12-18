@@ -271,4 +271,34 @@ final class HostSpansTests: XCTestCase {
         XCTAssertNil(registry.publish("caption0", spans: .list([]), font: FontSpec(size: 13), theme: theme, maxWidth: 120))
         XCTAssertNil(registry.entry("caption0"))
     }
+    func testKernedSpansShapeLikeTheKernedAttributedTextTheyReplace() throws {
+        let spans: Value = .list([.record(["text": .string("Xk7-p2Qa"), "kern": .double(1.5)])])
+        let rich = LoomSpans.parse(spans)
+        XCTAssertEqual(rich.runs.first?.kern, 1.5)
+        XCTAssertEqual(LoomParsedSpans(rich).asValueList(), .list([.record(["text": .string("Xk7-p2Qa"), "kern": .double(1.5)])]))
+        let spec = FontSpec(size: 18, weight: "medium", monospaced: true)
+        let font = LoomTheme.light.font(spec)
+        let attributed = NSAttributedString(string: "Xk7-p2Qa", attributes: [.font: font, .foregroundColor: NSColor(cgColor: LoomTheme.light.color(nil, default: "text"))!, .kern: 1.5])
+        let expected = try XCTUnwrap(TextSystem.shapeAttributedText(attributed, maxWidth: 400, alignment: .leading, lineLimit: 1))
+        let shaped = try XCTUnwrap(TextSystem.shapeSpans(rich, font: spec, theme: .light, maxWidth: 400, alignment: .leading, lineLimit: 1))
+        XCTAssertEqual(shaped.size, expected.size)
+        XCTAssertEqual(CTLineGetTypographicBounds(shaped.lines[0], nil, nil, nil), CTLineGetTypographicBounds(expected.lines[0], nil, nil, nil))
+        let built = try XCTUnwrap(TextSystem.attributedSpans(spans, font: spec, theme: .light))
+        XCTAssertTrue(built.isEqual(to: attributed))
+        XCTAssertNil(TextSystem.attributedSpans(.list([]), font: spec, theme: .light))
+        let plain = try XCTUnwrap(TextSystem.shapeSpans("Xk7-p2Qa", font: spec, theme: .light, maxWidth: 400, alignment: .leading, lineLimit: 1))
+        XCTAssertEqual(shaped.size.width, plain.size.width + 1.5 * 8, accuracy: 1)
+
+        let view = LoomView(document: try LoomCompiler.compile("""
+        VStack(alignment: .leading) {
+            Text(spans: [["text": "Xk7-p2Qa", "kern": 1.5]]).font(size: 18, weight: .medium).monospaced().id("spans")
+            Text { Span("Xk7-p2Qa").kerning(1.5) }.font(size: 18, weight: .medium).monospaced().id("span")
+            Text("Xk7-p2Qa").font(size: 18, weight: .medium).monospaced().kerning(1.5).id("text")
+        }
+        """), frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        view.updateNow()
+        let reference = try XCTUnwrap(view.element(id: "text")).frame.size
+        XCTAssertEqual(try XCTUnwrap(view.element(id: "spans")).frame.size, reference)
+        XCTAssertEqual(try XCTUnwrap(view.element(id: "span")).frame.size, reference)
+    }
 }

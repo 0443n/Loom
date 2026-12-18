@@ -1019,6 +1019,7 @@ final class TextBox {
     }
 
     func link(at p: CGPoint) -> String? {
+        if let target = quoteLink(at: p) { return target }
         guard !links.isEmpty else { return nil }
         for (line, o) in zip(lines, origins) {
             var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
@@ -2363,7 +2364,8 @@ public final class TextSystem: TextMeasurer {
         let breakWidth = k.truncation == TextKey.balance && limit == Int.max ? TextSystem.balancedWidth(typesetter, length: length, width: width) : width
         var quoteBoxes: [TextQuote] = []
         if !quoteRanges.isEmpty {
-            let q = TextSystem.quotedLines(typesetter, length: length, width: width, limit: limit, quotes: quoteRanges, lineHeight: lineHeight, spacing: spacing, truncation: Int(k.truncation), attrs: attrs)
+            let headerLines = TextSystem.quoteHeaderLines(quoteRanges, k: k, theme: theme)
+            let q = TextSystem.quotedLines(typesetter, length: length, width: width, limit: limit, quotes: quoteRanges, lineHeight: lineHeight, spacing: spacing, truncation: Int(k.truncation), attrs: attrs, headerWidths: headerLines.map { $0?.width ?? 0 })
             lines = q.lines
             origins = q.origins
             maxW = q.width
@@ -2372,7 +2374,9 @@ public final class TextSystem: TextMeasurer {
             truncationSource = q.source
             quoteBoxes = q.rects.map { r in
                 let quote = quoteRanges[r.quote].quote
-                return TextQuote(frame: r.frame, color: theme.color(quote.color, default: "accent"), secondary: quote.secondary.map { theme.color($0, default: "accent") }, tertiary: quote.tertiary.map { theme.color($0, default: "accent") }, icon: quote.icon.flatMap { theme.images?($0) })
+                let header = headerLines[r.quote]
+                return TextQuote(frame: r.frame, color: theme.color(quote.color, default: "accent"), secondary: quote.secondary.map { theme.color($0, default: "accent") }, tertiary: quote.tertiary.map { theme.color($0, default: "accent") }, icon: quote.icon.flatMap { theme.images?($0) },
+                                 code: quote.code, header: header?.line, headerAscent: header?.ascent ?? 0, headerHeight: header?.height ?? 0, link: quote.link)
             }
         } else {
             while start < length {
@@ -2578,6 +2582,7 @@ public final class TextSystem: TextMeasurer {
                 font = NSFont(descriptor: d, size: font.pointSize) ?? font
             }
             if font !== baseFont { out.addAttribute(.font, value: font, range: run.range) }
+            if let kern = run.kern { out.addAttribute(.kern, value: CGFloat(kern), range: run.range) }
             if let name = run.image {
                 out.addAttribute(.foregroundColor, value: NSColor.clear, range: run.range)
                 out.removeAttribute(TextBox.inkKey, range: run.range)
@@ -2604,7 +2609,7 @@ public final class TextSystem: TextMeasurer {
                 backgroundInks.append(bg)
                 if run.badge || run.block || pad == 0 { continue }
                 let last = NSRange(location: NSMaxRange(run.range) - 1, length: 1)
-                out.addAttribute(.kern, value: pad, range: last)
+                out.addAttribute(.kern, value: CGFloat(run.kern ?? 0) + pad, range: last)
                 if run.location > 0 {
                     let before = NSRange(location: run.location - 1, length: 1)
                     let k0 = (out.attribute(.kern, at: before.location, effectiveRange: nil) as? CGFloat) ?? 0

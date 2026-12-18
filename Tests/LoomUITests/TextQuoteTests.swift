@@ -59,6 +59,67 @@ final class TextQuoteTests: XCTestCase {
         XCTAssertFalse(b.recolorable, "a theme switch reshapes quoted text")
     }
 
+    func testCodeBlockHeaderReservesItsBarWidensTheBlockAndTapsItsLink() throws {
+        let code = "[\"id\": \"c\", \"color\": \"accent\", \"tertiary\": \"#000000\", \"code\": true, \"header\": \"swift\", \"link\": \"copy:0\"]"
+        let plainCode = "[\"id\": \"c\", \"color\": \"accent\", \"tertiary\": \"#000000\", \"code\": true]"
+        let headed = try box("[[\"text\": \"let x = 1\", \"mono\": true, \"quote\": \(code)]]")
+        let bare = try box("[[\"text\": \"let x = 1\", \"mono\": true, \"quote\": \(plainCode)]]")
+        XCTAssertEqual(headed.size.height, bare.size.height + TextSystem.quoteHeaderSpace, "the header adds 20 pt above the first line")
+        XCTAssertEqual(headed.origins.first?.y, (bare.origins.first?.y ?? 0) + TextSystem.quoteHeaderSpace)
+        let q = try XCTUnwrap(headed.quotes.first)
+        XCTAssertTrue(q.code)
+        XCTAssertNotNil(q.header)
+        XCTAssertNotNil(q.tertiary)
+        let bar = try XCTUnwrap(q.headerFrame)
+        XCTAssertEqual(bar.minY, q.frame.minY)
+        XCTAssertEqual(bar.height, TextSystem.quoteHeaderBar)
+        XCTAssertEqual(q.frame.height, try XCTUnwrap(bare.quotes.first).frame.height + TextSystem.quoteHeaderSpace)
+        XCTAssertEqual(headed.link(at: CGPoint(x: bar.midX, y: bar.midY)), "copy:0")
+        XCTAssertNil(headed.link(at: CGPoint(x: bar.midX, y: bar.maxY + 6)))
+        XCTAssertNil(try XCTUnwrap(bare.quotes.first).headerFrame)
+
+        let narrow = try box("[[\"text\": \"x\", \"mono\": true, \"quote\": [\"id\": \"c\", \"color\": \"accent\", \"code\": true, \"header\": \"a long language title\"]]]")
+        let title = try XCTUnwrap(narrow.quotes.first?.header)
+        let titleWidth = ceil(CGFloat(CTLineGetTypographicBounds(title, nil, nil, nil)))
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(narrow.quotes.first).frame.width, titleWidth + 28, "a block is at least as wide as its header title")
+
+        let parsed = LoomQuote.parse(.record(["id": "c", "color": "accent", "code": true, "header": "swift", "link": "copy:0"]))
+        XCTAssertEqual(parsed?.code, true)
+        XCTAssertEqual(parsed?.header, "swift")
+        XCTAssertEqual(parsed?.link, "copy:0")
+        let rich = LoomSpans.parse(.list([.record(["text": "x", "quote": .record(["id": "c", "color": "accent", "code": true, "header": "swift", "link": "copy:0"])])]))
+        XCTAssertEqual(LoomSpans.parse(LoomParsedSpans(rich).asValueList()), rich)
+    }
+
+    func testCodeBlockHeaderDrawsItsBarTitleAndFill() throws {
+        let view = LoomView(document: try LoomCompiler.compile("""
+        ZStack(alignment: .topLeading) {
+            Text(spans: [["text": "let x = 1", "mono": true, "quote": ["id": "c", "color": "#2481cc", "tertiary": "#2481cc", "code": true, "header": "swift"]]]).font(size: 13).id("t")
+        }.background("#ffffff")
+        """), frame: NSRect(x: 0, y: 0, width: 200, height: 80))
+        view.trust = .app
+        view.updateNow()
+        let box = try XCTUnwrap(view.element(id: "t")?.textLayout as? TextBox)
+        let q = try XCTUnwrap(box.quotes.first)
+        let bar = try XCTUnwrap(q.headerFrame)
+        let width = Int(ceil(box.size.width)), height = Int(ceil(box.size.height))
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.translateBy(x: 0, y: CGFloat(height))
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.setFillColor(.white)
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        box.drawQuotes(in: ctx)
+        let image = try XCTUnwrap(ctx.makeImage())
+        let rep = NSBitmapImageRep(cgImage: image)
+        func blue(_ x: CGFloat, _ y: CGFloat) -> CGFloat { rep.colorAt(x: Int(x), y: Int(y))?.blueComponent ?? 0 }
+        func red(_ x: CGFloat, _ y: CGFloat) -> CGFloat { rep.colorAt(x: Int(x), y: Int(y))?.redComponent ?? 1 }
+        let barRed = red(bar.maxX - 4, bar.maxY - 3)
+        let bodyRed = red(bar.maxX - 4, q.frame.maxY - 3)
+        XCTAssertLessThan(barRed, bodyRed, "the header bar draws over the block fill")
+        XCTAssertLessThan(bodyRed, 0.95, "the code fill is drawn")
+        XCTAssertGreaterThan(blue(bar.maxX - 4, bar.maxY - 3), 0.5)
+    }
+
     func testSpansWithoutQuotesKeepTheirLayout() throws {
         let a = try box("[[\"text\": \"Plain \"], [\"text\": \"text\", \"weight\": \"bold\"]]")
         XCTAssertTrue(a.quotes.isEmpty)

@@ -77,8 +77,9 @@ A `Text` box is `lines × (lineHeight + spacing)` tall, the interline spacing ad
 
 `Text { Span("Run "); Span("npm i").code(); Span(" now").bold().color(.red) }` · `Text(spans: list)`
 
-- A span takes `bold()`, `italic()`, `fontWeight`/`weight`, `font(size:weight:)`, `fontSize`, `monospaced()`, `rounded()`, `code()`, `color(…)`, `background(…)`, `strikethrough()`, `underline()`, `spoiler()`, `emoji(id)`, `image(name)` and `link(target)`.
-- From data, `Text(spans: item.parts)` takes a list of records with the fields `text`, `weight`, `italic`, `mono`, `rounded`, `code`, `size`, `name` (a PostScript font name, as in `measureText`), `color`, `background`, `backgroundPadding`, `block`, `strike`, `underline`, `spoiler`, `emoji`, `image`, `link`, `quote` and `style`.
+- A span takes `bold()`, `italic()`, `fontWeight`/`weight`, `font(size:weight:)`, `fontSize`, `monospaced()`, `rounded()`, `code()`, `kerning(points)`, `color(…)`, `background(…)`, `strikethrough()`, `underline()`, `spoiler()`, `emoji(id)`, `image(name)` and `link(target)`.
+- From data, `Text(spans: item.parts)` takes a list of records with the fields `text`, `weight`, `italic`, `mono`, `rounded`, `code`, `size`, `name` (a PostScript font name, as in `measureText`), `kern` (letter spacing in points, -100…100, as NSAttributedString `.kern`), `color`, `background`, `backgroundPadding`, `block`, `strike`, `underline`, `spoiler`, `emoji`, `image`, `link`, `quote` and `style`.
+- A host that still needs an attributed string or shaped lines builds them from span records with `TextSystem.attributedSpans(spans, font:, color:, theme:)` or `TextSystem.shapeSpans`, instead of setting fonts, colours and kerning itself.
 A span's `style` names a host font style (`"appText.italic"`): the run takes the theme's native font for that style, its `style.weight` variant when the span has a `weight`, in place of the element's font with `weight`, `mono`, `italic` or `rounded` applied, so a host can carry the exact face of each run of rich text it hands over; a style the theme does not know is ignored.
 - The paragraph is one text layout: spans add no layers or elements, and tests read only the plain `text`. At most 512 spans.
 - Text with ranged styles from the host (message entities with UTF-16 `offset` and `length`) becomes spans with `textRuns(text, marks, base)`: map each entity to a mark record with its style fields, and the library hands raw text and entities instead of an attributed string (`stdlib` topic).
@@ -132,6 +133,10 @@ quotes and spoilers take the size the rendered box has and the line height comes
 ### text.glyphCount
 
 `text.glyphCount(string)` is the number of glyphs CoreText draws for the string as a plain attributed string (default font, system fallback), as `CTLineGetGlyphCount`. An emoji sequence the emoji font joins into one picture is `1`: `text.glyphCount(emojiWithSkinTone(e, "🏻")) == 1` tells whether `e` takes a skin tone. It is `nil` past 4096 UTF-16 units.
+
+### text.rightToLeft
+
+`text.rightToLeft(string)` is whether CoreText lays the string out right to left (its first glyph run, default font, natural direction), so a document mirrors an inset or an alignment for a localized label itself: `.margin(leading: x + (text.rightToLeft(l10n("PeerInfo.ShowMoreText")) ? 0 : 10))`. False for empty text and past 4096 UTF-16 units.
 
 ### text.size
 
