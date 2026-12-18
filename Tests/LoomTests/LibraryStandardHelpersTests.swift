@@ -88,7 +88,24 @@ final class LibraryStandardHelpersTests: XCTestCase {
         XCTAssertEqual(libs.callPure("format.currency", [.double(100.5), .string("USD")]), .string("$1.00"))
         XCTAssertEqual(libs.callPure("format.currency", [.string("100"), .string("USD")]), .string("$1.00"))
         XCTAssertEqual(libs.callPure("format.currency", [.string("abc"), .string("USD")]), .null)
-        XCTAssertEqual(libs.callPure("format.currency", [.int(100), .string("USD"), .int(1)]), .null)
+        XCTAssertEqual(libs.callPure("format.currency", [.int(100), .string("USD"), .bool(true), .bool(true)]), .null)
+    }
+
+    func testFormatCurrencyTrimsZeroDecimals() {
+        func trimmed(_ amount: Int, _ code: String) -> Value {
+            libs.callPure("format.currency", [.int(amount), .string(code), .bool(true)])
+        }
+
+        XCTAssertEqual(trimmed(1_200, "USD"), .string("$12"))
+        XCTAssertEqual(trimmed(1_230, "USD"), .string("$12.3"))
+        XCTAssertEqual(trimmed(1_234, "USD"), .string("$12.34"))
+        XCTAssertEqual(trimmed(-1_200, "USD"), .string("-$12"))
+        XCTAssertEqual(trimmed(0, "USD"), .string("$0"))
+        XCTAssertEqual(trimmed(123_400, "EUR"), .string("1\u{00A0}234 €"))
+        XCTAssertEqual(trimmed(1_234_000, "kwd"), .string("د.ك.\u{200F} 1,234"))
+        XCTAssertEqual(trimmed(12_345, "JPY"), .string("¥12,345"))
+        XCTAssertEqual(trimmed(1_000_000_000, "TON"), .string("1"))
+        XCTAssertEqual(libs.callPure("format.currency", [.int(1_200), .string("USD"), .bool(false)]), .string("$12.00"))
     }
 
     func testFormatBytesDurationPercentAndNumber() {
