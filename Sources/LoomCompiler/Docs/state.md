@@ -146,7 +146,17 @@ An `if` whose every path ends in `return` keeps a function pure, so views and im
 An assignment, or an `if` with a path that doesn't return, makes it an action function: calling it from a view is `x is an action function; call it inside an action`.
 A syntax error anywhere inside an action function's body is reported as `expected '}'` at the body's first line; when you see it, check every statement of the body against [Assignment targets](#assignment-targets).
 
-`on change(name)` runs after a source writes a new value into a slot, with the slot's name, before the screen redraws; host and handler writes do not run it.
+`on change(name)` runs after a source writes a new value into a slot, with the slot's name, before the screen redraws; host and handler writes do not run it. To react to any change of a value, whoever wrote it, use `onChange(of:)`.
+
+### onChange(of:)
+
+`.onChange(of: value) { actions }` on any view runs once after the update in which `value` changed, with `newValue` and `oldValue`.
+`value` is any expression, compared with `==`: an unrelated update, a change that gives the same value and the view's first value (also of a view created later) do not run it.
+It runs in the app, in `loom test` (also from timers under `advance`) and in headless runtimes, and what it writes shows in the same frame. A view can carry several; each runs its own block. A block that keeps changing its own value stops after 8 rounds in one update.
+
+    VStack { tooltip }.onChange(of: warningsKey(data)) { statusTick = 0; job.cancel(); job = every(4) { statusTick += 1 } }
+
+The bare `.onChange { … }` of a control is different: it runs when the user changes the control (the `controls` topic).
 
 ## What re-evaluates
 
@@ -201,7 +211,9 @@ ZStack(alignment: .bottom) {
 
 - `after` runs once; `every` repeats; `debounce` runs after a quiet period and replaces a pending call with the same key; `throttle` runs the first call and drops calls with the same key until the window ends.
 - Each returns a handle; `job.cancel()` cancels it, and `.cancel()` on `nil` does nothing. A delayed block reads current state when it runs.
-- Timers belong to the screen and stop when it closes or reloads. In tests, `advance(ms)` runs the ones that fall due: the toast above exists after `advance(4999)` and is gone after `advance(1)`.
+- Timers belong to the screen and stop when it closes, reloads or stays out of a window past the current run loop turn; a view moved to another place in the same turn keeps them, and a later return does not bring stopped ones back.
+- `meta keepsTimers = true` (app documents) keeps them while the view is out of its window or its window closes, on the wall clock, until the view is released or its document replaced: a call's reconnect sound every 3 s while its window is closed.
+- In tests, `advance(ms)` runs the ones that fall due: the toast above exists after `advance(4999)` and is gone after `advance(1)`.
 - Limits: 32 active timers in a `user` document, delays of 10 ms to 300 s (100 ms for `every` and `throttle`), keys of 128 bytes. Over a limit the call returns `nil`; in `user` and `untrusted` documents it also stops the action.
 
 ## Sources

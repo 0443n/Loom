@@ -17,6 +17,13 @@ private final class FollowedNative: LoomNativeControl {
     func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
 }
 
+private final class OwnTrackedNative: LoomNativeControl {
+    let view = NSView()
+    var followsAncestorMotion: Bool { true }
+    var followsAncestorOpacity: Bool { true }
+    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+}
+
 final class NativeFollowTests: XCTestCase {
     private var windows: [NSWindow] = []
 
@@ -448,6 +455,39 @@ final class NativeFollowTests: XCTestCase {
         row.add(slide, forKey: "slide")
         view.syncNativesAfterPluginMove()
         XCTAssertTrue(mirrors(native.layer).isEmpty)
+    }
+
+    func testANativeKeepsItsOwnKeyframesWhileAnAnimatedUpdateGlidesItsFrame() throws {
+        let source = #"""
+        state shift = 50
+        state run = 0
+        VStack(spacing: 0) {
+            Media("a").frame(width: 50, height: 50).offset(x: shift).keyframes(y: run > 0 ? [-80, 0] : nil, duration: 3, restart: run).id("m")
+            if run > 0 { Text("new") }
+        }.fillWidth()
+        """#
+        let view = LoomView(document: try Document(data: LoomCompiler.compile(source).encoded()), frame: NSRect(x: 0, y: 0, width: 300, height: 400))
+        view.media = { _, _ in OwnTrackedNative() }
+        view.structuralAnimation = 0.2
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.close() }
+        view.updateNow()
+        CATransaction.flush()
+        let native = try XCTUnwrap(view.nativeView(for: try XCTUnwrap(view.element(id: "m"))))
+        view.runtime.set("shift", .int(0))
+        view.runtime.set("run", .int(1))
+        view.updateNow()
+        func tracks() -> [String] { (native.layer?.animationKeys() ?? []).filter { $0.hasPrefix(LoomNativeFollow.keyPrefix) && $0.hasSuffix(".y") } }
+        let during = tracks()
+        let end = Date(timeIntervalSinceNow: 0.6)
+        while Date() < end {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+            view.updateNow()
+        }
+        XCTAssertFalse(during.isEmpty, "while the frame glides")
+        XCTAssertFalse(tracks().isEmpty, "after the frame has landed")
     }
 
     func testNativesScrolledOutOfTheViewportDoNotRunTheirExit() throws {

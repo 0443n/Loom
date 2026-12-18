@@ -26,6 +26,9 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
     let content = CALayer()
     var renderer: Renderer { pipeline.renderer }
     private var appliedTheme: LoomTheme
+    private var requestedTheme: LoomTheme
+    private var appliedTokenState: Value?
+    private let tokensSlot: String?
     private var scheduled = false
     private var committed = false
     private var updating = false
@@ -38,12 +41,24 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
                 hostTextRegistry: LoomHostText? = nil) {
         let root = LoomLayerHostRootLayer()
         layer = root
+        requestedTheme = theme
+        let tokenSlot = document.meta["tokensState"]?.asString
+        let tokenState = tokenSlot.flatMap { slot in initialState[slot] ?? document.state.first { $0.name == slot }?.initial }
+        tokensSlot = tokenSlot
+        appliedTokenState = tokenState
+        let theme = theme.applyingDocumentTokens(document.meta, state: tokenState)
         appliedTheme = theme
-        runtime = LoomRuntime(document: document, environment: environment, initialState: initialState, lazy: false, libraries: libraries, trust: trust)
-        pipeline = LoomPipeline(document: document, theme: theme, root: content, trust: trust, images: images, hostedLayers: layers,
-                                hostTextRegistry: hostTextRegistry, fractionalFrames: false, scale: scale ?? NSScreen.main?.backingScaleFactor ?? 2,
-                                pagers: runtime.hasPagers)
-        (environment as? ContextEnvironment)?.textSystem = pipeline.textSystem
+        let pipeline = LoomPipeline(document: document, theme: theme, root: content, trust: trust, images: images, hostedLayers: layers,
+                                    hostTextRegistry: hostTextRegistry, fractionalFrames: false, scale: scale ?? NSScreen.main?.backingScaleFactor ?? 2,
+                                    pagers: false)
+        self.pipeline = pipeline
+        runtime = LoomRuntime(document: document, environment: environment, initialState: initialState, lazy: false, libraries: libraries, trust: trust,
+                              imageSizes: { [weak textSystem = pipeline.textSystem] name in textSystem?.naturalImageSize(name) })
+        pipeline.renderer.pagers = runtime.hasPagers
+        if let environment = environment as? ContextEnvironment {
+            environment.theme = theme
+            environment.textSystem = pipeline.textSystem
+        }
         _ = LoomView.installScrollLibrary
         root.host = self
         root.anchorPoint = .zero
@@ -108,12 +123,13 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
             guard newValue > 0, pipeline.setScale(newValue, root: runtime.root) else { return }
             layer.contentsScale = newValue
             content.contentsScale = newValue
+            refreshImageSizes()
             if committed { update(force: true) }
         }
     }
 
     public var theme: LoomTheme {
-        get { appliedTheme }
+        get { requestedTheme }
         set { applyTheme(newValue) }
     }
 
@@ -127,6 +143,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
             guard newValue !== renderer.images else { return }
             renderer.images = newValue
             textSystem.images = newValue
+            refreshImageSizes()
             rebuild()
         }
     }
@@ -236,7 +253,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         if e.kind.isScroll { local.x += e.scrollOffset.x; local.y += e.scrollOffset.y }
         let children = e.kind == .fits ? e.children.filter { e.hostsChosenAlternative($0) } : e.children
         for c in children.reversed() { if let r = hit(c, local, match) { return r } }
-        return match(e, own) ? (e, own) : nil
+        return LoomView.inHitShape(e, own) && match(e, own) ? (e, own) : nil
     }
 
     public func loomRuntime(_ runtime: LoomRuntime, emitted name: String, args: [Value]) {
@@ -269,6 +286,10 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         if committed { update(force: false) }
     }
 
+    private func refreshImageSizes() {
+        if runtime.readsImageSizes { runtime.refreshEnvironment() }
+    }
+
     private func rebuild() {
         guard committed else { return }
         renderer.detach(runtime.root)
@@ -277,13 +298,17 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         update(force: true)
     }
 
-    private func applyTheme(_ next: LoomTheme) {
+    private func applyTheme(_ requested: LoomTheme) {
+        requestedTheme = requested
+        appliedTokenState = tokensSlot.flatMap { runtime.value(of: $0) }
+        let next = requested.applyingDocumentTokens(runtime.document.meta, state: appliedTokenState)
         let old = appliedTheme
         if let environment = runtime.environment as? ContextEnvironment {
             environment.theme = next
             if !next.sameFonts(old) { runtime.refreshEnvironment() }
         }
         appliedTheme = next
+        defer { refreshImageSizes() }
         content.backgroundColor = backgroundToken.flatMap { next.colorOrNil(.token($0)) }
         guard committed else {
             pipeline.retheme(next, runtime: runtime, keepsLayout: false)
@@ -302,6 +327,8 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
     }
 
     private func syncPlayback() {
+        renderer.layerHostShown = playsMedia
+        renderer.updateHostedVisibility()
         guard renderer.hasPlayableMedia else { return }
         renderer.hostedStartDwell = 0
         renderer.updateInlinePlayback(visible: playsMedia ? content.bounds : nil)
@@ -309,6 +336,9 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
 
     func update(force requestedForce: Bool) {
         guard !updating else { return }
+        if let slot = tokensSlot, runtime.value(of: slot) != appliedTokenState {
+            applyTheme(requestedTheme)
+        }
         updating = true
         defer { updating = false }
         scheduled = false

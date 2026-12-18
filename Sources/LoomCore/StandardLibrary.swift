@@ -11,7 +11,7 @@ extension Builtin {
 
     public var requiresEnvironment: Bool {
         switch self {
-        case .l10n, .l10nPlural, .formatNumber, .formatCurrency, .formatDate, .relativeDate, .formatFileSize, .formatDuration: return true
+        case .l10n, .l10nPlural, .formatNumber, .formatCurrency, .formatDate, .relativeDate, .formatFileSize, .formatDuration, .symbolAvailable, .imageSize: return true
         default: return isFormatBuiltin
         }
     }
@@ -269,6 +269,19 @@ extension VM {
             return fill(template, values.map(\.text)).map(Value.string) ?? .null
         case .formatNumber, .formatCurrency, .formatDate, .relativeDate, .formatFileSize, .formatDuration:
             return localizedFormat(fn, args, env)
+        case .capitalize:
+            return string(first.text.capitalized)
+        case .percentEncode:
+            guard let allowed = percentAllowed(second), let encoded = first.text.addingPercentEncoding(withAllowedCharacters: allowed) else { return .null }
+            return string(encoded)
+        case .placeDisc:
+            return LoomDiscPlacement.call(first)
+        case .symbolAvailable:
+            guard let name = first.asString else { return .bool(false) }
+            return .bool(LoomSymbolAvailability.isAvailable(name))
+        case .imageSize:
+            guard let name = first.asString, !name.isEmpty else { return .null }
+            return imageSizeValue(env?.imageSize(name))
         case .mixColors:
             guard args.count == 3, let from = ColorRef(first), let to = ColorRef(second), let fraction = args[2].asDouble, fraction.isFinite else { return .null }
             let text = ColorRef.mixedGenericRGB(from, to, fraction).string
@@ -281,6 +294,27 @@ extension VM {
             return LoomUnicode.call(fn, args)
         default: return .null
         }
+    }
+
+    private static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    private static let pathSegment = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#%"))
+
+    static func percentAllowed(_ name: Value) -> CharacterSet? {
+        switch name {
+        case .null, .string("path"): return .urlPathAllowed
+        case .string("segment"): return pathSegment
+        case .string("query"): return .urlQueryAllowed
+        case .string("fragment"): return .urlFragmentAllowed
+        case .string("host"): return .urlHostAllowed
+        case .string("unreserved"): return unreserved
+        default: return nil
+        }
+    }
+
+    static func imageSizeValue(_ size: CGSize?) -> Value {
+        guard let size, size.width.isFinite, size.height.isFinite, size.width >= 0, size.height >= 0 else { return .null }
+        func number(_ x: CGFloat) -> Value { x.rounded() == x && x < 1e9 ? .int(Int(x)) : .double(Double(x)) }
+        return .list([number(size.width), number(size.height)])
     }
 
     static func exactInt(_ value: Value) -> Int? {
@@ -488,6 +522,10 @@ extension VM {
             guard value.magnitude <= 253_402_300_799,
                   let zoned = LoomLocaleFormatters.locale(args.count > 2 ? args[2] : nil, fallback: locale),
                   let zone = LoomLocaleFormatters.timeZone(args.count > 3 ? args[3] : nil, fallback: timeZone) else { return .null }
+            if case let .record(format) = option {
+                guard let fixed = LoomFormatters.FixedDate(format) else { return .null }
+                return string(LoomFormatters.formatDate(Date(timeIntervalSince1970: value), locale: zoned, timeZone: zone, fixed: fixed))
+            }
             let name = option.isNull ? "medium" : option.asString ?? ""
             if let style = LoomFormatters.DateStyle(name) {
                 return string(LoomFormatters.formatDate(Date(timeIntervalSince1970: value), locale: zoned, timeZone: zone, style: style))
@@ -529,7 +567,7 @@ extension VM {
 
 enum LoomFormatters {
     enum DateStyle: Hashable {
-        case short, medium, long, time, dateTime, dateTimeSeconds
+        case short, medium, long, time, dateTime, mediumDateTime, dateTimeSeconds
 
         init?(_ raw: String) {
             switch raw {
@@ -538,10 +576,45 @@ enum LoomFormatters {
             case "long": self = .long
             case "time": self = .time
             case "dateTime": self = .dateTime
+            case "mediumDateTime": self = .mediumDateTime
             case "dateTimeSeconds": self = .dateTimeSeconds
             default: return nil
             }
         }
+    }
+
+    struct FixedDate: Hashable {
+        let pattern: String?
+        let style: DateStyle
+        let gregorian: Bool
+
+        init?(_ record: LoomRecord) {
+            guard record.allSatisfy({ ["pattern", "style", "calendar"].contains($0.0) }) else { return nil }
+            switch record["calendar"] ?? .null {
+            case .null: gregorian = false
+            case .string("gregorian"): gregorian = true
+            default: return nil
+            }
+            switch (record["pattern"] ?? .null, record["style"] ?? .null) {
+            case let (.string(text), .null) where !text.isEmpty && text.utf8.count <= 64:
+                pattern = text
+                style = .medium
+            case (.null, .null):
+                pattern = nil
+                style = .medium
+            case let (.null, .string(name)):
+                guard let named = DateStyle(name) else { return nil }
+                pattern = nil
+                style = named
+            default: return nil
+            }
+        }
+    }
+
+    private struct FixedDateKey: Hashable {
+        let locale: Locale
+        let timeZone: TimeZone
+        let format: FixedDate
     }
 
     private struct BoundedCache<Key: Hashable, Entry> {
@@ -586,6 +659,7 @@ enum LoomFormatters {
     private static let lock = NSLock()
     private static var numberCache = BoundedCache<NumberKey, NumberFormatter>()
     private static var dateCache = BoundedCache<DateKey, DateFormatter>()
+    private static var fixedDateCache = BoundedCache<FixedDateKey, DateFormatter>()
     #if canImport(Darwin)
     private static var durationCache = BoundedCache<Locale, DateComponentsFormatter>()
     #endif
@@ -628,14 +702,37 @@ enum LoomFormatters {
             let f = DateFormatter()
             f.locale = locale
             f.timeZone = timeZone
-            switch style {
-            case .short: f.dateStyle = .short
-            case .medium: f.dateStyle = .medium
-            case .long: f.dateStyle = .long
-            case .time: f.timeStyle = .short
-            case .dateTime: f.dateStyle = .medium; f.timeStyle = .short
-            case .dateTimeSeconds: f.dateStyle = .medium; f.timeStyle = .medium
+            set(style, on: f)
+            return f
+        }
+        return formatter.string(from: date)
+    }
+
+    private static func set(_ style: DateStyle, on f: DateFormatter) {
+        switch style {
+        case .short: f.dateStyle = .short
+        case .medium: f.dateStyle = .medium
+        case .long: f.dateStyle = .long
+        case .time: f.timeStyle = .short
+        case .dateTime: f.dateStyle = .medium; f.timeStyle = .short
+        case .mediumDateTime, .dateTimeSeconds: f.dateStyle = .medium; f.timeStyle = .medium
+        }
+    }
+
+    static func formatDate(_ date: Date, locale: Locale, timeZone: TimeZone, fixed: FixedDate) -> String {
+        let key = FixedDateKey(locale: locale, timeZone: timeZone, format: fixed)
+        lock.lock()
+        defer { lock.unlock() }
+        let formatter = fixedDateCache.value(for: key) {
+            let f = DateFormatter()
+            f.locale = locale
+            if fixed.gregorian {
+                var calendar = Calendar(identifier: .gregorian)
+                calendar.timeZone = timeZone
+                f.calendar = calendar
             }
+            f.timeZone = timeZone
+            if let pattern = fixed.pattern { f.dateFormat = pattern } else { set(fixed.style, on: f) }
             return f
         }
         return formatter.string(from: date)

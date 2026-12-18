@@ -17,7 +17,7 @@ extension Codegen {
         let name: String
     }
 
-    static let themeColorKeys: Set<PropKey> = [.background, .foreground, .tint, .borderColor, .pressColor, .hoverColor, .ripple, .hoverTint, .pressTint, .offTint, .disabledTint]
+    static let themeColorKeys: Set<PropKey> = [.background, .foreground, .tint, .borderColor, .pressColor, .hoverColor, .ripple, .hoverTint, .pressTint, .offTint, .disabledTint, .caretColor]
 
     mutating func lintTheme(_ key: PropKey, _ value: PropValue, _ e: ExprAST, scope: Scope, loc: Location) {
         guard lintsTheme else { return }
@@ -70,7 +70,7 @@ extension Codegen {
         case let .token(name): return [name]
         case .rgba: return []
         case let .themed(light, dark): return tokens(in: light) + tokens(in: dark)
-        case let .alpha(base, _), let .shade(base, _): return tokens(in: base)
+        case let .alpha(base, _), let .fixed(base, _), let .shade(base, _): return tokens(in: base)
         case let .mix(a, b, _), let .mixColors(a, b, _): return tokens(in: a) + tokens(in: b)
         }
     }

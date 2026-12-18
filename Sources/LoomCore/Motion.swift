@@ -265,6 +265,116 @@ public struct LoomKeyframeEvent: Hashable {
     }
 }
 
+public struct LoomKeyframeTimeline: Hashable {
+    public var since: Double
+    public var from: Double
+    public var to: Double
+    public var duration: Double
+    public var curve: LoomTiming
+
+    public init(since: Double, from: Double, to: Double, duration: Double, curve: LoomTiming) {
+        self.since = since
+        self.from = from
+        self.to = to
+        self.duration = duration
+        self.curve = curve
+    }
+
+    static func parse(_ v: Value?) -> LoomKeyframeTimeline? {
+        guard case let .record(r)? = v, let since = r["since"]?.asDouble, since.isFinite, since > 0,
+              let duration = r["duration"]?.asDouble, duration.isFinite, duration > 0 else { return nil }
+        let from = r["from"]?.asDouble ?? 0, to = r["to"]?.asDouble ?? duration
+        guard from.isFinite, to.isFinite, to > from else { return nil }
+        return LoomKeyframeTimeline(since: since, from: from, to: to, duration: min(duration, 3600), curve: LoomTiming.parse(r["curve"]) ?? .named("linear"))
+    }
+}
+
+enum LoomKeyframeFall {
+    static func number(_ r: LoomRecord, _ name: String, _ fallback: Double) -> Double {
+        guard let v = r[name]?.asDouble, v.isFinite else { return fallback }
+        return v
+    }
+
+    static func grid(_ from: Double, _ to: Double, _ step: Double) -> [Double] {
+        let first = (from / step).rounded(.down)
+        let count = Int(max(0, (to / step).rounded(.up) - first - 1))
+        return [from] + (0 ..< min(count, LoomKeyframes.maxFrames)).map { (first + 1 + Double($0)) * step } + [to]
+    }
+
+    static func expand(_ r: LoomRecord) -> LoomRecord {
+        guard case let .record(f)? = r["fall"], let spans = f["spans"]?.asList, !spans.isEmpty else { return r }
+        let step = max(0.0001, number(f, "step", 0.015))
+        let start = number(f, "start", 0), fall = max(0.0001, number(f, "duration", 1))
+        let travel = number(f, "travel", 0), limit = number(f, "limit", .infinity), line = number(f, "line", 0)
+        let scale = number(f, "scale", 1), enter = max(0.0001, number(f, "enter", 1)), head = number(f, "head", 1), base = number(f, "base", 0)
+        let path = (f["path"]?.asList ?? []).compactMap { $0.asDouble }, speed = (f["speed"]?.asList ?? []).compactMap { $0.asDouble }
+        let c3 = path.count > 0 ? path[0] : 0, c2 = path.count > 1 ? path[1] : 0
+        let s2 = speed.count > 0 ? speed[0] : 0, s1 = speed.count > 1 ? speed[1] : 0
+        let above = number(f, "above", 1), firstCopy = number(f, "first", 2), per = max(0.0001, number(f, "per", 1)), most = number(f, "most", 14)
+        let glyphs = (f["glyphs"]?.asList ?? []).map { $0.asString ?? "" }
+        let tick = max(0.0001, number(f, "tick", 1)), firstTick = number(f, "firstTick", 0), length = max(0.0001, number(f, "length", 1))
+        var times: [Double] = []
+        for span in spans {
+            guard let pair = span.asList, pair.count == 2, let from = pair[0].asDouble, let to = pair[1].asDouble else { continue }
+            times += grid(from, to, step)
+        }
+        times = Array(times.prefix(LoomKeyframes.maxFrames - 3))
+        guard !times.isEmpty else { return r }
+        var ys: [Double] = [], lengths: [Double] = [], counts: [Double] = [], alphas: [Double] = [], texts: [String] = []
+        for t in times {
+            let u = (t - start) / fall
+            let p = 1 + c3 * (u - 1) * (u - 1) * (u - 1) + c2 * (u - 1) * (u - 1)
+            let l = min(max(s2 * (u - 1) * (u - 1) + s1 * (u - 1), 0) * travel / fall * scale, limit)
+            let e = line > 0 ? min(max(travel * p / line, 0), 1) : min(max(u, 0) / enter, 1)
+            ys.append(travel * (p - 1))
+            lengths.append(l)
+            counts.append(l > above ? min(firstCopy + (l / per).rounded(.down), most) : 1)
+            alphas.append(line > 0 ? e * e : e)
+            let index = Int((t / tick + 0.0001).rounded(.down) - firstTick)
+            texts.append(index >= 0 && index < glyphs.count ? glyphs[index] : "")
+        }
+        let moments = times.map { min(1, max(0, $0 / length)) }
+        var d: [String: Value] = [:]
+        for (key, value) in r where key != "fall" { d[key] = value }
+        d["text"] = .list([.string("")] + texts.map { .string($0) } + [.string(""), .string("")])
+        d["y"] = .list(([ys[0] + base] + ys.map { $0 + base } + [base, base]).map { .double($0) })
+        d["opacity"] = .list(([0] + alphas.map { $0 * head } + [0, 0]).map { .double($0) })
+        d["times"] = .list(([0] + moments + [moments[moments.count - 1], 1]).map { .double($0) })
+        if case let .record(c)? = r["copies"] {
+            var copies: [String: Value] = [:]
+            for (key, value) in c { copies[key] = value }
+            copies["count"] = .double(max(1, (counts.max() ?? 1) - 1))
+            copies["spacing"] = .list(([lengths[0]] + lengths + [0, 0]).map { .double($0) })
+            copies["counts"] = .list(([counts[0]] + counts + [0, 0]).map { .double($0) })
+            copies["alpha"] = .list(([0] + alphas + [0, 0]).map { .double($0) })
+            d["copies"] = .record(LoomRecord(copies))
+        }
+        return LoomRecord(d)
+    }
+}
+
+public struct LoomKeyframeCopies: Hashable {
+    public var count: Int
+    public var spacing: [Double]
+    public var counts: [Double]
+    public var alpha: [Double]
+    public var weights: [[Double]]
+    public var color: Value
+
+    static func parse(_ v: Value?) -> LoomKeyframeCopies? {
+        guard case let .record(r)? = v, let count = r["count"]?.asDouble, count.isFinite, count >= 2 else { return nil }
+        func numbers(_ name: String) -> [Double]? {
+            guard let list = r[name]?.asList else { return nil }
+            let values = list.prefix(LoomKeyframes.maxFrames).compactMap { $0.asDouble }.filter { $0.isFinite }
+            return values.count == list.count ? values : nil
+        }
+        guard let spacing = numbers("spacing"), let counts = numbers("counts"), let alpha = numbers("alpha"),
+              spacing.count == counts.count, counts.count == alpha.count, spacing.count >= 2 else { return nil }
+        let weights = (r["weights"]?.asList ?? []).prefix(64).map { ($0.asList ?? []).prefix(64).map { $0.asDouble ?? 0 } }
+        return LoomKeyframeCopies(count: min(64, Int(count)), spacing: spacing, counts: counts, alpha: alpha, weights: weights, color: r["color"] ?? .string("secondary"))
+    }
+}
+
 public struct LoomKeyframes: Hashable {
     public static let tracks = ["opacity", "scale", "rotation", "x", "y", "width", "height", "scaleX", "scaleY", "shadowOpacity", "blur", "strokeStart", "strokeEnd", "lineDashPhase", "reveal", "lineWidth", "startAngle", "cornerRadius", "maskWidth", "maskHeight", "maskRadius", "maskX", "maskY"]
     public static let maskTracks: Set<String> = ["maskWidth", "maskHeight", "maskRadius", "maskX", "maskY"]
@@ -292,6 +402,9 @@ public struct LoomKeyframes: Hashable {
     public var curves: [LoomTiming]?
     public var trackCurves: [String: LoomTiming] = [:]
     public var maskContinuous = false
+    public var sampled = false
+    public var timeline: LoomKeyframeTimeline?
+    public var copies: LoomKeyframeCopies?
     public var maskCircular = false
     public var maskInverted = false
 
@@ -321,7 +434,8 @@ public struct LoomKeyframes: Hashable {
     }
 
     private static func parseRecord(_ v: Value) -> LoomKeyframes? {
-        guard case let .record(r) = v else { return nil }
+        guard case let .record(given) = v else { return nil }
+        let r = LoomKeyframeFall.expand(given)
         var values: [String: [Double]] = [:]
         var count = 0
         for track in tracks {
@@ -364,7 +478,8 @@ public struct LoomKeyframes: Hashable {
             guard case let .record(e) = item, let name = e["name"]?.asString else { return nil }
             return LoomKeyframeEvent(at: min(1, max(0, e["at"]?.asDouble ?? 0)), name: name, arguments: e["args"]?.asList ?? e["arguments"]?.asList ?? [])
         }.sorted { $0.at < $1.at }
-        guard count > 0 || !events.isEmpty else { return nil }
+        let timeline = LoomKeyframeTimeline.parse(r["timeline"])
+        guard count > 0 || !events.isEmpty || timeline != nil else { return nil }
         var times: [Double]?
         if let t = r["times"]?.asList?.compactMap({ $0.asDouble }), t.count == count {
             times = t.map { min(1, max(0, $0)) }
@@ -393,6 +508,9 @@ public struct LoomKeyframes: Hashable {
         for track in lists.keys { addTrackCurve(track) }
         k.restart = r["restart"] ?? .null
         k.maskContinuous = r["maskCurve"]?.asString == "continuous"
+        k.sampled = r["sampled"]?.isTruthy ?? false
+        k.timeline = timeline
+        k.copies = LoomKeyframeCopies.parse(r["copies"])
         k.maskCircular = r["maskCurve"]?.asString == "circular"
         k.maskInverted = r["maskInvert"]?.isTruthy ?? false
         if let since = r["since"]?.asDouble, since.isFinite, since > 0 { k.since = since }

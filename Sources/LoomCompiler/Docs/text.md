@@ -22,7 +22,7 @@ Fonts, line height, truncation, alignment, selection, markdown, spans from code 
 
 ### fontDesign
 
-`fontDesign(.rounded)` (also `font(size: 20, weight: .bold, design: .rounded)`; `.serif`, `.monospaced`, `.default`) sets the system font's design.
+`fontDesign(.rounded)` (also `font(size: 20, weight: .bold, design: .rounded)`; `.serif`, `.monospaced`, `.default`) sets the system font's design. `.app` draws and measures with the font family the host installed for the app's text (`LoomTextMetrics.setHostFonts`), at the size and weight given, and with the system font when the host installed none.
 
 ### fontFeatures
 
@@ -145,6 +145,7 @@ Use it where legacy code computed from the unrounded size: `floor((text.size("En
 Each record has `text`, `index` and `length` (UTF-16, as in spans), `line`, `x` and `width` (pen position and advance), `caret` (the line's caret offset before the cluster, `CTLineGetOffsetForStringIndex`: it leaves out the kerning between the cluster and the one before it, so it is where legacy code that placed each character at its caret offset drew it;
 `x` is where the whole line draws it), `caretEnd` (the caret offset after the cluster, `CTLineGetOffsetForStringIndex` at its end: on a truncated line, the offset where the hidden text starts, which leaves out the kerning before the ellipsis;
 `x + width` for the ellipsis itself), `top` and `baseline` (from the top of the text), `font` and `size` (the run's font, a fallback or emoji font where CoreText chose one) and `truncation` (true for the ellipsis of a truncated last line).
+`glyphs` is how many glyphs the cluster draws (2 for a letter whose combining mark stays a glyph of its own, 1 for a ligature or an emoji sequence) and `glyphIndex` is the visual index of its first glyph on its line.
 A ligature is one cluster holding all its characters. Use it to give each character its own track while it lands where the whole text draws:
 
     ZStack(alignment: .topLeading) {
@@ -154,6 +155,36 @@ A ligature is one cluster holding all its characters. Use it to give each charac
     }
 
 A `Text(c.text)` drawn alone takes its isolated form in joined scripts (Arabic); draw pieces with `glyphRange` instead, which keeps the joined forms.
+
+### text.lines
+
+`text.lines(string, font, maxWidth)` returns the lines the string wraps into, each as a record: `text`, `index` and `length` (UTF-16), `width` (typographic, without trailing spaces), `baseline` (from the top of a one-line `Text` in that font) and `ink`.
+`ink` is `[x, y, width, height]` of what the line draws, `x` from the pen origin and `y` down from the baseline (negative above it), emoji included; a blank line has none (`nil`).
+
+Use it to centre and stack lines by what they draw. This puts each line's ink in the middle of a 320 pt box, 24 pt apart:
+
+    let lines = filter(text.lines(caption, ["size": 15, "weight": "medium"], 300), l => l.ink != nil)
+    for i in range(count(lines)) key i {
+        let l = lines[i]
+        Text(trim(l.text)).font(size: 15, weight: .medium).lineLimit(1).pixelSnap(false)
+            .offset(x: (320 - l.ink[2]) / 2 - l.ink[0], y: 20 + i * 24 - l.baseline)
+    }
+
+`text` may be a list of spans, as for `text.measure`. Text over 16,384 UTF-16 units gives `nil`.
+
+### text.font
+
+`text.font(font)` returns the metrics `NSFont` reports for the font `text.measure` would use, unrounded: `ascender`, `descender` (negative), `leading`, `capHeight` and `xHeight`.
+
+    let f = text.font(["size": 34, "weight": "bold", "design": "rounded"])
+    Rect().frame(width: 2, height: ceil(f.ascender - f.descender))
+
+### text.ink
+
+`text.ink(string, font)` returns `[x, y, width, height]` of the glyph outlines of one line, `x` from the pen origin and `y` down from the baseline (negative above it), as `CTLineGetBoundsWithOptions` with glyph path bounds.
+Use it to place a glyph by what it draws, not by its advance: `offset(x: -text.ink("$", symbolFont)[0])` removes the side bearing. It is `nil` for text without ink (a space) and for more than 1024 UTF-16 units.
+
+`text.ink(string, font, scale)` returns the box of the text's glyph mask at that backing scale instead: `x` from the middle of the advance, a margin of two device pixels on every side, snapped outwards to pixels; it ignores `kern`.
 
 ### glyphRange
 
@@ -200,6 +231,7 @@ A `Text(c.text)` drawn alone takes its isolated form in joined scripts (Arabic);
 `Text("").secretText("name")` draws text the host holds instead of text in the document: a recovery phrase word or any other secret that must not enter a state slot, a binding, an action argument or a dump. The host sets it with `LoomView.setSecretText(_:for:)` (`nil` removes it) before or after the view shows; the `Text` lays out and redraws with it, and its own string is ignored.
 - The text never enters the document, its values or its state; `loomc`, the agent tree, the automation tools and the demo replay see a secure view with no text.
 - VoiceOver reads the visible text; with VoiceOver off the accessibility tree has none.
+- `.secretText("word.0", format: l10n("Wallet.ImportController.Suggestion", 1, "%@"))` draws visible document text around the secret: the first `%@` of `format` (the `secretFormat` property) is replaced by the host's text at draw time, so a number or label can sit next to the word; the composed text is as secret as the word, and with no host text the `Text` is empty.
 - The text is not shared with other views' text caches and goes away with the view.
 - Only a plain `Text` takes it; every other view, and a `Text` with `selectable()`, `markdown()` or spans, is a compile error.
 

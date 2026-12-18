@@ -3,6 +3,7 @@ import XCTest
 @testable import LoomCompiler
 @testable import LoomCore
 @testable import LoomUI
+@testable import LoomTools
 
 final class ThemeColourTests: XCTestCase {
     func rgba(_ c: CGColor) -> [Int] {
@@ -173,5 +174,25 @@ final class ThemeColourTests: XCTestCase {
 private enum ThemeVocabularyProbe {
     static func tokens(_ s: String) -> [String] {
         ColorRef(.string(s)).map { Codegen.tokens(in: $0) } ?? []
+    }
+
+    func testThemesCarryTheSystemColoursOfTheirAppearance() {
+        for (theme, dark) in [(LoomTheme.light, false), (LoomTheme.dark, true)] {
+            for name in ["systemBlue", "systemTeal", "systemOrange"] {
+                XCTAssertNotNil(theme.colors[name], name)
+            }
+            XCTAssertEqual(theme.colors["systemBlue"], LoomTheme.systemColors(dark: dark)["systemBlue"])
+        }
+        if #available(macOS 10.14, *) {
+            XCTAssertNotEqual(LoomTheme.light.colors["systemBlue"], LoomTheme.dark.colors["systemBlue"])
+        }
+    }
+
+    func testExportedThemesWithoutSystemColoursGetThemFromTheirAppearance() throws {
+        let dark = try XCTUnwrap(LoomTheme(exported: ["colors": ["text": "#ffffff"], "isDark": true]))
+        XCTAssertEqual(dark.colors["systemBlue"], LoomTheme.systemColors(dark: true)["systemBlue"])
+        let kept = try XCTUnwrap(LoomTheme(exported: ["colors": ["systemTeal": "#112233"]]))
+        XCTAssertEqual(kept.colors["systemTeal"], LoomTheme.rgb(0x112233))
+        XCTAssertEqual(kept.colors["systemOrange"], LoomTheme.systemColors(dark: false)["systemOrange"])
     }
 }

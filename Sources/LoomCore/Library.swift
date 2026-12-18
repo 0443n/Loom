@@ -430,6 +430,8 @@ public final class LoomLibraries {
 
     public func callPure(_ name: String, _ args: [Value]) -> Value { pure[name]?(args) ?? .null }
 
+    public func callAction(_ name: String, _ args: [Value], _ call: LoomCall) { actions[name]?(args, call) }
+
     public func invokeAsync(_ name: String, _ args: [Value], _ call: LoomCall) -> String? {
         guard let f = asyncFunctions[name] else { return "unknown function \(name)" }
         guard call.trust.allows(f.access) else { return "\(name) needs \(f.access.name) access; this screen is \(call.trust.name)" }

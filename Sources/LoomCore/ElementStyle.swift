@@ -24,6 +24,7 @@ public struct ElementStyle {
     public var rich: Value { element.storedStyle.rich }
     public var contentMode: String { element.storedStyle.contentMode }
     public var crossfade: Double { element.storedStyle.crossfade }
+    public var crossfadesHosted: Bool { element.storedStyle.crossfadesHosted }
     public var counter: String { element.storedStyle.counter }
     public var counterCount: String? { element.storedStyle.counterCount }
     public var counterKerned: Bool { element.storedStyle.counterKerned }
@@ -76,6 +77,7 @@ public struct ElementStyle {
     public var peaks: Value { element.storedStyle.peaks }
     public var bars: Value { element.storedStyle.bars }
     public var storyRing: Value { element.storedStyle.storyRing }
+    public var glassWave: Value { element.storedStyle.glassWave }
     public var glassGroup: CGFloat { element.storedStyle.glassGroup }
     public var blobs: Value { element.storedStyle.blobs }
     public var linear: Value { element.storedStyle.linear }
@@ -195,6 +197,14 @@ public struct ElementStyle {
     public var skipsTab: Bool { element.storedStyle.skipsTab }
     public var busy: Bool { element.storedStyle.busy }
     public var hitThrough: Bool { element.storedStyle.hitThrough }
+    public var roundHit: Bool { element.storedStyle.roundHit }
+    public var holdsFirst: Bool { element.storedStyle.holdsFirst }
+    public var linearGray: Bool { element.storedStyle.linearGray }
+    public var originalColors: Bool { element.storedStyle.originalColors }
+    public var greyTint: Bool { element.storedStyle.greyTint }
+    public var windowPointerPress: Bool { element.storedStyle.windowPointerPress }
+    public var caretColor: ColorRef? { element.storedStyle.caretColor }
+    public var morphRadius: Value { element.storedStyle.morphRadius }
     public var stripWheel: Bool { element.storedStyle.stripWheel }
     public var blocksPaging: Bool { element.storedStyle.blocksPaging }
     public var swallowsScroll: Bool { element.storedStyle.swallowsScroll }
@@ -263,6 +273,7 @@ public struct ElementStyle {
     public var limit: Int { element.storedStyle.limit }
     public var secretField: String { element.storedStyle.secretField }
     public var secretText: String { element.storedStyle.secretText }
+    public var secretFormat: String { element.storedStyle.secretFormat }
     public var allow: String { element.storedStyle.allow }
     public var prefix: String { element.storedStyle.prefix }
     public var suffix: String { element.storedStyle.suffix }

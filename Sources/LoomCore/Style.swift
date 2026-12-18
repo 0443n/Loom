@@ -9,10 +9,11 @@ public enum ColorRef: Hashable {
     indirect case shade(ColorRef, Double)
     indirect case mix(ColorRef, ColorRef, Double)
     indirect case mixColors(ColorRef, ColorRef, Double)
+    indirect case fixed(ColorRef, Double)
 
     public static let maxLength = 64
-    public static let shadeAmount = 0.15
     public static let maxMixedLength = 160
+    public static let shadeAmount = 0.15
 
     public init?(_ v: Value) {
         guard case let .string(s) = v else { return nil }
@@ -42,8 +43,8 @@ public enum ColorRef: Hashable {
                 self = mixed
                 return
             }
-            guard rest.hasPrefix("@"), let o = Double(rest.dropFirst()), o.isFinite else { return nil }
-            self = ColorRef.withOpacity(mixed, o)
+            guard rest.hasPrefix("@"), let made = ColorRef.faded(mixed, rest.dropFirst()) else { return nil }
+            self = made
             return
         }
         if let plus = side.utf8.firstIndex(of: UInt8(ascii: "+")) {
@@ -62,8 +63,8 @@ public enum ColorRef: Hashable {
 
     init?(operand: Substring) {
         if let at = operand.utf8.firstIndex(of: UInt8(ascii: "@")) {
-            guard let base = ColorRef(shaded: operand[..<at]), let o = Double(operand[operand.utf8.index(after: at)...]), o.isFinite else { return nil }
-            self = ColorRef.withOpacity(base, o)
+            guard let base = ColorRef(shaded: operand[..<at]), let made = ColorRef.faded(base, operand[operand.utf8.index(after: at)...]) else { return nil }
+            self = made
             return
         }
         guard let base = ColorRef(shaded: operand) else { return nil }
@@ -101,6 +102,7 @@ public enum ColorRef: Hashable {
         case .token: return .shade(c, k)
         case let .shade(base, existing): return shaded(base, existing * k)
         case let .alpha(base, o): return shaded(base, k).map { withOpacity($0, o) }
+        case let .fixed(base, o): return shaded(base, k).flatMap { withAlpha($0, o) }
         case let .themed(l, d):
             guard let light = shaded(l, k), let dark = shaded(d, k) else { return nil }
             return .themed(light, dark)
@@ -183,6 +185,26 @@ public enum ColorRef: Hashable {
         }
     }
 
+    static func faded(_ base: ColorRef, _ text: Substring) -> ColorRef? {
+        if text.hasPrefix("=") { return Double(text.dropFirst()).flatMap { withAlpha(base, $0) } }
+        guard let o = Double(text), o.isFinite else { return nil }
+        return withOpacity(base, o)
+    }
+
+    public static func withAlpha(_ c: ColorRef, _ alpha: Double) -> ColorRef? {
+        guard alpha.isFinite else { return nil }
+        let a = Swift.max(0, Swift.min(1, alpha))
+        switch c {
+        case let .rgba(v): return .rgba(v & 0xffffff00 | UInt32((a * 255).rounded()))
+        case let .alpha(base, _), let .fixed(base, _): return withAlpha(base, a)
+        case let .themed(l, d):
+            guard let light = withAlpha(l, a), let dark = withAlpha(d, a) else { return nil }
+            return .themed(light, dark)
+        case .token, .shade, .mixColors: return .fixed(c, a)
+        case .mix: return nil
+        }
+    }
+
     public static func withOpacity(_ c: ColorRef, _ opacity: Double) -> ColorRef {
         let o = opacity.isFinite ? Swift.max(0, Swift.min(1, opacity)) : 1
         switch c {
@@ -190,6 +212,7 @@ public enum ColorRef: Hashable {
             let a = (Double(v & 0xff) * o).rounded()
             return .rgba(v & 0xffffff00 | UInt32(a))
         case let .alpha(base, existing): return o == 1 ? c : .alpha(base, existing * o)
+        case let .fixed(base, existing): return o == 1 ? c : .fixed(base, existing * o)
         case let .themed(l, d): return .themed(withOpacity(l, o), withOpacity(d, o))
         case .token, .shade, .mixColors: return o == 1 ? c : .alpha(c, o)
         case let .mix(a, b, t): return .mix(withOpacity(a, o), withOpacity(b, o), t)
@@ -214,6 +237,7 @@ public enum ColorRef: Hashable {
         case let .rgba(v): return "#" + String(format: "%08x", v)
         case let .themed(l, d): return l.string + "|" + d.string
         case let .alpha(base, o): return base.string + "@" + ColorRef.format(o)
+        case let .fixed(base, o): return base.string + "@=" + ColorRef.format(o)
         case let .shade(base, k): return base.string + "*" + ColorRef.format(k)
         case let .mix(a, b, t): return a.string + "+" + b.string + "~" + ColorRef.format(t)
         case let .mixColors(from, to, f): return "mix(" + from.string + "," + to.string + "," + ColorRef.format(f) + ")"
@@ -325,7 +349,7 @@ public struct FontSpec: Hashable {
 
     public var features: String? { LoomFontFeatures.tags(of: featureSet) }
 
-    public static let designNames = ["default", "rounded", "serif", "monospaced"]
+    public static let designNames = ["default", "rounded", "serif", "monospaced", "app"]
 
     public static func designCode(_ v: Value) -> UInt8 {
         guard case let .string(name) = v else { return 0 }
@@ -477,6 +501,14 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var skipsTab: Bool = false
     var busy: Bool = false
     var hitThrough: Bool = false
+    var roundHit: Bool = false
+    var holdsFirst: Bool = false
+    var linearGray: Bool = false
+    var originalColors: Bool = false
+    var greyTint: Bool = false
+    var windowPointerPress: Bool = false
+    var caretColor: ColorRef? = nil
+    var morphRadius: Value = .null
     var alignsOverflow: Bool = false
     var stripWheel: Bool = false
     var blocksPaging: Bool = false
@@ -808,6 +840,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { text?.v.secretText ?? "" }
         set { mutateText { $0.secretText = newValue } }
     }
+    var secretFormat: String {
+        get { text?.v.secretFormat ?? "" }
+        set { mutateText { $0.secretFormat = newValue } }
+    }
     var allow: String {
         get { text?.v.allow ?? "" }
         set { mutateText { $0.allow = newValue } }
@@ -1084,6 +1120,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { text?.v.crossfade ?? 0 }
         set { mutateText { $0.crossfade = newValue } }
     }
+    var crossfadesHosted: Bool {
+        get { text?.v.crossfadesHosted ?? false }
+        set { mutateText { $0.crossfadesHosted = newValue } }
+    }
     var step: Double? {
         get { control?.v.step ?? nil }
         set { mutateControl { $0.step = newValue } }
@@ -1266,6 +1306,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { control?.v.storyRing ?? .null }
         set { mutateControl { $0.storyRing = newValue } }
     }
+    var glassWave: Value {
+        get { control?.v.glassWave ?? .null }
+        set { mutateControl { $0.glassWave = newValue } }
+    }
     var glassGroup: CGFloat {
         get { control?.v.glassGroup ?? -1 }
         set { mutateControl { $0.glassGroup = newValue } }
@@ -1391,6 +1435,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var limit: Int = 0
     @usableFromInline var secretField: String = ""
     @usableFromInline var secretText: String = ""
+    @usableFromInline var secretFormat: String = ""
     @usableFromInline var allow: String = ""
     @usableFromInline var prefix: String = ""
     @usableFromInline var suffix: String = ""
@@ -1400,6 +1445,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var spans: Value = .null
     @usableFromInline var contentMode: String = ""
     @usableFromInline var crossfade: Double = 0
+    @usableFromInline var crossfadesHosted: Bool = false
     @usableFromInline var counter: String = ""
     @usableFromInline var counterCount: String? = nil
     @usableFromInline var counterKerned: Bool = false
@@ -1461,6 +1507,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var cellHeight: CGFloat = 0
     @usableFromInline var bars: Value = .null
     @usableFromInline var storyRing: Value = .null
+    @usableFromInline var glassWave: Value = .null
     @usableFromInline var glassGroup: CGFloat = -1
     @usableFromInline var linear: Value = .null
     @usableFromInline var playback: Value = .null
@@ -1636,6 +1683,10 @@ public struct Style: Hashable {
     public var crossfade: Double {
         get { rare?.v.text?.v.crossfade ?? 0 }
         set { mutateRare { $0.crossfade = newValue } }
+    }
+    public var crossfadesHosted: Bool {
+        get { rare?.v.text?.v.crossfadesHosted ?? false }
+        set { mutateRare { $0.crossfadesHosted = newValue } }
     }
     public var counter: String {
         get { rare?.v.text?.v.counter ?? "" }
@@ -1840,6 +1891,10 @@ public struct Style: Hashable {
     public var storyRing: Value {
         get { rare?.v.control?.v.storyRing ?? .null }
         set { if newValue == .null && rare?.v.control == nil { return }; mutateRare { $0.storyRing = newValue } }
+    }
+    public var glassWave: Value {
+        get { rare?.v.control?.v.glassWave ?? .null }
+        set { if newValue == .null && rare?.v.control == nil { return }; mutateRare { $0.glassWave = newValue } }
     }
     public var glassGroup: CGFloat {
         get { rare?.v.control?.v.glassGroup ?? -1 }
@@ -2350,6 +2405,45 @@ public struct Style: Hashable {
         get { rare?.v.hitThrough ?? false }
         set { mutateRare { $0.hitThrough = newValue } }
     }
+    public var roundHit: Bool {
+        get { rare?.v.roundHit ?? false }
+        set { mutateRare { $0.roundHit = newValue } }
+    }
+
+    public var holdsFirst: Bool {
+        get { rare?.v.holdsFirst ?? false }
+        set { mutateRare { $0.holdsFirst = newValue } }
+    }
+
+    public var linearGray: Bool {
+        get { rare?.v.linearGray ?? false }
+        set { mutateRare { $0.linearGray = newValue } }
+    }
+
+    public var originalColors: Bool {
+        get { rare?.v.originalColors ?? false }
+        set { mutateRare { $0.originalColors = newValue } }
+    }
+
+    public var greyTint: Bool {
+        get { rare?.v.greyTint ?? false }
+        set { mutateRare { $0.greyTint = newValue } }
+    }
+
+    public var windowPointerPress: Bool {
+        get { rare?.v.windowPointerPress ?? false }
+        set { mutateRare { $0.windowPointerPress = newValue } }
+    }
+
+    public var caretColor: ColorRef? {
+        get { rare?.v.caretColor ?? nil }
+        set { mutateRare { $0.caretColor = newValue } }
+    }
+
+    public var morphRadius: Value {
+        get { rare?.v.morphRadius ?? .null }
+        set { mutateRare { $0.morphRadius = newValue } }
+    }
 
     public var alignsOverflow: Bool {
         get { rare?.v.alignsOverflow ?? false }
@@ -2649,6 +2743,10 @@ public struct Style: Hashable {
         get { rare?.v.text?.v.secretText ?? "" }
         set { mutateRare { $0.secretText = newValue } }
     }
+    public var secretFormat: String {
+        get { rare?.v.text?.v.secretFormat ?? "" }
+        set { mutateRare { $0.secretFormat = newValue } }
+    }
     public var allow: String {
         get { rare?.v.text?.v.allow ?? "" }
         set { mutateRare { $0.allow = newValue } }
@@ -2837,6 +2935,7 @@ public struct Style: Hashable {
         case .peaks: peaks = v
         case .bars: bars = v
         case .storyRing: storyRing = v
+        case .glassWave: glassWave = v
         case .glassGroup: glassGroup = v == .null || v == .bool(false) ? -1 : max(0, Style.finite(v) ?? 0)
         case .linear: linear = v
         case .playback: playback = v
@@ -2987,6 +3086,23 @@ public struct Style: Hashable {
         case .focusable: skipsTab = v != .null && !v.isTruthy
         case .busy: if v.isTruthy || busy { busy = v.isTruthy }
         case .hitThrough: hitThrough = v.isTruthy
+        case .grayscale: if v.isTruthy || linearGray { linearGray = v.isTruthy }
+        case .greyTint: if v.isTruthy || greyTint { greyTint = v.isTruthy }
+        case .caretColor: if v != .null || caretColor != nil { caretColor = ColorRef(v) }
+        case .morphRadius:
+            let next: Value
+            switch v {
+            case .null: next = .bool(true)
+            case .int, .double: next = .double(max(0, v.asDouble ?? 0))
+            default: next = .bool(v.isTruthy)
+            }
+            if next != .bool(false) || morphRadius != .null { morphRadius = next == .bool(false) ? .null : next }
+        case .windowPointerPress: if v == .null || v.isTruthy || windowPointerPress { windowPointerPress = v == .null || v.isTruthy }
+        case .renderingMode: if v == .string("original") || originalColors { originalColors = v == .string("original") }
+        case .holdsFirst:
+            let holds = v == .null || v.isTruthy
+            if holds || holdsFirst { holdsFirst = holds }
+        case .hitShape: if v == .string("circle") || roundHit { roundHit = v == .string("circle") }
         case .alignsOverflow: alignsOverflow = v.isTruthy
         case .stripWheel: stripWheel = v.isTruthy
         case .blocksPaging: blocksPaging = v.isTruthy
@@ -3026,11 +3142,18 @@ public struct Style: Hashable {
             if !rawText.isEmpty { rawText = "" }
         case .contentMode: contentMode = v.text
         case .crossfade:
-            switch v {
+            var seconds = v
+            var hosted = false
+            if case let .record(r) = v {
+                seconds = r["value"] ?? .null
+                hosted = r["hosted"]?.isTruthy ?? false
+            }
+            switch seconds {
             case .null: crossfade = 0.2
             case let .bool(on): crossfade = on ? 0.2 : 0
-            default: crossfade = max(0, v.asDouble ?? 0.2)
+            default: crossfade = max(0, seconds.asDouble ?? 0.2)
             }
+            if hosted || crossfadesHosted { crossfadesHosted = hosted }
         case .counter:
             if case let .string(mode) = v { counter = mode } else { counter = v.isTruthy ? "numeric" : "" }
         case .counterCount: counterCount = v == .null ? nil : (v.asString ?? v.asInt.map { String($0) })
@@ -3077,6 +3200,7 @@ public struct Style: Hashable {
         case .limit: limit = max(0, v.asInt ?? 0)
         case .secretField: secretField = v.text
         case .secretText: secretText = v.text
+        case .secretFormat: secretFormat = v.text
         case .allow: allow = v.text
         case .prefix: prefix = v.text
         case .suffix: suffix = v.text
@@ -3092,6 +3216,7 @@ public struct Style: Hashable {
         case .flightTarget: flightTarget = v
         case .embedState: embedState = v
         case .symbol: symbol = v
+        case .changeOf, .onChangeOf: break
         case .onTap, .onChange, .onMenu, .onLink, .onTextAction, .onDrag, .onMove, .onLongPress, .onSwipe, .onHover, .onRemove, .onScrub, .onAccessibilityAction, .onAccessibilityPress, .onAccessibilityAdjust, .onReveal, .binding, .condition, .items, .key, .sticky, .section, .onDrop, .onDropHover, .onPage, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .onFocus, .onZoom, .onZoomOut: break
         }
     }

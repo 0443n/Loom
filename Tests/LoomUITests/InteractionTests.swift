@@ -458,6 +458,53 @@ final class InteractionTests: XCTestCase {
                  expectLongPress: false, expectTap: false)
     }
 
+    func testWindowPointerPressModifierJudgesTheReleaseByTheWindowHitTest() throws {
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 400)
+        let window = PointerWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let view = try makeView("""
+        state taps = 0
+        state plainTaps = 0
+        VStack(alignment: .leading, spacing: 0) {
+            Rect().frame(width: 80, height: 30).fill(.red).onTap { taps = taps + 1 }.windowPointerPress().id("judged")
+            Rect().frame(width: 80, height: 30).fill(.blue).onTap { plainTaps = plainTaps + 1 }.id("plain")
+        }.fillWidth().fillHeight()
+        """, window: window)
+        let container = NSView(frame: frame)
+        window.contentView = container
+        container.addSubview(view)
+        XCTAssertEqual(view.element(id: "judged")?.style.windowPointerPress, true)
+        XCTAssertEqual(view.element(id: "plain")?.style.windowPointerPress, false)
+
+        func click(_ point: CGPoint, covered: Bool) throws {
+            let down = try pointerEvent(.leftMouseDown, in: view, at: point)
+            window.cursor = down.locationInWindow
+            view.mouseDown(with: down)
+            let cover = covered ? NSButton(frame: CGRect(x: 0, y: 0, width: 12, height: 12)) : nil
+            if let cover {
+                let local = container.convert(window.cursor, from: nil)
+                cover.setFrameOrigin(CGPoint(x: local.x - 6, y: local.y - 6))
+                container.addSubview(cover)
+            }
+            view.mouseUp(with: try pointerEvent(.leftMouseUp, in: view, at: point))
+            cover?.removeFromSuperview()
+        }
+
+        let judged = try XCTUnwrap(view.element(id: "judged"))
+        let plain = try XCTUnwrap(view.element(id: "plain"))
+        let judgedPoint = CGPoint(x: view.rect(of: judged).midX, y: view.rect(of: judged).midY)
+        let plainPoint = CGPoint(x: view.rect(of: plain).midX, y: view.rect(of: plain).midY)
+        try click(judgedPoint, covered: false)
+        try click(plainPoint, covered: false)
+        XCTAssertEqual(view.runtime.value(of: "taps"), .int(1))
+        XCTAssertEqual(view.runtime.value(of: "plainTaps"), .int(1))
+        try click(judgedPoint, covered: true)
+        try click(plainPoint, covered: true)
+        XCTAssertEqual(view.runtime.value(of: "taps"), .int(1))
+        XCTAssertEqual(view.runtime.value(of: "plainTaps"), .int(2))
+    }
+
     func testWindowLongPressRejectsInactiveTargetAndChangedWindow() throws {
         let frame = CGRect(x: 0, y: 0, width: 300, height: 400)
         let window = PointerWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -510,6 +557,42 @@ final class InteractionTests: XCTestCase {
             if let item = pendingLongPress, !item.isCancelled { item.perform() }
             XCTAssertEqual(view.runtime.value(of: "holds"), .int(0))
         }
+    }
+
+    func testProxyTakesTheElementCornerRadiusOnlyWithMorphRadius() throws {
+        let window = window()
+        let view = try makeView("""
+        VStack(alignment: .leading, spacing: 4) {
+            Rect().frame(width: 36, height: 36).glass(radius: 999).morphRadius().id("glass")
+            Rect().frame(width: 60, height: 30).fill(.red).cornerRadius(8).morphRadius().id("rounded")
+            Rect().frame(width: 25, height: 25).morphRadius(12.5).id("bare")
+            Rect().frame(width: 20, height: 20).morphRadius(40).id("capped")
+            Rect().frame(width: 40, height: 20).fill(.blue).cornerRadius(6).clip().morphRadius().id("clipped")
+            Rect().frame(width: 40, height: 20).fill(.blue).morphRadius().id("square")
+        }
+        """, window: window)
+        XCTAssertEqual(try XCTUnwrap(view.interactionView(id: "glass")).layer?.cornerRadius, 18)
+        XCTAssertEqual(try XCTUnwrap(view.interactionView(id: "rounded")).layer?.cornerRadius, 8)
+        XCTAssertEqual(try XCTUnwrap(view.interactionView(id: "bare")).layer?.cornerRadius, 12.5)
+        XCTAssertEqual(try XCTUnwrap(view.interactionView(id: "capped")).layer?.cornerRadius, 10)
+        XCTAssertEqual(try XCTUnwrap(view.interactionView(id: "clipped")).layer?.cornerRadius, 6)
+        XCTAssertEqual(try XCTUnwrap(view.interactionView(id: "square")).layer?.cornerRadius, 0)
+    }
+
+    func testProxyWithoutMorphRadiusKeepsTheClippedLayerRadius() throws {
+        let window = window()
+        let view = try makeView("""
+        VStack(alignment: .leading, spacing: 4) {
+            Rect().frame(width: 36, height: 36).glass(radius: 999).id("glass")
+            Rect().frame(width: 60, height: 30).fill(.red).cornerRadius(8).id("rounded")
+            Rect().frame(width: 40, height: 20).fill(.blue).cornerRadius(6).clip().id("clipped")
+        }
+        """, window: window)
+        for id in ["glass", "rounded", "clipped"] {
+            let e = try XCTUnwrap(view.element(id: id))
+            XCTAssertEqual(try XCTUnwrap(view.interactionView(id: id)).layer?.cornerRadius, (e.renderObject as? CALayer)?.cornerRadius ?? 0, id)
+        }
+        XCTAssertEqual(try XCTUnwrap(view.interactionView(id: "glass")).layer?.cornerRadius, 0)
     }
 
     func testProxySitsOverTheElementAndFollowsIt() throws {

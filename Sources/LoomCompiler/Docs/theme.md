@@ -27,8 +27,15 @@ Colours are theme tokens (`.accent`, `.secondary`, `.card`, …) or `"#rrggbb"`/
 | `red`, `green`, `orange`, `blue`, `yellow` | system | system | Status colours; `red` for destructive actions |
 | `purple`, `pink`, `gray`, `teal`, `indigo` | system | system | Accents and charts |
 | `white`, `black`, `clear` | fixed | fixed | `clear` is fully transparent |
+| `systemBlue`, `systemTeal`, `systemOrange` | AppKit aqua | AppKit darkAqua | The system colours as AppKit resolves them; the host may replace them |
 
 An unknown token or a malformed hex literal is a strict lint: an error in `loomc check`, a warning elsewhere, with the nearest known names. Standalone `loomc` checks names against this table; with a host profile only hex literals are checked, because the host may add tokens at run time.
+
+**Document tokens.** `meta tokens = ["listGray": "secondary", "highlight": "background@0.25"]` sets theme tokens for this document only;
+its colours, prelude components and the host's native controls (`fieldCaret`) read them.
+Each value is a token, hex or `token@alpha` resolved against the host's theme, so it follows light, dark and palette changes; an unresolvable one is skipped.
+Host chrome around the view (modal header, bar) does not see them.
+`meta tokensState = "slot"` names a state slot holding a record of the same form that overrides `meta tokens`; the view reapplies it when the slot changes, and a host- or source-set initial value colours the first frame.
 
 **Colour filter (host).** A host whose palette is filtered (a monochrome or tinted appearance) sets `theme.colorFilter = LoomColorFilter(saturation: 0…1, tint: 0xRRGGBB)`.
 Loom applies it to every literal colour a document resolves, `"#rrggbb"` fills, gradients, mixes with literals and particle `color`/`colors`, through a luma matrix (Rec. 601 weights blended by saturation, then the tint scales each channel). Token colours are the host's: filter them in the palette the host passes, so both agree.
@@ -39,6 +46,7 @@ A filter change re-renders the view; an identity filter is stored as nil. Not fi
 - Every colour modifier (`color`, `background`/`fill`, `border`, `tint`, `pressColor`) takes `opacity: 0…1`: `.background(.accent, opacity: 0.12)` is a tinted fill that follows the theme's accent, `.border(.red, 1, opacity: 0.3)`.
 - `light:` and `dark:` give a colour per theme: `.color(light: "#1c1c1e", dark: "#f2f2f7")`. Each side is a token or a literal; the renderer picks the side when it draws, so a theme switch needs no relayout.
 - The same as expression functions, usable anywhere a colour goes (ternaries, records, gradient lists): `color(.accent, opacity: 0.12)`, `color(light: "#ffd166", dark: "#7a5a00", opacity: 0.5)`, `hsl(210, 60, 45)` and `hsl(h, s, l, a)` (CSS: hue in degrees, saturation and lightness in percent, alpha 0…1). With constant arguments they fold at compile time.
+- `opacity:` multiplies the colour's own alpha; `color(.background, setAlpha: 1)` replaces it, so a translucent theme colour becomes opaque, and it still follows the theme. Use one or the other; a colour mixed from two others with `+` has no `setAlpha`.
 - A colour value is a string: `"accent@0.12"` is a token with an opacity, `"#ffffff|#1c1c1e"` a light|dark pair. `"red.darker"` and `"accent.lighter"` darken or lighten a token (HSB brightness ×0.85 / ×1.15).
 - `darker(c, amount)`, `lighter(c, amount)` and `mix(a, b, t)` derive colours from tokens or literals (`mix(.accent, .white, 0.3)`, `darker(.card, 0.08)`); they keep following the theme and compose with `opacity`. Their strings read `"accent*0.8"` (brightness ×0.8) and `"accent+white~0.3"` (30% of the way to white).
 - A colour string has at most 64 characters and one `|`, and opacity is clamped to 0…1, so untrusted documents still reach only tokens and literals.

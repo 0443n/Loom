@@ -189,7 +189,7 @@ public struct LoomTheme {
         "red": rgb(0xff3b30), "green": rgb(0x34c759), "orange": rgb(0xff9500), "blue": rgb(0x007aff), "yellow": rgb(0xffcc00),
         "purple": rgb(0xaf52de), "pink": rgb(0xff2d55), "gray": rgb(0x8e8e93), "teal": rgb(0x30b0c7), "indigo": rgb(0x5856d6),
         "white": rgb(0xffffff), "black": rgb(0x000000), "clear": rgb(0, 0), "track": rgb(0xe5e5ea), "overlay": rgb(0x000000, 0.4),
-    ], fontSizes: baseFonts, isDark: false)
+    ].merging(systemColors(dark: false)) { $1 }, fontSizes: baseFonts, isDark: false)
 
     public static let dark = LoomTheme(colors: [
         "text": rgb(0xffffff), "secondary": rgb(0x8e8e93), "muted": rgb(0x98989d), "accent": rgb(0x3e88f7), "accentText": rgb(0xffffff),
@@ -197,7 +197,28 @@ public struct LoomTheme {
         "red": rgb(0xff453a), "green": rgb(0x30d158), "orange": rgb(0xff9f0a), "blue": rgb(0x0a84ff), "yellow": rgb(0xffd60a),
         "purple": rgb(0xbf5af2), "pink": rgb(0xff375f), "gray": rgb(0x8e8e93), "teal": rgb(0x40c8e0), "indigo": rgb(0x5e5ce6),
         "white": rgb(0xffffff), "black": rgb(0x000000), "clear": rgb(0, 0), "track": rgb(0x3a3a3c), "overlay": rgb(0x000000, 0.6),
-    ], fontSizes: baseFonts, isDark: true)
+    ].merging(systemColors(dark: true)) { $1 }, fontSizes: baseFonts, isDark: true)
+
+    public static func systemColors(dark: Bool) -> [String: CGColor] {
+        let named: [String: NSColor] = ["systemBlue": .systemBlue, "systemTeal": .systemTeal, "systemOrange": .systemOrange]
+        var resolved: [String: CGColor] = [:]
+        func resolve() {
+            for (name, color) in named { resolved[name] = (color.usingColorSpace(.sRGB) ?? color).cgColor }
+        }
+        guard #available(macOS 10.14, *), let appearance = NSAppearance(named: dark ? .darkAqua : .aqua) else {
+            resolve()
+            return resolved
+        }
+        if #available(macOS 11.0, *) {
+            appearance.performAsCurrentDrawingAppearance(resolve)
+        } else {
+            let saved = NSAppearance.current
+            NSAppearance.current = appearance
+            resolve()
+            NSAppearance.current = saved
+        }
+        return resolved
+    }
 
     public func color(_ ref: ColorRef?, default d: String) -> CGColor {
         guard let ref = ref else { return colors[d] ?? LoomTheme.rgb(0) }
@@ -219,6 +240,9 @@ public struct LoomTheme {
         case let .alpha(base, o):
             guard let c = resolve(base) else { return nil }
             return c.copy(alpha: c.alpha * CGFloat(o)) ?? c
+        case let .fixed(base, o):
+            guard let c = resolve(base) else { return nil }
+            return c.copy(alpha: CGFloat(o)) ?? c
         case let .shade(base, k):
             guard let c = resolve(base) else { return nil }
             return LoomTheme.shaded(c, CGFloat(k))
@@ -344,10 +368,12 @@ public struct LoomTheme {
             font = fontFamily?.digits(size, weight: weight) ?? NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
         } else if spec.monospaced == true {
             if #available(macOS 10.15, *) { font = NSFont.monospacedSystemFont(ofSize: size, weight: weight) } else { font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight) }
+        } else if spec.designName == "app" {
+            font = LoomTextMetrics.hostFont(size: size, weight: weight) ?? NSFont.systemFont(ofSize: size, weight: weight)
         } else {
             font = fontFamily?.font(size, weight: weight) ?? NSFont.systemFont(ofSize: size, weight: weight)
         }
-        let designed = spec.designName.map { LoomTheme.font(font, design: $0, size: size) } ?? font
+        let designed = spec.designName.flatMap { $0 == "app" ? nil : LoomTheme.font(font, design: $0, size: size) } ?? font
         guard let features = spec.features else { return designed }
         return LoomTheme.font(designed, features: features, size: size)
     }
@@ -517,5 +543,27 @@ public final class LoomThemeStyle {
         computeCount += 1
         lock.unlock()
         theme.restyle(colors: colors, fontSizes: fonts, nativeFonts: native, identity: identity)
+    }
+}
+
+extension LoomTheme {
+    public static func usesDocumentTokens(_ meta: LoomRecord) -> Bool {
+        meta["tokens"] != nil || meta["tokensState"]?.asString != nil
+    }
+
+    public func applyingDocumentTokens(_ meta: LoomRecord, state: Value? = nil) -> LoomTheme {
+        var overrides: [(String, Value)] = []
+        if case let .record(tokens)? = meta["tokens"] { overrides += tokens.dictionary.map { ($0.key, $0.value) } }
+        if case let .record(tokens)? = state { overrides += tokens.dictionary.map { ($0.key, $0.value) } }
+        guard !overrides.isEmpty else { return self }
+        var colors = self.colors
+        for (name, value) in overrides {
+            guard let text = value.asString, let ref = ColorRef(string: text), let color = colorOrNil(ref) else { continue }
+            colors[name] = color
+        }
+        guard colors != self.colors else { return self }
+        var theme = self
+        theme.colors = colors
+        return theme
     }
 }

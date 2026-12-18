@@ -386,7 +386,7 @@ extension LoomView {
     func text(of e: Element) -> String {
         let raw: String
         if !e.style.secretText.isEmpty {
-            raw = NSWorkspace.shared.isVoiceOverEnabled ? textSystem.secretText(for: e.style.secretText) ?? "" : ""
+            raw = NSWorkspace.shared.isVoiceOverEnabled ? textSystem.secretText(for: e.style.secretText, format: e.style.secretFormat) ?? "" : ""
         } else if let box = e.textLayout as? TextBox, box.key.host != nil {
             raw = box.string as String
         } else {

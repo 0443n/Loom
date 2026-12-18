@@ -101,12 +101,12 @@ final class TextKeyframeTrackTests: XCTestCase {
     }
 
     private func frames(_ layer: TextLayer?) -> [CGImage] {
-        (layer?.textTrack?.animation(forKey: TextLayer.textTrackKey) as? CAKeyframeAnimation)?.values as? [CGImage] ?? []
+        (layer?.textTrackLayer?.animation(forKey: TextLayer.textTrackKey) as? CAKeyframeAnimation)?.values as? [CGImage] ?? []
     }
 
     func testATrackOnATextThatStartsWithoutSizeStartsWhenItGetsOne() throws {
         let view = try plain("state w = 0\non grow { w = 120 }\nZStack(alignment: .topLeading) { Text(\"\").frame(width: w, height: 30).keyframes(text: [\"A\", \"B\"], duration: 5, repeat: true).id(\"t\") }")
-        XCTAssertNil(textLayer(view)?.textTrack)
+        XCTAssertNil(textLayer(view)?.textTrackLayer)
         XCTAssertTrue(view.handle("grow"))
         view.updateNow()
         XCTAssertEqual(frames(textLayer(view)).count, 2)
@@ -157,11 +157,85 @@ final class TextKeyframeTrackTests: XCTestCase {
         XCTAssertEqual(steps.count, 8)
         let passes = rain.renderPasses
         for _ in 0 ..< 6 { rainClock.advance() }
-        XCTAssertTrue((scramble.textTrack?.presentation()?.contents as! CGImage?) === steps[1])
+        XCTAssertTrue((scramble.textTrackLayer?.presentation()?.contents as! CGImage?) === steps[1])
         XCTAssertEqual(piece.presentation()?.opacity ?? 1, 0, accuracy: 0.001)
         for _ in 0 ..< 40 { rainClock.advance() }
-        XCTAssertNil(scramble.textTrack?.presentation()?.contents)
+        let rest = scramble.textTrackLayer?.presentation()?.contents as! CGImage?
+        XCTAssertFalse(steps.contains { $0 === rest })
         XCTAssertEqual(piece.presentation()?.opacity ?? 0, 1, accuracy: 0.001)
         XCTAssertEqual(rain.renderPasses, passes)
+    }
+    func testAnEmptyTextPlaysItsTrackOnItsOwnLayerWithoutExtraLayers() throws {
+        let (view, clock, layer) = try make("Text(\"\").font(size: 20).frame(width: 40, height: 30).keyframes(text: [\"A\", \"B\", \"C\", \"D\"], duration: 0.4).id(\"t\")")
+        XCTAssertNil(layer.textTrack)
+        XCTAssertNil(layer.glyphs)
+        XCTAssertTrue(layer.textTrackLayer === layer)
+        XCTAssertTrue(layer.sublayers?.isEmpty ?? true)
+        let animation = try XCTUnwrap(layer.animation(forKey: TextLayer.textTrackKey) as? CAKeyframeAnimation)
+        XCTAssertEqual(animation.calculationMode, .discrete)
+        let steps = try XCTUnwrap(animation.values as? [CGImage])
+        XCTAssertEqual(steps.count, 4)
+        XCTAssertEqual(layer.contentsGravity, .center)
+        let passes = view.renderPasses
+        var seen: [CGImage?] = []
+        for frame in 1 ... 60 {
+            clock.advance()
+            if [6, 18, 30, 42].contains(frame) { seen.append(layer.presentation()?.contents as! CGImage?) }
+        }
+        XCTAssertEqual(view.renderPasses, passes)
+        for index in 0 ..< 4 { XCTAssertTrue(seen[index] === steps[index], "\(index)") }
+        let rest = layer.presentation()?.contents as! CGImage?
+        XCTAssertFalse(steps.contains { $0 === rest })
+    }
+
+    func testRetimingATrackKeepsItsFramesAndOnlyReplacesItsTiming() throws {
+        let view = try plain("state d = 0.8\non retime { d = d / 2 }\nZStack(alignment: .topLeading) { Text(\"\").font(size: 20).frame(width: 40, height: 30).keyframes(text: [\"A\", \"B\", \"A\"], y: [0, 4, 8], duration: d, since: 1).id(\"t\") }")
+        let layer = try XCTUnwrap(textLayer(view))
+        XCTAssertTrue(view.handle("retime"))
+        view.updateNow()
+        let before = frames(layer)
+        XCTAssertEqual(before.count, 3)
+        XCTAssertTrue(view.handle("retime"))
+        view.updateNow()
+        let after = frames(layer)
+        XCTAssertEqual(after.count, 3)
+        for index in 0 ..< 3 { XCTAssertTrue(after[index] === before[index], "\(index)") }
+        XCTAssertEqual(layer.textTrackLayer?.animation(forKey: TextLayer.textTrackKey)?.duration ?? 0, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(layer.animation(forKey: "loom.kf.y")?.duration ?? 0, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(layer.animationKeys()?.filter { $0.hasPrefix("loom.kf.") }.sorted(), ["loom.kf.text", "loom.kf.y"])
+    }
+
+    func testANewTextOrColourDrawsNewFrames() throws {
+        let view = try plain("state s = [\"A\", \"B\"]\nstate d = 5\non retime { d = 4 }\non swap { s = [\"A\", \"C\"] }\nZStack(alignment: .topLeading) { Text(\"\").font(size: 20).frame(width: 40, height: 30).keyframes(text: s, duration: d).id(\"t\") }")
+        XCTAssertTrue(view.handle("retime"))
+        view.updateNow()
+        let before = frames(textLayer(view))
+        XCTAssertTrue(view.handle("swap"))
+        view.updateNow()
+        let after = frames(textLayer(view))
+        XCTAssertTrue(after[0] === before[0])
+        XCTAssertFalse(after[1] === before[1])
+        view.theme = .dark
+        view.updateNow()
+        XCTAssertFalse(frames(textLayer(view))[0] === after[0])
+    }
+    func testRepeatedFramesMergeIntoOneStepThatHoldsAsLong() throws {
+        let (_, clock, layer) = try make("Text(\"\").font(size: 20).frame(width: 40, height: 30).keyframes(text: [\"A\", \"A\", \"B\", \"B\", \"B\", \"A\", \"\", \"\"], duration: 0.8).id(\"t\")")
+        let animation = try XCTUnwrap(layer.textTrackLayer?.animation(forKey: TextLayer.textTrackKey) as? CAKeyframeAnimation)
+        let steps = try XCTUnwrap(animation.values)
+        XCTAssertEqual(steps.count, 4)
+        XCTAssertEqual(animation.keyTimes?.map(\.doubleValue), [0, 0.25, 0.625, 0.75, 1])
+        let a = steps[0] as AnyObject, b = steps[1] as AnyObject
+        var seen: [AnyObject?] = []
+        for frame in 1 ... 90 {
+            clock.advance()
+            if [5, 20, 35, 50, 65, 80].contains(frame) { seen.append(layer.presentation()?.contents as AnyObject?) }
+        }
+        XCTAssertTrue(seen[0] === a)
+        XCTAssertTrue(seen[1] === a)
+        XCTAssertTrue(seen[2] === b)
+        XCTAssertTrue(seen[3] === b)
+        XCTAssertTrue(seen[4] === a)
+        XCTAssertFalse(seen[5] === a || seen[5] === b)
     }
 }

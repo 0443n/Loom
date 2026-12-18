@@ -1043,6 +1043,12 @@ struct Codegen {
                 props.append(Prop(.storyRing, try propValue(.record(try storyRingFields(args, loc)), scope)))
                 plain = []
             }
+            if kind == .glassWave {
+                let fields = try glassWaveFields(args, loc)
+                if let level = fields.first(where: { $0.0 == "level" }) { props.append(Prop(.value, try propValue(level.1, scope))) }
+                props.append(Prop(.glassWave, try propValue(.record(fields.filter { $0.0 != "level" }), scope)))
+                plain = []
+            }
             let metal3D = kind == .scene3D && Codegen.isScene3D(args)
             if metal3D {
                 props.append(try scene3DProps(args, scope: scope, loc: loc))
@@ -1241,6 +1247,7 @@ struct Codegen {
         guard props.count > 1 else { return props }
         var seen = SIMD8<UInt64>.zero
         func insert(_ key: PropKey) -> Bool {
+            if key == .changeOf || key == .onChangeOf { return true }
             let index = Int(key.rawValue)
             let word = index / 64
             let bit = UInt64(1) << (index % 64)
@@ -1675,7 +1682,7 @@ struct Codegen {
         }
     }
 
-    static let colorModifiers: Set<String> = ["color", "foreground", "background", "fill", "tint", "pressColor", "hoverColor", "ripple", "hoverTint", "pressTint", "borderColor", "border"]
+    static let colorModifiers: Set<String> = ["color", "foreground", "background", "fill", "tint", "pressColor", "hoverColor", "ripple", "hoverTint", "pressTint", "borderColor", "border", "caretColor"]
     static let colorLabels: Set<String> = ["opacity", "alpha", "light", "dark"]
 
     static func colorModifier(_ m: Modifier) throws -> Modifier? {
@@ -1805,11 +1812,20 @@ struct Codegen {
         "lineLimit", "pixelCenter", "offset", "textAlign", "opacity", "clip", "pressOpacity", "pressScale"
     ]
 
+    private mutating func valueChange(_ m: Modifier, props: inout [Prop], scope: Scope) throws {
+        let usage = ".onChange(of: value) { … } takes one value and one action block, which reads newValue and oldValue"
+        guard m.args.count == 2, case let .expr(watched)? = m.args.first(where: { $0.label == "of" })?.value,
+              let block = m.args.first(where: { $0.label != "of" }), block.label == nil, case let .action(stmts) = block.value else { throw error(usage, m.loc) }
+        props.append(Prop(.changeOf, .expr(try exprRef(watched, scope))))
+        props.append(Prop(.onChangeOf, .action(try action(stmts, actionScope(.onChangeOf, scope), exclusive: false))))
+    }
+
     mutating func modifier(_ m: Modifier, props: inout [Prop], scope: Scope) throws {
         if Self.ordinaryModifiers.contains(m.name) {
             return try modifierArguments(m, props: &props, scope: scope)
         }
         if m.name == "onMove" { throw error(".onMove applies to a for loop", m.loc) }
+        if m.name == "onChange", m.args.contains(where: { $0.label == "of" }) { return try valueChange(m, props: &props, scope: scope) }
         if m.name == "geometry" {
             guard m.args.count == 1, m.args[0].label == nil, case let .expr(e) = m.args[0].value else { throw error(".geometry takes one state binding: .geometry($size)", m.loc) }
             props.append(Prop(.geometryBinding, try slotTarget(e, ".geometry takes one state binding: .geometry($size)", m.loc, scope)))
@@ -1999,6 +2015,19 @@ struct Codegen {
             return
         }
         if Codegen.shaderModifiers.contains(m.name) { props.append(Prop(.shader, try shaderValue(m.args, fill: false, via: m.name, scope: scope, loc: m.loc))); return }
+        if m.name == "hitShape" {
+            guard m.args.count == 1, m.args[0].label == nil, case let .expr(e) = m.args[0].value else { throw error("hitShape takes \"circle\" or \"rect\"", m.loc) }
+            if let shape = try constant(e, scope), shape != .string("circle"), shape != .string("rect") { throw error("hitShape takes \"circle\" or \"rect\"", m.loc) }
+        }
+        if m.name == "grayscale" {
+            guard m.args.count == 1, m.args[0].label == "linear", case let .expr(e) = m.args[0].value else { throw error("grayscale takes linear: and applies to an Image; .colorEffect(\"grayscale\", amount) is the shader", m.loc) }
+            props.append(Prop(.grayscale, try propValue(e, scope)))
+            return
+        }
+        if m.name == "renderingMode" {
+            guard m.args.count == 1, m.args[0].label == nil, case let .expr(e) = m.args[0].value else { throw error("renderingMode takes \"original\" or \"template\"", m.loc) }
+            if let mode = try constant(e, scope), mode != .string("original"), mode != .string("template") { throw error("renderingMode takes \"original\" or \"template\"", m.loc) }
+        }
         if m.name == "glyphRange" {
             guard m.args.count == 2, m.args.allSatisfy({ $0.label == nil }), case let .expr(from) = m.args[0].value, case let .expr(to) = m.args[1].value else { throw error("glyphRange takes the first and the end UTF-16 index of the glyphs to draw: glyphRange(from, to)", m.loc) }
             props.append(Prop(.glyphRange, try propValue(.list([from, to]), scope)))
@@ -2050,6 +2079,16 @@ struct Codegen {
             return
         }
         var m = try Codegen.colorModifier(m) ?? m
+        if m.name == "tint", let i = m.args.firstIndex(where: { $0.label == "grey" }) {
+            guard case let .expr(e) = m.args[i].value, m.args.count == 2 else { throw error("tint takes a colour, then opacity: and grey:", m.loc) }
+            props.append(Prop(.greyTint, try propValue(e, scope)))
+            m.args.remove(at: i)
+        }
+        if m.name == "secretText", let i = m.args.firstIndex(where: { $0.label == "format" }) {
+            guard case let .expr(e) = m.args[i].value, m.args.count == 2 else { throw error("secretText takes a name, then format:", m.loc) }
+            props.append(Prop(.secretFormat, try propValue(e, scope)))
+            m.args.remove(at: i)
+        }
         if m.name == "border", m.args.contains(where: { $0.label.flatMap { Codegen.sideLabels[$0] } != nil }) {
             var fields: [(String, ExprAST)] = []
             var rest: [Arg] = []
@@ -2084,6 +2123,15 @@ struct Codegen {
                 fields.append((label, e))
             }
             props.append(Prop(.aboveNatives, try propValue(.record(fields), scope)))
+            return
+        }
+        if m.name == "crossfade", m.args.contains(where: { $0.label != nil }) {
+            var fields: [(String, ExprAST)] = []
+            for a in m.args {
+                guard case let .expr(e) = a.value, a.label == nil || a.label == "hosted" else { throw error("crossfade takes seconds and hosted:", m.loc) }
+                fields.append((a.label ?? "value", e))
+            }
+            props.append(Prop(.crossfade, try propValue(.record(fields), scope)))
             return
         }
         if m.name == "counter", m.args.contains(where: { $0.label == nil || $0.label == "mode" }) {
@@ -2273,6 +2321,11 @@ struct Codegen {
     func actionScope(_ key: PropKey, _ scope: Scope) -> Scope {
         switch key {
         case .onChange: return changeScope(scope)
+        case .onChangeOf:
+            let inner = Scope(parent: scope)
+            for (i, name) in ["newValue", "oldValue"].enumerated() { inner.locals[name] = scope.localCount + Int32(i) }
+            inner.localCount = scope.localCount + 2
+            return inner
         case .onLink: return linkScope(scope)
         case .onTextAction:
             let inner = Scope(parent: scope)
@@ -2889,6 +2942,16 @@ struct Codegen {
             return (2...6).contains(count) ? nil : "formatUnits takes an integer, its decimals, optional maximum and minimum fraction digits and optional decimal and grouping separators"
         case .formatDate:
             return (1...4).contains(count) ? nil : "formatDate takes Unix seconds, a style or date template, an optional locale and an optional time zone"
+        case .percentEncode:
+            return (1...2).contains(count) ? nil : "percentEncode takes a text and an optional set: \"path\", \"segment\", \"query\", \"fragment\", \"host\" or \"unreserved\""
+        case .placeDisc:
+            return count == 1 ? nil : "placeDisc takes one record: size, step, margin, rects, discs, mode and the fields of the mode"
+        case .capitalize:
+            return count == 1 ? nil : "capitalize takes one string"
+        case .symbolAvailable:
+            return count == 1 ? nil : "symbolAvailable takes one SF Symbol name"
+        case .imageSize:
+            return count == 1 ? nil : "imageSize takes one image name"
         default:
             return nil
         }

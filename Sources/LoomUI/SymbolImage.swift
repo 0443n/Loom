@@ -24,21 +24,31 @@ struct LoomSymbolStyle: Hashable {
         return fallback
     }
 
-    private static let lock = NSLock()
-    private static var availability: [String: Bool] = [:]
+    static func isAvailable(_ name: String) -> Bool { LoomSymbolAvailability.isAvailable(name) }
 
-    static func isAvailable(_ name: String) -> Bool {
+    private struct SizeKey: Hashable {
+        let name: String
+        let size: CGFloat
+        let weight: String
+    }
+
+    private static let lock = NSLock()
+    private static var naturalSizes: [SizeKey: CGSize] = [:]
+
+    static func naturalSize(_ e: Element) -> CGSize? {
+        guard #available(macOS 11.0, *), let style = of(e, name: e.style.image), style.size > 0, isAvailable(e.style.image) else { return nil }
+        let key = SizeKey(name: e.style.image, size: style.size, weight: style.weight ?? e.effectiveFont.weight ?? "regular")
         lock.lock()
-        let known = availability[name]
+        let known = naturalSizes[key]
         lock.unlock()
         if let known { return known }
-        var found = false
-        if #available(macOS 11.0, *) { found = NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil }
+        let config = NSImage.SymbolConfiguration(pointSize: key.size, weight: LoomTheme.weight(key.weight))
+        guard let size = NSImage(systemSymbolName: key.name, accessibilityDescription: nil)?.withSymbolConfiguration(config)?.size, size.width > 0, size.height > 0 else { return nil }
         lock.lock()
-        if availability.count >= 256 { availability.removeAll() }
-        availability[name] = found
+        if naturalSizes.count >= 256 { naturalSizes.removeAll() }
+        naturalSizes[key] = size
         lock.unlock()
-        return found
+        return size
     }
 
     static func drawRect(natural: CGSize, in size: CGSize, shrinkOnly: Bool) -> CGRect {

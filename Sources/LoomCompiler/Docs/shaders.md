@@ -103,7 +103,18 @@ App documents can pass `textures:` to `MetalView`, `.layerEffect`, `.colorEffect
 
 Each input has its own `"wrap"` (`"clamp"`, `"repeat"`, `"mirror"`, `"zero"`) and `"filter"` (`"nearest"`, `"linear"`, `"trilinear"`). Defaults are clamp and linear. Missing or protected inputs sample transparent black. Texture dimensions are limited to 2,048 per axis and 1,048,576 pixels per input.
 
-`"trilinear"` is for an `"asset"` drawn smaller than its pixels: the texture gets mipmaps and is built on the update that mounts the view, so the first frame already has it, and views that name the same image share one texture. The four most recently used stay alive after their last view goes, so a view that remounts with the same image does not rebuild it.
+An `"element"` that has an `alphaMorphology` inside it, or is read with `"trilinear"`, is composited by Core Animation itself (filters, shadows, masks and corners as on screen), on a background queue, and its mipmaps are made on the GPU.
+It is captured again only when something inside it changes, and the old texture stays until the new one is ready. The texture covers the element's bounds, so leave padding for a shadow or a grown edge. To keep the source itself off screen, put it in a container with `.opacity(0)`; a `hidden` source gives nothing.
+
+```loom
+ZStack {
+    Image("art").frame(width: 120, height: 120)
+        .alphaMorphology(radius: 4, blur: 0.5, threshold: 0.5, softness: 0.05, color: "white")
+        .shadow(color: "black", radius: 3, y: 1, opacity: 0.34, path: false)
+}.padding(12).id("cut")
+```
+
+`"trilinear"` is for an `"asset"` or an `"element"` drawn smaller than its pixels. For an `"asset"` the texture gets mipmaps and is built on the update that mounts the view, so the first frame already has it, and views that name the same image share one texture. The four most recently used stay alive after their last view goes, so a view that remounts with the same image does not rebuild it.
 `inputs.sample0(uv, lod)` and `inputs.sample1(uv, lod)` read a chosen mip level, as `log2(texels / pixels)`; the one-argument form lets the GPU pick it.
 
 ```loom

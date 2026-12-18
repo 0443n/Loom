@@ -18,6 +18,7 @@ public enum NodeKind: UInt8, CaseIterable {
     case chart, chartPreview, chartLegend
     case storyRing
     case keyEntry
+    case glassWave
 
     public static func named(_ name: String) -> NodeKind? {
         switch name {
@@ -65,6 +66,7 @@ public enum NodeKind: UInt8, CaseIterable {
         case "ChartPreview": return .chartPreview
         case "ChartLegend": return .chartLegend
         case "StoryRing": return .storyRing
+        case "GlassWave": return .glassWave
         case "KeyEntry": return .keyEntry
         default: return nil
         }
@@ -199,6 +201,7 @@ public enum PropKey: UInt16, CaseIterable {
     case alignsOverflow
 
     case onTextAction
+
     case snapshotSource
     case alongPath
     case longPressDelay
@@ -213,11 +216,22 @@ public enum PropKey: UInt16, CaseIterable {
 
     case flightSource, flightTarget, onFlight
 
+    case changeOf, onChangeOf
+
+    case hitShape
+    case glassWave
+    case holdsFirst
+    case grayscale, renderingMode
+    case greyTint
+    case windowPointerPress
+    case caretColor
+    case secretFormat
+    case morphRadius
     case ripple
 
     static let byName: [String: PropKey] = {
         var r: [String: PropKey] = [:]
-        for k in PropKey.allCases where !k.isSlotTarget && k != .menuPoint && k != .tapPoint { r[String(describing: k)] = k }
+        for k in PropKey.allCases where !k.isSlotTarget && k != .menuPoint && k != .tapPoint && k != .changeOf && k != .onChangeOf && k != .greyTint && k != .secretFormat { r[String(describing: k)] = k }
         r["alignment"] = .align
         r["color"] = .foreground
         r["fill"] = .background
@@ -253,7 +267,7 @@ public enum PropKey: UInt16, CaseIterable {
 
     public static var aliases: [String: PropKey] { byName.filter { $0.key != String(describing: $0.value) } }
 
-    public var isInternal: Bool { self == .binding || self == .condition || self == .items || self == .key || isSlotTarget || self == .menuPoint || self == .tapPoint }
+    public var isInternal: Bool { self == .changeOf || self == .onChangeOf || self == .binding || self == .condition || self == .items || self == .key || isSlotTarget || self == .menuPoint || self == .tapPoint }
 
     public var isSlotTarget: Bool { self == .scrollBinding || self == .geometryBinding }
 
@@ -271,6 +285,12 @@ public enum PropKey: UInt16, CaseIterable {
             return false
         case .symbol:
             return false
+        case .changeOf, .onChangeOf:
+            return false
+        case .hitShape, .holdsFirst, .grayscale, .renderingMode, .greyTint, .windowPointerPress, .caretColor, .morphRadius:
+            return false
+        case .secretFormat:
+            return true
         default:
             return true
         }

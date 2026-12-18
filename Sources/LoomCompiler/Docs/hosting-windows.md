@@ -1,33 +1,23 @@
-# Hosting layers and windows
+# Windows, drawers and child documents
 
-This part of [Hosting](hosting.md) covers layer hosts (`LoomLayerHost`), presentation hosts, releasing hosted views, drawers, window overlays, window transitions and child documents.
+The last part of the host guide after `hosting` and `hosting-surfaces`: glyph masks and released views for native renderers, presentation hosts, drawers, window overlays and window transitions, documents placed inside other documents, and documents in a plain layer.
 
-[Layer hosts](#layer-hosts) · [Windows](#windows) · [Child documents](#child-documents)
+[Native renderers](#native-renderers) · [Windows](#windows) · [Child documents](#child-documents) · [Layer hosts](#layer-hosts)
 
-## Layer hosts
+## Native renderers
 
-`LoomLayerHost` renders a document into a plain `CALayer` instead of an `NSView`, for components that callers embed as sublayers (a status badge, an inline emoji, a shimmer).
-It drives the same pipeline as `LoomView` (runtime, layout engine, text system and renderer), so state, `on` handlers, `emit`, transitions and `.animation`, shimmer and other Core Animation effects, hosted layers and theme recolouring behave the same.
-```swift
-let host = LoomLayerHost(document: document, theme: theme, size: CGSize(width: 20, height: 20), layers: makeStatusLayer, trust: .app)
-parent.addSublayer(host.layer)
-host.set("emoji", .string(id))
-host.onEmit = { name, args in … }
-```
-- **Lifetime.** `layer` holds its host weakly: keep the `LoomLayerHost` alive as long as its layer is shown. The host's root layer has `anchorPoint` zero; place it with `position` or `frame`.
-- **Init.** `init(document:theme:environment:initialState:size:libraries:images:layers:trust:scale:startsSources:rendersInitially:hostTextRegistry:)`, or `init(document:context:…)` with a `LoomUIContext`. `scale` defaults to the main screen's;
-  set `host.scale` when the layer moves to another backing scale. With `rendersInitially: false` nothing renders, not even after setting `size`, `theme` or state, until `updateNow()`.
-- **State and actions.** `set(_:_:)`, `publish(_:_:)` (any thread), `value(of:)`, `handle(_:_:)` runs an `on` handler, `onEmit` receives events the document doesn't handle.
-  Changes render on the next main-queue turn, or at once with `updateNow()`; `hasPendingUpdate` tells whether one is waiting. `onUpdate` runs after each pass.
-- **Sizing.** The document fills `layer.bounds`: set `host.size`, or the layer's `bounds`/`frame` (the host re-lays out in the layer's `layoutSublayers`). `intrinsicSize` is the document's natural size (measured with an unbounded proposal, or `fittingWidth` wide) after each pass, and `onIntrinsicSizeChange` reports changes.
-  With `sizesToFit` the host sets `layer.bounds` to that size itself. `fittingSize(for:)` measures any proposal.
-- **Theme.** `theme` recolours in place when only colours change and re-renders otherwise. `backgroundToken` (default none) paints the root with a theme colour; the layer is transparent by default.
-- **Hosted layers.** `Media` elements get `LoomHostedLayer`s from `layers:`/`hostedLayers`, as in a `LoomView`. Players stay paused until the owner sets `playsMedia = true` (for example while the owner's view is in a visible window) and pause again when it is set back.
-  A hosted layer or inline emoji media gets `hosted(in: nil)` because a layer host has no view; set `mediaVisibilityView` to the view that shows the host's layer (a row or cell view) and every hosted layer and inline media gets `hosted(in: thatView)`, now and when created later, so players that track window visibility through a view keep playing. Setting it back to nil hands them nil again.
-- **Clicks.** The host takes no events. An owner that wants clicks forwards them in the layer's coordinates: `takesClick(at:)` tells whether an element with `.onTap` (or a bound `Toggle`) is under the point, `click(at:)` runs it (with `tapPoint` arguments),
-  and `element(at:where:)`, `element(id:)` and `frame(of:)` find elements and their frames.
-- **Not supported.** Pointer, keyboard, focus, hover, press states, scrolling input, text selection, accessibility, native controls and native `Media` views (`media:` factories),
-  glass, shaders, charts' frame-driven animations, the fire timer, lazy lists (lists are built eagerly) and hosted players that wait for a visible ancestor (`playbackVisibleAncestorID`). Use a `LoomView` for those.
+### Glyph masks for native renderers
+
+A native renderer that needs a glyph shape the document chose (a refraction source, a mask) reads it from its element instead of drawing text itself.
+
+The document puts the text and a font record into the value the control already reads (a property of its element or a record the host hands it), for example `["glyph": digit, "font": ["size": 34, "weight": "bold", "design": "rounded"]]`, and the control calls `LoomGlyphMask.make(text, font: record["font"], scale: backingScale)` when it changes.
+It returns the glyph outlines filled white on black as an 8-bit grey bitmap (`bytes`, `width` × `height` pixels, rows top to bottom, no padding) and `rect`, the bitmap's frame in points around the text's horizontal centre and baseline (y down), padded 2 px and snapped to pixels. Upload `bytes` as an `r8Unorm` texture; masks are cached per text, font and scale.
+The font record is the one `text.measure` takes (`size`, `weight`, `design`, `monospaced`, `digits`, `features`).
+
+### Releasing a hosted view
+
+`LoomView.releaseNative(id:)` (or `releaseNative(for: element)`) hands a live `Media` control's view to the host, for a flight into another window or surface: it returns the view and from then on Loom never sets its frame, opacity, transform, hidden state, mask or superview again, through updates, context refreshes, the element's removal and the `LoomView`'s teardown.
+Loom strips what it put on the view (followed animations, its clip mask, followed opacity, the playback slot) at release, and the element stays empty while it lives; an element created later (the same `Media` shown again) gets a fresh control from the factory. The host owns the view: reparent it right away.
 
 ## Windows
 
@@ -39,11 +29,6 @@ A host can render one subtree in a view of its own, to move, morph or fade it as
   The foreground plane exists only while the subtree has an `aboveNatives()` part, and a childless `Media` that paints nothing has no layer of its own, so a plain container costs one layer plus its hosted views.
 - **Clicks.** Over a painted `aboveNatives()` part of the subtree the click goes to the `LoomView`, which hit-tests the element as usual (keep the host at the element's frame while it takes clicks); elsewhere it reaches the host's hosted views; over the subtree's other layers it falls through to the views below the host.
 - **Accessibility.** Hosted views keep their place in the `LoomView`'s accessibility children; the host view itself is not an element.
-
-### Releasing a hosted view
-
-`LoomView.releaseNative(id:)` (or `releaseNative(for: element)`) hands a live `Media` control's view to the host, for a flight into another window or surface: it returns the view and from then on Loom never sets its frame, opacity, transform, hidden state, mask or superview again, through updates, context refreshes, the element's removal and the `LoomView`'s teardown.
-Loom strips what it put on the view (followed animations, its clip mask, followed opacity, the playback slot) at release, and the element stays empty while it lives; an element created later (the same `Media` shown again) gets a fresh control from the factory. The host owns the view: reparent it right away.
 
 ### Drawer
 
@@ -77,7 +62,9 @@ as a full-height panel at the leading edge (trailing in right-to-left) above ano
 - **A window transition.** A document that samples analytic springs (`motion.springSamples`, `motion.springSettle`, the `stdlib` topic) into linear keyframes, with `width`/`height`/`cornerRadius`/`shadowOpacity` tracks on a bubble and its shadow (the shadow path follows them), and the `mask` tracks on the element whose keyframes the borrowed content mirrors,
   reproduces a sampled Core Animation window transition frame for frame; tracks take up to 512 keyframes (about 4 s at 120 Hz).
 
-### Child documents
+## Child documents
+
+### Child document views
 
 A screen can place another document as one of its views, with its own runtime, state, handlers, pointer state, clocks, image source, hosted layers and native views:
 the host registers it once, `view.childDocuments["wallet.card"] = LoomChildDocument(document: card, trust: .user, context: cardContext, images: stickerFrames, layers: stickerLayers)`, and the document writes `Media("wallet.card", state: ["balance": balance, "title": title]).frame(width: 340, height: 200).id("card")`.
@@ -90,3 +77,57 @@ the host registers it once, `view.childDocuments["wallet.card"] = LoomChildDocum
   `followsAncestorTransforms` (static and pointer 3D transforms of the ancestors, outside a natively hosted `ScrollView` as for any hosted view) and `hitPolicy`.
   The engine hosts the child `LoomView` in a plain container view that takes these transforms, masks and animations, so AppKit's layout of the child never resets them.
   With `drawsOutsideFrame = true` the child draws past its frame (a sticker's selection handle above the card) and its parts outside the frame take clicks: the parent routes a click outside the child's frame to the child's hosted views, or to the child where it has a tap or gesture there, before its own hit test.
+
+## Hosted layers that move
+
+A hosted layer takes its element's size at once, while the element's own layer may be springing to it. One whose own sublayers must move with the element adopts `LoomHostedMotionLayer`:
+```swift
+final class VideoMedia: LoomHostedMotionLayer {
+    let layer = CALayer(), video = VideoLayer()
+    func resize(to size: CGSize, curve: LoomCurve?) {
+        LoomCurve.place(layer, in: CGRect(origin: .zero, size: size), curve: curve)
+        LoomCurve.place(video, in: CGRect(origin: .zero, size: size), curve: curve)
+    }
+    func setShown(_ shown: Bool) { video.renders = shown }
+    func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+}
+```
+- `resize(to:curve:)` replaces the silent `layer.frame = bounds`: it runs when the layer is first hosted (`curve` nil) and whenever the element's size changes, with the curve the element's own layer takes (its `.animation`, or the structural one) or nil for an immediate change. The host sets the frame of `layer` and of every sublayer.
+- `LoomCurve.place(_:in:curve:)` sets a layer's frame and animates its position and bounds from what is on screen on that curve; with nil it moves at once and drops a running move.
+- `setShown(_:)` reports whether the layer is hosted in a `LoomView` whose window is on screen (not hidden, not fully covered). It does not depend on the key window, the viewport or `playsMedia`, so a live video can render in a background window. In a `LoomLayerHost` it follows `playsMedia`.
+
+## A container around a library's view
+
+A view that a library owns (a WebRTC renderer) must not have its own layer transformed or clipped. Return its control wrapped, and Loom places a container view around it:
+```swift
+view.media = { element, changed in LoomNativeContainer.wrapping(CallVideoControl(renderer)) }
+```
+`Media("video").scaleX(mirrored ? -1 : 1).cornerRadius(12, curve: "continuous")` then mirrors and clips the container; the library's view only gets its frame, always the container's bounds.
+- A negative `.scaleX` or `.scaleY` mirrors about the centre, so the frame stays where it is, and turning it back restores the identity. `.cornerRadius` (with its `curve:` and per-corner flags, one radius for the rounded corners) follows the element's `.animation`, and a move or resize springs the container and the library's view together.
+- `hitPolicy`, `frame(for:)`, playback, and the `followsAncestorOpacity`, `followsAncestorMotion` and `clipsToScrollViewport` choices are the wrapped control's; other control protocols are not forwarded. `followsAncestorTransforms` stays off. With `hitPolicy = .none` the container takes no clicks either.
+- The wrapped control is `control` on the container. Don't use it in a view that sets `nativesFollowAncestorScale`, which would mirror a second time.
+
+## Layer hosts
+
+`LoomLayerHost` renders a document into a plain `CALayer` instead of an `NSView`, for components that callers embed as sublayers (a status badge, an inline emoji, a shimmer).
+It drives the same pipeline as `LoomView` (runtime, layout engine, text system and renderer), so state, `on` handlers, `emit`, transitions and `.animation`, shimmer and other Core Animation effects, hosted layers and theme recolouring behave the same.
+```swift
+let host = LoomLayerHost(document: document, theme: theme, size: CGSize(width: 20, height: 20), layers: makeStatusLayer, trust: .app)
+parent.addSublayer(host.layer)
+host.set("emoji", .string(id))
+host.onEmit = { name, args in … }
+```
+- **Lifetime.** `layer` holds its host weakly: keep the `LoomLayerHost` alive as long as its layer is shown. The host's root layer has `anchorPoint` zero; place it with `position` or `frame`.
+- **Init.** `init(document:theme:environment:initialState:size:libraries:images:layers:trust:scale:startsSources:rendersInitially:hostTextRegistry:)`, or `init(document:context:…)` with a `LoomUIContext`. `scale` defaults to the main screen's;
+  set `host.scale` when the layer moves to another backing scale. With `rendersInitially: false` nothing renders, not even after setting `size`, `theme` or state, until `updateNow()`.
+- **State and actions.** `set(_:_:)`, `publish(_:_:)` (any thread), `value(of:)`, `handle(_:_:)` runs an `on` handler, `onEmit` receives events the document doesn't handle.
+  Changes render on the next main-queue turn, or at once with `updateNow()`; `hasPendingUpdate` tells whether one is waiting. `onUpdate` runs after each pass.
+- **Sizing.** The document fills `layer.bounds`: set `host.size`, or the layer's `bounds`/`frame` (the host re-lays out in the layer's `layoutSublayers`). `intrinsicSize` is the document's natural size (measured with an unbounded proposal, or `fittingWidth` wide) after each pass, and `onIntrinsicSizeChange` reports changes.
+  With `sizesToFit` the host sets `layer.bounds` to that size itself. `fittingSize(for:)` measures any proposal.
+- **Theme.** `theme` recolours in place when only colours change and re-renders otherwise. `backgroundToken` (default none) paints the root with a theme colour; the layer is transparent by default.
+- **Hosted layers.** `Media` elements get `LoomHostedLayer`s from `layers:`/`hostedLayers`, as in a `LoomView`. Players stay paused until the owner sets `playsMedia = true` (for example while the owner's view is in a visible window) and pause again when it is set back.
+  A hosted layer or inline emoji media gets `hosted(in: nil)` because a layer host has no view; set `mediaVisibilityView` to the view that shows the host's layer (a row or cell view) and every hosted layer and inline media gets `hosted(in: thatView)`, now and when created later, so players that track window visibility through a view keep playing. Setting it back to nil hands them nil again.
+- **Clicks.** The host takes no events. An owner that wants clicks forwards them in the layer's coordinates: `takesClick(at:)` tells whether an element with `.onTap` (or a bound `Toggle`) is under the point, `click(at:)` runs it (with `tapPoint` arguments),
+  and `element(at:where:)`, `element(id:)` and `frame(of:)` find elements and their frames.
+- **Not supported.** Pointer, keyboard, focus, hover, press states, scrolling input, text selection, accessibility, native controls and native `Media` views (`media:` factories),
+  glass, shaders, charts' frame-driven animations, the fire timer, lazy lists (lists are built eagerly) and hosted players that wait for a visible ancestor (`playbackVisibleAncestorID`). Use a `LoomView` for those.

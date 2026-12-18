@@ -1,4 +1,5 @@
 import Foundation
+import QuartzCore
 #if canImport(AppKit)
 import AppKit
 #endif
@@ -26,7 +27,10 @@ public enum LoomStandardLibrary {
         LoomFunction("glyphCount", ["text"], parameterTypes: ["string"], returnType: "int?", example: "text.glyphCount(emoji) == 1", summary: "The number of glyphs CoreText draws for text as a plain attributed string (default font with system fallback), as CTLineGetGlyphCount: an emoji sequence the system font joins into one picture is 1, so text.glyphCount(emojiWithSkinTone(e, \"🏻\")) == 1 tells whether e takes a skin tone. nil past 4096 UTF-16 units."),
         LoomFunction("measure", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["any", "any", "number", "int"], optional: 3, returnType: "[number]", example: "text.measure(title, [\"size\": 13, \"weight\": \"medium\"], 300)", summary: "The size of text shaped by CoreText as [width, height, lineCount], equal to TextSystem.shapeAttributedText for the same string and font: lines wrap at maxWidth (default unlimited), the last of lineLimit lines is truncated with an ellipsis, width is the widest line rounded up and height is lines × (floor(ascent + descent) + 12 % spacing). font is a size or a record [\"size\": 13, \"weight\": \"medium\", \"design\": \"rounded\", \"monospaced\": false, \"digits\": false, \"features\": [\"cv09\"], \"name\": \"PostScript name\", \"kern\": 0.9] (system font unless name is set, default 13 regular; kern adds that many points after every character, like NSAttributedString .kern). text may also be a list of spans [[\"text\": \"12\", \"weight\": \"semibold\", \"size\": 15], [\"text\": \".5\", \"size\": 12]] shaped as one attributed string, each span's size, weight, design, monospaced (mono), digits, features, name, kern or font record overriding font; line height then comes from the first span's font, as TextSystem.shapeAttributedText. Empty text is [0, 0, 0]. Works the same in the app, loom shot and test blocks. Font records also take style, the name of a host font style (as .font(\"style\") draws it: the theme's native font for that style, its style.weight variant when weight is given, the theme size otherwise), measured with the font the renderer uses and measured again when the theme's fonts change; markdown (\"medium\", \"bold\" or \"links\"), which measures the text as .markdown(mode) draws it, links as their text and **bold** in that weight; and truncation (\"middle\" or \"start\") for the last of lineLimit lines. In a view, a list of spans measured with a size or a font record without name is laid out by the renderer exactly as Text(spans:) with the matching font modifiers draws it (inline custom emoji, italic, quotes, spoilers; line height from the base font)."),
         LoomFunction("size", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["any", "any", "number", "int"], optional: 3, returnType: "[number]", example: "text.size(\"End-to-end Encrypted\", 13)", summary: "text.measure without rounding the width: [width, height, lineCount] where width is the widest line's fractional typographic width, the width NSAttributedString.size() gives for the same string and font (kern included). For layouts that legacy code computed from the unrounded size, such as floor((size.width + 104) * 1.2)."),
-        LoomFunction("clusters", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["any", "any", "number", "int"], optional: 3, returnType: "[record]", example: "text.clusters(name, [\"size\": 15, \"weight\": \"semibold\"], 260, 1)", summary: "Every grapheme cluster of text shaped like text.measure, in visual order per line, as [\"text\", \"index\", \"length\", \"line\", \"x\", \"caret\", \"caretEnd\", \"width\", \"top\", \"baseline\", \"truncation\", \"font\", \"size\"]: x and width are the cluster's pen position and advance, caret the line's caret offset before the cluster (CTLineGetOffsetForStringIndex, which leaves out the kerning between the cluster and the one before it, as legacy code that placed each character at its caret offset did), caretEnd the caret offset after it (on a truncated line the offset where the hidden text starts, before the ellipsis kerning; x + width for the ellipsis), top and baseline its line's offsets from the top, font and size the run's font (a fallback or emoji font where CoreText chose one). A ligature is one cluster with all its characters; the ellipsis of a truncated last line is a cluster with truncation true. For animating each character on its own track."),
+        LoomFunction("clusters", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["any", "any", "number", "int"], optional: 3, returnType: "[record]", example: "text.clusters(name, [\"size\": 15, \"weight\": \"semibold\"], 260, 1)", summary: "Every grapheme cluster of text shaped like text.measure, in visual order per line, as [\"text\", \"index\", \"length\", \"line\", \"x\", \"caret\", \"caretEnd\", \"width\", \"top\", \"baseline\", \"truncation\", \"font\", \"size\", \"glyphs\", \"glyphIndex\"]: x and width are the cluster's pen position and advance, caret the line's caret offset before the cluster (CTLineGetOffsetForStringIndex, which leaves out the kerning between the cluster and the one before it, as legacy code that placed each character at its caret offset did), caretEnd the caret offset after it (on a truncated line the offset where the hidden text starts, before the ellipsis kerning; x + width for the ellipsis), top and baseline its line's offsets from the top, font and size the run's font (a fallback or emoji font where CoreText chose one), glyphs how many glyphs it drew and glyphIndex the visual index of its first glyph on the line. A ligature is one cluster with all its characters; the ellipsis of a truncated last line is a cluster with truncation true. For animating each character on its own track."),
+        LoomFunction("lines", ["text", "font", "maxWidth"], parameterTypes: ["any", "any", "number"], optional: 2, returnType: "[record]?", example: "text.lines(caption, [\"size\": 15, \"weight\": \"medium\"], 320)", summary: "The lines text wraps into at maxWidth, each as [\"text\", \"index\", \"length\", \"width\", \"baseline\", \"ink\"]: text with its trailing space, index and length in UTF-16, width the typographic width without trailing spaces, baseline how far below the top of a one-line Text of that font the baseline sits, and ink the image bounds of what the line draws as [x, y, width, height] (x from the pen origin, y down from the baseline; emoji included), nil for a blank line. For centring and stacking lines by what they draw. text may be a list of spans, as in text.measure. nil for text over 16,384 UTF-16 units."),
+        LoomFunction("font", ["font"], parameterTypes: ["any"], optional: 1, returnType: "record", example: "text.font([\"size\": 34, \"weight\": \"bold\", \"design\": \"rounded\"]).capHeight", summary: "The metrics of a font as NSFont reports them, in points and unrounded: [\"ascender\", \"descender\" (negative), \"leading\", \"capHeight\", \"xHeight\"]. font is the size or record text.measure takes."),
+        LoomFunction("ink", ["text", "font", "scale"], parameterTypes: ["string", "any", "number"], optional: 2, returnType: "[number]?", example: "text.ink(\"$\", [\"size\": 22, \"weight\": \"bold\"])[0]", summary: "The bounds of the glyph outlines of one line of text as [x, y, width, height] in points, x from the pen origin and y down from the baseline (negative above it), as CTLineGetBoundsWithOptions with glyph path bounds. With scale, the device-pixel box a glyph mask of the text has at that backing scale: x from the middle of the advance, two pixels of margin on each side, snapped outwards. nil for text without ink, such as a space."),
     ])
 
     public static let time = LoomLibrary(name: "time", summary: "A clock for live documents (countdowns, typewriters, tickers) and async delays. Public: tick and now are main-queue timers that fire at most every 33 ms, frame follows the display, and sleep suspends an action; all stop when the screen closes. A source restarts when one of its arguments changes value. Motion belongs in animation and keyframes; use these only for content that changes with time.", functions: [
@@ -35,6 +39,7 @@ public enum LoomStandardLibrary {
         LoomFunction("frame", ["maxFps", "restart", "running", "exact"], parameterTypes: ["number", "any", "bool", "bool"], optional: 4, kind: .source, returnType: "number", example: "state ms = 0 from time.frame()", summary: "Milliseconds of visible time since it started, once per display frame: state ms = 0 from time.frame(). It runs only while the view is on screen (not hidden, occluded or minimised) and pauses otherwise; maxFps caps the rate (0 = the display's; untrusted documents at most 30). restart and running work as in tick. exact: true gives fractional milliseconds instead of whole ones, for motion computed in the document. Prefer keyframes and animation: they cost no main-thread time."),
         LoomFunction("sleep", ["ms"], parameterTypes: ["number"], kind: .async, returnType: "bool", example: "await time.sleep(500)", summary: "Suspends an action for ms milliseconds (clamped to 0…3600000) and resolves to true. Cancelled immediately when the screen closes or the await times out."),
         LoomFunction("cancelAwaits", kind: .action, example: "time.cancelAwaits()", summary: "Cancels all suspended actions in the current runtime."),
+        LoomFunction("media", access: .app, returnType: "number", example: "state since = 0\non appear() { since = time.media() }", summary: "The media clock in seconds (CACurrentMediaTime), the one keyframes(since:) reads."),
         LoomFunction("tzOffset", ["timestamp"], parameterTypes: ["number"], optional: 1, returnType: "int", example: "time.tzOffset()", summary: "Local time zone offset from UTC in seconds at the given epoch timestamp (default now)."),
         LoomFunction("dateParts", ["timestamp", "utc"], parameterTypes: ["number", "bool"], optional: 1, returnType: "record?", example: "time.dateParts(now)", summary: "Calendar components { year, month, day, hour, minute, second, weekday, tzOffset } in local time or UTC."),
     ])
@@ -166,6 +171,7 @@ public enum LoomStandardLibrary {
     public static let scroll = LoomLibrary(name: "scroll", summary: "Scrolling a ScrollView from an action, public: to an edge, to an element or to an offset. The scroll happens after the action's changes are laid out, so a row the action appends can be the target. Ids are .id(...) values; a row of a lazy list that is not realised yet is realised first. Read the offset with ScrollView(offset: $y) and the extents with .geometry($g).", functions: [
         LoomFunction("to", ["id", "anchor", "animated"], parameterTypes: ["string", "string", "bool"], optional: 2, kind: .action, example: "scroll.to(\"chat\", \"bottom\")", summary: "When id names a ScrollView: scrolls it to an edge, anchor \"top\" (the default) or \"bottom\" (\"leading\" or \"trailing\" for a horizontal one); \"bottom\" also pins a ScrollView(anchor: .bottom) list to the bottom again. When id names a view inside a ScrollView: scrolls the nearest one so the view is shown, anchor \"nearest\" (the default: only as far as needed), \"top\", \"center\" or \"bottom\". animated defaults to true. Does nothing when no view has the id."),
         LoomFunction("toOffset", ["id", "offset", "animated"], parameterTypes: ["string", "number", "bool"], optional: 1, kind: .action, example: "scroll.toOffset(\"feed\", 0, false)", summary: "Scrolls the ScrollView with that id to offset points from its top (from its leading edge when horizontal), clamped to its content. animated defaults to true."),
+        LoomFunction("reveal", ["id", "gap", "animated"], parameterTypes: ["string", "number", "bool"], optional: 2, kind: .action, example: "scroll.reveal(\"row-42\", 16, false)", summary: "Scrolls the vertical ScrollView around the view with that id so that the view starts gap points (default 0) under its top content inset. Does nothing while all of the view shows between the content insets, or when no view has the id. animated defaults to true."),
     ])
 
     public static let haptic = LoomLibrary(name: "haptic", summary: "Force Touch trackpad feedback (NSHapticFeedbackManager), public, no grant. A tap is felt only while a finger rests on a Force Touch trackpad; elsewhere (a mouse, a Mac without one) it does nothing. Nothing plays while the view is hidden, occluded or minimised or the app is in the background. Untrusted and user documents (add-ons) feel it only as the result of a user action: within 2 s of a click, key or command the view handled, at most 4 calls per action and 8 taps a second; app documents have no action rule and 30 taps a second.", functions: [
@@ -681,6 +687,7 @@ public enum LoomStandardLibrary {
             }
         }
         l.implementAction("time.cancelAwaits") { _, call in call.cancelPendingAwaits() }
+        l.implement("time.media") { _ in .double(CACurrentMediaTime()) }
         l.implement("time.tzOffset") { args in
             let at = date(args) ?? Date()
             return .int(TimeZone.current.secondsFromGMT(for: at))
@@ -751,9 +758,30 @@ public enum LoomStandardLibrary {
             return .null
             #endif
         }
+        l.implement("text.lines") { args in
+            #if canImport(AppKit)
+            return LoomTextMeasure.lineValues(args.first ?? .null, font: args.count > 1 ? args[1] : .null, maxWidth: args.count > 2 ? args[2] : nil)
+            #else
+            return .null
+            #endif
+        }
         l.implement("text.glyphCount") { args in
             #if canImport(AppKit)
             return LoomTextMeasure.glyphCount(args.first?.text ?? "").map(Value.int) ?? .null
+            #else
+            return .null
+            #endif
+        }
+        l.implement("text.font") { args in
+            #if canImport(AppKit)
+            return LoomTextMeasure.fontMetrics(args.first ?? .null)
+            #else
+            return .null
+            #endif
+        }
+        l.implement("text.ink") { args in
+            #if canImport(AppKit)
+            return LoomTextMeasure.ink(args.first?.text ?? "", font: args.count > 1 ? args[1] : .null, scale: args.count > 2 ? args[2] : .null)
             #else
             return .null
             #endif

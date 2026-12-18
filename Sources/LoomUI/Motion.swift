@@ -138,6 +138,7 @@ extension Renderer {
 
     static let keyframePaths: [String: String] = ["opacity": "opacity", "scale": "transform.scale", "rotation": "transform.rotation.z", "x": "transform.translation.x", "y": "transform.translation.y", "width": "bounds.size.width", "height": "bounds.size.height", "scaleX": "transform.scale.x", "scaleY": "transform.scale.y", "shadowOpacity": "shadowOpacity", "blur": LoomBlur.keyPath, "cornerRadius": "cornerRadius"]
     static let keyframeKeys: [String] = LoomKeyframes.tracks.map { "loom.kf." + $0 } + LoomKeyframes.colorTracks.map { "loom.kf." + $0 } + ["loom.kf.width.edge", "loom.kf.height.edge", "loom.kf.shadowPath", "loom.kf.cornerRadius", LoomKeyframeGeometry.matrixKey]
+    static let keyframeKeySet = Set(keyframeKeys)
     static let keyframeMaskName = "loom.kf.mask"
 
     static func circleRadii(_ widths: [Double]?, _ heights: [Double]?, bounds: CGRect) -> [NSNumber]? {
@@ -152,10 +153,14 @@ extension Renderer {
 
     func applyKeyframes(_ e: Element, _ l: LoomLayer) {
         let frames = e.style.keyframes
-        guard l.keyframes != frames else { return }
+        guard l.keyframes != frames else {
+            if l.sampledTrack != nil { sampled.reapply(l) }
+            return
+        }
+        if l.sampledTrack != nil { sampled.cancel(l) }
         if let old = l.keyframes {
             let shown = Renderer.shownValues(l, settling: old)
-            for key in Renderer.keyframeKeys { l.removeAnimation(forKey: key) }
+            for key in l.animationKeys() ?? [] where Renderer.keyframeKeySet.contains(key) { l.removeAnimation(forKey: key) }
             if old.values["width"] != nil || old.values["height"] != nil, let mask = l.slicedImageMask {
                 mask.removeAnimation(forKey: "loom.kf.width.mask")
                 mask.removeAnimation(forKey: "loom.kf.height.mask")
@@ -178,8 +183,11 @@ extension Renderer {
             if l.mask?.name == Renderer.keyframeMaskName { l.mask = nil }
             if old.lists["maskRect"] != nil { LoomKeyframeGeometry.detachMask(from: l) }
         }
+        let retimes = frames?.timeline != l.keyframes?.timeline && sampled.count > 0
         l.keyframes = frames
-        guard let k = frames else { return }
+        if retimes { sampled.retime(e) }
+        guard var k = frames else { return }
+        if k.sampled, let rest = sampleKeyframes(e, l, k) { k = rest }
         let limits = self.limits
         let scrubbed = e.style.scrub != nil
         let begin = scrubbed ? 1e-6 : 0
@@ -188,10 +196,11 @@ extension Renderer {
         let globalStart = CACurrentMediaTime() + delay
         let main = LoomCurve.timingFunction(k.timing)
         let segments = k.curves.map { $0.map(LoomCurve.timingFunction) }
+        let keyTimes = k.times?.map { NSNumber(value: $0) }
         func make(_ path: String, _ values: [Any], additive: Bool = false, track: String? = nil, sampled: [Double]? = nil) -> CAAnimation {
             let a = CAKeyframeAnimation(keyPath: path)
             a.values = values
-            if let times = k.times, times.count == values.count { a.keyTimes = times.map { NSNumber(value: $0) } }
+            if let keyTimes, keyTimes.count == values.count { a.keyTimes = keyTimes }
             let n = max(1, values.count - 1)
             if let sampled, sampled.count == values.count {
                 a.keyTimes = sampled.map { NSNumber(value: $0) }
@@ -321,23 +330,8 @@ extension Renderer {
                     gradient.add(make("locations", frames, track: track), forKey: "loom.kf.gradientStops")
                 }
             case "text":
-                guard let text = l as? TextLayer, let system = textSystem, !TextLayer.reducesMotion() else { continue }
-                guard text.box != nil, text.bounds.width > 0, text.bounds.height > 0 else {
-                    text.textTrackPending = true
-                    continue
-                }
-                var drawn: [String: Any] = [:]
-                let images: [Any] = values.map { value in
-                    let string = value.asString ?? ""
-                    if let known = drawn[string] { return known }
-                    let key = TextSystem.key(text: string, like: e)
-                    let image = system.box(for: key, width: text.bounds.width).flatMap { box in
-                        TextRasterizer.shared.frame(box, color: text.color, size: text.bounds.size, scale: text.contentsScale, inset: text.inset, align: text.align, space: text.rasterSpace)
-                    }
-                    let frame: Any = image.map { $0 as Any } ?? NSNull()
-                    drawn[string] = frame
-                    return frame
-                }
+                guard let text = l as? TextLayer, !TextLayer.reducesMotion() else { continue }
+                guard let images = textFrames(e, text, values) else { continue }
                 let steps = Renderer.discreteSteps(make("contents", images, track: track), count: images.count, times: k.times)
                 text.startTextTrack(steps, hide: make("opacity", [NSNumber(value: 0), NSNumber(value: 0)], track: track))
             case "matrix":
@@ -405,6 +399,33 @@ extension Renderer {
         }
     }
 
+    func textFrames(_ e: Element, _ text: TextLayer, _ values: [Value], color: CGColor? = nil) -> [Any]? {
+        guard let system = textSystem else { return nil }
+        guard text.box != nil, text.bounds.width > 0, text.bounds.height > 0 else {
+            text.textTrackPending = true
+            return nil
+        }
+        let signature = TextLayer.TrackFrames.Signature(style: TextSystem.key(text: "", like: e), color: text.color, size: text.bounds.size, scale: text.contentsScale,
+                                                         inset: text.inset, align: text.align, space: text.rasterSpace)
+        if color == nil, let kept = text.trackFrames, kept.texts == values, kept.signature == signature { return kept.images }
+        let ink = color ?? text.color
+        var drawn: [String: Any] = [:]
+        let images: [Any] = values.map { value in
+            let string = value.asString ?? ""
+            if let known = drawn[string] { return known }
+            let key = TextSystem.key(text: string, like: e)
+            let image = system.box(for: key, width: text.bounds.width).flatMap { box in
+                TextRasterizer.shared.frame(box, color: ink, size: text.bounds.size, scale: text.contentsScale, inset: text.inset, align: text.align, space: text.rasterSpace)
+            }
+            let frame: Any = image.map { $0 as Any } ?? NSNull()
+            drawn[string] = frame
+            return frame
+        }
+        if color != nil { return images }
+        text.trackFrames = TextLayer.TrackFrames(texts: values, signature: signature, images: images)
+        return images
+    }
+
     static func invertedMaskRing(_ k: LoomKeyframes, bounds: CGRect) -> Double {
         let shifts = (k.values["maskX"] ?? []) + (k.values["maskY"] ?? [])
         return Double(bounds.width + bounds.height) + 2 * (shifts.map(abs).max() ?? 0)
@@ -421,8 +442,23 @@ extension Renderer {
             } else {
                 k.keyTimes = (0 ... count).map { NSNumber(value: Double($0) / Double(max(1, count))) }
             }
+            mergeRepeatedSteps(k)
         }
         return a
+    }
+
+    static func mergeRepeatedSteps(_ k: CAKeyframeAnimation) {
+        guard let values = k.values, let times = k.keyTimes, values.count > 1, times.count == values.count + 1 else { return }
+        var keptValues: [Any] = [values[0]]
+        var keptTimes: [NSNumber] = [times[0]]
+        for index in 1 ..< values.count where (values[index] as AnyObject) !== (values[index - 1] as AnyObject) {
+            keptValues.append(values[index])
+            keptTimes.append(times[index])
+        }
+        guard keptValues.count < values.count else { return }
+        keptTimes.append(times[values.count])
+        k.values = keptValues
+        k.keyTimes = keptTimes
     }
 
     static let settleTracks = ["opacity", "scale", "scaleX", "scaleY", "rotation", "x", "y"]

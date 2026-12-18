@@ -169,7 +169,7 @@ public enum LoomCompletion {
     static let transitionValues = ["fade", "pop", "slide", "bounce", "slideLeading", "grow", "springGrow", "grow|shrink", "springGrow|springShrink", "softGrow|softShrink"]
     static let animationCurves = ["spring", "bouncy", "smooth", "snappy", "interactive", "easeIn", "easeOut", "easeInOut", "linear"]
     static let weightValues = ["regular", "medium", "semibold", "bold", "heavy", "light"]
-    static let fontDesignValues = ["default", "rounded", "serif", "monospaced"]
+    static let fontDesignValues = ["default", "rounded", "serif", "monospaced", "app"]
     static let anchorValues = ["center", "leading", "trailing", "top", "bottom", "topLeading", "topTrailing", "bottomLeading", "bottomTrailing"]
     static let imageCalls: Set<String> = ["Image", "RowIcon", "ImageButton", "BarBack", "BarImageButton", "GlassButton", "hoverImage", "pressImage", "cancelIcon", "checkmark"]
     static let cursorNames = ["arrow", "pointingHand", "iBeam", "iBeamVertical", "crosshair", "openHand", "closedHand", "resizeLeftRight", "resizeUpDown", "resizeLeft", "resizeRight", "resizeUp", "resizeDown", "operationNotAllowed", "dragCopy", "dragLink", "contextualMenu"]
@@ -314,7 +314,7 @@ public enum LoomCompletion {
         case let c where imageCalls.contains(c):
             return LoomCompletionIndex.shared(for: data).stringCompletions(partial: partial, localization: false)
         case "formatDate":
-            return rankValues(["short", "medium", "long", "time", "dateTime", "dateTimeSeconds", "d MMM yyyy", "MMMM d"], detail: "date style or template", partial: partial)
+            return rankValues(["short", "medium", "long", "time", "dateTime", "mediumDateTime", "dateTimeSeconds", "d MMM yyyy", "MMMM d"], detail: "date style or template", partial: partial)
         case "cursor":
             return rankValues(cursorNames, detail: "cursor", partial: partial)
         case "accessibility":

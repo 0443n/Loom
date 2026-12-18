@@ -53,7 +53,9 @@ A block that reads `x`, `y` gets the click point in the view and `rootX`, `rootY
 
 `onLongPress(delay: seconds) { actions }` (or `.longPressDelay(seconds)` next to it) holds for that view's own delay instead of 0.35 s (`LoomView.longPressDelay`); a shorter click still taps.
 
-With a `delay:` and an `onDrag` on the view or around it, the long press starts that drag: every later move, even 1 pt, runs `onDrag`, and the release runs it with `ended` instead of tapping:
+`.windowPointerPress()` judges that view's tap and long press by the window's own hit test at release, not by the view's frame: a release over a sheet, a native view or a window above it does nothing, and moving the window cancels the press.
+
+With a `delay:` and an `onDrag` on or around the view, the long press starts that drag: every later move runs `onDrag`, and the release runs it with `ended`:
 
     Tile(item).onLongPress(delay: 0.25) { lifted = item.id }
         .onDrag { if ended { drop(item.id, dx, dy); lifted = "" } else { liftOffset = [dx, dy] } }
@@ -68,7 +70,7 @@ With a `delay:` and an `onDrag` on the view or around it, the long press starts 
 
 ### onAppear, onDisappear
 
-`onAppear { actions }` runs once after the update that creates the view, `onDisappear { actions }` once after the update that removes it; disappears run first. In a lazy list they follow the row key (the `lists` topic): `Tile(it).onAppear { emit("load", it.id) }`.
+`onAppear { actions }` runs once after the update that creates the view, `onDisappear { actions }` once after the update that removes it. In a lazy list they follow the row key (the `lists` topic): `Tile(it).onAppear { emit("load", it.id) }`.
 
 ### onDrag
 
@@ -80,13 +82,13 @@ With a `delay:` and an `onDrag` on the view or around it, the long press starts 
 
 Runs while the mouse drags over the view, after it moved 3 pt (see `dragThreshold`), with `dx`, `dy` (the translation since mouse down), `ended` (true once, on release) and `x`, `y` (the mouse-down point in the view). Follow the pointer with state the drag writes, and settle on `ended`. A drag never taps.
 
-The block also reads `vx`, `vy`: the pointer velocity in points per second, measured over the last 80 ms of moves (the estimate `NSPanGestureRecognizer` gives; `vx` follows the reading direction like `dx`).
-A release after the pointer rested for more than 80 ms reports 0. `began` is true on the first call of the drag only, also when that call is the release. Fling on release with the velocity:
+The block also reads `vx`, `vy`: the velocity in points per second over the last 80 ms of moves (`vx` follows the reading direction like `dx`; 0 after a longer rest).
+`began` is true on the first call of the drag only, also when that call is the release. Fling on release:
 
     .onDrag { if ended { withAnimation(.spring) { pos = abs(vx) > 600 ? (vx > 0 ? 160 : -160) : 0 } } else { pos = dx } }
 
 
-In a lazy list the drag and `onPress` follow the row key: if the row is recycled mid-drag, later moves, the one `ended` and `onPress(false)` reach the view of that key (`dx`, `dy` still from the mouse-down point), or the original view's block if the key is gone.
+In a lazy list the drag and `onPress` follow the row key: if the row is recycled, later moves, the one `ended` and `onPress(false)` reach the view of that key (`dx`, `dy` still from the mouse-down point), or the original view's block if the key is gone.
 ### dragThreshold
 
 `dragThreshold(points)` on a view with `onDrag` sets how far the mouse must move from the mouse-down point before that drag starts. `dragThreshold(0)` starts it on the first moved point, so a 1 pt or 2 pt move already runs the block, and a release away from the mouse-down point with no drag event runs it once with `ended`; a press released without moving is still a tap.
@@ -118,7 +120,7 @@ A gesture that began over no handler is left to the normal scrolling, and so are
 ### onMagnify, onRotate
 
 `onMagnify { actions }` and `onRotate { actions }`: the deepest view with the handler under the pointer when a trackpad pinch or rotation begins gets every event of that gesture.
-While the mouse is down on a view whose `onDrag` or `onPress` is running, a pinch or rotation that begins anywhere in the window, also over hosted native views or outside the view, goes to that view's own `onMagnify` or `onRotate` instead, so a lifted item can be scaled and turned while it is dragged.
+While a view's `onDrag` or `onPress` is running, a pinch or rotation anywhere in the window goes to that view's own `onMagnify` or `onRotate`, so a lifted item scales mid-drag.
 `onMagnify` runs with `magnification` (the change since the previous event, as `NSEvent.magnification`: scale by `1 + magnification`) and `ended`.
 `onRotate` runs with `degrees` (the change since the previous event, counterclockwise positive) and `ended`. `ended` is true on the final event of the gesture.
 Both also get `x`, `y`, the pointer in the view, and `cancelled`, true on the last event when the system cancelled the gesture (`ended` is true then too).

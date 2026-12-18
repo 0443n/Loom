@@ -23,6 +23,10 @@ public enum Builtin: UInt8, CaseIterable {
     case formatCompactNumber
     case formatDatePattern
 
+    case capitalize, symbolAvailable, imageSize
+    case percentEncode
+    case placeDisc
+
     public static func named(_ name: String) -> Builtin? {
         switch name {
         case "count", "len": return .count
@@ -470,6 +474,7 @@ public protocol LoomEnvironment: AnyObject {
     func localized(_ key: String) -> String
     func formatted(_ key: String, _ args: [Value]) -> String?
     func host(_ index: Int32, _ args: [Value]) -> Value
+    func imageSize(_ name: String) -> CGSize?
 }
 
 public enum LoomEnvironmentDefaults {
@@ -489,6 +494,7 @@ extension LoomEnvironment {
     public var loomTimeZone: TimeZone { LoomEnvironmentDefaults.timeZone }
     public func formatted(_ key: String, _ args: [Value]) -> String? { nil }
     public func host(_ index: Int32, _ args: [Value]) -> Value { .null }
+    public func imageSize(_ name: String) -> CGSize? { nil }
 }
 
 public final class DefaultEnvironment: LoomEnvironment {
@@ -1653,7 +1659,12 @@ public enum VM {
             c = .themed(base, dark)
             rest = rest.dropFirst()
         }
-        if let o = rest.first?.asDouble { c = ColorRef.withOpacity(c, o) }
+        if case let .list(fixed)? = rest.first {
+            guard let alpha = fixed.first?.asDouble, let made = ColorRef.withAlpha(c, alpha) else { return .null }
+            c = made
+        } else if let o = rest.first?.asDouble {
+            c = ColorRef.withOpacity(c, o)
+        }
         let s = c.string
         return s.utf8.count <= ColorRef.maxLength ? .string(s) : .null
     }

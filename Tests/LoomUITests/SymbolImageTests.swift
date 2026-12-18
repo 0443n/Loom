@@ -143,4 +143,55 @@ final class SymbolImageTests: XCTestCase {
             XCTAssertNotEqual(bytes(try contents(available, "a")), pixels, "an available symbol draws itself, not the fallback")
         }
     }
+
+    func testMissingSymbolWithoutFallbackDrawsNothing() throws {
+        let v = try view(##"VStack { Image("loom.no.such.symbol").symbol(size: 10).color("#FF0000").frame(width: 12, height: 12).id("a"); Image("loom.no.such.symbol").symbol(weight: .bold).frame(width: 12, height: 12).id("b"); Image("loom.no.such.symbol").frame(width: 12, height: 12).id("c") }"##, scale: 1)
+        for id in ["a", "b"] {
+            let layer = try XCTUnwrap(v.element(id: id)?.renderObject as? ImageLayer)
+            XCTAssertNil(layer.contents, id)
+        }
+        XCTAssertNotNil((v.element(id: "c")?.renderObject as? ImageLayer)?.contents, "a plain missing image keeps its placeholder")
+    }
+
+    func testMissingSymbolDrawsNothingInFlattenedAndTintedImagesAndKeepsItsFallbackDot() throws {
+        let v = try view(##"VStack { Image("loom.no.such.symbol").symbol(size: 10).frame(width: 12, height: 12).id("a"); Image("loom.no.such.symbol").symbol(size: 10).tint("#00FF00").frame(width: 12, height: 12).id("b"); Image("loom.no.such.symbol").frame(width: 12, height: 12).id("c"); Image("loom.no.such.symbol").symbol(size: 10, fallback: "loom.no.such.fallback").frame(width: 12, height: 12).id("d") }"##, scale: 1)
+        func flat(_ id: String) throws -> CGImage? { ImageLayer.image(for: try XCTUnwrap(v.element(id: id)), size: CGSize(width: 12, height: 12), theme: .light, scale: 1) }
+        XCTAssertNil(try flat("a"))
+        XCTAssertNil(try flat("b"))
+        XCTAssertNotNil(try flat("c"))
+        XCTAssertNotNil(try flat("d"), "a document that names a fallback draws what it drew before")
+        XCTAssertNotNil((v.element(id: "d")?.renderObject as? ImageLayer)?.contents)
+    }
+
+    func testAnUnframedSizedSymbolHasItsNaturalSizeAndPixels() throws {
+        guard #available(macOS 11.0, *) else { throw XCTSkip("SF Symbols need macOS 11") }
+        let accent = NSColor(srgbRed: 0.2, green: 0.5, blue: 0.9, alpha: 1)
+        for name in ["lock.shield.fill", "key.fill", "laptopcomputer", "chevron.right"] {
+            let symbol = try XCTUnwrap(NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 15, weight: .semibold)))
+            for scale in [1, 2] as [CGFloat] {
+                let v = try view("VStack { Image(\"\(name)\").symbol(size: 15, weight: .semibold).tint(\"#3380E6\").id(\"a\") }", scale: scale)
+                let element = try XCTUnwrap(v.element(id: "a"))
+                XCTAssertEqual(element.frame.size, symbol.size, name)
+                let w = Int(symbol.size.width * scale), h = Int(symbol.size.height * scale)
+                let ctx = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                ctx.scaleBy(x: scale, y: scale)
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+                symbol.draw(in: NSRect(origin: .zero, size: symbol.size))
+                NSGraphicsContext.restoreGraphicsState()
+                ctx.setBlendMode(.sourceIn)
+                ctx.setFillColor(accent.cgColor)
+                ctx.fill(CGRect(origin: .zero, size: symbol.size))
+                let drawn = try contents(v, "a")
+                XCTAssertEqual([drawn.width, drawn.height], [w, h], "\(name) \(scale)")
+                let ours = bytes(drawn), theirs = bytes(try XCTUnwrap(ctx.makeImage()))
+                XCTAssertEqual(ours.count, theirs.count)
+                XCTAssertLessThanOrEqual(zip(ours, theirs).map { abs(Int($0) - Int($1)) }.max() ?? 255, 1, "\(name) \(scale)")
+            }
+        }
+        let v = try view(##"VStack { Image("lock.fill").symbol(weight: .bold).id("a"); Image("lock.fill").id("b"); Image("loom.no.such.symbol").symbol(size: 30).id("c") }"##, scale: 1)
+        let plain = try XCTUnwrap(v.element(id: "b")).frame.size
+        XCTAssertEqual(try XCTUnwrap(v.element(id: "a")).frame.size, plain, "without a size the box stays as it was")
+        XCTAssertEqual(try XCTUnwrap(v.element(id: "c")).frame.size, plain)
+    }
 }

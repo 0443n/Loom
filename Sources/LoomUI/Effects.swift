@@ -11,8 +11,21 @@ final class LoomPathLayer: CAShapeLayer {
     override func action(forKey event: String) -> CAAction? { NSNull() }
 }
 
+struct LoomPathOutline: Equatable {
+    let widths: [CGFloat]
+    let cap: CGLineCap
+    let join: CGLineJoin
+
+    func path(around path: CGPath) -> CGPath {
+        let combined = CGMutablePath()
+        for width in widths { combined.addPath(path.copy(strokingWithWidth: width, lineCap: cap, lineJoin: join, miterLimit: 10)) }
+        return combined
+    }
+}
+
 final class LoomPathMask: CAShapeLayer {
     var data = ""
+    var outline: LoomPathOutline?
     override func action(forKey event: String) -> CAAction? { NSNull() }
 }
 
@@ -225,6 +238,16 @@ enum LoomEffects {
     private static var parsedPaths: [String: CGPath] = [:]
     static let parsedPathsLimit = 64
     static let parsedPathMaxBytes = 4096
+
+    static func outline(_ r: LoomRecord) -> LoomPathOutline? {
+        guard let value = r["outline"], value != .null else { return nil }
+        var widths: [CGFloat] = []
+        if case let .list(items) = value { widths = items.compactMap { LoomEffects.number($0) } } else if let width = LoomEffects.number(value) { widths = [width] }
+        widths = widths.filter { $0.isFinite && $0 > 0 }
+        guard !widths.isEmpty else { return nil }
+        let cap = LoomSurfaceValues.lineCap(r["cap"]?.asString ?? ""), join = LoomSurfaceValues.lineJoin(r["join"]?.asString ?? "")
+        return LoomPathOutline(widths: Array(widths.prefix(8)), cap: cap == .round ? .round : cap == .square ? .square : .butt, join: join == .round ? .round : join == .bevel ? .bevel : .miter)
+    }
 
     static func path(_ data: String) -> CGPath? {
         guard data.utf8.count <= parsedPathMaxBytes else { return parsePath(data) }
@@ -1179,11 +1202,13 @@ extension Renderer {
             if l.mask !== m, let owner = l as? LoomLayer, let k = owner.keyframes, k.lists["path"] != nil || k.values.keys.contains(where: LoomKeyframes.shapeTracks.contains) { owner.keyframes = nil }
             if m.frame != bounds { m.frame = bounds }
             if m.contentsScale != l.contentsScale { m.contentsScale = l.contentsScale }
-            if m.data != data {
+            let outline = LoomEffects.outline(r)
+            if m.data != data || m.outline != outline {
                 m.data = data
-                m.path = LoomEffects.path(data)
+                m.outline = outline
+                m.path = LoomEffects.path(data).map { outline?.path(around: $0) ?? $0 }
             }
-            let width = max(0, LoomEffects.number(r["stroke"]) ?? 0)
+            let width = outline == nil ? max(0, LoomEffects.number(r["stroke"]) ?? 0) : 0
             m.fillColor = width > 0 ? nil : LoomTheme.rgb(0)
             m.strokeColor = width > 0 ? LoomTheme.rgb(0) : nil
             m.lineWidth = width

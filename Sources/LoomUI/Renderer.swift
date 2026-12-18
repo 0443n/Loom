@@ -32,7 +32,7 @@ extension ColorRef {
     var isLiteral: Bool {
         switch self {
         case .rgba: return true
-        case let .alpha(base, _): return base.isLiteral
+        case let .alpha(base, _), let .fixed(base, _): return base.isLiteral
         case let .mix(a, b, _), let .mixColors(a, b, _): return a.isLiteral && b.isLiteral
         case .token, .themed, .shade: return false
         }
@@ -344,6 +344,7 @@ final class Renderer {
     var textSystem: TextSystem?
     var pointerTransforms: LoomPointerTransforms?
     weak var hostView: NSView?
+    lazy var sampled = LoomSampledKeyframes(renderer: self)
     weak var mediaVisibilityView: NSView?
     var onMediaPlaybackEvent: ((Element, Value) -> Void)?
     var mediaOwnerView: NSView? { mediaVisibilityView ?? hostView }
@@ -358,6 +359,8 @@ final class Renderer {
     let playingHosts = NSHashTable<LoomLayer>.weakObjects()
     let dataHostedLayers = NSHashTable<LoomLayer>.weakObjects()
     let activeHosts = NSHashTable<LoomLayer>.weakObjects()
+    let motionHosts = NSHashTable<LoomLayer>.weakObjects()
+    var layerHostShown = false
     let viewportPlaybackHosts = NSHashTable<LoomLayer>.weakObjects()
     var hostedStartDwell: CFTimeInterval = 0
     var hostedStartBudget = Int.max
@@ -411,12 +414,20 @@ final class Renderer {
         recentChartData = cache
         return data
     }
+    let glassWaves = NSHashTable<GlassWaveLayer>.weakObjects()
     let fireTimers = NSHashTable<FireTimerLayer>.weakObjects()
     var fireTimersVisible = false {
         didSet {
             guard fireTimersVisible != oldValue else { return }
             for f in fireTimers.allObjects { f.visible = fireTimersVisible }
+            for w in glassWaves.allObjects { w.visible = fireTimersVisible }
         }
+    }
+
+    func adopt(_ w: GlassWaveLayer) {
+        glassWaves.add(w)
+        w.frameDriver = hostView as? LoomFrameDriver
+        w.visible = fireTimersVisible
     }
 
     func adopt(_ f: FireTimerLayer) {
@@ -463,7 +474,7 @@ final class Renderer {
         case .vstack, .hstack, .zstack, .list, .hlist, .grid, .wrap, .button, .fits:
             if e.mayPaint || e.kind == .button { return true }
             return e.style.needsLayer
-        case .storyRing:
+        case .storyRing, .glassWave:
             return true
         case .spacer, .conditional, .forEach, .group, .bind:
             return false
@@ -504,6 +515,7 @@ final class Renderer {
         case .voiceBlob: return VoiceBlobLayer.self
         case .waveform: return WaveformLayer.self
         case .storyRing: return StoryRingLayer.self
+        case .glassWave: return GlassWaveLayer.self
         case .fireTimer: return FireTimerLayer.self
         case .pieChart: return PieChartLayer.self
         case .chart: return ChartLayer.self
@@ -595,6 +607,8 @@ final class Renderer {
                 chartPreviews.add(preview)
             case ObjectIdentifier(FireTimerLayer.self):
                 adopt(l as! FireTimerLayer)
+            case ObjectIdentifier(GlassWaveLayer.self):
+                (l as? GlassWaveLayer).map(adopt)
             default:
                 break
             }
@@ -622,6 +636,10 @@ final class Renderer {
         case ObjectIdentifier(VoiceBlobLayer.self): l = VoiceBlobLayer()
         case ObjectIdentifier(WaveformLayer.self): l = WaveformLayer()
         case ObjectIdentifier(StoryRingLayer.self): l = StoryRingLayer()
+        case ObjectIdentifier(GlassWaveLayer.self):
+            let wave = GlassWaveLayer()
+            adopt(wave)
+            l = wave
         case ObjectIdentifier(FireTimerLayer.self):
             let timer = FireTimerLayer()
             adopt(timer)
@@ -703,6 +721,7 @@ final class Renderer {
             break
         }
         if l.keyframes != nil, l.mask is LoomRevealMask { l.mask = nil }
+        if l.sampledTrack != nil { sampled.cancel(l) }
         l.keyframes = nil
         l.curve = nil
         if l.isHidden { l.isHidden = false; LoomLayer.geometryGeneration &+= 1 }
@@ -728,7 +747,7 @@ final class Renderer {
         if let f = l as? FlatLayer { f.clearOverlays() }
         if let i = l as? ImageLayer {
             i.sublayers?.first(where: { $0.name == ImageLayer.placeholderName })?.removeFromSuperlayer()
-            if let key = i.sourceKey, let contents = i.contents, let source = i.source, source === images {
+            if i.swapFade == 0, let key = i.sourceKey, let contents = i.contents, let source = i.source, source === images {
                 let identity = ImageHandoffKey(key, source: source)
                 if let previous = imageHandoff.updateValue((key, contents), forKey: identity), previous.key != key {
                     imageVariants[previous.key] = previous.contents
@@ -775,6 +794,9 @@ final class Renderer {
             case let v as VoiceBlobLayer: v.reset()
             case let w as WaveformLayer: w.reset()
             case let r as StoryRingLayer: r.reset()
+            case let w as GlassWaveLayer:
+                w.reset()
+                glassWaves.remove(w)
             case let f as FireTimerLayer:
                 f.reset()
                 fireTimers.remove(f)
@@ -3291,7 +3313,7 @@ final class Renderer {
             if !((s.foreground ?? s.background)?.isLiteral ?? false) { bits.insert(.base) }
         case .progress, .slider, .stepSlider, .radialProgress, .infiniteProgress, .voiceBlob, .pieChart, .fireTimer, .waveform, .chart, .chartPreview, .chartLegend:
             l.backgroundColor = nil
-        case .storyRing:
+        case .storyRing, .glassWave:
             l.backgroundColor = nil
         case .circle:
             l.backgroundColor = theme.colorOrNil(s.background ?? s.foreground)
@@ -3422,7 +3444,7 @@ final class Renderer {
             result.layers += 1
             result.properties += bits.rawValue.nonzeroBitCount
             if !recolor(element, layer, bits) { result.reshaped += 1 }
-            if let text = layer as? TextLayer, text.textTrack != nil, text.textTrackStale {
+            if let text = layer as? TextLayer, text.textTrackLayer != nil, text.textTrackStale {
                 text.keyframes = nil
                 applyKeyframes(element, text)
             }
@@ -3438,6 +3460,7 @@ final class Renderer {
         guard let box = e.textLayout as? TextBox, let text = textSystem else { return true }
         if text.adopt(box) { return true }
         e.invalidateLayout()
+        e.dirty.insert(.layout)
         return false
     }
 

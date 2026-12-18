@@ -65,7 +65,7 @@ struct LoomShaderTextureSpec: Equatable {
         switch (fields["asset"], fields["noise"], fields["element"]) {
         case let (.string(name)?, nil, nil) where !name.isEmpty && name.utf8.count <= 200:
             source = .asset(name)
-        case let (nil, nil, .string(id)?) where !mipmapped && !id.isEmpty && id.utf8.count <= 200:
+        case let (nil, nil, .string(id)?) where !id.isEmpty && id.utf8.count <= 200:
             source = .element(id)
         case let (nil, seed?, nil):
             guard !mipmapped, let seed = seed.asDouble.flatMap(UInt32.init(exactly:)),
@@ -177,6 +177,8 @@ final class LoomShaderTextures {
 
     let capturesElements: Bool
     private(set) static var elementCaptures = 0
+    private(set) static var composedCaptures = 0
+    private(set) static var captureSeconds = 0.0
 
     init(_ specs: [LoomShaderTextureSpec], renderer: Renderer, state: LoomShaderTextureConsumer) {
         self.specs = specs
@@ -231,6 +233,7 @@ final class LoomShaderTextures {
             var image: CGImage?
             var source: CALayer?
             var layout: LoomGlyphAtlasLayout?
+            var composed: (layer: CALayer, active: Bool)?
             switch slot.spec.source {
             case let .glyphs(spec):
                 if slot.atlas == nil || slot.atlasFor?.theme != renderer.themeGeneration || slot.atlasFor?.scale != renderer.scale {
@@ -294,6 +297,7 @@ final class LoomShaderTextures {
                     signature.combine(view.frameClock?.frameTarget ?? CACurrentMediaTime())
                 }
                 source = active ? (layer.presentation() ?? layer) : layer
+                composed = slot.spec.mipmapped || LoomLayerCopy.filtersAlpha(layer) ? (layer, active) : nil
             }
             signature.combine(width)
             signature.combine(height)
@@ -301,7 +305,7 @@ final class LoomShaderTextures {
             guard LoomShaderTextureSpec.valid(width, height) else { clear(slot); continue }
             slot.requested = key
             guard !slot.preparing, slot.signature != key else { continue }
-            let sharing = layout != nil || slot.spec.mipmapped ? Self.sharedKey(key, slot.spec) : nil
+            let sharing = layout != nil || (slot.spec.mipmapped && source == nil) ? Self.sharedKey(key, slot.spec) : nil
             if let sharing, let shared = Self.sharedTextures[sharing]?.texture {
                 if slot.spec.mipmapped { Self.keepRecent(shared) }
                 slot.revision += 1
@@ -311,7 +315,14 @@ final class LoomShaderTextures {
                 continue
             }
             guard let reservation = LoomTextureReservation(width: width, height: height, mipmapped: slot.spec.mipmapped) else { clear(slot); continue }
-            if let source {
+            var copy: LoomLayerCopy?
+            if let composed {
+                let start = CACurrentMediaTime()
+                guard let made = LoomLayerCopy(composed.layer, presentation: composed.active) else { clear(slot); continue }
+                copy = made
+                Self.captureSeconds += CACurrentMediaTime() - start
+                Self.composedCaptures += 1
+            } else if let source {
                 guard let ctx = LoomShaderState.context(width, height) else { clear(slot); continue }
                 ctx.translateBy(x: 0, y: CGFloat(height))
                 ctx.scaleBy(x: renderer.scale, y: -renderer.scale)
@@ -326,7 +337,14 @@ final class LoomShaderTextures {
             let frozen = image
             let spec = slot.spec
             let glyphLayout = layout
-            let build = { Self.make(spec, image: frozen, layout: glyphLayout, width: width, height: height, device: device, reservation: reservation) }
+            let scale = renderer.scale
+            let build: () -> LoomShaderTexture? = {
+                guard let copy else { return Self.make(spec, image: frozen, layout: glyphLayout, width: width, height: height, device: device, reservation: reservation) }
+                defer { LoomElementCapture.releaseRenderer(on: Self.worker) }
+                guard let queue = LoomShaders.shared.queue, let sampler = Self.sampler(spec, device: device),
+                      let texture = LoomElementCapture.texture(copy, width: width, height: height, scale: scale, mipmapped: spec.mipmapped, device: device, queue: queue) else { return nil }
+                return LoomShaderTexture(texture: texture, sampler: sampler, reservation: reservation)
+            }
             let finish: (LoomShaderTexture?) -> Void = { [weak self, weak slot] result in
                 guard let self, let slot, self.state?.inputs === self else { return }
                 slot.preparing = false
@@ -338,9 +356,9 @@ final class LoomShaderTextures {
                 if slot.requested != key { self.refresh() }
             }
             #if DEBUG || LOOM_TEST_CLOCK
-            if state.usesManualClock { finish(build()); continue }
+            if state.usesManualClock { finish(copy == nil ? build() : Self.onWorker(build)); continue }
             #endif
-            if glyphLayout != nil || spec.mipmapped, slot.texture == nil { finish(build()); continue }
+            if glyphLayout != nil || (spec.mipmapped && source == nil), slot.texture == nil { finish(build()); continue }
             Self.worker.async {
                 let result = autoreleasepool(invoking: build)
                 DispatchQueue.main.async { finish(result) }
@@ -398,6 +416,8 @@ final class LoomShaderTextures {
         h.combine(layer.isHidden)
         if let loom = layer as? LoomLayer {
             h.combine(loom.owner?.styleStamp)
+            if let morphology = loom.surface?.morphology { h.combine(morphology.tint) }
+            if loom.modelShadowOpacity > 0 { h.combine(loom.shadowColor) }
             if loom.hostedPlaying { playing = true }
         }
         if let live = layer as? LiveTextLayer { h.combine(live.version) }
@@ -414,15 +434,32 @@ final class LoomShaderTextures {
         }
     }
 
-    private static func make(_ spec: LoomShaderTextureSpec, image rawImage: CGImage?, layout: LoomGlyphAtlasLayout?, width: Int, height: Int, device: MTLDevice, reservation: LoomTextureReservation) -> LoomShaderTexture? {
-        let image = layout.flatMap { $0.render() } ?? rawImage
+    #if DEBUG || LOOM_TEST_CLOCK
+    private static func onWorker(_ build: @escaping () -> LoomShaderTexture?) -> LoomShaderTexture? {
+        var result: LoomShaderTexture?
+        let done = DispatchSemaphore(value: 0)
+        worker.async {
+            result = autoreleasepool(invoking: build)
+            done.signal()
+        }
+        done.wait()
+        return result
+    }
+    #endif
+
+    private static func sampler(_ spec: LoomShaderTextureSpec, device: MTLDevice) -> MTLSamplerState? {
         let descriptor = MTLSamplerDescriptor()
         descriptor.sAddressMode = spec.wrap
         descriptor.tAddressMode = spec.wrap
         descriptor.minFilter = spec.filter
         descriptor.magFilter = spec.filter
         if spec.mipmapped { descriptor.mipFilter = .linear }
-        guard let sampler = device.makeSamplerState(descriptor: descriptor) else { return nil }
+        return device.makeSamplerState(descriptor: descriptor)
+    }
+
+    private static func make(_ spec: LoomShaderTextureSpec, image rawImage: CGImage?, layout: LoomGlyphAtlasLayout?, width: Int, height: Int, device: MTLDevice, reservation: LoomTextureReservation) -> LoomShaderTexture? {
+        let image = layout.flatMap { $0.render() } ?? rawImage
+        guard let sampler = sampler(spec, device: device) else { return nil }
         let format: MTLPixelFormat
         let bytes: [UInt8]
         let stride: Int

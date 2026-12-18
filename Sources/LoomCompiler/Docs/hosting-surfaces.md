@@ -1,6 +1,6 @@
 # Hosting surfaces
 
-This part of [Hosting](hosting.md) covers host text layouts and native fonts, editable document text, hosted glass and glass groups, several ScrollViews in one view, rendered-text find, the visible-rect hook, elastic tab selection, gradient spaces, row thumbnails, contextual ink and glyph masks.
+The rest of the host guide after `hosting`: host text layouts and native fonts, editable document text, hosted glass and glass groups, several ScrollViews in one view, rendered-text find, the visible-rect hook, elastic tab selection, gradient spaces, row thumbnails and contextual ink. Read it when you write the Swift side of a host.
 
 [Host text](#host-text) · [Editable document text](#editable-document-text) · [Glass](#glass) · [Other host hooks](#other-host-hooks) · [TextKit 1 editor](hosting-editor.md) · [Layer hosts and windows](hosting-windows.md)
 
@@ -157,11 +157,3 @@ The view keeps the function, so capture the host weakly. Scrolls inside the docu
 - `draw(in:dirtyRect:)` draws only into the current `NSGraphicsContext`'s `CGContext` and returns false for any other context.
   For a bare context (a layer's `draw(in:)`, a bitmap context, a host text decoration) call `draw(in: context, dirtyRect: rect, flipped: isFlipped)` on `LoomContextInk` or `LoomContextPaint`: it installs an `NSGraphicsContext` for the duration of the draw, so AppKit fills and text land in that context.
   Pass `flipped: true` when the context's CTM already runs top-down (as in a flipped view or a layer with `isGeometryFlipped`); the CTM itself is left to the caller.
-
-### Glyph masks for native renderers
-
-A native renderer that needs a glyph shape the document chose (a refraction source, a mask) reads it from its element instead of drawing text itself.
-
-The document puts the text and a font record into the value the control already reads (a property of its element or a record the host hands it), for example `["glyph": digit, "font": ["size": 34, "weight": "bold", "design": "rounded"]]`, and the control calls `LoomGlyphMask.make(text, font: record["font"], scale: backingScale)` when it changes.
-It returns the glyph outlines filled white on black as an 8-bit grey bitmap (`bytes`, `width` × `height` pixels, rows top to bottom, no padding) and `rect`, the bitmap's frame in points around the text's horizontal centre and baseline (y down), padded 2 px and snapped to pixels. Upload `bytes` as an `r8Unorm` texture; masks are cached per text, font and scale.
-The font record is the one `text.measure` takes (`size`, `weight`, `design`, `monospaced`, `digits`, `features`).

@@ -410,9 +410,15 @@ extension LoomView {
         refreshInlinePlayback()
     }
 
+    var showsHostedLayers: Bool {
+        guard let window, !isHiddenOrHasHiddenAncestor else { return false }
+        return LoomFrameClock.assumeVisible || window.occlusionState.contains(.visible)
+    }
+
     func refreshInlinePlayback() {
         inlinePlaybackRuns &+= 1
         if renderer.tracksHostedGlass { refreshHostedGlass() }
+        renderer.updateHostedVisibility()
         guard renderer.hasPlayableMedia else { return }
         guard let window, !isHiddenOrHasHiddenAncestor, let layer else {
             stopInlinePlayback()

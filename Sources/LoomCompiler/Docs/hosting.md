@@ -1,9 +1,9 @@
 # Hosting
 
-How a host embeds documents, routes clicks, handles the text menu and pointer lock, and places native views over and under Loom's layers. This page also covers animated hosted media, host switches on `LoomView` and the particles engine.
-Read these topics when you write the Swift side of a host. A document author needs only the reference topics.
+How a host embeds documents: native views over and under Loom's layers, click routing, the text menu, pointer lock, hosted media that follows animations, host switches on `LoomView`, the particles engine and layer hosts (`LoomLayerHost`).
+Host text, native fonts, hosted glass and glass groups, several ScrollViews in one view, rendered-text find, the visible-rect hook, gradient spaces and the other host hooks are in `hosting-surfaces`. Read it when you write the Swift side of a host; a document author needs only the reference topics.
 
-[Native views and click routing](#native-views-and-click-routing) · [Hosted media](#hosted-media) · [Host text, glass and other hooks](hosting-surfaces.md) · [Layer hosts and windows](hosting-windows.md)
+[Native views and click routing](#native-views-and-click-routing) · [Hosted media](#hosted-media) · more in `hosting-surfaces`: Host text, Glass, Other host hooks; in `hosting-windows`: Native renderers, Windows, Child documents, Layer hosts
 
 ## Native views and click routing
 
@@ -136,7 +136,7 @@ A host can hand media bytes to a document at run time instead of naming a bundle
   A media view re-created by a theme or document change doesn't animate.
 - **Handing a view to another element.** When the media factory returns a view that an element of the same update already hosts (one renderer view per call endpoint shared by `if paused { Media("v").id("a") } else { Media("v").id("b") }`), the view moves to the new element's frame and stays attached:
   the retired element neither removes it nor runs its exit on it, and the new element doesn't run its appear on it.
-- **Host switches for hosted views (opt-in).** `LoomView.nativesFollowPaintOrder` keeps the screen's own hosted views stacked in the document's paint order (keyed siblings that swap places swap their views too, without re-creating them; a new view goes under a later sibling).
+- **Host switches for hosted views (opt-in).** `LoomView.nativesFollowPaintOrder` keeps the screen's own hosted views stacked in the document's paint order (keyed siblings that swap places swap their views too, without re-creating them; a new view goes under a later sibling). Views inside a `LoomPresentationHost` always follow it.
   `LoomView.nativeMovesFollowCurve` moves a hosted `Media` view on the curve of its `"in|out"` owner: a spring `animation(mass:stiffness:damping:springDuration:duration:)` becomes Core Animation spring animations on the view's position and bounds; a zero duration and drag-tracking updates move it at once.
   A host that starts a flush with `LoomRuntime.animateNextFlush(_ duration:, curve:)` makes every structural move of that flush (siblings sliding to their new place, hosted `Media` views) use the given `LoomCurve` instead of the default easeOut, stretched to the longest duration requested for that flush.
 - **Playback in a window that is not key.** A `LoomNativePlaybackControl` or a playing `LoomHostedLayer` is paused while its window is not the key window (or is occluded).

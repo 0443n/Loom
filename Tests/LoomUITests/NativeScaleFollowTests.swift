@@ -124,6 +124,7 @@ final class NativeScaleFollowTests: XCTestCase {
         view.runtime.set("pinch", .double(0.96))
         view.updateNow()
         XCTAssertEqual(try XCTUnwrap(container.layer).transform.m11, 0.96, accuracy: 0.0001)
+        CATransaction.flush()
         view.runtime.set("settle", .double(0.18))
         view.runtime.set("pinch", .double(1))
         view.updateNow()
@@ -133,7 +134,7 @@ final class NativeScaleFollowTests: XCTestCase {
         XCTAssertFalse((page.animationKeys() ?? []).isEmpty)
         let mirrored = (layer.animationKeys() ?? []).filter { $0.hasPrefix(LoomNativeFollow.keyPrefix) }
         XCTAssertFalse(mirrored.isEmpty, "\(layer.animationKeys() ?? [])")
-        let animation = try XCTUnwrap(layer.animation(forKey: mirrored[0]) as? CAPropertyAnimation)
+        let animation = try XCTUnwrap(mirrored.first.flatMap { layer.animation(forKey: $0) } as? CAPropertyAnimation)
         XCTAssertEqual(animation.keyPath, "transform")
     }
 

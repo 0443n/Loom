@@ -233,6 +233,35 @@ final class TextBox {
 
     var recolorable: Bool { ((!hasStrike && !usesNativeFont) || inks.isEmpty) && !hiddenBackground && quotes.isEmpty }
 
+    private var usedInks: [Int] = []
+    private var drawnColors: [CGColor?] = []
+    private var truncationInk: ColorRef?
+
+    var ownsEveryColor: Bool { !inks.isEmpty && emojis.isEmpty && images.isEmpty && quotes.isEmpty && legacyStrikes.isEmpty && key.host == nil }
+
+    private func colors(_ theme: LoomTheme) -> [CGColor?] {
+        usedInks.map { theme.color(inks[$0].ref, default: inks[$0].fallback) } + backgroundInks.map { theme.colorOrNil($0) }
+    }
+
+    func noteColors(_ text: NSAttributedString, _ theme: LoomTheme) {
+        guard !inks.isEmpty || !backgroundInks.isEmpty else { return }
+        var used = Set<Int>()
+        if !inks.isEmpty {
+            text.enumerateAttribute(TextBox.inkKey, in: NSRange(location: 0, length: text.length), options: .longestEffectiveRangeNotRequired) { value, _, _ in
+                if let i = value as? Int, i < inks.count { used.insert(i) }
+            }
+            if truncated { used.formUnion(inks.indices) }
+        }
+        usedInks = used.sorted()
+        drawnColors = colors(theme)
+        truncationInk = key.font.style.flatMap(theme.nativeRichTruncationInk)
+    }
+
+    func keepsColors(_ theme: LoomTheme) -> Bool {
+        imageNames.isEmpty && quotes.isEmpty && !drawnColors.isEmpty && colors(theme) == drawnColors
+            && (!truncated || key.font.style.flatMap(theme.nativeRichTruncationInk) == truncationInk)
+    }
+
     func recolor(_ theme: LoomTheme) {
         guard paletteIdentity != theme.identity else { return }
         paletteIdentity = theme.identity
@@ -248,6 +277,7 @@ final class TextBox {
                 if let image = theme.images?(imageNames[i]) { images[i].image = image }
             }
         }
+        drawnColors = colors(theme)
         inkVersion &+= 1
         inkResolved = false
     }
@@ -478,7 +508,7 @@ final class TextBox {
             ctx.textPosition = o
             if recolored {
                 drawRuns(line, at: o, color: color, in: ctx)
-            } else if usesNativeFont, !inks.isEmpty {
+            } else if usesNativeFont && !inks.isEmpty || TextBox.drifts(line) {
                 for run in CTLineGetGlyphRuns(line) as! [CTRun] {
                     ctx.textPosition = o
                     CTRunDraw(run, ctx, CFRange(location: 0, length: 0))
@@ -545,6 +575,16 @@ final class TextBox {
         }
         drawFills(fills, in: ctx)
         ctx.restoreGState()
+    }
+
+    static func drifts(_ line: CTLine) -> Bool {
+        for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] where CTRunGetStatus(run).contains(.rightToLeft) {
+            var advances = [CGSize](repeating: .zero, count: CTRunGetGlyphCount(run))
+            guard !advances.isEmpty else { continue }
+            CTRunGetAdvances(run, CFRange(location: 0, length: 0), &advances)
+            if abs(advances.reduce(0) { $0 + $1.height }) > 0.001 { return true }
+        }
+        return false
     }
 
     private func configureGlyphDrawing(in ctx: CGContext, smooth: Bool) {
@@ -1509,10 +1549,16 @@ public final class TextSystem: TextMeasurer {
         return secretTexts[name]
     }
 
+    func secretText(for name: String, format: String) -> String? {
+        guard let secret = secretText(for: name) else { return nil }
+        guard let placeholder = format.range(of: "%@") else { return secret }
+        return format.replacingCharacters(in: placeholder, with: secret)
+    }
+
     private func key(_ e: Element, _ s: ElementStyle) -> TextKey {
         let secretName = s.secretText
         if !secretName.isEmpty {
-            var secretKey = TextKey(text: secretText(for: secretName) ?? "", font: e.effectiveFont, lineLimit: s.lineLimit, align: s.textAlign, strike: s.strikethrough, underline: s.underline, truncation: s.truncation, smooth: s.smoothFonts, legacyStrike: s.legacyStrike, firstLineIndent: s.firstLineIndent, naturalAlignment: s.naturalTextAlignment)
+            var secretKey = TextKey(text: secretText(for: secretName, format: s.secretFormat) ?? "", font: e.effectiveFont, lineLimit: s.lineLimit, align: s.textAlign, strike: s.strikethrough, underline: s.underline, truncation: s.truncation, smooth: s.smoothFonts, legacyStrike: s.legacyStrike, firstLineIndent: s.firstLineIndent, naturalAlignment: s.naturalTextAlignment)
             secretKey.secret = true
             secretKey.kern = s.kerning
             return secretKey
@@ -1866,7 +1912,7 @@ public final class TextSystem: TextMeasurer {
             return matchesHostLocked(host, id: host.id, entry: entry)
         }
         guard b.paletteIdentity != current.identity else { return true }
-        guard b.themed else {
+        guard b.themed, !b.keepsColors(current) else {
             b.paletteIdentity = current.identity
             return true
         }
@@ -2300,6 +2346,7 @@ public final class TextSystem: TextMeasurer {
                 box.paletteIdentity = theme.identity
                 box.string = string.string as NSString
                 box.lineHeight = lineHeight
+                box.noteColors(string, theme)
                 return box
             }
         }
@@ -2402,6 +2449,7 @@ public final class TextSystem: TextMeasurer {
         box.lineHeight = lineHeight
         box.wrapped = true
         box.truncated = truncated
+        box.noteColors(string, theme)
         box.truncationSource = truncationSource
         box.quotes = quoteBoxes
         return box
@@ -2627,11 +2675,19 @@ public final class TextSystem: TextMeasurer {
             } else if let size = TextSystem.themedImageSize(image: s.image, checkmark: s.checkmark, theme: theme, scale: scale) {
                 noteThemedImage(element, size: size)
                 return size
+            } else if let size = LoomSymbolStyle.naturalSize(element) {
+                return size
             }
         }
         let w = s.width.flatMap { $0.isFinite ? $0 : nil }
         let h = s.height.flatMap { $0.isFinite ? $0 : nil }
         return CGSize(width: w ?? h ?? side + 4, height: h ?? w ?? side + 4)
+    }
+
+    public func naturalImageSize(_ name: String) -> CGSize? {
+        guard !name.isEmpty else { return nil }
+        if let images, images.handles(name) { return images.imageSize(name, scale: theme.resolvedImageScale(fallback: scale)) }
+        return TextSystem.themedImageSize(image: name, checkmark: "", theme: theme, scale: scale)
     }
 
     static func themedImageSize(image: String, checkmark: String, theme: LoomTheme, scale: CGFloat) -> CGSize? {
@@ -2827,6 +2883,9 @@ extension TextBox {
         copy.inks = inks
         copy.inkColors = inkColors
         copy.inkVersion = inkVersion
+        copy.usedInks = usedInks
+        copy.drawnColors = drawnColors
+        copy.truncationInk = truncationInk
         copy.paletteIdentity = paletteIdentity
         copy.hasStrike = hasStrike
         copy.wrapped = wrapped

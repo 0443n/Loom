@@ -15,12 +15,21 @@ The built-in functions every document can call without an import: collections, n
   `oklchToRGB([l, c, h], steps, factor)` turns it back into sRGB 0…1, multiplying the chroma by `factor` (default 0.95) up to `steps` times (default 40) until the colour fits in sRGB. Both return `nil` unless the colour is a list of three numbers.
 - More numbers: `sin`, `cos`, `tan` (radians), `atan2(y, x)`, `pow(x, y)` (an integer for integer arguments), `sqrt` (nil below 0), `random(seed)` (a deterministic 0…1 number for an integer seed; `random(seed, n)` is an integer 0…n-1). The result is the same on every run, so a document can scatter or shuffle without a clock.
   `log(x)` is the natural logarithm and `log(x, base)` the logarithm in `base`, so `log(abs(d), 25) * 25` is a rubber-band resistance; both are nil unless `x` and `base` are positive and `base` isn't 1.
+- `placeDisc(spec)` places a disc on a grid in a box, in native code, so a document can lay out stickers, badges or pins among obstacles in well under a millisecond. The grid runs from `margin` to `size - margin` in `step`s, rows outside, each coordinate added up as `x += step`.
+  `points: [[x, y]]` replaces the grid with given points. Obstacles are `rects` (`[[x, y, w, h]]`) and `discs` (`[[x, y, r]]`), at most 64 of each and 20,000 points, and points × (rects + discs × (2 + terms)) at most 2,000,000. It returns `nil` when no point qualifies or the spec is malformed or over a limit.
+  `mode: "nearest"` returns `[x, y]`, the point closest to `to` (within `reach`, if given) where the point lies in the box inset by `inset` (left and top inclusive), keeps at least `clearance` from every rect and at least `r` from every disc centre.
+  `mode: "best"` returns `[x, y, scale]` with the best score. At each point the scale is `min(limit, edgeRoom / room[0], rectRoom / room[1], min(distance / room[2] - r))`, times `ease[0] + ease[1] * clamp((edgeRoom - room[0] * scale) / ease[2], 0, 1)`; points under `min` are skipped.
+  The score adds `weight * value * times` of each of `terms` in order (ties keep the earlier point): `"size"` (the scale), `"distance"` to `to`, `"room"` (the edge or rect room, at most `cap`), `"gap"` (the smallest `distance - spacing * (r + scale)`, times `overlap` when negative, else at most `cap`),
+  `"balance"` (the distance from `to` to the centroid weighted by `scale²` and `r²`), `"align"` (the sum of `max(0, 1 - |dx| / width)` and the same for `dy` over the discs) and `"noise"` (`random(seed + i)` for the `i`th point).
 - `mixColors(from, to, fraction)` blends two colours in the Generic RGB space, exactly as `NSColor.blended(withFraction:of:)` does: `mixColors(.background, .text, 0.06)` is a colour 6% of the way from the background to the text colour. Both colours may be theme tokens, hex
   strings or `color(...)` values; the blend is made when the colour is drawn, against the live theme, so it follows dark mode and palette changes. `color(c, opacity: o)` sets the alpha of a colour or of a blend. A blend of themed colours keeps both
   variants.
 - Integer bits: `bitAnd(a, b)`, `bitOr(a, b)`, `bitXor(a, b)`, `shiftLeft(a, n)`, `shiftRight(a, n)` and `wrapMul(a, b)` work on 64-bit integers exactly as Swift's `&`, `|`, `^`, `<<`, `>>` and `&*` on `Int` (a plain `*` that overflows becomes a double). `bitAnd(x, 4294967295)` truncates to 32 bits like `UInt32(truncatingIfNeeded:)`.
   `hash32(a, salt)` is a deterministic 32-bit mix (`a &* 73856093 ^ salt &* 19349663`, then `x ^= x >> 13`, `x &*= 0x5bd1e995`, `x ^= x >> 15` in `UInt32`), so `hash32(i, 52) % 10000 / 10000.0` is per-item noise and `bitAnd(bitXor(bitXor(wrapMul(i, 2654435761), wrapMul(tick, 40503)), wrapMul(salt, 97)), 2147483647) % 62` picks a glyph. They return `nil` unless both arguments are integers.
 - Strings: `str` (`string`), `upper`, `lower`, `trim`, `isEmpty`, `count(text)` (characters as the user sees them: `count("😀a")` is 2), `substring(s, from, to)` in the same characters (`to` optional), `padStart(s, width, pad)` and `padEnd` (`pad` defaults to a space), `parseInt(value)`, `parseDouble(value)`.
+- `capitalize(text)` is Foundation's `String.capitalized`: every word starts with its titlecase letter and goes on in lower case (`"snake_case_key"` → `"Snake_Case_Key"`, `"2nd place"` → `"2Nd Place"`, `"ß"` → `"Ss"`); a word starts after anything that is not a cased letter or a case-ignorable mark, so `'` stays inside (`"don't"` → `"Don't"`).
+- `symbolAvailable(name)` is true when the SF Symbol exists on this Mac (always false before macOS 11), so a document can show other content where it is missing: `if symbolAvailable("lock.shield.fill") { Image("lock.shield.fill").symbol(size: 15) } else { Text("On") }`.
+- `imageSize(name)` is `[width, height]` in points of the image the host draws for a theme or host image name at its natural size (what an unframed `Image(name)` measures), or `nil` when the host does not know it; `loom shot` and `loom test` answer from the exported theme images.
 - `utf16(text)` (`length`) is the length in UTF-16 units (`utf16("😀a")` is 3), as a host counts a length limit; it is not an index for `substring`.
 - Whitespace and Unicode scalars: `splitWhitespace(text)` splits at runs of Unicode whitespace (tabs, newlines, no-break and ideographic spaces, as Swift `Character.isWhitespace`) and drops empty pieces, so `lower(join(splitWhitespace(query), " "))` collapses a typed search query. `trim` strips the same characters only at the ends.
   `codepoints(text)` lists the Unicode scalar values (`codepoints("👍🏽")` is `[128077, 127997]`) and `fromCodepoints(values)` builds the string back, or `nil` for a value that is not a scalar.
@@ -48,6 +57,8 @@ Functions can also use method syntax, for example `names.unique().join(", ")`.
 
 `parseInt` and `parseDouble` skip trimming when the input starts and ends with printable nonspace ASCII. Other string inputs still trim whitespace and newlines before conversion.
 
+`\\p{L}`, `\\p{M}` and `\\p{N}` match a letter, a combining mark and a number of any script, alone or in a class; `\\P{L}` matches anything else. `\\w` and `\\d` stay ASCII.
+To trim what is not a letter, mark or number from both ends: `regexExtract(text, "[\\p{L}\\p{M}\\p{N}]((.|\\n|\\r)*[\\p{L}\\p{M}\\p{N}])?") ?? ""`.
 A regex searches for a substring unless anchored. Extraction includes empty matches.
 For example, `regexFindAll("receipt", "$")` returns `[""]` with one match at the end.
 It supports literals, dot,
@@ -82,9 +93,12 @@ Text(l10nPlural("Inbox.Messages", count(messages)))
 `formatCurrency` takes a three-letter currency code. `formatFileSize` takes
 bytes, and `formatDuration` takes elapsed seconds. `formatDate` and
 `relativeDate` take Unix seconds. Absolute date styles are `short`, `medium`, `long`,
-`time`, `dateTime` (medium date, short time) and `dateTimeSeconds` (medium
-date, medium time with seconds). Relative dates take an explicit reference time, so
+`time`, `dateTime` (a medium date and a short time) and `mediumDateTime` (a medium date and a time
+with seconds, `DateFormatter` medium and medium, with the locale's own joining words; `dateTimeSeconds` is the same style). Relative dates take an explicit reference time, so
 the same input and locale give the same result. File sizes use decimal units.
+A record instead of the style fixes the format: `formatDate(ts, ["pattern": "MMM d", "calendar": "gregorian"])` writes exactly that
+`DateFormatter` pattern, with no template lookup, and `"calendar": "gregorian"` keeps the Gregorian calendar where the locale uses another
+one (`ar_SA`, `fa`, `th_TH`). `["style": "medium", "calendar": "gregorian"]` is a named style in that calendar. An unknown field, style or calendar gives `nil`.
 `l10nPlural` resolves the catalog's `_other` key with the count as its first
 argument. The host can supply language-specific plural rules through its
 localization formatter. A plain lookup host falls back to `_one` and `_other`.
@@ -117,6 +131,9 @@ template is also limited to 1 MiB before interpolation.
 ## Typed JSON and dates
 
 `jsonParse(text)` returns Loom data, or `nil` for invalid or oversized JSON.
+`percentEncode(text, allowed)` escapes what a part of a URL does not allow, as Foundation's `addingPercentEncoding`: `"https://example.com/gift/" + percentEncode(slug, "segment")`. `allowed` is `"path"` (the default, keeps `/`),
+`"segment"` (one path component: `/`, `?`, `#` and `%` are escaped too), `"query"`, `"fragment"`, `"host"` or `"unreserved"` (letters, digits and `-._~`, for a query value). An unknown set gives `nil`.
+
 `jsonEncode(value)` returns JSON text with sorted object keys, or `nil` for values
 that exceed the parser's limits. `jsonDecode(text, Ticket)` checks named types at
 run time, including nested lists and records. Type names resolve in the current

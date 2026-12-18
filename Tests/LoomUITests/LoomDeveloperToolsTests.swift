@@ -441,6 +441,27 @@ final class LoomDeveloperToolsTests: XCTestCase {
         XCTAssertEqual(registryBuilds, 1)
     }
 
+    func testExpectCallCountsImplementedStandardActionsSuchAsHaptics() throws {
+        let folder = try workspace()
+        let cli = LoomDeveloperCommand(currentDirectory: folder)
+        _ = try write("buzz.loom", "import haptic\nstate level = 0\nButton(\"Up\") { level += 1; haptic.tap(\"levelChange\") }.id(\"up\")\nButton(\"Quiet\") { level = 0 }.id(\"quiet\")\n", to: folder)
+        _ = try write("buzz.test.loom", """
+        test "taps once per step" {
+            tap("up")
+            expectCall("haptic.tap", args: ["levelChange"], count: 1)
+            tap("quiet")
+            expectCall("haptic.tap", count: 1)
+            tap("up")
+            expectCall("haptic.tap", args: ["levelChange"], count: 2)
+        }
+        """, to: folder)
+        let result = cli.run(["test", "buzz.test.loom", "--json"])
+        XCTAssertTrue(result.ok, result.message)
+        _ = try write("silent.test.loom", "test \"no tap\" { tap(\"quiet\"); expectCall(\"haptic.tap\", count: 1) }\n", to: folder)
+        _ = try write("silent.loom", "import haptic\nstate level = 0\nButton(\"Up\") { level += 1; haptic.tap(\"levelChange\") }.id(\"up\")\nButton(\"Quiet\") { level = 0 }.id(\"quiet\")\n", to: folder)
+        XCTAssertFalse(cli.run(["test", "silent.test.loom", "--json"]).ok)
+    }
+
     func testCheckAndTestUseTheRequestedTrustAndHostProfile() throws {
         let folder = try workspace()
         let cli = LoomDeveloperCommand(currentDirectory: folder)
