@@ -181,3 +181,23 @@ extension TextSystem {
         shapeSpans(LoomRichText(string: text, runs: []), font: font, color: color, theme: theme, maxWidth: maxWidth, alignment: alignment, lineLimit: lineLimit)
     }
 }
+
+public struct LoomHostTextPublication {
+    public let size: CGSize
+    public let spans: Value
+}
+
+extension LoomHostText {
+    @discardableResult
+    public func publish(_ id: String, spans: Value, font: FontSpec, color: ColorRef? = nil, theme: LoomTheme, maxWidth: CGFloat,
+                        alignment: TextSystem.AttributedTextAlignment = .natural, lineLimit: Int? = nil, fixedColors: Bool = true) -> LoomHostTextPublication? {
+        let rich = LoomSpans.parse(spans)
+        guard !rich.string.isEmpty, let layout = TextSystem.shapeSpans(rich, font: font, color: color, theme: theme, maxWidth: maxWidth,
+                                                                         alignment: alignment, lineLimit: lineLimit) else {
+            unregister(id)
+            return nil
+        }
+        let generation = register(id, fixedColors ? layout.withFixedColors() : layout)
+        return LoomHostTextPublication(size: layout.size, spans: LoomHostText.spans(id: id, generation: generation, text: rich.string))
+    }
+}

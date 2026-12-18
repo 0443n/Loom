@@ -81,6 +81,7 @@ A `Text` box is `lines × (lineHeight + spacing)` tall, the interline spacing ad
 - From data, `Text(spans: item.parts)` takes a list of records with the fields `text`, `weight`, `italic`, `mono`, `rounded`, `code`, `size`, `name` (a PostScript font name, as in `measureText`), `color`, `background`, `backgroundPadding`, `block`, `strike`, `underline`, `spoiler`, `emoji`, `image`, `link`, `quote` and `style`.
 A span's `style` names a host font style (`"appText.italic"`): the run takes the theme's native font for that style, its `style.weight` variant when the span has a `weight`, in place of the element's font with `weight`, `mono`, `italic` or `rounded` applied, so a host can carry the exact face of each run of rich text it hands over; a style the theme does not know is ignored.
 - The paragraph is one text layout: spans add no layers or elements, and tests read only the plain `text`. At most 512 spans.
+- Text with ranged styles from the host (message entities with UTF-16 `offset` and `length`) becomes spans with `textRuns(text, marks, base)`: map each entity to a mark record with its style fields, and the library hands raw text and entities instead of an attributed string (`stdlib` topic).
 
 ### Search highlight
 

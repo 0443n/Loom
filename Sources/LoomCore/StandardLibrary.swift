@@ -202,6 +202,15 @@ extension VM {
                 return .int(characterIndex(of: part, in: text, from: start))
             default: return .null
             }
+        case .textRuns:
+            guard let text = first.asString, text.utf8.count <= stringLimit, let marks = second.asList else { return .null }
+            let base: LoomRecord?
+            switch args.count > 2 ? args[2] : .null {
+            case .null: base = nil
+            case let .record(r): base = r
+            default: return .null
+            }
+            return admitted(textRuns(text, marks: marks, base: base))
         case .removeAt:
             guard case var .list(items) = first, let i = second.asInt, i >= 0, i < items.count else { return first }
             items.remove(at: i)
