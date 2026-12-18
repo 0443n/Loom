@@ -416,8 +416,9 @@ final class LoomLayerScrollMotion {
         let e = drag.element
         guard let l = e.renderObject as? ScrollLayer else { knobDrag = nil; return false }
         let r = view.rect(of: e)
-        let trackTop = r.minY + l.scrollerInsets.top
-        let trackHeight = r.height - l.scrollerInsets.top - l.scrollerInsets.bottom
+        let insets = l.trackInsets
+        let trackTop = r.minY + insets.top
+        let trackHeight = r.height - insets.top - insets.bottom
         let knob = l.knobRect(offset: e.scrollOffset.y, contentSize: e.contentSize)
         let travel = max(1, trackHeight - knob.height)
         let fraction = (p.y - trackTop - knob.height * drag.grabFraction) / travel

@@ -299,6 +299,56 @@ final class LayerScrollTests: XCTestCase {
         XCTAssertEqual(top.height, (320 * 400 / scroll.contentSize.height * 2).rounded() / 2, accuracy: 0.5)
     }
 
+    func testASkinTrackClearsTheHostChromeAndKeepsItsOwnGaps() throws {
+        let saved = LoomScrollIndicator.style
+        defer { LoomScrollIndicator.style = saved }
+        let (view, _) = try make(source())
+        let scroll = try XCTUnwrap(view.firstScroll())
+        let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer)
+        view.setScrollInsets(top: 56, bottom: 20)
+        view.updateNow()
+        LoomScrollIndicator.style = nil
+        XCTAssertEqual(layer.knobRect(offset: 0, contentSize: scroll.contentSize).minY, 0, "built in, the knob runs under the header")
+        XCTAssertEqual(layer.knobRect(offset: scroll.maxScrollOffset, contentSize: scroll.contentSize).maxY, 400, accuracy: 0.5)
+        LoomScrollIndicator.style = LoomScrollIndicator.Style(width: 4, radius: 2, inset: 3, day: nil, night: nil, top: 6, bottom: 6, hoverWidth: 4)
+        let top = layer.knobRect(offset: 0, contentSize: scroll.contentSize)
+        XCTAssertEqual(top.minY, 62)
+        XCTAssertEqual(top.width, 4)
+        XCTAssertEqual(top.maxX, 300 - 3)
+        XCTAssertEqual(layer.knobRect(offset: scroll.maxScrollOffset, contentSize: scroll.contentSize).maxY, 400 - 26, accuracy: 0.5)
+        view.scrollerInsets = NSEdgeInsets(top: 80, left: 0, bottom: 0, right: 0)
+        XCTAssertEqual(layer.knobRect(offset: 0, contentSize: scroll.contentSize).minY, 86, "a larger scroller inset wins over the content inset")
+        view.layerScrollMotion.hover(at: CGPoint(x: 295, y: 120))
+        XCTAssertTrue(layer.indicatorExpanded)
+        XCTAssertEqual(layer.indicator.frame.width, 4, "the skin's hover width replaces the built-in widening")
+    }
+
+    func testASkinSetsHowLongTheKnobStaysAndFades() throws {
+        let saved = LoomScrollIndicator.style
+        let savedClock = ScrollLayer.indicatorClock, savedSchedule = ScrollLayer.scheduleIndicatorWork
+        defer {
+            LoomScrollIndicator.style = saved
+            ScrollLayer.indicatorClock = savedClock
+            ScrollLayer.scheduleIndicatorWork = savedSchedule
+        }
+        let (view, _) = try make(source())
+        let scroll = try XCTUnwrap(view.firstScroll())
+        let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer)
+        var now: CFTimeInterval = 100
+        var scheduled: [(at: CFTimeInterval, work: () -> Void)] = []
+        ScrollLayer.indicatorClock = { now }
+        ScrollLayer.scheduleIndicatorWork = { delay, work in scheduled.append((now + delay, work)) }
+        LoomScrollIndicator.style = LoomScrollIndicator.Style(width: 4, radius: 2, inset: 3, day: nil, night: nil, hold: 2, fade: 0.15)
+        layer.flashIndicator()
+        XCTAssertEqual(scheduled.first?.at, 102)
+        now = 101.5
+        XCTAssertEqual(layer.indicator.opacity, 1)
+        now = 102
+        while let i = scheduled.firstIndex(where: { $0.at <= now }) { scheduled.remove(at: i).work() }
+        XCTAssertEqual(layer.indicator.opacity, 0)
+        XCTAssertEqual(layer.indicator.animation(forKey: "flash")?.duration, 0.15)
+    }
+
     func testTheFirstWholePointOfStretchAppearsAfterTheDeadZone() throws {
         let (view, _) = try make(source())
         let scroll = try XCTUnwrap(view.firstScroll())

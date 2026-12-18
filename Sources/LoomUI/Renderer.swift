@@ -2612,6 +2612,8 @@ final class Renderer {
                         let insets = NSEdgeInsets(top: own.top, left: 0, bottom: own.bottom, right: 0)
                         if !NSEdgeInsetsEqual(s.scrollerInsets, insets) { s.scrollerInsets = insets }
                     }
+                    let chrome = NSEdgeInsets(top: e.contentInsetTop, left: 0, bottom: e.contentInsetBottom, right: 0)
+                    if !NSEdgeInsetsEqual(s.chromeInsets, chrome) { s.chromeInsets = chrome }
                 }
                 s.horizontal = e.kind == .hscroll
                 s.showsIndicator = e.style.scrollIndicators
