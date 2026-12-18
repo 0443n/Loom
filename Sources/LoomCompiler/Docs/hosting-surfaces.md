@@ -155,7 +155,8 @@ The view keeps the function, so capture the host weakly. Scrolls inside the docu
   `LoomContextInk.prepare(…, fonts:)` overrides theme fonts by style name, as `LoomTheme.nativeFonts` does) and `gradient` (linear by `angle` or `start`/`end`, and `radial`, with `stops`).
 - Masks: `mask { views }` by the subtree's alpha (a gradient `Rect` fades text out), `mask("circle")`, `mask("capsule")`, `mask(path:)` and `mask(image:)`.
 - `Image` from theme images or SF Symbols in every content mode but slicing, with `tint` and `cornerRadius`; a name only a `LoomImageSource` handles draws nothing.
-- `draw` returns false, and the host draws nothing for the document, when it holds anything else: opacity, transforms, shadows, shaders, conic, shimmer, wallpaper or `space` gradients, shimmer and row masks, sliced images or checkmarks.
+- `rotation(degrees)` turns an element about its `anchor` (the centre by default), as the layer renderer does. The document runs with the standard libraries, so `text.measure` and `text.size` work.
+- `draw` returns false, and the host draws nothing for the document, when it holds anything else: opacity, scale, 3D and matrix transforms, shadows, shaders, conic, shimmer, wallpaper or `space` gradients, shimmer and row masks, sliced images or checkmarks.
 - `draw(in:dirtyRect:)` draws only into the current `NSGraphicsContext`'s `CGContext` and returns false for any other context.
   For a bare context (a layer's `draw(in:)`, a bitmap context, a host text decoration) call `draw(in: context, dirtyRect: rect, flipped: isFlipped)` on `LoomContextInk` or `LoomContextPaint`: it installs an `NSGraphicsContext` for the duration of the draw, so AppKit fills and text land in that context.
   Pass `flipped: true` when the context's CTM already runs top-down (as in a flipped view or a layer with `isGeometryFlipped`); the CTM itself is left to the caller.

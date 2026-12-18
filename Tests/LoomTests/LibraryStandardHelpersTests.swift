@@ -166,6 +166,24 @@ final class LibraryStandardHelpersTests: XCTestCase {
         XCTAssertEqual(libs.callPure("format.number", [.double(.nan)]), .null)
     }
 
+    func testFormatLanguageRegionAndScriptNamesFollowTheSystem() {
+        let english = Locale(identifier: "en")
+        let french = Locale(identifier: "fr")
+        XCTAssertEqual(libs.callPure("format.languageName", [.string("de"), .string("en")]), english.localizedString(forLanguageCode: "de").map(Value.string) ?? .null)
+        XCTAssertEqual(libs.callPure("format.languageName", [.string("de"), .string("fr")]), french.localizedString(forLanguageCode: "de").map(Value.string) ?? .null)
+        XCTAssertEqual(libs.callPure("format.languageName", [.string("de")]), LoomEnvironmentDefaults.locale.localizedString(forLanguageCode: "de").map(Value.string) ?? .null)
+        XCTAssertEqual(libs.callPure("format.regionName", [.string("US"), .string("en")]), .string("United States"))
+        XCTAssertEqual(libs.callPure("format.regionName", [.string("419"), .string("en")]), english.localizedString(forRegionCode: "419").map(Value.string) ?? .null)
+        XCTAssertEqual(libs.callPure("format.scriptName", [.string("Cyrl"), .string("en")]), .string("Cyrillic"))
+        XCTAssertEqual(libs.callPure("format.scriptName", [.string("Latn"), .string("fr")]), french.localizedString(forScriptCode: "Latn").map(Value.string) ?? .null)
+        XCTAssertEqual(libs.callPure("format.languageName", [.string("")]), .null)
+        XCTAssertEqual(libs.callPure("format.languageName", [.int(1)]), .null)
+        XCTAssertEqual(libs.callPure("format.languageName", [.string("de"), .int(1)]), .null)
+        XCTAssertEqual(libs.callPure("format.languageName", [.string("de"), .string("")]), .null)
+        XCTAssertEqual(libs.callPure("format.languageName", [.string(String(repeating: "a", count: 33))]), .null)
+        XCTAssertEqual(libs.callPure("format.scriptName", [.string("Zzzx"), .string("en")]), english.localizedString(forScriptCode: "Zzzx").map(Value.string) ?? .null)
+    }
+
     func testTextHelpersDigitsNumberAndWithoutEmoji() {
         XCTAssertEqual(libs.callPure("text.digits", [.string("")]), .string(""))
         XCTAssertEqual(libs.callPure("text.digits", [.string("1,2a3 4-5")]), .string("12345"))

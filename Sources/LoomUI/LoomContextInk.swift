@@ -80,11 +80,12 @@ public final class LoomContextInk {
         case gradient(Gradient)
         case picture(Picture)
         case masked(CGRect, [Paint], [Paint])
+        case transformed(CGAffineTransform, CGRect, [Paint])
 
         var bounds: CGRect {
             switch self {
             case let .fill(shape, _), let .clip(shape, _): return shape.bounds
-            case let .stroke(bounds, _, _, _), let .text(_, bounds), let .masked(bounds, _, _): return bounds
+            case let .stroke(bounds, _, _, _), let .text(_, bounds), let .masked(bounds, _, _), let .transformed(_, bounds, _): return bounds
             case let .vector(vector): return vector.bounds
             case let .gradient(gradient): return gradient.shape.bounds
             case let .picture(picture): return picture.clip?.bounds ?? picture.bounds
@@ -133,6 +134,12 @@ public final class LoomContextInk {
                 for op in mask { op.draw(in: context, dirtyRect: bounds) }
                 context.endTransparencyLayer()
                 context.endTransparencyLayer()
+                context.restoreGState()
+            case let .transformed(transform, _, content):
+                context.saveGState()
+                context.concatenate(transform)
+                let local = dirtyRect.applying(transform.inverted())
+                for op in content { op.draw(in: context, dirtyRect: local) }
                 context.restoreGState()
             }
         }
@@ -259,7 +266,7 @@ public final class LoomContextInk {
     private let displayList = DisplayList()
 
     public init(document: Document) {
-        runtime = LoomRuntime(document: document, trust: .app)
+        runtime = LoomRuntime(document: document, libraries: .standard, trust: .app)
         layout.fractionalFrames = true
     }
 
@@ -296,8 +303,21 @@ public final class LoomContextInk {
     private static func paint(_ element: Element, origin: CGPoint, theme: LoomTheme, fonts: (FontSpec) -> NSFont?) -> [Paint]? {
         let style = element.style
         if style.hidden { return [] }
+        guard style.rotation != 0 else { return unrotated(element, origin: origin, theme: theme, fonts: fonts) }
+        guard style.flipsForRightToLeft == false, let content = unrotated(element, origin: origin, theme: theme, fonts: fonts) else { return nil }
+        guard !content.isEmpty else { return [] }
+        let frame = element.frame.offsetBy(dx: origin.x + style.offsetX, dy: origin.y + style.offsetY)
+        let unit = Renderer.anchorPoint(element)
+        let anchor = CGPoint(x: frame.minX + frame.width * unit.x, y: frame.minY + frame.height * unit.y)
+        let turn = CGAffineTransform(translationX: anchor.x, y: anchor.y).rotated(by: style.rotation * .pi / 180).translatedBy(x: -anchor.x, y: -anchor.y)
+        let bounds = content.dropFirst().reduce(content[0].bounds) { $0.union($1.bounds) }.applying(turn)
+        return [.transformed(turn, bounds, content)]
+    }
+
+    private static func unrotated(_ element: Element, origin: CGPoint, theme: LoomTheme, fonts: (FontSpec) -> NSFont?) -> [Paint]? {
+        let style = element.style
         guard style.opacity == 1,
-              style.rotation == 0, style.rotation3D == .null, style.scaleX == 1, style.scaleY == 1, style.scale == 1,
+              style.rotation3D == .null, style.scaleX == 1, style.scaleY == 1, style.scale == 1,
               style.shadow == 0, style.shadowStyle == .null, style.shader == .null else { return nil }
         if element.kind.isTransparent {
             guard style.gradient == .null, style.mask == .null else { return nil }
