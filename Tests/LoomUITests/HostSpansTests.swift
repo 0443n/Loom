@@ -206,4 +206,43 @@ final class HostSpansTests: XCTestCase {
         XCTAssertEqual(box.lines.count, 1)
         XCTAssertTrue(box.lines[0] === layout.lines[0])
     }
+
+    func testPublishedSpansShapeLikeTheAttributedTextTheyReplace() throws {
+        var theme = LoomTheme.light
+        theme.colors["accentIcon"] = CGColor(red: 0.2, green: 0.5, blue: 0.9, alpha: 1)
+        let registry = LoomHostText(limit: 4, keepsTextForRegistration: true)
+        let cases: [(Value, FontSpec, NSAttributedString, Int?)] = [
+            (.list([.record(["text": .string("@durov"), "weight": .string("medium"), "color": .string("accentIcon")])]), FontSpec(size: 13),
+             NSAttributedString(string: "@durov", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor(cgColor: theme.colors["accentIcon"]!)!]), 1),
+            (.list([.string("Renews on May 5, 2027 and keeps a long description that wraps")]), FontSpec(size: 13),
+             NSAttributedString(string: "Renews on May 5, 2027 and keeps a long description that wraps", attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor(cgColor: theme.color(nil, default: "text"))!]), nil),
+        ]
+        for (index, (spans, font, attributed, lineLimit)) in cases.enumerated() {
+            let id = "caption\(index)"
+            let published = try XCTUnwrap(registry.publish(id, spans: spans, font: font, theme: theme, maxWidth: 120, lineLimit: lineLimit))
+            let expected = try XCTUnwrap(TextSystem.shapeAttributedText(attributed, maxWidth: 120, alignment: .natural, lineLimit: lineLimit))
+            let entry = try XCTUnwrap(registry.entry(id))
+            XCTAssertEqual(published.size, expected.size)
+            XCTAssertEqual(entry.layout.origins, expected.origins)
+            XCTAssertEqual(entry.layout.lines.count, expected.lines.count)
+            XCTAssertEqual(published.spans, LoomHostText.spans(id: id, generation: entry.generation, text: attributed.string))
+            XCTAssertEqual(entry.layout.string as String, attributed.string)
+            for (line, reference) in zip(entry.layout.lines, expected.lines) {
+                XCTAssertEqual(CTLineGetGlyphCount(line), CTLineGetGlyphCount(reference))
+                XCTAssertEqual(CTLineGetTypographicBounds(line, nil, nil, nil), CTLineGetTypographicBounds(reference, nil, nil, nil))
+                let runs = CTLineGetGlyphRuns(line) as? [CTRun] ?? []
+                let referenceRuns = CTLineGetGlyphRuns(reference) as? [CTRun] ?? []
+                XCTAssertEqual(runs.count, referenceRuns.count)
+                for (run, referenceRun) in zip(runs, referenceRuns) {
+                    let attributes = CTRunGetAttributes(run) as? [NSAttributedString.Key: Any] ?? [:]
+                    let referenceAttributes = CTRunGetAttributes(referenceRun) as? [NSAttributedString.Key: Any] ?? [:]
+                    XCTAssertEqual((attributes[.font] as? NSFont)?.fontName, (referenceAttributes[.font] as? NSFont)?.fontName)
+                    XCTAssertEqual((attributes[.font] as? NSFont)?.pointSize, (referenceAttributes[.font] as? NSFont)?.pointSize)
+                    XCTAssertEqual((attributes[.foregroundColor] as? NSColor)?.cgColor.components, (referenceAttributes[.foregroundColor] as? NSColor)?.cgColor.components)
+                }
+            }
+        }
+        XCTAssertNil(registry.publish("caption0", spans: .list([]), font: FontSpec(size: 13), theme: theme, maxWidth: 120))
+        XCTAssertNil(registry.entry("caption0"))
+    }
 }
