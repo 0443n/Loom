@@ -75,6 +75,7 @@ public struct LoomTheme {
     private var holdsIdentity = false
     public var symbolsOnly = false
     public var images: ((String) -> CGImage?)?
+    public var icons: LoomIconSet?
     public var imageScale: CGFloat? = nil
     public var compactSegmentStyle: LoomCompactSegmentStyle?
     public var prefetchImages: (([String]) -> Void)?
@@ -132,7 +133,7 @@ public struct LoomTheme {
     }
 
     public func samePalette(_ other: LoomTheme) -> Bool {
-        identity == other.identity && colorFilter == other.colorFilter && symbolsOnly == other.symbolsOnly && isDark == other.isDark && imageScale == other.imageScale
+        identity == other.identity && colorFilter == other.colorFilter && symbolsOnly == other.symbolsOnly && isDark == other.isDark && imageScale == other.imageScale && icons === other.icons
             && compactSegmentStyle == other.compactSegmentStyle && colors == other.colors && sameFonts(other)
     }
 

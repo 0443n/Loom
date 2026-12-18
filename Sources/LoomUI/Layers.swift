@@ -1892,6 +1892,7 @@ final class ImageLayer: LoomLayer {
         var tint: UInt64?
         var symbolSize: CGFloat = 0
         var symbolFallback = false
+        var icons = 0
     }
 
     static let cache = LoomImageCache<RenderKey>(byteLimit: 16 << 20, countLimit: 512)
@@ -1923,6 +1924,7 @@ final class ImageLayer: LoomLayer {
         let imageScale: CGFloat
         let space: CGColorSpace?
         let tint: UInt64?
+        let icons: Int
     }
     private var fixed: Fixed?
     static var themedNames: [String: Bool] = [:]
@@ -2149,6 +2151,7 @@ final class ImageLayer: LoomLayer {
         k.imageScale = theme.resolvedImageScale(fallback: scale)
         k.symbolsOnly = theme.symbolsOnly
         k.symbolFallback = fallback != nil
+        k.icons = theme.icons?.identity ?? 0
         guard let tint = ownTint(e, theme: theme) else { return untinted(name, key: k, color: color, size: size, theme: theme, scale: scale) }
         var tintedKey = k
         tintedKey.tint = colorKey(tint)
@@ -2173,14 +2176,14 @@ final class ImageLayer: LoomLayer {
             cache.set(k, nil)
             return nil
         }
-        let resolved = resolve(name, size: size, color: color, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolsOnly: theme.symbolsOnly)
+        let resolved = resolve(name, size: size, color: color, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolsOnly: theme.symbolsOnly, icons: theme.icons)
         if resolved.found { cache.set(k, resolved.image) }
         return resolved.image
     }
 
     static func directlyTinted(_ name: String, key k: RenderKey, tint: CGColor, size: CGSize, scale: CGFloat, theme: LoomTheme) -> CGImage? {
-        guard k.symbolSize > 0, !k.symbolFallback, LoomSymbolStyle.isAvailable(name), !LoomImageNames.isWatched(name), theme.images?(name) == nil else { return nil }
-        return resolve(name, size: size, color: tint, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolsOnly: theme.symbolsOnly).image
+        guard k.symbolSize > 0, !k.symbolFallback, LoomSymbolStyle.isAvailable(name), !LoomImageNames.isWatched(name), theme.icons?.contains(name) != true, theme.images?(name) == nil else { return nil }
+        return resolve(name, size: size, color: tint, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolsOnly: theme.symbolsOnly, icons: theme.icons).image
     }
 
     static func ownTint(_ e: Element, theme: LoomTheme) -> CGColor? {
@@ -2228,7 +2231,8 @@ final class ImageLayer: LoomLayer {
         let tint = stateTint ?? ImageLayer.ownTint(e, theme: theme)
         let tintKey = tint.map { ImageLayer.colorKey($0) }
         let imageScale = theme.resolvedImageScale(fallback: scale)
-        if symbolFallback == nil, let f = fixed, contents != nil, plainKey?.name == name, f.mode == mode, f.color == colorKey, f.scale == scale, f.imageScale == imageScale, f.space === space, f.tint == tintKey { return }
+        let icons = theme.icons?.identity ?? 0
+        if symbolFallback == nil, let f = fixed, contents != nil, plainKey?.name == name, f.mode == mode, f.color == colorKey, f.scale == scale, f.imageScale == imageScale, f.space === space, f.tint == tintKey, f.icons == icons { return }
         fixed = nil
         let size = bounds.size == .zero ? CGSize(width: 20, height: 20) : bounds.size
         var base = ImageLayer.renderKey(name, size: size, color: colorKey, scale: scale, element: e)
@@ -2236,6 +2240,7 @@ final class ImageLayer: LoomLayer {
         base.symbolsOnly = theme.symbolsOnly
         base.space = space
         base.symbolFallback = symbolFallback != nil
+        base.icons = icons
         if mode.hasPrefix("slice") || mode.hasPrefix("nine") { base.mode = mode }
         var k = base
         k.tint = tintKey
@@ -2258,7 +2263,7 @@ final class ImageLayer: LoomLayer {
             } else {
                 let themed = theme.images?(name).map { image in symbolFallback == nil ? image : ImageLayer.tinted(image, color) ?? image }
                 ImageLayer.noteThemed(name, themed != nil)
-                let resolved: (image: CGImage?, found: Bool) = themed.map { ($0, true) } ?? (!theme.symbolsOnly && LoomImageNames.isWatched(name) ? (nil, true) : ImageLayer.resolve(name, size: size, color: color, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolsOnly: theme.symbolsOnly))
+                let resolved: (image: CGImage?, found: Bool) = themed.map { ($0, true) } ?? (!theme.symbolsOnly && LoomImageNames.isWatched(name) ? (nil, true) : ImageLayer.resolve(name, size: size, color: color, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolsOnly: theme.symbolsOnly, icons: theme.icons))
                 plain = resolved.image.map { image in space.map { LoomRasterSpace.drawn(image, space: $0) } ?? image }.map { image in LoomImageTransform.nine(mode).flatMap { ImageLayer.nine(image, insets: $0, size: size, scale: scale) } ?? image }
                 found = resolved.found
                 if found { ImageLayer.cache.set(base, plain) }
@@ -2271,7 +2276,7 @@ final class ImageLayer: LoomLayer {
         }
         contents = image
         if image != nil, symbolFallback == nil, LoomImageTransform.nine(mode) == nil, ImageLayer.themedNames[name] == true {
-            fixed = Fixed(mode: mode, color: colorKey, scale: scale, imageScale: imageScale, space: space, tint: tintKey)
+            fixed = Fixed(mode: mode, color: colorKey, scale: scale, imageScale: imageScale, space: space, tint: tintKey, icons: icons)
         }
         let center = LoomImageTransform.slice(mode).flatMap { insets in image.map { LoomImageTransform.contentsCenter(insets, imageSize: CGSize(width: CGFloat($0.width) / imageScale, height: CGFloat($0.height) / imageScale)) } } ?? ImageLayer.fullCenter
         if contentsCenter != center { contentsCenter = center }
@@ -2319,12 +2324,12 @@ final class ImageLayer: LoomLayer {
         resolve(name, size: size, color: color, scale: scale, weight: weight, symbolSize: symbolSize, symbolsOnly: symbolsOnly).image
     }
 
-    static func resolve(_ name: String, size: CGSize, color: CGColor, scale: CGFloat, weight: String?, symbolSize: CGFloat = 0, symbolsOnly: Bool = false) -> (image: CGImage?, found: Bool) {
+    static func resolve(_ name: String, size: CGSize, color: CGColor, scale: CGFloat, weight: String?, symbolSize: CGFloat = 0, symbolsOnly: Bool = false, icons: LoomIconSet? = nil) -> (image: CGImage?, found: Bool) {
         guard let (pw, ph) = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale, rounding: .towardZero),
               !symbolsOnly || pw * ph <= 512 * 512 else { return (nil, true) }
-        var image: NSImage? = nil
         let scheme = name.utf8.contains(58)
-        if #available(macOS 11.0, *), !scheme, isSymbolName(name) {
+        var image: NSImage? = symbolsOnly || scheme ? nil : icons?.image(named: name)
+        if image == nil, #available(macOS 11.0, *), !scheme, isSymbolName(name) {
             let config = NSImage.SymbolConfiguration(pointSize: symbolSize > 0 ? symbolSize : min(size.width, size.height) * 0.8, weight: LoomTheme.weight(weight ?? "regular"))
             image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
         }

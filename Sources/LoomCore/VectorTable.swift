@@ -26,6 +26,8 @@ public final class LoomVectorTable {
     public static let maxEntries = 16_384
     public static let maxBytes = 64 << 20
     public static let maxNameBytes = 128
+    public static let maxIconSetEntries = 512
+    public static let maxIconSetBytes = 2 << 20
 
     private let bytes: [UInt8]
     private let ranges: [String: Range<Int>]
