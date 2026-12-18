@@ -38,6 +38,43 @@ final class LoomContextInkTests: XCTestCase {
         }
     }
 
+    func testPerCornerFillMatchesAppKitArcsAtTheDefaultFlatness() throws {
+        let frame = CGRect(x: 6.5, y: 3.25, width: 17, height: 30.5)
+        let accent = NSColor(srgbRed: 0.1, green: 0.45, blue: 0.95, alpha: 1)
+        let document = try LoomCompiler.compile("""
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 17, height: 30.5).offset(x: 6.5, y: 3.25)
+                .cornerRadius(topLeading: 8.5, topTrailing: 0, bottomLeading: 8.5, bottomTrailing: 0)
+                .background(.testAccent).pixelSnap(false)
+        }.fillWidth().fillHeight()
+        """)
+        var theme = LoomTheme.light
+        theme.colors["testAccent"] = accent.cgColor
+        let ink = LoomContextInk(document: document)
+        ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: theme)
+
+        for scale: CGFloat in [1, 2] {
+            let expected = try pixels(scale: scale) { _ in
+                let r: CGFloat = 8.5
+                let path = NSBezierPath()
+                path.move(to: NSPoint(x: frame.minX + r, y: frame.minY))
+                path.line(to: NSPoint(x: frame.maxX, y: frame.minY))
+                path.line(to: NSPoint(x: frame.maxX, y: frame.maxY))
+                path.line(to: NSPoint(x: frame.minX + r, y: frame.maxY))
+                path.appendArc(from: NSPoint(x: frame.minX, y: frame.maxY), to: NSPoint(x: frame.minX, y: frame.maxY - r), radius: r)
+                path.line(to: NSPoint(x: frame.minX, y: frame.minY + r))
+                path.appendArc(from: NSPoint(x: frame.minX, y: frame.minY), to: NSPoint(x: frame.minX + r, y: frame.minY), radius: r)
+                path.close()
+                accent.setFill()
+                path.fill()
+            }
+            let actual = try pixels(scale: scale) { context in
+                XCTAssertTrue(ink.draw(in: context, dirtyRect: CGRect(x: 0, y: 0, width: 72, height: 40)))
+            }
+            XCTAssertEqual(actual, expected, "per-corner fill at \(scale)×")
+        }
+    }
+
     func testStockContextInkUsesTheOriginalContextAndKeepsItsDisplayListOnNoOpUpdates() throws {
         let frame = CGRect(x: 5.5, y: 23, width: 3.5, height: 2.125)
         let accent = NSColor(srgbRed: 0.2, green: 0.5, blue: 0.8, alpha: 0.9)

@@ -19,11 +19,7 @@ public final class LoomContextInk {
 
         func draw(in context: CGContext) {
             context.saveGState()
-            if let path = shape.path {
-                path.addClip()
-            } else {
-                context.clip(to: shape.bounds)
-            }
+            shape.addClip(in: context)
             switch axis {
             case let .linear(start, end):
                 context.drawLinearGradient(gradient, start: start, end: end, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
@@ -65,7 +61,7 @@ public final class LoomContextInk {
             }
             context.saveGState()
             if let clip {
-                if let path = clip.path { path.addClip() } else { context.clip(to: clip.bounds) }
+                clip.addClip(in: context)
             }
             context.interpolationQuality = .high
             context.translateBy(x: rect.minX, y: rect.maxY)
@@ -100,11 +96,7 @@ public final class LoomContextInk {
             switch self {
             case let .fill(shape, color):
                 color.setFill()
-                if let path = shape.path {
-                    path.fill()
-                } else {
-                    context.fill(shape.bounds)
-                }
+                shape.fill(in: context)
             case let .stroke(_, path, color, width):
                 context.saveGState()
                 context.setFlatness(NSBezierPath.defaultFlatness)
@@ -124,11 +116,7 @@ public final class LoomContextInk {
                 text.draw(at: rect.origin)
             case let .clip(shape, children):
                 context.saveGState()
-                if let path = shape.path {
-                    path.addClip()
-                } else {
-                    context.clip(to: shape.bounds)
-                }
+                shape.addClip(in: context)
                 for child in children { child.draw(in: context, dirtyRect: dirtyRect) }
                 context.restoreGState()
             case let .gradient(gradient):
@@ -187,13 +175,47 @@ public final class LoomContextInk {
     private struct Shape {
         let bounds: CGRect
         let path: NSBezierPath?
+        let outline: CGPath?
 
-        init(_ frame: CGRect, radius: CGFloat, ellipse: Bool) {
+        init(_ frame: CGRect, radius: CGFloat, ellipse: Bool, corners: Value = .null) {
             bounds = frame
             if ellipse {
                 path = NSBezierPath(ovalIn: frame)
+                outline = nil
+            } else if let radii = LoomCornerRadii(corners, fallback: radius), !radii.continuous, !radii.drawn, !radii.masked, Set([radii.topLeading, radii.topTrailing, radii.bottomLeading, radii.bottomTrailing]).count > 1 {
+                path = nil
+                outline = radii.path(frame)
             } else {
                 path = radius > 0 ? NSBezierPath(roundedRect: frame, xRadius: radius, yRadius: radius) : nil
+                outline = nil
+            }
+        }
+
+        func fill(in context: CGContext) {
+            if let outline {
+                context.saveGState()
+                context.setFlatness(NSBezierPath.defaultFlatness)
+                context.beginPath()
+                context.addPath(outline)
+                context.fillPath()
+                context.restoreGState()
+            } else if let path {
+                path.fill()
+            } else {
+                context.fill(bounds)
+            }
+        }
+
+        func addClip(in context: CGContext) {
+            if let outline {
+                context.setFlatness(NSBezierPath.defaultFlatness)
+                context.beginPath()
+                context.addPath(outline)
+                context.clip()
+            } else if let path {
+                path.addClip()
+            } else {
+                context.clip(to: bounds)
             }
         }
     }
@@ -360,7 +382,7 @@ public final class LoomContextInk {
         default: return nil
         }
         let ellipse = element.kind == .circle
-        let shape = Shape(frame, radius: style.cornerRadius, ellipse: ellipse)
+        let shape = Shape(frame, radius: style.cornerRadius, ellipse: ellipse, corners: style.corners)
         guard let content = children(element, origin: frame.origin, theme: theme, fonts: fonts) else { return nil }
         var operations: [Paint] = []
         if style.gradient != .null {
@@ -416,7 +438,7 @@ public final class LoomContextInk {
         let mode = style.contentMode
         guard element.children.isEmpty, style.gradient == .null, style.borderWidth == 0, style.checkmark.isEmpty,
               !mode.hasPrefix("slice"), !mode.hasPrefix("nine"), !mode.hasPrefix("viewport") else { return nil }
-        let shape = Shape(frame, radius: style.cornerRadius, ellipse: false)
+        let shape = Shape(frame, radius: style.cornerRadius, ellipse: false, corners: style.corners)
         var operations: [Paint] = []
         if let color = theme.colorOrNil(style.background), let resolved = NSColor(cgColor: color) { operations.append(.fill(shape, resolved)) }
         guard !style.image.isEmpty, frame.width > 0, frame.height > 0 else { return operations }
