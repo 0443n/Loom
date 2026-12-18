@@ -63,6 +63,7 @@ as a full-height panel at the leading edge (trailing in right-to-left) above ano
   and the `mask` tracks clip it to a centred rounded rect in its own points.
   It replays when the element's keyframes change, `completion` runs once when the first run ends (not when it is stopped), and `stopMirroringKeyframes(onto:)` removes every animation and the mask, so the view shows its own transform and opacity again. With `holdsLastFrame: true` the view keeps the last frame after the run until it is stopped (a borrowed view that is handed back later).
   The view's model values are never changed.
+  `view.mirrorKeyframes(of:, onto: layer, flipped:)` plays them on a bare `CALayer` the same way (a sticker layer carried into a grid slot); `flipped` (default `true`) says the layer's superlayer y axis points down, as in a Loom document or a flipped view, and `stopMirroringKeyframes(onto: layer)` stops it.
   Give the tracks of a mirrored `keyframes` the same count; tracks with other counts are resampled linearly. Nothing is checked while no view is mirrored.
 - **Across windows.** `LoomOverlayWindow(document:, screenFrame:, level:)` is a borderless, transparent, click-through window for a transition between two windows; `show(above: target)` orders it at the target's level without a flash.
   `LoomOverlayWindow.screenFrame(spanning: [sourceRect, windowFrame], margin: 100)` is the union grown by `margin` and cut to the one screen that holds every rect's centre, or nil when none does (fall back to `LoomWindowPop`); `spanning(_:)` is the plain union.

@@ -307,6 +307,42 @@ final class WindowTransitionTests: XCTestCase {
         XCTAssertFalse(view.mirrorKeyframes(of: "missing", onto: target))
     }
 
+    func testTheMirrorPlaysOnALayerAndKeepsItWhenAViewStops() throws {
+        let view = LoomView(document: try LoomCompiler.compile("""
+        Rect().frame(width: 20, height: 20).keyframes(x: [10, 0], y: [5, 0], scaleX: [2, 1], scaleY: [0.5, 1], duration: 0.05).id("a")
+        """), frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        windows.append(window)
+        window.contentView = view
+        window.orderFront(nil)
+        view.updateNow()
+        let root = try XCTUnwrap(view.layer)
+        let layer = CALayer(), upward = CALayer(), other = NSView(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+        for target in [layer, upward] {
+            target.frame = CGRect(x: 0, y: 0, width: 20, height: 20)
+            root.addSublayer(target)
+        }
+        view.addSubview(other)
+        XCTAssertTrue(view.mirrorKeyframes(of: "a", onto: layer))
+        XCTAssertTrue(view.mirrorKeyframes(of: "a", onto: upward, flipped: false))
+        XCTAssertTrue(view.mirrorKeyframes(of: "a", onto: other))
+        let first = try XCTUnwrap((layer.animation(forKey: "loom.mirror.transform") as? CAKeyframeAnimation)?.values?.first as? NSValue).caTransform3DValue
+        XCTAssertEqual(first.m11, 2, accuracy: 1e-9)
+        XCTAssertEqual(first.m22, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(first.m41, 10, accuracy: 1e-9)
+        XCTAssertEqual(first.m42, 5, accuracy: 1e-9)
+        let mirrored = try XCTUnwrap((upward.animation(forKey: "loom.mirror.transform") as? CAKeyframeAnimation)?.values?.first as? NSValue).caTransform3DValue
+        XCTAssertEqual(mirrored.m42, -5, accuracy: 1e-9)
+        view.stopMirroringKeyframes(onto: other)
+        XCTAssertEqual(view.keyframeMirrors.count, 2)
+        view.stopMirroringKeyframes(onto: upward)
+        XCTAssertNil(upward.animation(forKey: "loom.mirror.transform"))
+        XCTAssertNotNil(layer.animation(forKey: "loom.mirror.transform"))
+        XCTAssertFalse(view.mirrorKeyframes(of: "missing", onto: layer))
+        XCTAssertNil(layer.animation(forKey: "loom.mirror.transform"))
+    }
+
     func testReduceMotionPopsTheWindowWithoutScaling() throws {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

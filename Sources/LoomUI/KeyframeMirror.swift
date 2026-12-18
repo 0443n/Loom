@@ -4,15 +4,34 @@ import LoomCore
 final class LoomKeyframeMirror {
     let id: String
     weak var target: NSView?
+    weak var layer: CALayer?
+    let flipped: Bool
     var applied: LoomKeyframes?
     var completion: (() -> Void)?
     let holdsLastFrame: Bool
 
-    init(id: String, target: NSView, holdsLastFrame: Bool, completion: (() -> Void)?) {
+    init(id: String, target: NSView?, layer: CALayer? = nil, flipped: Bool = true, holdsLastFrame: Bool, completion: (() -> Void)?) {
         self.id = id
         self.target = target
+        self.layer = layer
+        self.flipped = flipped
         self.holdsLastFrame = holdsLastFrame
         self.completion = completion
+    }
+
+    var isGone: Bool { target == nil && layer == nil }
+
+    func remove() {
+        if let target { LoomKeyframeMirroring.remove(from: target) }
+        if let layer { LoomKeyframeMirroring.remove(from: layer) }
+    }
+
+    func apply(_ k: LoomKeyframes, maximumDuration: Double, maximumRepeats: Float, completion: (() -> Void)?) {
+        if let target {
+            LoomKeyframeMirroring.apply(k, to: target, maximumDuration: maximumDuration, maximumRepeats: maximumRepeats, holdsLastFrame: holdsLastFrame, completion: completion)
+        } else if let layer {
+            LoomKeyframeMirroring.apply(k, to: layer, flippedParent: flipped, flipped: flipped, maximumDuration: maximumDuration, maximumRepeats: maximumRepeats, holdsLastFrame: holdsLastFrame, completion: completion)
+        }
     }
 }
 
@@ -38,6 +57,10 @@ enum LoomKeyframeMirroring {
 
     static func remove(from view: NSView) {
         guard let layer = view.layer else { return }
+        remove(from: layer)
+    }
+
+    static func remove(from layer: CALayer) {
         for key in keys { layer.removeAnimation(forKey: key) }
         if layer.mask?.name == maskName { layer.mask = nil }
     }
@@ -58,7 +81,12 @@ enum LoomKeyframeMirroring {
     static func apply(_ k: LoomKeyframes, to view: NSView, maximumDuration: Double, maximumRepeats: Float, holdsLastFrame: Bool = false, completion: (() -> Void)?) -> Bool {
         if view.layer == nil { view.wantsLayer = true }
         guard let layer = view.layer else { return false }
-        remove(from: view)
+        return apply(k, to: layer, flippedParent: view.superview?.isFlipped ?? false, flipped: view.isFlipped, maximumDuration: maximumDuration, maximumRepeats: maximumRepeats, holdsLastFrame: holdsLastFrame, completion: completion)
+    }
+
+    @discardableResult
+    static func apply(_ k: LoomKeyframes, to layer: CALayer, flippedParent flippedSuperview: Bool, flipped: Bool, maximumDuration: Double, maximumRepeats: Float, holdsLastFrame: Bool = false, completion: (() -> Void)?) -> Bool {
+        remove(from: layer)
         let duration = min(k.duration, maximumDuration)
         let main = LoomCurve.timingFunction(k.timing)
         let segments = k.curves.map { $0.map(LoomCurve.timingFunction) }
@@ -95,7 +123,6 @@ enum LoomKeyframeMirroring {
             }
             return a
         }
-        let flippedSuperview = view.superview?.isFlipped ?? false
         let ySign: Double = flippedSuperview ? 1 : -1
         let present = transformTracks.filter { k.values[$0] != nil }
         if !present.isEmpty {
@@ -127,7 +154,7 @@ enum LoomKeyframeMirroring {
             layer.add(make("opacity", opacities.map { NSNumber(value: min(1, max(0, $0)) * model) }, additive: false, track: "opacity", times: k.times), forKey: keyPrefix + "opacity")
         }
         if k.values.keys.contains(where: LoomKeyframes.maskTracks.contains) {
-            let down = layer.superlayer.map { layer.convert(CGPoint(x: 0, y: 1), to: $0).y - layer.convert(CGPoint.zero, to: $0).y } ?? (view.isFlipped == flippedSuperview ? 1 : -1)
+            let down = layer.superlayer.map { layer.convert(CGPoint(x: 0, y: 1), to: $0).y - layer.convert(CGPoint.zero, to: $0).y } ?? (flipped == flippedSuperview ? 1 : -1)
             Renderer.applyKeyframeMask(k, to: layer, name: maskName, ySign: ySign * (down < 0 ? -1 : 1)) { path, values, additive, track in
                 make(path, values, additive: additive, track: track, times: k.times)
             }
@@ -157,10 +184,27 @@ extension LoomView {
         return mirror.applied != nil
     }
 
+    @discardableResult
+    public func mirrorKeyframes(of id: String, onto layer: CALayer, flipped: Bool = true, holdsLastFrame: Bool = false, completion: (() -> Void)? = nil) -> Bool {
+        stopMirroringKeyframes(onto: layer)
+        let mirror = LoomKeyframeMirror(id: id, target: nil, layer: layer, flipped: flipped, holdsLastFrame: holdsLastFrame, completion: completion)
+        keyframeMirrors.append(mirror)
+        sync(mirror)
+        return mirror.applied != nil
+    }
+
     public func stopMirroringKeyframes(onto target: NSView) {
         keyframeMirrors.removeAll { mirror in
-            guard mirror.target === target || mirror.target == nil else { return false }
-            if let view = mirror.target { LoomKeyframeMirroring.remove(from: view) }
+            guard mirror.target === target || mirror.isGone else { return false }
+            mirror.remove()
+            return true
+        }
+    }
+
+    public func stopMirroringKeyframes(onto layer: CALayer) {
+        keyframeMirrors.removeAll { mirror in
+            guard mirror.layer === layer || mirror.isGone else { return false }
+            mirror.remove()
             return true
         }
     }
@@ -170,21 +214,21 @@ extension LoomView {
     }
 
     func syncKeyframeMirrors() {
-        keyframeMirrors.removeAll { $0.target == nil }
+        keyframeMirrors.removeAll { $0.isGone }
         for mirror in keyframeMirrors { sync(mirror) }
     }
 
     private func sync(_ mirror: LoomKeyframeMirror) {
-        guard let target = mirror.target else { return }
+        guard !mirror.isGone else { return }
         let frames = element(id: mirror.id)?.style.keyframes
         guard frames != mirror.applied else { return }
         mirror.applied = frames
         guard let frames else {
-            LoomKeyframeMirroring.remove(from: target)
+            mirror.remove()
             return
         }
         let completion = mirror.completion
         mirror.completion = nil
-        LoomKeyframeMirroring.apply(frames, to: target, maximumDuration: renderer.limits.duration, maximumRepeats: renderer.limits.repeats, holdsLastFrame: mirror.holdsLastFrame, completion: completion)
+        mirror.apply(frames, maximumDuration: renderer.limits.duration, maximumRepeats: renderer.limits.repeats, completion: completion)
     }
 }
