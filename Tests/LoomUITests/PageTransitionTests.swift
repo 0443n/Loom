@@ -81,6 +81,50 @@ final class LoomPageTransitionTests: XCTestCase {
         XCTAssertTrue(previous.subviews.isEmpty)
     }
 
+    func testCancelledSwipeSettlesWhereTheSwipeStartedWithTheSkinsMotion() {
+        let stage = LoomNavigationStage(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        let active = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        let previous = NSView(frame: NSRect(x: -267, y: 0, width: 800, height: 600))
+        active.wantsLayer = true
+        stage.addSubview(active)
+        let swipe = LoomSwipeBack()
+        swipe.begin(on: stage, active: LoomPage(view: active, backdrop: NSView(), opaque: true), previous: LoomPage(view: previous, backdrop: NSView(), opaque: true))
+        _ = swipe.update(on: stage, delta: 200, geometry: geometry, active: active, activeMetrics: .init(), previous: previous, previousMetrics: .init())
+        swipe.cancel(on: stage, geometry: geometry, active: active, activeMetrics: .init(), previous: previous, previousMetrics: .init(), duration: 0.4, curve: nil, animated: false, previousStillHidden: { false })
+        XCTAssertEqual(active.frame.minX, 0)
+        XCTAssertEqual(previous.frame.minX, -267)
+
+        LoomNavigationStage.sectionMotion = LoomSectionMotion(duration: 0.25, timing: CAMediaTimingFunction(name: .easeOut), shift: 60)
+        let start = swipe.update(on: stage, delta: 0, geometry: geometry, active: active, activeMetrics: .init(), previous: previous, previousMetrics: .init())
+        XCTAssertEqual(start, 0)
+        XCTAssertEqual(previous.frame.minX, -60)
+        _ = swipe.update(on: stage, delta: 300, geometry: geometry, active: active, activeMetrics: .init(), previous: previous, previousMetrics: .init())
+        swipe.cancel(on: stage, geometry: geometry, active: active, activeMetrics: .init(), previous: previous, previousMetrics: .init(), duration: 0.4, curve: nil, animated: true, previousStillHidden: { false })
+        XCTAssertEqual(previous.frame.minX, -60)
+        XCTAssertEqual(active.frame.minX, 0)
+        let settle = active.layer?.animation(forKey: "position") as? CABasicAnimation
+        XCTAssertEqual(settle?.duration ?? 0, 0.25, accuracy: 0.0001)
+    }
+
+    func testDismissedHeaderSlidesAboveTheStageWithTheHeaderMotionThenLeaves() {
+        let stage = LoomNavigationStage(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        let still = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 40))
+        stage.addSubview(still)
+        LoomNavigationStage.dismissHeader(still, height: 40, animated: false)
+        XCTAssertNil(still.superview)
+
+        let header = NSView(frame: NSRect(x: 0, y: 10, width: 800, height: 40))
+        header.wantsLayer = true
+        stage.addSubview(header)
+        LoomNavigationStage.dismissHeader(header, height: 40, animated: true)
+        let slide = header.layer?.animation(forKey: "position") as? CABasicAnimation
+        XCTAssertEqual(slide?.duration ?? 0, LoomNavigationStage.headerMotion.duration, accuracy: 0.0001)
+        let from = (slide?.fromValue as? NSValue)?.pointValue ?? .zero
+        let to = (slide?.toValue as? NSValue)?.pointValue ?? .zero
+        XCTAssertEqual(to.y - from.y, -50)
+        XCTAssertTrue(header.superview === stage)
+    }
+
     private func expected(incomingFrom: CGFloat, incomingTo: CGFloat, outgoingFrom: CGFloat, outgoingTo: CGFloat) -> LoomTransitionPlan {
         LoomTransitionPlan(incomingFrom: incomingFrom, incomingTo: incomingTo, outgoingFrom: outgoingFrom, outgoingTo: outgoingTo)
     }

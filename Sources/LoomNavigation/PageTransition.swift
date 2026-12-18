@@ -230,20 +230,13 @@ public final class LoomSwipeBack {
 
     public func cancel(on stage: LoomNavigationStage, geometry: LoomStageGeometry, active: NSView, activeMetrics: LoomPageMetrics, previous: NSView, previousMetrics: LoomPageMetrics, duration: CFTimeInterval, curve: CAMediaTimingFunctionName?, animated: Bool, previousStillHidden: @escaping () -> Bool) {
         let keepLeft = activeMetrics.keptLeft(in: geometry.width)
-        let duration = geometry.scaled(duration)
-        stage.slide(active, to: keepLeft + activeMetrics.insetLeft, duration: duration, animated: animated, curve: curve)
+        let motion = geometry.motion(base: duration)
+        stage.slide(active, to: keepLeft + activeMetrics.insetLeft, duration: motion.duration, animated: animated, curve: curve, timing: motion.timing)
 
-        let previousStart: CGFloat
-        if keepLeft > 0 {
-            previousStart = 0
-        } else if activeMetrics.fullSlide {
-            previousStart = -geometry.slotWidth
-        } else {
-            previousStart = -round(geometry.slotWidth / 3.0)
-        }
+        let previousStart = keepLeft > 0 ? 0 : LoomNavigationStage.retreat(width: geometry.slotWidth, fullSlide: activeMetrics.fullSlide)
 
-        LoomNavigationStage.fade(active, to: 1, duration: duration / 2, animated: animated, curve: .easeOut)
-        stage.slide(previous, to: previousStart + previousMetrics.insetLeft, duration: duration, animated: animated, curve: curve, completion: { [weak self, weak previous] completed in
+        LoomNavigationStage.fade(active, to: 1, duration: motion.duration / 2, animated: animated, curve: .easeOut, timing: motion.timing)
+        stage.slide(previous, to: previousStart + previousMetrics.insetLeft, duration: motion.duration, animated: animated, curve: curve, timing: motion.timing, completion: { [weak self, weak previous] completed in
             if completed {
                 self?.removeUnderlays()
             }
