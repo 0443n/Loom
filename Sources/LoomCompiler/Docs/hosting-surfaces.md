@@ -138,6 +138,7 @@ This option uses the group's existing layer and works with native or fallback se
 
 `gradient(space:"name", samples: 8)` fills the element with a vertical gradient whose colours the host gives in its own coordinates.
 `LoomView.setGradientSpace("name", offset:, color:)` registers a function from a y in the host's space to a colour, and the element's `samples` colours (2 to 64) are that function at `offset + top + height * i / (samples - 1)`, where `top` is the element's top in the LoomView, evenly spaced from top to bottom.
+`sampleAt: y` fills the element with one colour, the function at `offset + top + y`: a control laid over a gradient takes the colour under a point of its own, such as its label's centre, without a host-side space per control.
 `setGradientSpaceOffset("name", offset)` moves the space (call it on every scroll step of a host table) and resamples only the bound gradients, without a document update or render; a render resamples the gradients whose element moved or resized, and `removeGradientSpace("name")` clears them. Without a registered space the element is clear.
 The view keeps the function, so capture the host weakly. Scrolls inside the document do not resample.
 
