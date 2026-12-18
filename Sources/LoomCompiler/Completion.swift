@@ -169,7 +169,7 @@ public enum LoomCompletion {
     static let transitionValues = ["fade", "pop", "slide", "bounce", "slideLeading", "grow", "springGrow", "grow|shrink", "springGrow|springShrink", "softGrow|softShrink"]
     static let animationCurves = ["spring", "bouncy", "smooth", "snappy", "interactive", "easeIn", "easeOut", "easeInOut", "linear"]
     static let weightValues = ["regular", "medium", "semibold", "bold", "heavy", "light"]
-    static let fontDesignValues = ["default", "rounded", "serif", "monospaced"]
+    static let fontDesignValues = ["default", "rounded", "serif", "monospaced", "app"]
     static let anchorValues = ["center", "leading", "trailing", "top", "bottom", "topLeading", "topTrailing", "bottomLeading", "bottomTrailing"]
     static let imageCalls: Set<String> = ["Image", "RowIcon", "ImageButton", "BarBack", "BarImageButton", "GlassButton", "hoverImage", "pressImage", "cancelIcon", "checkmark"]
     static let cursorNames = ["arrow", "pointingHand", "iBeam", "iBeamVertical", "crosshair", "openHand", "closedHand", "resizeLeftRight", "resizeUpDown", "resizeLeft", "resizeRight", "resizeUp", "resizeDown", "operationNotAllowed", "dragCopy", "dragLink", "contextualMenu"]

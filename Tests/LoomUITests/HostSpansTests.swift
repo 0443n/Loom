@@ -86,6 +86,32 @@ final class HostSpansTests: XCTestCase {
                        NSAttributedString(string: "Family", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold)]).size().width)
     }
 
+    func testAppDesignDrawsAndMeasuresWithTheHostFamily() throws {
+        LoomTextMetrics.setHostFonts { size, weight in
+            NSFont(name: weight == .regular ? "Menlo-Regular" : "Menlo-Bold", size: size) ?? .systemFont(ofSize: size)
+        }
+        defer { LoomTextMetrics.setHostFonts(nil) }
+        let app = FontSpec.designCode(.string("app"))
+        XCTAssertEqual(FontSpec(size: 14, design: app).designName, "app")
+        XCTAssertEqual(LoomTheme.light.font(FontSpec(size: 14, design: app)).fontName, "Menlo-Regular")
+        XCTAssertEqual(LoomTheme.light.font(FontSpec(size: 14, weight: "bold", design: app)).fontName, "Menlo-Bold")
+        XCTAssertEqual(LoomTheme.light.font(FontSpec(style: "caption", design: app)).fontName, "Menlo-Regular")
+        XCTAssertEqual(LoomTheme.light.font(FontSpec(style: "caption", design: app)).pointSize, 11)
+        XCTAssertEqual(LoomTextMetrics.width("Family", font: FontSpec(size: 14, design: app)),
+                       NSAttributedString(string: "Family", attributes: [.font: try XCTUnwrap(NSFont(name: "Menlo-Regular", size: 14))]).size().width)
+        LoomTextMetrics.setHostFonts(nil)
+        XCTAssertEqual(LoomTheme.light.font(FontSpec(size: 14, design: app)), NSFont.systemFont(ofSize: 14))
+    }
+
+    func testAppDesignTextLaysOutWithTheHostFamily() throws {
+        LoomTextMetrics.setHostFonts { size, _ in NSFont(name: "Menlo-Regular", size: size) ?? .systemFont(ofSize: size) }
+        defer { LoomTextMetrics.setHostFonts(nil) }
+        let view = LoomView(document: try LoomCompiler.compile("VStack(alignment: .leading) { Text(\"Family\").font(size: 14).fontDesign(\"app\").id(\"t\") }"), frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+        view.updateNow()
+        let width = try XCTUnwrap(view.element(id: "t")).frame.width
+        XCTAssertEqual(width, ceil(NSAttributedString(string: "Family", attributes: [.font: try XCTUnwrap(NSFont(name: "Menlo-Regular", size: 14))]).size().width), accuracy: 1)
+    }
+
     func testLineHeightsMatchTheFontTheyStandFor() {
         for (spec, font) in specs {
             XCTAssertEqual(LoomTextMetrics.lineHeight(spec), floor(CTFontGetAscent(font) + CTFontGetDescent(font)))

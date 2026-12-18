@@ -19,6 +19,13 @@ public enum LoomTextMetrics {
         lock.unlock()
     }
 
+    static func hostFont(size: CGFloat, weight: NSFont.Weight) -> NSFont? {
+        lock.lock()
+        let provider = hostFonts
+        lock.unlock()
+        return provider?(size, weight)
+    }
+
     public static var fontsRevision: Int {
         lock.lock()
         defer { lock.unlock() }
@@ -32,7 +39,7 @@ public enum LoomTextMetrics {
             lock.unlock()
             return font
         }
-        let provider = spec.monospaced == true || spec.digits == true || spec.designName != nil || spec.featureSet != 0 ? nil : hostFonts
+        let provider = spec.monospaced == true || spec.digits == true || (spec.designName != nil && spec.designName != "app") || spec.featureSet != 0 ? nil : hostFonts
         let resolvedRevision = revision
         lock.unlock()
         let font = provider.map { $0(size, LoomTheme.weight(spec.weight ?? "regular")) } ?? LoomTheme.light.font(spec)

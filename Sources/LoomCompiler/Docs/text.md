@@ -22,7 +22,7 @@ Fonts, line height, truncation, alignment, selection, markdown, spans from code 
 
 ### fontDesign
 
-`fontDesign(.rounded)` (also `font(size: 20, weight: .bold, design: .rounded)`; `.serif`, `.monospaced`, `.default`) sets the system font's design.
+`fontDesign(.rounded)` (also `font(size: 20, weight: .bold, design: .rounded)`; `.serif`, `.monospaced`, `.default`) sets the system font's design. `.app` draws and measures with the font family the host installed for the app's text (`LoomTextMetrics.setHostFonts`), at the size and weight given, and with the system font when the host installed none.
 
 ### fontFeatures
 

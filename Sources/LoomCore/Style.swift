@@ -349,7 +349,7 @@ public struct FontSpec: Hashable {
 
     public var features: String? { LoomFontFeatures.tags(of: featureSet) }
 
-    public static let designNames = ["default", "rounded", "serif", "monospaced"]
+    public static let designNames = ["default", "rounded", "serif", "monospaced", "app"]
 
     public static func designCode(_ v: Value) -> UInt8 {
         guard case let .string(name) = v else { return 0 }

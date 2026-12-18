@@ -174,4 +174,16 @@ private enum ThemeVocabularyProbe {
     static func tokens(_ s: String) -> [String] {
         ColorRef(.string(s)).map { Codegen.tokens(in: $0) } ?? []
     }
+
+    func testThemesCarryTheSystemColoursOfTheirAppearance() {
+        for (theme, dark) in [(LoomTheme.light, false), (LoomTheme.dark, true)] {
+            for name in ["systemBlue", "systemTeal", "systemOrange"] {
+                XCTAssertNotNil(theme.colors[name], name)
+            }
+            XCTAssertEqual(theme.colors["systemBlue"], LoomTheme.systemColors(dark: dark)["systemBlue"])
+        }
+        if #available(macOS 10.14, *) {
+            XCTAssertNotEqual(LoomTheme.light.colors["systemBlue"], LoomTheme.dark.colors["systemBlue"])
+        }
+    }
 }
