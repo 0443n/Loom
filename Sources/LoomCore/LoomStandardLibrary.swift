@@ -38,6 +38,7 @@ public enum LoomStandardLibrary {
         LoomFunction("springImpulse", ["t", "omega", "damping"], parameterTypes: ["number", "number", "number"], returnType: "double", example: "1 - 0.14 * motion.springImpulse(t, 20, 0.45)", summary: "The displacement of an underdamped spring (damping below 1) struck at rest, scaled so its first peak is 1: 0 at t = 0, rising to 1 and ringing back to 0. A bounce of depth d is 1 - d * motion.springImpulse(t, omega, damping). 0 when damping is 1 or more."),
         LoomFunction("springSettle", ["distance", "tolerance", "omega", "damping", "rate", "limit"], parameterTypes: ["number", "number", "number", "number", "number", "number"], optional: 2, returnType: "double", example: "motion.springSettle(abs(to - from), 0.2, 21, 0.84, 120, 2)", summary: "Seconds until a spring over distance stays within tolerance of its target: scanning back from limit (default 2 s) in steps of 1 / rate (default 120), the first sample whose remaining distance exceeds tolerance, plus one step, at most limit. 0 when it never exceeds tolerance."),
         LoomFunction("springSamples", ["from", "to", "omega", "damping", "count", "duration"], parameterTypes: ["number", "number", "number", "number", "int", "number"], returnType: "[double]", example: "motion.springSamples(0, 1, 21, 1, 61, 0.5)", summary: "count values of a spring from from to to at evenly spaced times 0 … duration, the last exactly to (count 2…512): keyframes for a spring sampled on a fixed clock, .keyframes(x: motion.springSamples(0, 300, 21, 0.84, n, d), duration: d)."),
+        LoomFunction("ease", ["t", "curve"], parameterTypes: ["number", "any"], returnType: "double", example: "motion.ease(0.5, \"easeInOut\")", summary: "The part of the way a timing curve has gone at t (0…1, clamped): a named curve (linear, easeIn, easeOut, easeInOut, default) or cubicBezier(x1, y1, x2, y2), as Core Animation plays it. Samples an eased track on the same clock as a spring: from + (to - from) * motion.ease(t / d, \"easeInOut\")."),
         LoomFunction("reduced", [], kind: .source, returnType: "bool", example: "state reduce = false from motion.reduced()", summary: "True while System Settings > Accessibility > Display > Reduce motion is on, updated when it changes: state reduce = false from motion.reduced(). Branch on it where legacy checks accessibilityDisplayShouldReduceMotion (a fade instead of a push or a spring)."),
     ])
 
@@ -586,6 +587,11 @@ public enum LoomStandardLibrary {
             let rate = args.count > 4 ? args[4].asDouble ?? 120 : 120
             let limit = args.count > 5 ? args[5].asDouble ?? 2 : 2
             return .double(LoomSpringCurve(omega: omega, damping: damping).settlingTime(distance: distance, tolerance: tolerance, rate: rate, limit: limit))
+        }
+        l.implement("motion.ease") { args in
+            guard let t = args.first?.asDouble, t.isFinite else { return .null }
+            let timing = LoomTiming.parse(args.count > 1 ? args[1] : .string("linear")) ?? .named("linear")
+            return .double(LoomTimingCurve(timing).value(at: t))
         }
         l.implement("motion.springSamples") { args in
             guard args.count >= 6, let from = args[0].asDouble, let to = args[1].asDouble, let omega = args[2].asDouble, let damping = args[3].asDouble,

@@ -199,4 +199,52 @@ final class FlightTests: XCTestCase {
         Rect().flightTarget(id: "a", speed: 2)
         """))
     }
+
+    func testContentRectNarrowsTheLandingAndTheUnion() throws {
+        let content = makeWindow()
+        let list = try view("""
+        state rows = [1]
+        state got = []
+        VStack(alignment: .leading, spacing: 10) {
+            for k in rows key k {
+                Rect().fill(.card).frame(width: 300, height: 40)
+                    .flightTarget("send", hold: 0.2, content: [100, 4, 120, 30], standIn: false)
+                    .onFlight { got = got + [mergeRecord(landing, ["k": k])] }
+            }
+        }.frame(width: 400, height: 300, alignment: .topLeading)
+        """, frame: NSRect(x: 0, y: 100, width: 400, height: 300), in: content)
+        let input = try view(composer, frame: NSRect(x: 0, y: 0, width: 400, height: 60), in: content)
+        XCTAssertTrue(input.launchFlight("send"))
+        list.runtime.set("rows", .list([.int(1), .int(2), .int(3)]))
+        list.updateNow()
+        let got = landings(list)
+        XCTAssertEqual(got.map { $0["k"]?.asInt }, [2, 3])
+        guard case let .record(own)? = got.first?["content"], case let .record(union)? = got.first?["union"] else { return XCTFail("content") }
+        XCTAssertEqual(own["x"]?.asDouble, 100)
+        XCTAssertEqual(own["w"]?.asDouble, 120)
+        XCTAssertEqual(union["y"]?.asDouble, 4)
+        XCTAssertEqual(union["h"]?.asDouble, 80)
+    }
+
+    func testShrinkDropMatchesTheOldSpring() throws {
+        let drop = LoomFlightDrop.shrink(to: 0.1, duration: 0.3, fadeDuration: 0.18)
+        let animations = LoomFlights.dropAnimations(drop)
+        XCTAssertEqual(animations.count, 2)
+        let fade = try XCTUnwrap(animations.first as? CASpringAnimation)
+        XCTAssertEqual(fade.keyPath, "opacity")
+        XCTAssertEqual(fade.stiffness, 1000)
+        XCTAssertEqual(Double(fade.speed), 0.5 / 0.18, accuracy: 1e-4)
+        let scale = try XCTUnwrap(animations.last as? CASpringAnimation)
+        XCTAssertEqual(scale.toValue as? CGFloat, 0.1)
+        XCTAssertEqual(Double(scale.speed), 0.5 / 0.3, accuracy: 1e-4)
+        XCTAssertEqual(LoomFlights.dropAnimations(.fade).count, 1)
+    }
+
+    func testEaseSamplesCoreAnimationCurves() {
+        XCTAssertEqual(LoomTimingCurve(.named("linear")).value(at: 0.3), 0.3, accuracy: 1e-6)
+        XCTAssertEqual(LoomTimingCurve(.named("easeInOut")).value(at: 0.5), 0.5, accuracy: 1e-6)
+        XCTAssertEqual(LoomTimingCurve(.named("easeInOut")).value(at: 0.25), 0.129, accuracy: 0.002)
+        XCTAssertEqual(LoomTimingCurve(.bezier(0.23, 1, 0.32, 1)).value(at: 1), 1)
+    }
+
 }

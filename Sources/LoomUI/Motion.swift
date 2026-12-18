@@ -156,6 +156,10 @@ extension Renderer {
         if let old = l.keyframes {
             let shown = Renderer.shownValues(l, settling: old)
             for key in Renderer.keyframeKeys { l.removeAnimation(forKey: key) }
+            if old.values["width"] != nil || old.values["height"] != nil, let mask = l.slicedImageMask {
+                mask.removeAnimation(forKey: "loom.kf.width.mask")
+                mask.removeAnimation(forKey: "loom.kf.height.mask")
+            }
             Renderer.settle(l, from: shown, duration: min(old.settle, limits.duration))
             for sub in l.sublayers ?? [] where sub is LoomPathLayer { sub.removeAnimation(forKey: "loom.kf.foreground") }
             if l.keyframes?.values["reveal"] != nil, l.mask is LoomRevealMask { l.mask = nil }
@@ -277,6 +281,9 @@ extension Renderer {
                 let size = horizontal ? l.bounds.width : l.bounds.height
                 let anchor = horizontal ? l.anchorPoint.x : l.anchorPoint.y
                 l.add(make(horizontal ? "position.x" : "position.y", values.map { NSNumber(value: ($0 - Double(size)) * Double(anchor)) }, additive: true, track: track), forKey: "loom.kf.\(track).edge")
+                if let mask = l.slicedImageMask {
+                    mask.add(make(path, values.map { NSNumber(value: max(0, $0)) }, track: track), forKey: "loom.kf.\(track).mask")
+                }
             }
         }
         if e.kind == .circle, k.values["cornerRadius"] == nil, let radii = Renderer.circleRadii(k.values["width"], k.values["height"], bounds: l.bounds) {

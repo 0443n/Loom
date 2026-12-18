@@ -1991,7 +1991,7 @@ struct Codegen {
             for (i, a) in m.args.enumerated() {
                 guard case let .expr(e) = a.value else { throw error("flightTarget takes values, not actions", m.loc) }
                 let label = a.label ?? (i == 0 ? "id" : "")
-                guard label == "id" || label == "hold" else { throw error("flightTarget takes the flight id and hold: seconds", m.loc) }
+                guard ["id", "hold", "content", "standIn"].contains(label) else { throw error("flightTarget takes the flight id, hold: seconds, content: [x, y, w, h] and standIn: bool", m.loc) }
                 fields.append((label, e))
             }
             guard fields.contains(where: { $0.0 == "id" }) else { throw error("flightTarget needs the flight id: flightTarget(\"send\", hold: 0.5)", m.loc) }

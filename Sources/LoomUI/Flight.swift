@@ -1,6 +1,26 @@
 import AppKit
 import LoomCore
 
+public struct LoomFlightDrop {
+    public var scale: CGFloat
+    public var duration: Double
+    public var fadeDuration: Double
+    public var spring: Bool
+
+    public init(scale: CGFloat = 1, duration: Double = 0.15, fadeDuration: Double? = nil, spring: Bool = false) {
+        self.scale = scale
+        self.duration = max(0.01, duration)
+        self.fadeDuration = max(0.01, fadeDuration ?? duration)
+        self.spring = spring
+    }
+
+    public static let fade = LoomFlightDrop()
+
+    public static func shrink(to scale: CGFloat, duration: Double, fadeDuration: Double) -> LoomFlightDrop {
+        LoomFlightDrop(scale: scale, duration: duration, fadeDuration: fadeDuration, spring: true)
+    }
+}
+
 public struct LoomFlightLaunch {
     public var id: String
     public var frame: CGRect
@@ -10,11 +30,11 @@ public struct LoomFlightLaunch {
     public var anchors: [String: CGPoint]
     public var parks: Bool
     public var timeout: Double
-    public var dropScale: CGFloat
+    public var drop: LoomFlightDrop
     public weak var conceals: CALayer?
 
     public init(id: String, frame: CGRect, cornerRadius: CGFloat = 0, snapshot: CGImage? = nil, snapshotFrame: CGRect? = nil,
-                anchors: [String: CGPoint] = [:], parks: Bool = false, timeout: Double = 1, dropScale: CGFloat = 1, conceals: CALayer? = nil) {
+                anchors: [String: CGPoint] = [:], parks: Bool = false, timeout: Double = 1, drop: LoomFlightDrop = .fade, conceals: CALayer? = nil) {
         self.id = id
         self.frame = frame
         self.cornerRadius = cornerRadius
@@ -23,7 +43,7 @@ public struct LoomFlightLaunch {
         self.anchors = anchors
         self.parks = parks
         self.timeout = timeout
-        self.dropScale = dropScale
+        self.drop = drop
         self.conceals = conceals
     }
 }
@@ -82,7 +102,6 @@ public enum LoomFlights {
     static var landings: [LoomFlightLanding] = []
     static var overlays: [ObjectIdentifier: LoomPresentationHost] = [:]
     static var serial = 0
-    static let dropDuration = 0.15
     static let dropKey = "loom.flight.drop"
     static let concealKey = "loom.flight.conceal"
 
@@ -165,6 +184,18 @@ public enum LoomFlights {
         return min(5, max(0, hold))
     }
 
+    static func content(_ value: Value, in frame: CGRect) -> CGRect {
+        guard case let .record(r) = value, let list = r["content"]?.asList, list.count == 4 else { return frame }
+        let n = list.map { CGFloat($0.asDouble ?? .nan) }
+        guard n.allSatisfy({ $0.isFinite }), n[2] > 0, n[3] > 0 else { return frame }
+        return CGRect(x: frame.minX + n[0], y: frame.minY + n[1], width: n[2], height: n[3])
+    }
+
+    static func standsIn(_ value: Value) -> Bool {
+        guard case let .record(r) = value else { return false }
+        return r["standIn"]?.isTruthy == true
+    }
+
     static func loomViews(in root: NSView) -> [LoomView] {
         var found: [LoomView] = []
         var stack = [root]
@@ -228,20 +259,9 @@ public enum LoomFlights {
                     parked?.removeFromSuperlayer()
                     releaseOverlay(record.window)
                 }
-                let fade = CABasicAnimation(keyPath: "opacity")
-                fade.fromValue = 1
-                fade.toValue = 0
                 let group = CAAnimationGroup()
-                var animations: [CAAnimation] = [fade]
-                if record.launch.dropScale != 1 {
-                    let scale = CABasicAnimation(keyPath: "transform.scale")
-                    scale.fromValue = 1
-                    scale.toValue = record.launch.dropScale
-                    animations.append(scale)
-                }
-                group.animations = animations
-                group.duration = dropDuration
-                group.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                group.animations = dropAnimations(record.launch.drop)
+                group.duration = record.launch.drop.duration
                 group.fillMode = .forwards
                 group.isRemovedOnCompletion = false
                 parked.add(group, forKey: dropKey)
@@ -253,6 +273,35 @@ public enum LoomFlights {
         if record.landings == 0 { reveal(record) }
         releaseOverlay(record.window)
         changed()
+    }
+
+    static func dropAnimations(_ drop: LoomFlightDrop) -> [CAAnimation] {
+        func animation(_ keyPath: String, from: CGFloat, to: CGFloat, duration: Double) -> CAAnimation {
+            let basic: CABasicAnimation
+            if drop.spring {
+                let spring = CASpringAnimation(keyPath: keyPath)
+                spring.mass = 3
+                spring.stiffness = 1000
+                spring.damping = 500
+                spring.duration = 0.5
+                spring.speed = Float(spring.duration / duration)
+                basic = spring
+            } else {
+                basic = CABasicAnimation(keyPath: keyPath)
+                basic.duration = duration
+                basic.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            }
+            basic.fromValue = from
+            basic.toValue = to
+            basic.fillMode = .forwards
+            basic.isRemovedOnCompletion = false
+            return basic
+        }
+        var animations = [animation("opacity", from: 1, to: 0, duration: drop.fadeDuration)]
+        if drop.scale != 1 {
+            animations.append(animation("transform.scale", from: 1, to: drop.scale, duration: drop.duration))
+        }
+        return animations
     }
 
     static func land(_ landing: LoomFlightLanding) {
@@ -276,10 +325,77 @@ public enum LoomFlights {
     }
 }
 
+enum LoomFlightStandIns {
+    struct Entry {
+        weak var poster: CALayer?
+        weak var image: ImageLayer?
+        let until: CFTimeInterval
+    }
+
+    static let fadeKey = "loom.flight.standIn"
+    static var entries: [Entry] = []
+    static var polling = false
+
+    static func watch(_ poster: CALayer, image: ImageLayer, until: CFTimeInterval) {
+        entries.append(Entry(poster: poster, image: image, until: until))
+        check()
+    }
+
+    static func check() {
+        let now = CACurrentMediaTime()
+        entries.removeAll { entry in
+            guard let poster = entry.poster, let image = entry.image, poster.superlayer === image else {
+                entry.poster?.removeFromSuperlayer()
+                return true
+            }
+            guard now >= entry.until || hasVisiblePixels(image.contents) else { return false }
+            fade(poster)
+            return true
+        }
+        guard !entries.isEmpty, !polling else { return }
+        polling = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            polling = false
+            check()
+        }
+    }
+
+    static func fade(_ poster: CALayer) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak poster] in poster?.removeFromSuperlayer() }
+        poster.opacity = 0
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = 0.1
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        poster.add(fade, forKey: fadeKey)
+        CATransaction.commit()
+    }
+
+    static func hasVisiblePixels(_ contents: Any?) -> Bool {
+        guard let contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return false }
+        let image = contents as! CGImage
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast:
+            return true
+        default:
+            let size = 8
+            let format = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            guard let sample = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4,
+                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: format) else { return false }
+            sample.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
+            guard let made = sample.makeImage(), let data = made.dataProvider?.data as Data?, data.count >= size * size * 4 else { return false }
+            return stride(from: 3, to: size * size * 4, by: 4).contains { data[$0] > 0 }
+        }
+    }
+}
+
 extension LoomView {
     @discardableResult
     public func launchFlight(_ id: String, snapshot: CGImage? = nil, snapshotFrame: CGRect? = nil, anchors: [String: CGPoint] = [:],
-                             parks: Bool = false, timeout: Double = 1, dropScale: CGFloat = 1, conceals: Bool = false) -> Bool {
+                             parks: Bool = false, timeout: Double = 1, drop: LoomFlightDrop = .fade, conceals: Bool = false) -> Bool {
         guard let window, let root = runtime.root else { return false }
         var source: Element?
         if root.style.flightSource == id { source = root }
@@ -300,7 +416,7 @@ extension LoomView {
         let launch = LoomFlightLaunch(id: id, frame: frame, cornerRadius: source.style.cornerRadius, snapshot: image,
                                       snapshotFrame: snapshotFrame.map { convert($0, to: nil) },
                                       anchors: anchors.mapValues { convert($0, to: nil) }, parks: parks, timeout: timeout,
-                                      dropScale: dropScale, conceals: conceals ? layer : nil)
+                                      drop: drop, conceals: conceals ? layer : nil)
         return LoomFlights.launch(launch, in: window)
     }
 
@@ -346,7 +462,7 @@ extension LoomView {
         let launch = record.launch
         let source = convert(launch.frame, from: nil)
         let snapshotRect = convert(launch.snapshotFrame ?? launch.frame, from: nil)
-        let union = targets.reduce(CGRect.null) { $0.union($1.1) }
+        let union = targets.reduce(CGRect.null) { $0.union(LoomFlights.content($1.0.style.flightTarget, in: $1.1)) }
         let since = CACurrentMediaTime()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -376,6 +492,7 @@ extension LoomView {
             fields["anchors"] = .record(LoomRecord(anchors))
             fields["ghost"] = launch.snapshot == nil ? .null : .string(record.ghost)
             fields["snapshot"] = .record(LoomRecord(local(snapshotRect)))
+            fields["content"] = .record(LoomRecord(local(LoomFlights.content(element.style.flightTarget, in: frame))))
             fields["union"] = .record(LoomRecord(local(union)))
             fields["count"] = .int(targets.count)
             fields["index"] = .int(index)
@@ -385,6 +502,9 @@ extension LoomView {
             if let holder, let action = holder.style.onFlight {
                 runtime.perform(action: action, on: holder, arguments: [.record(LoomRecord(fields))])
             }
+            if LoomFlights.standsIn(element.style.flightTarget), let snapshot = launch.snapshot {
+                standIn(snapshot, inside: element, union: union, until: since + hold + launch.timeout)
+            }
             let expected = ObjectIdentifier(landing)
             DispatchQueue.main.asyncAfter(deadline: .now() + hold) {
                 guard let current = LoomFlights.landings.first(where: { ObjectIdentifier($0) == expected }) else { return }
@@ -393,6 +513,23 @@ extension LoomView {
         }
         CATransaction.commit()
         LoomFlights.changed()
+    }
+
+    private func standIn(_ snapshot: CGImage, inside target: Element, union: CGRect, until: CFTimeInterval) {
+        guard union.width > 0, union.height > 0 else { return }
+        target.forEachDescendant { child in
+            guard child.kind == .image, let image = child.renderObject as? ImageLayer, image.owner === child, image.isSourceBacked, image.superlayer != nil else { return }
+            let frame = rect(of: child).intersection(union)
+            guard !frame.isEmpty else { return }
+            let poster = CALayer()
+            poster.contents = snapshot
+            poster.contentsGravity = .resize
+            poster.contentsRect = CGRect(x: (frame.minX - union.minX) / union.width, y: (frame.minY - union.minY) / union.height,
+                                         width: frame.width / union.width, height: frame.height / union.height)
+            poster.frame = image.bounds
+            guard attachImagePlaceholder(poster, to: child, clip: image.sourceKey?.options ?? LoomImageOptions()) else { return }
+            LoomFlightStandIns.watch(poster, image: image, until: until)
+        }
     }
 
     private func followFlights() {
