@@ -480,7 +480,8 @@ static LoomGlassWaveMix loom_glasswave_mix(float2 position, constant LoomGlassWa
 
 fragment half4 loom_glasswave_content(LoomVertexOut in [[stage_in]], constant LoomGlassWaveUniforms &u [[buffer(0)]], constant float *heights [[buffer(1)]]) {
     LoomGlassWaveMix m = loom_glasswave_mix(in.position.xy, u, heights);
-    return half4(half3(m.addend), u.mode == 1.0 ? 0.0h : half(1.0 - m.multiplier.r));
+    float light = saturate(max(m.addend.r, max(m.addend.g, m.addend.b)));
+    return half4(half3(m.addend), half(u.mode == 1.0 ? light : 1.0 - m.multiplier.r));
 }
 
 fragment half4 loom_glasswave_multiply(LoomVertexOut in [[stage_in]], constant LoomGlassWaveUniforms &u [[buffer(0)]], constant float *heights [[buffer(1)]]) {
