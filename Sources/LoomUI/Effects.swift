@@ -1037,8 +1037,8 @@ extension Renderer {
         }
         if g["type"]?.text == "radial" {
             layer.type = .radial
-            layer.startPoint = CGPoint(x: 0.5, y: 0.5)
-            layer.endPoint = CGPoint(x: 1, y: 1)
+            layer.startPoint = LoomEffects.unitPoint(g["start"]) ?? CGPoint(x: 0.5, y: 0.5)
+            layer.endPoint = LoomEffects.unitPoint(g["end"]) ?? CGPoint(x: 1, y: 1)
         } else if g["type"]?.text == "conic" {
             if #available(macOS 10.14, *) { layer.type = .conic }
             let center = LoomEffects.unitPoint(g["center"]) ?? LoomEffects.unitPoint(g["start"]) ?? CGPoint(x: 0.5, y: 0.5)
