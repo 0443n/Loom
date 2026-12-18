@@ -127,6 +127,10 @@ public final class LoomThemeImages {
     }
 
     public static func names(in document: Document) -> [String] {
+        document.memoized("themeImageNames") { scan(document) }
+    }
+
+    private static func scan(_ document: Document) -> [String] {
         var seen: Set<String> = []
         var names: [String] = []
         for node in document.nodes {

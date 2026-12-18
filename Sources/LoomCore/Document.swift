@@ -594,6 +594,22 @@ final class LoomDocumentFacts {
         return found
     }
 
+    private var memos: [String: Any] = [:]
+
+    func memo<T>(_ key: String, _ make: () -> T) -> T {
+        lock.lock()
+        if let known = memos[key] as? T {
+            lock.unlock()
+            return known
+        }
+        lock.unlock()
+        let made = make()
+        lock.lock()
+        memos[key] = made
+        lock.unlock()
+        return made
+    }
+
     func appearanceHandlers(_ find: () -> Bool) -> Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -654,6 +670,12 @@ public struct Document: Hashable {
     }
 
     var cacheIdentity: LoomDocumentFacts { facts.facts }
+
+    package var identityToken: AnyObject { facts.facts }
+
+    package func memoized<T>(_ key: String, _ make: () -> T) -> T {
+        facts.facts.memo(key, make)
+    }
 
     package var tooltipNodes: Set<Int32>? {
         facts.facts.tooltipNodes { findTooltipNodes() }
