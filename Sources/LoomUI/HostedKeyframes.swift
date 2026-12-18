@@ -8,11 +8,16 @@ public enum LoomHostedKeyframes {
         func animationDidStop(_ anim: CAAnimation, finished flag: Bool) { completion() }
     }
 
-    public static let tracks: [String] = ["x", "y", "opacity", "strokeEnd"]
+    public static let tracks: [String] = ["x", "y", "width", "height", "cornerRadius", "opacity", "strokeEnd"]
     public static let strokeMaskName = "loom.hostedStrokeMask"
 
     private static func keyPath(_ track: String) -> String {
-        track == "x" || track == "y" ? "position" : track
+        switch track {
+        case "x", "y": return "position"
+        case "width": return "bounds.size.width"
+        case "height": return "bounds.size.height"
+        default: return track
+        }
     }
 
     private static func frame(_ value: Double, track: String) -> Any {
