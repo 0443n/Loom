@@ -1221,7 +1221,11 @@ final class LoomShaderState {
         let scale = owner.contentsScale
         let size = owner.bounds.size
         let pw = Int((size.width * scale).rounded(.up)), ph = Int((size.height * scale).rounded(.up))
-        guard pw > 0, ph > 0, let captured = LoomSoftwarePasses.capture(source, width: pw, height: ph, scale: scale) else { return }
+        guard pw > 0, ph > 0 else { return }
+        guard let captured = LoomSoftwarePasses.capture(source, width: pw, height: ph, scale: scale) else {
+            owner.endShading()
+            return
+        }
         if LoomShaderState.keepsCaptures { lastCapture = captured }
         captures += 1
         drawnSize = size
@@ -1234,7 +1238,11 @@ final class LoomShaderState {
             guard work.isLatest(generation) else { return }
             let blurred = LoomSoftwarePasses.apply(shown, to: captured, size: size, scale: scale)
             DispatchQueue.main.async {
-                guard let self, work.isLatest(generation), let blurred, let owner = self.owner, owner.shader === self else { return }
+                guard let self, work.isLatest(generation), let owner = self.owner, owner.shader === self else { return }
+                guard let blurred else {
+                    owner.endShading()
+                    return
+                }
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 self.dropFrames()

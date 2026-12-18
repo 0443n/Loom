@@ -6,6 +6,7 @@ import LoomCore
 enum LoomSoftwarePasses {
     static let queue = DispatchQueue(label: "loom.shader.software", qos: .userInitiated)
     static let maxPixels = 4096 * 4096
+    static let maxSigma: Float = 16
 
     static func accepts(_ value: Value, name: String) -> Bool {
         guard name == "identity", case let .record(fields) = value else { return false }
@@ -81,12 +82,25 @@ enum LoomSoftwarePasses {
     }
 
     static func apply(_ passes: [LoomShaderPass], to image: CGImage, size: CGSize, scale: CGFloat) -> CGImage? {
-        guard var bitmap = bitmap(image) else { return nil }
+        let largest = passes.map { max($0.radius, $0.radiusY) }.max() ?? 0
+        var factor = 1
+        while largest * Float(scale) / Float(factor) > maxSigma, image.width / (factor * 2) >= 2, image.height / (factor * 2) >= 2 { factor *= 2 }
+        guard let reduced = factor == 1 ? image : downscale(image, width: image.width / factor, height: image.height / factor),
+              var bitmap = bitmap(reduced) else { return nil }
         for pass in passes {
             guard pass.name == nil else { return nil }
             blur(&bitmap, pass: pass, size: size, scale: scale)
         }
         return self.image(bitmap)
+    }
+
+    static func downscale(_ image: CGImage, width: Int, height: Int) -> CGImage? {
+        guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                  space: LoomRasterSpace.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.setBlendMode(.copy)
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return ctx.makeImage()
     }
 
     static func blur(_ bitmap: inout Bitmap, pass: LoomShaderPass, size: CGSize, scale: CGFloat) {
