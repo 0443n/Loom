@@ -313,6 +313,7 @@ public final class LoomUserPrelude {
     }
 
     public var maxConcurrent = 2
+    public var restoresStaleLaunchIndex = false
     public var retryDelay: TimeInterval = 10
     public var onWarm: ((Summary) -> Void)?
     var deliver: ((Set<String>) -> Void)?
@@ -1258,7 +1259,8 @@ public final class LoomUserPrelude {
         let url = directory.appendingPathComponent(Self.launchIndexName)
         guard let header = Self.readHeader(url, signer: signer(host)) else { return }
         let expected = launchIndexHeader(host)
-        guard header["v"] as? Int == expected["v"] as? Int, header["abi"] as? String == expected["abi"] as? String,
+        let sameBuild = header["abi"] as? String == expected["abi"] as? String
+        guard header["v"] as? Int == expected["v"] as? Int, sameBuild || restoresStaleLaunchIndex,
               header["trust"] as? Int == expected["trust"] as? Int, header["sensitive"] as? Bool == expected["sensitive"] as? Bool,
               header["prelude"] as? String == user.key, header["components"] as? String == user.url.path,
               let listed = header["entries"] as? [String: [String]] else { return }

@@ -77,4 +77,27 @@ extension UserPreludeTests {
         }
         XCTAssertEqual(store.stashedKeys.count, 2)
     }
+
+    func testADebugRelaunchAfterARebuildShowsTheLastCopiesUntilTheWarmUpReplacesThem() throws {
+        activateSkin(inset: 23)
+        defer { LoomScreenResolver.activeSkin = nil }
+        _ = install(LoomUserPrelude())
+        let main = try bundled("settings.main")
+
+        let store = LoomUserPrelude()
+        store.restoresStaleLaunchIndex = true
+        let resolver = self.resolver(store)
+        let folder: URL? = cacheDirectory
+        store.install(resolver: resolver, abi: "abi-2", cacheDirectory: folder, servedKey: { [weak self] in self?.served[$0] ?? "" },
+                      screens: { [weak self] completion in completion(self?.screens()) }, warm: false)
+        XCTAssertTrue(store.isPrimed)
+        XCTAssertEqual(resolver.resolve(id: "settings.main", bundled: main).1, .userPrelude(skinFile), "the first frame takes the last build's copy")
+        store.refresh()
+        XCTAssertTrue(store.waitUntilIdle())
+        XCTAssertGreaterThan(store.compiles, 0, "the warm-up compiles again for the new build")
+        let (document, origin) = resolver.resolve(id: "settings.main", bundled: main)
+        XCTAssertEqual(origin, .userPrelude(skinFile))
+        XCTAssertEqual(text(document), "23")
+        XCTAssertTrue(relaunch(abi: "abi-2").0.isPrimed, "the new build's index replaced the old one")
+    }
 }
