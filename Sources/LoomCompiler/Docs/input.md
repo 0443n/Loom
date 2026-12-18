@@ -20,7 +20,7 @@ Pointer actions and the values they receive, pointer feedback, keys and the orde
 | `onTap` (`action`) | on mouse up, Space or Return when focused | `x`, `y` in the view, `rootX`, `rootY` in the document, when the block reads them |
 | `onDoubleTap` | on the second click's mouse up | `x`, `y` in the view |
 | `onLongPress` | after a 0.35 s hold without moving | none |
-| `onHover` | when the pointer enters and leaves | `hovering` |
+| `onHover` | when the pointer enters and leaves, and on each move when the block reads `x`, `y` | `hovering`, `x`, `y` |
 | `onAppear`, `onDisappear` | after the update that creates the view, and after the one that removes it; in a lazy list once per realised key | none |
 | `onDrag` | while dragging (after 3 pt) and once on release | `dx`, `dy` since mouse down, `ended`, `x`, `y` of the mouse-down point, `vx`, `vy` velocity, `began` on the first call |
 | `onPress` | on mouse down (`pressed` true) and on mouse up or cancel (`pressed` false) | `pressed`, `x`, `y` in the view |
@@ -65,6 +65,7 @@ With a `delay:` and an `onDrag` on the view or around it, the long press starts 
 ### onHover
 
 `onHover { actions }`: runs with `hovering` true when the pointer enters the view and false when it leaves: `.onHover { playing = hovering }`.
+A block that reads `x` or `y` also runs on each pointer move over the view, a press included, with the pointer in the view; leaving passes `hovering` false and the last point: `.onHover { picker.hover(hovering, x, y) }`.
 
 ### onAppear, onDisappear
 

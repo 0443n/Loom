@@ -1162,6 +1162,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { control?.v.tapPoint ?? false }
         set { mutateControl { $0.tapPoint = newValue } }
     }
+    var hoverPoint: Bool {
+        get { control?.v.hoverPoint ?? false }
+        set { mutateControl { $0.hoverPoint = newValue } }
+    }
     var onReveal: Int32? {
         get { control?.v.onReveal ?? nil }
         set { mutateControl { $0.onReveal = newValue } }
@@ -1449,6 +1453,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var geometryBinding: Int32? = nil
     @usableFromInline var menuPoint: Bool = false
     @usableFromInline var tapPoint: Bool = false
+    @usableFromInline var hoverPoint: Bool = false
     @usableFromInline var onReveal: Int32? = nil
     @usableFromInline var checkmark: String = ""
     @usableFromInline var offTint: ColorRef? = nil
@@ -1888,6 +1893,10 @@ public struct Style: Hashable {
     public var tapPoint: Bool {
         get { rare?.v.control?.v.tapPoint ?? false }
         set { mutateRare { $0.tapPoint = newValue } }
+    }
+    public var hoverPoint: Bool {
+        get { rare?.v.control?.v.hoverPoint ?? false }
+        set { mutateRare { $0.hoverPoint = newValue } }
     }
     public var onReveal: Int32? {
         get { rare?.v.control?.v.onReveal }
@@ -2996,6 +3005,7 @@ public struct Style: Hashable {
         case .geometryBinding: geometryBinding = v.asInt.flatMap { Int32(exactly: $0) }
         case .menuPoint: menuPoint = v.isTruthy
         case .tapPoint: tapPoint = v.isTruthy
+        case .hoverPoint: hoverPoint = v.isTruthy
         case .pixelCenter:
             pixelCenter = v.isTruthy
             roundCenter = v.asString == "round"
