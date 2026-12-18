@@ -477,6 +477,10 @@ public final class LoomUserPrelude {
         return .applied
     }
 
+    static func libraries(for id: String, skin: LoomScreenResolver.Skin?, resolver: LoomScreenResolver) -> LoomLibraries {
+        skin?.keepsSensitiveActions(id) == true ? resolver.libraries : resolver.overrideLibraries
+    }
+
     private func skin(from source: URL?) -> LoomScreenResolver.Skin? {
         guard let source, let skin = LoomScreenResolver.activeSkin?(), skin.source == source else { return nil }
         return skin
@@ -526,7 +530,7 @@ public final class LoomUserPrelude {
         }
         count { $0.contractChecks += 1 }
         let document = memo.document
-        var problem = resolver.overrideLibraries.violation(document, trust: trust) ?? LoomScreenResolver.contractViolation(document, against: bundled)
+        var problem = Self.libraries(for: id, skin: skin(from: url), resolver: resolver).violation(document, trust: trust) ?? LoomScreenResolver.contractViolation(document, against: bundled)
         if problem == nil, checksSkin, !LoomScreenContract(bundled).accepts(LoomScreenContract(document)) {
             problem = "screen contract changed"
         }
@@ -980,7 +984,8 @@ public final class LoomUserPrelude {
                 return .unaffected
             }
         }
-        let key = cacheKey(id: screen.id, source: data, preludeKey: preludeKey, host: host)
+        let keepsSensitive = skin?.keepsSensitiveActions(screen.id) == true
+        let key = cacheKey(id: screen.id, source: data, preludeKey: preludeKey, host: host, keepsSensitive: keepsSensitive)
         if let cached = loadCached(key: key, id: screen.id, host: host, pass: pass) {
             record(screen, key: key, cached, generation: generation, prewarm: pass.open.contains(screen.id) ? host : nil, into: preparation)
             return .cached
@@ -991,7 +996,7 @@ public final class LoomUserPrelude {
         let compiled: Compiled
         do {
             let source = try LoomFile.source(data, fileName: screen.id + ".loom")
-            let libraries = resolver.overrideLibraries
+            let libraries = Self.libraries(for: screen.id, skin: skin, resolver: resolver)
             let trust = resolver.documentTrust
             let bytes = try LoomCompilation.encoded(source, prelude: pass.text(prelude), libraries: libraries, trust: trust, modules: recorder.wrap(screen.modules), sourceID: screen.sourceID)
             let summary = try Document.summary(of: bytes, limits: .bundled)
@@ -1066,9 +1071,10 @@ public final class LoomUserPrelude {
         deliver?([screen.id])
     }
 
-    private func cacheKey(id: String, source: Data, preludeKey: String, host: Host) -> String {
+    private func cacheKey(id: String, source: Data, preludeKey: String, host: Host, keepsSensitive: Bool = false) -> String {
         let resolver = host.resolver
-        let parts = ["loom-user-prelude-v\(Self.cacheVersion)", resolved(host).abi, "trust \(resolver.documentTrust.rawValue)", resolver.refusesSensitive ? "refuses sensitive" : "allows sensitive", id, preludeKey, LoomOverrideRecord.sha256(source)]
+        let sensitive = resolver.refusesSensitive && !keepsSensitive ? "refuses sensitive" : "allows sensitive"
+        let parts = ["loom-user-prelude-v\(Self.cacheVersion)", resolved(host).abi, "trust \(resolver.documentTrust.rawValue)", sensitive, id, preludeKey, LoomOverrideRecord.sha256(source)]
         return LoomOverrideRecord.sha256(parts.joined(separator: "\n"))
     }
 

@@ -100,4 +100,36 @@ extension UserPreludeTests {
         XCTAssertEqual(text(document), "23")
         XCTAssertTrue(relaunch(abi: "abi-2").0.isPrimed, "the new build's index replaced the old one")
     }
+
+    func testAnOfficialSkinKeepsTheSensitiveActionsOfUnprotectedScreensOnly() throws {
+        func official(protecting protected: Set<String>) -> LoomScreenResolver.Skin {
+            LoomScreenResolver.Skin(prelude: prelude.replacingOccurrences(of: "pageInset = 20", with: "pageInset = 27"),
+                                    protectedPrelude: prelude.replacingOccurrences(of: "pageInset = 20", with: "pageInset = 27"),
+                                    source: directory.appendingPathComponent("Skins/desk.tgskin"), isLocked: { _ in false },
+                                    isProtected: { protected.contains($0) }, replacement: { _ in nil }, failed: { _ in false }, official: true)
+        }
+        var active = official(protecting: [])
+        LoomScreenResolver.activeSkin = { active }
+        defer { LoomScreenResolver.activeSkin = nil }
+        let store = LoomUserPrelude()
+        let resolver = install(store)
+        let player = try bundled("player")
+        let (document, origin) = resolver.resolve(id: "player", bundled: player)
+        XCTAssertEqual(origin, .userPrelude(active.source), "the official skin keeps the screen's own sign-out action")
+        XCTAssertEqual(text(document), "27")
+
+        active = official(protecting: ["player"])
+        store.componentsChanged()
+        XCTAssertTrue(store.waitUntilIdle())
+        guard case let .userPreludeFallback(_, reason) = resolver.resolve(id: "player", bundled: player).1 else { return XCTFail("a protected screen still refuses it") }
+        XCTAssertTrue(reason.contains("host.logout"), reason)
+
+        let imported = LoomScreenResolver.Skin(prelude: prelude.replacingOccurrences(of: "pageInset = 20", with: "pageInset = 29"),
+                                               source: directory.appendingPathComponent("Skins/mine.tgskin"), isLocked: { _ in false },
+                                               replacement: { _ in nil }, failed: { _ in false })
+        LoomScreenResolver.activeSkin = { imported }
+        store.componentsChanged()
+        XCTAssertTrue(store.waitUntilIdle())
+        guard case .userPreludeFallback = resolver.resolve(id: "player", bundled: player).1 else { return XCTFail("an imported skin never keeps it") }
+    }
 }
