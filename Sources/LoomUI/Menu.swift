@@ -72,6 +72,16 @@ private func loomMenuSmoothstep(_ edge0: CGFloat, _ edge1: CGFloat, _ x: CGFloat
     return t * t * (3 - 2 * t)
 }
 
+public struct LoomMenuMotion: Equatable {
+    public var show: Double?
+    public var hide: Double?
+
+    public init(show: Double?, hide: Double?) {
+        self.show = show.map { max(0, $0) }
+        self.hide = hide.map { max(0, $0) }
+    }
+}
+
 public final class LoomMenuPanel: NSView {
     public enum Backdrop: Equatable {
         case glass
@@ -83,6 +93,10 @@ public final class LoomMenuPanel: NSView {
     public static let appearScale: CGFloat = 0.42
     public static let submenuAppearScale: CGFloat = 0.55
     public static let fadeDuration: Double = 0.2
+    public static var motion: LoomMenuMotion?
+
+    static var dismissDuration: Double { motion?.hide ?? fadeDuration }
+    static var dismissTiming: CAMediaTimingFunction? { motion?.hide == nil ? nil : CAMediaTimingFunction(name: .linear) }
 
     public struct Shadow: Equatable {
         public var radius: CGFloat
@@ -339,6 +353,67 @@ public final class LoomMenuPanel: NSView {
         }
     }
 
+    public func animateUnfold(anchor: NSPoint, duration: Double) {
+        guard let selfLayer = layer, duration > 0 else { return }
+        let shape = backdropRect ?? bounds
+        guard shape.width > 0, shape.height > 0 else { return }
+        let leading = anchor.x <= shape.midX
+        let upper = anchor.y <= shape.midY
+        let count = max(2, Int(ceil(duration * 120)) + 1)
+        var keyTimes: [NSNumber] = []
+        var rects: [CGRect] = []
+        var opacities: [Any] = []
+        for index in 0 ..< count {
+            let fraction = Double(index) / Double(count - 1)
+            let width = shape.width * CGFloat(0.5 + 0.5 * LoomMenuPanel.unfold(fraction, within: 0.6))
+            let height = shape.height * CGFloat(0.3 + 0.7 * LoomMenuPanel.unfold(fraction, within: 0.9))
+            rects.append(CGRect(x: leading ? shape.minX : shape.maxX - width, y: upper ? shape.minY : shape.maxY - height, width: width, height: height))
+            opacities.append(NSNumber(value: LoomMenuPanel.unfold(fraction, within: 0.3)))
+            keyTimes.append(NSNumber(value: fraction))
+        }
+        var targets = [fill.layer, content.layer, effect is NSVisualEffectView ? effect?.layer : nil].compactMap { $0 }
+        if hasRim { targets += [rimLayer, hairlineLayer] }
+        var masks: [(CALayer, CAShapeLayer)] = []
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock {
+            for (target, mask) in masks where target.mask === mask { target.mask = nil }
+        }
+        for target in targets where target.mask == nil {
+            let mask = CAShapeLayer()
+            mask.frame = target.bounds
+            mask.fillColor = CGColor(gray: 0, alpha: 1)
+            let paths = rects.map { rect -> CGPath in
+                let local = target.convert(rect, from: selfLayer)
+                let corner = min(radius, local.width / 2, local.height / 2)
+                return CGPath(roundedRect: local, cornerWidth: corner, cornerHeight: corner, transform: nil)
+            }
+            mask.path = paths.last
+            mask.add(LoomMenuPanel.keyframe("path", paths, keyTimes, duration), forKey: "unfold")
+            target.mask = mask
+            masks.append((target, mask))
+        }
+        selfLayer.add(LoomMenuPanel.keyframe("opacity", opacities, keyTimes, duration), forKey: "bubbleAlpha")
+        if let shadowLayer {
+            shadowLayer.add(LoomMenuPanel.keyframe("opacity", rects.map { NSNumber(value: Double($0.width * $0.height / (shape.width * shape.height))) }, keyTimes, duration), forKey: "unfold")
+        }
+        CATransaction.commit()
+    }
+
+    public static func unfold(_ fraction: Double, within share: Double) -> Double {
+        guard fraction < share else { return 1 }
+        let t = fraction / share - 1
+        return (1 - t * t).squareRoot()
+    }
+
+    public func animateShow(anchor: NSPoint, fromScale: CGFloat = LoomMenuPanel.appearScale) {
+        if let show = LoomMenuPanel.motion?.show {
+            animateUnfold(anchor: anchor, duration: show)
+        } else {
+            animateAppearance(anchor: anchor, fromScale: fromScale)
+        }
+    }
+
     static let bubbleDuration = LoomMenuBubbleSpring.open.settlingTime
 
     static let bubbleOpenness: [CGFloat] = {
@@ -556,7 +631,8 @@ final class LoomMenuWindow: NSPanel {
             return
         }
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = LoomMenuPanel.fadeDuration
+            context.duration = LoomMenuPanel.dismissDuration
+            if let timing = LoomMenuPanel.dismissTiming { context.timingFunction = timing }
             animator().alphaValue = 0
         }, completionHandler: {
             self.finishDismissal()
@@ -599,7 +675,8 @@ final class LoomMenuRoot: NSView {
     func dismiss(completion: @escaping () -> Void) {
         isDismissed = true
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = LoomMenuPanel.fadeDuration
+            context.duration = LoomMenuPanel.dismissDuration
+            if let timing = LoomMenuPanel.dismissTiming { context.timingFunction = timing }
             animator().alphaValue = 0
         }, completionHandler: {
             self.removeFromSuperview()
@@ -890,7 +967,9 @@ public final class LoomMenuPresenter {
         let anchor = NSPoint(x: cursor.x - rect.minX - LoomMenuSurface.inset, y: cursor.y - rect.minY - LoomMenuSurface.inset)
         switch appearMode {
         case .click:
-            level.surface.panel.animateAppearance(anchor: anchor)
+            level.surface.panel.animateShow(anchor: anchor)
+        case .hover where LoomMenuPanel.motion?.show != nil:
+            level.surface.panel.animateShow(anchor: anchor)
         case .hover:
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = 0.1
@@ -1547,7 +1626,7 @@ public final class LoomMenuPresenter {
         let centerY = itemScreen.midY - rect.minY
         let anchorX: CGFloat = rect.midX >= itemScreen.midX ? 0 : menuFrame.width
         let anchorY = min(max(centerY - menuFrame.minY, 0), menuFrame.height)
-        child.surface.panel.animateAppearance(anchor: NSPoint(x: anchorX, y: anchorY), fromScale: LoomMenuPanel.submenuAppearScale)
+        child.surface.panel.animateShow(anchor: NSPoint(x: anchorX, y: anchorY), fromScale: LoomMenuPanel.submenuAppearScale)
         NSAccessibility.post(element: child.content, notification: .layoutChanged)
     }
 

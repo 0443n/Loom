@@ -77,6 +77,18 @@ public final class LoomNavigationController<Screen: AnyObject> {
     }
 }
 
+public struct LoomSectionMotion: Equatable {
+    public var duration: CFTimeInterval
+    public var timing: CAMediaTimingFunction
+    public var shift: CGFloat?
+
+    public init(duration: CFTimeInterval, timing: CAMediaTimingFunction, shift: CGFloat? = nil) {
+        self.duration = max(0, duration)
+        self.timing = timing
+        self.shift = shift.map { max(0, $0) }
+    }
+}
+
 public final class LoomNavigationStage: NSView {
     private static let positionKey = "position"
     private static let opacityKey = "opacity"
@@ -211,8 +223,12 @@ public final class LoomNavigationStage: NSView {
         rightToLeft ? containerWidth - x - width : x
     }
 
+    public static var sectionMotion: LoomSectionMotion?
+
     public static func retreat(width: CGFloat, fullSlide: Bool) -> CGFloat {
-        fullSlide ? -width : -round(width / 3)
+        if fullSlide { return -width }
+        if let shift = sectionMotion?.shift { return -min(width, shift) }
+        return -round(width / 3)
     }
 
     public static func swipePosition(delta: CGFloat, width: CGFloat, activeX: CGFloat, previousX: CGFloat, fullSlide: Bool) -> (position: CGFloat, previous: CGFloat, opacity: Float) {
@@ -225,7 +241,7 @@ public final class LoomNavigationStage: NSView {
         )
     }
 
-    public static func move(_ view: NSView, to x: CGFloat, duration: CFTimeInterval, animated: Bool = true, curve: CAMediaTimingFunctionName? = nil, completion: ((Bool) -> Void)? = nil) {
+    public static func move(_ view: NSView, to x: CGFloat, duration: CFTimeInterval, animated: Bool = true, curve: CAMediaTimingFunctionName? = nil, timing: CAMediaTimingFunction? = nil, completion: ((Bool) -> Void)? = nil) {
         let origin = view.frame.origin
         let target = NSPoint(x: x, y: origin.y)
         guard let layer = view.layer else {
@@ -240,31 +256,31 @@ public final class LoomNavigationStage: NSView {
         } else if from != target, duration > 0 {
             let offset = NSPoint(x: from.x - target.x, y: 0)
             view.setFrameOrigin(target)
-            animate(layer, key: positionKey, from: NSValue(point: offset), to: NSValue(point: .zero), duration: duration, curve: curve, additive: true, completion: completion)
+            animate(layer, key: positionKey, from: NSValue(point: offset), to: NSValue(point: .zero), duration: duration, curve: curve, timing: timing, additive: true, completion: completion)
             return
         }
         view.setFrameOrigin(target)
         completion?(true)
     }
 
-    public static func fade(_ view: NSView, to value: Float, duration: CFTimeInterval, animated: Bool = true, curve: CAMediaTimingFunctionName? = nil) {
+    public static func fade(_ view: NSView, to value: Float, duration: CFTimeInterval, animated: Bool = true, curve: CAMediaTimingFunctionName? = nil, timing: CAMediaTimingFunction? = nil) {
         guard let layer = view.layer else { return }
         let moving = layer.animation(forKey: opacityKey) != nil
         let from = moving ? layer.presentation()?.opacity ?? layer.opacity : layer.opacity
         if !animated {
             if moving { layer.removeAnimation(forKey: opacityKey) }
         } else if from != value, duration > 0 {
-            animate(layer, key: opacityKey, from: from, to: value, duration: duration, curve: curve)
+            animate(layer, key: opacityKey, from: from, to: value, duration: duration, curve: curve, timing: timing)
         }
         layer.opacity = value
     }
 
-    private static func animate(_ layer: CALayer, key: String, keyPath: String? = nil, from: Any, to: Any, duration: CFTimeInterval, curve: CAMediaTimingFunctionName?, additive: Bool = false, completion: ((Bool) -> Void)? = nil) {
+    private static func animate(_ layer: CALayer, key: String, keyPath: String? = nil, from: Any, to: Any, duration: CFTimeInterval, curve: CAMediaTimingFunctionName?, timing: CAMediaTimingFunction? = nil, additive: Bool = false, completion: ((Bool) -> Void)? = nil) {
         let animation: CABasicAnimation
-        if let curve {
+        if let timing = timing ?? curve.map(CAMediaTimingFunction.init(name:)) {
             animation = CABasicAnimation(keyPath: keyPath ?? key)
             animation.duration = duration
-            animation.timingFunction = CAMediaTimingFunction(name: curve)
+            animation.timingFunction = timing
         } else {
             let spring = CASpringAnimation(keyPath: keyPath ?? key)
             spring.mass = 3

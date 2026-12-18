@@ -1,20 +1,31 @@
 import AppKit
 import LoomCore
 
+public enum LoomEasing {
+    public static var easeOutCirc: CAMediaTimingFunction { CAMediaTimingFunction(controlPoints: 0, 0.55, 0.45, 1) }
+    public static var easeInCirc: CAMediaTimingFunction { CAMediaTimingFunction(controlPoints: 0.55, 0, 1, 0.45) }
+}
+
 public struct LoomDrawerMotion: Equatable {
     public var duration: TimeInterval
     public var enter: CAMediaTimingFunction
     public var exit: CAMediaTimingFunction
+    public var scrimEnter: CAMediaTimingFunction
+    public var scrimExit: CAMediaTimingFunction
 
-    public init(duration: TimeInterval, enter: CAMediaTimingFunction, exit: CAMediaTimingFunction) {
+    public init(duration: TimeInterval, enter: CAMediaTimingFunction, exit: CAMediaTimingFunction, scrimEnter: CAMediaTimingFunction? = nil, scrimExit: CAMediaTimingFunction? = nil) {
         self.duration = max(0, duration)
         self.enter = enter
         self.exit = exit
+        self.scrimEnter = scrimEnter ?? enter
+        self.scrimExit = scrimExit ?? exit
     }
 
     public static func named(_ curve: String?, milliseconds: Double? = nil) -> LoomDrawerMotion {
         let duration = (milliseconds ?? 230) / 1000
         switch curve {
+        case "easeOutCirc":
+            return LoomDrawerMotion(duration: duration, enter: LoomEasing.easeOutCirc, exit: LoomEasing.easeOutCirc, scrimEnter: LoomEasing.easeOutCirc, scrimExit: CAMediaTimingFunction(name: .linear))
         case "desktop":
             return LoomDrawerMotion(duration: duration, enter: CAMediaTimingFunction(controlPoints: 0.16, 0.72, 0.24, 1), exit: CAMediaTimingFunction(controlPoints: 0.4, 0, 0.8, 0.4))
         case "easeInOut":
@@ -145,7 +156,8 @@ public final class LoomDrawer: NSView {
 
     private func animate(entering: Bool) {
         let duration = LoomDrawer.reducesMotion() ? 0 : motion.duration
-        let timing = entering ? motion.enter : motion.exit
+        let slide = entering ? motion.enter : motion.exit
+        let scrim = entering ? motion.scrimEnter : motion.scrimExit
         let offset = (rightToLeft ? 1 : -1) * panelWidth
         let closed = NSColor.black.withAlphaComponent(0).cgColor
         let open = NSColor.black.withAlphaComponent(scrimOpacity).cgColor
@@ -157,7 +169,7 @@ public final class LoomDrawer: NSView {
                 CATransaction.setCompletionBlock { [weak self] in self?.finish() }
             }
         }
-        func change(_ layer: CALayer?, _ keyPath: String, key: String, from: Any, to: Any) {
+        func change(_ layer: CALayer?, _ keyPath: String, key: String, from: Any, to: Any, timing: CAMediaTimingFunction) {
             guard let layer else { return }
             let start = entering ? from : (layer.presentation()?.value(forKeyPath: keyPath) ?? layer.value(forKeyPath: keyPath) ?? to)
             let end = entering ? to : from
@@ -170,8 +182,8 @@ public final class LoomDrawer: NSView {
             animation.timingFunction = timing
             layer.add(animation, forKey: key)
         }
-        change(content.layer, "transform.translation.x", key: LoomDrawer.slideKey, from: offset, to: CGFloat.zero)
-        change(layer, "backgroundColor", key: LoomDrawer.scrimKey, from: closed, to: open)
+        change(content.layer, "transform.translation.x", key: LoomDrawer.slideKey, from: offset, to: CGFloat.zero, timing: slide)
+        change(layer, "backgroundColor", key: LoomDrawer.scrimKey, from: closed, to: open, timing: scrim)
         CATransaction.commit()
         if !entering, duration == 0 { finish() }
     }
