@@ -163,7 +163,7 @@ public struct LoomCompletionData {
 }
 
 public enum LoomCompletion {
-    static let colorModifiers: Set<String> = ["color", "fill", "background", "foreground", "tint", "pressColor", "hoverColor", "hoverTint", "pressTint", "border", "borderColor", "offTint", "disabledTint"]
+    static let colorModifiers: Set<String> = ["color", "fill", "background", "foreground", "tint", "pressColor", "hoverColor", "ripple", "hoverTint", "pressTint", "border", "borderColor", "offTint", "disabledTint"]
     static let alignValues = ["leading", "center", "trailing", "top", "bottom", "stretch"]
     static let justifyValues = ["start", "center", "end", "spaceBetween"]
     static let transitionValues = ["fade", "pop", "slide", "bounce", "slideLeading", "grow", "springGrow", "grow|shrink", "springGrow|springShrink", "softGrow|softShrink"]

@@ -104,6 +104,7 @@ public struct ElementStyle {
     public var moveDisabled: Bool { element.storedStyle.moveDisabled }
     public var pressScale: CGFloat { element.storedStyle.pressScale }
     public var hoverColor: ColorRef? { element.storedStyle.hoverColor }
+    public var ripple: ColorRef? { element.storedStyle.ripple }
     public var pressOpacity: CGFloat { element.storedStyle.pressOpacity }
     public var onLongPress: Int32? { element.storedStyle.onLongPress }
     public var onSwipe: Int32? { element.storedStyle.onSwipe }

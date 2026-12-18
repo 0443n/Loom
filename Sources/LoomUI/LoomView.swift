@@ -3397,6 +3397,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func setPressed(_ e: Element?, _ on: Bool) {
+        if !on { endRipple() }
         guard let e = e, e.kind != .toggle, e.kind != .slider else { return }
         if (renderer.pressTarget === e) != on {
             renderer.pressTarget = on ? e : nil
@@ -3416,7 +3417,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 return
             }
         }
-        if colored || e.style.pressOpacity >= 1 { return }
+        if colored || e.style.ripple != nil || e.style.pressOpacity >= 1 { return }
         let dim = Float(e.style.pressOpacity)
         guard let (l, base) = pressTarget(e) else {
             for c in e.children { setPressedChildren(c, on) }
@@ -3505,6 +3506,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var externalGlassPress: ((Element, CATransform3D?, LoomGlassPressMotion) -> Bool)?
     private var pressPoint: CGPoint = .zero
     private var pointer: CGPoint = .zero
+    var activeRipple: LoomRippleLayer?
 
     static let pressScaleKey = "loom.pressScale"
 
@@ -3838,6 +3840,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         pressed = e
         windowPointerPress = WindowPointerPress(window: window, start: event.locationInWindow, checksWindowHit: usesWindowPointerForPressTarget?(e) == true)
         setPressed(e, true)
+        beginRipple(e, at: p)
         beginGlassPress(e, p)
         liftToggle(at: p)
         scheduleLongPress(e, at: p, windowPoint: event.locationInWindow)

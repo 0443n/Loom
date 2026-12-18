@@ -1811,7 +1811,7 @@ final class Renderer {
     static func showsTextAlone(_ e: Element, _ l: TextLayer) -> Bool {
         let s = e.style
         guard s.counter.isEmpty, !s.hidden, s.background == nil, !s.clip, s.borderWidth == 0, s.shadow == 0, s.cornerRadius == 0, s.animation == 0,
-              s.hoverColor == nil, s.pressColor == nil, s.pressScale == 1, s.colorCurve == nil, s.keyframes == nil, s.transition.isEmpty || s.transition == "none",
+              s.hoverColor == nil, s.pressColor == nil, s.ripple == nil, s.pressScale == 1, s.colorCurve == nil, s.keyframes == nil, s.transition.isEmpty || s.transition == "none",
               s.matchedGeometry.isEmpty, s.zIndex == 0, s.contentTransition.isEmpty, s.glassGroup < 0, s.reveal == .null, !s.hasEffects, !s.hasSurface,
               !s.hasStateContent, s.transform == .null, s.rotation3D == .null, s.pointerTransform == .null, s.cube == .null, s.mask == .null, s.roll == .null,
               !s.aboveNatives, !s.belowNatives, !s.maskContent, s.shadowStyle == .null, s.shader == .null, s.backdrop == .null,
@@ -1852,7 +1852,7 @@ final class Renderer {
     static func recolorsInPlace(_ e: Element, _ l: LoomLayer) -> Bool {
         let s = e.style
         guard e.kind == .rect, LoomLayerRedirects.isClass(l, LoomLayer.self), l.sublayers?.isEmpty ?? true, !l.themeBits.contains(.base),
-              s.background?.isLiteral == true, s.hoverColor == nil, s.pressColor == nil, !s.hasSurface else { return false }
+              s.background?.isLiteral == true, s.hoverColor == nil, s.pressColor == nil, s.ripple == nil, !s.hasSurface else { return false }
         return true
     }
 
@@ -2838,7 +2838,7 @@ final class Renderer {
     }
 
     static func isUnderlay(_ l: CALayer) -> Bool {
-        l is LoomGradientLayer || l is LoomWallpaperLayer || l is LoomPathLayer || l is LoomBoxFillLayer || l is LoomGlassLayer || l is LoomGlassHostLayer || l is LoomBakedGlassLayer || l is LoomMaterialLayer || l is LoomGroupBand
+        l is LoomGradientLayer || l is LoomWallpaperLayer || l is LoomPathLayer || l is LoomBoxFillLayer || l is LoomGlassLayer || l is LoomGlassHostLayer || l is LoomBakedGlassLayer || l is LoomMaterialLayer || l is LoomGroupBand || l is LoomRippleLayer
     }
 
     private func slot(for e: Element, in host: CALayer) -> Slot {

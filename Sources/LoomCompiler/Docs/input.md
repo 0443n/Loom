@@ -234,6 +234,10 @@ A swipe that starts farther in pages the `Pager`; while a row with `edge` is ope
 
 `hoverColor(.token)` and `pressColor(.token)` set the background while hovered and while pressed (rows use `.highlight`). A palette-only theme switch refreshes the active fill in place. With `animation(s)`, pointer-driven fill changes animate.
 
+### ripple
+
+`ripple(.token)` grows a circle of that colour from the press point to the farthest corner while the view is pressed (0.65 s, ease-out), clipped to the view's bounds and corners, above its background and below its children; release fades it out in 0.2 s while it keeps growing. A view with a ripple doesn't dim on press. Pair it with `hoverColor` for rows and flat buttons.
+
 ### pressOpacity, pressScale
 
 `pressOpacity(x)`: the opacity a pressed view dims to (default 0.6; `1` gives no feedback). `pressScale(s)`: the view springs to scale `s` while pressed instead of dimming (`0.97` shrinks).

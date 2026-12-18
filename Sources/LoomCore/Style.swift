@@ -680,6 +680,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { interact?.v.hoverColor ?? nil }
         set { mutateInteract { $0.hoverColor = newValue } }
     }
+    var ripple: ColorRef? {
+        get { interact?.v.ripple ?? nil }
+        set { mutateInteract { $0.ripple = newValue } }
+    }
     var pressOpacity: CGFloat {
         get { interact?.v.pressOpacity ?? 0.6 }
         set { mutateInteract { $0.pressOpacity = newValue } }
@@ -1518,6 +1522,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var moveDisabled: Bool = false
     @usableFromInline var pressScale: CGFloat = 1
     @usableFromInline var hoverColor: ColorRef? = nil
+    @usableFromInline var ripple: ColorRef? = nil
     @usableFromInline var pressOpacity: CGFloat = 0.6
     @usableFromInline var onLongPress: Int32? = nil
     @usableFromInline var onSwipe: Int32? = nil
@@ -1947,6 +1952,10 @@ public struct Style: Hashable {
     public var hoverColor: ColorRef? {
         get { rare?.v.interact?.v.hoverColor ?? nil }
         set { mutateRare { $0.hoverColor = newValue } }
+    }
+    public var ripple: ColorRef? {
+        get { rare?.v.interact?.v.ripple ?? nil }
+        set { mutateRare { $0.ripple = newValue } }
     }
     public var pressOpacity: CGFloat {
         get { rare?.v.interact?.v.pressOpacity ?? 0.6 }
@@ -2609,7 +2618,7 @@ public struct Style: Hashable {
         if background != nil || opacity < 1 || clip { return true }
         guard let b = rare else { return false }
         if b.v.borderWidth > 0 || b.v.shadow > 0 || b.v.scale != 1 || b.v.scaleX != 1 || b.v.scaleY != 1 || b.v.rotation != 0 || b.v.offsetX != 0 || b.v.offsetY != 0 || b.v.animation > 0 { return true }
-        if let i = b.v.interact, i.v.pressColor != nil || i.v.hoverColor != nil || i.v.pressScale != 1 { return true }
+        if let i = b.v.interact, i.v.pressColor != nil || i.v.hoverColor != nil || i.v.ripple != nil || i.v.pressScale != 1 { return true }
         if let m = b.v.motion, m.v.colorCurve != nil || (!m.v.transition.isEmpty && m.v.transition != "none") || m.v.keyframes != nil || !m.v.matchedGeometry.isEmpty || m.v.zIndex != 0 { return true }
         if let f = b.v.fx, !f.v.contentTransition.isEmpty || b.v.hasPhysics { return true }
         if let c = b.v.control, c.v.glassGroup >= 0 || c.v.onReveal != nil && c.v.reveal != .null { return true }
@@ -2859,6 +2868,7 @@ public struct Style: Hashable {
         case .moveDisabled: moveDisabled = v.isTruthy
         case .pressScale: pressScale = Style.finite(v) ?? 1
         case .hoverColor: hoverColor = ColorRef(v)
+        case .ripple: ripple = ColorRef(v)
         case .pressOpacity: pressOpacity = Style.finite(v) ?? 0.6
         case .justify: justify = v.text
         case .markdown:
