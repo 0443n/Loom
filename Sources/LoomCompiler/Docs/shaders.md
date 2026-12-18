@@ -16,7 +16,7 @@ MetalView("aurora", "accent", "#FF2D55", "#34C759", 0.5, animated: true).frame(w
 
 - Custom Metal needs `app` trust at compile time and at render time. Below it, a `shader` block is a compile error, and so is a call to a name that is not a built-in.
 - A shader that goes over its budget three frames in a row is switched off and the plain view is shown.
-- With no Metal device, or an unknown name at run time, the view is drawn plain.
+- With no Metal device, or an unknown name at run time, the view is drawn plain. The exception is `.layerEffect("identity", passes:)` with only `blur` passes: without Metal it is blurred on the CPU off the main thread, with the same `within`, `edge` and `linear` results.
 
 ## Built-in shaders
 

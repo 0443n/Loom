@@ -189,6 +189,83 @@ final class ShaderPassTests: XCTestCase {
         XCTAssertGreaterThan(columnRange.1 - columnRange.0, 120)
     }
 
+    private func softwareSample(_ image: CGImage, _ x: Int, _ y: Int) throws -> [Int] {
+        let bitmap = try XCTUnwrap(LoomSoftwarePasses.bitmap(image))
+        let i = (y * bitmap.width + x) * 4
+        return (0..<4).map { Int((bitmap.pixels[i + $0] * 255).rounded()) }
+    }
+
+    func testSoftwareBlurRepeatsTheRectangleEdgesAndMixesInLight() throws {
+        let width = 48, height = 40
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: LoomRasterSpace.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.setFillColor(CGColor(colorSpace: LoomRasterSpace.sRGB, components: [1, 0, 0, 1])!)
+        ctx.fill(CGRect(x: 8, y: CGFloat(height - 4 - 16), width: 12, height: 16))
+        ctx.setFillColor(CGColor(colorSpace: LoomRasterSpace.sRGB, components: [0, 0, 1, 1])!)
+        ctx.fill(CGRect(x: 20, y: CGFloat(height - 4 - 16), width: 12, height: 16))
+        let content = try XCTUnwrap(ctx.makeImage())
+        let size = CGSize(width: width, height: height)
+        let within = LoomShaderPass(name: nil, radius: 3, radiusY: 1, args: [], scale: 1, within: SIMD4(8, 4, 24, 16), linearLight: true)
+        let out = try XCTUnwrap(LoomSoftwarePasses.apply([within], to: content, size: size, scale: 1))
+        XCTAssertEqual(out.width, width)
+        XCTAssertEqual(out.height, height)
+        for (x, y) in [(0, 0), (0, 39), (2, 20)] { XCTAssertEqual(try softwareSample(out, x, y), [255, 0, 0, 255], "\(x), \(y)") }
+        for (x, y) in [(47, 0), (47, 39), (40, 30)] { XCTAssertEqual(try softwareSample(out, x, y), [0, 0, 255, 255], "\(x), \(y)") }
+        let seam = try softwareSample(out, 20, 2)
+        XCTAssertEqual(seam[3], 255)
+        XCTAssertGreaterThan(seam[0], 100)
+        XCTAssertGreaterThan(seam[2], 100)
+
+        let stripes = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: LoomRasterSpace.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        stripes.setFillColor(CGColor(colorSpace: LoomRasterSpace.sRGB, components: [1, 1, 1, 1])!)
+        stripes.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        stripes.setFillColor(CGColor(colorSpace: LoomRasterSpace.sRGB, components: [0, 0, 0, 1])!)
+        for x in stride(from: 1, to: width, by: 2) { stripes.fill(CGRect(x: x, y: 0, width: 1, height: height)) }
+        let striped = try XCTUnwrap(stripes.makeImage())
+        let gamma = try XCTUnwrap(LoomSoftwarePasses.apply([LoomShaderPass(name: nil, radius: 4, args: [], scale: 1, extendsEdges: true)], to: striped, size: size, scale: 1))
+        let light = try XCTUnwrap(LoomSoftwarePasses.apply([LoomShaderPass(name: nil, radius: 4, args: [], scale: 1, extendsEdges: true, linearLight: true)], to: striped, size: size, scale: 1))
+        XCTAssertEqual(try softwareSample(gamma, 24, 20)[0], 128, accuracy: 8)
+        XCTAssertEqual(try softwareSample(light, 24, 20)[0], 188, accuracy: 8)
+        XCTAssertEqual(try softwareSample(light, 24, 20)[3], 255, accuracy: 1)
+        let clear = try XCTUnwrap(LoomSoftwarePasses.apply([LoomShaderPass(name: nil, radius: 4, args: [], scale: 1)], to: striped, size: size, scale: 1))
+        XCTAssertLessThan(try softwareSample(clear, 0, 20)[3], 230)
+        XCTAssertNil(LoomSoftwarePasses.apply([LoomShaderPass(name: "grayscale", radius: 0, args: [], scale: 1)], to: striped, size: size, scale: 1))
+    }
+
+    @MainActor func testBlurPassesFallBackToSoftwareWithoutMetal() throws {
+        LoomShaders.forcesSoftwarePasses = true
+        defer { LoomShaders.forcesSoftwarePasses = false }
+        let document = try LoomCompiler.compile(##"""
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#ff0000").frame(width: 12, height: 16).margin(leading: 8, top: 4)
+            Rect().fill("#0000ff").frame(width: 12, height: 16).margin(leading: 20, top: 4)
+        }.frame(width: 48, height: 40).layerEffect("identity", passes: [["blur": [3, 1], "within": [8, 4, 24, 16], "linear": true]]).id("target")
+        """##, trust: .app)
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 48, height: 40), trust: .app)
+        let owner = try XCTUnwrap(view.element(id: "target")?.renderObject as? LoomLayer)
+        let state = try XCTUnwrap(owner.shader)
+        XCTAssertTrue(state.software)
+        var image: CGImage?
+        let deadline = Date().addingTimeInterval(5)
+        while image == nil, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            if let contents = state.stillLayer.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID { image = (contents as! CGImage) }
+        }
+        let blurred = try XCTUnwrap(image)
+        XCTAssertFalse(state.stillLayer.isHidden)
+        XCTAssertTrue(state.stillLayer.superlayer === owner)
+        let k = blurred.width / 48
+        XCTAssertGreaterThan(k, 0)
+        for (x, y) in [(0, 0), (0, 39), (3, 20)] { XCTAssertEqual(try softwareSample(blurred, x * k, y * k), [255, 0, 0, 255], "\(x), \(y)") }
+        for (x, y) in [(47, 0), (47, 39), (44, 30)] { XCTAssertEqual(try softwareSample(blurred, x * k, y * k), [0, 0, 255, 255], "\(x), \(y)") }
+        let seam = try softwareSample(blurred, 20 * k, 2 * k)
+        XCTAssertGreaterThan(seam[0], 100)
+        XCTAssertGreaterThan(seam[2], 100)
+
+        let custom = try LoomCompiler.compile(##"Rect().fill("#fff").frame(width: 8, height: 8).layerEffect("grayscale", passes: [["blur": 2]]).id("target")"##, trust: .app)
+        let unsupported = LoomView(document: custom, frame: CGRect(x: 0, y: 0, width: 8, height: 8), trust: .app)
+        XCTAssertNotEqual((unsupported.element(id: "target")?.renderObject as? LoomLayer)?.shader?.software, true)
+    }
+
     func testBlurWithinRepeatsTheRectangleEdgesAndLinearMixesInLight() throws {
         XCTAssertNoThrow(try LoomCompiler.compile(#"Rect().layerEffect("identity", passes: [["blur": [4, 2], "within": [10, 0, 20, 30], "linear": true]])"#, trust: .user))
         XCTAssertThrowsError(try LoomCompiler.compile(#"Rect().layerEffect("identity", passes: [["blur": 2, "within": [1, 2]]])"#, trust: .app))
