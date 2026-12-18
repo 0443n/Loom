@@ -199,6 +199,7 @@ ZStack(alignment: .bottom) {
 - `after` runs once; `every` repeats; `debounce` runs after a quiet period and replaces a pending call with the same key; `throttle` runs the first call and drops calls with the same key until the window ends.
 - Each returns a handle; `job.cancel()` cancels it, and `.cancel()` on `nil` does nothing. A delayed block reads current state when it runs.
 - Timers belong to the screen and stop when it closes, reloads or stays out of a window past the current run loop turn; a view moved to another place in the same turn keeps them, and a later return does not bring stopped ones back.
+- `meta keepsTimers = true` (app documents) keeps them while the view is out of its window or its window closes, on the wall clock, until the view is released or its document replaced: a call's reconnect sound every 3 s while its window is closed.
 - In tests, `advance(ms)` runs the ones that fall due: the toast above exists after `advance(4999)` and is gone after `advance(1)`.
 - Limits: 32 active timers in a `user` document, delays of 10 ms to 300 s (100 ms for `every` and `throttle`), keys of 128 bytes. Over a limit the call returns `nil`; in `user` and `untrusted` documents it also stops the action.
 

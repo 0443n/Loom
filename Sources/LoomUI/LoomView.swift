@@ -1143,7 +1143,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         if document == nil || document == runtime.document {
-            if document != nil { runtime.cancelScheduledActions() }
+            if document != nil, !keepsTimers { runtime.cancelScheduledActions() }
             refresh(context: context)
             return
         }
@@ -1343,6 +1343,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !LoomPlugins.factories.isEmpty { attachPlugins() }
         if native?.usesFrameTimers == true {
             runtime.actionTimerClock = { [weak self] _, interval, fire in
+                if self?.keepsTimers == true { return nil }
                 var elapsed = 0.0
                 return self?.loomFrames(maxFps: min(30, max(1, 1 / interval))) { dt in
                     elapsed += dt
@@ -1368,6 +1369,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     deinit {
         if let caretObserver { NotificationCenter.default.removeObserver(caretObserver) }
+        if keepsTimers {
+            let kept = runtime
+            if Thread.isMainThread { kept.cancelScheduledActions() } else { DispatchQueue.main.async { kept.cancelScheduledActions() } }
+        }
         if renderLayerHost != nil {
             let content = content
             if Thread.isMainThread {
@@ -1659,7 +1664,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     @objc private func timerWindowWillClose(_ notification: Notification) {
         if let closing = notification.object as? NSWindow, closing === window {
             NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
-            runtime.cancelScheduledActions()
+            if !keepsTimers { runtime.cancelScheduledActions() }
         }
     }
 
@@ -6335,10 +6340,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func cancelActionsUnlessReattached() {
+        guard !keepsTimers else { return }
         let left = runtime
         DispatchQueue.main.async { [weak self, weak left] in
-            if self?.window == nil { left?.cancelScheduledActions() }
+            if self?.window == nil, self?.keepsTimers != true { left?.cancelScheduledActions() }
         }
+    }
+
+    var keepsTimers: Bool {
+        trust == .app && runtime.document.meta["keepsTimers"]?.isTruthy == true
     }
 
     public override func viewDidMoveToSuperview() {

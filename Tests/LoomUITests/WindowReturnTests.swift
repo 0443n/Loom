@@ -60,6 +60,58 @@ final class WindowReturnTests: XCTestCase {
         XCTAssertEqual(view.runtime.value(of: "fired"), .bool(true), "new timers run after the return")
     }
 
+    private func kept(frameTimers: Bool = false) throws -> LoomView {
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.usesFrameTimers = frameTimers
+        return LoomView(document: try LoomCompiler.compile("""
+        meta keepsTimers = true
+        state fired = false
+        state ticks = 0
+        on run { after(0.2) { fired = true } every(0.04) { ticks += 1 } }
+        Text(fired ? "yes" : "no")
+        """), context: context, frame: NSRect(x: 0, y: 0, width: 200, height: 100), trust: .app)
+    }
+
+    func testKeptTimersRunWhileTheViewHasNoWindowAndAfterItsWindowCloses() throws {
+        for frameTimers in [false, true] {
+            let view = try kept(frameTimers: frameTimers), window = window(view)
+            XCTAssertTrue(view.runtime.handle("run", []))
+            spin(0.05)
+            view.removeFromSuperview()
+            spin(0.1)
+            let ticks = view.runtime.value(of: "ticks")?.asInt ?? 0
+            spin(0.3)
+            XCTAssertEqual(view.runtime.value(of: "fired"), .bool(true), "frame timers \(frameTimers)")
+            XCTAssertGreaterThan(view.runtime.value(of: "ticks")?.asInt ?? 0, ticks + 2, "frame timers \(frameTimers)")
+            window.contentView?.addSubview(view)
+            spin(0.05)
+            window.close()
+            let afterClose = view.runtime.value(of: "ticks")?.asInt ?? 0
+            spin(0.2)
+            XCTAssertGreaterThan(view.runtime.value(of: "ticks")?.asInt ?? 0, afterClose, "frame timers \(frameTimers)")
+        }
+    }
+
+    func testKeptTimersStopWhenTheViewIsReleased() throws {
+        weak var released: LoomView?
+        var probe: LoomRuntime?
+        try autoreleasepool {
+            let view = try kept()
+            released = view
+            probe = view.runtime
+            XCTAssertTrue(view.runtime.handle("run", []))
+        }
+        XCTAssertNil(released)
+        spin(0.3)
+        XCTAssertEqual(probe?.value(of: "fired"), .bool(false))
+    }
+
+    func testAnUntrustedDocumentCannotKeepTimers() throws {
+        let view = LoomView(document: try LoomCompiler.compile("meta keepsTimers = true\nText(\"x\")"), frame: NSRect(x: 0, y: 0, width: 200, height: 100), trust: .untrusted)
+        XCTAssertFalse(view.keepsTimers)
+        XCTAssertTrue(try kept().keepsTimers)
+    }
+
     func testAnAnimatedShaderPaintedWithoutAWindowRunsOnceItGetsOne() throws {
         guard LoomShaders.isAvailable else { throw XCTSkip("Metal device and LoomUI shader library required") }
         let holder = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 100)), shown = window(holder)
