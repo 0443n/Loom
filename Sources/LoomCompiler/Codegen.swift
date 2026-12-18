@@ -1634,6 +1634,18 @@ struct Codegen {
     static let cornerLabels: Set<String> = ["topLeading", "topTrailing", "bottomLeading", "bottomTrailing", "all", "curve", "clamp"]
     static let sideLabels: [String: String] = ["top": "top", "bottom": "bottom", "leading": "leading", "trailing": "trailing", "left": "leading", "right": "trailing"]
 
+    static func strokeMisuse(_ args: [Arg]) -> String? {
+        let paint = "stroke(start:, end:) only trims a Path's stroke; draw the line with .border(color, width), and set caps and joins with .lineCap and .lineJoin"
+        if args.contains(where: { $0.label.map { $0 != "start" && $0 != "end" } ?? false }) { return paint }
+        let positional = args.filter { $0.label == nil }
+        if positional.count > 1 { return paint }
+        guard let first = positional.first, case let .expr(value) = first.value else { return nil }
+        switch value {
+        case .enumCase, .literal(.string), .call("color", _, _): return paint
+        default: return nil
+        }
+    }
+
     static func effectKey(_ name: String) -> PropKey? {
         switch name {
         case "gradient": return .gradient
@@ -1998,6 +2010,7 @@ struct Codegen {
             props.append(Prop(.flightTarget, try propValue(.record(fields), scope)))
             return
         }
+        if m.name == "stroke", let problem = Codegen.strokeMisuse(m.args) { throw error(problem, m.loc) }
         if let key = Codegen.effectKey(m.name), m.args.contains(where: { $0.label != nil }) {
             var fields: [(String, ExprAST)] = []
             for a in m.args {

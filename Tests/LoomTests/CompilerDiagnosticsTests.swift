@@ -489,4 +489,21 @@ final class CompilerDiagnosticsTests: XCTestCase {
             }
         }
     }
+
+    func testPathStrokeTakesOnlyTrimBounds() throws {
+        for source in [
+            #"Path("M0 0 L10 10").stroke(color(.secondary), width: 2, cap: "round")"#,
+            #"Path("M0 0 L10 10").stroke(.secondary)"#,
+            ##"Path("M0 0 L10 10").stroke("#ff0000")"##,
+            #"Path("M0 0 L10 10").stroke(start: 0, width: 2)"#,
+        ] {
+            XCTAssertTrue(compileError(source)?.message.contains(".border(color, width)") == true, source)
+        }
+        for source in [
+            #"Path("M0 0 L10 10").border(.secondary, 2).stroke(start: 0, end: 0.5).lineCap("round")"#,
+            #"Path("M0 0 L10 10").border(.secondary, 2).stroke(0.5)"#,
+        ] {
+            XCTAssertNoThrow(try LoomCompiler.compile(source), source)
+        }
+    }
 }
