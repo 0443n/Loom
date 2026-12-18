@@ -329,7 +329,7 @@ public final class LoomUserPrelude {
     private var entries: [String: Entry] = [:]
     private var recentSkinKeys: [(String, Set<String>)] = []
     private var stashed: [Table] = []
-    var stashedCount = 3
+    public var stashedCount = 3
     private var ineligible: Set<String> = []
     private var rewarming: Set<String> = []
     private var retries = 0
@@ -749,7 +749,7 @@ public final class LoomUserPrelude {
         locked { pending += 1 }
         host.screens { [weak self] list in
             guard let self else { return preparation.finish() }
-            self.queue.async {
+            DispatchQueue.global(qos: .userInitiated).async {
                 defer {
                     preparation.finish()
                     self.finish()
