@@ -196,24 +196,28 @@ extension LoomView: NSTextInputClient, NSUserInterfaceValidations {
     @objc public func stopSpeaking(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(stopSpeaking(_:)), sender: sender) }
     public override func uppercaseWord(_ sender: Any?) {
         if documentTextInput?.performCommand(#selector(uppercaseWord(_:)), sender: sender) == true { return }
-        super.uppercaseWord(sender)
+        passToNextResponder(#selector(uppercaseWord(_:)), sender: sender)
     }
     public override func lowercaseWord(_ sender: Any?) {
         if documentTextInput?.performCommand(#selector(lowercaseWord(_:)), sender: sender) == true { return }
-        super.lowercaseWord(sender)
+        passToNextResponder(#selector(lowercaseWord(_:)), sender: sender)
     }
     public override func capitalizeWord(_ sender: Any?) {
         if documentTextInput?.performCommand(#selector(capitalizeWord(_:)), sender: sender) == true { return }
-        super.capitalizeWord(sender)
+        passToNextResponder(#selector(capitalizeWord(_:)), sender: sender)
     }
 
     @objc public func toggleBoldface(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleBoldface(_:)), sender: sender) }
     @objc public func toggleItalics(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleItalics(_:)), sender: sender) }
     @objc public func toggleUnderline(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleUnderline(_:)), sender: sender) }
 
+    private func passToNextResponder(_ action: Selector, sender: Any?) {
+        _ = nextResponder?.tryToPerform(action, with: sender)
+    }
+
     public override func selectAll(_ sender: Any?) {
         if documentTextInput?.performCommand(#selector(selectAll(_:)), sender: sender) == true { return }
-        super.selectAll(sender)
+        passToNextResponder(#selector(selectAll(_:)), sender: sender)
     }
 
     public override func accessibilityIsIgnored() -> Bool {

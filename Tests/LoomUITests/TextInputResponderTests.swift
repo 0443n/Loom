@@ -5,6 +5,24 @@ import XCTest
 @testable import LoomUI
 
 final class TextInputResponderTests: XCTestCase {
+    private final class SelectAllReceiver: NSView {
+        var received = 0
+        override func selectAll(_ sender: Any?) { received += 1 }
+    }
+
+    func testEditingActionsWithoutADocumentFieldPassToTheNextResponder() throws {
+        let doc = try LoomCompiler.compile("Text(\"plain\")")
+        let frame = NSRect(x: 0, y: 0, width: 300, height: 200)
+        let view = LoomView(document: doc, frame: frame)
+        for action in [#selector(NSResponder.selectAll(_:)), #selector(NSResponder.uppercaseWord(_:)), #selector(NSResponder.lowercaseWord(_:)), #selector(NSResponder.capitalizeWord(_:))] {
+            _ = view.perform(action, with: nil)
+        }
+        let receiver = SelectAllReceiver(frame: frame)
+        receiver.addSubview(view)
+        view.selectAll(nil)
+        XCTAssertEqual(receiver.received, 1)
+    }
+
     func testFallbackTextFieldExposesItsDisabledStateToAppKit() throws {
         let doc = try LoomCompiler.compile("""
         state locked = true
