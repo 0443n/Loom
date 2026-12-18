@@ -346,6 +346,8 @@ extension Renderer {
             emitter = LoomEmitterLayer()
             l.addSublayer(emitter)
             surface.emitter = emitter
+            particleEmitters.add(emitter)
+            if dustFrozen { SpoilerDust.freeze(emitter, true) }
         }
         emitter.frame = l.bounds
         let b = l.bounds

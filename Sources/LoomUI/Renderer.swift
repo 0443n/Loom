@@ -436,12 +436,14 @@ final class Renderer {
         f.visible = fireTimersVisible
     }
     let mediaDust = NSHashTable<LoomMediaDustLayer>.weakObjects()
+    let particleEmitters = NSHashTable<LoomEmitterLayer>.weakObjects()
     var dustFrozen = false {
         didSet {
             guard dustFrozen != oldValue else { return }
             for t in spoilerLayers.allObjects { t.dustFrozen = dustFrozen }
             for p in pieCharts.allObjects { p.particlesFrozen = dustFrozen }
             for d in mediaDust.allObjects { d.windowFrozen = dustFrozen }
+            for emitter in particleEmitters.allObjects { SpoilerDust.freeze(emitter, dustFrozen) }
         }
     }
 
