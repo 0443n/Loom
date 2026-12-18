@@ -87,6 +87,54 @@ public final class LoomUserPrelude {
         let compiled: Compiled
     }
 
+    private struct Table {
+        let key: String
+        let url: URL
+        var entries: [String: Entry]
+        var ineligible: Set<String>
+    }
+
+    private final class Preparation {
+        private let lock = NSLock()
+        private var table: Table
+        private var done = false
+        private var completion: (() -> Void)?
+
+        init(key: String, url: URL, completion: @escaping () -> Void) {
+            table = Table(key: key, url: url, entries: [:], ineligible: [])
+            self.completion = completion
+        }
+
+        func record(_ id: String, _ entry: Entry) {
+            lock.lock()
+            table.entries[id] = entry
+            table.ineligible.remove(id)
+            lock.unlock()
+        }
+
+        func skip(_ id: String) {
+            lock.lock()
+            table.entries[id] = nil
+            table.ineligible.insert(id)
+            lock.unlock()
+        }
+
+        var result: Table {
+            lock.lock()
+            defer { lock.unlock() }
+            return table
+        }
+
+        func finish() {
+            lock.lock()
+            let call = done ? nil : completion
+            done = true
+            completion = nil
+            lock.unlock()
+            if let call { DispatchQueue.main.async(execute: call) }
+        }
+    }
+
     private struct Host {
         let resolver: LoomScreenResolver
         let abi: () -> String
@@ -279,6 +327,8 @@ public final class LoomUserPrelude {
     private var generation = 0
     private var entries: [String: Entry] = [:]
     private var recentSkinKeys: [(String, Set<String>)] = []
+    private var stashed: [Table] = []
+    var stashedCount = 3
     private var ineligible: Set<String> = []
     private var rewarming: Set<String> = []
     private var retries = 0
@@ -622,7 +672,9 @@ public final class LoomUserPrelude {
             lock.unlock()
             return
         }
+        stashCurrent()
         generation += 1
+        let changing = generation
         entries = [:]
         ineligible = []
         rewarming = []
@@ -635,11 +687,115 @@ public final class LoomUserPrelude {
         } else {
             components = nil
         }
-        let released = wasActive && components == nil
         lock.unlock()
+        let user = activeComponents(host)
+        let released: Bool = locked {
+            if generation == changing, let user, let table = takeStashed(key: user.key, url: user.url) {
+                restore(table)
+            }
+            return wasActive && components == nil
+        }
         if released { relieveAllocator() }
         refresh()
     }
+
+    private func stashCurrent() {
+        guard let url = components, let key = preludeKey, !entries.isEmpty else { return }
+        stash(Table(key: key, url: url, entries: entries, ineligible: ineligible))
+    }
+
+    private func stash(_ table: Table) {
+        stashed.removeAll { $0.key == table.key && $0.url == table.url }
+        guard stashedCount > 0, !table.entries.isEmpty else { return }
+        stashed.insert(table, at: 0)
+        if stashed.count > stashedCount { stashed.removeLast(stashed.count - stashedCount) }
+    }
+
+    private func takeStashed(key: String, url: URL) -> Table? {
+        guard let index = stashed.firstIndex(where: { $0.key == key && $0.url == url }) else { return nil }
+        return stashed.remove(at: index)
+    }
+
+    private func restore(_ table: Table) {
+        components = table.url
+        preludeKey = table.key
+        entries = table.entries
+        ineligible = table.ineligible
+        prewarmEpoch &+= 1
+    }
+
+    var stashedKeys: [String] { locked { stashed.map(\.key) } }
+
+    public func isPrepared(_ skin: LoomScreenResolver.Skin) -> Bool {
+        guard let text = skin.preludeText else { return true }
+        let key = text.digest(after: "skin-v2\n")
+        return locked { (preludeKey == key && components == skin.source) || stashed.contains { $0.key == key && $0.url == skin.source } }
+    }
+
+    public func prepare(_ skin: LoomScreenResolver.Skin, within timeout: TimeInterval, completion: @escaping () -> Void) {
+        guard let host = locked({ self.host }), let text = skin.preludeText, host.resolver.userComponents() == nil else {
+            DispatchQueue.main.async(execute: completion)
+            return
+        }
+        let key = text.digest(after: "skin-v2\n")
+        let open = subscribedIDs?() ?? []
+        guard !open.isEmpty, !isPrepared(skin) else {
+            DispatchQueue.main.async(execute: completion)
+            return
+        }
+        let preparation = Preparation(key: key, url: skin.source, completion: completion)
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeout) { preparation.finish() }
+        locked { pending += 1 }
+        host.screens { [weak self] list in
+            guard let self else { return preparation.finish() }
+            self.queue.async {
+                defer {
+                    preparation.finish()
+                    self.finish()
+                }
+                guard let list else { return }
+                let wanted = list.filter { open.contains($0.id) }
+                let pass = WarmPass(open: [])
+                if let directory = self.resolved(host).cacheDirectory { try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
+                let work = WorkList(wanted)
+                let workers = DispatchGroup()
+                for _ in 0..<max(1, min(self.maxPreparing, wanted.count)) {
+                    workers.enter()
+                    let worker = Thread { [weak self] in
+                        defer { workers.leave() }
+                        while let screen = work.next() {
+                            guard let self else { return }
+                            autoreleasepool {
+                                _ = self.process(screen, skin: skin, prelude: text, preludeKey: key, generation: 0, host: host, pass: pass, into: preparation)
+                            }
+                        }
+                    }
+                    worker.name = "loom.user-prelude.prepare"
+                    worker.stackSize = Self.workerStackSize
+                    worker.qualityOfService = .userInitiated
+                    worker.start()
+                }
+                workers.wait()
+                pass.finish()
+                let table = preparation.result
+                let merged: Set<String> = self.locked {
+                    guard self.preludeKey == key, self.components == skin.source else {
+                        self.stash(table)
+                        return []
+                    }
+                    var added = Set<String>()
+                    for (id, entry) in table.entries where self.entries[id] == nil && !self.ineligible.contains(id) {
+                        self.entries[id] = entry
+                        added.insert(id)
+                    }
+                    return added
+                }
+                if !merged.isEmpty { self.deliver?(merged) }
+            }
+        }
+    }
+
+    public var maxPreparing = 4
 
     private func isCurrent(_ generation: Int) -> Bool {
         locked { self.generation == generation }
@@ -675,21 +831,28 @@ public final class LoomUserPrelude {
         }
         let key = user.key
         var ids = requested
+        var restored: Set<String> = []
         let generation: Int = locked {
             if preludeKey != key || components != user.url {
                 if requestedGeneration == nil { self.generation += 1 }
+                stashCurrent()
                 entries = [:]
                 ineligible = []
-                        rewarming = []
+                rewarming = []
                 retries = 0
                 dropAllRetained()
                 preludeKey = key
                 components = user.url
                 ids = nil
+                if let table = takeStashed(key: key, url: user.url) {
+                    restore(table)
+                    restored = Set(table.entries.keys)
+                }
             }
             sourceRequestCount += 1
             return self.generation
         }
+        if !restored.isEmpty { deliver?(restored) }
         let started = Date()
         host.screens { [weak self] list in
             guard let self else { return }
@@ -704,11 +867,12 @@ public final class LoomUserPrelude {
         let previous: Set<String> = locked {
             let wasActive = components != nil
             let ids = Set(entries.keys)
+            stashCurrent()
             components = nil
             preludeKey = nil
             entries = [:]
             ineligible = []
-                rewarming = []
+            rewarming = []
             retries = 0
             generation += 1
             dropAllRetained()
@@ -785,42 +949,42 @@ public final class LoomUserPrelude {
         if tally.compiled + tally.cached + tally.unaffected > 0 { relieveAllocator() }
     }
 
-    private func process(_ screen: Screen, skin: LoomScreenResolver.Skin?, prelude: LoomPreludeText, preludeKey: String, generation: Int, host: Host, pass: WarmPass) -> Outcome {
-        guard isCurrent(generation) else { return .stale }
+    private func process(_ screen: Screen, skin: LoomScreenResolver.Skin?, prelude: LoomPreludeText, preludeKey: String, generation: Int, host: Host, pass: WarmPass, into preparation: Preparation? = nil) -> Outcome {
+        guard preparation != nil || isCurrent(generation) else { return .stale }
         let resolver = host.resolver
-        guard LoomScreenResolver.isValidScreenId(screen.id) else { return skip(screen.id, generation: generation) }
+        guard LoomScreenResolver.isValidScreenId(screen.id) else { return skip(screen.id, generation: generation, into: preparation) }
         var prelude = prelude
         var preludeKey = preludeKey
         if let skin {
             guard resolver.skinRefusal(id: screen.id, bundled: nil, skin: skin) == nil,
-                  let chosen = skin.preludeText(for: screen.id) else { return skip(screen.id, generation: generation) }
+                  let chosen = skin.preludeText(for: screen.id) else { return skip(screen.id, generation: generation, into: preparation) }
             if chosen.protected, chosen.text !== prelude {
                 preludeKey = chosen.text.digest(after: "skin-protected\n" + preludeKey + "\n")
                 prelude = chosen.text
             }
         } else if resolver.isLocked(screen.id) {
-            return skip(screen.id, generation: generation)
+            return skip(screen.id, generation: generation, into: preparation)
         }
         guard let data = screen.source() else {
-            record(screen, key: "", .failure(Self.noSourceReason), generation: generation)
+            record(screen, key: "", .failure(Self.noSourceReason), generation: generation, into: preparation)
             return .failed
         }
         if let text = try? LoomFile.source(data, fileName: screen.id + ".loom") {
             if skin != nil, text.contains("sensitive"), LoomSourceCatalog.isSensitive(text) {
-                return skip(screen.id, generation: generation)
+                return skip(screen.id, generation: generation, into: preparation)
             }
             if let base = resolver.prelude, !LoomCompilation.mayImportModules(text),
                !changes(base: base, key: preludeKey, prelude: { pass.text(prelude) }).affects(text) {
-                record(screen, key: "", .served, generation: generation)
+                record(screen, key: "", .served, generation: generation, into: preparation)
                 return .unaffected
             }
         }
         let key = cacheKey(id: screen.id, source: data, preludeKey: preludeKey, host: host)
         if let cached = loadCached(key: key, id: screen.id, host: host, pass: pass) {
-            record(screen, key: key, cached, generation: generation, prewarm: pass.open.contains(screen.id) ? host : nil)
+            record(screen, key: key, cached, generation: generation, prewarm: pass.open.contains(screen.id) ? host : nil, into: preparation)
             return .cached
         }
-        guard isCurrent(generation) else { return .stale }
+        guard preparation != nil || isCurrent(generation) else { return .stale }
         pass.compiling()
         let recorder = ModuleRecorder()
         let compiled: Compiled
@@ -846,7 +1010,7 @@ public final class LoomUserPrelude {
         }
         locked { compileCount += 1 }
         let stored = store(compiled, key: key, id: screen.id, modules: recorder.recorded, host: host)
-        record(screen, key: key, stored, generation: generation, prewarm: pass.open.contains(screen.id) ? host : nil)
+        record(screen, key: key, stored, generation: generation, prewarm: pass.open.contains(screen.id) ? host : nil, into: preparation)
         if case .failure = stored { return .failed }
         return .compiled
     }
@@ -862,7 +1026,11 @@ public final class LoomUserPrelude {
         return made
     }
 
-    private func skip(_ id: String, generation: Int) -> Outcome {
+    private func skip(_ id: String, generation: Int, into preparation: Preparation?) -> Outcome {
+        if let preparation {
+            preparation.skip(id)
+            return .skipped
+        }
         let removed: Bool = locked {
             guard self.generation == generation else { return false }
             ineligible.insert(id)
@@ -874,8 +1042,12 @@ public final class LoomUserPrelude {
         return .skipped
     }
 
-    private func record(_ screen: Screen, key: String, _ compiled: Compiled, generation: Int, prewarm host: Host? = nil) {
+    private func record(_ screen: Screen, key: String, _ compiled: Compiled, generation: Int, prewarm host: Host? = nil, into preparation: Preparation? = nil) {
         let entry = Entry(servedKey: screen.servedKey, key: key, compiled: compiled)
+        if let preparation {
+            preparation.record(screen.id, entry)
+            return
+        }
         let changed: Bool = locked {
             guard self.generation == generation, components != nil else { return false }
             rewarming.remove(screen.id)
@@ -1007,7 +1179,7 @@ public final class LoomUserPrelude {
     private func prune(_ host: Host) {
         guard let directory = resolved(host).cacheDirectory else { return }
         let skin = LoomScreenResolver.activeSkin?()
-        let active = locked { (components, preludeKey, Set(entries.values.map { $0.key })) }
+        let active = locked { (components, preludeKey, Set(entries.values.map { $0.key }), stashed.map { Set($0.entries.values.map(\.key)) }) }
         var keep = active.2
         if let skin, skin.source == active.0, let key = active.1 {
             recentSkinKeys.removeAll { $0.0 == key }
@@ -1015,7 +1187,7 @@ public final class LoomUserPrelude {
             recentSkinKeys = Array(recentSkinKeys.prefix(3))
         }
         var budget = 32 << 20
-        for (_, keys) in recentSkinKeys {
+        for keys in active.3 + recentSkinKeys.map(\.1) {
             for key in keys where !keep.contains(key) {
                 let file = directory.appendingPathComponent(key + "." + Self.cacheExtension)
                 guard let info = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]),
