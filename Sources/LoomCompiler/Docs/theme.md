@@ -27,7 +27,7 @@ Colours are theme tokens (`.accent`, `.secondary`, `.card`, …) or `"#rrggbb"`/
 | `red`, `green`, `orange`, `blue`, `yellow` | system | system | Status colours; `red` for destructive actions |
 | `purple`, `pink`, `gray`, `teal`, `indigo` | system | system | Accents and charts |
 | `white`, `black`, `clear` | fixed | fixed | `clear` is fully transparent |
-| `systemBlue`, `systemTeal`, `systemOrange` | AppKit aqua | AppKit darkAqua | The system colours as AppKit resolves them; the host may replace them |
+| `systemBlue`, `systemTeal`, `systemOrange`, `systemYellow` | AppKit aqua | AppKit darkAqua | The system colours as AppKit resolves them; the host may replace them |
 
 An unknown token or a malformed hex literal is a strict lint: an error in `loomc check`, a warning elsewhere, with the nearest known names. Standalone `loomc` checks names against this table; with a host profile only hex literals are checked, because the host may add tokens at run time.
 

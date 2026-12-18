@@ -169,19 +169,13 @@ final class ThemeColourTests: XCTestCase {
         view.updateNow()
         XCTAssertEqual(rgba(try viewBox()), [76, 76, 76, 255])
     }
-}
-
-private enum ThemeVocabularyProbe {
-    static func tokens(_ s: String) -> [String] {
-        ColorRef(.string(s)).map { Codegen.tokens(in: $0) } ?? []
-    }
 
     func testThemesCarryTheSystemColoursOfTheirAppearance() {
         for (theme, dark) in [(LoomTheme.light, false), (LoomTheme.dark, true)] {
-            for name in ["systemBlue", "systemTeal", "systemOrange"] {
+            for name in ["systemBlue", "systemTeal", "systemOrange", "systemYellow"] {
                 XCTAssertNotNil(theme.colors[name], name)
+                XCTAssertEqual(theme.colors[name], LoomTheme.systemColors(dark: dark)[name])
             }
-            XCTAssertEqual(theme.colors["systemBlue"], LoomTheme.systemColors(dark: dark)["systemBlue"])
         }
         if #available(macOS 10.14, *) {
             XCTAssertNotEqual(LoomTheme.light.colors["systemBlue"], LoomTheme.dark.colors["systemBlue"])
@@ -194,5 +188,11 @@ private enum ThemeVocabularyProbe {
         let kept = try XCTUnwrap(LoomTheme(exported: ["colors": ["systemTeal": "#112233"]]))
         XCTAssertEqual(kept.colors["systemTeal"], LoomTheme.rgb(0x112233))
         XCTAssertEqual(kept.colors["systemOrange"], LoomTheme.systemColors(dark: false)["systemOrange"])
+    }
+}
+
+private enum ThemeVocabularyProbe {
+    static func tokens(_ s: String) -> [String] {
+        ColorRef(.string(s)).map { Codegen.tokens(in: $0) } ?? []
     }
 }
