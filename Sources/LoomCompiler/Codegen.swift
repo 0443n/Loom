@@ -2001,6 +2001,11 @@ struct Codegen {
             props.append(Prop(.greyTint, try propValue(e, scope)))
             m.args.remove(at: i)
         }
+        if m.name == "secretText", let i = m.args.firstIndex(where: { $0.label == "format" }) {
+            guard case let .expr(e) = m.args[i].value, m.args.count == 2 else { throw error("secretText takes a name, then format:", m.loc) }
+            props.append(Prop(.secretFormat, try propValue(e, scope)))
+            m.args.remove(at: i)
+        }
         if m.name == "border", m.args.contains(where: { $0.label.flatMap { Codegen.sideLabels[$0] } != nil }) {
             var fields: [(String, ExprAST)] = []
             var rest: [Arg] = []

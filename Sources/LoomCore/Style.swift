@@ -832,6 +832,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { text?.v.secretText ?? "" }
         set { mutateText { $0.secretText = newValue } }
     }
+    var secretFormat: String {
+        get { text?.v.secretFormat ?? "" }
+        set { mutateText { $0.secretFormat = newValue } }
+    }
     var allow: String {
         get { text?.v.allow ?? "" }
         set { mutateText { $0.allow = newValue } }
@@ -1423,6 +1427,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var limit: Int = 0
     @usableFromInline var secretField: String = ""
     @usableFromInline var secretText: String = ""
+    @usableFromInline var secretFormat: String = ""
     @usableFromInline var allow: String = ""
     @usableFromInline var prefix: String = ""
     @usableFromInline var suffix: String = ""
@@ -2708,6 +2713,10 @@ public struct Style: Hashable {
         get { rare?.v.text?.v.secretText ?? "" }
         set { mutateRare { $0.secretText = newValue } }
     }
+    public var secretFormat: String {
+        get { rare?.v.text?.v.secretFormat ?? "" }
+        set { mutateRare { $0.secretFormat = newValue } }
+    }
     public var allow: String {
         get { rare?.v.text?.v.allow ?? "" }
         set { mutateRare { $0.allow = newValue } }
@@ -3152,6 +3161,7 @@ public struct Style: Hashable {
         case .limit: limit = max(0, v.asInt ?? 0)
         case .secretField: secretField = v.text
         case .secretText: secretText = v.text
+        case .secretFormat: secretFormat = v.text
         case .allow: allow = v.text
         case .prefix: prefix = v.text
         case .suffix: suffix = v.text

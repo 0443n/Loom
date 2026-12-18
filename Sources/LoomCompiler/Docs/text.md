@@ -222,6 +222,7 @@ Use it to place a glyph by what it draws, not by its advance: `offset(x: -text.i
 `Text("").secretText("name")` draws text the host holds instead of text in the document: a recovery phrase word or any other secret that must not enter a state slot, a binding, an action argument or a dump. The host sets it with `LoomView.setSecretText(_:for:)` (`nil` removes it) before or after the view shows; the `Text` lays out and redraws with it, and its own string is ignored.
 - The text never enters the document, its values or its state; `loomc`, the agent tree, the automation tools and the demo replay see a secure view with no text.
 - VoiceOver reads the visible text; with VoiceOver off the accessibility tree has none.
+- `.secretText("word.0", format: l10n("Wallet.ImportController.Suggestion", 1, "%@"))` draws visible document text around the secret: the first `%@` of `format` (the `secretFormat` property) is replaced by the host's text at draw time, so a number or label can sit next to the word; the composed text is as secret as the word, and with no host text the `Text` is empty.
 - The text is not shared with other views' text caches and goes away with the view.
 - Only a plain `Text` takes it; every other view, and a `Text` with `selectable()`, `markdown()` or spans, is a compile error.
 

@@ -1665,10 +1665,16 @@ public final class TextSystem: TextMeasurer {
         return secretTexts[name]
     }
 
+    func secretText(for name: String, format: String) -> String? {
+        guard let secret = secretText(for: name) else { return nil }
+        guard let placeholder = format.range(of: "%@") else { return secret }
+        return format.replacingCharacters(in: placeholder, with: secret)
+    }
+
     private func key(_ e: Element, _ s: ElementStyle) -> TextKey {
         let secretName = s.secretText
         if !secretName.isEmpty {
-            var secretKey = TextKey(text: secretText(for: secretName) ?? "", font: e.effectiveFont, lineLimit: s.lineLimit, align: s.textAlign, strike: s.strikethrough, underline: s.underline, truncation: s.truncation, smooth: s.smoothFonts, legacyStrike: s.legacyStrike, firstLineIndent: s.firstLineIndent, naturalAlignment: s.naturalTextAlignment)
+            var secretKey = TextKey(text: secretText(for: secretName, format: s.secretFormat) ?? "", font: e.effectiveFont, lineLimit: s.lineLimit, align: s.textAlign, strike: s.strikethrough, underline: s.underline, truncation: s.truncation, smooth: s.smoothFonts, legacyStrike: s.legacyStrike, firstLineIndent: s.firstLineIndent, naturalAlignment: s.naturalTextAlignment)
             secretKey.secret = true
             secretKey.kern = s.kerning
             return secretKey

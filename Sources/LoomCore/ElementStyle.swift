@@ -268,6 +268,7 @@ public struct ElementStyle {
     public var limit: Int { element.storedStyle.limit }
     public var secretField: String { element.storedStyle.secretField }
     public var secretText: String { element.storedStyle.secretText }
+    public var secretFormat: String { element.storedStyle.secretFormat }
     public var allow: String { element.storedStyle.allow }
     public var prefix: String { element.storedStyle.prefix }
     public var suffix: String { element.storedStyle.suffix }

@@ -135,6 +135,43 @@ final class SecretTextTests: XCTestCase {
         w.close()
     }
 
+    func testAFormatDrawsVisibleDocumentTextAroundTheSecret() throws {
+        let (w, view) = try make("""
+        state position = 2
+        VStack(alignment: .leading) {
+            Text("").secretText("phrase.0", format: str(position) + ". %@").id("chip")
+        }
+        """)
+        view.updateNow()
+        XCTAssertEqual(try box(view, "chip")?.string as String?, "")
+        view.setSecretText("abandon", for: "phrase.0")
+        view.updateNow()
+        XCTAssertEqual(try box(view, "chip")?.string as String?, "2. abandon")
+        XCTAssertEqual(try box(view, "chip")?.key.secret, true)
+        view.runtime.set("position", .int(3))
+        view.updateNow()
+        XCTAssertEqual(try box(view, "chip")?.string as String?, "3. abandon")
+        let chip = try XCTUnwrap(view.element(id: "chip"))
+        XCTAssertEqual(chip.style.text, "")
+        XCTAssertEqual(chip.style.secretFormat, "3. %@")
+        let state = view.runtime.document.state.map { "\($0.name)=\(String(describing: view.runtime.value(of: $0.name)))" }.joined(separator: "\n")
+        XCTAssertFalse(state.contains("abandon"))
+        let items = view.agentTree(limit: 40)
+        XCTAssertEqual(items.first { ($0["id"] as? String) == "chip" }?["secure"] as? Bool, true)
+        XCTAssertFalse(items.contains { ($0["text"] as? String)?.contains("abandon") == true })
+        XCTAssertNil(view.findTappable("abandon"))
+        XCTAssertNil(view.findTappable("3. abandon"))
+        if !NSWorkspace.shared.isVoiceOverEnabled { XCTAssertEqual(view.text(of: chip), "") }
+        XCTAssertFalse(Flattener.isFlattenable(chip))
+        w.close()
+    }
+
+    func testTheCompilerTakesAFormatOnlyWithSecretText() throws {
+        XCTAssertNoThrow(try LoomCompiler.compile("Text(\"\").secretText(\"a\", format: \"1. %@\")"))
+        XCTAssertThrowsError(try LoomCompiler.compile("Text(\"\").secretText(\"a\", format: \"1. %@\").selectable()"))
+        XCTAssertThrowsError(try LoomCompiler.compile("Rect().secretText(\"a\", format: \"%@\")"))
+    }
+
     func testTheCompilerRejectsSecretTextWithSelectionMarkdownOrSpans() throws {
         XCTAssertThrowsError(try LoomCompiler.compile("Text(\"\").secretText(\"a\").selectable()"))
         XCTAssertThrowsError(try LoomCompiler.compile("Text(\"\").secretText(\"a\").markdown()"))

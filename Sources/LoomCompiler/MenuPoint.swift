@@ -42,6 +42,9 @@ extension Codegen {
                 throw error(".secretField keeps the text out of state: leave out text: / code: on this \(kind)")
             }
         }
+        if has(.secretFormat), !has(.secretText) {
+            throw error("format: belongs to .secretText")
+        }
         if has(.secretText) {
             guard kind == .text else {
                 throw error(".secretText belongs on a Text, not on a \(kind)")
