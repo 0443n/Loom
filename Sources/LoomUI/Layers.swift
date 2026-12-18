@@ -1689,6 +1689,11 @@ final class TextLayer: LoomLayer {
                 emoji[i].concealed = false
                 key.tint = nil
             }
+            if item.id.contains(":"), let themed = renderer?.theme.images?(item.id) {
+                target.contents = themed
+                emoji[i].key = key
+                continue
+            }
             let name = "emoji:" + item.id
             var request: LoomImageRequest?
             if let source = renderer?.images, source.handles(name) {
