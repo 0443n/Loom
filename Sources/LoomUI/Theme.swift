@@ -391,3 +391,18 @@ final class ContextEnvironment: LoomEnvironment {
     func localized(_ key: String) -> String { localize(key) }
     func formatted(_ key: String, _ args: [Value]) -> String? { format?(key, args) }
 }
+
+extension LoomTheme {
+    public func applyingDocumentTokens(_ meta: LoomRecord) -> LoomTheme {
+        guard case let .record(tokens)? = meta["tokens"], !tokens.dictionary.isEmpty else { return self }
+        var colors = self.colors
+        for (name, value) in tokens.dictionary {
+            guard let text = value.asString, let ref = ColorRef(string: text), let color = colorOrNil(ref) else { continue }
+            colors[name] = color
+        }
+        guard colors != self.colors else { return self }
+        var theme = self
+        theme.colors = colors
+        return theme
+    }
+}

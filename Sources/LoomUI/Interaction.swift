@@ -96,10 +96,19 @@ public extension LoomView {
         }
         proxy.capturesSnapshot = capturesSnapshot
         if proxy.frame != frame { proxy.frame = frame }
-        let cornerRadius = (e.renderObject as? CALayer)?.cornerRadius ?? 0
+        let cornerRadius = Self.interactionCornerRadius(e, frame: frame)
         if proxy.layer?.cornerRadius != cornerRadius { proxy.layer?.cornerRadius = cornerRadius }
         if proxy.superview !== self { addSubview(proxy, positioned: .below, relativeTo: nil) }
         return proxy
+    }
+
+    internal static func interactionCornerRadius(_ e: Element, frame: CGRect) -> CGFloat {
+        var radius = (e.renderObject as? CALayer)?.cornerRadius ?? 0
+        if radius <= 0 { radius = e.style.cornerRadius }
+        if radius <= 0, LoomSurfaceValues.field(e.style.backdrop, "material")?.text == "glass" {
+            radius = LoomSurfaceValues.number(e.style.backdrop, "radius", "cornerRadius", default: 16)
+        }
+        return max(0, min(radius, min(frame.width, frame.height) / 2))
     }
 
     internal func dropInteractionProxy(id: String) {

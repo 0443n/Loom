@@ -26,6 +26,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
     let content = CALayer()
     var renderer: Renderer { pipeline.renderer }
     private var appliedTheme: LoomTheme
+    private var requestedTheme: LoomTheme
     private var scheduled = false
     private var committed = false
     private var updating = false
@@ -38,6 +39,8 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
                 hostTextRegistry: LoomHostText? = nil) {
         let root = LoomLayerHostRootLayer()
         layer = root
+        requestedTheme = theme
+        let theme = theme.applyingDocumentTokens(document.meta)
         appliedTheme = theme
         let pipeline = LoomPipeline(document: document, theme: theme, root: content, trust: trust, images: images, hostedLayers: layers,
                                     hostTextRegistry: hostTextRegistry, fractionalFrames: false, scale: scale ?? NSScreen.main?.backingScaleFactor ?? 2,
@@ -116,7 +119,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
     }
 
     public var theme: LoomTheme {
-        get { appliedTheme }
+        get { requestedTheme }
         set { applyTheme(newValue) }
     }
 
@@ -285,7 +288,9 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         update(force: true)
     }
 
-    private func applyTheme(_ next: LoomTheme) {
+    private func applyTheme(_ requested: LoomTheme) {
+        requestedTheme = requested
+        let next = requested.applyingDocumentTokens(runtime.document.meta)
         let old = appliedTheme
         appliedTheme = next
         defer { refreshImageSizes() }

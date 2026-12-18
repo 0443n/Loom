@@ -52,6 +52,7 @@ Host-only handlers (`on key` routing in the app, `on fieldKey`, `on paste`, `on 
   - `sensitive`: `true` for screens that hold payment card data. Only the bundled document runs: no override replaces it or is watched, and the host's snapshot of the current state (which a debug editor opens with) is empty.
   - `structuralAnimation`: seconds for rows inserted, removed or moved by any update, 0.2 by default in the app's screen host; 0 shows updates at once. The engine does not read it, so motion that must work everywhere uses `withAnimation` and a row `.transition` (the `animation` topic).
   - `background`: the colour token under the screen, `background` by default; `"clear"` lets the view behind show through.
+  - `tokens`: a record of theme token overrides for this document, read by the engine itself (the `theme` topic, Document tokens).
   - `acceptsFocus`: `false` keeps clicks from taking keyboard focus, so a search field above the screen stays focused.
   - `priority`: `"medium"`, `"high"`, `"modal"` or `"supreme"`, the screen's window key handler priority (`.low` by default). A pane shown as a navigation's empty placeholder sets the priority of that navigation's Escape, Return, Left and Right handlers.
 

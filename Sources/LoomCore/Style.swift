@@ -503,6 +503,8 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var linearGray: Bool = false
     var originalColors: Bool = false
     var greyTint: Bool = false
+    var windowPointerPress: Bool = false
+    var caretColor: ColorRef? = nil
     var alignsOverflow: Bool = false
     var stripWheel: Bool = false
     var blocksPaging: Bool = false
@@ -2398,6 +2400,16 @@ public struct Style: Hashable {
         set { mutateRare { $0.greyTint = newValue } }
     }
 
+    public var windowPointerPress: Bool {
+        get { rare?.v.windowPointerPress ?? false }
+        set { mutateRare { $0.windowPointerPress = newValue } }
+    }
+
+    public var caretColor: ColorRef? {
+        get { rare?.v.caretColor ?? nil }
+        set { mutateRare { $0.caretColor = newValue } }
+    }
+
     public var alignsOverflow: Bool {
         get { rare?.v.alignsOverflow ?? false }
         set { mutateRare { $0.alignsOverflow = newValue } }
@@ -3036,6 +3048,8 @@ public struct Style: Hashable {
         case .hitThrough: hitThrough = v.isTruthy
         case .grayscale: if v.isTruthy || linearGray { linearGray = v.isTruthy }
         case .greyTint: if v.isTruthy || greyTint { greyTint = v.isTruthy }
+        case .caretColor: if v != .null || caretColor != nil { caretColor = ColorRef(v) }
+        case .windowPointerPress: if v == .null || v.isTruthy || windowPointerPress { windowPointerPress = v == .null || v.isTruthy }
         case .renderingMode: if v == .string("original") || originalColors { originalColors = v == .string("original") }
         case .holdsFirst:
             let holds = v == .null || v.isTruthy

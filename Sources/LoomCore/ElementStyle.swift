@@ -198,6 +198,8 @@ public struct ElementStyle {
     public var linearGray: Bool { element.storedStyle.linearGray }
     public var originalColors: Bool { element.storedStyle.originalColors }
     public var greyTint: Bool { element.storedStyle.greyTint }
+    public var windowPointerPress: Bool { element.storedStyle.windowPointerPress }
+    public var caretColor: ColorRef? { element.storedStyle.caretColor }
     public var stripWheel: Bool { element.storedStyle.stripWheel }
     public var blocksPaging: Bool { element.storedStyle.blocksPaging }
     public var swallowsScroll: Bool { element.storedStyle.swallowsScroll }

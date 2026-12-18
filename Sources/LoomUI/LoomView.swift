@@ -525,7 +525,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var preservesTextSelectionOnThemeChange = false
 
     public var theme: LoomTheme {
-        get { presentationUpdate?.theme ?? pendingTheme ?? appliedTheme }
+        get { presentationUpdate?.theme ?? pendingTheme ?? tokenBase ?? appliedTheme }
         set {
             if presentationUpdate != nil {
                 presentationUpdate?.theme = newValue
@@ -640,6 +640,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var themeListeners: [Int: () -> Void] = [:]
     var nextThemeListener = 0
     private var pendingTheme: LoomTheme?
+    private var tokenBase: LoomTheme?
+    private var caretObserver: NSObjectProtocol?
     private var pendingThemeForced = false
     private var themeUpdateScheduled = false
     private(set) var joinedWindow = false
@@ -686,7 +688,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         CATransaction.commit()
     }
 
-    private func applyTheme(_ next: LoomTheme, force: Bool = false) {
+    private func applyTheme(_ requested: LoomTheme, force: Bool = false) {
+        let next = requested.applyingDocumentTokens(runtime.document.meta)
+        tokenBase = runtime.document.meta["tokens"] == nil ? nil : requested
         let old = appliedTheme
         defer { if !themeListeners.isEmpty, appliedTheme.identity != old.identity || appliedTheme.isDark != old.isDark { notifyThemeListeners() } }
         if contextInk != nil {
@@ -1273,12 +1277,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         _ = LoomView.installScrollLibrary
         _ = LoomHaptics.installed
         _ = LoomView.installEffectsLibrary
-        self.appliedTheme = theme
+        let tokenTheme = theme.applyingDocumentTokens(document.meta)
+        self.tokenBase = document.meta["tokens"] == nil ? nil : theme
+        self.appliedTheme = tokenTheme
         self.images = images
         self.models = models
         storedTrust = trust
         let usesScreenScale = (native != nil || images != nil) && (theme.images == nil || theme.imageScale != nil)
-        let pipeline = LoomPipeline(document: document, theme: theme, root: content, trust: trust, images: images, hostedLayers: layers,
+        let pipeline = LoomPipeline(document: document, theme: tokenTheme, root: content, trust: trust, images: images, hostedLayers: layers,
                                     hostTextRegistry: hostTextRegistry, fractionalFrames: contextInk != nil,
                                     scale: usesScreenScale ? NSScreen.main?.backingScaleFactor ?? 2 : nil, pagers: false)
         self.pipeline = pipeline
@@ -1361,6 +1367,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     required init?(coder: NSCoder) { fatalError() }
 
     deinit {
+        if let caretObserver { NotificationCenter.default.removeObserver(caretObserver) }
         if renderLayerHost != nil {
             let content = content
             if Thread.isMainThread {
@@ -2389,6 +2396,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 let alignment: NSTextAlignment = !e.rightToLeft ? .natural : (e.style.textAlign == .center ? .center : (e.style.textAlign == .start ? .left : .right))
                 if field.alignment != alignment { field.alignment = alignment }
                 if e.style.secretField.isEmpty && field.stringValue != e.style.text && field.currentEditor() == nil { field.stringValue = e.style.text }
+                applyCaretColor(e, field)
             }
             let r: CGRect
             if multiline {
@@ -2982,6 +2990,26 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard !adoptedNatives.isEmpty, !e.style.id.isEmpty, let control = adoptedNatives.removeValue(forKey: e.style.id) else { return nil }
         adoptedNativeIds.insert(ObjectIdentifier(e))
         return control
+    }
+
+    public func controlTextDidEndEditing(_ obj: Notification) {
+        guard let f = obj.object as? NSTextField, let (id, _) = fields.first(where: { $0.value === f }), renderer.controls[id]?.style.caretColor != nil,
+              let editor = obj.userInfo?["NSFieldEditor"] as? NSTextView else { return }
+        editor.insertionPointColor = .textColor
+    }
+
+    private func applyCaretColor(_ e: Element, _ field: NSTextField) {
+        guard let caret = e.style.caretColor else { return }
+        if caretObserver == nil {
+            caretObserver = NotificationCenter.default.addObserver(forName: NSTextView.didChangeSelectionNotification, object: nil, queue: nil) { [weak self] note in
+                guard let self, let editor = note.object as? NSTextView, let field = editor.delegate as? NSTextField,
+                      let (id, _) = self.fields.first(where: { $0.value === field }), let e = self.renderer.controls[id], e.style.caretColor != nil else { return }
+                self.applyCaretColor(e, field)
+            }
+        }
+        guard let editor = field.currentEditor() as? NSTextView,
+              let color = appliedTheme.colorOrNil(caret).flatMap({ NSColor(cgColor: $0) }) else { return }
+        if editor.insertionPointColor != color { editor.insertionPointColor = color }
     }
 
     public func controlTextDidChange(_ obj: Notification) {
@@ -3849,7 +3877,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         pressed = e
-        windowPointerPress = WindowPointerPress(window: window, start: event.locationInWindow, checksWindowHit: usesWindowPointerForPressTarget?(e) == true)
+        windowPointerPress = WindowPointerPress(window: window, start: event.locationInWindow, checksWindowHit: e.style.windowPointerPress || usesWindowPointerForPressTarget?(e) == true)
         setPressed(e, true)
         beginGlassPress(e, p)
         liftToggle(at: p)

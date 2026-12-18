@@ -1612,7 +1612,7 @@ struct Codegen {
         }
     }
 
-    static let colorModifiers: Set<String> = ["color", "foreground", "background", "fill", "tint", "pressColor", "hoverColor", "hoverTint", "pressTint", "borderColor", "border"]
+    static let colorModifiers: Set<String> = ["color", "foreground", "background", "fill", "tint", "pressColor", "hoverColor", "hoverTint", "pressTint", "borderColor", "border", "caretColor"]
     static let colorLabels: Set<String> = ["opacity", "alpha", "light", "dark"]
 
     static func colorModifier(_ m: Modifier) throws -> Modifier? {

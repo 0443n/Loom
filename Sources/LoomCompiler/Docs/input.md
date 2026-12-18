@@ -53,6 +53,8 @@ A block that reads `x`, `y` gets the click point in the view and `rootX`, `rootY
 
 `onLongPress(delay: seconds) { actions }` (or `.longPressDelay(seconds)` next to it) holds for that view's own delay instead of 0.35 s (`LoomView.longPressDelay`); a shorter click still taps.
 
+`.windowPointerPress()` judges that view's tap and long press by the window's own hit test at release, not by the view's frame: a release over a sheet, a native view or a window above it does nothing, and moving the window cancels the press.
+
 With a `delay:` and an `onDrag` on or around the view, the long press starts that drag: every later move runs `onDrag`, and the release runs it with `ended`:
 
     Tile(item).onLongPress(delay: 0.25) { lifted = item.id }
