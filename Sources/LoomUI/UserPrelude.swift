@@ -60,8 +60,9 @@ public final class LoomUserPrelude {
     static let cacheVersion = 1
     static let maxCacheBytes = 16 << 20
     static let maxRetries = 3
-    static let decodedCount = 4
-    static let decodedBytes = 1 << 20
+    static let retainedCount = 16
+    static let retainedBytes = 12 << 20
+    static let decodedCostFactor = 8
     static let workerStackSize = 16 << 20
 
     private enum Compiled: Equatable {
@@ -95,9 +96,31 @@ public final class LoomUserPrelude {
         case stale
     }
 
-    private final class Decoded {
+    private struct Verdict {
+        weak var bundled: AnyObject?
+        let trust: LoomTrust
+        let states: Int
+        let refusesSensitive: Bool
+        let checksSkin: Bool
+        let problem: String?
+
+        func matches(_ bundled: Document, trust: LoomTrust, refusesSensitive: Bool, checksSkin: Bool) -> Bool {
+            self.bundled === bundled.identityToken && states == bundled.state.count && self.trust == trust &&
+                self.refusesSensitive == refusesSensitive && self.checksSkin == checksSkin
+        }
+    }
+
+    private final class Resolved {
+        let key: String
         let document: Document
-        init(_ document: Document) { self.document = document }
+        let cost: Int
+        var verdict: Verdict?
+
+        init(key: String, document: Document, cost: Int) {
+            self.key = key
+            self.document = document
+            self.cost = cost
+        }
     }
 
     private final class ModuleRecorder {
@@ -191,17 +214,32 @@ public final class LoomUserPrelude {
     private var sourceRequestCount = 0
     private var pending = 0
     private var counts = Counters()
-    private let decoded = NSCache<NSString, Decoded>()
+    private var resolved: [String: Resolved] = [:]
+    private var resolvedOrder: [String] = []
+    private var resolvedCost = 0
+    var retainedCount = LoomUserPrelude.retainedCount
+    var retainedBytes = LoomUserPrelude.retainedBytes
     private let sessionSigner: LoomOverrideSigner
     private var cacheSigner: LoomOverrideSigner?
     private var environment: (abi: String, cacheDirectory: URL?)?
     private var analyses: [(key: String, changes: LoomPreludeChanges)] = []
 
+    private static let instancesLock = NSLock()
+    private static let instances = NSHashTable<LoomUserPrelude>.weakObjects()
+
     public init() {
-        decoded.countLimit = Self.decodedCount
-        decoded.totalCostLimit = Self.decodedBytes
         let key = Data((0..<LoomOverrideSigner.keyLength).map { _ in UInt8.random(in: 0...255) })
         sessionSigner = LoomOverrideSigner { key }
+        Self.instancesLock.lock()
+        Self.instances.add(self)
+        Self.instancesLock.unlock()
+    }
+
+    static func purgeRetained() {
+        instancesLock.lock()
+        let all = instances.allObjects
+        instancesLock.unlock()
+        for prelude in all { prelude.locked { prelude.dropAllRetained() } }
     }
 
     private func locked<T>(_ body: () -> T) -> T {
@@ -226,6 +264,10 @@ public final class LoomUserPrelude {
 
     var retainedScreens: Int {
         locked { entries.count + ineligible.count + rewarming.count }
+    }
+
+    var retainedDocuments: (count: Int, cost: Int) {
+        locked { (resolved.count, resolvedCost) }
     }
 
     public func install(resolver: LoomScreenResolver, abi: @escaping @autoclosure () -> String, cacheDirectory: @escaping @autoclosure () -> URL?, servedKey: @escaping (String) -> String, screens: @escaping (@escaping ([Screen]?) -> Void) -> Void) {
@@ -311,19 +353,64 @@ public final class LoomUserPrelude {
             return (bundled, .userPreludeFallback(url, reason))
         }
         if case .served = entry.compiled { return nil }
-        guard let document = document(for: entry, id: id, host: host) else {
+        guard let memo = retained(id: id, entry: entry, host: host) else {
             rewarm(id)
             return (bundled, .userPreludeFallback(url, Self.missingReason))
         }
+        let trust = resolver.documentTrust
+        let refusesSensitive = resolver.refusesSensitive
+        let checksSkin = LoomScreenResolver.activeSkin?()?.source == url
+        if let verdict = locked({ memo.verdict }), verdict.matches(bundled, trust: trust, refusesSensitive: refusesSensitive, checksSkin: checksSkin) {
+            return verdict.problem.map { (bundled, .userPreludeFallback(url, $0)) } ?? (memo.document, .userPrelude(url))
+        }
         count { $0.contractChecks += 1 }
-        if let problem = resolver.overrideLibraries.violation(document, trust: resolver.documentTrust) ?? LoomScreenResolver.contractViolation(document, against: bundled) {
-            return (bundled, .userPreludeFallback(url, problem))
+        let document = memo.document
+        var problem = resolver.overrideLibraries.violation(document, trust: trust) ?? LoomScreenResolver.contractViolation(document, against: bundled)
+        if problem == nil, checksSkin, !LoomScreenContract(bundled).accepts(LoomScreenContract(document)) {
+            problem = "screen contract changed"
         }
-        if let skin = LoomScreenResolver.activeSkin?(), skin.source == url,
-           !LoomScreenContract(bundled).accepts(LoomScreenContract(document)) {
-            return (bundled, .userPreludeFallback(url, "screen contract changed"))
+        let verdict = Verdict(bundled: bundled.identityToken, trust: trust, states: bundled.state.count, refusesSensitive: refusesSensitive, checksSkin: checksSkin, problem: problem)
+        locked { memo.verdict = verdict }
+        return problem.map { (bundled, .userPreludeFallback(url, $0)) } ?? (document, .userPrelude(url))
+    }
+
+    private func retained(id: String, entry: Entry, host: Host) -> Resolved? {
+        let hit: Resolved? = locked {
+            guard let memo = resolved[id], memo.key == entry.key else { return nil }
+            if let index = resolvedOrder.lastIndex(of: id), index != resolvedOrder.count - 1 {
+                resolvedOrder.remove(at: index)
+                resolvedOrder.append(id)
+            }
+            return memo
         }
-        return (document, .userPrelude(url))
+        if let hit { return hit }
+        guard let (document, bytes) = document(for: entry, host: host) else { return nil }
+        let memo = Resolved(key: entry.key, document: document, cost: bytes * Self.decodedCostFactor)
+        return locked {
+            guard entries[id] == entry else { return memo }
+            if let existing = resolved[id], existing.key == entry.key { return existing }
+            dropRetained(id)
+            guard memo.cost <= retainedBytes, retainedCount > 0 else { return memo }
+            resolved[id] = memo
+            resolvedOrder.append(id)
+            resolvedCost += memo.cost
+            while resolvedOrder.count > retainedCount || resolvedCost > retainedBytes, let oldest = resolvedOrder.first, oldest != id {
+                dropRetained(oldest)
+            }
+            return memo
+        }
+    }
+
+    private func dropRetained(_ id: String) {
+        guard let memo = resolved.removeValue(forKey: id) else { return }
+        resolvedCost -= memo.cost
+        resolvedOrder.removeAll { $0 == id }
+    }
+
+    private func dropAllRetained() {
+        resolved = [:]
+        resolvedOrder = []
+        resolvedCost = 0
     }
 
     public func componentsChanged() {
@@ -338,7 +425,7 @@ public final class LoomUserPrelude {
         rewarming = []
         retries = 0
         preludeKey = nil
-        decoded.removeAllObjects()
+        dropAllRetained()
         let wasActive = components != nil
         if let url = host.resolver.componentsURL, FileManager.default.fileExists(atPath: url.path) {
             components = url
@@ -364,6 +451,7 @@ public final class LoomUserPrelude {
 
     private func forget(_ id: String) {
         locked {
+            dropRetained(id)
             entries[id] = nil
             rewarming.remove(id)
             ineligible.insert(id)
@@ -394,7 +482,7 @@ public final class LoomUserPrelude {
                 ineligible = []
                         rewarming = []
                 retries = 0
-                decoded.removeAllObjects()
+                dropAllRetained()
                 preludeKey = key
                 components = user.url
                 ids = nil
@@ -424,7 +512,7 @@ public final class LoomUserPrelude {
                 rewarming = []
             retries = 0
             generation += 1
-            decoded.removeAllObjects()
+            dropAllRetained()
             return wasActive ? ids : []
         }
         if !previous.isEmpty {
@@ -562,6 +650,7 @@ public final class LoomUserPrelude {
             guard self.generation == generation else { return false }
             ineligible.insert(id)
             rewarming.remove(id)
+            dropRetained(id)
             return entries.removeValue(forKey: id) != nil
         }
         if removed { deliver?([id]) }
@@ -576,6 +665,7 @@ public final class LoomUserPrelude {
             ineligible.remove(screen.id)
             guard entries[screen.id] != entry else { return false }
             entries[screen.id] = entry
+            if resolved[screen.id]?.key != key { dropRetained(screen.id) }
             return true
         }
         if changed { deliver?([screen.id]) }
@@ -651,9 +741,7 @@ public final class LoomUserPrelude {
         return .file(url)
     }
 
-    private func document(for entry: Entry, id: String, host: Host) -> Document? {
-        let name = "\(id)\n\(entry.key)" as NSString
-        if let hit = decoded.object(forKey: name) { return hit.document }
+    private func document(for entry: Entry, host: Host) -> (Document, Int)? {
         let data: Data
         switch entry.compiled {
         case let .memory(bytes):
@@ -676,9 +764,7 @@ public final class LoomUserPrelude {
             }
             return nil
         }
-        let cost = data.count * 16
-        if cost <= Self.decodedBytes { decoded.setObject(Decoded(document), forKey: name, cost: cost) }
-        return document
+        return (document, data.count)
     }
 
     private func prune(_ host: Host) {

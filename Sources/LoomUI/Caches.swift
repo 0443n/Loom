@@ -117,6 +117,7 @@ public enum LoomCaches {
         FireTimerPainter.masks.removeAll()
         LoomShaderSurfacePool.shared.removeAll()
         LoomDocumentCache.purge()
+        LoomUserPrelude.purgeRetained()
     }
 
     private static var reliefGeneration = 0
