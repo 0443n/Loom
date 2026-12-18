@@ -92,7 +92,8 @@ public struct LoomSectionMotion: Equatable {
 public final class LoomNavigationStage: NSView {
     private static let positionKey = "position"
     private static let opacityKey = "opacity"
-    private static let headerDuration: CFTimeInterval = 0.2
+    public static let standardHeaderMotion = LoomSectionMotion(duration: 0.2, timing: CAMediaTimingFunction(name: .easeOut))
+    public static var headerMotion = standardHeaderMotion
 
     private final class AnimationCompletion: NSObject, CAAnimationDelegate {
         private let completion: (Bool) -> Void
@@ -184,6 +185,31 @@ public final class LoomNavigationStage: NSView {
         return max(0, bottom - reserved)
     }
 
+    public static func dismissHeader(_ view: NSView, height: CGFloat, animated: Bool) {
+        let motion = headerMotion
+        guard animated, motion.duration > 0, let layer = view.layer else {
+            view.removeFromSuperview()
+            return
+        }
+        let from = layer.position
+        let to = NSPoint(x: from.x, y: from.y - height - view.frame.minY)
+        guard from != to else {
+            view.removeFromSuperview()
+            return
+        }
+        let animation = CABasicAnimation(keyPath: "position")
+        animation.fromValue = NSValue(point: from)
+        animation.toValue = NSValue(point: to)
+        animation.duration = motion.duration
+        animation.timingFunction = motion.timing
+        animation.fillMode = .forwards
+        animation.isRemovedOnCompletion = false
+        animation.delegate = AnimationCompletion { [weak view] _ in
+            view?.removeFromSuperview()
+        }
+        layer.add(animation, forKey: Self.positionKey)
+    }
+
     public func raiseHeaders(_ headers: [Header]) {
         for header in headers {
             addSubview(header.view, positioned: .above, relativeTo: nil)
@@ -202,10 +228,10 @@ public final class LoomNavigationStage: NSView {
         CATransaction.setDisableActions(true)
         page.frame = frame
         if y != layer.position.y {
-            Self.animate(layer, key: "loom.header.position", keyPath: "position.y", from: y, to: layer.position.y, duration: Self.headerDuration, curve: .easeOut)
+            Self.animate(layer, key: "loom.header.position", keyPath: "position.y", from: y, to: layer.position.y, duration: Self.headerMotion.duration, curve: nil, timing: Self.headerMotion.timing)
         }
         if bounds.size != layer.bounds.size {
-            Self.animate(layer, key: "loom.header.bounds", keyPath: "bounds", from: NSValue(rect: bounds), to: NSValue(rect: layer.bounds), duration: Self.headerDuration, curve: .easeOut)
+            Self.animate(layer, key: "loom.header.bounds", keyPath: "bounds", from: NSValue(rect: bounds), to: NSValue(rect: layer.bounds), duration: Self.headerMotion.duration, curve: nil, timing: Self.headerMotion.timing)
         }
         CATransaction.commit()
     }
