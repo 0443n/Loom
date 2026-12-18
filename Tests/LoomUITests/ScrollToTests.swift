@@ -32,6 +32,8 @@ final class ScrollToTests: XCTestCase {
     on top() { scroll.to("s", "top", false) }
     on row(id, anchor) { scroll.to("r-\\(id)", anchor, false) }
     on offset(y) { scroll.toOffset("s", y, false) }
+    on shifted(id, shift) { scroll.to("r-\\(id)", "top", false, shift) }
+    on by(delta) { scroll.by("s", delta, false) }
     """
 
     func testScrollToEdgesAndAppendedRow() throws {
@@ -69,6 +71,27 @@ final class ScrollToTests: XCTestCase {
         view.handle("row", [.int(148), .string("")])
         view.updateNow()
         XCTAssertEqual(scroll.scrollOffset.y, before, "nearest leaves a visible row in place")
+    }
+
+    func testScrollToRowWithOffsetAndScrollByAreClamped() throws {
+        let view = try make(chat)
+        let scroll = try XCTUnwrap(view.element(id: "s"))
+        XCTAssertNil(view.element(id: "r-50"))
+        view.handle("shifted", [.int(50), .int(-10)])
+        view.updateNow()
+        XCTAssertEqual(scroll.scrollOffset.y, 49 * 30 - 10)
+        view.handle("shifted", [.int(1), .int(-10)])
+        view.updateNow()
+        XCTAssertEqual(scroll.scrollOffset.y, 0)
+        view.handle("by", [.int(75)])
+        view.updateNow()
+        XCTAssertEqual(scroll.scrollOffset.y, 75)
+        view.handle("by", [.int(-50)])
+        view.updateNow()
+        XCTAssertEqual(scroll.scrollOffset.y, 25)
+        view.handle("by", [.int(100000)])
+        view.updateNow()
+        XCTAssertEqual(scroll.scrollOffset.y, scroll.maxScrollOffset)
     }
 
     func testScrollToUnknownIdDoesNothing() throws {

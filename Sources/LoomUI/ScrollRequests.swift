@@ -3,9 +3,10 @@ import LoomCore
 
 struct LoomScrollRequest {
     enum Target {
-        case anchor(String)
+        case anchor(String, offset: CGFloat)
         case reveal(gap: CGFloat)
         case offset(CGFloat)
+        case by(CGFloat)
     }
 
     let id: String
@@ -19,7 +20,14 @@ extension LoomView {
             guard let view = call.origin as? LoomView, let id = args.first?.asString else { return }
             let anchor = args.count > 1 ? args[1].asString ?? "" : ""
             let animated = args.count > 2 ? args[2].isTruthy : true
-            view.requestScroll(LoomScrollRequest(id: id, target: .anchor(anchor), animated: animated))
+            let offset = args.count > 3 ? args[3].asDouble ?? 0 : 0
+            view.requestScroll(LoomScrollRequest(id: id, target: .anchor(anchor, offset: offset.isFinite ? CGFloat(offset) : 0), animated: animated))
+        }
+        LoomStandardLibrary.pluginActions["scroll.by"] = { args, call in
+            guard let view = call.origin as? LoomView, let id = args.first?.asString else { return }
+            guard args.count > 1, let delta = args[1].asDouble, delta.isFinite else { return }
+            let animated = args.count > 2 ? args[2].isTruthy : true
+            view.requestScroll(LoomScrollRequest(id: id, target: .by(CGFloat(delta)), animated: animated))
         }
         LoomStandardLibrary.pluginActions["scroll.toOffset"] = { args, call in
             guard let view = call.origin as? LoomView, let id = args.first?.asString else { return }
@@ -59,12 +67,15 @@ extension LoomView {
         case let .offset(offset):
             guard target.kind.isScroll else { return }
             scrollAxis(target, to: offset, animated: request.animated)
+        case let .by(delta):
+            guard target.kind.isScroll else { return }
+            scrollAxis(target, to: (target.kind == .hscroll ? target.scrollOffset.x : target.scrollOffset.y) + delta, animated: request.animated)
         case let .reveal(gap): revealRow(target, gap: gap, animated: request.animated)
-        case let .anchor(anchor):
+        case let .anchor(anchor, offset):
             if target.kind.isScroll {
                 scrollToEdge(target, anchor: anchor, animated: request.animated)
             } else {
-                scrollToElement(target, anchor: anchor, animated: request.animated)
+                scrollToElement(target, anchor: anchor, offset: offset, animated: request.animated)
             }
         }
     }
@@ -109,7 +120,7 @@ extension LoomView {
         }
     }
 
-    private func scrollToElement(_ e: Element, anchor: String, animated: Bool) {
+    private func scrollToElement(_ e: Element, anchor: String, offset: CGFloat, animated: Bool) {
         var p = e.layoutParent
         while let x = p, !x.kind.isScroll { p = x.layoutParent }
         guard let scroll = p else { return }
@@ -130,6 +141,6 @@ extension LoomView {
             else if start + length > current + visible { target = min(start, start + length - visible) }
             else { return }
         }
-        scrollAxis(scroll, to: target, animated: animated)
+        scrollAxis(scroll, to: target + offset, animated: animated)
     }
 }
