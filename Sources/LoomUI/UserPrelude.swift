@@ -299,6 +299,7 @@ public final class LoomUserPrelude {
     private var cacheSigner: LoomOverrideSigner?
     private var environment: (abi: String, cacheDirectory: URL?)?
     private var analyses: [(key: String, changes: LoomPreludeChanges)] = []
+    private var storedLaunchIndex: Data?
 
     private static let instancesLock = NSLock()
     private static let instances = NSHashTable<LoomUserPrelude>.weakObjects()
@@ -350,13 +351,30 @@ public final class LoomUserPrelude {
         locked { childScans }
     }
 
-    public func install(resolver: LoomScreenResolver, abi: @escaping @autoclosure () -> String, cacheDirectory: @escaping @autoclosure () -> URL?, servedKey: @escaping (String) -> String, screens: @escaping (@escaping ([Screen]?) -> Void) -> Void) {
+    public func install(resolver: LoomScreenResolver, abi: @escaping @autoclosure () -> String, cacheDirectory: @escaping @autoclosure () -> URL?, servedKey: @escaping (String) -> String, screens: @escaping (@escaping ([Screen]?) -> Void) -> Void, warm: Bool = true) {
         locked {
             host = Host(resolver: resolver, abi: abi, cacheDirectory: cacheDirectory, servedKey: servedKey, screens: screens)
             cacheSigner = nil
             environment = nil
         }
-        refresh()
+        if warm {
+            refresh()
+        } else {
+            restoreLaunchIndex()
+        }
+    }
+
+    public var isPrimed: Bool { locked { components != nil && !entries.isEmpty } }
+
+    private func activeComponents(_ host: Host) -> (url: URL, text: LoomPreludeText, key: String, skin: LoomScreenResolver.Skin?)? {
+        if let components = host.resolver.userComponents() {
+            let text = LoomPreludeText(components.prelude)
+            return (components.url, text, text.digest(after: ""), nil)
+        }
+        if let skin = LoomScreenResolver.activeSkin?(), let text = skin.preludeText {
+            return (skin.source, text, text.digest(after: "skin-v2\n"), skin)
+        }
+        return nil
     }
 
     public func refresh(ids: Set<String>? = nil) {
@@ -640,14 +658,7 @@ public final class LoomUserPrelude {
     private func begin(_ requested: Set<String>?, generation requestedGeneration: Int?) {
         guard let host = locked({ self.host }) else { return finish() }
         if let requestedGeneration, !isCurrent(requestedGeneration) { return finish() }
-        let skin = LoomScreenResolver.activeSkin?()
-        let user: (url: URL, text: LoomPreludeText, key: String, skin: LoomScreenResolver.Skin?)
-        if let components = host.resolver.userComponents() {
-            let text = LoomPreludeText(components.prelude)
-            user = (components.url, text, text.digest(after: ""), nil)
-        } else if let skin, let text = skin.preludeText {
-            user = (skin.source, text, text.digest(after: "skin-v2\n"), skin)
-        } else {
+        guard let user = activeComponents(host) else {
             deactivate()
             return finish()
         }
@@ -746,6 +757,7 @@ public final class LoomUserPrelude {
         pass.finish()
         guard isCurrent(generation) else { return }
         if ids == nil { prune(host) }
+        storeLaunchIndex(host)
         if !tally.transient.isEmpty {
             let again: Bool = locked {
                 guard retries < Self.maxRetries else { return false }
@@ -1007,6 +1019,87 @@ public final class LoomUserPrelude {
             if !keep.contains(String(base.dropLast(suffix.count))) {
                 try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
             }
+        }
+    }
+
+    static let launchIndexName = "launch.index"
+
+    private func launchIndexHeader(_ host: Host) -> [String: Any] {
+        let resolver = host.resolver
+        return ["v": Self.cacheVersion, "abi": resolved(host).abi, "trust": Int(resolver.documentTrust.rawValue), "sensitive": resolver.refusesSensitive]
+    }
+
+    private func storeLaunchIndex(_ host: Host) {
+        guard let directory = resolved(host).cacheDirectory else { return }
+        let snapshot: (url: URL, key: String, entries: [String: [String]], ineligible: [String])? = locked {
+            guard let components, let preludeKey else { return nil }
+            var listed: [String: [String]] = [:]
+            for (id, entry) in entries {
+                switch entry.compiled {
+                case .file where !entry.key.isEmpty: listed[id] = ["file", entry.servedKey, entry.key]
+                case .served: listed[id] = ["served", entry.servedKey, entry.key]
+                case let .failure(reason) where !entry.key.isEmpty: listed[id] = ["failure", entry.servedKey, entry.key, reason]
+                case .memory, .file, .failure: break
+                }
+            }
+            return (components, preludeKey, listed, ineligible.sorted())
+        }
+        guard let snapshot, !snapshot.entries.isEmpty else { return }
+        var header = launchIndexHeader(host)
+        header["prelude"] = snapshot.key
+        header["components"] = snapshot.url.path
+        header["entries"] = snapshot.entries
+        header["ineligible"] = snapshot.ineligible
+        header["bytes"] = 0
+        header["body"] = LoomOverrideRecord.sha256(Data())
+        guard let json = try? JSONSerialization.data(withJSONObject: header, options: [.sortedKeys]) else { return }
+        let payload = Self.lengthPrefix(json.count) + json
+        guard json.count <= Self.maxHeaderBytes, locked({ storedLaunchIndex != payload }) else { return }
+        let url = directory.appendingPathComponent(Self.launchIndexName)
+        guard let signature = signer(host).signature(fileName: url.lastPathComponent, data: json) else { return }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try payload.write(to: url, options: .atomic)
+            try LoomOverrideSigner.encode(signature).write(to: LoomScreenResolver.signatureURL(url), options: .atomic)
+            locked { storedLaunchIndex = payload }
+        } catch {
+            return
+        }
+    }
+
+    private func restoreLaunchIndex() {
+        guard let host = locked({ self.host }), locked({ components == nil }),
+              let user = activeComponents(host), let directory = resolved(host).cacheDirectory else { return }
+        let url = directory.appendingPathComponent(Self.launchIndexName)
+        guard let header = Self.readHeader(url, signer: signer(host)) else { return }
+        let expected = launchIndexHeader(host)
+        guard header["v"] as? Int == expected["v"] as? Int, header["abi"] as? String == expected["abi"] as? String,
+              header["trust"] as? Int == expected["trust"] as? Int, header["sensitive"] as? Bool == expected["sensitive"] as? Bool,
+              header["prelude"] as? String == user.key, header["components"] as? String == user.url.path,
+              let listed = header["entries"] as? [String: [String]] else { return }
+        var restored: [String: Entry] = [:]
+        for (id, fields) in listed where (3...4).contains(fields.count) && LoomScreenResolver.isValidScreenId(id) {
+            switch (fields[0], fields.count) {
+            case ("file", 3) where !fields[2].isEmpty && cacheURL(key: fields[2], host: host) != nil:
+                restored[id] = Entry(servedKey: fields[1], key: fields[2], compiled: .file)
+            case ("served", 3):
+                restored[id] = Entry(servedKey: fields[1], key: fields[2], compiled: .served)
+            case ("failure", 4) where !fields[2].isEmpty:
+                restored[id] = Entry(servedKey: fields[1], key: fields[2], compiled: .failure(fields[3]))
+            default:
+                continue
+            }
+        }
+        let skipped = Set((header["ineligible"] as? [String] ?? []).filter(LoomScreenResolver.isValidScreenId))
+        let stored = (try? JSONSerialization.data(withJSONObject: header, options: [.sortedKeys])).map { Self.lengthPrefix($0.count) + $0 }
+        locked {
+            guard components == nil else { return }
+            components = user.url
+            preludeKey = user.key
+            entries = restored
+            ineligible = skipped
+            prewarmEpoch &+= 1
+            storedLaunchIndex = stored
         }
     }
 
