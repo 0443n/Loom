@@ -1,5 +1,30 @@
 import AppKit
 
+final class LoomSectionPage: NSView {
+    weak var section: LoomSectionView?
+    let index: Int
+
+    init(frame: NSRect, index: Int) {
+        self.index = index
+        super.init(frame: frame)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var isFlipped: Bool { true }
+
+    private var isSelected: Bool { section?.selectedIndex == index }
+
+    override func accessibilityChildren() -> [Any]? {
+        isSelected ? super.accessibilityChildren() : []
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        isSelected ? super.hitTest(point) : nil
+    }
+}
+
 public final class LoomSectionView: NSView {
     public static let settleDuration: CFTimeInterval = LoomPaging.settleDuration
 
@@ -8,6 +33,7 @@ public final class LoomSectionView: NSView {
     public var onSelect: ((Int) -> Void)?
     public var onPosition: ((CGFloat, Bool) -> Void)?
     public var canPage: ((NSPoint) -> Bool)?
+    public var onPageDetach: ((Int) -> Void)?
 
     private var attached: Set<Int> = []
     private var parkedIndex: Int?
@@ -47,6 +73,28 @@ public final class LoomSectionView: NSView {
         for i in attached { pages[i].layer?.removeAnimation(forKey: "position") }
         settle(to: selectedIndex, animated: false)
     }
+
+    public convenience init(frame: NSRect, count: Int, selected: Int = 0) {
+        let bounds = NSRect(origin: .zero, size: frame.size)
+        let pages = (0 ..< max(1, count)).map { LoomSectionPage(frame: bounds, index: $0) }
+        self.init(frame: frame, pages: pages, selected: selected)
+        for page in pages { page.section = self }
+    }
+
+    public func content(at index: Int) -> NSView? {
+        guard pages.indices.contains(index) else { return nil }
+        return (pages[index] as? LoomSectionPage)?.subviews.first
+    }
+
+    public func setContent(_ view: NSView?, at index: Int) {
+        guard pages.indices.contains(index), let page = pages[index] as? LoomSectionPage else { return }
+        for subview in page.subviews where subview !== view { subview.removeFromSuperview() }
+        guard let view, view.superview !== page else { return }
+        view.frame = page.bounds
+        page.addSubview(view)
+    }
+
+    public func isAttached(_ index: Int) -> Bool { attached.contains(index) }
 
     required init?(coder: NSCoder) { nil }
 
@@ -119,6 +167,7 @@ public final class LoomSectionView: NSView {
         let view = pages[index]
         view.layer?.removeAnimation(forKey: "position")
         view.removeFromSuperview()
+        onPageDetach?(index)
     }
 
     public func select(_ index: Int, animated: Bool) {
