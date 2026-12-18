@@ -459,6 +459,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var scrubHoverValue: Double?
     var dropSession: LoomDropSession?
     var dropRegistered = false
+    var dropShield: LoomDropShieldView?
     var scheduleScrollCompletion: (Double, @escaping () -> Void) -> Void = { duration, work in
         DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
     }
@@ -2021,6 +2022,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if belowView != nil || !renderer.lowered.isEmpty { syncBelowView(animation: animation) }
         if inactivePaused { syncInactivePause() }
         syncFields(animation: animation, resizeOnly: result.changed.isEmpty && isLiveResizing)
+        if runtime.dropTargets, dropShield != nil || !renderer.raised.isEmpty { syncDropShield() }
         if !keyframeMirrors.isEmpty { syncKeyframeMirrors() }
         clearFocusOnUnselectedPage()
         if animation > 0 {
