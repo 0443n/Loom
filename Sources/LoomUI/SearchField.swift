@@ -19,6 +19,7 @@ final class LoomSearchFieldControl: LoomNativeTextInput {
     var onSubmit: ((String) -> Void)?
     var onFocus: ((_ focused: Bool, _ responder: Bool, _ animated: Bool) -> Void)?
     private var border: (width: CGFloat, color: CGColor?) = (0, nil)
+    private var submits = false
 
     var view: NSView { search }
     var responder: NSResponder? { search.makeInput() }
@@ -39,6 +40,12 @@ final class LoomSearchFieldControl: LoomNativeTextInput {
             guard let self else { return }
             self.onFocus?(self.search.state == .focus, responder, true)
         }
+        search.onCommand = { [weak self] selector in
+            guard let self, self.submits, selector == #selector(NSResponder.insertNewline(_:)), let onSubmit = self.onSubmit else { return false }
+            onSubmit(self.search.query)
+            return true
+        }
+        submits = element.style.onTap != nil
     }
 
     private func report(_ text: String) {
@@ -48,6 +55,7 @@ final class LoomSearchFieldControl: LoomNativeTextInput {
     }
 
     func update(_ element: Element, theme: LoomTheme, animated: Bool) {
+        submits = element.style.onTap != nil
         let key = LoomSearchFieldControl.key(element, theme)
         if key != self.key {
             self.key = key
