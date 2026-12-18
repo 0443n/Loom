@@ -56,12 +56,13 @@ extension TextSystem {
             let isLastAllowed = limit != Int.max && lines.count == limit - 1
             let breakWidth = width - breakInset
             let count: Int
-            if isLastAllowed && start < length && breakWidth > 0 && breakWidth.isFinite {
+            let clips = truncation == Int(TextKey.clip)
+            if isLastAllowed && !clips && start < length && breakWidth > 0 && breakWidth.isFinite {
                 count = 1
             } else {
                 count = CTTypesetterSuggestLineBreak(typesetter, start, Double(breakWidth))
             }
-            if isLastAllowed && count > 0 {
+            if isLastAllowed && !clips && count > 0 {
                 if first { first = false } else { height += spacing }
                 let original = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: length - start))
                 var measured = CGFloat(CTLineGetTypographicBounds(original, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(original))
@@ -100,6 +101,10 @@ extension TextSystem {
             start += count
             if let space = quotedSpace, start >= length || quote(at: start) == nil {
                 height += space + space / 2
+            }
+            if isLastAllowed {
+                truncated = start < length
+                break
             }
         }
         if lines.isEmpty { height = lineHeight + spacing }

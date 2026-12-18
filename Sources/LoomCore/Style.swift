@@ -3202,6 +3202,7 @@ public struct Style: Hashable {
             case "middle": truncation = 1
             case "head", "start": truncation = 2
             case "balance": truncation = 3
+            case "clip": truncation = 4
             default: truncation = 0
             }
         case .checkmark: checkmark = v.asString ?? ""
