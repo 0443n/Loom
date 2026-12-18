@@ -49,6 +49,17 @@ final class WindowTransitionTests: XCTestCase {
         }
     }
 
+    func testAnOverlayTakesKeyOnlyWhenAsked() throws {
+        let frame = CGRect(x: 0, y: 0, width: 200, height: 200)
+        let quiet = LoomOverlayWindow(document: try Self.fixture(), screenFrame: frame)
+        let opening = LoomOverlayWindow(document: try Self.fixture(), screenFrame: frame)
+        windows += [quiet.window, opening.window]
+        quiet.show(above: nil)
+        opening.show(above: nil, takesKey: true)
+        XCTAssertFalse(quiet.window.canBecomeKey)
+        XCTAssertTrue(opening.window.canBecomeKey)
+    }
+
     static let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
 
     static func setup(opening: Bool, titlebar: CGFloat = 0) -> Setup {

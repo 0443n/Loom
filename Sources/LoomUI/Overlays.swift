@@ -68,6 +68,11 @@ extension LoomView {
     }
 }
 
+private final class LoomOverlayHostWindow: NSWindow {
+    var takesKey = false
+    override var canBecomeKey: Bool { takesKey }
+}
+
 public final class LoomOverlayWindow {
     public let window: NSWindow
     public let view: LoomView
@@ -114,7 +119,7 @@ public final class LoomOverlayWindow {
     public init(document: Document, screenFrame: CGRect, level: NSWindow.Level = .normal, theme: LoomTheme = .light,
                 initialState: [String: Value] = [:], images: LoomImageSource? = nil, media: LoomNativeControlFactory? = nil,
                 layers: LoomHostedLayerFactory? = nil, trust: LoomTrust = .user) {
-        window = NSWindow(contentRect: screenFrame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window = LoomOverlayHostWindow(contentRect: screenFrame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.isOpaque = false
         window.backgroundColor = .clear
@@ -131,13 +136,17 @@ public final class LoomOverlayWindow {
         window.contentView = view
     }
 
-    public func show(above target: NSWindow?) {
+    public func show(above target: NSWindow?, takesKey: Bool = false) {
         window.disableScreenUpdatesUntilFlush()
         if let target {
             window.level = target.level
             window.order(.above, relativeTo: target.windowNumber)
         } else {
             window.orderFrontRegardless()
+        }
+        if takesKey {
+            (window as? LoomOverlayHostWindow)?.takesKey = true
+            window.makeKey()
         }
         view.updateNow()
     }
