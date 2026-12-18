@@ -307,6 +307,27 @@ final class WindowTransitionTests: XCTestCase {
         XCTAssertFalse(view.mirrorKeyframes(of: "missing", onto: target))
     }
 
+    func testTheMirrorCopiesCornerRadiusAndStopsIt() throws {
+        let view = LoomView(document: try LoomCompiler.compile("""
+        Rect().frame(width: 20, height: 20).keyframes(cornerRadius: [12, 0], duration: 0.05, curve: "easeOut").id("a")
+        """), frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        windows.append(window)
+        window.contentView = view
+        window.orderFront(nil)
+        view.updateNow()
+        let layer = CALayer()
+        layer.frame = CGRect(x: 0, y: 0, width: 20, height: 20)
+        try XCTUnwrap(view.layer).addSublayer(layer)
+        XCTAssertTrue(view.mirrorKeyframes(of: "a", onto: layer))
+        let radius = try XCTUnwrap(layer.animation(forKey: "loom.mirror.cornerRadius") as? CAKeyframeAnimation)
+        XCTAssertEqual(radius.values?.compactMap { ($0 as? NSNumber)?.doubleValue }, [12, 0])
+        XCTAssertNil(layer.animation(forKey: "loom.mirror.transform"))
+        view.stopMirroringKeyframes(onto: layer)
+        XCTAssertNil(layer.animation(forKey: "loom.mirror.cornerRadius"))
+    }
+
     func testTheMirrorPlaysOnALayerAndKeepsItWhenAViewStops() throws {
         let view = LoomView(document: try LoomCompiler.compile("""
         Rect().frame(width: 20, height: 20).keyframes(x: [10, 0], y: [5, 0], scaleX: [2, 1], scaleY: [0.5, 1], duration: 0.05).id("a")

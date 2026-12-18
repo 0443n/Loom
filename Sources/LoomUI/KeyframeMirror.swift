@@ -53,7 +53,7 @@ enum LoomKeyframeMirroring {
     static let keyPrefix = "loom.mirror."
     static let maskName = "loom.mirror.mask"
     static let transformTracks = ["x", "y", "scale", "scaleX", "scaleY", "rotation"]
-    static let keys = [keyPrefix + "transform", keyPrefix + "opacity"] + LoomKeyframes.maskTracks.map { keyPrefix + $0 }
+    static let keys = [keyPrefix + "transform", keyPrefix + "opacity", keyPrefix + "cornerRadius"] + LoomKeyframes.maskTracks.map { keyPrefix + $0 }
 
     static func remove(from view: NSView) {
         guard let layer = view.layer else { return }
@@ -152,6 +152,9 @@ enum LoomKeyframeMirroring {
         if let opacities = k.values["opacity"] {
             let model = Double(layer.opacity)
             layer.add(make("opacity", opacities.map { NSNumber(value: min(1, max(0, $0)) * model) }, additive: false, track: "opacity", times: k.times), forKey: keyPrefix + "opacity")
+        }
+        if let radii = k.values["cornerRadius"] {
+            layer.add(make("cornerRadius", radii.map { NSNumber(value: max(0, $0)) }, additive: false, track: "cornerRadius", times: k.times), forKey: keyPrefix + "cornerRadius")
         }
         if k.values.keys.contains(where: LoomKeyframes.maskTracks.contains) {
             let down = layer.superlayer.map { layer.convert(CGPoint(x: 0, y: 1), to: $0).y - layer.convert(CGPoint.zero, to: $0).y } ?? (flipped == flippedSuperview ? 1 : -1)
