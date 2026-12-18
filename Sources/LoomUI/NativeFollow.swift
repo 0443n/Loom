@@ -51,10 +51,10 @@ enum LoomNativeFollow {
         key == LoomGlassTouch.key || key == LoomView.pressScaleKey || key.hasPrefix("loom.reveal.")
     }
 
-    static func isFollowable(_ animation: CAAnimation, paths: Set<String>) -> Bool {
-        if let group = animation as? CAAnimationGroup { return group.animations?.contains { isFollowable($0, paths: paths) } ?? false }
+    static func isFollowable(_ animation: CAAnimation, paths: Set<String>, repeating: Bool = false) -> Bool {
+        if let group = animation as? CAAnimationGroup { return group.animations?.contains { isFollowable($0, paths: paths, repeating: repeating) } ?? false }
         guard let property = animation as? CAPropertyAnimation, let path = property.keyPath, paths.contains(path) else { return false }
-        return animation.repeatCount <= 1 && animation.isRemovedOnCompletion
+        return repeating || (animation.repeatCount <= 1 && animation.isRemovedOnCompletion)
     }
 
     static let clipMaskName = "loom.clip"
@@ -245,12 +245,12 @@ enum LoomNativeFollow {
         return (animation as? CAPropertyAnimation)?.keyPath == "opacity"
     }
 
-    static func mirrors(of animation: CAAnimation, from source: CALayer, to target: CALayer, space: CALayer, stamp: LoomFollowStamp, paths: Set<String>, opacityFactor: Float) -> [String: CAAnimation] {
+    static func mirrors(of animation: CAAnimation, from source: CALayer, to target: CALayer, space: CALayer, stamp: LoomFollowStamp, paths: Set<String>, opacityFactor: Float, repeating: Bool = false) -> [String: CAAnimation] {
         guard let geometry = Geometry(source: source, target: target, space: space) else { return [:] }
         var result: [String: CAAnimation] = [:]
         if let group = animation as? CAAnimationGroup {
             for child in group.animations ?? [] {
-                for (suffix, converted) in single(child, source: source, target: target, geometry: geometry, paths: paths, factor: opacityFactor) {
+                for (suffix, converted) in single(child, source: source, target: target, geometry: geometry, paths: paths, factor: opacityFactor, repeating: repeating) {
                     guard let wrapper = group.copy() as? CAAnimationGroup else { continue }
                     wrapper.animations = [converted]
                     result[suffix] = retimed(wrapper, original: group, source: source, target: target, stamp: stamp)
@@ -258,7 +258,7 @@ enum LoomNativeFollow {
             }
             return result
         }
-        for (suffix, converted) in single(animation, source: source, target: target, geometry: geometry, paths: paths, factor: opacityFactor) {
+        for (suffix, converted) in single(animation, source: source, target: target, geometry: geometry, paths: paths, factor: opacityFactor, repeating: repeating) {
             result[suffix] = retimed(converted, original: animation, source: source, target: target, stamp: stamp)
         }
         return result
@@ -280,8 +280,8 @@ enum LoomNativeFollow {
 
     private static func number(_ value: Any?) -> Double? { (value as? NSNumber)?.doubleValue }
 
-    private static func single(_ animation: CAAnimation, source: CALayer, target: CALayer, geometry g: Geometry, paths: Set<String>, factor: Float) -> [(String, CAAnimation)] {
-        guard isFollowable(animation, paths: paths), let property = animation as? CAPropertyAnimation, let path = property.keyPath,
+    private static func single(_ animation: CAAnimation, source: CALayer, target: CALayer, geometry g: Geometry, paths: Set<String>, factor: Float, repeating: Bool) -> [(String, CAAnimation)] {
+        guard isFollowable(animation, paths: paths, repeating: repeating), let property = animation as? CAPropertyAnimation, let path = property.keyPath,
               let copy = property.copy() as? CAPropertyAnimation else { return [] }
         switch path {
         case "opacity": return opacity(copy, source: source, factor: factor)
@@ -456,7 +456,7 @@ extension LoomLayer {
             noteMove(animation, forKey: key)
             return
         }
-        guard LoomNativeFollow.isFollowable(animation, paths: LoomNativeFollow.layerPaths), !LoomNativeFollow.skipsKey(key) else { return }
+        guard LoomNativeFollow.isFollowable(animation, paths: LoomNativeFollow.layerPaths, repeating: true), !LoomNativeFollow.skipsKey(key) else { return }
         if followStamps.count > 8 { followStamps = followStamps.filter { self.animation(forKey: $0.key) != nil } }
         followStamps[key] = LoomNativeFollow.stamp()
         followHub?.note(self)
@@ -756,7 +756,7 @@ extension LoomView {
             for (key, stamp) in source.followStamps where !skipsAppear(key, element, own, appearing) {
                 let moving = LoomNativeFollow.moveKeys.contains(key)
                 if moving && !moves { continue }
-                guard let animation = source.animation(forKey: key) else { continue }
+                guard let animation = source.animation(forKey: key), moving || key == LoomNativeFollow.matchedPositionKey || LoomNativeFollow.isFollowable(animation, paths: LoomNativeFollow.layerPaths, repeating: element === own) else { continue }
                 if LoomNativeFollow.animatesOpacity(animation), animatedLayer != ObjectIdentifier(source) { continue }
                 let mirrors: [String: CAAnimation]
                 var share = false
@@ -786,7 +786,7 @@ extension LoomView {
                     guard transforms else { continue }
                     mirrors = LoomNativeFollow.matchedMirrors(position: animation, size: source.animation(forKey: LoomNativeFollow.matchedSizeKey), source: source, target: target, space: space, stamp: stamp)
                 } else {
-                    mirrors = LoomNativeFollow.mirrors(of: animation, from: source, to: target, space: space, stamp: stamp, paths: paths, opacityFactor: staticOpacity)
+                    mirrors = LoomNativeFollow.mirrors(of: animation, from: source, to: target, space: space, stamp: stamp, paths: paths, opacityFactor: staticOpacity, repeating: element === own)
                 }
                 guard !mirrors.isEmpty else { continue }
                 let name = tag ?? String(UInt(bitPattern: ObjectIdentifier(source).hashValue), radix: 36)
@@ -821,7 +821,7 @@ extension LoomView {
 
     private func animatesOpacity(_ source: LoomLayer, _ element: Element, _ own: Element?, _ appearing: Element?) -> Bool {
         for (key, _) in source.followStamps where !skipsAppear(key, element, own, appearing) {
-            if let animation = source.animation(forKey: key), LoomNativeFollow.animatesOpacity(animation) { return true }
+            if let animation = source.animation(forKey: key), LoomNativeFollow.isFollowable(animation, paths: LoomNativeFollow.layerPaths, repeating: element === own), LoomNativeFollow.animatesOpacity(animation) { return true }
         }
         return false
     }

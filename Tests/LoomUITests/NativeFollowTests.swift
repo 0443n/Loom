@@ -166,6 +166,46 @@ final class NativeFollowTests: XCTestCase {
         XCTAssertEqual(native.layer?.opacity, 0.5)
     }
 
+    func testRepeatingOpacityKeyframesOfTheMediaItselfAreMirroredUntilTheyStop() throws {
+        let view = try makeView(#"""
+        state pulse = false
+        VStack(spacing: 0) {
+            Media("a").frame(width: 50, height: 50)
+                .keyframes(opacity: pulse ? [1, 0.2] : [], duration: 2.0, repeat: 1000, autoreverse: true, curve: "easeOut").id("m")
+        }.fillWidth().fillHeight()
+        """#, scrolls: false, followsMotion: false)
+        let native = try XCTUnwrap(natives(view).first)
+        XCTAssertTrue(mirrors(native.layer).isEmpty)
+        view.runtime.set("pulse", .bool(true))
+        view.updateNow()
+        let source = try XCTUnwrap(view.element(id: "m")?.renderObject as? CALayer)
+        let drawn = try XCTUnwrap(source.animationKeys()?.compactMap { source.animation(forKey: $0) as? CAKeyframeAnimation }.first { $0.keyPath == "opacity" })
+        let keyframes = try XCTUnwrap(try single(native.layer) as? CAKeyframeAnimation)
+        XCTAssertEqual(keyframes.keyPath, "opacity")
+        XCTAssertEqual((keyframes.values as? [NSNumber])?.map { $0.floatValue }, [1, 0.2])
+        XCTAssertEqual(keyframes.duration, 2.0, accuracy: 0.001)
+        XCTAssertEqual(keyframes.repeatCount, drawn.repeatCount)
+        XCTAssertGreaterThan(keyframes.repeatCount, 1)
+        XCTAssertTrue(keyframes.autoreverses)
+        XCTAssertEqual(keyframes.timingFunctions?.count, drawn.timingFunctions?.count)
+        view.runtime.set("pulse", .bool(false))
+        view.updateNow()
+        XCTAssertTrue(mirrors(native.layer).isEmpty)
+    }
+
+    func testRepeatingOpacityKeyframesOfAnAncestorStayOnTheDrawnLayers() throws {
+        let view = try makeView(#"""
+        state pulse = false
+        VStack(spacing: 0) {
+            Media("a").frame(width: 50, height: 50).id("m")
+        }.fillWidth().keyframes(opacity: pulse ? [1, 0.2] : [], duration: 2.0, repeat: 1000, autoreverse: true).id("row")
+        """#, scrolls: false, followsMotion: false)
+        let native = try XCTUnwrap(natives(view).first)
+        view.runtime.set("pulse", .bool(true))
+        view.updateNow()
+        XCTAssertTrue(mirrors(native.layer).isEmpty)
+    }
+
     func testStaticAncestorOpacityDimsHostedNativesAndTheMediaContainer() throws {
         let view = try makeView(#"""
         state dim = false
