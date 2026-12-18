@@ -715,7 +715,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         themeStats.full += 1
-        pipeline.retheme(next, runtime: runtime, keepsLayout: next.nativeFonts == old.nativeFonts && sameCompactSegments, beforeRenderer: forgetWarmRanges)
+        pipeline.retheme(next, runtime: runtime, keepsLayout: next.nativeFonts == old.nativeFonts && next.fontFamily == old.fontFamily && sameCompactSegments, beforeRenderer: forgetWarmRanges)
         content.backgroundColor = next.colorOrNil(.token(backgroundToken))
         update(force: true)
     }

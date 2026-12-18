@@ -2869,17 +2869,17 @@ final class LoomSharedTextBoxes {
     }
 
     private static let paletteLock = NSLock()
-    private static var lastPalette: (colors: [String: CGColor], fonts: [String: (CGFloat, String)], nativeFonts: [String: NSFont], dark: Bool, key: Int)?
+    private static var lastPalette: (colors: [String: CGColor], fonts: [String: (CGFloat, String)], nativeFonts: [String: NSFont], family: LoomFontFamily?, dark: Bool, key: Int)?
 
     static func palette(_ theme: LoomTheme) -> Int {
         paletteLock.lock()
         defer { paletteLock.unlock() }
-        if let last = lastPalette, last.dark == theme.isDark, last.colors == theme.colors, last.nativeFonts == theme.nativeFonts, last.fonts.count == theme.fontSizes.count,
+        if let last = lastPalette, last.dark == theme.isDark, last.colors == theme.colors, last.nativeFonts == theme.nativeFonts, last.family == theme.fontFamily, last.fonts.count == theme.fontSizes.count,
            last.fonts.allSatisfy({ k, v in theme.fontSizes[k].map { $0.0 == v.0 && $0.1 == v.1 } ?? false }) {
             return last.key
         }
         let key = hash(theme)
-        lastPalette = (theme.colors, theme.fontSizes, theme.nativeFonts, theme.isDark, key)
+        lastPalette = (theme.colors, theme.fontSizes, theme.nativeFonts, theme.fontFamily, theme.isDark, key)
         return key
     }
 
@@ -2903,6 +2903,7 @@ final class LoomSharedTextBoxes {
         h.combine(colorHash)
         h.combine(fontHash)
         h.combine(theme.nativeFonts)
+        h.combine(theme.fontFamily)
         h.combine(theme.isDark)
         return h.finalize()
     }

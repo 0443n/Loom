@@ -292,7 +292,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
             if result.reshaped > 0 { update(force: true) }
             return
         }
-        pipeline.retheme(next, runtime: runtime, keepsLayout: next.nativeFonts == old.nativeFonts && next.compactSegmentStyle == old.compactSegmentStyle)
+        pipeline.retheme(next, runtime: runtime, keepsLayout: next.nativeFonts == old.nativeFonts && next.fontFamily == old.fontFamily && next.compactSegmentStyle == old.compactSegmentStyle)
         update(force: true)
     }
 

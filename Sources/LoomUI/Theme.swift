@@ -52,6 +52,31 @@ public struct LoomColorFilter: Hashable {
     }
 }
 
+public struct LoomFontFamily: Hashable {
+    public let id: String
+    private let text: (CGFloat, NSFont.Weight, Bool) -> NSFont
+    private let tabular: ((CGFloat, NSFont.Weight) -> NSFont)?
+
+    public init(id: String, font: @escaping (_ size: CGFloat, _ weight: NSFont.Weight, _ italic: Bool) -> NSFont,
+                digits: ((_ size: CGFloat, _ weight: NSFont.Weight) -> NSFont)? = nil) {
+        self.id = id
+        self.text = font
+        self.tabular = digits
+    }
+
+    public func font(_ size: CGFloat, weight: NSFont.Weight, italic: Bool = false) -> NSFont {
+        text(size, weight, italic)
+    }
+
+    public func digits(_ size: CGFloat, weight: NSFont.Weight) -> NSFont {
+        tabular?(size, weight) ?? LoomTheme.font(text(size, weight, false), features: "tnum", size: size)
+    }
+
+    public static func == (lhs: LoomFontFamily, rhs: LoomFontFamily) -> Bool { lhs.id == rhs.id }
+
+    public func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
 public struct LoomTheme {
     public var colors: [String: CGColor] {
         didSet { refreshIdentity() }
@@ -60,6 +85,9 @@ public struct LoomTheme {
         didSet { refreshIdentity() }
     }
     public var nativeFonts: [String: NSFont] = [:] {
+        didSet { refreshIdentity() }
+    }
+    public var fontFamily: LoomFontFamily? {
         didSet { refreshIdentity() }
     }
     public var isDark: Bool {
@@ -89,12 +117,12 @@ public struct LoomTheme {
         self.fontSizes = fontSizes ?? LoomTheme.baseFonts
         self.isDark = isDark
         self.images = images
-        self.identity = LoomTheme.identity(colors, self.fontSizes, [:], isDark, nil)
+        self.identity = LoomTheme.identity(colors, self.fontSizes, [:], isDark, nil, nil)
     }
 
     private mutating func refreshIdentity() {
         guard !holdsIdentity else { return }
-        identity = LoomTheme.identity(colors, fontSizes, nativeFonts, isDark, colorFilter)
+        identity = LoomTheme.identity(colors, fontSizes, nativeFonts, isDark, colorFilter, fontFamily)
     }
 
     mutating func restyle(colors: [String: CGColor], fontSizes: [String: (CGFloat, String)], nativeFonts: [String: NSFont], identity: Int) {
@@ -106,7 +134,7 @@ public struct LoomTheme {
         self.identity = identity
     }
 
-    static func identity(_ colors: [String: CGColor], _ fonts: [String: (CGFloat, String)], _ nativeFonts: [String: NSFont], _ dark: Bool, _ filter: LoomColorFilter?) -> Int {
+    static func identity(_ colors: [String: CGColor], _ fonts: [String: (CGFloat, String)], _ nativeFonts: [String: NSFont], _ dark: Bool, _ filter: LoomColorFilter?, _ family: LoomFontFamily?) -> Int {
         var colorHash = 0
         for (k, c) in colors {
             var h = Hasher()
@@ -129,6 +157,7 @@ public struct LoomTheme {
         h.combine(nativeFonts)
         h.combine(dark)
         h.combine(filter)
+        h.combine(family)
         return h.finalize()
     }
 
@@ -142,7 +171,7 @@ public struct LoomTheme {
     }
 
     public func sameFonts(_ other: LoomTheme) -> Bool {
-        nativeFonts == other.nativeFonts && fontSizes.count == other.fontSizes.count && fontSizes.allSatisfy { k, v in other.fontSizes[k].map { $0.0 == v.0 && $0.1 == v.1 } ?? false }
+        nativeFonts == other.nativeFonts && fontFamily == other.fontFamily && fontSizes.count == other.fontSizes.count && fontSizes.allSatisfy { k, v in other.fontSizes[k].map { $0.0 == v.0 && $0.1 == v.1 } ?? false }
     }
 
     public static func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
@@ -312,11 +341,11 @@ public struct LoomTheme {
         let weight = LoomTheme.weight(spec.weight ?? base.1)
         let font: NSFont
         if spec.digits == true {
-            font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+            font = fontFamily?.digits(size, weight: weight) ?? NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
         } else if spec.monospaced == true {
             if #available(macOS 10.15, *) { font = NSFont.monospacedSystemFont(ofSize: size, weight: weight) } else { font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight) }
         } else {
-            font = NSFont.systemFont(ofSize: size, weight: weight)
+            font = fontFamily?.font(size, weight: weight) ?? NSFont.systemFont(ofSize: size, weight: weight)
         }
         let designed = spec.designName.map { LoomTheme.font(font, design: $0, size: size) } ?? font
         guard let features = spec.features else { return designed }
@@ -413,13 +442,14 @@ public final class LoomThemeStyle {
         let baseNativeFonts: [String: NSFont]
         let isDark: Bool
         let colorFilter: LoomColorFilter?
+        let fontFamily: LoomFontFamily?
         let colors: [String: CGColor]
         let fontSizes: [String: (CGFloat, String)]
         let nativeFonts: [String: NSFont]
         let identity: Int
 
         func matches(_ theme: LoomTheme) -> Bool {
-            baseIdentity == theme.identity && isDark == theme.isDark && colorFilter == theme.colorFilter && baseColors == theme.colors &&
+            baseIdentity == theme.identity && isDark == theme.isDark && colorFilter == theme.colorFilter && fontFamily == theme.fontFamily && baseColors == theme.colors &&
                 baseNativeFonts == theme.nativeFonts && baseFontSizes.count == theme.fontSizes.count &&
                 baseFontSizes.allSatisfy { key, value in theme.fontSizes[key].map { $0.0 == value.0 && $0.1 == value.1 } ?? false }
         }
@@ -461,9 +491,9 @@ public final class LoomThemeStyle {
             fonts[key] = (size, theme.fontSizes[key]?.1 ?? "regular")
             native[key] = nil
         }
-        let identity = LoomTheme.identity(colors, fonts, native, theme.isDark, theme.colorFilter)
+        let identity = LoomTheme.identity(colors, fonts, native, theme.isDark, theme.colorFilter, theme.fontFamily)
         let made = Applied(baseIdentity: theme.identity, baseColors: theme.colors, baseFontSizes: theme.fontSizes, baseNativeFonts: theme.nativeFonts,
-                           isDark: theme.isDark, colorFilter: theme.colorFilter, colors: colors, fontSizes: fonts, nativeFonts: native, identity: identity)
+                           isDark: theme.isDark, colorFilter: theme.colorFilter, fontFamily: theme.fontFamily, colors: colors, fontSizes: fonts, nativeFonts: native, identity: identity)
         lock.lock()
         applied = made
         computeCount += 1

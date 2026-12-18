@@ -17,6 +17,7 @@ public enum LoomTextMetrics {
         revision += 1
         fonts.removeAll(keepingCapacity: true)
         lock.unlock()
+        LoomTextMeasure.setHostFont(provider)
     }
 
     public static var fontsRevision: Int {

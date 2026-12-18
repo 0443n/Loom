@@ -54,4 +54,41 @@ final class ThemeStyleTests: XCTestCase {
         XCTAssertEqual(base.identity, expected.identity, "later changes compute the identity again")
         XCTAssertTrue(LoomThemeStyle().isEmpty)
     }
+
+    func testAFontFamilyResolvesStyledTextAndDigitsAndChangesTheIdentity() {
+        let serif = LoomFontFamily(id: "courier", font: { size, weight, _ in
+            NSFont(name: weight.rawValue >= NSFont.Weight.semibold.rawValue ? "Courier-Bold" : "Courier", size: size) ?? .systemFont(ofSize: size)
+        })
+        var theme = LoomTheme.light
+        let systemIdentity = theme.identity
+        XCTAssertEqual(theme.font(FontSpec(style: "body")).fontName, NSFont.systemFont(ofSize: 13).fontName)
+        theme.fontFamily = serif
+        XCTAssertNotEqual(theme.identity, systemIdentity)
+        XCTAssertFalse(theme.sameFonts(LoomTheme.light))
+        XCTAssertEqual(theme.font(FontSpec(style: "body")).fontName, "Courier")
+        XCTAssertEqual(theme.font(FontSpec(style: "body")).pointSize, 13)
+        XCTAssertEqual(theme.font(FontSpec(style: "headline")).fontName, "Courier-Bold")
+        XCTAssertEqual(theme.font(FontSpec(style: "caption", digits: true)).familyName, "Courier")
+        XCTAssertEqual(theme.font(FontSpec(style: "body", monospaced: true)).fontName, LoomTheme.light.font(FontSpec(style: "body", monospaced: true)).fontName)
+        var same = LoomTheme.light
+        same.fontFamily = LoomFontFamily(id: "courier", font: { size, _, _ in .systemFont(ofSize: size) })
+        XCTAssertEqual(same.identity, theme.identity, "a family is identified by its id")
+        style.apply(to: &theme)
+        XCTAssertEqual(theme.fontFamily, serif, "a style keeps the family")
+        XCTAssertEqual(theme.font(FontSpec(style: "body")).fontName, "Courier")
+        XCTAssertEqual(theme.font(FontSpec(style: "body")).pointSize, 15)
+    }
+
+    func testHostFontsAlsoMeasureDocumentText() {
+        defer { LoomTextMetrics.setHostFonts(nil) }
+        let font: Value = .record(["size": .int(13)])
+        let system = LoomTextMeasure.measure("Telegram Desktop", font: font, maxWidth: nil, lineLimit: nil)
+        LoomTextMetrics.setHostFonts { size, _ in NSFont(name: "Courier", size: size) ?? .systemFont(ofSize: size) }
+        XCTAssertEqual(LoomTextMeasure.font(font).fontName, "Courier")
+        let courier = LoomTextMeasure.measure("Telegram Desktop", font: font, maxWidth: nil, lineLimit: nil)
+        XCTAssertNotEqual(courier[0], system[0], "a new family drops the cached sizes")
+        LoomTextMetrics.setHostFonts(nil)
+        XCTAssertEqual(LoomTextMeasure.font(font).fontName, NSFont.systemFont(ofSize: 13).fontName)
+        XCTAssertEqual(LoomTextMeasure.measure("Telegram Desktop", font: font, maxWidth: nil, lineLimit: nil), system)
+    }
 }

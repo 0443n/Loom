@@ -35,9 +35,21 @@ public enum LoomTextMeasure {
     }
 
     static let tokenKey = NSAttributedString.Key("LoomTextMeasureTruncationToken")
+    public typealias HostFont = (_ size: CGFloat, _ weight: NSFont.Weight) -> NSFont
     static let lock = NSLock()
     static var fonts: [FontKey: NSFont] = [:]
     static var sizes: [MeasureKey: [Double]] = [:]
+    static var hostFont: HostFont?
+    static var revision = 0
+
+    public static func setHostFont(_ provider: HostFont?) {
+        lock.lock()
+        hostFont = provider
+        revision += 1
+        fonts.removeAll()
+        sizes.removeAll(keepingCapacity: true)
+        lock.unlock()
+    }
     static let cacheLimit = 512
 
     public static func fontKey(_ value: Value) -> FontKey {
@@ -65,6 +77,8 @@ public enum LoomTextMeasure {
     public static func font(_ key: FontKey) -> NSFont {
         lock.lock()
         let known = fonts[key]
+        let provider = hostFont
+        let resolvedRevision = revision
         lock.unlock()
         if let known { return known }
         let weight = fontWeight(key.weight)
@@ -76,7 +90,7 @@ public enum LoomTextMeasure {
         } else if !key.name.isEmpty, let named = NSFont(name: key.name, size: key.size) {
             made = named
         } else {
-            made = NSFont.systemFont(ofSize: key.size, weight: weight)
+            made = provider?(key.size, weight) ?? NSFont.systemFont(ofSize: key.size, weight: weight)
         }
         if !key.design.isEmpty, #available(macOS 10.15, *) {
             let system: NSFontDescriptor.SystemDesign
@@ -94,8 +108,10 @@ public enum LoomTextMeasure {
             made = NSFont(descriptor: made.fontDescriptor.addingAttributes([.featureSettings: settings]), size: key.size) ?? made
         }
         lock.lock()
-        if fonts.count > 64 { fonts.removeAll() }
-        fonts[key] = made
+        if revision == resolvedRevision {
+            if fonts.count > 64 { fonts.removeAll() }
+            fonts[key] = made
+        }
         lock.unlock()
         return made
     }
@@ -213,6 +229,7 @@ public enum LoomTextMeasure {
         let key = MeasureKey(text: "", font: fontKey(font), width: width(maxWidth), lineLimit: self.lineLimit(lineLimit) ?? 0, exact: exact, spans: source)
         lock.lock()
         let cached = sizes[key]
+        let resolvedRevision = revision
         lock.unlock()
         if let cached { return cached }
         var result: [Double] = [0, 0, 0]
@@ -220,8 +237,10 @@ public enum LoomTextMeasure {
             result = [Double(shaped.width), Double(shaped.height), Double(shaped.lines.count)]
         }
         lock.lock()
-        if sizes.count >= cacheLimit { sizes.removeAll(keepingCapacity: true) }
-        sizes[key] = result
+        if revision == resolvedRevision {
+            if sizes.count >= cacheLimit { sizes.removeAll(keepingCapacity: true) }
+            sizes[key] = result
+        }
         lock.unlock()
         return result
     }
@@ -230,6 +249,7 @@ public enum LoomTextMeasure {
         let key = MeasureKey(text: text, font: fontKey(font), width: width(maxWidth), lineLimit: self.lineLimit(lineLimit) ?? 0, exact: exact)
         lock.lock()
         let cached = sizes[key]
+        let resolvedRevision = revision
         lock.unlock()
         if let cached { return cached }
         let result: [Double]
@@ -239,8 +259,10 @@ public enum LoomTextMeasure {
             result = [0, 0, 0]
         }
         lock.lock()
-        if sizes.count >= cacheLimit { sizes.removeAll(keepingCapacity: true) }
-        sizes[key] = result
+        if revision == resolvedRevision {
+            if sizes.count >= cacheLimit { sizes.removeAll(keepingCapacity: true) }
+            sizes[key] = result
+        }
         lock.unlock()
         return result
     }

@@ -21,8 +21,8 @@ A host that needs a pre-shaped layout or a measurement doesn't have to build pla
 - Runs with a `background`, `image`, `quote`, `spoiler`, `underline`, `badge` or `block` return `nil`; pass those spans to the document instead.
 - `LoomTextMetrics.width(text, font:, trailingWhitespace:)` is the typographic width of one line. `hostSize(text, font:, maxWidth:, lineLimit:)` is the size of the host layout `shapeSpans` would make, and `lineFrames(text, font:, width:, lineLimit:)` the line frames of a wrapped paragraph.
 - `drawingSize(text, font:)` and `containerSize(text, font:, width:)` are the platform's own string measurements (on macOS `NSAttributedString.size()` and a text container's used rect with its 5 pt line padding), for hosts that must keep a native layout's exact numbers. `lineHeight(font)` and `singleLineHeight(font)` are the host-text line metrics.
-- A `FontSpec` with a `size` and no `style` resolves through the host fonts the platform layer installs with `LoomTextMetrics.setHostFonts { size, weight in … }` (Telegram installs its font family there), and otherwise through the system font. A `style` resolves through the theme passed in, or the light theme.
-- `setHostFonts` moves `fontsRevision`; a host that caches measurements keys them on the spec and the revision.
+- A `FontSpec` with a `size` and no `style` resolves through the host fonts the platform layer installs with `LoomTextMetrics.setHostFonts { size, weight in … }` (Telegram installs its font family there), and otherwise through the system font. A `style` resolves through the theme passed in, or the light theme. A theme's `fontFamily` (`LoomFontFamily(id:font:digits:)`, compared by `id`) gives styled and `digits` text its face (`monospaced` keeps the system face); without one the theme uses the system font. A family change moves the theme identity, so views lay out again.
+- `setHostFonts` moves `fontsRevision`; a host that caches measurements keys them on the spec and the revision. The same fonts measure a document's `text.measure` and `text.size`, so documents measure in the family they render.
 
 ### Host text actions
 
