@@ -389,7 +389,7 @@ extension Renderer {
         }
     }
 
-    func textFrames(_ e: Element, _ text: TextLayer, _ values: [Value]) -> [Any]? {
+    func textFrames(_ e: Element, _ text: TextLayer, _ values: [Value], color: CGColor? = nil) -> [Any]? {
         guard let system = textSystem else { return nil }
         guard text.box != nil, text.bounds.width > 0, text.bounds.height > 0 else {
             text.textTrackPending = true
@@ -397,19 +397,21 @@ extension Renderer {
         }
         let signature = TextLayer.TrackFrames.Signature(style: TextSystem.key(text: "", like: e), color: text.color, size: text.bounds.size, scale: text.contentsScale,
                                                          inset: text.inset, align: text.align, space: text.rasterSpace)
-        if let kept = text.trackFrames, kept.texts == values, kept.signature == signature { return kept.images }
+        if color == nil, let kept = text.trackFrames, kept.texts == values, kept.signature == signature { return kept.images }
+        let ink = color ?? text.color
         var drawn: [String: Any] = [:]
         let images: [Any] = values.map { value in
             let string = value.asString ?? ""
             if let known = drawn[string] { return known }
             let key = TextSystem.key(text: string, like: e)
             let image = system.box(for: key, width: text.bounds.width).flatMap { box in
-                TextRasterizer.shared.frame(box, color: text.color, size: text.bounds.size, scale: text.contentsScale, inset: text.inset, align: text.align, space: text.rasterSpace)
+                TextRasterizer.shared.frame(box, color: ink, size: text.bounds.size, scale: text.contentsScale, inset: text.inset, align: text.align, space: text.rasterSpace)
             }
             let frame: Any = image.map { $0 as Any } ?? NSNull()
             drawn[string] = frame
             return frame
         }
+        if color != nil { return images }
         text.trackFrames = TextLayer.TrackFrames(texts: values, signature: signature, images: images)
         return images
     }

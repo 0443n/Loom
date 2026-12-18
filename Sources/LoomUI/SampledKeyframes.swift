@@ -22,8 +22,30 @@ final class LoomSampledTrack {
         }
     }
 
+    final class Group {
+        let head: CALayer
+        let copies: [CALayer]
+        let frames: [Any]
+        var offsets: [Channel]
+        var fades: [Channel]
+
+        init(head: CALayer, copies: [CALayer], frames: [Any], offsets: [Channel], fades: [Channel]) {
+            self.head = head
+            self.copies = copies
+            self.frames = frames
+            self.offsets = offsets
+            self.fades = fades
+        }
+
+        func remove() {
+            head.removeFromSuperlayer()
+            copies.forEach { $0.removeFromSuperlayer() }
+        }
+    }
+
     weak var layer: LoomLayer?
     weak var clock: Element?
+    var group: Group?
     let start: CFTimeInterval
     let duration: Double
     let repeatCount: Float
@@ -117,14 +139,30 @@ final class LoomSampledTrack {
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        func sample(_ c: Channel) -> Double { warp.map { LoomSampledTrack.value(c, at: $0) } ?? LoomSampledTrack.value(c, at: u) }
         for index in channels.indices {
-            let v = warp.map { LoomSampledTrack.value(channels[index], at: $0) } ?? LoomSampledTrack.value(channels[index], at: u)
+            let v = sample(channels[index])
             guard force || channels[index].shown != v else { continue }
             channels[index].shown = v
             if channels[index].path == "opacity" {
-                layer.opacity = Float(v)
+                if let group { group.head.opacity = Float(v) } else { layer.opacity = Float(v) }
             } else {
                 layer.setValue(v, forKeyPath: channels[index].path)
+            }
+        }
+        if let group {
+            if layer.modelOpacity != 1 { layer.opacity = 1 }
+            for index in group.copies.indices {
+                let y = sample(group.offsets[index])
+                if force || group.offsets[index].shown != y {
+                    group.offsets[index].shown = y
+                    group.copies[index].setValue(y, forKeyPath: "transform.translation.y")
+                }
+                let alpha = sample(group.fades[index])
+                if force || group.fades[index].shown != alpha {
+                    group.fades[index].shown = alpha
+                    group.copies[index].opacity = Float(alpha)
+                }
             }
         }
         if !frames.isEmpty {
@@ -132,7 +170,13 @@ final class LoomSampledTrack {
             if force || index != shownFrame {
                 shownFrame = index
                 let frame = frames[index]
-                layer.contents = frame is NSNull ? nil : frame
+                if let group {
+                    group.head.contents = frame is NSNull ? nil : frame
+                    let copy = group.frames[index]
+                    for layer in group.copies { layer.contents = copy is NSNull ? nil : copy }
+                } else {
+                    layer.contents = frame is NSNull ? nil : frame
+                }
             }
         }
         CATransaction.commit()
@@ -298,6 +342,8 @@ final class LoomSampledKeyframes {
             }
             if track.writesTransform { renderer?.applyTransform(e, layer, e.style) }
         }
+        track.group?.remove()
+        track.group = nil
         if track.writesText, let text = layer as? TextLayer { text.endSampledText() }
         CATransaction.commit()
     }
@@ -343,12 +389,48 @@ extension Renderer {
             text.beginSampledText()
         }
         guard !channels.isEmpty || !frames.isEmpty else { return nil }
+        var group: LoomSampledTrack.Group?
+        if let copies = k.copies, !frames.isEmpty, let text = l as? TextLayer, let y = channels.first(where: { $0.path == "transform.translation.y" }), y.values.count == copies.spacing.count,
+           let texts = k.lists["text"], let copyFrames = textFrames(e, text, texts, color: ColorRef(copies.color).map { theme.color($0, default: "secondary") } ?? theme.color(nil, default: "secondary")) {
+            func layer() -> CALayer {
+                let c = CALayer()
+                c.anchorPoint = .zero
+                c.frame = text.bounds
+                c.contentsGravity = .center
+                c.contentsScale = text.contentsScale
+                c.opacity = 0
+                return c
+            }
+            let head = layer()
+            let others = (1 ..< copies.count).map { _ in layer() }
+            func weight(_ n: Int, _ i: Int) -> Double { n >= 0 && n < copies.weights.count && i < copies.weights[n].count ? copies.weights[n][i] : 0 }
+            let offsets = (1 ..< copies.count).map { i in
+                LoomSampledTrack.Channel(path: "copy", keys: y.keys, values: copies.spacing.indices.map { j in
+                    let n = Int(copies.counts[j].rounded())
+                    return n > 1 ? -copies.spacing[j] * min(1, Double(i) / Double(n - 1)) : 0
+                }, curves: y.curves)
+            }
+            let fades = (1 ..< copies.count).map { i in
+                LoomSampledTrack.Channel(path: "copy", keys: y.keys, values: copies.spacing.indices.map { j in
+                    let n = Int(copies.counts[j].rounded())
+                    return n > i ? copies.alpha[j] * weight(n, i) : 0
+                }, curves: y.curves)
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            text.addSublayer(head)
+            others.forEach { text.addSublayer($0) }
+            text.opacity = 1
+            CATransaction.commit()
+            group = LoomSampledTrack.Group(head: head, copies: others, frames: copyFrames, offsets: offsets, fades: fades)
+        }
         var timed = k
         timed.duration = min(k.duration, limits.duration)
         timed.delay = min(k.delay, limits.duration)
         timed.repeatCount = min(k.repeatCount, limits.repeats)
         let anchor = k.since.map { l.convertTime($0, from: nil) } ?? view.animationLocalTime
         let track = LoomSampledTrack(layer: l, start: anchor + timed.delay, keyframes: timed, channels: channels, frameKeys: frameKeys, frames: frames)
+        track.group = group
         if timed.repeatCount == 0, !timed.autoreverse {
             var parent = e.parent
             while let p = parent {

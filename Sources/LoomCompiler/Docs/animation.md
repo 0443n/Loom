@@ -219,6 +219,9 @@ A text whose shadow shows a state, such as being covered, fades the shadow with 
 - `keyframes(sampled: true, timeline: ["since": t, "from": a, "to": b, "duration": d, "curve": c])` on a container retimes its sampled descendants without touching their keyframes.
   A key at `k` (second `k × duration` of its own track) plays at `t + d × curve⁻¹((k × duration − a) / (b − a))`, linear between keys, and the tracks end at `t + d`.
   Change the record (a new `since`, `from`, `duration`) to cut every descendant short at once; without a timeline above them the descendants keep their own `since`.
+- `copies: ["count": c, "spacing": [...], "counts": [...], "alpha": [...], "weights": [[...]], "color": .secondary]` on a sampled `Text("")` with `text:` and `y:` tracks draws a smear: the element is copy 0, and copies 1 to c − 1 show the same frames in `color`.
+  At key `j` copy `i` sits `spacing[j] × min(1, i / (counts[j] − 1))` above copy 0 (none when `counts[j]` ≤ 1) with opacity `alpha[j] × weights[counts[j]][i]`, or 0 when `counts[j]` ≤ `i`; both are linear between keys like the other tracks.
+  The copies are sublayers computed in the engine, so one element replaces c elements; other paths ignore `copies`.
 
 ### speed, timeOffset, beginTime
 
