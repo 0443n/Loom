@@ -178,7 +178,7 @@ private enum ThemeVocabularyProbe {
 
     func testThemesCarryTheSystemColoursOfTheirAppearance() {
         for (theme, dark) in [(LoomTheme.light, false), (LoomTheme.dark, true)] {
-            for name in ["systemBlue", "systemTeal", "systemOrange"] {
+            for name in ["systemBlue", "systemTeal", "systemOrange", "systemYellow"] {
                 XCTAssertNotNil(theme.colors[name], name)
             }
             XCTAssertEqual(theme.colors["systemBlue"], LoomTheme.systemColors(dark: dark)["systemBlue"])
