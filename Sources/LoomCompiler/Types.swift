@@ -357,6 +357,7 @@ extension Codegen {
                  "mix" where pureDeclaration(symbol) == nil:
                 return .optional(.named("string"))
             case "mixColors" where pureDeclaration(symbol) == nil: return .optional(.named("string"))
+            case "textRuns" where pureDeclaration(symbol) == nil: return .optional(.list(.named("record")))
             case "bitAnd", "bitOr", "bitXor", "shiftLeft", "shiftRight", "wrapMul", "hash32":
                 return pureDeclaration(symbol) == nil ? .optional(.named("int")) : .unknown
             case "splitWhitespace" where pureDeclaration(symbol) == nil: return .list(.named("string"))

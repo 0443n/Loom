@@ -2863,6 +2863,8 @@ struct Codegen {
             return (2...3).contains(count) ? nil : "mix takes two colours and an optional amount 0…1 of the second"
         case .mixColors:
             return count == 3 ? nil : "mixColors takes two colours and a fraction from 0 to 1"
+        case .textRuns:
+            return (2...3).contains(count) ? nil : "textRuns takes a string, a list of marks with UTF-16 offset and length, and an optional base span record"
         case .bitAnd, .bitOr, .bitXor, .shiftLeft, .shiftRight, .wrapMul, .hash32:
             return count == 2 ? nil : "\(fn) takes two integers"
         case .splitWhitespace, .codepoints, .fromCodepoints, .emojiStripSkinTone, .emojiNormalize:
