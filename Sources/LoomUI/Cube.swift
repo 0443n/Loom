@@ -37,6 +37,34 @@ extension Renderer {
         return t
     }()
 
+    static func cubeContainer(of e: Element) -> Element? {
+        var node = e
+        for _ in 0..<3 {
+            guard let p = node.parent else { return nil }
+            if p.style.cube != .null { return p }
+            guard p.renderObject == nil, p.kind == .forEach || (p.kind == .group && p.children.count == 1) else { return nil }
+            node = p
+        }
+        return nil
+    }
+
+    static func cubeFaces(of container: Element) -> [Element] {
+        var faces: [Element] = []
+        for child in container.children {
+            let rows = child.kind == .forEach && child.renderObject == nil ? child.children : [child]
+            for row in rows {
+                faces.append(row.kind == .group && row.children.count == 1 && row.renderObject == nil ? row.children[0] : row)
+                if faces.count == 2 { return faces }
+            }
+        }
+        return faces
+    }
+
+    static func cubeFace(of e: Element) -> (container: Element, index: Int)? {
+        guard let container = cubeContainer(of: e), let index = cubeFaces(of: container).firstIndex(where: { $0 === e }) else { return nil }
+        return (container, index)
+    }
+
     static func cubeFaceTransform(index: Int, width: CGFloat, direction: CGFloat) -> CATransform3D {
         guard index == 1 else { return CATransform3DIdentity }
         var t = CATransform3DMakeTranslation(0, 0, 0)
@@ -73,11 +101,11 @@ extension Renderer {
         guard let state = LoomCubeState(e.style.cube) else {
             if previous != nil {
                 endCube(l)
-                for c in e.children.prefix(2) {
-                    guard let face = c.renderObject as? LoomLayer else { continue }
+                for element in Renderer.cubeFaces(of: e) {
+                    guard let face = element.renderObject as? LoomLayer else { continue }
                     face.transform = CATransform3DIdentity
-                    face.opacity = Float(c.style.opacity)
-                    face.isDoubleSided = !c.style.hidesBackface
+                    face.opacity = Float(element.style.opacity)
+                    face.isDoubleSided = !element.style.hidesBackface
                 }
             }
             return
@@ -101,7 +129,7 @@ extension Renderer {
             l.removeAnimation(forKey: "cube")
         }
         cubes[id] = state.progress
-        for (i, c) in e.children.prefix(2).enumerated() {
+        for (i, c) in Renderer.cubeFaces(of: e).enumerated() {
             if let face = c.renderObject as? LoomLayer { applyCubeFace(index: i, face, state, animated: settling, from: previous) }
         }
     }
@@ -113,7 +141,7 @@ extension Renderer {
     }
 
     func applyCubeFace(_ e: Element, _ l: LoomLayer) {
-        guard let p = e.parent, let state = LoomCubeState(p.style.cube), let i = p.children.prefix(2).firstIndex(where: { $0 === e }) else { return }
+        guard let (p, i) = Renderer.cubeFace(of: e), let state = LoomCubeState(p.style.cube) else { return }
         applyCubeFace(index: i, l, state, animated: false, from: nil)
     }
 

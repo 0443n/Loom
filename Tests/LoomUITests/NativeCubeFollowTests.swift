@@ -41,7 +41,7 @@ final class NativeCubeFollowTests: XCTestCase {
         super.tearDown()
     }
 
-    private func host() throws -> (LoomView, LoomTestAnimationClock, [String: NSView]) {
+    private func host(framesPerSecond: Int = 120) throws -> (LoomView, LoomTestAnimationClock, [String: NSView]) {
         let document = try Document(data: LoomCompiler.compile(Self.source).encoded())
         var pages: [String: NSView] = [:]
         let view = LoomView(document: document, frame: NSRect(x: 0, y: 0, width: 900, height: 700), media: { element, _ in
@@ -54,7 +54,7 @@ final class NativeCubeFollowTests: XCTestCase {
         view.adoptBacking(of: window)
         window.contentView = view
         windows.append(window)
-        let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 120))
+        let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: framesPerSecond))
         view.updateNow()
         return (view, clock, pages)
     }
@@ -144,29 +144,43 @@ final class NativeCubeFollowTests: XCTestCase {
         XCTAssertEqual(b.opacity, 1)
     }
 
-    func testSettleTurnsThePagesOnTheCubeCurveFrameByFrame() throws {
-        let (view, clock, pages) = try host()
-        let a = try XCTUnwrap(pages["page:a"]?.layer), b = try XCTUnwrap(pages["page:b"]?.layer)
-        view.runtime.set("progress", .double(0.3))
-        view.updateNow()
-        view.runtime.set("progress", .double(1))
-        view.updateNow()
-        XCTAssertNotNil(b.animation(forKey: LoomView.cubeFollowKey))
-        XCTAssertNotNil(a.animation(forKey: LoomView.cubeFadeFollowKey))
-        let root = try XCTUnwrap(view.layer)
-        var worst: CGFloat = 0
-        for frame in 1...30 {
-            clock.advance()
-            let shownRoot = try XCTUnwrap(root.presentation())
-            let progress = 0.3 + 0.7 * easeInEaseOut(min(1, CGFloat(frame) / 30))
-            let faces = storyListFaces(in: root, progress: progress, left: true)
-            defer { faces.first?.superlayer?.removeFromSuperlayer() }
-            for (page, face) in [(a, faces[0]), (b, faces[1])] {
-                let shown = try XCTUnwrap(page.presentation())
-                worst = max(worst, distance(corners(ofPage: shown, in: shownRoot), corners(of: face, in: root)))
+    func testSettleShowsOnlyExactCubePosesOnTheCubeCurveFrameByFrame() throws {
+        let steps = CGFloat(LoomView.cubeFollowSamples)
+        for framesPerSecond in [60, 120, 240, 97] {
+            let (view, clock, pages) = try host(framesPerSecond: framesPerSecond)
+            let a = try XCTUnwrap(pages["page:a"]?.layer), b = try XCTUnwrap(pages["page:b"]?.layer)
+            view.runtime.set("progress", .double(0.3))
+            view.updateNow()
+            view.runtime.set("progress", .double(1))
+            view.updateNow()
+            XCTAssertNotNil(b.animation(forKey: LoomView.cubeFollowKey))
+            XCTAssertNotNil(a.animation(forKey: LoomView.cubeFadeFollowKey))
+            let root = try XCTUnwrap(view.layer)
+            var worst: CGFloat = 0
+            let frames = Int((0.25 * Double(framesPerSecond)).rounded(.down))
+            for frame in 1..<frames {
+                clock.advance()
+                let shownRoot = try XCTUnwrap(root.presentation())
+                let fraction = CGFloat(frame) / (0.25 * CGFloat(framesPerSecond))
+                let candidates = Set([(fraction * steps - 0.001).rounded(.down), (fraction * steps + 0.001).rounded(.down)])
+                for (index, page) in [a, b].enumerated() {
+                    let shown = try XCTUnwrap(page.presentation())
+                    let error = candidates.map { step -> CGFloat in
+                        let progress = 0.3 + 0.7 * easeInEaseOut((step + 0.5) / steps)
+                        let faces = storyListFaces(in: root, progress: progress, left: true)
+                        defer { faces.first?.superlayer?.removeFromSuperlayer() }
+                        return distance(corners(ofPage: shown, in: shownRoot), corners(of: faces[index], in: root))
+                    }.min() ?? .infinity
+                    worst = max(worst, error)
+                    let continuous = 0.3 + 0.7 * easeInEaseOut(fraction)
+                    let opacity = index == 0 ? 1 - continuous : continuous
+                    XCTAssertEqual(CGFloat(shown.opacity), opacity, accuracy: 0.2, "\(framesPerSecond) fps frame \(frame)")
+                }
             }
+            XCTAssertLessThan(worst, 0.5, "page corners against the story list cube at the held step through the 0.25 s settle at \(framesPerSecond) fps")
+            windows.forEach { $0.close() }
+            windows = []
         }
-        XCTAssertLessThan(worst, 0.5, "page corners against the story list cube through the 0.25 s settle")
     }
 }
 #endif

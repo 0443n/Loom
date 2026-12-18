@@ -4,11 +4,10 @@ import LoomCore
 extension LoomView {
     static let cubeFollowKey = "loom.cube"
     static let cubeFadeFollowKey = "loom.cubeFade"
-    static let cubeFollowSamples = 30
+    static let cubeFollowSamples = 60
 
     static func cubeFace(of e: Element) -> (container: Element, index: Int, state: LoomCubeState)? {
-        guard let parent = e.parent, parent.style.cube != .null, let state = LoomCubeState(parent.style.cube),
-              let index = parent.children.prefix(2).firstIndex(where: { $0 === e }) else { return nil }
+        guard let (parent, index) = Renderer.cubeFace(of: e), let state = LoomCubeState(parent.style.cube) else { return nil }
         return (parent, index, state)
     }
 
@@ -35,15 +34,7 @@ extension LoomView {
         CATransaction.commit()
         let settleFrom = (face.container.renderObject as? LoomLayer).flatMap { renderer.cubeSettles[ObjectIdentifier($0)] }
         if let from = settleFrom {
-            let samples = LoomView.cubeFollowSamples
-            let turn = CAKeyframeAnimation(keyPath: "transform")
-            turn.values = (0...samples).map { step in
-                NSValue(caTransform3D: pose(from + (state.progress - from) * CGFloat(step) / CGFloat(samples)))
-            }
-            turn.calculationMode = .linear
-            turn.duration = 0.25
-            turn.timingFunction = Renderer.cubeSettleCurve
-            layer.add(turn, forKey: LoomView.cubeFollowKey)
+            layer.add(LoomView.cubeSettleTurn(from: from, to: state.progress, pose: pose), forKey: LoomView.cubeFollowKey)
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = state.faceOpacity(face.index, at: from)
             fade.toValue = opacity
@@ -54,6 +45,19 @@ extension LoomView {
             layer.removeAnimation(forKey: LoomView.cubeFollowKey)
             layer.removeAnimation(forKey: LoomView.cubeFadeFollowKey)
         }
+    }
+
+    static func cubeSettleTurn(from: CGFloat, to: CGFloat, pose: (CGFloat) -> CATransform3D) -> CAKeyframeAnimation {
+        let steps = cubeFollowSamples
+        let turn = CAKeyframeAnimation(keyPath: "transform")
+        turn.values = (0..<steps).map { step in
+            let time = (Double(step) + 0.5) / Double(steps)
+            return NSValue(caTransform3D: pose(from + (to - from) * CGFloat(LoomResidualCurve.bezier(time, 0.42, 0, 0.58, 1))))
+        }
+        turn.keyTimes = (0...steps).map { NSNumber(value: Double($0) / Double(steps)) }
+        turn.calculationMode = .discrete
+        turn.duration = 0.25
+        return turn
     }
 
     func endCubeFollow(_ view: NSView) {

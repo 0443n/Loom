@@ -1816,7 +1816,7 @@ final class Renderer {
               s.matchedGeometry.isEmpty, s.zIndex == 0, s.contentTransition.isEmpty, s.glassGroup < 0, s.reveal == .null, !s.hasEffects, !s.hasSurface,
               !s.hasStateContent, s.transform == .null, s.rotation3D == .null, s.pointerTransform == .null, s.cube == .null, s.mask == .null, s.roll == .null,
               !s.aboveNatives, !s.belowNatives, !s.maskContent, s.shadowStyle == .null, s.shader == .null, s.backdrop == .null,
-              e.parent.map({ $0.style.cube == .null }) ?? true else { return false }
+              Renderer.cubeContainer(of: e) == nil else { return false }
         return l.shader == nil && l.surface == nil && l.hosted == nil && !l.hasEffectSublayers && l.keyframes == nil && !l.zIndexed && l.pressTransform == nil
             && l.groupBackground == nil && l.mask == nil && !l.mayMove && !l.animating && !l.hasState && !l.customTiming && l.letters == nil && l.morph == nil
             && l.roll == nil && l.themeBits.isSubset(of: .configure) && l.backgroundColor == nil && l.modelCornerRadius == 0 && l.borderWidth == 0
@@ -3354,7 +3354,7 @@ final class Renderer {
         applyTransform(e, l, s)
         applyEffects(l, e, s)
         if s.cube != .null || (!cubes.isEmpty && cubes[ObjectIdentifier(l)] != nil) { applyCube(e, l) }
-        if let p = e.parent, p.style.cube != .null { applyCubeFace(e, l) }
+        if Renderer.cubeContainer(of: e) != nil { applyCubeFace(e, l) }
         if e.kind == .svg { applyVector(l, e) }
         if s.glassGroup >= 0 || l.surface?.glassGroup != nil { applyGlassGroup(l, e) }
         if s.hasSurface || e.kind == .segments || e.kind == .scene3D || e.kind == .particles || l.surface != nil || l.customTiming { applySurface(l, e) }
@@ -3623,7 +3623,7 @@ final class Renderer {
             applyTransform(e, l, e.style)
             if e.style.cube != .null || (!cubes.isEmpty && cubes[ObjectIdentifier(l)] != nil) { applyCube(e, l) }
         }
-        if let p = e.parent, p.style.cube != .null { applyCubeFace(e, l) }
+        if Renderer.cubeContainer(of: e) != nil { applyCubeFace(e, l) }
     }
 
     private func paintUniforms(_ e: Element, _ l: LoomLayer) {

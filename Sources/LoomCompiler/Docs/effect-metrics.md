@@ -68,7 +68,7 @@ Host laid-out text (`Text(spans:)` with a `host`) morphs too. Use a condition to
 ### Cube metrics
 
 `cube(progress: p, direction: "right"/"left", settle: true)` on a container with two children (the outgoing face, then the incoming one, each with `backface(false)` so it has its own layer) is an interactive cube rotation between them: perspective 3500 on the container's sublayer transform with `rotation.y` ±π/2·p and `translation.x` ±w/2·p, `translation.z` −w/2·p,
-the incoming face turned in from the side about its trailing edge, the faces' opacities crossing (1 − p, p). With `box: [x, y, w, h]` the width, the trailing edge and the perspective centre come from that box; a hosted `Media` face gets the same projection on its native view's layer, sampled every 1/120 of the settle. Changing `progress` follows a drag at once; with `settle: true`, a change to 0 or 1 from in between runs a finish animation instead: 0.25 s easeInEaseOut on the transform and 0.25 s easeOut on the opacities.
+the incoming face turned in from the side about its trailing edge, the faces' opacities crossing (1 − p, p). With `box: [x, y, w, h]` the width, the trailing edge and the perspective centre come from that box; a hosted `Media` face gets the same projection on its native view's layer, and during a settle it steps through exact poses held for 1/240 s each (sampled at the middle of each step), because Core Animation can't interpolate a near edge-on projection. Faces may come from a keyed `for` loop: the loop and its single-child rows are looked through. Changing `progress` follows a drag at once; with `settle: true`, a change to 0 or 1 from in between runs a finish animation instead: 0.25 s easeInEaseOut on the transform and 0.25 s easeOut on the opacities.
 
 ## Surfaces
 
