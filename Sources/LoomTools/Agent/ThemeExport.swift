@@ -33,7 +33,9 @@ extension LoomTheme {
             }
             fonts = f
         }
-        self.init(colors: cg, fontSizes: fonts, isDark: exported["isDark"] as? Bool ?? false)
+        let isDark = exported["isDark"] as? Bool ?? false
+        for (name, color) in LoomTheme.systemColors(dark: isDark) where cg[name] == nil { cg[name] = color }
+        self.init(colors: cg, fontSizes: fonts, isDark: isDark)
     }
 
     public static func exportThemes(_ themes: [(name: String, theme: LoomTheme)], to directory: URL, imageNames: [String]) {

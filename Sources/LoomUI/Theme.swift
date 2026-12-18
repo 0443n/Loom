@@ -154,7 +154,7 @@ public struct LoomTheme {
         "white": rgb(0xffffff), "black": rgb(0x000000), "clear": rgb(0, 0), "track": rgb(0x3a3a3c), "overlay": rgb(0x000000, 0.6),
     ].merging(systemColors(dark: true)) { $1 }, fontSizes: baseFonts, isDark: true)
 
-    static func systemColors(dark: Bool) -> [String: CGColor] {
+    public static func systemColors(dark: Bool) -> [String: CGColor] {
         let named: [String: NSColor] = ["systemBlue": .systemBlue, "systemTeal": .systemTeal, "systemOrange": .systemOrange]
         var resolved: [String: CGColor] = [:]
         func resolve() {
