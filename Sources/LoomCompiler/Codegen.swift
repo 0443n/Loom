@@ -1220,6 +1220,11 @@ struct Codegen {
                     guard let v = value else { throw error(".\(m.name) needs a colour", m.loc) }
                     fields.append(("background", v))
                     if let pad = values.first(where: { $0.0 == "padding" })?.1 { fields.append(("backgroundPadding", pad)) }
+                case "pill":
+                    guard let v = value else { throw error(".pill needs a colour", m.loc) }
+                    fields.append(("background", v))
+                    fields.append(("pill", .literal(.bool(true))))
+                    if let pad = values.first(where: { $0.0 == "padding" })?.1 { fields.append(("backgroundPadding", pad)) }
                 case "badge":
                     guard let v = value else { throw error(".badge needs a colour", m.loc) }
                     fields.append(("background", v))

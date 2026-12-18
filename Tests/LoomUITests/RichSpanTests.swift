@@ -105,13 +105,13 @@ final class RichSpanTests: XCTestCase {
             let box = TextBox(key: source.key, width: source.width, lines: order.map { source.lines[$0] },
                               origins: Array(source.origins.prefix(order.count)), size: source.size)
             box.backgrounds = [
-                (NSRange(location: 6, length: 4), red, 10, 4, true, false, 0),
-                (NSRange(location: 0, length: 6), blue, 10, 4, false, false, 0),
-                (NSRange(location: 2, length: 12), red, 10, 4, false, false, 2),
-                (NSRange(location: 17, length: 5), blue, 10, 4, false, false, 0),
-                (NSRange(location: 22, length: 3), red, 10, 4, false, false, 0),
-                (NSRange(location: 6, length: 0), red, 10, 4, false, false, 0),
-                (NSRange(location: 6, length: 16), blue, 10, 4, false, true, 0)
+                (NSRange(location: 6, length: 4), red, 10, 4, true, false, 0, false),
+                (NSRange(location: 0, length: 6), blue, 10, 4, false, false, 0, false),
+                (NSRange(location: 2, length: 12), red, 10, 4, false, false, 2, false),
+                (NSRange(location: 17, length: 5), blue, 10, 4, false, false, 0, false),
+                (NSRange(location: 22, length: 3), red, 10, 4, false, false, 0, false),
+                (NSRange(location: 6, length: 0), red, 10, 4, false, false, 0, false),
+                (NSRange(location: 6, length: 16), blue, 10, 4, false, true, 0, false)
             ]
             try assertBackgroundPixels(box, context: "\(order)")
         }
