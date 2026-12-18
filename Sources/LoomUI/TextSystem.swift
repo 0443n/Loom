@@ -2563,6 +2563,9 @@ public final class TextSystem: TextMeasurer {
                 if let size = run.size { spec.size = CGFloat(size) } else if run.code { spec.size = max(1, (spec.size ?? theme.font(k.font).pointSize) - 1) }
                 font = theme.font(spec)
             }
+            if let name = run.fontName, let named = NSFont(name: name, size: font.pointSize) {
+                font = named
+            }
             if run.style == nil || font === baseFont, run.rounded, #available(macOS 10.15, *), let d = font.fontDescriptor.withDesign(.rounded), let r = NSFont(descriptor: d, size: font.pointSize) {
                 font = r
             }

@@ -9,6 +9,7 @@ extension Codegen {
     }
 
     mutating func actionProp(_ key: PropKey, _ stmts: [StmtAST], scope: Scope, exclusive: Bool, props: inout [Prop]) throws {
+        if key == .onHover { return try hoverActionProp(stmts, scope: scope, exclusive: exclusive, props: &props) }
         let free = key == .onMenu || key == .onTap ? try freeMenuPointNames(stmts, scope, names: Codegen.pointNames(key)) : []
         guard !free.isEmpty else {
             props.append(Prop(key, .action(try action(stmts, actionScope(key, scope), exclusive: exclusive))))
@@ -20,6 +21,19 @@ extension Codegen {
         inner.localCount = scope.localCount + Int32(names.count)
         props.append(Prop(key, .action(try action(stmts, inner, exclusive: exclusive))))
         props.append(Prop(key == .onMenu ? .menuPoint : .tapPoint, .constant(true)))
+    }
+
+    mutating func hoverActionProp(_ stmts: [StmtAST], scope: Scope, exclusive: Bool, props: inout [Prop]) throws {
+        let free = try freeMenuPointNames(stmts, scope, names: ["x", "y"])
+        let inner = actionScope(.onHover, scope)
+        guard !free.isEmpty else {
+            props.append(Prop(.onHover, .action(try action(stmts, inner, exclusive: exclusive))))
+            return
+        }
+        for (i, name) in ["x", "y"].enumerated() where free.contains(name) { inner.locals[name] = scope.localCount + 1 + Int32(i) }
+        inner.localCount = scope.localCount + 3
+        props.append(Prop(.onHover, .action(try action(stmts, inner, exclusive: exclusive))))
+        props.append(Prop(.hoverPoint, .constant(true)))
     }
 
     static let pointlessTapKinds: Set<NodeKind> = [.textField, .searchField, .codeField, .tokenField, .segments]

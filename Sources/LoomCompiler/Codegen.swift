@@ -2228,7 +2228,7 @@ struct Codegen {
     static let revealLabels: Set<String> = ["leading", "trailing", "trailingInset", "style", "surface", "surfaceRadius", "surfaceInset", "edge", "drag"]
     static let swipeDragLabels: Set<String> = ["leading", "trailing", "edge"]
     static let swipeDragFields = ["phase", "progress", "velocity", "translation"]
-    static let dragFields = ["dx", "dy", "ended", "x", "y", "vx", "vy", "began"]
+    static let dragFields = ["dx", "dy", "ended", "x", "y", "vx", "vy", "began", "modifiers"]
     static let adjustDirection = "#increment"
 
     static func actionKey(_ name: String?) -> PropKey {

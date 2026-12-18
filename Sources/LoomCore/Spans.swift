@@ -18,6 +18,7 @@ public struct LoomRun: Hashable {
         @usableFromInline var quote: QuoteBox? = nil
         @usableFromInline var backgroundPadding: Double? = nil
         @usableFromInline var style: String? = nil
+        @usableFromInline var fontName: String? = nil
 
         @usableFromInline init() {}
         @usableFromInline init(copy o: Rare) {
@@ -30,14 +31,15 @@ public struct LoomRun: Hashable {
             quote = o.quote
             backgroundPadding = o.backgroundPadding
             style = o.style
+            fontName = o.fontName
         }
 
         @usableFromInline var isDefault: Bool {
-            customWeight == nil && color == nil && background == nil && link == nil && emoji == nil && image == nil && quote == nil && backgroundPadding == nil && style == nil
+            customWeight == nil && color == nil && background == nil && link == nil && emoji == nil && image == nil && quote == nil && backgroundPadding == nil && style == nil && fontName == nil
         }
 
         @usableFromInline static func == (a: Rare, b: Rare) -> Bool {
-            a === b || (a.customWeight == b.customWeight && a.color == b.color && a.background == b.background && a.link == b.link && a.emoji == b.emoji && a.image == b.image && a.quote == b.quote && a.backgroundPadding == b.backgroundPadding && a.style == b.style)
+            a === b || (a.customWeight == b.customWeight && a.color == b.color && a.background == b.background && a.link == b.link && a.emoji == b.emoji && a.image == b.image && a.quote == b.quote && a.backgroundPadding == b.backgroundPadding && a.style == b.style && a.fontName == b.fontName)
         }
 
         @usableFromInline func hash(into h: inout Hasher) {
@@ -50,6 +52,7 @@ public struct LoomRun: Hashable {
             h.combine(quote)
             h.combine(backgroundPadding)
             h.combine(style)
+            h.combine(fontName)
         }
     }
 
@@ -200,6 +203,10 @@ public struct LoomRun: Hashable {
     public var backgroundPadding: Double? {
         get { rare?.backgroundPadding }
         set { if newValue == nil && rare == nil { return }; mutateRare { $0.backgroundPadding = newValue } }
+    }
+    public var fontName: String? {
+        get { rare?.fontName }
+        set { if newValue == nil && rare == nil { return }; mutateRare { $0.fontName = newValue } }
     }
     public var badge: Bool {
         get { flags & Self.bitBadge != 0 }
@@ -441,6 +448,7 @@ public final class LoomParsedSpans: Hashable {
             if let c = run.color { d["color"] = .string(c.string) }
             if let bg = run.background { d["background"] = .string(bg.string) }
             if let pad = run.backgroundPadding { d["backgroundPadding"] = .double(pad) }
+            if let name = run.fontName { d["name"] = .string(name) }
             if run.badge { d["badge"] = .bool(true) }
             if run.block { d["block"] = .bool(true) }
             if run.strike { d["strike"] = .bool(true) }
@@ -548,6 +556,7 @@ public enum LoomSpans {
                     case "italic": run.italic = val.isTruthy
                     case "mono": run.mono = val.isTruthy
                     case "rounded": run.rounded = val.isTruthy
+                    case "name": if val != .null { let n = val.text; if !n.isEmpty && n.utf8.count <= 128 { run.fontName = n } }
                     case "code": run.code = val.isTruthy
                     case "size": if let s = val.asDouble, s.isFinite { run.size = Swift.max(1, Swift.min(200, s)) }
                     case "color": run.color = ColorRef(val)

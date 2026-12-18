@@ -454,6 +454,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var firedOnPress = false
     private weak var hovered: Element?
     private weak var hoverHandler: Element?
+    private var lastHoverPoint: CGPoint = .zero
     private weak var scrubHover: Element?
     private var scrubHoverValue: Double?
     var dropSession: LoomDropSession?
@@ -3458,12 +3459,27 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func updateHoverHandler(_ p: CGPoint?) {
-        let e = p.flatMap { hit(runtime.root, $0, { $0.style.onHover != nil && !$0.style.disabled })?.0 }
-        guard hoverHandler !== e else { return }
+        let found = p.flatMap { hit(runtime.root, $0, { $0.style.onHover != nil && !$0.style.disabled }) }
+        let e = found?.0
+        guard hoverHandler !== e else {
+            if let e, let local = found?.1, e.style.hoverPoint, let action = e.style.onHover { runtime.perform(action: action, on: e, arguments: hoverArguments(e, true, local)) }
+            return
+        }
         let old = hoverHandler
         hoverHandler = e
-        if let old = old, let action = old.style.onHover { runtime.perform(action: action, on: old, arguments: [.bool(false)]) }
-        if let e = e, let action = e.style.onHover { runtime.perform(action: action, on: e, arguments: [.bool(true)]) }
+        if let old = old, let action = old.style.onHover { runtime.perform(action: action, on: old, arguments: hoverArguments(old, false, p.map { hoverLocal(old, $0) })) }
+        if let e = e, let action = e.style.onHover { runtime.perform(action: action, on: e, arguments: hoverArguments(e, true, found?.1)) }
+    }
+
+    private func hoverArguments(_ e: Element, _ hovering: Bool, _ local: CGPoint?) -> [Value] {
+        guard e.style.hoverPoint else { return [.bool(hovering)] }
+        if let local { lastHoverPoint = local }
+        return [.bool(hovering), .double(Double(lastHoverPoint.x)), .double(Double(lastHoverPoint.y))]
+    }
+
+    private func hoverLocal(_ e: Element, _ p: CGPoint) -> CGPoint {
+        let frame = absoluteFrame(e)
+        return CGPoint(x: p.x - frame.minX, y: p.y - frame.minY)
     }
 
     private func updateStateHover(_ p: CGPoint?) {

@@ -118,6 +118,31 @@ final class FontDesignTests: XCTestCase {
         XCTAssertEqual(back.pixels, plain.pixels)
     }
 
+    func testSpansFromDataTakeAPostScriptFontName() throws {
+        let view = LoomView(document: try LoomCompiler.compile("""
+        state spans = [["text": "Typewriter", "name": "AmericanTypewriter"], ["text": " Missing", "name": "NoSuchFace-Bold"], ["text": " plain"]]
+        Text(spans: spans).font(size: 15, weight: .semibold).lineLimit(1).id("t")
+        """), frame: NSRect(x: 0, y: 0, width: 400, height: 40))
+        view.updateNow()
+        let box = try XCTUnwrap(view.element(id: "t")?.textLayout as? TextBox)
+        var fonts: [String] = []
+        for line in box.lines {
+            for case let run as CTRun in CTLineGetGlyphRuns(line) as NSArray {
+                let attributes = CTRunGetAttributes(run) as NSDictionary
+                let font = attributes[kCTFontAttributeName as String] as! CTFont
+                XCTAssertEqual(CTFontGetSize(font), 15)
+                fonts.append(CTFontCopyPostScriptName(font) as String)
+            }
+        }
+        let named = try XCTUnwrap(NSFont(name: "AmericanTypewriter", size: 15))
+        let semibold = NSFont.systemFont(ofSize: 15, weight: .semibold)
+        XCTAssertEqual(fonts.first, CTFontCopyPostScriptName(named) as String)
+        XCTAssertEqual(fonts.dropFirst().first, CTFontCopyPostScriptName(semibold) as String)
+        XCTAssertEqual(Array(glyphs(box.lines).prefix(10)), glyphs("Typewriter", named))
+        let source = Value.list([.record(["text": .string("a"), "name": .string("Georgia-Bold")])])
+        XCTAssertEqual(LoomParsedSpans(LoomSpans.parse(source)).asValueList(), source)
+    }
+
     func testGlyphAtlasesTakeFontFeatures() throws {
         let plain = try XCTUnwrap(LoomGlyphAtlasSpec(LoomRecord(["glyphs": .string("$1"), "size": .int(24), "design": .string("rounded")])))
         let alternate = try XCTUnwrap(LoomGlyphAtlasSpec(LoomRecord(["glyphs": .string("$1"), "size": .int(24), "design": .string("rounded"), "features": .list([.string("cv09")])])))
