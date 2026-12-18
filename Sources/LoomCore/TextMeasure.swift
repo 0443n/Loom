@@ -454,7 +454,7 @@ public enum LoomTextMeasure {
     }
 
     static func rendererMeasure(_ source: Value, font: Value, maxWidth: Value?, lineLimit: Value?, layout: LoomSpanTextLayout?) -> [Double]? {
-        guard let layout, case .list = source, !LoomSpans.plainText(source).isEmpty, let style = rendererStyle(font),
+        guard let layout, case let .record(record) = font, record["rendered"]?.isTruthy == true, case .list = source, !LoomSpans.plainText(source).isEmpty, let style = rendererStyle(font),
               let shaped = layout.loomSpanTextSize(source, style: style, maxWidth: width(maxWidth), lineLimit: self.lineLimit(lineLimit)) else { return nil }
         return [Double(shaped.size.width), Double(shaped.size.height), Double(shaped.lines)]
     }

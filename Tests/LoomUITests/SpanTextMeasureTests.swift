@@ -9,7 +9,7 @@ final class SpanTextMeasureTests: XCTestCase {
     import text
     state width = 180
     state spans = []
-    state font = ["style": "probe"]
+    state font = ["style": "probe", "rendered": true]
     func measured() = text.measure(spans, font, width)
     VStack(alignment: .leading) {
         Text(spans: spans).font("probe").frame(maxWidth: width).id("rendered")
@@ -97,6 +97,23 @@ final class SpanTextMeasureTests: XCTestCase {
         let shaped = LoomTextMeasure.measure(.list(spans), font: .record(["style": "probe"]), maxWidth: .double(180), lineLimit: nil, fonts: nil)
         XCTAssertNotEqual(shaped[1], Double(box.size.height), "attributed-string shaping ignores the quote insets and the base font, so the renderer path is what keeps measure and drawing equal")
         XCTAssertEqual(try measured(view)[1], Double(box.size.height), accuracy: 0.001)
+    }
+
+    func testSpansWithoutRenderedKeepTheLineHeightOfTheirFirstFont() throws {
+        let theme = try theme()
+        let spans: [Value] = [.record(["text": .string("5"), "size": .double(16), "weight": .string("medium")]), .record(["text": .string(" / 100"), "size": .double(14)])]
+        let view = try mount(spans, width: 180, theme: theme)
+        for font in [Value.int(13), .record(["size": .double(13)])] {
+            view.runtime.set("font", font)
+            view.updateNow()
+            let shaped = LoomTextMeasure.measure(.list(spans), font: font, maxWidth: .double(180), lineLimit: nil)
+            let size = try measured(view)
+            XCTAssertEqual(size[1], shaped[1], accuracy: 0.001)
+            XCTAssertEqual(size[1], 20, accuracy: 0.001)
+        }
+        view.runtime.set("font", .record(["size": .double(13), "rendered": .bool(true)]))
+        view.updateNow()
+        XCTAssertNotEqual(try measured(view)[1], 20, accuracy: 0.001)
     }
 
     func testEmptySpansAndNamedFontsKeepTheAttributedStringResult() throws {
