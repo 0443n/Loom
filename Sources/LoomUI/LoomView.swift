@@ -52,6 +52,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         get { storedRuntime }
         set {
             storedRuntime = newValue
+            tokensSlot = newValue.document.meta["tokensState"]?.asString
             renderer.pagers = runtime.hasPagers
             firstScrollGeneration = -1
             scrollsByIDGeneration = -1
@@ -689,7 +690,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         CATransaction.commit()
     }
 
-    private var tokensSlot: String? { runtime.document.meta["tokensState"]?.asString }
+    private var tokensSlot: String?
 
     private func applyTheme(_ requested: LoomTheme, force: Bool = false) {
         appliedTokenState = tokensSlot.flatMap { runtime.value(of: $0) }
@@ -1286,6 +1287,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let tokenTheme = theme.applyingDocumentTokens(document.meta, state: tokenState)
         self.tokenBase = LoomTheme.usesDocumentTokens(document.meta) ? theme : nil
         self.appliedTokenState = tokenState
+        self.tokensSlot = tokenSlot
         self.appliedTheme = tokenTheme
         self.images = images
         self.models = models

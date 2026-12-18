@@ -28,7 +28,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
     private var appliedTheme: LoomTheme
     private var requestedTheme: LoomTheme
     private var appliedTokenState: Value?
-    private var tokensSlot: String? { runtime.document.meta["tokensState"]?.asString }
+    private let tokensSlot: String?
     private var scheduled = false
     private var committed = false
     private var updating = false
@@ -44,6 +44,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         requestedTheme = theme
         let tokenSlot = document.meta["tokensState"]?.asString
         let tokenState = tokenSlot.flatMap { slot in initialState[slot] ?? document.state.first { $0.name == slot }?.initial }
+        tokensSlot = tokenSlot
         appliedTokenState = tokenState
         let theme = theme.applyingDocumentTokens(document.meta, state: tokenState)
         appliedTheme = theme
