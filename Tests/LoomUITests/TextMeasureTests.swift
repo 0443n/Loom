@@ -87,6 +87,27 @@ final class TextMeasureTests: XCTestCase {
         for c in lines { XCTAssertEqual(c.baseline, legacy.origins[c.line].y, accuracy: 0.001) }
     }
 
+    func testClusterLineMetricsPlaceAnEmbeddedItemWhereTextBoxDoes() throws {
+        let font = NSFont.systemFont(ofSize: 13)
+        for title in ["On sale for 🤡\u{2009}\u{2009}1.5", "🤡\u{2009}\u{2009}12 500 on sale", "Продается за 🤡\u{2009}\u{2009}0.000000001"] {
+            let marker = try XCTUnwrap(LoomTextMeasure.clusters(title, font: font, maxWidth: 304, lineLimit: nil).first { $0.text == "🤡" })
+            let shape = TextSystem.shapeAttributedParagraph(NSAttributedString(string: title, attributes: [.font: font]), width: 304)
+            let line = try XCTUnwrap(shape.lines.first)
+            var ascent: CGFloat = 0, descent: CGFloat = 0
+            _ = CTLineGetTypographicBounds(line.line, &ascent, &descent, nil)
+            XCTAssertEqual(marker.lineAscent, ascent)
+            XCTAssertEqual(marker.lineDescent, descent)
+            XCTAssertGreaterThan(marker.lineAscent + marker.lineDescent, font.ascender - font.descender)
+            let origins = shape.lines.map { CGPoint(x: CTLineGetPenOffsetForFlush($0.line, 0.5, Double(shape.size.width)), y: $0.frame.minY) }
+            let legacy = try XCTUnwrap(TextBox.embeddedRects([(title as NSString).range(of: "🤡")], lines: shape.lines.map(\.line), origins: origins)[0])
+            let left = floor(marker.x)
+            var width = floor(ceil(marker.x + marker.advance) - left)
+            if Int(width) % 2 != 0 { width += 1 }
+            XCTAssertEqual(legacy, CGRect(x: left - 1, y: marker.baseline + floor(-marker.lineAscent) - 2,
+                                          width: width + 4, height: ceil(marker.lineAscent + marker.lineDescent) + 4), title)
+        }
+    }
+
     func testClusterCaretIsTheLineCaretOffsetBeforeKerning() {
         let font = NSFont.systemFont(ofSize: 14, weight: .medium)
         let text = "Add to News"
