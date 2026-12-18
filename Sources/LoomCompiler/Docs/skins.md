@@ -103,7 +103,7 @@ The composer then compiles `Name(sample)` at user trust against the prelude with
 
 ## The package
 
-A skin is UTF-8 JSON (`.tgskin`), checked in as a folder (`skin.json`, `components/<Name>.loom`, screens) and packed into one file. Format 2:
+A skin is UTF-8 JSON (`.tgskin`), checked in as a folder (`manifest.json`, `theme.json`, `style.json`, `palette.json`, `components/<Name>.loom`, `icons/<name>.svg`, screens) and packed into one file; an older one-file `skin.json` still packs. Format 2:
 
 ```json
 {
@@ -183,7 +183,7 @@ A host that exposes skin tools to agents (Telegram: the `loom_skin_*` MCP tools 
 4. `loom_skin_override {"skin": "violet", "component": "BubbleFrame", "source": "component BubbleFrame(…) { … }"}` writes an implementation and records its contract version. The reply lists `problems` with `line` and `column` in your source when it doesn't compose; fix and write again.
 5. `loom_skin_preview {"skin": "violet"}` applies the draft live in every window. From then on every successful edit of that draft re-applies it (`live: true` in the reply): the affected screens recompile in the background and reload in place within seconds.
 6. `loom_skin_screenshot {"skin": "violet", "screens": [...]}` renders screens offline, day and night, with sample data.
-7. `loom_skin_reset {}` ends the preview and returns to the user's own choice. `loom_skin_export` returns the `.tgskin` to keep; `loom_skin_delete` removes the draft.
+7. `loom_skin_reset {}` ends the preview and returns to the user's own choice. `loom_skin_export` returns the skin as a folder of files to keep; `loom_skin_delete` removes the draft.
 
 The agent never signs, never writes an official skin, and never reaches a protected or locked screen; the user's saved choice changes only when the user picks a skin.
 
