@@ -54,11 +54,22 @@ extension UserPreludeTests {
         XCTAssertTrue(store.isPrepared(next))
         XCTAssertEqual(text(resolver.resolve(id: "settings.main", bundled: main).0), "23", "preparing never changes what the current skin shows")
 
+        store.subscribedIDs = { ["settings.main", "settings.rows"] }
+        XCTAssertFalse(store.isPrepared(next), "a screen opened since then isn't prepared yet")
+        let compiled = store.compiles
+        let more = expectation(description: "prepared again")
+        store.prepare(next, within: 30) { more.fulfill() }
+        wait(for: [more], timeout: 30)
+        XCTAssertTrue(store.waitUntilIdle())
+        XCTAssertTrue(store.isPrepared(next))
+        XCTAssertEqual(store.compiles, compiled + 1, "only the newly opened screen compiles")
+
         active = next
         store.componentsChanged()
         let (document, origin) = resolver.resolve(id: "settings.main", bundled: main)
         XCTAssertEqual(origin, .userPrelude(next.source))
         XCTAssertEqual(text(document), "31")
+        XCTAssertEqual(resolver.resolve(id: "settings.rows", bundled: try bundled("settings.rows")).1, .userPrelude(next.source))
         XCTAssertTrue(store.waitUntilIdle())
         XCTAssertEqual(text(resolver.resolve(id: "settings.rows", bundled: try bundled("settings.rows")).0), "14")
     }
