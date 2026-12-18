@@ -464,6 +464,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var scrubHoverValue: Double?
     var dropSession: LoomDropSession?
     var dropRegistered = false
+    public weak var hostDrop: LoomHostDropTarget? {
+        didSet { if let types = hostDrop?.dropTypes, !types.isEmpty { registerForDraggedTypes(types) } }
+    }
     var scheduleScrollCompletion: (Double, @escaping () -> Void) -> Void = { duration, work in
         DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
     }

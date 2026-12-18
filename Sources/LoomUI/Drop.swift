@@ -45,7 +45,19 @@ final class LoomDropSession {
     var dropArguments: [Value] { hoverArguments(contents: true) + [.string(pasteboard)] }
 }
 
+public protocol LoomHostDropTarget: AnyObject {
+    var dropTypes: [NSPasteboard.PasteboardType] { get }
+    func update(_ sender: NSDraggingInfo) -> NSDragOperation
+    func perform(_ sender: NSDraggingInfo) -> Bool
+    func exit()
+}
+
 extension LoomView {
+    func hostDropTarget(for board: NSPasteboard) -> LoomHostDropTarget? {
+        guard let hostDrop, board.availableType(from: hostDrop.dropTypes) != nil else { return nil }
+        return hostDrop
+    }
+
     func registerDropTypesIfNeeded() {
         guard runtime.dropTargets, !dropRegistered else { return }
         dropRegistered = true
@@ -101,6 +113,7 @@ extension LoomView {
     }
 
     public override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if let host = hostDropTarget(for: sender.draggingPasteboard) { return host.update(sender) }
         if let operation = documentTextInput?.dragOperation(sender, at: convert(sender.draggingLocation, from: nil)) { return operation }
         endDropSession()
         dropSession = LoomDropSession(sender.draggingPasteboard)
@@ -108,25 +121,30 @@ extension LoomView {
     }
 
     public override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if let host = hostDropTarget(for: sender.draggingPasteboard) { return host.update(sender) }
         if let operation = documentTextInput?.dragOperation(sender, at: convert(sender.draggingLocation, from: nil)) { return operation }
         return dragOperation(sender)
     }
 
     public override func draggingExited(_ sender: NSDraggingInfo?) {
+        hostDrop?.exit()
         documentTextInput?.endDrag()
         endDropSession()
     }
 
     public override func draggingEnded(_ sender: NSDraggingInfo) {
+        hostDrop?.exit()
         documentTextInput?.endDrag()
         endDropSession()
     }
 
     public override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        dropSession != nil || documentTextInput != nil
+        if let host = hostDropTarget(for: sender.draggingPasteboard) { return !host.update(sender).isEmpty }
+        return dropSession != nil || documentTextInput != nil
     }
 
     public override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if let host = hostDropTarget(for: sender.draggingPasteboard) { return host.perform(sender) }
         if let input = documentTextInput, let handled = input.performDrop(sender, at: convert(sender.draggingLocation, from: nil)) {
             input.endDrag()
             return handled
