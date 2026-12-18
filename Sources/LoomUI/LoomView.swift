@@ -193,6 +193,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             runtime.trust = trust
             renderer.trust = trust
             textSystem.hostTextTrust = trust
+            updateWindowInputMonitor()
             let hostedTextChanged = (oldValue == .app) != (trust == .app) && invalidateHostedText()
             var detach = false
             if (oldValue == .app) != (trust == .app) {
@@ -1398,6 +1399,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     deinit {
         if let caretObserver { NotificationCenter.default.removeObserver(caretObserver) }
+        if let windowInputMonitor { NSEvent.removeMonitor(windowInputMonitor) }
         if keepsTimers {
             let kept = runtime
             if Thread.isMainThread { kept.cancelScheduledActions() } else { DispatchQueue.main.async { kept.cancelScheduledActions() } }
@@ -5309,6 +5311,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         var p: Element? = s
         while let x = p { x.touched = true; p = x.parent }
         onScroll?(s)
+        if documentLiveScroll === s { reportLiveScrollStep(s, now: false) }
     }
 
     private func touchRows(in s: Element) {
@@ -5508,6 +5511,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             var p: Element? = s
             while let x = p { x.touched = true; p = x.parent }
             onScroll?(s)
+            if documentLiveScroll === s { reportLiveScrollStep(s, now: false) }
         }
         return shifted || !moved.isEmpty
     }

@@ -6,6 +6,7 @@ import XCTest
 
 final class DocumentEventsTests: XCTestCase {
     private var ignoredOcclusion = false
+    private var clock = 1000.0
 
     override func setUp() {
         super.setUp()
@@ -30,12 +31,14 @@ final class DocumentEventsTests: XCTestCase {
     }.id("feed")
     """
 
-    private func make(_ source: String) throws -> (LoomView, NSWindow) {
+    private func make(_ source: String, trust: LoomTrust = .app) throws -> (LoomView, NSWindow) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let view = LoomView(document: try LoomCompiler.compile(source), frame: NSRect(x: 0, y: 0, width: 300, height: 400))
+        view.runtime.trust = trust
         window.contentView = view
         view.updateNow()
+        view.layerScrollMotion.glide.now = { [unowned self] in self.clock }
         return (view, window)
     }
 
@@ -67,6 +70,25 @@ final class DocumentEventsTests: XCTestCase {
         XCTAssertEqual(changed.last?[1].asDouble ?? 0, 30, accuracy: 0.5)
     }
 
+    func testAPullPastTheTopReportsNegativeOffsetsAndEndsAfterTheSpringBack() throws {
+        let (view, _) = try make(source)
+        let p = CGPoint(x: 100, y: 100)
+        view.scrollWheel(with: try gesture(0, phase: 1), at: p)
+        view.scrollWheel(with: try gesture(60), at: p)
+        view.layerScrollMotion.flush()
+        let pulled = list(view, "phases").filter { $0.first?.asString == "changed" }
+        XCTAssertLessThan(pulled.last?[1].asDouble ?? 0, -2)
+        view.scrollWheel(with: try gesture(0, phase: 4), at: p)
+        view.layerScrollMotion.flush()
+        for _ in 0..<240 {
+            clock += 1.0 / 120
+            view.layerScrollMotion.tick(1.0 / 120)
+        }
+        let phases = list(view, "phases")
+        XCTAssertEqual(phases.last?.first?.asString, "ended")
+        XCTAssertEqual(phases.last?[1].asDouble ?? -1, 0, accuracy: 0.5)
+    }
+
     func testProgrammaticScrollsDoNotRunLiveScroll() throws {
         let (view, _) = try make(source)
         view.scroll(try XCTUnwrap(view.firstScroll()), toOffset: 120, animated: false)
@@ -80,6 +102,10 @@ final class DocumentEventsTests: XCTestCase {
         XCTAssertNil(view.windowInputMonitor)
         let (plain, _) = try make("Text(\"x\")")
         XCTAssertNil(plain.windowInputMonitor)
+        let (untrusted, _) = try make(source, trust: .user)
+        XCTAssertNil(untrusted.windowInputMonitor)
+        untrusted.trust = .app
+        XCTAssertNotNil(untrusted.windowInputMonitor)
     }
 
     func testWindowInputReportsScrollsOverTheViewWithoutConsumingThem() throws {

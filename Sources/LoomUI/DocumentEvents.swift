@@ -15,14 +15,19 @@ extension LoomView {
             guard documentLiveScroll === e else { return }
             documentLiveScroll = nil
         }
-        _ = handle(Self.liveScrollHandler, [.string(started ? "began" : "ended"), .double(Double(offset)), scrollIdentifier(e), .double(CACurrentMediaTime())])
+        reportDocumentEvent(Self.liveScrollHandler, [.string(started ? "began" : "ended"), .double(Double(offset)), scrollIdentifier(e), .double(CACurrentMediaTime())], now: true)
     }
 
-    func reportLiveScrollStep(_ e: Element) {
+    func reportLiveScrollStep(_ e: Element, now: Bool = true) {
         let offset = documentScrollOffset(e)
         guard offset != documentLiveScrollOffset else { return }
         documentLiveScrollOffset = offset
-        _ = handle(Self.liveScrollHandler, [.string("changed"), .double(Double(offset)), scrollIdentifier(e), .double(CACurrentMediaTime())])
+        reportDocumentEvent(Self.liveScrollHandler, [.string("changed"), .double(Double(offset)), scrollIdentifier(e), .double(CACurrentMediaTime())], now: now)
+    }
+
+    private func reportDocumentEvent(_ name: String, _ arguments: [Value], now: Bool) {
+        guard runtime.handle(name, arguments), now, runtime.hasPendingChanges else { return }
+        updateNow()
     }
 
     private func scrollIdentifier(_ e: Element) -> Value {
@@ -33,17 +38,21 @@ extension LoomView {
         e.scrollOffset.y - e.contentInsetTop
     }
 
+    func removeWindowInputMonitor() {
+        if let monitor = windowInputMonitor { NSEvent.removeMonitor(monitor) }
+        windowInputMonitor = nil
+    }
+
     func updateWindowInputMonitor() {
-        let needed = window != nil && runtime.hasHandler(Self.windowInputHandler)
+        let needed = window != nil && runtime.trust == .app && runtime.hasHandler(Self.windowInputHandler)
         if needed, windowInputMonitor == nil {
             windowInputMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown, .rightMouseDown]) { [weak self] event in
-                guard let self, let window = self.window, event.window === window else { return event }
+                guard let self, let window = self.window, event.window === window, self.runtime.trust == .app else { return event }
                 self.reportWindowInput(event, in: window)
                 return event
             }
-        } else if !needed, let monitor = windowInputMonitor {
-            NSEvent.removeMonitor(monitor)
-            windowInputMonitor = nil
+        } else if !needed {
+            removeWindowInputMonitor()
         }
     }
 
@@ -57,11 +66,11 @@ extension LoomView {
         let scroll = event.type == .scrollWheel
         let phase = !scroll ? "" : event.phase.contains(.began) ? "began" : event.phase.contains(.ended) ? "ended"
             : event.phase.contains(.cancelled) ? "cancelled" : event.phase.isEmpty ? "" : "changed"
-        _ = handle(Self.windowInputHandler, [
+        reportDocumentEvent(Self.windowInputHandler, [
             .string(kind), .double(scroll ? Double(event.scrollingDeltaX) : 0), .double(scroll ? Double(event.scrollingDeltaY) : 0),
             .string(phase), .bool(scroll && event.hasPreciseScrollingDeltas), .bool(windowInputIsOver(event, in: window)),
             .bool(scroll && !event.momentumPhase.isEmpty),
-        ])
+        ], now: true)
     }
 
     private func windowInputIsOver(_ event: NSEvent, in window: NSWindow) -> Bool {
