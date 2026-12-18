@@ -5,6 +5,7 @@ import LoomNavigation
 final class LoomPageTransitionTests: XCTestCase {
     override func tearDown() {
         LoomNavigationStage.sectionMotion = nil
+        LoomNavigationStage.headerMotion = LoomNavigationStage.standardHeaderMotion
         super.tearDown()
     }
 

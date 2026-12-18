@@ -92,7 +92,8 @@ public struct LoomSectionMotion: Equatable {
 public final class LoomNavigationStage: NSView {
     private static let positionKey = "position"
     private static let opacityKey = "opacity"
-    public static var headerMotion = LoomSectionMotion(duration: 0.2, timing: CAMediaTimingFunction(name: .easeOut))
+    public static let standardHeaderMotion = LoomSectionMotion(duration: 0.2, timing: CAMediaTimingFunction(name: .easeOut))
+    public static var headerMotion = standardHeaderMotion
 
     private final class AnimationCompletion: NSObject, CAAnimationDelegate {
         private let completion: (Bool) -> Void
