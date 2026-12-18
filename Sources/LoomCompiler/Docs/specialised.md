@@ -45,12 +45,12 @@ without `from`/`to` every bar, and `to` <= `from` none) take `color` (default ac
 
 ### StoryRing
 
-`StoryRing(count: n, unseen: k, active: a, close: c, live: l, rounded: r, colors: [c1, c2], closeColors: […], liveColors: […], seen: […], lineWidth: 2, seenWidth: 1, spacing: 1, loading: on, upload: p)`
+`StoryRing(count: n, unseen: k, active: a, close: c, live: l, rounded: r, colors: [c1, c2], closeColors: […], liveColors: […], seen: […], lineWidth: 2, seenWidth: 1, spacing: 1, loading: on, loadingColors: […], upload: p)`
 
 A story ring around an avatar, drawn with Core Graphics; the arguments are stored as one record in the `storyRing` property. The ring fills the element: its outer edge is the frame (give the avatar inside it the frame inset by 3 pt). `count` stories of which the last `unseen` are unseen;
 with 2 to 49 stories, not `live`, not `rounded` and `spacing` x 3 pt >= 2 pt, every story is a segment (a 3 pt gap, starting at the top, clockwise), the seen ones in `seen`, the unseen ones in the active colours; otherwise one ring (a rounded square for `rounded`, corner 33 %), in the active colours when `active` or `live`, else `seen`.
 The line is `lineWidth` (2) when `active` (default `unseen > 0`), else `seenWidth` (1). Active colours: `liveColors` when `live` (#FF3777→#FF2D55), else `closeColors` when `close` (#7CD636→#26B470), else `colors` (#34C76F→#3DA1FD); `seen` defaults to #D8D8E1, or `secondary` at 50 % in a dark theme. Every gradient runs top to bottom; a single colour is a solid line.
-`loading: true` cross-fades the ring (0.2 s easeOut) into loading dashes: 30 rotating dashes on the active radius, green/blue (green for `close`, `seen` when nothing is unseen; custom colours are ignored); `upload: p` draws a rotating arc in `colors` up to `p` (at least 2.8 %), animated 0.3 s between values.
+`loading: true` cross-fades the ring (0.2 s easeOut) into loading dashes: 30 rotating dashes on the active radius, green/blue (green for `close`, `seen` when nothing is unseen; custom colours are ignored), or `loadingColors` when given; `upload: p` draws a rotating arc in `colors` up to `p` (at least 2.8 %), animated 0.3 s between values.
 An open animation that starts from the avatar should start from the avatar element, never the ring: hand the host the avatar through `LoomView.interactionView(id:)` (a Loom `Image`) or a native avatar view. 40 pt unless `.frame` sets the size.
 
 ### FireTimer

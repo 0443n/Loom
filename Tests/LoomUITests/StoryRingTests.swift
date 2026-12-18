@@ -13,7 +13,7 @@ final class StoryRingTests: XCTestCase {
         "5. One ring draws the active colours when active or live, else the seen colours",
         "6. Every gradient runs from the first colour at the top to the last at the bottom",
         "7. The seen colours default to #D8D8E1, or secondary at 50 % in a dark theme",
-        "8. Loading cross-fades the ring into the opening dashes and back; the dashes ignore custom colours (green/blue, close friends green, seen when inactive)",
+        "8. Loading cross-fades the ring into the opening dashes and back; the dashes ignore custom colours (green/blue, close friends green, seen when inactive) unless loadingColors names them",
         "9. An upload draws the arc in the basic colours, at least 2.8 %",
         "10. Only a change of the drawing redraws the ring; loading never does",
         "11. A recycled layer forgets its ring",
@@ -168,6 +168,16 @@ final class StoryRingTests: XCTestCase {
         m.active = false
         XCTAssertEqual(m.progressColors, m.seen, Self.behaviors[7])
         XCTAssertEqual(m.progressWidth, 1, Self.behaviors[7])
+        m.loadingColors = [LoomTheme.rgb(0xFF3777), LoomTheme.rgb(0xFF2D55)]
+        XCTAssertEqual(m.progressColors, [LoomTheme.rgb(0xFF3777), LoomTheme.rgb(0xFF2D55)], Self.behaviors[7])
+        XCTAssertEqual(m.drawing, model(["count": .int(3), "unseen": .int(1), "colors": .string("#123456"), "close": .bool(true), "active": .bool(false)]).drawing, Self.behaviors[9])
+    }
+
+    func testLoadingColoursParse() {
+        let m = model(["count": .int(1), "unseen": .int(1), "loading": .bool(true), "loadingColors": .list([.string("#FF3777"), .string("#FF2D55")])])
+        XCTAssertEqual(m.progressColors, [LoomTheme.rgb(0xFF3777), LoomTheme.rgb(0xFF2D55)], Self.behaviors[7])
+        let plain = model(["count": .int(1), "unseen": .int(1), "loading": .bool(true)])
+        XCTAssertEqual(plain.progressColors, LoomStoryRingModel.basicColors, Self.behaviors[7])
     }
 
     func testUploadArc() {

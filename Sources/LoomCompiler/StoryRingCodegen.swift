@@ -1,7 +1,7 @@
 import LoomCore
 
 extension Codegen {
-    static let storyRingLabels: Set<String> = ["count", "unseen", "active", "close", "live", "rounded", "colors", "closeColors", "liveColors", "seen", "lineWidth", "seenWidth", "spacing", "loading", "upload"]
+    static let storyRingLabels: Set<String> = ["count", "unseen", "active", "close", "live", "rounded", "colors", "closeColors", "liveColors", "seen", "lineWidth", "seenWidth", "spacing", "loading", "loadingColors", "upload"]
 
     func storyRingFields(_ args: [Arg], _ loc: Location) throws -> [(String, ExprAST)] {
         var fields: [(String, ExprAST)] = []

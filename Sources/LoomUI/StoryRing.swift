@@ -21,6 +21,7 @@ struct LoomStoryRingModel: Equatable {
     var seenWidth: CGFloat = 1
     var spacing: CGFloat = 1
     var loading = false
+    var loadingColors: [CGColor]?
     var upload: Float?
 
     init() {}
@@ -42,6 +43,7 @@ struct LoomStoryRingModel: Equatable {
         if let x = r["seenWidth"]?.asDouble, x.isFinite { seenWidth = max(0, CGFloat(x)) }
         if let x = r["spacing"]?.asDouble, x.isFinite { spacing = max(0, min(1, CGFloat(x))) }
         loading = r["loading"]?.isTruthy ?? false
+        loadingColors = LoomStoryRingModel.colors(r["loadingColors"], theme)
         if let x = r["upload"]?.asDouble, x.isFinite { upload = Float(x) }
     }
 
@@ -80,6 +82,7 @@ struct LoomStoryRingModel: Equatable {
 
     var progressColors: [CGColor] {
         if upload != nil { return colors }
+        if let loadingColors { return loadingColors }
         if active { return close ? LoomStoryRingModel.closeColors : LoomStoryRingModel.basicColors }
         return seen
     }
@@ -95,6 +98,7 @@ struct LoomStoryRingModel: Equatable {
     var drawing: LoomStoryRingModel {
         var d = self
         d.loading = false
+        d.loadingColors = nil
         d.upload = nil
         return d
     }
