@@ -108,7 +108,7 @@ A span record with `background` and `block: true` joins neighbouring block runs 
 
 ### Inline images, emoji and spoilers
 
-`Span("#").image("icon.x")` draws a theme image inside the sentence. `Span("👍").emoji(fileId)` keeps the emoji's place for a custom emoji the host's image source draws (the `hosting` topic). `||hidden||` with `markdown(.rich)`, or `Span("…").spoiler()`, hides the glyphs under animated dust until a click reveals them.
+`Span("#").image("icon.x")` draws a theme image inside the sentence. `Span("👍").emoji(fileId)` keeps the emoji's place for a custom emoji the host's image source draws (the `hosting` topic). An emoji id with a colon that no inline media takes and the theme resolves as an image (`"theme:Icon_EmojiLock:white:0.8"`) is that image stretched into the emoji's box, so an icon keeps the placeholder's advance where `image` would take the icon's own width. `||hidden||` with `markdown(.rich)`, or `Span("…").spoiler()`, hides the glyphs under animated dust until a click reveals them.
 
 ## Measuring text
 
