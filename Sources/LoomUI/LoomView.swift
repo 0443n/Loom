@@ -5982,6 +5982,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         scrollAppliedWithinListWindow = false
         if pacesHostedStartsWhileScrolling { noteHostedScroll(e.scrollOffset) }
         guard !runtime.isPreparingLazyRowResource, !retiringLazyRuntime else { return }
+        defer { if !LoomFlights.pending.isEmpty { flushFlights() } }
         let scrollRuntime = requiresMainThreadHostText ? runtime : nil
         if renderer.tracksHostedGlass { renderer.noteHostedGlassScroll(e) }
         if let s = e.renderObject as? ScrollLayer, s.horizontal, s.revealFrom != nil, s.revealTarget != e.scrollOffset.x { s.cancelReveal() }

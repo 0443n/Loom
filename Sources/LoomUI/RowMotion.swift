@@ -64,6 +64,7 @@ public final class LoomRowMotion {
     public static let enterKey = "historyRowEnter.position"
     public static let clipKey = "historyRowClip"
     public static let innerKey = "tableRowResize.inner"
+    static let fadeKey = "opacity"
 
     public let policy: Policy
     public var isActive: Bool { depth > 0 }
@@ -257,7 +258,14 @@ public final class LoomRowMotion {
     }
 
     private func fadeIn(_ layer: CALayer) {
-        layer.add(Self.opacity(from: 0, to: layer.opacity, duration: policy.duration), forKey: "opacity")
+        layer.add(Self.opacity(from: 0, to: layer.opacity, duration: policy.duration), forKey: Self.fadeKey)
+    }
+
+    static func cancelEntrance(of element: Element, in view: LoomView) {
+        let layers = renderLayers(in: element)
+        for layer in layers + nativeLayers(in: element, view: view, rowLayers: layers) {
+            for key in [fadeKey, positionKey, enterKey, boundsKey] { layer.removeAnimation(forKey: key) }
+        }
     }
 
     private final class GhostRelease: NSObject, CAAnimationDelegate {
@@ -282,7 +290,7 @@ public final class LoomRowMotion {
     private func fadeOutGhost(_ layer: CALayer, id: AnyHashable) {
         let animation = Self.opacity(from: 1, to: 0, duration: policy.duration)
         animation.delegate = GhostRelease(owner: self, layer: layer, id: id)
-        layer.add(animation, forKey: "opacity")
+        layer.add(animation, forKey: Self.fadeKey)
     }
 
     private static func opacity(from: Float, to: Float, duration: Double) -> CABasicAnimation {

@@ -192,6 +192,7 @@ public struct ElementStyle {
     public var onDisappear: Int32? { element.storedStyle.onDisappear }
     public var flightSource: String { element.storedStyle.flightSource }
     public var flightTarget: Value { element.storedStyle.flightTarget }
+    public var flightTargetId: String? { element.storedStyle.flightTargetId }
     public var onFlight: Int32? { element.storedStyle.onFlight }
     public var embedState: Value { element.storedStyle.embedState }
     public var symbol: Value { element.storedStyle.symbol }

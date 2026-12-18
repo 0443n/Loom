@@ -190,6 +190,99 @@ final class FlightTests: XCTestCase {
         XCTAssertTrue(list.renderer.presentations[ObjectIdentifier(button)]?.element === button)
     }
 
+    private let plainRows = """
+    state rows = [1]
+    state got = []
+    ZStack(alignment: .topLeading) {
+        VStack(alignment: .leading, spacing: 0) {
+            for k in rows key k {
+                ZStack(alignment: .topLeading) {
+                    ZStack(alignment: .topLeading) { Text("row \\(k)") }.frame(width: 120, height: 30).id("inner\\(k)")
+                }.frame(height: 30).fillWidth()
+                    .onFlight { got = got + [mergeRecord(landing, ["k": k])] }
+                    .flightTarget(k == 2 ? "send" : "", hold: 0.2)
+                    .id("row\\(k)")
+            }
+        }
+    }.fillWidth().fillHeight()
+    """
+
+    func testARowThatDrawsNothingItselfCatchesTheFlight() throws {
+        let content = makeWindow()
+        let list = try view(plainRows, frame: NSRect(x: 0, y: 100, width: 400, height: 300), in: content)
+        let input = try view(composer, frame: NSRect(x: 0, y: 0, width: 400, height: 60), in: content)
+        XCTAssertTrue(input.launchFlight("send", parks: true))
+        list.runtime.set("rows", .list([.int(1), .int(2)]))
+        list.updateNow()
+        XCTAssertEqual(landings(list).map { $0["k"]?.asInt }, [2])
+        XCTAssertFalse(LoomFlights.isPending("send", in: content.window), "the parked snapshot goes when the row takes over")
+        let row = try XCTUnwrap(list.element(id: "row2"))
+        XCTAssertTrue(list.renderer.presentations[ObjectIdentifier(row)]?.element === row)
+    }
+
+    func testALiftedRowDropsItsEntranceAndIsNotClipped() throws {
+        let content = makeWindow()
+        let list = try view(plainRows, frame: NSRect(x: 0, y: 100, width: 400, height: 300), in: content)
+        let input = try view(composer, frame: NSRect(x: 0, y: 0, width: 400, height: 60), in: content)
+        list.runtime.set("rows", .list([.int(1), .int(2)]))
+        list.updateNow()
+        let row = try XCTUnwrap(list.element(id: "row2"))
+        let layer = try XCTUnwrap(row.renderObject as? CALayer)
+        for key in [LoomRowMotion.fadeKey, LoomRowMotion.enterKey, LoomRowMotion.positionKey, LoomRowMotion.boundsKey] {
+            let animation = CABasicAnimation(keyPath: "opacity")
+            animation.duration = 10
+            layer.add(animation, forKey: key)
+        }
+        XCTAssertTrue(input.launchFlight("send"))
+        LoomFlights.pending.first?.known = []
+        list.updateNow()
+        let landing = try XCTUnwrap(LoomFlights.landings.first { $0.element === row })
+        XCTAssertEqual(layer.animationKeys() ?? [], [], "the flight replaces the row's own entrance")
+        XCTAssertEqual(landing.host.layer?.masksToBounds, false, "the row shows whole while it is away from its place")
+    }
+
+    func testARowScrolledIntoViewCatchesTheFlightWithItsWholeSnapshot() throws {
+        let content = makeWindow()
+        let source = FakeImageSource()
+        let list = try view("""
+        state rows = [1]
+        ScrollView {
+            List(spacing: 0) {
+                for k in rows key k {
+                    ZStack(alignment: .topLeading) {
+                        Image("peer:\\(k)").frame(width: 120, height: 80).offset(x: 200, y: 10).id("photo\\(k)")
+                    }.frame(height: k == 5 ? 200 : 72).fillWidth()
+                        .flightTarget(k == 5 ? "send" : "", hold: 0.2, content: [200, 10, 120, 80], standIn: true)
+                }
+            }
+        }.fillWidth().fillHeight()
+        """, frame: NSRect(x: 0, y: 100, width: 400, height: 300), in: content)
+        list.images = source
+        let input = try view(composer, frame: NSRect(x: 0, y: 0, width: 400, height: 60), in: content)
+        XCTAssertTrue(input.launchFlight("send"))
+        list.runtime.set("rows", .list((1 ... 5).map { .int($0) }))
+        list.updateNow()
+        XCTAssertTrue(LoomFlights.isPending("send", in: content.window), "a row that is not whole in the viewport waits")
+        var scroll: Element?
+        list.runtime.root.forEachDescendant { if $0.kind == .scroll { scroll = $0 } }
+        let scrolled = try XCTUnwrap(scroll ?? list.runtime.root)
+        list.scroll(scrolled, toOffset: scrolled.maxScrollOffset, animated: false)
+        XCTAssertTrue(LoomFlights.isLanding("send", in: content.window))
+        let image = try XCTUnwrap(list.element(id: "photo5")?.renderObject as? ImageLayer)
+        let poster = try XCTUnwrap(image.sublayers?.first { $0.name == ImageLayer.placeholderName })
+        XCTAssertEqual(poster.contentsRect, CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+
+    func testOnlyANamedTargetAsksForALayer() {
+        var style = Style()
+        style.flightTarget = .record(LoomRecord(["id": .string(""), "hold": .double(0.5)]))
+        XCTAssertNil(style.flightTargetId)
+        XCTAssertFalse(style.needsLayer, "rows outside a flight stay without a layer of their own")
+        style.flightTarget = .record(LoomRecord(["id": .string("send")]))
+        XCTAssertEqual(style.flightTargetId, "send")
+        XCTAssertTrue(style.needsLayer)
+    }
+
     func testCompilerAcceptsTheModifiers() throws {
         XCTAssertNoThrow(try LoomCompiler.compile("""
         state seen = nil

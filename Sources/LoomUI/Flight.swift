@@ -130,7 +130,7 @@ public enum LoomFlights {
         if let content = window.contentView {
             for view in loomViews(in: content) where view.runtime.document.hasFlightTargets {
                 view.runtime.root?.forEachDescendant { e in
-                    if targetId(e.style.flightTarget) == launch.id { known.append(LoomFlightWeakElement(element: e)) }
+                    if e.style.flightTargetId == launch.id { known.append(LoomFlightWeakElement(element: e)) }
                 }
             }
         }
@@ -169,16 +169,6 @@ public enum LoomFlights {
         }
     }
 
-    static func targetId(_ value: Value) -> String? {
-        switch value {
-        case let .string(id): return id.isEmpty ? nil : id
-        case let .record(r):
-            guard let id = r["id"]?.asString, !id.isEmpty else { return nil }
-            return id
-        default: return nil
-        }
-    }
-
     static func hold(_ value: Value) -> Double {
         guard case let .record(r) = value, let hold = r["hold"]?.asDouble, hold.isFinite else { return 0.5 }
         return min(5, max(0, hold))
@@ -206,6 +196,12 @@ public enum LoomFlights {
         return found
     }
 
+    static func unclippedHost(frame: CGRect) -> LoomPresentationHost {
+        let host = LoomPresentationHost(frame: frame)
+        host.layer?.masksToBounds = false
+        return host
+    }
+
     static func overlay(in window: NSWindow) -> LoomPresentationHost? {
         guard let content = window.contentView else { return nil }
         let key = ObjectIdentifier(window)
@@ -214,9 +210,8 @@ public enum LoomFlights {
             return existing
         }
         overlays[key]?.removeFromSuperview()
-        let created = LoomPresentationHost(frame: content.bounds)
+        let created = unclippedHost(frame: content.bounds)
         created.autoresizingMask = [.width, .height]
-        created.layer?.masksToBounds = false
         content.addSubview(created, positioned: .above, relativeTo: nil)
         overlays[key] = created
         return created
@@ -436,7 +431,7 @@ extension LoomView {
         for record in records {
             var found: [Element] = []
             root.forEachDescendant { e in
-                guard LoomFlights.targetId(e.style.flightTarget) == record.launch.id, e.rendered, e.renderObject != nil, !record.isKnown(e) else { return }
+                guard e.style.flightTargetId == record.launch.id, e.rendered, e.renderObject != nil, !record.isKnown(e) else { return }
                 found.append(e)
             }
             let frames = found.map { layoutFrame(of: $0) }
@@ -463,11 +458,12 @@ extension LoomView {
         parked?.removeFromSuperlayer()
         for (index, (element, frame)) in targets.enumerated() {
             let hold = LoomFlights.hold(element.style.flightTarget)
-            let host = LoomPresentationHost(frame: overlay.convert(convert(frame, to: nil), from: nil))
+            let host = LoomFlights.unclippedHost(frame: overlay.convert(convert(frame, to: nil), from: nil))
             overlay.addSubview(host)
             let landing = LoomFlightLanding(record: record, view: self, element: element, host: host, until: since + hold)
             LoomFlights.landings.append(landing)
             record.landings += 1
+            LoomRowMotion.cancelEntrance(of: element, in: self)
             setFlightPresentation(element, host: host)
             func local(_ rect: CGRect) -> [String: Value] {
                 ["x": .double(Double(rect.minX - frame.minX)), "y": .double(Double(rect.minY - frame.minY)),
@@ -511,9 +507,12 @@ extension LoomView {
 
     private func standIn(_ snapshot: CGImage, inside target: Element, union: CGRect, until: CFTimeInterval) {
         guard union.width > 0, union.height > 0 else { return }
+        let placed = layoutFrame(of: target).origin
+        let shown = rect(of: target).origin
+        let shift = CGPoint(x: placed.x - shown.x, y: placed.y - shown.y)
         target.forEachDescendant { child in
             guard child.kind == .image, let image = child.renderObject as? ImageLayer, image.owner === child, image.isSourceBacked, image.superlayer != nil else { return }
-            let frame = rect(of: child).intersection(union)
+            let frame = rect(of: child).offsetBy(dx: shift.x, dy: shift.y).intersection(union)
             guard !frame.isEmpty else { return }
             let poster = CALayer()
             poster.contents = snapshot
