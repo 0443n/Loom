@@ -63,4 +63,41 @@ final class DocumentTokensTests: XCTestCase {
         host.theme = .light
         XCTAssertNil(host.theme.colors["listGray"])
     }
+
+    private final class ThemeProbe: LoomNativeControl {
+        let view = NSView()
+        var caret: CGColor?
+        func update(_ element: Element, theme: LoomTheme, animated: Bool) { caret = theme.colors["fieldCaret"] }
+    }
+
+    func testNativeControlsAndPressColoursReadTheDocumentTokens() throws {
+        var made: [ThemeProbe] = []
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.nativeControls = [.toggle]
+        context.makeNativeControl = { _, _ in
+            let probe = ThemeProbe()
+            made.append(probe)
+            return probe
+        }
+        let document = try Document(data: LoomCompiler.compile("""
+        meta tokens = ["fieldCaret": "red", "highlight": "green"]
+        VStack {
+            Toggle(value: false).id("toggle")
+            Rect().frame(width: 40, height: 40).fill(.card).pressColor(.highlight).onTap {}.id("row")
+        }
+        """).encoded())
+        let view = LoomView(document: document, context: context, frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        addTeardownBlock { window.close() }
+        view.updateNow()
+        XCTAssertEqual(made.first?.caret, LoomTheme.light.colorOrNil(.token("red")))
+        let row = try XCTUnwrap(view.element(id: "row"))
+        XCTAssertEqual(view.renderer.stateBackground(row, pressed: true, hovered: false), LoomTheme.light.colorOrNil(.token("green")))
+        view.theme = .dark
+        view.updateNow()
+        XCTAssertEqual(made.last?.caret, LoomTheme.dark.colorOrNil(.token("red")))
+        XCTAssertEqual(view.renderer.stateBackground(row, pressed: true, hovered: false), LoomTheme.dark.colorOrNil(.token("green")))
+    }
 }
