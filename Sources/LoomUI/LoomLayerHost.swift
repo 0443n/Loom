@@ -55,7 +55,10 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         runtime = LoomRuntime(document: document, environment: environment, initialState: initialState, lazy: false, libraries: libraries, trust: trust,
                               imageSizes: { [weak textSystem = pipeline.textSystem] name in textSystem?.naturalImageSize(name) })
         pipeline.renderer.pagers = runtime.hasPagers
-        (environment as? ContextEnvironment)?.textSystem = pipeline.textSystem
+        if let environment = environment as? ContextEnvironment {
+            environment.theme = theme
+            environment.textSystem = pipeline.textSystem
+        }
         _ = LoomView.installScrollLibrary
         root.host = self
         root.anchorPoint = .zero

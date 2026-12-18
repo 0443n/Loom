@@ -1314,7 +1314,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         self.hitTestDepthContainerID = document.meta["hitTestDepthContainer"]?.asString
         self.textInteractionOccluderID = document.meta["textInteractionOccluder"]?.asString
         self.publishedRuntime = initialRuntime
-        (environment as? ContextEnvironment)?.textSystem = pipeline.textSystem
+        if let environment = environment as? ContextEnvironment {
+            environment.theme = tokenTheme
+            environment.textSystem = pipeline.textSystem
+        }
         self.startsWithColdTextCache = pipeline.textSystem.sharedBoxes?.count == 0
         pipeline.renderer.pagers = initialRuntime.hasPagers
         super.init(frame: frame)
