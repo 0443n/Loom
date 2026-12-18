@@ -416,10 +416,17 @@ final class ContextEnvironment: LoomEnvironment {
 }
 
 extension LoomTheme {
-    public func applyingDocumentTokens(_ meta: LoomRecord) -> LoomTheme {
-        guard case let .record(tokens)? = meta["tokens"], !tokens.dictionary.isEmpty else { return self }
+    public static func usesDocumentTokens(_ meta: LoomRecord) -> Bool {
+        meta["tokens"] != nil || meta["tokensState"]?.asString != nil
+    }
+
+    public func applyingDocumentTokens(_ meta: LoomRecord, state: Value? = nil) -> LoomTheme {
+        var overrides: [(String, Value)] = []
+        if case let .record(tokens)? = meta["tokens"] { overrides += tokens.dictionary.map { ($0.key, $0.value) } }
+        if case let .record(tokens)? = state { overrides += tokens.dictionary.map { ($0.key, $0.value) } }
+        guard !overrides.isEmpty else { return self }
         var colors = self.colors
-        for (name, value) in tokens.dictionary {
+        for (name, value) in overrides {
             guard let text = value.asString, let ref = ColorRef(string: text), let color = colorOrNil(ref) else { continue }
             colors[name] = color
         }

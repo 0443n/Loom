@@ -33,6 +33,7 @@ An unknown token or a malformed hex literal is a strict lint: an error in `loomc
 its colours, prelude components and the host's native controls (`fieldCaret`) read them.
 Each value is a token, hex or `token@alpha` resolved against the host's theme, so it follows light, dark and palette changes; an unresolvable one is skipped.
 Host chrome around the view (modal header, bar) does not see them.
+`meta tokensState = "slot"` names a state slot holding a record of the same form that overrides `meta tokens`; the view reapplies it when the slot changes, and a host- or source-set initial value colours the first frame.
 
 **Colour filter (host).** A host whose palette is filtered (a monochrome or tinted appearance) sets `theme.colorFilter = LoomColorFilter(saturation: 0…1, tint: 0xRRGGBB)`.
 Loom applies it to every literal colour a document resolves, `"#rrggbb"` fills, gradients, mixes with literals and particle `color`/`colors`, through a luma matrix (Rec. 601 weights blended by saturation, then the tint scales each channel). Token colours are the host's: filter them in the palette the host passes, so both agree.

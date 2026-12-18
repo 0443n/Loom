@@ -27,6 +27,8 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
     var renderer: Renderer { pipeline.renderer }
     private var appliedTheme: LoomTheme
     private var requestedTheme: LoomTheme
+    private var appliedTokenState: Value?
+    private var tokensSlot: String? { runtime.document.meta["tokensState"]?.asString }
     private var scheduled = false
     private var committed = false
     private var updating = false
@@ -40,7 +42,10 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         let root = LoomLayerHostRootLayer()
         layer = root
         requestedTheme = theme
-        let theme = theme.applyingDocumentTokens(document.meta)
+        let tokenSlot = document.meta["tokensState"]?.asString
+        let tokenState = tokenSlot.flatMap { slot in initialState[slot] ?? document.state.first { $0.name == slot }?.initial }
+        appliedTokenState = tokenState
+        let theme = theme.applyingDocumentTokens(document.meta, state: tokenState)
         appliedTheme = theme
         let pipeline = LoomPipeline(document: document, theme: theme, root: content, trust: trust, images: images, hostedLayers: layers,
                                     hostTextRegistry: hostTextRegistry, fractionalFrames: false, scale: scale ?? NSScreen.main?.backingScaleFactor ?? 2,
@@ -290,7 +295,8 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
 
     private func applyTheme(_ requested: LoomTheme) {
         requestedTheme = requested
-        let next = requested.applyingDocumentTokens(runtime.document.meta)
+        appliedTokenState = tokensSlot.flatMap { runtime.value(of: $0) }
+        let next = requested.applyingDocumentTokens(runtime.document.meta, state: appliedTokenState)
         let old = appliedTheme
         appliedTheme = next
         defer { refreshImageSizes() }
@@ -321,6 +327,9 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
 
     func update(force requestedForce: Bool) {
         guard !updating else { return }
+        if let slot = tokensSlot, runtime.value(of: slot) != appliedTokenState {
+            applyTheme(requestedTheme)
+        }
         updating = true
         defer { updating = false }
         scheduled = false

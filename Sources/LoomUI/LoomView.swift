@@ -641,6 +641,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var nextThemeListener = 0
     private var pendingTheme: LoomTheme?
     private var tokenBase: LoomTheme?
+    private var appliedTokenState: Value?
     private var caretObserver: NSObjectProtocol?
     private var pendingThemeForced = false
     private var themeUpdateScheduled = false
@@ -688,9 +689,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         CATransaction.commit()
     }
 
+    private var tokensSlot: String? { runtime.document.meta["tokensState"]?.asString }
+
     private func applyTheme(_ requested: LoomTheme, force: Bool = false) {
-        let next = requested.applyingDocumentTokens(runtime.document.meta)
-        tokenBase = runtime.document.meta["tokens"] == nil ? nil : requested
+        appliedTokenState = tokensSlot.flatMap { runtime.value(of: $0) }
+        let next = requested.applyingDocumentTokens(runtime.document.meta, state: appliedTokenState)
+        tokenBase = LoomTheme.usesDocumentTokens(runtime.document.meta) ? requested : nil
         let old = appliedTheme
         defer { if !themeListeners.isEmpty, appliedTheme.identity != old.identity || appliedTheme.isDark != old.isDark { notifyThemeListeners() } }
         if contextInk != nil {
@@ -1277,8 +1281,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         _ = LoomView.installScrollLibrary
         _ = LoomHaptics.installed
         _ = LoomView.installEffectsLibrary
-        let tokenTheme = theme.applyingDocumentTokens(document.meta)
-        self.tokenBase = document.meta["tokens"] == nil ? nil : theme
+        let tokenSlot = document.meta["tokensState"]?.asString
+        let tokenState = tokenSlot.flatMap { slot in initialState[slot] ?? document.state.first { $0.name == slot }?.initial }
+        let tokenTheme = theme.applyingDocumentTokens(document.meta, state: tokenState)
+        self.tokenBase = LoomTheme.usesDocumentTokens(document.meta) ? theme : nil
+        self.appliedTokenState = tokenState
         self.appliedTheme = tokenTheme
         self.images = images
         self.models = models
@@ -1824,6 +1831,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if let contextInk {
             updateContextInk(contextInk, force: force)
             return
+        }
+        if !updating, let slot = tokensSlot, runtime.value(of: slot) != appliedTokenState {
+            applyTheme(tokenBase ?? appliedTheme)
         }
         let first = !committed
         let wasUpdating = updating
