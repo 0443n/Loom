@@ -41,6 +41,15 @@ final class OffMainShapingTests: XCTestCase {
     }.padding(10)
     """
 
+    func testARenderPassDrawsEveryTextRasterOffMainHoweverFewThereAre() {
+        let queue = DispatchQueue(label: "test.rasters", qos: .userInitiated, attributes: .concurrent)
+        for count in 0...9 {
+            let drawnOnMain = LoomParallel.mapOffMain(count, queue: queue) { _ in Thread.isMainThread }
+            XCTAssertEqual(drawnOnMain.count, count)
+            XCTAssertEqual(drawnOnMain.compactMap { $0 }, Array(repeating: false, count: count))
+        }
+    }
+
     func testSourceUpdateShapesOffMainAndRendersTheNewText() throws {
         let (view, window) = try make(source)
         defer { window.close() }

@@ -87,12 +87,26 @@ extension LoomTheme {
                     rect.fill(using: .sourceIn)
                     return true
                 }
-                let result = tinted.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                let result = rasterize(tinted, scale: 2)
                 symbols[key] = result
                 return result
             }
             return (name, theme)
         }
+    }
+
+    static func rasterize(_ image: NSImage, scale: CGFloat) -> CGImage? {
+        let width = Int((image.size.width * scale).rounded(.up)), height = Int((image.size.height * scale).rounded(.up))
+        guard (1...1024).contains(width), (1...1024).contains(height),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.scaleBy(x: scale, y: scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        image.draw(in: CGRect(origin: .zero, size: image.size))
+        NSGraphicsContext.restoreGraphicsState()
+        return context.makeImage()
     }
 
     public static func exportedImageNames(in directory: URL) -> [String] {

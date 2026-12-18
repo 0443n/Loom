@@ -21,6 +21,7 @@ public enum LoomScreenBuild {
     public struct Compiled {
         public let binary: Data?
         public let inputs: [Input]
+        public var preludeFamilies: [String] = []
     }
 
     public static func moduleFiles(root: URL) -> LoomModuleResolver {
@@ -91,9 +92,11 @@ public enum LoomScreenBuild {
         let files = moduleFiles(root: moduleRoot)
         let svg = LoomSVG.fileResolver(base: base)
         var inputs = [Input(path: input.path, text: source)]
+        var texts = [source]
         let modules: LoomModuleResolver = { path, importer in
             let module = try files(path, importer)
             inputs.append(Input(path: module.id, text: module.text))
+            texts.append(module.text)
             return module
         }
         let resources: (String) -> String? = { name in
@@ -105,7 +108,7 @@ public enum LoomScreenBuild {
         do {
             document = try LoomCompiler.compile(source, prelude: prelude, libraries: libraries, resources: resources, modules: modules, sourceID: input.path, moduleParseCache: moduleParseCache)
         } catch let error as CompileError where error.message == "no views" && LoomCompiler.isModuleSource(source) {
-            return Compiled(binary: nil, inputs: inputs)
+            return Compiled(binary: nil, inputs: inputs, preludeFamilies: prelude.families(referencing: texts).map(\.name))
         } catch let error as CompileError {
             throw Failure(description: "\(error.file ?? file.path):\(error.line):\(error.column): error: \(error.message)")
         } catch {
@@ -122,7 +125,7 @@ public enum LoomScreenBuild {
         } catch {
             throw Failure(description: "\(file.path): error: does not decode with the bundled limits (maxDepth \(DecodeLimits.bundled.maxDepth)): \(error)")
         }
-        return Compiled(binary: data, inputs: inputs)
+        return Compiled(binary: data, inputs: inputs, preludeFamilies: prelude.families(referencing: texts).map(\.name))
     }
 
     public static func binary(at url: URL, profile: LoomHostProfile) throws -> Data {
@@ -142,9 +145,18 @@ public enum LoomScreenBuild {
 
     private struct InputValidator {
         private var verifiedBytes: [String: Data] = [:]
+        let prelude: [String: Input]
+
+        init(prelude: [String: Input]) {
+            self.prelude = prelude
+        }
 
         mutating func matches(_ record: Record) -> Bool {
             for (index, input) in record.inputs.enumerated() {
+                if input.path.hasPrefix(LoomScreenBuild.preludeInputPrefix) {
+                    guard prelude[input.path] == input else { return false }
+                    continue
+                }
                 let text = try? String(contentsOf: URL(fileURLWithPath: input.path, isDirectory: false), encoding: .utf8)
                 guard let text else {
                     if Input(path: input.path, text: nil) != input { return false }
@@ -166,7 +178,29 @@ public enum LoomScreenBuild {
         public var sources = 0
     }
 
+    static let preludeInputPrefix = "prelude:"
+
+    static func preludeInputs(_ source: String) -> [String: Input]? {
+        guard let bundle = LoomPreludeBundle(source) else { return nil }
+        var inputs = [preludeInputPrefix: Input(path: preludeInputPrefix, text: bundle.core)]
+        for family in bundle.families {
+            inputs[preludeInputPrefix + family.name] = Input(path: preludeInputPrefix + family.name, text: family.text)
+        }
+        return inputs
+    }
+
+    public static func buildFolder(source: URL, output: URL, cache: URL, identity: String, prelude text: String, libraries: () -> LoomLibraries, log: (String) -> Void) -> FolderResult {
+        guard let inputs = preludeInputs(text) else {
+            return buildFolder(source: source, output: output, cache: cache, identity: identity + ":" + digest(text), prelude: { try LoomCompiler.PreparedPrelude(text) }, libraries: libraries, log: log)
+        }
+        return buildFolder(source: source, output: output, cache: cache, identity: identity + ":families", prelude: { try LoomCompiler.PreparedPrelude(text) }, preludeInputs: inputs, libraries: libraries, log: log)
+    }
+
     public static func buildFolder(source: URL, output: URL, cache: URL, identity: String, prelude: () throws -> LoomCompiler.PreparedPrelude, libraries: () -> LoomLibraries, log: (String) -> Void) -> FolderResult {
+        buildFolder(source: source, output: output, cache: cache, identity: identity, prelude: prelude, preludeInputs: [:], libraries: libraries, log: log)
+    }
+
+    private static func buildFolder(source: URL, output: URL, cache: URL, identity: String, prelude: () throws -> LoomCompiler.PreparedPrelude, preludeInputs: [String: Input], libraries: () -> LoomLibraries, log: (String) -> Void) -> FolderResult {
         var result = FolderResult()
         let manager = FileManager.default
         let names: [String]
@@ -196,7 +230,7 @@ public enum LoomScreenBuild {
         }
         var prepared: (prelude: LoomCompiler.PreparedPrelude, libraries: LoomLibraries)?
         let moduleParseCache = ModuleParseCache()
-        var validator = InputValidator()
+        var validator = InputValidator(prelude: preludeInputs)
         for name in names where isCompiled(name) {
             result.sources += 1
             let id = String(name.dropLast(".loom".count))
@@ -225,7 +259,9 @@ public enum LoomScreenBuild {
                 } else {
                     try? manager.removeItem(at: binaryURL)
                 }
-                try JSONEncoder().encode(Record(inputs: compiled.inputs, module: compiled.binary == nil)).write(to: recordURL)
+                let used = preludeInputs.isEmpty ? [] : [""] + compiled.preludeFamilies
+                let recorded = compiled.inputs + used.compactMap { preludeInputs[preludeInputPrefix + $0] }
+                try JSONEncoder().encode(Record(inputs: recorded, module: compiled.binary == nil)).write(to: recordURL)
             } catch {
                 try? manager.removeItem(at: recordURL)
                 log(String(describing: error))

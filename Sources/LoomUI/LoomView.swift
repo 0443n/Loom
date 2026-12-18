@@ -417,6 +417,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     weak var pressElement: Element?
     var pressAnchor: LoomLazyAnchor?
     var lazyAppearances: LoomLazyAppearances?
+    var flushingFlights = false
     public internal(set) var windowOverlays: [LoomWindowOverlay] = []
     var keyframeMirrors: [LoomKeyframeMirror] = []
     var pendingChildViews: [ObjectIdentifier: LoomPendingChildView] = [:]
@@ -811,6 +812,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var fallbackSecrets: [ObjectIdentifier: LoomFieldSecretInput] = [:]
     let followedOpacity = NSMapTable<NSView, NSNumber>(keyOptions: .weakMemory, valueOptions: .strongMemory)
     let followedTargets = NSHashTable<CALayer>.weakObjects()
+    let viewportFollowers = NSHashTable<NSView>.weakObjects()
     var followSuppressed: [ObjectIdentifier: CFTimeInterval] = [:]
     private(set) var nativeStamps: [ObjectIdentifier: NativeStamp] = [:]
     var nativeSnapshots: [ObjectIdentifier: LoomNativeSnapshotState] = [:]
@@ -1819,6 +1821,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let wasUpdating = updating
         defer { if !wasUpdating, !scrollRequests.isEmpty { performScrollRequests() } }
         defer { if !wasUpdating, lazyAppearances?.enabled != false { flushLazyAppearances() } }
+        defer { if !wasUpdating, !LoomFlights.pending.isEmpty || !LoomFlights.landings.isEmpty { flushFlights() } }
         updating = true
         defer {
             updating = wasUpdating
@@ -5468,6 +5471,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             }
         }
         if lazyAppearances?.enabled == true { scheduleLazyAppearances() }
+        if !LoomFlights.pending.isEmpty || !LoomFlights.landings.isEmpty { flushFlights() }
         return removed
     }
 

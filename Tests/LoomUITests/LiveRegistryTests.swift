@@ -237,6 +237,32 @@ final class LiveRegistryTests: XCTestCase {
         XCTAssertEqual(registry.compilations(of: "screen"), compiled)
     }
 
+    func testAPreludeFamilyEditReloadsThePreludeAndIsNoScreen() throws {
+        let resources = "packages/Host/Sources/Host/Resources"
+        let families = root.appendingPathComponent(resources + "/families")
+        try FileManager.default.createDirectory(at: families, withIntermediateDirectories: true)
+        let core = root.appendingPathComponent(resources + "/prelude.loom")
+        let chat = families.appendingPathComponent("chat.loom")
+        try Data("component Core() { Text(\"core\") }".utf8).write(to: core)
+        try Data("component Chip() { Text(\"one\").id(\"chip\") }".utf8).write(to: chat)
+        let read: () -> String? = {
+            guard let text = try? String(contentsOf: core, encoding: .utf8), let family = try? String(contentsOf: chat, encoding: .utf8) else { return nil }
+            return LoomPreludeBundle(core: text, families: [.init(name: "chat", text: family)]).text
+        }
+        try write("Chip()", "screen.loom")
+        try write("Text(\"bundled\")", "screen.loom", in: bundled)
+        let registry = LoomLiveRegistry(root: root, prelude: read() ?? "", preludePath: resources + "/prelude.loom", preludeFamiliesPath: resources + "/families",
+                                        libraries: .standard, readPrelude: read, tooling: LoomHostTooling(sourceDirectories: ["packages"]))
+        self.registry = registry
+        let publishes = Publishes()
+        subscriptions.append(registry.revisions.subscribe(id: "screen") { publishes.record() })
+        try next(publishes) { registry.register(id: "screen", bundledSource: bundled.appendingPathComponent("screen.loom")) }
+        try next(publishes) { try Data("component Chip() { Text(\"two\").id(\"chip\") }".utf8).write(to: chat) }
+        XCTAssertTrue(registry.prelude.contains("Text(\"two\")"))
+        XCTAssertEqual(registry.compilations(of: "screen"), 2)
+        XCTAssertNil(registry.sourceURL(for: "chat"))
+    }
+
     func testBuildProductsAreIgnored() throws {
         let (registry, publishes) = try start("screen", source: "Text(\"checkout\")")
         let build = root.appendingPathComponent("packages/Demo/.build/debug/Demo_Demo.bundle/Loom")

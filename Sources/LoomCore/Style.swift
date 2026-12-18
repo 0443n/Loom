@@ -469,6 +469,9 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     var longPressDelay: Double? = nil
     var onAppear: Int32? = nil
     var onDisappear: Int32? = nil
+    var flightSource: String = ""
+    var flightTarget: Value = .null
+    var onFlight: Int32? = nil
     var embedState: Value = .null
     var symbol: Value = .null
     var skipsTab: Bool = false
@@ -2305,6 +2308,18 @@ public struct Style: Hashable {
         get { rare?.v.onDisappear }
         set { mutateRare { $0.onDisappear = newValue } }
     }
+    public var flightSource: String {
+        get { rare?.v.flightSource ?? "" }
+        set { mutateRare { $0.flightSource = newValue } }
+    }
+    public var flightTarget: Value {
+        get { rare?.v.flightTarget ?? .null }
+        set { mutateRare { $0.flightTarget = newValue } }
+    }
+    public var onFlight: Int32? {
+        get { rare?.v.onFlight }
+        set { mutateRare { $0.onFlight = newValue } }
+    }
     public var embedState: Value {
         get { rare?.v.embedState ?? .null }
         set { mutateRare { $0.embedState = newValue } }
@@ -3062,7 +3077,9 @@ public struct Style: Hashable {
         case .chartRange: chartRange = v
         case .chartVisible: chartVisible = v
         case .chartOptions: chartOptions = v
-        case .onAppear, .onDisappear: break
+        case .onAppear, .onDisappear, .onFlight: break
+        case .flightSource: flightSource = v.text
+        case .flightTarget: flightTarget = v
         case .embedState: embedState = v
         case .symbol: symbol = v
         case .onTap, .onChange, .onMenu, .onLink, .onTextAction, .onDrag, .onMove, .onLongPress, .onSwipe, .onHover, .onRemove, .onScrub, .onAccessibilityAction, .onAccessibilityPress, .onAccessibilityAdjust, .onReveal, .binding, .condition, .items, .key, .sticky, .section, .onDrop, .onDropHover, .onPage, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .onFocus, .onZoom, .onZoomOut: break

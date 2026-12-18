@@ -100,7 +100,7 @@ public enum LoomCaches {
 
     public static var textBytes: Int { TextRasterizer.shared.cacheBytes }
     public static var imageBytes: Int { ImageLayer.cache.bytes + LoomDrawnBox.cache.bytes + FlatImageKey.cache.bytes + LoomImagePipeline.cachedBytes }
-    public static var vectorBytes: Int { LoomVectorRender.cache.bytes }
+    public static var vectorBytes: Int { LoomVectorRender.cache.bytes + LoomIconRaster.shared.statistics.bytes }
 
     public static func purge() {
         TextRasterizer.shared.purge()
@@ -111,11 +111,13 @@ public enum LoomCaches {
         FlatImageKey.cache.removeAll()
         LoomImagePipeline.purge()
         LoomVectorRender.cache.removeAll()
+        LoomIconRaster.shared.removeAll()
         SpinnerLayer.purgeFrames()
         LoomWallpaperGradient.purgeImages()
         FireTimerPainter.masks.removeAll()
         LoomShaderSurfacePool.shared.removeAll()
         LoomDocumentCache.purge()
+        LoomUserPrelude.purgeRetained()
     }
 
     private static var reliefGeneration = 0

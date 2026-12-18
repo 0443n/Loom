@@ -129,7 +129,7 @@ so every shimmer moves in step). Nothing runs on the main thread while it plays.
 
 `backdrop(material: "window", tint: "#00000040")` is the within-window `NSVisualEffectView` material reduced to its blur and saturation: a `CABackdropLayer` with only `gaussianBlur` and `colorSaturate`, taken from a real view for the theme's appearance (radius 30 at 1/8 scale, saturation 2.2 light and 2.4 dark), under a `tint` layer (black at 0.2 by default).
 `cornerRadius` clips both, a frame `animation(…)` resizes them together, and a theme switch swaps the material. Each element clones the template into its own layer (no NSView), pooled per appearance. Other materials:
-- `backdrop(material: "hudWindow")` and `backdrop(material: "titlebar")`: those `NSVisualEffectView` materials, reduced and tinted exactly like `window`.
+- `backdrop(material: "hudWindow")`, `backdrop(material: "titlebar")` and `backdrop(material: "popover")`: those `NSVisualEffectView` materials, reduced and tinted exactly like `window`; with `blending: "behindWindow"` the whole view is cloned.
 - `backdrop(material: "light")`: a real `NSVisualEffectView` with `.light` material and `.withinWindow` blending, not reduced: the backdrop with its own filters and the view's two tone layers (white at 0.3, then #f0f0f0 in `darkenBlendMode`), cloned per appearance like `window`. Its `tint` defaults to clear.
 - `backdrop(material: "dark")`: a real `.dark` `withinWindow` `NSVisualEffectView` cloned the same way; `tint` defaults to clear.
 - `backdrop(material: "ultraDark")`: a real `.ultraDark` `NSVisualEffectView` cloned the same way; `tint` defaults to clear. With `cornerRadius` it clips itself, so a pill needs no `.clip()` (a second clip thins the antialiased edge).

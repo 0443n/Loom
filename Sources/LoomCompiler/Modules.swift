@@ -109,6 +109,7 @@ struct ModuleGraph {
         var parseModule: ((LoomModuleSource) throws -> FileAST)?
         var totalBytes = 0
         var edges = 0
+        var texts: [String] = []
 
         mutating func link(rootID: String?) throws -> (FileAST, ModuleGraph) {
             if let rootID { stack.append(rootID) }
@@ -276,6 +277,7 @@ struct ModuleGraph {
             }
             let id = ids.count + 1
             ids[input.id] = id
+            texts.append(input.text)
             graph.sources[id] = input.id
             stack.append(input.id)
             defer { stack.removeLast() }

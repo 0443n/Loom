@@ -73,6 +73,19 @@ The scroll view's content layer gets an additive `position` residual in three ca
 
 The pinned sticky header gets negated copies of the navigation residuals, so it stays under the top inset while the content scrolls beneath it.
 
+## Host-driven row motion (`LoomRowMotion`)
+
+Some hosts own their list's diff and plan the motion of each update themselves, as TableView did. `LoomRowMotion` runs such a plan on a `LoomView`'s rows. One update is bracketed by `begin(view:removing:reshaping:targets:)` and `end(_:view:targets:)`; nested brackets merge into one motion.
+
+- **Policy from a document.** `LoomRowMotion.Policy(document:)` reads `meta duration`, `meta curve` and `meta resizeTolerance`, and two state tables the document computes: `entryDirectives` (128 entries) and `clippingDirectives` (32). Without a document the motion is 0.2 s easeOut and does nothing.
+- **Targets.** The host maps each row id to a `Target`: `LoomRowMotion.drawnTarget(of:view:root:presented:)` collects a row element's top-most render layers and the layers of the hosted `Media` views inside it, and `hostedTarget(_:root:presented:)` takes a hosted view that is the row.
+- **Begin.** Captures every target's presented frame (in-flight motion and scroll glides included), the frames of its drawn and hosted layers, and the inner layers of rows in `reshaping`. Rows in `removing` are snapshotted. While a bracket is open the view keeps rows a viewport beyond its edges (`renderMargins.keep`), and restores the margin one duration after the end.
+- **End.** The plan (`LoomRowMotionPlan`: `slides`, `resizes`, `fadeIn`, `fadeOut`, `enterOffset`, `anchor`, `clips`) and the row's facts index `entryDirectives`: bit 1 slides, 2 resizes, 4 the row was captured, 8 it has an enter offset, 16 it is hosted, 32 it fades in, 64 it also faded out. The directive says whether the row starts from its captured frame (1), enters from its offset (2) and fades in (4). Rows then get additive position animations (`tableRowResize.position`, or `historyRowEnter.position` when entering), hosted rows that resize get a bounds animation, inner layers of reshaped rows keep their place on screen, and a resized row whose `clippingDirectives` entry is true is revealed through a mask that follows its height. The anchor row's shift is applied to every target so it doesn't move.
+- **Exits.** A row in `fadeOut` that has no target after the update fades out as its snapshot, above the rows, and the ghost goes when a row with the same id comes back.
+- **Viewport slides.** `slideViewport(by:duration:timing:)` slides the view's layer additively (key prefix `loom.viewportSlide.`), and `followViewportSlides(_:)` makes another view (a floating header, an overlay of avatars) carry the same slides with the same start, including the ones running when it starts following.
+
+Everything is added in the caller's transaction: no timers and no per-frame work.
+
 ## User input
 
 - **Freezing.** A user scroll freezes navigation motion first: the presented offset becomes the model and residuals and reveals are dropped. The part of the presented offset outside the scrollable range stays as a short residual, so nothing jumps.

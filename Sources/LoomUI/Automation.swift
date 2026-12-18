@@ -109,10 +109,10 @@ extension LoomView {
         for v in scrollRaisedViews.values {
             if let container = v.superview?.superview, container.superview === self { raisedViews.append(v) }
         }
-        if drawsNativeControls { drawNativeControls(in: ctx) { view in !raisedViews.contains { view.isDescendant(of: $0) } } }
+        if drawsNativeControls { drawNativeControls(in: ctx, scale: scale) { view in !raisedViews.contains { view.isDescendant(of: $0) } } }
         if let raisedView {
             raisedView.content.render(in: ctx)
-            if drawsNativeControls { drawNativeControls(in: ctx) { $0.isDescendant(of: raisedView) } }
+            if drawsNativeControls { drawNativeControls(in: ctx, scale: scale) { $0.isDescendant(of: raisedView) } }
         }
         for container in mediaContainers.values where container.superview === self {
             guard let raised = container.document.raised, raised.superview === container.document else { continue }
@@ -122,7 +122,7 @@ extension LoomView {
             ctx.translateBy(x: origin.x, y: origin.y)
             raised.content.render(in: ctx)
             ctx.restoreGState()
-            if drawsNativeControls { drawNativeControls(in: ctx) { $0.isDescendant(of: raised) } }
+            if drawsNativeControls { drawNativeControls(in: ctx, scale: scale) { $0.isDescendant(of: raised) } }
         }
         for v in scrollRaisedViews.values {
             guard let container = v.superview?.superview, container.superview === self else { continue }
@@ -132,7 +132,7 @@ extension LoomView {
             ctx.translateBy(x: origin.x, y: origin.y)
             v.content.render(in: ctx)
             ctx.restoreGState()
-            if drawsNativeControls { drawNativeControls(in: ctx) { $0.isDescendant(of: v) } }
+            if drawsNativeControls { drawNativeControls(in: ctx, scale: scale) { $0.isDescendant(of: v) } }
         }
         return ctx.makeImage()
     }
@@ -157,14 +157,18 @@ extension LoomView {
         return changed
     }
 
-    private func drawNativeControls(in ctx: CGContext, where included: (NSView) -> Bool) {
+    private func drawNativeControls(in ctx: CGContext, scale: CGFloat, where included: (NSView) -> Bool) {
         let flippedSpace = content.isGeometryFlipped == false && isFlipped
         var seen = Set<ObjectIdentifier>()
         let views = natives.values.map(\.view) + fields.values.map { $0 as NSView }
         for view in views where included(view) && seen.insert(ObjectIdentifier(view)).inserted {
             guard !view.isHiddenOrHasHiddenAncestor, view.alphaValue > 0, view.isDescendant(of: self), view.bounds.width > 0, view.bounds.height > 0 else { continue }
             let visible = view.visibleRect
-            guard !visible.isEmpty, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            guard !visible.isEmpty, let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int((view.bounds.width * scale).rounded(.up)),
+                                                               pixelsHigh: Int((view.bounds.height * scale).rounded(.up)), bitsPerSample: 8, samplesPerPixel: 4,
+                                                               hasAlpha: true, isPlanar: false, colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0)
+            else { continue }
+            rep.size = view.bounds.size
             view.cacheDisplay(in: view.bounds, to: rep)
             guard let image = rep.cgImage else { continue }
             let frame = view.convert(view.bounds, to: self)

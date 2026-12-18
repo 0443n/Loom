@@ -59,6 +59,7 @@ enum LoomMaterialTemplates {
             return nil
         case "titlebar": return .titlebar
         case "menu": return .menu
+        case "popover": return .popover
         case "selection": return .selection
         default: return nil
         }
