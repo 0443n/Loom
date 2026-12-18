@@ -177,6 +177,10 @@ public final class LoomOverlayWindow {
         view.mirrorKeyframes(of: id, onto: foreign, completion: completion)
     }
 
+    public func mirror(_ id: String, onto layer: CALayer, completion: (() -> Void)? = nil) {
+        view.mirrorKeyframes(of: id, onto: layer, completion: completion)
+    }
+
     public func giveBack(_ hosted: NSView, to target: NSWindow) {
         target.disableScreenUpdatesUntilFlush()
         release(hosted)
@@ -221,7 +225,10 @@ public final class LoomOverlayWindow {
 
     public func close() {
         for record in borrowed.reversed() { giveBack(record.view) }
-        for mirror in view.keyframeMirrors { if let target = mirror.target { view.stopMirroringKeyframes(onto: target) } }
+        for mirror in view.keyframeMirrors {
+            if let target = mirror.target { view.stopMirroringKeyframes(onto: target) }
+            if let layer = mirror.layer { view.stopMirroringKeyframes(onto: layer) }
+        }
         window.orderOut(nil)
         window.contentView = nil
     }

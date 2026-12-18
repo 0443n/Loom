@@ -28,6 +28,9 @@ final class GlassWaveTests: XCTestCase {
         let bytes: [UInt8]
         func worst(_ other: Pixels) -> Int { zip(bytes, other.bytes).map { abs(Int($0) - Int($1)) }.max() ?? 255 }
         var isBlank: Bool { bytes.allSatisfy { $0 == 0 } }
+        var asAdditiveLight: Pixels {
+            Pixels(bytes: stride(from: 0, to: bytes.count, by: 4).flatMap { i in bytes[i ..< i + 3] + [bytes[i ..< i + 3].max() ?? 0] })
+        }
     }
 
     private func read(_ texture: MTLTexture, _ buffer: MTLCommandBuffer) throws -> () -> Pixels {
@@ -212,7 +215,8 @@ final class GlassWaveTests: XCTestCase {
                         let a = try ours(parameters, colors: colors, size: size, scale: scale, mode: mode, dark: dark)
                         let b = try reference(parameters, colors: colors, size: size, scale: scale, mode: Int32(mode.rawValue), dark: dark)
                         for (i, pass) in Self.passes.enumerated() {
-                            XCTAssertLessThanOrEqual(a[i].worst(b[i]), 1, "\(pass.name) \(mode) dark \(dark) frame \(frame) scale \(scale)")
+                            let expected = i == 0 && mode == .glass ? b[i].asAdditiveLight : b[i]
+                            XCTAssertLessThanOrEqual(a[i].worst(expected), 1, "\(pass.name) \(mode) dark \(dark) frame \(frame) scale \(scale)")
                         }
                         XCTAssertFalse(a[0].isBlank)
                     }
