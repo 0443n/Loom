@@ -360,7 +360,7 @@ Inside a `Pager`, they visit only the selected page, and changing pages clears f
 
 ### onDrop
 
-`onDrop { actions }`: the innermost accepting view under the pointer takes the drop, with `kinds`, `files` (paths), `text` and `pasteboard` (the drag pasteboard's name, for a library). Native text fields take drags over themselves.
+`onDrop { actions }`: the innermost accepting view under the pointer takes the drop, with `kinds`, `files` (paths), `text` and `pasteboard` (the drag pasteboard's name, for a library). Native text fields take drags over themselves, unless an accepting view marked `.aboveNatives()` covers them: its frame then takes every drag of the kinds it accepts, the way a screen-wide drop overlay should, and other drags still reach the fields. Put the cards that take the drop inside that view, so hovering a card keeps the overlay targeted.
 
 ### Host drop targets
 

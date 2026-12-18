@@ -635,7 +635,7 @@ extension LoomView {
 
     func raiseAboveNatives() {
         guard let v = raisedView, v.superview === self else { return }
-        let lift = subviews.last { $0 is LoomLiftView }
+        let lift = subviews.last { $0 is LoomLiftView } ?? dropShield.flatMap { $0.superview === self ? $0 : nil }
         if let lift {
             guard let i = subviews.firstIndex(of: v), let j = subviews.firstIndex(of: lift), i != j - 1 else { return }
             addSubview(v, positioned: .below, relativeTo: lift)
