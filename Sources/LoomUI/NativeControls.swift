@@ -120,6 +120,14 @@ public extension LoomNativeSlot {
     }
 }
 
+public final class LoomViewSlot: LoomNativeSlot {
+    public let view: NSView
+
+    public init(_ view: NSView) {
+        self.view = view
+    }
+}
+
 public protocol LoomHostFramedControl: LoomNativeControl {
     func slotChanged(_ frame: CGRect)
 }
