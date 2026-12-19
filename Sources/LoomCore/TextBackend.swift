@@ -35,6 +35,7 @@ public struct LoomTextRequest: Hashable {
     public var lineMode: LoomTextLineMode = .standard
     public var alignsToSystemBaseline = true
     public var wrapsBeforeTruncating = false
+    public var pixelScale: CGFloat?
 
     public init(text: LoomParsedSpans, font: FontSpec, color: ColorRef? = nil, maxWidth: CGFloat = .greatestFiniteMagnitude,
                 lineLimit: Int = 0, alignment: LoomTextAlignment = .natural, truncation: LoomTextTruncation = .end) {

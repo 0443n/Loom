@@ -101,7 +101,7 @@ public struct LoomHostTextLayout {
     public private(set) var spoilerColor: CGColor?
     public let spoilerMaskBounds: CGRect?
     let onSpoilerReveal: (() -> Void)?
-    public let emojis: [(range: NSRange, id: String, rect: CGRect)]
+    public private(set) var emojis: [(range: NSRange, id: String, rect: CGRect)]
     public let inlineMediaTint: CGColor?
     public private(set) var decoration: LoomHostTextDecoration?
     private(set) var estimatedCost: Int
@@ -257,6 +257,14 @@ public struct LoomHostTextLayout {
         result.spoilers = spoilers
         result.spoilerColor = color
         result.estimatedCost += (spoilers.count - self.spoilers.count) * MemoryLayout<(NSRange, CGRect)>.stride
+        return result
+    }
+
+    public func withEmojis(_ emojis: [(range: NSRange, id: String, rect: CGRect)]) -> Self {
+        guard supported else { return self }
+        var result = self
+        result.emojis = emojis
+        result.estimatedCost += (emojis.count - self.emojis.count) * (MemoryLayout<(NSRange, String, CGRect)>.stride + 32)
         return result
     }
 
