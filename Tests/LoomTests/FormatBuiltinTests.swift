@@ -55,6 +55,14 @@ final class FormatBuiltinTests: XCTestCase {
                 f.timeStyle = .short
                 return f.string(from: Date(timeIntervalSince1970: 1_710_498_030))
             }())))
+        XCTAssertEqual(try eval("formatDate(1710498030, \"full\", \"en_US\", \"Asia/Tokyo\")"), .string(try XCTUnwrap(
+            { () -> String in
+                let f = DateFormatter()
+                f.locale = Locale(identifier: "en_US")
+                f.timeZone = TimeZone(identifier: "Asia/Tokyo")
+                f.dateStyle = .full
+                return f.string(from: Date(timeIntervalSince1970: 1_710_498_030))
+            }())))
         XCTAssertEqual(try eval("formatDate(1710498030, \"d MMM yyyy\", \"en\", \"No/SuchZone\")"), .null)
         XCTAssertEqual(try eval("formatDate(1710498030, \"d;MMM\")"), .null)
         XCTAssertNotEqual(try eval("formatDate(1710498030)"), .null)

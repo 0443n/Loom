@@ -46,6 +46,7 @@ public enum LoomStandardLibrary {
         LoomFunction("media", access: .app, returnType: "number", example: "state since = 0\non appear() { since = time.media() }", summary: "The media clock in seconds (CACurrentMediaTime), the one keyframes(since:) reads."),
         LoomFunction("tzOffset", ["timestamp"], parameterTypes: ["number"], optional: 1, returnType: "int", example: "time.tzOffset()", summary: "Local time zone offset from UTC in seconds at the given epoch timestamp (default now)."),
         LoomFunction("dateParts", ["timestamp", "utc"], parameterTypes: ["number", "bool"], optional: 1, returnType: "record?", example: "time.dateParts(now)", summary: "Calendar components { year, month, day, hour, minute, second, weekday, tzOffset } in local time or UTC."),
+        LoomFunction("dayStart", ["year", "month", "day"], parameterTypes: ["int", "int", "int"], returnType: "int?", example: "time.dayStart(2026, 2, 1)", summary: "The Unix time at which a Gregorian calendar day starts in local time (the first valid instant when a time-zone change skips midnight), or nil for a day that does not exist, such as February 30."),
     ])
 
     public static let motion = LoomLibrary(name: "motion", summary: "The system's motion preferences (a source) and analytic spring curves for sampling keyframes (pure). Public.", functions: [
@@ -415,6 +416,20 @@ public enum LoomStandardLibrary {
         return grouping.string(from: NSNumber(value: value)) ?? String(value)
     }
 
+    private static func localDayStart(year: Int, month: Int, day: Int) -> Int? {
+        guard (1...9999).contains(year), (1...12).contains(month), (1...31).contains(day) else { return nil }
+        formatLock.lock()
+        defer { formatLock.unlock() }
+        let tz = TimeZone.current
+        if cachedLocalTimeZone != tz {
+            cachedLocalTimeZone = tz
+            localCalendar.timeZone = tz
+        }
+        guard let date = localCalendar.date(from: DateComponents(year: year, month: month, day: day)),
+              localCalendar.component(.day, from: date) == day else { return nil }
+        return Int(localCalendar.startOfDay(for: date).timeIntervalSince1970)
+    }
+
     private static func formatDateParts(_ date: Date, utc: Bool) -> Value {
         let components: DateComponents
         let offset: Int
@@ -697,6 +712,10 @@ public enum LoomStandardLibrary {
         l.implement("time.tzOffset") { args in
             let at = date(args) ?? Date()
             return .int(TimeZone.current.secondsFromGMT(for: at))
+        }
+        l.implement("time.dayStart") { args in
+            guard args.count == 3, let year = args[0].asInt, let month = args[1].asInt, let day = args[2].asInt else { return .null }
+            return localDayStart(year: year, month: month, day: day).map { .int($0) } ?? .null
         }
         l.implement("time.dateParts") { args in
             guard let at = date(args) else { return .null }

@@ -184,6 +184,10 @@ extension VM {
             guard let a = ColorRef.operand(first), let b = ColorRef.operand(second), let amount,
                   let made = ColorRef.mixed(a, b, amount) else { return .null }
             return colorString(made)
+        case .luma:
+            if let rgb = colorComponents(first) { return luma(rgb) }
+            guard case let .rgba(packed)? = ColorRef.operand(first) else { return .null }
+            return luma(ColorRef.components(packed))
         case .log:
             guard let value = first.asDouble, value > 0 else { return .null }
             guard args.count > 1 else { return .double(Foundation.log(value)) }
@@ -433,6 +437,11 @@ extension VM {
         return numbers
     }
 
+    private static func luma(_ rgb: [Double]) -> Value {
+        let c = rgb.map { Swift.min(Swift.max($0, 0), 1) }
+        return .double(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])
+    }
+
     private static func oklch(_ rgb: [Double]) -> [Double] {
         let linear = rgb.map { value -> Double in
             let c = Swift.min(Swift.max(value, 0), 1)
@@ -576,13 +585,14 @@ extension VM {
 
 enum LoomFormatters {
     enum DateStyle: Hashable {
-        case short, medium, long, time, dateTime, shortDateTime, longDateTime, mediumDateTime, dateTimeSeconds
+        case short, medium, long, full, time, dateTime, shortDateTime, longDateTime, mediumDateTime, dateTimeSeconds
 
         init?(_ raw: String) {
             switch raw {
             case "short": self = .short
             case "medium": self = .medium
             case "long": self = .long
+            case "full": self = .full
             case "time": self = .time
             case "dateTime": self = .dateTime
             case "shortDateTime": self = .shortDateTime
@@ -724,6 +734,7 @@ enum LoomFormatters {
         case .short: f.dateStyle = .short
         case .medium: f.dateStyle = .medium
         case .long: f.dateStyle = .long
+        case .full: f.dateStyle = .full
         case .time: f.timeStyle = .short
         case .dateTime: f.dateStyle = .medium; f.timeStyle = .short
         case .shortDateTime: f.dateStyle = .short; f.timeStyle = .short
