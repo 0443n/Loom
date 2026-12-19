@@ -18,15 +18,75 @@ public enum LoomTypesetter {
         case attributes(at: Int)
     }
 
-    public static func text(_ string: String, font: NSFont? = nil, kern: CGFloat = 0) -> NSAttributedString {
-        var attributes: [NSAttributedString.Key: Any] = [:]
-        if let font { attributes[.font] = font }
-        if kern != 0 { attributes[.kern] = kern }
-        return NSAttributedString(string: string, attributes: attributes)
+    public struct Run: Equatable {
+        public var text: String
+        public var font: NSFont?
+        public var kern: CGFloat
+        public var token: Bool
+
+        public init(_ text: String, font: NSFont? = nil, kern: CGFloat = 0, token: Bool = false) {
+            self.text = text
+            self.font = font
+            self.kern = kern
+            self.token = token
+        }
+    }
+
+    public struct Text {
+        public let runs: [Run]
+        public let bridged: NSAttributedString
+
+        public init(_ runs: [Run]) {
+            self.runs = runs
+            let storage = NSMutableAttributedString()
+            for run in runs {
+                var attributes: [NSAttributedString.Key: Any] = [:]
+                if let font = run.font { attributes[.font] = font }
+                if run.kern != 0 { attributes[.kern] = run.kern }
+                if run.token { attributes[Text.tokenKey] = true }
+                storage.append(NSAttributedString(string: run.text, attributes: attributes))
+            }
+            bridged = storage
+        }
+
+        public init(_ string: String, font: NSFont? = nil, kern: CGFloat = 0) {
+            self.init([Run(string, font: font, kern: kern)])
+        }
+
+        static let tokenKey = NSAttributedString.Key("LoomTextMeasureTruncationToken")
+
+        public static func isToken(_ run: CTRun) -> Bool {
+            (CTRunGetAttributes(run) as NSDictionary)[tokenKey.rawValue] != nil
+        }
+
+        public var length: Int { bridged.length }
+        public var string: String { bridged.string }
+        public var font: NSFont? { runs.first?.font }
+        public var size: CGSize { bridged.size() }
+        public var line: CTLine { CTLineCreateWithAttributedString(bridged) }
+        public var typesetter: CTTypesetter { CTTypesetterCreateWithAttributedString(bridged) }
+
+        public var layoutSize: CGSize {
+            let storage = NSTextStorage(attributedString: bridged)
+            let container = NSTextContainer(size: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
+            let manager = NSLayoutManager()
+            manager.addTextContainer(container)
+            storage.addLayoutManager(manager)
+            manager.ensureLayout(for: container)
+            return manager.usedRect(for: container).size
+        }
+
+        public func containerSize(width: CGFloat) -> CGSize {
+            LoomTypesetter.containerSize(bridged, width: width)
+        }
+
+        public func lines(maxWidth: CGFloat, lineLimit: Int?, truncation: CTLineTruncationType, exact: Bool = false, token: (TokenSite) -> CTLine) -> Lines? {
+            LoomTypesetter.lines(bridged, maxWidth: maxWidth, lineLimit: lineLimit, truncation: truncation, exact: exact, token: token)
+        }
     }
 
     public static func line(_ string: String, font: NSFont? = nil, kern: CGFloat = 0) -> CTLine {
-        CTLineCreateWithAttributedString(text(string, font: font, kern: kern))
+        Text(string, font: font, kern: kern).line
     }
 
     public static func containerSize(_ text: NSAttributedString, width: CGFloat) -> CGSize {
