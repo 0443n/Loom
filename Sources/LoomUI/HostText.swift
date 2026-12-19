@@ -39,7 +39,51 @@ public struct LoomHostTextAction {
     }
 }
 
+public final class LoomTextKitParagraph {
+    private let storage: NSTextStorage
+    private let manager = NSLayoutManager()
+    public let container: NSTextContainer
+
+    public init(_ string: NSAttributedString, width: CGFloat, padding: CGFloat) {
+        storage = NSTextStorage(attributedString: string)
+        container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = padding
+        manager.backgroundLayoutEnabled = false
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+    }
+
+    public var size: CGSize {
+        manager.ensureLayout(for: container)
+        return manager.usedRect(for: container).size
+    }
+
+    public func layout(size: CGSize) -> LoomHostTextLayout? {
+        let typesetter = CTTypesetterCreateWithAttributedString(storage)
+        var lines: [CTLine] = []
+        var origins: [CGPoint] = []
+        var height: CGFloat = 0
+        manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { [manager, container] _, used, _, glyphs, _ in
+            let range = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+            lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: range.location, length: range.length)))
+            origins.append(CGPoint(x: used.minX + container.lineFragmentPadding, y: used.minY + manager.location(forGlyphAt: glyphs.location).y))
+            height = max(height, used.height)
+        }
+        var result = LoomHostTextLayout(lines: lines, origins: origins, size: size, lineHeight: height, string: storage, paletteIdentity: 0, supported: true)?.withFixedColors()
+        result?.nativeParagraph = self
+        return result
+    }
+
+    func draw(in context: CGContext, at origin: CGPoint) {
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        manager.drawGlyphs(forGlyphRange: manager.glyphRange(for: container), at: origin)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+}
+
 public struct LoomHostTextLayout {
+    fileprivate(set) var nativeParagraph: LoomTextKitParagraph?
     public let lines: [CTLine]
     public let origins: [CGPoint]
     public let size: CGSize

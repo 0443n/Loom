@@ -71,7 +71,8 @@ public enum LoomLayerSnapshot {
         return context
     }
 
-    private static func draw(_ layer: CALayer, in context: CGContext, scale: CGFloat, document: Bool = false) {
+    private static func draw(_ layer: CALayer, in context: CGContext, scale: CGFloat, documentOrigin: CGPoint? = nil) {
+        let document = documentOrigin != nil
         guard document || containsMask(layer) else {
             renderAlone(layer, in: context)
             return
@@ -88,6 +89,13 @@ public enum LoomLayerSnapshot {
         if let mask = layer.mask, let image = maskImage(mask, owner: layer, scale: scale) {
             context.clip(to: layer.bounds, mask: image)
         }
+        if let documentOrigin, let text = layer as? TextLayer, let box = text.box, let layout = text.snapshotParagraph {
+            let origin = TextLayer.origin(box, bounds: text.bounds, inset: text.inset, align: text.align)
+            context.translateBy(x: -documentOrigin.x, y: -documentOrigin.y)
+            layout.draw(in: context, at: CGPoint(x: origin.x + documentOrigin.x, y: origin.y + documentOrigin.y))
+            context.restoreGState()
+            return
+        }
         let shown = (layer.sublayers ?? []).filter { !$0.isHidden }
         shown.forEach { $0.isHidden = true }
         context.saveGState()
@@ -100,7 +108,7 @@ public enum LoomLayerSnapshot {
         shown.forEach { $0.isHidden = false }
         flipSublayers(of: layer, in: context)
         for sublayer in ordered(shown) {
-            place(sublayer, in: context, scale: scale, document: document)
+            place(sublayer, in: context, scale: scale, documentOrigin: documentOrigin)
         }
         context.restoreGState()
     }
@@ -135,7 +143,8 @@ public enum LoomLayerSnapshot {
         return layers.sorted { $0.zPosition < $1.zPosition }
     }
 
-    private static func place(_ layer: CALayer, in context: CGContext, scale: CGFloat, document: Bool = false) {
+    private static func place(_ layer: CALayer, in context: CGContext, scale: CGFloat, documentOrigin: CGPoint? = nil) {
+        let document = documentOrigin != nil
         guard !layer.isHidden, layer.opacity > 0 else { return }
         context.saveGState()
         context.translateBy(x: layer.position.x, y: layer.position.y)
@@ -148,13 +157,18 @@ public enum LoomLayerSnapshot {
             context.clip(to: layer.bounds)
             context.setBlendMode(.sourceOut)
         }
-        let translucent = layer.opacity < 1 || cutout
-        if translucent {
+        let shadow = document && layer.shadowPath == nil && layer.shadowOpacity > 0
+        if shadow, let color = layer.shadowColor {
+            let offset = CGSize(width: layer.shadowOffset.width * scale, height: -layer.shadowOffset.height * scale)
+            context.setShadow(offset: offset, blur: layer.shadowRadius * scale, color: color.copy(alpha: color.alpha * CGFloat(layer.shadowOpacity)))
+        }
+        let grouped = layer.opacity < 1 || cutout || (shadow && (layer as? TextLayer)?.snapshotParagraph == nil)
+        if grouped {
             context.setAlpha(CGFloat(layer.opacity))
             context.beginTransparencyLayer(auxiliaryInfo: nil)
         }
-        draw(layer, in: context, scale: scale, document: document)
-        if translucent {
+        draw(layer, in: context, scale: scale, documentOrigin: documentOrigin)
+        if grouped {
             context.endTransparencyLayer()
         }
         context.restoreGState()
@@ -198,11 +212,22 @@ public extension LoomLayerSnapshot {
         return context.makeImage()
     }
 
-    static func render(_ host: LoomLayerHost, in context: CGContext) {
+    static func render(_ host: LoomLayerHost, in context: CGContext, at origin: CGPoint = .zero) {
         if host.hasPendingUpdate { host.updateNow() }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        draw(host.layer, in: context, scale: host.scale, document: true)
+        context.saveGState()
+        context.translateBy(x: origin.x, y: origin.y)
+        draw(host.layer, in: context, scale: host.scale, documentOrigin: origin)
+        context.restoreGState()
         CATransaction.commit()
+    }
+}
+
+private extension TextLayer {
+    var snapshotParagraph: LoomTextKitParagraph? {
+        guard let box, let paragraph = box.nativeParagraph, box.hostContentFilter == nil, box.hostDecoration == nil,
+              box.spoilers.isEmpty, box.emojis.isEmpty, selection == nil else { return nil }
+        return paragraph
     }
 }
