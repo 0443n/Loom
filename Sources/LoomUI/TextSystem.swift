@@ -926,7 +926,7 @@ final class TextBox {
             let lo = max(range.location, r.location), hi = min(NSMaxRange(range), r.location + r.length)
             guard lo < hi else { continue }
             let o = origins[i]
-            let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line))
+            let width = LoomTypesetter.lineWidth(line)
             let x0 = o.x + CTLineGetOffsetForStringIndex(line, lo, nil)
             let x1 = min(o.x + CTLineGetOffsetForStringIndex(line, hi, nil), o.x + width)
             rects.append(CGRect(x: x0, y: o.y - top, width: max(0, x1 - x0), height: height))
@@ -2152,7 +2152,7 @@ public final class TextSystem: TextMeasurer {
             } else {
                 line = string.line
             }
-            let w = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line))
+            let w = LoomTypesetter.lineWidth(line)
             let occupied = w + firstLineIndent
             if occupied <= width {
                 let free = ceil(occupied) - occupied
@@ -2245,7 +2245,7 @@ public final class TextSystem: TextMeasurer {
                 } else {
                     line = CTTypesetterCreateLine(typesetter, range)
                 }
-                let w = min(width, CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line)))
+                let w = min(width, LoomTypesetter.lineWidth(line))
                 maxW = max(maxW, min(width, w + indent))
                 lines.append(line)
                 origins.append(CGPoint(x: indent, y: baseline(lines.count - 1)))
@@ -2259,7 +2259,7 @@ public final class TextSystem: TextMeasurer {
         if (k.align != .start || k.naturalAlignment), quoteBoxes.isEmpty {
             for i in 0..<lines.count {
                 if k.naturalAlignment && !TextSystem.attributedLineContainsRightToLeftRuns(lines[i]) { continue }
-                let w = CGFloat(CTLineGetTypographicBounds(lines[i], nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(lines[i]))
+                let w = LoomTypesetter.lineWidth(lines[i])
                 let free = size.width - w - origins[i].x
                 origins[i].x += k.align == .center ? free / 2 : free
             }

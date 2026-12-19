@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 
 struct LoomLegacyStrike: Equatable {
     static let key = NSAttributedString.Key("LoomLegacyStrike")
@@ -56,7 +57,7 @@ extension TextBox {
                 let lower = floor(CTLineGetOffsetForStringIndex(line, range.location, nil))
                 var upper = ceil(CTLineGetOffsetForStringIndex(line, min(NSMaxRange(range), NSMaxRange(lineRange)), nil))
                 if lower > 0, upper == 0 {
-                    upper = ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line)))
+                    upper = ceil(LoomTypesetter.lineWidth(line))
                 }
                 if lower == 0, !NSLocationInRange(CTLineGetStringIndexForPosition(line, CGPoint(x: lower, y: 0)), range) { continue }
                 let fill = strike.ink.flatMap { i in colors.flatMap { i < $0.count ? $0[i] : nil } } ?? strike.color ?? color

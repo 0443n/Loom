@@ -104,7 +104,7 @@ enum ChartTextCache {
         if let hit = widths[wk] { return hit }
         let f = font(size: size, weight: weight)
         let line = LoomCoreTextBackend.line(text, font: f)
-        let w = ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line)))
+        let w = ceil(LoomTypesetter.lineWidth(line))
         if widths.count > 1024 { widths.removeAll(keepingCapacity: true) }
         widths[wk] = w
         return w

@@ -105,7 +105,7 @@ extension TextSystem {
             }
             if first { first = false } else { height += spacing }
             let line = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count))
-            let lineWidth = ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line)))
+            let lineWidth = ceil(LoomTypesetter.lineWidth(line))
             height += lineHeight
             maxW = max(maxW, lineWidth + additional)
             if let qi = quote(in: NSRange(location: start, length: count)) {
