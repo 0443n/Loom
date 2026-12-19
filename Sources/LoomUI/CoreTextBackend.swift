@@ -618,6 +618,7 @@ extension LoomCoreTextBackend.Label {
         public var strikethrough = false
         public var baseline: Double?
         public var link: String?
+        public var linkValue: Any?
         public var attachment: NSTextAttachment?
         public var metrics: CTRunDelegate?
         public var alignment: NSTextAlignment?
@@ -672,7 +673,7 @@ extension LoomCoreTextBackend.Label {
             fields[.strikethroughStyle] = span.strikeStyle
             fields[.backgroundColor] = span.background
             fields[.baselineOffset] = span.baseline
-            fields[.link] = span.link
+            fields[.link] = span.linkValue ?? span.link
             fields[.attachment] = span.attachment
             fields[.init(kCTRunDelegateAttributeName as String)] = span.metrics
             fields[.kern] = span.kern

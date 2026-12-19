@@ -19,6 +19,18 @@ final class LabelLayoutOptionsTests: XCTestCase {
         XCTAssertLessThan(CTLineGetTypographicBounds(label.line, nil, nil, nil), CTLineGetTypographicBounds(Label("@USER", font: font).line, nil, nil, nil))
     }
 
+    func testSpanLinkValueKeepsItsObject() {
+        let target = NSObject()
+        var linked = Label.Span("here", font: font)
+        linked.linkValue = target
+        var named = Label.Span("there", font: font)
+        named.link = "https://telegram.org"
+        let label = Label(spans: [Label.Span("tap ", font: font), linked, named])
+        XCTAssertNil(label.bridged.attribute(.link, at: 0, effectiveRange: nil))
+        XCTAssertTrue(label.bridged.attribute(.link, at: 4, effectiveRange: nil) as AnyObject === target)
+        XCTAssertEqual(label.bridged.attribute(.link, at: 8, effectiveRange: nil) as? String, "https://telegram.org")
+    }
+
     func testSpanWithoutKernHasNoKernAttribute() {
         let label = Label(spans: [Label.Span("a", font: font)])
         XCTAssertNil(label.bridged.attribute(.kern, at: 0, effectiveRange: nil))
