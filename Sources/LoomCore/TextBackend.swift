@@ -17,6 +17,13 @@ public enum LoomTextTruncation: UInt8, Hashable {
     case start
 }
 
+public enum LoomTextLineMode: UInt8, Hashable {
+    case standard
+    case compact
+    case textView
+    case singleLine
+}
+
 public struct LoomTextRequest: Hashable {
     public var text: LoomParsedSpans
     public var font: FontSpec
@@ -25,6 +32,9 @@ public struct LoomTextRequest: Hashable {
     public var lineLimit: Int
     public var alignment: LoomTextAlignment
     public var truncation: LoomTextTruncation
+    public var lineMode: LoomTextLineMode = .standard
+    public var alignsToSystemBaseline = true
+    public var wrapsBeforeTruncating = false
 
     public init(text: LoomParsedSpans, font: FontSpec, color: ColorRef? = nil, maxWidth: CGFloat = .greatestFiniteMagnitude,
                 lineLimit: Int = 0, alignment: LoomTextAlignment = .natural, truncation: LoomTextTruncation = .end) {
@@ -55,12 +65,14 @@ public struct LoomTextLine: Equatable {
     public let origin: CGPoint
     public let width: CGFloat
     public let rightToLeft: Bool
+    public let glyphCount: Int
 
-    public init(range: NSRange, origin: CGPoint, width: CGFloat, rightToLeft: Bool) {
+    public init(range: NSRange, origin: CGPoint, width: CGFloat, rightToLeft: Bool, glyphCount: Int) {
         self.range = range
         self.origin = origin
         self.width = width
         self.rightToLeft = rightToLeft
+        self.glyphCount = glyphCount
     }
 }
 

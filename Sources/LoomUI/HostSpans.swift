@@ -78,8 +78,7 @@ public enum LoomTextMetrics {
     }
 
     public static func lineHeight(_ spec: FontSpec) -> CGFloat {
-        let font = font(spec)
-        return floor(CTFontGetAscent(font) + CTFontGetDescent(font))
+        TextSystem.backend.lineHeight(spec, palette: LoomTheme.light)
     }
 
     public static func singleLineHeight(_ spec: FontSpec) -> CGFloat {
@@ -133,7 +132,31 @@ extension TextSystem {
         return LoomSpanShaper.attributed(rich, font: font, color: color, theme: theme, resolvesInk: true)?.text
     }
 
-    public static var backend: LoomTextBackend = LoomCoreTextBackend.shared
+    private static let backendLock = NSLock()
+    private static var activeBackend: LoomTextBackend = LoomCoreTextBackend.shared
+
+    public static var backend: LoomTextBackend {
+        get {
+            backendLock.lock()
+            defer { backendLock.unlock() }
+            return activeBackend
+        }
+        set {
+            backendLock.lock()
+            let previous = activeBackend
+            activeBackend = newValue
+            backendLock.unlock()
+            withExtendedLifetime(previous) {}
+        }
+    }
+
+    public static func layout(_ request: LoomTextRequest, palette: LoomTextPalette) -> LoomTextLayout? {
+        backend.layout(request, palette: palette)
+    }
+
+    public static func shapeSpans(_ request: LoomTextRequest, theme: LoomTheme) -> LoomHostTextLayout? {
+        (layout(request, palette: theme) as? LoomCoreTextLayout)?.host
+    }
 
     public static func shapeSpans(_ text: LoomRichText, font: FontSpec, color: ColorRef? = nil, theme: LoomTheme, maxWidth: CGFloat,
                                   alignment: AttributedTextAlignment = .natural, lineLimit: Int? = nil,
@@ -147,7 +170,7 @@ extension TextSystem {
                                   truncation: LoomTextTruncation = .end) -> LoomHostTextLayout? {
         let request = LoomTextRequest(text: text, font: font, color: color, maxWidth: maxWidth, lineLimit: lineLimit ?? 0,
                                       alignment: alignment, truncation: truncation)
-        return (backend.layout(request, palette: theme) as? LoomCoreTextLayout)?.host
+        return shapeSpans(request, theme: theme)
     }
 
     public static func shapeSpans(_ text: String, font: FontSpec, color: ColorRef? = nil, theme: LoomTheme, maxWidth: CGFloat,

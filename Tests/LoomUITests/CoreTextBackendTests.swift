@@ -7,6 +7,16 @@ import XCTest
 final class CoreTextBackendTests: XCTestCase {
     private let font = FontSpec(size: 13, weight: "regular")
 
+    func testDetachedMeasurementUsesContextStringsAndFonts() {
+        var context = LoomUIContext(theme: .light, localize: { "translated " + $0 })
+        context.format = { key, args in key + args[0].text }
+        let environment = context.makeEnvironment()
+        XCTAssertEqual(environment.localized("title"), "translated title")
+        XCTAssertEqual(environment.formatted("name", [.string("Alice")]), "nameAlice")
+        XCTAssertTrue(environment is LoomTextFontProvider)
+        XCTAssertTrue(environment is LoomSpanTextLayout)
+    }
+
     private func attributedShape(_ text: String, width: CGFloat, alignment: LoomTextAlignment = .natural, lineLimit: Int? = nil) -> LoomHostTextLayout? {
         let string = NSAttributedString(string: text, attributes: [.font: LoomTextMetrics.font(font)])
         return TextSystem.shapeAttributedText(string, maxWidth: width, alignment: alignment, lineLimit: lineLimit)
@@ -20,6 +30,70 @@ final class CoreTextBackendTests: XCTestCase {
         XCTAssertEqual(a.lines.map { CTLineGetStringRange($0).location }, b.lines.map { CTLineGetStringRange($0).location }, file: file, line: line)
         XCTAssertEqual(a.lines.map { CTLineGetGlyphCount($0) }, b.lines.map { CTLineGetGlyphCount($0) }, file: file, line: line)
         XCTAssertEqual(a.string, b.string, file: file, line: line)
+    }
+
+    func testLineModesAndNativeStylesDoNotShareLayouts() throws {
+        let backend = LoomCoreTextBackend()
+        let native = NSFont.systemFont(ofSize: 13)
+        var request = LoomTextRequest("First line\nSecond line with more text", font: font, maxWidth: 120, lineLimit: 1)
+        let standard = try XCTUnwrap(backend.coreLayout(request, theme: .light))
+        request.lineMode = .compact
+        let compact = try XCTUnwrap(backend.coreLayout(request, theme: .light, nativeFont: native, nativeInk: .systemBlue))
+        XCTAssertEqual(compact.host.lines.count, 1)
+        XCTAssertTrue(compact.truncated)
+        XCTAssertLessThanOrEqual(compact.lineGeometry[0].width, 120.5)
+        XCTAssertTrue(backend.coreLayout(request, theme: .light, nativeFont: native, nativeInk: .systemBlue) === compact)
+        XCTAssertFalse(backend.coreLayout(request, theme: .light, nativeFont: native, nativeInk: .red) === compact)
+        XCTAssertFalse(backend.coreLayout(request, theme: .light, nativeFont: .boldSystemFont(ofSize: 13), nativeInk: .systemBlue) === compact)
+        XCTAssertFalse(backend.coreLayout(request, theme: .light) === standard)
+        request.lineMode = .textView
+        let paragraph = try XCTUnwrap(backend.coreLayout(request, theme: .light, nativeFont: native, nativeInk: .systemBlue))
+        XCTAssertFalse(paragraph === compact)
+        var options = TextSystem.AttributedParagraphOptions()
+        options.rules = .textView
+        options.lineLimit = 1
+        let reference = TextSystem.AttributedParagraph(try XCTUnwrap(compact.selectionText)).shape(width: 120, options: options)
+        XCTAssertEqual(paragraph.size, reference.size)
+        XCTAssertEqual(paragraph.host.origins, reference.glyphOrigins())
+    }
+
+    func testCompactKeepsFirstRunDirectionAndUnadjustedBaseline() throws {
+        let backend = LoomCoreTextBackend()
+        let native = try XCTUnwrap(NSFont(name: "Georgia", size: 14))
+        for text in ["abc שלום", "שלום abc", "שלום", "a\tb  ", "🎨"] {
+            var request = LoomTextRequest(text, font: font, maxWidth: 310)
+            request.lineMode = .compact
+            let layout = try XCTUnwrap(backend.coreLayout(request, theme: .light, nativeFont: native, nativeInk: .red))
+            let height = floor(CTFontGetAscent(native) + CTFontGetDescent(native))
+            let line = try XCTUnwrap(layout.host.lines.first)
+            let first = try XCTUnwrap((CTLineGetGlyphRuns(line) as? [CTRun])?.first)
+            let flush = CTRunGetStatus(first).contains(.rightToLeft) ? 1.0 : 0.0
+            XCTAssertEqual(layout.host.origins.first?.x, CGFloat(CTLineGetPenOffsetForFlush(line, flush, layout.size.width)))
+            XCTAssertEqual(layout.host.origins.first?.y, height - 2 * floor(height * 0.12))
+            request.lineMode = .singleLine
+            request.maxWidth = 2
+            let narrow = try XCTUnwrap(backend.coreLayout(request, theme: .light))
+            XCTAssertTrue(narrow.truncated)
+            XCTAssertEqual(narrow.host.lines.count, 1)
+        }
+    }
+
+    func testSingleLineFollowsTheBaselinePolicyOfPrepareSingleLine() throws {
+        let backend = LoomCoreTextBackend()
+        let native = try XCTUnwrap(NSFont(name: "Georgia", size: 14))
+        for text in ["12:45", "Today", "שלום abc"] {
+            let attributed = NSAttributedString(string: text, attributes: [.font: native, .foregroundColor: NSColor.red])
+            let legacy = try XCTUnwrap(TextSystem.prepareSingleLine(attributed, maxWidth: 400, centered: false))
+            var request = LoomTextRequest(text, font: font, maxWidth: 400, lineLimit: 1, alignment: .leading)
+            request.lineMode = .singleLine
+            let lifted = try XCTUnwrap(backend.coreLayout(request, theme: .light, nativeFont: native, nativeInk: .red))
+            XCTAssertEqual(lifted.host.origins, legacy.origins)
+            XCTAssertEqual(lifted.size, legacy.size)
+            request.alignsToSystemBaseline = false
+            let unlifted = try XCTUnwrap(backend.coreLayout(request, theme: .light, nativeFont: native, nativeInk: .red))
+            let height = floor(CTFontGetAscent(native) + CTFontGetDescent(native))
+            XCTAssertEqual(unlifted.host.origins.first?.y, height - 2 * floor(height * 0.12))
+        }
     }
 
     func testPlainSpansLayOutAsTheAttributedStringTheyReplace() {
@@ -75,6 +149,49 @@ final class CoreTextBackendTests: XCTestCase {
         XCTAssertEqual(backend.shapedCount, 4)
     }
 
+    func testCanonicalEquivalencePreservesUTF16Positions() throws {
+        let backend = LoomCoreTextBackend()
+        let a = try XCTUnwrap(backend.coreLayout(LoomTextRequest("é", font: font), theme: .light))
+        let b = try XCTUnwrap(backend.coreLayout(LoomTextRequest("e\u{301}", font: font), theme: .light))
+        XCTAssertEqual(a.lineGeometry.first?.range.length, 1)
+        XCTAssertEqual(b.lineGeometry.first?.range.length, 2)
+        XCTAssertNil(a.offset(ofCharacter: -1))
+        XCTAssertNil(a.offset(ofCharacter: 2))
+        XCTAssertNotNil(b.offset(ofCharacter: 2))
+    }
+
+    func testBaselinePolicyParticipatesInCacheIdentity() throws {
+        let backend = LoomCoreTextBackend()
+        var request = LoomTextRequest("Body", font: FontSpec(size: 15))
+        let aligned = try XCTUnwrap(backend.coreLayout(request, theme: .light))
+        request.alignsToSystemBaseline = false
+        let native = try XCTUnwrap(backend.coreLayout(request, theme: .light))
+        XCTAssertFalse(aligned === native)
+        XCTAssertEqual(native.lineGeometry.first?.origin.y, native.lineHeight - 2 * floor(native.lineHeight * 0.12))
+    }
+
+    func testWrappingBeforeTruncationPreservesLineLimitAndGlyphCount() throws {
+        let backend = LoomCoreTextBackend()
+        var request = LoomTextRequest("A", font: FontSpec(size: 13), maxWidth: 155, lineLimit: 2)
+        request.wrapsBeforeTruncating = true
+        let short = try XCTUnwrap(backend.coreLayout(request, theme: .light))
+        XCTAssertEqual(short.lineGeometry.first?.glyphCount, 1)
+        XCTAssertFalse(short.truncated)
+        request.text = LoomParsedSpans(plain: String(repeating: "Read more about this story. ", count: 10))
+        let long = try XCTUnwrap(backend.coreLayout(request, theme: .light))
+        XCTAssertEqual(long.lineGeometry.count, 2)
+        XCTAssertTrue(long.truncated)
+        XCTAssertLessThanOrEqual(long.size.width, request.maxWidth)
+        request.wrapsBeforeTruncating = false
+        XCTAssertFalse(long === backend.coreLayout(request, theme: .light))
+    }
+
+    func testDisabledCacheRetainsNoLayouts() {
+        let backend = LoomCoreTextBackend(layoutLimit: 0)
+        XCTAssertNotNil(backend.coreLayout(LoomTextRequest("Hello", font: font), theme: .light))
+        XCTAssertEqual(backend.cachedLayouts, 0)
+    }
+
     func testCacheStaysBounded() {
         let backend = LoomCoreTextBackend(layoutLimit: 4, costLimit: .max, widthLimit: 4)
         for index in 0 ..< 40 {
@@ -104,6 +221,7 @@ final class CoreTextBackendTests: XCTestCase {
         XCTAssertFalse(wrapped.truncated)
         XCTAssertGreaterThan(wrapped.lineGeometry.count, 2)
         let second = wrapped.lineGeometry[1]
+        XCTAssertEqual(wrapped.offset(ofCharacter: second.range.location), second.origin)
         XCTAssertEqual(wrapped.characterIndex(at: CGPoint(x: 0, y: second.origin.y)), second.range.location)
         XCTAssertEqual(wrapped.lineGeometry.map(\.range.length).reduce(0, +), (text as NSString).length)
 

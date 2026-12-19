@@ -435,6 +435,10 @@ public struct LoomUIContext {
     public var copyText: LoomTextCopier?
     public var copyAttributedText: LoomAttributedTextCopier?
 
+    public func makeEnvironment() -> LoomEnvironment {
+        ContextEnvironment(self)
+    }
+
     public init(theme: LoomTheme, localize: @escaping (String) -> String, nativeControls: Set<NodeKind> = [], makeNativeControl: LoomNativeControlFactory? = nil, measureNativeControl: LoomNativeControlMeasure? = nil) {
         self.theme = theme
         self.localize = localize

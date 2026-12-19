@@ -9,14 +9,17 @@ public final class LoomCoreTextLayout: LoomTextLayout {
     public let lineGeometry: [LoomTextLine]
     public let truncated: Bool
 
-    init(host: LoomHostTextLayout, truncated: Bool) {
+    public let selectionText: NSAttributedString?
+
+    init(host: LoomHostTextLayout, truncated: Bool, selectionText: NSAttributedString?) {
+        self.selectionText = selectionText
         self.host = host
         self.truncated = truncated
         lineGeometry = zip(host.lines, host.origins).map { line, origin in
             let range = CTLineGetStringRange(line)
             return LoomTextLine(range: NSRange(location: range.location, length: range.length), origin: origin,
                                 width: TextSystem.attributedLineWidth(line),
-                                rightToLeft: TextSystem.attributedLineContainsRightToLeftRuns(line))
+                                rightToLeft: TextSystem.attributedLineContainsRightToLeftRuns(line), glyphCount: CTLineGetGlyphCount(line))
         }
     }
 
@@ -39,7 +42,9 @@ public final class LoomCoreTextLayout: LoomTextLayout {
     }
 
     public func offset(ofCharacter index: Int) -> CGPoint? {
-        guard let line = lineGeometry.firstIndex(where: { NSLocationInRange(index, $0.range) || NSMaxRange($0.range) == index }) else { return nil }
+        guard index >= 0, index <= host.string.length else { return nil }
+        let inside = lineGeometry.firstIndex { NSLocationInRange(index, $0.range) }
+        guard let line = inside ?? lineGeometry.lastIndex(where: { NSMaxRange($0.range) == index }) else { return nil }
         let origin = lineGeometry[line].origin
         return CGPoint(x: origin.x + CTLineGetOffsetForStringIndex(host.lines[line], index, nil), y: origin.y)
     }
@@ -65,14 +70,22 @@ public final class LoomCoreTextBackend: LoomTextBackend {
 
     private struct LayoutKey: Hashable {
         let request: LoomTextRequest
+        let nativeFont: NSFont?
+        let nativeInk: NSColor?
         let palette: Int
         let fonts: Int
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.palette == rhs.palette && lhs.fonts == rhs.fonts && lhs.nativeFont == rhs.nativeFont && lhs.nativeInk == rhs.nativeInk &&
+                lhs.request == rhs.request && (lhs.request.text === rhs.request.text || lhs.request.text.string.utf8.elementsEqual(rhs.request.text.string.utf8))
+        }
     }
 
     private struct WidthKey: Hashable {
         let text: String
         let font: FontSpec
         let trailingWhitespace: Bool
+        let palette: Int
         let fonts: Int
     }
 
@@ -85,7 +98,13 @@ public final class LoomCoreTextBackend: LoomTextBackend {
     private let layoutLimit: Int
     private let costLimit: Int
     private let widthLimit: Int
-    public private(set) var shapedCount = 0
+    private var shapes = 0
+
+    public var shapedCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return shapes
+    }
 
     public init(layoutLimit: Int = 1024, costLimit: Int = 4 * 1024 * 1024, widthLimit: Int = 2048) {
         self.layoutLimit = layoutLimit
@@ -120,7 +139,7 @@ public final class LoomCoreTextBackend: LoomTextBackend {
 
     public func width(_ text: String, font: FontSpec, trailingWhitespace: Bool, palette: LoomTextPalette) -> CGFloat {
         guard !text.isEmpty else { return 0 }
-        let key = WidthKey(text: text, font: font, trailingWhitespace: trailingWhitespace, fonts: LoomTextMetrics.fontsRevision)
+        let key = WidthKey(text: text, font: font, trailingWhitespace: trailingWhitespace, palette: palette.identity, fonts: LoomTextMetrics.fontsRevision)
         lock.lock()
         if let cached = widths[key] ?? previousWidths[key] {
             lock.unlock()
@@ -131,6 +150,10 @@ public final class LoomCoreTextBackend: LoomTextBackend {
         let width = CTLineGetTypographicBounds(line, nil, nil, nil)
         let result = CGFloat(trailingWhitespace ? width : width - CTLineGetTrailingWhitespaceWidth(line))
         lock.lock()
+        guard widthLimit > 0, text.utf8.count <= 4096 else {
+            lock.unlock()
+            return result
+        }
         if widths.count >= widthLimit {
             previousWidths = widths
             widths.removeAll(keepingCapacity: true)
@@ -140,9 +163,9 @@ public final class LoomCoreTextBackend: LoomTextBackend {
         return result
     }
 
-    public func coreLayout(_ request: LoomTextRequest, theme: LoomTheme) -> LoomCoreTextLayout? {
+    public func coreLayout(_ request: LoomTextRequest, theme: LoomTheme, nativeFont: NSFont? = nil, nativeInk: NSColor? = nil) -> LoomCoreTextLayout? {
         guard !request.text.string.isEmpty, request.maxWidth.isFinite, request.maxWidth > 0 else { return nil }
-        let key = LayoutKey(request: request, palette: theme.identity, fonts: LoomTextMetrics.fontsRevision)
+        let key = LayoutKey(request: request, nativeFont: nativeFont, nativeInk: nativeInk, palette: theme.identity, fonts: LoomTextMetrics.fontsRevision)
         lock.lock()
         if let cached = layouts[key] {
             lock.unlock()
@@ -154,29 +177,38 @@ public final class LoomCoreTextBackend: LoomTextBackend {
             return previous
         }
         lock.unlock()
-        guard let made = make(request, theme: theme) else { return nil }
+        guard let made = make(key, theme: theme) else { return nil }
         lock.lock()
-        shapedCount += 1
+        shapes += 1
+        if let cached = layouts[key] ?? previousLayouts[key] {
+            lock.unlock()
+            return cached
+        }
         store(made, for: key)
         lock.unlock()
         return made
     }
 
     private func store(_ layout: LoomCoreTextLayout, for key: LayoutKey) {
-        if layouts.count >= layoutLimit || layoutCost >= costLimit {
+        let cost = layout.host.estimatedCost + (layout.selectionText?.length ?? 0) * 2 + layout.lineGeometry.count * MemoryLayout<LoomTextLine>.stride
+        guard layoutLimit > 0, cost <= costLimit else { return }
+        if layouts.count >= layoutLimit || layoutCost > costLimit - cost {
             previousLayouts = layouts
             layouts.removeAll(keepingCapacity: true)
             layoutCost = 0
         }
         layouts[key] = layout
-        layoutCost += layout.host.estimatedCost
+        layoutCost += cost
     }
 
-    private func make(_ request: LoomTextRequest, theme: LoomTheme) -> LoomCoreTextLayout? {
-        guard let attributed = LoomSpanShaper.attributed(request.text.rich, font: request.font, color: request.color, theme: theme, resolvesInk: true),
+    private func make(_ key: LayoutKey, theme: LoomTheme) -> LoomCoreTextLayout? {
+        let request = key.request
+        guard let attributed = LoomSpanShaper.attributed(request.text.rich, font: request.font, color: request.color, theme: theme, resolvesInk: true,
+                                                       nativeFont: key.nativeFont, nativeInk: key.nativeInk),
               let shaped = Self.shape(attributed.text, maxWidth: request.maxWidth, alignment: request.alignment,
                                       lineLimit: request.lineLimit == 0 ? nil : request.lineLimit,
-                                      truncation: Self.truncation(request.truncation)) else { return nil }
+                                      truncation: Self.truncation(request.truncation), mode: request.lineMode, alignsToSystemBaseline: request.alignsToSystemBaseline,
+                                      wrapsBeforeTruncating: request.wrapsBeforeTruncating) else { return nil }
         let length = attributed.text.length
         let placed = attributed.emojis.filter { $0.range.location >= 0 && $0.range.length > 0 && NSMaxRange($0.range) <= length }
         let rects = placed.isEmpty ? [] : TextBox.embeddedRects(placed.map(\.range), lines: shaped.lines, origins: shaped.origins)
@@ -185,7 +217,8 @@ public final class LoomCoreTextBackend: LoomTextBackend {
                                             string: attributed.text, paletteIdentity: theme.identity, supported: true,
                                             emojis: emojis, trusted: true) else { return nil }
         if !attributed.links.isEmpty { host = host.withLinks(attributed.links, paletteIdentity: theme.identity) }
-        return LoomCoreTextLayout(host: host, truncated: shaped.truncated)
+        return LoomCoreTextLayout(host: host, truncated: shaped.truncated,
+                                  selectionText: key.nativeFont == nil ? nil : attributed.text.copy() as? NSAttributedString)
     }
 
     static func truncation(_ truncation: LoomTextTruncation) -> CTLineTruncationType {
@@ -196,14 +229,26 @@ public final class LoomCoreTextBackend: LoomTextBackend {
         }
     }
 
-    static func shape(_ text: NSAttributedString, maxWidth: CGFloat, alignment: LoomTextAlignment, lineLimit: Int?, truncation: CTLineTruncationType) -> Shaped? {
+    static func shape(_ text: NSAttributedString, maxWidth: CGFloat, alignment: LoomTextAlignment, lineLimit: Int?, truncation: CTLineTruncationType, mode: LoomTextLineMode = .standard,
+                      alignsToSystemBaseline: Bool = true, wrapsBeforeTruncating: Bool = false) -> Shaped? {
         guard text.length > 0, maxWidth.isFinite, maxWidth > 0,
               let font = text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont else { return nil }
 
+        if mode == .textView {
+            var options = TextSystem.AttributedParagraphOptions()
+            options.rules = .textView
+            options.lineLimit = lineLimit
+            options.truncation = truncation
+            options.penFlush = alignment == .center ? 0.5 : alignment == .trailing ? 1 : 0
+            let paragraph = TextSystem.AttributedParagraph(text).shape(width: maxWidth, options: options)
+            guard !paragraph.lines.isEmpty else { return nil }
+            return Shaped(lines: paragraph.lines.map(\.line), origins: paragraph.glyphOrigins(), size: paragraph.size,
+                          lineHeight: paragraph.lineHeight, truncated: paragraph.truncated)
+        }
         let typesetter = CTTypesetterCreateWithAttributedString(text)
         let lineHeight = floor(CTFontGetAscent(font) + CTFontGetDescent(font))
         let spacing = floor(lineHeight * 0.12)
-        let lift = LoomTextBaseline.lift(font, lineHeight: lineHeight, spacing: spacing)
+        let lift = mode != .compact && alignsToSystemBaseline ? LoomTextBaseline.lift(font, lineHeight: lineHeight, spacing: spacing) : 0
         var lines: [CTLine] = []
         var truncated = false
         var width: CGFloat = 0
@@ -211,7 +256,40 @@ public final class LoomCoreTextBackend: LoomTextBackend {
         var index = 0
         while index < text.length {
             let line: CTLine
-            if lines.count + 1 == lineLimit {
+            if mode == .singleLine {
+                let original = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: 0, length: text.length), 0)
+                truncated = TextSystem.attributedLineWidth(original) > maxWidth
+                if truncated {
+                    let token = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: text.attributes(at: 0, effectiveRange: nil)))
+                    line = CTLineCreateTruncatedLine(original, Double(maxWidth), truncation, token) ?? token
+                } else {
+                    line = original
+                }
+                index = text.length
+            } else if mode == .compact {
+                let count = CTTypesetterSuggestLineBreak(typesetter, index, Double(maxWidth))
+                guard count > 0 else { break }
+                if lines.count + 1 == lineLimit, index + count < text.length {
+                    let rest = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: text.length - index), 100)
+                    let attributes = text.attributes(at: index + count - 1, effectiveRange: nil)
+                    let token = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: attributes))
+                    guard var fitted = CTLineCreateTruncatedLine(rest, Double(maxWidth), truncation, token) else { return nil }
+                    var limit = maxWidth
+                    for _ in 0 ..< 4 {
+                        let overflow = CGFloat(CTLineGetTypographicBounds(fitted, nil, nil, nil)) - maxWidth
+                        guard overflow > 0, limit - overflow > 1,
+                              let narrower = CTLineCreateTruncatedLine(rest, Double(limit - overflow), truncation, token) else { break }
+                        limit -= overflow
+                        fitted = narrower
+                    }
+                    line = fitted
+                    truncated = true
+                    index = text.length
+                } else {
+                    line = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: count), 100)
+                    index += count
+                }
+            } else if !wrapsBeforeTruncating, lines.count + 1 == lineLimit {
                 let original = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: text.length - index), 0)
                 let result = TextSystem.truncate(original, maxWidth: maxWidth, truncation: truncation) {
                     let colorIndex = min(text.length - 1, index + max(1, CTTypesetterSuggestClusterBreak(typesetter, index, Double(maxWidth))) - 1)
@@ -224,13 +302,31 @@ public final class LoomCoreTextBackend: LoomTextBackend {
             } else {
                 let suggested = CTTypesetterSuggestLineBreak(typesetter, index, Double(maxWidth))
                 let count = suggested > 0 ? suggested : string.rangeOfComposedCharacterSequence(at: index).length
-                line = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: count), 100)
-                index += count
+                if wrapsBeforeTruncating, lines.count + 1 == lineLimit, index + count < text.length {
+                    let rest = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: text.length - index), 100)
+                    let attributes = text.attributes(at: index + count - 1, effectiveRange: nil)
+                    let token = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: attributes))
+                    guard var result = CTLineCreateTruncatedLine(rest, Double(maxWidth), truncation, token) else { return nil }
+                    var limit = maxWidth
+                    for _ in 0 ..< 4 {
+                        let overflow = CGFloat(CTLineGetTypographicBounds(result, nil, nil, nil)) - maxWidth
+                        guard overflow > 0, limit - overflow > 1, let narrower = CTLineCreateTruncatedLine(rest, Double(limit - overflow), truncation, token) else { break }
+                        limit -= overflow
+                        result = narrower
+                    }
+                    line = result
+                    truncated = true
+                    index = text.length
+                } else {
+                    line = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: count), 100)
+                    index += count
+                }
             }
             width = max(width, ceil(TextSystem.attributedLineWidth(line)))
             lines.append(line)
         }
 
+        guard !lines.isEmpty else { return nil }
         let origins = lines.enumerated().map { index, line in
             let flush: Double
             switch alignment {
@@ -243,10 +339,10 @@ public final class LoomCoreTextBackend: LoomTextBackend {
             case .natural, .naturalTrailing:
                 let runs = CTLineGetGlyphRuns(line) as! [CTRun]
                 let isRTL: (CTRun) -> Bool = { CTRunGetStatus($0).contains(.rightToLeft) }
-                let rightAligned = index + 1 == lineLimit ? TextSystem.attributedLineContainsRightToLeftRuns(line) : runs.first.map(isRTL) ?? false
+                let rightAligned = mode == .standard && !wrapsBeforeTruncating && index + 1 == lineLimit ? TextSystem.attributedLineContainsRightToLeftRuns(line) : runs.first.map(isRTL) ?? false
                 flush = (rightAligned == (alignment == .natural)) ? 1 : 0
             }
-            let x = flush == 0 && alignment != .naturalTrailing ? 0 : CGFloat(CTLineGetPenOffsetForFlush(line, flush, Double(width)))
+            let x = mode == .standard && !wrapsBeforeTruncating && flush == 0 && alignment != .naturalTrailing ? 0 : CGFloat(CTLineGetPenOffsetForFlush(line, flush, Double(width)))
             return CGPoint(x: x, y: CGFloat(index) * (lineHeight + spacing) + lineHeight - spacing * 2 + lift)
         }
         let size = CGSize(width: width, height: CGFloat(lines.count) * (lineHeight + spacing))
@@ -256,6 +352,13 @@ public final class LoomCoreTextBackend: LoomTextBackend {
 }
 
 extension TextSystem {
+    @_spi(NativeText)
+    public static func nativeLines(_ text: NSAttributedString, width: CGFloat, alignment: LoomTextAlignment, lineLimit: Int?) -> (lines: [CTLine], origins: [CGPoint], size: CGSize, lineHeight: CGFloat)? {
+        guard let shaped = LoomCoreTextBackend.shape(text, maxWidth: width, alignment: alignment, lineLimit: lineLimit, truncation: .end,
+                                                     alignsToSystemBaseline: false, wrapsBeforeTruncating: true) else { return nil }
+        return (shaped.lines, shaped.origins, shaped.size, shaped.lineHeight)
+    }
+
     public static func prepareSingleLine(_ text: NSAttributedString, maxWidth: CGFloat) -> LoomHostTextLayout? {
         prepareSingleLine(text, maxWidth: maxWidth, centered: true)
     }
@@ -325,10 +428,10 @@ extension TextSystem {
         (CTLineGetGlyphRuns(line) as! [CTRun]).contains { CTRunGetStatus($0).contains(.rightToLeft) }
     }
 
-    public static func shapeAttributedText(_ text: NSAttributedString, maxWidth: CGFloat, alignment: AttributedTextAlignment, lineLimit: Int? = nil, truncation: CTLineTruncationType = .end) -> LoomHostTextLayout? {
-        guard let shaped = LoomCoreTextBackend.shape(text, maxWidth: maxWidth, alignment: alignment, lineLimit: lineLimit, truncation: truncation) else { return nil }
+    public static func shapeAttributedText(_ text: NSAttributedString, maxWidth: CGFloat, alignment: AttributedTextAlignment, lineLimit: Int? = nil, truncation: CTLineTruncationType = .end, mode: LoomTextLineMode = .standard, vouchedKeys: Set<String> = []) -> LoomHostTextLayout? {
+        guard let shaped = LoomCoreTextBackend.shape(text, maxWidth: maxWidth, alignment: alignment, lineLimit: lineLimit, truncation: truncation, mode: mode) else { return nil }
         return LoomHostTextLayout(lines: shaped.lines, origins: shaped.origins, size: shaped.size, lineHeight: shaped.lineHeight,
-                                  string: text, paletteIdentity: 0, supported: true)
+                                  string: text, paletteIdentity: 0, supported: true, vouchedKeys: vouchedKeys)
     }
 }
 
@@ -343,17 +446,21 @@ enum LoomSpanShaper {
         run.background == nil && run.image == nil && run.quote == nil && !run.spoiler && !run.underline && !run.badge && !run.block
     }
 
-    static func attributed(_ rich: LoomRichText, font spec: FontSpec, color: ColorRef?, theme: LoomTheme, resolvesInk: Bool) -> Attributed? {
+    static func attributed(_ rich: LoomRichText, font spec: FontSpec, color: ColorRef?, theme: LoomTheme, resolvesInk: Bool,
+                           nativeFont: NSFont? = nil, nativeInk: NSColor? = nil) -> Attributed? {
         let length = rich.string.utf16.count
-        let baseFont = LoomTextMetrics.font(spec, theme: theme)
+        let baseFont = nativeFont ?? LoomTextMetrics.font(spec, theme: theme)
         var base: [NSAttributedString.Key: Any] = [.font: baseFont]
-        if resolvesInk { base[.foregroundColor] = NSColor(cgColor: theme.color(color, default: "text")) ?? NSColor.textColor }
+        if resolvesInk { base[.foregroundColor] = nativeInk ?? NSColor(cgColor: theme.color(color, default: "text")) ?? NSColor.textColor }
+        if rich.runs.isEmpty || (rich.runs.count == 1 && rich.runs[0].isPlain) {
+            return Attributed(text: NSAttributedString(string: rich.string, attributes: base), links: [], emojis: [])
+        }
         let out = NSMutableAttributedString(string: rich.string, attributes: base)
         var links: [(range: NSRange, target: String)] = []
         var emojis: [(range: NSRange, id: String)] = []
         for run in rich.runs {
             guard supports(run) else { return nil }
-            guard run.location >= 0, run.length > 0, NSMaxRange(run.range) <= length else { continue }
+            guard run.location >= 0, run.length > 0, run.length <= length - run.location else { continue }
             let range = run.range
             if run.weight != nil || run.mono || run.size != nil || run.code || run.rounded || run.italic || run.fontName != nil {
                 var variant = spec
