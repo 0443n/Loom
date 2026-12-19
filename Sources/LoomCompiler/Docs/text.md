@@ -112,6 +112,10 @@ A span record with `background` and `block: true` joins neighbouring block runs 
 
 ## Measuring text
 
+### text.frames and text.containerSize
+
+Use `text.frames(spans, 13, width, 2)` for line decorations. Each record contains the rounded `width`, the baseline `y` from the top of the paragraph, line `height` and the `rtl` flag used for natural alignment. The final width includes truncation. Use `text.containerSize(title, 13)` for the native text container's used size, including its line padding. Both return nil above 16,384 UTF-16 units. The engine caches measurements of short strings and span lists and invalidates them on host font changes.
+
 ### text.measure
 
 `import text`, then `text.measure(string, font, maxWidth, lineLimit)` returns `[width, height, lineCount]` of the string shaped by CoreText exactly as hosts shape an attributed string (`TextSystem.shapeAttributedText`).

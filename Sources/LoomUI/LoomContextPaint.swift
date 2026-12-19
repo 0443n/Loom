@@ -2,8 +2,8 @@ import AppKit
 
 public struct LoomContextText {
     private enum Storage {
-        case point(NSAttributedString, CGPoint)
-        case rect(NSAttributedString, CGRect)
+        case point(LoomCoreTextBackend.Label, CGPoint)
+        case rect(LoomCoreTextBackend.Label, CGRect)
         case layout(AnyObject, CGPoint)
         case glyphs(NSLayoutManager, NSTextContainer, CGPoint)
     }
@@ -11,11 +11,11 @@ public struct LoomContextText {
     private let storage: Storage
     private var calibrated = false
 
-    public init(_ text: NSAttributedString, at point: CGPoint) {
+    public init(_ text: LoomCoreTextBackend.Label, at point: CGPoint) {
         storage = .point(text, point)
     }
 
-    public init(_ text: NSAttributedString, in rect: CGRect) {
+    public init(_ text: LoomCoreTextBackend.Label, in rect: CGRect) {
         storage = .rect(text, rect)
     }
 

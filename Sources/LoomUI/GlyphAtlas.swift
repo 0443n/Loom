@@ -38,7 +38,7 @@ struct LoomGlyphAtlas {
         let attributes = CTRunGetAttributes(run) as NSDictionary
         var hash = 0
         if let font = attributes[kCTFontAttributeName as String] { hash = Int(bitPattern: UInt(CFHash(font as CFTypeRef))) }
-        if let color = attributes[kCTForegroundColorAttributeName as String] ?? attributes[NSAttributedString.Key.foregroundColor.rawValue] {
+        if let color = LoomCoreTextBackend.ink(attributes) {
             hash = hash &* 31 &+ Int(bitPattern: UInt(CFHash(color as CFTypeRef)))
         }
         return hash

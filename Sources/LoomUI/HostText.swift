@@ -76,26 +76,32 @@ public struct LoomHostTextLayout {
         lineFills: [[(rect: CGRect, color: CGColor)]] = [], spoilerMaskBounds: CGRect? = nil,
         inlineMediaTint: CGColor? = nil, onSpoilerReveal: (() -> Void)? = nil
     ) {
+        self.init(lines: lines, origins: origins, size: size, lineHeight: lineHeight, string: string, paletteIdentity: paletteIdentity,
+                  supported: supported, links: links, fills: fills, backgroundFills: backgroundFills, vouchedKeys: vouchedKeys,
+                  spoilers: spoilers, spoilerColor: spoilerColor, emojis: emojis, decoration: decoration, lineFills: lineFills,
+                  spoilerMaskBounds: spoilerMaskBounds, inlineMediaTint: inlineMediaTint, onSpoilerReveal: onSpoilerReveal, trusted: false)
+    }
+
+    init?(
+        lines: [CTLine], origins: [CGPoint], size: CGSize, lineHeight: CGFloat,
+        string: NSAttributedString, paletteIdentity: Int, supported: Bool,
+        links: [(range: NSRange, target: String)] = [], fills: [(rect: CGRect, color: CGColor)] = [],
+        backgroundFills: [(rect: CGRect, color: CGColor)] = [], vouchedKeys: Set<String> = [],
+        spoilers: [(range: NSRange, rect: CGRect)] = [], spoilerColor: CGColor? = nil,
+        emojis: [(range: NSRange, id: String, rect: CGRect)] = [], decoration: LoomHostTextDecoration? = nil,
+        lineFills: [[(rect: CGRect, color: CGColor)]] = [], spoilerMaskBounds: CGRect? = nil,
+        inlineMediaTint: CGColor? = nil, onSpoilerReveal: (() -> Void)? = nil, trusted: Bool
+    ) {
         let lines = supported ? lines : []
-        if supported {
-            guard lineFills.isEmpty || lineFills.count == lines.count else { return nil }
-            var hasUnsupportedAttributes = false
-            string.enumerateAttributes(in: NSRange(location: 0, length: string.length), options: .longestEffectiveRangeNotRequired) { attributes, _, stop in
-                if !attributes.allSatisfy({ vouchedKeys.contains($0.key.rawValue) || Self.isSupportedAttribute($0.value) }) {
-                    hasUnsupportedAttributes = true
-                    stop.pointee = true
-                }
-            }
-            guard !hasUnsupportedAttributes else { return nil }
+        if supported, !trusted {
+            guard lineFills.isEmpty || lineFills.count == lines.count, Self.supportsAttributes(of: string, vouchedKeys: vouchedKeys) else { return nil }
         }
 
         var glyphCount = 0
         for line in lines {
-            for run in CTLineGetGlyphRuns(line) as! [CTRun] {
-                let attributes = CTRunGetAttributes(run) as NSDictionary
-                for (key, value) in attributes {
-                    if let name = key as? String, vouchedKeys.contains(name) { continue }
-                    guard Self.isSupportedAttribute(value) else { return nil }
+            if !trusted {
+                for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+                    guard Self.supportsAttributes(CTRunGetAttributes(run) as NSDictionary, vouchedKeys: vouchedKeys) else { return nil }
                 }
             }
             glyphCount += CTLineGetGlyphCount(line)
@@ -124,6 +130,38 @@ public struct LoomHostTextLayout {
         let extraCost = lineFillCost + self.spoilers.count * MemoryLayout<(NSRange, CGRect)>.stride + self.emojis.count * (MemoryLayout<(NSRange, String, CGRect)>.stride + 32)
             + (self.decoration?.cost ?? 0)
         self.estimatedCost = string.length * 2 + glyphCount * 24 + 512 + fillCount * MemoryLayout<(CGRect, CGColor)>.stride + extraCost
+    }
+
+    private static let fastSupportedTypes: Set<CFTypeID> = [CTFontGetTypeID(), CGColor.typeID, CFStringGetTypeID(), CFNumberGetTypeID(), CFBooleanGetTypeID(), CFURLGetTypeID()]
+
+    static func supportsAttributes(of string: NSAttributedString, vouchedKeys: Set<String>) -> Bool {
+        let length = string.length
+        var location = 0
+        while location < length {
+            var range = CFRange(location: 0, length: 0)
+            let attributes = CFAttributedStringGetAttributes(string, location, &range) as NSDictionary
+            guard supportsAttributes(attributes, vouchedKeys: vouchedKeys) else { return false }
+            location = max(location + 1, range.location + range.length)
+        }
+        return true
+    }
+
+    static func supportsAttributes(_ attributes: NSDictionary, vouchedKeys: Set<String>) -> Bool {
+        var supported = true
+        attributes.enumerateKeysAndObjects { key, value, stop in
+            if !vouchedKeys.isEmpty, let name = key as? String, vouchedKeys.contains(name) { return }
+            if !isSupportedAttributeObject(value as AnyObject) {
+                supported = false
+                stop.pointee = true
+            }
+        }
+        return supported
+    }
+
+    private static func isSupportedAttributeObject(_ object: AnyObject) -> Bool {
+        if fastSupportedTypes.contains(CFGetTypeID(object)) { return true }
+        if object.isKind(of: NSColor.self) || object.isKind(of: NSParagraphStyle.self) { return true }
+        return isSupportedAttribute(object)
     }
 
     private static func isSupportedAttribute(_ value: Any) -> Bool {
@@ -201,6 +239,18 @@ public struct LoomHostTextLayout {
         guard supported else { return self }
         var result = self
         result.selectionGeometry = geometry
+        return result
+    }
+
+    public func withGlyphsClippedToSelection() -> Self {
+        var result = self
+        let inner = decoration
+        result.decoration = LoomHostTextDecoration(bounds: inner?.bounds ?? CGRect(origin: .zero, size: size), cost: inner?.cost ?? 0,
+                                                  selectionGeometry: inner?.selectionGeometry,
+                                                  drawsLiveWithConcealedSpoilers: inner?.drawsLiveWithConcealedSpoilers ?? false,
+                                                  clipsGlyphsToSelection: true) { context, pass, draw in
+            if let inner { inner.draw(context, pass, draw) } else { draw() }
+        }
         return result
     }
 

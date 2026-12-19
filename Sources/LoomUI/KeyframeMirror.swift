@@ -9,13 +9,15 @@ final class LoomKeyframeMirror {
     var applied: LoomKeyframes?
     var completion: (() -> Void)?
     let holdsLastFrame: Bool
+    let completesWhenCut: Bool
 
-    init(id: String, target: NSView?, layer: CALayer? = nil, flipped: Bool = true, holdsLastFrame: Bool, completion: (() -> Void)?) {
+    init(id: String, target: NSView?, layer: CALayer? = nil, flipped: Bool = true, holdsLastFrame: Bool, completesWhenCut: Bool = false, completion: (() -> Void)?) {
         self.id = id
         self.target = target
         self.layer = layer
         self.flipped = flipped
         self.holdsLastFrame = holdsLastFrame
+        self.completesWhenCut = completesWhenCut
         self.completion = completion
     }
 
@@ -28,24 +30,26 @@ final class LoomKeyframeMirror {
 
     func apply(_ k: LoomKeyframes, maximumDuration: Double, maximumRepeats: Float, maximumBlur: Double, completion: (() -> Void)?) {
         if let target {
-            LoomKeyframeMirroring.apply(k, to: target, maximumDuration: maximumDuration, maximumRepeats: maximumRepeats, maximumBlur: maximumBlur, holdsLastFrame: holdsLastFrame, completion: completion)
+            LoomKeyframeMirroring.apply(k, to: target, maximumDuration: maximumDuration, maximumRepeats: maximumRepeats, maximumBlur: maximumBlur, holdsLastFrame: holdsLastFrame, completesWhenCut: completesWhenCut, completion: completion)
         } else if let layer {
-            LoomKeyframeMirroring.apply(k, to: layer, flippedParent: flipped, flipped: flipped, maximumDuration: maximumDuration, maximumRepeats: maximumRepeats, maximumBlur: maximumBlur, holdsLastFrame: holdsLastFrame, completion: completion)
+            LoomKeyframeMirroring.apply(k, to: layer, flippedParent: flipped, flipped: flipped, maximumDuration: maximumDuration, maximumRepeats: maximumRepeats, maximumBlur: maximumBlur, holdsLastFrame: holdsLastFrame, completesWhenCut: completesWhenCut, completion: completion)
         }
     }
 }
 
 final class LoomKeyframeMirrorEnd: NSObject, CAAnimationDelegate {
     private var completion: (() -> Void)?
+    private let completesWhenCut: Bool
 
-    init(_ completion: @escaping () -> Void) {
+    init(_ completion: @escaping () -> Void, completesWhenCut: Bool = false) {
         self.completion = completion
+        self.completesWhenCut = completesWhenCut
     }
 
     func animationDidStop(_ anim: CAAnimation, finished flag: Bool) {
         let done = completion
         completion = nil
-        if flag { done?() }
+        if flag || completesWhenCut { done?() }
     }
 }
 
@@ -78,10 +82,10 @@ enum LoomKeyframeMirroring {
     }
 
     @discardableResult
-    static func apply(_ k: LoomKeyframes, to view: NSView, maximumDuration: Double, maximumRepeats: Float, maximumBlur: Double = 0, holdsLastFrame: Bool = false, completion: (() -> Void)?) -> Bool {
+    static func apply(_ k: LoomKeyframes, to view: NSView, maximumDuration: Double, maximumRepeats: Float, maximumBlur: Double = 0, holdsLastFrame: Bool = false, completesWhenCut: Bool = false, completion: (() -> Void)?) -> Bool {
         if view.layer == nil { view.wantsLayer = true }
         guard let layer = view.layer else { return false }
-        return apply(k, to: layer, flippedParent: view.superview?.isFlipped ?? false, flipped: view.isFlipped, maximumDuration: maximumDuration, maximumRepeats: maximumRepeats, maximumBlur: maximumBlur, holdsLastFrame: holdsLastFrame, completion: completion)
+        return apply(k, to: layer, flippedParent: view.superview?.isFlipped ?? false, flipped: view.isFlipped, maximumDuration: maximumDuration, maximumRepeats: maximumRepeats, maximumBlur: maximumBlur, holdsLastFrame: holdsLastFrame, completesWhenCut: completesWhenCut, completion: completion)
     }
 
     static func hasBlurFilter(_ layer: CALayer) -> Bool {
@@ -89,12 +93,12 @@ enum LoomKeyframeMirroring {
     }
 
     @discardableResult
-    static func apply(_ k: LoomKeyframes, to layer: CALayer, flippedParent flippedSuperview: Bool, flipped: Bool, maximumDuration: Double, maximumRepeats: Float, maximumBlur: Double = 0, holdsLastFrame: Bool = false, completion: (() -> Void)?) -> Bool {
+    static func apply(_ k: LoomKeyframes, to layer: CALayer, flippedParent flippedSuperview: Bool, flipped: Bool, maximumDuration: Double, maximumRepeats: Float, maximumBlur: Double = 0, holdsLastFrame: Bool = false, completesWhenCut: Bool = false, completion: (() -> Void)?) -> Bool {
         remove(from: layer)
         let duration = min(k.duration, maximumDuration)
         let main = LoomCurve.timingFunction(k.timing)
         let segments = k.curves.map { $0.map(LoomCurve.timingFunction) }
-        var end: LoomKeyframeMirrorEnd? = completion.map { LoomKeyframeMirrorEnd($0) }
+        var end: LoomKeyframeMirrorEnd? = completion.map { LoomKeyframeMirrorEnd($0, completesWhenCut: completesWhenCut) }
         func make(_ path: String, _ values: [Any], additive: Bool, track: String?, times: [Double]?) -> CAAnimation {
             let a = CAKeyframeAnimation(keyPath: path)
             a.values = values
@@ -187,18 +191,18 @@ enum LoomKeyframeMirroring {
 
 extension LoomView {
     @discardableResult
-    public func mirrorKeyframes(of id: String, onto target: NSView, holdsLastFrame: Bool = false, completion: (() -> Void)? = nil) -> Bool {
+    public func mirrorKeyframes(of id: String, onto target: NSView, holdsLastFrame: Bool = false, completesWhenCut: Bool = false, completion: (() -> Void)? = nil) -> Bool {
         stopMirroringKeyframes(onto: target)
-        let mirror = LoomKeyframeMirror(id: id, target: target, holdsLastFrame: holdsLastFrame, completion: completion)
+        let mirror = LoomKeyframeMirror(id: id, target: target, holdsLastFrame: holdsLastFrame, completesWhenCut: completesWhenCut, completion: completion)
         keyframeMirrors.append(mirror)
         sync(mirror)
         return mirror.applied != nil
     }
 
     @discardableResult
-    public func mirrorKeyframes(of id: String, onto layer: CALayer, flipped: Bool = true, holdsLastFrame: Bool = false, completion: (() -> Void)? = nil) -> Bool {
+    public func mirrorKeyframes(of id: String, onto layer: CALayer, flipped: Bool = true, holdsLastFrame: Bool = false, completesWhenCut: Bool = false, completion: (() -> Void)? = nil) -> Bool {
         stopMirroringKeyframes(onto: layer)
-        let mirror = LoomKeyframeMirror(id: id, target: nil, layer: layer, flipped: flipped, holdsLastFrame: holdsLastFrame, completion: completion)
+        let mirror = LoomKeyframeMirror(id: id, target: nil, layer: layer, flipped: flipped, holdsLastFrame: holdsLastFrame, completesWhenCut: completesWhenCut, completion: completion)
         keyframeMirrors.append(mirror)
         sync(mirror)
         return mirror.applied != nil

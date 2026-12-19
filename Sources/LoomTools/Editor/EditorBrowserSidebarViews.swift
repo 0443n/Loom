@@ -1,4 +1,5 @@
 import AppKit
+import LoomUI
 
 final class SidebarHeaderDragView: NSView {
     override func mouseDown(with event: NSEvent) {
@@ -199,12 +200,7 @@ final class SidebarSectionHeaderCell: NSTableCellView {
 
     func configure(title: String, count: Int, collapsed: Bool, isFirst: Bool, dark: Bool) {
         topOffset?.constant = isFirst ? 1 : 4
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11, weight: .medium),
-            .foregroundColor: EditorDesign.sectionHeader(dark: dark),
-            .kern: 0.4,
-        ]
-        titleLabel.attributedStringValue = NSAttributedString(string: title.uppercased(), attributes: attributes)
+        titleLabel.stringValue = title.uppercased()
         countLabel.stringValue = "\(count)"
         chevron.image = EditorDesign.symbolImage(collapsed ? "chevron.right" : "chevron.down", pointSize: 8, weight: .semibold)
         applyAppearance(dark: dark)
@@ -214,11 +210,8 @@ final class SidebarSectionHeaderCell: NSTableCellView {
         let color = EditorDesign.sectionHeader(dark: dark)
         let current = titleLabel.stringValue
         if !current.isEmpty {
-            titleLabel.attributedStringValue = NSAttributedString(string: current, attributes: [
-                .font: NSFont.systemFont(ofSize: 11, weight: .medium),
-                .foregroundColor: color,
-                .kern: 0.4,
-            ])
+            LoomCoreTextBackend.Label(current, font: .systemFont(ofSize: 11, weight: .medium),
+                                      color: color, kern: 0.4).apply(to: titleLabel)
         }
         countLabel.textColor = EditorDesign.muted(dark: dark)
         if #available(macOS 10.14, *) { chevron.contentTintColor = EditorDesign.muted(dark: dark) }

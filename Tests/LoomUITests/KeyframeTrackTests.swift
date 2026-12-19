@@ -145,4 +145,25 @@ final class KeyframeTrackTests: XCTestCase {
         view.stopMirroringKeyframes(onto: layer)
         XCTAssertNil(layer.animation(forKey: "loom.mirror.blur"))
     }
+
+    func testAMirrorCanCompleteWhenItsTimelineIsCutShort() throws {
+        let view = LoomView(document: try LoomCompiler.compile("""
+        Rect().frame(width: 10, height: 10).keyframes(opacity: [1, 0], duration: 5, curve: "linear").id("fade")
+        """), frame: CGRect(x: 0, y: 0, width: 50, height: 20), trust: .app)
+        view.updateNow()
+        let finishing = CALayer()
+        let cut = CALayer()
+        var finished = 0
+        var stopped = 0
+        XCTAssertTrue(view.mirrorKeyframes(of: "fade", onto: finishing, completion: { finished += 1 }))
+        XCTAssertTrue(view.mirrorKeyframes(of: "fade", onto: cut, completesWhenCut: true, completion: { stopped += 1 }))
+        let finishingEnd = try XCTUnwrap(finishing.animation(forKey: "loom.mirror.opacity")?.delegate)
+        let cutEnd = try XCTUnwrap(cut.animation(forKey: "loom.mirror.opacity")?.delegate)
+        finishingEnd.animationDidStop?(CAAnimation(), finished: false)
+        cutEnd.animationDidStop?(CAAnimation(), finished: false)
+        XCTAssertEqual(finished, 0)
+        XCTAssertEqual(stopped, 1)
+        cutEnd.animationDidStop?(CAAnimation(), finished: true)
+        XCTAssertEqual(stopped, 1)
+    }
 }

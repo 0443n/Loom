@@ -47,6 +47,79 @@ public extension LoomNativeMotionControl {
     var appearanceSpringPivot: CGPoint? { nil }
 }
 
+public protocol LoomNativeSlot: LoomNativeMotionControl {}
+
+private final class LoomSlotMask: CAGradientLayer {}
+
+public extension LoomNativeSlot {
+    func update(_ element: Element, theme: LoomTheme, animated: Bool) {
+        applySlot(element)
+    }
+
+    func applySlot(_ element: Element) {
+        guard let layer = view.layer else { return }
+        let style = element.style
+        let corners = LoomCornerRadii(style.corners, fallback: style.cornerRadius)
+        let radius = corners.map { max($0.topLeading, $0.topTrailing, $0.bottomLeading, $0.bottomTrailing) } ?? style.cornerRadius
+        let selected = corners?.maskedCorners ?? LoomCornerRadii.all
+        if layer.maskedCorners != selected { layer.maskedCorners = selected }
+        if layer.cornerRadius != radius { layer.cornerRadius = radius }
+        if layer.masksToBounds != (radius > 0) { layer.masksToBounds = radius > 0 }
+        layer.loomContinuousCorners = corners?.continuous ?? false
+        guard let content = view.subviews.first?.layer else { return }
+        guard case let .record(mask) = style.mask, let stops = mask["verticalFade"]?.asList, stops.count == 2,
+              let top = stops[0].asFiniteDouble, let bottom = stops[1].asFiniteDouble else {
+            if content.mask is LoomSlotMask { content.mask = nil }
+            return
+        }
+        let start = max(0, min(1, top))
+        let end = max(start, min(1, bottom))
+        let locations: [NSNumber] = [0, NSNumber(value: Float(start)), NSNumber(value: Float(end)), 1]
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        let gradient: LoomSlotMask
+        if let current = content.mask as? LoomSlotMask {
+            gradient = current
+        } else {
+            gradient = LoomSlotMask()
+            let clear = CGColor(gray: 0, alpha: 0)
+            let opaque = CGColor(gray: 0, alpha: 1)
+            gradient.colors = [clear, opaque, opaque, clear]
+            content.mask = gradient
+        }
+        let frame = CGRect(origin: .zero, size: content.bounds.size)
+        if gradient.frame != frame { gradient.frame = frame }
+        guard gradient.locations != locations else { return }
+        if let duration = mask["duration"]?.asFiniteDouble, duration > 0,
+           let from = gradient.presentation()?.locations ?? gradient.locations {
+            let curve = LoomCurve(kind: .timing(mask["curve"]?.asString ?? "linear"), duration: duration, delay: 0)
+            gradient.add(curve.animation(keyPath: "locations", from: from, to: locations), forKey: "locations")
+        }
+        gradient.locations = locations
+    }
+
+    func move(to frame: CGRect, curve: LoomCurve?) {
+        guard let curve, curve.duration > 0, let layer = view.layer else {
+            view.frame = frame
+            return
+        }
+        let from = layer.presentation() ?? layer
+        let position = from.position
+        let bounds = from.bounds
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        view.frame = frame
+        CATransaction.commit()
+        if position != layer.position {
+            layer.add(curve.animation(keyPath: "position", from: NSValue(point: position), to: NSValue(point: layer.position)), forKey: "position")
+        }
+        if bounds != layer.bounds {
+            layer.add(curve.animation(keyPath: "bounds", from: NSValue(rect: bounds), to: NSValue(rect: layer.bounds)), forKey: "bounds")
+        }
+    }
+}
+
 public protocol LoomHostFramedControl: LoomNativeControl {
     func slotChanged(_ frame: CGRect)
 }

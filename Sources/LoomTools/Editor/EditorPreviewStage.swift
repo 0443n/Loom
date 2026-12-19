@@ -252,16 +252,10 @@ private final class PreviewDeviceChromeView: NSView {
                 NSBezierPath(ovalIn: NSRect(x: 11 + CGFloat(i) * 14, y: bounds.midY - 4.5, width: 9, height: 9)).fill()
             }
         }
-        let para = NSMutableParagraphStyle()
-        para.alignment = .center
-        para.lineBreakMode = .byTruncatingMiddle
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
-            .foregroundColor: EditorDesign.secondary(dark: dark),
-            .paragraphStyle: para,
-        ]
+        let title = LoomCoreTextBackend.Label(titleText, font: .systemFont(ofSize: 11, weight: .semibold),
+                                               color: EditorDesign.secondary(dark: dark), alignment: .center, lineBreak: .byTruncatingMiddle)
         let insetX: CGFloat = style == .floatingPanel ? 58 : 12
-        (titleText as NSString).draw(in: NSRect(x: insetX, y: bounds.midY - 7, width: max(20, bounds.width - insetX * 2), height: 15), withAttributes: attrs)
+        title.draw(in: NSRect(x: insetX, y: bounds.midY - 7, width: max(20, bounds.width - insetX * 2), height: 15))
     }
 }
 

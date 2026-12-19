@@ -50,8 +50,9 @@ struct LoomGlyphOutlineCell {
     let height: Int
 
     init?(glyph: String, font: NSFont, scale: CGFloat) {
-        let advance = (glyph as NSString).size(withAttributes: [.font: font]).width
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: glyph, attributes: [.font: font]))
+        let label = LoomCoreTextBackend.Label(glyph, font: font)
+        let advance = label.size.width
+        let line = label.line
         let path = CGMutablePath()
         for case let run as CTRun in CTLineGetGlyphRuns(line) as NSArray {
             let count = CTRunGetGlyphCount(run)
@@ -117,9 +118,8 @@ struct LoomGlyphAtlasLayout {
         var minX: CGFloat = 0, maxX: CGFloat = 0, minY: CGFloat = 0, maxY: CGFloat = 0
         var lines: [CTLine] = []
         lines.reserveCapacity(glyphs.count)
-        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: CGColor(gray: 1, alpha: 1)]
         for glyph in glyphs {
-            let line = CTLineCreateWithAttributedString(NSAttributedString(string: glyph, attributes: attributes))
+            let line = LoomCoreTextBackend.line(glyph, font: font, color: .white)
             var ascent: CGFloat = 0, descent: CGFloat = 0
             let advance = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
             let ink = CTLineGetImageBounds(line, nil)

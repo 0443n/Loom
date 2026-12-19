@@ -1,6 +1,10 @@
 import AppKit
 import LoomCore
 
+private extension LoomCornerRadii {
+    var equal: Bool { topLeading == topTrailing && topLeading == bottomLeading && topLeading == bottomTrailing }
+}
+
 public final class LoomContextInk {
     private enum Mask {
         case none
@@ -73,9 +77,11 @@ public final class LoomContextInk {
 
     private indirect enum Paint {
         case fill(Shape, NSColor)
-        case stroke(CGRect, CGPath, NSColor, CGFloat)
+        case stroke(CGRect, CGPath, NSColor, CGFloat, Bool)
+        case cutout(Shape, Bool, CGFloat)
         case vector(Vector)
         case text(NSAttributedString, CGRect)
+        case line(CTLine, CGPoint, CGRect, Bool)
         case clip(Shape, [Paint])
         case gradient(Gradient)
         case picture(Picture)
@@ -84,8 +90,8 @@ public final class LoomContextInk {
 
         var bounds: CGRect {
             switch self {
-            case let .fill(shape, _), let .clip(shape, _): return shape.bounds
-            case let .stroke(bounds, _, _, _), let .text(_, bounds), let .masked(bounds, _, _), let .transformed(_, bounds, _): return bounds
+            case let .fill(shape, _), let .clip(shape, _), let .cutout(shape, _, _): return shape.bounds
+            case let .stroke(bounds, _, _, _, _), let .text(_, bounds), let .line(_, _, bounds, _), let .masked(bounds, _, _), let .transformed(_, bounds, _): return bounds
             case let .vector(vector): return vector.bounds
             case let .gradient(gradient): return gradient.shape.bounds
             case let .picture(picture): return picture.clip?.bounds ?? picture.bounds
@@ -95,12 +101,18 @@ public final class LoomContextInk {
         func draw(in context: CGContext, dirtyRect: CGRect) {
             guard bounds.intersects(dirtyRect) else { return }
             switch self {
-            case let .fill(shape, color):
-                color.setFill()
-                shape.fill(in: context)
-            case let .stroke(_, path, color, width):
+            case let .cutout(shape, ellipse, opacity):
                 context.saveGState()
-                context.setFlatness(NSBezierPath.defaultFlatness)
+                context.setBlendMode(opacity == 1 ? .copy : .destinationOut)
+                context.setFillColor(gray: 0, alpha: opacity == 1 ? 0 : opacity)
+                if ellipse { context.fillEllipse(in: shape.bounds) } else { shape.fill(in: context) }
+                context.restoreGState()
+            case let .fill(shape, color):
+                if shape.circular { context.setFillColor(color.cgColor) } else { color.setFill() }
+                shape.fill(in: context)
+            case let .stroke(_, path, color, width, drawn):
+                context.saveGState()
+                if !drawn { context.setFlatness(NSBezierPath.defaultFlatness) }
                 context.setLineWidth(width)
                 context.setLineJoin(.miter)
                 context.setLineCap(.butt)
@@ -115,6 +127,25 @@ public final class LoomContextInk {
                 vector.draw(in: context)
             case let .text(text, rect):
                 text.draw(at: rect.origin)
+            case let .line(line, origin, _, smooth):
+                context.saveGState()
+                let matrix = context.textMatrix
+                let position = context.textPosition
+                let smoothing = smooth || abs(context.userSpaceToDeviceSpaceTransform.d) == 1
+                context.setAllowsFontSubpixelPositioning(true)
+                context.setShouldSubpixelPositionFonts(true)
+                context.setAllowsAntialiasing(true)
+                context.setShouldAntialias(true)
+                context.setAllowsFontSmoothing(smoothing)
+                context.setShouldSmoothFonts(smoothing)
+                context.translateBy(x: origin.x, y: origin.y)
+                context.scaleBy(x: 1, y: -1)
+                context.textMatrix = .identity
+                context.textPosition = .zero
+                CTLineDraw(line, context)
+                context.textMatrix = matrix
+                context.textPosition = position
+                context.restoreGState()
             case let .clip(shape, children):
                 context.saveGState()
                 shape.addClip(in: context)
@@ -183,13 +214,22 @@ public final class LoomContextInk {
         let bounds: CGRect
         let path: NSBezierPath?
         let outline: CGPath?
+        let drawn: Bool
+        let circular: Bool
 
         init(_ frame: CGRect, radius: CGFloat, ellipse: Bool, corners: Value = .null) {
             bounds = frame
-            if ellipse {
+            let corners = LoomCornerRadii(corners, fallback: radius)
+            drawn = corners?.drawn == true
+            circular = !ellipse && corners?.masked == true && corners?.equal == true
+            if circular, let corners {
+                path = nil
+                let r = corners.topLeading
+                outline = CGPath(roundedRect: frame, cornerWidth: r, cornerHeight: r, transform: nil)
+            } else if ellipse {
                 path = NSBezierPath(ovalIn: frame)
                 outline = nil
-            } else if let radii = LoomCornerRadii(corners, fallback: radius), !radii.continuous, !radii.drawn, !radii.masked, Set([radii.topLeading, radii.topTrailing, radii.bottomLeading, radii.bottomTrailing]).count > 1 {
+            } else if let radii = corners, drawn || (!radii.continuous && !radii.masked && !radii.equal) {
                 path = nil
                 outline = radii.path(frame)
             } else {
@@ -201,10 +241,17 @@ public final class LoomContextInk {
         func fill(in context: CGContext) {
             if let outline {
                 context.saveGState()
-                context.setFlatness(NSBezierPath.defaultFlatness)
+                if !drawn && !circular { context.setFlatness(NSBezierPath.defaultFlatness) }
                 context.beginPath()
                 context.addPath(outline)
-                context.fillPath()
+                if drawn {
+                    context.beginTransparencyLayer(in: bounds, auxiliaryInfo: nil)
+                    context.clip()
+                    context.fill(bounds)
+                    context.endTransparencyLayer()
+                } else {
+                    context.fillPath()
+                }
                 context.restoreGState()
             } else if let path {
                 path.fill()
@@ -215,7 +262,7 @@ public final class LoomContextInk {
 
         func addClip(in context: CGContext) {
             if let outline {
-                context.setFlatness(NSBezierPath.defaultFlatness)
+                if !drawn && !circular { context.setFlatness(NSBezierPath.defaultFlatness) }
                 context.beginPath()
                 context.addPath(outline)
                 context.clip()
@@ -227,6 +274,11 @@ public final class LoomContextInk {
         }
     }
 
+    private struct TextSources {
+        let font: (FontSpec) -> NSFont?
+        let labels: [String: NSAttributedString]
+    }
+
     final class DisplayList {
         private var operations: [Paint]?
 
@@ -234,8 +286,15 @@ public final class LoomContextInk {
             prepare(root: root, theme: theme, font: { spec in spec.style.flatMap { fonts[$0] } })
         }
 
-        func prepare(root: Element, theme: LoomTheme, font: @escaping (FontSpec) -> NSFont?) {
-            operations = LoomContextInk.paint(root, origin: .zero, theme: theme, fonts: font)
+        func prepare(root: Element, theme: LoomTheme, labels: [String: NSAttributedString] = [:], font: @escaping (FontSpec) -> NSFont?) {
+            operations = LoomContextInk.paint(root, origin: .zero, theme: theme, fonts: TextSources(font: font, labels: labels))
+        }
+
+        func snapshot() -> DisplayList? {
+            guard let operations else { return nil }
+            let result = DisplayList()
+            result.operations = operations
+            return result
         }
 
         @discardableResult
@@ -260,13 +319,42 @@ public final class LoomContextInk {
         return true
     }
 
+    private static func attributedText(_ style: ElementStyle, font: NSFont, color: NSColor? = nil) -> NSAttributedString {
+        var attributes: [NSAttributedString.Key: Any] = [.font: font]
+        if style.kerning != 0 { attributes[.kern] = style.kerning }
+        if let color { attributes[.foregroundColor] = color }
+        return NSAttributedString(string: style.text, attributes: attributes)
+    }
+
+    private final class InkMeasurer: TextMeasurer {
+        let system: TextSystem
+
+        init(_ system: TextSystem) {
+            self.system = system
+        }
+
+        func measureText(_ element: Element, maxWidth: CGFloat) -> CGSize {
+            guard element.style.lineLimit == 1 else { return system.measureText(element, maxWidth: maxWidth) }
+            let text = LoomContextInk.attributedText(element.style, font: system.cachedFont(element.effectiveFont))
+            return TextSystem.prepareSingleLine(text, maxWidth: min(maxWidth, .greatestFiniteMagnitude))?.size ?? .zero
+        }
+
+        func imageSize(_ element: Element) -> CGSize { system.imageSize(element) }
+        func firstBaseline(_ element: Element) -> CGFloat? { system.firstBaseline(element) }
+        func textBrokeLines(_ element: Element) -> Bool? { system.textBrokeLines(element) }
+    }
+
     private let runtime: LoomRuntime
     private let textSystem = TextSystem(theme: .light)
-    private lazy var layout = LayoutEngine(measurer: textSystem)
+    private lazy var layout = LayoutEngine(measurer: InkMeasurer(textSystem))
     private let displayList = DisplayList()
 
-    public init(document: Document) {
-        runtime = LoomRuntime(document: document, libraries: .standard, trust: .app)
+    public convenience init(document: Document) {
+        self.init(document: document, trust: .app)
+    }
+
+    public init(document: Document, trust: LoomTrust) {
+        runtime = LoomRuntime(document: document, libraries: .standard, trust: trust)
         layout.fractionalFrames = true
     }
 
@@ -274,7 +362,15 @@ public final class LoomContextInk {
         prepare(state: state, size: size, theme: theme, fonts: [:])
     }
 
-    public func prepare(state: [String: Value], size: CGSize, theme: LoomTheme, fonts: [String: NSFont]) {
+    public func prepare(state: [String: Value], size: CGSize, theme: LoomTheme, images: [String: CGImage], labels: [String: NSAttributedString] = [:]) {
+        guard !images.isEmpty else { return prepare(state: state, size: size, theme: theme, fonts: [:], labels: labels) }
+        var resolved = theme
+        resolved.contextImages = images
+        resolved.images = { images[$0] ?? theme.images?($0) }
+        prepare(state: state, size: size, theme: resolved, fonts: [:], labels: labels)
+    }
+
+    public func prepare(state: [String: Value], size: CGSize, theme: LoomTheme, fonts: [String: NSFont], labels: [String: NSAttributedString] = [:]) {
         for (name, value) in state { runtime.set(name, value) }
         _ = runtime.flush()
         var resolved = theme
@@ -287,7 +383,55 @@ public final class LoomContextInk {
         }
         layout.layout(runtime.root, in: size)
         let textSystem = textSystem
-        displayList.prepare(root: runtime.root, theme: resolved, font: { textSystem.cachedFont($0) })
+        displayList.prepare(root: runtime.root, theme: resolved, labels: labels, font: { textSystem.cachedFont($0) })
+    }
+
+    public var size: CGSize { runtime.root.frame.size }
+
+    public func attachmentImage() -> NSImage? {
+        guard let operations = displayList.snapshot(), size.width > 0, size.height > 0,
+              size.width.isFinite, size.height.isFinite else { return nil }
+        return NSImage(size: size, flipped: true) { rect in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            return operations.draw(in: context, dirtyRect: rect)
+        }
+    }
+
+    public struct Geometry {
+        public let frame: CGRect
+        public let topLeading: CGFloat
+        public let topTrailing: CGFloat
+        public let bottomLeading: CGFloat
+        public let bottomTrailing: CGFloat
+    }
+
+    public func geometry(of id: String) -> Geometry? {
+        func find(_ element: Element, origin: CGPoint) -> Geometry? {
+            let style = element.style
+            guard !style.hidden else { return nil }
+            let frame = element.frame.offsetBy(dx: origin.x + style.offsetX, dy: origin.y + style.offsetY)
+            if style.id == id {
+                let radius = style.cornerRadius
+                let corners = LoomCornerRadii(style.corners, fallback: radius)
+                let limit = max(0, min(frame.width, frame.height) / 2)
+                return Geometry(frame: frame, topLeading: min(limit, corners?.topLeading ?? radius), topTrailing: min(limit, corners?.topTrailing ?? radius),
+                                bottomLeading: min(limit, corners?.bottomLeading ?? radius), bottomTrailing: min(limit, corners?.bottomTrailing ?? radius))
+            }
+            for child in element.children {
+                if let result = find(child, origin: element.kind.isTransparent ? origin : frame.origin) { return result }
+            }
+            return nil
+        }
+        return find(runtime.root, origin: .zero)
+    }
+
+    public func renderedImage(scale: CGFloat, colorSpace: CGColorSpace = CGColorSpaceCreateDeviceRGB()) -> CGImage? {
+        guard scale > 0, let pixels = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale),
+              let context = LoomRasterSpace.context(width: pixels.width, height: pixels.height, space: colorSpace) else { return nil }
+        context.translateBy(x: 0, y: CGFloat(pixels.height))
+        context.scaleBy(x: scale, y: -scale)
+        guard draw(in: context, dirtyRect: CGRect(origin: .zero, size: size), flipped: true) else { return nil }
+        return context.makeImage()
     }
 
     @discardableResult
@@ -300,24 +444,27 @@ public final class LoomContextInk {
         displayList.draw(in: context, dirtyRect: dirtyRect, flipped: flipped)
     }
 
-    private static func paint(_ element: Element, origin: CGPoint, theme: LoomTheme, fonts: (FontSpec) -> NSFont?) -> [Paint]? {
+    private static func paint(_ element: Element, origin: CGPoint, theme: LoomTheme, fonts: TextSources) -> [Paint]? {
         let style = element.style
         if style.hidden { return [] }
-        guard style.rotation != 0 else { return unrotated(element, origin: origin, theme: theme, fonts: fonts) }
+        let x = style.scale * style.scaleX
+        let y = style.scale * style.scaleY
+        guard style.rotation != 0 || x != 1 || y != 1 else { return unrotated(element, origin: origin, theme: theme, fonts: fonts) }
+        guard x.isFinite, y.isFinite, x != 0, y != 0 else { return [] }
         guard style.flipsForRightToLeft == false, let content = unrotated(element, origin: origin, theme: theme, fonts: fonts) else { return nil }
         guard !content.isEmpty else { return [] }
         let frame = element.frame.offsetBy(dx: origin.x + style.offsetX, dy: origin.y + style.offsetY)
         let unit = Renderer.anchorPoint(element)
         let anchor = CGPoint(x: frame.minX + frame.width * unit.x, y: frame.minY + frame.height * unit.y)
-        let turn = CGAffineTransform(translationX: anchor.x, y: anchor.y).rotated(by: style.rotation * .pi / 180).translatedBy(x: -anchor.x, y: -anchor.y)
+        let turn = CGAffineTransform(translationX: anchor.x, y: anchor.y).rotated(by: style.rotation * .pi / 180).scaledBy(x: x, y: y).translatedBy(x: -anchor.x, y: -anchor.y)
         let bounds = content.dropFirst().reduce(content[0].bounds) { $0.union($1.bounds) }.applying(turn)
         return [.transformed(turn, bounds, content)]
     }
 
-    private static func unrotated(_ element: Element, origin: CGPoint, theme: LoomTheme, fonts: (FontSpec) -> NSFont?) -> [Paint]? {
+    private static func unrotated(_ element: Element, origin: CGPoint, theme: LoomTheme, fonts: TextSources) -> [Paint]? {
         let style = element.style
         guard style.opacity == 1,
-              style.rotation3D == .null, style.scaleX == 1, style.scaleY == 1, style.scale == 1,
+              style.rotation3D == .null,
               style.shadow == 0, style.shadowStyle == .null, style.shader == .null else { return nil }
         if element.kind.isTransparent {
             guard style.gradient == .null, style.mask == .null else { return nil }
@@ -333,7 +480,7 @@ public final class LoomContextInk {
         }
     }
 
-    private static func mask(_ element: Element, frame bounds: CGRect, theme: LoomTheme, fonts: (FontSpec) -> NSFont?) -> Mask? {
+    private static func mask(_ element: Element, frame bounds: CGRect, theme: LoomTheme, fonts: TextSources) -> Mask? {
         let mask = element.style.mask
         let black = NSColor.black
         let shape: String
@@ -382,7 +529,7 @@ public final class LoomContextInk {
         }
     }
 
-    private static func unmasked(_ element: Element, frame: CGRect, theme: LoomTheme, fonts: (FontSpec) -> NSFont?) -> [Paint]? {
+    private static func unmasked(_ element: Element, frame: CGRect, theme: LoomTheme, fonts: TextSources) -> [Paint]? {
         let style = element.style
         if element.kind == .image {
             return image(element, frame: frame, theme: theme)
@@ -393,9 +540,20 @@ public final class LoomContextInk {
         }
         if element.kind == .text {
             guard style.gradient == .null, element.children.isEmpty, !style.clip, style.background == nil, style.borderWidth == 0,
-                  let font = fonts(element.effectiveFont),
+                  let font = fonts.font(element.effectiveFont),
                   let color = NSColor(cgColor: theme.color(style.foreground, default: "text")) else { return nil }
-            let text = NSAttributedString(string: style.text, attributes: [.font: font, .foregroundColor: color])
+            if !style.id.isEmpty, let source = fonts.labels[style.id] {
+                let label = NSMutableAttributedString(attributedString: source)
+                label.addAttribute(.foregroundColor, value: color, range: NSRange(location: 0, length: label.length))
+                return [.text(label, CGRect(origin: frame.origin, size: label.size()))]
+            }
+            let text = attributedText(style, font: font, color: color)
+            if style.lineLimit == 1 {
+                guard let layout = TextSystem.prepareSingleLine(text, maxWidth: frame.width), let line = layout.lines.first else { return [] }
+                let flush: CGFloat = style.textAlign == .end ? 1 : style.textAlign == .center ? 0.5 : 0
+                let x = CGFloat(CTLineGetPenOffsetForFlush(line, flush, Double(frame.width)))
+                return [.line(line, CGPoint(x: frame.minX + x, y: frame.minY + layout.origins[0].y), frame, style.smoothFonts)]
+            }
             return [.text(text, CGRect(origin: frame.origin, size: text.size()))]
         }
         switch element.kind {
@@ -405,6 +563,11 @@ public final class LoomContextInk {
         let ellipse = element.kind == .circle
         let shape = Shape(frame, radius: style.cornerRadius, ellipse: ellipse, corners: style.corners)
         guard let content = children(element, origin: frame.origin, theme: theme, fonts: fonts) else { return nil }
+        if style.blend == "destinationOut" {
+            guard element.kind == .rect || ellipse, content.isEmpty, style.gradient == .null, style.borderWidth == 0,
+                  let color = theme.colorOrNil(style.background ?? style.foreground) else { return nil }
+            return [.cutout(shape, ellipse, color.alpha)]
+        }
         var operations: [Paint] = []
         if style.gradient != .null {
             guard let gradient = gradient(style.gradient, shape: shape, theme: theme) else { return nil }
@@ -465,8 +628,13 @@ public final class LoomContextInk {
         guard !style.image.isEmpty, frame.width > 0, frame.height > 0 else { return operations }
         let clips = style.cornerRadius > 0 || style.clip || ImageLayer.clips(mode)
         let size = frame.size
-        operations.append(.picture(Picture(bounds: frame, mode: mode, imageScale: theme.resolvedImageScale(fallback: 2), clip: clips ? shape : nil,
-                                           image: { scale in ImageLayer.image(for: element, size: size, theme: theme, scale: scale) })))
+        let input = theme.contextImages?[style.image]
+        operations.append(.picture(Picture(bounds: frame, mode: mode, imageScale: theme.resolvedImageScale(fallback: 2), clip: clips ? shape : nil) { scale in
+            guard let input else { return ImageLayer.image(for: element, size: size, theme: theme, scale: scale) }
+            let source = style.linearGray ? LoomLinearGray.image(input) : input
+            guard let tint = ImageLayer.ownTint(element, theme: theme) else { return source }
+            return ImageLayer.tinted(source, tint, grey: style.greyTint)
+        }))
         return operations
     }
 
@@ -495,24 +663,53 @@ public final class LoomContextInk {
         let strokeFrame = frame.insetBy(dx: inset, dy: inset)
         guard let color = NSColor(cgColor: theme.color(style.borderColor, default: "separator")) else { return nil }
         let path: CGPath
-        if let corners = LoomCornerRadii(style.corners, fallback: style.cornerRadius) {
-            guard !corners.continuous, !corners.drawn, !corners.masked else { return nil }
+        let radii = LoomCornerRadii(style.corners, fallback: style.cornerRadius)
+        if let corners = radii, !corners.drawn || !corners.equal {
+            guard !corners.continuous, !corners.masked else { return nil }
             path = corners.path(frame, inset: inset)
         } else {
-            let radius = max(0, min(style.cornerRadius - inset, min(strokeFrame.width, strokeFrame.height) / 2))
+            let radius = max(0, min((radii?.topLeading ?? style.cornerRadius) - inset, min(strokeFrame.width, strokeFrame.height) / 2))
             path = radius > 0
                 ? CGPath(roundedRect: strokeFrame, cornerWidth: radius, cornerHeight: radius, transform: nil)
                 : CGPath(rect: strokeFrame, transform: nil)
         }
-        return .stroke(frame, path, color, width)
+        return .stroke(frame, path, color, width, radii?.drawn == true)
     }
 
-    private static func children(_ element: Element, origin: CGPoint, theme: LoomTheme, fonts: (FontSpec) -> NSFont?) -> [Paint]? {
+    private static func children(_ element: Element, origin: CGPoint, theme: LoomTheme, fonts: TextSources) -> [Paint]? {
         var operations: [Paint] = []
         for child in element.children where !child.style.maskContent {
             guard let childPaint = paint(child, origin: origin, theme: theme, fonts: fonts) else { return nil }
             operations.append(contentsOf: childPaint)
         }
         return operations
+    }
+}
+
+extension LoomView {
+    public func artworkImage(source: String, scale: CGFloat) -> CGImage? {
+        guard scale > 0, let artwork = element(id: source) else { return nil }
+        let bounds = artwork.frame.offsetBy(dx: artwork.style.offsetX, dy: artwork.style.offsetY)
+        guard bounds.minX.isFinite, bounds.minY.isFinite,
+              let pixels = LoomRuntimeLimits.bitmap(width: bounds.width, height: bounds.height, scale: scale),
+              let context = LoomRasterSpace.context(width: pixels.width, height: pixels.height) else { return nil }
+        let display = LoomContextInk.DisplayList()
+        display.prepare(root: artwork, theme: theme, font: { [theme] in theme.font($0) })
+        context.translateBy(x: 0, y: CGFloat(pixels.height))
+        context.scaleBy(x: scale, y: -scale)
+        context.translateBy(x: -bounds.minX, y: -bounds.minY)
+        guard display.draw(in: context, dirtyRect: bounds, flipped: true) else { return nil }
+        return context.makeImage()
+    }
+
+    public func artworkMask(source: String, placement: String) -> CALayer? {
+        guard let guide = element(id: placement) else { return nil }
+        let frame = guide.frame.offsetBy(dx: guide.style.offsetX, dy: guide.style.offsetY)
+        guard frame.width > 0, frame.height > 0, frame.width.isFinite, frame.height.isFinite,
+              frame.midX.isFinite, frame.midY.isFinite, let image = artworkImage(source: source, scale: 1) else { return nil }
+        let mask = CALayer()
+        mask.contents = image
+        mask.frame = frame
+        return mask
     }
 }

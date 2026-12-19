@@ -443,7 +443,7 @@ final class LoomTimeTextLayer: CALayer {
     private func metrics() -> Metrics {
         if let (s, m) = cached, s == string { return m }
         let font = self.font
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: string, attributes: [.font: font, NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true]))
+        let line = LoomCoreTextBackend.line(string, font: font, fromContext: true)
         let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
         let lineHeight = floor(font.ascender - font.descender)
         let spacing = floor(lineHeight * 0.12)

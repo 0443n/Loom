@@ -6,6 +6,23 @@ import XCTest
 @testable import LoomUI
 
 final class HostSpansTests: XCTestCase {
+    func testLineFramesFollowParagraphTruncationAndBaseline() throws {
+        for size in [13, 17] {
+            let font = FontSpec(size: CGFloat(size), weight: "regular")
+            for width in [24, 80, 240, 80] {
+                for text in ["🤡 General\nUser: 🐣", "כותרת\nטקסט", "A\tB", "News   ", "東京"] {
+                    let frames = LoomTextMetrics.lineFrames(text, font: font, width: CGFloat(width), lineLimit: 2)
+                    let expected = frames.map { Value.record(["y": .double($0.minY), "width": .double($0.width), "height": .double($0.height), "rtl": .bool(text.hasPrefix("כ"))]) }
+                    for source in [Value.string(text), .list([.record(["text": .string(text)])])] {
+                        XCTAssertEqual(LoomTextMeasure.frameValues(source, font: .int(size), maxWidth: .int(width), lineLimit: .int(2)), .list(expected))
+                    }
+                    let container = LoomTextMetrics.containerSize(text, font: font, width: CGFloat(width))
+                    XCTAssertEqual(LoomTextMeasure.containerValue(text, font: .int(size), maxWidth: .int(width)), .list([.double(container.width), .double(container.height)]))
+                }
+            }
+        }
+    }
+
     override func tearDown() {
         LoomHostText.shared.removeAll()
         super.tearDown()
@@ -110,6 +127,24 @@ final class HostSpansTests: XCTestCase {
         view.updateNow()
         let width = try XCTUnwrap(view.element(id: "t")).frame.width
         XCTAssertEqual(width, ceil(NSAttributedString(string: "Family", attributes: [.font: try XCTUnwrap(NSFont(name: "Menlo-Regular", size: 14))]).size().width), accuracy: 1)
+    }
+
+    func testPrivateTextUsesSlotStyleWithoutPublishingContent() throws {
+        let source = #"VStack { Media("secure").monospaced().kerning(1.5).frame(width: 180, height: 50).id("field") }.font(size: 18, weight: "medium").color(.text)"#
+        let view = LoomView(document: try LoomCompiler.compile(source, trust: .app), frame: NSRect(x: 0, y: 0, width: 200, height: 60))
+        view.updateNow()
+        let element = try XCTUnwrap(view.element(id: "field"))
+        let style = LoomNativeTextStyle(element, theme: .light)
+        let native = style.attributed("private")
+        XCTAssertEqual(style.font.pointSize, 18)
+        XCTAssertEqual(native.attribute(.kern, at: 0, effectiveRange: nil) as? CGFloat, 1.5)
+        let layout = try XCTUnwrap(TextSystem.shapeAttributedText(native, maxWidth: 180, alignment: .leading, lineLimit: 1))
+        let concealed = layout.withGlyphsClippedToSelection()
+        XCTAssertEqual(concealed.size, layout.size)
+        XCTAssertEqual(concealed.origins, layout.origins)
+        XCTAssertEqual(concealed.decoration?.clipsGlyphsToSelection, true)
+        XCTAssertNil(layout.decoration)
+        XCTAssertEqual(element.style.embedState, .null)
     }
 
     func testLineHeightsMatchTheFontTheyStandFor() {

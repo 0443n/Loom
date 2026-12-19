@@ -57,6 +57,8 @@ public enum LoomTextMeasure {
     public typealias HostFont = (_ size: CGFloat, _ weight: NSFont.Weight) -> NSFont
     static let lock = NSLock()
     static var fonts: [FontKey: NSFont] = [:]
+    static var frames: [MeasureKey: Value] = [:]
+    static var containers: [MeasureKey: Value] = [:]
     struct MeasureCache<Key: Hashable> {
         private var values: [Key: [Double]] = [:]
         private var ring: [Key] = []
@@ -91,6 +93,8 @@ public enum LoomTextMeasure {
         hostFont = provider
         revision += 1
         fonts.removeAll()
+        frames.removeAll(keepingCapacity: true)
+        containers.removeAll(keepingCapacity: true)
         sizes = MeasureCache(limit: cacheLimit)
         lock.unlock()
     }
@@ -208,6 +212,78 @@ public enum LoomTextMeasure {
     }
 
     static let linesLimit = 16_384
+
+    public static func containerSize(_ text: String, font: NSFont, width: CGFloat) -> CGSize {
+        let storage = NSTextStorage(string: text, attributes: [.font: font])
+        let container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
+        let manager = NSLayoutManager()
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+        manager.glyphRange(forBoundingRect: CGRect(origin: .zero, size: container.size), in: container)
+        return manager.usedRect(for: container).size
+    }
+
+    static func containerValue(_ text: String, font: Value, maxWidth: Value?, fonts: LoomTextFontProvider? = nil) -> Value {
+        guard text.utf16.count <= linesLimit else { return .null }
+        let spec = fontKey(font)
+        let key = MeasureKey(text: text, font: spec, width: width(maxWidth), lineLimit: 0, exact: true, styleFont: styleKey(spec, fonts: fonts))
+        lock.lock()
+        let cached = containers[key]
+        let version = revision
+        lock.unlock()
+        if let cached { return cached }
+        let size = containerSize(text, font: self.font(spec, fonts: fonts), width: key.width)
+        let value: Value = .list([.double(size.width), .double(size.height)])
+        lock.lock()
+        if version == revision, text.utf8.count <= 1024 {
+            if containers.count >= cacheLimit { containers.removeAll(keepingCapacity: true) }
+            containers[key] = value
+        }
+        lock.unlock()
+        return value
+    }
+
+    static func frameValues(_ source: Value, font: Value, maxWidth: Value?, lineLimit: Value?, fonts: LoomTextFontProvider? = nil) -> Value {
+        let spec = fontKey(font)
+        let limit = self.lineLimit(lineLimit)
+        let spans = source.asList
+        let text = spans == nil ? source.text : ""
+        guard text.utf16.count <= linesLimit, (spans?.count ?? 0) <= LoomSpans.maxSpans else { return .null }
+        let style = spans.map { spanStyleIdentity($0, base: font, fonts: fonts) } ?? styleKey(spec, fonts: fonts)
+        let key = MeasureKey(text: text, font: spec, width: width(maxWidth), lineLimit: limit ?? 0, exact: false, spans: spans == nil ? .null : source, styleFont: style)
+        lock.lock()
+        let cached = frames[key]
+        let version = revision
+        lock.unlock()
+        if let cached { return cached }
+        let shaped: Shaped?
+        let cacheable: Bool
+        if let spans {
+            guard let string = attributed(spans, font: font, fonts: fonts), string.length <= linesLimit else { return .null }
+            cacheable = spans.count <= 32 && string.length <= 1024
+            shaped = shape(string, maxWidth: key.width, lineLimit: limit, truncation: truncationType(spec.truncation))
+        } else {
+            cacheable = text.utf8.count <= 1024
+            shaped = shape(text, font: self.font(spec, fonts: fonts), kern: spec.kern, maxWidth: key.width, lineLimit: limit, truncation: truncationType(spec.truncation))
+        }
+        guard let shaped else { return .list([]) }
+        let height = shaped.lineHeight
+        let spacing = shaped.spacing
+        let baseline = height - spacing * 2 + LoomTextBaseline.lift(shaped.font, lineHeight: height, spacing: spacing)
+        let result: Value = .list(shaped.lines.enumerated().map { index, line in
+            let y = CGFloat(index) * (height + spacing) + baseline
+            let runs = CTLineGetGlyphRuns(line) as? [CTRun] ?? []
+            let rtl = runs.prefix(limit == index + 1 ? runs.count : 1).contains { CTRunGetStatus($0).contains(.rightToLeft) }
+            return .record(["y": .double(y), "width": .double(ceil(lineWidth(line))), "height": .double(height), "rtl": .bool(rtl)])
+        })
+        lock.lock()
+        if cacheable, version == revision, shaped.lines.count <= 8 {
+            if frames.count >= cacheLimit { frames.removeAll(keepingCapacity: true) }
+            frames[key] = result
+        }
+        lock.unlock()
+        return result
+    }
 
     static func lineValues(_ source: Value, font: Value, maxWidth: Value?) -> Value {
         let string: NSAttributedString

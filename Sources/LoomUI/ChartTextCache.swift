@@ -103,8 +103,7 @@ enum ChartTextCache {
         let wk = WidthKey(text: text, sizeTenths: Int((size * 10).rounded()), weightRaw: weightCode(weight))
         if let hit = widths[wk] { return hit }
         let f = font(size: size, weight: weight)
-        let attr = NSAttributedString(string: text, attributes: [.font: f])
-        let line = CTLineCreateWithAttributedString(attr)
+        let line = LoomCoreTextBackend.line(text, font: f)
         let w = ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line)))
         if widths.count > 1024 { widths.removeAll(keepingCapacity: true) }
         widths[wk] = w
@@ -135,11 +134,7 @@ enum ChartTextCache {
         if let hit = images[key] { return hit }
 
         let f = font(size: size, weight: weight, rounded: rounded)
-        let attr = NSAttributedString(string: text, attributes: [
-            .font: f,
-            .foregroundColor: NSColor(cgColor: color) ?? NSColor.labelColor,
-        ])
-        let line = CTLineCreateWithAttributedString(attr)
+        let line = LoomCoreTextBackend.line(text, font: f, color: NSColor(cgColor: color) ?? .labelColor)
         var ascent: CGFloat = 0
         var descent: CGFloat = 0
         var leading: CGFloat = 0

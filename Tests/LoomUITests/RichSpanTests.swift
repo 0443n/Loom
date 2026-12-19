@@ -237,6 +237,14 @@ final class RichSpanTests: XCTestCase {
         XCTAssertEqual(LoomMarkdown.parse("**x**", bold: false).string, "**x**")
     }
 
+    func testLinksUseRenderedUTF16Offsets() {
+        let result = LoomMarkdown.parse("**[😀](go)**[x](go) [change]() [unfinished]")
+        XCTAssertEqual(result.string, "😀x change [unfinished]")
+        XCTAssertEqual(result.bold, [NSRange(location: 0, length: 2)])
+        XCTAssertEqual(result.links.map(\.range), [NSRange(location: 0, length: 3), NSRange(location: 4, length: 6)])
+        XCTAssertEqual(result.links.map(\.target), ["go", ""])
+    }
+
     func testBoldAndLinkStartingWithACombiningMark() {
         let result = LoomMarkdown.parse("[\u{301}](guide) **go**")
         XCTAssertEqual(Array(result.string.utf8), Array("\u{301} go".utf8))

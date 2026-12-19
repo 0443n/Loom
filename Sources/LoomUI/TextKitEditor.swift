@@ -1104,7 +1104,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
             }
         }
         if textStorage.length == 0, let placeholder {
-            items.append(.text(LoomContextText(placeholder, at: CGPoint(x: textInset.width + textContainer.lineFragmentPadding, y: textOriginY)).calibrated(usesCalibratedTextDrawing)))
+            items.append(.text(LoomContextText(.init(input: placeholder), at: CGPoint(x: textInset.width + textContainer.lineFragmentPadding, y: textOriginY)).calibrated(usesCalibratedTextDrawing)))
         }
         items.append(.text(LoomContextText(layoutManager, container: textContainer, at: CGPoint(x: textInset.width, y: textOriginY)).calibrated(usesCalibratedTextDrawing)))
         items.append(contentsOf: spellingMarkPaint())

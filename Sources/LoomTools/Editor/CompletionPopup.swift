@@ -212,19 +212,15 @@ private final class CompletionCell: NSTableCellView {
         let displaySig = CompletionCell.compactSignature(for: item)
         let primaryColor: NSColor = selected ? .white : .labelColor
         let secondaryColor: NSColor = selected ? NSColor.white.withAlphaComponent(0.82) : .secondaryLabelColor
-        let attr = NSMutableAttributedString(string: displaySig, attributes: [
-            .font: NSFont.loomMonospaced(ofSize: 11.5, weight: .regular),
-            .foregroundColor: primaryColor,
-        ])
-        let labelLen = (item.label as NSString).length
-        if labelLen < attr.length {
-            attr.addAttribute(.foregroundColor, value: secondaryColor, range: NSRange(location: labelLen, length: attr.length - labelLen))
-        }
-        if !currentPartial.isEmpty, item.label.lowercased().hasPrefix(currentPartial.lowercased()) {
-            let matchLen = min((currentPartial as NSString).length, labelLen)
-            attr.addAttribute(.font, value: NSFont.loomMonospaced(ofSize: 11.5, weight: .bold), range: NSRange(location: 0, length: matchLen))
-        }
-        label.attributedStringValue = attr
+        let signature = displaySig as NSString
+        let length = min(item.label.utf16.count, signature.length)
+        let matched = item.label.lowercased().hasPrefix(currentPartial.lowercased()) ? min(currentPartial.utf16.count, length) : 0
+        let font = NSFont.loomMonospaced(ofSize: 11.5, weight: .regular)
+        LoomCoreTextBackend.Label(spans: [
+            .init(signature.substring(to: matched), font: .loomMonospaced(ofSize: 11.5, weight: .bold)),
+            .init(signature.substring(with: NSRange(location: matched, length: length - matched)), font: font),
+            .init(signature.substring(from: length), font: font, color: secondaryColor)
+        ], color: primaryColor).apply(to: label)
         summary.textColor = secondaryColor
 
         if let perm = item.permission, !perm.isEmpty {

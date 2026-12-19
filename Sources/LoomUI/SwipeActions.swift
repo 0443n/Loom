@@ -483,8 +483,7 @@ final class LoomSwipeButton {
 
     static func titleImage(_ text: String, font: NSFont, color: CGColor, scale: CGFloat) -> (CGImage?, CGSize) {
         let scale = max(1, scale)
-        let string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor(cgColor: color) ?? .black])
-        let line = CTLineCreateWithAttributedString(string)
+        let line = LoomCoreTextBackend.line(text, font: font, color: NSColor(cgColor: color) ?? .black)
         var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
         let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
         let pw = max(1, Int(ceil(width * scale))), ph = max(1, Int(ceil((ascent + descent) * scale)))

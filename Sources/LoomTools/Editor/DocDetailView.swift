@@ -1,4 +1,5 @@
 import AppKit
+import LoomUI
 import LoomCompiler
 import LoomCore
 
@@ -376,34 +377,34 @@ final class DocDetailView: NSView {
         } else {
             paramsHeader.isHidden = false
             paramsLabel.isHidden = false
-            let attr = NSMutableAttributedString()
+            var spans: [LoomCoreTextBackend.Label.Span] = []
             let mono = NSFont.loomMonospaced(ofSize: 11, weight: .medium)
             let regular = NSFont.systemFont(ofSize: 11)
             for (idx, param) in doc.parameters.enumerated() {
-                if idx > 0 { attr.append(NSAttributedString(string: "\n")) }
-                attr.append(NSAttributedString(string: "• ", attributes: [.font: regular, .foregroundColor: NSColor.tertiaryLabelColor]))
-                attr.append(NSAttributedString(string: param.displayLabel, attributes: [.font: mono, .foregroundColor: NSColor.labelColor]))
+                if idx > 0 { spans.append(.init("\n", font: regular)) }
+                spans.append(.init("• ", font: regular, color: .tertiaryLabelColor))
+                spans.append(.init(param.displayLabel, font: mono, color: .labelColor))
                 if let ps = param.summary, !ps.isEmpty {
-                    attr.append(NSAttributedString(string: " — \(ps)", attributes: [.font: regular, .foregroundColor: NSColor.secondaryLabelColor]))
+                    spans.append(.init(" — \(ps)", font: regular, color: .secondaryLabelColor))
                 }
             }
-            paramsLabel.attributedStringValue = attr
+            LoomCoreTextBackend.Label(spans: spans).apply(to: paramsLabel)
         }
 
         if doc.returnType != nil || doc.returnShape != nil {
             returnsHeader.isHidden = false
             returnsLabel.isHidden = false
-            let attr = NSMutableAttributedString()
+            var spans: [LoomCoreTextBackend.Label.Span] = []
             let mono = NSFont.loomMonospaced(ofSize: 11, weight: .medium)
             let regular = NSFont.systemFont(ofSize: 11)
             if let ret = doc.returnType, !ret.isEmpty {
-                attr.append(NSAttributedString(string: ret, attributes: [.font: mono, .foregroundColor: NSColor.labelColor]))
+                spans.append(.init(ret, font: mono, color: .labelColor))
             }
             if let shape = doc.returnShape, !shape.isEmpty {
-                if attr.length > 0 { attr.append(NSAttributedString(string: "\n")) }
-                attr.append(NSAttributedString(string: shape, attributes: [.font: regular, .foregroundColor: NSColor.secondaryLabelColor]))
+                if !spans.isEmpty { spans.append(.init("\n", font: regular)) }
+                spans.append(.init(shape, font: regular, color: .secondaryLabelColor))
             }
-            returnsLabel.attributedStringValue = attr
+            LoomCoreTextBackend.Label(spans: spans).apply(to: returnsLabel)
         } else {
             returnsHeader.isHidden = true
             returnsLabel.isHidden = true
@@ -559,39 +560,33 @@ final class SignatureHelpPopover {
         panel.contentView = effect
     }
 
-    static func attributedSignature(_ help: LoomSignatureHelp, fontSize: CGFloat = 11.5) -> NSAttributedString {
+    static func signatureLabel(_ help: LoomSignatureHelp, fontSize: CGFloat = 11.5) -> LoomCoreTextBackend.Label {
         let regular = NSFont.loomMonospaced(ofSize: fontSize, weight: .regular)
         let bold = NSFont.loomMonospaced(ofSize: fontSize, weight: .bold)
-        let out = NSMutableAttributedString()
+        var spans: [LoomCoreTextBackend.Label.Span] = []
         guard !help.parameters.isEmpty else {
-            out.append(NSAttributedString(string: help.signature, attributes: [.font: regular, .foregroundColor: NSColor.labelColor]))
-            return out
+            spans.append(.init(help.signature, font: regular, color: .labelColor))
+            return LoomCoreTextBackend.Label(spans: spans)
         }
-        out.append(NSAttributedString(string: help.name + "(", attributes: [.font: regular, .foregroundColor: NSColor.secondaryLabelColor]))
+        spans.append(.init(help.name + "(", font: regular, color: .secondaryLabelColor))
         for (idx, param) in help.parameters.enumerated() {
             if idx > 0 {
-                out.append(NSAttributedString(string: ", ", attributes: [.font: regular, .foregroundColor: NSColor.tertiaryLabelColor]))
+                spans.append(.init(", ", font: regular, color: .tertiaryLabelColor))
             }
             let active = idx == help.activeParameter
-            var attrs: [NSAttributedString.Key: Any] = [
-                .font: active ? bold : regular,
-                .foregroundColor: active ? NSColor.loomAccent : NSColor.labelColor,
-            ]
-            if active {
-                attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
-            }
-            out.append(NSAttributedString(string: param.displayLabel, attributes: attrs))
+            spans.append(.init(param.displayLabel, font: active ? bold : regular,
+                               color: active ? .loomAccent : .labelColor, underline: active))
         }
-        out.append(NSAttributedString(string: ")", attributes: [.font: regular, .foregroundColor: NSColor.secondaryLabelColor]))
+        spans.append(.init(")", font: regular, color: .secondaryLabelColor))
         if let ret = help.doc?.returnType, !ret.isEmpty {
-            out.append(NSAttributedString(string: " -> \(ret)", attributes: [.font: regular, .foregroundColor: NSColor.tertiaryLabelColor]))
+            spans.append(.init(" -> \(ret)", font: regular, color: .tertiaryLabelColor))
         }
-        return out
+        return LoomCoreTextBackend.Label(spans: spans)
     }
 
     func show(_ help: LoomSignatureHelp, anchor: NSRect, parent: NSWindow) {
         currentHelp = help
-        signatureField.attributedStringValue = SignatureHelpPopover.attributedSignature(help, fontSize: 11.5)
+        Self.signatureLabel(help).apply(to: signatureField)
         let activeParamDoc: String? = (help.activeParameter >= 0 && help.activeParameter < help.parameters.count) ? help.parameters[help.activeParameter].summary : nil
         let sub = activeParamDoc ?? help.summary
         summaryField.stringValue = sub

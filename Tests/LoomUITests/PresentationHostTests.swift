@@ -49,6 +49,48 @@ final class PresentationHostTests: XCTestCase {
         return (view, host, box)
     }
 
+    func testAHostThatFollowsItsElementMovesWithTheLayoutAndAnimatesOnlyAnAnimatedFlush() throws {
+        let document = try LoomCompiler.compile("""
+        state left = 50
+        state wide = 200
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: wide, height: 120).background("#ffffff").margin(leading: left, top: 40).id("container")
+        }
+        """)
+        let view = LoomView(document: document, frame: NSRect(x: 0, y: 0, width: 400, height: 200), trust: .app)
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        windows.append(window)
+        view.updateNow()
+        let host = LoomPresentationHost(frame: .zero)
+        view.addSubview(host)
+        view.setPresentationHosts([(try XCTUnwrap(view.element(id: "container")), host)])
+        view.updateNow()
+        XCTAssertEqual(host.frame, .zero)
+        host.followsElementFrame = true
+        view.runtime.set("left", .double(60))
+        view.updateNow()
+        XCTAssertEqual(host.frame, CGRect(x: 60, y: 40, width: 200, height: 120))
+        XCTAssertNil(host.layer?.animation(forKey: "position"))
+        view.runtime.set("left", .double(80))
+        view.runtime.set("wide", .double(150))
+        view.runtime.animateNextFlush(0.2, curve: LoomCurve(kind: .timing("easeOut"), duration: 0.2, delay: 0))
+        view.updateNow()
+        XCTAssertEqual(host.frame, CGRect(x: 80, y: 40, width: 150, height: 120))
+        let position = try XCTUnwrap(host.layer?.animation(forKey: "position") as? CABasicAnimation)
+        XCTAssertEqual((position.fromValue as? NSValue)?.pointValue, CGPoint(x: 60, y: 40))
+        XCTAssertEqual(position.duration, 0.2)
+        XCTAssertEqual(position.timingFunction, CAMediaTimingFunction(name: .easeOut))
+        let bounds = try XCTUnwrap(host.layer?.animation(forKey: "bounds") as? CABasicAnimation)
+        XCTAssertEqual((bounds.fromValue as? NSValue)?.rectValue.size, CGSize(width: 200, height: 120))
+        let elsewhere = NSView(frame: .zero)
+        elsewhere.addSubview(host)
+        view.runtime.set("left", .double(10))
+        view.updateNow()
+        XCTAssertEqual(host.frame, CGRect(x: 80, y: 40, width: 150, height: 120))
+    }
+
     func testAPresentedSubtreeDrawsInItsHostWithItsNativesBetweenItsLayersAndItsForeground() throws {
         let (view, host, box) = try makeView()
         let container = try XCTUnwrap(view.element(id: "container"))

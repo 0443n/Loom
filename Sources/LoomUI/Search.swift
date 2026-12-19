@@ -399,8 +399,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     }
 
     static func placeholderImage(_ string: String, font: NSFont, color: NSColor, scale: CGFloat) -> (image: CGImage?, size: NSSize) {
-        let attr = NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color])
-        let line = CTLineCreateWithAttributedString(attr)
+        let line = LoomCoreTextBackend.line(string, font: font, color: color)
         let ctFont = font as CTFont
         let lineHeight = floor(CTFontGetAscent(ctFont) + CTFontGetDescent(ctFont))
         let spacing = floor(lineHeight * 0.12)

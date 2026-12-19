@@ -2,6 +2,7 @@ import AppKit
 import LoomCore
 
 public final class LoomPresentationHost: NSView {
+    public var followsElementFrame = false
     private(set) var loadedForeground: CALayer?
     weak var owner: LoomView?
     weak var element: Element?
@@ -115,6 +116,27 @@ extension LoomView {
             }
         }
         updateForReorder(animation: 0, curve: nil)
+    }
+
+    func syncPresentationHostFrames(animation: Double, curve: LoomCurve?) {
+        for presentation in renderer.presentations.values {
+            guard let element = presentation.element, let host = presentation.host, host.followsElementFrame, host.superview === self else { continue }
+            let frame = frameInRoot(element)
+            guard host.frame != frame else { continue }
+            if animation > 0, let layer = host.layer {
+                let curve = curve ?? LoomCurve(kind: .timing("easeOut"), duration: animation, delay: 0)
+                if frame.origin != host.frame.origin {
+                    let running = layer.animation(forKey: "position") != nil ? layer.presentation() : nil
+                    let from = running?.frame.origin ?? host.frame.origin
+                    layer.add(curve.animation(keyPath: "position", from: NSValue(point: from), to: NSValue(point: frame.origin)), forKey: "position")
+                }
+                if frame.size != host.frame.size {
+                    let from = NSRect(origin: .zero, size: layer.presentation()?.bounds.size ?? host.frame.size)
+                    layer.add(curve.animation(keyPath: "bounds", from: NSValue(rect: from), to: NSValue(rect: NSRect(origin: .zero, size: frame.size))), forKey: "bounds")
+                }
+            }
+            host.frame = frame
+        }
     }
 
     public func layoutFrame(of element: Element) -> CGRect {

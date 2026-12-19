@@ -103,6 +103,7 @@ public struct LoomTheme {
     private var holdsIdentity = false
     public var symbolsOnly = false
     public var images: ((String) -> CGImage?)?
+    var contextImages: [String: CGImage]?
     public var icons: LoomIconSet?
     public var imageScale: CGFloat? = nil
     public var compactSegmentStyle: LoomCompactSegmentStyle?

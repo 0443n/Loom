@@ -106,7 +106,7 @@ extension TextBox {
 
     private func map(_ index: Int, byWord: Bool, forward: Bool) -> Int {
         guard byWord, string.length > 0 else { return index }
-        let r = NSAttributedString(string: string as String).doubleClick(at: min(max(0, index), string.length - 1))
+        let r = LoomCoreTextBackend.wordRange(string as String, at: min(max(0, index), string.length - 1))
         return forward ? r.location + r.length : r.location
     }
 

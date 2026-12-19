@@ -50,9 +50,9 @@ extension TextSystem {
         public init(_ source: NSAttributedString, blocks: [AttributedParagraphBlock] = [], embeddedRanges: [NSRange] = [],
                     underlineRanges: [NSRange] = [], undecoratedRanges: [NSRange] = []) {
             let text = Self.hidingEmbeddedGlyphs(in: source, ranges: embeddedRanges)
-            let hasStrikethrough = Self.contains(.strikethroughStyle, in: text)
+            let (hasStrikethrough, hasUnderline) = Self.strikethroughAndUnderline(in: text)
             shapedText = hasStrikethrough ? Self.removingStrikethrough(from: text) : text
-            hasDecorations = hasStrikethrough || !embeddedRanges.isEmpty || !underlineRanges.isEmpty || Self.contains(.underlineStyle, in: text)
+            hasDecorations = hasStrikethrough || !embeddedRanges.isEmpty || !underlineRanges.isEmpty || hasUnderline
             self.text = text
             self.blocks = AttributedParagraphBlocks(blocks)
             self.embeddedRanges = embeddedRanges
@@ -81,27 +81,35 @@ extension TextSystem {
             return shaper.shape()
         }
 
-        private static func contains(_ key: NSAttributedString.Key, in text: NSAttributedString) -> Bool {
-            var found = false
-            text.enumerateAttribute(key, in: NSRange(location: 0, length: text.length), options: .longestEffectiveRangeNotRequired) { value, _, stop in
-                guard value != nil else { return }
-                found = true
-                stop.pointee = true
+        private static let strikethroughKey = NSAttributedString.Key.strikethroughStyle.rawValue as NSString
+        private static let underlineKey = NSAttributedString.Key.underlineStyle.rawValue as NSString
+
+        private static func strikethroughAndUnderline(in text: NSAttributedString) -> (strikethrough: Bool, underline: Bool) {
+            var strikethrough = false
+            var underline = false
+            let length = text.length
+            var location = 0
+            while location < length, !(strikethrough && underline) {
+                var range = CFRange(location: 0, length: 0)
+                let attributes = CFAttributedStringGetAttributes(text, location, &range) as NSDictionary
+                if !strikethrough, attributes[strikethroughKey] != nil { strikethrough = true }
+                if !underline, attributes[underlineKey] != nil { underline = true }
+                location = max(location + 1, range.location + range.length)
             }
-            return found
+            return (strikethrough, underline)
         }
 
         private static func hidingEmbeddedGlyphs(in source: NSAttributedString, ranges: [NSRange]) -> NSAttributedString {
             guard !ranges.isEmpty else { return source.copy() as! NSAttributedString }
             let text = NSMutableAttributedString(attributedString: source)
             for range in ranges { text.addAttribute(.foregroundColor, value: NSColor.clear, range: range) }
-            return NSAttributedString(attributedString: text)
+            return text
         }
 
         private static func removingStrikethrough(from text: NSAttributedString) -> NSAttributedString {
             let result = NSMutableAttributedString(attributedString: text)
             result.removeAttribute(.strikethroughStyle, range: NSRange(location: 0, length: result.length))
-            return NSAttributedString(attributedString: result)
+            return result
         }
     }
 }

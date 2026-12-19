@@ -27,7 +27,7 @@ extension TextSystem {
     static let quoteHeaderBar: CGFloat = 22
     static let quoteHeaderInset: CGFloat = 8
 
-    static func quotedLines(_ typesetter: CTTypesetter, length: Int, width: CGFloat, limit: Int, quotes: [(range: NSRange, quote: LoomQuote)], lineHeight: CGFloat, spacing: CGFloat, truncation: Int, attrs: [NSAttributedString.Key: Any], headerWidths: [CGFloat] = []) -> (lines: [CTLine], origins: [CGPoint], width: CGFloat, height: CGFloat, truncated: Bool, rects: [(frame: CGRect, quote: Int)], source: CTLine?) {
+    static func quotedLines(_ typesetter: CTTypesetter, length: Int, width: CGFloat, limit: Int, quotes: [(range: NSRange, quote: LoomQuote)], lineHeight: CGFloat, spacing: CGFloat, truncation: Int, attrs: LoomCoreTextBackend.Style, headerWidths: [CGFloat] = []) -> (lines: [CTLine], origins: [CGPoint], width: CGFloat, height: CGFloat, truncated: Bool, rects: [(frame: CGRect, quote: Int)], source: CTLine?) {
         func header(_ qi: Int) -> CGFloat { quotes[qi].quote.header == nil ? 0 : quoteHeaderSpace }
         func minimumWidth(_ qi: Int) -> CGFloat {
             guard quotes[qi].quote.header != nil, qi < headerWidths.count else { return 0 }
@@ -45,7 +45,7 @@ extension TextSystem {
         var origins: [CGPoint] = []
         var rects: [(frame: CGRect, quote: Int)] = []
         var height: CGFloat = 0
-        let lift = (attrs[.font] as? NSFont).map { LoomTextBaseline.lift($0, lineHeight: lineHeight, spacing: spacing) } ?? 0
+        let lift = attrs.font.map { LoomTextBaseline.lift($0, lineHeight: lineHeight, spacing: spacing) } ?? 0
         var maxW: CGFloat = 0
         var first = true
         var wasQuoted = false
@@ -89,10 +89,8 @@ extension TextSystem {
                 var measured = CGFloat(CTLineGetTypographicBounds(original, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(original))
                 var line = original
                 if measured >= width {
-                    var tokenAttributes = attrs
-                    tokenAttributes[TextBox.truncationTokenKey] = true
                     source = original
-                    let token = CTLineCreateWithAttributedString(NSAttributedString(string: "\u{2026}", attributes: tokenAttributes))
+                    let token = attrs.truncationToken
                     line = CTLineCreateTruncatedLine(original, Double(width), truncation == 1 ? .middle : (truncation == 2 ? .start : .end), token) ?? token
                     measured = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line))
                     truncated = true
@@ -143,7 +141,7 @@ extension TextSystem {
         return quotes.map { entry in
             guard let title = entry.quote.header, !title.isEmpty else { return nil }
             let ink = NSColor(cgColor: theme.color(entry.quote.color, default: "accent")) ?? NSColor.linkColor
-            let line = CTLineCreateWithAttributedString(NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: ink]))
+            let line = LoomCoreTextBackend.line(title, font: font, color: ink)
             let ascent = CTFontGetAscent(font), descent = CTFontGetDescent(font)
             return (line, ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))), ascent, ceil(ascent + descent))
         }

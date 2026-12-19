@@ -49,6 +49,41 @@ final class NativeContainerTests: XCTestCase {
         view.updateNow()
     }
 
+    func testSlotFadesFollowTheDocumentAndLeaveChildSizingToTheHost() throws {
+        final class Slot: LoomNativeSlot {
+            let view = LibraryControl().view
+        }
+        let slot = Slot()
+        let child = LibraryControl().view
+        slot.view.autoresizesSubviews = false
+        slot.view.addSubview(child)
+        let document = try LoomCompiler.compile("""
+        state stops = [0.25, 0.75]
+        Media("slot").frame(width: 160, height: 120).cornerRadius(14, curve: "continuous")
+            .mask(stops == nil ? nil : ["verticalFade": stops, "duration": 0.2, "curve": "easeOut"]).id("slot")
+        """)
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 160, height: 120), trust: .app, rendersInitially: false)
+        view.media = { _, _ in slot }
+        view.updateNow()
+        let mask = try XCTUnwrap(child.layer?.mask as? CAGradientLayer)
+        XCTAssertEqual(slot.view.layer?.cornerRadius, 14)
+        if #available(macOS 10.15, *) { XCTAssertEqual(slot.view.layer?.cornerCurve, .continuous) }
+        XCTAssertEqual(child.frame.width, 300)
+        XCTAssertEqual(mask.locations, [0, 0.25, 0.75, 1])
+        child.frame.size = CGSize(width: 100, height: 100)
+        slot.applySlot(try XCTUnwrap(view.element(id: "slot")))
+        XCTAssertEqual(mask.frame, child.bounds)
+        set(view, "stops", .list([.double(0.5), .double(0.25)]))
+        XCTAssertEqual(mask.locations, [0, 0.5, 0.5, 1])
+        XCTAssertEqual(mask.animation(forKey: "locations")?.duration, 0.2)
+        set(view, "stops", .null)
+        XCTAssertNil(child.layer?.mask)
+        let existing = CALayer()
+        child.layer?.mask = existing
+        slot.applySlot(try XCTUnwrap(view.element(id: "slot")))
+        XCTAssertTrue(child.layer?.mask === existing)
+    }
+
     func testMirroringKeepsTheFrameAndLeavesTheLibraryViewAlone() throws {
         let library = LibraryControl()
         let (view, container) = try stage(library)

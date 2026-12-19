@@ -62,71 +62,23 @@ final class TextRoll {
         self.string = string
         self.size = box.size
 
-        let fromContext = NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String)
-        func applyFallbackInk(_ attributes: inout [NSAttributedString.Key: Any]) {
-            if attributes[fromContext] != nil || attributes[.foregroundColor] == nil {
-                attributes[fromContext] = nil
-                attributes[.foregroundColor] = color
-            }
-        }
-
-        let attributed: NSAttributedString
-        if let source = box.hostRollSource {
-            let original = NSMutableAttributedString(attributedString: source)
-            source.enumerateAttributes(in: NSRange(location: 0, length: source.length), options: .longestEffectiveRangeNotRequired) { attributes, range, _ in
-                var resolved = attributes
-                applyFallbackInk(&resolved)
-                original.setAttributes(resolved, range: range)
-            }
-            attributed = original
-        } else {
-            let reconstructed = NSMutableAttributedString(string: string as String)
-            for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
-                let r = CTRunGetStringRange(run)
-                let range = NSRange(location: r.location, length: r.length)
-                guard range.length > 0, NSMaxRange(range) <= reconstructed.length else { continue }
-                var attributes: [NSAttributedString.Key: Any] = [:]
-                for (k, v) in CTRunGetAttributes(run) as NSDictionary {
-                    guard let key = k as? String else { continue }
-                    attributes[NSAttributedString.Key(key)] = v
-                }
-                applyFallbackInk(&attributes)
-                reconstructed.setAttributes(attributes, range: range)
-            }
-            attributed = reconstructed
-        }
-
+        let source = LoomCoreTextBackend.DigitSource(box: box, line: line, color: color)
+        let contextual = box.hostRollSource != nil
         var ascent: CGFloat = 0
         CTLineGetTypographicBounds(line, &ascent, nil, nil)
         let window = CGRect(x: 0, y: -3, width: box.size.width, height: box.size.height + 6)
         let baseline = origin.y - window.minY
         let pen = origin.x
-        let smooth = box.hostRollSource == nil ? box.key.smooth : box.smoothFonts(at: scale)
-
-        func clear(_ text: NSMutableAttributedString, _ range: NSRange) {
-            text.removeAttribute(fromContext, range: range)
-            text.addAttribute(.foregroundColor, value: NSColor.clear.cgColor, range: range)
-        }
-
-        let contextualDigits: NSAttributedString?
-        if box.hostRollSource != nil {
-            let masked = NSMutableAttributedString(attributedString: attributed)
-            clear(masked, NSRange(location: 0, length: masked.length))
-            contextualDigits = masked
-        } else {
-            contextualDigits = nil
-        }
+        let smooth = !contextual ? box.key.smooth : box.smoothFonts(at: scale)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         container.frame = CGRect(origin: .zero, size: box.size)
         if digits.count < string.length {
-            let rest = NSMutableAttributedString(attributedString: attributed)
-            for d in digits { clear(rest, NSRange(location: d.index, length: 1)) }
             let layer = CALayer()
             layer.frame = window
             layer.contentsScale = scale
-            layer.contents = TextRoll.render(CTLineCreateWithAttributedString(rest), at: CGPoint(x: pen, y: baseline), size: window.size, scale: scale, space: space, smooth: smooth)
+            layer.contents = TextRoll.render(source.excluding(digits.map(\.index)), at: CGPoint(x: pen, y: baseline), size: window.size, scale: scale, space: space, smooth: smooth)
             container.addSublayer(layer)
         }
         var images: [String: CGImage] = [:]
@@ -134,24 +86,10 @@ final class TextRoll {
         for d in digits {
             prefix = min(prefix * 10 + d.value, 1_000_000)
             let steps = d.value + 10 * min(turns, prefix / 10)
-            var run = NSRange()
-            let glyphAttributes = attributed.attributes(at: d.index, effectiveRange: &run)
-            let font: CTFont? = glyphAttributes[.font].flatMap { CFGetTypeID($0 as CFTypeRef) == CTFontGetTypeID() ? ($0 as! CTFont) : nil }
             let finalAdvance = CTLineGetOffsetForStringIndex(line, d.index + 1, nil) - CTLineGetOffsetForStringIndex(line, d.index, nil)
-            let variants = (0...min(steps, 9)).map { value -> CTLine in
-                guard let contextualDigits else {
-                    var digitAttributes = glyphAttributes
-                    applyFallbackInk(&digitAttributes)
-                    return CTLineCreateWithAttributedString(NSAttributedString(string: "\(value)", attributes: digitAttributes))
-                }
-                let text = NSMutableAttributedString(attributedString: contextualDigits)
-                let range = NSRange(location: d.index, length: 1)
-                text.replaceCharacters(in: range, with: "\(value)")
-                text.addAttribute(.foregroundColor, value: glyphAttributes[.foregroundColor] ?? color, range: range)
-                return CTLineCreateWithAttributedString(text)
-            }
+            let (font, cacheIndex, variants) = source.variants(at: d.index, through: min(steps, 9))
             let advances = variants.map { variant -> CGFloat in
-                guard contextualDigits != nil else {
+                guard contextual else {
                     return CGFloat(CTLineGetTypographicBounds(variant, nil, nil, nil))
                 }
                 return CTLineGetOffsetForStringIndex(variant, d.index + 1, nil) - CTLineGetOffsetForStringIndex(variant, d.index, nil)
@@ -168,9 +106,8 @@ final class TextRoll {
             cells.reserveCapacity(steps + 1)
             for step in 0...steps {
                 let value = step % 10
-                let paintX = contextualDigits == nil ? glyphMinX : pen
+                let paintX = !contextual ? glyphMinX : pen
                 let x = paintX - minX + (finalAdvance - advances[value]) / 2
-                let cacheIndex = contextualDigits == nil ? run.location : d.index
                 let key = "\(value)|\(cacheIndex)|\(x)|\(frame.width)"
                 let image: CGImage?
                 if let cached = images[key] {
