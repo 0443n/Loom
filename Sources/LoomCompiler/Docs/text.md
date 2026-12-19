@@ -25,7 +25,7 @@ Use `text.containerSize(title, 13)` for the unconstrained [width, height] of a n
 
 ### fontDesign
 
-`fontDesign(.rounded)` (also `font(size: 20, weight: .bold, design: .rounded)`; `.serif`, `.monospaced`, `.default`) sets the system font's design. `.app` draws and measures with the font family the host installed for the app's text (`LoomTextMetrics.setHostFonts`), at the size and weight given, and with the system font when the host installed none.
+`fontDesign(.rounded)` (also `font(size: 20, weight: .bold, design: .rounded)`; `.serif`, `.monospaced`, `.default`) sets the system font's design. `.app` draws and measures with the font family the host installed for the app's text (`LoomTextMetrics.setHostFonts`), at the size and weight given, and with the system font when the host installed none. At a backing scale of 1 it is drawn with font smoothing, as host-shaped text is, so a `Text` with `.app` and the same size and weight is pixel-equal to the host's own text at every scale.
 
 ### fontFeatures
 
@@ -80,8 +80,8 @@ A `Text` box is `lines × (lineHeight + spacing)` tall, the interline spacing ad
 
 `Text { Span("Run "); Span("npm i").code(); Span(" now").bold().color(.red) }` · `Text(spans: list)`
 
-- A span takes `bold()`, `italic()`, `fontWeight`/`weight`, `font(size:weight:)`, `fontSize`, `monospaced()`, `rounded()`, `code()`, `kerning(points)`, `color(…)`, `background(…)`, `strikethrough()`, `underline()`, `spoiler()`, `emoji(id)`, `image(name)` and `link(target)`.
-- From data, `Text(spans: item.parts)` takes a list of records with the fields `text`, `weight`, `italic`, `mono`, `rounded`, `code`, `size`, `name` (a PostScript font name, as in `measureText`), `kern` (letter spacing in points, -100…100, as NSAttributedString `.kern`), `color`, `background`, `backgroundPadding`, `block`, `strike`, `underline`, `spoiler`, `emoji`, `image`, `link`, `quote` and `style`.
+- A span takes `bold()`, `italic()`, `fontWeight`/`weight`, `font(size:weight:)`, `fontSize`, `monospaced()`, `rounded()`, `code()`, `kerning(points)`, `color(…)`, `background(…)`, `pill(…)`, `strikethrough()`, `underline()`, `spoiler()`, `emoji(id)`, `image(name)` and `link(target)`.
+- From data, `Text(spans: item.parts)` takes a list of records with the fields `text`, `weight`, `italic`, `mono`, `rounded`, `code`, `size`, `name` (a PostScript font name, as in `measureText`), `kern` (letter spacing in points, -100…100, as NSAttributedString `.kern`), `color`, `background`, `backgroundPadding`, `block`, `pill`, `strike`, `underline`, `spoiler`, `emoji`, `image`, `link`, `quote` and `style`.
 - A host that still needs an attributed string or shaped lines builds them from span records with `TextSystem.attributedSpans(spans, font:, color:, theme:)` or `TextSystem.shapeSpans`, instead of setting fonts, colours and kerning itself.
 A span's `style` names a host font style (`"appText.italic"`): the run takes the theme's native font for that style, its `style.weight` variant when the span has a `weight`, in place of the element's font with `weight`, `mono`, `italic` or `rounded` applied, so a host can carry the exact face of each run of rich text it hands over; a style the theme does not know is ignored.
 - The paragraph is one text layout: spans add no layers or elements, and tests read only the plain `text`. At most 512 spans.
@@ -108,6 +108,11 @@ Text(spans: parts(name, lower(query))).id("title")
 ### Block backgrounds and quotes
 
 A span record with `background` and `block: true` joins neighbouring block runs of that colour into one rounded shape around their lines; give the `Text` 5 pt of padding. A record with `quote: ["id": "q1", "color": .accent]` makes its run a block quote with a bar on its leading edge. Geometry: the `metrics` topic.
+
+### Pill backgrounds
+
+A span record with `background` and `pill: true` (`Span(title).pill(c)`, `.pill(c, padding: 6)`) draws a capsule behind each line of the run, as the native caption pills (a forum topic's title under a profile name): `backgroundPadding` (default 10 pt, 0…16) on each side of the run's rounded-up width, centred on it, from 2 pt above the line's box to the line height + 5 below that.
+The capsule may leave the text box, so give the `Text` that much padding: `Text(spans: [["text": title, "background": "accent@0.2", "pill": true]]).padding(h: 10, top: 2, bottom: 3)`.
 
 ### Inline images, emoji and spoilers
 

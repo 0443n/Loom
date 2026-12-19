@@ -201,7 +201,7 @@ struct AttributedParagraphShaper {
     }
 
     private static func measuredWidth(_ line: CTLine) -> CGFloat {
-        CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
+        LoomTypesetter.lineWidth(line)
     }
 
     private static func isRightToLeft(_ line: CTLine, inAnyRun: Bool) -> Bool {

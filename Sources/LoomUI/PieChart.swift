@@ -859,12 +859,12 @@ enum PieChartText {
         let font = font(size)
         let (lh, spacing) = metrics(font)
         var line = LoomCoreTextBackend.line(text, font: font, fromContext: true)
-        var w = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line))
+        var w = LoomTypesetter.lineWidth(line)
         var truncated = false
         if w > width {
             let token = LoomCoreTextBackend.line("\u{2026}", font: font, fromContext: true)
             line = CTLineCreateTruncatedLine(line, Double(max(0, width)), .end, token) ?? token
-            w = min(width, CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line)))
+            w = min(width, LoomTypesetter.lineWidth(line))
             truncated = true
         }
         let free = ceil(w) - w
@@ -889,7 +889,7 @@ enum PieChartText {
         let lh = floor(CTFontGetAscent(font) + CTFontGetDescent(font))
         let spacing = floor(lh * 0.12)
         let line = string.line
-        let w = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line))
+        let w = LoomTypesetter.lineWidth(line)
         var spec = baseFont
         spec.size = font.pointSize
         let key = TextKey(text: string.string, font: spec, lineLimit: 0, align: .start, strike: false, underline: false)
@@ -911,7 +911,7 @@ enum PieChartText {
         var width: CGFloat = 0
         for digit in 0...9 {
             let line = LoomCoreTextBackend.line("\(digit)", font: font)
-            width = max(width, ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line))))
+            width = max(width, ceil(LoomTypesetter.lineWidth(line)))
         }
         if digitWidths.count > 64 { digitWidths.removeAll() }
         digitWidths[size] = width

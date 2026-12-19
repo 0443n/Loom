@@ -242,12 +242,12 @@ public struct LoomHostTextLayout {
         return result
     }
 
-    public func withFills(_ fills: [(rect: CGRect, color: CGColor)], backgroundFills: [(rect: CGRect, color: CGColor)]? = nil) -> Self {
+    public func withFills(_ fills: [(rect: CGRect, color: CGColor)], backgroundFills: [(rect: CGRect, color: CGColor)] = []) -> Self {
         guard supported else { return self }
         var result = self
         result.fills = fills
-        if let backgroundFills { result.backgroundFills = backgroundFills }
-        result.estimatedCost += (fills.count + result.backgroundFills.count - self.fills.count - self.backgroundFills.count) * MemoryLayout<(CGRect, CGColor)>.stride
+        result.backgroundFills = backgroundFills
+        result.estimatedCost += (fills.count + backgroundFills.count - self.fills.count - self.backgroundFills.count) * MemoryLayout<(CGRect, CGColor)>.stride
         return result
     }
 

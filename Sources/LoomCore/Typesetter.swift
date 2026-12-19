@@ -1,0 +1,136 @@
+import Foundation
+#if canImport(AppKit)
+import AppKit
+import CoreText
+
+public enum LoomTypesetter {
+    public struct Lines {
+        public let lines: [CTLine]
+        public let width: CGFloat
+        public let lineHeight: CGFloat
+        public let spacing: CGFloat
+        public let font: NSFont
+        public let truncated: Bool
+    }
+
+    public enum TokenSite {
+        case lastLine(start: Int, typesetter: CTTypesetter)
+        case attributes(at: Int)
+    }
+
+    public static func text(_ string: String, font: NSFont? = nil, kern: CGFloat = 0) -> NSAttributedString {
+        var attributes: [NSAttributedString.Key: Any] = [:]
+        if let font { attributes[.font] = font }
+        if kern != 0 { attributes[.kern] = kern }
+        return NSAttributedString(string: string, attributes: attributes)
+    }
+
+    public static func line(_ string: String, font: NSFont? = nil, kern: CGFloat = 0) -> CTLine {
+        CTLineCreateWithAttributedString(text(string, font: font, kern: kern))
+    }
+
+    public static func containerSize(_ text: NSAttributedString, width: CGFloat) -> CGSize {
+        let storage = NSTextStorage(attributedString: text)
+        let container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
+        let manager = NSLayoutManager()
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+        manager.glyphRange(forBoundingRect: CGRect(origin: .zero, size: container.size), in: container)
+        return manager.usedRect(for: container).size
+    }
+
+    public static func truncate(_ original: CTLine, maxWidth: CGFloat, truncation: CTLineTruncationType, token: () -> CTLine) -> (line: CTLine, truncated: Bool) {
+        guard lineWidth(original) >= maxWidth else { return (original, false) }
+        let ellipsis = token()
+        return (CTLineCreateTruncatedLine(original, Double(maxWidth), truncation, ellipsis) ?? ellipsis, true)
+    }
+
+    public static func lineWidth(_ line: CTLine) -> CGFloat {
+        CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
+    }
+
+    public static func lineHeight(_ font: NSFont) -> (height: CGFloat, spacing: CGFloat) {
+        let height = floor(CTFontGetAscent(font) + CTFontGetDescent(font))
+        return (height, floor(height * 0.12))
+    }
+
+    public static func lines(_ text: NSAttributedString, maxWidth: CGFloat, lineLimit: Int?, truncation: CTLineTruncationType,
+                             mode: LoomTextLineMode = .standard, wrapsBeforeTruncating: Bool = false, exact: Bool = false,
+                             token: (TokenSite) -> CTLine) -> Lines? {
+        guard text.length > 0, maxWidth.isFinite, maxWidth > 0,
+              let font = text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont else { return nil }
+        let typesetter = CTTypesetterCreateWithAttributedString(text)
+        let metrics = lineHeight(font)
+        let string = text.string as NSString
+        let length = text.length
+        var lines: [CTLine] = []
+        var truncated = false
+        var width: CGFloat = 0
+        var index = 0
+
+        func fitted(_ rest: CTLine, _ ellipsis: CTLine) -> CTLine? {
+            guard var result = CTLineCreateTruncatedLine(rest, Double(maxWidth), truncation, ellipsis) else { return nil }
+            var limit = maxWidth
+            for _ in 0 ..< 4 {
+                let overflow = CGFloat(CTLineGetTypographicBounds(result, nil, nil, nil)) - maxWidth
+                guard overflow > 0, limit - overflow > 1, let narrower = CTLineCreateTruncatedLine(rest, Double(limit - overflow), truncation, ellipsis) else { break }
+                limit -= overflow
+                result = narrower
+            }
+            return result
+        }
+
+        while index < length {
+            let line: CTLine
+            if mode == .singleLine {
+                let original = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: 0, length: length), 0)
+                truncated = lineWidth(original) > maxWidth
+                if truncated {
+                    let ellipsis = token(.attributes(at: 0))
+                    line = CTLineCreateTruncatedLine(original, Double(maxWidth), truncation, ellipsis) ?? ellipsis
+                } else {
+                    line = original
+                }
+                index = length
+            } else if mode == .compact {
+                let count = CTTypesetterSuggestLineBreak(typesetter, index, Double(maxWidth))
+                guard count > 0 else { break }
+                if lines.count + 1 == lineLimit, index + count < length {
+                    let rest = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: length - index), 100)
+                    guard let result = fitted(rest, token(.attributes(at: index + count - 1))) else { return nil }
+                    line = result
+                    truncated = true
+                    index = length
+                } else {
+                    line = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: count), 100)
+                    index += count
+                }
+            } else if !wrapsBeforeTruncating, lines.count + 1 == lineLimit {
+                let original = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: length - index), 0)
+                let start = index
+                let result = truncate(original, maxWidth: maxWidth, truncation: truncation) { token(.lastLine(start: start, typesetter: typesetter)) }
+                line = result.line
+                truncated = result.truncated
+                index = length
+            } else {
+                let suggested = CTTypesetterSuggestLineBreak(typesetter, index, Double(maxWidth))
+                let count = suggested > 0 ? suggested : string.rangeOfComposedCharacterSequence(at: index).length
+                if wrapsBeforeTruncating, lines.count + 1 == lineLimit, index + count < length {
+                    let rest = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: length - index), 100)
+                    guard let result = fitted(rest, token(.attributes(at: index + count - 1))) else { return nil }
+                    line = result
+                    truncated = true
+                    index = length
+                } else {
+                    line = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: count), 100)
+                    index += count
+                }
+            }
+            width = max(width, exact ? lineWidth(line) : ceil(lineWidth(line)))
+            lines.append(line)
+        }
+        guard !lines.isEmpty else { return nil }
+        return Lines(lines: lines, width: width, lineHeight: metrics.height, spacing: metrics.spacing, font: font, truncated: truncated)
+    }
+}
+#endif

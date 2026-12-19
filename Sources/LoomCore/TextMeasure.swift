@@ -192,7 +192,7 @@ public enum LoomTextMeasure {
     public static func outline(_ text: String, font: NSFont, scale: CGFloat) -> (path: CGPath, rect: CGRect)? {
         guard scale > 0 else { return nil }
         let advance = (text as NSString).size(withAttributes: [.font: font]).width
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        let line = LoomTypesetter.line(text, font: font)
         let path = CGMutablePath()
         for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
             let count = CTRunGetGlyphCount(run)
@@ -216,13 +216,7 @@ public enum LoomTextMeasure {
     static let linesLimit = 16_384
 
     public static func containerSize(_ text: String, font: NSFont, width: CGFloat) -> CGSize {
-        let storage = NSTextStorage(string: text, attributes: [.font: font])
-        let container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
-        let manager = NSLayoutManager()
-        manager.addTextContainer(container)
-        storage.addLayoutManager(manager)
-        manager.glyphRange(forBoundingRect: CGRect(origin: .zero, size: container.size), in: container)
-        return manager.usedRect(for: container).size
+        LoomTypesetter.containerSize(LoomTypesetter.text(text, font: font), width: width)
     }
 
     static func containerValue(_ text: String, font: Value, maxWidth: Value?, fonts: LoomTextFontProvider? = nil) -> Value {
@@ -294,9 +288,7 @@ public enum LoomTextMeasure {
             string = shaped
         } else {
             let key = fontKey(font)
-            var attributes: [NSAttributedString.Key: Any] = [.font: self.font(key)]
-            if key.kern != 0 { attributes[.kern] = key.kern }
-            string = NSAttributedString(string: source.text, attributes: attributes)
+            string = LoomTypesetter.text(source.text, font: self.font(key), kern: key.kern)
         }
         guard string.length > 0 else { return .list([]) }
         guard string.length <= linesLimit, let base = string.attribute(.font, at: 0, effectiveRange: nil) as? NSFont else { return .null }
@@ -328,9 +320,7 @@ public enum LoomTextMeasure {
             guard let scale = scale.asDouble, scale > 0, scale <= 16, let outline = outline(text, font: font(key), scale: CGFloat(scale)) else { return .null }
             rect = outline.rect
         } else {
-            var attributes: [NSAttributedString.Key: Any] = [.font: font(key)]
-            if key.kern != 0 { attributes[.kern] = key.kern }
-            let bounds = CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes)), .useGlyphPathBounds)
+            let bounds = CTLineGetBoundsWithOptions(LoomTypesetter.line(text, font: font(key), kern: key.kern), .useGlyphPathBounds)
             rect = CGRect(x: bounds.minX, y: -bounds.maxY, width: bounds.width, height: bounds.height)
         }
         guard !rect.isNull, !rect.isInfinite, rect.width > 0, rect.height > 0 else { return .null }
@@ -373,38 +363,36 @@ public enum LoomTextMeasure {
 
     public static func glyphCount(_ text: String) -> Int? {
         guard text.utf16.count <= glyphCountLimit else { return nil }
-        return CTLineGetGlyphCount(CTLineCreateWithAttributedString(NSAttributedString(string: text)))
+        return CTLineGetGlyphCount(LoomTypesetter.line(text))
     }
 
     public static func rightToLeft(_ text: String) -> Bool {
         guard !text.isEmpty, text.utf16.count <= glyphCountLimit else { return false }
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text))
+        let line = LoomTypesetter.line(text)
         guard let run = (CTLineGetGlyphRuns(line) as? [CTRun])?.first else { return false }
         return CTRunGetStatus(run).contains(.rightToLeft)
     }
 
     static func lineWidth(_ line: CTLine) -> CGFloat {
-        CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
+        LoomTypesetter.lineWidth(line)
     }
 
-    static func markdownText(_ text: String, key: FontKey, fonts: LoomTextFontProvider?) -> NSAttributedString {
+    static func markdownSpans(_ text: String, key: FontKey) -> [Value] {
         let parsed = LoomMarkdown.parse(text, bold: key.markdown != LoomMarkdown.linksOnly)
-        var attributes: [NSAttributedString.Key: Any] = [.font: font(key, fonts: fonts)]
-        if key.kern != 0 { attributes[.kern] = key.kern }
-        let out = NSMutableAttributedString(string: parsed.string, attributes: attributes)
-        guard !parsed.bold.isEmpty else { return out }
-        var bold = key
-        bold.weight = key.markdown
-        bold.explicitWeight = true
-        let boldFont = font(bold, fonts: fonts)
-        for range in parsed.bold where NSMaxRange(range) <= out.length { out.addAttribute(.font, value: boldFont, range: range) }
-        return out
+        let source = parsed.string as NSString
+        var spans: [Value] = []
+        var cursor = 0
+        for range in parsed.bold where range.location >= cursor && NSMaxRange(range) <= source.length {
+            if range.location > cursor { spans.append(.record(["text": .string(source.substring(with: NSRange(location: cursor, length: range.location - cursor)))])) }
+            spans.append(.record(["text": .string(source.substring(with: range)), "weight": .string(key.markdown)]))
+            cursor = NSMaxRange(range)
+        }
+        if cursor < source.length { spans.append(.record(["text": .string(source.substring(from: cursor))])) }
+        return spans
     }
 
     public static func shape(_ text: String, font: NSFont, kern: CGFloat = 0, maxWidth: CGFloat, lineLimit: Int?, exact: Bool = false, truncation: CTLineTruncationType = .end) -> Shaped? {
-        var attributes: [NSAttributedString.Key: Any] = [.font: font]
-        if kern != 0 { attributes[.kern] = kern }
-        return shape(NSAttributedString(string: text, attributes: attributes), maxWidth: maxWidth, lineLimit: lineLimit, exact: exact, truncation: truncation)
+        shape(LoomTypesetter.text(text, font: font, kern: kern), maxWidth: maxWidth, lineLimit: lineLimit, exact: exact, truncation: truncation)
     }
 
     public static func shape(_ attributed: NSAttributedString, maxWidth: CGFloat, lineLimit: Int?, exact: Bool = false, truncation: CTLineTruncationType = .end) -> Shaped? {
@@ -412,37 +400,11 @@ public enum LoomTextMeasure {
               let font = attributed.attribute(.font, at: 0, effectiveRange: nil) as? NSFont else { return nil }
         var attributes: [NSAttributedString.Key: Any] = [.font: font]
         if let kern = attributed.attribute(.kern, at: 0, effectiveRange: nil) { attributes[.kern] = kern }
-        let typesetter = CTTypesetterCreateWithAttributedString(attributed)
-        let lineHeight = floor(CTFontGetAscent(font) + CTFontGetDescent(font))
-        let spacing = floor(lineHeight * 0.12)
-        let string = attributed.string as NSString
-        let length = attributed.length
-        var lines: [CTLine] = []
-        var width: CGFloat = 0
-        var index = 0
-        while index < length {
-            let line: CTLine
-            if lines.count + 1 == lineLimit {
-                let original = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: length - index), 0)
-                if lineWidth(original) >= maxWidth {
-                    var tokenAttributes = attributes
-                    tokenAttributes[tokenKey] = true
-                    let token = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: tokenAttributes))
-                    line = CTLineCreateTruncatedLine(original, Double(maxWidth), truncation, token) ?? token
-                } else {
-                    line = original
-                }
-                index = length
-            } else {
-                let suggested = CTTypesetterSuggestLineBreak(typesetter, index, Double(maxWidth))
-                let count = suggested > 0 ? suggested : string.rangeOfComposedCharacterSequence(at: index).length
-                line = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: count), 100)
-                index += count
-            }
-            width = max(width, exact ? lineWidth(line) : ceil(lineWidth(line)))
-            lines.append(line)
-        }
-        return Shaped(lines: lines, width: width, lineHeight: lineHeight, spacing: spacing, font: font)
+        attributes[tokenKey] = true
+        guard let lines = LoomTypesetter.lines(attributed, maxWidth: maxWidth, lineLimit: lineLimit, truncation: truncation, exact: exact, token: { _ in
+            CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: attributes))
+        }) else { return nil }
+        return Shaped(lines: lines.lines, width: lines.width, lineHeight: lines.lineHeight, spacing: lines.spacing, font: font)
     }
 
     public static let spanLimit = 512
@@ -522,9 +484,7 @@ public enum LoomTextMeasure {
         let spec = fontKey(font)
         let key = MeasureKey(text: text, font: spec, width: 0, lineLimit: 0, exact: true, mode: .drawing, styleFont: styleKey(spec, fonts: fonts))
         let size = cached(key) {
-            var attributes: [NSAttributedString.Key: Any] = [.font: self.font(spec, fonts: fonts)]
-            if spec.kern != 0 { attributes[.kern] = spec.kern }
-            let size = NSAttributedString(string: text, attributes: attributes).size()
+            let size = LoomTypesetter.text(text, font: self.font(spec, fonts: fonts), kern: spec.kern).size()
             return [Double(size.width), Double(size.height)]
         }
         return .list([.double(size[0]), .double(size[1])])
@@ -552,7 +512,7 @@ public enum LoomTextMeasure {
             let truncation = truncationType(key.font.truncation)
             let shapedText = key.font.markdown.isEmpty
                 ? shape(text, font: self.font(key.font, fonts: fonts), kern: key.font.kern, maxWidth: key.width, lineLimit: limit, exact: exact, truncation: truncation)
-                : shape(markdownText(text, key: key.font, fonts: fonts), maxWidth: key.width, lineLimit: limit, exact: exact, truncation: truncation)
+                : attributed(markdownSpans(text, key: key.font), font: font, fonts: fonts).flatMap { shape($0, maxWidth: key.width, lineLimit: limit, exact: exact, truncation: truncation) }
             if let shaped = shapedText {
                 result = [Double(shaped.width), Double(shaped.height), Double(shaped.lines.count)]
             } else {
@@ -583,9 +543,7 @@ public enum LoomTextMeasure {
     }
 
     public static func clusters(_ text: String, font: NSFont, kern: CGFloat = 0, maxWidth: CGFloat, lineLimit: Int?) -> [Cluster] {
-        var attributes: [NSAttributedString.Key: Any] = [.font: font]
-        if kern != 0 { attributes[.kern] = kern }
-        return clusters(NSAttributedString(string: text, attributes: attributes), maxWidth: maxWidth, lineLimit: lineLimit)
+        clusters(LoomTypesetter.text(text, font: font, kern: kern), maxWidth: maxWidth, lineLimit: lineLimit)
     }
 
     public static func clusters(_ attributed: NSAttributedString, maxWidth: CGFloat, lineLimit: Int?) -> [Cluster] {

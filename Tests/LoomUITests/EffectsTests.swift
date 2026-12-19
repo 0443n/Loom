@@ -44,6 +44,23 @@ final class EffectsTests: XCTestCase {
         let radial = try XCTUnwrap(try layer(view, id: "radial").sublayers?.first as? LoomGradientLayer)
         XCTAssertEqual(radial.type, .radial)
         XCTAssertEqual(radial.locations?.map { $0.doubleValue }, [0, 0.2, 1])
+        XCTAssertEqual(radial.startPoint, CGPoint(x: 0.5, y: 0.5))
+        XCTAssertEqual(radial.endPoint, CGPoint(x: 1, y: 1))
+        _ = window
+    }
+
+    func testRadialGradientTakesAnOffCentreStartAndEnd() throws {
+        let (view, window) = try render("""
+        VStack {
+            Circle().frame(width: 60, height: 60).gradient(colors: ["red", "blue"], type: "radial", start: [0.46, 0.43], end: [0.98, 0.94]).id("glow")
+        }
+        """)
+        let glow = try XCTUnwrap(try layer(view, id: "glow").sublayers?.first as? LoomGradientLayer)
+        XCTAssertEqual(glow.type, .radial)
+        XCTAssertEqual(glow.startPoint.x, 0.46, accuracy: 1e-9)
+        XCTAssertEqual(glow.startPoint.y, 0.43, accuracy: 1e-9)
+        XCTAssertEqual(glow.endPoint.x, 0.98, accuracy: 1e-9)
+        XCTAssertEqual(glow.endPoint.y, 0.94, accuracy: 1e-9)
         _ = window
     }
 

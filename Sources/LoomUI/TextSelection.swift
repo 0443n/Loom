@@ -5,7 +5,7 @@ import LoomCore
 extension TextBox {
     func lineFrame(_ i: Int) -> CGRect {
         let line = lines[i]
-        let w = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line))
+        let w = LoomTypesetter.lineWidth(line)
         return CGRect(x: origins[i].x, y: origins[i].y, width: ceil(w), height: lineHeight)
     }
 
