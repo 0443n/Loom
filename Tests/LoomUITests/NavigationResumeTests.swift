@@ -59,6 +59,26 @@ final class NavigationResumeTests: XCTestCase {
         XCTAssertFalse(layer.hasResiduals)
     }
 
+    func testFlightSamplesOnlyThePreparedWindows() throws {
+        let (view, window, scroll, layer) = try make()
+        defer { window.close() }
+        layer.content.speed = 0
+        layer.content.timeOffset = 10
+        view.scroll(scroll, toOffset: 12000, animated: true, duration: 1, timingFunction: CAMediaTimingFunction(name: .linear))
+        let renders = view.renderer.renders
+        let measures = view.layoutEngine.measureCount
+        XCTAssertNil(view.element(id: "row_150"))
+        for frame in 0..<60 {
+            layer.content.timeOffset = 10 + Double(frame) / 60
+            let expected = 11600 + CGFloat(frame) * 400 / 60
+            XCTAssertEqual(view.visualScrollOffset(of: scroll).y, expected, accuracy: 0.01)
+            XCTAssertEqual(scroll.scrollOffset.y, 12000)
+            XCTAssertEqual(view.renderer.renders, renders)
+            XCTAssertEqual(view.layoutEngine.measureCount, measures)
+        }
+        XCTAssertEqual(layer.content.animationKeys()?.filter { $0.hasPrefix(ScrollLayer.residualPrefix) }.count, 1)
+    }
+
     func testRepeatedDestinationJoinsTheExistingFlight() throws {
         let (view, window, scroll, layer) = try make()
         defer { window.close() }
