@@ -211,7 +211,7 @@ In a right-to-left interface (the host sets the view's `userInterfaceLayoutDirec
 - Gestures report logical values: `onDrag` `dx` and `x`, `onScroll` `dx` and `x`, `onMagnify`/`onRotate` `x` grow towards the left, and `onSwipe` `direction` 1 is a swipe to the right. Row swipe actions reveal `leading` options from the right.
 - `pushFromLeft` and `pushFromRight` content transitions swap.
 - `Segments` and a `meta tabGroup` tab bar put their first item on the right; the selection, clicks and drags follow. A `Toggle` switches on towards the left. A leaf's padding (an image's or a text's) keeps its inset on the leading side.
-- A `LoomSplitView` shows its trailing (third) pane on the left of the main pane, reserves its width there and slides it and its replacements in from the left.
+- A `LoomSplit` shows its trailing (third) pane on the left of the main pane, reserves its width there and slides it and its replacements in from the left.
 - A `LoomSectionView` (native section pages, such as the chat list folders) puts the next section on the left and pages to it with a swipe to the right; a live direction switch moves the pages over without animation.
 
 ### layoutDirection

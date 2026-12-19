@@ -4,7 +4,7 @@ import LoomNavigation
 
 extension LoomView {
     private static let liveViews = NSHashTable<LoomView>.weakObjects()
-    static let liveSplitViews = NSHashTable<LoomSplitView>.weakObjects()
+    static let liveSplits = NSHashTable<LoomSplit>.weakObjects()
     static let liveSectionViews = NSHashTable<LoomSectionView>.weakObjects()
 
     public static var interfaceRightToLeft: Bool { LoomNavigationStage.rightToLeft }
@@ -13,7 +13,7 @@ extension LoomView {
         guard LoomNavigationStage.rightToLeft != on else { return }
         LoomNavigationStage.rightToLeft = on
         for view in liveViews.allObjects { view.applyLayoutDirection() }
-        for split in liveSplitViews.allObjects { split.needsLayout = true }
+        for split in liveSplits.allObjects { split.needsLayout = true }
         for section in liveSectionViews.allObjects { section.needsLayout = true }
     }
 

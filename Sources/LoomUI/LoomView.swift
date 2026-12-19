@@ -2654,7 +2654,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         var order: [ObjectIdentifier: Int] = [:]
         func walk(_ e: Element) {
             if renderer.nativeKinds.contains(e.kind) { order[ObjectIdentifier(e)] = order.count }
-            let children = e.children
+            let children = paintSiblings(of: e)
             if children.contains(where: { $0.style.zIndex != 0 }) {
                 for c in children.enumerated().sorted(by: { ($0.element.style.zIndex, $0.offset) < ($1.element.style.zIndex, $1.offset) }) { walk(c.element) }
             } else {
@@ -2663,6 +2663,18 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         walk(root ?? runtime.root)
         return order
+    }
+
+    private func paintSiblings(of e: Element) -> [Element] {
+        guard e.children.contains(where: { $0.kind.isTransparent && $0.renderObject == nil && !$0.children.isEmpty }) else { return e.children }
+        var flat: [Element] = []
+        func collect(_ parent: Element) {
+            for c in parent.children {
+                if c.kind.isTransparent, c.renderObject == nil, c.style.zIndex == 0 { collect(c) } else { flat.append(c) }
+            }
+        }
+        collect(e)
+        return flat
     }
 
     private func forEachPlacedNative(_ order: [ObjectIdentifier: Int], in parent: NSView, excluding: NSView? = nil, _ visit: (Int, NSView) -> Void) {
@@ -6321,7 +6333,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return hit(runtime.root, point, { $0 === element })?.1
     }
 
-    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { documentTextInput?.acceptsFirstMouse(event) ?? true }
+    public var firstMouse: ((NSEvent?) -> Bool)?
+
+    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        if let firstMouse { return firstMouse(event) }
+        return documentTextInput?.acceptsFirstMouse(event) ?? true
+    }
 
     public func hasControl(at point: CGPoint) -> Bool {
         guard !isHidden, bounds.contains(point) else { return false }

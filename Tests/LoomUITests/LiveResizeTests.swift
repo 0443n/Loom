@@ -638,7 +638,7 @@ final class LiveResizeTests: XCTestCase {
                 relayoutFlags.append(relayout)
             }
         }
-        let split = LoomSplitView(frame: NSRect(x: 0, y: 0, width: 550, height: 400))
+        let split = LoomSplit(frame: NSRect(x: 0, y: 0, width: 550, height: 400))
         split.canChangeState = false
         let left = MockPane()
         let right = MockPane()

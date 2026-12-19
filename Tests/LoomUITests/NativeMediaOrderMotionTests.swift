@@ -33,6 +33,7 @@ final class NativeMediaOrderMotionTests: XCTestCase {
         "4. Without the flag, hosted views keep their creation order (unchanged default)",
         "5. A LoomNativeMotionControl gets every frame move with the owner's curve: the host's fixed spring with its duration, nil (immediate) when the duration is 0",
         "6. With nativeMovesFollowCurve, a plain hosted view moves on the owner's spring as Core Animation spring animations on position and bounds",
+        "7. With nativesFollowPaintOrder, zIndex on Media inside keyed for rows orders the hosted views across the rows, as zIndex orders layers",
     ]
 
     private var windows: [NSWindow] = []
@@ -121,6 +122,24 @@ final class NativeMediaOrderMotionTests: XCTestCase {
         view.runtime.set("order", .list([.string("a"), .string("b")]))
         view.updateNow()
         XCTAssertEqual(hosted(view, made), ["a", "b"], Self.behaviors[2])
+    }
+
+    func testZIndexAcrossKeyedRowsOrdersTheHostedViews() throws {
+        var made: [String: OrderedMedia] = [:]
+        let source = """
+        state rows = [["m": "a", "z": 0], ["m": "b", "z": -1], ["m": "c", "z": -2]]
+        ZStack(alignment: .topLeading) {
+            for row in rows key row.m {
+                Media(row.m).frame(width: 60, height: 40).zIndex(row.z)
+            }
+        }.frame(width: 300, height: 300)
+        """
+        let view = try makeView(source, configure: { $0.nativesFollowPaintOrder = true }, media: { e, _ in
+            let m = OrderedMedia(e.style.image)
+            made[e.style.image] = m
+            return m
+        })
+        XCTAssertEqual(hosted(view, made), ["c", "b", "a"], Self.behaviors[6])
     }
 
     func testWithoutTheFlagCreationOrderStays() throws {
