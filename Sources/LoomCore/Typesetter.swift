@@ -13,20 +13,112 @@ public enum LoomTypesetter {
         public let truncated: Bool
     }
 
+    public struct Breaker {
+        public let typesetter: CTTypesetter
+        public let length: Int
+        public let offset: Double
+
+        public init(_ typesetter: CTTypesetter, length: Int, offset: Double = 0) {
+            self.typesetter = typesetter
+            self.length = length
+            self.offset = offset
+        }
+
+        public func suggestedCount(at start: Int, width: CGFloat) -> Int {
+            CTTypesetterSuggestLineBreak(typesetter, start, Double(width))
+        }
+
+        public func count(at start: Int, width: CGFloat) -> Int {
+            max(1, suggestedCount(at: start, width: width))
+        }
+
+        public func clusterEnd(at start: Int, width: CGFloat) -> Int {
+            start + max(1, CTTypesetterSuggestClusterBreak(typesetter, start, Double(width))) - 1
+        }
+
+        public func line(at start: Int, count: Int, offset: Double? = nil) -> CTLine {
+            CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: start, length: count), offset ?? self.offset)
+        }
+
+        public func rest(at start: Int, offset: Double? = nil) -> CTLine {
+            line(at: start, count: length - start, offset: offset)
+        }
+    }
+
     public enum TokenSite {
-        case lastLine(start: Int, typesetter: CTTypesetter)
+        case lastLine(start: Int, breaker: Breaker)
         case attributes(at: Int)
     }
 
-    public static func text(_ string: String, font: NSFont? = nil, kern: CGFloat = 0) -> NSAttributedString {
-        var attributes: [NSAttributedString.Key: Any] = [:]
-        if let font { attributes[.font] = font }
-        if kern != 0 { attributes[.kern] = kern }
-        return NSAttributedString(string: string, attributes: attributes)
+    public struct Run: Equatable {
+        public var text: String
+        public var font: NSFont?
+        public var kern: CGFloat
+        public var token: Bool
+
+        public init(_ text: String, font: NSFont? = nil, kern: CGFloat = 0, token: Bool = false) {
+            self.text = text
+            self.font = font
+            self.kern = kern
+            self.token = token
+        }
+    }
+
+    public struct Text {
+        public let runs: [Run]
+        public let bridged: NSAttributedString
+
+        public init(_ runs: [Run]) {
+            self.runs = runs
+            let storage = NSMutableAttributedString()
+            for run in runs {
+                var attributes: [NSAttributedString.Key: Any] = [:]
+                if let font = run.font { attributes[.font] = font }
+                if run.kern != 0 { attributes[.kern] = run.kern }
+                if run.token { attributes[Text.tokenKey] = true }
+                storage.append(NSAttributedString(string: run.text, attributes: attributes))
+            }
+            bridged = storage
+        }
+
+        public init(_ string: String, font: NSFont? = nil, kern: CGFloat = 0) {
+            self.init([Run(string, font: font, kern: kern)])
+        }
+
+        static let tokenKey = NSAttributedString.Key("LoomTextMeasureTruncationToken")
+
+        public static func isToken(_ run: CTRun) -> Bool {
+            (CTRunGetAttributes(run) as NSDictionary)[tokenKey.rawValue] != nil
+        }
+
+        public var length: Int { bridged.length }
+        public var string: String { bridged.string }
+        public var font: NSFont? { runs.first?.font }
+        public var size: CGSize { bridged.size() }
+        public var line: CTLine { CTLineCreateWithAttributedString(bridged) }
+        public var typesetter: CTTypesetter { CTTypesetterCreateWithAttributedString(bridged) }
+
+        public var layoutSize: CGSize {
+            let storage = NSTextStorage(attributedString: bridged)
+            let container = NSTextContainer(size: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
+            let manager = NSLayoutManager()
+            manager.addTextContainer(container)
+            storage.addLayoutManager(manager)
+            manager.ensureLayout(for: container)
+            return manager.usedRect(for: container).size
+        }
+
+        public func containerSize(width: CGFloat) -> CGSize {
+            LoomTypesetter.containerSize(bridged, width: width)
+        }
+
+        public func lines(maxWidth: CGFloat, lineLimit: Int?, truncation: CTLineTruncationType, exact: Bool = false, token: (TokenSite) -> CTLine) -> Lines? {
+            LoomTypesetter.lines(bridged, maxWidth: maxWidth, lineLimit: lineLimit, truncation: truncation, exact: exact, token: token)
+        }
     }
 
     public static func line(_ string: String, font: NSFont? = nil, kern: CGFloat = 0) -> CTLine {
-        CTLineCreateWithAttributedString(text(string, font: font, kern: kern))
+        Text(string, font: font, kern: kern).line
     }
 
     public static func containerSize(_ text: NSAttributedString, width: CGFloat) -> CGSize {
@@ -63,7 +155,7 @@ public enum LoomTypesetter {
                              token: (TokenSite) -> CTLine) -> Lines? {
         guard text.length > 0, maxWidth.isFinite, maxWidth > 0,
               let font = text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont else { return nil }
-        let typesetter = CTTypesetterCreateWithAttributedString(text)
+        let breaker = Breaker(CTTypesetterCreateWithAttributedString(text), length: text.length, offset: 100)
         let metrics = lineHeight(font)
         let string = text.string as NSString
         let length = text.length
@@ -87,7 +179,7 @@ public enum LoomTypesetter {
         while index < length {
             let line: CTLine
             if mode == .singleLine {
-                let original = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: 0, length: length), 0)
+                let original = breaker.rest(at: 0, offset: 0)
                 truncated = lineWidth(original) > maxWidth
                 if truncated {
                     let ellipsis = token(.attributes(at: 0))
@@ -97,36 +189,36 @@ public enum LoomTypesetter {
                 }
                 index = length
             } else if mode == .compact {
-                let count = CTTypesetterSuggestLineBreak(typesetter, index, Double(maxWidth))
+                let count = breaker.suggestedCount(at: index, width: maxWidth)
                 guard count > 0 else { break }
                 if lines.count + 1 == lineLimit, index + count < length {
-                    let rest = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: length - index), 100)
+                    let rest = breaker.rest(at: index)
                     guard let result = fitted(rest, token(.attributes(at: index + count - 1))) else { return nil }
                     line = result
                     truncated = true
                     index = length
                 } else {
-                    line = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: count), 100)
+                    line = breaker.line(at: index, count: count)
                     index += count
                 }
             } else if !wrapsBeforeTruncating, lines.count + 1 == lineLimit {
-                let original = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: length - index), 0)
+                let original = breaker.rest(at: index, offset: 0)
                 let start = index
-                let result = truncate(original, maxWidth: maxWidth, truncation: truncation) { token(.lastLine(start: start, typesetter: typesetter)) }
+                let result = truncate(original, maxWidth: maxWidth, truncation: truncation) { token(.lastLine(start: start, breaker: breaker)) }
                 line = result.line
                 truncated = result.truncated
                 index = length
             } else {
-                let suggested = CTTypesetterSuggestLineBreak(typesetter, index, Double(maxWidth))
+                let suggested = breaker.suggestedCount(at: index, width: maxWidth)
                 let count = suggested > 0 ? suggested : string.rangeOfComposedCharacterSequence(at: index).length
                 if wrapsBeforeTruncating, lines.count + 1 == lineLimit, index + count < length {
-                    let rest = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: length - index), 100)
+                    let rest = breaker.rest(at: index)
                     guard let result = fitted(rest, token(.attributes(at: index + count - 1))) else { return nil }
                     line = result
                     truncated = true
                     index = length
                 } else {
-                    line = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: count), 100)
+                    line = breaker.line(at: index, count: count)
                     index += count
                 }
             }

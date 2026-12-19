@@ -198,13 +198,13 @@ final class SharedTextBoxTests: XCTestCase {
                 let line = try XCTUnwrap(box.lines.last)
                 let runs = try XCTUnwrap(CTLineGetGlyphRuns(line) as? [CTRun])
                 let token = try XCTUnwrap(runs.first {
-                    (CTRunGetAttributes($0) as NSDictionary)[TextBox.truncationTokenKey.rawValue] != nil
+                    (CTRunGetAttributes($0) as NSDictionary)[LoomCoreTextBackend.truncationTokenKey.rawValue] != nil
                 })
                 let attrs = CTRunGetAttributes(token) as NSDictionary
                 let tokenFont = try XCTUnwrap(attrs[kCTFontAttributeName as String] as? NSFont)
                 XCTAssertEqual(tokenFont.fontName, theme.font(font).fontName)
                 XCTAssertEqual(tokenFont.pointSize, theme.font(font).pointSize)
-                XCTAssertEqual(attrs[TextBox.underlineKey.rawValue] != nil, underline)
+                XCTAssertEqual(attrs[LoomCoreTextBackend.underlineKey.rawValue] != nil, underline)
                 XCTAssertEqual(attrs[NSAttributedString.Key.strikethroughStyle.rawValue] != nil, strike)
                 XCTAssertEqual(attrs[kCTForegroundColorFromContextAttributeName as String] as? Bool, true)
             }

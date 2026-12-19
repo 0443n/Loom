@@ -33,7 +33,7 @@ final class NativeParagraphTapTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.contentView = view
         self.window = window
-        view.nativeParagraphAttributedText = NSAttributedString(string: "Plain words then a link")
+        view.nativeParagraphText = LoomCoreTextBackend.Label(input: NSAttributedString(string: "Plain words then a link"))
         view.updateNow()
         return view
     }

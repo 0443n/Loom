@@ -44,8 +44,8 @@ public final class LoomTextKitParagraph {
     private let manager = NSLayoutManager()
     public let container: NSTextContainer
 
-    public init(_ string: NSAttributedString, width: CGFloat, padding: CGFloat) {
-        storage = NSTextStorage(attributedString: string)
+    public init(_ label: LoomCoreTextBackend.Label, width: CGFloat, padding: CGFloat) {
+        storage = NSTextStorage(attributedString: label.bridged)
         container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
         container.lineFragmentPadding = padding
         manager.backgroundLayoutEnabled = false
@@ -59,13 +59,13 @@ public final class LoomTextKitParagraph {
     }
 
     public func layout(size: CGSize) -> LoomHostTextLayout? {
-        let typesetter = CTTypesetterCreateWithAttributedString(storage)
+        let breaker = LoomTypesetter.Breaker(CTTypesetterCreateWithAttributedString(storage), length: storage.length)
         var lines: [CTLine] = []
         var origins: [CGPoint] = []
         var height: CGFloat = 0
         manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { [manager, container] _, used, _, glyphs, _ in
             let range = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
-            lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: range.location, length: range.length)))
+            lines.append(breaker.line(at: range.location, count: range.length))
             origins.append(CGPoint(x: used.minX + container.lineFragmentPadding, y: used.minY + manager.location(forGlyphAt: glyphs.location).y))
             height = max(height, used.height)
         }

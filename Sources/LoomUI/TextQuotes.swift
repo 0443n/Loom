@@ -27,7 +27,8 @@ extension TextSystem {
     static let quoteHeaderBar: CGFloat = 22
     static let quoteHeaderInset: CGFloat = 8
 
-    static func quotedLines(_ typesetter: CTTypesetter, length: Int, width: CGFloat, limit: Int, quotes: [(range: NSRange, quote: LoomQuote)], lineHeight: CGFloat, spacing: CGFloat, truncation: Int, attrs: LoomCoreTextBackend.Style, headerWidths: [CGFloat] = []) -> (lines: [CTLine], origins: [CGPoint], width: CGFloat, height: CGFloat, truncated: Bool, rects: [(frame: CGRect, quote: Int)], source: CTLine?) {
+    static func quotedLines(_ breaker: LoomTypesetter.Breaker, width: CGFloat, limit: Int, quotes: [(range: NSRange, quote: LoomQuote)], lineHeight: CGFloat, spacing: CGFloat, truncation: Int, attrs: LoomCoreTextBackend.Style, headerWidths: [CGFloat] = []) -> (lines: [CTLine], origins: [CGPoint], width: CGFloat, height: CGFloat, truncated: Bool, rects: [(frame: CGRect, quote: Int)], source: CTLine?) {
+        let length = breaker.length
         func header(_ qi: Int) -> CGFloat { quotes[qi].quote.header == nil ? 0 : quoteHeaderSpace }
         func minimumWidth(_ qi: Int) -> CGFloat {
             guard quotes[qi].quote.header != nil, qi < headerWidths.count else { return 0 }
@@ -81,11 +82,11 @@ extension TextSystem {
             if isLastAllowed && !clips && start < length && breakWidth > 0 && breakWidth.isFinite {
                 count = 1
             } else {
-                count = CTTypesetterSuggestLineBreak(typesetter, start, Double(breakWidth))
+                count = breaker.suggestedCount(at: start, width: breakWidth)
             }
             if isLastAllowed && !clips && count > 0 {
                 if first { first = false } else { height += spacing }
-                let original = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: length - start))
+                let original = breaker.rest(at: start)
                 let fitted = LoomTypesetter.truncate(original, maxWidth: width, truncation: truncation == 1 ? .middle : (truncation == 2 ? .start : .end)) { attrs.truncationToken }
                 let line = fitted.line
                 if fitted.truncated {
@@ -104,7 +105,7 @@ extension TextSystem {
                 break
             }
             if first { first = false } else { height += spacing }
-            let line = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count))
+            let line = breaker.line(at: start, count: count)
             let lineWidth = ceil(LoomTypesetter.lineWidth(line))
             height += lineHeight
             maxW = max(maxW, lineWidth + additional)

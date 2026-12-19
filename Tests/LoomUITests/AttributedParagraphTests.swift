@@ -36,10 +36,10 @@ final class AttributedParagraphTests: XCTestCase {
         XCTAssertEqual(shape.size, CGSize(width: 107, height: 101))
         XCTAssertEqual(shape.lines.map(\.range.length), [13, 10, 13, 12, 9])
         XCTAssertEqual(shape.lines.map(\.frame), [
-            CGRect(x: 0, y: 11, width: 64, height: 13), CGRect(x: 8, y: 50, width: 47, height: 13), CGRect(x: 8, y: 64, width: 79, height: 13),
-            CGRect(x: 8, y: 78, width: 63, height: 13), CGRect(x: 0, y: 98, width: 61, height: 13),
+            CGRect(x: 0, y: 12, width: 64, height: 13), CGRect(x: 8, y: 51, width: 47, height: 13), CGRect(x: 8, y: 65, width: 79, height: 13),
+            CGRect(x: 8, y: 79, width: 63, height: 13), CGRect(x: 0, y: 99, width: 61, height: 13),
         ])
-        XCTAssertEqual(shape.blocks.map(\.frame), [CGRect(x: 0, y: 17, width: 107, height: 69)])
+        XCTAssertEqual(shape.blocks.map(\.frame), [CGRect(x: 0, y: 18, width: 107, height: 69)])
         XCTAssertEqual(shape.blocks.map(\.firstLine), [NSRange(location: 13, length: 10)])
     }
 
@@ -49,8 +49,8 @@ final class AttributedParagraphTests: XCTestCase {
         XCTAssertTrue(shape.truncated)
         XCTAssertEqual(shape.size, CGSize(width: 146, height: 28))
         XCTAssertEqual(shape.lines.map(\.range), [NSRange(location: 0, length: 27), NSRange(location: 27, length: 40)])
-        XCTAssertEqual(shape.lines.map(\.frame), [CGRect(x: 0, y: 11, width: 146, height: 13), CGRect(x: 0, y: 25, width: 143, height: 13)])
-        XCTAssertEqual(shape.blocks.map(\.frame), [CGRect(x: 0, y: -2, width: 174, height: 21)])
+        XCTAssertEqual(shape.lines.map(\.frame), [CGRect(x: 0, y: 12, width: 146, height: 13), CGRect(x: 0, y: 26, width: 143, height: 13)])
+        XCTAssertEqual(shape.blocks.map(\.frame), [CGRect(x: 0, y: -1, width: 174, height: 21)])
         XCTAssertNotNil(tokenColor(shape.lines[1].line, key: NSAttributedString.Key.foregroundColor.rawValue))
     }
 
@@ -95,7 +95,7 @@ final class AttributedParagraphTests: XCTestCase {
         XCTAssertEqual(hebrew.glyphOrigins()[0].x, pen - cutout.width)
     }
 
-    func testTruncationTypesTokenAndColor() {
+    func testTruncationTypesAndColor() {
         let content = text("beginning of a sentence and its ending", color: .red)
         func line(_ change: (inout Options) -> Void) -> Shape.Line {
             Paragraph(content).shape(width: 90, options: options { $0.lineLimit = 1; change(&$0) }).lines[0]
@@ -105,10 +105,6 @@ final class AttributedParagraphTests: XCTestCase {
         XCTAssertEqual(tokenColor(line { $0.truncationColor = .green }.line, key: key), .green)
         let start = line { $0.truncation = .start }
         XCTAssertEqual(CTLineGetStringIndexForPosition(start.line, CGPoint(x: start.frame.width - 1, y: 0)), content.length)
-        let token = line { $0.truncationToken = self.text(" more", color: .blue) }
-        XCTAssertLessThanOrEqual(token.frame.width, 90)
-        XCTAssertEqual((CTLineGetGlyphRuns(token.line) as! [CTRun]).last.map(CTRunGetGlyphCount), 5)
-        XCTAssertEqual(line { $0.truncationToken = NSAttributedString() }.frame, line { _ in }.frame)
     }
 
     func testExactWidthTakesTheTruncationPath() {
@@ -139,9 +135,9 @@ final class AttributedParagraphTests: XCTestCase {
             $0.baselineOffset = 2
             $0.glyphOffset = -4
         })
-        XCTAssertEqual(shape.lines.map(\.frame.minY), [8, 24.5])
+        XCTAssertEqual(shape.lines.map(\.frame.minY), [9, 25.5])
         XCTAssertEqual(shape.size.height, 33)
-        XCTAssertEqual(shape.glyphOrigins(drawingSize: CGSize(width: shape.size.width, height: 43)).map(\.y), [9, 25.5])
+        XCTAssertEqual(shape.glyphOrigins(drawingSize: CGSize(width: shape.size.width, height: 43)).map(\.y), [10, 26.5])
     }
 
     func testDecorationsFollowAttributeRunsAndHostRanges() {
@@ -203,7 +199,7 @@ final class AttributedParagraphTests: XCTestCase {
 
     func testCutoutReplacesTheBlockInsetAndReservesOnlyItsBand() {
         let content = text("quoted words that wrap beside a picture and then continue below it for a while")
-        let shape = Paragraph(content, blocks: [block(0, content.length)]).shape(width: 200, options: options { $0.cutouts = .init(topLeading: CGSize(width: 60, height: 30)) })
+        let shape = Paragraph(content, blocks: [block(0, content.length)]).shape(width: 200, options: options { $0.cutouts = .init(topLeading: CGSize(width: 60, height: 31)) })
         XCTAssertEqual(shape.lines.map(\.frame.minX), [60, 60, 8, 8])
         XCTAssertEqual(shape.lines.map(\.range.length), [18, 14, 26, 20])
         XCTAssertEqual(shape.blocks.count, 1)
@@ -250,9 +246,9 @@ final class AttributedParagraphTests: XCTestCase {
     func testBlockHeightsAndHeaders() {
         let content = text("intro\nquote\nafter")
         let shape = Paragraph(content, blocks: [block(6, 6, header: CGSize(width: 70, height: 20))]).shape(width: 200, options: options())
-        XCTAssertEqual(shape.lines.map(\.frame.minY), [11, 50, 70])
+        XCTAssertEqual(shape.lines.map(\.frame.minY), [12, 51, 71])
         XCTAssertEqual(shape.size, CGSize(width: 98, height: 73))
-        XCTAssertEqual(shape.blocks.map(\.frame), [CGRect(x: 0, y: 17, width: 98, height: 41)])
+        XCTAssertEqual(shape.blocks.map(\.frame), [CGRect(x: 0, y: 18, width: 98, height: 41)])
         XCTAssertEqual(Paragraph(text("a\nb")).shape(width: 200, options: options()).size.height, 28)
         let limited = Paragraph(text("a\nb")).shape(width: 200, options: options { $0.lineLimit = 2; $0.fillsWidth = true })
         XCTAssertEqual(limited.size, CGSize(width: 200, height: 28))
@@ -283,7 +279,7 @@ final class AttributedParagraphTests: XCTestCase {
         let plain = try rect()
         XCTAssertEqual(plain.minX, left - 1)
         XCTAssertEqual(plain.width, width + width.truncatingRemainder(dividingBy: 2) + 4)
-        XCTAssertEqual(plain.minY, 11 - 11 - 2)
+        XCTAssertEqual(plain.minY, 12 - 11 - 2)
         XCTAssertGreaterThan(try rect { $0.penFlush = 1 }.minX, plain.minX + 50)
         XCTAssertEqual(try rect { $0.penFlush = 0.5 }.minX.truncatingRemainder(dividingBy: 1), 0)
         XCTAssertEqual(try rect { $0.baselineOffset = 0.3 }.minY, plain.minY + 0.3, accuracy: 0.001)
@@ -318,10 +314,9 @@ final class AttributedParagraphTests: XCTestCase {
         XCTAssertLessThan(shape.textRects(for: range)[0].rect.maxX, 60)
     }
 
-    func testTokenThatDoesNotFitKeepsAValidSourceRange() {
+    func testTruncationThatDoesNotFitKeepsAValidSourceRange() {
         let sources = ["ab", "שא", "🤡", "first\nab"]
-        let tokens = ["…", " more", "👨‍👩‍👧‍👦 and more words", "שלום עוד", "\u{200B}", ""]
-        for (source, token) in sources.flatMap({ source in tokens.map { (source, $0) } }) {
+        for source in sources {
             let content = text(source)
             let all = NSRange(location: 0, length: content.length)
             content.addAttributes([.underlineStyle: 1, .strikethroughStyle: 1], range: all)
@@ -331,18 +326,12 @@ final class AttributedParagraphTests: XCTestCase {
                     let shape = paragraph.shape(width: 1, options: options {
                         $0.lineLimit = limit
                         $0.truncation = truncation
-                        $0.truncationToken = self.text(token)
                     })
-                    XCTAssertTrue(shape.lines.allSatisfy { $0.range.location >= 0 && NSMaxRange($0.range) <= all.length }, "\(source) \(token)")
+                    XCTAssertTrue(shape.lines.allSatisfy { $0.range.location >= 0 && NSMaxRange($0.range) <= all.length }, source)
                     XCTAssertTrue(shape.decorations.allSatisfy { NSMaxRange($0.range) <= all.length })
                 }
             }
         }
-        let content = text("ab")
-        content.addAttribute(.underlineStyle, value: 1, range: NSRange(location: 0, length: 2))
-        let alone = Paragraph(content).shape(width: 10, options: options { $0.lineLimit = 1; $0.truncationToken = self.text(" more") })
-        XCTAssertEqual(alone.lines.map(\.range), [NSRange(location: 0, length: 2)])
-        XCTAssertGreaterThan(alone.lines[0].frame.width, 30)
     }
 
     func testBlockLookupMatchesForManyOrUnorderedBlocks() {

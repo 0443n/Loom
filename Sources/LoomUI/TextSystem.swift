@@ -228,8 +228,6 @@ final class TextBox {
     var usesRectangularSelection = false
     var rastersOnMain: Bool { hostDecoration != nil }
 
-    static let inkKey = NSAttributedString.Key("LoomInk")
-
     var themed: Bool { !inks.isEmpty || !backgroundInks.isEmpty || !imageNames.isEmpty || hiddenBackground || !quotes.isEmpty }
 
     var recolorable: Bool { ((!hasStrike && !usesNativeFont) || inks.isEmpty) && !hiddenBackground && quotes.isEmpty }
@@ -282,8 +280,8 @@ final class TextBox {
     }
 
     func runInk(_ attributes: NSDictionary) -> CGColor? {
-        if let colors = inkColors, let i = attributes[TextBox.inkKey.rawValue as NSString] as? Int, i < colors.count { return colors[i] }
-        guard let value = attributes[NSAttributedString.Key.foregroundColor.rawValue as NSString] ?? attributes[kCTForegroundColorAttributeName as NSString] else { return nil }
+        if let colors = inkColors, let i = attributes[LoomCoreTextBackend.inkKey.rawValue as NSString] as? Int, i < colors.count { return colors[i] }
+        guard let value = LoomCoreTextBackend.foreground(attributes) else { return nil }
         if let value = value as? NSColor { return value.cgColor }
         if CFGetTypeID(value as CFTypeRef) == CGColor.typeID { return (value as! CGColor) }
         return nil
@@ -625,36 +623,6 @@ final class TextBox {
         }
     }
 
-    static let underlineKey = NSAttributedString.Key("LoomUnderline")
-
-    func attributed(_ range: NSRange) -> NSAttributedString? {
-        guard range.location != NSNotFound, range.length > 0, NSMaxRange(range) <= string.length else { return nil }
-        let out = NSMutableAttributedString(string: string.substring(with: range))
-        let fontKey = kCTFontAttributeName as NSString
-        let strikeKey = NSAttributedString.Key.strikethroughStyle.rawValue as NSString
-        for line in lines {
-            for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
-                let r = CTRunGetStringRange(run)
-                let lo = max(r.location, range.location), hi = min(r.location + r.length, NSMaxRange(range))
-                guard lo < hi else { continue }
-                let target = NSRange(location: lo - range.location, length: hi - lo)
-                let attributes = CTRunGetAttributes(run) as NSDictionary
-                if let font = attributes[fontKey], CFGetTypeID(font as CFTypeRef) == CTFontGetTypeID() {
-                    out.addAttribute(.font, value: font as! NSFont, range: target)
-                }
-                if let strike = attributes[strikeKey] { out.addAttribute(.strikethroughStyle, value: strike, range: target) }
-                if attributes[LoomLegacyStrike.key.rawValue as NSString] != nil { out.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: target) }
-                if attributes[TextBox.underlineKey.rawValue as NSString] != nil { out.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: target) }
-            }
-        }
-        for link in links {
-            let lo = max(link.range.location, range.location), hi = min(NSMaxRange(link.range), NSMaxRange(range))
-            guard lo < hi else { continue }
-            out.addAttribute(.link, value: link.target, range: NSRange(location: lo - range.location, length: hi - lo))
-        }
-        return out
-    }
-
     private func drawRuns(_ line: CTLine, at origin: CGPoint, color: CGColor, in ctx: CGContext) {
         let fontKey = kCTFontAttributeName as NSString
         var glyphs: [CGGlyph] = []
@@ -691,7 +659,7 @@ final class TextBox {
         let runs = CTLineGetGlyphRuns(line) as! [CTRun]
         for run in runs {
             let attributes = CTRunGetAttributes(run) as NSDictionary
-            guard attributes[TextBox.underlineKey.rawValue as NSString] != nil else { continue }
+            guard attributes[LoomCoreTextBackend.underlineKey.rawValue as NSString] != nil else { continue }
             let range = CTRunGetStringRange(run)
             let lower = floor(CTLineGetOffsetForStringIndex(line, range.location, nil))
             let upper = ceil(CTLineGetOffsetForStringIndex(line, range.location + range.length, nil))
@@ -2092,8 +2060,7 @@ public final class TextSystem: TextMeasurer {
                 original = line
             } else {
                 let attributed = attrs.label(k.text)
-                let typesetter = attributed.typesetter
-                original = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: 0, length: attributed.length), 0)
+                original = LoomTypesetter.Breaker(attributed.typesetter, length: attributed.length).rest(at: 0)
             }
             let truncation: CTLineTruncationType = k.truncation == 1 ? .middle : (k.truncation == 2 ? .start : .end)
             let (line, truncated, truncationSource) = TextSystem.truncate(original, maxWidth: width, truncation: truncation) {
@@ -2175,7 +2142,7 @@ public final class TextSystem: TextMeasurer {
             if CGFloat(string.length) * base.0.pointSize * 0.5 > width - firstLineIndent {
                 let typesetter = typesetters?.typesetter(for: k, font: base.0, string: string) ?? string.typesetter
                 probe = typesetter
-                line = CTTypesetterCreateLine(typesetter, CFRange(location: 0, length: string.length))
+                line = LoomTypesetter.Breaker(typesetter, length: string.length).rest(at: 0)
                 if limit == 1 { measuredLine = line }
             } else {
                 line = string.line
@@ -2209,6 +2176,7 @@ public final class TextSystem: TextMeasurer {
         }
         let typesetter = probe ?? typesetters?.typesetter(for: k, font: base.0, string: string) ?? string.typesetter
         let length = string.length
+        let breaker = LoomTypesetter.Breaker(typesetter, length: length)
         var lines: [CTLine] = []
         var origins: [CGPoint] = []
         var truncated = false
@@ -2216,11 +2184,11 @@ public final class TextSystem: TextMeasurer {
         var start = 0
         var maxW: CGFloat = 0
         var y: CGFloat = 0
-        let breakWidth = k.truncation == TextKey.balance && limit == Int.max ? TextSystem.balancedWidth(typesetter, length: length, width: width) : width
+        let breakWidth = k.truncation == TextKey.balance && limit == Int.max ? TextSystem.balancedWidth(breaker, width: width) : width
         var quoteBoxes: [TextQuote] = []
         if !quoteRanges.isEmpty {
             let headerLines = TextSystem.quoteHeaderLines(quoteRanges, k: k, theme: theme)
-            let q = TextSystem.quotedLines(typesetter, length: length, width: width, limit: limit, quotes: quoteRanges, lineHeight: lineHeight, spacing: spacing, truncation: Int(k.truncation), attrs: attrs, headerWidths: headerLines.map { $0?.width ?? 0 })
+            let q = TextSystem.quotedLines(breaker, width: width, limit: limit, quotes: quoteRanges, lineHeight: lineHeight, spacing: spacing, truncation: Int(k.truncation), attrs: attrs, headerWidths: headerLines.map { $0?.width ?? 0 })
             lines = q.lines
             origins = q.origins
             maxW = q.width
@@ -2237,13 +2205,11 @@ public final class TextSystem: TextMeasurer {
             while start < length {
                 let indent = lines.isEmpty ? firstLineIndent : 0
                 let lineWidth = breakWidth - indent
-                var count = CTTypesetterSuggestLineBreak(typesetter, start, Double(lineWidth))
-                if count <= 0 { count = 1 }
-                let range = CFRange(location: start, length: count)
+                let count = breaker.count(at: start, width: lineWidth)
                 let line: CTLine
                 let isLast = lines.count + 1 == limit && start + count < length
                 if isLast && k.truncation == TextKey.clip {
-                    line = CTTypesetterCreateLine(typesetter, range)
+                    line = breaker.line(at: start, count: count)
                     truncated = true
                 } else if isLast {
                     let rest: CTLine
@@ -2252,7 +2218,7 @@ public final class TextSystem: TextMeasurer {
                     } else if start == 0, exceedsWidth, let natural, let line = natural.lines.first, natural.key.text.utf8.elementsEqual(k.text.utf8) {
                         rest = line
                     } else {
-                        rest = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: length - start))
+                        rest = breaker.rest(at: start)
                     }
                     truncationSource = rest
                     line = LoomTypesetter.truncate(rest, maxWidth: lineWidth, truncation: k.truncation == 1 ? .middle : (k.truncation == 2 ? .start : .end), token: {
@@ -2262,17 +2228,16 @@ public final class TextSystem: TextMeasurer {
                             if let nativeTruncationInk {
                                 ink = TextSystem.ink(nativeTruncationInk, "text", &inks)
                             } else {
-                                let cluster = max(1, CTTypesetterSuggestClusterBreak(typesetter, start, Double(lineWidth)))
-                                let index = min(length - 1, start + cluster - 1)
+                                let index = min(length - 1, breaker.clusterEnd(at: start, width: lineWidth))
                                 ink = string.truncationInk(near: index)
                             }
                             tokenAttributes.setInk(ink, color: NSColor(cgColor: theme.color(inks[ink].ref, default: inks[ink].fallback)))
                         }
                         return truncationToken(font: base.0, attributes: tokenAttributes)
-                    }, unfitted: { _ in CTTypesetterCreateLine(typesetter, range) }).line
+                    }, unfitted: { _ in breaker.line(at: start, count: count) }).line
                     truncated = true
                 } else {
-                    line = CTTypesetterCreateLine(typesetter, range)
+                    line = breaker.line(at: start, count: count)
                 }
                 let w = min(width, LoomTypesetter.lineWidth(line))
                 maxW = max(maxW, min(width, w + indent))
@@ -2317,11 +2282,11 @@ public final class TextSystem: TextMeasurer {
         return box
     }
 
-    static func balancedWidth(_ typesetter: CTTypesetter, length: Int, width: CGFloat) -> CGFloat {
+    static func balancedWidth(_ breaker: LoomTypesetter.Breaker, width: CGFloat) -> CGFloat {
         func lines(_ w: CGFloat, stopAfter limit: Int) -> Int {
             var start = 0, n = 0
-            while start < length && n <= limit {
-                start += max(1, CTTypesetterSuggestLineBreak(typesetter, start, Double(w)))
+            while start < breaker.length && n <= limit {
+                start += breaker.count(at: start, width: w)
                 n += 1
             }
             return n
@@ -2685,7 +2650,7 @@ extension TextBox {
     func pieceGlyphs(_ run: CTRun, _ range: (from: Int, to: Int)) -> [CFRange] {
         let n = CTRunGetGlyphCount(run)
         guard n > 0 else { return [] }
-        let token = (CTRunGetAttributes(run) as NSDictionary)[TextBox.truncationTokenKey.rawValue as NSString] != nil
+        let token = (CTRunGetAttributes(run) as NSDictionary)[LoomCoreTextBackend.truncationTokenKey.rawValue as NSString] != nil
         if token { return range.from <= -1 && -1 < range.to ? [CFRange(location: 0, length: n)] : [] }
         var indices = [CFIndex](repeating: 0, count: n)
         CTRunGetStringIndices(run, CFRange(location: 0, length: 0), &indices)

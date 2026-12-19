@@ -11,7 +11,7 @@ final class DocumentLayerTests: XCTestCase {
         Text(spans: spans).shadow(color: "#000000", radius: 2, x: 0, y: 1, opacity: 0.4, path: false)
         """
         let doc = try Document(data: LoomCompiler.compile(source).encoded())
-        let content = NSAttributedString(string: "Office 🎈\nمرحبا", attributes: [.font: NSFont.systemFont(ofSize: 21), .foregroundColor: NSColor.red])
+        let content = LoomCoreTextBackend.Label("Office 🎈\nمرحبا", font: NSFont.systemFont(ofSize: 21), color: .red)
         let paragraph = LoomTextKitParagraph(content, width: 146, padding: 4)
         let size = CGSize(width: 146, height: ceil(paragraph.size.height))
         let layout = try XCTUnwrap(paragraph.layout(size: size))

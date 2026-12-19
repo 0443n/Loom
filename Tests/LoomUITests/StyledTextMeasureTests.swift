@@ -83,8 +83,7 @@ final class StyledTextMeasureTests: XCTestCase {
         let view = try mount(.light)
         let parts = try numbers(view, "markdown")
         let base = NSFont.systemFont(ofSize: 13)
-        let string = NSMutableAttributedString(string: "Needs Telegram Premium now", attributes: [.font: base])
-        string.addAttribute(.font, value: NSFont.systemFont(ofSize: 13, weight: .medium), range: NSRange(location: 23, length: 3))
+        let string = LoomTypesetter.Text([LoomTypesetter.Run("Needs Telegram Premium ", font: base), LoomTypesetter.Run("now", font: NSFont.systemFont(ofSize: 13, weight: .medium))])
         let shaped = try XCTUnwrap(LoomTextMeasure.shape(string, maxWidth: 120, lineLimit: 2))
         assertClose(parts, [Double(shaped.width), Double(shaped.height), Double(shaped.lines.count)])
     }

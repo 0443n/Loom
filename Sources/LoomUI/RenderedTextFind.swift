@@ -91,8 +91,6 @@ struct LoomFindGlyphGroup {
 }
 
 extension TextBox {
-    static let truncationTokenKey = NSAttributedString.Key("LoomTruncationToken")
-
     static func clusterEnds(in line: CTLine) -> [Int: Int] {
         var result: [Int: Int] = [:]
         for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
@@ -130,7 +128,7 @@ extension TextBox {
                 guard count <= budget else { budget = -1; return result }
                 budget -= count
                 let attributes = CTRunGetAttributes(run) as NSDictionary
-                guard attributes[Self.truncationTokenKey.rawValue as NSString] == nil, (runInk(attributes) ?? color).alpha > 0 else { continue }
+                guard attributes[LoomCoreTextBackend.truncationTokenKey.rawValue as NSString] == nil, (runInk(attributes) ?? color).alpha > 0 else { continue }
                 var indices = [CFIndex](repeating: 0, count: count)
                 var positions = [CGPoint](repeating: .zero, count: count)
                 var advances = [CGSize](repeating: .zero, count: count)

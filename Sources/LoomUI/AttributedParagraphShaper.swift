@@ -15,7 +15,7 @@ struct AttributedParagraphShaper {
     }
 
     private let paragraph: TextSystem.AttributedParagraph
-    private let typesetter: CTTypesetter
+    private let breaker: LoomTypesetter.Breaker
     private let options: TextSystem.AttributedParagraphOptions
     private let width: CGFloat
     private let font: NSFont
@@ -32,7 +32,7 @@ struct AttributedParagraphShaper {
 
     init(paragraph: TextSystem.AttributedParagraph, width: CGFloat, font: NSFont, options: TextSystem.AttributedParagraphOptions) {
         self.paragraph = paragraph
-        typesetter = CTTypesetterCreateWithAttributedString(paragraph.shapedText)
+        breaker = LoomTypesetter.Breaker(paragraph.shaped.typesetter, length: paragraph.shaped.length, offset: 100)
         self.options = options
         self.width = width
         self.font = font
@@ -45,8 +45,8 @@ struct AttributedParagraphShaper {
     }
 
     mutating func shape() -> TextSystem.AttributedParagraphShape {
-        while cursor < paragraph.text.length, appendLine() {}
-        if matchesTextView, cursor == paragraph.text.length { _ = openBlock(paragraph.blocks.block(at: cursor - 1)) }
+        while cursor < paragraph.label.length, appendLine() {}
+        if matchesTextView, cursor == paragraph.label.length { _ = openBlock(paragraph.blocks.block(at: cursor - 1)) }
         let endsAtLimit = result.lines.last?.isLastAllowedLine ?? false
         if !result.lines.isEmpty, !(matchesTextView && endsAtLimit) { result.size.height += spacing }
         result.blocks = mergedBlocks()
@@ -61,10 +61,10 @@ struct AttributedParagraphShaper {
         let startsBlock = openBlock(block)
         let slot = makeSlot(in: block)
         let isLast = result.lines.count + 1 == options.lineLimit
-        let count = isLast && slot.breakWidth > 0 ? 1 : CTTypesetterSuggestLineBreak(typesetter, cursor, Double(slot.breakWidth))
+        let count = isLast && slot.breakWidth > 0 ? 1 : breaker.suggestedCount(at: cursor, width: slot.breakWidth)
         guard count > 0 else { return false }
 
-        let line = isLast ? lastLine(in: slot) : CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: cursor, length: count), 100)
+        let line = isLast ? lastLine(in: slot) : breaker.line(at: cursor, count: count)
         let range = isLast ? sourceRange(of: line) : NSRange(location: cursor, length: count)
         let isRightToLeft = Self.isRightToLeft(line, inAnyRun: isLast)
         let frame = CGRect(x: slot.leading, y: slot.baseline, width: ceil(Self.measuredWidth(line)), height: height)
@@ -121,10 +121,9 @@ struct AttributedParagraphShaper {
     }
 
     private mutating func lastLine(in slot: Slot) -> CTLine {
-        let tail = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: cursor, length: paragraph.text.length - cursor), 0)
-        let customToken = options.truncationToken.flatMap { $0.length > 0 ? $0 : nil }
+        let tail = breaker.rest(at: cursor, offset: 0)
         let fitted = LoomTypesetter.truncate(tail, maxWidth: width, reserve: options.cutouts.bottomTrailing?.width ?? 0, truncation: options.truncation) {
-            CTLineCreateWithAttributedString(customToken ?? ellipsis(in: slot))
+            LoomCoreTextBackend.ellipsis(font: font, color: options.truncationColor ?? visibleColor(near: truncationIndex(in: slot)), coreTextKey: matchesTextView)
         }
         if fitted.truncated { result.truncated = true }
         return fitted.line
@@ -132,24 +131,18 @@ struct AttributedParagraphShaper {
 
     private func sourceRange(of line: CTLine) -> NSRange {
         let range = CTLineGetStringRange(line)
-        return NSIntersectionRange(NSRange(location: range.location, length: range.length), NSRange(location: 0, length: paragraph.text.length))
-    }
-
-    private func ellipsis(in slot: Slot) -> NSAttributedString {
-        let colorKey = matchesTextView ? NSAttributedString.Key(kCTForegroundColorAttributeName as String) : .foregroundColor
-        let color = options.truncationColor ?? visibleColor(near: truncationIndex(in: slot))
-        return NSAttributedString(string: "…", attributes: [.font: font, colorKey: color])
+        return NSIntersectionRange(NSRange(location: range.location, length: range.length), NSRange(location: 0, length: paragraph.label.length))
     }
 
     private func truncationIndex(in slot: Slot) -> Int {
         guard slot.breakWidth > 0 else { return cursor }
-        return cursor + max(CTTypesetterSuggestClusterBreak(typesetter, cursor, Double(slot.breakWidth)), 1) - 1
+        return breaker.clusterEnd(at: cursor, width: slot.breakWidth)
     }
 
     private func visibleColor(near index: Int) -> NSColor {
-        let text = paragraph.text
+        let text = paragraph.label
         func visibleColor(_ location: Int, range: inout NSRange) -> NSColor? {
-            let value = text.attribute(.foregroundColor, at: location, effectiveRange: &range) as? NSColor ?? .black
+            let value = text.foregroundColor(at: location, effectiveRange: &range) ?? .black
             return value.alphaComponent > 0 ? value : nil
         }
         let start = min(max(index, 0), text.length - 1)
