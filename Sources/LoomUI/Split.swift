@@ -444,6 +444,7 @@ public final class LoomSplit {
         view.onEmit = { [weak self] name, arguments in self?.handle(name, arguments) }
         view.pointerCursor = { [weak self] point in self?.hoverCursor(at: point) }
         view.firstMouse = { [weak self] event in self?.acceptsFirstMouse(for: event) ?? false }
+        view.hostAccessibilityChildren = { [weak self] fallback in self?.accessibilityChildren() ?? fallback() }
         view.onWindowChange = { [weak self] change in
             guard case .attachment = change, self?.isAnimating == true else { return }
             LoomSplitTicker.shared.refresh()
@@ -461,6 +462,16 @@ public final class LoomSplit {
     public static func owning(_ pane: LoomSplitPane) -> LoomSplit? {
         guard pane.splitPaneIsLoaded, let host = pane.splitPaneView.superview, let split = hosting(host), split.contains(pane: pane) else { return nil }
         return split
+    }
+
+    private func accessibilityChildren() -> [Any]? {
+        let panes = entries.compactMap { entry -> NSView? in
+            guard let pane = entry.pane, pane.splitPaneIsLoaded else { return nil }
+            let paneView = pane.splitPaneView
+            return paneView.superview === view ? paneView : nil
+        }
+        let rest = view.subviews.filter { subview in !panes.contains { $0 === subview } }
+        return NSAccessibility.unignoredChildren(from: panes + rest)
     }
 
     public static func hosting(_ view: NSView) -> LoomSplit? {
