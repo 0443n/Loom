@@ -66,14 +66,14 @@ extension TextSystem {
         }
     }
 
-    public static func shapeAttributedParagraph(_ text: NSAttributedString, width: CGFloat, lineLimit: Int? = nil,
+    public static func shapeAttributedParagraph(_ text: LoomCoreTextBackend.Label, width: CGFloat, lineLimit: Int? = nil,
                                                 truncationReserve: CGFloat = 0, blocks: [AttributedParagraphBlock] = [],
                                                 defaultFont: NSFont? = nil) -> AttributedParagraphShape {
         shapeAttributedParagraph(text, width: width, lineLimit: lineLimit, truncationReserve: truncationReserve,
                                  blocks: blocks, defaultFont: defaultFont, topLeadingCutout: nil)
     }
 
-    public static func shapeAttributedParagraph(_ text: NSAttributedString, width: CGFloat, lineLimit: Int? = nil,
+    public static func shapeAttributedParagraph(_ text: LoomCoreTextBackend.Label, width: CGFloat, lineLimit: Int? = nil,
                                                 truncationReserve: CGFloat = 0, blocks: [AttributedParagraphBlock] = [],
                                                 defaultFont: NSFont? = nil, topLeadingCutout: CGSize?) -> AttributedParagraphShape {
         var options = AttributedParagraphOptions()

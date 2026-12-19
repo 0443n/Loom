@@ -32,7 +32,7 @@ struct AttributedParagraphShaper {
 
     init(paragraph: TextSystem.AttributedParagraph, width: CGFloat, font: NSFont, options: TextSystem.AttributedParagraphOptions) {
         self.paragraph = paragraph
-        typesetter = CTTypesetterCreateWithAttributedString(paragraph.shapedText)
+        typesetter = paragraph.shaped.typesetter
         self.options = options
         self.width = width
         self.font = font
@@ -45,8 +45,8 @@ struct AttributedParagraphShaper {
     }
 
     mutating func shape() -> TextSystem.AttributedParagraphShape {
-        while cursor < paragraph.text.length, appendLine() {}
-        if matchesTextView, cursor == paragraph.text.length { _ = openBlock(paragraph.blocks.block(at: cursor - 1)) }
+        while cursor < paragraph.label.length, appendLine() {}
+        if matchesTextView, cursor == paragraph.label.length { _ = openBlock(paragraph.blocks.block(at: cursor - 1)) }
         let endsAtLimit = result.lines.last?.isLastAllowedLine ?? false
         if !result.lines.isEmpty, !(matchesTextView && endsAtLimit) { result.size.height += spacing }
         result.blocks = mergedBlocks()
@@ -121,10 +121,9 @@ struct AttributedParagraphShaper {
     }
 
     private mutating func lastLine(in slot: Slot) -> CTLine {
-        let tail = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: cursor, length: paragraph.text.length - cursor), 0)
-        let customToken = options.truncationToken.flatMap { $0.length > 0 ? $0 : nil }
+        let tail = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: cursor, length: paragraph.label.length - cursor), 0)
         let fitted = LoomTypesetter.truncate(tail, maxWidth: width, reserve: options.cutouts.bottomTrailing?.width ?? 0, truncation: options.truncation) {
-            CTLineCreateWithAttributedString(customToken ?? ellipsis(in: slot))
+            LoomCoreTextBackend.ellipsis(font: font, color: options.truncationColor ?? visibleColor(near: truncationIndex(in: slot)), coreTextKey: matchesTextView)
         }
         if fitted.truncated { result.truncated = true }
         return fitted.line
@@ -132,13 +131,7 @@ struct AttributedParagraphShaper {
 
     private func sourceRange(of line: CTLine) -> NSRange {
         let range = CTLineGetStringRange(line)
-        return NSIntersectionRange(NSRange(location: range.location, length: range.length), NSRange(location: 0, length: paragraph.text.length))
-    }
-
-    private func ellipsis(in slot: Slot) -> NSAttributedString {
-        let colorKey = matchesTextView ? NSAttributedString.Key(kCTForegroundColorAttributeName as String) : .foregroundColor
-        let color = options.truncationColor ?? visibleColor(near: truncationIndex(in: slot))
-        return NSAttributedString(string: "…", attributes: [.font: font, colorKey: color])
+        return NSIntersectionRange(NSRange(location: range.location, length: range.length), NSRange(location: 0, length: paragraph.label.length))
     }
 
     private func truncationIndex(in slot: Slot) -> Int {
@@ -147,9 +140,9 @@ struct AttributedParagraphShaper {
     }
 
     private func visibleColor(near index: Int) -> NSColor {
-        let text = paragraph.text
+        let text = paragraph.label
         func visibleColor(_ location: Int, range: inout NSRange) -> NSColor? {
-            let value = text.attribute(.foregroundColor, at: location, effectiveRange: &range) as? NSColor ?? .black
+            let value = text.foregroundColor(at: location, effectiveRange: &range) ?? .black
             return value.alphaComponent > 0 ? value : nil
         }
         let start = min(max(index, 0), text.length - 1)

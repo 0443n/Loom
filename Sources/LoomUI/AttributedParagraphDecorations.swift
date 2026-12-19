@@ -10,16 +10,16 @@ struct AttributedParagraphDecorations {
     mutating func append(_ line: Shape.Line, at index: Int, start: Int, isTruncated: Bool,
                          paragraph: TextSystem.AttributedParagraph, font: NSFont) {
         if isTruncated, Self.takesColorFromContext(line.line, before: start) { return }
-        paragraph.text.enumerateAttributes(in: line.range, options: []) { attributes, range, _ in
+        paragraph.label.forEachDecorationRun(in: line.range) { range, run in
             let isEmbedded = appendEmbeddedItems(paragraph.embeddedRanges, in: range, line: line.line, at: index)
             let isDecorated = line.isLastAllowedLine || !Self.contains(range.location, in: paragraph.undecoratedRanges)
             guard isDecorated else { return }
-            if !isEmbedded, attributes[.strikethroughStyle] != nil {
-                let capHeight = CTFontGetCapHeight(attributes[.font] as? NSFont ?? font)
-                appendRule(.strikethrough, range: range, height: capHeight, attributes: attributes, line: line, at: index)
+            if !isEmbedded, run.strikethrough {
+                let capHeight = CTFontGetCapHeight(run.font ?? font)
+                appendRule(.strikethrough, range: range, height: capHeight, color: run.color, line: line, at: index)
             }
-            if attributes[.underlineStyle] != nil || Self.contains(range.location, in: paragraph.underlineRanges) {
-                appendRule(.underline, range: range, height: line.frame.height, attributes: attributes, line: line, at: index)
+            if run.underline || Self.contains(range.location, in: paragraph.underlineRanges) {
+                appendRule(.underline, range: range, height: line.frame.height, color: run.color, line: line, at: index)
             }
         }
     }
@@ -34,7 +34,7 @@ struct AttributedParagraphDecorations {
     }
 
     private mutating func appendRule(_ kind: Shape.Decoration.Kind, range: NSRange, height: CGFloat,
-                                     attributes: [NSAttributedString.Key: Any], line: Shape.Line, at index: Int) {
+                                     color: NSColor?, line: Shape.Line, at index: Int) {
         let lower = floor(CTLineGetOffsetForStringIndex(line.line, range.location, nil))
         var upper = ceil(CTLineGetOffsetForStringIndex(line.line, NSMaxRange(range), nil))
         if line.isLastAllowedLine {
@@ -43,7 +43,7 @@ struct AttributedParagraphDecorations {
             if lower == 0, !NSLocationInRange(visibleIndex, range) { return }
         }
         let frame = CGRect(x: lower < upper ? lower : upper, y: 0, width: abs(upper - lower), height: height)
-        items.append(.init(kind: kind, line: index, range: range, color: attributes[.foregroundColor] as? NSColor, frame: frame))
+        items.append(.init(kind: kind, line: index, range: range, color: color, frame: frame))
     }
 
     private mutating func appendEmbeddedItems(_ ranges: [NSRange], in range: NSRange, line: CTLine, at lineIndex: Int) -> Bool {

@@ -272,7 +272,7 @@ public final class LoomCoreTextBackend: LoomTextBackend {
             options.lineLimit = lineLimit
             options.truncation = truncation
             options.penFlush = alignment == .center ? 0.5 : alignment == .trailing ? 1 : 0
-            let paragraph = TextSystem.AttributedParagraph(text).shape(width: maxWidth, options: options)
+            let paragraph = TextSystem.AttributedParagraph(LoomCoreTextBackend.Label(storage: text)).shape(width: maxWidth, options: options)
             guard !paragraph.lines.isEmpty else { return nil }
             return Shaped(lines: paragraph.lines.map(\.line), origins: paragraph.glyphOrigins(), size: paragraph.size,
                           lineHeight: paragraph.lineHeight, truncated: paragraph.truncated)
@@ -965,6 +965,61 @@ extension LoomCoreTextBackend.Label {
 
 extension LoomCoreTextBackend.Label {
     public func paragraph(width: CGFloat, lineLimit: Int? = nil, truncationReserve: CGFloat = 0, topLeadingCutout: CGSize? = nil) -> TextSystem.AttributedParagraphShape {
-        TextSystem.shapeAttributedParagraph(storage, width: width, lineLimit: lineLimit, truncationReserve: truncationReserve, topLeadingCutout: topLeadingCutout)
+        TextSystem.shapeAttributedParagraph(self, width: width, lineLimit: lineLimit, truncationReserve: truncationReserve, topLeadingCutout: topLeadingCutout)
+    }
+
+    struct DecorationRun {
+        let font: NSFont?
+        let color: NSColor?
+        let strikethrough: Bool
+        let underline: Bool
+    }
+
+    func hidingGlyphs(in ranges: [NSRange]) -> Self {
+        guard !ranges.isEmpty else { return self }
+        let text = NSMutableAttributedString(attributedString: storage)
+        for range in ranges { text.addAttribute(.foregroundColor, value: NSColor.clear, range: range) }
+        return Self(storage: text)
+    }
+
+    func removingStrikethrough() -> Self {
+        let result = NSMutableAttributedString(attributedString: storage)
+        result.removeAttribute(.strikethroughStyle, range: NSRange(location: 0, length: result.length))
+        return Self(storage: result)
+    }
+
+    var decorationFlags: (strikethrough: Bool, underline: Bool) {
+        let strikethroughKey = NSAttributedString.Key.strikethroughStyle.rawValue as NSString
+        let underlineKey = NSAttributedString.Key.underlineStyle.rawValue as NSString
+        var strikethrough = false
+        var underline = false
+        let length = storage.length
+        var location = 0
+        while location < length, !(strikethrough && underline) {
+            var range = CFRange(location: 0, length: 0)
+            let attributes = CFAttributedStringGetAttributes(storage, location, &range) as NSDictionary
+            if !strikethrough, attributes[strikethroughKey] != nil { strikethrough = true }
+            if !underline, attributes[underlineKey] != nil { underline = true }
+            location = max(location + 1, range.location + range.length)
+        }
+        return (strikethrough, underline)
+    }
+
+    func foregroundColor(at location: Int, effectiveRange: inout NSRange) -> NSColor? {
+        storage.attribute(.foregroundColor, at: location, effectiveRange: &effectiveRange) as? NSColor
+    }
+
+    func forEachDecorationRun(in range: NSRange, _ body: (NSRange, DecorationRun) -> Void) {
+        storage.enumerateAttributes(in: range, options: []) { attributes, range, _ in
+            body(range, DecorationRun(font: attributes[.font] as? NSFont, color: attributes[.foregroundColor] as? NSColor,
+                                      strikethrough: attributes[.strikethroughStyle] != nil, underline: attributes[.underlineStyle] != nil))
+        }
+    }
+}
+
+extension LoomCoreTextBackend {
+    static func ellipsis(font: NSFont, color: NSColor, coreTextKey: Bool) -> CTLine {
+        let colorKey = coreTextKey ? NSAttributedString.Key(kCTForegroundColorAttributeName as String) : .foregroundColor
+        return CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: [.font: font, colorKey: color]))
     }
 }
