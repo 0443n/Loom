@@ -23,7 +23,6 @@ public final class LoomModalView: NSView {
         public static let overlay = Options(rawValue: 1)
         public static let contentBelowBackground = Options(rawValue: 2)
         public static let redirectMouseAfterClosing = Options(rawValue: 4)
-        fileprivate static let controllerSurface = Options(rawValue: 8)
     }
 
     public struct Style {
@@ -83,27 +82,12 @@ public final class LoomModalView: NSView {
     final class Container: NSView {
         let clip: FlippedView
         let border: CALayer?
-        let borderBackingView: NSView?
 
-        init(frame: NSRect, style: Style, scale: CGFloat, controllerSurface: Bool) {
+        init(frame: NSRect, style: Style, scale: CGFloat) {
             clip = FlippedView(frame: .zero)
-            let backingView: NSView?
-            if controllerSurface, style.border != nil {
-                let view = NSView(frame: .zero)
-                view.wantsLayer = true
-                view.layerContentsRedrawPolicy = .onSetNeedsDisplay
-                view.autoresizesSubviews = false
-                view.layer?.isOpaque = true
-                view.layer?.masksToBounds = true
-                view.layer?.backgroundColor = NSColor.clear.cgColor
-                backingView = view
-            } else {
-                backingView = nil
-            }
-            borderBackingView = backingView
             border = style.border.map { color in
-                let layer = backingView?.layer ?? CALayer()
-                if backingView == nil { layer.anchorPoint = .zero }
+                let layer = CALayer()
+                layer.anchorPoint = .zero
                 layer.borderWidth = 1 / scale
                 layer.borderColor = color
                 layer.cornerRadius = style.cornerRadius
@@ -128,10 +112,7 @@ public final class LoomModalView: NSView {
                 shadow.shadowOffset = .zero
                 self.shadow = shadow
             }
-            if let borderBackingView {
-                borderBackingView.frame = bounds
-                addSubview(borderBackingView)
-            } else if let border {
+            if let border {
                 border.frame = bounds
                 layer.addSublayer(border)
             }
@@ -156,16 +137,7 @@ public final class LoomModalView: NSView {
     }
 
     final class FlippedView: NSView {
-        weak var accessibilityHeader: NSView?
-
         override var isFlipped: Bool { true }
-
-        override func accessibilityChildren() -> [Any]? {
-            guard let header = accessibilityHeader, header.superview === self else {
-                return super.accessibilityChildren()
-            }
-            return NSAccessibility.unignoredChildren(from: [header] + subviews.filter { $0 !== header })
-        }
     }
 
     private struct Weak {
@@ -197,7 +169,6 @@ public final class LoomModalView: NSView {
     private let effect: NSVisualEffectView?
     private var contentSize: NSSize
     private var pressedOutside = false
-    private var controllerPressWindowOrigin: NSPoint?
     private var monitor: Any?
     private var removeWindowEscapeHandler: (() -> Void)?
     private var windowCloseObserver: NSObjectProtocol?
@@ -220,15 +191,6 @@ public final class LoomModalView: NSView {
     public var isPresented: Bool { superview != nil && !isClosing }
     public var containerFrame: NSRect { container.frame }
     public var containerView: NSView { container }
-    public var clippedContainerView: NSView { container.clip }
-
-    public func mountControllerChrome(header: NSView?, footer: NSView) {
-        if let header {
-            container.clip.addSubview(header)
-        }
-        container.clip.addSubview(footer)
-        container.clip.accessibilityHeader = header
-    }
 
     private var root: NSView { effect ?? self }
 
@@ -237,7 +199,6 @@ public final class LoomModalView: NSView {
     }
 
     private var contentBelow: Bool { options.contains(.contentBelowBackground) }
-    private var isControllerSurface: Bool { options.contains(.controllerSurface) }
 
     private init(content: NSView, size: NSSize, parent: NSView, style: Style, options: Options) {
         self.content = content
@@ -249,7 +210,7 @@ public final class LoomModalView: NSView {
         if style.fullScreen || options.contains(.contentBelowBackground) { style.border = nil }
         let bounds = parent.bounds.insetBy(dx: style.inset, dy: style.inset)
         let containerSize = style.fullScreen ? bounds.size : LoomModalView.containerSize(contentSize, border: style.border != nil)
-        container = Container(frame: NSRect(origin: .zero, size: containerSize), style: style, scale: scale, controllerSurface: options.contains(.controllerSurface))
+        container = Container(frame: NSRect(origin: .zero, size: containerSize), style: style, scale: scale)
         effect = style.visualEffect ? NSVisualEffectView(frame: bounds) : nil
         super.init(frame: bounds)
         wantsLayer = true
@@ -270,9 +231,7 @@ public final class LoomModalView: NSView {
             content.frame = NSRect(origin: .zero, size: contentSize)
             content.wantsLayer = true
         } else {
-            if !isControllerSurface {
-                content.frame = NSRect(origin: .zero, size: style.fullScreen ? container.clip.bounds.size : contentSize)
-            }
+            content.frame = NSRect(origin: .zero, size: style.fullScreen ? container.clip.bounds.size : contentSize)
             container.clip.addSubview(content)
         }
         addSubview(container)
@@ -319,10 +278,6 @@ public final class LoomModalView: NSView {
     var dimColor: CGColor? {
         guard !style.fullScreen, effect == nil, superview != nil, let dim = style.dim, dim.alpha > 0, dim.alpha < 1 else { return nil }
         return dim
-    }
-
-    public static func makeControllerSurface(_ content: NSView, size: NSSize, in parent: NSView, style: Style) -> LoomModalView {
-        LoomModalView(content: content, size: size, parent: parent, style: style, options: .controllerSurface)
     }
 
     @discardableResult
@@ -654,14 +609,6 @@ public final class LoomModalView: NSView {
     }
 
     public func resize(_ size: NSSize, animated: Bool = true) {
-        resize(size, animated: animated, updatesContent: true)
-    }
-
-    public func resizeControllerSurface(_ size: NSSize, animated: Bool) {
-        resize(size, animated: animated, updatesContent: false)
-    }
-
-    private func resize(_ size: NSSize, animated: Bool, updatesContent: Bool) {
         guard !style.fullScreen else { return }
         if contentBelow {
             contentSize = NSSize(width: max(size.width, 2), height: max(size.height, 2))
@@ -679,14 +626,10 @@ public final class LoomModalView: NSView {
         let duration: CFTimeInterval? = animated ? 0.2 : nil
         LoomModalView.change(container, to: target, duration: duration)
         LoomModalView.change(container.clip, to: container.contentFrame(for: full), duration: duration)
-        if let backingView = container.borderBackingView {
-            LoomModalView.change(backingView, to: NSRect(origin: .zero, size: full), duration: duration)
-        } else if let border = container.border {
+        if let border = container.border {
             LoomModalView.change(border, size: full, duration: duration)
         }
-        if updatesContent {
-            LoomModalView.change(content, to: NSRect(origin: .zero, size: size), duration: duration)
-        }
+        LoomModalView.change(content, to: NSRect(origin: .zero, size: size), duration: duration)
         if morphing {
             morph?.retarget(to: target, contentSize: container.contentFrame(for: full).size)
         }
@@ -822,46 +765,23 @@ public final class LoomModalView: NSView {
         NSCursor.arrow.set()
     }
 
-    private func outside(_ event: NSEvent, requiresBackground: Bool = true) -> Bool {
-        let location = isControllerSurface ? window?.mouseLocationOutsideOfEventStream ?? event.locationInWindow : event.locationInWindow
-        let point = convert(location, from: nil)
-        return (!requiresBackground || bounds.contains(point)) && !container.frame.contains(point)
+    private func outside(_ event: NSEvent) -> Bool {
+        let point = convert(event.locationInWindow, from: nil)
+        return bounds.contains(point) && !container.frame.contains(point)
     }
 
     public override func mouseDown(with event: NSEvent) {
-        if isControllerSurface {
-            controllerPressWindowOrigin = window?.frame.origin
-            if event.modifierFlags.contains(.control) {
-                pressedOutside = false
-                return
-            }
-        }
         pressedOutside = !isClosing && outside(event)
     }
 
     public override func mouseUp(with event: NSEvent) {
-        defer {
-            pressedOutside = false
-            controllerPressWindowOrigin = nil
-        }
-        if isControllerSurface {
-            guard !event.modifierFlags.contains(.control) else { return }
-            if let controllerPressWindowOrigin, let window, controllerPressWindowOrigin != window.frame.origin { return }
-        }
-        guard pressedOutside, outside(event, requiresBackground: !isControllerSurface) else { return }
+        defer { pressedOutside = false }
+        guard pressedOutside, outside(event) else { return }
         if let onBackgroundClick {
             onBackgroundClick()
         } else if style.closable {
             close()
         }
-    }
-
-    public override func rightMouseDown(with event: NSEvent) {
-        if !isControllerSurface { super.rightMouseDown(with: event) }
-    }
-
-    public override func rightMouseUp(with event: NSEvent) {
-        if !isControllerSurface { super.rightMouseUp(with: event) }
     }
 
     static func prepare(_ views: [NSView], attach: () -> Void) -> () -> Void {
