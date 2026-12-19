@@ -228,8 +228,6 @@ final class TextBox {
     var usesRectangularSelection = false
     var rastersOnMain: Bool { hostDecoration != nil }
 
-    static let inkKey = NSAttributedString.Key("LoomInk")
-
     var themed: Bool { !inks.isEmpty || !backgroundInks.isEmpty || !imageNames.isEmpty || hiddenBackground || !quotes.isEmpty }
 
     var recolorable: Bool { ((!hasStrike && !usesNativeFont) || inks.isEmpty) && !hiddenBackground && quotes.isEmpty }
@@ -282,8 +280,8 @@ final class TextBox {
     }
 
     func runInk(_ attributes: NSDictionary) -> CGColor? {
-        if let colors = inkColors, let i = attributes[TextBox.inkKey.rawValue as NSString] as? Int, i < colors.count { return colors[i] }
-        guard let value = attributes[NSAttributedString.Key.foregroundColor.rawValue as NSString] ?? attributes[kCTForegroundColorAttributeName as NSString] else { return nil }
+        if let colors = inkColors, let i = attributes[LoomCoreTextBackend.inkKey.rawValue as NSString] as? Int, i < colors.count { return colors[i] }
+        guard let value = LoomCoreTextBackend.foreground(attributes) else { return nil }
         if let value = value as? NSColor { return value.cgColor }
         if CFGetTypeID(value as CFTypeRef) == CGColor.typeID { return (value as! CGColor) }
         return nil
@@ -625,36 +623,6 @@ final class TextBox {
         }
     }
 
-    static let underlineKey = NSAttributedString.Key("LoomUnderline")
-
-    func attributed(_ range: NSRange) -> NSAttributedString? {
-        guard range.location != NSNotFound, range.length > 0, NSMaxRange(range) <= string.length else { return nil }
-        let out = NSMutableAttributedString(string: string.substring(with: range))
-        let fontKey = kCTFontAttributeName as NSString
-        let strikeKey = NSAttributedString.Key.strikethroughStyle.rawValue as NSString
-        for line in lines {
-            for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
-                let r = CTRunGetStringRange(run)
-                let lo = max(r.location, range.location), hi = min(r.location + r.length, NSMaxRange(range))
-                guard lo < hi else { continue }
-                let target = NSRange(location: lo - range.location, length: hi - lo)
-                let attributes = CTRunGetAttributes(run) as NSDictionary
-                if let font = attributes[fontKey], CFGetTypeID(font as CFTypeRef) == CTFontGetTypeID() {
-                    out.addAttribute(.font, value: font as! NSFont, range: target)
-                }
-                if let strike = attributes[strikeKey] { out.addAttribute(.strikethroughStyle, value: strike, range: target) }
-                if attributes[LoomLegacyStrike.key.rawValue as NSString] != nil { out.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: target) }
-                if attributes[TextBox.underlineKey.rawValue as NSString] != nil { out.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: target) }
-            }
-        }
-        for link in links {
-            let lo = max(link.range.location, range.location), hi = min(NSMaxRange(link.range), NSMaxRange(range))
-            guard lo < hi else { continue }
-            out.addAttribute(.link, value: link.target, range: NSRange(location: lo - range.location, length: hi - lo))
-        }
-        return out
-    }
-
     private func drawRuns(_ line: CTLine, at origin: CGPoint, color: CGColor, in ctx: CGContext) {
         let fontKey = kCTFontAttributeName as NSString
         var glyphs: [CGGlyph] = []
@@ -691,7 +659,7 @@ final class TextBox {
         let runs = CTLineGetGlyphRuns(line) as! [CTRun]
         for run in runs {
             let attributes = CTRunGetAttributes(run) as NSDictionary
-            guard attributes[TextBox.underlineKey.rawValue as NSString] != nil else { continue }
+            guard attributes[LoomCoreTextBackend.underlineKey.rawValue as NSString] != nil else { continue }
             let range = CTRunGetStringRange(run)
             let lower = floor(CTLineGetOffsetForStringIndex(line, range.location, nil))
             let upper = ceil(CTLineGetOffsetForStringIndex(line, range.location + range.length, nil))
@@ -2685,7 +2653,7 @@ extension TextBox {
     func pieceGlyphs(_ run: CTRun, _ range: (from: Int, to: Int)) -> [CFRange] {
         let n = CTRunGetGlyphCount(run)
         guard n > 0 else { return [] }
-        let token = (CTRunGetAttributes(run) as NSDictionary)[TextBox.truncationTokenKey.rawValue as NSString] != nil
+        let token = (CTRunGetAttributes(run) as NSDictionary)[LoomCoreTextBackend.truncationTokenKey.rawValue as NSString] != nil
         if token { return range.from <= -1 && -1 < range.to ? [CFRange(location: 0, length: n)] : [] }
         var indices = [CFIndex](repeating: 0, count: n)
         CTRunGetStringIndices(run, CFRange(location: 0, length: 0), &indices)

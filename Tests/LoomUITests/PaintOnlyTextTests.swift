@@ -76,7 +76,7 @@ final class PaintOnlyTextTests: XCTestCase {
         view.updateNow()
         let after = try box(view, "t")
         XCTAssertTrue(after.key.underline)
-        XCTAssertNotNil(attribute(after, TextBox.underlineKey))
+        XCTAssertNotNil(attribute(after, LoomCoreTextBackend.underlineKey))
         XCTAssertTrue(try layerBox(view, "t") === after)
     }
 
