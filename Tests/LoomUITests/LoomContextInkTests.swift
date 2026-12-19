@@ -53,7 +53,7 @@ final class LoomContextInkTests: XCTestCase {
         let label = NSMutableAttributedString(string: "Go 🪁", attributes: [.font: NSFont.boldSystemFont(ofSize: 12)])
         label.addAttribute(.underlineStyle, value: 1, range: NSRange(location: 0, length: 2))
         let size = CGSize(width: 72, height: 40)
-        ink.prepare(state: [:], size: size, theme: theme, fonts: [:], labels: ["caption": label])
+        ink.prepare(state: [:], size: size, theme: theme, fonts: [:], labels: ["caption": LoomCoreTextBackend.Label(input: label)])
         let snapshot = try XCTUnwrap(ink.attachmentImage())
         let expectedLabel = NSMutableAttributedString(attributedString: label)
         expectedLabel.addAttribute(.foregroundColor, value: NSColor.white, range: NSRange(location: 0, length: label.length))

@@ -80,7 +80,7 @@ public final class LoomContextInk {
         case stroke(CGRect, CGPath, NSColor, CGFloat, Bool)
         case cutout(Shape, Bool, CGFloat)
         case vector(Vector)
-        case text(NSAttributedString, CGRect)
+        case text(LoomCoreTextBackend.Label, CGRect)
         case line(CTLine, CGPoint, CGRect, Bool)
         case clip(Shape, [Paint])
         case gradient(Gradient)
@@ -276,7 +276,7 @@ public final class LoomContextInk {
 
     private struct TextSources {
         let font: (FontSpec) -> NSFont?
-        let labels: [String: NSAttributedString]
+        let labels: [String: LoomCoreTextBackend.Label]
     }
 
     final class DisplayList {
@@ -286,7 +286,7 @@ public final class LoomContextInk {
             prepare(root: root, theme: theme, font: { spec in spec.style.flatMap { fonts[$0] } })
         }
 
-        func prepare(root: Element, theme: LoomTheme, labels: [String: NSAttributedString] = [:], font: @escaping (FontSpec) -> NSFont?) {
+        func prepare(root: Element, theme: LoomTheme, labels: [String: LoomCoreTextBackend.Label] = [:], font: @escaping (FontSpec) -> NSFont?) {
             operations = LoomContextInk.paint(root, origin: .zero, theme: theme, fonts: TextSources(font: font, labels: labels))
         }
 
@@ -319,11 +319,8 @@ public final class LoomContextInk {
         return true
     }
 
-    private static func attributedText(_ style: ElementStyle, font: NSFont, color: NSColor? = nil) -> NSAttributedString {
-        var attributes: [NSAttributedString.Key: Any] = [.font: font]
-        if style.kerning != 0 { attributes[.kern] = style.kerning }
-        if let color { attributes[.foregroundColor] = color }
-        return NSAttributedString(string: style.text, attributes: attributes)
+    private static func label(_ style: ElementStyle, font: NSFont, color: NSColor? = nil) -> LoomCoreTextBackend.Label {
+        LoomCoreTextBackend.Label(style.text, font: font, color: color, kern: style.kerning != 0 ? style.kerning : nil)
     }
 
     private final class InkMeasurer: TextMeasurer {
@@ -335,8 +332,8 @@ public final class LoomContextInk {
 
         func measureText(_ element: Element, maxWidth: CGFloat) -> CGSize {
             guard element.style.lineLimit == 1 else { return system.measureText(element, maxWidth: maxWidth) }
-            let text = LoomContextInk.attributedText(element.style, font: system.cachedFont(element.effectiveFont))
-            return TextSystem.prepareSingleLine(text, maxWidth: min(maxWidth, .greatestFiniteMagnitude))?.size ?? .zero
+            let text = LoomContextInk.label(element.style, font: system.cachedFont(element.effectiveFont))
+            return text.singleLine(maxWidth: min(maxWidth, .greatestFiniteMagnitude))?.size ?? .zero
         }
 
         func imageSize(_ element: Element) -> CGSize { system.imageSize(element) }
@@ -362,7 +359,7 @@ public final class LoomContextInk {
         prepare(state: state, size: size, theme: theme, fonts: [:])
     }
 
-    public func prepare(state: [String: Value], size: CGSize, theme: LoomTheme, images: [String: CGImage], labels: [String: NSAttributedString] = [:]) {
+    public func prepare(state: [String: Value], size: CGSize, theme: LoomTheme, images: [String: CGImage], labels: [String: LoomCoreTextBackend.Label] = [:]) {
         guard !images.isEmpty else { return prepare(state: state, size: size, theme: theme, fonts: [:], labels: labels) }
         var resolved = theme
         resolved.contextImages = images
@@ -370,7 +367,7 @@ public final class LoomContextInk {
         prepare(state: state, size: size, theme: resolved, fonts: [:], labels: labels)
     }
 
-    public func prepare(state: [String: Value], size: CGSize, theme: LoomTheme, fonts: [String: NSFont], labels: [String: NSAttributedString] = [:]) {
+    public func prepare(state: [String: Value], size: CGSize, theme: LoomTheme, fonts: [String: NSFont], labels: [String: LoomCoreTextBackend.Label] = [:]) {
         for (name, value) in state { runtime.set(name, value) }
         _ = runtime.flush()
         var resolved = theme
@@ -543,18 +540,17 @@ public final class LoomContextInk {
                   let font = fonts.font(element.effectiveFont),
                   let color = NSColor(cgColor: theme.color(style.foreground, default: "text")) else { return nil }
             if !style.id.isEmpty, let source = fonts.labels[style.id] {
-                let label = NSMutableAttributedString(attributedString: source)
-                label.addAttribute(.foregroundColor, value: color, range: NSRange(location: 0, length: label.length))
-                return [.text(label, CGRect(origin: frame.origin, size: label.size()))]
+                let label = source.replacingForeground(color)
+                return [.text(label, CGRect(origin: frame.origin, size: label.size))]
             }
-            let text = attributedText(style, font: font, color: color)
+            let text = label(style, font: font, color: color)
             if style.lineLimit == 1 {
-                guard let layout = TextSystem.prepareSingleLine(text, maxWidth: frame.width), let line = layout.lines.first else { return [] }
+                guard let layout = text.singleLine(maxWidth: frame.width), let line = layout.lines.first else { return [] }
                 let flush: CGFloat = style.textAlign == .end ? 1 : style.textAlign == .center ? 0.5 : 0
                 let x = CGFloat(CTLineGetPenOffsetForFlush(line, flush, Double(frame.width)))
                 return [.line(line, CGPoint(x: frame.minX + x, y: frame.minY + layout.origins[0].y), frame, style.smoothFonts)]
             }
-            return [.text(text, CGRect(origin: frame.origin, size: text.size()))]
+            return [.text(text, CGRect(origin: frame.origin, size: text.size))]
         }
         switch element.kind {
         case .rect, .circle, .zstack, .vstack, .hstack, .spacer: break

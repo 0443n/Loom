@@ -7,6 +7,41 @@ import XCTest
 final class CoreTextBackendTests: XCTestCase {
     private let font = FontSpec(size: 13, weight: "regular")
 
+    func testDocumentSpansKeepNativeDefaultsAndRunBoundaries() {
+        typealias Label = LoomCoreTextBackend.Label
+        var first = Label.Span("a", font: nil)
+        first.identity = 1
+        var second = first.replacingText("b")
+        second.identity = 2
+        var last = Label.Span("😎", font: .systemFont(ofSize: 16))
+        last.underlineStyle = NSUnderlineStyle.double.rawValue
+        last.strikeStyle = NSUnderlineStyle.thick.rawValue
+        last.alignment = .right
+        last.inkFromContext = true
+        let label = Label(spans: [first, second, last], color: nil)
+        XCTAssertNil(label.firstFont)
+        XCTAssertNil(label.firstColor)
+        XCTAssertEqual(CFArrayGetCount(CTLineGetGlyphRuns(label.line)), 3)
+        let fields = label.bridged.attributes(at: 2, effectiveRange: nil)
+        XCTAssertEqual(fields[.underlineStyle] as? Int, last.underlineStyle)
+        XCTAssertEqual(fields[.strikethroughStyle] as? Int, last.strikeStyle)
+        XCTAssertEqual((fields[.paragraphStyle] as? NSParagraphStyle)?.alignment, .right)
+        XCTAssertEqual(fields[.init(kCTForegroundColorFromContextAttributeName as String)] as? Bool, true)
+        XCTAssertEqual(CTTypesetterSuggestLineBreak(CTFramesetterGetTypesetter(label.framesetter), 0, 200), 4)
+    }
+
+    func testLabelPreservesHostDecorations() throws {
+        let label = LoomCoreTextBackend.Label("abc", font: .systemFont(ofSize: 13))
+        let rect = CGRect(x: 1, y: 2, width: 8, height: 13)
+        let range = NSRange(location: 0, length: 1)
+        let host = try XCTUnwrap(label.hostLayout(lines: [label.line], origins: [.zero], size: label.size, lineHeight: 16,
+                                                  paletteIdentity: 0, spoilers: [(range, rect)], spoilerColor: NSColor.gray.cgColor,
+                                                  emojis: [(range, "123", rect)], lineFills: [[(rect, NSColor.red.cgColor)]]))
+        XCTAssertEqual(host.lineFills.first?.first?.rect, rect)
+        XCTAssertEqual(host.emojis.first?.id, "123")
+        XCTAssertEqual(host.spoilers.first?.range, range)
+    }
+
     func testDetachedMeasurementUsesContextStringsAndFonts() {
         var context = LoomUIContext(theme: .light, localize: { "translated " + $0 })
         context.format = { key, args in key + args[0].text }

@@ -318,9 +318,9 @@ final class HostSpansTests: XCTestCase {
         let shaped = try XCTUnwrap(TextSystem.shapeSpans(rich, font: spec, theme: .light, maxWidth: 400, alignment: .leading, lineLimit: 1))
         XCTAssertEqual(shaped.size, expected.size)
         XCTAssertEqual(CTLineGetTypographicBounds(shaped.lines[0], nil, nil, nil), CTLineGetTypographicBounds(expected.lines[0], nil, nil, nil))
-        let built = try XCTUnwrap(TextSystem.attributedSpans(spans, font: spec, theme: .light))
+        let built = try XCTUnwrap(LoomCoreTextBackend.Label.spans(spans, font: spec, theme: .light)?.bridged)
         XCTAssertTrue(built.isEqual(to: attributed))
-        XCTAssertNil(TextSystem.attributedSpans(.list([]), font: spec, theme: .light))
+        XCTAssertNil(LoomCoreTextBackend.Label.spans(.list([]), font: spec, theme: .light))
         let plain = try XCTUnwrap(TextSystem.shapeSpans("Xk7-p2Qa", font: spec, theme: .light, maxWidth: 400, alignment: .leading, lineLimit: 1))
         XCTAssertEqual(shaped.size.width, plain.size.width + 1.5 * 8, accuracy: 1)
 

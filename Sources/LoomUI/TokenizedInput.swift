@@ -241,13 +241,11 @@ public final class LoomTokenizedView: NSView, NSTextViewDelegate {
     }
 
     static func line(_ string: String, font: NSFont, color: NSColor?, maxWidth: CGFloat) -> (line: CTLine, width: CGFloat, fullWidth: CGFloat) {
-        var attributes: [NSAttributedString.Key: Any] = [.font: font]
-        if let color { attributes[.foregroundColor] = color }
-        var line = CTLineCreateWithAttributedString(NSAttributedString(string: string, attributes: attributes))
+        var line = LoomCoreTextBackend.line(string, font: font, color: color)
         let fullWidth = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
         var width = fullWidth
         if width > maxWidth {
-            let token = CTLineCreateWithAttributedString(NSAttributedString(string: "\u{2026}", attributes: attributes))
+            let token = LoomCoreTextBackend.line("\u{2026}", font: font, color: color)
             if let cut = CTLineCreateTruncatedLine(line, Double(maxWidth), .end, token) {
                 line = cut
                 width = min(maxWidth, CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line)))

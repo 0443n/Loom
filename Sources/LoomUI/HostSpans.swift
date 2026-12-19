@@ -126,12 +126,6 @@ public struct LoomNativeTextStyle: Equatable {
 }
 
 extension TextSystem {
-    public static func attributedSpans(_ spans: Value, font: FontSpec, color: ColorRef? = nil, theme: LoomTheme) -> NSAttributedString? {
-        let rich = LoomSpans.parse(spans)
-        guard !rich.string.isEmpty else { return nil }
-        return LoomSpanShaper.attributed(rich, font: font, color: color, theme: theme, resolvesInk: true)?.text
-    }
-
     private static let backendLock = NSLock()
     private static var activeBackend: LoomTextBackend = LoomCoreTextBackend.shared
 
