@@ -422,6 +422,7 @@ public final class LoomSplit {
         view = LoomView(document: LoomPlans.split, frame: frameRect, media: { element, _ in source.split?.slot(element.style.image) }, trust: .app)
         source.split = self
         view.wantsLayer = true
+        view.backgroundToken = "clear"
         view.layer?.masksToBounds = false
         view.autoresizesSubviews = false
         view.autoresizingMask = [.width, .height]

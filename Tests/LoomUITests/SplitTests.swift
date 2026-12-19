@@ -183,6 +183,17 @@ final class SplitTests: XCTestCase {
         XCTAssertTrue(split.view.subviews.firstIndex(of: left.view)! < split.view.subviews.firstIndex(of: sidebar.view)!)
     }
 
+    func testSplitPaintsNoBackgroundOverTheWallpaperBehindIt() {
+        let split = LoomSplit(frame: NSRect(x: 0, y: 0, width: 1000, height: 600))
+        split.add(pane: SplitTestPane(), proportion: LoomSplitProportion(min: 300, max: 300))
+        split.layout()
+        XCTAssertEqual(split.view.backgroundToken, "clear")
+        XCTAssertEqual(split.view.content.backgroundColor?.alpha ?? 0, 0)
+        split.view.theme = .dark
+        split.layout()
+        XCTAssertEqual(split.view.content.backgroundColor?.alpha ?? 0, 0)
+    }
+
     func testColumnPlanUpdatesWithSkinMetrics() {
         let split = LoomSplit(frame: NSRect(x: 0, y: 0, width: 700, height: 400))
         let list = SplitTestPane(), main = SplitTestPane()
