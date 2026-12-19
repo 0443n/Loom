@@ -622,6 +622,7 @@ extension LoomCoreTextBackend.Label {
         public var strikeStyle: Int?
         public var inkFromContext = false
         public var identity: Int?
+        public var kern: CGFloat?
 
         public init(_ text: String, font: NSFont?, color: NSColor? = nil, underline: Bool = false) {
             self.color = color
@@ -671,6 +672,7 @@ extension LoomCoreTextBackend.Label {
             fields[.link] = span.link
             fields[.attachment] = span.attachment
             fields[.init(kCTRunDelegateAttributeName as String)] = span.metrics
+            fields[.kern] = span.kern
             if span.underline { fields[.underlineStyle] = NSUnderlineStyle.single.rawValue }
             if span.strikethrough { fields[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             result.append(NSAttributedString(string: span.text, attributes: fields))
@@ -954,5 +956,11 @@ extension LoomCoreTextBackend.Label {
             if storage.attribute(.strikethroughStyle, at: index, effectiveRange: &range) != nil { return true }
         }
         return false
+    }
+}
+
+extension LoomCoreTextBackend.Label {
+    public func paragraph(width: CGFloat, lineLimit: Int? = nil, truncationReserve: CGFloat = 0, topLeadingCutout: CGSize? = nil) -> TextSystem.AttributedParagraphShape {
+        TextSystem.shapeAttributedParagraph(storage, width: width, lineLimit: lineLimit, truncationReserve: truncationReserve, topLeadingCutout: topLeadingCutout)
     }
 }
