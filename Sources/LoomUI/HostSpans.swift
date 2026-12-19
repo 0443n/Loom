@@ -10,11 +10,19 @@ public enum LoomTextMetrics {
     private static var hostFonts: HostFonts?
     private static var revision = 0
     private static let fontLimit = 64
+    private struct LineKey: Hashable {
+        let bytes: [UInt8]
+        let font: FontSpec
+        let width: CGFloat
+        let limit: Int?
+    }
+    private static var frames = LoomTextMeasure.MeasureCache<LineKey, [CGRect]>(limit: 256)
 
     public static func setHostFonts(_ provider: HostFonts?) {
         lock.lock()
         hostFonts = provider
         revision += 1
+        frames = .init(limit: 256)
         fonts.removeAll(keepingCapacity: true)
         lock.unlock()
         LoomTextMeasure.setHostFont(provider)
@@ -84,7 +92,21 @@ public enum LoomTextMetrics {
     }
 
     public static func lineFrames(_ text: String, font spec: FontSpec, width: CGFloat, lineLimit: Int? = nil) -> [CGRect] {
-        lineFrames(LoomRichText(string: text, runs: []), font: spec, width: width, lineLimit: lineLimit)
+        func measure() -> [CGRect] {
+            lineFrames(LoomRichText(string: text, runs: []), font: spec, width: width, lineLimit: lineLimit)
+        }
+        guard text.utf8.count <= 256, width.isFinite else { return measure() }
+        let key = LineKey(bytes: Array(text.utf8), font: spec, width: width, limit: lineLimit)
+        lock.lock()
+        let cached = frames[key]
+        let epoch = revision
+        lock.unlock()
+        if let cached { return cached }
+        let result = measure()
+        lock.lock()
+        if revision == epoch { frames.insert(result, for: key) }
+        lock.unlock()
+        return result
     }
 }
 

@@ -9,6 +9,7 @@ public struct LoomHostProfileFile: Codable {
     public var preludeDocs: String?
     public var docs: [String: String]?
     public var libraries: [String]
+    public var icons: String?
 
     public static func load(_ directory: URL) throws -> LoomHostProfile {
         let root = directory.standardizedFileURL
@@ -21,9 +22,19 @@ public struct LoomHostProfileFile: Codable {
             topics[topic] = { text }
         }
         let declared = try file.libraries.map { try LoomLibraryManifest.load(resolve($0, in: root)) }
+        let icons = try file.icons.map { path in
+            let url = try resolve(path, in: root)
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { handle.closeFile() }
+            let data = handle.readData(ofLength: LoomVectorTable.maxIconSetBytes + 1)
+            guard data.count <= LoomVectorTable.maxIconSetBytes else { throw LoomToolError("Icon table too large") }
+            let table = try LoomVectorTable(bytes: Array(data), limits: .skinIcon)
+            guard table.count <= LoomVectorTable.maxIconSetEntries else { throw LoomToolError("Too many icons") }
+            return data
+        }
         return LoomHostProfile(name: file.name, prelude: { prelude }, preludeDocs: { docs }, docs: topics, libraries: {
             LoomLibraries.standard.merged(with: LoomLibraries(declared))
-        })
+        }, iconTable: icons)
     }
 
     static func isTopicName(_ topic: String) -> Bool {
@@ -43,6 +54,10 @@ public struct LoomHostProfileFile: Codable {
             paths.append(path)
         }
         var file = LoomHostProfileFile(name: profile.name, prelude: nil, preludeDocs: nil, docs: nil, libraries: paths)
+        if let icons = profile.iconTable {
+            try icons.write(to: directory.appendingPathComponent("icons.lvt"), options: .atomic)
+            file.icons = "icons.lvt"
+        }
         if let prelude = profile.prelude {
             try Data(prelude.utf8).write(to: directory.appendingPathComponent("prelude.loom"), options: .atomic)
             file.prelude = "prelude.loom"

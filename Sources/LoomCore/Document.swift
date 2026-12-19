@@ -230,10 +230,11 @@ public enum PropKey: UInt16, CaseIterable {
     case ripple
 
     case hoverPoint
+    case rowHeight
 
     static let byName: [String: PropKey] = {
         var r: [String: PropKey] = [:]
-        for k in PropKey.allCases where !k.isSlotTarget && k != .menuPoint && k != .tapPoint && k != .hoverPoint && k != .changeOf && k != .onChangeOf && k != .greyTint && k != .secretFormat { r[String(describing: k)] = k }
+        for k in PropKey.allCases where !k.isSlotTarget && k != .menuPoint && k != .tapPoint && k != .hoverPoint && k != .rowHeight && k != .changeOf && k != .onChangeOf && k != .greyTint && k != .secretFormat { r[String(describing: k)] = k }
         r["alignment"] = .align
         r["color"] = .foreground
         r["fill"] = .background

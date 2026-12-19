@@ -136,6 +136,8 @@ A tab strip drawn over the pages gets `.blocksPaging()` so a swipe over the stri
 
 `for item in list { … }`, `for item, index in list key item.id { … }`, also `ForEach`.
 
+For a lazy list, `for r in rows key r.id { Row(r) }.rowHeight(r.height)` gives the scroll layout an initial height in points before the row exists. Use the same expression as the row frame. The expression can read the item and outer state. Omit the loop index since keyed moves preserve heights. Return nil for an unknown height or zero for a collapsed row. A measured row replaces its hint.
+
 - **Keys.** A stable `key` keeps rows and their state across changes and makes moves animate. Without `key`, records are keyed by their `id` field (else `key`), other items by position.
   A loop whose rows move or animate (an `offset`, `animation`, `transition`, `keyframes` or `matchedGeometry` in the row) over records without an id gets a warning; write `key item.<field>` with a field that stays the same, or `key i` to keep position keys on purpose.
 - **Bounded loops.** Outside `List` and `LazyGrid` the linter wants a compile-time bound when the collection comes from state: a literal list, `slice(items, 0, 50)` with literal numbers, or `filter`, `map` or `sortBy` over one of those;
@@ -311,3 +313,18 @@ ScrollView {
 ```
 
 A test: `tap("row-17")`, five `key("down")`, then `expect(state("sel") == 22 && element("row-22").visible)`. Over a filtered list, step through the filtered list instead of `rows`.
+
+## Measuring a row before a list mounts
+
+A host preparing rows off the main thread can evaluate a bundled document's first binding through `LoomValuePlan(document:input:)`. Give the document a single state slot and start its root stack with a local `let`. The same binding drives the document test and the host's measured row.
+
+```loom
+state metrics = nil
+func measure(m) = ["height": m.titleHeight + m.inset * 2]
+VStack {
+    let row = measure(metrics)
+    Spacer().frame(height: row.height).id("row")
+}
+```
+
+Create the plan once with input `"metrics"`. Call `evaluate` with each row's facts and pass the returned height to the list. The plan evaluates the expression without mounting a view or retaining the last row. It has no sources or mutable state. Supply an environment for localization. The host validates the returned dimensions before using them.

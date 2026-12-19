@@ -166,6 +166,8 @@ The view keeps the function, so capture the host weakly. Scrolls inside the docu
   For a bare context (a layer's `draw(in:)`, a bitmap context, a host text decoration) call `draw(in: context, dirtyRect: rect, flipped: isFlipped)` on `LoomContextInk` or `LoomContextPaint`: it installs an `NSGraphicsContext` for the duration of the draw, so AppKit fills and text land in that context.
   Pass `flipped: true` when the context's CTM already runs top-down (as in a flipped view or a layer with `isGeometryFlipped`); the CTM itself is left to the caller.
 
+Use `LoomDocumentLayer` when existing code both mounts a layer and calls its `draw(in:)` method directly. Assign a `LoomLayerHost` to `host`. The live subtree is attached to the layer, and explicit drawing renders it into a top-left context. For an image-only platform API use `LoomLayerSnapshot.image(of: host)` at the host's backing scale. Set `sizesToFit` before the first update for intrinsically sized artwork.
+
 Use `view.artworkImage(source:scale:)` for a bitmap of a named, laid-out element at the display scale. It renders the element and its descendants in isolation, including single-line text kerning. Put zero opacity on an enclosing stack to keep a source offscreen. Unsupported paint operations or out-of-range allocations return nil.
 
 For attributed attachments, pass `labels:` to context ink preparation. The keys are the IDs of explicitly sized `Text` elements. The host supplies the already shaped string and the document provides the frame, clipping and foreground color. `attachmentImage()` snapshots the prepared drawing commands for TextKit and leaves the runtime free for another layout.

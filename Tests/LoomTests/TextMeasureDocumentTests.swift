@@ -1,4 +1,5 @@
 #if canImport(AppKit)
+import AppKit
 import Foundation
 @testable import LoomCore
 import LoomTools
@@ -6,7 +7,7 @@ import XCTest
 
 final class TextMeasureDocumentTests: XCTestCase {
     func testEvictionKeepsRecentMeasurementsAndCoalescesConcurrentMisses() {
-        var cache = LoomTextMeasure.MeasureCache<String>(limit: 2)
+        var cache = LoomTextMeasure.MeasureCache<String, [Double]>(limit: 2)
         cache.insert([1], for: "a")
         cache.insert([2], for: "b")
         cache.insert([3], for: "b")
@@ -24,12 +25,16 @@ final class TextMeasureDocumentTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("loom-text-measure-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         addTeardownBlock { try FileManager.default.removeItem(at: folder) }
+        let drawn = NSAttributedString(string: "Sample Contact ", attributes: [.font: NSFont.systemFont(ofSize: 13)]).size()
         let expected = LoomTextMeasure.measure("Sample Contact", font: .record(["size": .int(26), "weight": .string("medium")]), maxWidth: .int(300), lineLimit: nil)
         let wrapped = LoomTextMeasure.measure("Anna-Maria Kowalski-Brandt von Hohenberg", font: .int(13), maxWidth: .int(100), lineLimit: .int(2))
         try """
         import text
         VStack {
             let size = text.measure("Sample Contact", ["size": 26, "weight": "medium"], 300)
+            Text(str(text.drawingSize("Sample Contact ", 13)[0])).id("drawn")
+            Text(str(text.drawingSize("Sample Contact ", 13)[0] > text.drawingSize("Sample Contact", 13)[0])).id("spaces")
+            Text(str(text.containerSize("Sample Contact ", 13)[0] > text.drawingSize("Sample Contact ", 13)[0])).id("padded")
             Text(str(size[0])).id("w")
             Text(str(size[1])).id("h")
             Text(str(text.measure("Anna-Maria Kowalski-Brandt von Hohenberg", 13, 100, 2)[2])).id("n")
@@ -38,6 +43,9 @@ final class TextMeasureDocumentTests: XCTestCase {
         """.write(to: folder.appendingPathComponent("measure.loom"), atomically: true, encoding: .utf8)
         try """
         test "measures like the renderer" {
+            expect(element("drawn").text == "\(Value.double(drawn.width).text)")
+            expect(element("spaces").text == "true")
+            expect(element("padded").text == "true")
             expect(element("w").text == "\(Value.double(expected[0]).text)")
             expect(element("h").text == "\(Value.double(expected[1]).text)")
             expect(element("n").text == "\(Int(wrapped[2]))")

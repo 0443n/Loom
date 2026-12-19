@@ -71,8 +71,8 @@ public enum LoomLayerSnapshot {
         return context
     }
 
-    private static func draw(_ layer: CALayer, in context: CGContext, scale: CGFloat) {
-        guard containsMask(layer) else {
+    private static func draw(_ layer: CALayer, in context: CGContext, scale: CGFloat, document: Bool = false) {
+        guard document || containsMask(layer) else {
             renderAlone(layer, in: context)
             return
         }
@@ -90,11 +90,17 @@ public enum LoomLayerSnapshot {
         }
         let shown = (layer.sublayers ?? []).filter { !$0.isHidden }
         shown.forEach { $0.isHidden = true }
+        context.saveGState()
+        if document && layer.contents != nil && !layer.contentsAreFlipped() {
+            context.translateBy(x: 0, y: 2 * layer.bounds.midY)
+            context.scaleBy(x: 1, y: -1)
+        }
         renderAlone(layer, in: context)
+        context.restoreGState()
         shown.forEach { $0.isHidden = false }
         flipSublayers(of: layer, in: context)
         for sublayer in ordered(shown) {
-            place(sublayer, in: context, scale: scale)
+            place(sublayer, in: context, scale: scale, document: document)
         }
         context.restoreGState()
     }
@@ -129,7 +135,7 @@ public enum LoomLayerSnapshot {
         return layers.sorted { $0.zPosition < $1.zPosition }
     }
 
-    private static func place(_ layer: CALayer, in context: CGContext, scale: CGFloat) {
+    private static func place(_ layer: CALayer, in context: CGContext, scale: CGFloat, document: Bool = false) {
         guard !layer.isHidden, layer.opacity > 0 else { return }
         context.saveGState()
         context.translateBy(x: layer.position.x, y: layer.position.y)
@@ -137,12 +143,17 @@ public enum LoomLayerSnapshot {
             context.concatenate(CATransform3DGetAffineTransform(layer.transform))
         }
         context.translateBy(x: -layer.bounds.width * layer.anchorPoint.x - layer.bounds.minX, y: -layer.bounds.height * layer.anchorPoint.y - layer.bounds.minY)
-        let translucent = layer.opacity < 1
+        let cutout = document && (layer as? LoomLayer)?.surface?.blend == "sourceOut"
+        if cutout {
+            context.clip(to: layer.bounds)
+            context.setBlendMode(.sourceOut)
+        }
+        let translucent = layer.opacity < 1 || cutout
         if translucent {
             context.setAlpha(CGFloat(layer.opacity))
             context.beginTransparencyLayer(auxiliaryInfo: nil)
         }
-        draw(layer, in: context, scale: scale)
+        draw(layer, in: context, scale: scale, document: document)
         if translucent {
             context.endTransparencyLayer()
         }
@@ -171,5 +182,27 @@ public enum LoomLayerSnapshot {
         }
         guard let provider = CGDataProvider(data: Data(alpha) as CFData) else { return nil }
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+}
+
+public extension LoomLayerSnapshot {
+    static func image(of host: LoomLayerHost, space: CGColorSpace = CGColorSpaceCreateDeviceRGB()) -> CGImage? {
+        if host.hasPendingUpdate { host.updateNow() }
+        let size = host.size
+        let scale = host.scale
+        guard size.width * scale <= 8192, size.height * scale <= 8192,
+              let context = bitmap(size, scale: scale, nativeSpace: space) else { return nil }
+        context.translateBy(x: 0, y: size.height)
+        context.scaleBy(x: 1, y: -1)
+        render(host, in: context)
+        return context.makeImage()
+    }
+
+    static func render(_ host: LoomLayerHost, in context: CGContext) {
+        if host.hasPendingUpdate { host.updateNow() }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        draw(host.layer, in: context, scale: host.scale, document: true)
+        CATransaction.commit()
     }
 }

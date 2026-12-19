@@ -13,7 +13,7 @@ public enum LoomCompiler {
         fileprivate var core: PreludeParts
         fileprivate let families: PreludeFamilyIndex?
         fileprivate var appended: PreludeParts?
-        fileprivate var appendedTexts: [String] = []
+        fileprivate var appendedFamilies = Set<Int>()
 
         public init(_ source: String) throws {
             guard let bundle = LoomPreludeBundle(source) else {
@@ -35,7 +35,7 @@ public enum LoomCompiler {
                 throw CompileError(message: "duplicate type \(duplicate)", line: 1, column: 1)
             }
             var result = self
-            guard families != nil else {
+            guard let families else {
                 result.core.add(parts)
                 return result
             }
@@ -45,7 +45,7 @@ public enum LoomCompiler {
             } else {
                 result.appended = parts
             }
-            result.appendedTexts.append(source)
+            families.collect(source, into: &result.appendedFamilies)
             return result
         }
 
@@ -59,13 +59,13 @@ public enum LoomCompiler {
 
         public func families(referencing texts: [String]) -> [(name: String, text: String)] {
             guard let families else { return [] }
-            return families.needed(referencing: texts + appendedTexts).map { (families.families[$0].name, families.families[$0].text) }
+            return families.needed(referencing: texts, including: appendedFamilies).map { (families.families[$0].name, families.families[$0].text) }
         }
 
         fileprivate func resolved(referencing texts: [String]) throws -> PreludeParts {
             guard let families else { return core }
             var parts = core
-            for index in families.needed(referencing: texts + appendedTexts) { parts.add(try families.families[index].parts()) }
+            for index in families.needed(referencing: texts, including: appendedFamilies) { parts.add(try families.families[index].parts()) }
             if let appended { parts.add(appended) }
             return parts
         }
@@ -943,7 +943,17 @@ struct Codegen {
             let rowKey = key ?? identity.map { defaultLoopKey($0, item: item, index: index ?? "@index", loc: loc) }
             if let k = rowKey { props.append(Prop(.key, try propValue(k, inner))) }
             for m in modifiers {
-                guard m.name == "onMove", let last = m.args.last, case let .action(stmts) = last.value else { throw error("a for loop takes only .onMove { … }", m.loc) }
+                if m.name == "rowHeight" {
+                    guard m.args.count == 1, let first = m.args.first, first.label == nil, case let .expr(value) = first.value,
+                          !props.contains(where: { $0.key == .rowHeight }) else { throw error("use one .rowHeight(height) per loop", m.loc) }
+                    let row = Scope(parent: scope)
+                    row.locals[item] = base
+                    row.localCount = base + 1
+                    if checksTypes { row.localTypes[item] = typeOf(items, scope).element }
+                    props.append(Prop(.rowHeight, try propValue(value, row)))
+                    continue
+                }
+                guard m.name == "onMove", let last = m.args.last, case let .action(stmts) = last.value else { throw error("a for loop takes .rowHeight(height) and .onMove { … }", m.loc) }
                 var moveExclusive = false
                 for a in m.args.dropLast() {
                     if a.label == "exclusive", case let .expr(e) = a.value, case let .bool(b)? = try constant(e, scope) {

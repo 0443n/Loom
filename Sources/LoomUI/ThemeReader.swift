@@ -4,6 +4,8 @@ import LoomCore
 extension LoomView: LoomThemeReader {
     public var loomThemeKey: Value { .int(theme.identity) }
 
+    public var loomBackingScale: Value { .double(Double(renderer.scale)) }
+
     public func loomColorComponents(_ color: Value) -> Value {
         if case let .list(items) = color {
             guard items.count <= 64 else { return .null }

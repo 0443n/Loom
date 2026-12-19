@@ -30,7 +30,7 @@ Pointer actions and the values they receive, pointer feedback, keys and the orde
 | `onSwipe` | at the end of a horizontal trackpad swipe over 50 pt | `direction`: 1 next, -1 previous |
 | `onMenu` | on right click, Control-click, VoiceOver "show menu" | `x`, `y` in the view, `rootX`, `rootY` in the document |
 | `onLink` | on a click on a `markdown()` link | `url` |
-| `onTextAction` | on a host text action range or hotspot | `phase`, `id`, `payload`, `x`, `y`, `width`, `height` |
+| `onTextAction` | on a host text action range or hotspot, or when a click reveals a spoiler | `phase`, `id`, `payload`, `x`, `y`, `width`, `height` |
 | `onChange` | when a control or a written slot changes | `newValue` |
 | `onDropHover`, `onDrop` | while a drag hovers, on drop | `hovering`, `kinds`, `files`, `text` |
 
@@ -196,7 +196,7 @@ A name the document already defines (a state `x`) keeps its meaning. Tests: `men
 
 ### onTextAction
 
-`onTextAction { actions }`: runs for the action ranges and hotspots of host text inside the view (the `hosting-surfaces` topic), with `phase` (`tap`, `menu`, `enter`, `exit`), `id`, `payload` and the action's rect in the text view's coordinates `x`, `y`, `width`, `height`: `onTextAction { if phase == "tap" { emit("open", id, payload) } }`.
+`onTextAction { actions }`: runs for the action ranges and hotspots of host text inside the view (the `hosting-surfaces` topic), with `phase` (`tap`, `menu`, `enter`, `exit`), `id`, `payload` and the action's rect in the text view's coordinates `x`, `y`, `width`, `height`: `onTextAction { if phase == "tap" { emit("open", id, payload) } }`. A click that reveals a spoiler in a `Text` inside the view runs it once with `phase` `reveal`, `id` `spoiler`, a nil `payload` and the text's bounds, so a document can remember the reveal (`state shown = false` … `Span(code).spoiler()` only while `!shown`).
 
 ### onScrub
 

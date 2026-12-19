@@ -151,14 +151,16 @@ public struct LoomHostTooling {
 public struct LoomHostProfile {
     public let name: String
     public let tooling: LoomHostTooling
+    public let iconTable: Data?
     private let loadPrelude: () -> String?
     private let loadPreludeDocs: () -> String?
     private let makeLibraries: () -> LoomLibraries
     public let docs: [String: () -> String?]
 
-    public init(name: String, prelude: @escaping () -> String?, preludeDocs: @escaping () -> String? = { nil }, docs: [String: () -> String?] = [:], libraries: @escaping () -> LoomLibraries, tooling: LoomHostTooling = .engine) {
+    public init(name: String, prelude: @escaping () -> String?, preludeDocs: @escaping () -> String? = { nil }, docs: [String: () -> String?] = [:], libraries: @escaping () -> LoomLibraries, tooling: LoomHostTooling = .engine, iconTable: Data? = nil) {
         self.name = name
         self.tooling = tooling
+        self.iconTable = iconTable
         self.loadPrelude = prelude
         self.loadPreludeDocs = preludeDocs
         self.docs = docs
@@ -172,7 +174,7 @@ public struct LoomHostProfile {
     public func libraries() -> LoomLibraries { makeLibraries() }
 
     public func with(tooling: LoomHostTooling) -> LoomHostProfile {
-        LoomHostProfile(name: name, prelude: loadPrelude, preludeDocs: loadPreludeDocs, docs: docs, libraries: makeLibraries, tooling: tooling)
+        LoomHostProfile(name: name, prelude: loadPrelude, preludeDocs: loadPreludeDocs, docs: docs, libraries: makeLibraries, tooling: tooling, iconTable: iconTable)
     }
 
     public static let engine = LoomHostProfile(name: "Loom", prelude: { nil }, libraries: { LoomLibraries.standard.merged(with: LoomLibraries()) })

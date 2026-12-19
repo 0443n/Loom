@@ -156,13 +156,16 @@ final class PreludeFamilyIndex {
         return found
     }
 
-    func needed(referencing texts: [String]) -> [Int] {
-        var needed = Set(required)
-        for text in texts {
-            LoomPreludeNames.forEachIdentifier(in: text) { word in
-                if let index = owner[word] { needed.insert(index) }
-            }
+    func collect(_ source: String, into indices: inout Set<Int>) {
+        LoomPreludeNames.forEachIdentifier(in: source) { word in
+            if let index = owner[word] { indices.insert(index) }
         }
+    }
+
+    func needed(referencing texts: [String], including appended: Set<Int> = []) -> [Int] {
+        var needed = appended
+        needed.formUnion(required)
+        for text in texts { collect(text, into: &needed) }
         var queue = Array(needed)
         while let next = queue.popLast() {
             for dependency in dependencies(of: next) where needed.insert(dependency).inserted {

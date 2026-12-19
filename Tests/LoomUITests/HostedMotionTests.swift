@@ -18,6 +18,63 @@ final class HostedMotionTests: XCTestCase {
         .record(LoomRecord(fields))
     }
 
+    func testHostedClipFollowsTheDocumentAndCancelsOnSnap() throws {
+        let layer = CALayer()
+        let corners: Value = ["topLeading": 10, "topTrailing": 10]
+        let style: LoomRecord = ["corners": corners, "animation": ["duration": 0.18, "curve": "easeOut"]]
+        let size = CGSize(width: 80, height: 30)
+        LoomHostedKeyframes.clip(layer, size: size, style: style)
+        let mask = try XCTUnwrap(layer.mask as? CAShapeLayer)
+        XCTAssertNil(mask.animation(forKey: "path"))
+        XCTAssertFalse(try XCTUnwrap(mask.path).contains(CGPoint(x: 1, y: 1)))
+        XCTAssertTrue(try XCTUnwrap(mask.path).contains(CGPoint(x: 1, y: 29)))
+        LoomHostedKeyframes.clip(layer, size: CGSize(width: 90, height: 30), style: style)
+        XCTAssertEqual(mask.animation(forKey: "path")?.duration, 0.18)
+        LoomHostedKeyframes.clip(layer, size: size, style: ["corners": corners])
+        XCTAssertNil(mask.animation(forKey: "path"))
+    }
+
+    func testHostedMediaAndGradientTracks() throws {
+        let layer = CAGradientLayer()
+        layer.colors = [CGColor(gray: 0, alpha: 1), CGColor(gray: 1, alpha: 1)]
+        let spec: Value = ["duration": 0.9, "params": ["endX": [0, 1], "endY": [0, 2]], "gradientStops": [[0, 0], [0, 1]]]
+        XCTAssertTrue(LoomHostedKeyframes.run(spec, on: layer, key: "r"))
+        XCTAssertEqual(layer.endPoint, CGPoint(x: 1, y: 2))
+        XCTAssertEqual(layer.locations, [0, 1])
+        XCTAssertEqual(layer.animation(forKey: "r.gradientStops")?.duration, 0.9)
+        LoomHostedKeyframes.transition(["transition": "fade", "duration": 0.25], on: layer, key: "fade")
+        XCTAssertEqual((layer.animation(forKey: kCATransition) as? CATransition)?.type, .fade)
+        let context = try XCTUnwrap(CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let frames = try [XCTUnwrap(context.makeImage()), XCTUnwrap(context.makeImage())]
+        LoomHostedKeyframes.sequence(["duration": 2, "repeat": true, "offset": 0.5], frames: frames, on: layer, key: "sprite")
+        let animation = try XCTUnwrap(layer.animation(forKey: "sprite") as? CAKeyframeAnimation)
+        XCTAssertEqual(animation.calculationMode, .discrete)
+        XCTAssertEqual(animation.timeOffset, 0.5)
+        XCTAssertEqual(animation.repeatCount, .infinity)
+        LoomHostedKeyframes.sequence(["frame": 1], frames: frames, on: layer, key: "sprite")
+        XCTAssertNil(layer.animation(forKey: "sprite"))
+        XCTAssertTrue(layer.contents as AnyObject === frames[1])
+    }
+
+    func testAbsoluteHostedGeometryUsesLayerCoordinatesAndTheSameClock() throws {
+        let layer = CALayer()
+        let start = CACurrentMediaTime()
+        let motion = record(["absolute": .bool(true), "since": .double(start), "duration": .double(0.3),
+                             "x": [1, 2], "y": [3, 4], "width": [10, 20], "height": [14, 24],
+                             "matrix": [[1, 0, 0, 1, 0, 0], [2, 0, 0, 2, 3, 4]], "opacity": [0, 1]])
+        XCTAssertTrue(LoomHostedKeyframes.run(motion, on: layer, key: "test"))
+        func track(_ name: String) throws -> CAKeyframeAnimation {
+            let track = try XCTUnwrap(layer.animation(forKey: "test." + name) as? CAKeyframeAnimation)
+            XCTAssertFalse(track.isAdditive)
+            XCTAssertEqual(track.beginTime, start, accuracy: 0.0001)
+            return track
+        }
+        XCTAssertEqual(try (track("position").values?.last as? NSValue)?.pointValue, CGPoint(x: 2, y: 4))
+        XCTAssertEqual(try (track("bounds").values?.last as? NSValue)?.rectValue.size, CGSize(width: 20, height: 24))
+        XCTAssertEqual(try (track("transform").values?.last as? NSValue)?.caTransform3DValue.m41, 3)
+        XCTAssertEqual(try (track("opacity").values?.first as? NSNumber)?.doubleValue, 0)
+    }
+
     func testGlideKeyframesInsertKinkCrossingsAndHoldWhereThePositionIsUndefined() {
         let clamp: (CGFloat) -> CGFloat? = { offset in min(100, max(0, offset)) }
         let path = LoomGlideFollow.keyframes(times: [0, 1, 2], offsets: [-50, 50, 150], kinks: [0, 100], base: 0, position: clamp)

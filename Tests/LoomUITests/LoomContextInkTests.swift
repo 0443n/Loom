@@ -327,6 +327,30 @@ final class LoomContextInkTests: XCTestCase {
         }
     }
 
+    func testOriginalPathSharesTheDrawingCoordinateSystem() throws {
+        let document = try LoomCompiler.compile("""
+        Path("M7 8L11 8L11 5").contentMode("original").border("#ff0000", width: 2)
+            .lineCap("round").frame(width: 72, height: 40)
+        """)
+        let ink = LoomContextInk(document: document)
+        ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: .light)
+        for scale: CGFloat in [1, 2] {
+            let expected = try pixels(scale: scale) { context in
+                context.setStrokeColor(NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1).cgColor)
+                context.setLineWidth(2)
+                context.setLineCap(.round)
+                context.move(to: CGPoint(x: 7, y: 8))
+                context.addLine(to: CGPoint(x: 11, y: 8))
+                context.addLine(to: CGPoint(x: 11, y: 5))
+                context.strokePath()
+            }
+            let actual = try pixels(scale: scale) { context in
+                XCTAssertTrue(ink.draw(in: context, dirtyRect: CGRect(x: 0, y: 0, width: 72, height: 40)))
+            }
+            XCTAssertEqual(actual, expected)
+        }
+    }
+
     func testVectorAndResolvedFontTextMatchAppKitAtFractionalCoordinates() throws {
         let accent = NSColor(srgbRed: 0.1, green: 0.48, blue: 0.76, alpha: 0.73)
         let font = NSFont.systemFont(ofSize: 17.5, weight: .semibold)

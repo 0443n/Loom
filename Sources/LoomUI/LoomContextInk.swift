@@ -641,7 +641,7 @@ public final class LoomContextInk {
     private static func vector(_ frame: CGRect, style: ElementStyle, theme: LoomTheme) -> [Paint]? {
         guard style.stroke == .null, style.dash == .null,
               let source = LoomEffects.path(style.pathData) else { return nil }
-        var transform = LoomEffects.fit(source.boundingBoxOfPath, in: CGRect(origin: .zero, size: frame.size))
+        var transform = LoomEffects.pathTransform(source, in: CGRect(origin: .zero, size: frame.size), style: style)
         transform.tx += frame.minX
         transform.ty += frame.minY
         guard let path = source.copy(using: &transform) else { return nil }

@@ -4,6 +4,9 @@ Fonts, line height, truncation, alignment, selection, markdown, spans from code 
 
 [Rules](#rules) · [Font and lines](#font-and-lines) · [Markdown](#markdown) · [Spans](#spans) · [Measuring text](#measuring-text) · [Text along a path](#text-along-a-path) · [Counters and rolling digits](#counters-and-rolling-digits) · [Secret text](#secret-text) · [Text field properties](#text-field-properties)
 
+
+Use `text.containerSize(title, 13)` for the unconstrained [width, height] of a native text container including line padding. `text.drawingSize(title, 13)` includes trailing spaces without container padding. Both share the bounded measurement cache with `text.measure` and invalidate when host fonts change.
+
 ## Rules
 
 1. Font, colour and line height inherit from containers: set them once on a parent.
@@ -108,7 +111,7 @@ A span record with `background` and `block: true` joins neighbouring block runs 
 
 ### Inline images, emoji and spoilers
 
-`Span("#").image("icon.x")` draws a theme image inside the sentence. `Span("👍").emoji(fileId)` keeps the emoji's place for a custom emoji the host's image source draws (the `hosting` topic). An emoji id with a colon that no inline media takes and the theme resolves as an image (`"theme:Icon_EmojiLock:white:0.8"`) is that image stretched into the emoji's box, so an icon keeps the placeholder's advance where `image` would take the icon's own width. `||hidden||` with `markdown(.rich)`, or `Span("…").spoiler()`, hides the glyphs under animated dust until a click reveals them.
+`Span("#").image("icon.x")` draws a theme image inside the sentence. `Span("👍").emoji(fileId)` keeps the emoji's place for a custom emoji the host's image source draws (the `hosting` topic). An emoji id with a colon that no inline media takes and the theme resolves as an image (`"theme:Icon_EmojiLock:white:0.8"`) is that image stretched into the emoji's box, so an icon keeps the placeholder's advance where `image` would take the icon's own width. `||hidden||` with `markdown(.rich)`, or `Span("…").spoiler()`, hides the glyphs under animated dust until a click reveals them. The click runs the nearest `.onTextAction` with `phase == "reveal"` (the `input` topic).
 
 ## Measuring text
 

@@ -30,10 +30,49 @@ public enum LoomHostedKeyframes {
     }
 
     @discardableResult
-    public static func run(_ value: Value, on layer: CALayer, key: String, timing: CAMediaTimingFunction? = nil, completion: (() -> Void)? = nil) -> Bool {
+    public static func run(_ value: Value, on layer: CALayer, key: String, timing: CAMediaTimingFunction? = nil, color: ((Double) -> CGColor)? = nil, completion: (() -> Void)? = nil) -> Bool {
         guard case let .record(record) = value, let requested = record["duration"]?.asDouble, requested > 0,
               let frames = LoomKeyframes.parse(value) else { return false }
-        let present = tracks.filter { frames.values[$0] != nil }
+        var channels: [(track: String, path: String, values: [Any], additive: Bool)] = []
+        let absolute = record["absolute"]?.isTruthy == true
+        if absolute {
+            if let x = frames.values["x"], let y = frames.values["y"], x.count == y.count {
+                channels.append(("position", "position", zip(x, y).map { NSValue(point: CGPoint(x: $0, y: $1)) }, false))
+            }
+            if let w = frames.values["width"], let h = frames.values["height"], w.count == h.count {
+                channels.append(("bounds", "bounds", zip(w, h).map { NSValue(rect: CGRect(x: 0, y: 0, width: max(0, $0), height: max(0, $1))) }, false))
+            }
+        }
+        if let matrices = frames.lists["matrix"] {
+            let values = matrices.compactMap { LoomSurfaceValues.matrix($0).map { NSValue(caTransform3D: $0) } }
+            channels.append(("transform", "transform", values, false))
+        } else if let scales = frames.values["scale"] {
+            channels.append(("transform", "transform", scales.map { NSValue(caTransform3D: CATransform3DMakeScale($0, $0, 1)) }, false))
+        }
+        for track in tracks {
+            if absolute && ["x", "y", "width", "height"].contains(track) { continue }
+            guard let numbers = frames.values[track] else { continue }
+            channels.append((track, keyPath(track), numbers.map { frame($0, track: track) }, track == "x" || track == "y"))
+        }
+        if let color, let progress = frames.params["color"] {
+            let path = layer is CAShapeLayer ? "fillColor" : "backgroundColor"
+            channels.append(("color", path, progress.map(color), false))
+        }
+        if let gradient = layer as? CAGradientLayer {
+            if let x = frames.params["endX"], let y = frames.params["endY"], x.count == y.count {
+                let points = zip(x, y).map { NSValue(point: CGPoint(x: $0, y: $1)) }
+                channels.append(("endPoint", "endPoint", points, false))
+                if let point = points.last { gradient.endPoint = point.pointValue }
+            }
+            if let stops = frames.lists["gradientStops"], let count = gradient.colors?.count {
+                let values = stops.map { ($0.asList ?? []).compactMap { $0.asDouble }.map { NSNumber(value: min(1, max(0, $0))) } }
+                if count > 0 && values.allSatisfy({ $0.count == count }) {
+                    channels.append(("gradientStops", "locations", values, false))
+                    gradient.locations = values.last
+                }
+            }
+        }
+        let present = channels.map(\.track)
         guard !present.isEmpty else { return false }
         var mask: CAShapeLayer?
         if present.contains("strokeEnd") {
@@ -65,17 +104,16 @@ public enum LoomHostedKeyframes {
         }
         defer { if mask != nil { CATransaction.commit() } }
         var last: (CALayer, String, CAKeyframeAnimation)?
-        for track in present {
-            guard let numbers = frames.values[track] else { continue }
+        for (track, path, values, additive) in channels {
             let host: CALayer = track == "strokeEnd" ? (mask ?? layer) : layer
-            let animation = CAKeyframeAnimation(keyPath: keyPath(track))
-            animation.values = numbers.map { frame($0, track: track) }
-            if let times = frames.times, times.count == numbers.count { animation.keyTimes = times.map { NSNumber(value: $0) } }
+            let animation = CAKeyframeAnimation(keyPath: path)
+            animation.values = values
+            if let times = frames.times, times.count == values.count { animation.keyTimes = times.map { NSNumber(value: $0) } }
             animation.calculationMode = .linear
             if let timeline {
                 animation.timingFunction = timeline
             } else {
-                let count = max(1, numbers.count - 1)
+                let count = max(1, values.count - 1)
                 if let own = frames.trackCurves[track] {
                     animation.timingFunctions = Array(repeating: LoomCurve.timingFunction(own), count: count)
                 } else if let segments, !segments.isEmpty {
@@ -84,7 +122,7 @@ public enum LoomHostedKeyframes {
                     animation.timingFunctions = Array(repeating: main, count: count)
                 }
             }
-            animation.isAdditive = track == "x" || track == "y"
+            animation.isAdditive = additive
             animation.duration = frames.duration
             if frames.delay > 0 || frames.since != nil {
                 animation.beginTime = host.convertTime(frames.since ?? now, from: nil) + frames.delay
@@ -94,7 +132,7 @@ public enum LoomHostedKeyframes {
                 animation.fillMode = animation.fillMode == .backwards ? .both : .forwards
                 animation.isRemovedOnCompletion = false
             }
-            let name = present.count == 1 ? key : key + "." + track
+            let name = !absolute && present.count == 1 ? key : key + "." + track
             last = (host, name, animation)
             if track != present.last { host.add(animation, forKey: name) }
         }
@@ -114,5 +152,53 @@ public enum LoomHostedKeyframes {
             }
         }
         return true
+    }
+}
+
+public extension LoomHostedKeyframes {
+    static func clip(_ layer: CALayer, size: CGSize, style: LoomRecord) {
+        guard let value = style["corners"], let corners = LoomCornerRadii(value, fallback: 0) else { return }
+        let mask = layer.mask as? LoomPathMask ?? LoomPathMask()
+        let box = CGRect(origin: .zero, size: size)
+        let path = corners.path(box)
+        let (duration, curve) = LoomCurve.parse(style["animation"] ?? .null)
+        if path == mask.path && duration > 0 { return }
+        let from = mask.presentation()?.path ?? mask.path
+        mask.removeAnimation(forKey: "path")
+        mask.path = path
+        if layer.mask !== mask { layer.mask = mask }
+        if let from, from != path, duration > 0, let curve {
+            mask.add(curve.animation(keyPath: "path", from: from, to: path), forKey: "path")
+        }
+    }
+
+    static func transition(_ spec: LoomRecord, on layer: CALayer, key: String) {
+        guard spec["transition"]?.asString == "fade", let duration = spec["duration"]?.asDouble, duration > 0 else { return }
+        let transition = CATransition()
+        transition.type = .fade
+        transition.duration = min(duration, 60)
+        transition.timingFunction = LoomTiming.parse(spec["curve"]).map(LoomCurve.timingFunction)
+        layer.add(transition, forKey: key)
+    }
+
+    static func sequence(_ spec: LoomRecord, frames: [CGImage], on layer: CALayer, key: String) {
+        layer.removeAnimation(forKey: key)
+        guard !frames.isEmpty else { layer.contents = nil; return }
+        let index = min(frames.count - 1, max(0, spec["frame"]?.asInt ?? 0))
+        layer.contents = frames[index]
+        guard frames.count > 1, let duration = spec["duration"]?.asDouble, duration.isFinite, duration > 0 else { return }
+        let animation = CAKeyframeAnimation(keyPath: "contents")
+        animation.values = frames
+        animation.calculationMode = .discrete
+        animation.duration = duration
+        if spec["repeat"]?.isTruthy == true {
+            animation.repeatCount = .infinity
+            animation.isRemovedOnCompletion = false
+        }
+        if let since = spec["since"]?.asDouble, since.isFinite {
+            animation.beginTime = layer.convertTime(since, from: nil)
+        }
+        if let offset = spec["offset"]?.asDouble, offset.isFinite { animation.timeOffset = offset }
+        layer.add(animation, forKey: key)
     }
 }

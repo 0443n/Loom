@@ -66,3 +66,60 @@ public final class LoomDocumentValue<Result> {
 }
 
 private let loomDocumentValueQueue = DispatchQueue(label: "loom.documentValue", qos: .userInitiated)
+
+public final class LoomDocumentEvaluator {
+    private struct Query: Hashable {
+        let handler: String
+        let arguments: [Value]
+        let slot: String
+    }
+
+    private final class Session {
+        weak var owner: LoomDocumentEvaluator?
+        let runtime: LoomRuntime
+        var results: [Query: Value] = [:]
+
+        init(_ owner: LoomDocumentEvaluator, document: Document) {
+            self.owner = owner
+            runtime = LoomRuntime(document: document, environment: owner.environment(), libraries: owner.libraries, trust: owner.trust)
+        }
+    }
+
+    private let key: String
+    private let document: Document?
+    private let environment: () -> LoomEnvironment?
+    private let libraries: LoomLibraries?
+    private let trust: LoomTrust
+    private let capacity: Int
+
+    public init(id: String, document: Document?, environment: @escaping () -> LoomEnvironment? = { nil },
+                libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, memoizePureResults: Int = 0) {
+        key = "LoomDocumentEvaluator.\(id)"
+        self.document = document
+        self.environment = environment
+        self.libraries = libraries
+        self.trust = trust
+        capacity = max(0, memoizePureResults)
+    }
+
+    public func value(_ handler: String, _ arguments: [Value], slot: String) -> Value? {
+        guard let document else { return nil }
+        let thread = Thread.current.threadDictionary
+        let session: Session
+        if let existing = thread[key] as? Session, existing.owner === self {
+            session = existing
+        } else {
+            session = Session(self, document: document)
+            thread[key] = session
+        }
+        let query = Query(handler: handler, arguments: arguments, slot: slot)
+        if capacity > 0, let cached = session.results[query] { return cached }
+        guard session.runtime.handle(handler, arguments) else { return nil }
+        let result = session.runtime.value(of: slot)
+        if capacity > 0, let result {
+            if session.results.count >= capacity { session.results.removeAll(keepingCapacity: true) }
+            session.results[query] = result
+        }
+        return result
+    }
+}

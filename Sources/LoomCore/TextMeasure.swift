@@ -39,6 +39,8 @@ public enum LoomTextMeasure {
         let width: CGFloat
         let lineLimit: Int
         let exact: Bool
+        enum Mode { case shaped, drawing, container }
+        var mode = Mode.shaped
         var spans: Value = .null
         var styleFont: StyleKey? = nil
     }
@@ -59,20 +61,20 @@ public enum LoomTextMeasure {
     static var fonts: [FontKey: NSFont] = [:]
     static var frames: [MeasureKey: Value] = [:]
     static var containers: [MeasureKey: Value] = [:]
-    struct MeasureCache<Key: Hashable> {
-        private var values: [Key: [Double]] = [:]
+    package struct MeasureCache<Key: Hashable, Measurement> {
+        private var values: [Key: Measurement] = [:]
         private var ring: [Key] = []
         private var next = 0
         let limit: Int
 
-        init(limit: Int) {
+        package init(limit: Int) {
             precondition(limit > 0)
             self.limit = limit
         }
 
-        subscript(key: Key) -> [Double]? { values[key] }
+        package subscript(key: Key) -> Measurement? { values[key] }
 
-        mutating func insert(_ value: [Double], for key: Key) {
+        package mutating func insert(_ value: Measurement, for key: Key) {
             guard values.updateValue(value, forKey: key) == nil else { return }
             if ring.count < limit {
                 ring.append(key)
@@ -84,7 +86,7 @@ public enum LoomTextMeasure {
         }
     }
 
-    static var sizes = MeasureCache<MeasureKey>(limit: cacheLimit)
+    static var sizes = MeasureCache<MeasureKey, [Double]>(limit: cacheLimit)
     static var hostFont: HostFont?
     static var revision = 0
 
@@ -483,19 +485,13 @@ public enum LoomTextMeasure {
         return out
     }
 
-    public static func measure(_ source: Value, font: Value, maxWidth: Value?, lineLimit: Value?, exact: Bool = false, fonts: LoomTextFontProvider? = nil) -> [Double] {
-        guard case let .list(spans) = source else { return measure(source.text, font: font, maxWidth: maxWidth, lineLimit: lineLimit, exact: exact, fonts: fonts) }
-        let fontKey = self.fontKey(font)
-        let key = MeasureKey(text: "", font: fontKey, width: width(maxWidth), lineLimit: self.lineLimit(lineLimit) ?? 0, exact: exact, spans: source, styleFont: fonts == nil ? nil : spanStyleIdentity(spans, base: font, fonts: fonts))
+    private static func cached(_ key: MeasureKey, measure: () -> [Double]) -> [Double] {
         lock.lock()
         let cached = sizes[key]
         let resolvedRevision = revision
         lock.unlock()
         if let cached { return cached }
-        var result: [Double] = [0, 0, 0]
-        if let string = attributed(spans, font: font, fonts: fonts), let shaped = shape(string, maxWidth: key.width, lineLimit: key.lineLimit == 0 ? nil : key.lineLimit, exact: exact, truncation: truncationType(fontKey.truncation)) {
-            result = [Double(shaped.width), Double(shaped.height), Double(shaped.lines.count)]
-        }
+        let result = measure()
         lock.lock()
         if revision == resolvedRevision {
             sizes.insert(result, for: key)
@@ -504,31 +500,66 @@ public enum LoomTextMeasure {
         return result
     }
 
+    public static func containerSize(_ text: String, font: Value, fonts: LoomTextFontProvider? = nil) -> Value {
+        let spec = fontKey(font)
+        let key = MeasureKey(text: text, font: spec, width: 0, lineLimit: 0, exact: true, mode: .container, styleFont: styleKey(spec, fonts: fonts))
+        let size = cached(key) {
+            var attributes: [NSAttributedString.Key: Any] = [.font: self.font(spec, fonts: fonts)]
+            if spec.kern != 0 { attributes[.kern] = spec.kern }
+            let storage = NSTextStorage(string: text, attributes: attributes)
+            let container = NSTextContainer(size: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
+            let manager = NSLayoutManager()
+            manager.addTextContainer(container)
+            storage.addLayoutManager(manager)
+            manager.ensureLayout(for: container)
+            let bounds = manager.usedRect(for: container)
+            return [Double(bounds.width), Double(bounds.height)]
+        }
+        return .list([.double(size[0]), .double(size[1])])
+    }
+
+    public static func drawingSize(_ text: String, font: Value, fonts: LoomTextFontProvider? = nil) -> Value {
+        let spec = fontKey(font)
+        let key = MeasureKey(text: text, font: spec, width: 0, lineLimit: 0, exact: true, mode: .drawing, styleFont: styleKey(spec, fonts: fonts))
+        let size = cached(key) {
+            var attributes: [NSAttributedString.Key: Any] = [.font: self.font(spec, fonts: fonts)]
+            if spec.kern != 0 { attributes[.kern] = spec.kern }
+            let size = NSAttributedString(string: text, attributes: attributes).size()
+            return [Double(size.width), Double(size.height)]
+        }
+        return .list([.double(size[0]), .double(size[1])])
+    }
+
+    public static func measure(_ source: Value, font: Value, maxWidth: Value?, lineLimit: Value?, exact: Bool = false, fonts: LoomTextFontProvider? = nil) -> [Double] {
+        guard case let .list(spans) = source else { return measure(source.text, font: font, maxWidth: maxWidth, lineLimit: lineLimit, exact: exact, fonts: fonts) }
+        let fontKey = self.fontKey(font)
+        let key = MeasureKey(text: "", font: fontKey, width: width(maxWidth), lineLimit: self.lineLimit(lineLimit) ?? 0, exact: exact, spans: source, styleFont: fonts == nil ? nil : spanStyleIdentity(spans, base: font, fonts: fonts))
+        return cached(key) {
+            var result: [Double] = [0, 0, 0]
+            if let string = attributed(spans, font: font, fonts: fonts), let shaped = shape(string, maxWidth: key.width, lineLimit: key.lineLimit == 0 ? nil : key.lineLimit, exact: exact, truncation: truncationType(fontKey.truncation)) {
+                result = [Double(shaped.width), Double(shaped.height), Double(shaped.lines.count)]
+            }
+            return result
+        }
+    }
+
     public static func measure(_ text: String, font: Value, maxWidth: Value?, lineLimit: Value?, exact: Bool = false, fonts: LoomTextFontProvider? = nil) -> [Double] {
         let fontKey = self.fontKey(font)
         let key = MeasureKey(text: text, font: fontKey, width: width(maxWidth), lineLimit: self.lineLimit(lineLimit) ?? 0, exact: exact, styleFont: styleKey(fontKey, fonts: fonts))
-        lock.lock()
-        let cached = sizes[key]
-        let resolvedRevision = revision
-        lock.unlock()
-        if let cached { return cached }
-        let result: [Double]
-        let limit = key.lineLimit == 0 ? nil : key.lineLimit
-        let truncation = truncationType(key.font.truncation)
-        let shapedText = key.font.markdown.isEmpty
-            ? shape(text, font: self.font(key.font, fonts: fonts), kern: key.font.kern, maxWidth: key.width, lineLimit: limit, exact: exact, truncation: truncation)
-            : shape(markdownText(text, key: key.font, fonts: fonts), maxWidth: key.width, lineLimit: limit, exact: exact, truncation: truncation)
-        if let shaped = shapedText {
-            result = [Double(shaped.width), Double(shaped.height), Double(shaped.lines.count)]
-        } else {
-            result = [0, 0, 0]
+        return cached(key) {
+            let result: [Double]
+            let limit = key.lineLimit == 0 ? nil : key.lineLimit
+            let truncation = truncationType(key.font.truncation)
+            let shapedText = key.font.markdown.isEmpty
+                ? shape(text, font: self.font(key.font, fonts: fonts), kern: key.font.kern, maxWidth: key.width, lineLimit: limit, exact: exact, truncation: truncation)
+                : shape(markdownText(text, key: key.font, fonts: fonts), maxWidth: key.width, lineLimit: limit, exact: exact, truncation: truncation)
+            if let shaped = shapedText {
+                result = [Double(shaped.width), Double(shaped.height), Double(shaped.lines.count)]
+            } else {
+                result = [0, 0, 0]
+            }
+            return result
         }
-        lock.lock()
-        if revision == resolvedRevision {
-            sizes.insert(result, for: key)
-        }
-        lock.unlock()
-        return result
     }
 
     public struct Cluster: Equatable {

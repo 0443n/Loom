@@ -34,6 +34,7 @@ public final class LoomDeveloperTools {
     let profile: LoomHostProfile
     public let trust: LoomTrust
     private lazy var prelude = Result { [profile] in try LoomCompiler.PreparedPrelude(profile.prelude ?? "") }
+    private lazy var icons = profile.iconTable.flatMap { try? LoomIconSet(bytes: Array($0)) }
     private lazy var themes: [(name: String, theme: LoomTheme)] =
         root.flatMap { [profile] root in profile.tooling.themeDirectory.map { LoomTheme.importThemes(from: root.appendingPathComponent($0)) } } ?? []
 
@@ -261,7 +262,8 @@ public final class LoomDeveloperTools {
     func context(for scenario: LoomScenario) -> LoomUIContext {
         let dark = scenario.theme == "dark"
         let names = dark ? ["dark", "night"] : ["light", "day"]
-        let theme = themes.first { names.contains($0.name.lowercased()) }?.theme ?? (dark ? .dark : .light)
+        var theme = themes.first { names.contains($0.name.lowercased()) }?.theme ?? (dark ? .dark : .light)
+        if let icons { theme.icons = icons }
         let strings = self.strings
         return LoomUIContext(theme: theme, localize: { strings[$0] ?? $0 })
     }

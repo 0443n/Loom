@@ -274,6 +274,7 @@ public struct LoomCall {
 
 public protocol LoomThemeReader: AnyObject {
     var loomThemeKey: Value { get }
+    var loomBackingScale: Value { get }
     func loomColorComponents(_ color: Value) -> Value
     func loomObserveTheme(_ changed: @escaping () -> Void) -> () -> Void
 }

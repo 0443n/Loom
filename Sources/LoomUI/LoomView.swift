@@ -1513,6 +1513,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             runtime.root.invalidateSubtreeLayout()
             renderer.detach(runtime.root)
             update(force: true)
+            notifyThemeListeners()
         } else if space !== renderer.space {
             renderer.space = space
             renderer.respace(runtime.root)
@@ -1530,6 +1531,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         runtime.root.invalidateSubtreeLayout()
         renderer.detach(runtime.root)
         update(force: true)
+        notifyThemeListeners()
     }
 
     @_spi(LoomTools) public func renderDeveloperFrame() {
@@ -4149,7 +4151,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         dropToggle()
         if let s = pressedSpoiler {
             pressedSpoiler = nil
-            if spoiler(at: convert(event.locationInWindow, from: nil)) === s { s.reveal() }
+            if let hit = spoilerHit(at: convert(event.locationInWindow, from: nil)), hit.layer === s { revealSpoiler(hit) }
             return
         }
         let selecting = pressed.map { preservesSelection(on: $0) } != true && selectionMouseUp(event)

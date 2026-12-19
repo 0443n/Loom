@@ -1570,7 +1570,7 @@ public final class LoomRuntime {
         guard resources.bindings[id] == nil else { return false }
         resources.bindings[id] = LazyRowResources.Binding(prepare: prepare, retire: retire)
         lazyRowResources = resources
-        if rowHeightHint != nil, list.rowCount > 0 {
+        if hasHeightHint(list), list.rowCount > 0 {
             list.rowHeights = hintedHeights(list, forEachItems(list, node: node))
             list.offsetsValid = false
             mark(list, .layout)
@@ -1810,7 +1810,7 @@ public final class LoomRuntime {
         for p in nodes[n].props.prefix(plan.staticPrefix) {
             guard case let .constant(v) = p.value else { continue }
             switch p.key {
-            case .condition, .items, .key: continue
+            case .condition, .items, .key, .rowHeight: continue
             default: style.apply(p.key, v)
             }
         }
@@ -1837,7 +1837,7 @@ public final class LoomRuntime {
             guard case .constant = p.value else { break }
             switch p.key {
             case .loadMore, .tooltip, .binding, .svg, .scrollBinding, .geometryBinding: break scan
-            case .condition, .items, .key: break
+            case .condition, .items, .key, .rowHeight: break
             default: applied += 1
             }
             count += 1
@@ -1861,7 +1861,7 @@ public final class LoomRuntime {
                 dynamic.append(PropPlan(key: p.key, binding: false, source: x))
                 let ex = exprs[Int(x)]
                 usesLocals = usesLocals || ex.usesLocals
-                if node.kind != .bind, let selector = ex.selector, ex.deps.isOnly(selector.slot) {
+                if node.kind != .bind, p.key != .rowHeight, let selector = ex.selector, ex.deps.isOnly(selector.slot) {
                     selectors.append(selector)
                 } else {
                     deps.formUnion(ex.deps)
@@ -4403,14 +4403,48 @@ public final class LoomRuntime {
         }
     }
 
+    private func hasHeightHint(_ e: Element) -> Bool {
+        rowHeightHint != nil || nodes[Int(e.node)].prop(.rowHeight) != nil
+    }
+
+    private func storedRowHeight(_ value: Value) -> CGFloat {
+        guard let height = value.asFiniteDouble, height >= 0, height <= Double(Int32.max) else { return 0 }
+        return LayoutEngine.stored(CGFloat(height))
+    }
+
     private func hintedHeights(_ e: Element, _ items: [Value]) -> [CGFloat] {
-        guard let hint = rowHeightHint else { return [CGFloat](repeating: 0, count: items.count) }
-        return items.map { hint(e, $0).map(LayoutEngine.stored) ?? 0 }
+        let node = nodes[Int(e.node)]
+        switch node.prop(.rowHeight) {
+        case let .constant(value):
+            return [CGFloat](repeating: storedRowHeight(value), count: items.count)
+        case let .expr(x):
+            var locals = rowLocals(e, node: node, item: .null, index: 0)
+            return items.map { item in
+                locals[Int(node.locals)] = item
+                return storedRowHeight(eval(x, locals))
+            }
+        default:
+            guard let hint = rowHeightHint else { return [CGFloat](repeating: 0, count: items.count) }
+            return items.map { hint(e, $0).map(LayoutEngine.stored) ?? 0 }
+        }
     }
 
     @inline(__always)
     private func hintedHeight(_ e: Element, _ item: Value) -> CGFloat {
-        rowHeightHint?(e, item).map(LayoutEngine.stored) ?? 0
+        let node = nodes[Int(e.node)]
+        switch node.prop(.rowHeight) {
+        case let .constant(value): return storedRowHeight(value)
+        case let .expr(x): return storedRowHeight(eval(x, rowLocals(e, node: node, item: item, index: 0)))
+        default: return rowHeightHint?(e, item).map(LayoutEngine.stored) ?? 0
+        }
+    }
+
+    private func refreshRowHeights(_ e: Element, node: Node, changed: SlotSet, localsChanged: Bool) {
+        guard e.isLazy, case let .expr(x) = node.prop(.rowHeight),
+              refreshing || (localsChanged && node.locals > 0) || affected(exprs[Int(x)], x, changed) else { return }
+        e.rowHeights = hintedHeights(e, forEachItems(e, node: node))
+        e.offsetsValid = false
+        mark(e, .layout)
     }
 
     public func rowTextSources(_ fe: Element, range: Range<Int>) -> (slots: [Value], rows: [[Value]])? {
@@ -4694,7 +4728,7 @@ public final class LoomRuntime {
                     if v.isTruthy { hasBeenBusy = true }
                     if !initial { dirty.formUnion(.paint) }
                 }
-            case .condition, .items, .key, .changeOf, .onChangeOf:
+            case .condition, .items, .key, .rowHeight, .changeOf, .onChangeOf:
                 return
             case .binding:
                 e.updateStyle { $0.apply(.value, v) }
@@ -4916,6 +4950,7 @@ public final class LoomRuntime {
                 v = c
             case let .expr(x):
                 slot += 1
+                if p.key == .rowHeight { continue }
                 let ex = exprs[Int(x)]
                 guard initial || refreshing || (localsChanged && localAffected(ex, x)) || affected(ex, x, changed) else { continue }
                 if !initial, localsChanged, let sel = ex.selector, ex.deps.isOnly(sel.slot) {
@@ -4956,7 +4991,7 @@ public final class LoomRuntime {
                     if v.isTruthy { hasBeenBusy = true }
                     if !initial { dirty.formUnion(.paint) }
                 }
-            case .condition, .items, .key, .changeOf, .onChangeOf:
+            case .condition, .items, .key, .rowHeight, .changeOf, .onChangeOf:
                 continue
             case .binding:
                 e.updateStyle { $0.apply(.value, v) }
@@ -5368,11 +5403,13 @@ public final class LoomRuntime {
             localPatchLocal = -1
             reconcile(e, node: node, changed: changed, localsChanged: localsChanged, previous: ordered && !wholeList ? previousItems : nil, edit: ordered ? precomputedEdit : nil)
             localPatchLocal = savedLocal
+            refreshRowHeights(e, node: node, changed: changed, localsChanged: localsChanged)
             recomputeUp(e)
             if let old = previousItems, old.count >= LazyEdit.discardMinimum { LazyEdit.discard(old) }
             return
         case .forEach where e.isLazy:
             let node = nodes[Int(e.node)]
+            if own { refreshRowHeights(e, node: node, changed: changed, localsChanged: localsChanged) }
             if e.sectionRows != nil && (refreshing || localsChanged || stickyInputsChanged(e, node: node, changed: changed)) {
                 updateSticky(e, from: 0) { refreshSticky(e, node: node, items: forEachItems(e, node: node)) }
             }
@@ -5477,7 +5514,7 @@ public final class LoomRuntime {
             let d = plan[k]
             let i = k
             k += 1
-            if d.key == .items || d.key == .key { continue }
+            if d.key == .items || d.key == .key || d.key == .rowHeight { continue }
             let v: Value
             if d.binding {
                 guard changed.contains(Int(d.source)) else { continue }
@@ -6268,7 +6305,7 @@ public final class LoomRuntime {
                 if stats.evaluations != before { stats.rowUpdates += 1 }
                 recomputeSubtree(row)
                 rows[i] = row
-                if !rowChanged || rowHeightHint == nil { heights[i] = rowChanged ? 0 : h }
+                if !rowChanged || !hasHeightHint(e) { heights[i] = rowChanged ? 0 : h }
                 children.append(row)
                 firstMatched = min(firstMatched, i)
                 lastMatched = i
@@ -6813,7 +6850,7 @@ public final class LoomRuntime {
         if newEnd > p {
             if middle.isEmpty {
                 inserted = true
-                if rowHeightHint != nil { for j in p..<newEnd { middleHeights[j - p] = hintedHeight(e, items[j]) } }
+                if hasHeightHint(e) { for j in p..<newEnd { middleHeights[j - p] = hintedHeight(e, items[j]) } }
             } else {
                 for j in p..<newEnd {
                     locals[itemSlot] = items[j]
@@ -6827,7 +6864,7 @@ public final class LoomRuntime {
                     let (row, i) = middle.payloads[index]
                     kept.append((row, i, j))
                     middleRows[j - p] = row
-                    let hinted = rowHeightHint != nil && !LazyEdit.same(row.locals[itemSlot], items[j]) ? hintedHeight(e, items[j]) : 0
+                    let hinted = hasHeightHint(e) && !LazyEdit.same(row.locals[itemSlot], items[j]) ? hintedHeight(e, items[j]) : 0
                     middleHeights[j - p] = hinted > 0 ? hinted : e.rowHeights[i]
                 }
             }
@@ -6881,10 +6918,10 @@ public final class LoomRuntime {
             e.reflowThrough = max(e.reflowThrough, newEnd - 1)
         }
         let hasHeaders = e.sectionRows != nil || e.stickyRows != nil
-        if hasHeaders || rowHeightHint != nil {
+        if hasHeaders || hasHeightHint(e) {
             let state = e.lazyState
             func updateHeight(_ j: Int) {
-                guard rowHeightHint != nil, state.lazyRows?[j] == nil else { return }
+                guard hasHeightHint(e), state.lazyRows?[j] == nil else { return }
                 let height = hintedHeight(e, items[j])
                 guard height.bitPattern != state.rowHeights[j].bitPattern else { return }
                 state.setRowHeight(j, height)
@@ -6896,7 +6933,7 @@ public final class LoomRuntime {
                 patchSticky(e, node: node, items: items, previous: previous, edit: edit, updateHeight: updateHeight)
             } else {
                 if hasHeaders { refreshSticky(e, node: node, items: items) }
-                if rowHeightHint != nil { edit.forEachAlignedChange(previous, items, updateHeight) }
+                if hasHeightHint(e) { edit.forEachAlignedChange(previous, items, updateHeight) }
             }
         }
         e.children = children

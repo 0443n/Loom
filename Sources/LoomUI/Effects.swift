@@ -222,6 +222,10 @@ enum LoomEffects {
         CGPoint(x: center.x + cos(angle) / 2, y: center.y + sin(angle) / 2)
     }
 
+    static func pathTransform(_ path: CGPath, in bounds: CGRect, style: ElementStyle) -> CGAffineTransform {
+        style.contentMode == "original" ? .identity : fit(path.boundingBoxOfPath, in: bounds)
+    }
+
     static func fit(_ box: CGRect, in bounds: CGRect) -> CGAffineTransform {
         guard box.width > 0, box.height > 0, bounds.width > 0, bounds.height > 0 else { return .identity }
         let k = min(bounds.width / box.width, bounds.height / box.height)
@@ -1071,7 +1075,7 @@ extension Renderer {
             l.paintHost.insertSublayer(layer, at: 0)
             l.hasEffectSublayers = true
         }
-        var t = LoomEffects.fit(path.boundingBoxOfPath, in: l.bounds)
+        var t = LoomEffects.pathTransform(path, in: l.bounds, style: s)
         layer.frame = l.bounds
         let newPath = path.copy(using: &t)
         let strokeStart = LoomSurfaceValues.number(s.stroke, "start", default: 0)

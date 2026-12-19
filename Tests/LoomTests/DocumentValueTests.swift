@@ -100,3 +100,33 @@ final class DocumentValueTests: XCTestCase {
         XCTAssertEqual(table.value, 0)
     }
 }
+
+extension DocumentValueTests {
+    func testEvaluatorsReplaceThePreviousDocumentAndItsMemoOnReload() throws {
+        func evaluator(_ delta: Int, capacity: Int) throws -> LoomDocumentEvaluator {
+            let source = """
+            state count = 0
+            state result = 0
+            on measure(x) {
+                count = count + 1
+                result = x + \(delta)
+            }
+            Spacer()
+            """
+            let document = try Document(data: LoomCompiler.compile(source).encoded())
+            return LoomDocumentEvaluator(id: "reload", document: document, memoizePureResults: capacity)
+        }
+        let first = try evaluator(1, capacity: 2)
+        XCTAssertEqual(first.value("measure", [.int(20)], slot: "result"), .int(21))
+        XCTAssertEqual(first.value("measure", [.int(20)], slot: "result"), .int(21))
+        XCTAssertEqual(first.value("measure", [.int(20)], slot: "count"), .int(2))
+        XCTAssertEqual(first.value("measure", [.int(21)], slot: "count"), .int(3))
+        XCTAssertEqual(first.value("measure", [.int(20)], slot: "count"), .int(4))
+        XCTAssertNil(first.value("missing", [], slot: "result"))
+        let second = try evaluator(2, capacity: 0)
+        XCTAssertEqual(second.value("measure", [.int(20)], slot: "result"), .int(22))
+        XCTAssertEqual(second.value("measure", [.int(20)], slot: "count"), .int(2))
+        XCTAssertEqual(second.value("measure", [.int(20)], slot: "count"), .int(3))
+        XCTAssertEqual(first.value("measure", [.int(20)], slot: "result"), .int(21))
+    }
+}

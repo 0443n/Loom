@@ -61,11 +61,13 @@ A filter change re-renders the view; an identity filter is stored as nil. Not fi
 
 ## Theme values
 
-### theme.components, theme.key
+### theme.components, theme.key, theme.scale
 
 `import theme`, then `state ink = [0, 0, 0, 1] from theme.components(.text)` holds the sRGB `[r, g, b, a]` (0…1) of a colour resolved against the view's theme, for a shader or native renderer argument that takes numbers. A list of colours gives a list of components: `theme.components([.text, .accent, "#ff000080"])`; a colour the theme doesn't know is `nil`.
 
 `state themeKey = 0 from theme.key()` is an opaque integer that changes with the theme's colours, fonts or dark mode, for a cache key such as a Media name. It differs between launches: compare it, never store it.
+
+`state scale = 2 from theme.scale()` is the backing scale the view renders at (2 on Retina, 1 on a standard display) and follows the window to another screen. Snap to device pixels with it (`floor(y * scale) / scale`) instead of taking a scale from the host library. Without a view, as in `loom test`, the state keeps its initial value.
 
 Both are sources: they update when the view's theme changes (including a light/dark switch that only recolours), and a document that doesn't use them adds no theme listener.
 

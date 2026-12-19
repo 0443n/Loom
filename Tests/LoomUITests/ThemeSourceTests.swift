@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import LoomCompiler
 @testable import LoomCore
-@testable import LoomUI
+@_spi(LoomTools) @testable import LoomUI
 
 final class ThemeSourceTests: XCTestCase {
     private func srgb(_ theme: LoomTheme, _ token: String) -> [Double] {
@@ -47,6 +47,19 @@ final class ThemeSourceTests: XCTestCase {
         var shown = ""
         view.runtime.root.forEachDescendant { if $0.kind == .text { shown = $0.style.text } }
         XCTAssertEqual(shown, String(LoomTheme.dark.identity))
+    }
+
+    func testScaleFollowsTheBackingScale() throws {
+        let doc = try Document(data: LoomCompiler.compile("import theme\nstate scale = 0 from theme.scale()\nText(str(scale))").encoded())
+        let view = LoomView(document: doc, theme: .light, frame: NSRect(x: 0, y: 0, width: 100, height: 40))
+        view.updateNow()
+        XCTAssertEqual(view.runtime.value(of: "scale")?.asDouble, Double(view.renderer.scale))
+        view.setDeveloperRasterScale(3)
+        view.updateNow()
+        XCTAssertEqual(view.runtime.value(of: "scale")?.asDouble, 3)
+        view.setDeveloperRasterScale(1)
+        view.updateNow()
+        XCTAssertEqual(view.runtime.value(of: "scale")?.asDouble, 1)
     }
 
     func testOnlyDocumentsReadingTheThemeListen() throws {

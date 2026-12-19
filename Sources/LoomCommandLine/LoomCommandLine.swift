@@ -68,7 +68,10 @@ public struct LoomCommandLine {
         let themeDirs = [overrides.appendingPathComponent("theme")] + (root.flatMap { root in host.profile.tooling.themeDirectory.map { [root.appendingPathComponent($0)] } } ?? [])
         let themeDir = themeDirs.first { FileManager.default.fileExists(atPath: $0.appendingPathComponent("themes.json").path) }
         let exported = themeDir.map { LoomTheme.importThemes(from: $0) } ?? []
-        let themes: [(name: String, theme: LoomTheme)] = exported.isEmpty ? [("Light", .light), ("Dark", .dark)] : exported
+        var themes: [(name: String, theme: LoomTheme)] = exported.isEmpty ? [("Light", .light), ("Dark", .dark)] : exported
+        if let bytes = host.profile.iconTable, let icons = try? LoomIconSet(bytes: Array(bytes)) {
+            for index in themes.indices { themes[index].theme.icons = icons }
+        }
         let stringsPath = host.stringsPath
         let strings = root.flatMap { root in stringsPath.map { LoomDirectoryHost.loadStrings(root.appendingPathComponent($0)) } } ?? [:]
         let first = themes[0].theme
@@ -134,7 +137,7 @@ public struct LoomCommandLine {
             let libraries = base.libraries()
             for library in declared where libraries.libraries[library.name] == nil { libraries.declare(library) }
             return libraries
-        }, tooling: base.tooling)
+        }, tooling: base.tooling, iconTable: base.iconTable)
         LoomHostProfile.current = host.profile
         return true
     }

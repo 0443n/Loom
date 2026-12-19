@@ -349,7 +349,7 @@ extension Renderer {
                 if let mask = Renderer.pathMask(l) {
                     target = mask
                 } else if let shape = Renderer.pathLayers(l).first, let own = LoomEffects.path(e.style.pathData) {
-                    var t = LoomEffects.fit(own.boundingBoxOfPath, in: l.bounds)
+                    var t = LoomEffects.pathTransform(own, in: l.bounds, style: e.style)
                     paths = paths.compactMap { $0.copy(using: &t) }
                     target = shape
                 } else {

@@ -169,6 +169,35 @@ final class SpoilerTests: XCTestCase {
         _ = window
     }
 
+    func testAClickRevealRunsTheTextActionOnceSoTheDocumentKeepsIt() throws {
+        let (view, window) = try render("""
+        state shown = false
+        state reveals = 0
+        state phases = ""
+        VStack {
+            Text(spans: [["text": "Code "], ["text": "123456", "spoiler": !shown]]).id("code")
+        }.padding(leading: 10, top: 10).onTextAction {
+            phases = phases + phase + ":" + id + ";"
+            if phase == "reveal" { shown = true reveals += 1 }
+        }
+        """)
+        let e = try XCTUnwrap(view.element(id: "code"))
+        let box = try XCTUnwrap(e.textLayout as? TextBox)
+        let rect = box.spoilerRects()[0]
+        let frame = view.frameInRoot(e)
+        let inside = CGPoint(x: frame.minX + rect.midX, y: frame.minY + rect.midY)
+        click(view, CGPoint(x: frame.minX + 2, y: inside.y))
+        XCTAssertEqual(view.runtime.value(of: "reveals"), .int(0), "a click beside the spoiler reveals nothing")
+        click(view, inside)
+        view.updateNow()
+        XCTAssertEqual(view.runtime.value(of: "reveals"), .int(1))
+        XCTAssertEqual(view.runtime.value(of: "phases"), .string("reveal:spoiler;"))
+        XCTAssertEqual((view.element(id: "code")?.textLayout as? TextBox)?.spoilers, [], "the document drops the spoiler once it is shown")
+        click(view, inside)
+        XCTAssertEqual(view.runtime.value(of: "reveals"), .int(1), "a revealed text reports nothing again")
+        _ = window
+    }
+
     func testReplacingTextDuringRevealRetiresOnlyTheOldSpoiler() throws {
         let doc = try LoomCompiler.compile("""
         state message = "Code ||123456||"

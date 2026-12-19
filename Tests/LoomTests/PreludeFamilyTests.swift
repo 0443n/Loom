@@ -109,4 +109,15 @@ final class PreludeFamilyTests: XCTestCase {
         let typed = try appended.appending("type StarInk { tone: string }")
         XCTAssertThrowsError(try typed.appending("type StarInk { tone: string }"))
     }
+
+    func testAppendedFamiliesAccumulateOnlyOnTheDerivedPrelude() throws {
+        let root = try LoomCompiler.PreparedPrelude(bundle().text)
+        let first = try root.appending("component Counter { StarBadge(count: 1) }")
+        let second = try first.appending("component Entry { ChatBubble(text: \"Hi\") }")
+        XCTAssertEqual(root.families(referencing: []).map(\.name), [])
+        XCTAssertEqual(first.families(referencing: []).map(\.name), ["stars"])
+        XCTAssertEqual(second.families(referencing: []).map(\.name), ["chat", "stars"])
+        XCTAssertEqual(first.families(referencing: ["ChatBubble(text: \"Hi\")"]).map(\.name), ["chat", "stars"])
+        XCTAssertNoThrow(try LoomCompiler.compile("VStack { Entry(); Counter() }", prelude: second))
+    }
 }

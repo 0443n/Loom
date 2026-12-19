@@ -146,6 +146,31 @@ import LoomNavigation
         XCTAssertNil(panel.layer?.animation(forKey: "bubbleScale"))
     }
 
+    func testDocumentSamplesMoveTheFadeBandAndShadowWithTheClip() throws {
+        let plan: Value = .record(["band": .double(0.2), "frames": .list([
+            .list([.double(0.4), .double(0.3), .double(0.2), .int(0)]),
+            .list([1, 1, 1, 1])
+        ])])
+        LoomMenuPanel.motion = LoomMenuMotion(show: 0.2, hide: nil, reveal: plan)
+        let content = MotionFlippedView(frame: .zero)
+        content.wantsLayer = true
+        let panel = LoomMenuPanel(content: content, backdrop: .veil, dark: false, fill: CGColor(gray: 1, alpha: 1), cornerRadius: 8)
+        panel.frame = NSRect(x: 0, y: 0, width: 200, height: 100)
+        panel.animateShow(anchor: NSPoint(x: 4, y: 94))
+        let layers = try XCTUnwrap(panel.layer?.sublayers)
+        let gradient = try XCTUnwrap(layers.compactMap { $0 as? CAGradientLayer }.first)
+        let fade = try XCTUnwrap(gradient.animation(forKey: "unfoldFadeEnd") as? CAKeyframeAnimation)
+        let points = try XCTUnwrap(fade.values as? [NSValue])
+        XCTAssertEqual(points.first?.pointValue.y, 0.2)
+        XCTAssertEqual(points.last?.pointValue.y, 1.2)
+        let shadow = try XCTUnwrap(layers.compactMap { $0 as? LoomMenuShadowLayer }.first)
+        let outline = try XCTUnwrap(shadow.sublayers?.first?.animation(forKey: "unfold") as? CAKeyframeAnimation)
+        let paths = try XCTUnwrap(outline.values as? [CGPath])
+        XCTAssertEqual(paths.first?.boundingBox.size, CGSize(width: 80, height: 30))
+        XCTAssertEqual(paths.last?.boundingBox.size, CGSize(width: 200, height: 100))
+        XCTAssertNotNil(shadow.mask?.animation(forKey: "unfold"))
+    }
+
     func testTheBuiltInMenuKeepsTheSpringBubble() {
         let content = NSView(frame: .zero)
         content.wantsLayer = true

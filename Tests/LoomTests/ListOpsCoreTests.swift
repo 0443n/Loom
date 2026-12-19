@@ -3,6 +3,31 @@ import LoomCompiler
 @testable import LoomCore
 
 final class ListOpsCoreTests: XCTestCase {
+    func testDocumentRowHeightsFollowKeyedChangesAndOuterState() throws {
+        let source = """
+        state rows = [["id":"a", "h":21], ["id":"b", "h":34]]
+        state extra = 2
+        List {
+            for row in rows key row.id { Text(row.id).frame(height: row.h + extra) }.rowHeight(row.h + extra)
+        }
+        """
+        let document = try Document(data: LoomCompiler.compile(source, trust: .app).encoded())
+        let runtime = LoomRuntime(document: document, trust: .app)
+        runtime.rowHeightHint = { _, _ in 99 }
+        let list = try XCTUnwrap(runtime.lazyForEaches.first)
+        XCTAssertEqual(list.rowHeights, [23, 36])
+        runtime.set("extra", .int(4))
+        _ = runtime.flush()
+        XCTAssertEqual(list.rowHeights, [25, 38])
+        XCTAssertTrue(runtime.applyListOps("rows", [.remove(key: .string("a")), .insert(at: 1, record: .record(["id": .string("c"), "h": .int(47)]))]))
+        _ = runtime.flush()
+        XCTAssertEqual(list.rowHeights, [38, 51])
+        runtime.set("extra", .int(5))
+        runtime.set("rows", .list([.record(["id": .string("c"), "h": .int(51)]), .record(["id": .string("b"), "h": .int(34)])]))
+        _ = runtime.flush()
+        XCTAssertEqual(list.rowHeights, [56, 39])
+    }
+
     func testRowIDSearchWaitsForBoundRowResourcesBeforeReadingPresentation() throws {
         let libraries = LoomLibraries([LoomLibrary(name: "probe", summary: "Row presentation", functions: [
             LoomFunction("ready", ["item"], kind: .pure, access: .public, summary: "Ready")

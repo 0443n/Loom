@@ -25,6 +25,21 @@ public final class LoomMenuShadowLayer: CALayer {
 
     public required init?(coder: NSCoder) { nil }
 
+    func animateOutline(_ frames: [CGRect], radius: CGFloat, times: [NSNumber], duration: Double) {
+        let paths = frames.map { rect in
+            let corner = min(radius, rect.width / 2, rect.height / 2)
+            return CGPath(roundedRect: rect, cornerWidth: corner, cornerHeight: corner, transform: nil)
+        }
+        let masks = paths.map { shape -> CGPath in
+            let path = CGMutablePath()
+            path.addRect(cutout.bounds)
+            path.addPath(shape, transform: CGAffineTransform(translationX: shadow.frame.minX, y: shadow.frame.minY))
+            return path
+        }
+        shadow.add(LoomMenuPanel.keyframe("shadowPath", paths, times, duration), forKey: "unfold")
+        cutout.add(LoomMenuPanel.keyframe("path", masks, times, duration), forKey: "unfold")
+    }
+
     public func update(shape: CGPath, in bounds: CGRect) {
         let inset = LoomMenuShadowLayer.inset
         CATransaction.begin()
@@ -76,9 +91,28 @@ public struct LoomMenuMotion: Equatable {
     public var show: Double?
     public var hide: Double?
 
-    public init(show: Double?, hide: Double?) {
+    fileprivate let samples: [[Double]]
+    fileprivate let band: Double
+
+    public init(show: Double?, hide: Double?, reveal: Value? = nil) {
         self.show = show.map { max(0, $0) }
         self.hide = hide.map { max(0, $0) }
+        if case let .record(plan)? = reveal, case let .list(frames)? = plan["frames"], (2...120).contains(frames.count),
+           let height = plan["band"]?.asFiniteDouble, (0...1).contains(height) {
+            let values = frames.compactMap { frame -> [Double]? in
+                guard case let .list(row) = frame, row.count == 4 else { return nil }
+                let numbers = row.compactMap(\.asFiniteDouble)
+                guard numbers.count == 4, numbers.allSatisfy({ (0...1).contains($0) }) else { return nil }
+                return numbers
+            }
+            if values.count == frames.count, values.last == [1, 1, 1, 1] {
+                samples = values
+                band = height
+                return
+            }
+        }
+        samples = []
+        band = 0
     }
 }
 
@@ -360,16 +394,18 @@ public final class LoomMenuPanel: NSView {
         let pointer = NSPoint(x: anchor.x, y: bounds.height - anchor.y)
         let leading = pointer.x <= shape.midX
         let upper = pointer.y <= shape.midY
-        let count = max(2, Int(ceil(duration * 120)) + 1)
+        let samples = LoomMenuPanel.motion?.samples ?? []
+        let count = samples.isEmpty ? max(2, Int(ceil(duration * 120)) + 1) : samples.count
         var keyTimes: [NSNumber] = []
         var rects: [CGRect] = []
         var opacities: [Any] = []
         for index in 0 ..< count {
             let fraction = Double(index) / Double(count - 1)
-            let width = shape.width * CGFloat(0.5 + 0.5 * LoomMenuPanel.unfold(fraction, within: 0.6))
-            let height = shape.height * CGFloat(0.3 + 0.7 * LoomMenuPanel.unfold(fraction, within: 0.9))
+            let sample = samples.isEmpty ? nil : samples[index]
+            let width = shape.width * CGFloat(sample?[0] ?? (0.5 + 0.5 * LoomMenuPanel.unfold(fraction, within: 0.6)))
+            let height = shape.height * CGFloat(sample?[1] ?? (0.3 + 0.7 * LoomMenuPanel.unfold(fraction, within: 0.9)))
             rects.append(CGRect(x: leading ? shape.minX : shape.maxX - width, y: upper ? shape.minY : shape.maxY - height, width: width, height: height))
-            opacities.append(NSNumber(value: LoomMenuPanel.unfold(fraction, within: 0.3)))
+            opacities.append(NSNumber(value: sample?[2] ?? LoomMenuPanel.unfold(fraction, within: 0.3)))
             keyTimes.append(NSNumber(value: fraction))
         }
         let views: [NSView] = [fill, content, effect is NSVisualEffectView ? effect : nil].compactMap { $0 }
@@ -385,7 +421,23 @@ public final class LoomMenuPanel: NSView {
         var masks: [(CALayer, CAShapeLayer)] = []
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        var veil: CAGradientLayer?
+        if !samples.isEmpty, let band = LoomMenuPanel.motion?.band, band > 0, let color = fill.layer?.backgroundColor {
+            let gradient = CAGradientLayer()
+            gradient.frame = shape
+            gradient.colors = [color.copy(alpha: 0) ?? color, color]
+            let points = samples.map { row in NSValue(point: CGPoint(x: 0.5, y: upper ? row[3] : 1 - row[3])) }
+            let ends = samples.map { row in NSValue(point: CGPoint(x: 0.5, y: upper ? row[3] + band : 1 - row[3] - band)) }
+            gradient.startPoint = points[count - 1].pointValue
+            gradient.endPoint = ends[count - 1].pointValue
+            gradient.add(LoomMenuPanel.keyframe("startPoint", points, keyTimes, duration), forKey: "unfoldFade")
+            gradient.add(LoomMenuPanel.keyframe("endPoint", ends, keyTimes, duration), forKey: "unfoldFadeEnd")
+            selfLayer.addSublayer(gradient)
+            targets.append((gradient, shape.size, { $0.offsetBy(dx: -shape.minX, dy: -shape.minY) }))
+            veil = gradient
+        }
         CATransaction.setCompletionBlock {
+            veil?.removeFromSuperlayer()
             for (target, mask) in masks where target.mask === mask { target.mask = nil }
         }
         for (target, size, convert) in targets where target.mask == nil {
@@ -404,7 +456,8 @@ public final class LoomMenuPanel: NSView {
         }
         selfLayer.add(LoomMenuPanel.keyframe("opacity", opacities, keyTimes, duration), forKey: "bubbleAlpha")
         if let shadowLayer {
-            shadowLayer.add(LoomMenuPanel.keyframe("opacity", rects.map { NSNumber(value: Double($0.width * $0.height / (shape.width * shape.height))) }, keyTimes, duration), forKey: "unfold")
+            let local = rects.map { $0.offsetBy(dx: -shape.minX, dy: -shape.minY) }
+            shadowLayer.animateOutline(local, radius: radius, times: keyTimes, duration: duration)
         }
         CATransaction.commit()
     }
@@ -434,7 +487,7 @@ public final class LoomMenuPanel: NSView {
         }
     }()
 
-    private static func keyframe(_ keyPath: String, _ values: [Any], _ keyTimes: [NSNumber], _ duration: Double) -> CAKeyframeAnimation {
+    fileprivate static func keyframe(_ keyPath: String, _ values: [Any], _ keyTimes: [NSNumber], _ duration: Double) -> CAKeyframeAnimation {
         let animation = CAKeyframeAnimation(keyPath: keyPath)
         animation.values = values
         animation.keyTimes = keyTimes

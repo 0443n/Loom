@@ -29,6 +29,8 @@ public enum LoomStandardLibrary {
         LoomFunction("withoutEmoji", ["text"], parameterTypes: ["string"], returnType: "string", example: "text.withoutEmoji(title)", summary: "text without the characters that are only emoji, as legacy rank and title fields filter typed text: text.withoutEmoji(\"Bot 🤖\") is \"Bot \"."),
         LoomFunction("glyphCount", ["text"], parameterTypes: ["string"], returnType: "int?", example: "text.glyphCount(emoji) == 1", summary: "The number of glyphs CoreText draws for text as a plain attributed string (default font with system fallback), as CTLineGetGlyphCount: an emoji sequence the system font joins into one picture is 1, so text.glyphCount(emojiWithSkinTone(e, \"🏻\")) == 1 tells whether e takes a skin tone. nil past 4096 UTF-16 units."),
         LoomFunction("rightToLeft", ["text"], parameterTypes: ["string"], returnType: "bool", example: "text.rightToLeft(l10n(\"PeerInfo.ShowMoreText\")) ? 0 : 10", summary: "Whether CoreText lays text out right to left: its first glyph run (default font, natural direction) is right to left, as legacy code read CTRunGetStatus of a shaped line's first run to mirror an inset. False for empty text, text over 4096 UTF-16 units and text starting with a left-to-right or neutral-only run: text.rightToLeft(\"عرض المزيد\") is true, text.rightToLeft(\"Show more\") false."),
+        LoomFunction("containerSize", ["text", "font"], parameterTypes: ["string", "any"], optional: 1, returnType: "[number]", example: "text.containerSize(title, 13)", summary: "Unconstrained text container used bounds [width, height] for a plain string with native line fragment padding, with the same font record as text.measure."),
+        LoomFunction("drawingSize", ["text", "font"], parameterTypes: ["string", "any"], optional: 1, returnType: "[number]", example: "text.drawingSize(title, 13)", summary: "Unconstrained native drawing bounds [width, height] for a plain string including trailing spaces, with the same font record as text.measure."),
         LoomFunction("measure", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["any", "any", "number", "int"], optional: 3, returnType: "[number]", example: "text.measure(title, [\"size\": 13, \"weight\": \"medium\"], 300)", summary: "The size of text shaped by CoreText as [width, height, lineCount], equal to TextSystem.shapeAttributedText for the same string and font: lines wrap at maxWidth (default unlimited), the last of lineLimit lines is truncated with an ellipsis, width is the widest line rounded up and height is lines × (floor(ascent + descent) + 12 % spacing). font is a size or a record [\"size\": 13, \"weight\": \"medium\", \"design\": \"rounded\", \"monospaced\": false, \"digits\": false, \"features\": [\"cv09\"], \"name\": \"PostScript name\", \"kern\": 0.9] (system font unless name is set, default 13 regular; kern adds that many points after every character, like NSAttributedString .kern). text may also be a list of spans [[\"text\": \"12\", \"weight\": \"semibold\", \"size\": 15], [\"text\": \".5\", \"size\": 12]] shaped as one attributed string, each span's size, weight, design, monospaced (mono), digits, features, name, kern or font record overriding font; line height then comes from the first span's font, as TextSystem.shapeAttributedText. Empty text is [0, 0, 0]. Works the same in the app, loom shot and test blocks. Font records also take style, the name of a host font style (as .font(\"style\") draws it: the theme's native font for that style, its style.weight variant when weight is given, the theme size otherwise), measured with the font the renderer uses and measured again when the theme's fonts change; markdown (\"medium\", \"bold\" or \"links\"), which measures the text as .markdown(mode) draws it, links as their text and **bold** in that weight; and truncation (\"middle\" or \"start\") for the last of lineLimit lines. In a view, a list of spans measured with a size or a font record without name is laid out by the renderer exactly as Text(spans:) with the matching font modifiers draws it (inline custom emoji, italic, quotes, spoilers; line height from the base font)."),
         LoomFunction("size", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["any", "any", "number", "int"], optional: 3, returnType: "[number]", example: "text.size(\"End-to-end Encrypted\", 13)", summary: "text.measure without rounding the width: [width, height, lineCount] where width is the widest line's fractional typographic width, the width NSAttributedString.size() gives for the same string and font (kern included). For layouts that legacy code computed from the unrounded size, such as floor((size.width + 104) * 1.2)."),
         LoomFunction("clusters", ["text", "font", "maxWidth", "lineLimit"], parameterTypes: ["any", "any", "number", "int"], optional: 3, returnType: "[record]", example: "text.clusters(name, [\"size\": 15, \"weight\": \"semibold\"], 260, 1)", summary: "Every grapheme cluster of text shaped like text.measure, in visual order per line, as [\"text\", \"index\", \"length\", \"line\", \"x\", \"caret\", \"caretEnd\", \"width\", \"top\", \"baseline\", \"truncation\", \"font\", \"size\", \"glyphs\", \"glyphIndex\", \"lineAscent\", \"lineDescent\"]: x and width are the cluster's pen position and advance, caret the line's caret offset before the cluster (CTLineGetOffsetForStringIndex, which leaves out the kerning between the cluster and the one before it, as legacy code that placed each character at its caret offset did), caretEnd the caret offset after it (on a truncated line the offset where the hidden text starts, before the ellipsis kerning; x + width for the ellipsis), top and baseline its line's offsets from the top, font and size the run's font (a fallback or emoji font where CoreText chose one), glyphs how many glyphs it drew and glyphIndex the visual index of its first glyph on the line. A ligature is one cluster with all its characters; the ellipsis of a truncated last line is a cluster with truncation true. For animating each character on its own track."),
@@ -192,9 +194,10 @@ public enum LoomStandardLibrary {
         LoomFunction("fly", ["name", "from", "to", "options"], parameterTypes: ["any", "any", "string", "record"], optional: 1, kind: .action, example: "effects.fly(\"sticker:7\", origin, \"status\", [\"then\": \"landed\"])", summary: "Flies the picture from a rect [x, y, w, h] in the view's points (or an element id) to the centre of the element with id to along a parabola that bends elevation points (default 50) away from the target's side, growing to scale (default 2) halfway, in duration seconds (default 0.2, linear), then removes it and calls the on handler named then. size defaults to the target's size. With Reduce Motion it doesn't fly and calls then at once."),
     ])
 
-    public static let theme = LoomLibrary(name: "theme", summary: "The view's live theme as values, for documents that hand colours to a shader or a native renderer as numbers, or key a cache by the theme. Sources only, public; both update when the view's theme changes (light and dark, palette, accent).", functions: [
+    public static let theme = LoomLibrary(name: "theme", summary: "The view's live theme and backing scale as values, for documents that hand colours to a shader or a native renderer as numbers, key a cache by the theme, or snap to device pixels. Sources only, public; components and key update when the view's theme changes (light and dark, palette, accent), scale when the view moves to a screen with another backing scale.", functions: [
         LoomFunction("components", ["color"], parameterTypes: ["any"], kind: .source, returnType: "[number]?", example: "state ink = [0, 0, 0, 1] from theme.components(.text)", summary: "The sRGB [r, g, b, a] (0...1) of a colour (a theme token, a hex string, a light|dark pair, mixColors or color(...) value) resolved against the view's current theme, or a list of them for a list of colours: state inks = [] from theme.components([.text, .accent]). nil for a colour the theme doesn't know."),
         LoomFunction("key", [], kind: .source, returnType: "int", example: "state themeKey = 0 from theme.key()", summary: "An opaque integer that changes whenever the theme's colours, fonts or light/dark mode change, for cache keys such as a Media name. It is not stable across launches; compare it, never store it."),
+        LoomFunction("scale", [], kind: .source, returnType: "double", example: "state scale = 2 from theme.scale()", summary: "The backing scale the view renders at (2 on Retina, 1 on a standard display), updated when its window moves to a screen with another one, for snapping positions to device pixels (floor(y * scale) / scale) or sizing a raster. Instead of a scale a library hands the document. Without a view (loom test) the state keeps its initial value."),
     ])
 
     public static var pluginActions: [String: ([Value], LoomCall) -> Void] = [:]
@@ -214,6 +217,12 @@ public enum LoomStandardLibrary {
     public static var environmentQueries: [String: ([Value], LoomEnvironment?) -> Value] = {
         var queries: [String: ([Value], LoomEnvironment?) -> Value] = [:]
         #if canImport(AppKit)
+        queries["text.containerSize"] = { args, env in
+            LoomTextMeasure.containerSize(args.first?.text ?? "", font: args.count > 1 ? args[1] : .null, fonts: env as? LoomTextFontProvider)
+        }
+        queries["text.drawingSize"] = { args, env in
+            LoomTextMeasure.drawingSize(args.first?.text ?? "", font: args.count > 1 ? args[1] : .null, fonts: env as? LoomTextFontProvider)
+        }
         queries["text.measure"] = { args, env in
             if let rendered = LoomTextMeasure.rendererMeasure(args.first ?? .null, font: args.count > 1 ? args[1] : .null, maxWidth: args.count > 2 ? args[2] : nil, lineLimit: args.count > 3 ? args[3] : nil, layout: env as? LoomSpanTextLayout) {
                 return LoomTextMeasure.value(rendered)
@@ -683,6 +692,14 @@ public enum LoomStandardLibrary {
                 emit(reader.loomThemeKey)
             }
         }
+        l.implementSource("theme.scale") { _, call, emit in
+            guard let reader = call.origin as? LoomThemeReader else { return {} }
+            emit(reader.loomBackingScale)
+            return reader.loomObserveTheme { [weak reader] in
+                guard let reader else { return }
+                emit(reader.loomBackingScale)
+            }
+        }
         l.implementSource("theme.components") { args, call, emit in
             let color = args.first ?? .null
             guard let reader = call.origin as? LoomThemeReader else {
@@ -769,6 +786,20 @@ public enum LoomStandardLibrary {
         }
         l.implement("text.withoutEmoji") { args in
             .string(withoutEmoji(args.first?.text ?? ""))
+        }
+        l.implement("text.containerSize") { args in
+            #if canImport(AppKit)
+            return LoomTextMeasure.containerSize(args.first?.text ?? "", font: args.count > 1 ? args[1] : .null)
+            #else
+            return .null
+            #endif
+        }
+        l.implement("text.drawingSize") { args in
+            #if canImport(AppKit)
+            return LoomTextMeasure.drawingSize(args.first?.text ?? "", font: args.count > 1 ? args[1] : .null)
+            #else
+            return .null
+            #endif
         }
         l.implement("text.measure") { args in
             #if canImport(AppKit)

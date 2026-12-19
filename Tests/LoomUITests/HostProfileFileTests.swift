@@ -18,6 +18,27 @@ final class HostProfileFileTests: XCTestCase {
         LoomFunction("search", ["query"], kind: .async, summary: "Searches the shop."),
     ])
 
+    func testExportedIconsReachDayAndNightAndNeverLeakIntoPlainProfiles() throws {
+        let svg = #"<svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>"#
+        let set = try LoomSkinIcons.compile([.init(id: "sample", official: true, icons: ["sample": svg])])
+        let bytes = Data(try XCTUnwrap(set.table))
+        let profile = LoomHostProfile(name: "Example", prelude: { nil }, libraries: { .standard }, iconTable: bytes)
+        let folder = try directory()
+        try LoomHostProfileFile.write(profile, to: folder)
+        let loaded = try LoomHostProfileFile.load(folder).with(tooling: .engine)
+        let tools = LoomDeveloperTools(profile: loaded)
+        for theme in ["light", "dark"] {
+            var scenario = LoomScenario()
+            scenario.theme = theme
+            let icons = try XCTUnwrap(tools.context(for: scenario).theme.icons)
+            XCTAssertTrue(icons.contains("sample"))
+        }
+        try Data([0, 1]).write(to: folder.appendingPathComponent("icons.lvt"))
+        XCTAssertThrowsError(try LoomHostProfileFile.load(folder))
+        try LoomHostProfileFile.write(.engine, to: folder)
+        XCTAssertNil(try LoomHostProfileFile.load(folder).iconTable)
+    }
+
     func testWrittenProfileLoadsBackTheSamePreludeDocsAndLibraries() throws {
         let prelude = "component Price(item) { Text(shop.price(item)) }"
         let library = self.library

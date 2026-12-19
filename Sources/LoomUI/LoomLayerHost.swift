@@ -387,3 +387,29 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         onUpdate?()
     }
 }
+
+open class LoomDocumentLayer: CALayer {
+    public var host: LoomLayerHost? {
+        didSet {
+            if host === oldValue { return }
+            oldValue?.layer.removeFromSuperlayer()
+            if let host {
+                host.scale = contentsScale
+                addSublayer(host.layer)
+            }
+        }
+    }
+
+    open override var contentsScale: CGFloat {
+        didSet { host?.scale = contentsScale }
+    }
+
+    public override func display() {}
+
+    public override func draw(in context: CGContext) {
+        guard let host else { return }
+        LoomLayerSnapshot.render(host, in: context)
+    }
+
+    public override class func defaultAction(forKey event: String) -> CAAction? { NSNull() }
+}
