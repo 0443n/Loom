@@ -1972,6 +1972,7 @@ final class ImageLayer: LoomLayer {
         var mode: String?
         var tint: UInt64?
         var symbolSize: CGFloat = 0
+        var symbolRaster = false
         var symbolFallback = false
         var hidesMissingSymbol = false
         var gray = false
@@ -2270,11 +2271,14 @@ final class ImageLayer: LoomLayer {
         LoomPanelContents.contentsChanged()
     }
 
-    static func image(for e: Element, size: CGSize, theme: LoomTheme, scale: CGFloat) -> CGImage? {
+    static func image(for e: Element, size frame: CGSize, theme: LoomTheme, scale: CGFloat) -> CGImage? {
         let color = theme.color(e.effectiveForeground, default: "accent")
         let fallback = LoomSymbolStyle.fallback(e, name: e.style.image)
         let name = fallback ?? e.style.image
+        let raster = fallback == nil ? LoomSymbolStyle.rasterSize(e, mode: e.style.contentMode, scale: scale) : nil
+        let size = raster ?? frame
         var k = renderKey(name, size: size, color: colorKey(color), scale: scale, element: e)
+        k.symbolRaster = raster != nil
         k.gray = e.style.linearGray
         k.original = e.style.originalColors
         k.greyTint = e.style.greyTint
@@ -2307,7 +2311,7 @@ final class ImageLayer: LoomLayer {
             cache.set(k, nil)
             return nil
         }
-        let resolved = resolve(name, size: size, color: color, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolsOnly: theme.symbolsOnly, hidesMissingSymbol: k.hidesMissingSymbol, original: k.original, icons: theme.icons)
+        let resolved = resolve(name, size: size, color: color, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolRaster: k.symbolRaster, symbolsOnly: theme.symbolsOnly, hidesMissingSymbol: k.hidesMissingSymbol, original: k.original, icons: theme.icons)
         let image = k.gray ? resolved.image.map(LoomLinearGray.image) : resolved.image
         if resolved.found { cache.set(k, image) }
         return image
@@ -2315,7 +2319,7 @@ final class ImageLayer: LoomLayer {
 
     static func directlyTinted(_ name: String, key k: RenderKey, tint: CGColor, size: CGSize, scale: CGFloat, theme: LoomTheme) -> CGImage? {
         guard k.symbolSize > 0, !k.symbolFallback, LoomSymbolStyle.isAvailable(name), !LoomImageNames.isWatched(name), theme.icons?.contains(name) != true, theme.images?(name) == nil else { return nil }
-        return resolve(name, size: size, color: tint, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolsOnly: theme.symbolsOnly, hidesMissingSymbol: k.hidesMissingSymbol, icons: theme.icons).image
+        return resolve(name, size: size, color: tint, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolRaster: k.symbolRaster, symbolsOnly: theme.symbolsOnly, hidesMissingSymbol: k.hidesMissingSymbol, icons: theme.icons).image
     }
 
     static func ownTint(_ e: Element, theme: LoomTheme) -> CGColor? {
@@ -2370,8 +2374,10 @@ final class ImageLayer: LoomLayer {
         let icons = theme.icons?.identity ?? 0
         if symbolFallback == nil, let f = fixed, contents != nil, plainKey?.name == name, f.mode == mode, f.color == colorKey, f.scale == scale, f.imageScale == imageScale, f.space === space, f.tint == tintKey, f.gray == e.style.linearGray, f.greyTint == e.style.greyTint, f.icons == icons { return }
         fixed = nil
-        let size = bounds.size == .zero ? CGSize(width: 20, height: 20) : bounds.size
+        let raster = symbolFallback == nil ? LoomSymbolStyle.rasterSize(e, mode: mode, scale: scale) : nil
+        let size = raster ?? (bounds.size == .zero ? CGSize(width: 20, height: 20) : bounds.size)
         var base = ImageLayer.renderKey(name, size: size, color: colorKey, scale: scale, element: e)
+        base.symbolRaster = raster != nil
         base.imageScale = imageScale
         base.symbolsOnly = theme.symbolsOnly
         base.space = space
@@ -2402,7 +2408,7 @@ final class ImageLayer: LoomLayer {
             } else {
                 let themed = theme.images?(name).map { image in symbolFallback == nil ? image : ImageLayer.tinted(image, color) ?? image }
                 ImageLayer.noteThemed(name, themed != nil)
-                let resolved: (image: CGImage?, found: Bool) = themed.map { ($0, true) } ?? (!theme.symbolsOnly && LoomImageNames.isWatched(name) ? (nil, true) : ImageLayer.resolve(name, size: size, color: color, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolsOnly: theme.symbolsOnly, hidesMissingSymbol: k.hidesMissingSymbol, original: k.original, icons: theme.icons))
+                let resolved: (image: CGImage?, found: Bool) = themed.map { ($0, true) } ?? (!theme.symbolsOnly && LoomImageNames.isWatched(name) ? (nil, true) : ImageLayer.resolve(name, size: size, color: color, scale: scale, weight: k.weight, symbolSize: k.symbolSize, symbolRaster: k.symbolRaster, symbolsOnly: theme.symbolsOnly, hidesMissingSymbol: k.hidesMissingSymbol, original: k.original, icons: theme.icons))
                 plain = resolved.image.map { image in k.gray ? LoomLinearGray.image(image) : image }.map { image in space.map { LoomRasterSpace.drawn(image, space: $0) } ?? image }.map { image in LoomImageTransform.nine(mode).flatMap { ImageLayer.nine(image, insets: $0, size: size, scale: scale) } ?? image }
                 found = resolved.found
                 if found { ImageLayer.cache.set(base, plain) }
@@ -2471,7 +2477,7 @@ final class ImageLayer: LoomLayer {
         resolve(name, size: size, color: color, scale: scale, weight: weight, symbolSize: symbolSize, symbolsOnly: symbolsOnly, hidesMissingSymbol: hidesMissingSymbol).image
     }
 
-    static func resolve(_ name: String, size: CGSize, color: CGColor, scale: CGFloat, weight: String?, symbolSize: CGFloat = 0, symbolsOnly: Bool = false, hidesMissingSymbol: Bool = false, original: Bool = false, icons: LoomIconSet? = nil) -> (image: CGImage?, found: Bool) {
+    static func resolve(_ name: String, size: CGSize, color: CGColor, scale: CGFloat, weight: String?, symbolSize: CGFloat = 0, symbolRaster: Bool = false, symbolsOnly: Bool = false, hidesMissingSymbol: Bool = false, original: Bool = false, icons: LoomIconSet? = nil) -> (image: CGImage?, found: Bool) {
         guard let (pw, ph) = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale, rounding: .towardZero),
               !symbolsOnly || pw * ph <= 512 * 512 else { return (nil, true) }
         let scheme = name.utf8.contains(58)
@@ -2486,9 +2492,11 @@ final class ImageLayer: LoomLayer {
         if image == nil, hidesMissingSymbol { return (nil, false) }
         guard let bitmap = LoomBitmap(width: pw, height: ph, space: LoomRasterSpace.sRGB) else { return (nil, true) }
         let ctx = bitmap.context
-        ctx.scaleBy(x: scale, y: scale)
+        let pixels = symbolRaster && image != nil
+        if !pixels { ctx.scaleBy(x: scale, y: scale) }
+        let canvas = pixels ? CGRect(x: 0, y: 0, width: pw, height: ph) : CGRect(origin: .zero, size: size)
         if let img = image {
-            let r = LoomSymbolStyle.drawRect(natural: img.size, in: size, shrinkOnly: symbolSize > 0)
+            let r = pixels ? canvas : LoomSymbolStyle.drawRect(natural: img.size, in: size, shrinkOnly: symbolSize > 0)
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
             img.draw(in: r)
@@ -2496,7 +2504,7 @@ final class ImageLayer: LoomLayer {
             if !original || symbol {
                 ctx.setBlendMode(.sourceIn)
                 ctx.setFillColor(color)
-                ctx.fill(CGRect(origin: .zero, size: size))
+                ctx.fill(canvas)
             }
         } else {
             ctx.setFillColor(color)

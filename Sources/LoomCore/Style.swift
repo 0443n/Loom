@@ -202,7 +202,9 @@ public enum ColorRef: Hashable {
         guard alpha.isFinite else { return nil }
         let a = Swift.max(0, Swift.min(1, alpha))
         switch c {
-        case let .rgba(v): return .rgba(v & 0xffffff00 | UInt32((a * 255).rounded()))
+        case let .rgba(v):
+            let byte = a * 255
+            return byte == byte.rounded() ? .rgba(v & 0xffffff00 | UInt32(byte)) : .fixed(c, a)
         case let .alpha(base, _), let .fixed(base, _): return withAlpha(base, a)
         case let .themed(l, d):
             guard let light = withAlpha(l, a), let dark = withAlpha(d, a) else { return nil }

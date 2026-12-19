@@ -112,6 +112,29 @@ final class SymbolImageTests: XCTestCase {
         XCTAssertLessThan(natural * 4, scaled, "a 10 pt symbol isn't scaled up to fill a 40 pt frame")
     }
 
+    func testSymbolWithAContentModeIsABitmapOfItsNaturalSizeTheLayerScales() throws {
+        guard #available(macOS 11.0, *) else { throw XCTSkip("SF Symbols need macOS 11") }
+        let symbol = try XCTUnwrap(NSImage(systemSymbolName: "cube.transparent", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 44, weight: .regular)))
+        for scale: CGFloat in [1, 2] {
+            let w = Int(ceil(symbol.size.width * scale)), h = Int(ceil(symbol.size.height * scale))
+            let context = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            let rect = CGRect(x: 0, y: 0, width: w, height: h)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            symbol.draw(in: rect)
+            NSGraphicsContext.restoreGraphicsState()
+            context.setBlendMode(.sourceIn)
+            context.setFillColor(CGColor(srgbRed: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255, alpha: 0.7))
+            context.fill(rect)
+            let reference = try XCTUnwrap(context.makeImage())
+            let v = try view(##"VStack { Image("cube.transparent").symbol(size: 44, weight: .regular).contentMode("fit").color(color("#8E8E93FF", setAlpha: 0.7)).frame(width: 64, height: 64).id("a") }"##, scale: scale)
+            assertSame(try contents(v, "a"), reference, "cube.transparent at \(scale)x")
+            XCTAssertEqual(try XCTUnwrap(v.element(id: "a")?.renderObject as? ImageLayer).contentsGravity, .resizeAspect)
+            let element = try XCTUnwrap(v.element(id: "a"))
+            assertSame(try XCTUnwrap(ImageLayer.image(for: element, size: CGSize(width: 64, height: 64), theme: .light, scale: scale)), reference, "flattened at \(scale)x")
+        }
+    }
+
     func testFallbackImageDrawsTintedWhereTheSymbolIsMissing() throws {
         let probe: CGImage = {
             let ctx = CGContext(data: nil, width: 12, height: 12, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!

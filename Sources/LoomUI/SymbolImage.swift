@@ -51,6 +51,11 @@ struct LoomSymbolStyle: Hashable {
         return size
     }
 
+    static func rasterSize(_ e: Element, mode: String, scale: CGFloat) -> CGSize? {
+        guard !mode.isEmpty, LoomImageTransform.nine(mode) == nil, LoomImageTransform.slice(mode) == nil, scale > 0, let natural = naturalSize(e) else { return nil }
+        return CGSize(width: ceil(natural.width * scale) / scale, height: ceil(natural.height * scale) / scale)
+    }
+
     static func drawRect(natural: CGSize, in size: CGSize, shrinkOnly: Bool) -> CGRect {
         let fit = min(size.width / max(natural.width, 1), size.height / max(natural.height, 1))
         let f = shrinkOnly ? min(fit, 1) : fit

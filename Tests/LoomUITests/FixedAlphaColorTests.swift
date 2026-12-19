@@ -29,11 +29,12 @@ final class FixedAlphaColorTests: XCTestCase {
     }
 
     func testTheWrittenFormReadsBack() throws {
-        for (c, s) in [(ColorRef.token("card"), "card@=0.5"), (.alpha(.token("card"), 0.2), "card@=0.5"), (.shade(.token("card"), 0.8), "card*0.8@=0.5"), (.rgba(0x11223344), "#11223380"), (.themed(.token("card"), .rgba(0x000000ff)), "card@=0.5|#00000080"), (.mixColors(.token("card"), .token("text"), 0.3), "mix(card,text,0.3)@=0.5")] {
+        for (c, s) in [(ColorRef.token("card"), "card@=0.5"), (.alpha(.token("card"), 0.2), "card@=0.5"), (.shade(.token("card"), 0.8), "card*0.8@=0.5"), (.rgba(0x11223344), "#11223344@=0.5"), (.themed(.token("card"), .rgba(0x000000ff)), "card@=0.5|#000000ff@=0.5"), (.mixColors(.token("card"), .token("text"), 0.3), "mix(card,text,0.3)@=0.5")] {
             let made = try XCTUnwrap(ColorRef.withAlpha(c, 0.5))
             XCTAssertEqual(made.string, s)
             XCTAssertEqual(ColorRef(string: s), made)
         }
+        XCTAssertEqual(ColorRef.withAlpha(.rgba(0x11223344), 0.2)?.string, "#11223333")
         XCTAssertEqual(ColorRef.withOpacity(try XCTUnwrap(ColorRef(string: "card@=0.5")), 0.5).string, "card@=0.25")
         XCTAssertNil(ColorRef(string: "card@=x"))
         XCTAssertThrowsError(try LoomCompiler.compile("Text(\"\").color(color(.card, opacity: 1, setAlpha: 1))"))
