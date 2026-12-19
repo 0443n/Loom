@@ -30,8 +30,11 @@ public enum LoomTypesetter {
     }
 
     public static func containerSize(_ text: NSAttributedString, width: CGFloat) -> CGSize {
+        containerSize(text, in: NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude)))
+    }
+
+    public static func containerSize(_ text: NSAttributedString, in container: NSTextContainer) -> CGSize {
         let storage = NSTextStorage(attributedString: text)
-        let container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
         let manager = NSLayoutManager()
         manager.addTextContainer(container)
         storage.addLayoutManager(manager)
