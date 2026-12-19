@@ -60,7 +60,7 @@ import LoomNavigation
         drawer.rightToLeft = false
         drawer.present(in: parent())
         let slide = try XCTUnwrap(content.layer?.animation(forKey: LoomDrawer.slideKey) as? CABasicAnimation)
-        let scrim = try XCTUnwrap(drawer.layer?.animation(forKey: LoomDrawer.scrimKey) as? CABasicAnimation)
+        let scrim = try XCTUnwrap(drawer.view.layer?.animation(forKey: LoomDrawer.scrimKey) as? CABasicAnimation)
         XCTAssertEqual(slide.duration, 0.2)
         XCTAssertEqual(scrim.duration, 0.2)
         for step in 0...20 {
@@ -70,7 +70,7 @@ import LoomNavigation
         }
         drawer.dismiss()
         let back = try XCTUnwrap(content.layer?.animation(forKey: LoomDrawer.slideKey) as? CABasicAnimation)
-        let fade = try XCTUnwrap(drawer.layer?.animation(forKey: LoomDrawer.scrimKey) as? CABasicAnimation)
+        let fade = try XCTUnwrap(drawer.view.layer?.animation(forKey: LoomDrawer.scrimKey) as? CABasicAnimation)
         XCTAssertEqual(Self.controlPoints(back.timingFunction), [0, 0.55, 0.45, 1], accuracy: 0.0001)
         XCTAssertEqual(Self.controlPoints(fade.timingFunction), [0, 0, 1, 1], accuracy: 0.0001)
     }

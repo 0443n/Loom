@@ -38,6 +38,7 @@ as a full-height panel at the leading edge (trailing in right-to-left) above ano
 - It slides in on `motion.enter` while the scrim goes from 0 to `scrimOpacity` (0.32), and `dismiss()` slides back on `motion.exit` from wherever the slide is, then removes the drawer and calls `onDismiss`.
   `LoomDrawerMotion.named` knows `desktop` (cubic 0.16,0.72,0.24,1 in, 0.4,0,0.8,0.4 out), `easeInOut`, `easeOut`, and otherwise easeOut in, easeIn out; Reduce Motion (`LoomDrawer.reducesMotion`) makes both instant.
 - Escape and a click outside the panel dismiss it; while it is open other key presses without Command are swallowed. Presenting a drawer removes any other drawer in the same view.
+- The drawer is not a view: `drawer.view` is a `LoomView` rendering `DrawerLayout.loom` with the panel as a host-framed `Media` slot and the scrim as its layer background. It keeps the drawer alive while presented, so the host may hold the drawer weakly; `LoomDrawer.hosting(view)` finds it.
 - The slide runs on the child's layer, so a test that pauses the child with `LoomTestAnimationClock` samples it frame by frame.
 
 ### Window overlays

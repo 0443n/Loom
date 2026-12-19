@@ -70,9 +70,9 @@ import XCTest
         XCTAssertLessThan(samples[0], -100)
         XCTAssertEqual(samples.last ?? .nan, 0, accuracy: 0.5)
         XCTAssertEqual(samples, samples.sorted())
-        let scrim = try XCTUnwrap(drawer.layer?.animation(forKey: LoomDrawer.scrimKey) as? CABasicAnimation)
+        let scrim = try XCTUnwrap(drawer.view.layer?.animation(forKey: LoomDrawer.scrimKey) as? CABasicAnimation)
         XCTAssertEqual(scrim.duration, 0.25)
-        XCTAssertEqual(drawer.layer?.backgroundColor?.alpha ?? 0, 0.32, accuracy: 0.001)
+        XCTAssertEqual(drawer.view.layer?.backgroundColor?.alpha ?? 0, 0.32, accuracy: 0.001)
     }
 
     func testDismissReversesFromTheCurrentPositionOnTheExitCurve() throws {
@@ -101,7 +101,7 @@ import XCTest
         drawer.present(in: parent)
         XCTAssertNil(drawer.content.layer?.animation(forKey: LoomDrawer.slideKey))
         drawer.dismiss()
-        XCTAssertNil(drawer.superview)
+        XCTAssertNil(drawer.view.superview)
         XCTAssertEqual(dismissed, 1)
     }
 
@@ -115,9 +115,9 @@ import XCTest
         }
         XCTAssertNil(drawer.handleKeyDown(key(0, "a")))
         XCTAssertNotNil(drawer.handleKeyDown(key(12, "q", .command)))
-        XCTAssertNotNil(drawer.superview)
+        XCTAssertNotNil(drawer.view.superview)
         XCTAssertNil(drawer.handleKeyDown(key(53, "\u{1b}")))
-        XCTAssertNil(drawer.superview)
+        XCTAssertNil(drawer.view.superview)
     }
 
     func testAClickOutsideThePanelDismissesAndInsideDoesNot() throws {
@@ -129,10 +129,10 @@ import XCTest
         func click(_ x: CGFloat) -> NSEvent {
             NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: x, y: 100), modifierFlags: [], timestamp: 0, windowNumber: parent.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
         }
-        drawer.mouseDown(with: click(100))
-        XCTAssertNotNil(drawer.superview)
-        drawer.mouseDown(with: click(600))
-        XCTAssertNil(drawer.superview)
+        drawer.view.mouseDown(with: click(100))
+        XCTAssertNotNil(drawer.view.superview)
+        drawer.view.mouseDown(with: click(600))
+        XCTAssertNil(drawer.view.superview)
     }
 
     func testResizeKeepsTheChildAndItsStateAndRightToLeftUsesTheTrailingEdge() throws {
@@ -144,14 +144,55 @@ import XCTest
         drawer.present(in: parent)
         content.runtime.set("count", .int(3))
         parent.setFrameSize(NSSize(width: 300, height: 400))
-        drawer.layoutSubtreeIfNeeded()
+        drawer.view.layoutSubtreeIfNeeded()
         XCTAssertTrue(drawer.content === content)
         XCTAssertEqual(content.runtime.value(of: "count"), .int(3))
         XCTAssertEqual(content.frame, CGRect(x: 36, y: 0, width: 264, height: 400))
         let next = try page("Other")
         drawer.replaceContent(next)
         XCTAssertNil(content.superview)
-        XCTAssertTrue(next.superview === drawer)
+        XCTAssertTrue(next.superview === drawer.view)
         XCTAssertEqual(next.frame, CGRect(x: 36, y: 0, width: 264, height: 400))
+    }
+
+    func testAPresentedDrawerLivesUntilItIsDismissedAndTakesOnlyTheScrimAndPanelHits() throws {
+        LoomDrawer.reducesMotion = { true }
+        let parent = makeParent()
+        let content = try page()
+        weak var weakDrawer: LoomDrawer?
+        var dismissed = 0
+        autoreleasepool {
+            let drawer = LoomDrawer(content: content)
+            drawer.rightToLeft = false
+            drawer.onDismiss = { dismissed += 1 }
+            drawer.present(in: parent)
+            weakDrawer = drawer
+        }
+        let shown = try XCTUnwrap(weakDrawer?.view)
+        autoreleasepool { XCTAssertTrue(LoomDrawer.hosting(shown) === weakDrawer) }
+        XCTAssertTrue(shown.superview === parent)
+        XCTAssertEqual(shown.frame, parent.bounds)
+        XCTAssertTrue(shown.hitTest(NSPoint(x: 600, y: 100)) === shown)
+        XCTAssertTrue(shown.hitTest(NSPoint(x: 100, y: 100))?.isDescendant(of: content) == true)
+        let second = LoomDrawer(content: try page("Second"))
+        autoreleasepool { second.present(in: parent) }
+        XCTAssertNil(shown.superview)
+        XCTAssertEqual(dismissed, 1)
+        XCTAssertNil(weakDrawer)
+        XCTAssertTrue(second.view.superview === parent)
+        second.dismiss()
+        XCTAssertNil(second.view.superview)
+    }
+
+    func testAClosingDrawerLetsClicksThrough() throws {
+        let parent = makeParent()
+        let drawer = LoomDrawer(content: try page(), motion: .named("desktop"))
+        drawer.rightToLeft = false
+        drawer.present(in: parent)
+        XCTAssertNotNil(drawer.view.hitTest(NSPoint(x: 600, y: 100)))
+        drawer.dismiss()
+        XCTAssertTrue(drawer.isClosing)
+        XCTAssertNil(drawer.view.hitTest(NSPoint(x: 600, y: 100)))
+        XCTAssertNil(drawer.view.hitTest(NSPoint(x: 100, y: 100)))
     }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import LoomCore
+import LoomLayoutPlans
 
 public enum LoomEasing {
     public static var easeOutCirc: CAMediaTimingFunction { CAMediaTimingFunction(controlPoints: 0, 0.55, 0.45, 1) }
@@ -38,32 +39,69 @@ public struct LoomDrawerMotion: Equatable {
     }
 }
 
-public final class LoomDrawer: NSView {
+extension LoomView {
+    static let liveDrawers = NSHashTable<LoomDrawer>.weakObjects()
+}
+
+private final class LoomDrawerSlot: LoomHostFramedControl {
+    let view: NSView
+
+    init(_ view: NSView) {
+        self.view = view
+    }
+
+    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+}
+
+private final class LoomDrawerSource {
+    weak var drawer: LoomDrawer?
+    var presented: LoomDrawer?
+}
+
+public final class LoomDrawer {
+    public let view: LoomView
     public private(set) var content: LoomView
     public let motion: LoomDrawerMotion
-    public var maximumPanelWidth: CGFloat = 304 { didSet { needsLayout = true } }
-    public var minimumGap: CGFloat = 36 { didSet { needsLayout = true } }
+    public var maximumPanelWidth: CGFloat = 304 { didSet { view.needsLayout = true } }
+    public var minimumGap: CGFloat = 36 { didSet { view.needsLayout = true } }
     public var scrimOpacity: CGFloat = 0.32
     public var rightToLeft: Bool = LoomView.interfaceRightToLeft
     public var onDismiss: (() -> Void)?
     public static var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     public private(set) var isClosing = false
     private var keyMonitor: Any?
+    private var slot = 0
+    private let source = LoomDrawerSource()
 
     public init(content: LoomView, motion: LoomDrawerMotion = .named(nil)) {
         self.content = content
         self.motion = motion
-        super.init(frame: .zero)
-        wantsLayer = true
-        autoresizingMask = [.width, .height]
-        addSubview(content)
+        let source = self.source
+        view = LoomView(document: LoomPlans.drawer, frame: .zero, media: { _, _ in source.drawer.map { LoomDrawerSlot($0.content) } }, trust: .app)
+        source.drawer = self
+        view.wantsLayer = true
+        view.autoresizingMask = [.width, .height]
+        view.acceptsFocus = false
+        view.onHostLayout = { [weak self] in self?.layout() }
+        view.hostHitTest = { [weak self] _, fallback in self?.isClosing == true ? nil : fallback() }
+        view.onHostPrimaryPointer = { [weak self] event, point in self?.pointer(event, at: point) ?? false }
+        view.onWindowChange = { [weak self] change in
+            guard case .attachment(nil) = change else { return }
+            self?.removeKeyMonitor()
+        }
+        LoomView.liveDrawers.add(self)
+        render()
     }
-
-    public required init?(coder: NSCoder) { nil }
 
     deinit {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
     }
+
+    public static func hosting(_ view: NSView) -> LoomDrawer? {
+        LoomView.liveDrawers.allObjects.first { $0.view === view }
+    }
+
+    public var bounds: NSRect { view.bounds }
 
     public var panelWidth: CGFloat { min(maximumPanelWidth, max(0, bounds.width - minimumGap)) }
 
@@ -71,29 +109,34 @@ public final class LoomDrawer: NSView {
         CGRect(x: rightToLeft ? bounds.width - panelWidth : 0, y: 0, width: panelWidth, height: bounds.height)
     }
 
-    public override func layout() {
-        super.layout()
+    private func render() {
+        view.runtime.set("view", .record(["panels": .list([.string("panel:\(slot)")])]))
+        view.updateNow()
+    }
+
+    private func layout() {
         if content.frame != panelFrame { content.frame = panelFrame }
     }
 
     public func present(in parent: NSView) {
-        parent.subviews.compactMap { $0 as? LoomDrawer }.filter { $0 !== self }.forEach { $0.removeImmediately() }
-        frame = parent.bounds
-        parent.addSubview(self)
+        LoomView.liveDrawers.allObjects.filter { $0 !== self && $0.view.superview === parent }.forEach { $0.removeImmediately() }
+        source.presented = self
+        view.frame = parent.bounds
+        parent.addSubview(view)
         content.frame = panelFrame
         content.layoutSubtreeIfNeeded()
         installKeyMonitor()
         animate(entering: true)
     }
 
-    public func replaceContent(_ view: LoomView) {
-        guard view !== content else { return }
+    public func replaceContent(_ next: LoomView) {
+        guard next !== content else { return }
         let transform = content.layer?.transform
-        content.removeFromSuperview()
-        content = view
-        view.frame = panelFrame
-        addSubview(view)
-        if let transform { view.layer?.transform = transform }
+        content = next
+        next.frame = panelFrame
+        slot += 1
+        render()
+        if let transform { next.layer?.transform = transform }
     }
 
     public func dismiss() {
@@ -109,21 +152,22 @@ public final class LoomDrawer: NSView {
         finish()
     }
 
-    public override func mouseDown(with event: NSEvent) {
-        if !panelFrame.contains(convert(event.locationInWindow, from: nil)) { dismiss() }
-    }
-
-    public override func hitTest(_ point: NSPoint) -> NSView? {
-        isClosing ? nil : super.hitTest(point)
-    }
-
-    public override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if window == nil { removeKeyMonitor() }
+    private func pointer(_ event: NSEvent, at point: CGPoint) -> Bool {
+        switch event.type {
+        case .leftMouseDown:
+            if !panelFrame.contains(point) { dismiss() }
+        case .leftMouseDragged:
+            view.nextResponder?.mouseDragged(with: event)
+        case .leftMouseUp:
+            view.nextResponder?.mouseUp(with: event)
+        default:
+            return false
+        }
+        return true
     }
 
     func handleKeyDown(_ event: NSEvent) -> NSEvent? {
-        guard !isClosing, let window, event.window === window else { return event }
+        guard !isClosing, let window = view.window, event.window === window else { return event }
         if event.keyCode == 53 {
             dismiss()
             return nil
@@ -145,9 +189,10 @@ public final class LoomDrawer: NSView {
     }
 
     private func finish() {
-        removeFromSuperview()
+        view.removeFromSuperview()
         let callback = onDismiss
         onDismiss = nil
+        source.presented = nil
         callback?()
     }
 
@@ -183,7 +228,7 @@ public final class LoomDrawer: NSView {
             layer.add(animation, forKey: key)
         }
         change(content.layer, "transform.translation.x", key: LoomDrawer.slideKey, from: offset, to: CGFloat.zero, timing: slide)
-        change(layer, "backgroundColor", key: LoomDrawer.scrimKey, from: closed, to: open, timing: scrim)
+        change(view.layer, "backgroundColor", key: LoomDrawer.scrimKey, from: closed, to: open, timing: scrim)
         CATransaction.commit()
         if !entering, duration == 0 { finish() }
     }
