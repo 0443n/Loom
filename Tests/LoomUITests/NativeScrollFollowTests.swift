@@ -384,6 +384,8 @@ final class NativeScrollFollowTests: XCTestCase {
 
     func testNativesFollowAnAnimatedProgrammaticScroll() throws {
         let s = try make()
+        let display = ListTestRenderer.offscreen(s.view.layer)
+        defer { withExtendedLifetime(display) {} }
         s.view.scroll(s.scroll, toOffset: 1200, animated: true)
         CATransaction.flush()
         let begin = (s.layer.content.animationKeys() ?? []).compactMap { s.layer.content.animation(forKey: $0)?.beginTime }.max() ?? 0

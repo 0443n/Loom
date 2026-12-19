@@ -5,7 +5,17 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-private final class ListTestRenderer {
+final class ListTestRenderer {
+    static func offscreen(_ layer: CALayer?) -> ListTestRenderer? {
+        CATransaction.flush()
+        guard var root = layer else { return nil }
+        while let parent = root.superlayer { root = parent }
+        guard root.presentation() == nil else { return nil }
+        let display = ListTestRenderer(layer: root)
+        display?.advance()
+        return display
+    }
+
     private static let device = MTLCreateSystemDefaultDevice()
     private static let queue = device?.makeCommandQueue()
 

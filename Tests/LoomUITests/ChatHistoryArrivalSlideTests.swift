@@ -56,6 +56,8 @@ final class ChatHistoryArrivalSlideTests: XCTestCase {
 
     func testAHeldArrivalThenAnAnimatedScrollToTheNewBottomStartsWhereTheHistoryWas() throws {
         let (view, scroll, layer) = try make()
+        let display = ListTestRenderer.offscreen(view.layer)
+        defer { withExtendedLifetime(display) {} }
         let before = scroll.scrollOffset.y
         XCTAssertEqual(before, scroll.maxScrollOffset, accuracy: 0.5)
         let held = try XCTUnwrap(view.scrollPosition())
