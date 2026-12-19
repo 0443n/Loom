@@ -44,8 +44,8 @@ public final class LoomTextKitParagraph {
     private let manager = NSLayoutManager()
     public let container: NSTextContainer
 
-    public init(_ string: NSAttributedString, width: CGFloat, padding: CGFloat) {
-        storage = NSTextStorage(attributedString: string)
+    public init(_ label: LoomCoreTextBackend.Label, width: CGFloat, padding: CGFloat) {
+        storage = NSTextStorage(attributedString: label.bridged)
         container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
         container.lineFragmentPadding = padding
         manager.backgroundLayoutEnabled = false
