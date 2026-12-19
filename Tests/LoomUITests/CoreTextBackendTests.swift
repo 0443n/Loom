@@ -7,6 +7,41 @@ import XCTest
 final class CoreTextBackendTests: XCTestCase {
     private let font = FontSpec(size: 13, weight: "regular")
 
+    func testDocumentSpansKeepNativeDefaultsAndRunBoundaries() {
+        typealias Label = LoomCoreTextBackend.Label
+        var first = Label.Span("a", font: nil)
+        first.identity = 1
+        var second = first.replacingText("b")
+        second.identity = 2
+        var last = Label.Span("😎", font: .systemFont(ofSize: 16))
+        last.underlineStyle = NSUnderlineStyle.double.rawValue
+        last.strikeStyle = NSUnderlineStyle.thick.rawValue
+        last.alignment = .right
+        last.inkFromContext = true
+        let label = Label(spans: [first, second, last], color: nil)
+        XCTAssertNil(label.firstFont)
+        XCTAssertNil(label.firstColor)
+        XCTAssertEqual(CFArrayGetCount(CTLineGetGlyphRuns(label.line)), 3)
+        let fields = label.bridged.attributes(at: 2, effectiveRange: nil)
+        XCTAssertEqual(fields[.underlineStyle] as? Int, last.underlineStyle)
+        XCTAssertEqual(fields[.strikethroughStyle] as? Int, last.strikeStyle)
+        XCTAssertEqual((fields[.paragraphStyle] as? NSParagraphStyle)?.alignment, .right)
+        XCTAssertEqual(fields[.init(kCTForegroundColorFromContextAttributeName as String)] as? Bool, true)
+        XCTAssertEqual(CTTypesetterSuggestLineBreak(CTFramesetterGetTypesetter(label.framesetter), 0, 200), 4)
+    }
+
+    func testLabelPreservesHostDecorations() throws {
+        let label = LoomCoreTextBackend.Label("abc", font: .systemFont(ofSize: 13))
+        let rect = CGRect(x: 1, y: 2, width: 8, height: 13)
+        let range = NSRange(location: 0, length: 1)
+        let host = try XCTUnwrap(label.hostLayout(lines: [label.line], origins: [.zero], size: label.size, lineHeight: 16,
+                                                  paletteIdentity: 0, spoilers: [(range, rect)], spoilerColor: NSColor.gray.cgColor,
+                                                  emojis: [(range, "123", rect)], lineFills: [[(rect, NSColor.red.cgColor)]]))
+        XCTAssertEqual(host.lineFills.first?.first?.rect, rect)
+        XCTAssertEqual(host.emojis.first?.id, "123")
+        XCTAssertEqual(host.spoilers.first?.range, range)
+    }
+
     func testDetachedMeasurementUsesContextStringsAndFonts() {
         var context = LoomUIContext(theme: .light, localize: { "translated " + $0 })
         context.format = { key, args in key + args[0].text }
@@ -249,5 +284,39 @@ final class CoreTextBackendTests: XCTestCase {
             XCTAssertEqual(LoomTextMetrics.hostSize(text, font: font, maxWidth: 60, lineLimit: 2),
                            TextSystem.shapeAttributedText(attributed, maxWidth: 60, alignment: .natural, lineLimit: 2)?.size)
         }
+    }
+
+    func testNativeFacesStyleRunsWithTheHostFontsAndInks() throws {
+        let backend = LoomCoreTextBackend()
+        let base = NSFont.systemFont(ofSize: 13)
+        let faces = LoomCoreTextBackend.NativeFaces(bold: .boldSystemFont(ofSize: 13), italic: NSFont(name: "Georgia-Italic", size: 13)!,
+                                                    boldItalic: NSFont(name: "Georgia-BoldItalic", size: 13)!, mono: .monospacedSystemFont(ofSize: 13, weight: .regular),
+                                                    inks: ["link": .systemRed, "code": .systemGreen])
+        var bold = LoomRun(location: 0, length: 4)
+        bold.weight = "bold"
+        var both = LoomRun(location: 5, length: 4)
+        both.weight = "bold"
+        both.italic = true
+        both.underline = true
+        var link = LoomRun(location: 10, length: 4)
+        link.link = "l0"
+        var code = LoomRun(location: 15, length: 4)
+        code.mono = true
+        code.color = .token("code")
+        let spans = LoomParsedSpans(LoomRichText(string: "bold both link code", runs: [bold, both, link, code]))
+        let request = LoomTextRequest(text: spans, font: font, maxWidth: 400)
+        XCTAssertNil(backend.coreLayout(request, theme: .light, nativeFont: base, nativeInk: .black))
+        let layout = try XCTUnwrap(backend.coreLayout(request, theme: .light, nativeFont: base, nativeInk: .black, nativeFaces: faces))
+        let text = try XCTUnwrap(layout.selectionText)
+        XCTAssertEqual(text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont, faces.bold)
+        XCTAssertEqual(text.attribute(.font, at: 5, effectiveRange: nil) as? NSFont, faces.boldItalic)
+        XCTAssertNotNil(text.attribute(.underlineStyle, at: 5, effectiveRange: nil))
+        XCTAssertEqual(text.attribute(.foregroundColor, at: 10, effectiveRange: nil) as? NSColor, .systemRed)
+        XCTAssertEqual(text.attribute(.font, at: 15, effectiveRange: nil) as? NSFont, faces.mono)
+        XCTAssertEqual(text.attribute(.foregroundColor, at: 15, effectiveRange: nil) as? NSColor, .systemGreen)
+        XCTAssertEqual(text.attribute(.foregroundColor, at: 4, effectiveRange: nil) as? NSColor, .black)
+        XCTAssertEqual(layout.host.links.map(\.target), ["l0"])
+        let fills = layout.host.withFills([(CGRect(x: 0, y: 0, width: 4, height: 1), NSColor.black.cgColor)]).fills
+        XCTAssertEqual(fills.map(\.rect), [CGRect(x: 0, y: 0, width: 4, height: 1)])
     }
 }
