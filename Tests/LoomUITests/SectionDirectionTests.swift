@@ -23,18 +23,18 @@ final class SectionDirectionTests: XCTestCase {
         return view
     }
 
-    private func sections(_ count: Int, selected: Int = 0, rtl: Bool) -> (LoomSectionView, [NSView]) {
+    private func sections(_ count: Int, selected: Int = 0, rtl: Bool) -> (LoomSections, [NSView]) {
         let pages = (0..<count).map { _ in page() }
-        let sections = LoomSectionView(frame: frame, pages: pages, selected: selected)
+        let sections = LoomSections(frame: frame, pages: pages, selected: selected)
         if rtl { sections.userInterfaceLayoutDirection = .rightToLeft }
         let window = SwipeWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
-        window.contentView = sections
+        window.contentView = sections.view
         windows.append(window)
         return (sections, pages)
     }
 
-    private func swipe(_ sections: LoomSectionView, _ phase: Int64, finger: Int32) throws -> Bool {
+    private func swipe(_ sections: LoomSections, _ phase: Int64, finger: Int32) throws -> Bool {
         let dx = LoomView.isScrollInverted ? finger : -finger
         let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: dx, wheel3: 0))
         event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
@@ -79,7 +79,7 @@ final class SectionDirectionTests: XCTestCase {
         sections.select(2, animated: true)
         XCTAssertEqual(pages[1].frame.minX, -400)
         LoomView.setInterfaceRightToLeft(true)
-        sections.layoutSubtreeIfNeeded()
+        sections.view.layoutSubtreeIfNeeded()
         XCTAssertEqual(sections.selectedIndex, 2)
         XCTAssertEqual(pages[2].frame.minX, 0)
         XCTAssertNil(pages[2].layer?.animation(forKey: "position"))

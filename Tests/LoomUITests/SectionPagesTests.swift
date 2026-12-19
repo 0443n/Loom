@@ -12,7 +12,7 @@ final class SectionPagesTests: XCTestCase {
     }
 
     func testHostedPagesPlaceTheirContentAndOnlyTheSelectedOneTakesInput() throws {
-        let sections = LoomSectionView(frame: frame, count: 3, selected: 1)
+        let sections = LoomSections(frame: frame, count: 3, selected: 1)
         let selected = content()
         let neighbor = content()
         sections.setContent(selected, at: 1)
@@ -22,19 +22,23 @@ final class SectionPagesTests: XCTestCase {
         XCTAssertNil(sections.content(at: 2))
         XCTAssertNil(sections.content(at: 3))
         XCTAssertEqual(selected.frame, NSRect(origin: .zero, size: frame.size))
-        XCTAssertTrue(sections.pages[1].isFlipped)
+        XCTAssertTrue(selected.superview === sections.view)
+        XCTAssertNil(neighbor.superview)
+        XCTAssertTrue(sections.view.subviews.allSatisfy { $0 === selected })
         let point = NSPoint(x: 20, y: 20)
-        XCTAssertTrue(sections.pages[1].hitTest(point) === selected)
-        XCTAssertNil(sections.pages[0].hitTest(point))
-        XCTAssertEqual(sections.pages[0].accessibilityChildren()?.count, 0)
+        XCTAssertTrue(sections.view.hitTest(point) === selected)
         sections.setContent(nil, at: 0)
         XCTAssertNil(sections.content(at: 0))
         XCTAssertNil(neighbor.superview)
+        sections.setContent(nil, at: 1)
+        XCTAssertNil(selected.superview)
+        XCTAssertTrue(sections.view.hitTest(point) === sections.view)
     }
 
     func testSettlingAwayDetachesThePageAndReportsIt() throws {
-        let sections = LoomSectionView(frame: frame, count: 2, selected: 0)
-        sections.setContent(content(), at: 0)
+        let sections = LoomSections(frame: frame, count: 2, selected: 0)
+        let first = content()
+        sections.setContent(first, at: 0)
         var detached: [Int] = []
         sections.onPageDetach = { detached.append($0) }
         XCTAssertTrue(sections.isAttached(0))
@@ -44,7 +48,32 @@ final class SectionPagesTests: XCTestCase {
         XCTAssertTrue(sections.isAttached(1))
         XCTAssertFalse(sections.isAttached(0))
         XCTAssertEqual(detached, [0])
-        XCTAssertNil(sections.pages[0].superview)
+        XCTAssertNil(first.superview)
         XCTAssertNotNil(sections.content(at: 0))
+    }
+
+    func testANeighbourMountsBelowTheSelectedPageAndASwappedPageKeepsItsPlace() throws {
+        let sections = LoomSections(frame: frame, count: 3, selected: 1)
+        let pages = (0..<3).map { _ in content() }
+        for (index, page) in pages.enumerated() { sections.setContent(page, at: index) }
+        sections.select(2, animated: true)
+        XCTAssertEqual(sections.view.subviews.map(ObjectIdentifier.init), [pages[2], pages[1]].map(ObjectIdentifier.init))
+        let fresh = content()
+        sections.setContent(fresh, at: 2)
+        XCTAssertEqual(sections.view.subviews.map(ObjectIdentifier.init), [fresh, pages[1]].map(ObjectIdentifier.init))
+        XCTAssertEqual(fresh.frame, NSRect(origin: .zero, size: frame.size))
+        XCTAssertNotNil(fresh.layer?.animation(forKey: "position"))
+        XCTAssertNil(pages[2].superview)
+    }
+
+    func testTheSectionsAreFoundByTheirViewAndFollowItsSize() {
+        let sections = LoomSections(frame: frame, count: 2)
+        let page = content()
+        page.autoresizingMask = [.width, .height]
+        sections.setContent(page, at: 0)
+        XCTAssertTrue(LoomSections.hosting(sections.view) === sections)
+        XCTAssertNil(LoomSections.hosting(page))
+        sections.view.setFrameSize(NSSize(width: 520, height: 280))
+        XCTAssertEqual(page.frame, NSRect(x: 0, y: 0, width: 520, height: 280))
     }
 }

@@ -4,6 +4,7 @@ import LoomCore
 public enum LoomPlans {
     public static let split = load("SplitLayout")
     public static let navigation = load("NavigationLayout")
+    public static let sections = load("SectionsLayout")
 
     private static func load(_ name: String) -> Document {
         guard let url = Bundle.module.url(forResource: name, withExtension: "loomb", subdirectory: "Plans"),
