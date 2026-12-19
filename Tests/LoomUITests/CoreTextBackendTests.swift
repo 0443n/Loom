@@ -7,6 +7,29 @@ import XCTest
 final class CoreTextBackendTests: XCTestCase {
     private let font = FontSpec(size: 13, weight: "regular")
 
+    func testDocumentSpansKeepNativeDefaultsAndRunBoundaries() {
+        typealias Label = LoomCoreTextBackend.Label
+        var first = Label.Span("a", font: nil)
+        first.identity = 1
+        var second = first.replacingText("b")
+        second.identity = 2
+        var last = Label.Span("😎", font: .systemFont(ofSize: 16))
+        last.underlineStyle = NSUnderlineStyle.double.rawValue
+        last.strikeStyle = NSUnderlineStyle.thick.rawValue
+        last.alignment = .right
+        last.inkFromContext = true
+        let label = Label(spans: [first, second, last], color: nil)
+        XCTAssertNil(label.firstFont)
+        XCTAssertNil(label.firstColor)
+        XCTAssertEqual(CFArrayGetCount(CTLineGetGlyphRuns(label.line)), 3)
+        let fields = label.bridged.attributes(at: 2, effectiveRange: nil)
+        XCTAssertEqual(fields[.underlineStyle] as? Int, last.underlineStyle)
+        XCTAssertEqual(fields[.strikethroughStyle] as? Int, last.strikeStyle)
+        XCTAssertEqual((fields[.paragraphStyle] as? NSParagraphStyle)?.alignment, .right)
+        XCTAssertEqual(fields[.init(kCTForegroundColorFromContextAttributeName as String)] as? Bool, true)
+        XCTAssertEqual(CTTypesetterSuggestLineBreak(CTFramesetterGetTypesetter(label.framesetter), 0, 200), 4)
+    }
+
     func testDetachedMeasurementUsesContextStringsAndFonts() {
         var context = LoomUIContext(theme: .light, localize: { "translated " + $0 })
         context.format = { key, args in key + args[0].text }

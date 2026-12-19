@@ -679,7 +679,7 @@ extension LoomCoreTextBackend {
 extension LoomCoreTextBackend.Label {
     public struct Span {
         public var text: String
-        public var font: NSFont
+        public var font: NSFont?
         public var color: NSColor?
         public var background: NSColor?
         public var underline = false
@@ -688,8 +688,13 @@ extension LoomCoreTextBackend.Label {
         public var link: String?
         public var attachment: NSTextAttachment?
         public var metrics: CTRunDelegate?
+        public var alignment: NSTextAlignment?
+        public var underlineStyle: Int?
+        public var strikeStyle: Int?
+        public var inkFromContext = false
+        public var identity: Int?
 
-        public init(_ text: String, font: NSFont, color: NSColor? = nil, underline: Bool = false) {
+        public init(_ text: String, font: NSFont?, color: NSColor? = nil, underline: Bool = false) {
             self.color = color
             self.underline = underline
             self.text = text
@@ -708,10 +713,30 @@ extension LoomCoreTextBackend.Label {
         field.attributedStringValue = storage
     }
 
-    public init(spans: [Span], color: NSColor = .labelColor) {
+    public var framesetter: CTFramesetter { CTFramesetterCreateWithAttributedString(storage) }
+
+    public func draw(in rect: CGRect, options: NSString.DrawingOptions) {
+        storage.draw(with: rect, options: options)
+    }
+
+    public init(spans: [Span], color: NSColor? = .labelColor) {
         let result = NSMutableAttributedString()
         for span in spans where !span.text.isEmpty {
-            var fields: [NSAttributedString.Key: Any] = [.font: span.font, .foregroundColor: span.color ?? color]
+            var fields: [NSAttributedString.Key: Any] = [:]
+            fields[.font] = span.font
+            if span.inkFromContext {
+                fields[.init(kCTForegroundColorFromContextAttributeName as String)] = true
+            } else {
+                fields[.foregroundColor] = span.color ?? color
+            }
+            fields[.init("LoomSpanIdentity")] = span.identity
+            if let alignment = span.alignment {
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.alignment = alignment
+                fields[.paragraphStyle] = paragraph
+            }
+            fields[.underlineStyle] = span.underlineStyle
+            fields[.strikethroughStyle] = span.strikeStyle
             fields[.backgroundColor] = span.background
             fields[.baselineOffset] = span.baseline
             fields[.link] = span.link
