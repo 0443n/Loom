@@ -43,7 +43,7 @@ final class EngineLeakTests: XCTestCase {
             view.updateNow()
             if let p0 = view.element(id: "p0") { view.scroll(p0, toOffset: 100, animated: false) }
             for (finger, phase, ms) in [(CGFloat(-60), Int64(1), UInt64(0)), (-60, 2, 16), (-60, 2, 32), (-60, 2, 48), (0, 4, 600)] {
-                let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: Int32(LoomNavigationView.isScrollInverted ? finger : -finger), wheel3: 0)!
+                let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: Int32(LoomView.isScrollInverted ? finger : -finger), wheel3: 0)!
                 cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
                 cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
                 cg.timestamp = 1_000_000_000_000 + ms * 1_000_000

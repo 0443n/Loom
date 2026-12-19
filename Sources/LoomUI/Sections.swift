@@ -190,6 +190,23 @@ public final class LoomSectionView: NSView {
         layoutPages()
     }
 
+    private static func spring(from: Any, to: Any, delegate: CAAnimationDelegate?) -> CASpringAnimation {
+        let a = CASpringAnimation(keyPath: "position")
+        a.mass = 3
+        a.stiffness = 1000
+        a.damping = 500
+        a.initialVelocity = 0
+        a.duration = 0.5
+        a.timingFunction = CAMediaTimingFunction(name: .linear)
+        a.fromValue = from
+        a.toValue = to
+        a.isRemovedOnCompletion = true
+        a.fillMode = .forwards
+        a.speed = Float(a.duration / settleDuration)
+        a.delegate = delegate
+        return a
+    }
+
     private func move(_ view: NSView, to origin: NSPoint, completion: ((Bool) -> Void)? = nil) {
         var from = view.frame.origin
         if let layer = view.layer, layer.animation(forKey: "position") != nil, let p = layer.presentation() { from = p.frame.origin }
@@ -197,7 +214,7 @@ public final class LoomSectionView: NSView {
         view.setFrameOrigin(origin)
         guard from != origin, let layer = view.layer else { completion?(true); return }
         let delegate = completion.map { c in LoomRevealDelegate(c) }
-        layer.add(LoomNavigationView.spring("position", from: NSValue(point: from), to: NSValue(point: origin), duration: LoomSectionView.settleDuration, delegate: delegate), forKey: "position")
+        layer.add(LoomSectionView.spring(from: NSValue(point: from), to: NSValue(point: origin), delegate: delegate), forKey: "position")
     }
 
     private func settle(to target: Int, animated: Bool) {

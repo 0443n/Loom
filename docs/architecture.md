@@ -51,7 +51,7 @@ A host that ships compiled documents separately from its app, such as a screen-u
 |---|---|
 | `LoomCore` | Values, bytecode, the binary codec and its limits, the reactive runtime, layout. No AppKit. |
 | `LoomCompiler` | Lexer, parser and code generator; library declarations and profiles; the embedded docs (`Sources/LoomCompiler/Docs`). |
-| `LoomUI` | `LoomView`, the renderer, the CoreText text system, themes, images, native controls, accessibility, `LoomNavigationView` and `LoomSectionView`. |
+| `LoomUI` | `LoomView`, the renderer, the CoreText text system, themes, images, native controls, accessibility, `LoomSectionView`. |
 | `LoomNavigation` | `LoomNavigationController`, a generic stack of screens over `LoomNavigationStage`. |
 | `LoomTools` | The editor, the Demo gallery, developer commands and the `loom_*` agent tools. |
 | `LoomCommandLine`, `loomc` | The command line ([tools/cli.md](tools/cli.md)). |
@@ -173,7 +173,7 @@ How lists keep what the user sees in place is in [list-stability.md](list-stabil
 
 Every screen is its own document with its own runtime and responder, so navigation moves whole views:
 
-- **`LoomNavigationView`** is a push/pop stack. Each page is the screen, a backdrop and a rounded clip; one spring on `position` moves the pages and the backdrop fades on the same spring. Swipe back starts from a horizontal trackpad swipe in the back direction (`scrollInverted` is set by the host from the system preference; `shouldBeginSwipe` can veto it) and pops past a quarter of the width. Hosts that receive events another way call `handleSwipeEvent(_:)` or drive `beginInteractivePop` / `updateInteractivePop(delta:)` / `endInteractivePop(commit:)`. `setHeader(_:slot:height:realHeight:animated:)` stacks header views above every page.
+- **`LoomNavigationController`** (LoomNavigation) drives push/pop and swipe back for the host's navigation stage: pages are layers moved by one spring, and a swipe in the back direction (`LoomSwipeTracker`; `LoomView.scrollInverted` is set by the host from the system preference) pops past a quarter of the width.
 - **`LoomSectionView`** pages between sibling screens. A drag locks to horizontal on its first delta and switches when faster than 180 pt/s or past 0.35 of the width. Moving the section view out of its window during a swipe restores the selected page and discards the partial drag.
 - **`Pager(selection:) { pages }`** is the same paging inside one document, for pages that share a runtime. Only the selected page and the page being dragged to or from are rendered; other pages keep their elements and scroll offsets. Nothing runs at rest.
 

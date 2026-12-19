@@ -65,7 +65,7 @@ final class PagerRevealEdgeTests: XCTestCase {
     private static var clock: UInt64 = 3_000_000_000_000
 
     private func wheel(dx: CGFloat, phase: Int64, ms: UInt64) -> NSEvent {
-        let x = Int32(LoomNavigationView.isScrollInverted ? dx : -dx)
+        let x = Int32(LoomView.isScrollInverted ? dx : -dx)
         let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: x, wheel3: 0)!
         cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
         cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)

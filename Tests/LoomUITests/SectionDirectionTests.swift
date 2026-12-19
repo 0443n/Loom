@@ -35,7 +35,7 @@ final class SectionDirectionTests: XCTestCase {
     }
 
     private func swipe(_ sections: LoomSectionView, _ phase: Int64, finger: Int32) throws -> Bool {
-        let dx = LoomNavigationView.isScrollInverted ? finger : -finger
+        let dx = LoomView.isScrollInverted ? finger : -finger
         let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: dx, wheel3: 0))
         event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
         event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)

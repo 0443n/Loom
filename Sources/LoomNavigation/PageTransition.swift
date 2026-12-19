@@ -99,17 +99,6 @@ public struct LoomPage {
     }
 }
 
-final class LoomPageUnderlay: NSView {
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override var isFlipped: Bool { true }
-}
-
 extension LoomNavigationStage {
     public func logicalX(of page: NSView) -> CGFloat {
         Self.pageX(page.frame.minX, width: page.frame.width, in: frame.width)
@@ -123,10 +112,11 @@ extension LoomNavigationStage {
         Self.move(page, to: Self.pageX(x, width: page.frame.width, in: frame.width), duration: duration, animated: animated, curve: curve, timing: timing, completion: completion)
     }
 
-    func underlay(in page: NSView) -> NSView {
-        let underlay = LoomPageUnderlay(frame: frame)
-        page.addSubview(underlay, positioned: .below, relativeTo: page.subviews.first)
-        underlay.setFrameOrigin(NSMakePoint(underlay.frame.minX, -page.frame.minY))
+    func underlay(in page: NSView) -> CALayer? {
+        guard let host = page.layer else { return nil }
+        let underlay = CALayer()
+        underlay.frame = NSRect(x: frame.minX, y: -page.frame.minY, width: frame.width, height: frame.height)
+        host.insertSublayer(underlay, at: 0)
         return underlay
     }
 
@@ -160,11 +150,11 @@ extension LoomNavigationStage {
             Self.fade(incoming.backdrop, to: 1, duration: motion.duration / 3, animated: true, curve: nil, timing: motion.timing)
         }
         slide(outgoing.view, to: plan.outgoingTo, duration: motion.duration, timing: motion.timing, completion: { [weak outgoingUnderlay] finished in
-            outgoingUnderlay?.removeFromSuperview()
+            outgoingUnderlay?.removeFromSuperlayer()
             outgoingFinished(finished)
         })
         slide(incoming.view, to: plan.incomingTo, duration: motion.duration, timing: motion.timing, completion: { [weak incomingUnderlay] finished in
-            incomingUnderlay?.removeFromSuperview()
+            incomingUnderlay?.removeFromSuperlayer()
             incomingFinished(finished)
         })
         if !isPush {
@@ -175,10 +165,10 @@ extension LoomNavigationStage {
 
 public final class LoomSwipeBack {
     private final class Underlay {
-        weak var view: NSView?
+        weak var layer: CALayer?
 
-        init(_ view: NSView) {
-            self.view = view
+        init(_ layer: CALayer) {
+            self.layer = layer
         }
     }
 
@@ -190,18 +180,18 @@ public final class LoomSwipeBack {
         let views = underlays
         underlays.removeAll()
         for underlay in views {
-            underlay.view?.removeFromSuperview()
+            underlay.layer?.removeFromSuperlayer()
         }
     }
 
     public func begin(on stage: LoomNavigationStage, active: LoomPage, previous: LoomPage) {
         stage.addSubview(previous.view, positioned: .below, relativeTo: active.view)
         removeUnderlays()
-        if !previous.opaque {
-            underlays.append(Underlay(stage.underlay(in: previous.view)))
+        if !previous.opaque, let underlay = stage.underlay(in: previous.view) {
+            underlays.append(Underlay(underlay))
         }
-        if !active.opaque {
-            underlays.append(Underlay(stage.underlay(in: active.view)))
+        if !active.opaque, let underlay = stage.underlay(in: active.view) {
+            underlays.append(Underlay(underlay))
         }
     }
 

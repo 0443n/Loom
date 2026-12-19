@@ -1,5 +1,11 @@
 import AppKit
 
+extension LoomView {
+    public static var scrollInverted: () -> Bool = { true }
+
+    public static var isScrollInverted: Bool { scrollInverted() }
+}
+
 struct LoomPaging {
     enum Step {
         case none
@@ -33,7 +39,7 @@ struct LoomPaging {
     }
 
     static func fingerDelta(_ event: NSEvent) -> CGFloat {
-        LoomNavigationView.isScrollInverted ? event.scrollingDeltaX : -event.scrollingDeltaX
+        LoomView.isScrollInverted ? event.scrollingDeltaX : -event.scrollingDeltaX
     }
 
     mutating func handle(_ event: NSEvent, canBegin: (CGFloat) -> Bool) -> (consumed: Bool, step: Step) {

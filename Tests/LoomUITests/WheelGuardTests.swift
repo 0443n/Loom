@@ -50,7 +50,7 @@ final class WheelGuardTests: XCTestCase {
     private static var clock: UInt64 = 2_000_000_000_000
 
     private func wheel(dx: CGFloat = 0, dy: Int32 = 0, phase: Int64, ms: UInt64) -> NSEvent {
-        let x = Int32(LoomNavigationView.isScrollInverted ? dx : -dx)
+        let x = Int32(LoomView.isScrollInverted ? dx : -dx)
         let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: x, wheel3: 0)!
         cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
         cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)

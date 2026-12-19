@@ -1708,7 +1708,7 @@ extension LoomView {
     }
 
     private func revealWheelDelta(_ event: NSEvent) -> CGFloat {
-        let inverted = revealScrollInverted?() ?? LoomNavigationView.isScrollInverted
+        let inverted = revealScrollInverted?() ?? LoomView.isScrollInverted
         return inverted ? event.scrollingDeltaX : -event.scrollingDeltaX
     }
 
