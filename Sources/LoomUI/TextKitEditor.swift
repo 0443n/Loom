@@ -40,8 +40,6 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     public var commandValidator: ((Selector) -> Bool?)?
     public var keyHandler: ((NSEvent) -> Bool)?
     public var menuProvider: ((NSEvent) -> NSMenu?)?
-    public var copyHandler: ((NSAttributedString, NSPasteboard) -> Bool)?
-    public var pasteHandler: ((NSPasteboard) -> NSAttributedString?)?
     public var onTextChange: (() -> Void)?
     public var onTextCheckingSettingsChange: (() -> Void)?
     public var onAttachmentFrames: (([LoomTextAttachmentFrame]) -> Void)?
@@ -854,7 +852,6 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     func copySelection() -> Bool {
         let range = selection
         guard range.length > 0 else { return false }
-        if let copyHandler, copyHandler(textStorage.attributedSubstring(from: range), pasteboard) { return true }
         let text = exportedText(in: range)
         pasteboard.clearContents()
         return pasteboard.writeObjects([text])
@@ -869,7 +866,6 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     }
 
     func readText(from pasteboard: NSPasteboard, rich: Bool) -> NSAttributedString? {
-        if let pasteHandler { return pasteHandler(pasteboard) }
         if rich, let attributed = pasteboard.readObjects(forClasses: [NSAttributedString.self], options: nil)?.first as? NSAttributedString {
             return attributed
         }
