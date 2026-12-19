@@ -97,8 +97,8 @@ public struct LoomHostTextLayout {
     public private(set) var paletteIdentity: Int
     private var usesFixedColors = false
     public let supported: Bool
-    public let spoilers: [(range: NSRange, rect: CGRect)]
-    public let spoilerColor: CGColor?
+    public private(set) var spoilers: [(range: NSRange, rect: CGRect)]
+    public private(set) var spoilerColor: CGColor?
     public let spoilerMaskBounds: CGRect?
     let onSpoilerReveal: (() -> Void)?
     public let emojis: [(range: NSRange, id: String, rect: CGRect)]
@@ -248,6 +248,15 @@ public struct LoomHostTextLayout {
         result.fills = fills
         result.backgroundFills = backgroundFills
         result.estimatedCost += (fills.count + backgroundFills.count - self.fills.count - self.backgroundFills.count) * MemoryLayout<(CGRect, CGColor)>.stride
+        return result
+    }
+
+    public func withSpoilers(_ spoilers: [(range: NSRange, rect: CGRect)], color: CGColor?) -> Self {
+        guard supported, !spoilers.isEmpty else { return self }
+        var result = self
+        result.spoilers = spoilers
+        result.spoilerColor = color
+        result.estimatedCost += (spoilers.count - self.spoilers.count) * MemoryLayout<(NSRange, CGRect)>.stride
         return result
     }
 
