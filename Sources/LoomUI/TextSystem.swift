@@ -221,6 +221,7 @@ final class TextBox {
     var hostSpoilerMaskBounds: CGRect?
     var hostEmojiRects: [CGRect]?
     var hostInlineMediaTint: CGColor?
+    var nativeParagraph: LoomTextKitParagraph?
     var hostDecoration: LoomHostTextDecoration?
     var hostSelectionGeometry: LoomHostTextDecoration.SelectionGeometry?
     var selectionGeometry: LoomHostTextDecoration.SelectionGeometry? { hostDecoration?.selectionGeometry ?? hostSelectionGeometry }
@@ -1532,6 +1533,7 @@ public final class TextSystem: TextMeasurer {
                     box.hostEmojiRects = layout.emojis.map { $0.rect }
                     box.hostInlineMediaTint = layout.inlineMediaTint
                 }
+                box.nativeParagraph = layout.nativeParagraph
                 box.hostDecoration = layout.decoration
                 box.hostSelectionGeometry = layout.selectionGeometry
                 box.hostGlyphInk = layout.glyphInk?.bounds

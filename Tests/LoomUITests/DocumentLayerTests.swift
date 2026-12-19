@@ -5,6 +5,56 @@ import LoomCompiler
 @testable import LoomUI
 
 final class DocumentLayerTests: XCTestCase {
+    func testMeasuredParagraphPreservesTextKitGlyphsAtAFractionalDocumentOrigin() throws {
+        let source = """
+        state spans = []
+        Text(spans: spans).shadow(color: "#000000", radius: 2, x: 0, y: 1, opacity: 0.4, path: false)
+        """
+        let doc = try Document(data: LoomCompiler.compile(source).encoded())
+        let content = NSAttributedString(string: "Office 🎈\nمرحبا", attributes: [.font: NSFont.systemFont(ofSize: 21), .foregroundColor: NSColor.red])
+        let paragraph = LoomTextKitParagraph(content, width: 146, padding: 4)
+        let size = CGSize(width: 146, height: ceil(paragraph.size.height))
+        let layout = try XCTUnwrap(paragraph.layout(size: size))
+        XCTAssertEqual(layout.lines.count, 2)
+        let registry = LoomHostText(limit: 1)
+        let spans = LoomHostText.spans(id: "note", generation: registry.register("note", layout), text: content.string)
+        let origin = CGPoint(x: -73.5, y: -35.5)
+        for scale: CGFloat in [1, 2] {
+            func bitmap() throws -> CGContext {
+                let context = try XCTUnwrap(CGContext(data: nil, width: Int(200 * scale), height: Int(100 * scale), bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.scaleBy(x: scale, y: -scale)
+                context.translateBy(x: 100, y: -50)
+                return context
+            }
+            let host = LoomLayerHost(document: doc, initialState: ["spans": spans], size: size, trust: .app, scale: scale, hostTextRegistry: registry)
+            let snapshot = try bitmap()
+            LoomLayerSnapshot.render(host, in: snapshot, at: origin)
+            let reference = try bitmap()
+            reference.setShadow(offset: CGSize(width: 0, height: -scale), blur: 2 * scale, color: NSColor.black.withAlphaComponent(0.4).cgColor)
+            paragraph.draw(in: reference, at: origin)
+            XCTAssertEqual(try XCTUnwrap(snapshot.makeImage()?.dataProvider?.data) as Data, try XCTUnwrap(reference.makeImage()?.dataProvider?.data) as Data)
+        }
+    }
+
+    func testContentShadowUsesTheComposedAlphaAndFlippedOffset() throws {
+        let source = """
+        ZStack {
+            ZStack {
+                Rect().fill("#ff0000").frame(width: 8, height: 4)
+            }.shadow(color: "#000000", radius: 1, x: 0, y: 6, opacity: 0.5, path: false)
+        }.frame(width: 24, height: 24)
+        """
+        let doc = try Document(data: LoomCompiler.compile(source).encoded())
+        for scale in [1, 2] {
+            let host = LoomLayerHost(document: doc, size: CGSize(width: 24, height: 24), trust: .user, scale: CGFloat(scale))
+            let pixels = NSBitmapImageRep(cgImage: try XCTUnwrap(LoomLayerSnapshot.image(of: host)))
+            XCTAssertEqual(try XCTUnwrap(pixels.colorAt(x: 12 * scale, y: 18 * scale)).alphaComponent, 0.5, accuracy: 0.06)
+            XCTAssertEqual(try XCTUnwrap(pixels.colorAt(x: 12 * scale, y: 6 * scale)).alphaComponent, 0)
+            XCTAssertEqual(try XCTUnwrap(pixels.colorAt(x: 12 * scale, y: 12 * scale)).redComponent, 1)
+        }
+    }
+
     func testOriginalPathKeepsLocalPointsAndRoundCaps() throws {
         let source = """
         Path("M7 8L11 8L11 5").contentMode("original").border("#ff0000", width: 2).lineCap("round").frame(width: 20, height: 12)
