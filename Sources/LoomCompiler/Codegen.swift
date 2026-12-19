@@ -2461,8 +2461,8 @@ struct Codegen {
             return inner
         case .onScroll:
             let inner = Scope(parent: scope)
-            for (i, name) in ["dx", "dy", "phase", "momentum", "x", "y", "t", "precise", "modifiers"].enumerated() { inner.locals[name] = scope.localCount + Int32(i) }
-            inner.localCount = scope.localCount + 9
+            for (i, name) in ["dx", "dy", "phase", "momentum", "x", "y", "t", "precise", "modifiers", "inverted"].enumerated() { inner.locals[name] = scope.localCount + Int32(i) }
+            inner.localCount = scope.localCount + 10
             return inner
         case .onLook:
             let inner = Scope(parent: scope)

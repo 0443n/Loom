@@ -336,7 +336,7 @@ extension LoomView {
         switch event.type {
         case .scrollWheel:
             if runtime.scrollHandlers, gestureScroll(at: p, phase: event.phase, momentum: event.momentumPhase, dx: event.scrollingDeltaX, dy: event.scrollingDeltaY,
-                                                     timestamp: event.timestamp, precise: event.hasPreciseScrollingDeltas, modifiers: event.modifierFlags) { return }
+                                                     timestamp: event.timestamp, precise: event.hasPreciseScrollingDeltas, modifiers: event.modifierFlags, inverted: event.isDirectionInvertedFromDevice) { return }
             _ = swipeScrollWheel(event, at: p)
         case .magnify:
             _ = gestureMagnify(at: p, phase: event.phase, magnification: event.magnification)

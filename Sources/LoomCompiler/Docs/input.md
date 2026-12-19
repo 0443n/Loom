@@ -112,7 +112,7 @@ It runs alongside `onTap`, `onDrag` and `onLongPress` on the same view and does 
 ### onScroll
 
 `onScroll { actions }`: runs for every trackpad or wheel scroll event over the view and consumes it, so nothing under it scrolls for that event.
-`dx`, `dy` are `scrollingDeltaX` and `scrollingDeltaY` of the event: points when `precise` is true (a trackpad), lines for a mouse wheel. `x`, `y` are the pointer in the view, `t` is the event timestamp in seconds and `modifiers` is the list of held keys as in `on key` (`"shift"`, `"cmd"`, `"option"`, `"ctrl"`).
+`dx`, `dy` are `scrollingDeltaX` and `scrollingDeltaY` of the event: points when `precise` is true (a trackpad), lines for a mouse wheel. `x`, `y` are the pointer in the view, `t` is the event timestamp in seconds and `modifiers` is the list of held keys as in `on key` (`"shift"`, `"cmd"`, `"option"`, `"ctrl"`). `inverted` is true when the deltas are inverted from the device (natural scrolling), so `inverted ? dx : -dx` follows the fingers whatever the setting.
 `phase` is "began", "changed", "ended" or "cancelled" for a trackpad gesture and "" for a plain wheel. `momentum` is true for the inertial events that follow a finger lift.
 The deepest view with the handler under the pointer at "began" gets the whole gesture and its momentum, even when the pointer leaves it; once such a gesture ends, its momentum events are swallowed until the momentum ends, even if the view is gone. Leaving the window ends a live gesture with phase "cancelled". A plain wheel looks for the view under the pointer on every event.
 A gesture that began over no handler is left to the normal scrolling, and so are its momentum events. Documents without `onScroll` behave exactly as before.

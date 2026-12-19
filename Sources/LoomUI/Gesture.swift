@@ -215,7 +215,7 @@ extension LoomView {
         e.rightToLeft ? e.frame.width - x : x
     }
 
-    func gestureScroll(at p: CGPoint, phase: NSEvent.Phase, momentum: NSEvent.Phase, dx: CGFloat, dy: CGFloat, timestamp: TimeInterval, precise: Bool = true, modifiers: NSEvent.ModifierFlags = []) -> Bool {
+    func gestureScroll(at p: CGPoint, phase: NSEvent.Phase, momentum: NSEvent.Phase, dx: CGFloat, dy: CGFloat, timestamp: TimeInterval, precise: Bool = true, modifiers: NSEvent.ModifierFlags = [], inverted: Bool = false) -> Bool {
         guard runtime.scrollHandlers else { return false }
         scrollPoint = p
         if !momentum.isEmpty {
@@ -226,11 +226,11 @@ extension LoomView {
                 scrollMomentumTarget = nil
             }
             guard let e = target else { return true }
-            return deliverScroll(e, at: p, dx: dx, dy: dy, phase: "", momentum: true, timestamp: timestamp, precise: precise, modifiers: modifiers)
+            return deliverScroll(e, at: p, dx: dx, dy: dy, phase: "", momentum: true, timestamp: timestamp, precise: precise, modifiers: modifiers, inverted: inverted)
         }
         if phase.isEmpty {
             guard let e = scrollHandler(at: p) else { return false }
-            return deliverScroll(e, at: p, dx: dx, dy: dy, phase: "", momentum: false, timestamp: timestamp, precise: precise, modifiers: modifiers)
+            return deliverScroll(e, at: p, dx: dx, dy: dy, phase: "", momentum: false, timestamp: timestamp, precise: precise, modifiers: modifiers, inverted: inverted)
         }
         if phase == .mayBegin { return false }
         let ended = phase == .ended || phase == .cancelled
@@ -249,7 +249,7 @@ extension LoomView {
         }
         guard let e = target else { return false }
         let name = phase == .began ? "began" : (phase == .ended ? "ended" : (phase == .cancelled ? "cancelled" : "changed"))
-        return deliverScroll(e, at: p, dx: dx, dy: dy, phase: name, momentum: false, timestamp: timestamp, precise: precise, modifiers: modifiers)
+        return deliverScroll(e, at: p, dx: dx, dy: dy, phase: name, momentum: false, timestamp: timestamp, precise: precise, modifiers: modifiers, inverted: inverted)
     }
 
     func scrollHandler(at p: CGPoint) -> Element? {
@@ -272,11 +272,11 @@ extension LoomView {
         _ = deliverScroll(e, at: scrollPoint, dx: 0, dy: 0, phase: "cancelled", momentum: false, timestamp: ProcessInfo.processInfo.systemUptime, precise: true, modifiers: [])
     }
 
-    private func deliverScroll(_ e: Element, at p: CGPoint, dx: CGFloat, dy: CGFloat, phase: String, momentum: Bool, timestamp: TimeInterval, precise: Bool, modifiers: NSEvent.ModifierFlags) -> Bool {
+    private func deliverScroll(_ e: Element, at p: CGPoint, dx: CGFloat, dy: CGFloat, phase: String, momentum: Bool, timestamp: TimeInterval, precise: Bool, modifiers: NSEvent.ModifierFlags, inverted: Bool = false) -> Bool {
         guard let action = e.style.onScroll else { return false }
         let local = localPoint(p, in: e)
         renderer.tracking = true
-        runtime.perform(action: action, on: e, arguments: [.double(Double(e.rightToLeft ? -dx : dx)), .double(Double(dy)), .string(phase), .bool(momentum), .double(Double(local.x)), .double(Double(local.y)), .double(timestamp), .bool(precise), LoomView.keyModifiers(modifiers)])
+        runtime.perform(action: action, on: e, arguments: [.double(Double(e.rightToLeft ? -dx : dx)), .double(Double(dy)), .string(phase), .bool(momentum), .double(Double(local.x)), .double(Double(local.y)), .double(timestamp), .bool(precise), LoomView.keyModifiers(modifiers), .bool(inverted)])
         updateNow()
         renderer.tracking = false
         return true
