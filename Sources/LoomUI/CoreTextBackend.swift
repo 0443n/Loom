@@ -257,7 +257,7 @@ public final class LoomCoreTextBackend: LoomTextBackend {
             emojis = zip(placed, rects).compactMap { emoji, rect in rect.map { (range: emoji.range, id: emoji.id, rect: $0) } }
         }
         guard var host = LoomHostTextLayout(lines: shaped.lines, origins: shaped.origins, size: shaped.size, lineHeight: shaped.lineHeight,
-                                            string: attributed.text, paletteIdentity: theme.identity, supported: true,
+                                            string: attributed.text.string, paletteIdentity: theme.identity, supported: true,
                                             emojis: emojis, trusted: true) else { return nil }
         if !attributed.links.isEmpty { host = host.withLinks(attributed.links, paletteIdentity: theme.identity) }
         return LoomCoreTextLayout(host: host, truncated: shaped.truncated,

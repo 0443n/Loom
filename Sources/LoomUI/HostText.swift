@@ -115,7 +115,7 @@ public struct LoomHostTextLayout {
 
     public init?(
         lines: [CTLine], origins: [CGPoint], size: CGSize, lineHeight: CGFloat,
-        string: NSAttributedString, paletteIdentity: Int, supported: Bool,
+        string: String, paletteIdentity: Int, supported: Bool,
         links: [(range: NSRange, target: String)] = [], fills: [(rect: CGRect, color: CGColor)] = [],
         backgroundFills: [(rect: CGRect, color: CGColor)] = [], vouchedKeys: Set<String> = [],
         spoilers: [(range: NSRange, rect: CGRect)] = [], spoilerColor: CGColor? = nil,
@@ -129,9 +129,26 @@ public struct LoomHostTextLayout {
                   spoilerMaskBounds: spoilerMaskBounds, inlineMediaTint: inlineMediaTint, onSpoilerReveal: onSpoilerReveal, trusted: false)
     }
 
-    init?(
+    public init?(
         lines: [CTLine], origins: [CGPoint], size: CGSize, lineHeight: CGFloat,
         string: NSAttributedString, paletteIdentity: Int, supported: Bool,
+        links: [(range: NSRange, target: String)] = [], fills: [(rect: CGRect, color: CGColor)] = [],
+        backgroundFills: [(rect: CGRect, color: CGColor)] = [], vouchedKeys: Set<String> = [],
+        spoilers: [(range: NSRange, rect: CGRect)] = [], spoilerColor: CGColor? = nil,
+        emojis: [(range: NSRange, id: String, rect: CGRect)] = [], decoration: LoomHostTextDecoration? = nil,
+        lineFills: [[(rect: CGRect, color: CGColor)]] = [], spoilerMaskBounds: CGRect? = nil,
+        inlineMediaTint: CGColor? = nil, onSpoilerReveal: (() -> Void)? = nil
+    ) {
+        if supported, !Self.supportsAttributes(of: string, vouchedKeys: vouchedKeys) { return nil }
+        self.init(lines: lines, origins: origins, size: size, lineHeight: lineHeight, string: string.string, paletteIdentity: paletteIdentity,
+                  supported: supported, links: links, fills: fills, backgroundFills: backgroundFills, vouchedKeys: vouchedKeys,
+                  spoilers: spoilers, spoilerColor: spoilerColor, emojis: emojis, decoration: decoration, lineFills: lineFills,
+                  spoilerMaskBounds: spoilerMaskBounds, inlineMediaTint: inlineMediaTint, onSpoilerReveal: onSpoilerReveal, trusted: false)
+    }
+
+    init?(
+        lines: [CTLine], origins: [CGPoint], size: CGSize, lineHeight: CGFloat,
+        string: String, paletteIdentity: Int, supported: Bool,
         links: [(range: NSRange, target: String)] = [], fills: [(rect: CGRect, color: CGColor)] = [],
         backgroundFills: [(rect: CGRect, color: CGColor)] = [], vouchedKeys: Set<String> = [],
         spoilers: [(range: NSRange, rect: CGRect)] = [], spoilerColor: CGColor? = nil,
@@ -141,7 +158,7 @@ public struct LoomHostTextLayout {
     ) {
         let lines = supported ? lines : []
         if supported, !trusted {
-            guard lineFills.isEmpty || lineFills.count == lines.count, Self.supportsAttributes(of: string, vouchedKeys: vouchedKeys) else { return nil }
+            guard lineFills.isEmpty || lineFills.count == lines.count else { return nil }
         }
 
         var glyphCount = 0
@@ -158,7 +175,7 @@ public struct LoomHostTextLayout {
         self.origins = supported ? origins : []
         self.size = CGSize(width: ceil(size.width), height: ceil(size.height))
         self.lineHeight = lineHeight
-        self.string = string.string as NSString
+        self.string = string as NSString
         self.links = supported ? links : []
         self.backgroundFills = supported ? backgroundFills : []
         self.fills = supported ? fills : []
@@ -176,7 +193,7 @@ public struct LoomHostTextLayout {
         let lineFillCost = self.lineFills.count * MemoryLayout<[(CGRect, CGColor)]>.stride
         let extraCost = lineFillCost + self.spoilers.count * MemoryLayout<(NSRange, CGRect)>.stride + self.emojis.count * (MemoryLayout<(NSRange, String, CGRect)>.stride + 32)
             + (self.decoration?.cost ?? 0)
-        self.estimatedCost = string.length * 2 + glyphCount * 24 + 512 + fillCount * MemoryLayout<(CGRect, CGColor)>.stride + extraCost
+        self.estimatedCost = string.utf16.count * 2 + glyphCount * 24 + 512 + fillCount * MemoryLayout<(CGRect, CGColor)>.stride + extraCost
     }
 
     private static let fastSupportedTypes: Set<CFTypeID> = [CTFontGetTypeID(), CGColor.typeID, CFStringGetTypeID(), CFNumberGetTypeID(), CFBooleanGetTypeID(), CFURLGetTypeID()]
