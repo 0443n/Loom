@@ -1495,6 +1495,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var onHostAppearanceChange: (() -> Void)?
     public var onHostUnhide: (() -> Void)?
     public var onHostScrollWheel: ((NSEvent) -> Bool)?
+    public var onHostMagnify: ((NSEvent) -> Bool)?
     public var onVisibleRectChange: ((CGRect) -> Void)? {
         didSet { observeVisibleRect() }
     }
@@ -4453,7 +4454,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func magnify(with event: NSEvent) {
         if pointerLockState != nil, routeCapturedPointer(event) { return }
-        if !gestureMagnify(at: convert(event.locationInWindow, from: nil), phase: event.phase, magnification: event.magnification) { super.magnify(with: event) }
+        if !gestureMagnify(at: convert(event.locationInWindow, from: nil), phase: event.phase, magnification: event.magnification), onHostMagnify?(event) != true { super.magnify(with: event) }
+    }
+
+    public override func smartMagnify(with event: NSEvent) {
+        if onHostMagnify?(event) != true { super.smartMagnify(with: event) }
     }
 
     public override func rotate(with event: NSEvent) {
