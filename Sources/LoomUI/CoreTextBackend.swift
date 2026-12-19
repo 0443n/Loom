@@ -352,13 +352,6 @@ public final class LoomCoreTextBackend: LoomTextBackend {
 }
 
 extension TextSystem {
-    @_spi(NativeText)
-    public static func nativeLines(_ text: NSAttributedString, width: CGFloat, alignment: LoomTextAlignment, lineLimit: Int?) -> (lines: [CTLine], origins: [CGPoint], size: CGSize, lineHeight: CGFloat)? {
-        guard let shaped = LoomCoreTextBackend.shape(text, maxWidth: width, alignment: alignment, lineLimit: lineLimit, truncation: .end,
-                                                     alignsToSystemBaseline: false, wrapsBeforeTruncating: true) else { return nil }
-        return (shaped.lines, shaped.origins, shaped.size, shaped.lineHeight)
-    }
-
     public static func prepareSingleLine(_ text: NSAttributedString, maxWidth: CGFloat) -> LoomHostTextLayout? {
         prepareSingleLine(text, maxWidth: maxWidth, centered: true)
     }
@@ -663,7 +656,6 @@ extension LoomCoreTextBackend {
 
     struct DigitSource {
         private let attributed: NSAttributedString
-        private let masked: NSAttributedString?
         private static let fromContext = NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String)
 
         init(box: TextBox, line: CTLine, color: CGColor) {
@@ -675,38 +667,20 @@ extension LoomCoreTextBackend {
                 }
             }
 
-            if let source = box.hostRollSource {
-                let original = NSMutableAttributedString(attributedString: source)
-                source.enumerateAttributes(in: NSRange(location: 0, length: source.length), options: .longestEffectiveRangeNotRequired) { attributes, range, _ in
-                    var resolved = attributes
-                    applyFallbackInk(&resolved)
-                    original.setAttributes(resolved, range: range)
+            let reconstructed = NSMutableAttributedString(string: box.string as String)
+            for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+                let r = CTRunGetStringRange(run)
+                let range = NSRange(location: r.location, length: r.length)
+                guard range.length > 0, NSMaxRange(range) <= reconstructed.length else { continue }
+                var attributes: [NSAttributedString.Key: Any] = [:]
+                for (k, v) in CTRunGetAttributes(run) as NSDictionary {
+                    guard let key = k as? String else { continue }
+                    attributes[NSAttributedString.Key(key)] = v
                 }
-                attributed = original
-            } else {
-                let reconstructed = NSMutableAttributedString(string: box.string as String)
-                for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
-                    let r = CTRunGetStringRange(run)
-                    let range = NSRange(location: r.location, length: r.length)
-                    guard range.length > 0, NSMaxRange(range) <= reconstructed.length else { continue }
-                    var attributes: [NSAttributedString.Key: Any] = [:]
-                    for (k, v) in CTRunGetAttributes(run) as NSDictionary {
-                        guard let key = k as? String else { continue }
-                        attributes[NSAttributedString.Key(key)] = v
-                    }
-                    applyFallbackInk(&attributes)
-                    reconstructed.setAttributes(attributes, range: range)
-                }
-                attributed = reconstructed
+                applyFallbackInk(&attributes)
+                reconstructed.setAttributes(attributes, range: range)
             }
-
-            if box.hostRollSource != nil {
-                let copy = NSMutableAttributedString(attributedString: attributed)
-                Self.clear(copy, NSRange(location: 0, length: copy.length))
-                masked = copy
-            } else {
-                masked = nil
-            }
+            attributed = reconstructed
         }
 
         private static func clear(_ text: NSMutableAttributedString, _ range: NSRange) {
@@ -724,19 +698,8 @@ extension LoomCoreTextBackend {
             var run = NSRange()
             let glyphAttributes = attributed.attributes(at: index, effectiveRange: &run)
             let font: CTFont? = glyphAttributes[.font].flatMap { CFGetTypeID($0 as CFTypeRef) == CTFontGetTypeID() ? ($0 as! CTFont) : nil }
-            let lines = (0...last).map { value -> CTLine in
-                guard let masked else {
-                    return CTLineCreateWithAttributedString(NSAttributedString(string: String(value), attributes: glyphAttributes))
-                }
-                let text = NSMutableAttributedString(attributedString: masked)
-                let range = NSRange(location: index, length: 1)
-                text.replaceCharacters(in: range, with: String(value))
-                if let color = glyphAttributes[.foregroundColor] {
-                    text.addAttribute(.foregroundColor, value: color, range: range)
-                }
-                return CTLineCreateWithAttributedString(text)
-            }
-            return (font, masked == nil ? run.location : index, lines)
+            let lines = (0...last).map { CTLineCreateWithAttributedString(NSAttributedString(string: String($0), attributes: glyphAttributes)) }
+            return (font, run.location, lines)
         }
     }
 }

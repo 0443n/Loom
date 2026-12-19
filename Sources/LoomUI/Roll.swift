@@ -63,13 +63,12 @@ final class TextRoll {
         self.size = box.size
 
         let source = LoomCoreTextBackend.DigitSource(box: box, line: line, color: color)
-        let contextual = box.hostRollSource != nil
         var ascent: CGFloat = 0
         CTLineGetTypographicBounds(line, &ascent, nil, nil)
         let window = CGRect(x: 0, y: -3, width: box.size.width, height: box.size.height + 6)
         let baseline = origin.y - window.minY
         let pen = origin.x
-        let smooth = !contextual ? box.key.smooth : box.smoothFonts(at: scale)
+        let smooth = box.key.smooth
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -88,12 +87,7 @@ final class TextRoll {
             let steps = d.value + 10 * min(turns, prefix / 10)
             let finalAdvance = CTLineGetOffsetForStringIndex(line, d.index + 1, nil) - CTLineGetOffsetForStringIndex(line, d.index, nil)
             let (font, cacheIndex, variants) = source.variants(at: d.index, through: min(steps, 9))
-            let advances = variants.map { variant -> CGFloat in
-                guard contextual else {
-                    return CGFloat(CTLineGetTypographicBounds(variant, nil, nil, nil))
-                }
-                return CTLineGetOffsetForStringIndex(variant, d.index + 1, nil) - CTLineGetOffsetForStringIndex(variant, d.index, nil)
-            }
+            let advances = variants.map { CGFloat(CTLineGetTypographicBounds($0, nil, nil, nil)) }
             let widest = max(finalAdvance, advances.max() ?? 0)
             let glyphMinX = pen + CTLineGetOffsetForStringIndex(line, d.index, nil)
             let center = glyphMinX + finalAdvance / 2
@@ -106,8 +100,7 @@ final class TextRoll {
             cells.reserveCapacity(steps + 1)
             for step in 0...steps {
                 let value = step % 10
-                let paintX = !contextual ? glyphMinX : pen
-                let x = paintX - minX + (finalAdvance - advances[value]) / 2
+                let x = glyphMinX - minX + (finalAdvance - advances[value]) / 2
                 let key = "\(value)|\(cacheIndex)|\(x)|\(frame.width)"
                 let image: CGImage?
                 if let cached = images[key] {

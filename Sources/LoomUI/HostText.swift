@@ -97,7 +97,6 @@ public struct LoomHostTextLayout {
     public private(set) var paletteIdentity: Int
     private var usesFixedColors = false
     public let supported: Bool
-    private(set) var rollSource: NSAttributedString?
     public let spoilers: [(range: NSRange, rect: CGRect)]
     public let spoilerColor: CGColor?
     public let spoilerMaskBounds: CGRect?
@@ -240,10 +239,6 @@ public struct LoomHostTextLayout {
         result.links = supported ? links : []
         result.paletteIdentity = identity
         result.usesFixedColors = false
-        if let source = result.rollSource {
-            result.estimatedCost -= source.length * MemoryLayout<UInt16>.stride
-            result.rollSource = nil
-        }
         return result
     }
 
@@ -307,25 +302,6 @@ public struct LoomHostTextLayout {
     public func withFixedColors() -> Self {
         var result = self
         result.usesFixedColors = true
-        return result
-    }
-
-    public func withRollSource(_ source: NSAttributedString) -> Self {
-        guard lines.count == 1, source.string.utf16.elementsEqual((string as String).utf16) else { return self }
-        let snapshot = NSAttributedString(attributedString: source)
-        var hasUnsupportedAttributes = false
-        snapshot.enumerateAttributes(in: NSRange(location: 0, length: snapshot.length), options: .longestEffectiveRangeNotRequired) { attributes, _, stop in
-            if !attributes.values.allSatisfy(Self.isSupportedAttribute) {
-                hasUnsupportedAttributes = true
-                stop.pointee = true
-            }
-        }
-        guard !hasUnsupportedAttributes else { return self }
-        var result = self
-        if result.rollSource == nil {
-            result.estimatedCost += snapshot.length * MemoryLayout<UInt16>.stride
-        }
-        result.rollSource = snapshot
         return result
     }
 

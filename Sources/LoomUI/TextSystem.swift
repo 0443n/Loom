@@ -225,7 +225,6 @@ final class TextBox {
     var hostDecoration: LoomHostTextDecoration?
     var hostSelectionGeometry: LoomHostTextDecoration.SelectionGeometry?
     var selectionGeometry: LoomHostTextDecoration.SelectionGeometry? { hostDecoration?.selectionGeometry ?? hostSelectionGeometry }
-    var hostRollSource: NSAttributedString?
     var usesRectangularSelection = false
     var rastersOnMain: Bool { hostDecoration != nil }
 
@@ -1537,7 +1536,6 @@ public final class TextSystem: TextMeasurer {
                 box.hostDecoration = layout.decoration
                 box.hostSelectionGeometry = layout.selectionGeometry
                 box.hostGlyphInk = layout.glyphInk?.bounds
-                box.hostRollSource = layout.rollSource
                 box.usesRectangularSelection = layout.usesRectangularSelection
                 box.hostContentFilter = filter
                 box.string = layout.string
