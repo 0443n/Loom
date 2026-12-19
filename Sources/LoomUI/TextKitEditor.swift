@@ -29,7 +29,6 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     public var textInset = CGSize.zero { didSet { layout() } }
     public var isEditable = true { didSet { refresh() } }
     public var allowsRichPaste = false
-    public var placeholder: NSAttributedString? { didSet { refresh() } }
     public var caretColor = NSColor.textColor { didSet { refresh() } }
     public var caretWidth: CGFloat = 1 { didSet { refresh() } }
     public var selectionColor = NSColor.selectedTextBackgroundColor { didSet { refresh() } }
@@ -340,7 +339,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     public var accessibility: LoomEditorAccessibility {
         let range = selection
         let text = textStorage.string as NSString
-        return LoomEditorAccessibility(label: label, placeholder: placeholder?.string, value: textStorage.string, selection: range,
+        return LoomEditorAccessibility(label: label, placeholder: nil, value: textStorage.string, selection: range,
                                        selectedText: text.substring(with: range), lines: accessibilityLines())
     }
 
@@ -1102,9 +1101,6 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
             for rect in selectionRects(range) {
                 items.append(.fill(.rect(rect.offsetBy(dx: textInset.width, dy: textOriginY)), .appKit(color)))
             }
-        }
-        if textStorage.length == 0, let placeholder {
-            items.append(.text(LoomContextText(.init(input: placeholder), at: CGPoint(x: textInset.width + textContainer.lineFragmentPadding, y: textOriginY)).calibrated(usesCalibratedTextDrawing)))
         }
         items.append(.text(LoomContextText(layoutManager, container: textContainer, at: CGPoint(x: textInset.width, y: textOriginY)).calibrated(usesCalibratedTextDrawing)))
         items.append(contentsOf: spellingMarkPaint())
