@@ -317,6 +317,7 @@ public struct LoomQuote: Hashable {
     public var code = false
     public var header: String? = nil
     public var link: String? = nil
+    public var collapsible = false
 
     public init(id: String, color: ColorRef) {
         self.id = id
@@ -333,6 +334,7 @@ public struct LoomQuote: Hashable {
         q.code = r["code"]?.isTruthy == true
         if let h = r["header"], h != .null { q.header = String(h.text.prefix(256)) }
         if let l = r["link"], l != .null, !l.text.isEmpty { q.link = l.text }
+        q.collapsible = r["collapsible"]?.isTruthy == true
         return q
     }
 }
