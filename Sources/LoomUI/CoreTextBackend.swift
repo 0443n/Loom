@@ -10,9 +10,11 @@ public final class LoomCoreTextLayout: LoomTextLayout {
     public let truncated: Bool
 
     public let selectionText: NSAttributedString?
+    public let paragraph: TextSystem.AttributedParagraphShape?
 
-    init(host: LoomHostTextLayout, truncated: Bool, selectionText: NSAttributedString?) {
+    init(host: LoomHostTextLayout, truncated: Bool, selectionText: NSAttributedString?, paragraph: TextSystem.AttributedParagraphShape? = nil) {
         self.selectionText = selectionText
+        self.paragraph = paragraph
         self.host = host
         self.truncated = truncated
         lineGeometry = zip(host.lines, host.origins).map { line, origin in
@@ -66,6 +68,7 @@ public final class LoomCoreTextBackend: LoomTextBackend {
         let size: CGSize
         let lineHeight: CGFloat
         let truncated: Bool
+        var paragraph: TextSystem.AttributedParagraphShape? = nil
     }
 
     public struct NativeFaces: Hashable {
@@ -240,17 +243,26 @@ public final class LoomCoreTextBackend: LoomTextBackend {
               let shaped = Self.shape(attributed.text, maxWidth: request.maxWidth, alignment: request.alignment,
                                       lineLimit: request.lineLimit == 0 ? nil : request.lineLimit,
                                       truncation: Self.truncation(request.truncation), mode: request.lineMode, alignsToSystemBaseline: request.alignsToSystemBaseline,
-                                      wrapsBeforeTruncating: request.wrapsBeforeTruncating) else { return nil }
+                                      wrapsBeforeTruncating: request.wrapsBeforeTruncating,
+                                      embedded: key.nativeFaces == nil ? [] : attributed.emojis.map(\.range), pixelScale: request.pixelScale) else { return nil }
         let length = attributed.text.length
         let placed = attributed.emojis.filter { $0.range.location >= 0 && $0.range.length > 0 && NSMaxRange($0.range) <= length }
-        let rects = placed.isEmpty ? [] : TextBox.embeddedRects(placed.map(\.range), lines: shaped.lines, origins: shaped.origins)
-        let emojis = zip(placed, rects).compactMap { emoji, rect in rect.map { (range: emoji.range, id: emoji.id, rect: $0) } }
+        let emojis: [(range: NSRange, id: String, rect: CGRect)]
+        if let paragraph = shaped.paragraph, key.nativeFaces != nil {
+            emojis = paragraph.embeddedItems.compactMap { item in
+                attributed.emojis.indices.contains(item.index) ? (range: item.range, id: attributed.emojis[item.index].id, rect: item.rect) : nil
+            }
+        } else {
+            let rects = placed.isEmpty ? [] : TextBox.embeddedRects(placed.map(\.range), lines: shaped.lines, origins: shaped.origins)
+            emojis = zip(placed, rects).compactMap { emoji, rect in rect.map { (range: emoji.range, id: emoji.id, rect: $0) } }
+        }
         guard var host = LoomHostTextLayout(lines: shaped.lines, origins: shaped.origins, size: shaped.size, lineHeight: shaped.lineHeight,
                                             string: attributed.text, paletteIdentity: theme.identity, supported: true,
                                             emojis: emojis, trusted: true) else { return nil }
         if !attributed.links.isEmpty { host = host.withLinks(attributed.links, paletteIdentity: theme.identity) }
         return LoomCoreTextLayout(host: host, truncated: shaped.truncated,
-                                  selectionText: key.nativeFont == nil ? nil : attributed.text.copy() as? NSAttributedString)
+                                  selectionText: key.nativeFont == nil ? nil : attributed.text.copy() as? NSAttributedString,
+                                  paragraph: shaped.paragraph)
     }
 
     static func truncation(_ truncation: LoomTextTruncation) -> CTLineTruncationType {
@@ -262,7 +274,7 @@ public final class LoomCoreTextBackend: LoomTextBackend {
     }
 
     static func shape(_ text: NSAttributedString, maxWidth: CGFloat, alignment: LoomTextAlignment, lineLimit: Int?, truncation: CTLineTruncationType, mode: LoomTextLineMode = .standard,
-                      alignsToSystemBaseline: Bool = true, wrapsBeforeTruncating: Bool = false) -> Shaped? {
+                      alignsToSystemBaseline: Bool = true, wrapsBeforeTruncating: Bool = false, embedded: [NSRange] = [], pixelScale: CGFloat? = nil) -> Shaped? {
         guard text.length > 0, maxWidth.isFinite, maxWidth > 0,
               let font = text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont else { return nil }
 
@@ -272,10 +284,11 @@ public final class LoomCoreTextBackend: LoomTextBackend {
             options.lineLimit = lineLimit
             options.truncation = truncation
             options.penFlush = alignment == .center ? 0.5 : alignment == .trailing ? 1 : 0
-            let paragraph = TextSystem.AttributedParagraph(LoomCoreTextBackend.Label(storage: text)).shape(width: maxWidth, options: options)
+            options.embeddedPixelScale = pixelScale
+            let paragraph = TextSystem.AttributedParagraph(LoomCoreTextBackend.Label(storage: text), embeddedRanges: embedded, undecoratedRanges: embedded).shape(width: maxWidth, options: options)
             guard !paragraph.lines.isEmpty else { return nil }
             return Shaped(lines: paragraph.lines.map(\.line), origins: paragraph.glyphOrigins(), size: paragraph.size,
-                          lineHeight: paragraph.lineHeight, truncated: paragraph.truncated)
+                          lineHeight: paragraph.lineHeight, truncated: paragraph.truncated, paragraph: paragraph)
         }
         guard let shaped = LoomTypesetter.lines(text, maxWidth: maxWidth, lineLimit: lineLimit, truncation: truncation, mode: mode, wrapsBeforeTruncating: wrapsBeforeTruncating, token: { site in
             switch site {
@@ -376,8 +389,8 @@ enum LoomSpanShaper {
         let emojis: [(range: NSRange, id: String)]
     }
 
-    static func supports(_ run: LoomRun, underline: Bool = false) -> Bool {
-        run.background == nil && run.image == nil && run.quote == nil && !run.spoiler && (underline || !run.underline) && !run.badge && !run.block
+    static func supports(_ run: LoomRun, native: Bool = false) -> Bool {
+        run.background == nil && run.image == nil && run.quote == nil && (native || !run.spoiler) && (native || !run.underline) && !run.badge && !run.block
     }
 
     static func attributed(_ rich: LoomRichText, font spec: FontSpec, color: ColorRef?, theme: LoomTheme, resolvesInk: Bool,
@@ -393,7 +406,7 @@ enum LoomSpanShaper {
         var links: [(range: NSRange, target: String)] = []
         var emojis: [(range: NSRange, id: String)] = []
         for run in rich.runs {
-            guard supports(run, underline: nativeFaces != nil) else { return nil }
+            guard supports(run, native: nativeFaces != nil) else { return nil }
             guard run.location >= 0, run.length > 0, run.length <= length - run.location else { continue }
             let range = run.range
             if let face = nativeFaces?.face(for: run) {
