@@ -24,8 +24,8 @@ public protocol LoomDocumentTextInput: AnyObject {
     var markedAttributes: [NSAttributedString.Key] { get }
     var undoManager: UndoManager? { get }
     var accessibility: LoomEditorAccessibility { get }
-    func insert(_ text: NSAttributedString, replacing range: NSRange)
-    func mark(_ text: NSAttributedString, selecting selection: NSRange, replacing range: NSRange)
+    func insert(_ text: String, replacing range: NSRange)
+    func mark(_ text: String, selecting selection: NSRange, replacing range: NSRange)
     func unmark()
     func substring(in proposedRange: NSRange) -> (text: NSAttributedString, range: NSRange)?
     func rect(for proposedRange: NSRange) -> (rect: NSRect, range: NSRange)?
@@ -111,10 +111,8 @@ extension LoomView: NSTextInputClient, NSUserInterfaceValidations {
         documentTextInput?.mark(text, selecting: selectedRange, replacing: replacementRange)
     }
 
-    private static func inputText(_ raw: Any) -> NSAttributedString? {
-        if let text = raw as? NSAttributedString { return text }
-        if let text = raw as? String { return NSAttributedString(string: text) }
-        return nil
+    private static func inputText(_ raw: Any) -> String? {
+        (raw as? String) ?? (raw as? NSAttributedString)?.string
     }
 
     public func unmarkText() { documentTextInput?.unmark() }

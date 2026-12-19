@@ -73,7 +73,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     public var onSelectionChange: (() -> Void)?
     public var onProcessEditing: ((NSTextStorageEditActions, NSRange, Int) -> Void)?
     public var selectionFilter: ((_ proposed: NSRange, _ current: NSRange) -> NSRange)?
-    public var insertionHandler: ((Any, () -> Void) -> Void)?
+    public var insertionHandler: ((String, () -> Void) -> Void)?
     public var allowsInputChanges: (() -> Bool)?
     public var pressHandler: ((NSEvent, CGPoint, () -> Bool) -> Bool)?
     public var pasteboardHandler: ((NSPasteboard) -> Bool)?
@@ -251,14 +251,14 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         refresh()
     }
 
-    public func insert(_ text: NSAttributedString, replacing replacementRange: NSRange) {
+    public func insert(_ text: String, replacing replacementRange: NSRange) {
         guard isEditable, allowsInputChanges?() != false else { return }
         guard let insertionHandler else { return performInsert(text, replacing: replacementRange) }
         insertionHandler(text) { self.performInsert(text, replacing: replacementRange) }
     }
 
-    func performInsert(_ text: NSAttributedString, replacing replacementRange: NSRange) {
-        let typed = NSAttributedString(string: text.string, attributes: composition?.attributes ?? typingAttributes)
+    func performInsert(_ text: String, replacing replacementRange: NSRange) {
+        let typed = NSAttributedString(string: text, attributes: composition?.attributes ?? typingAttributes)
         if composition != nil {
             let range = replacementRange.location == NSNotFound ? markedRange : clamp(replacementRange)
             mutateStorage { textStorage.replaceCharacters(in: range, with: typed) }
@@ -271,7 +271,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         if edit(.typing, replacing: range, with: typed, checks: true) { substituteAfterTyping(typed.string) }
     }
 
-    public func mark(_ text: NSAttributedString, selecting selectedRange: NSRange, replacing replacementRange: NSRange) {
+    public func mark(_ text: String, selecting selectedRange: NSRange, replacing replacementRange: NSRange) {
         guard isEditable, allowsInputChanges?() != false else { return }
         let range: NSRange
         if replacementRange.location != NSNotFound {
@@ -279,7 +279,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
         } else {
             range = markedRange.location != NSNotFound ? markedRange : selection
         }
-        if text.length == 0 {
+        if text.isEmpty {
             if composition != nil {
                 cancelComposition()
             } else if range.length > 0 {
@@ -291,7 +291,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
             closeUndoGroup()
             composition = Composition(text: attributedText, selection: selection, attributes: typingAttributes)
         }
-        let marked = NSAttributedString(string: text.string, attributes: composition?.attributes ?? typingAttributes)
+        let marked = NSAttributedString(string: text, attributes: composition?.attributes ?? typingAttributes)
         mutateStorage { textStorage.replaceCharacters(in: range, with: marked) }
         markedRange = NSRange(location: range.location, length: marked.length)
         let location = selectedRange.location == NSNotFound ? marked.length : min(max(0, selectedRange.location), marked.length)
@@ -441,9 +441,9 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
             guard history.canRedo else { return false }
             history.redo()
         case "insertNewline:", "insertLineBreak:", "insertParagraphSeparator:", "insertNewlineIgnoringFieldEditor:":
-            insert(NSAttributedString(string: "\n"), replacing: NSRange(location: NSNotFound, length: 0))
+            insert("\n", replacing: NSRange(location: NSNotFound, length: 0))
         case "insertTab:", "insertTabIgnoringFieldEditor:":
-            insert(NSAttributedString(string: "\t"), replacing: NSRange(location: NSNotFound, length: 0))
+            insert("\t", replacing: NSRange(location: NSNotFound, length: 0))
         case "deleteBackward:", "deleteBackwardByDecomposingPreviousCharacter:":
             deleteBackward { index in
                 index == 0 ? nil : (self.textStorage.string as NSString).rangeOfComposedCharacterSequence(at: index - 1).location

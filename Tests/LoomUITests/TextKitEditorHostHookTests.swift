@@ -60,7 +60,7 @@ final class TextKitEditorHostHookTests: XCTestCase {
         let (editor, view, _) = makeEditor()
         var wrapped: [String] = []
         editor.insertionHandler = { value, native in
-            wrapped.append((value as? NSAttributedString)?.string ?? "")
+            wrapped.append(value)
             editor.typingAttributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
             native()
         }

@@ -97,8 +97,8 @@ private final class MinimalInput: LoomDocumentTextInput {
     var accessibility: LoomEditorAccessibility {
         LoomEditorAccessibility(label: nil, placeholder: nil, value: "", selection: selection, selectedText: "", lines: [])
     }
-    func insert(_ text: NSAttributedString, replacing range: NSRange) {}
-    func mark(_ text: NSAttributedString, selecting selection: NSRange, replacing range: NSRange) {}
+    func insert(_ text: String, replacing range: NSRange) {}
+    func mark(_ text: String, selecting selection: NSRange, replacing range: NSRange) {}
     func unmark() {}
     func substring(in proposedRange: NSRange) -> (text: NSAttributedString, range: NSRange)? { nil }
     func rect(for proposedRange: NSRange) -> (rect: NSRect, range: NSRange)? { nil }
