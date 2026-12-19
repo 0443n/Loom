@@ -22,11 +22,11 @@ public final class LoomAttributedText: NSView {
     private let loom: LoomView
     private let alignment: TextSystem.AttributedTextAlignment
     private let usesNativeFontSmoothing: Bool
-    private var source: (text: NSAttributedString, width: CGFloat, lineLimit: Int, alignment: TextSystem.AttributedTextAlignment)?
+    private var source: (text: LoomCoreTextBackend.Label, width: CGFloat, lineLimit: Int, alignment: TextSystem.AttributedTextAlignment)?
     private var linkValues: [Any] = []
 
-    public var attributedString: NSAttributedString? {
-        source?.text
+    public var displayedText: String? {
+        source?.text.string
     }
 
     public var onLink: ((Any) -> Void)? {
@@ -68,16 +68,16 @@ public final class LoomAttributedText: NSView {
         loom.theme.hostTextContentFilter = filter
     }
 
-    public func update(_ text: NSAttributedString, width: CGFloat, lineLimit: Int) {
+    public func update(_ text: LoomCoreTextBackend.Label, width: CGFloat, lineLimit: Int) {
         update(text, width: width, lineLimit: lineLimit, alignment: alignment)
     }
 
-    public func update(_ text: NSAttributedString, width: CGFloat, lineLimit: Int, alignment: TextSystem.AttributedTextAlignment) {
+    public func update(_ text: LoomCoreTextBackend.Label, width: CGFloat, lineLimit: Int, alignment: TextSystem.AttributedTextAlignment) {
         if let source, source.text == text, source.width == width, source.lineLimit == lineLimit, source.alignment == alignment { return }
         source = (text, width, lineLimit, alignment)
-        let linked = Self.extractLinks(text)
+        let linked = text.extractingLinks()
         linkValues = linked.values
-        let layout = TextSystem.shapeAttributedText(linked.text, maxWidth: max(width, CGFloat.leastNonzeroMagnitude), alignment: alignment, lineLimit: lineLimit, truncation: .end)
+        let layout = linked.label.layout(width: max(width, CGFloat.leastNonzeroMagnitude), lineLimit: lineLimit, alignment: alignment)
         let content: Value
         if let layout {
             let generation = registry.register("text", layout.withLinks(linked.links, paletteIdentity: loom.theme.identity))
@@ -93,21 +93,6 @@ public final class LoomAttributedText: NSView {
             loom.runtime.set("role", accessibilityRoleValue)
             loom.updateNow()
         }
-    }
-
-    private static func extractLinks(_ text: NSAttributedString) -> (text: NSAttributedString, links: [(range: NSRange, target: String)], values: [Any]) {
-        var links: [(range: NSRange, target: String)] = []
-        var values: [Any] = []
-        let range = NSRange(location: 0, length: text.length)
-        text.enumerateAttribute(.link, in: range) { value, linkRange, _ in
-            guard let value else { return }
-            links.append((linkRange, String(values.count)))
-            values.append(value)
-        }
-        guard !values.isEmpty else { return (text, [], []) }
-        let stripped = NSMutableAttributedString(attributedString: text)
-        stripped.removeAttribute(.link, range: range)
-        return (stripped, links, values)
     }
 
     public func resize(_ width: CGFloat) {

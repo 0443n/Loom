@@ -41,7 +41,7 @@ final class HostTextSpanTests: XCTestCase {
             string: "Host text sample",
             attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor]
         )
-        view.update(attributed, width: 200, lineLimit: 1)
+        view.update(LoomCoreTextBackend.Label(input: attributed), width: 200, lineLimit: 1)
 
         let populated = try XCTUnwrap(loom.runtime.value(of: "content"))
         XCTAssertEqual(LoomHostText.id(populated), "text")
@@ -54,7 +54,7 @@ final class HostTextSpanTests: XCTestCase {
         let firstGen = try XCTUnwrap(record["gen"]?.asInt)
         XCTAssertGreaterThan(firstGen, 0)
 
-        view.update(NSAttributedString(string: ""), width: 200, lineLimit: 1)
+        view.update(LoomCoreTextBackend.Label(input: NSAttributedString(string: "")), width: 200, lineLimit: 1)
         let cleared = try XCTUnwrap(loom.runtime.value(of: "content"))
         XCTAssertEqual(cleared, .list([]))
         XCTAssertNil(LoomHostText.id(cleared))
@@ -72,7 +72,7 @@ final class HostTextSpanTests: XCTestCase {
         let text = NSMutableAttributedString(string: "Plain words then a link", attributes: [.font: font, .foregroundColor: NSColor.labelColor])
         let linkRange = (text.string as NSString).range(of: "a link")
         text.addAttribute(.link, value: payload, range: linkRange)
-        view.update(text, width: 280, lineLimit: 1)
+        view.update(LoomCoreTextBackend.Label(input: text), width: 280, lineLimit: 1)
         view.setFrameOrigin(NSPoint(x: 10, y: 20))
         let loom = try XCTUnwrap(view.subviews.first as? LoomView)
         XCTAssertNotEqual(loom.runtime.value(of: "content"), .list([]))
@@ -96,7 +96,7 @@ final class HostTextSpanTests: XCTestCase {
         XCTAssertEqual(opened.count, 1)
         XCTAssertTrue(opened.first as AnyObject === payload)
 
-        view.update(NSAttributedString(string: "No links", attributes: [.font: font, .foregroundColor: NSColor.labelColor]), width: 280, lineLimit: 1)
+        view.update(LoomCoreTextBackend.Label(input: NSAttributedString(string: "No links", attributes: [.font: font, .foregroundColor: NSColor.labelColor])), width: 280, lineLimit: 1)
         XCTAssertNil(view.hitTest(linkPoint))
     }
 
@@ -111,9 +111,9 @@ final class HostTextSpanTests: XCTestCase {
         let font = NSFont.systemFont(ofSize: 13)
         let text = NSMutableAttributedString(string: "Subscribe to Premium to add effects", attributes: [.font: font, .foregroundColor: NSColor.labelColor])
         text.addAttribute(.link, value: payload, range: (text.string as NSString).range(of: "Premium"))
-        XCTAssertNil(view.attributedString)
-        view.update(text, width: 280, lineLimit: 2)
-        XCTAssertEqual(view.attributedString, text)
+        XCTAssertNil(view.displayedText)
+        view.update(LoomCoreTextBackend.Label(input: text), width: 280, lineLimit: 2)
+        XCTAssertEqual(view.displayedText, text.string)
         let loom = try XCTUnwrap(view.subviews.first as? LoomView)
         XCTAssertFalse(view.isAccessibilityElement())
         XCTAssertTrue(Self.elements(of: loom).isEmpty)
@@ -128,7 +128,7 @@ final class HostTextSpanTests: XCTestCase {
         XCTAssertEqual(opened.count, 1)
         XCTAssertTrue(opened.first as AnyObject === payload)
 
-        view.update(NSAttributedString(string: "No links", attributes: [.font: font, .foregroundColor: NSColor.labelColor]), width: 280, lineLimit: 1)
+        view.update(LoomCoreTextBackend.Label(input: NSAttributedString(string: "No links", attributes: [.font: font, .foregroundColor: NSColor.labelColor])), width: 280, lineLimit: 1)
         XCTAssertTrue(Self.elements(of: loom).isEmpty)
     }
 

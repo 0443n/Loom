@@ -109,22 +109,6 @@ public enum LoomTextMetrics {
     }
 }
 
-public struct LoomNativeTextStyle: Equatable {
-    public let font: NSFont
-    public let color: NSColor
-    public let kerning: CGFloat
-
-    public init(_ element: Element, theme: LoomTheme) {
-        font = theme.font(element.effectiveFont)
-        color = NSColor(cgColor: theme.color(element.effectiveForeground, default: "text")) ?? .textColor
-        kerning = element.style.kerning
-    }
-
-    public func attributed(_ value: String) -> NSAttributedString {
-        NSAttributedString(string: value, attributes: [.font: font, .foregroundColor: color, .kern: kerning])
-    }
-}
-
 extension TextSystem {
     private static let backendLock = NSLock()
     private static var activeBackend: LoomTextBackend = LoomCoreTextBackend.shared
