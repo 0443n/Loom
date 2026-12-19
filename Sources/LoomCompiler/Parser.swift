@@ -8,8 +8,9 @@ struct Parser {
     var imports: Set<String> = []
     var moduleAliases: Set<String> = []
     var enumNames: Set<String> = []
-    var environmentDirection: Location? = nil
+    var environmentSlots: [(String, Location)] = []
     static let environmentDirectionSlot = "env.rtl"
+    static let environmentFields: Set<String> = ["rtl", "reduceMotion", "reduceTransparency"]
     var depth = 0
     static let maxDepth = 128
     static let gameAssetKeywords: Set<String> = ["pixels", "tilemap", "spritesheet"]
@@ -198,8 +199,8 @@ struct Parser {
                 f.roots.append(try view())
             }
         }
-        if let l = environmentDirection, !f.state.contains(where: { $0.0 == Parser.environmentDirectionSlot }) {
-            f.state.append((Parser.environmentDirectionSlot, .literal(.bool(false)), l))
+        for (slot, l) in environmentSlots where !f.state.contains(where: { $0.0 == slot }) {
+            f.state.append((slot, .literal(.bool(false)), l))
         }
         f.spans = spans
         return f
@@ -885,9 +886,10 @@ struct Parser {
                     next()
                     let fieldLocation = loc
                     next()
-                    if f == "rtl", case let .ident("env", identLocation) = e {
-                        if environmentDirection == nil { environmentDirection = identLocation }
-                        e = .ident(Parser.environmentDirectionSlot, identLocation)
+                    if Parser.environmentFields.contains(f), case let .ident("env", identLocation) = e {
+                        let slot = "env." + f
+                        if !environmentSlots.contains(where: { $0.0 == slot }) { environmentSlots.append((slot, identLocation)) }
+                        e = .ident(slot, identLocation)
                     } else {
                         e = .field(e, f, fieldLocation)
                     }

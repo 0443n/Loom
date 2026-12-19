@@ -52,6 +52,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         get { storedRuntime }
         set {
             storedRuntime = newValue
+            LoomAccessibilityDisplay.adopt(newValue)
             tokensSlot = newValue.document.meta["tokensState"]?.asString
             renderer.pagers = runtime.hasPagers
             firstScrollGeneration = -1
@@ -61,6 +62,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             loadMoreTargets.removeAll()
             accessibilityGroupContext = nil
             refreshTooltipDocument()
+            updateWindowInputMonitor()
             LoomView.runtimeLock.lock()
             publishedRuntime = runtime
             LoomView.runtimeLock.unlock()
@@ -197,6 +199,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             runtime.trust = trust
             renderer.trust = trust
             textSystem.hostTextTrust = trust
+            updateWindowInputMonitor()
             let hostedTextChanged = (oldValue == .app) != (trust == .app) && invalidateHostedText()
             var detach = false
             if (oldValue == .app) != (trust == .app) {
@@ -423,6 +426,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var captureHintPill: LoomCaptureHintPill?
     weak var magnifyTarget: Element?
     var pinchRoutingMonitor: Any?
+    var windowInputMonitor: Any?
+    weak var documentLiveScroll: Element?
+    var documentLiveScrollOffset: CGFloat = 0
     var magnifyResolved = false
     var rotateResolved = false
     weak var pressElement: Element?
@@ -1222,7 +1228,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         textSystem.measureNativeControl = context.makeNativeControl != nil ? context.measureNativeControl : nil
         retired.cancelPendingAwaits()
         if let document { LoomVectorRender.carryPreparation(from: retired.document.vectors, to: document.vectors) }
-        runtime = LoomRuntime(document: document ?? retired.document, environment: ContextEnvironment(context), initialState: state, lazy: context.virtualizesLists, libraries: context.libraries, trust: trust, maximumElements: context.maximumElements, profiler: context.profiler ?? retired.profiler, imageSizes: { [weak textSystem] name in textSystem?.naturalImageSize(name) })
+        runtime = LoomRuntime(document: document ?? retired.document, environment: ContextEnvironment(context), initialState: LoomAccessibilityDisplay.seeded(state, for: document ?? retired.document), lazy: context.virtualizesLists, libraries: context.libraries, trust: trust, maximumElements: context.maximumElements, profiler: context.profiler ?? retired.profiler, imageSizes: { [weak textSystem] name in textSystem?.naturalImageSize(name) })
         (runtime.environment as? ContextEnvironment)?.textSystem = textSystem
         hitTestDepthContainerID = runtime.document.meta["hitTestDepthContainer"]?.asString
         hitDepthOrder = nil
@@ -1327,7 +1333,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         self.textSystem = pipeline.textSystem
         self.layoutEngine = pipeline.layoutEngine
         self.renderer = pipeline.renderer
-        let initialRuntime = LoomRuntime(document: document, environment: environment, initialState: initialState, lazy: native?.virtualizesLists ?? true, libraries: native?.libraries ?? .standard, trust: trust, maximumElements: native?.maximumElements ?? LoomRuntimeLimits.elements, profiler: native?.profiler, imageSizes: { [weak textSystem = pipeline.textSystem] name in textSystem?.naturalImageSize(name) })
+        let initialRuntime = LoomRuntime(document: document, environment: environment, initialState: LoomAccessibilityDisplay.seeded(initialState, for: document), lazy: native?.virtualizesLists ?? true, libraries: native?.libraries ?? .standard, trust: trust, maximumElements: native?.maximumElements ?? LoomRuntimeLimits.elements, profiler: native?.profiler, imageSizes: { [weak textSystem = pipeline.textSystem] name in textSystem?.naturalImageSize(name) })
         storedRuntime = initialRuntime
         self.hitTestDepthContainerID = document.meta["hitTestDepthContainer"]?.asString
         self.textInteractionOccluderID = document.meta["textInteractionOccluder"]?.asString
@@ -1339,6 +1345,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         self.startsWithColdTextCache = pipeline.textSystem.sharedBoxes?.count == 0
         pipeline.renderer.pagers = initialRuntime.hasPagers
         super.init(frame: frame)
+        LoomAccessibilityDisplay.adopt(initialRuntime)
         registerLayoutDirection()
         refreshTooltipDocument()
         renderer.hostView = self
@@ -1409,6 +1416,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     deinit {
         if let caretObserver { NotificationCenter.default.removeObserver(caretObserver) }
+        if let windowInputMonitor { NSEvent.removeMonitor(windowInputMonitor) }
         if keepsTimers {
             let kept = runtime
             if Thread.isMainThread { kept.cancelScheduledActions() } else { DispatchQueue.main.async { kept.cancelScheduledActions() } }
@@ -5339,6 +5347,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         var p: Element? = s
         while let x = p { x.touched = true; p = x.parent }
         onScroll?(s)
+        if documentLiveScroll === s { reportLiveScrollStep(s, now: false) }
     }
 
     private func touchRows(in s: Element) {
@@ -5538,6 +5547,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             var p: Element? = s
             while let x = p { x.touched = true; p = x.parent }
             onScroll?(s)
+            if documentLiveScroll === s { reportLiveScrollStep(s, now: false) }
         }
         return shifted || !moved.isEmpty
     }
@@ -6006,6 +6016,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if let s = e.renderObject as? ScrollLayer, s.horizontal, s.revealFrom != nil, s.revealTarget != e.scrollOffset.x { s.cancelReveal() }
         if e.kind == .scroll {
             onScroll?(e)
+            if documentLiveScroll === e { reportLiveScrollStep(e) }
             checkLoadMore(scrolled: e)
         }
         let publishedGeometry = runtime.hasGeometryBindings && publishGeometry(scrolled: e)
@@ -6378,6 +6389,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil, pinchRoutingMonitor != nil { updatePinchRouting() }
+        updateWindowInputMonitor()
         if window == nil, !windowOverlays.isEmpty { closeWindowOverlays() }
         accessibilityGroupContext = nil
         noteImageVisibility()

@@ -244,4 +244,31 @@ final class LoomLayerHostTests: XCTestCase {
         let animated = layerTree(layer).filter { !($0.animationKeys()?.isEmpty ?? true) }
         XCTAssertFalse(animated.isEmpty)
     }
+
+    func testAHostedLayerMovesBetweenTwoHostsInEitherUpdateOrder() throws {
+        let doc = try document("""
+        state shows = false
+        ZStack {
+            if shows { Media("orbit:gift").frame(width: 20, height: 20).id("gift") }
+        }
+        """)
+        let shared = BadgePlayer()
+        let layers: LoomHostedLayerFactory = { $0.style.image == "orbit:gift" ? shared : nil }
+        let back = LoomLayerHost(document: doc, initialState: ["shows": .bool(true)], size: CGSize(width: 40, height: 40), layers: layers, scale: 2)
+        let front = LoomLayerHost(document: doc, size: CGSize(width: 40, height: 40), layers: layers, scale: 2)
+        let backSlot = try XCTUnwrap(back.element(id: "gift")?.renderObject as? CALayer)
+        XCTAssertTrue(shared.layer.superlayer === backSlot)
+        front.set("shows", .bool(true))
+        back.set("shows", .bool(false))
+        front.updateNow()
+        back.updateNow()
+        let frontSlot = try XCTUnwrap(front.element(id: "gift")?.renderObject as? CALayer)
+        XCTAssertTrue(shared.layer.superlayer === frontSlot, "the host that lets go after the other adopted it leaves the layer where it is")
+        back.set("shows", .bool(true))
+        front.set("shows", .bool(false))
+        front.updateNow()
+        back.updateNow()
+        let backAgain = try XCTUnwrap(back.element(id: "gift")?.renderObject as? CALayer)
+        XCTAssertTrue(shared.layer.superlayer === backAgain)
+    }
 }
