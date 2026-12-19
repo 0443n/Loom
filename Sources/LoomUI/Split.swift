@@ -324,6 +324,22 @@ public final class LoomSplit {
         }
     }
 
+    public var wallpaper: LoomWallpaperMode? {
+        get { view.theme.wallpaper }
+        set {
+            if view.theme.wallpaper != newValue { view.theme.wallpaper = newValue }
+            render()
+        }
+    }
+
+    public var wallpaperPhase = 0 {
+        didSet { if oldValue != wallpaperPhase { render() } }
+    }
+
+    public var wallpaperInverted = false {
+        didSet { if oldValue != wallpaperInverted { render() } }
+    }
+
     public var state: LoomSplitState = .none {
         didSet {
             if state != oldValue {
@@ -507,6 +523,9 @@ public final class LoomSplit {
         var backdropX: CGFloat?
         var backdropAlpha: CGFloat
         var trailing: Bool
+        var wallpaper: LoomWallpaperMode?
+        var wallpaperPhase: Int
+        var wallpaperInverted: Bool
     }
 
     private var renderedState: DocumentState?
@@ -519,7 +538,10 @@ public final class LoomSplit {
             handle: handleActive && documentHandle.width > 0 && documentHandle.height > 0 ? documentHandle : nil,
             backdropX: backdropFrame.map { $0.maxX >= bounds.width ? $0.minX : $0.maxX - LoomSplit.backdropCover },
             backdropAlpha: backdropFrame == nil ? 0 : metrics.dimension("scrim") * backdropOpacity,
-            trailing: trailingSlot != nil)
+            trailing: trailingSlot != nil,
+            wallpaper: view.theme.wallpaper,
+            wallpaperPhase: wallpaperPhase,
+            wallpaperInverted: wallpaperInverted)
         if next != renderedState {
             renderedState = next
             view.runtime.set("view", documentValue(next))
@@ -535,6 +557,7 @@ public final class LoomSplit {
             panes.append(.record(["slot": .string(entry.slot), "z": .int(-index)]))
         }
         var record: [String: Value] = ["panes": .list(panes), "handle": state.handle.map(rect) ?? .null, "backdrop": .null, "trailing": .bool(state.trailing)]
+        if state.wallpaper != nil { record["wallpaper"] = .record(["phase": .int(state.wallpaperPhase), "invert": .bool(state.wallpaperInverted)]) }
         if let x = state.backdropX {
             record["backdrop"] = .record(["x": .double(Double(x)), "cover": .double(Double(LoomSplit.backdropCover)), "alpha": .double(Double(state.backdropAlpha))])
         }

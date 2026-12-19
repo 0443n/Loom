@@ -1,6 +1,6 @@
 state tokens = nil
 state plan = nil
-state view = ["panes": [], "handle": nil, "backdrop": nil, "trailing": false]
+state view = ["wallpaper": nil, "panes": [], "handle": nil, "backdrop": nil, "trailing": false]
 
 on mode(w, current, change, force, single, dual, triple) {
     let narrow = single ? 0 : 3
@@ -79,6 +79,10 @@ on style() {
 }
 
 ZStack(alignment: .topLeading) {
+    if view.wallpaper != nil {
+        Rect().gradient(colors: nil, type: "wallpaper", rotation: 0, phase: view.wallpaper.phase, pattern: "", intensity: 50, invert: view.wallpaper.invert, canvas: nil)
+            .fillWidth().fillHeight().accessibility(role: "none").id("wallpaper")
+    }
     for pane in view.panes key pane.slot {
         Media(pane.slot).frame(width: 0, height: 0).zIndex(pane.z).id(pane.slot)
     }
