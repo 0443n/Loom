@@ -174,8 +174,12 @@ import XCTest
         XCTAssertEqual(shown.frame, parent.bounds)
         XCTAssertTrue(shown.hitTest(NSPoint(x: 600, y: 100)) === shown)
         XCTAssertTrue(shown.hitTest(NSPoint(x: 100, y: 100))?.isDescendant(of: content) == true)
-        let second = LoomDrawer(content: try page("Second"))
-        autoreleasepool { second.present(in: parent) }
+        let secondPage = try page("Second")
+        let second = autoreleasepool {
+            let second = LoomDrawer(content: secondPage)
+            second.present(in: parent)
+            return second
+        }
         XCTAssertNil(shown.superview)
         XCTAssertEqual(dismissed, 1)
         XCTAssertNil(weakDrawer)

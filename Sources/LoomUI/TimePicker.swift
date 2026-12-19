@@ -40,7 +40,9 @@ public struct LoomTimeValue: Equatable {
 
 extension LoomView {
     public var focusesKeyField: Bool {
-        guard let field = window?.firstResponder as? NSView, field is LoomTimePickerView || field is LoomCodeFieldView || field is LoomKeyEntryView else { return false }
+        guard let first = window?.firstResponder else { return false }
+        if let responder = first as? LoomKeyFieldResponder { return responder.view === self }
+        guard let field = first as? NSView, field is LoomCodeFieldView || field is LoomKeyEntryView else { return false }
         return field.isDescendant(of: self)
     }
 
@@ -50,123 +52,173 @@ extension LoomView {
         LoomView.keyFieldKeyCodes.contains(keyCode) && focusesKeyField
     }
 
-    var timePickerNames: LoomTimePickerView.Names {
+    var timePickerNames: TimePickerLayer.Names {
         func text(_ key: String, _ fallback: String) -> String {
             let s = runtime.environment?.localized(key) ?? key
             return s == key ? fallback : s
         }
-        return LoomTimePickerView.Names(time: text("VoiceOver.Common.Time", "Time"), units: [text("VoiceOver.Common.Hours", "Hours"), text("VoiceOver.Common.Minutes", "Minutes"), text("VoiceOver.Common.Seconds", "Seconds")])
+        return TimePickerLayer.Names(time: text("VoiceOver.Common.Time", "Time"), units: [text("VoiceOver.Common.Hours", "Hours"), text("VoiceOver.Common.Minutes", "Minutes"), text("VoiceOver.Common.Seconds", "Seconds")])
+    }
+
+    func timePicker(at p: CGPoint) -> TimePickerLayer? {
+        guard renderer.timePickersCount > 0, let e = hit(runtime.root, p, { $0.kind == .timePicker })?.0 else { return nil }
+        return e.renderObject as? TimePickerLayer
+    }
+
+    func timePickerResponder(_ e: Element) -> NSResponder? {
+        guard e.kind == .timePicker, let layer = e.renderObject as? TimePickerLayer else { return nil }
+        layer.view = self
+        return layer.responder
+    }
+
+    func resignKeyFieldFocus() {
+        guard let window, let responder = window.firstResponder as? LoomKeyFieldResponder, responder.view === self else { return }
+        window.makeFirstResponder(nil)
+    }
+
+    func timePickerMouseDown(_ p: CGPoint) -> Bool {
+        guard let layer = timePicker(at: p) else { return false }
+        layer.view = self
+        if layer.isEnabled, let index = layer.field(at: layer.convert(p, from: content)) { layer.focus(index) }
+        return true
+    }
+
+    func timePickerChanged(_ picker: TimePickerLayer, _ e: Element, _ time: LoomTimeValue) {
+        if !editedTimePickers.contains(where: { $0 === picker }) { editedTimePickers.append(picker) }
+        nativeChanged(e, time.value)
+    }
+
+    func resyncEditedTimePickers() {
+        let edited = editedTimePickers
+        editedTimePickers.removeAll()
+        for picker in edited {
+            if let e = picker.owner { picker.configure(e, theme: renderer.theme) }
+        }
+    }
+
+    func screenRect(_ rect: CGRect, in layer: CALayer) -> CGRect {
+        guard let window else { return .zero }
+        return window.convertToScreen(convert(content.convert(rect, from: layer), to: nil))
     }
 }
 
-final class LoomTimePickerControl: LoomNativeTextInput {
-    let picker: LoomTimePickerView
-    private let changed: (Value) -> Void
-    var onSubmit: ((String) -> Void)?
+protocol LoomKeyFieldLayer: AnyObject {
+    var view: LoomView? { get }
+    var owner: Element? { get }
+    var isEnabled: Bool { get }
+    func becameFocused() -> Bool
+    func resignedFocus()
+    func keyDown(_ event: NSEvent)
+}
 
-    var view: NSView { picker }
-    var responder: NSResponder? { picker }
+final class LoomKeyFieldResponder: NSResponder {
+    weak var field: LoomKeyFieldLayer?
+    var view: LoomView? { field?.view }
 
-    init(_ element: Element, theme: LoomTheme, names: LoomTimePickerView.Names, changed: @escaping (Value) -> Void) {
-        self.changed = changed
-        picker = LoomTimePickerView(style: LoomTimePickerControl.style(theme), names: names)
-        picker.onChange = { [weak self] time in self?.changed(time.value) }
+    override var nextResponder: NSResponder? {
+        get { view }
+        set {}
     }
 
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {
-        let style = LoomTimePickerControl.style(theme)
-        if style != picker.style { picker.style = style }
-        picker.label = element.style.accessibilityLabel
-        picker.isEnabled = !element.style.disabled
-        let time = LoomTimeValue(element.style.markers)
-        if time != picker.time { picker.time = time }
+    override var acceptsFirstResponder: Bool { field?.isEnabled ?? false }
+
+    override func becomeFirstResponder() -> Bool {
+        field?.becameFocused() ?? false
     }
 
-    func shake() { shake(silent: false) }
-
-    func shake(silent: Bool) {
-        picker.wantsLayer = true
-        if let layer = picker.layer { LoomView.addShake(to: layer) }
-        if !silent { NSSound.beep() }
+    override func resignFirstResponder() -> Bool {
+        field?.resignedFocus()
+        return true
     }
 
-    static func style(_ theme: LoomTheme) -> LoomTimePickerView.Style {
-        LoomTimePickerView.Style(text: theme.color(nil, default: "text"), separator: theme.color(nil, default: "secondary"), accent: theme.color(nil, default: "accent"), selected: theme.color(nil, default: "accentText"))
+    override func keyDown(with event: NSEvent) {
+        field?.keyDown(event)
     }
 }
 
-public final class LoomTimePickerView: NSView {
-    public struct Style: Equatable {
-        public var text: CGColor
-        public var separator: CGColor
-        public var accent: CGColor
-        public var selected: CGColor
-    }
+final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer {
+    struct Style: Equatable {
+        var text: CGColor
+        var separator: CGColor
+        var accent: CGColor
+        var selected: CGColor
 
-    public struct Names {
-        public var time: String
-        public var units: [String]
-
-        public init(time: String, units: [String]) {
-            self.time = time
-            self.units = units
+        init(_ theme: LoomTheme) {
+            text = theme.color(nil, default: "text")
+            separator = theme.color(nil, default: "secondary")
+            accent = theme.color(nil, default: "accent")
+            selected = theme.color(nil, default: "accentText")
         }
     }
 
-    var style: Style { didSet { redraw() } }
-    let names: Names
-    var label = ""
-    var isEnabled = true {
-        didSet {
-            if !isEnabled, isFocused { window?.makeFirstResponder(nil) }
-        }
-    }
-    var onChange: ((LoomTimeValue) -> Void)?
-
-    private(set) var focusedField: Int?
-    private var first = false
-    private var fieldLayers: [LoomTimeTextLayer] = []
-    private let separators = [LoomTimeTextLayer(), LoomTimeTextLayer()]
-    private let pad = LoomTimePickerPad()
-    private var axFields: [LoomTimeFieldElement] = []
-
-    var time = LoomTimeValue(hours: 0, minutes: 0) {
-        didSet {
-            guard time != oldValue else { return }
-            if time.fields.count != oldValue.fields.count { rebuildFields() }
-            if let f = focusedField, f >= time.fields.count { focusedField = time.fields.count - 1 }
-            redraw()
-        }
+    struct Names {
+        var time: String
+        var units: [String]
     }
 
     static let font = NSFont.systemFont(ofSize: 13)
 
-    init(style: Style, names: Names) {
-        self.style = style
-        self.names = names
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.masksToBounds = false
-        addSubview(pad)
-        for s in separators {
-            layer?.addSublayer(s)
-        }
+    weak var view: LoomView?
+    let responder = LoomKeyFieldResponder()
+    private(set) var palette = Style(.light)
+    var names: Names { view?.timePickerNames ?? Names(time: "Time", units: ["Hours", "Minutes", "Seconds"]) }
+    private(set) var label = ""
+    private(set) var isEnabled = true
+    private(set) var focusedField: Int?
+    private var first = false
+    private(set) var fieldLayers: [LoomTimeTextLayer] = []
+    private(set) var separators = [LoomTimeTextLayer(), LoomTimeTextLayer()]
+    private var fieldElements: [LoomTimeFieldElement] = []
+    private(set) lazy var accessibilityGroup = LoomTimePickerAccessibility(picker: self)
+
+    private(set) var time = LoomTimeValue(hours: 0, minutes: 0)
+
+    override init() {
+        super.init()
+        responder.field = self
+        for s in separators { addSublayer(s) }
         rebuildFields()
+    }
+
+    override init(layer: Any) { super.init(layer: layer) }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var contentsScale: CGFloat {
+        didSet { if contentsScale != oldValue { setNeedsLayout() } }
+    }
+
+    func reset() {
+        if isFocused { view?.window?.makeFirstResponder(nil) }
+        focusedField = nil
+        first = false
+    }
+
+    override func configure(_ e: Element, theme: LoomTheme) {
+        let palette = Style(theme)
+        var dirty = palette != self.palette
+        self.palette = palette
+        label = e.style.accessibilityLabel
+        let enabled = !e.style.disabled
+        if enabled != isEnabled {
+            isEnabled = enabled
+            if !enabled, isFocused { view?.window?.makeFirstResponder(nil) }
+        }
+        let time = LoomTimeValue(e.style.markers)
+        if time != self.time {
+            set(time)
+            dirty = false
+        }
+        if dirty { redraw() }
+    }
+
+    private func set(_ time: LoomTimeValue) {
+        let old = self.time
+        self.time = time
+        if time.fields.count != old.fields.count { rebuildFields() }
+        if let f = focusedField, f >= time.fields.count { focusedField = time.fields.count - 1 }
         redraw()
     }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    public override var isFlipped: Bool { true }
-    public override var acceptsFirstResponder: Bool { isEnabled }
-
-    public override func hitTest(_ point: NSPoint) -> NSView? {
-        guard super.hitTest(point) != nil else { return nil }
-        return isEnabled && field(at: convert(point, from: superview)) != nil ? self : pad
-    }
-    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     private func rebuildFields() {
         let count = time.fields.count
@@ -176,26 +228,28 @@ public final class LoomTimePickerView: NSView {
             l.radius = 4
             l.inset = CGSize(width: 6, height: 4)
             l.centered = true
-            layer?.addSublayer(l)
+            addSublayer(l)
             fieldLayers.append(l)
         }
-        axFields = (0..<count).map { LoomTimeFieldElement(picker: self, index: $0) }
+        fieldElements = (0..<count).map { LoomTimeFieldElement(picker: self, index: $0) }
         separators[1].isHidden = count < 3
     }
 
-    private var isFocused: Bool { window?.firstResponder === self }
+    var fieldAccessibilityElements: [LoomTimeFieldElement] { fieldElements }
+
+    var isFocused: Bool { view?.window?.firstResponder === responder }
 
     private func redraw() {
-        let scale = window?.backingScaleFactor ?? layer?.contentsScale ?? 2
-        let focused = isFocused ? focusedField : nil
+        let scale = max(1, contentsScale)
+        let focused = isFocused || becoming ? focusedField : nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (i, l) in fieldLayers.enumerated() {
             let v = time.fields[i]
-            l.configure(string: v < 10 ? "0\(v)" : "\(v)", color: focused == i ? style.selected : style.text, fill: focused == i ? style.accent : nil, scale: scale)
+            l.configure(string: v < 10 ? "0\(v)" : "\(v)", color: focused == i ? palette.selected : palette.text, fill: focused == i ? palette.accent : nil, scale: scale)
         }
         for s in separators {
-            s.configure(string: ":", color: style.separator, fill: nil, scale: scale)
+            s.configure(string: ":", color: palette.separator, fill: nil, scale: scale)
         }
         layoutFields()
         for layer in fieldLayers { layer.displayIfNeeded() }
@@ -203,8 +257,22 @@ public final class LoomTimePickerView: NSView {
         CATransaction.commit()
     }
 
+    override func layoutSublayers() {
+        super.layoutSublayers()
+        if let last = fieldLayers.last, sublayers?.last !== last {
+            for l in separators + fieldLayers { addSublayer(l) }
+        }
+        if fieldLayers.first?.contentsScale != max(1, contentsScale) {
+            redraw()
+            return
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layoutFields()
+        CATransaction.commit()
+    }
+
     private func layoutFields() {
-        pad.frame = bounds
         guard fieldLayers.count >= 2 else { return }
         let size = bounds.size
         let sep = separators[0].measure()
@@ -220,38 +288,8 @@ public final class LoomTimePickerView: NSView {
         }
     }
 
-    public override func layout() {
-        super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layoutFields()
-        CATransaction.commit()
-    }
-
-    public override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        needsLayout = true
-    }
-
-    public override func viewDidChangeBackingProperties() {
-        super.viewDidChangeBackingProperties()
-        redraw()
-    }
-
-    public override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if window != nil { redraw() }
-    }
-
     func field(at point: CGPoint) -> Int? {
         fieldLayers.firstIndex { $0.frame.contains(point) }
-    }
-
-    public override func mouseDown(with event: NSEvent) {
-        let p = convert(event.locationInWindow, from: nil)
-        guard let i = field(at: p) else { return }
-        focus(i)
-
     }
 
     func focus(_ index: Int) {
@@ -261,43 +299,46 @@ public final class LoomTimePickerView: NSView {
                 focusedField = index
                 first = true
                 redraw()
-                NSAccessibility.post(element: axFields[index], notification: .focusedUIElementChanged)
+                NSAccessibility.post(element: fieldElements[index], notification: .focusedUIElementChanged)
             }
         } else {
             focusedField = index
-            if window?.makeFirstResponder(self) != true { focusedField = nil }
+            if view?.window?.makeFirstResponder(responder) != true { focusedField = nil }
         }
     }
 
-    public override func becomeFirstResponder() -> Bool {
+    private var becoming = false
+
+    func becameFocused() -> Bool {
         guard isEnabled else { return false }
         if focusedField == nil { focusedField = 0 }
         first = true
-        defer { redraw() }
-        return super.becomeFirstResponder()
+        becoming = true
+        redraw()
+        becoming = false
+        return true
     }
 
-    public override func resignFirstResponder() -> Bool {
+    func resignedFocus() {
         focusedField = nil
         first = false
-        defer { redraw() }
-        return super.resignFirstResponder()
+        redraw()
     }
 
     private static let digits: [UInt16: Int] = [29: 0, 18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6, 26: 7, 28: 8, 25: 9, 82: 0, 83: 1, 84: 2, 85: 3, 86: 4, 87: 5, 88: 6, 89: 7, 91: 8, 92: 9]
 
-    public override func keyDown(with event: NSEvent) {
+    func keyDown(_ event: NSEvent) {
         guard isEnabled else { return }
         let wasFirst = first
         first = false
-        if let d = LoomTimePickerView.digits[event.keyCode] {
+        if let d = TimePickerLayer.digits[event.keyCode] {
             type(d, first: wasFirst)
             return
         }
         switch event.keyCode {
         case 48, 124: move(right: true)
         case 123: move(right: false)
-        case 53: window?.makeFirstResponder(nil)
+        case 53: view?.window?.makeFirstResponder(nil)
         default: break
         }
     }
@@ -327,8 +368,8 @@ public final class LoomTimePickerView: NSView {
     }
 
     func apply(_ value: LoomTimeValue) {
-        time = value
-        onChange?(value)
+        set(value)
+        if let view, let e = owner { view.timePickerChanged(self, e, value) }
     }
 
     func adjust(_ index: Int, up: Bool) -> Bool {
@@ -345,36 +386,47 @@ public final class LoomTimePickerView: NSView {
     func isFieldFocused(_ index: Int) -> Bool { isFocused && focusedField == index }
 
     func fieldFrame(_ index: Int) -> CGRect {
-        guard index < fieldLayers.count, let window else { return .zero }
-        return window.convertToScreen(convert(fieldLayers[index].frame, to: nil))
+        guard index < fieldLayers.count, let view else { return .zero }
+        return view.screenRect(fieldLayers[index].frame, in: self)
     }
 
-    public override func isAccessibilityElement() -> Bool { true }
-    public override func isAccessibilityEnabled() -> Bool { isEnabled }
-    public override func accessibilityRole() -> NSAccessibility.Role? { .group }
-    public override func accessibilityLabel() -> String? { label.isEmpty ? names.time : label }
-    public override func accessibilityValue() -> Any? { accessibilityTimeValue }
-    public override func accessibilityChildren() -> [Any]? { axFields }
+    var screenFrame: CGRect {
+        view?.screenRect(bounds, in: self) ?? .zero
+    }
 }
 
-final class LoomTimePickerPad: NSView {
-    override var acceptsFirstResponder: Bool { false }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) {}
-    override func isAccessibilityElement() -> Bool { false }
+final class LoomTimePickerAccessibility: NSAccessibilityElement {
+    weak var picker: TimePickerLayer?
+
+    init(picker: TimePickerLayer) {
+        self.picker = picker
+        super.init()
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func isAccessibilityEnabled() -> Bool { picker?.isEnabled ?? false }
+    override func accessibilityRole() -> NSAccessibility.Role? { .group }
+    override func accessibilityLabel() -> String? {
+        guard let picker else { return nil }
+        return picker.label.isEmpty ? picker.names.time : picker.label
+    }
+    override func accessibilityValue() -> Any? { picker?.accessibilityTimeValue }
+    override func accessibilityChildren() -> [Any]? { picker?.fieldAccessibilityElements }
+    override func accessibilityFrame() -> NSRect { picker?.screenFrame ?? .zero }
+    override func accessibilityParent() -> Any? { picker?.view }
 }
 
 final class LoomTimeFieldElement: NSAccessibilityElement {
-    weak var picker: LoomTimePickerView?
+    weak var picker: TimePickerLayer?
     let index: Int
 
-    init(picker: LoomTimePickerView, index: Int) {
+    init(picker: TimePickerLayer, index: Int) {
         self.picker = picker
         self.index = index
         super.init()
-        setAccessibilityParent(picker)
     }
 
+    override func accessibilityParent() -> Any? { picker?.accessibilityGroup }
     override func accessibilityRole() -> NSAccessibility.Role? { .incrementor }
     override func isAccessibilityEnabled() -> Bool { picker?.isEnabled == true }
     override func accessibilityLabel() -> String? {
@@ -405,7 +457,7 @@ final class LoomTimeTextLayer: CALayer {
     var radius: CGFloat = 0
     var inset: CGSize = .zero
     var centered = false
-    var font: NSFont = LoomTimePickerView.font
+    var font: NSFont = TimePickerLayer.font
 
     override init() {
         super.init()

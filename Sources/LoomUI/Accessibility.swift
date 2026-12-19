@@ -815,6 +815,11 @@ extension LoomView {
                 let proxy = proxyPolicy.flatMap { $0.id == e.style.id && wantsAccessibilityRowProxy(e) ? $0 : nil }
                 if let proxy, !proxy.includes || proxy.model == nil { return }
                 if e.style.accessibilityRole == "sensitive" && !groupContext.voiceOver { return }
+                if e.kind == .timePicker, let picker = e.renderObject as? TimePickerLayer {
+                    picker.view = self
+                    out.append(picker.accessibilityGroup)
+                    return
+                }
                 if let native = nativeView(for: e) {
                     registerNative?(native, e)
                     out.append(native)
@@ -943,6 +948,8 @@ extension LoomView {
                         LoomSegmentsGeometry.nearestSlot(to: localPoint.x - frame.minX, frames: $0.slotFrames)
                     }
                     if nearest == segment.index && segment.accessibilityFrame().contains(point) { return segment }
+                } else if let picker = child as? LoomTimePickerAccessibility {
+                    if picker.accessibilityFrame().contains(point), let element = picker.picker?.owner, accessibilityViewportContains(localPoint, element: element) { return picker }
                 } else if let native = child as? NSView {
                     guard native.accessibilityFrame().contains(point),
                           let element = nativeElements[ObjectIdentifier(native)],

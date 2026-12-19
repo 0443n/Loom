@@ -27,6 +27,7 @@ extension LoomView {
             return e
         }
         guard let first = window.firstResponder else { return nil }
+        if let field = (first as? LoomKeyFieldResponder)?.field, field.view === self, let e = field.owner { return e }
         let firstView = first as? NSView
         for (id, n) in natives {
             guard let input = n as? LoomNativeTextInput, let e = renderer.controls[id], e.kind == .textField || e.kind.isFieldInput else { continue }

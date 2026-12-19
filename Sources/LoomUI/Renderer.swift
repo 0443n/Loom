@@ -97,6 +97,7 @@ final class Renderer {
     var fractionalFrames = false
     var segmentsCount = 0
     var colorPickersCount = 0
+    var timePickersCount = 0
     var hasVerticalSlider = false
     var space = LoomRasterSpace.of(nil)
     var createMargin: CGFloat = 200
@@ -201,7 +202,7 @@ final class Renderer {
     var controls: [ObjectIdentifier: Element] = [:]
     private var mediaFrames: [ObjectIdentifier: (frame: CGRect, host: CALayer)] = [:]
     var walkedControls = Set<ObjectIdentifier>()
-    private static let defaultNativeKinds: Set<NodeKind> = [.searchField, .tokenField, .timePicker, .codeField, .keyEntry]
+    private static let defaultNativeKinds: Set<NodeKind> = [.searchField, .tokenField, .codeField, .keyEntry]
     var nativeKinds = Renderer.defaultNativeKinds {
         didSet {
             nativeKindsMask = Renderer.kindMask(nativeKinds)
@@ -528,6 +529,7 @@ final class Renderer {
         case .scroll, .hscroll: return ScrollLayer.self
         case .segments: return SegmentsLayer.self
         case .colorPicker: return ColorPickerLayer.self
+        case .timePicker: return TimePickerLayer.self
         default: return LoomLayer.self
         }
     }
@@ -672,6 +674,10 @@ final class Renderer {
             l = scroll
         case ObjectIdentifier(SegmentsLayer.self): l = SegmentsLayer()
         case ObjectIdentifier(ColorPickerLayer.self): l = ColorPickerLayer()
+        case ObjectIdentifier(TimePickerLayer.self):
+            let picker = TimePickerLayer()
+            picker.view = hostView as? LoomView
+            l = picker
         case ObjectIdentifier(FieldLayer.self): l = FieldLayer()
         default: l = LoomLayer()
         }
@@ -753,6 +759,10 @@ final class Renderer {
         if let picker = l as? ColorPickerLayer {
             picker.reset()
             colorPickersCount -= 1
+        }
+        if let picker = l as? TimePickerLayer {
+            picker.reset()
+            timePickersCount -= 1
         }
         if let f = l as? FlatLayer { f.clearOverlays() }
         if let i = l as? ImageLayer {
@@ -2488,7 +2498,7 @@ final class Renderer {
                     }
                 }
                 let l = dequeue(layerClass(e))
-                if l is SegmentsLayer { segmentsCount += 1 } else if l is ColorPickerLayer { colorPickersCount += 1 }
+                if l is SegmentsLayer { segmentsCount += 1 } else if l is ColorPickerLayer { colorPickersCount += 1 } else if l is TimePickerLayer { timePickersCount += 1 }
                 l.owner = e
                 e.renderObject = l
                 liveLayers += 1
@@ -2665,7 +2675,7 @@ final class Renderer {
                 scrollLift = (childVisible?.minY ?? e.scrollOffset.y) - (pinOffsets.isEmpty ? e.scrollOffset.y : pinOffset(id) ?? e.scrollOffset.y)
                 scrollMoving = compensateShifts && (navigating || s.hasResiduals)
             }
-            if e.kind == .textField || (nativeKinds.contains(e.kind) && l.hosted == nil) {
+            if e.kind == .textField || e.kind == .timePicker || (nativeKinds.contains(e.kind) && l.hosted == nil) {
                 let id = ObjectIdentifier(e)
                 controls[id] = e
                 noteWalkedControl(id)

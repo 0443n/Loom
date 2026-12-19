@@ -6,7 +6,7 @@ import XCTest
 
 final class TimePickerTests: XCTestCase {
     static let legacyBehaviour = [
-        "fields: hours and minutes, plus seconds while the time has seconds, two-digit text + 6 x text + 4, grey colons; minutes 30 pt from the trailing edge without seconds, centred with them: testIsANativeFieldInputWithTwoFieldsAndTheLegacyLayout, testSecondsAddAThirdFieldAndCentreTheMinutes",
+        "drawn as sublayers of the picker's own layer, no native view; fields: hours and minutes, plus seconds while the time has seconds, two-digit text + 6 x text + 4, grey colons; minutes 30 pt from the trailing edge without seconds, centred with them: testIsALayerFieldInputWithTwoFieldsAndTheLegacyLayout, testSecondsAddAThirdFieldAndCentreTheMinutes",
         "the focused field (window first responder) is filled with accent at radius 4, its digits in underSelectedColor: testFocusFillsTheFieldWithAccentAndEscapeResigns",
         "a typed digit (row or keypad) replaces the value first; a second one appends while the value is 1-9, clamps to 23 or 59 and moves right: testTypedDigitsReplaceThenAppendAndMoveRight, testASecondDigitAfterZeroOrTenReplacesAndStays, testKeypadDigitsAndSecondsAppend",
         "Tab and Right move right, Left moves left, wrapping over two or three fields: testTabRightAndLeftCycleTheFields, testWithoutSecondsLeftFromHoursAndRightFromMinutesWrap",
@@ -34,31 +34,35 @@ final class TimePickerTests: XCTestCase {
         return (window, view)
     }
 
-    func picker(_ view: LoomView) throws -> LoomTimePickerView {
-        let e = try XCTUnwrap(view.element(id: "t"))
-        return try XCTUnwrap((view.nativeControl(for: e) as? LoomTimePickerControl)?.picker)
+    func picker(_ view: LoomView) throws -> TimePickerLayer {
+        try XCTUnwrap(view.element(id: "t")?.renderObject as? TimePickerLayer)
     }
 
-    func key(_ code: UInt16, _ view: NSView) {
-        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
-        view.keyDown(with: event)
+    func key(_ code: UInt16, _ picker: TimePickerLayer) {
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: picker.view?.window?.windowNumber ?? 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
+        picker.responder.keyDown(with: event)
     }
 
-    func digit(_ d: Int, _ view: NSView) {
-        key([29, 18, 19, 20, 21, 23, 22, 26, 28, 25][d], view)
+    func digit(_ d: Int, _ picker: TimePickerLayer) {
+        key([29, 18, 19, 20, 21, 23, 22, 26, 28, 25][d], picker)
+    }
+
+    func windowPoint(_ p: TimePickerLayer, _ point: CGPoint, _ view: LoomView) -> CGPoint {
+        view.convert(view.content.convert(point, from: p), to: nil)
     }
 
     func time(_ h: Int, _ m: Int, _ s: Int? = nil) -> Value {
         .record(["hours": .int(h), "minutes": .int(m), "seconds": s.map { .int($0) } ?? .null])
     }
 
-    func testIsANativeFieldInputWithTwoFieldsAndTheLegacyLayout() throws {
+    func testIsALayerFieldInputWithTwoFieldsAndTheLegacyLayout() throws {
         let (w, view) = try make()
         let p = try picker(view)
         XCTAssertEqual(view.element(id: "t")?.kind, .timePicker)
-        XCTAssertTrue(p.superview === view)
+        XCTAssertTrue(view.subviews.isEmpty)
         XCTAssertEqual(p.frame.size, CGSize(width: 120, height: 30))
-        let fields = p.layer?.sublayers?.compactMap { $0 as? LoomTimeTextLayer }.filter { $0.radius == 4 } ?? []
+        let fields = p.fieldLayers
+        XCTAssertTrue(fields.allSatisfy { $0.superlayer === p })
         XCTAssertEqual(fields.count, 2)
         XCTAssertEqual(fields.map(\.string), ["09", "05"])
         let minutes = fields[1].frame
@@ -66,17 +70,17 @@ final class TimePickerTests: XCTestCase {
         XCTAssertEqual(minutes.minY, ((30 - minutes.height) / 2).rounded())
         XCTAssertEqual(fields[0].frame.width, fields[0].measure().width)
         XCTAssertTrue(view.hasTextInput)
-        XCTAssertTrue(view.firstTextInputResponder() === p)
+        XCTAssertTrue(view.firstTextInputResponder() === p.responder)
         w.close()
     }
 
     func testSecondsAddAThirdFieldAndCentreTheMinutes() throws {
         let (w, view) = try make("[\"hours\": 1, \"minutes\": 2, \"seconds\": 3]")
         let p = try picker(view)
-        let fields = p.layer?.sublayers?.compactMap { $0 as? LoomTimeTextLayer }.filter { $0.radius == 4 } ?? []
+        let fields = p.fieldLayers
         XCTAssertEqual(fields.map(\.string), ["01", "02", "03"])
         XCTAssertEqual(fields[1].frame.minX, ((120 - fields[1].frame.width) / 2).rounded())
-        let separators = p.layer?.sublayers?.compactMap { $0 as? LoomTimeTextLayer }.filter { $0.radius == 0 } ?? []
+        let separators = p.separators
         XCTAssertEqual(separators.map(\.isHidden), [false, false])
         XCTAssertEqual(separators[0].frame.maxX, fields[1].frame.minX - 2)
         XCTAssertEqual(separators[1].frame.minX, fields[1].frame.maxX + 3)
@@ -88,17 +92,17 @@ final class TimePickerTests: XCTestCase {
     func testFocusFillsTheFieldWithAccentAndEscapeResigns() throws {
         let (w, view) = try make()
         let p = try picker(view)
-        let fields = p.layer?.sublayers?.compactMap { $0 as? LoomTimeTextLayer }.filter { $0.radius == 4 } ?? []
+        let fields = p.fieldLayers
         XCTAssertNil(fields[0].fill)
         XCTAssertTrue(view.focusField(id: "t"))
-        XCTAssertTrue(w.firstResponder === p)
+        XCTAssertTrue(w.firstResponder === p.responder)
         XCTAssertTrue(view.focusesKeyField)
         XCTAssertEqual(p.focusedField, 0)
         XCTAssertEqual(fields[0].fill, LoomTheme.light.color(nil, default: "accent"))
         XCTAssertEqual(fields[0].color, LoomTheme.light.color(nil, default: "accentText"))
         XCTAssertNil(fields[1].fill)
         key(53, p)
-        XCTAssertFalse(w.firstResponder === p)
+        XCTAssertFalse(w.firstResponder === p.responder)
         XCTAssertFalse(view.focusesKeyField)
         XCTAssertNil(fields[0].fill)
         XCTAssertEqual(fields[0].color, LoomTheme.light.color(nil, default: "text"))
@@ -182,13 +186,12 @@ final class TimePickerTests: XCTestCase {
     func testAClickFocusesTheFieldUnderThePointer() throws {
         let (w, view) = try make()
         let p = try picker(view)
-        let minutes = (p.layer?.sublayers?.compactMap { $0 as? LoomTimeTextLayer }.filter { $0.radius == 4 } ?? [])[1].frame
-        let point = p.convert(CGPoint(x: minutes.midX, y: minutes.midY), to: nil)
+        let minutes = p.fieldLayers[1].frame
+        let point = windowPoint(p, CGPoint(x: minutes.midX, y: minutes.midY), view)
         let event = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
-        XCTAssertTrue(view.hitTest(try XCTUnwrap(view.superview).convert(point, from: nil)) === p)
-        XCTAssertFalse(view.hitTest(try XCTUnwrap(view.superview).convert(p.convert(CGPoint(x: 4, y: 15), to: nil), from: nil)) === p)
-        p.mouseDown(with: event)
-        XCTAssertTrue(w.firstResponder === p)
+        XCTAssertTrue(view.acceptsFirstMouse(for: event))
+        view.mouseDown(with: event)
+        XCTAssertTrue(w.firstResponder === p.responder)
         XCTAssertEqual(p.focusedField, 1)
         digit(8, p)
         view.updateNow()
@@ -201,7 +204,7 @@ final class TimePickerTests: XCTestCase {
         let p = try picker(view)
         view.runtime.set("time", time(18, 45, 30))
         view.updateNow()
-        let fields = p.layer?.sublayers?.compactMap { $0 as? LoomTimeTextLayer }.filter { $0.radius == 4 } ?? []
+        let fields = p.fieldLayers
         XCTAssertEqual(fields.map(\.string), ["18", "45", "30"])
         XCTAssertTrue(view.focusField(id: "t"))
         digit(2, p)
@@ -234,8 +237,12 @@ final class TimePickerTests: XCTestCase {
     }
 
     func click(_ point: CGPoint, _ w: NSWindow) {
-        w.sendEvent(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
-        w.sendEvent(NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!)
+        for (type, pressure) in [(NSEvent.EventType.leftMouseDown, Float(1)), (.leftMouseUp, 0)] {
+            let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: pressure)!
+            NSApplication.shared.postEvent(event, atStart: true)
+            let current = NSApplication.shared.nextEvent(matching: type == .leftMouseDown ? .leftMouseDown : .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true) ?? event
+            w.sendEvent(current)
+        }
     }
 
     func testClicksOutsideTheFieldsDontFocus() throws {
@@ -243,25 +250,25 @@ final class TimePickerTests: XCTestCase {
         w.setFrameOrigin(NSPoint(x: -10000, y: -10000))
         w.orderFrontRegardless()
         let p = try picker(view)
-        let fields = (p.layer?.sublayers?.compactMap { $0 as? LoomTimeTextLayer }.filter { $0.radius == 4 } ?? []).map(\.frame)
-        click(p.convert(CGPoint(x: 4, y: 15), to: nil), w)
-        XCTAssertFalse(w.firstResponder === p)
+        let fields = p.fieldLayers.map(\.frame)
+        click(windowPoint(p, CGPoint(x: 4, y: 15), view), w)
+        XCTAssertFalse(w.firstResponder === p.responder)
         let label = try XCTUnwrap(view.element(id: "label"))
         let labelFrame = view.absoluteFrame(label)
         click(view.convert(CGPoint(x: labelFrame.midX, y: labelFrame.midY), to: nil), w)
-        XCTAssertFalse(w.firstResponder === p)
-        click(p.convert(CGPoint(x: fields[1].midX, y: fields[1].midY), to: nil), w)
-        XCTAssertTrue(w.firstResponder === p)
+        XCTAssertFalse(w.firstResponder === p.responder)
+        click(windowPoint(p, CGPoint(x: fields[1].midX, y: fields[1].midY), view), w)
+        XCTAssertTrue(w.firstResponder === p.responder)
         XCTAssertEqual(p.focusedField, 1)
-        click(p.convert(CGPoint(x: (fields[0].maxX + fields[1].minX) / 2, y: 15), to: nil), w)
-        XCTAssertTrue(w.firstResponder === p)
+        click(windowPoint(p, CGPoint(x: (fields[0].maxX + fields[1].minX) / 2, y: 15), view), w)
+        XCTAssertTrue(w.firstResponder === p.responder)
         XCTAssertEqual(p.focusedField, 1)
         w.close()
     }
 
     func testVoiceOverGroupWithWrappingIncrementors() throws {
         let (w, view) = try make("[\"hours\": 23, \"minutes\": 0, \"seconds\": nil]")
-        let p = try picker(view)
+        let p = try picker(view).accessibilityGroup
         XCTAssertTrue(view.accessibilityChildren()?.contains { $0 as AnyObject === p } ?? false)
         XCTAssertEqual(p.accessibilityRole(), .group)
         XCTAssertEqual(p.accessibilityLabel(), "Time")
@@ -278,7 +285,7 @@ final class TimePickerTests: XCTestCase {
         w.close()
 
         let (w2, labelled) = try make(label: "Opening Time")
-        XCTAssertEqual(try picker(labelled).accessibilityLabel(), "Opening Time")
+        XCTAssertEqual(try picker(labelled).accessibilityGroup.accessibilityLabel(), "Opening Time")
         w2.close()
     }
 
@@ -297,7 +304,7 @@ final class TimePickerTests: XCTestCase {
         let (w, view) = try make()
         let p = try picker(view)
         view.shake(id: "t", silent: true)
-        let shake = try XCTUnwrap(p.layer?.animation(forKey: "position") as? CABasicAnimation)
+        let shake = try XCTUnwrap(p.animation(forKey: "position") as? CABasicAnimation)
         XCTAssertEqual(shake.duration, 0.04)
         XCTAssertEqual(shake.repeatCount, 4)
         XCTAssertTrue(shake.autoreverses)
@@ -322,9 +329,9 @@ final class TimePickerTests: XCTestCase {
         window.contentView = view
         view.updateNow()
         let picker = try picker(view)
-        let hour = try XCTUnwrap(picker.accessibilityChildren()?.first as? LoomTimeFieldElement)
+        let hour = try XCTUnwrap(picker.accessibilityGroup.accessibilityChildren()?.first as? LoomTimeFieldElement)
         XCTAssertTrue(view.focusField(id: "t"))
-        XCTAssertTrue(window.firstResponder === picker)
+        XCTAssertTrue(window.firstResponder === picker.responder)
         XCTAssertTrue(hour.accessibilityPerformIncrement())
         view.updateNow()
         XCTAssertEqual(picker.accessibilityTimeValue, "10:05")
@@ -332,29 +339,57 @@ final class TimePickerTests: XCTestCase {
 
         view.runtime.set("locked", .bool(true))
         view.updateNow()
-        XCTAssertFalse(window.firstResponder === picker)
+        XCTAssertFalse(window.firstResponder === picker.responder)
         XCTAssertFalse(hour.isAccessibilityEnabled())
         XCTAssertFalse(hour.accessibilityPerformIncrement())
         XCTAssertFalse(hour.accessibilityPerformDecrement())
         hour.setAccessibilityFocused(true)
         digit(5, picker)
-        let hoursFrame = try XCTUnwrap(picker.layer?.sublayers?.compactMap { $0 as? LoomTimeTextLayer }.first { $0.radius == 4 }).frame
-        let point = picker.convert(CGPoint(x: hoursFrame.midX, y: hoursFrame.midY), to: nil)
+        let hoursFrame = try XCTUnwrap(picker.fieldLayers.first).frame
+        let point = windowPoint(picker, CGPoint(x: hoursFrame.midX, y: hoursFrame.midY), view)
         let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-        picker.mouseDown(with: event)
+        view.mouseDown(with: event)
         view.updateNow()
-        XCTAssertFalse(window.firstResponder === picker)
+        XCTAssertFalse(window.firstResponder === picker.responder)
         XCTAssertEqual(picker.accessibilityTimeValue, "10:05")
         XCTAssertEqual(view.runtime.value(of: "changes"), .int(1))
 
         view.runtime.set("locked", .bool(false))
         view.updateNow()
-        picker.mouseDown(with: event)
-        XCTAssertTrue(window.firstResponder === picker)
+        view.mouseDown(with: event)
+        XCTAssertTrue(window.firstResponder === picker.responder)
         digit(5, picker)
         view.updateNow()
         XCTAssertEqual(picker.accessibilityTimeValue, "05:05")
         XCTAssertEqual(view.runtime.value(of: "changes"), .int(2))
+    }
+
+    func testLeavingTheWindowOrBeingRemovedDropsTheFocusedField() throws {
+        let (w, view) = try make()
+        let p = try picker(view)
+        XCTAssertTrue(view.focusField(id: "t"))
+        XCTAssertTrue(w.firstResponder === p.responder)
+        w.contentView = nil
+        XCTAssertFalse(w.firstResponder === p.responder)
+        XCTAssertNil(p.focusedField)
+        w.close()
+
+        let doc = try LoomCompiler.compile("""
+        state shown = true
+        state time = ["hours": 9, "minutes": 5]
+        VStack { if shown { TimePicker(time: time).frame(width: 120, height: 30).id("t") } }
+        """)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let shown = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+        window.contentView = shown
+        shown.updateNow()
+        XCTAssertTrue(shown.focusField(id: "t"))
+        XCTAssertTrue(window.firstResponder is LoomKeyFieldResponder)
+        shown.runtime.set("shown", .bool(false))
+        shown.updateNow()
+        XCTAssertFalse(window.firstResponder is LoomKeyFieldResponder)
     }
 
     func testThemeChangeRecolours() throws {
@@ -362,7 +397,7 @@ final class TimePickerTests: XCTestCase {
         let p = try picker(view)
         view.theme = .dark
         view.updateNow()
-        let fields = p.layer?.sublayers?.compactMap { $0 as? LoomTimeTextLayer }.filter { $0.radius == 4 } ?? []
+        let fields = p.fieldLayers
         XCTAssertEqual(fields[0].color, LoomTheme.dark.color(nil, default: "text"))
         w.close()
     }
