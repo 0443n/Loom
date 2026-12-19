@@ -541,6 +541,10 @@ extension LoomCoreTextBackend {
         return CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: fields))
     }
 
+    public static func line(_ text: String, coreFont: CTFont, ink: CGColor? = nil) -> CTLine {
+        line(text, font: coreFont as NSFont, ink: ink)
+    }
+
     public static func fittedLine(_ text: String, font: NSFont, color: NSColor? = nil, ink: CGColor? = nil, kern: CGFloat? = nil, width: CGFloat) -> CTLine {
         let full = line(text, font: font, color: color, ink: ink, kern: kern)
         let ellipsis = line("\u{2026}", font: font, color: color, ink: ink, kern: kern)
