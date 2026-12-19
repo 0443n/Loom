@@ -152,6 +152,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var allowsHitTest: ((CGPoint) -> Bool)?
     public var hostHitTest: ((CGPoint, () -> NSView?) -> NSView?)?
     public var onHostPrimaryPointer: ((NSEvent, CGPoint) -> Bool)?
+    public var onHostSecondaryPointer: ((NSEvent, CGPoint) -> Bool)?
     public var claimsUnhandledHit: ((CGPoint) -> Bool)?
     public var claimsHitBeforeSubviews: ((CGPoint) -> Bool)?
     public var passesThroughNonInteractive = false
@@ -1496,6 +1497,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var onHostUnhide: (() -> Void)?
     public var onHostScrollWheel: ((NSEvent) -> Bool)?
     public var onHostMagnify: ((NSEvent) -> Bool)?
+    public var onHostPointerMove: ((CGPoint?) -> Void)?
     public var onVisibleRectChange: ((CGRect) -> Void)? {
         didSet { observeVisibleRect() }
     }
@@ -3771,6 +3773,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func rightMouseDown(with event: NSEvent) {
         releasePointerLock()
+        if let onHostSecondaryPointer, onHostSecondaryPointer(event, convert(event.locationInWindow, from: nil)) { return }
         if !openContextMenu(event, at: convert(event.locationInWindow, from: nil)) {
             super.rightMouseDown(with: event)
         }
@@ -6628,6 +6631,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if !renderer.scrolls.isEmpty { layerScrollMotion.hover(at: p) }
         }
         for plugin in plugins { plugin.mouseMoved(self, at: p) }
+        onHostPointerMove?(p)
     }
 
     public override func mouseEntered(with event: NSEvent) {
@@ -6650,6 +6654,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         updateChartHover(nil)
         layerScroll?.hover(at: nil)
         for plugin in plugins { plugin.mouseMoved(self, at: nil) }
+        onHostPointerMove?(nil)
     }
 
     func applyChartRange(_ e: Element, _ range: ClosedRange<Double>, dragging: Bool = false) {
