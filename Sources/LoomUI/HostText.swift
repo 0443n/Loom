@@ -74,7 +74,11 @@ public final class LoomTextKitParagraph {
         return result
     }
 
-    func draw(in context: CGContext, at origin: CGPoint) {
+    public var boundingRect: CGRect {
+        manager.boundingRect(forGlyphRange: manager.glyphRange(for: container), in: container)
+    }
+
+    public func draw(in context: CGContext, at origin: CGPoint) {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
         manager.drawGlyphs(forGlyphRange: manager.glyphRange(for: container), at: origin)
