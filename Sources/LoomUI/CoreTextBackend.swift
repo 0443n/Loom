@@ -533,7 +533,7 @@ enum LoomSpanShaper {
             } else if let ink = run.color, resolvesInk {
                 out.addAttribute(.foregroundColor, value: NSColor(cgColor: theme.color(ink, default: "text")) ?? NSColor.textColor, range: range)
             }
-            if run.strike { out.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range) }
+            if run.strike, nativeFaces == nil { out.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range) }
             if run.underline { out.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range) }
         }
         return Attributed(text: out, links: links, emojis: emojis)
