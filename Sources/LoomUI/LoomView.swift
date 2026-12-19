@@ -169,6 +169,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if pointerTrackingRects != oldValue { installPointerTrackingAreas() }
         }
     }
+    public var tracksPointerDuringDrag = false {
+        didSet {
+            if tracksPointerDuringDrag != oldValue { installPointerTrackingAreas() }
+        }
+    }
 
     public override var nextResponder: NSResponder? {
         get {
@@ -6590,7 +6595,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func installPointerTrackingAreas() {
         for area in pointerTrackingAreas { removeTrackingArea(area) }
-        let options: NSTrackingArea.Options = [.mouseMoved, .mouseEnteredAndExited, tracksPointerInActiveApp ? .activeInActiveApp : .activeInKeyWindow]
+        var options: NSTrackingArea.Options = [.mouseMoved, .mouseEnteredAndExited, tracksPointerInActiveApp ? .activeInActiveApp : .activeInKeyWindow]
+        if tracksPointerDuringDrag { options.insert(.enabledDuringMouseDrag) }
         if let pointerTrackingRects {
             pointerTrackingAreas = pointerTrackingRects.map { NSTrackingArea(rect: $0, options: options, owner: self, userInfo: nil) }
         } else {
@@ -6661,8 +6667,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let windowPoint = event.locationInWindow
         guard trackPointerHover(at: windowPoint) else { return }
         let p = convert(windowPoint, from: nil)
-        updateHover(p)
-        updateChartHover(p)
+        if !(tracksPointerDuringDrag && LoomView.primaryButtonDown()) {
+            updateHover(p)
+            updateChartHover(p)
+        }
+        onHostPointerMove?(p)
     }
 
     public override func mouseExited(with event: NSEvent) {

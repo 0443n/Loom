@@ -15,6 +15,24 @@ final class PointerAnchorTests: XCTestCase {
         XCTAssertFalse(view.trackingAreas.contains { $0.options.contains(.activeInKeyWindow) })
     }
 
+    func testHostTrackingPastTheBoundsHearsEntersAndDrags() throws {
+        let view = LoomView(document: try Document(data: LoomCompiler.compile("Spacer()").encoded()), frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+        let rect = CGRect(x: -6, y: -6, width: 52, height: 66)
+        view.pointerTrackingRects = [rect]
+        XCTAssertFalse(view.trackingAreas.contains { $0.options.contains(.enabledDuringMouseDrag) })
+        view.tracksPointerDuringDrag = true
+        let area = try XCTUnwrap(view.trackingAreas.first { $0.rect == rect })
+        XCTAssertTrue(area.options.contains(.enabledDuringMouseDrag))
+        var points: [CGPoint?] = []
+        view.onHostPointerMove = { points.append($0) }
+        let enter = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseEntered, location: CGPoint(x: 20, y: -3), modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+        view.mouseEntered(with: enter)
+        XCTAssertEqual(points, [CGPoint(x: 20, y: 43)])
+        let exit = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseExited, location: CGPoint(x: 20, y: -9), modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+        view.mouseExited(with: exit)
+        XCTAssertEqual(points, [CGPoint(x: 20, y: 43), nil])
+    }
+
     private func run(_ screen: String, _ tests: String, trust: LoomTrust = .app) throws -> LoomTestReport {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("loom-anchor-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
