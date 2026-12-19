@@ -68,15 +68,43 @@ public final class LoomCoreTextBackend: LoomTextBackend {
         let truncated: Bool
     }
 
+    public struct NativeFaces: Hashable {
+        public let bold: NSFont
+        public let italic: NSFont
+        public let boldItalic: NSFont
+        public let mono: NSFont
+        public let inks: [String: NSColor]
+
+        public init(bold: NSFont, italic: NSFont, boldItalic: NSFont, mono: NSFont, inks: [String: NSColor] = [:]) {
+            self.bold = bold
+            self.italic = italic
+            self.boldItalic = boldItalic
+            self.mono = mono
+            self.inks = inks
+        }
+
+        func ink(_ color: ColorRef?) -> NSColor? {
+            guard case let .token(name)? = color else { return nil }
+            return inks[name]
+        }
+
+        func face(for run: LoomRun) -> NSFont? {
+            if run.mono || run.code { return mono }
+            if run.weight != nil { return run.italic ? boldItalic : bold }
+            return run.italic ? italic : nil
+        }
+    }
+
     private struct LayoutKey: Hashable {
         let request: LoomTextRequest
         let nativeFont: NSFont?
         let nativeInk: NSColor?
+        let nativeFaces: NativeFaces?
         let palette: Int
         let fonts: Int
 
         static func == (lhs: Self, rhs: Self) -> Bool {
-            lhs.palette == rhs.palette && lhs.fonts == rhs.fonts && lhs.nativeFont == rhs.nativeFont && lhs.nativeInk == rhs.nativeInk &&
+            lhs.palette == rhs.palette && lhs.fonts == rhs.fonts && lhs.nativeFont == rhs.nativeFont && lhs.nativeInk == rhs.nativeInk && lhs.nativeFaces == rhs.nativeFaces &&
                 lhs.request == rhs.request && (lhs.request.text === rhs.request.text || lhs.request.text.string.utf8.elementsEqual(rhs.request.text.string.utf8))
         }
     }
@@ -163,9 +191,10 @@ public final class LoomCoreTextBackend: LoomTextBackend {
         return result
     }
 
-    public func coreLayout(_ request: LoomTextRequest, theme: LoomTheme, nativeFont: NSFont? = nil, nativeInk: NSColor? = nil) -> LoomCoreTextLayout? {
+    public func coreLayout(_ request: LoomTextRequest, theme: LoomTheme, nativeFont: NSFont? = nil, nativeInk: NSColor? = nil,
+                           nativeFaces: NativeFaces? = nil) -> LoomCoreTextLayout? {
         guard !request.text.string.isEmpty, request.maxWidth.isFinite, request.maxWidth > 0 else { return nil }
-        let key = LayoutKey(request: request, nativeFont: nativeFont, nativeInk: nativeInk, palette: theme.identity, fonts: LoomTextMetrics.fontsRevision)
+        let key = LayoutKey(request: request, nativeFont: nativeFont, nativeInk: nativeInk, nativeFaces: nativeFaces, palette: theme.identity, fonts: LoomTextMetrics.fontsRevision)
         lock.lock()
         if let cached = layouts[key] {
             lock.unlock()
@@ -204,7 +233,7 @@ public final class LoomCoreTextBackend: LoomTextBackend {
     private func make(_ key: LayoutKey, theme: LoomTheme) -> LoomCoreTextLayout? {
         let request = key.request
         guard let attributed = LoomSpanShaper.attributed(request.text.rich, font: request.font, color: request.color, theme: theme, resolvesInk: true,
-                                                       nativeFont: key.nativeFont, nativeInk: key.nativeInk),
+                                                       nativeFont: key.nativeFont, nativeInk: key.nativeInk, nativeFaces: key.nativeFaces),
               let shaped = Self.shape(attributed.text, maxWidth: request.maxWidth, alignment: request.alignment,
                                       lineLimit: request.lineLimit == 0 ? nil : request.lineLimit,
                                       truncation: Self.truncation(request.truncation), mode: request.lineMode, alignsToSystemBaseline: request.alignsToSystemBaseline,
@@ -442,12 +471,12 @@ enum LoomSpanShaper {
         let emojis: [(range: NSRange, id: String)]
     }
 
-    static func supports(_ run: LoomRun) -> Bool {
-        run.background == nil && run.image == nil && run.quote == nil && !run.spoiler && !run.underline && !run.badge && !run.block
+    static func supports(_ run: LoomRun, underline: Bool = false) -> Bool {
+        run.background == nil && run.image == nil && run.quote == nil && !run.spoiler && (underline || !run.underline) && !run.badge && !run.block
     }
 
     static func attributed(_ rich: LoomRichText, font spec: FontSpec, color: ColorRef?, theme: LoomTheme, resolvesInk: Bool,
-                           nativeFont: NSFont? = nil, nativeInk: NSColor? = nil) -> Attributed? {
+                           nativeFont: NSFont? = nil, nativeInk: NSColor? = nil, nativeFaces: LoomCoreTextBackend.NativeFaces? = nil) -> Attributed? {
         let length = rich.string.utf16.count
         let baseFont = nativeFont ?? LoomTextMetrics.font(spec, theme: theme)
         var base: [NSAttributedString.Key: Any] = [.font: baseFont]
@@ -459,10 +488,12 @@ enum LoomSpanShaper {
         var links: [(range: NSRange, target: String)] = []
         var emojis: [(range: NSRange, id: String)] = []
         for run in rich.runs {
-            guard supports(run) else { return nil }
+            guard supports(run, underline: nativeFaces != nil) else { return nil }
             guard run.location >= 0, run.length > 0, run.length <= length - run.location else { continue }
             let range = run.range
-            if run.weight != nil || run.mono || run.size != nil || run.code || run.rounded || run.italic || run.fontName != nil {
+            if let face = nativeFaces?.face(for: run) {
+                out.addAttribute(.font, value: face, range: range)
+            } else if run.weight != nil || run.mono || run.size != nil || run.code || run.rounded || run.italic || run.fontName != nil {
                 var variant = spec
                 if let weight = run.weight { variant.weight = weight }
                 if run.mono { variant.monospaced = true; variant.digits = nil }
@@ -491,14 +522,19 @@ enum LoomSpanShaper {
                 if resolvesInk { out.addAttribute(.foregroundColor, value: NSColor.clear, range: range) }
             } else if let target = run.link {
                 links.append((range, target))
-                if resolvesInk {
+                if resolvesInk, let ink = nativeFaces?.ink(run.color ?? .token("link")) {
+                    out.addAttribute(.foregroundColor, value: ink, range: range)
+                } else if resolvesInk {
                     let ink = run.color.map { theme.color($0, default: "accent") } ?? theme.color(.token("link"), default: "accent")
                     out.addAttribute(.foregroundColor, value: NSColor(cgColor: ink) ?? NSColor.linkColor, range: range)
                 }
+            } else if resolvesInk, let ink = nativeFaces?.ink(run.color) {
+                out.addAttribute(.foregroundColor, value: ink, range: range)
             } else if let ink = run.color, resolvesInk {
                 out.addAttribute(.foregroundColor, value: NSColor(cgColor: theme.color(ink, default: "text")) ?? NSColor.textColor, range: range)
             }
             if run.strike { out.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range) }
+            if run.underline { out.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range) }
         }
         return Attributed(text: out, links: links, emojis: emojis)
     }

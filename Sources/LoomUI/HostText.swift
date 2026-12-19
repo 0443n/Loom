@@ -48,7 +48,7 @@ public struct LoomHostTextLayout {
     public private(set) var links: [(range: NSRange, target: String)]
     public private(set) var actions: [LoomHostTextAction] = []
     public let backgroundFills: [(rect: CGRect, color: CGColor)]
-    public let fills: [(rect: CGRect, color: CGColor)]
+    public private(set) var fills: [(rect: CGRect, color: CGColor)]
     public let lineFills: [[(rect: CGRect, color: CGColor)]]
     public private(set) var paletteIdentity: Int
     private var usesFixedColors = false
@@ -200,6 +200,14 @@ public struct LoomHostTextLayout {
             result.estimatedCost -= source.length * MemoryLayout<UInt16>.stride
             result.rollSource = nil
         }
+        return result
+    }
+
+    public func withFills(_ fills: [(rect: CGRect, color: CGColor)]) -> Self {
+        guard supported else { return self }
+        var result = self
+        result.fills = fills
+        result.estimatedCost += (fills.count - self.fills.count) * MemoryLayout<(CGRect, CGColor)>.stride
         return result
     }
 
