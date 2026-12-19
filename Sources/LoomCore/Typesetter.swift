@@ -30,8 +30,11 @@ public enum LoomTypesetter {
     }
 
     public static func containerSize(_ text: NSAttributedString, width: CGFloat) -> CGSize {
+        containerSize(text, in: NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude)))
+    }
+
+    public static func containerSize(_ text: NSAttributedString, in container: NSTextContainer) -> CGSize {
         let storage = NSTextStorage(attributedString: text)
-        let container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
         let manager = NSLayoutManager()
         manager.addTextContainer(container)
         storage.addLayoutManager(manager)
@@ -39,10 +42,11 @@ public enum LoomTypesetter {
         return manager.usedRect(for: container).size
     }
 
-    public static func truncate(_ original: CTLine, maxWidth: CGFloat, truncation: CTLineTruncationType, token: () -> CTLine) -> (line: CTLine, truncated: Bool) {
+    public static func truncate(_ original: CTLine, maxWidth: CGFloat, reserve: CGFloat = 0, truncation: CTLineTruncationType,
+                                token: () -> CTLine, unfitted: ((CTLine) -> CTLine)? = nil) -> (line: CTLine, truncated: Bool) {
         guard lineWidth(original) >= maxWidth else { return (original, false) }
         let ellipsis = token()
-        return (CTLineCreateTruncatedLine(original, Double(maxWidth), truncation, ellipsis) ?? ellipsis, true)
+        return (CTLineCreateTruncatedLine(original, Double(maxWidth - reserve), truncation, ellipsis) ?? unfitted?(ellipsis) ?? ellipsis, true)
     }
 
     public static func lineWidth(_ line: CTLine) -> CGFloat {
