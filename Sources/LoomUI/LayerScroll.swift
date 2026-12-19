@@ -138,6 +138,7 @@ final class LoomLayerScrollMotion {
         guard let view else { return false }
         latched = target ?? view.layerScrollTarget(at: p)
         guard let e = latched, e.rendered else { return false }
+        view.catchNavigation(e)
         let dy = -(event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * LoomLayerScrolling.lineScroll)
         lastInput = CACurrentMediaTime()
         if view.canDeferToFrames {
@@ -175,6 +176,7 @@ final class LoomLayerScrollMotion {
         let touchDown = phase.contains(.mayBegin) || phase.contains(.began)
         let deferredStart = phase == .began && view.canDeferToFrames && defersGestureStart
         if touchDown, !lifted {
+            view.catchNavigation(e)
             touchedScroll = e
             holdGestureRate(e)
         }

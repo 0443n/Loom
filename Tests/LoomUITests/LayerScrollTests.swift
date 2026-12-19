@@ -198,6 +198,20 @@ final class LayerScrollTests: XCTestCase {
         XCTAssertEqual(top(), rest - scroll.scrollOffset.y, accuracy: 0.5, "the field bounces with the rows")
     }
 
+    func testTouchDownCatchesProgrammaticFlightBeforeFirstDelta() throws {
+        let (view, window) = try make(source())
+        defer { window.close() }
+        let scroll = try XCTUnwrap(view.firstScroll())
+        let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer)
+        view.scroll(scroll, toOffset: 1600, animated: true, duration: 10, timingFunction: CAMediaTimingFunction(name: .linear))
+        let shown = scroll.scrollOffset.y + layer.residualOffsetY()
+        wheel(view, try gesture(0, phase: 1), at: CGPoint(x: 100, y: 100))
+        XCTAssertNil(layer.activeNavigation)
+        XCTAssertEqual(scroll.scrollOffset.y, shown, accuracy: 2)
+        wheel(view, try gesture(-25), at: CGPoint(x: 100, y: 100))
+        XCTAssertEqual(scroll.scrollOffset.y, shown + 25, accuracy: 2)
+    }
+
     func testProgrammaticAnimatedScrollIsCriticallyDamped() throws {
         let (view, _) = try make(source())
         let scroll = try XCTUnwrap(view.firstScroll())

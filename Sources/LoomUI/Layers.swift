@@ -3474,16 +3474,21 @@ final class ScrollLayer: LoomLayer {
     var counterKeys: Set<String> = []
 
     struct Navigation {
-        var bottom: Bool
-        var target: CGFloat
-        var end: CFTimeInterval
-        var timing: CAMediaTimingFunction
+        let bottom: Bool
+        let target: CGFloat
+        let end: CFTimeInterval
+        let key: String
     }
 
-    var navigation: Navigation?
+    private(set) var navigation: Navigation?
 
-    func navigate(bottom: Bool, target: CGFloat, duration: Double, timing: CAMediaTimingFunction) {
-        navigation = Navigation(bottom: bottom, target: target, end: localTime + duration, timing: timing)
+    func installNavigation(_ animation: CABasicAnimation, bottom: Bool, target: CGFloat, key: String? = nil) {
+        residualSerial &+= 1
+        let key = key ?? ScrollLayer.residualPrefix + String(residualSerial)
+        if animation.beginTime == 0 { animation.beginTime = localTime }
+        let end = animation.beginTime + animation.duration / Double(animation.speed)
+        navigation = Navigation(bottom: bottom, target: target, end: end, key: key)
+        addContentAnimation(animation, forKey: key)
     }
 
     var activeNavigation: Navigation? {
@@ -3512,7 +3517,8 @@ final class ScrollLayer: LoomLayer {
         guard !records.isEmpty else { return }
         var list: [Record] = []
         swap(&list, &records)
-        list.removeAll { content.animation(forKey: $0.key) == nil }
+        let current = activeNavigation?.key
+        list.removeAll { $0.key != current && content.animation(forKey: $0.key) == nil }
         swap(&list, &records)
     }
 
@@ -3546,7 +3552,7 @@ final class ScrollLayer: LoomLayer {
         mirror?.add(a, forKey: key)
         if mirror == nil { noteContentMotion() }
         if let b = a as? CABasicAnimation, let from = (b.fromValue as? NSValue)?.pointValue {
-            let record = Record(key: key, from: from.y, begin: localTime, animation: b)
+            let record = Record(key: key, from: from.y, begin: b.beginTime == 0 ? localTime : b.beginTime, animation: b)
             var list: [Record] = []
             swap(&list, &records)
             list.append(record)

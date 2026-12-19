@@ -242,18 +242,8 @@ extension LoomView {
         navigateScroll(scroll, by: target - scroll.scrollOffset.y)
         guard scroll.scrollOffset.y == target else {
             layer.cancelReveal(keepMotion: true)
-            let sc = max(1, layer.contentsScale)
-            let p1 = (-target * sc).rounded() / sc
-            if p0 != p1 {
-                let a = CABasicAnimation(keyPath: "position")
-                a.fromValue = NSValue(point: CGPoint(x: 0, y: p0 - p1))
-                a.toValue = NSValue(point: .zero)
-                a.isAdditive = true
-                a.duration = LoomView.revealDuration
-                a.timingFunction = LoomRevealCurve.far.timingFunction
-                layer.addResidual(a, from: -p0, to: -p1)
-                layer.navigate(bottom: false, target: scroll.scrollOffset.y, duration: LoomView.revealDuration, timing: LoomRevealCurve.far.timingFunction)
-            }
+            installScrollFlight(layer, bottom: false, target: scroll.scrollOffset.y, from: p0, to: -target,
+                                duration: LoomView.revealDuration, timing: LoomRevealCurve.far.timingFunction)
             if flash { flashRow(row, in: scroll, delay: 0) }
             return true
         }
@@ -310,8 +300,7 @@ extension LoomView {
             self.applyScroll(scroll)
         }
         LoomView.revealSerial &+= 1
-        layer.addContentAnimation(animation, forKey: LoomView.revealKey + String(LoomView.revealSerial))
-        layer.navigate(bottom: false, target: scroll.scrollOffset.y, duration: LoomView.revealDuration, timing: LoomRevealCurve.far.timingFunction)
+        layer.installNavigation(animation, bottom: false, target: scroll.scrollOffset.y, key: LoomView.revealKey + String(LoomView.revealSerial))
         if flash {
             let pending = flashRow(row, in: scroll, delay: near ? 0 : LoomView.revealDuration)
             if !near { layer.pendingRevealFlash = pending }

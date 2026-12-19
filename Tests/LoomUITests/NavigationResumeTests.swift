@@ -42,6 +42,36 @@ final class NavigationResumeTests: XCTestCase {
         view.updateNow()
     }
 
+    func testFarFlightHitsTheMovingRowAndReplacesItsTrack() throws {
+        let (view, window, scroll, layer) = try make()
+        defer { window.close() }
+        let linear = CAMediaTimingFunction(name: .linear)
+        view.scroll(scroll, toOffset: 3200, animated: true, duration: 10, timingFunction: linear)
+        XCTAssertEqual(scroll.scrollOffset.y, 3200)
+        XCTAssertEqual(layer.content.position.y, -3200)
+        let hit = view.hit(scroll, CGPoint(x: 100, y: 20)) { $0.style.id.hasPrefix("row_") == true }
+        XCTAssertEqual(hit?.0.style.id, "row_70")
+        let before = scroll.scrollOffset.y + layer.residualOffsetY()
+        view.scroll(scroll, toOffset: 3000, animated: true, duration: 10, timingFunction: linear)
+        XCTAssertEqual(layer.content.animationKeys()?.filter { $0.hasPrefix(ScrollLayer.residualPrefix) }.count, 1)
+        XCTAssertEqual(scroll.scrollOffset.y + layer.residualOffsetY(), before, accuracy: 2)
+        view.scroll(scroll, toOffset: 0, animated: false)
+        XCTAssertFalse(layer.hasResiduals)
+    }
+
+    func testBottomFlightRetargetsOnInsertWithoutMovingItsDeadline() throws {
+        let (view, window, scroll, layer) = try make()
+        defer { window.close() }
+        view.scroll(scroll, toOffset: scroll.maxScrollOffset, animated: true, duration: 2, timingFunction: CAMediaTimingFunction(name: .linear))
+        let end = try XCTUnwrap(layer.activeNavigation).end
+        let before = scroll.scrollOffset.y + layer.residualOffsetY()
+        view.runtime.set("ids", .list((0..<401).map { .int($0) }))
+        view.updateNow()
+        XCTAssertEqual(scroll.scrollOffset.y, scroll.maxScrollOffset, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(layer.activeNavigation).end, end, accuracy: 0.001)
+        XCTAssertEqual(scroll.scrollOffset.y + layer.residualOffsetY(), before, accuracy: 10)
+    }
+
     func testADocumentUpdateDuringAnAnimatedScrollReportsNoScroll() throws {
         let (view, window, scroll, layer) = try make()
         defer { window.close() }
@@ -96,6 +126,8 @@ final class NavigationResumeTests: XCTestCase {
     func testAnUpdateDuringAnAnimatedScrollStillLandsOnTheTarget() throws {
         let (view, window, scroll, layer) = try make()
         defer { window.close() }
+        let display = ListTestRenderer.offscreen(view.layer)
+        defer { withExtendedLifetime(display) {} }
         view.scroll(scroll, toOffset: 3000, animated: true, duration: 0.3)
         pump(0.08)
         update(view, 1)
