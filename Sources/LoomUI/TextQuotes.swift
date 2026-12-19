@@ -86,16 +86,13 @@ extension TextSystem {
             if isLastAllowed && !clips && count > 0 {
                 if first { first = false } else { height += spacing }
                 let original = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: length - start))
-                var measured = CGFloat(CTLineGetTypographicBounds(original, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(original))
-                var line = original
-                if measured >= width {
+                let fitted = LoomTypesetter.truncate(original, maxWidth: width, truncation: truncation == 1 ? .middle : (truncation == 2 ? .start : .end)) { attrs.truncationToken }
+                let line = fitted.line
+                if fitted.truncated {
                     source = original
-                    let token = attrs.truncationToken
-                    line = CTLineCreateTruncatedLine(original, Double(width), truncation == 1 ? .middle : (truncation == 2 ? .start : .end), token) ?? token
-                    measured = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line))
                     truncated = true
                 }
-                let lineWidth = ceil(measured)
+                let lineWidth = ceil(LoomTypesetter.lineWidth(line))
                 height += lineHeight + spacing
                 maxW = max(maxW, lineWidth + additional)
                 lines.append(line)

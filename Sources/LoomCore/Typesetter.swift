@@ -39,6 +39,12 @@ public enum LoomTypesetter {
         return manager.usedRect(for: container).size
     }
 
+    public static func truncate(_ original: CTLine, maxWidth: CGFloat, truncation: CTLineTruncationType, token: () -> CTLine) -> (line: CTLine, truncated: Bool) {
+        guard lineWidth(original) >= maxWidth else { return (original, false) }
+        let ellipsis = token()
+        return (CTLineCreateTruncatedLine(original, Double(maxWidth), truncation, ellipsis) ?? ellipsis, true)
+    }
+
     public static func lineWidth(_ line: CTLine) -> CGFloat {
         CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
     }
@@ -101,13 +107,10 @@ public enum LoomTypesetter {
                 }
             } else if !wrapsBeforeTruncating, lines.count + 1 == lineLimit {
                 let original = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: length - index), 0)
-                if lineWidth(original) >= maxWidth {
-                    let ellipsis = token(.lastLine(start: index, typesetter: typesetter))
-                    line = CTLineCreateTruncatedLine(original, Double(maxWidth), truncation, ellipsis) ?? ellipsis
-                    truncated = true
-                } else {
-                    line = original
-                }
+                let start = index
+                let result = truncate(original, maxWidth: maxWidth, truncation: truncation) { token(.lastLine(start: start, typesetter: typesetter)) }
+                line = result.line
+                truncated = result.truncated
                 index = length
             } else {
                 let suggested = CTTypesetterSuggestLineBreak(typesetter, index, Double(maxWidth))

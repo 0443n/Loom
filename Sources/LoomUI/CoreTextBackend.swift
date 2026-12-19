@@ -336,9 +336,8 @@ extension TextSystem {
 
     static func truncate(_ original: CTLine, maxWidth: CGFloat, truncation: CTLineTruncationType,
                                  token: () -> CTLine) -> (line: CTLine, truncated: Bool, source: CTLine?) {
-        guard attributedLineWidth(original) >= maxWidth else { return (original, false, nil) }
-        let ellipsis = token()
-        return (CTLineCreateTruncatedLine(original, Double(maxWidth), truncation, ellipsis) ?? ellipsis, true, original)
+        let result = LoomTypesetter.truncate(original, maxWidth: maxWidth, truncation: truncation, token: token)
+        return (result.line, result.truncated, result.truncated ? original : nil)
     }
 
     static func attributedTruncationInk(_ text: NSAttributedString, near index: Int) -> Int {
