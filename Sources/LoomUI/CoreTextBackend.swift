@@ -74,13 +74,15 @@ public final class LoomCoreTextBackend: LoomTextBackend {
         public let boldItalic: NSFont
         public let mono: NSFont
         public let inks: [String: NSColor]
+        public let named: [String: NSFont]
 
-        public init(bold: NSFont, italic: NSFont, boldItalic: NSFont, mono: NSFont, inks: [String: NSColor] = [:]) {
+        public init(bold: NSFont, italic: NSFont, boldItalic: NSFont, mono: NSFont, inks: [String: NSColor] = [:], named: [String: NSFont] = [:]) {
             self.bold = bold
             self.italic = italic
             self.boldItalic = boldItalic
             self.mono = mono
             self.inks = inks
+            self.named = named
         }
 
         func ink(_ color: ColorRef?) -> NSColor? {
@@ -89,6 +91,7 @@ public final class LoomCoreTextBackend: LoomTextBackend {
         }
 
         func face(for run: LoomRun) -> NSFont? {
+            if let name = run.fontName, let face = named[name] { return face }
             if run.mono || run.code { return mono }
             if run.weight != nil { return run.italic ? boldItalic : bold }
             return run.italic ? italic : nil
