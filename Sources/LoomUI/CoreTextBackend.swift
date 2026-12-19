@@ -540,13 +540,6 @@ extension LoomCoreTextBackend {
             TextSystem.shapeAttributedText(storage, maxWidth: width, alignment: .leading, lineLimit: lineLimit)
         }
 
-        public func nodeLayout(width: CGFloat, lineLimit: Int, alignment: LoomTextAlignment, truncation: CTLineTruncationType) -> LoomHostTextLayout? {
-            guard let shaped = LoomCoreTextBackend.shape(storage, maxWidth: width, alignment: alignment, lineLimit: lineLimit, truncation: truncation,
-                                                         alignsToSystemBaseline: false) else { return nil }
-            return LoomHostTextLayout(lines: shaped.lines, origins: shaped.origins, size: shaped.size, lineHeight: shaped.lineHeight,
-                                      string: storage, paletteIdentity: 0, supported: true)
-        }
-
         public func replacingForeground(withAttribute key: String) -> Self {
             guard storage.length > 0, let color = storage.attribute(.init(key), at: 0, effectiveRange: nil) else { return self }
             let result = NSMutableAttributedString(attributedString: storage)
@@ -565,6 +558,51 @@ extension LoomCoreTextBackend {
         public var bridged: NSAttributedString { storage }
         public func draw(at point: CGPoint) { storage.draw(at: point) }
         public func draw(in rect: CGRect) { storage.draw(in: rect) }
+    }
+
+    public final class LabelLayout {
+        public let label: Label
+        public let lineLimit: Int
+        public let truncation: CTLineTruncationType
+        public let width: CGFloat
+        public let alignment: LoomTextAlignment
+        public let lines: [CTLine]
+        public let origins: [CGPoint]
+        public let size: CGSize
+        public let lineHeight: CGFloat
+
+        public init(_ label: Label, lineLimit: Int = 1, truncation: CTLineTruncationType = .end, width: CGFloat = .greatestFiniteMagnitude, alignment: LoomTextAlignment = .leading) {
+            self.label = label
+            self.lineLimit = lineLimit
+            self.truncation = truncation
+            self.width = width
+            self.alignment = alignment
+            let shaped = LoomCoreTextBackend.shape(label.storage, maxWidth: width, alignment: alignment, lineLimit: lineLimit, truncation: truncation, alignsToSystemBaseline: false)
+            lines = shaped?.lines ?? []
+            origins = shaped?.origins ?? []
+            size = shaped?.size ?? .zero
+            lineHeight = shaped?.lineHeight ?? 0
+        }
+
+        public static func reusing(_ previous: LabelLayout?, _ label: Label, lineLimit: Int = 1, truncation: CTLineTruncationType = .end, width: CGFloat = .greatestFiniteMagnitude, alignment: LoomTextAlignment = .leading) -> LabelLayout {
+            if let previous, previous.lineLimit == lineLimit, previous.truncation == truncation, previous.width == width, previous.alignment == alignment, previous.label == label {
+                return previous
+            }
+            return LabelLayout(label, lineLimit: lineLimit, truncation: truncation, width: width, alignment: alignment)
+        }
+
+        public var numberOfLines: Int { lines.count }
+
+        public var firstLine: (line: CTLine, frame: CGRect)? {
+            guard let line = lines.first, let origin = origins.first else { return nil }
+            return (line, CGRect(x: 0, y: origin.y, width: ceil(TextSystem.attributedLineWidth(line)), height: lineHeight))
+        }
+
+        public var firstLineWidth: CGFloat { firstLine?.frame.width ?? 0 }
+
+        public func penOffset(_ line: CTLine, width: CGFloat) -> CGFloat {
+            CGFloat(CTLineGetPenOffsetForFlush(line, alignment == .center ? 0.5 : 0, Double(width)))
+        }
     }
 
     public static func line(_ text: String, font: NSFont? = nil, color: NSColor? = nil, fromContext: Bool = false) -> CTLine {
