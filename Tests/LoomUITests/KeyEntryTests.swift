@@ -31,15 +31,15 @@ final class KeyEntryTests: XCTestCase {
         return (window, view)
     }
 
-    func entry(_ view: LoomView) throws -> LoomKeyEntryView {
+    func entry(_ view: LoomView) throws -> KeyEntryLayer {
         let e = try XCTUnwrap(view.element(id: "entry"))
         XCTAssertEqual(e.kind, .keyEntry)
-        return try XCTUnwrap((view.nativeControl(for: e) as? LoomKeyEntryControl)?.entry)
+        return try XCTUnwrap(e.renderObject as? KeyEntryLayer)
     }
 
-    func key(_ code: UInt16, _ view: NSView, _ characters: String, _ flags: NSEvent.ModifierFlags = []) {
-        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: view.window?.windowNumber ?? 0, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
-        view.keyDown(with: event)
+    func key(_ code: UInt16, _ entry: KeyEntryLayer, _ characters: String, _ flags: NSEvent.ModifierFlags = []) {
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: entry.view?.window?.windowNumber ?? 0, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+        entry.responder.keyDown(with: event)
     }
 
     func edits(_ view: LoomView) -> [LoomRecord] {
@@ -65,16 +65,17 @@ final class KeyEntryTests: XCTestCase {
         edits(view).map(describe).filter { $0 != "focus" && $0 != "blur" }
     }
 
-    func testItIsAFocusableNativeEntryOverTheElement() throws {
+    func testItIsAFocusableEntryOverTheElementWithoutAView() throws {
         let (window, view) = try make()
         let field = try entry(view)
         let e = try XCTUnwrap(view.element(id: "entry"))
         XCTAssertEqual(field.frame.size, e.frame.size)
         XCTAssertEqual(field.text, "12.5")
         XCTAssertEqual(field.selection, 4..<4)
-        XCTAssertTrue(view.firstTextInputResponder() === field)
+        XCTAssertTrue(view.subviews.isEmpty)
+        XCTAssertTrue(view.firstTextInputResponder() === field.responder)
         view.focus(e)
-        XCTAssertTrue(window.firstResponder === field)
+        XCTAssertTrue(window.firstResponder === field.responder)
         XCTAssertTrue(view.focusesKeyEntry)
         XCTAssertTrue(view.focusesKeyField)
         XCTAssertTrue(view.keyFieldTakes(123))
@@ -84,7 +85,7 @@ final class KeyEntryTests: XCTestCase {
     func testTypedCharactersAndEditingKeysArriveAsRecords() throws {
         let (window, view) = try make()
         let field = try entry(view)
-        window.makeFirstResponder(field)
+        window.makeFirstResponder(field.responder)
         key(18, field, "1")
         key(47, field, ".")
         key(43, field, ",")
@@ -109,13 +110,13 @@ final class KeyEntryTests: XCTestCase {
     func testReturnSubmitsTabMovesFocusAndSelectAllIsACommand() throws {
         let (window, view) = try make()
         let field = try entry(view)
-        window.makeFirstResponder(field)
+        window.makeFirstResponder(field.responder)
         key(36, field, "\r")
         XCTAssertEqual(view.runtime.value(of: "submits")?.asInt, 1)
-        field.selectAll(nil)
+        field.responder.selectAll(nil)
         XCTAssertEqual(log(view), ["selectAll"])
         key(48, field, "\t")
-        XCTAssertFalse(window.firstResponder === field)
+        XCTAssertFalse(window.firstResponder === field.responder)
         XCTAssertEqual(view.focused?.style.id, "after")
         XCTAssertEqual(edits(view).map(describe).last, "blur")
     }
@@ -123,19 +124,19 @@ final class KeyEntryTests: XCTestCase {
     func testPasteSendsThePasteboardTextAndCopyTakesTheSelection() throws {
         let (window, view) = try make(text: "1234.5", selection: [1, 3])
         let field = try entry(view)
-        window.makeFirstResponder(field)
+        window.makeFirstResponder(field.responder)
         let pasteboard = NSPasteboard.general
         let saved = pasteboard.string(forType: .string)
         defer {
             pasteboard.clearContents()
             if let saved { pasteboard.setString(saved, forType: .string) }
         }
-        field.copy(nil)
+        field.responder.copy(nil)
         XCTAssertEqual(pasteboard.string(forType: .string), "23")
         pasteboard.clearContents()
         pasteboard.setString("7,25", forType: .string)
-        field.paste(nil)
-        field.cut(nil)
+        field.responder.paste(nil)
+        field.responder.cut(nil)
         XCTAssertEqual(pasteboard.string(forType: .string), "23")
         XCTAssertEqual(log(view), ["paste:7,25", "cut"])
     }
@@ -143,46 +144,49 @@ final class KeyEntryTests: XCTestCase {
     func testClicksReportThePointAndWhetherTheEntryWasFocused() throws {
         let (window, view) = try make()
         let field = try entry(view)
-        let point = field.convert(NSPoint(x: 30, y: 10), to: nil)
+        let point = view.convert(view.content.convert(NSPoint(x: 30, y: 10), from: field), to: nil)
         let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
-        field.mouseDown(with: down)
-        field.mouseDown(with: down)
+        let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!
+        XCTAssertTrue(view.acceptsFirstMouse(for: down))
+        view.mouseDown(with: down)
+        view.mouseUp(with: up)
+        view.mouseDown(with: down)
         let clicks = edits(view).filter { $0["kind"]?.text == "click" }
         XCTAssertEqual(clicks.count, 2)
         XCTAssertEqual(clicks.map { $0["wasFocused"]?.isTruthy }, [false, true])
         XCTAssertEqual(clicks.first?["x"]?.asDouble ?? -1, 30, accuracy: 0.001)
-        XCTAssertTrue(window.firstResponder === field)
+        XCTAssertTrue(window.firstResponder === field.responder)
     }
 
     func testLockedEntryIgnoresEdits() throws {
         let (window, view) = try make(locked: true)
         let field = try entry(view)
-        window.makeFirstResponder(field)
+        window.makeFirstResponder(field.responder)
         key(18, field, "1")
         key(51, field, "\u{7F}")
-        field.paste(nil)
-        field.selectAll(nil)
-        field.setAccessibilityValue("5")
+        field.responder.paste(nil)
+        field.responder.selectAll(nil)
+        field.accessibilityEntry.setAccessibilityValue("5")
         XCTAssertEqual(log(view), [])
     }
 
     func testVoiceOverSeesATextFieldAndCanSetItsValue() throws {
         let (window, view) = try make(text: "1234.5", selection: [2, 4])
         let field = try entry(view)
-        XCTAssertEqual(field.accessibilityRole(), .textField)
-        XCTAssertEqual(field.accessibilityLabel(), "Amount")
-        XCTAssertEqual(field.accessibilityValue() as? String, "1234.5")
-        XCTAssertEqual(field.accessibilityValueDescription(), "1234.5 TON")
-        XCTAssertEqual(field.accessibilitySelectedTextRange(), NSRange(location: 2, length: 2))
-        XCTAssertEqual(field.accessibilitySelectedText(), "34")
-        XCTAssertEqual(field.accessibilityNumberOfCharacters(), 6)
-        XCTAssertTrue(field.isAccessibilitySelectorAllowed(#selector(NSView.setAccessibilityValue(_:))))
-        XCTAssertTrue(view.accessibilityChildren()?.contains { ($0 as AnyObject) === field } ?? false)
-        field.setAccessibilityValue("7")
-        field.setAccessibilitySelectedTextRange(NSRange(location: 1, length: 3))
+        XCTAssertEqual(field.accessibilityEntry.accessibilityRole(), .textField)
+        XCTAssertEqual(field.accessibilityEntry.accessibilityLabel(), "Amount")
+        XCTAssertEqual(field.accessibilityEntry.accessibilityValue() as? String, "1234.5")
+        XCTAssertEqual(field.accessibilityEntry.accessibilityValueDescription(), "1234.5 TON")
+        XCTAssertEqual(field.accessibilityEntry.accessibilitySelectedTextRange(), NSRange(location: 2, length: 2))
+        XCTAssertEqual(field.accessibilityEntry.accessibilitySelectedText(), "34")
+        XCTAssertEqual(field.accessibilityEntry.accessibilityNumberOfCharacters(), 6)
+        XCTAssertTrue(field.accessibilityEntry.isAccessibilitySelectorAllowed(#selector(NSAccessibilityElement.setAccessibilityValue(_:))))
+        XCTAssertTrue(view.accessibilityChildren()?.contains { ($0 as AnyObject) === field.accessibilityEntry } ?? false)
+        field.accessibilityEntry.setAccessibilityValue("7")
+        field.accessibilityEntry.setAccessibilitySelectedTextRange(NSRange(location: 1, length: 3))
         XCTAssertEqual(log(view), ["set:7", "select:1-4"])
-        field.setAccessibilityFocused(true)
-        XCTAssertTrue(window.firstResponder === field)
+        field.accessibilityEntry.setAccessibilityFocused(true)
+        XCTAssertTrue(window.firstResponder === field.responder)
     }
 
     func testTheDocumentDrivesTextAndSelection() throws {
@@ -193,6 +197,50 @@ final class KeyEntryTests: XCTestCase {
         view.updateNow()
         XCTAssertEqual(field.text, "9.75")
         XCTAssertEqual(field.selection, 0..<4)
-        XCTAssertEqual(field.accessibilitySelectedText(), "9.75")
+        XCTAssertEqual(field.accessibilityEntry.accessibilitySelectedText(), "9.75")
+    }
+
+    func testADragAfterThePressReportsItsPointUntilTheRelease() throws {
+        let (window, view) = try make()
+        let field = try entry(view)
+        func event(_ type: NSEvent.EventType, _ x: CGFloat) -> NSEvent {
+            let point = view.convert(view.content.convert(NSPoint(x: x, y: 10), from: field), to: nil)
+            return NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!
+        }
+        view.mouseDown(with: event(.leftMouseDown, 20))
+        view.mouseDragged(with: event(.leftMouseDragged, 60))
+        view.mouseDragged(with: event(.leftMouseDragged, 260))
+        view.mouseUp(with: event(.leftMouseUp, 260))
+        view.mouseDragged(with: event(.leftMouseDragged, 90))
+        let drags = edits(view).filter { $0["kind"]?.text == "drag" }
+        XCTAssertEqual(drags.map { $0["x"]?.asDouble ?? -1 }, [60, 260])
+        XCTAssertEqual(log(view).first, "click")
+    }
+
+    func testThePointerIsAnIBeamOverTheEntry() throws {
+        let (_, view) = try make()
+        let field = try entry(view)
+        XCTAssertTrue(view.keyEntryCursor(at: view.content.convert(NSPoint(x: 30, y: 10), from: field)) === NSCursor.iBeam)
+        XCTAssertNil(view.keyEntryCursor(at: CGPoint(x: 2, y: 2)))
+    }
+
+    func testRemovingTheEntryDropsItsFocus() throws {
+        let doc = try LoomCompiler.compile("""
+        state shown = true
+        state edits = []
+        VStack { if shown { KeyEntry(text: "1", selection: [1, 1]).frame(width: 100, height: 30).id("entry").onChange { edits = edits + [newValue] } } }
+        """)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+        window.contentView = view
+        view.updateNow()
+        XCTAssertTrue(view.focusField(id: "entry"))
+        XCTAssertTrue(view.focusesKeyEntry)
+        view.runtime.set("shown", .bool(false))
+        view.updateNow()
+        XCTAssertFalse(window.firstResponder is LoomKeyFieldResponder)
+        XCTAssertFalse(view.focusesKeyEntry)
     }
 }

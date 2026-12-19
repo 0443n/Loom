@@ -40,10 +40,8 @@ public struct LoomTimeValue: Equatable {
 
 extension LoomView {
     public var focusesKeyField: Bool {
-        guard let first = window?.firstResponder else { return false }
-        if let responder = first as? LoomKeyFieldResponder { return responder.view === self }
-        guard let field = first as? LoomKeyEntryView else { return false }
-        return field.isDescendant(of: self)
+        guard let responder = window?.firstResponder as? LoomKeyFieldResponder else { return false }
+        return responder.view === self
     }
 
     public static let keyFieldKeyCodes: [UInt16] = [48, 123, 124]
@@ -71,6 +69,10 @@ extension LoomView {
             return layer.responder
         }
         if e.kind == .codeField, let layer = e.renderObject as? CodeFieldLayer {
+            layer.view = self
+            return layer.responder
+        }
+        if e.kind == .keyEntry, let layer = e.renderObject as? KeyEntryLayer {
             layer.view = self
             return layer.responder
         }

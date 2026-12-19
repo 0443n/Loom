@@ -820,6 +820,11 @@ extension LoomView {
                     out.append(picker.accessibilityGroup)
                     return
                 }
+                if e.kind == .keyEntry, let entry = e.renderObject as? KeyEntryLayer {
+                    entry.view = self
+                    out.append(entry.accessibilityEntry)
+                    return
+                }
                 if e.kind == .codeField, let field = e.renderObject as? CodeFieldLayer {
                     field.view = self
                     out.append(field.accessibilityGroup)
@@ -955,6 +960,8 @@ extension LoomView {
                     if nearest == segment.index && segment.accessibilityFrame().contains(point) { return segment }
                 } else if let picker = child as? LoomTimePickerAccessibility {
                     if picker.accessibilityFrame().contains(point), let element = picker.picker?.owner, accessibilityViewportContains(localPoint, element: element) { return picker }
+                } else if let entry = child as? LoomKeyEntryAccessibility {
+                    if entry.accessibilityFrame().contains(point), let element = entry.entry?.owner, accessibilityViewportContains(localPoint, element: element) { return entry }
                 } else if let group = child as? LoomCodeFieldAccessibility {
                     if group.accessibilityFrame().contains(point), let field = group.field, let element = field.owner, accessibilityViewportContains(localPoint, element: element) {
                         return field.accessibilityCells.first { $0.accessibilityFrame().contains(point) } ?? group

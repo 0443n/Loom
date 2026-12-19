@@ -31,14 +31,6 @@ extension LoomView {
         nativeChanged(e, .record(["code": .string(field.code), "kind": .string(kind)]))
     }
 
-    func codeFieldSubmitted(_ e: Element, _ code: String) {
-        if !e.style.secretField.isEmpty {
-            performSecretSubmit(e, code)
-            return
-        }
-        guard let a = e.style.onTap else { return }
-        runtime.perform(action: a, on: e, arguments: [.string(code)])
-    }
 }
 
 final class LoomCodeFieldResponder: LoomKeyFieldResponder {
@@ -381,7 +373,7 @@ final class CodeFieldLayer: LoomLayer, LoomKeyFieldLayer {
     }
 
     private func submit() {
-        if let view, let e = owner { view.codeFieldSubmitted(e, code) }
+        if let view, let e = owner { view.keyFieldSubmitted(e, code) }
     }
 
     func type(_ digit: Int) {
