@@ -547,6 +547,16 @@ extension LoomCoreTextBackend {
             return Self(input: result)
         }
 
+        public func replacingForeground(_ color: NSColor) -> Self {
+            let result = NSMutableAttributedString(attributedString: storage)
+            result.addAttribute(.foregroundColor, value: color, range: NSRange(location: 0, length: result.length))
+            return Self(input: result)
+        }
+
+        public func singleLine(maxWidth: CGFloat) -> LoomHostTextLayout? {
+            TextSystem.prepareSingleLine(storage, maxWidth: maxWidth)
+        }
+
         public func hostLayout(lines: [CTLine], origins: [CGPoint], size: CGSize, lineHeight: CGFloat, paletteIdentity: Int) -> LoomHostTextLayout? {
             LoomHostTextLayout(lines: lines, origins: origins, size: size, lineHeight: lineHeight, string: storage, paletteIdentity: paletteIdentity, supported: true)
         }
