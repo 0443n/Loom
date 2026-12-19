@@ -11,35 +11,50 @@ public final class LoomSecretField {
     public var onSubmit: ((String) -> Void)?
     public var onAttach: (() -> Void)?
     private weak var input: LoomSecretInput?
+    private weak var cells: CodeFieldLayer?
 
     public init() {}
 
-    public var isAttached: Bool { input != nil }
+    public var isAttached: Bool { input != nil || cells != nil }
 
-    public var text: String { input?.secretText ?? "" }
+    public var text: String { input?.secretText ?? cells?.code ?? "" }
 
     public func set(_ text: String) {
-        input?.setSecretText(text)
+        if let input { input.setSecretText(text) } else { cells?.setSecretText(text) }
     }
 
     public func clear() {
-        guard let input, !input.secretText.isEmpty else { return }
-        input.setSecretText("")
+        guard !text.isEmpty else { return }
+        set("")
     }
 
     public func submit() {
-        input?.submitSecretText()
+        if let input { input.submitSecretText() } else { cells?.invoke() }
     }
 
     @discardableResult
     public func focus() -> Bool {
+        if let cells { return cells.focusSecret() }
         guard let input, let responder = input.responder, let window = input.view.window else { return false }
         return window.firstResponder === responder || window.makeFirstResponder(responder)
     }
 
     func attach(_ input: LoomSecretInput) {
         self.input = input
+        cells = nil
         onAttach?()
+    }
+
+    func attach(_ field: CodeFieldLayer) {
+        cells = field
+        input = nil
+        onAttach?()
+    }
+
+    func isAttached(_ field: CodeFieldLayer) -> Bool { cells === field }
+
+    func detach(_ field: CodeFieldLayer) {
+        if cells === field { cells = nil }
     }
 }
 
@@ -53,6 +68,11 @@ extension LoomView {
         for (id, input) in fallbackSecrets {
             guard let e = renderer.controls[id], e.style.secretField == name else { continue }
             field.attach(input)
+        }
+        for (_, e) in renderer.controls where e.kind == .codeField && e.style.secretField == name {
+            guard let cells = e.renderObject as? CodeFieldLayer else { continue }
+            cells.view = self
+            field.attach(cells)
         }
     }
 
@@ -139,12 +159,17 @@ extension LoomView {
 
     @_spi(LoomTools) public func automationTypeSecret(_ input: String, into element: Element) -> Bool {
         guard automationVisible(element), !element.style.disabled, element.kind == .textField || element.kind == .codeField else { return false }
+        if element.kind == .codeField {
+            guard let cells = element.renderObject as? CodeFieldLayer else { return false }
+            cells.setSecretText(cells.code + input)
+            performSecretEdit(element, .record(["code": .string(cells.code), "kind": .string("type")]))
+            return true
+        }
         let control: LoomSecretInput? = (materialize(element) as? LoomSecretInput) ?? fallbackSecrets[ObjectIdentifier(element)]
         guard let control else { return false }
         let text = control.secretText + input
         control.setSecretText(text)
-        let kind: Value = .string("type")
-        performSecretEdit(element, element.kind == .codeField ? .record(["code": .string(control.secretText), "kind": kind]) : .string(control.secretText))
+        performSecretEdit(element, .string(control.secretText))
         return true
     }
 }

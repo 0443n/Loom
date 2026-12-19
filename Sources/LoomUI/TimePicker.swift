@@ -42,7 +42,7 @@ extension LoomView {
     public var focusesKeyField: Bool {
         guard let first = window?.firstResponder else { return false }
         if let responder = first as? LoomKeyFieldResponder { return responder.view === self }
-        guard let field = first as? NSView, field is LoomCodeFieldView || field is LoomKeyEntryView else { return false }
+        guard let field = first as? LoomKeyEntryView else { return false }
         return field.isDescendant(of: self)
     }
 
@@ -65,10 +65,16 @@ extension LoomView {
         return e.renderObject as? TimePickerLayer
     }
 
-    func timePickerResponder(_ e: Element) -> NSResponder? {
-        guard e.kind == .timePicker, let layer = e.renderObject as? TimePickerLayer else { return nil }
-        layer.view = self
-        return layer.responder
+    func keyFieldResponder(_ e: Element) -> NSResponder? {
+        if e.kind == .timePicker, let layer = e.renderObject as? TimePickerLayer {
+            layer.view = self
+            return layer.responder
+        }
+        if e.kind == .codeField, let layer = e.renderObject as? CodeFieldLayer {
+            layer.view = self
+            return layer.responder
+        }
+        return nil
     }
 
     func resignKeyFieldFocus() {
@@ -84,15 +90,15 @@ extension LoomView {
     }
 
     func timePickerChanged(_ picker: TimePickerLayer, _ e: Element, _ time: LoomTimeValue) {
-        if !editedTimePickers.contains(where: { $0 === picker }) { editedTimePickers.append(picker) }
+        if !editedKeyFields.contains(where: { $0 === picker }) { editedKeyFields.append(picker) }
         nativeChanged(e, time.value)
     }
 
-    func resyncEditedTimePickers() {
-        let edited = editedTimePickers
-        editedTimePickers.removeAll()
-        for picker in edited {
-            if let e = picker.owner { picker.configure(e, theme: renderer.theme) }
+    func resyncEditedKeyFields() {
+        let edited = editedKeyFields
+        editedKeyFields.removeAll()
+        for field in edited {
+            if let e = field.owner { field.configure(e, theme: renderer.theme) }
         }
     }
 
@@ -105,13 +111,13 @@ extension LoomView {
 protocol LoomKeyFieldLayer: AnyObject {
     var view: LoomView? { get }
     var owner: Element? { get }
-    var isEnabled: Bool { get }
+    var acceptsFocus: Bool { get }
     func becameFocused() -> Bool
     func resignedFocus()
-    func keyDown(_ event: NSEvent)
+    func keyDown(_ event: NSEvent) -> Bool
 }
 
-final class LoomKeyFieldResponder: NSResponder {
+class LoomKeyFieldResponder: NSResponder {
     weak var field: LoomKeyFieldLayer?
     var view: LoomView? { field?.view }
 
@@ -120,7 +126,7 @@ final class LoomKeyFieldResponder: NSResponder {
         set {}
     }
 
-    override var acceptsFirstResponder: Bool { field?.isEnabled ?? false }
+    override var acceptsFirstResponder: Bool { field?.acceptsFocus ?? false }
 
     override func becomeFirstResponder() -> Bool {
         field?.becameFocused() ?? false
@@ -132,7 +138,7 @@ final class LoomKeyFieldResponder: NSResponder {
     }
 
     override func keyDown(with event: NSEvent) {
-        field?.keyDown(event)
+        if field?.keyDown(event) != true { super.keyDown(with: event) }
     }
 }
 
@@ -327,13 +333,15 @@ final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer {
 
     private static let digits: [UInt16: Int] = [29: 0, 18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6, 26: 7, 28: 8, 25: 9, 82: 0, 83: 1, 84: 2, 85: 3, 86: 4, 87: 5, 88: 6, 89: 7, 91: 8, 92: 9]
 
-    func keyDown(_ event: NSEvent) {
-        guard isEnabled else { return }
+    var acceptsFocus: Bool { isEnabled }
+
+    func keyDown(_ event: NSEvent) -> Bool {
+        guard isEnabled else { return true }
         let wasFirst = first
         first = false
         if let d = TimePickerLayer.digits[event.keyCode] {
             type(d, first: wasFirst)
-            return
+            return true
         }
         switch event.keyCode {
         case 48, 124: move(right: true)
@@ -341,6 +349,7 @@ final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer {
         case 53: view?.window?.makeFirstResponder(nil)
         default: break
         }
+        return true
     }
 
     func type(_ digit: Int, first: Bool) {

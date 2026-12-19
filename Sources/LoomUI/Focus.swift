@@ -75,7 +75,7 @@ extension LoomView {
             focusRing.isHidden = true
             return
         }
-        if e.kind == .textField || e.kind.isFieldInput, let responder = timePickerResponder(e) ?? materializedInput(e)?.responder {
+        if e.kind == .textField || e.kind.isFieldInput, let responder = keyFieldResponder(e) ?? materializedInput(e)?.responder {
             window?.makeFirstResponder(responder)
             focusRing.isHidden = true
             return

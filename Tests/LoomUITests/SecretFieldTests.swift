@@ -94,18 +94,18 @@ final class SecretFieldTests: XCTestCase {
         return (window, view)
     }
 
-    private func codeField(_ view: LoomView) throws -> LoomCodeFieldView {
+    private func codeField(_ view: LoomView) throws -> CodeFieldLayer {
         let e = try XCTUnwrap(view.element(id: "code"))
-        return try XCTUnwrap((view.nativeControl(for: e) as? LoomCodeFieldControl)?.field)
+        return try XCTUnwrap(e.renderObject as? CodeFieldLayer)
     }
 
-    private func key(_ code: UInt16, _ view: NSView, _ characters: String = "") {
-        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
-        view.keyDown(with: event)
+    private func key(_ code: UInt16, _ field: CodeFieldLayer, _ characters: String = "") {
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: field.view?.window?.windowNumber ?? 0, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+        field.responder.keyDown(with: event)
     }
 
-    private func digit(_ d: Int, _ view: NSView) {
-        key([29, 18, 19, 20, 21, 23, 22, 26, 28, 25][d], view, "\(d)")
+    private func digit(_ d: Int, _ field: CodeFieldLayer) {
+        key([29, 18, 19, 20, 21, 23, 22, 26, 28, 25][d], field, "\(d)")
     }
 
     private func edits(_ view: LoomView) -> [[String: Value]] {
@@ -209,7 +209,7 @@ final class SecretFieldTests: XCTestCase {
         view.bindSecretField("code", secret)
         let f = try codeField(view)
         XCTAssertTrue(secret.focus())
-        XCTAssertTrue(w.firstResponder === f)
+        XCTAssertTrue(w.firstResponder === f.responder)
         w.close()
     }
 

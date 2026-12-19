@@ -38,8 +38,8 @@ final class LayerHelpersTests: XCTestCase {
         """)
         let view = LoomView(document: codeDoc, frame: CGRect(x: 0, y: 0, width: 240, height: 60))
         view.updateNow()
-        let control = try XCTUnwrap(view.element(id: "c").flatMap { view.nativeControl(for: $0) })
-        let boxSublayer = try XCTUnwrap(control.view.layer?.sublayers?.first)
+        let field = try XCTUnwrap(view.element(id: "c")?.renderObject as? CodeFieldLayer)
+        let boxSublayer = try XCTUnwrap(field.cellLayers.first)
         try assertSuppressesActions(boxSublayer.delegate)
 
         XCTAssertTrue(lens.delegate === LoomActionlessDelegate.shared)
