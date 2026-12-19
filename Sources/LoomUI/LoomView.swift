@@ -795,7 +795,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         for (id, field) in fields {
             guard let e = renderer.controls[id] else { continue }
             let font = appliedTheme.font(e.effectiveFont)
-            field.placeholderAttributedString = NSAttributedString(string: e.style.placeholder, attributes: [.font: font, .foregroundColor: NSColor(cgColor: appliedTheme.color(nil, default: "secondary")) ?? .gray])
+            LoomCoreTextBackend.Label(e.style.placeholder, font: font, color: NSColor(cgColor: appliedTheme.color(nil, default: "secondary")) ?? .gray).applyPlaceholder(to: field)
             field.textColor = NSColor(cgColor: appliedTheme.color(e.effectiveForeground, default: "text"))
             themeStats.natives += 1
         }
@@ -2456,8 +2456,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 }
                 field.identifier = NSUserInterfaceItemIdentifier(String(UInt(bitPattern: id.hashValue)))
                 let font = appliedTheme.font(e.effectiveFont)
-                let placeholder = NSAttributedString(string: e.style.placeholder, attributes: [.font: font, .foregroundColor: NSColor(cgColor: appliedTheme.color(nil, default: "secondary")) ?? .gray])
-                if field.placeholderAttributedString != placeholder { field.placeholderAttributedString = placeholder }
+                LoomCoreTextBackend.Label(e.style.placeholder, font: font, color: NSColor(cgColor: appliedTheme.color(nil, default: "secondary")) ?? .gray).applyPlaceholder(to: field)
                 field.font = font
                 field.textColor = NSColor(cgColor: appliedTheme.color(e.effectiveForeground, default: "text"))
                 let alignment: NSTextAlignment = !e.rightToLeft ? .natural : (e.style.textAlign == .center ? .center : (e.style.textAlign == .start ? .left : .right))

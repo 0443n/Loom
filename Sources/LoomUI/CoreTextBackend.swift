@@ -647,6 +647,10 @@ extension LoomCoreTextBackend.Label {
         field.attributedStringValue = storage
     }
 
+    public func applyPlaceholder(to field: NSTextField) {
+        if field.placeholderAttributedString != storage { field.placeholderAttributedString = storage }
+    }
+
     public var framesetter: CTFramesetter { CTFramesetterCreateWithAttributedString(storage) }
 
     public func draw(in rect: CGRect, options: NSString.DrawingOptions) {
