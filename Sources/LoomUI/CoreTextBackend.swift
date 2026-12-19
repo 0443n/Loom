@@ -281,8 +281,8 @@ public final class LoomCoreTextBackend: LoomTextBackend {
             switch site {
             case let .attributes(at):
                 return CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: text.attributes(at: at, effectiveRange: nil)))
-            case let .lastLine(start, typesetter):
-                let colorIndex = min(text.length - 1, start + max(1, CTTypesetterSuggestClusterBreak(typesetter, start, Double(maxWidth))) - 1)
+            case let .lastLine(start, breaker):
+                let colorIndex = min(text.length - 1, breaker.clusterEnd(at: start, width: maxWidth))
                 let color = text.attribute(.foregroundColor, at: colorIndex, effectiveRange: nil) ?? NSColor.black
                 return CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: [.font: font, .foregroundColor: color, LoomCoreTextBackend.truncationTokenKey: true]))
             }

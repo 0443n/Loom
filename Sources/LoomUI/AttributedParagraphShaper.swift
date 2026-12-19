@@ -15,7 +15,7 @@ struct AttributedParagraphShaper {
     }
 
     private let paragraph: TextSystem.AttributedParagraph
-    private let typesetter: CTTypesetter
+    private let breaker: LoomTypesetter.Breaker
     private let options: TextSystem.AttributedParagraphOptions
     private let width: CGFloat
     private let font: NSFont
@@ -32,7 +32,7 @@ struct AttributedParagraphShaper {
 
     init(paragraph: TextSystem.AttributedParagraph, width: CGFloat, font: NSFont, options: TextSystem.AttributedParagraphOptions) {
         self.paragraph = paragraph
-        typesetter = paragraph.shaped.typesetter
+        breaker = LoomTypesetter.Breaker(paragraph.shaped.typesetter, length: paragraph.shaped.length, offset: 100)
         self.options = options
         self.width = width
         self.font = font
@@ -61,10 +61,10 @@ struct AttributedParagraphShaper {
         let startsBlock = openBlock(block)
         let slot = makeSlot(in: block)
         let isLast = result.lines.count + 1 == options.lineLimit
-        let count = isLast && slot.breakWidth > 0 ? 1 : CTTypesetterSuggestLineBreak(typesetter, cursor, Double(slot.breakWidth))
+        let count = isLast && slot.breakWidth > 0 ? 1 : breaker.suggestedCount(at: cursor, width: slot.breakWidth)
         guard count > 0 else { return false }
 
-        let line = isLast ? lastLine(in: slot) : CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: cursor, length: count), 100)
+        let line = isLast ? lastLine(in: slot) : breaker.line(at: cursor, count: count)
         let range = isLast ? sourceRange(of: line) : NSRange(location: cursor, length: count)
         let isRightToLeft = Self.isRightToLeft(line, inAnyRun: isLast)
         let frame = CGRect(x: slot.leading, y: slot.baseline, width: ceil(Self.measuredWidth(line)), height: height)
@@ -121,7 +121,7 @@ struct AttributedParagraphShaper {
     }
 
     private mutating func lastLine(in slot: Slot) -> CTLine {
-        let tail = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: cursor, length: paragraph.label.length - cursor), 0)
+        let tail = breaker.rest(at: cursor, offset: 0)
         let fitted = LoomTypesetter.truncate(tail, maxWidth: width, reserve: options.cutouts.bottomTrailing?.width ?? 0, truncation: options.truncation) {
             LoomCoreTextBackend.ellipsis(font: font, color: options.truncationColor ?? visibleColor(near: truncationIndex(in: slot)), coreTextKey: matchesTextView)
         }
@@ -136,7 +136,7 @@ struct AttributedParagraphShaper {
 
     private func truncationIndex(in slot: Slot) -> Int {
         guard slot.breakWidth > 0 else { return cursor }
-        return cursor + max(CTTypesetterSuggestClusterBreak(typesetter, cursor, Double(slot.breakWidth)), 1) - 1
+        return breaker.clusterEnd(at: cursor, width: slot.breakWidth)
     }
 
     private func visibleColor(near index: Int) -> NSColor {

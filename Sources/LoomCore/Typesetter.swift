@@ -46,7 +46,7 @@ public enum LoomTypesetter {
     }
 
     public enum TokenSite {
-        case lastLine(start: Int, typesetter: CTTypesetter)
+        case lastLine(start: Int, breaker: Breaker)
         case attributes(at: Int)
     }
 
@@ -155,7 +155,7 @@ public enum LoomTypesetter {
                              token: (TokenSite) -> CTLine) -> Lines? {
         guard text.length > 0, maxWidth.isFinite, maxWidth > 0,
               let font = text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont else { return nil }
-        let typesetter = CTTypesetterCreateWithAttributedString(text)
+        let breaker = Breaker(CTTypesetterCreateWithAttributedString(text), length: text.length, offset: 100)
         let metrics = lineHeight(font)
         let string = text.string as NSString
         let length = text.length
@@ -179,7 +179,7 @@ public enum LoomTypesetter {
         while index < length {
             let line: CTLine
             if mode == .singleLine {
-                let original = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: 0, length: length), 0)
+                let original = breaker.rest(at: 0, offset: 0)
                 truncated = lineWidth(original) > maxWidth
                 if truncated {
                     let ellipsis = token(.attributes(at: 0))
@@ -189,36 +189,36 @@ public enum LoomTypesetter {
                 }
                 index = length
             } else if mode == .compact {
-                let count = CTTypesetterSuggestLineBreak(typesetter, index, Double(maxWidth))
+                let count = breaker.suggestedCount(at: index, width: maxWidth)
                 guard count > 0 else { break }
                 if lines.count + 1 == lineLimit, index + count < length {
-                    let rest = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: length - index), 100)
+                    let rest = breaker.rest(at: index)
                     guard let result = fitted(rest, token(.attributes(at: index + count - 1))) else { return nil }
                     line = result
                     truncated = true
                     index = length
                 } else {
-                    line = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: count), 100)
+                    line = breaker.line(at: index, count: count)
                     index += count
                 }
             } else if !wrapsBeforeTruncating, lines.count + 1 == lineLimit {
-                let original = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: length - index), 0)
+                let original = breaker.rest(at: index, offset: 0)
                 let start = index
-                let result = truncate(original, maxWidth: maxWidth, truncation: truncation) { token(.lastLine(start: start, typesetter: typesetter)) }
+                let result = truncate(original, maxWidth: maxWidth, truncation: truncation) { token(.lastLine(start: start, breaker: breaker)) }
                 line = result.line
                 truncated = result.truncated
                 index = length
             } else {
-                let suggested = CTTypesetterSuggestLineBreak(typesetter, index, Double(maxWidth))
+                let suggested = breaker.suggestedCount(at: index, width: maxWidth)
                 let count = suggested > 0 ? suggested : string.rangeOfComposedCharacterSequence(at: index).length
                 if wrapsBeforeTruncating, lines.count + 1 == lineLimit, index + count < length {
-                    let rest = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: length - index), 100)
+                    let rest = breaker.rest(at: index)
                     guard let result = fitted(rest, token(.attributes(at: index + count - 1))) else { return nil }
                     line = result
                     truncated = true
                     index = length
                 } else {
-                    line = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: count), 100)
+                    line = breaker.line(at: index, count: count)
                     index += count
                 }
             }

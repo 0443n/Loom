@@ -292,12 +292,12 @@ public enum LoomTextMeasure {
         guard string.length > 0 else { return .list([]) }
         guard string.length <= linesLimit, let base = string.font else { return .null }
         let baseline = Double(LoomTextBaseline.first(base))
-        let typesetter = string.typesetter, characters = string.string as NSString, width = Double(width(maxWidth))
+        let breaker = LoomTypesetter.Breaker(string.typesetter, length: string.length), characters = string.string as NSString, width = width(maxWidth)
         var lines: [Value] = []
         var start = 0
         while start < string.length {
-            let count = max(1, CTTypesetterSuggestLineBreak(typesetter, start, width))
-            let line = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count))
+            let count = breaker.count(at: start, width: width)
+            let line = breaker.line(at: start, count: count)
             let ink = CTLineGetImageBounds(line, nil)
             lines.append(.record([
                 "text": .string(characters.substring(with: NSRange(location: start, length: count))), "index": .int(start), "length": .int(count),
