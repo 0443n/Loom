@@ -296,8 +296,9 @@ extension VM {
             guard let name = first.asString, !name.isEmpty else { return .null }
             return imageSizeValue(env?.imageSize(name))
         case .mixColors:
-            guard args.count == 3, let from = ColorRef(first), let to = ColorRef(second), let fraction = args[2].asDouble, fraction.isFinite else { return .null }
-            let text = ColorRef.mixedGenericRGB(from, to, fraction).string
+            guard args.count == 3 || args.count == 4, let from = ColorRef(first), let to = ColorRef(second), let fraction = args[2].asDouble, fraction.isFinite else { return .null }
+            let hsb = args.count == 4 && args[3] == .string("hsb")
+            let text = ColorRef.mixedGenericRGB(from, to, fraction, hsb: hsb).string
             return text.utf8.count <= ColorRef.maxMixedLength ? .string(text) : .null
         case .dateParts, .shortTime, .uses12HourClock, .datePattern, .formatPercent, .currencyName, .formatUnits, .formatCompactNumber, .formatDatePattern:
             return formatBuiltin(fn, args, env)

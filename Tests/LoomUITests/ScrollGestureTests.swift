@@ -93,6 +93,56 @@ final class ScrollGestureTests: XCTestCase {
         XCTAssertEqual(text(view, "phases"), "began,ended,,,,")
     }
 
+    func testMomentumPhaseNamesEachInertialEvent() throws {
+        let view = try makeView("""
+        state names = ""
+        Rect().frame(width: 400, height: 300).onScroll { names = names + momentumPhase + "," }
+        """)
+        XCTAssertTrue(scroll(view, inside, .began))
+        XCTAssertTrue(scroll(view, inside, .ended))
+        XCTAssertTrue(scroll(view, inside, [], momentum: .began))
+        XCTAssertTrue(scroll(view, inside, [], momentum: .changed))
+        XCTAssertTrue(scroll(view, inside, [], momentum: .ended))
+        XCTAssertEqual(text(view, "names"), ",,began,changed,ended,")
+    }
+
+    func testKeyHandlerHearsAutoRepeat() throws {
+        let view = try makeView("""
+        state steps = 0
+        on key(name, modifiers, repeated) { if !repeated { steps += 1 } }
+        Rect().frame(width: 400, height: 300)
+        """)
+        view.routesKeys = true
+        for repeated in [false, true, true, false] {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                characters: "\u{F703}", charactersIgnoringModifiers: "\u{F703}", isARepeat: repeated, keyCode: 124))
+            view.keyDown(with: event)
+        }
+        XCTAssertEqual(number(view, "steps"), 2, accuracy: 0.0001)
+    }
+
+    func testHSBMixWalksTheShorterHueArcInGenericRGB() throws {
+        let theme = LoomTheme.light
+        let from = try XCTUnwrap(theme.resolve(.rgba(0x3390ecff)))
+        let to = try XCTUnwrap(theme.resolve(.rgba(0xff3b30ff)))
+        let ref = try XCTUnwrap(ColorRef(string: "mixhsb(#3390ec,#ff3b30,0.37)"))
+        let mixed = try XCTUnwrap(theme.resolve(ref))
+        let start = try XCTUnwrap(NSColor(cgColor: from)?.usingColorSpace(.sRGB))
+        let end = try XCTUnwrap(NSColor(cgColor: to)?.usingColorSpace(.sRGB))
+        var hue = end.hueComponent - start.hueComponent
+        if hue > 0.5 { hue -= 1 }
+        if hue < -0.5 { hue += 1 }
+        let expected = NSColor(calibratedHue: (start.hueComponent + hue * 0.37 + 1).truncatingRemainder(dividingBy: 1),
+            saturation: start.saturationComponent + (end.saturationComponent - start.saturationComponent) * 0.37,
+            brightness: start.brightnessComponent + (end.brightnessComponent - start.brightnessComponent) * 0.37, alpha: 1).cgColor
+        XCTAssertEqual(mixed.colorSpace?.name, expected.colorSpace?.name)
+        for (a, b) in zip(try XCTUnwrap(mixed.components), try XCTUnwrap(expected.components)) {
+            XCTAssertEqual(a, b, accuracy: 0.000001)
+        }
+        XCTAssertEqual(ref.string, "mixhsb(#3390ecff,#ff3b30ff,0.37)")
+        XCTAssertEqual(ColorRef.mixedGenericRGB(.token("accent"), .token("redUI"), 0, hsb: true), .token("accent"))
+    }
+
     func testACancelledGestureHasNoMomentumAndANewGestureDropsOldMomentum() throws {
         let view = try handlerView()
         XCTAssertTrue(scroll(view, inside, .began))

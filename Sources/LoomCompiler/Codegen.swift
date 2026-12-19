@@ -2461,8 +2461,8 @@ struct Codegen {
             return inner
         case .onScroll:
             let inner = Scope(parent: scope)
-            for (i, name) in ["dx", "dy", "phase", "momentum", "x", "y", "t", "precise", "modifiers", "inverted"].enumerated() { inner.locals[name] = scope.localCount + Int32(i) }
-            inner.localCount = scope.localCount + 10
+            for (i, name) in ["dx", "dy", "phase", "momentum", "x", "y", "t", "precise", "modifiers", "inverted", "momentumPhase"].enumerated() { inner.locals[name] = scope.localCount + Int32(i) }
+            inner.localCount = scope.localCount + 11
             return inner
         case .onLook:
             let inner = Scope(parent: scope)
@@ -2983,7 +2983,7 @@ struct Codegen {
         case .mix:
             return (2...3).contains(count) ? nil : "mix takes two colours and an optional amount 0…1 of the second"
         case .mixColors:
-            return count == 3 ? nil : "mixColors takes two colours and a fraction from 0 to 1"
+            return count == 3 || count == 4 ? nil : "mixColors takes two colours, a fraction from 0 to 1 and an optional space \"hsb\""
         case .textRuns:
             return (2...3).contains(count) ? nil : "textRuns takes a string, a list of marks with UTF-16 offset and length, and an optional base span record"
         case .bitAnd, .bitOr, .bitXor, .shiftLeft, .shiftRight, .wrapMul, .hash32:

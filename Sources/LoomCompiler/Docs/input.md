@@ -113,7 +113,7 @@ It runs alongside `onTap`, `onDrag` and `onLongPress` on the same view and does 
 
 `onScroll { actions }`: runs for every trackpad or wheel scroll event over the view and consumes it, so nothing under it scrolls for that event.
 `dx`, `dy` are `scrollingDeltaX` and `scrollingDeltaY` of the event: points when `precise` is true (a trackpad), lines for a mouse wheel. `x`, `y` are the pointer in the view, `t` is the event timestamp in seconds and `modifiers` is the list of held keys as in `on key` (`"shift"`, `"cmd"`, `"option"`, `"ctrl"`). `inverted` is true when the deltas are inverted from the device (natural scrolling), so `inverted ? dx : -dx` follows the fingers whatever the setting.
-`phase` is "began", "changed", "ended" or "cancelled" for a trackpad gesture and "" for a plain wheel. `momentum` is true for the inertial events that follow a finger lift.
+`phase` is "began", "changed", "ended" or "cancelled" for a trackpad gesture and "" for a plain wheel. `momentum` is true for the inertial events that follow a finger lift, and `momentumPhase` is then "began", "changed", "ended" or "cancelled" ("" otherwise), so a view can settle exactly when the inertia stops.
 The deepest view with the handler under the pointer at "began" gets the whole gesture and its momentum, even when the pointer leaves it; once such a gesture ends, its momentum events are swallowed until the momentum ends, even if the view is gone. Leaving the window ends a live gesture with phase "cancelled". A plain wheel looks for the view under the pointer on every event.
 A gesture that began over no handler is left to the normal scrolling, and so are its momentum events. Documents without `onScroll` behave exactly as before.
 `loomc test` cannot scroll this way; put the work in a `func` or an `on` handler that a test can call with `handle`.
@@ -283,7 +283,7 @@ A host holds a view to the add-on rules with `view.hapticBudget = .plugin`; test
 
 ### on key
 
-`on key(name, modifiers) { actions }`
+`on key(name, modifiers, repeated) { actions }`
 
     on key(name, modifiers) {
         if name == "escape" && open { withAnimation(0.2) { open = false } }
@@ -292,6 +292,7 @@ A host holds a view to the add-on rules with `view.hapticBudget = .plugin`; test
     }
 
 - Names: `"left"`, `"right"`, `"up"`, `"down"`, `"escape"`, `"pageUp"`, `"pageDown"`, `"home"`, `"end"`, `"return"`, `"delete"`, `"forwardDelete"` and `"space"`; `modifiers` (optional) is a list of `"shift"`, `"cmd"`, `"option"`, `"ctrl"`.
+- `on key(name, modifiers, repeated)`: `repeated` is true for the auto-repeat presses of a held key, so a stepper that moves once per press acts only `if !repeated`.
 - The app's screen host adds `"search"` (Cmd+F), `"tab"`, `"cmd0"`…`"cmd9"` (Cmd+0…9), `"cmdR"` (Cmd+R) and `"cmdT"` (Cmd+T). Other keys, letters and shortcuts are the host's.
 - **Shortcut keys.** A `LoomView` with both `routesKeys` and `routesShortcutKeys` (every add-on view except overlays) also gives `on key` `"tab"` and the Control and Command letter and digit shortcuts that no menu item took.
 - They are named by the lowercase letter or digit with its modifiers: Control+L arrives as `("l", ["ctrl"])`. Option and Shift alone never make a shortcut, so typing is never routed. A key press routed this way counts as a direct user action, as a click does, while its handler runs.

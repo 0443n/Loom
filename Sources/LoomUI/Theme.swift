@@ -254,7 +254,52 @@ public struct LoomTheme {
         case let .mixColors(from, to, fraction):
             guard let a = resolve(from), let b = resolve(to) else { return nil }
             return LoomTheme.mixed(a, b, CGFloat(fraction))
+        case let .mixHSB(from, to, fraction):
+            guard let a = resolve(from).flatMap(LoomTheme.srgbComponents), let b = resolve(to).flatMap(LoomTheme.srgbComponents) else { return nil }
+            return LoomTheme.mixedHSB(a, b, fraction)
         }
+    }
+
+    static func hsb(_ c: [Double]) -> [Double] {
+        let high = Swift.max(c[0], c[1], c[2]), low = Swift.min(c[0], c[1], c[2]), delta = high - low
+        guard delta > 0 else { return [0, 0, high] }
+        var hue: Double
+        if high == c[0] {
+            hue = (c[1] - c[2]) / delta
+        } else if high == c[1] {
+            hue = (c[2] - c[0]) / delta + 2
+        } else {
+            hue = (c[0] - c[1]) / delta + 4
+        }
+        hue /= 6
+        if hue < 0 { hue += 1 }
+        return [hue, delta / high, high]
+    }
+
+    static func rgb(hue: Double, saturation s: Double, brightness v: Double) -> [Double] {
+        let h = (hue - hue.rounded(.down)) * 6
+        let sector = Int(h) % 6, f = h - h.rounded(.down)
+        let p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f))
+        switch sector {
+        case 0: return [v, t, p]
+        case 1: return [q, v, p]
+        case 2: return [p, v, t]
+        case 3: return [p, q, v]
+        case 4: return [t, p, v]
+        default: return [v, p, q]
+        }
+    }
+
+    static func mixedHSB(_ from: [Double], _ to: [Double], _ fraction: Double) -> CGColor? {
+        let a = hsb(from), b = hsb(to)
+        var hue = b[0] - a[0]
+        if hue > 0.5 { hue -= 1 }
+        if hue < -0.5 { hue += 1 }
+        let mixedHue = (a[0] + hue * fraction + 1).truncatingRemainder(dividingBy: 1)
+        let c = rgb(hue: mixedHue, saturation: a[1] + (b[1] - a[1]) * fraction, brightness: a[2] + (b[2] - a[2]) * fraction)
+        let alpha = from[3] + (to[3] - from[3]) * fraction
+        guard let space = NSColorSpace.genericRGB.cgColorSpace else { return nil }
+        return CGColor(colorSpace: space, components: [CGFloat(c[0]), CGFloat(c[1]), CGFloat(c[2]), CGFloat(alpha)])
     }
 
     static func srgbComponents(_ c: CGColor) -> [Double]? {

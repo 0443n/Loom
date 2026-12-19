@@ -226,7 +226,8 @@ extension LoomView {
                 scrollMomentumTarget = nil
             }
             guard let e = target else { return true }
-            return deliverScroll(e, at: p, dx: dx, dy: dy, phase: "", momentum: true, timestamp: timestamp, precise: precise, modifiers: modifiers, inverted: inverted)
+            let momentumPhase = momentum == .began ? "began" : (momentum == .ended ? "ended" : (momentum == .cancelled ? "cancelled" : "changed"))
+            return deliverScroll(e, at: p, dx: dx, dy: dy, phase: "", momentum: true, timestamp: timestamp, precise: precise, modifiers: modifiers, inverted: inverted, momentumPhase: momentumPhase)
         }
         if phase.isEmpty {
             guard let e = scrollHandler(at: p) else { return false }
@@ -272,11 +273,11 @@ extension LoomView {
         _ = deliverScroll(e, at: scrollPoint, dx: 0, dy: 0, phase: "cancelled", momentum: false, timestamp: ProcessInfo.processInfo.systemUptime, precise: true, modifiers: [])
     }
 
-    private func deliverScroll(_ e: Element, at p: CGPoint, dx: CGFloat, dy: CGFloat, phase: String, momentum: Bool, timestamp: TimeInterval, precise: Bool, modifiers: NSEvent.ModifierFlags, inverted: Bool = false) -> Bool {
+    private func deliverScroll(_ e: Element, at p: CGPoint, dx: CGFloat, dy: CGFloat, phase: String, momentum: Bool, timestamp: TimeInterval, precise: Bool, modifiers: NSEvent.ModifierFlags, inverted: Bool = false, momentumPhase: String = "") -> Bool {
         guard let action = e.style.onScroll else { return false }
         let local = localPoint(p, in: e)
         renderer.tracking = true
-        runtime.perform(action: action, on: e, arguments: [.double(Double(e.rightToLeft ? -dx : dx)), .double(Double(dy)), .string(phase), .bool(momentum), .double(Double(local.x)), .double(Double(local.y)), .double(timestamp), .bool(precise), LoomView.keyModifiers(modifiers), .bool(inverted)])
+        runtime.perform(action: action, on: e, arguments: [.double(Double(e.rightToLeft ? -dx : dx)), .double(Double(dy)), .string(phase), .bool(momentum), .double(Double(local.x)), .double(Double(local.y)), .double(timestamp), .bool(precise), LoomView.keyModifiers(modifiers), .bool(inverted), .string(momentumPhase)])
         updateNow()
         renderer.tracking = false
         return true

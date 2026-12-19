@@ -9,6 +9,7 @@ public enum ColorRef: Hashable {
     indirect case shade(ColorRef, Double)
     indirect case mix(ColorRef, ColorRef, Double)
     indirect case mixColors(ColorRef, ColorRef, Double)
+    indirect case mixHSB(ColorRef, ColorRef, Double)
     indirect case fixed(ColorRef, Double)
 
     public static let maxLength = 64
@@ -21,7 +22,7 @@ public enum ColorRef: Hashable {
     }
 
     public init?(string s: String) {
-        guard !s.isEmpty, s != "clear", s != "none", s.utf8.count <= ColorRef.maxLength || (s.utf8.count <= ColorRef.maxMixedLength && s.hasPrefix("mix(")) || (s.utf8.count <= ColorRef.maxMixedLength && s.contains("|mix(")) else { return nil }
+        guard !s.isEmpty, s != "clear", s != "none", s.utf8.count <= ColorRef.maxLength || (s.utf8.count <= ColorRef.maxMixedLength && s.hasPrefix("mix")) || (s.utf8.count <= ColorRef.maxMixedLength && s.contains("|mix")) else { return nil }
         if let bar = s.utf8.firstIndex(of: UInt8(ascii: "|")) {
             let rest = s[s.utf8.index(after: bar)...]
             guard !rest.utf8.contains(UInt8(ascii: "|")), let light = ColorRef(side: s[..<bar]), let dark = ColorRef(side: rest) else { return nil }
@@ -33,12 +34,14 @@ public enum ColorRef: Hashable {
     }
 
     init?(side: Substring) {
-        if side.hasPrefix("mix(") {
+        let hsb = side.hasPrefix("mixhsb(")
+        if hsb || side.hasPrefix("mix(") {
             guard let close = side.utf8.firstIndex(of: UInt8(ascii: ")")) else { return nil }
-            let parts = side[side.index(side.startIndex, offsetBy: 4)..<close].split(separator: ",", omittingEmptySubsequences: false)
+            let parts = side[side.index(side.startIndex, offsetBy: hsb ? 7 : 4)..<close].split(separator: ",", omittingEmptySubsequences: false)
             guard parts.count == 3, let from = ColorRef(side: parts[0]), let to = ColorRef(side: parts[1]), let fraction = Double(parts[2]), fraction.isFinite else { return nil }
             let rest = side[side.index(after: close)...]
-            let mixed = ColorRef.mixColors(from, to, Swift.max(0, Swift.min(1, fraction)))
+            let clamped = Swift.max(0, Swift.min(1, fraction))
+            let mixed = hsb ? ColorRef.mixHSB(from, to, clamped) : ColorRef.mixColors(from, to, clamped)
             if rest.isEmpty {
                 self = mixed
                 return
@@ -85,6 +88,7 @@ public enum ColorRef: Hashable {
     var isMix: Bool {
         if case .mix = self { return true }
         if case .mixColors = self { return true }
+        if case .mixHSB = self { return true }
         return false
     }
 
@@ -112,6 +116,9 @@ public enum ColorRef: Hashable {
         case let .mixColors(a, b, t):
             guard let a = shaded(a, k), let b = shaded(b, k) else { return nil }
             return .mixColors(a, b, t)
+        case let .mixHSB(a, b, t):
+            guard let a = shaded(a, k), let b = shaded(b, k) else { return nil }
+            return .mixHSB(a, b, t)
         }
     }
 
@@ -200,7 +207,7 @@ public enum ColorRef: Hashable {
         case let .themed(l, d):
             guard let light = withAlpha(l, a), let dark = withAlpha(d, a) else { return nil }
             return .themed(light, dark)
-        case .token, .shade, .mixColors: return .fixed(c, a)
+        case .token, .shade, .mixColors, .mixHSB: return .fixed(c, a)
         case .mix: return nil
         }
     }
@@ -214,20 +221,20 @@ public enum ColorRef: Hashable {
         case let .alpha(base, existing): return o == 1 ? c : .alpha(base, existing * o)
         case let .fixed(base, existing): return o == 1 ? c : .fixed(base, existing * o)
         case let .themed(l, d): return .themed(withOpacity(l, o), withOpacity(d, o))
-        case .token, .shade, .mixColors: return o == 1 ? c : .alpha(c, o)
+        case .token, .shade, .mixColors, .mixHSB: return o == 1 ? c : .alpha(c, o)
         case let .mix(a, b, t): return .mix(withOpacity(a, o), withOpacity(b, o), t)
         }
     }
 
-    public static func mixedGenericRGB(_ from: ColorRef, _ to: ColorRef, _ fraction: Double) -> ColorRef {
+    public static func mixedGenericRGB(_ from: ColorRef, _ to: ColorRef, _ fraction: Double, hsb: Bool = false) -> ColorRef {
         let f = fraction.isFinite ? Swift.max(0, Swift.min(1, fraction)) : 0
         switch (from, to) {
         case let (.themed(light, dark), _):
             let other = to
-            if case let .themed(otherLight, otherDark) = other { return .themed(mixedGenericRGB(light, otherLight, f), mixedGenericRGB(dark, otherDark, f)) }
-            return .themed(mixedGenericRGB(light, other, f), mixedGenericRGB(dark, other, f))
-        case let (_, .themed(light, dark)): return .themed(mixedGenericRGB(from, light, f), mixedGenericRGB(from, dark, f))
-        default: return f == 0 ? from : (f == 1 ? to : .mixColors(from, to, f))
+            if case let .themed(otherLight, otherDark) = other { return .themed(mixedGenericRGB(light, otherLight, f, hsb: hsb), mixedGenericRGB(dark, otherDark, f, hsb: hsb)) }
+            return .themed(mixedGenericRGB(light, other, f, hsb: hsb), mixedGenericRGB(dark, other, f, hsb: hsb))
+        case let (_, .themed(light, dark)): return .themed(mixedGenericRGB(from, light, f, hsb: hsb), mixedGenericRGB(from, dark, f, hsb: hsb))
+        default: return f == 0 ? from : (f == 1 ? to : (hsb ? .mixHSB(from, to, f) : .mixColors(from, to, f)))
         }
     }
 
@@ -241,6 +248,7 @@ public enum ColorRef: Hashable {
         case let .shade(base, k): return base.string + "*" + ColorRef.format(k)
         case let .mix(a, b, t): return a.string + "+" + b.string + "~" + ColorRef.format(t)
         case let .mixColors(from, to, f): return "mix(" + from.string + "," + to.string + "," + ColorRef.format(f) + ")"
+        case let .mixHSB(from, to, f): return "mixhsb(" + from.string + "," + to.string + "," + ColorRef.format(f) + ")"
         }
     }
 
