@@ -467,6 +467,8 @@ extension LoomCoreTextBackend {
             storage = NSAttributedString(attributedString: input)
         }
 
+        public static let empty = Label(storage: NSAttributedString())
+
         init?(spans: Value, theme: LoomTheme) {
             let rich = LoomSpans.parse(spans)
             let source = rich.string as NSString

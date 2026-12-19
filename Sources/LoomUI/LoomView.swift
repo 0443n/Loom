@@ -366,8 +366,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
     public var shouldScroll: ((NSEvent) -> Bool)?
     public var onGlidePath: ((Element) -> Void)?
-    public var nativeParagraphAttributedText: NSAttributedString?
-    var usesNativeParagraphTextInteraction: Bool { nativeParagraphAttributedText != nil }
+    public var nativeParagraphText: LoomCoreTextBackend.Label?
+    var usesNativeParagraphTextInteraction: Bool { nativeParagraphText != nil }
     public var pointerCursor: ((CGPoint) -> NSCursor?)?
     private var scrollLatched = false
     private weak var latchedStrip: Element?

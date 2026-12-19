@@ -135,10 +135,10 @@ extension LoomView {
                   range.length > 0, range.length <= source.length - range.location else { return nil }
             return source.attributedSubstring(from: range)
         }
-        if let source = nativeParagraphAttributedText, box.key.host != nil, box.string.isEqual(to: source.string) {
+        if let source = nativeParagraphText, box.key.host != nil, box.string.isEqual(to: source.string) {
             guard range.location >= 0, range.location < source.length,
                   range.length > 0, range.length <= source.length - range.location else { return nil }
-            return source.attributedSubstring(from: range)
+            return source.bridged.attributedSubstring(from: range)
         }
         return resolvingLinks(box.attributed(range), in: element)
     }
