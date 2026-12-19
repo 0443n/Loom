@@ -23,34 +23,34 @@ final class SearchTests: XCTestCase {
 
     func testIdleCentresThePlaceholderAndFocusSlidesTheEditorWithIt() throws {
         let (w, v) = make()
-        let idle = v.holder.frame
+        let idle = v.field.holder.frame
         XCTAssertEqual(idle.minX, ((300 - idle.width) / 2).rounded())
-        XCTAssertEqual(v.clear.frame, v.clearFrame(scale: v.scale))
-        XCTAssertEqual(v.clearFrame(scale: 2), NSRect(x: 277, y: 8.5, width: 13, height: 13))
-        XCTAssertEqual(v.clearFrame(scale: 1), NSRect(x: 277, y: 9, width: 13, height: 13))
-        XCTAssertTrue(v.clear.isHidden)
+        XCTAssertEqual(v.field.clear.frame, v.field.clearFrame(scale: v.field.scale))
+        XCTAssertEqual(v.field.clearFrame(scale: 2), NSRect(x: 277, y: 8.5, width: 13, height: 13))
+        XCTAssertEqual(v.field.clearFrame(scale: 1), NSRect(x: 277, y: 9, width: 13, height: 13))
+        XCTAssertTrue(v.field.clear.isHidden)
         var states: [LoomSearchView.State] = []
         v.onState = { state, _, _ in states.append(state) }
         v.change(state: .focus, animated: true)
-        XCTAssertEqual(v.holder.frame.minX, 10)
-        let promptSlide = try XCTUnwrap(v.holder.animation(forKey: "search.slide") as? CABasicAnimation)
-        let editorSlide = try XCTUnwrap(v.input?.layer?.animation(forKey: "search.slide") as? CABasicAnimation)
+        XCTAssertEqual(v.field.holder.frame.minX, 10)
+        let promptSlide = try XCTUnwrap(v.field.holder.animation(forKey: "search.slide") as? CABasicAnimation)
+        let editorSlide = try XCTUnwrap(v.field.input?.layer?.animation(forKey: "search.slide") as? CABasicAnimation)
         for slide in [promptSlide, editorSlide] {
             XCTAssertEqual(slide.keyPath, "transform.translation.x")
-            XCTAssertEqual(slide.fromValue as? CGFloat, idle.minX - v.holder.frame.minX)
+            XCTAssertEqual(slide.fromValue as? CGFloat, idle.minX - v.field.holder.frame.minX)
             XCTAssertEqual(slide.toValue as? CGFloat, 0)
             XCTAssertEqual(slide.duration, 0.2, accuracy: 0.0001)
             XCTAssertEqual(slide.timingFunction, CAMediaTimingFunction(name: .easeOut))
         }
-        let fade = v.clear.animation(forKey: "opacity") as? CASpringAnimation
+        let fade = v.field.clear.animation(forKey: "opacity") as? CASpringAnimation
         XCTAssertEqual(fade?.mass, 3)
         XCTAssertEqual(Double(fade?.duration ?? 0) / Double(fade?.speed ?? 1), 0.3, accuracy: 0.0001)
-        XCTAssertFalse(v.clear.isHidden)
-        XCTAssertEqual(v.scroll?.frame, NSRect(x: 33, y: 7, width: 239, height: 21))
-        v.cancel(false)
-        XCTAssertNil(v.input?.layer?.animation(forKey: "search.slide"))
+        XCTAssertFalse(v.field.clear.isHidden)
+        XCTAssertEqual(v.field.scroll?.frame, NSRect(x: 33, y: 7, width: 239, height: 21))
+        v.field.cancel(false)
+        XCTAssertNil(v.field.input?.layer?.animation(forKey: "search.slide"))
         XCTAssertEqual(states, [.focus, .none])
-        XCTAssertEqual(v.holder.frame, idle)
+        XCTAssertEqual(v.field.holder.frame, idle)
         w.close()
     }
 
@@ -104,12 +104,12 @@ final class SearchTests: XCTestCase {
         v.change(state: .focus, animated: false)
         v.setString("hello\n")
         XCTAssertEqual(v.query, "hello")
-        XCTAssertTrue(v.placeholder.isHidden)
-        v.cancelSearch()
+        XCTAssertTrue(v.field.placeholder.isHidden)
+        v.field.cancelSearch()
         XCTAssertEqual(v.query, "")
         XCTAssertEqual(v.state, .focus)
-        XCTAssertFalse(v.placeholder.isHidden)
-        v.cancelSearch()
+        XCTAssertFalse(v.field.placeholder.isHidden)
+        v.field.cancelSearch()
         XCTAssertEqual(v.state, .none)
         XCTAssertEqual(texts.last, "")
         w.close()
@@ -119,7 +119,7 @@ final class SearchTests: XCTestCase {
         let (w, v) = make()
         v.change(state: .focus, animated: false)
         v.setString("x")
-        XCTAssertTrue(v.textView(v.input!, doCommandBy: #selector(NSResponder.cancelOperation(_:))))
+        XCTAssertTrue(v.field.textView(v.field.input!, doCommandBy: #selector(NSResponder.cancelOperation(_:))))
         XCTAssertEqual(v.state, .none)
         XCTAssertEqual(v.query, "")
         w.close()
@@ -128,40 +128,40 @@ final class SearchTests: XCTestCase {
     func testNewlinesAreRejected() {
         let (w, v) = make()
         v.change(state: .focus, animated: false)
-        XCTAssertFalse(v.textView(v.input!, shouldChangeTextIn: NSRange(location: 0, length: 0), replacementString: "\n"))
-        XCTAssertFalse(v.textView(v.input!, shouldChangeTextIn: NSRange(location: 0, length: 0), replacementString: " "))
-        XCTAssertTrue(v.textView(v.input!, shouldChangeTextIn: NSRange(location: 0, length: 0), replacementString: "a"))
+        XCTAssertFalse(v.field.textView(v.field.input!, shouldChangeTextIn: NSRange(location: 0, length: 0), replacementString: "\n"))
+        XCTAssertFalse(v.field.textView(v.field.input!, shouldChangeTextIn: NSRange(location: 0, length: 0), replacementString: " "))
+        XCTAssertTrue(v.field.textView(v.field.input!, shouldChangeTextIn: NSRange(location: 0, length: 0), replacementString: "a"))
         w.close()
     }
 
-    func testTheInputIsATextKit1ViewCreatedHiddenWhenTheFieldJoinsAWindow() {
+    func testTheInputIsAHiddenTextKit1ViewCreatedWhenTheFieldIsInstalled() {
         let (w, v) = make()
-        let field = LoomSearchView(frame: NSRect(x: 0, y: 0, width: 300, height: 30), style: v.style)
+        let field = LoomSearchField(frame: NSRect(x: 0, y: 0, width: 300, height: 30), style: v.style)
         XCTAssertNil(field.input)
-        XCTAssertNotNil(v.input)
-        XCTAssertTrue(v.scroll?.isHidden == true)
-        if #available(macOS 12.0, *) { XCTAssertNil(v.input?.textLayoutManager) }
+        XCTAssertNotNil(v.field.input)
+        XCTAssertTrue(v.field.scroll?.isHidden == true)
+        if #available(macOS 12.0, *) { XCTAssertNil(v.field.input?.textLayoutManager) }
         w.close()
     }
 
     func testLoadingShowsTheSpinnerInPlaceOfClearOnlyWhileFocused() {
         let (w, v) = make()
-        v.isLoading = true
-        XCTAssertTrue(v.spinner.isHidden)
+        v.field.isLoading = true
+        XCTAssertTrue(v.field.spinner.isHidden)
         v.change(state: .focus, animated: false)
         v.setString("abc")
-        XCTAssertFalse(v.spinner.isHidden)
-        XCTAssertTrue(v.clear.isHidden)
-        XCTAssertNotNil(v.spinner.animation(forKey: "spin"))
-        XCTAssertEqual(v.spinner.frame, NSRect(x: 274, y: 6, width: 18, height: 18))
-        v.isLoading = false
-        XCTAssertTrue(v.spinner.isHidden)
-        XCTAssertNil(v.spinner.animation(forKey: "spin"))
-        XCTAssertFalse(v.clear.isHidden)
-        v.isLoading = true
-        v.cancel(false)
-        XCTAssertTrue(v.spinner.isHidden)
-        XCTAssertTrue(v.clear.isHidden)
+        XCTAssertFalse(v.field.spinner.isHidden)
+        XCTAssertTrue(v.field.clear.isHidden)
+        XCTAssertNotNil(v.field.spinner.animation(forKey: "spin"))
+        XCTAssertEqual(v.field.spinner.frame, NSRect(x: 274, y: 6, width: 18, height: 18))
+        v.field.isLoading = false
+        XCTAssertTrue(v.field.spinner.isHidden)
+        XCTAssertNil(v.field.spinner.animation(forKey: "spin"))
+        XCTAssertFalse(v.field.clear.isHidden)
+        v.field.isLoading = true
+        v.field.cancel(false)
+        XCTAssertTrue(v.field.spinner.isHidden)
+        XCTAssertTrue(v.field.clear.isHidden)
         w.close()
     }
 
@@ -169,8 +169,8 @@ final class SearchTests: XCTestCase {
         let (w, v) = make()
         v.change(state: .focus, animated: false)
         v.setString("abc")
-        v.isLoading = true
-        let p = v.convert(NSPoint(x: v.spinnerFrame.midX, y: v.spinnerFrame.midY), to: nil)
+        v.field.isLoading = true
+        let p = v.convert(NSPoint(x: v.field.spinnerFrame.midX, y: v.field.spinnerFrame.midY), to: nil)
         let down = NSEvent.mouseEvent(with: .leftMouseDown, location: p, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
         let up = NSEvent.mouseEvent(with: .leftMouseUp, location: p, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!
         v.mouseDown(with: down)
@@ -182,29 +182,29 @@ final class SearchTests: XCTestCase {
 
     func testSnapshotsFollowStateQueryAndResponder() {
         let (w, v) = make()
-        var snapshots: [LoomSearchView.Snapshot] = []
-        v.onSnapshot = { snapshots.append($0) }
+        var snapshots: [LoomSearchField.Snapshot] = []
+        v.field.onSnapshot = { snapshots.append($0) }
         v.change(state: .focus, animated: false)
         v.setString(" hi ")
         v.setString(" hi ")
-        v.cancel(false)
+        v.field.cancel(false)
         XCTAssertEqual(snapshots.map(\.state), [.focus, .focus, .none])
         XCTAssertEqual(snapshots.map(\.query), ["", "hi", ""])
         XCTAssertEqual(snapshots.map(\.responder), [true, true, false])
-        XCTAssertEqual(v.snapshot, LoomSearchView.Snapshot(state: .none, query: "", responder: false))
+        XCTAssertEqual(v.field.snapshot, LoomSearchField.Snapshot(state: .none, query: "", responder: false))
         w.close()
     }
 
     func testResigningAnEmptyFieldClosesItAndReportsTheResponder() {
         let (w, v) = make()
         var responder: [Bool] = []
-        v.onResponder = { responder.append($0) }
-        w.makeFirstResponder(v.input!)
+        v.field.onResponder = { responder.append($0) }
+        w.makeFirstResponder(v.field.input!)
         XCTAssertEqual(v.state, .focus)
         w.makeFirstResponder(nil)
         XCTAssertEqual(v.state, .none)
         XCTAssertEqual(responder, [true, false])
-        w.makeFirstResponder(v.input!)
+        w.makeFirstResponder(v.field.input!)
         v.setString("q")
         w.makeFirstResponder(nil)
         XCTAssertEqual(v.state, .focus)
@@ -214,8 +214,8 @@ final class SearchTests: XCTestCase {
     func testClickingTheMagnifierRefocusesANonemptyField() throws {
         let (window, search) = make()
         defer { window.close() }
-        let input = try XCTUnwrap(search.input)
-        let point = search.convert(NSPoint(x: search.holder.frame.midX, y: search.holder.frame.midY), to: nil)
+        let input = try XCTUnwrap(search.field.input)
+        let point = search.convert(NSPoint(x: search.field.holder.frame.midX, y: search.field.holder.frame.midY), to: nil)
 
         func click(_ point: NSPoint) throws {
             let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
@@ -233,13 +233,13 @@ final class SearchTests: XCTestCase {
         XCTAssertEqual(search.state, .focus)
         XCTAssertFalse(search.isResponder)
 
-        let magnifier = search.convert(NSPoint(x: search.holder.frame.minX + 8, y: search.holder.frame.midY), to: nil)
+        let magnifier = search.convert(NSPoint(x: search.field.holder.frame.minX + 8, y: search.field.holder.frame.midY), to: nil)
         try click(magnifier)
         XCTAssertTrue(window.firstResponder === input)
         XCTAssertTrue(search.isResponder)
         XCTAssertEqual(search.query, "bridge")
 
-        let clear = search.convert(NSPoint(x: search.clear.frame.midX, y: search.clear.frame.midY), to: nil)
+        let clear = search.convert(NSPoint(x: search.field.clear.frame.midX, y: search.field.clear.frame.midY), to: nil)
         try click(clear)
         XCTAssertEqual(search.query, "")
     }
@@ -247,7 +247,7 @@ final class SearchTests: XCTestCase {
     func testScrollWheelGoesToTheHostWhenSet() {
         let (w, v) = make()
         var scrolled = 0
-        v.onScroll = { _ in scrolled += 1 }
+        v.field.onScroll = { _ in scrolled += 1 }
         let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 3, wheel2: 0, wheel3: 0).flatMap(NSEvent.init(cgEvent:))!
         v.scrollWheel(with: event)
         XCTAssertEqual(scrolled, 1)
@@ -267,7 +267,7 @@ final class SearchTests: XCTestCase {
         XCTAssertEqual(v.query, "folders")
         XCTAssertEqual(texts.last, "folders")
         XCTAssertFalse(v.isAccessibilityElement())
-        let input = try XCTUnwrap(v.input)
+        let input = try XCTUnwrap(v.field.input)
         input.setAccessibilityValue("pass\ncode")
         XCTAssertEqual(input.string, "pass code")
         XCTAssertEqual(texts.last, "pass code")
@@ -285,7 +285,7 @@ final class SearchTests: XCTestCase {
         let (w, v) = make()
         var texts: [String] = []
         v.onText = { texts.append($0) }
-        v.textInput.setAccessibilityValue("pass\ncode")
+        v.field.textInput.setAccessibilityValue("pass\ncode")
         XCTAssertEqual(v.query, "pass code")
         XCTAssertEqual(texts, ["pass code"])
         w.close()
@@ -309,7 +309,7 @@ final class SearchTests: XCTestCase {
         v.onText = { texts.append($0) }
         v.change(state: .focus, animated: false)
         v.setString("abcd")
-        let input = try XCTUnwrap(v.input)
+        let input = try XCTUnwrap(v.field.input)
         input.setSelectedRange(NSRange(location: 1, length: 2))
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString("x\ny", forType: .string)
@@ -323,17 +323,17 @@ final class SearchTests: XCTestCase {
     func testTokensShiftTheTextAndKeepAnEmptyFieldOpen() throws {
         let (w, v) = make()
         v.change(state: .focus, animated: false)
-        let scroll = try XCTUnwrap(v.scroll?.frame)
-        let placeholder = v.placeholder.frame
-        v.tokensWidth = 40
-        XCTAssertEqual(v.scroll?.frame.minX, scroll.minX + 40)
-        XCTAssertEqual(v.placeholder.frame.minX, placeholder.minX + 40)
-        v.hasTokens = true
-        XCTAssertFalse(v.isEmpty)
-        v.textDidEndEditing(Notification(name: NSText.didEndEditingNotification))
+        let scroll = try XCTUnwrap(v.field.scroll?.frame)
+        let placeholder = v.field.placeholder.frame
+        v.field.tokensWidth = 40
+        XCTAssertEqual(v.field.scroll?.frame.minX, scroll.minX + 40)
+        XCTAssertEqual(v.field.placeholder.frame.minX, placeholder.minX + 40)
+        v.field.hasTokens = true
+        XCTAssertFalse(v.field.isEmpty)
+        v.field.textDidEndEditing(Notification(name: NSText.didEndEditingNotification))
         XCTAssertEqual(v.state, .focus)
-        v.hasTokens = false
-        v.textDidEndEditing(Notification(name: NSText.didEndEditingNotification))
+        v.field.hasTokens = false
+        v.field.textDidEndEditing(Notification(name: NSText.didEndEditingNotification))
         XCTAssertEqual(v.state, .none)
         w.close()
     }
@@ -341,15 +341,15 @@ final class SearchTests: XCTestCase {
     func testHiddenClearAndCancelHandler() {
         let (w, v) = make()
         v.change(state: .focus, animated: false)
-        XCTAssertFalse(v.clear.isHidden)
-        v.isClearHidden = true
-        XCTAssertTrue(v.clear.isHidden)
-        v.isClearHidden = false
-        XCTAssertFalse(v.clear.isHidden)
+        XCTAssertFalse(v.field.clear.isHidden)
+        v.field.isClearHidden = true
+        XCTAssertTrue(v.field.clear.isHidden)
+        v.field.isClearHidden = false
+        XCTAssertFalse(v.field.clear.isHidden)
         var cancels = 0
-        v.onCancel = { cancels += 1 }
+        v.field.onCancel = { cancels += 1 }
         v.setString("x")
-        let p = v.convert(NSPoint(x: v.clear.frame.midX, y: v.clear.frame.midY), to: nil)
+        let p = v.convert(NSPoint(x: v.field.clear.frame.midX, y: v.field.clear.frame.midY), to: nil)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let event = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
             if type == .leftMouseDown { v.mouseDown(with: event) } else { v.mouseUp(with: event) }
@@ -364,41 +364,41 @@ final class SearchTests: XCTestCase {
         v.change(state: .focus, animated: false)
         v.setSize(NSSize(width: 200, height: 30), animated: true)
         XCTAssertEqual(v.frame.size, NSSize(width: 200, height: 30))
-        XCTAssertEqual(v.clear.frame.minX, 200 - 10 - 13)
-        let bounds = try XCTUnwrap(v.layer?.animation(forKey: "search.resize.bounds") as? CABasicAnimation)
+        XCTAssertEqual(v.field.clear.frame.minX, 200 - 10 - 13)
+        let bounds = try XCTUnwrap(v.field.layer.animation(forKey: "search.resize.bounds") as? CABasicAnimation)
         XCTAssertEqual((bounds.fromValue as? NSValue)?.rectValue.width, 300)
         XCTAssertEqual(bounds.duration, 0.2, accuracy: 0.0001)
-        XCTAssertNotNil(v.clear.animation(forKey: "search.resize.position"))
+        XCTAssertNotNil(v.field.clear.animation(forKey: "search.resize.position"))
         v.setSize(NSSize(width: 250, height: 30), animated: false)
-        XCTAssertEqual(v.clear.frame.minX, 250 - 10 - 13)
+        XCTAssertEqual(v.field.clear.frame.minX, 250 - 10 - 13)
         w.close()
     }
 
     func testTheClearButtonIsAnAccessibleButtonWhileShown() throws {
         let (w, v) = make()
         XCTAssertFalse((v.accessibilityChildren() ?? []).contains { $0 is LoomSearchClearElement })
-        v.clearAccessibilityLabel = "Clear"
+        v.field.clearAccessibilityLabel = "Clear"
         v.change(state: .focus, animated: false)
         v.setString("hello")
         let clear = try XCTUnwrap((v.accessibilityChildren() ?? []).compactMap { $0 as? LoomSearchClearElement }.first)
         XCTAssertEqual(clear.accessibilityRole(), .button)
         XCTAssertEqual(clear.accessibilityLabel(), "Clear")
-        XCTAssertEqual(clear.accessibilityFrame().size, v.clear.frame.size)
+        XCTAssertEqual(clear.accessibilityFrame().size, v.field.clear.frame.size)
         var cancels = 0
-        v.onCancel = { cancels += 1 }
+        v.field.onCancel = { cancels += 1 }
         XCTAssertTrue(clear.accessibilityPerformPress())
         XCTAssertEqual(cancels, 1)
-        v.onCancel = nil
+        v.field.onCancel = nil
         XCTAssertTrue(clear.accessibilityPerformPress())
         XCTAssertEqual(v.query, "")
-        v.isClearHidden = true
+        v.field.isClearHidden = true
         XCTAssertFalse((v.accessibilityChildren() ?? []).contains { $0 is LoomSearchClearElement })
         w.close()
     }
 
     func testTheInputLabelFollowsThePlaceholder() throws {
         let (w, v) = make()
-        let input = try XCTUnwrap(v.input)
+        let input = try XCTUnwrap(v.field.input)
         XCTAssertEqual(input.accessibilityLabel(), "Search")
         var style = v.style
         style.placeholder = "Suche"
@@ -411,22 +411,125 @@ final class SearchTests: XCTestCase {
 
     func testWhileLoadingTheClearElementCoversTheSpinnerAndCancels() throws {
         let (w, v) = make()
-        v.clearAccessibilityLabel = "Clear"
+        v.field.clearAccessibilityLabel = "Clear"
         v.change(state: .focus, animated: false)
         v.setString("hello")
-        v.isLoading = true
-        XCTAssertTrue(v.clear.isHidden)
-        XCTAssertFalse(v.spinner.isHidden)
+        v.field.isLoading = true
+        XCTAssertTrue(v.field.clear.isHidden)
+        XCTAssertFalse(v.field.spinner.isHidden)
         let clear = try XCTUnwrap((v.accessibilityChildren() ?? []).compactMap { $0 as? LoomSearchClearElement }.first)
         XCTAssertEqual(clear.accessibilityLabel(), "Clear")
-        XCTAssertEqual(clear.accessibilityFrame().size, v.spinner.frame.size)
+        XCTAssertEqual(clear.accessibilityFrame().size, v.field.spinner.frame.size)
         var cancels = 0
-        v.onCancel = { cancels += 1 }
+        v.field.onCancel = { cancels += 1 }
         XCTAssertTrue(clear.accessibilityPerformPress())
         XCTAssertEqual(cancels, 1)
-        v.isLoading = false
-        v.cancel(false)
+        v.field.isLoading = false
+        v.field.cancel(false)
         XCTAssertFalse((v.accessibilityChildren() ?? []).contains { $0 is LoomSearchClearElement })
         w.close()
     }
+
+    func document(_ body: String, decls: String = "state q = \"\"") throws -> (NSWindow, LoomView) {
+        let document = try Document(data: LoomCompiler.compile("""
+        \(decls)
+        \(body)
+        """).encoded())
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 400, height: 100))
+        window.contentView = view
+        view.updateNow()
+        return (window, view)
+    }
+
+    static let fieldPage = "ZStack(alignment: .topLeading) { SearchField(\"Search\", text: $q).id(\"q\").frame(width: 300, height: 30).margin(leading: 20, top: 30) }.frame(width: 400, height: 100)"
+
+    func click(_ view: LoomView, _ window: NSWindow, at point: CGPoint) throws {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                                        context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+            if type == .leftMouseDown { view.mouseDown(with: event) } else { view.mouseUp(with: event) }
+        }
+    }
+
+    func testADocumentSearchFieldDrawsItsChromeInTheElementLayerAndHostsOnlyTheTextView() throws {
+        let (window, view) = try document(Self.fieldPage)
+        defer { window.close() }
+        let element = try XCTUnwrap(view.element(id: "q"))
+        let field = try XCTUnwrap(view.searchField(for: element))
+        XCTAssertTrue(field.layer.superlayer === element.renderObject as? CALayer)
+        XCTAssertEqual(field.layer.frame, CGRect(x: 0, y: 0, width: 300, height: 30))
+        XCTAssertEqual(field.frame, view.rect(of: element))
+        let native = try XCTUnwrap(view.nativeView(for: element) as? NSClipView)
+        XCTAssertTrue(native.documentView is LoomSearchInput)
+        XCTAssertTrue(native.superview === view)
+        XCTAssertTrue(native.isHidden)
+        XCTAssertFalse(view.subviews.contains { $0 is LoomSearchView })
+        field.change(state: .focus, animated: false)
+        XCTAssertFalse(native.isHidden)
+        XCTAssertEqual(native.frame, field.hostRect(field.inputFrame))
+        XCTAssertEqual(native.frame.minX, 20 + 33)
+    }
+
+    func testPressingADocumentFieldFocusesItAndItsClearButtonEmptiesTheQuery() throws {
+        let (window, view) = try document(Self.fieldPage)
+        defer { window.close() }
+        let element = try XCTUnwrap(view.element(id: "q"))
+        let field = try XCTUnwrap(view.searchField(for: element))
+        let frame = view.rect(of: element)
+        try click(view, window, at: CGPoint(x: frame.minX + field.holder.frame.midX, y: frame.midY))
+        XCTAssertEqual(field.state, .focus)
+        XCTAssertTrue(window.firstResponder === field.input)
+        field.setString("bridge")
+        view.updateNow()
+        XCTAssertEqual(view.runtime.value(of: "q"), .string("bridge"))
+        let clear = field.hostRect(field.clear.frame)
+        try click(view, window, at: CGPoint(x: clear.midX, y: clear.midY))
+        XCTAssertEqual(field.query, "")
+        XCTAssertEqual(field.state, .focus)
+    }
+
+    func testVoiceOverSeesAnIdleDocumentFieldAsASearchFieldAndTheTextViewOnceFocused() throws {
+        let (window, view) = try document(Self.fieldPage)
+        defer { window.close() }
+        let element = try XCTUnwrap(view.element(id: "q"))
+        let field = try XCTUnwrap(view.searchField(for: element))
+        let idle = view.accessibilityChildren() ?? []
+        let ax = try XCTUnwrap(idle.compactMap { $0 as? LoomSearchAccessibility }.first)
+        XCTAssertEqual(ax.accessibilityRole(), .textField)
+        XCTAssertEqual(ax.accessibilitySubrole(), .searchField)
+        XCTAssertEqual(ax.accessibilityLabel(), "Search")
+        XCTAssertTrue(ax.accessibilityParent() as AnyObject? === view)
+        XCTAssertTrue(ax.accessibilityPerformPress())
+        XCTAssertEqual(field.state, .focus)
+        field.clearAccessibilityLabel = "Clear"
+        field.setString("hello")
+        let focused = view.accessibilityChildren() ?? []
+        XCTAssertFalse(focused.contains { $0 is LoomSearchAccessibility })
+        XCTAssertTrue(focused.contains { ($0 as AnyObject) === field.scroll })
+        let clear = try XCTUnwrap(focused.compactMap { $0 as? LoomSearchClearElement }.first)
+        XCTAssertEqual(clear.accessibilityFrame().size, field.clear.frame.size)
+        XCTAssertTrue(clear.accessibilityPerformPress())
+        XCTAssertEqual(field.query, "")
+    }
+
+    func testRemovingADocumentFieldDetachesItsLayerAndClosesTheEmptySearch() throws {
+        let (window, view) = try document("ZStack { if show { SearchField(\"Search\", text: $q).id(\"q\").frame(width: 300, height: 30) } }.frame(width: 400, height: 100)",
+                                          decls: "state q = \"\"\nstate show = true")
+        defer { window.close() }
+        let element = try XCTUnwrap(view.element(id: "q"))
+        let field = try XCTUnwrap(view.searchField(for: element))
+        let scroll = try XCTUnwrap(field.scroll)
+        field.change(state: .focus, animated: false)
+        XCTAssertTrue(window.firstResponder === field.input)
+        view.runtime.set("show", .bool(false))
+        view.updateNow()
+        XCTAssertNil(field.layer.superlayer)
+        XCTAssertNil(scroll.superview)
+        XCTAssertNil(field.host)
+        XCTAssertEqual(field.state, .none)
+        XCTAssertFalse(window.firstResponder === field.input)
+    }
 }
+

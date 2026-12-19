@@ -1,7 +1,7 @@
 import AppKit
 import LoomCore
 
-final class LoomSearchFieldControl: LoomNativeTextInput {
+final class LoomSearchFieldControl: LoomNativeTextInput, LoomHostFramedControl {
     private struct Key: Equatable {
         var background: CGColor
         var text: CGColor
@@ -12,7 +12,8 @@ final class LoomSearchFieldControl: LoomNativeTextInput {
         var title: String
     }
 
-    let search: LoomSearchView
+    let search: LoomSearchField
+    let view: NSView
     private let changed: (Value) -> Void
     private var reported = ""
     private var key: Key?
@@ -21,14 +22,16 @@ final class LoomSearchFieldControl: LoomNativeTextInput {
     private var border: (width: CGFloat, color: CGColor?) = (0, nil)
     private var submits = false
 
-    var view: NSView { search }
     var responder: NSResponder? { search.makeInput() }
 
     init(_ element: Element, theme: LoomTheme, changed: @escaping (Value) -> Void) {
         self.changed = changed
         let key = LoomSearchFieldControl.key(element, theme)
-        search = LoomSearchView(frame: .zero, style: LoomSearchFieldControl.style(key, theme))
+        search = LoomSearchField(frame: .zero, style: LoomSearchFieldControl.style(key, theme))
         search.bareInsets = LoomSearchFieldControl.bareInsets(element)
+        _ = search.makeInput()
+        guard let scroll = search.scroll else { preconditionFailure("search field has no text view") }
+        view = scroll
         self.key = key
         search.onText = { [weak self] text in self?.report(text) }
         search.onState = { [weak self] state, _, animated in
@@ -67,8 +70,8 @@ final class LoomSearchFieldControl: LoomNativeTextInput {
         let color = width > 0 ? theme.colorOrNil(element.style.borderColor) : nil
         if width != border.width || color != border.color {
             border = (width, color)
-            search.layer?.borderWidth = color == nil ? 0 : width
-            search.layer?.borderColor = color
+            search.layer.borderWidth = color == nil ? 0 : width
+            search.layer.borderColor = color
         }
         let text = element.style.text
         if text != reported {
@@ -77,6 +80,10 @@ final class LoomSearchFieldControl: LoomNativeTextInput {
             if text.isEmpty, !search.isResponder, search.state == .focus { search.change(state: .none, animated: animated) }
         }
         if search.isLoading != element.style.loading { search.isLoading = element.style.loading }
+    }
+
+    func slotChanged(_ frame: CGRect) {
+        search.frame = frame
     }
 
     func shake() {}
@@ -92,13 +99,13 @@ final class LoomSearchFieldControl: LoomNativeTextInput {
             placeholder: theme.color(nil, default: "secondary"), icon: theme.colors["grayIcon"], tint: theme.colorOrNil(e.style.tint), isDark: theme.isDark, title: e.style.placeholder)
     }
 
-    private static func style(_ key: Key, _ theme: LoomTheme) -> LoomSearchView.Style {
+    private static func style(_ key: Key, _ theme: LoomTheme) -> LoomSearchField.Style {
         let iconColor = key.icon ?? key.placeholder
         let imageScale = theme.resolvedImageScale(fallback: 2)
         let themeImage = theme.images?("icon.searchField")
         let searchImage = key.tint.map { tint in themeImage.flatMap { recolor($0, tint) } ?? glyph(clear: false, color: tint, scale: imageScale) } ?? themeImage ?? glyph(clear: false, color: iconColor, scale: imageScale)
         let clearImage = theme.images?("icon.searchClear") ?? glyph(clear: true, color: iconColor, scale: imageScale)
-        return LoomSearchView.Style(background: key.background, searchImage: searchImage, clearImage: clearImage, placeholder: key.title,
+        return LoomSearchField.Style(background: key.background, searchImage: searchImage, clearImage: clearImage, placeholder: key.title,
                                     textColor: NSColor(cgColor: key.text) ?? .textColor, placeholderColor: NSColor(cgColor: key.tint ?? key.placeholder) ?? .secondaryLabelColor, imageScale: imageScale)
     }
 

@@ -1,7 +1,7 @@
 import AppKit
 import LoomCore
 
-public final class LoomSearchView: NSView, NSTextViewDelegate {
+public final class LoomSearchField: NSObject, NSTextViewDelegate {
     public enum State: Equatable {
         case none
         case focus
@@ -81,7 +81,19 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     private var loomStateChanging = false
     private var loomEditorPolicy: LoomRuntime?
 
-    public override var window: NSWindow? { loomPresentation?.window ?? super.window }
+    public let layer = CALayer()
+    public private(set) weak var host: NSView?
+    private var installed = false
+
+    public var frame: NSRect {
+        didSet {
+            guard frame != oldValue else { return }
+            if frame.size != oldValue.size { layoutParts(animated: false) } else { placeParts() }
+        }
+    }
+
+    public var bounds: NSRect { NSRect(origin: .zero, size: frame.size) }
+    public var window: NSWindow? { loomPresentation?.window ?? host?.window ?? scroll?.window }
 
     public func installEditorPolicy(_ document: Document) {
         guard editorOnly else { return }
@@ -275,47 +287,85 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     public init(frame: NSRect, style: Style, editorOnly: Bool) {
         self.style = style
         self.editorOnly = editorOnly
-        super.init(frame: frame)
+        self.frame = frame
+        super.init()
         guard !editorOnly else { return }
-        wantsLayer = true
-        layerContentsRedrawPolicy = .never
-        layer?.loomContinuousCorners = true
+        layer.actions = LoomSearchField.layerActions
+        layer.anchorPoint = .zero
+        layer.bounds = bounds
+        layer.masksToBounds = true
+        layer.edgeAntialiasingMask = []
+        layer.loomContinuousCorners = true
         for l in [holder, icon, placeholder, clear, spinner] {
-            l.actions = LoomSearchView.noActions
+            l.actions = LoomSearchField.noActions
             l.anchorPoint = .zero
             l.edgeAntialiasingMask = []
             l.masksToBounds = true
         }
         holder.addSublayer(placeholder)
         holder.addSublayer(icon)
-        layer?.addSublayer(holder)
-        layer?.addSublayer(clear)
-        layer?.addSublayer(spinner)
+        layer.addSublayer(holder)
+        layer.addSublayer(clear)
+        layer.addSublayer(spinner)
         spinner.isHidden = true
         clear.isHidden = true
         clear.opacity = 0
         applyStyle()
     }
 
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+    static let noActions: [String: CAAction] = ["position": NSNull(), "bounds": NSNull(), "opacity": NSNull(), "contents": NSNull(), "hidden": NSNull(), "backgroundColor": NSNull()]
+    static let layerActions: [String: CAAction] = noActions.merging(["cornerRadius": NSNull(), "borderWidth": NSNull(), "borderColor": NSNull(), "sublayers": NSNull(), "onOrderIn": NSNull(), "onOrderOut": NSNull()]) { $1 }
+
+    public func install(in view: NSView) {
+        precondition(!editorOnly)
+        host = view
+        installed = true
+        view.wantsLayer = true
+        view.layer?.addSublayer(layer)
+        clearElement.setAccessibilityParent(view)
+        _ = makeInput()
+        placeParts()
     }
 
-    static let noActions: [String: CAAction] = ["position": NSNull(), "bounds": NSNull(), "opacity": NSNull(), "contents": NSNull(), "hidden": NSNull(), "backgroundColor": NSNull()]
+    func attach(to superlayer: CALayer, in view: NSView) {
+        guard host !== view || installed || layer.superlayer !== superlayer || superlayer.sublayers?.last !== layer else { return }
+        host = view
+        installed = false
+        if layer.superlayer !== superlayer || superlayer.sublayers?.last !== layer { superlayer.addSublayer(layer) }
+        placeParts()
+    }
 
-    public override var isFlipped: Bool { true }
-    public override var wantsUpdateLayer: Bool { true }
+    public func detach() {
+        layer.removeFromSuperlayer()
+        if installed { scroll?.removeFromSuperview() }
+        host = nil
+    }
 
-    public override func viewDidChangeBackingProperties() {
-        super.viewDidChangeBackingProperties()
+    public func backingPropertiesChanged() {
         applyStyle()
+    }
+
+    private func placeParts() {
+        guard !editorOnly else { return }
+        let origin = installed ? frame.origin : .zero
+        if layer.position != origin {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.position = origin
+            CATransaction.commit()
+        }
+        layoutInput()
+    }
+
+    public func hostRect(_ rect: NSRect) -> NSRect {
+        rect.offsetBy(dx: frame.minX, dy: frame.minY)
     }
 
     var scale: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
 
     private func applyStyle() {
         if editorOnly && loomPresentation == nil { return }
-        let image = LoomSearchView.placeholderImage(style.placeholder, font: style.font, color: style.placeholderColor, scale: scale)
+        let image = LoomSearchField.placeholderImage(style.placeholder, font: style.font, color: style.placeholderColor, scale: scale)
         if let loomImages {
             placeholderSize = image.size
             let imageScale = max(1, style.imageScale)
@@ -328,8 +378,8 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
             publishLoomChrome(animated: false)
             return
         }
-        layer?.backgroundColor = isBare ? nil : style.background
-        layer?.cornerRadius = isBare ? 0 : style.cornerRadius
+        layer.backgroundColor = isBare ? nil : style.background
+        layer.cornerRadius = isBare ? 0 : style.cornerRadius
         placeholderSize = image.size
         placeholder.contents = isBare ? nil : image.image
         placeholder.contentsScale = scale
@@ -456,16 +506,6 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         return NSRect(x: h.minX + textInset - 2, y: h.minY + 2, width: bounds.width - inset * 3 - clearSize.width * 2 - 5, height: h.height)
     }
 
-    public override func layout() {
-        super.layout()
-        layoutParts(animated: false)
-    }
-
-    public override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        layoutParts(animated: false)
-    }
-
     public func setSize(_ size: NSSize, animated: Bool) {
         if editorOnly {
             guard let loomPresentation, loomPresentation.frame.size != size else { return }
@@ -473,13 +513,13 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
             loomPresentation.setFrameSize(size)
             return
         }
-        guard animated, size != frame.size, let layer else {
-            setFrameSize(size)
+        guard animated, size != frame.size else {
+            frame.size = size
             return
         }
         let bounds = layer.presentation()?.bounds ?? layer.bounds
         let position = clear.presentation()?.position ?? clear.position
-        setFrameSize(size)
+        frame.size = size
         for (target, keyPath, from, to) in [(layer, "bounds", NSValue(rect: bounds), NSValue(rect: layer.bounds)), (clear, "position", NSValue(point: position), NSValue(point: clear.position))] {
             let a = CABasicAnimation(keyPath: keyPath)
             a.fromValue = from
@@ -495,6 +535,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
             if !loomStateChanging { publishLoomChrome(animated: animated) }
             return
         }
+        if layer.bounds.size != frame.size { layer.bounds = bounds }
         let h = holderFrame(state)
         let iconFrame = NSRect(x: 0, y: ((h.height - iconSize.height) / 2).rounded() - 1, width: iconSize.width, height: iconSize.height)
         let imageScale = max(1, style.imageScale)
@@ -507,7 +548,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         holder.frame = h
         clear.frame = clearFrame
         spinner.frame = spinnerFrame
-        layoutInput()
+        placeParts()
         if slides {
             let slide = CABasicAnimation(keyPath: "transform.translation.x")
             slide.fromValue = previousX - h.minX
@@ -527,7 +568,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
     private func layoutInput() {
         guard let scroll else { return }
         if !editorOnly {
-            let frame = inputFrame
+            let frame = hostRect(inputFrame)
             if scroll.frame != frame { scroll.frame = frame }
         }
         sizeEditor(for: scroll.frame.size)
@@ -552,7 +593,7 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
 
     func makeInput() -> NSTextView {
         if let input { return input }
-        let made = LoomSearchView.makeField(frame: editorOnly ? .zero : inputFrame, font: style.font)
+        let made = LoomSearchField.makeField(frame: editorOnly ? .zero : hostRect(inputFrame), font: style.font)
         made.input.textColor = style.textColor
         made.input.insertionPointColor = style.textColor
         made.input.delegate = self
@@ -579,17 +620,16 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         made.input.setAccessibilityLabel(style.placeholder)
         made.input.setAccessibilityPlaceholderValue(style.placeholder)
         made.scroll.isHidden = !editorOnly && state != .focus
-        if !editorOnly { addSubview(made.scroll) }
+        if !editorOnly {
+            made.input.onBackingChange = { [weak self] in self?.applyStyle() }
+            made.input.onWindowWillChange = { [weak self] next in self?.windowWillChange(next) }
+            if installed { host?.addSubview(made.scroll) }
+        }
         scroll = made.scroll
         input = made.input
         layoutInput()
         onInput?(made.input)
         return made.input
-    }
-
-    public override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if window != nil, input == nil { _ = makeInput() }
     }
 
     private static func makeField(frame: NSRect, font: NSFont) -> (scroll: NSClipView, input: LoomSearchInput) {
@@ -775,19 +815,13 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         if !routeLoomEditor(.editingEnded), isEmpty { change(state: .none, animated: true) }
     }
 
-    public override func scrollWheel(with event: NSEvent) {
-        if let onScroll { onScroll(event) } else { super.scrollWheel(with: event) }
-    }
-
-    public override func viewWillMove(toWindow newWindow: NSWindow?) {
-        super.viewWillMove(toWindow: newWindow)
+    private func windowWillChange(_ newWindow: NSWindow?) {
         if window != nil, window !== newWindow { onWindowDeparture?() }
         if newWindow == nil, isEmpty { change(state: .none, animated: false) }
     }
 
-    public override func mouseDown(with event: NSEvent) {
+    public func mouseDown(at p: NSPoint) {
         guard !editorOnly else { return }
-        let p = convert(event.locationInWindow, from: nil)
         pressedClear = showsText && !showsSpinner && !isClearHidden && clearZone.contains(p)
     }
 
@@ -796,9 +830,8 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         return NSRect(x: bounds.width - bareInsets.right, y: 0, width: bareInsets.right, height: bounds.height)
     }
 
-    public override func mouseUp(with event: NSEvent) {
+    public func mouseUp(at p: NSPoint) {
         guard !editorOnly else { return }
-        let p = convert(event.locationInWindow, from: nil)
         guard bounds.contains(p) else { return }
         if showsSpinner, spinner.frame.contains(p) {
             requestCancel()
@@ -812,39 +845,40 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
         pressedClear = false
     }
 
-    public override func isAccessibilityElement() -> Bool { !isHidden && scroll?.isHidden != false }
-    public override func accessibilityRole() -> NSAccessibility.Role? { .textField }
-    public override func accessibilitySubrole() -> NSAccessibility.Subrole? { .searchField }
-    public override func accessibilityLabel() -> String? { style.placeholder }
+    public var accessibilityShowsField: Bool { scroll?.isHidden != false }
 
-    public override func accessibilityPerformPress() -> Bool {
+    public func accessibilityPress() -> Bool {
         change(state: .focus, animated: true)
         return true
     }
 
-    public override func setAccessibilityFocused(_ accessibilityFocused: Bool) {
-        super.setAccessibilityFocused(accessibilityFocused)
-        if accessibilityFocused, scroll?.isHidden != false {
-            _ = accessibilityPerformPress()
+    public func accessibilityFocusChanged(_ focused: Bool) {
+        if focused, accessibilityShowsField { _ = accessibilityPress() }
+    }
+
+    public func accessibilitySetValue(_ value: Any?) {
+        if accessibilityShowsField { _ = accessibilityPress() }
+        makeInput().setAccessibilityValue(value)
+    }
+
+    var showsClearForAccessibility: Bool {
+        !editorOnly && clearAccessibilityLabel != nil && (!clear.isHidden || showsSpinner)
+    }
+
+    public func accessibilityClearChildren(parent: Any) -> [Any] {
+        guard showsClearForAccessibility else { return [] }
+        if (clearElement.accessibilityParent() as AnyObject?) !== (parent as AnyObject) { clearElement.setAccessibilityParent(parent) }
+        return [clearElement]
+    }
+
+    lazy var accessibilityField = LoomSearchAccessibility(field: self)
+
+    func accessibilityChildren(parent: Any) -> [Any] {
+        if accessibilityShowsField {
+            if (accessibilityField.accessibilityParent() as AnyObject?) !== (parent as AnyObject) { accessibilityField.setAccessibilityParent(parent) }
+            return [accessibilityField]
         }
-    }
-
-    public override func setAccessibilityValue(_ accessibilityValue: Any?) {
-        if scroll?.isHidden != false {
-            _ = accessibilityPerformPress()
-        }
-        makeInput().setAccessibilityValue(accessibilityValue)
-    }
-
-    public override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
-        if selector == #selector(setAccessibilityValue(_:)) { return true }
-        return super.isAccessibilitySelectorAllowed(selector)
-    }
-
-    public override func accessibilityChildren() -> [Any]? {
-        let children = super.accessibilityChildren() ?? []
-        guard !editorOnly, clearAccessibilityLabel != nil, !clear.isHidden || showsSpinner else { return children }
-        return children + [clearElement]
+        return (scroll.map { [$0] } ?? []) + accessibilityClearChildren(parent: parent)
     }
 
     var clearScreenFrame: NSRect {
@@ -853,11 +887,47 @@ public final class LoomSearchView: NSView, NSTextViewDelegate {
             guard let loomPresentation, let frame = loomClearFrame(in: loomPresentation) else { return .zero }
             return window.convertToScreen(loomPresentation.convert(frame, to: nil))
         }
-        return window.convertToScreen(convert(showsSpinner ? spinner.frame : clear.frame, to: nil))
+        guard let host else { return .zero }
+        return window.convertToScreen(host.convert(hostRect(showsSpinner ? spinner.frame : clear.frame), to: nil))
+    }
+
+    var screenFrame: NSRect {
+        guard let window, let host else { return .zero }
+        return window.convertToScreen(host.convert(hostRect(bounds), to: nil))
     }
 
     func pressClear() {
         requestCancel()
+    }
+}
+
+extension LoomView {
+    func searchField(at p: CGPoint) -> LoomSearchField? {
+        guard searchFieldControls > 0, let e = hit(runtime.root, p, { $0.kind == .searchField })?.0 else { return nil }
+        return (natives[ObjectIdentifier(e)] as? LoomSearchFieldControl)?.search
+    }
+
+    public func searchField(for e: Element) -> LoomSearchField? {
+        (natives[ObjectIdentifier(e)] as? LoomSearchFieldControl)?.search
+    }
+
+    func searchFieldPoint(_ field: LoomSearchField, _ p: CGPoint) -> CGPoint {
+        let host = field.host.map { convert(p, to: $0) } ?? p
+        return CGPoint(x: host.x - field.frame.minX, y: host.y - field.frame.minY)
+    }
+
+    func searchFieldMouseDown(_ p: CGPoint) -> Bool {
+        guard let field = searchField(at: p) else { return false }
+        searchFieldTracking = field
+        field.mouseDown(at: searchFieldPoint(field, p))
+        return true
+    }
+
+    func searchFieldMouseUp(_ p: CGPoint) -> Bool {
+        guard let field = searchFieldTracking else { return false }
+        searchFieldTracking = nil
+        field.mouseUp(at: searchFieldPoint(field, p))
+        return true
     }
 }
 
@@ -923,12 +993,11 @@ private final class LoomSearchImages: LoomImageSource {
 }
 
 final class LoomSearchClearElement: NSAccessibilityElement {
-    weak var field: LoomSearchView?
+    weak var field: LoomSearchField?
 
-    init(field: LoomSearchView) {
+    init(field: LoomSearchField) {
         self.field = field
         super.init()
-        setAccessibilityParent(field)
     }
 
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
@@ -941,8 +1010,140 @@ final class LoomSearchClearElement: NSAccessibilityElement {
     }
 }
 
+final class LoomSearchAccessibility: NSAccessibilityElement {
+    weak var field: LoomSearchField?
+
+    init(field: LoomSearchField) {
+        self.field = field
+        super.init()
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .textField }
+    override func accessibilitySubrole() -> NSAccessibility.Subrole? { .searchField }
+    override func accessibilityLabel() -> String? { field?.style.placeholder }
+    override func accessibilityFrame() -> NSRect { field?.screenFrame ?? .zero }
+    override func accessibilityChildren() -> [Any]? { field?.accessibilityClearChildren(parent: self) ?? [] }
+    override func accessibilityPerformPress() -> Bool { field?.accessibilityPress() ?? false }
+
+    override func setAccessibilityFocused(_ accessibilityFocused: Bool) {
+        super.setAccessibilityFocused(accessibilityFocused)
+        field?.accessibilityFocusChanged(accessibilityFocused)
+    }
+
+    override func setAccessibilityValue(_ accessibilityValue: Any?) {
+        field?.accessibilitySetValue(accessibilityValue)
+    }
+
+    override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
+        if selector == #selector(setAccessibilityValue(_:)) { return true }
+        return super.isAccessibilitySelectorAllowed(selector)
+    }
+}
+
+public final class LoomSearchView: NSView {
+    public typealias State = LoomSearchField.State
+    public typealias Style = LoomSearchField.Style
+
+    public let field: LoomSearchField
+
+    public init(frame: NSRect, style: Style) {
+        field = LoomSearchField(frame: NSRect(origin: .zero, size: frame.size), style: style)
+        super.init(frame: frame)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+        field.install(in: self)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    public override var isFlipped: Bool { true }
+    public override var wantsUpdateLayer: Bool { true }
+
+    public var style: Style {
+        get { field.style }
+        set { field.style = newValue }
+    }
+
+    public var onText: ((String) -> Void)? {
+        get { field.onText }
+        set { field.onText = newValue }
+    }
+
+    public var onState: ((State, String?, Bool) -> Void)? {
+        get { field.onState }
+        set { field.onState = newValue }
+    }
+
+    public var state: State { field.state }
+    public var query: String { field.query }
+    public var isResponder: Bool { field.isResponder }
+
+    public func change(state: State, animated: Bool) {
+        field.change(state: state, animated: animated)
+    }
+
+    public func setString(_ string: String) {
+        field.setString(string)
+    }
+
+    public func setSize(_ size: NSSize, animated: Bool) {
+        field.setSize(size, animated: animated)
+        setFrameSize(size)
+    }
+
+    public override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        field.frame = bounds
+    }
+
+    public override func layout() {
+        super.layout()
+        field.frame = bounds
+    }
+
+    public override func scrollWheel(with event: NSEvent) {
+        if let onScroll = field.onScroll { onScroll(event) } else { super.scrollWheel(with: event) }
+    }
+
+    public override func mouseDown(with event: NSEvent) {
+        field.mouseDown(at: convert(event.locationInWindow, from: nil))
+    }
+
+    public override func mouseUp(with event: NSEvent) {
+        field.mouseUp(at: convert(event.locationInWindow, from: nil))
+    }
+
+    public override func isAccessibilityElement() -> Bool { !isHidden && field.accessibilityShowsField }
+    public override func accessibilityRole() -> NSAccessibility.Role? { .textField }
+    public override func accessibilitySubrole() -> NSAccessibility.Subrole? { .searchField }
+    public override func accessibilityLabel() -> String? { field.style.placeholder }
+    public override func accessibilityPerformPress() -> Bool { field.accessibilityPress() }
+
+    public override func setAccessibilityFocused(_ accessibilityFocused: Bool) {
+        super.setAccessibilityFocused(accessibilityFocused)
+        field.accessibilityFocusChanged(accessibilityFocused)
+    }
+
+    public override func setAccessibilityValue(_ accessibilityValue: Any?) {
+        field.accessibilitySetValue(accessibilityValue)
+    }
+
+    public override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
+        if selector == #selector(setAccessibilityValue(_:)) { return true }
+        return super.isAccessibilitySelectorAllowed(selector)
+    }
+
+    public override func accessibilityChildren() -> [Any]? {
+        (super.accessibilityChildren() ?? []) + field.accessibilityClearChildren(parent: self)
+    }
+}
+
 public final class LoomSearchInput: NSTextView {
     var onBecome: (() -> Void)?
+    var onWindowWillChange: ((NSWindow?) -> Void)?
     var onResign: (() -> Void)?
     var onBackingChange: (() -> Void)?
     var activateForAccessibility: (() -> Void)?
@@ -959,6 +1160,11 @@ public final class LoomSearchInput: NSTextView {
     public override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         onBackingChange?()
+    }
+
+    public override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        onWindowWillChange?(newWindow)
     }
 
     public override func accessibilityFrame() -> NSRect {

@@ -472,6 +472,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     weak var keyEntryTracking: KeyEntryLayer?
     weak var tokenFieldTracking: LoomTokenizedView?
     var tokenFieldControls = 0
+    weak var searchFieldTracking: LoomSearchField?
+    var searchFieldControls = 0
     private var stepSliderTracking: Element?
     private var chartPreviewTracking: Element?
     private var chartScrubTracking: (element: Element, dragged: Bool)?
@@ -2305,6 +2307,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                     framed.slotChanged(frame)
                 }
                 if let tokens = control as? LoomTokenFieldControl, let layer = e.renderObject as? CALayer { tokens.field.attach(to: layer, in: control.view.superview ?? self) }
+                if let search = control as? LoomSearchFieldControl, let layer = e.renderObject as? CALayer { search.search.attach(to: layer, in: control.view.superview ?? self) }
                 if turnsWithCube || cubeFollowers.contains(id) { followCube(control, e, id: id) }
                 continue
             }
@@ -2608,6 +2611,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             tokens.field.detach()
             tokenFieldControls -= 1
         }
+        if let search = control as? LoomSearchFieldControl {
+            search.search.detach()
+            searchFieldControls -= 1
+        }
         if retiredControls.isEmpty {
             if !LoomFrameCommit.deferWork({ [weak self] in self?.releaseRetiredControls() }) {
                 DispatchQueue.main.async { [weak self] in self?.releaseRetiredControls() }
@@ -2643,6 +2650,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             renderer.inlineMediaAdded()
         }
         if n is LoomTokenFieldControl { tokenFieldControls += 1 }
+        if n is LoomSearchFieldControl { searchFieldControls += 1 }
         if let input = n as? LoomNativeTextInput {
             input.onSubmit = { [weak self, weak e] text in
                 guard let self = self, let e = e else { return }
@@ -3879,7 +3887,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        if colorPickerMouseDown(p) || timePickerMouseDown(p) || codeFieldMouseDown(p) || keyEntryMouseDown(event, p) || tokenFieldMouseDown(p) { return }
+        if colorPickerMouseDown(p) || timePickerMouseDown(p) || codeFieldMouseDown(p) || keyEntryMouseDown(event, p) || tokenFieldMouseDown(p) || searchFieldMouseDown(p) { return }
         if renderer.scrolls.values.contains(where: { ($0.renderObject as? ScrollLayer)?.activeNavigation != nil }),
            let scroll = layerScrollTarget(at: p) { catchNavigation(scroll) }
         if let onHostPrimaryPointer, onHostPrimaryPointer(event, p) { return }
@@ -4145,7 +4153,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func mouseUp(with event: NSEvent) {
         if keyEntryMouseUp() { return }
-        if tokenFieldMouseUp(convert(event.locationInWindow, from: nil)) { return }
+        if tokenFieldMouseUp(convert(event.locationInWindow, from: nil)) || searchFieldMouseUp(convert(event.locationInWindow, from: nil)) { return }
         if let e = colorPickerTracking {
             colorPickerTracking = nil
             if let l = e.renderObject as? ColorPickerLayer, let hex = l.release() { nativeChanged(e, .string(hex)) }
@@ -6380,7 +6388,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard let event = NSApp?.currentEvent, event.type == .leftMouseDown,
               let window, event.window == nil || event.window === window else { return true }
         let point = convert(event.locationInWindow, from: nil)
-        if pointerDeclinesFocus(at: point) || colorPicker(at: point) != nil || timePicker(at: point) != nil || codeField(at: point) != nil || keyEntry(at: point) != nil || tokenField(at: point) != nil { return false }
+        if pointerDeclinesFocus(at: point) || colorPicker(at: point) != nil || timePicker(at: point) != nil || codeField(at: point) != nil || keyEntry(at: point) != nil || tokenField(at: point) != nil || searchField(at: point) != nil { return false }
         guard let preservesPointerFocus else { return true }
         return !preservesPointerFocus(point)
     }
@@ -6418,7 +6426,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let point = convert(event.locationInWindow, from: nil)
             if colorPicker(at: point) != nil { return false }
             if timePicker(at: point) != nil || codeField(at: point) != nil || keyEntry(at: point) != nil { return true }
-            if tokenField(at: point) != nil { return false }
+            if tokenField(at: point) != nil || searchField(at: point) != nil { return false }
         }
         if let firstMouse { return firstMouse(event) }
         return documentTextInput?.acceptsFirstMouse(event) ?? true
