@@ -81,7 +81,6 @@ The ring and disc colour blends through `colors` (tokens or colour strings, devi
 With `sparksWhilePaused: true` (app-trusted documents only), the sparks use an alternative timing, motion and quadratic fade, drawn as a particle overlay on the view's visible frame clock, and keep coming from the held ring head while paused and visible; during the initial 99 % hold the overlay keeps its first particle raster.
 `.onChange { }` gets `"half"` once half the period is gone (wall clock) and `"timeout"` when the ring empties; both only while the view is on screen. The ring's shape is drawn with Core Graphics into an 8-bit mask over a layer of the ring's colour, on a background queue, only when its head has moved half a device pixel, and never while static, paused or off-window;
 a colour step only recolours the ring, the disc and the sparks; the default sparks use a Core Animation emitter whose position and angle follow the head. 50x50 unless `.frame` sets the size; the ring is 8 pt smaller than the width, centred half a point right and low.
-AppKit code can use the same layer as `LoomFireTimerView`: `update(color:timeout:deadlineTimestamp:lineWidth:)`, `updateColor`, `stop`, `isPaused`, `reachedHalf`, `reachedTimeout`, and `updateValue` (called at 10 Hz).
 
 ## Sampled glyph smears
 
