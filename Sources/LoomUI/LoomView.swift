@@ -461,6 +461,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var knobGrab: CGPoint?
     private var sliderPending: (id: ObjectIdentifier, fraction: Double)?
     private var segmentsTracking: Element?
+    private var colorPickerTracking: Element?
     private var stepSliderTracking: Element?
     private var chartPreviewTracking: Element?
     private var chartScrubTracking: (element: Element, dragged: Bool)?
@@ -949,7 +950,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if e.kind == .searchField { return makeNative?(e, changed) ?? LoomSearchFieldControl(e, theme: appliedTheme, changed: changed) }
         if e.kind == .tokenField { return makeNative?(e, changed) ?? LoomTokenFieldControl(e, theme: appliedTheme, changed: changed) }
         if e.kind == .timePicker { return LoomTimePickerControl(e, theme: appliedTheme, names: timePickerNames, changed: changed) }
-        if e.kind == .colorPicker { return LoomColorPickerControl(e, changed: changed) }
         if e.kind == .codeField { return LoomCodeFieldControl(e, theme: appliedTheme, digitName: codeFieldDigitName, changed: changed) }
         if e.kind == .keyEntry { return LoomKeyEntryControl(e, changed: changed) }
         guard e.kind == .media else { return makeNative?(e, changed) }
@@ -1220,7 +1220,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         textMenu = context.textMenu
         copyText = context.copyText
         copyAttributedText = context.copyAttributedText
-        renderer.nativeKinds = (context.makeNativeControl != nil ? context.nativeControls : []).union(media != nil ? [.media, .searchField, .tokenField, .timePicker, .colorPicker, .codeField, .keyEntry] : [.searchField, .tokenField, .timePicker, .colorPicker, .codeField, .keyEntry])
+        renderer.nativeKinds = (context.makeNativeControl != nil ? context.nativeControls : []).union(media != nil ? [.media, .searchField, .tokenField, .timePicker, .codeField, .keyEntry] : [.searchField, .tokenField, .timePicker, .codeField, .keyEntry])
         renderer.glassFactory = context.makeGlass
         renderer.glassGroupFactory = context.makeGlassGroup
         makeNative = context.makeNativeControl
@@ -1268,7 +1268,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         mediaRects = [:]
         hostSlots = [:]
         followFast.removeAll()
-        renderer.nativeKinds = (context.makeNativeControl != nil ? context.nativeControls : []).union(media != nil ? [.media, .searchField, .tokenField, .timePicker, .colorPicker, .codeField, .keyEntry] : [.searchField, .tokenField, .timePicker, .colorPicker, .codeField, .keyEntry])
+        renderer.nativeKinds = (context.makeNativeControl != nil ? context.nativeControls : []).union(media != nil ? [.media, .searchField, .tokenField, .timePicker, .codeField, .keyEntry] : [.searchField, .tokenField, .timePicker, .codeField, .keyEntry])
         renderer.glassFactory = context.makeGlass
         renderer.glassGroupFactory = context.makeGlassGroup
         makeNative = context.makeNativeControl
@@ -1366,7 +1366,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         copyText = native?.copyText
         copyAttributedText = native?.copyAttributedText
         if let native = native, native.makeNativeControl != nil {
-            renderer.nativeKinds = native.nativeControls.union([.searchField, .tokenField, .timePicker, .colorPicker, .codeField, .keyEntry])
+            renderer.nativeKinds = native.nativeControls.union([.searchField, .tokenField, .timePicker, .codeField, .keyEntry])
             makeNative = native.makeNativeControl
             previewNative = native.previewNativeControl
             textSystem.measureNativeControl = native.measureNativeControl
@@ -2228,7 +2228,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let raisedParent = (presentationHost as NSView?) ?? (raisedView == nil && scrollRaisedViews.isEmpty ? nil : raisedParent(for: e))
             let container = (mediaFollowsScroll || hostedViewsFollowScroll) && raisedParent == nil ? mediaContainer(for: e, placed: &placedContainers) : nil
             let raisedSpace = presentationHost?.layer ?? (raisedParent as? LoomRaisedView)?.space
-            guard e.kind == .media || e.kind.isFieldInput || e.kind == .colorPicker || makeNative != nil else { continue }
+            guard e.kind == .media || e.kind.isFieldInput || makeNative != nil else { continue }
             let layerlessFrame = if let container {
                 renderer.contentFrame(e, in: container.content)
             } else if let raisedSpace {
@@ -2347,7 +2347,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 followPress(control.view, pressedBy, spring: nil)
             }
             let keyframeMask = control.followsAncestorMotion && e.kind == .media ? LoomKeyframeGeometry.detachMask(from: control.view.layer) : nil
-            if e.kind == .media || e.kind == .colorPicker, container == nil || !mediaFollowsScroll { clipToRoundedAncestor(control.view, e, frame, in: presentationHost?.layer ?? container?.content, followsScroll: container != nil, unposed: followsTransforms, overflows: control.drawsOutsideFrame, viewportClip: control.clipsToScrollViewport) }
+            if e.kind == .media, container == nil || !mediaFollowsScroll { clipToRoundedAncestor(control.view, e, frame, in: presentationHost?.layer ?? container?.content, followsScroll: container != nil, unposed: followsTransforms, overflows: control.drawsOutsideFrame, viewportClip: control.clipsToScrollViewport) }
             if control.followsAncestorMotion, e.kind == .media { syncKeyframeMask(control.view, e, detached: keyframeMask) }
             if e.kind == .media, mediaFollowsScroll, raisedView == nil, scrollRaisedViews.isEmpty, let container,
                control.view.superview === container.view.document {
@@ -3848,6 +3848,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
+        if colorPickerMouseDown(p) { return }
         if renderer.scrolls.values.contains(where: { ($0.renderObject as? ScrollLayer)?.activeNavigation != nil }),
            let scroll = layerScrollTarget(at: p) { catchNavigation(scroll) }
         if let onHostPrimaryPointer, onHostPrimaryPointer(event, p) { return }
@@ -4030,6 +4031,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseDragged(with event: NSEvent) {
+        if let e = colorPickerTracking {
+            if let l = e.renderObject as? ColorPickerLayer, let hex = l.drag(to: l.convert(convert(event.locationInWindow, from: nil), from: content)) { nativeChanged(e, .string(hex)) }
+            return
+        }
         if let onHostPrimaryPointer, onHostPrimaryPointer(event, convert(event.locationInWindow, from: nil)) { return }
         if let hostedSubviewPress, hostedSubviewPress.isTracking {
             hostedSubviewPress.move(to: convert(event.locationInWindow, from: nil), in: self)
@@ -4107,6 +4112,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseUp(with event: NSEvent) {
+        if let e = colorPickerTracking {
+            colorPickerTracking = nil
+            if let l = e.renderObject as? ColorPickerLayer, let hex = l.release() { nativeChanged(e, .string(hex)) }
+            return
+        }
         if let onHostPrimaryPointer, onHostPrimaryPointer(event, convert(event.locationInWindow, from: nil)) { return }
         defer { if pinchRoutingMonitor != nil { endPinchRouting() } }
         hostedSubviewPress?.end(in: self)
@@ -6330,9 +6340,21 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard let event = NSApp?.currentEvent, event.type == .leftMouseDown,
               let window, event.window === window else { return true }
         let point = convert(event.locationInWindow, from: nil)
-        if pointerDeclinesFocus(at: point) { return false }
+        if pointerDeclinesFocus(at: point) || colorPicker(at: point) != nil { return false }
         guard let preservesPointerFocus else { return true }
         return !preservesPointerFocus(point)
+    }
+
+    private func colorPicker(at p: CGPoint) -> ColorPickerLayer? {
+        guard renderer.colorPickersCount > 0, let e = hit(runtime.root, p, { $0.kind == .colorPicker })?.0 else { return nil }
+        return e.renderObject as? ColorPickerLayer
+    }
+
+    private func colorPickerMouseDown(_ p: CGPoint) -> Bool {
+        guard let l = colorPicker(at: p), let e = l.owner else { return false }
+        colorPickerTracking = e
+        if let hex = l.press(at: l.convert(p, from: content)) { nativeChanged(e, .string(hex)) }
+        return true
     }
 
     private func takeFocus(at point: CGPoint) {
@@ -6352,6 +6374,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var firstMouse: ((NSEvent?) -> Bool)?
 
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        if let event, event.window == nil || event.window === window, colorPicker(at: convert(event.locationInWindow, from: nil)) != nil { return false }
         if let firstMouse { return firstMouse(event) }
         return documentTextInput?.acceptsFirstMouse(event) ?? true
     }
