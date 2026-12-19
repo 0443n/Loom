@@ -245,88 +245,18 @@ public final class LoomCoreTextBackend: LoomTextBackend {
             return Shaped(lines: paragraph.lines.map(\.line), origins: paragraph.glyphOrigins(), size: paragraph.size,
                           lineHeight: paragraph.lineHeight, truncated: paragraph.truncated)
         }
-        let typesetter = CTTypesetterCreateWithAttributedString(text)
-        let lineHeight = floor(CTFontGetAscent(font) + CTFontGetDescent(font))
-        let spacing = floor(lineHeight * 0.12)
-        let lift = mode != .compact && alignsToSystemBaseline ? LoomTextBaseline.lift(font, lineHeight: lineHeight, spacing: spacing) : 0
-        var lines: [CTLine] = []
-        var truncated = false
-        var width: CGFloat = 0
-        let string = text.string as NSString
-        var index = 0
-        while index < text.length {
-            let line: CTLine
-            if mode == .singleLine {
-                let original = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: 0, length: text.length), 0)
-                truncated = TextSystem.attributedLineWidth(original) > maxWidth
-                if truncated {
-                    let token = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: text.attributes(at: 0, effectiveRange: nil)))
-                    line = CTLineCreateTruncatedLine(original, Double(maxWidth), truncation, token) ?? token
-                } else {
-                    line = original
-                }
-                index = text.length
-            } else if mode == .compact {
-                let count = CTTypesetterSuggestLineBreak(typesetter, index, Double(maxWidth))
-                guard count > 0 else { break }
-                if lines.count + 1 == lineLimit, index + count < text.length {
-                    let rest = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: text.length - index), 100)
-                    let attributes = text.attributes(at: index + count - 1, effectiveRange: nil)
-                    let token = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: attributes))
-                    guard var fitted = CTLineCreateTruncatedLine(rest, Double(maxWidth), truncation, token) else { return nil }
-                    var limit = maxWidth
-                    for _ in 0 ..< 4 {
-                        let overflow = CGFloat(CTLineGetTypographicBounds(fitted, nil, nil, nil)) - maxWidth
-                        guard overflow > 0, limit - overflow > 1,
-                              let narrower = CTLineCreateTruncatedLine(rest, Double(limit - overflow), truncation, token) else { break }
-                        limit -= overflow
-                        fitted = narrower
-                    }
-                    line = fitted
-                    truncated = true
-                    index = text.length
-                } else {
-                    line = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: count), 100)
-                    index += count
-                }
-            } else if !wrapsBeforeTruncating, lines.count + 1 == lineLimit {
-                let original = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: text.length - index), 0)
-                let result = TextSystem.truncate(original, maxWidth: maxWidth, truncation: truncation) {
-                    let colorIndex = min(text.length - 1, index + max(1, CTTypesetterSuggestClusterBreak(typesetter, index, Double(maxWidth))) - 1)
-                    let color = text.attribute(.foregroundColor, at: colorIndex, effectiveRange: nil) ?? NSColor.black
-                    return CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: [.font: font, .foregroundColor: color, TextBox.truncationTokenKey: true]))
-                }
-                line = result.line
-                truncated = result.truncated
-                index = text.length
-            } else {
-                let suggested = CTTypesetterSuggestLineBreak(typesetter, index, Double(maxWidth))
-                let count = suggested > 0 ? suggested : string.rangeOfComposedCharacterSequence(at: index).length
-                if wrapsBeforeTruncating, lines.count + 1 == lineLimit, index + count < text.length {
-                    let rest = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: text.length - index), 100)
-                    let attributes = text.attributes(at: index + count - 1, effectiveRange: nil)
-                    let token = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: attributes))
-                    guard var result = CTLineCreateTruncatedLine(rest, Double(maxWidth), truncation, token) else { return nil }
-                    var limit = maxWidth
-                    for _ in 0 ..< 4 {
-                        let overflow = CGFloat(CTLineGetTypographicBounds(result, nil, nil, nil)) - maxWidth
-                        guard overflow > 0, limit - overflow > 1, let narrower = CTLineCreateTruncatedLine(rest, Double(limit - overflow), truncation, token) else { break }
-                        limit -= overflow
-                        result = narrower
-                    }
-                    line = result
-                    truncated = true
-                    index = text.length
-                } else {
-                    line = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: index, length: count), 100)
-                    index += count
-                }
+        guard let shaped = LoomTypesetter.lines(text, maxWidth: maxWidth, lineLimit: lineLimit, truncation: truncation, mode: mode, wrapsBeforeTruncating: wrapsBeforeTruncating, token: { site in
+            switch site {
+            case let .attributes(at):
+                return CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: text.attributes(at: at, effectiveRange: nil)))
+            case let .lastLine(start, typesetter):
+                let colorIndex = min(text.length - 1, start + max(1, CTTypesetterSuggestClusterBreak(typesetter, start, Double(maxWidth))) - 1)
+                let color = text.attribute(.foregroundColor, at: colorIndex, effectiveRange: nil) ?? NSColor.black
+                return CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: [.font: font, .foregroundColor: color, TextBox.truncationTokenKey: true]))
             }
-            width = max(width, ceil(TextSystem.attributedLineWidth(line)))
-            lines.append(line)
-        }
-
-        guard !lines.isEmpty else { return nil }
+        }) else { return nil }
+        let lines = shaped.lines, lineHeight = shaped.lineHeight, spacing = shaped.spacing, width = shaped.width, truncated = shaped.truncated
+        let lift = mode != .compact && alignsToSystemBaseline ? LoomTextBaseline.lift(font, lineHeight: lineHeight, spacing: spacing) : 0
         let origins = lines.enumerated().map { index, line in
             let flush: Double
             switch alignment {
@@ -357,27 +287,7 @@ extension TextSystem {
     }
 
     public static func prepareSingleLine(_ text: NSAttributedString, maxWidth: CGFloat, centered: Bool) -> LoomHostTextLayout? {
-        guard text.length > 0, maxWidth.isFinite, maxWidth > 0,
-              let font = text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont else { return nil }
-        let typesetter = CTTypesetterCreateWithAttributedString(text)
-        let untruncated = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: 0, length: text.length), 0)
-        func width(of line: CTLine) -> CGFloat {
-            CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
-        }
-        let line: CTLine
-        if width(of: untruncated) > maxWidth {
-            let token = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: text.attributes(at: 0, effectiveRange: nil)))
-            line = CTLineCreateTruncatedLine(untruncated, Double(maxWidth), .end, token) ?? token
-        } else {
-            line = untruncated
-        }
-        let lineHeight = floor(CTFontGetAscent(font) + CTFontGetDescent(font))
-        let spacing = floor(lineHeight * 0.12)
-        let size = CGSize(width: ceil(width(of: line)), height: lineHeight + spacing)
-        let x = centered ? CGFloat(CTLineGetPenOffsetForFlush(line, 0.5, Double(size.width))) : 0
-        let origin = CGPoint(x: x, y: lineHeight - spacing * 2 + LoomTextBaseline.lift(font, lineHeight: lineHeight, spacing: spacing))
-        return LoomHostTextLayout(lines: [line], origins: [origin], size: size, lineHeight: lineHeight,
-                                  string: text, paletteIdentity: 0, supported: true)
+        shapeAttributedText(text, maxWidth: maxWidth, alignment: centered ? .center : .leading, mode: .singleLine)
     }
 
     public typealias AttributedTextAlignment = LoomTextAlignment
@@ -387,12 +297,12 @@ extension TextSystem {
     }
 
     public static func singleLineHeight(for font: NSFont) -> CGFloat {
-        let height = floor(CTFontGetAscent(font) + CTFontGetDescent(font))
-        return height + floor(height * 0.12)
+        let metrics = LoomTypesetter.lineHeight(font)
+        return metrics.height + metrics.spacing
     }
 
     static func attributedLineWidth(_ line: CTLine) -> CGFloat {
-        CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
+        LoomTypesetter.lineWidth(line)
     }
 
     static func truncate(_ original: CTLine, maxWidth: CGFloat, truncation: CTLineTruncationType,
@@ -621,12 +531,20 @@ extension LoomCoreTextBackend {
         }
     }
 
-    public static func line(_ text: String, font: NSFont? = nil, color: NSColor? = nil, fromContext: Bool = false) -> CTLine {
+    public static func line(_ text: String, font: NSFont? = nil, color: NSColor? = nil, ink: CGColor? = nil, kern: CGFloat? = nil, fromContext: Bool = false) -> CTLine {
         var fields: [NSAttributedString.Key: Any] = [:]
         if let font { fields[.font] = font }
         if let color { fields[.foregroundColor] = color }
+        if let ink { fields[.init(kCTForegroundColorAttributeName as String)] = ink }
+        if let kern { fields[.kern] = kern }
         if fromContext { fields[.init(kCTForegroundColorFromContextAttributeName as String)] = true }
         return CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: fields))
+    }
+
+    public static func fittedLine(_ text: String, font: NSFont, color: NSColor? = nil, ink: CGColor? = nil, kern: CGFloat? = nil, width: CGFloat) -> CTLine {
+        let full = line(text, font: font, color: color, ink: ink, kern: kern)
+        let ellipsis = line("\u{2026}", font: font, color: color, ink: ink, kern: kern)
+        return CTLineCreateTruncatedLine(full, Double(width), .end, ellipsis) ?? full
     }
 
     static func ink(_ attributes: NSDictionary) -> Any? {
@@ -686,6 +604,31 @@ extension LoomCoreTextBackend.Label {
             result.append(NSAttributedString(string: span.text, attributes: fields))
         }
         storage = result
+    }
+
+    public static func markdown(_ text: String, font: NSFont, boldFont: NSFont, color: NSColor, linkColor: NSColor) -> Self {
+        let parsed = LoomMarkdown.parse(text)
+        let result = NSMutableAttributedString(string: parsed.string, attributes: [.font: font, .foregroundColor: color])
+        for range in parsed.bold where NSMaxRange(range) <= result.length { result.addAttribute(.font, value: boldFont, range: range) }
+        for link in parsed.links where NSMaxRange(link.range) <= result.length {
+            result.addAttributes([.link: link.target, .foregroundColor: linkColor], range: link.range)
+        }
+        return Self(input: result)
+    }
+
+    public func extractingLinks() -> (label: Self, links: [(range: NSRange, target: String)], values: [Any]) {
+        var links: [(range: NSRange, target: String)] = []
+        var values: [Any] = []
+        let range = NSRange(location: 0, length: storage.length)
+        storage.enumerateAttribute(.link, in: range) { value, linkRange, _ in
+            guard let value else { return }
+            links.append((linkRange, String(values.count)))
+            values.append(value)
+        }
+        guard !values.isEmpty else { return (self, [], []) }
+        let stripped = NSMutableAttributedString(attributedString: storage)
+        stripped.removeAttribute(.link, range: range)
+        return (Self(input: stripped), links, values)
     }
 
     public func fitting(width: CGFloat) -> (label: Self, truncated: Bool) {
