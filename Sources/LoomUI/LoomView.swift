@@ -1502,6 +1502,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var onHostAppearanceChange: (() -> Void)?
     public var onHostUnhide: (() -> Void)?
     public var onHostScrollWheel: ((NSEvent) -> Bool)?
+    public var onUnconsumedScrollWheel: ((NSEvent) -> Bool)?
     public var onHostMagnify: ((NSEvent) -> Bool)?
     public var onHostPointerMove: ((CGPoint?) -> Void)?
     public var onVisibleRectChange: ((CGRect) -> Void)? {
@@ -4590,6 +4591,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         guard shouldScroll?(event) ?? true else { return }
         if layerScrollMotion.wheel(event, at: p, scrolling: nil) { return }
+        if onUnconsumedScrollWheel?(event) == true { return }
         super.scrollWheel(with: event)
     }
 
