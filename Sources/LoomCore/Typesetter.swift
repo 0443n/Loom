@@ -29,6 +29,16 @@ public enum LoomTypesetter {
         CTLineCreateWithAttributedString(text(string, font: font, kern: kern))
     }
 
+    public static func containerSize(_ text: NSAttributedString, width: CGFloat) -> CGSize {
+        let storage = NSTextStorage(attributedString: text)
+        let container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
+        let manager = NSLayoutManager()
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+        manager.glyphRange(forBoundingRect: CGRect(origin: .zero, size: container.size), in: container)
+        return manager.usedRect(for: container).size
+    }
+
     public static func lineWidth(_ line: CTLine) -> CGFloat {
         CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
     }

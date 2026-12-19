@@ -216,13 +216,7 @@ public enum LoomTextMeasure {
     static let linesLimit = 16_384
 
     public static func containerSize(_ text: String, font: NSFont, width: CGFloat) -> CGSize {
-        let storage = NSTextStorage(string: text, attributes: [.font: font])
-        let container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
-        let manager = NSLayoutManager()
-        manager.addTextContainer(container)
-        storage.addLayoutManager(manager)
-        manager.glyphRange(forBoundingRect: CGRect(origin: .zero, size: container.size), in: container)
-        return manager.usedRect(for: container).size
+        LoomTypesetter.containerSize(LoomTypesetter.text(text, font: font), width: width)
     }
 
     static func containerValue(_ text: String, font: Value, maxWidth: Value?, fonts: LoomTextFontProvider? = nil) -> Value {
