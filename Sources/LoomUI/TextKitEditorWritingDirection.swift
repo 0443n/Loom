@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import LoomCore
 
 public enum LoomWritingDirection {
     private static let isolateInitiators = CharacterSet(charactersIn: "\u{2066}\u{2067}\u{2068}")
@@ -24,7 +25,7 @@ public enum LoomWritingDirection {
     private static func trailingSpaceIsRightToLeft(_ text: String) -> Bool {
         let probe = text + " "
         let trailingSpaceIndex = (probe as NSString).length - 1
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: probe))
+        let line = LoomTypesetter.line(probe)
         guard let runs = CTLineGetGlyphRuns(line) as? [CTRun] else { return false }
         for run in runs {
             let range = CTRunGetStringRange(run)
