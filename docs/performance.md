@@ -57,6 +57,8 @@ The editor resolves local declarations against their closing brace in one pass a
 
 The editor reuses its local-time formatter when appending timestamped events to the Events tab.
 
+The editor can recolor one complete line inside a triple-quoted string or block comment. It verifies the edit against the previous UTF-16 source and adjusts the cached ranges of the block and following tokens. Edits near delimiters or after a change outside the block use a full highlight to restore the lexer context.
+
 Rendered text search reuses the clipped glyph rectangles for each match when checking its visibility and building its highlight path.
 
 A lazy text search prepares the projection document once per `advance` call. Rows share the state size calculation only while the live slots have the same array storage. Each row still runs in a fresh runtime with its own limits. The batch releases the shared data before returning to the run loop.
