@@ -206,7 +206,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             renderer.trust = trust
             textSystem.hostTextTrust = trust
             updateWindowInputMonitor()
-            let hostedTextChanged = (oldValue == .app) != (trust == .app) && invalidateHostedText()
+            let textChanged = (oldValue == .app) != (trust == .app) && invalidateTrustDependentText()
             var detach = false
             if (oldValue == .app) != (trust == .app) {
                 syncShaderLibrary()
@@ -222,7 +222,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 runtime.root.forEachDescendant(check)
             }
             if detach { renderer.detach(runtime.root) }
-            if detach || (hostedTextChanged && committed) { update(force: true) }
+            if detach || (textChanged && committed) { update(force: true) }
         }
     }
     public var effectBudget: LoomEffectBudget? {
@@ -1687,10 +1687,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         LoomPipeline.touchSubtree(e)
     }
 
-    private func invalidateHostedText() -> Bool {
+    private func invalidateTrustDependentText() -> Bool {
         var changed = false
         func invalidate(_ e: Element) {
-            guard e.kind == .text, e.style.counter.isEmpty, LoomHostText.id(e.style.spans) != nil else { return }
+            guard e.kind == .text, e.style.counter.isEmpty else { return }
+            if LoomHostText.id(e.style.spans) == nil {
+                guard let layer = e.renderObject as? TextLayer,
+                      TextRasterizer.tallBitmap(size: layer.bounds.size, scale: layer.contentsScale) != nil else { return }
+                e.dirty.insert(.paint)
+            }
             e.invalidateLayout()
             e.dirty.insert(.layout)
             changed = true
