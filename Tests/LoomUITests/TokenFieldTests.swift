@@ -37,7 +37,9 @@ final class TokenFieldTests: XCTestCase {
         XCTAssertEqual(f.frame.height, LoomTokenizedView.height(titles: ["Alice", "Bob Smith", "Charlie Brown"], width: 340))
         XCTAssertTrue(f.frame.height > 30)
         XCTAssertEqual(view.element(id: "t")?.frame.height, f.frame.height)
-        XCTAssertTrue(f.superview === view)
+        XCTAssertTrue(f.input.superview === view)
+        XCTAssertTrue(f.layer.superlayer === view.element(id: "t")?.renderObject as? CALayer)
+        XCTAssertEqual(view.subviews.filter { !($0 is NSTextView) }.count, view.subviews.count - 1)
         w.close()
     }
 
@@ -124,7 +126,7 @@ final class TokenFieldTests: XCTestCase {
         XCTAssertEqual(long.bounds.width, longWidth)
 
         window.scale = 2
-        control.viewDidChangeBackingProperties()
+        control.backingPropertiesChanged()
         XCTAssertEqual(short.title.contentsScale, 2)
         let scaledRaster = try XCTUnwrap(short.title.contents as AnyObject?)
         XCTAssertFalse(scaledRaster === shortRaster)
@@ -139,6 +141,83 @@ final class TokenFieldTests: XCTestCase {
         let f = try XCTUnwrap(field(view))
         let failed = (f.container.sublayers ?? []).compactMap { $0 as? LoomTokenizedView.TokenLayer }.filter(\.isFailed).map(\.token.id)
         XCTAssertEqual(failed, [2])
+        w.close()
+    }
+
+    func mouse(_ type: NSEvent.EventType, _ view: LoomView, _ f: LoomTokenizedView, _ local: NSPoint) {
+        let point = view.convert(NSPoint(x: f.frame.minX + local.x, y: f.frame.minY + local.y - f.bounds.minY), to: nil)
+        let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!
+        if type == .leftMouseUp { view.mouseUp(with: event) } else { view.mouseDown(with: event) }
+    }
+
+    func testTheViewRoutesPressesToTokensAndTheirClearButtons() throws {
+        let (w, view) = try make(TokenFieldTests.source)
+        let f = try XCTUnwrap(field(view))
+        let bob = try XCTUnwrap(f.rect(forToken: 2))
+        mouse(.leftMouseDown, view, f, NSPoint(x: bob.minX + 12, y: bob.midY))
+        mouse(.leftMouseUp, view, f, NSPoint(x: bob.minX + 12, y: bob.midY))
+        XCTAssertTrue(view.subviews.allSatisfy { $0 === f.input })
+        XCTAssertTrue(f.perform(command: #selector(NSResponder.deleteBackward(_:))))
+        view.updateNow()
+        XCTAssertEqual(view.runtime.value(of: "removed"), .int(2))
+        let alice = try XCTUnwrap(f.rect(forToken: 1))
+        mouse(.leftMouseDown, view, f, NSPoint(x: alice.maxX - 12, y: alice.midY))
+        mouse(.leftMouseUp, view, f, NSPoint(x: alice.maxX - 12, y: alice.midY))
+        view.updateNow()
+        XCTAssertEqual(view.runtime.value(of: "removed"), .int(1))
+        let e = try XCTUnwrap(view.element(id: "t"))
+        let point = view.convert(NSPoint(x: f.frame.minX + alice.midX, y: f.frame.minY + alice.midY), to: nil)
+        let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        XCTAssertFalse(view.acceptsFirstMouse(for: down))
+        XCTAssertNotNil(view.tokenRect(e, token: 3))
+        w.close()
+    }
+
+    func testAnOverflowingFieldScrollsUnderTheWheelAndClipsItsInput() throws {
+        let many = (1...14).map { "[\"id\": \($0), \"title\": \"Person number \($0)\"]" }.joined(separator: ", ")
+        let (w, view) = try make("""
+        state toks = [\(many)]
+        state q = ""
+        VStack(spacing: 0, alignment: .leading) { TokenField("Find", text: $q, tokens: toks).id("t").frame(width: 340); Spacer() }
+        """)
+        let f = try XCTUnwrap(field(view))
+        XCTAssertEqual(f.frame.height, 108)
+        XCTAssertTrue(f.scrolls)
+        XCTAssertEqual(f.bounds.minY, 0)
+        XCTAssertGreaterThan(f.input.frame.minY, f.frame.maxY - 16)
+        XCTAssertNotNil(f.input.layer?.mask)
+        func wheel(_ delta: Int32) throws {
+            let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0))
+            XCTAssertTrue(f.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel))))
+        }
+        XCTAssertTrue(view.tokenField(at: CGPoint(x: f.frame.minX + 20, y: f.frame.minY + 20)) === f)
+        XCTAssertNil(view.tokenField(at: CGPoint(x: f.frame.minX + 20, y: f.frame.maxY + 20)))
+        try wheel(-400)
+        XCTAssertGreaterThan(f.bounds.minY, 0)
+        XCTAssertEqual(f.layer.bounds.minY, f.bounds.minY)
+        XCTAssertLessThanOrEqual(f.input.frame.maxY, f.frame.maxY)
+        XCTAssertNil(f.input.layer?.mask)
+        try wheel(400)
+        XCTAssertEqual(f.bounds.minY, 0)
+        XCTAssertNotNil(f.input.layer?.mask)
+        w.close()
+    }
+
+    func testTheViewListsTokensAndTheInputForVoiceOverAndDetachesOnRemoval() throws {
+        let (w, view) = try make("""
+        state shown = true
+        state q = ""
+        VStack(spacing: 0, alignment: .leading) { if shown { TokenField("Find", text: $q, tokens: [["id": 1, "title": "Alice"]]).id("t").frame(width: 340) }; Spacer() }
+        """)
+        let f = try XCTUnwrap(field(view))
+        let children = view.accessibilityChildren() ?? []
+        XCTAssertTrue(children.contains { ($0 as? NSAccessibilityElement)?.accessibilityLabel() == "Alice" })
+        XCTAssertTrue(children.contains { ($0 as AnyObject) === f.input })
+        XCTAssertNotNil(f.layer.superlayer)
+        view.runtime.set("shown", .bool(false))
+        view.updateNow()
+        XCTAssertNil(f.layer.superlayer)
+        XCTAssertNil(f.input.superview)
         w.close()
     }
 }

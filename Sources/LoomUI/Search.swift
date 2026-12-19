@@ -944,6 +944,7 @@ final class LoomSearchClearElement: NSAccessibilityElement {
 public final class LoomSearchInput: NSTextView {
     var onBecome: (() -> Void)?
     var onResign: (() -> Void)?
+    var onBackingChange: (() -> Void)?
     var activateForAccessibility: (() -> Void)?
     var presentationAccessibilityFrame: (() -> NSRect?)?
     var showsSearchCursor: (() -> Bool)?
@@ -953,6 +954,11 @@ public final class LoomSearchInput: NSTextView {
 
     public override func resetCursorRects() {
         if showsSearchCursor?() != false { super.resetCursorRects() }
+    }
+
+    public override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        onBackingChange?()
     }
 
     public override func accessibilityFrame() -> NSRect {

@@ -830,6 +830,11 @@ extension LoomView {
                     out.append(field.accessibilityGroup)
                     return
                 }
+                if e.kind == .tokenField, let tokens = natives[ObjectIdentifier(e)] as? LoomTokenFieldControl {
+                    registerNative?(tokens.field.input, e)
+                    out.append(contentsOf: tokens.field.accessibilityChildren(parent: tokens.field.input.superview ?? self))
+                    return
+                }
                 if let native = nativeView(for: e) {
                     registerNative?(native, e)
                     out.append(native)
@@ -962,6 +967,8 @@ extension LoomView {
                     if picker.accessibilityFrame().contains(point), let element = picker.picker?.owner, accessibilityViewportContains(localPoint, element: element) { return picker }
                 } else if let entry = child as? LoomKeyEntryAccessibility {
                     if entry.accessibilityFrame().contains(point), let element = entry.entry?.owner, accessibilityViewportContains(localPoint, element: element) { return entry }
+                } else if let token = child as? LoomTokenAccessibility {
+                    if token.accessibilityFrame().contains(point) { return token }
                 } else if let group = child as? LoomCodeFieldAccessibility {
                     if group.accessibilityFrame().contains(point), let field = group.field, let element = field.owner, accessibilityViewportContains(localPoint, element: element) {
                         return field.accessibilityCells.first { $0.accessibilityFrame().contains(point) } ?? group

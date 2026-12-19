@@ -1,7 +1,7 @@
 import AppKit
 import LoomCore
 
-final class LoomTokenFieldControl: LoomNativeTextInput {
+final class LoomTokenFieldControl: LoomNativeTextInput, LoomHostFramedControl {
     private struct Key: Equatable {
         var background: CGColor
         var surface: CGColor
@@ -25,7 +25,7 @@ final class LoomTokenFieldControl: LoomNativeTextInput {
     private var applying = false
     var onSubmit: ((String) -> Void)?
 
-    var view: NSView { field }
+    var view: NSView { field.input }
     var responder: NSResponder? { field.responder }
 
     init(_ element: Element, theme: LoomTheme, changed: @escaping (Value) -> Void) {
@@ -55,6 +55,10 @@ final class LoomTokenFieldControl: LoomNativeTextInput {
 
     func frame(for rect: CGRect) -> CGRect {
         CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: max(rect.height, 30))
+    }
+
+    func slotChanged(_ frame: CGRect) {
+        field.frame = frame
     }
 
     func update(_ element: Element, theme: LoomTheme, animated: Bool) {

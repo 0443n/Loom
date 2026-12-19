@@ -10,12 +10,16 @@ final class TokenizedInputTests: XCTestCase {
         let clear = CGContext(data: nil, width: 26, height: 26, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!
         let style = LoomTokenizedView.Style(background: .white, grayBackground: .lightGray, textColor: .black, grayTextColor: .gray, underSelectColor: .white, accentColor: .blue, accentSelectColor: .systemBlue, redColor: .red, clearImage: clear, placeholder: "Search")
         let view = LoomTokenizedView(frame: NSRect(x: 10, y: 10, width: width, height: 30), style: style)
-        window.contentView!.addSubview(view)
+        view.install(in: window.contentView!)
         return (window, view)
     }
 
     func tokens(_ titles: [String], from: Int64 = 1) -> [LoomInputToken] {
         titles.enumerated().map { LoomInputToken(id: from + Int64($0.offset), title: $0.element) }
+    }
+
+    func inputFrame(_ v: LoomTokenizedView) -> NSRect {
+        v.input.frame.offsetBy(dx: -v.frame.minX, dy: -v.frame.minY + v.bounds.minY)
     }
 
     func visible(_ v: LoomTokenizedView) -> [LoomTokenizedView.TokenLayer] {
@@ -28,7 +32,7 @@ final class TokenizedInputTests: XCTestCase {
         XCTAssertEqual(v.container.bounds.size, NSSize(width: 340, height: 30))
         XCTAssertEqual(v.placeholder.frame.origin, NSPoint(x: 11, y: 7))
         XCTAssertEqual(v.placeholder.opacity, 1)
-        XCTAssertEqual(v.input.frame, NSRect(x: 5, y: 7, width: 330, height: 16))
+        XCTAssertEqual(inputFrame(v), NSRect(x: 5, y: 7, width: 330, height: 16))
     }
 
     func testTokensWrapWhenTheNextOneOrAThirdOfTheWidthDoesNotFit() {
@@ -39,7 +43,7 @@ final class TokenizedInputTests: XCTestCase {
         let layers = visible(v)
         XCTAssertEqual(layers.map { $0.frame.minX }, [5, 5 + layers[0].frame.width + 5, 5 + layers[0].frame.width + 5 + layers[1].frame.width + 5])
         XCTAssertTrue(layers.allSatisfy { $0.frame.minY == 4 && $0.frame.height == 22 })
-        XCTAssertEqual(v.input.frame.minY, 33)
+        XCTAssertEqual(inputFrame(v).minY, 33)
         XCTAssertEqual(v.frame.height, 56)
         XCTAssertEqual(heights, [56])
         XCTAssertEqual(v.placeholder.opacity, 0)
@@ -62,7 +66,7 @@ final class TokenizedInputTests: XCTestCase {
         defer { window.close() }
         field.setTokens(tokens(titles), animated: false)
         for width: CGFloat in [120, 1200, 120] {
-            field.setFrameSize(NSSize(width: width, height: field.frame.height))
+            field.frame.size = NSSize(width: width, height: field.frame.height)
             let height = LoomTokenizedView.height(titles: titles, width: width)
             XCTAssertEqual(height, width == 120 ? 108 : 30)
             XCTAssertEqual(field.frame.height, height)
@@ -153,7 +157,7 @@ final class TokenizedInputTests: XCTestCase {
         XCTAssertNotNil(fresh.clear.animation(forKey: "opacity"))
         XCTAssertNil(fresh.animation(forKey: "position"))
         XCTAssertNotNil(v.container.animation(forKey: "bounds"))
-        XCTAssertNotNil(v.layer?.animation(forKey: "bounds"))
+        XCTAssertNotNil(v.layer.animation(forKey: "bounds"))
         v.removeTokens([1], animated: true)
         XCTAssertNotNil(visible(v).first?.animation(forKey: "position"))
         XCTAssertEqual(v.tokens.map(\.id), [2, 3])
@@ -174,7 +178,7 @@ final class TokenizedInputTests: XCTestCase {
     func testAccessibilityListsTokensAndTheInput() {
         let (_, v) = make()
         v.addTokens(tokens(["Alice", "Bob"]), animated: false)
-        let children = v.accessibilityChildren() ?? []
+        let children = v.accessibilityChildren(parent: v.host!)
         XCTAssertEqual(children.count, 3)
         XCTAssertEqual((children[0] as? NSAccessibilityElement)?.accessibilityLabel(), "Alice")
         XCTAssertTrue(children[2] as AnyObject === v.input)
@@ -215,7 +219,7 @@ final class TokenizedInputTests: XCTestCase {
         v.removeTokens([3, 5], animated: false)
         XCTAssertEqual(visible(v), [replacement])
         XCTAssertEqual(v.rect(forToken: 1), replacement.frame)
-        XCTAssertEqual(v.accessibilityChildren()?.count, 2)
+        XCTAssertEqual(v.accessibilityChildren(parent: v.host!).count, 2)
 
         CATransaction.flush()
         let deadline = Date().addingTimeInterval(2)
