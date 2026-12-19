@@ -13,6 +13,38 @@ public enum LoomTypesetter {
         public let truncated: Bool
     }
 
+    public struct Breaker {
+        public let typesetter: CTTypesetter
+        public let length: Int
+        public let offset: Double
+
+        public init(_ typesetter: CTTypesetter, length: Int, offset: Double = 0) {
+            self.typesetter = typesetter
+            self.length = length
+            self.offset = offset
+        }
+
+        public func suggestedCount(at start: Int, width: CGFloat) -> Int {
+            CTTypesetterSuggestLineBreak(typesetter, start, Double(width))
+        }
+
+        public func count(at start: Int, width: CGFloat) -> Int {
+            max(1, suggestedCount(at: start, width: width))
+        }
+
+        public func clusterEnd(at start: Int, width: CGFloat) -> Int {
+            start + max(1, CTTypesetterSuggestClusterBreak(typesetter, start, Double(width))) - 1
+        }
+
+        public func line(at start: Int, count: Int, offset: Double? = nil) -> CTLine {
+            CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: start, length: count), offset ?? self.offset)
+        }
+
+        public func rest(at start: Int, offset: Double? = nil) -> CTLine {
+            line(at: start, count: length - start, offset: offset)
+        }
+    }
+
     public enum TokenSite {
         case lastLine(start: Int, typesetter: CTTypesetter)
         case attributes(at: Int)

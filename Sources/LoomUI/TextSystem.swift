@@ -2060,8 +2060,7 @@ public final class TextSystem: TextMeasurer {
                 original = line
             } else {
                 let attributed = attrs.label(k.text)
-                let typesetter = attributed.typesetter
-                original = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: 0, length: attributed.length), 0)
+                original = LoomTypesetter.Breaker(attributed.typesetter, length: attributed.length).rest(at: 0)
             }
             let truncation: CTLineTruncationType = k.truncation == 1 ? .middle : (k.truncation == 2 ? .start : .end)
             let (line, truncated, truncationSource) = TextSystem.truncate(original, maxWidth: width, truncation: truncation) {
@@ -2143,7 +2142,7 @@ public final class TextSystem: TextMeasurer {
             if CGFloat(string.length) * base.0.pointSize * 0.5 > width - firstLineIndent {
                 let typesetter = typesetters?.typesetter(for: k, font: base.0, string: string) ?? string.typesetter
                 probe = typesetter
-                line = CTTypesetterCreateLine(typesetter, CFRange(location: 0, length: string.length))
+                line = LoomTypesetter.Breaker(typesetter, length: string.length).rest(at: 0)
                 if limit == 1 { measuredLine = line }
             } else {
                 line = string.line
@@ -2177,6 +2176,7 @@ public final class TextSystem: TextMeasurer {
         }
         let typesetter = probe ?? typesetters?.typesetter(for: k, font: base.0, string: string) ?? string.typesetter
         let length = string.length
+        let breaker = LoomTypesetter.Breaker(typesetter, length: length)
         var lines: [CTLine] = []
         var origins: [CGPoint] = []
         var truncated = false
@@ -2184,11 +2184,11 @@ public final class TextSystem: TextMeasurer {
         var start = 0
         var maxW: CGFloat = 0
         var y: CGFloat = 0
-        let breakWidth = k.truncation == TextKey.balance && limit == Int.max ? TextSystem.balancedWidth(typesetter, length: length, width: width) : width
+        let breakWidth = k.truncation == TextKey.balance && limit == Int.max ? TextSystem.balancedWidth(breaker, width: width) : width
         var quoteBoxes: [TextQuote] = []
         if !quoteRanges.isEmpty {
             let headerLines = TextSystem.quoteHeaderLines(quoteRanges, k: k, theme: theme)
-            let q = TextSystem.quotedLines(typesetter, length: length, width: width, limit: limit, quotes: quoteRanges, lineHeight: lineHeight, spacing: spacing, truncation: Int(k.truncation), attrs: attrs, headerWidths: headerLines.map { $0?.width ?? 0 })
+            let q = TextSystem.quotedLines(breaker, width: width, limit: limit, quotes: quoteRanges, lineHeight: lineHeight, spacing: spacing, truncation: Int(k.truncation), attrs: attrs, headerWidths: headerLines.map { $0?.width ?? 0 })
             lines = q.lines
             origins = q.origins
             maxW = q.width
@@ -2205,13 +2205,11 @@ public final class TextSystem: TextMeasurer {
             while start < length {
                 let indent = lines.isEmpty ? firstLineIndent : 0
                 let lineWidth = breakWidth - indent
-                var count = CTTypesetterSuggestLineBreak(typesetter, start, Double(lineWidth))
-                if count <= 0 { count = 1 }
-                let range = CFRange(location: start, length: count)
+                let count = breaker.count(at: start, width: lineWidth)
                 let line: CTLine
                 let isLast = lines.count + 1 == limit && start + count < length
                 if isLast && k.truncation == TextKey.clip {
-                    line = CTTypesetterCreateLine(typesetter, range)
+                    line = breaker.line(at: start, count: count)
                     truncated = true
                 } else if isLast {
                     let rest: CTLine
@@ -2220,7 +2218,7 @@ public final class TextSystem: TextMeasurer {
                     } else if start == 0, exceedsWidth, let natural, let line = natural.lines.first, natural.key.text.utf8.elementsEqual(k.text.utf8) {
                         rest = line
                     } else {
-                        rest = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: length - start))
+                        rest = breaker.rest(at: start)
                     }
                     truncationSource = rest
                     line = LoomTypesetter.truncate(rest, maxWidth: lineWidth, truncation: k.truncation == 1 ? .middle : (k.truncation == 2 ? .start : .end), token: {
@@ -2230,17 +2228,16 @@ public final class TextSystem: TextMeasurer {
                             if let nativeTruncationInk {
                                 ink = TextSystem.ink(nativeTruncationInk, "text", &inks)
                             } else {
-                                let cluster = max(1, CTTypesetterSuggestClusterBreak(typesetter, start, Double(lineWidth)))
-                                let index = min(length - 1, start + cluster - 1)
+                                let index = min(length - 1, breaker.clusterEnd(at: start, width: lineWidth))
                                 ink = string.truncationInk(near: index)
                             }
                             tokenAttributes.setInk(ink, color: NSColor(cgColor: theme.color(inks[ink].ref, default: inks[ink].fallback)))
                         }
                         return truncationToken(font: base.0, attributes: tokenAttributes)
-                    }, unfitted: { _ in CTTypesetterCreateLine(typesetter, range) }).line
+                    }, unfitted: { _ in breaker.line(at: start, count: count) }).line
                     truncated = true
                 } else {
-                    line = CTTypesetterCreateLine(typesetter, range)
+                    line = breaker.line(at: start, count: count)
                 }
                 let w = min(width, LoomTypesetter.lineWidth(line))
                 maxW = max(maxW, min(width, w + indent))
@@ -2285,11 +2282,11 @@ public final class TextSystem: TextMeasurer {
         return box
     }
 
-    static func balancedWidth(_ typesetter: CTTypesetter, length: Int, width: CGFloat) -> CGFloat {
+    static func balancedWidth(_ breaker: LoomTypesetter.Breaker, width: CGFloat) -> CGFloat {
         func lines(_ w: CGFloat, stopAfter limit: Int) -> Int {
             var start = 0, n = 0
-            while start < length && n <= limit {
-                start += max(1, CTTypesetterSuggestLineBreak(typesetter, start, Double(w)))
+            while start < breaker.length && n <= limit {
+                start += breaker.count(at: start, width: w)
                 n += 1
             }
             return n
