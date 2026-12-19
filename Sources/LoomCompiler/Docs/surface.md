@@ -47,6 +47,7 @@ VStack(spacing: 12) {
 `gradient(colors: ["accent", "purple"], angle: 90, stops: [0, 1], type: "linear" | "radial" | "conic")`
 
 Fills the background with a gradient, following `cornerRadius`. `angle` is in degrees (0 = left to right, 90 = top to bottom); `start: [x, y], end: [x, y]` give the axis in unit coordinates instead (`start: [0, 1], end: [1, 0]` runs corner to corner whatever the aspect ratio). `locations:` is an alias of `stops`.
+- `type: "radial"` centres the ellipse on `start: [x, y]` (default `[0.5, 0.5]`) and reaches the last colour at `end: [x, y]` (default `[1, 1]`), with Core Animation radial semantics: the radii are `end - start` on each axis in unit coordinates, so `start: [0.46, 0.43], end: [0.98, 0.94]` is an off-centre glow.
 - `type: "conic"` turns around `center: [x, y]` from `startAngle` (radians).
 - `type: "shimmer"` with `colors: [base, shine]` is a loading shimmer: a band sweeps across the view, in step with every other shimmer; `within: [w, h], at: [x, y]` lets separate skeleton blocks share one sweep.
 - `type: "wallpaper"` with four colours and `phase:` is an animated wallpaper gradient that morphs when `phase` changes.

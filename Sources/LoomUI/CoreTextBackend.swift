@@ -74,13 +74,15 @@ public final class LoomCoreTextBackend: LoomTextBackend {
         public let boldItalic: NSFont
         public let mono: NSFont
         public let inks: [String: NSColor]
+        public let named: [String: NSFont]
 
-        public init(bold: NSFont, italic: NSFont, boldItalic: NSFont, mono: NSFont, inks: [String: NSColor] = [:]) {
+        public init(bold: NSFont, italic: NSFont, boldItalic: NSFont, mono: NSFont, inks: [String: NSColor] = [:], named: [String: NSFont] = [:]) {
             self.bold = bold
             self.italic = italic
             self.boldItalic = boldItalic
             self.mono = mono
             self.inks = inks
+            self.named = named
         }
 
         func ink(_ color: ColorRef?) -> NSColor? {
@@ -89,6 +91,7 @@ public final class LoomCoreTextBackend: LoomTextBackend {
         }
 
         func face(for run: LoomRun) -> NSFont? {
+            if let name = run.fontName, let face = named[name] { return face }
             if run.mono || run.code { return mono }
             if run.weight != nil { return run.italic ? boldItalic : bold }
             return run.italic ? italic : nil
@@ -435,7 +438,7 @@ enum LoomSpanShaper {
             } else if let ink = run.color, resolvesInk {
                 out.addAttribute(.foregroundColor, value: NSColor(cgColor: theme.color(ink, default: "text")) ?? NSColor.textColor, range: range)
             }
-            if run.strike { out.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range) }
+            if run.strike, nativeFaces == nil { out.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range) }
             if run.underline { out.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range) }
         }
         return Attributed(text: out, links: links, emojis: emojis)
@@ -622,6 +625,7 @@ extension LoomCoreTextBackend.Label {
         public var strikeStyle: Int?
         public var inkFromContext = false
         public var identity: Int?
+        public var kern: CGFloat?
 
         public init(_ text: String, font: NSFont?, color: NSColor? = nil, underline: Bool = false) {
             self.color = color
@@ -671,6 +675,7 @@ extension LoomCoreTextBackend.Label {
             fields[.link] = span.link
             fields[.attachment] = span.attachment
             fields[.init(kCTRunDelegateAttributeName as String)] = span.metrics
+            fields[.kern] = span.kern
             if span.underline { fields[.underlineStyle] = NSUnderlineStyle.single.rawValue }
             if span.strikethrough { fields[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             result.append(NSAttributedString(string: span.text, attributes: fields))
@@ -852,10 +857,10 @@ extension LoomCoreTextBackend {
         return Label(storage: rich)
     }
 
-    static func richLabel(_ rich: LoomRichText, _ k: TextKey, _ style: Style, _ baseFont: NSFont, theme: LoomTheme, scale: CGFloat) -> (label: Label, backgrounds: [(range: NSRange, color: CGColor, ascent: CGFloat, descent: CGFloat, badge: Bool, block: Bool, pad: CGFloat)], backgroundInks: [ColorRef], inks: [TextInk], hiddenBackground: Bool) {
+    static func richLabel(_ rich: LoomRichText, _ k: TextKey, _ style: Style, _ baseFont: NSFont, theme: LoomTheme, scale: CGFloat) -> (label: Label, backgrounds: [(range: NSRange, color: CGColor, ascent: CGFloat, descent: CGFloat, badge: Bool, block: Bool, pad: CGFloat, pill: Bool)], backgroundInks: [ColorRef], inks: [TextInk], hiddenBackground: Bool) {
         let out = NSMutableAttributedString(string: rich.string, attributes: style.fields)
         let all = NSRange(location: 0, length: out.length)
-        var backgrounds: [(range: NSRange, color: CGColor, ascent: CGFloat, descent: CGFloat, badge: Bool, block: Bool, pad: CGFloat)] = []
+        var backgrounds: [(range: NSRange, color: CGColor, ascent: CGFloat, descent: CGFloat, badge: Bool, block: Bool, pad: CGFloat, pill: Bool)] = []
         var backgroundInks: [ColorRef] = []
         var inks: [TextInk] = []
         var hiddenBackground = false
@@ -909,10 +914,10 @@ extension LoomCoreTextBackend {
             if run.underline { out.addAttribute(TextBox.underlineKey, value: true, range: run.range) }
             if let bg = run.background, !bg.isLiteral, (theme.colorOrNil(bg)?.alpha ?? 0) == 0 { hiddenBackground = true }
             if let bg = run.background, let color = theme.colorOrNil(bg), color.alpha > 0 {
-                let pad = run.backgroundPadding.map { CGFloat($0) } ?? TextBox.codePad
-                backgrounds.append((run.range, color, CTFontGetAscent(font), CTFontGetDescent(font), run.badge, run.block, pad))
+                let pad = run.backgroundPadding.map { CGFloat($0) } ?? (run.pill ? TextBox.pillPad : TextBox.codePad)
+                backgrounds.append((run.range, color, CTFontGetAscent(font), CTFontGetDescent(font), run.badge, run.block, pad, run.pill))
                 backgroundInks.append(bg)
-                if run.badge || run.block || pad == 0 { continue }
+                if run.badge || run.block || run.pill || pad == 0 { continue }
                 let last = NSRange(location: NSMaxRange(run.range) - 1, length: 1)
                 out.addAttribute(.kern, value: CGFloat(run.kern ?? 0) + pad, range: last)
                 if run.location > 0 {
@@ -954,5 +959,11 @@ extension LoomCoreTextBackend.Label {
             if storage.attribute(.strikethroughStyle, at: index, effectiveRange: &range) != nil { return true }
         }
         return false
+    }
+}
+
+extension LoomCoreTextBackend.Label {
+    public func paragraph(width: CGFloat, lineLimit: Int? = nil, truncationReserve: CGFloat = 0, topLeadingCutout: CGSize? = nil) -> TextSystem.AttributedParagraphShape {
+        TextSystem.shapeAttributedParagraph(storage, width: width, lineLimit: lineLimit, truncationReserve: truncationReserve, topLeadingCutout: topLeadingCutout)
     }
 }

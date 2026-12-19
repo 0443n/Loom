@@ -501,6 +501,7 @@ extension LoomView {
 
     func notifyLiveScroll(_ e: Element, started: Bool) {
         for (_, observer) in liveScrollObservers { observer(e, started) }
+        reportLiveScroll(e, started: started)
     }
 
     public func overscroll(of e: Element) -> CGFloat {
