@@ -59,6 +59,20 @@ final class NavigationResumeTests: XCTestCase {
         XCTAssertFalse(layer.hasResiduals)
     }
 
+    func testRepeatedDestinationJoinsTheExistingFlight() throws {
+        let (view, window, scroll, layer) = try make()
+        defer { window.close() }
+        view.scroll(scroll, toOffset: 3200, animated: true, duration: 2)
+        let key = try XCTUnwrap(layer.activeNavigation).key
+        var delay: Double?
+        view.scheduleScrollCompletion = { interval, _ in delay = interval }
+        var completed = false
+        view.scroll(scroll, toOffset: 3200, animated: true) { _ in completed = true }
+        XCTAssertFalse(completed)
+        XCTAssertGreaterThan(try XCTUnwrap(delay), 1)
+        XCTAssertEqual(layer.activeNavigation?.key, key)
+    }
+
     func testBottomFlightRetargetsOnInsertWithoutMovingItsDeadline() throws {
         let (view, window, scroll, layer) = try make()
         defer { window.close() }

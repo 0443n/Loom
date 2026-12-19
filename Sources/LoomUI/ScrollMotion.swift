@@ -14,28 +14,33 @@ extension LoomView {
         releaseHeldPositionForNavigation(e)
         layerScroll?.reset(e)
         let old = e.scrollOffset.y
+        func finish(after interval: Double) {
+            guard let completion else { return }
+            scheduleScrollCompletion(interval) { [weak e] in
+                completion(e.map { abs($0.scrollOffset.y - target) <= 0.5 } ?? false)
+            }
+        }
+        if animated, duration > 0, target == old, let flight = scrollFlight(of: e) {
+            finish(after: flight.remaining)
+            return
+        }
         guard animated, duration > 0, let layer = e.renderObject as? ScrollLayer, target != old else {
             if (!animated || duration <= 0), let layer = e.renderObject as? ScrollLayer, layer.activeNavigation != nil {
+                layer.cancelReveal()
                 layer.dropResiduals()
             }
             moveScroll(e, by: target - old)
             completion?(true)
             return
         }
-        if let completion {
-            scheduleScrollCompletion(duration) { [weak e] in
-                completion(e.map { abs($0.scrollOffset.y - target) <= 0.5 } ?? false)
-            }
-        }
         let viewport = e.frame.height
         let presented = old + layer.residualOffsetY()
         let distance = abs(presented - target)
         let replacing = layer.activeNavigation != nil
-        if replacing { layer.dropResiduals() }
         let origin = replacing ? presented : old
         var far = distance > viewport
         let settleMayNear = far && target >= maxY - 0.5 && distance <= 2 * viewport
-        if far && !settleMayNear && !replacing {
+        if replacing || (far && !settleMayNear) {
             layer.cancelReveal()
             layer.dropResiduals()
         }
@@ -53,6 +58,7 @@ extension LoomView {
         }
         installScrollFlight(layer, bottom: target >= maxY - 0.5, target: e.scrollOffset.y, from: far ? -farFrom : nearP0,
                             to: -target, duration: duration, timing: explicitTiming)
+        finish(after: duration)
     }
 
     func installScrollFlight(_ layer: ScrollLayer, bottom: Bool, target: CGFloat, from: CGFloat, to: CGFloat,
@@ -71,6 +77,11 @@ extension LoomView {
         if let timing { a.timingFunction = timing }
         if #available(macOS 12.0, *), let range = LoomFrameClock.fastRange(screenRate: Float(window?.screen?.maximumFramesPerSecond ?? 60), lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled) { a.preferredFrameRateRange = range }
         layer.installNavigation(a, bottom: bottom, target: target)
+    }
+
+    public func scrollFlight(of e: Element) -> (from: CGFloat, remaining: Double)? {
+        guard let layer = e.renderObject as? ScrollLayer, let flight = layer.activeNavigation else { return nil }
+        return (e.scrollOffset.y + layer.residualOffsetY(), max(0, flight.end - layer.localTime))
     }
 
     func catchNavigation(_ e: Element) {
