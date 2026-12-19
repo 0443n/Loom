@@ -556,6 +556,9 @@ struct Codegen {
         var handlers: [Handler] = []
         for h in file.handlers {
             guard h.params.count <= 16 else { throw error("handler \(h.name) takes at most 16 parameters", h.loc) }
+            if let limit = Codegen.engineHandlerParameters[h.name], h.params.count > limit.count {
+                throw error("on \(h.name) receives at most \(limit.count) arguments: \(limit.joined(separator: ", "))", h.loc)
+            }
             let scope = Scope(parent: nil)
             for (i, p) in h.params.enumerated() { scope.locals[p] = Int32(i) }
             scope.localCount = Int32(h.params.count)
@@ -1249,6 +1252,11 @@ struct Codegen {
                 case "background", "fill":
                     guard let v = value else { throw error(".\(m.name) needs a colour", m.loc) }
                     fields.append(("background", v))
+                    if let pad = values.first(where: { $0.0 == "padding" })?.1 { fields.append(("backgroundPadding", pad)) }
+                case "pill":
+                    guard let v = value else { throw error(".pill needs a colour", m.loc) }
+                    fields.append(("background", v))
+                    fields.append(("pill", .literal(.bool(true))))
                     if let pad = values.first(where: { $0.0 == "padding" })?.1 { fields.append(("backgroundPadding", pad)) }
                 case "badge":
                     guard let v = value else { throw error(".badge needs a colour", m.loc) }
@@ -2318,6 +2326,11 @@ struct Codegen {
         default: return .onTap
         }
     }
+
+    static let engineHandlerParameters: [String: [String]] = [
+        "liveScroll": ["phase", "y", "id", "t"],
+        "windowInput": ["kind", "dx", "dy", "phase", "precise", "over", "momentum"],
+    ]
 
     static let actionModifierNames = ["onTap", "onChange", "onMenu", "onLongPress", "onDoubleTap", "onMagnify", "onRotate", "onPress", "onScroll", "onLook", "onHover", "onDrag", "onSwipe", "onSwipeDrag", "onFocus", "onLink", "onTextAction", "onRemove", "onScrub", "onPage", "onDrop", "onDropHover", "onZoom", "onZoomOut", "reveal", "onReveal", "accessibilityAction", "onAccessibilityAction", "onAccessibilityPress", "onAppear", "onDisappear", "onFlight"]
 

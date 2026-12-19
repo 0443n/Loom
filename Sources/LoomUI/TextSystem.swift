@@ -194,7 +194,7 @@ final class TextBox {
     let size: CGSize
     var links: [(range: NSRange, target: String)] = []
     var actions: [LoomHostTextAction] = []
-    var backgrounds: [(range: NSRange, color: CGColor, ascent: CGFloat, descent: CGFloat, badge: Bool, block: Bool, pad: CGFloat)] = []
+    var backgrounds: [(range: NSRange, color: CGColor, ascent: CGFloat, descent: CGFloat, badge: Bool, block: Bool, pad: CGFloat, pill: Bool)] = []
     var string: NSString = ""
     var lineHeight: CGFloat = 0
     var spoilers: [NSRange] = []
@@ -467,7 +467,7 @@ final class TextBox {
         return limit
     }
 
-    func smoothFonts(at scale: CGFloat) -> Bool { key.smooth || ((key.host != nil || usesNativeFont) && scale == 1) }
+    func smoothFonts(at scale: CGFloat) -> Bool { key.smooth || ((key.host != nil || usesNativeFont || key.font.designName == "app") && scale == 1) }
 
     var rasterOwner: AnyObject {
         if let host = key.host { return host }
@@ -722,6 +722,7 @@ final class TextBox {
     }
 
     static let codePad: CGFloat = 4
+    static let pillPad: CGFloat = 10
     static let badgeTrail: CGFloat = 3
     static let badgeGrow: CGFloat = 2
 
@@ -870,6 +871,12 @@ final class TextBox {
         let ends = backgroundLineEnds()
         var blocks: [(range: NSRange, color: CGColor, ascent: CGFloat, descent: CGFloat)] = []
         for bg in backgrounds {
+            if bg.pill {
+                for rect in pillRects(bg.range, pad: bg.pad, ends: ends) {
+                    TextBox.fillBlock([rect], color: bg.color, in: ctx)
+                }
+                continue
+            }
             if bg.block {
                 if let i = blocks.firstIndex(where: { $0.color == bg.color && NSMaxRange($0.range) == bg.range.location }) {
                     blocks[i].range.length += bg.range.length
@@ -915,6 +922,27 @@ final class TextBox {
     static let blockPad: CGFloat = 5
     static let blockMerge: CGFloat = 40
     static let blockInnerRadius: CGFloat = 5
+
+    func pillRects(_ range: NSRange, pad: CGFloat, ends: [Int]? = nil) -> [CGRect] {
+        let glyphHeight = floor(lineHeight)
+        let spacing = floor(glyphHeight * 0.12)
+        var rects: [CGRect] = []
+        for i in backgroundLines(for: range, ends: ends ?? backgroundLineEnds()) {
+            let line = lines[i]
+            let r = CTLineGetStringRange(line)
+            let lo = max(range.location, r.location), hi = min(NSMaxRange(range), r.location + r.length)
+            guard lo < hi else { continue }
+            let o = origins[i]
+            let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line))
+            let start = CTLineGetOffsetForStringIndex(line, lo, nil), end = CTLineGetOffsetForStringIndex(line, hi, nil)
+            let x0 = o.x + max(0, min(start, end))
+            let x1 = o.x + min(width, max(start, end))
+            let w = ceil(max(0, x1 - x0)) + pad * 2
+            let top = o.y - (glyphHeight - spacing * 2) - 2
+            rects.append(CGRect(x: (x0 + x1) / 2 - w / 2, y: top, width: w, height: glyphHeight + 5))
+        }
+        return rects
+    }
 
     private func blockRects(_ range: NSRange, ascent: CGFloat, descent: CGFloat, ends: [Int]?) -> [CGRect] {
         let height = floor(ascent + descent)
@@ -2087,7 +2115,7 @@ public final class TextSystem: TextMeasurer {
         var parsedSpoilers: [NSRange] = []
         var parsedEmojis: [(range: NSRange, id: String)] = []
         var parsedImages: [(range: NSRange, image: CGImage)] = []
-        var backgrounds: [(range: NSRange, color: CGColor, ascent: CGFloat, descent: CGFloat, badge: Bool, block: Bool, pad: CGFloat)] = []
+        var backgrounds: [(range: NSRange, color: CGColor, ascent: CGFloat, descent: CGFloat, badge: Bool, block: Bool, pad: CGFloat, pill: Bool)] = []
         var inks: [TextInk] = []
         var backgroundInks: [ColorRef] = []
         var imageNames: [String] = []

@@ -487,6 +487,11 @@ extension Renderer {
         let l = a.layer
         let cut = viewport.map { !$0.contains(clip) } ?? false
         let maskFrame = cut ? CGRect(x: a.clip.minX - origin.x, y: a.clip.minY - origin.y, width: a.clip.width, height: a.clip.height) : nil
+        let masks = clipped || a.inScroll || raisedClipsToRoot
+        if l.masksToBounds != masks {
+            openPlacement(&open)
+            l.masksToBounds = masks
+        }
         guard l.bounds != bounds || l.position != clip.origin || l.cornerRadius != radius || l.mask?.frame != maskFrame else { return true }
         openPlacement(&open)
         if l.bounds != bounds { l.bounds = bounds }

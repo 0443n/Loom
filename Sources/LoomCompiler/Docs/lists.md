@@ -118,6 +118,17 @@ Horizontal scroll actions use the strip's reveal spring. Passing `false` sets th
 
     Button("Send") { rows.append(draft); scroll.to("thread", "bottom") }
 
+### on liveScroll, on windowInput
+
+`on liveScroll(phase, y, id, t)` runs when the user starts scrolling a vertical `ScrollView` by trackpad or wheel ("began"), on every offset change while the gesture or its momentum lasts ("changed") and when it settles ("ended").
+`y` is the offset from the top, negative while the top edge stretches; `id` is the scroll view's `.id` or nil and `t` the time of the step in seconds. Programmatic scrolls don't run it. Use it for pull gestures.
+
+`on windowInput(kind, dx, dy, phase, precise, over, momentum)` runs for every wheel ("scroll"), click ("press") and right or Control click ("menu") anywhere in the window, before delivery, and never consumes it.
+The wheel values are those of `onScroll` (zero and "" for clicks); `over` is true when the pointer is over this view and nothing else covers it, hosted native views inside it included.
+Use it to dismiss a hint on any click or scroll, or to watch wheel input that a scroll view or native view goes on to handle. Only app-trusted documents get it; the monitor exists while the handler is declared and the view is in a window.
+
+Neither renders unless it changes state. The compiler rejects extra parameters. Tests call them with `handle("liveScroll", args: ["changed", -8, "feed", 12.5])`.
+
 ### Pager
 
 `Pager(selection: $page) { page; page; … }`

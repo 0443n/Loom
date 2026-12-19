@@ -6,6 +6,15 @@ import LoomUI
 import XCTest
 
 final class PointerAnchorTests: XCTestCase {
+    func testPointerTrackingCanFollowTheActiveApp() throws {
+        let view = LoomView(document: try Document(data: LoomCompiler.compile("Spacer()").encoded()), frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+        view.updateTrackingAreas()
+        XCTAssertTrue(view.trackingAreas.contains { $0.options.contains(.activeInKeyWindow) })
+        view.tracksPointerInActiveApp = true
+        XCTAssertTrue(view.trackingAreas.contains { $0.options.contains(.activeInActiveApp) })
+        XCTAssertFalse(view.trackingAreas.contains { $0.options.contains(.activeInKeyWindow) })
+    }
+
     private func run(_ screen: String, _ tests: String, trust: LoomTrust = .app) throws -> LoomTestReport {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("loom-anchor-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

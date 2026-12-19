@@ -70,6 +70,7 @@ public struct LoomRun: Hashable {
     private static let bitSpoiler: UInt32 = 1 << 8
     private static let bitRGBAColor: UInt32 = 1 << 9
     private static let bitHasSize: UInt32 = 1 << 10
+    private static let bitPill: UInt32 = 1 << 11
     private static let weightShift: UInt32 = 12
     private static let weightMask: UInt32 = 0xF << 12
 
@@ -222,6 +223,10 @@ public struct LoomRun: Hashable {
     public var block: Bool {
         get { flags & Self.bitBlock != 0 }
         set { setFlag(Self.bitBlock, newValue) }
+    }
+    public var pill: Bool {
+        get { flags & Self.bitPill != 0 }
+        set { setFlag(Self.bitPill, newValue) }
     }
     public var strike: Bool {
         get { flags & Self.bitStrike != 0 }
@@ -465,6 +470,7 @@ public final class LoomParsedSpans: Hashable {
             if let kern = run.kern { d["kern"] = .double(kern) }
             if run.badge { d["badge"] = .bool(true) }
             if run.block { d["block"] = .bool(true) }
+            if run.pill { d["pill"] = .bool(true) }
             if run.strike { d["strike"] = .bool(true) }
             if run.underline { d["underline"] = .bool(true) }
             if let l = run.link { d["link"] = .string(l) }
@@ -582,6 +588,7 @@ public enum LoomSpans {
                     case "backgroundPadding": if let v = val.asDouble, v.isFinite { run.backgroundPadding = Swift.max(0, Swift.min(16, v)) }
                     case "badge": run.badge = val.isTruthy
                     case "block": run.block = val.isTruthy
+                    case "pill": run.pill = val.isTruthy
                     case "strike": run.strike = val.isTruthy
                     case "underline": run.underline = val.isTruthy
                     case "link": if val != .null { let l = val.text; if !l.isEmpty { run.link = l } }
