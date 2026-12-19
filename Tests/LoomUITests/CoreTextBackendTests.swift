@@ -311,12 +311,21 @@ final class CoreTextBackendTests: XCTestCase {
         XCTAssertEqual(text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont, faces.bold)
         XCTAssertEqual(text.attribute(.font, at: 5, effectiveRange: nil) as? NSFont, faces.boldItalic)
         XCTAssertNotNil(text.attribute(.underlineStyle, at: 5, effectiveRange: nil))
+        var struck = LoomRun(location: 0, length: 4)
+        struck.strike = true
+        let strikes = LoomParsedSpans(LoomRichText(string: "bold", runs: [struck]))
+        let native = try XCTUnwrap(backend.coreLayout(LoomTextRequest(text: strikes, font: font, maxWidth: 400), theme: .light, nativeFont: base, nativeInk: .black, nativeFaces: faces))
+        XCTAssertNil(native.selectionText?.attribute(.strikethroughStyle, at: 0, effectiveRange: nil))
+        let drawn = try XCTUnwrap(backend.coreLayout(LoomTextRequest(text: strikes, font: font, maxWidth: 400), theme: .light, nativeFont: base, nativeInk: .black))
+        XCTAssertNotNil(drawn.selectionText?.attribute(.strikethroughStyle, at: 0, effectiveRange: nil))
         XCTAssertEqual(text.attribute(.foregroundColor, at: 10, effectiveRange: nil) as? NSColor, .systemRed)
         XCTAssertEqual(text.attribute(.font, at: 15, effectiveRange: nil) as? NSFont, faces.mono)
         XCTAssertEqual(text.attribute(.foregroundColor, at: 15, effectiveRange: nil) as? NSColor, .systemGreen)
         XCTAssertEqual(text.attribute(.foregroundColor, at: 4, effectiveRange: nil) as? NSColor, .black)
         XCTAssertEqual(layout.host.links.map(\.target), ["l0"])
-        let fills = layout.host.withFills([(CGRect(x: 0, y: 0, width: 4, height: 1), NSColor.black.cgColor)]).fills
-        XCTAssertEqual(fills.map(\.rect), [CGRect(x: 0, y: 0, width: 4, height: 1)])
+        let filled = layout.host.withFills([(CGRect(x: 0, y: 0, width: 4, height: 1), NSColor.black.cgColor)],
+                                           backgroundFills: [(CGRect(x: 0, y: 2, width: 4, height: 1), NSColor.black.cgColor)])
+        XCTAssertEqual(filled.fills.map(\.rect), [CGRect(x: 0, y: 0, width: 4, height: 1)])
+        XCTAssertEqual(filled.backgroundFills.map(\.rect), [CGRect(x: 0, y: 2, width: 4, height: 1)])
     }
 }
