@@ -161,3 +161,8 @@ A `Text` that shows a new string on every update fills the text caches up to the
 ## Replaying display frames in a test
 
 Debug and instrumented Release builds (`-Xswiftc -DLOOM_TEST_CLOCK`) expose `LoomTestAnimationClock(view:framesPerSecond:)`. Create the view with `rendersInitially: false`, attach the clock before its first render, apply the scripted inputs and call `advance()` for each recorded frame. Each view has its own integer frame index. The clock drives its Core Animation layer timeline, frame subscribers and animated shaders together. Shader time starts at the frame where the shader is mounted. Production Release builds omit the hook.
+
+## Host clocks and image caches
+
+- **One app-wide frame source.** Host code that animates outside a `LoomView` (a layer effect, a player clock, a value tween) subscribes to `LoomScreenFrames.shared.link(maxFps:)` or runs a `LoomTween`, never its own `CVDisplayLink`, `CADisplayLink` or timer. A link keeps its own cadence and stops when released; the source runs at the slowest divisor of the screen rate that gives every link its ticks (one 25 fps link: 24 Hz on a 120 Hz screen), commits a frame with several links in one transaction and stops in the background (`isForeground`). Inside a document use `LoomView.loomFrames`, which also stops while the view is hidden (`ScreenFramesTests`).
+- **One scoped image cache.** Host image caches are `LoomScopedImageCache`: count and byte limits, idle expiry, entries tied to the screen that showed them (`noteDisplayed`), and idle images nothing else holds parked in `NSPurgeableData`, outside the footprint until a read copies them back (about 18 µs for 512 KB) or finds them purged. `removeUnusedFromAll()` is the memory-pressure hook (`ScopedImageCacheTests`).

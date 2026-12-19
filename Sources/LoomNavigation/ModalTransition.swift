@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 
 public final class LoomModalTransition {
     public static let allCorners: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
@@ -27,8 +28,7 @@ public final class LoomModalTransition {
     static let sampleRate: Double = 120
     public static let maximumDuration: Double = 1.5
     public static let geometryTolerance: CGFloat = 0.2
-    static let shadowOpacity: Float = 0.26
-    static let shadowRadius: CGFloat = 20
+    static var shadowRadius: CGFloat { NavigationLayout.metrics.dimension("radius") }
 
     public struct Spring {
         let omega: Double
@@ -39,12 +39,17 @@ public final class LoomModalTransition {
             self.damping = damping
         }
 
-        public static let openPosition = Spring(omega: 20.5, damping: 0.82)
-        public static let openWidth = Spring(omega: 22.0, damping: 0.74)
-        public static let openHeight = Spring(omega: 19.0, damping: 0.76)
-        public static let closePosition = Spring(omega: 22.0, damping: 1.0)
-        public static let closeWidth = Spring(omega: 23.0, damping: 1.0)
-        public static let closeHeight = Spring(omega: 21.0, damping: 1.0)
+        private static func preset(_ name: String) -> Spring {
+            let pair = NavigationLayout.metrics[name]!.asList!
+            return Spring(omega: pair[0].asFiniteDouble!, damping: pair[1].asFiniteDouble!)
+        }
+
+        public static var openPosition: Spring { preset("openPosition") }
+        public static var openWidth: Spring { preset("openWidth") }
+        public static var openHeight: Spring { preset("openHeight") }
+        public static var closePosition: Spring { preset("closePosition") }
+        public static var closeWidth: Spring { preset("closeWidth") }
+        public static var closeHeight: Spring { preset("closeHeight") }
 
         public func remaining(at time: Double) -> CGFloat {
             if self.damping < 1 {
@@ -395,6 +400,8 @@ public final class LoomModalTransition {
         var contentOpacities: [Any] = []
         var borderWidths: [Any] = []
         var backgroundColors: [CGColor] = []
+        var samples: [Value] = []
+        samples.reserveCapacity(count)
         for index in 0 ..< count {
             let fraction = Double(index) / Double(count - 1)
             let values = index == count - 1 ? segment.channels.map { $0.to } : segment.channels.map { $0.value(at: fraction * duration) }
@@ -402,32 +409,41 @@ public final class LoomModalTransition {
             let height = max(1, values[3])
             let rect = NSMakeRect(values[0] - width / 2, values[1] - height / 2, width, height)
             let sizeFraction = segment.sizeFraction(width: width, height: height)
-            let radius = min(min(width, height) / 2, controlCornerRadius + (cornerRadius - controlCornerRadius) * sizeFraction)
-            let controlAlpha = hasControl ? 1 - LoomModalTransition.smoothstep(0.05, 0.4, sizeFraction) : 0
-            let paperAlpha: CGFloat
+            var coverage = Value.null
             if let liveControl {
                 let center = liveControl.host.convert(NSMakePoint(rect.midX, rect.midY), from: self.host)
                 let offset = NSMakePoint(center.x - liveControlFrame.midX, center.y - liveControlFrame.midY)
                 liveControlOffsets.append(NSValue(point: offset))
                 let visible = viewport.intersection(liveControlFrame.offsetBy(dx: offset.x, dy: offset.y))
-                let exposure = landingArea > 0 ? Self.smoothstep(0.7, 1, visible.width * visible.height / landingArea) : 1
-                paperAlpha = 1 - (1 - Self.smoothstep(0.015, 0.23, sizeFraction)) * exposure
-                if let dimColor {
-                    let alpha = dimColor.alpha * Self.smoothstep(0.1, 1, sizeFraction)
-                    dimColors.append(dimColor.copy(alpha: alpha) ?? dimColor)
-                }
-            } else {
-                paperAlpha = hasControl ? Self.smoothstep(0.05, 0.2, sizeFraction) : 1
+                coverage = .double(landingArea > 0 ? visible.width * visible.height / landingArea : 1)
+            }
+            samples.append(.list([.double(width), .double(height), .double(sizeFraction), coverage]))
+            keyTimes.append(NSNumber(value: fraction))
+            positions.append(NSValue(point: NSMakePoint(rect.minX + bubbleAnchor.x * width, rect.minY + bubbleAnchor.y * height)))
+        }
+        let metrics: Value = .record(["cw": .double(contentSize.width), "ch": .double(contentSize.height),
+            "mw": .double(modal.width), "mh": .double(modal.height), "control": .bool(hasControl),
+            "start": .double(controlCornerRadius), "end": .double(cornerRadius),
+            "transparent": .bool(backgroundColor?.alpha == 0), "border": .double(borderWidth),
+            "shadow": .double(NavigationLayout.metrics.dimension("shadow") * (backgroundColor?.alpha ?? 1)),
+            "ax": .double(contentAnchor.x), "ay": .double(contentAnchor.y)])
+        let frames = NavigationLayout.evaluate("morph", [.list(samples), metrics])["frames"]!.asList!
+        for (index, value) in frames.enumerated() {
+            guard case let .record(frame) = value, case let .list(sample) = samples[index] else { preconditionFailure() }
+            let width = CGFloat(sample[0].asFiniteDouble!)
+            let height = CGFloat(sample[1].asFiniteDouble!)
+            let radius = frame.dimension("radius")
+            let paperAlpha = frame.dimension("paper")
+            if let dimColor {
+                dimColors.append(dimColor.copy(alpha: dimColor.alpha * frame.dimension("dim")) ?? dimColor)
             }
             let controlWidth = min(control.width, width)
             let controlHeight = min(control.height, height)
             let boundsRect = NSMakeRect(0, 0, width, height)
 
-            keyTimes.append(NSNumber(value: fraction))
-            positions.append(NSValue(point: NSMakePoint(rect.minX + bubbleAnchor.x * width, rect.minY + bubbleAnchor.y * height)))
             bounds.append(NSValue(rect: boundsRect))
             if perCorner {
-                let square = max(0, min(min(width, height) / 2, cornerRadius * sizeFraction))
+                let square = frame.dimension("square")
                 let bottomLeft = controlCorners.contains(.layerMinXMinYCorner) ? radius : square
                 let bottomRight = controlCorners.contains(.layerMaxXMinYCorner) ? radius : square
                 let topRight = controlCorners.contains(.layerMaxXMaxYCorner) ? radius : square
@@ -439,31 +455,17 @@ public final class LoomModalTransition {
                 radii.append(NSNumber(value: Double(radius)))
                 shadowPaths.append(CGPath(roundedRect: boundsRect, cornerWidth: radius, cornerHeight: radius, transform: nil))
             }
-            shadowOpacities.append(NSNumber(value: Double(CGFloat(LoomModalTransition.shadowOpacity) * (backgroundColor?.alpha ?? 1) * LoomModalTransition.smoothstep(0, 0.2, sizeFraction) * paperAlpha)))
-            borderWidths.append(NSNumber(value: Double(borderWidth * LoomModalTransition.smoothstep(0, 0.3, sizeFraction) * paperAlpha)))
+            shadowOpacities.append(NSNumber(value: Double(frame.dimension("shadow"))))
+            borderWidths.append(NSNumber(value: Double(frame.dimension("border"))))
             if let backgroundColor {
                 backgroundColors.append(backgroundColor.copy(alpha: backgroundColor.alpha * paperAlpha) ?? backgroundColor)
             }
             controlPositions.append(NSValue(point: NSMakePoint(width / 2, height / 2)))
             controlBounds.append(NSValue(rect: NSMakeRect(0, 0, controlWidth, controlHeight)))
-            controlOpacities.append(NSNumber(value: Double(controlAlpha)))
-            let contentAlpha: CGFloat
-            if liveControl != nil {
-                contentAlpha = Self.smoothstep(0.08, 0.5, sizeFraction)
-            } else {
-                contentAlpha = hasControl ? Self.smoothstep(0.05, 0.4, sizeFraction) : 1
-            }
-            contentOpacities.append(NSNumber(value: Double(contentAlpha)))
-
-            let contentScale: CGFloat
-            if backgroundColor?.alpha == 0 {
-                contentScale = min(width / contentSize.width, height / contentSize.height)
-            } else {
-                contentScale = max(width / modal.width, height / modal.height)
-            }
-            let contentOriginX = (width - contentSize.width * contentScale) / 2
-            let contentOriginY = (height - contentSize.height * contentScale) / 2
-            contentPositions.append(NSValue(point: NSMakePoint(contentOriginX + contentAnchor.x * contentSize.width * contentScale, contentOriginY + contentAnchor.y * contentSize.height * contentScale)))
+            controlOpacities.append(NSNumber(value: Double(frame.dimension("control"))))
+            contentOpacities.append(NSNumber(value: Double(frame.dimension("alpha"))))
+            let contentScale = frame.dimension("scale")
+            contentPositions.append(NSValue(point: NSMakePoint(frame.dimension("x"), frame.dimension("y"))))
             contentTransforms.append(NSValue(caTransform3D: CATransform3DMakeScale(contentScale, contentScale, 1)))
         }
 

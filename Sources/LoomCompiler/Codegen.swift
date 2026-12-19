@@ -2949,6 +2949,8 @@ struct Codegen {
             return count == 2 ? nil : "removeAt takes a list and an index"
         case .oklch:
             return count == 1 ? nil : "oklch takes an sRGB colour [r, g, b]"
+        case .luma:
+            return count == 1 ? nil : "luma takes one colour: \"#rrggbb\" or [r, g, b]"
         case .oklchToRGB:
             return (1...3).contains(count) ? nil : "oklchToRGB takes an OKLCH colour [l, c, h], optional steps and an optional chroma factor"
         case .log:

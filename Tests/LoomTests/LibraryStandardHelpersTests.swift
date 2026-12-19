@@ -166,6 +166,24 @@ final class LibraryStandardHelpersTests: XCTestCase {
         XCTAssertEqual(libs.callPure("format.number", [.double(.nan)]), .null)
     }
 
+    func testFormatLanguageRegionAndScriptNamesFollowTheSystem() {
+        let english = Locale(identifier: "en")
+        let french = Locale(identifier: "fr")
+        XCTAssertEqual(libs.callPure("format.languageName", [.string("de"), .string("en")]), english.localizedString(forLanguageCode: "de").map(Value.string) ?? .null)
+        XCTAssertEqual(libs.callPure("format.languageName", [.string("de"), .string("fr")]), french.localizedString(forLanguageCode: "de").map(Value.string) ?? .null)
+        XCTAssertEqual(libs.callPure("format.languageName", [.string("de")]), LoomEnvironmentDefaults.locale.localizedString(forLanguageCode: "de").map(Value.string) ?? .null)
+        XCTAssertEqual(libs.callPure("format.regionName", [.string("US"), .string("en")]), .string("United States"))
+        XCTAssertEqual(libs.callPure("format.regionName", [.string("419"), .string("en")]), english.localizedString(forRegionCode: "419").map(Value.string) ?? .null)
+        XCTAssertEqual(libs.callPure("format.scriptName", [.string("Cyrl"), .string("en")]), .string("Cyrillic"))
+        XCTAssertEqual(libs.callPure("format.scriptName", [.string("Latn"), .string("fr")]), french.localizedString(forScriptCode: "Latn").map(Value.string) ?? .null)
+        XCTAssertEqual(libs.callPure("format.languageName", [.string("")]), .null)
+        XCTAssertEqual(libs.callPure("format.languageName", [.int(1)]), .null)
+        XCTAssertEqual(libs.callPure("format.languageName", [.string("de"), .int(1)]), .null)
+        XCTAssertEqual(libs.callPure("format.languageName", [.string("de"), .string("")]), .null)
+        XCTAssertEqual(libs.callPure("format.languageName", [.string(String(repeating: "a", count: 33))]), .null)
+        XCTAssertEqual(libs.callPure("format.scriptName", [.string("Zzzx"), .string("en")]), english.localizedString(forScriptCode: "Zzzx").map(Value.string) ?? .null)
+    }
+
     func testTextHelpersDigitsNumberAndWithoutEmoji() {
         XCTAssertEqual(libs.callPure("text.digits", [.string("")]), .string(""))
         XCTAssertEqual(libs.callPure("text.digits", [.string("1,2a3 4-5")]), .string("12345"))
@@ -205,6 +223,19 @@ final class LibraryStandardHelpersTests: XCTestCase {
         XCTAssertEqual(libs.callPure("time.dateParts", [.double(1e12), .bool(true)]), .null)
         XCTAssertEqual(libs.callPure("time.dateParts", [.double(.nan), .bool(true)]), .null)
         XCTAssertEqual(libs.callPure("time.tzOffset", [.double(ts)]), .int(TimeZone.current.secondsFromGMT(for: Date(timeIntervalSince1970: ts))))
+        let calendar: Calendar = {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .current
+            return calendar
+        }()
+        for (year, month, day) in [(2024, 2, 29), (2026, 3, 29), (1900, 1, 1), (4, 1, 1)] {
+            let expected = calendar.date(from: DateComponents(year: year, month: month, day: day)).map { Value.int(Int(calendar.startOfDay(for: $0).timeIntervalSince1970)) }
+            XCTAssertNotNil(expected)
+            XCTAssertEqual(libs.callPure("time.dayStart", [.int(year), .int(month), .int(day)]), expected)
+        }
+        XCTAssertEqual(libs.callPure("time.dayStart", [.int(2026), .int(2), .int(29)]), .null)
+        XCTAssertEqual(libs.callPure("time.dayStart", [.int(2026), .int(13), .int(1)]), .null)
+        XCTAssertEqual(libs.callPure("time.dayStart", [.int(2026), .int(1)]), .null)
 
         let expectedDateTime = {
             let f = DateFormatter()

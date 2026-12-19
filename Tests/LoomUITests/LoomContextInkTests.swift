@@ -205,6 +205,39 @@ final class LoomContextInkTests: XCTestCase {
         }
     }
 
+    func testRotatedTextPlacedByTextSizeTurnsAboutItsCentreLikeAppKit() throws {
+        let accent = NSColor(srgbRed: 0.1, green: 0.48, blue: 0.76, alpha: 1)
+        let font = NSFont.systemFont(ofSize: 14, weight: .bold)
+        let document = try LoomCompiler.compile("""
+        import text
+
+        ZStack(alignment: .topLeading) {
+            let mark = text.size("\u{201C}", ["size": 14, "weight": "bold"])
+            Text("\u{201C}").font(size: 14, weight: "bold").color(.accentInk).pixelSnap(false)
+                .frame(width: mark[0], height: mark[1]).rotation(180).offset(x: 50 - mark[0], y: 30 - mark[1])
+        }.fillWidth().fillHeight()
+        """)
+        var theme = LoomTheme.light
+        theme.colors["accentInk"] = accent.cgColor
+        let ink = LoomContextInk(document: document)
+        ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: theme)
+        let mark = NSAttributedString(string: "\u{201C}", attributes: [.font: font, .foregroundColor: accent])
+        let size = mark.size()
+        let box = CGRect(x: 50 - size.width, y: 30 - size.height, width: size.width, height: size.height)
+        for scale: CGFloat in [1, 2] {
+            let expected = try pixels(scale: scale) { context in
+                context.translateBy(x: box.midX, y: box.midY)
+                context.rotate(by: .pi)
+                context.translateBy(x: -box.midX, y: -box.midY)
+                mark.draw(at: box.origin)
+            }
+            let actual = try pixels(scale: scale) { context in
+                XCTAssertTrue(ink.draw(in: context, dirtyRect: CGRect(x: 0, y: 0, width: 72, height: 40)))
+            }
+            XCTAssertEqual(actual, expected, "turned measured text at \(scale)×")
+        }
+    }
+
     func testGradientFillFollowsStateAndRunsTopToBottomInLoomSpace() throws {
         let document = try LoomCompiler.compile("""
         state w = 100

@@ -352,6 +352,7 @@ extension Codegen {
             case "indexOf" where pureDeclaration(symbol) == nil: return .named("int")
             case "oklch" where pureDeclaration(symbol) == nil: return .optional(.list(.named("double")))
             case "oklchToRGB" where pureDeclaration(symbol) == nil: return .optional(.list(.named("double")))
+            case "luma" where pureDeclaration(symbol) == nil: return .optional(.named("double"))
             case "log" where pureDeclaration(symbol) == nil: return .optional(.named("double"))
             case "darker" where pureDeclaration(symbol) == nil, "lighter" where pureDeclaration(symbol) == nil,
                  "mix" where pureDeclaration(symbol) == nil:

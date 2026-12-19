@@ -5,7 +5,7 @@ import AppKit
 #endif
 
 public enum LoomStandardLibrary {
-    public static let format = LoomLibrary(name: "format", summary: "Formatting numbers, sizes and durations. Pure and available to every document.", functions: [
+    public static let format = LoomLibrary(name: "format", summary: "Formatting numbers, sizes, durations and the names of languages, regions and scripts. Pure and available to every document.", functions: [
         LoomFunction("bytes", ["count"], parameterTypes: ["number"], returnType: "string?", example: "format.bytes(1536)", summary: "A byte count as B, KB, MB, GB or TB with one decimal: format.bytes(1536) is \"1.5 KB\"."),
         LoomFunction("duration", ["seconds"], parameterTypes: ["number"], returnType: "string?", example: "format.duration(65)", summary: "Seconds as m:ss or h:mm:ss: format.duration(65) is \"1:05\"."),
         LoomFunction("number", ["value"], parameterTypes: ["number"], returnType: "string?", example: "format.number(1234567)", summary: "An integer grouped the way the current locale writes it: format.number(1234567) is \"1,234,567\" in English."),
@@ -13,6 +13,9 @@ public enum LoomStandardLibrary {
         LoomFunction("dateTime", ["seconds"], parameterTypes: ["number"], returnType: "string?", example: "format.dateTime(timestamp)", summary: "A timestamp (seconds since 1970) as a relative medium date and a short time in the system locale and time zone, as legacy DateFormatter rows show it: \"Today at 3:00 PM\", \"Mar 5, 2027 at 9:30 AM\" in English. nil for a missing timestamp."),
         LoomFunction("time", ["seconds"], parameterTypes: ["number"], returnType: "string?", example: "format.time(timestamp)", summary: "A timestamp (seconds since 1970) as a short time in the system locale and time zone: \"3:00 PM\" in English. nil for a missing timestamp."),
         LoomFunction("currency", ["amount", "currency", "trimZeros"], parameterTypes: ["int", "string", "bool"], optional: 1, returnType: "string?", example: "format.currency(1999, \"USD\")", summary: "An amount in the currency's minor units (cents for USD) written with the currency's symbol, separators and number of digits: format.currency(1999, \"USD\") is \"$19.99\", format.currency(123456, \"EUR\") is \"1 234,56 €\", format.currency(1500, \"JPY\") is \"¥1,500\". trimZeros true drops trailing zero decimals and a separator left without digits, as an approximate figure reads: format.currency(1200, \"USD\", true) is \"$12\", format.currency(1230, \"USD\", true) is \"$12.3\". Unknown currencies are written as USD."),
+        LoomFunction("languageName", ["code", "locale"], parameterTypes: ["string", "string"], optional: 1, returnType: "string?", example: "format.languageName(\"de\", \"en\") ?? code", summary: "The name of a language code in a locale's language, as the system writes it: format.languageName(\"de\", \"en\") is \"German\", format.languageName(\"de\", \"fr\") is \"allemand\". locale is a language or locale identifier, the system locale when omitted. nil when the system has no name for the code."),
+        LoomFunction("regionName", ["code", "locale"], parameterTypes: ["string", "string"], optional: 1, returnType: "string?", example: "format.regionName(\"US\", \"en\")", summary: "The name of a region code (two letters or three digits, as written in a locale identifier) in a locale's language: format.regionName(\"US\", \"en\") is \"United States\". locale is the system locale when omitted. nil when the system has no name for the code."),
+        LoomFunction("scriptName", ["code", "locale"], parameterTypes: ["string", "string"], optional: 1, returnType: "string?", example: "format.scriptName(\"Latn\", \"en\")", summary: "The name of a four-letter script code (title case, as written in a locale identifier) in a locale's language: format.scriptName(\"Cyrl\", \"en\") is \"Cyrillic\". locale is the system locale when omitted. nil when the system has no name for the code."),
         LoomFunction("double", ["value"], parameterTypes: ["number"], returnType: "string?", example: "format.double(0.1 * 3)", summary: "A number as Swift's String(describing: Double) writes it: the shortest text that reads back to the same double, \"3.0\" for a whole number, \"0.30000000000000004\" for 0.1 * 3, an exponent such as \"1e+16\" from 1e16 and \"5e-05\" below 1e-4. For matching legacy text built with \"\\(value)\". nil for a non-finite value."),
     ])
 
@@ -43,6 +46,7 @@ public enum LoomStandardLibrary {
         LoomFunction("media", access: .app, returnType: "number", example: "state since = 0\non appear() { since = time.media() }", summary: "The media clock in seconds (CACurrentMediaTime), the one keyframes(since:) reads."),
         LoomFunction("tzOffset", ["timestamp"], parameterTypes: ["number"], optional: 1, returnType: "int", example: "time.tzOffset()", summary: "Local time zone offset from UTC in seconds at the given epoch timestamp (default now)."),
         LoomFunction("dateParts", ["timestamp", "utc"], parameterTypes: ["number", "bool"], optional: 1, returnType: "record?", example: "time.dateParts(now)", summary: "Calendar components { year, month, day, hour, minute, second, weekday, tzOffset } in local time or UTC."),
+        LoomFunction("dayStart", ["year", "month", "day"], parameterTypes: ["int", "int", "int"], returnType: "int?", example: "time.dayStart(2026, 2, 1)", summary: "The Unix time at which a Gregorian calendar day starts in local time (the first valid instant when a time-zone change skips midnight), or nil for a day that does not exist, such as February 30."),
     ])
 
     public static let motion = LoomLibrary(name: "motion", summary: "The system's motion preferences (a source) and analytic spring curves for sampling keyframes (pure). Public.", functions: [
@@ -412,6 +416,20 @@ public enum LoomStandardLibrary {
         return grouping.string(from: NSNumber(value: value)) ?? String(value)
     }
 
+    private static func localDayStart(year: Int, month: Int, day: Int) -> Int? {
+        guard (1...9999).contains(year), (1...12).contains(month), (1...31).contains(day) else { return nil }
+        formatLock.lock()
+        defer { formatLock.unlock() }
+        let tz = TimeZone.current
+        if cachedLocalTimeZone != tz {
+            cachedLocalTimeZone = tz
+            localCalendar.timeZone = tz
+        }
+        guard let date = localCalendar.date(from: DateComponents(year: year, month: month, day: day)),
+              localCalendar.component(.day, from: date) == day else { return nil }
+        return Int(localCalendar.startOfDay(for: date).timeIntervalSince1970)
+    }
+
     private static func formatDateParts(_ date: Date, utc: Bool) -> Value {
         let components: DateComponents
         let offset: Int
@@ -479,6 +497,21 @@ public enum LoomStandardLibrary {
         bytes.append(UInt8(48 + s / 10))
         bytes.append(UInt8(48 + s % 10))
         return String(decoding: bytes, as: UTF8.self)
+    }
+
+    private static func localeName(_ args: [Value], _ name: (Locale, String) -> String?) -> Value {
+        guard (1...2).contains(args.count), case let .string(code) = args[0], !code.isEmpty, code.utf8.count <= 32 else { return .null }
+        let locale: Locale
+        switch args.count > 1 ? args[1] : .null {
+        case .null:
+            locale = LoomEnvironmentDefaults.locale
+        case let .string(identifier) where !identifier.isEmpty && identifier.utf8.count <= 64:
+            locale = Locale(identifier: identifier)
+        default:
+            return .null
+        }
+        guard let result = name(locale, code), !result.isEmpty else { return .null }
+        return .string(result)
     }
 
     private static func formatPercent(_ f: Double, digits: Int) -> String {
@@ -680,6 +713,10 @@ public enum LoomStandardLibrary {
             let at = date(args) ?? Date()
             return .int(TimeZone.current.secondsFromGMT(for: at))
         }
+        l.implement("time.dayStart") { args in
+            guard args.count == 3, let year = args[0].asInt, let month = args[1].asInt, let day = args[2].asInt else { return .null }
+            return localDayStart(year: year, month: month, day: day).map { .int($0) } ?? .null
+        }
         l.implement("time.dateParts") { args in
             guard let at = date(args) else { return .null }
             let utc = args.count > 1 ? args[1].isTruthy : false
@@ -804,6 +841,15 @@ public enum LoomStandardLibrary {
         l.implement("format.double") { args in
             guard args.count == 1, let value = args[0].asDouble, value.isFinite else { return .null }
             return .string("\(value)")
+        }
+        l.implement("format.languageName") { args in
+            localeName(args) { $0.localizedString(forLanguageCode: $1) }
+        }
+        l.implement("format.regionName") { args in
+            localeName(args) { $0.localizedString(forRegionCode: $1) }
+        }
+        l.implement("format.scriptName") { args in
+            localeName(args) { $0.localizedString(forScriptCode: $1) }
         }
         l.implement("text.number") { args in
             parseDigitNumber(args.first?.text ?? "").map { .int($0) } ?? .null

@@ -13,6 +13,7 @@ The built-in functions every document can call without an import: collections, n
   Tokens stay tokens and follow the theme; literals fold to `#rrggbbaa`. They return `nil` for a value that isn't a colour or a result longer than 64 characters.
   `oklch([r, g, b])` turns an sRGB colour (components 0…1) into OKLCH `[lightness, chroma, hue]` (hue in radians);
   `oklchToRGB([l, c, h], steps, factor)` turns it back into sRGB 0…1, multiplying the chroma by `factor` (default 0.95) up to `steps` times (default 40) until the colour fits in sRGB. Both return `nil` unless the colour is a list of three numbers.
+  `luma(c)` is the Rec. 709 luma `0.2126 r + 0.7152 g + 0.0722 b` (0…1) of a literal colour (`"#rrggbb"`, `"#rrggbbaa"`, `"#rgb"`) or an sRGB list `[r, g, b]`, ignoring alpha, so `luma(fill) > 0.8 ? "black" : "white"` picks the ink for a fill; `nil` for a token, which only the renderer resolves.
 - More numbers: `sin`, `cos`, `tan` (radians), `atan2(y, x)`, `pow(x, y)` (an integer for integer arguments), `sqrt` (nil below 0), `random(seed)` (a deterministic 0…1 number for an integer seed; `random(seed, n)` is an integer 0…n-1). The result is the same on every run, so a document can scatter or shuffle without a clock.
   `log(x)` is the natural logarithm and `log(x, base)` the logarithm in `base`, so `log(abs(d), 25) * 25` is a rubber-band resistance; both are nil unless `x` and `base` are positive and `base` isn't 1.
 - `placeDisc(spec)` places a disc on a grid in a box, in native code, so a document can lay out stickers, badges or pins among obstacles in well under a millisecond. The grid runs from `margin` to `size - margin` in `step`s, rows outside, each coordinate added up as `x += step`.
@@ -111,7 +112,7 @@ These builtins read the environment's locale and time zone (`loomLocale`, `loomT
 (an identifier such as `"ru"`) or `zone` argument (an IANA name) overrides them for one call. The command-line tools take them from `LOOM_LOCALE` and `LOOM_TIMEZONE` when set. Every function returns `nil` for a bad argument.
 The system clock functions `format.time` and `format.dateTime` use the machine’s clock preferences. For reproducible CLI shots set `LOOM_CLOCK_LOCALE` and `TZ` alongside the document locale and time zone.
 
-- `formatDate(ts, template, locale?, zone?)`: besides the five styles, any other string made of ICU date-template letters is a template localized for the locale (`setLocalizedDateFormatFromTemplate`): `formatDate(ts, "d MMM yyyy")` is `15 Mar 2024`
+- `formatDate(ts, template, locale?, zone?)`: `"full"` is the locale's full date with the weekday (`Wednesday, 11 February 2026`). Besides the named styles, any other string made of ICU date-template letters is a template localized for the locale (`setLocalizedDateFormatFromTemplate`): `formatDate(ts, "d MMM yyyy")` is `15 Mar 2024`
   in British English and `15 мар. 2024 г.` in Russian.
 - `dateParts(ts, zone?)` is a record of the local time: `year`, `month` (1-12), `day`, `hour`, `minute`, `second`, `weekday` (1 is Sunday), `dayOfYear` (1-based) and `tzOffset` in seconds. Pass the current time from `time.now` to compare a date with
   today.

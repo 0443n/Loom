@@ -57,7 +57,32 @@ public enum LoomTextMeasure {
     public typealias HostFont = (_ size: CGFloat, _ weight: NSFont.Weight) -> NSFont
     static let lock = NSLock()
     static var fonts: [FontKey: NSFont] = [:]
-    static var sizes: [MeasureKey: [Double]] = [:]
+    struct MeasureCache<Key: Hashable> {
+        private var values: [Key: [Double]] = [:]
+        private var ring: [Key] = []
+        private var next = 0
+        let limit: Int
+
+        init(limit: Int) {
+            precondition(limit > 0)
+            self.limit = limit
+        }
+
+        subscript(key: Key) -> [Double]? { values[key] }
+
+        mutating func insert(_ value: [Double], for key: Key) {
+            guard values.updateValue(value, forKey: key) == nil else { return }
+            if ring.count < limit {
+                ring.append(key)
+            } else {
+                values.removeValue(forKey: ring[next])
+                ring[next] = key
+                next = (next + 1) % limit
+            }
+        }
+    }
+
+    static var sizes = MeasureCache<MeasureKey>(limit: cacheLimit)
     static var hostFont: HostFont?
     static var revision = 0
 
@@ -66,7 +91,7 @@ public enum LoomTextMeasure {
         hostFont = provider
         revision += 1
         fonts.removeAll()
-        sizes.removeAll(keepingCapacity: true)
+        sizes = MeasureCache(limit: cacheLimit)
         lock.unlock()
     }
     static let cacheLimit = 512
@@ -397,8 +422,7 @@ public enum LoomTextMeasure {
         }
         lock.lock()
         if revision == resolvedRevision {
-            if sizes.count >= cacheLimit { sizes.removeAll(keepingCapacity: true) }
-            sizes[key] = result
+            sizes.insert(result, for: key)
         }
         lock.unlock()
         return result
@@ -425,8 +449,7 @@ public enum LoomTextMeasure {
         }
         lock.lock()
         if revision == resolvedRevision {
-            if sizes.count >= cacheLimit { sizes.removeAll(keepingCapacity: true) }
-            sizes[key] = result
+            sizes.insert(result, for: key)
         }
         lock.unlock()
         return result
