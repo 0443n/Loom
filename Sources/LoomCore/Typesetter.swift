@@ -112,6 +112,14 @@ public enum LoomTypesetter {
             LoomTypesetter.containerSize(bridged, width: width)
         }
 
+        public func containerSize(in container: NSTextContainer) -> CGSize {
+            LoomTypesetter.containerSize(bridged, in: container)
+        }
+
+        public func containerLayout(width: CGFloat) -> (size: CGSize, lastLine: NSRange?) {
+            LoomTypesetter.containerLayout(bridged, in: NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude)))
+        }
+
         public func lines(maxWidth: CGFloat, lineLimit: Int?, truncation: CTLineTruncationType, exact: Bool = false, token: (TokenSite) -> CTLine) -> Lines? {
             LoomTypesetter.lines(bridged, maxWidth: maxWidth, lineLimit: lineLimit, truncation: truncation, exact: exact, token: token)
         }
@@ -126,12 +134,21 @@ public enum LoomTypesetter {
     }
 
     public static func containerSize(_ text: NSAttributedString, in container: NSTextContainer) -> CGSize {
+        containerLayout(text, in: container).size
+    }
+
+    static func containerLayout(_ text: NSAttributedString, in container: NSTextContainer) -> (size: CGSize, lastLine: NSRange?) {
         let storage = NSTextStorage(attributedString: text)
         let manager = NSLayoutManager()
         manager.addTextContainer(container)
         storage.addLayoutManager(manager)
         manager.glyphRange(forBoundingRect: CGRect(origin: .zero, size: container.size), in: container)
-        return manager.usedRect(for: container).size
+        let size = manager.usedRect(for: container).size
+        let glyphs = manager.numberOfGlyphs
+        guard glyphs > 0 else { return (size, nil) }
+        var lineGlyphs = NSRange(location: 0, length: 0)
+        _ = manager.lineFragmentRect(forGlyphAt: glyphs - 1, effectiveRange: &lineGlyphs)
+        return (size, manager.characterRange(forGlyphRange: lineGlyphs, actualGlyphRange: nil))
     }
 
     public static func truncate(_ original: CTLine, maxWidth: CGFloat, reserve: CGFloat = 0, truncation: CTLineTruncationType,
