@@ -547,6 +547,12 @@ extension LoomCoreTextBackend {
             return Self(input: result)
         }
 
+        public static func spans(_ spans: Value, font: FontSpec, color: ColorRef? = nil, theme: LoomTheme) -> Self? {
+            let rich = LoomSpans.parse(spans)
+            guard !rich.string.isEmpty, let shaped = LoomSpanShaper.attributed(rich, font: font, color: color, theme: theme, resolvesInk: true) else { return nil }
+            return Self(storage: shaped.text)
+        }
+
         public func replacingForeground(_ color: NSColor) -> Self {
             let result = NSMutableAttributedString(attributedString: storage)
             result.addAttribute(.foregroundColor, value: color, range: NSRange(location: 0, length: result.length))
