@@ -18,6 +18,17 @@ public enum LoomTypesetter {
         case attributes(at: Int)
     }
 
+    public static func text(_ string: String, font: NSFont? = nil, kern: CGFloat = 0) -> NSAttributedString {
+        var attributes: [NSAttributedString.Key: Any] = [:]
+        if let font { attributes[.font] = font }
+        if kern != 0 { attributes[.kern] = kern }
+        return NSAttributedString(string: string, attributes: attributes)
+    }
+
+    public static func line(_ string: String, font: NSFont? = nil, kern: CGFloat = 0) -> CTLine {
+        CTLineCreateWithAttributedString(text(string, font: font, kern: kern))
+    }
+
     public static func lineWidth(_ line: CTLine) -> CGFloat {
         CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
     }
