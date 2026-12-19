@@ -536,8 +536,8 @@ extension LoomCoreTextBackend {
         public var length: Int { storage.length }
         public var typesetter: CTTypesetter { CTTypesetterCreateWithAttributedString(storage) }
 
-        public func layout(width: CGFloat, lineLimit: Int? = nil) -> LoomHostTextLayout? {
-            TextSystem.shapeAttributedText(storage, maxWidth: width, alignment: .leading, lineLimit: lineLimit)
+        public func layout(width: CGFloat, lineLimit: Int? = nil, alignment: LoomTextAlignment = .leading, truncation: CTLineTruncationType = .end) -> LoomHostTextLayout? {
+            TextSystem.shapeAttributedText(storage, maxWidth: width, alignment: alignment, lineLimit: lineLimit, truncation: truncation)
         }
 
         public func replacingForeground(withAttribute key: String) -> Self {
