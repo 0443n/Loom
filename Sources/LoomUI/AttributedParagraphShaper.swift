@@ -122,12 +122,12 @@ struct AttributedParagraphShaper {
 
     private mutating func lastLine(in slot: Slot) -> CTLine {
         let tail = CTTypesetterCreateLineWithOffset(typesetter, CFRange(location: cursor, length: paragraph.text.length - cursor), 0)
-        if Self.measuredWidth(tail) < width { return tail }
-        result.truncated = true
         let customToken = options.truncationToken.flatMap { $0.length > 0 ? $0 : nil }
-        let token = CTLineCreateWithAttributedString(customToken ?? ellipsis(in: slot))
-        let reserve = options.cutouts.bottomTrailing?.width ?? 0
-        return CTLineCreateTruncatedLine(tail, Double(width - reserve), options.truncation, token) ?? token
+        let fitted = LoomTypesetter.truncate(tail, maxWidth: width, reserve: options.cutouts.bottomTrailing?.width ?? 0, truncation: options.truncation) {
+            CTLineCreateWithAttributedString(customToken ?? ellipsis(in: slot))
+        }
+        if fitted.truncated { result.truncated = true }
+        return fitted.line
     }
 
     private func sourceRange(of line: CTLine) -> NSRange {

@@ -292,7 +292,7 @@ public enum LoomTextMeasure {
         }
         guard string.length > 0 else { return .list([]) }
         guard string.length <= linesLimit, let base = string.attribute(.font, at: 0, effectiveRange: nil) as? NSFont else { return .null }
-        let lineHeight = floor(CTFontGetAscent(base) + CTFontGetDescent(base)), baseline = Double(LoomTextBaseline.first(base))
+        let baseline = Double(LoomTextBaseline.first(base))
         let typesetter = CTTypesetterCreateWithAttributedString(string), characters = string.string as NSString, width = Double(width(maxWidth))
         var lines: [Value] = []
         var start = 0

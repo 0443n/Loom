@@ -2226,21 +2226,22 @@ public final class TextSystem: TextMeasurer {
                     } else {
                         rest = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: length - start))
                     }
-                    var tokenAttributes = attrs
-                    if usesNativeFont && (!inks.isEmpty || nativeTruncationInk != nil) {
-                        let ink: Int
-                        if let nativeTruncationInk {
-                            ink = TextSystem.ink(nativeTruncationInk, "text", &inks)
-                        } else {
-                            let cluster = max(1, CTTypesetterSuggestClusterBreak(typesetter, start, Double(lineWidth)))
-                            let index = min(length - 1, start + cluster - 1)
-                            ink = string.truncationInk(near: index)
-                        }
-                        tokenAttributes.setInk(ink, color: NSColor(cgColor: theme.color(inks[ink].ref, default: inks[ink].fallback)))
-                    }
                     truncationSource = rest
-                    let token = truncationToken(font: base.0, attributes: tokenAttributes)
-                    line = CTLineCreateTruncatedLine(rest, Double(lineWidth), k.truncation == 1 ? .middle : (k.truncation == 2 ? .start : .end), token) ?? CTTypesetterCreateLine(typesetter, range)
+                    line = LoomTypesetter.truncate(rest, maxWidth: lineWidth, truncation: k.truncation == 1 ? .middle : (k.truncation == 2 ? .start : .end), token: {
+                        var tokenAttributes = attrs
+                        if usesNativeFont && (!inks.isEmpty || nativeTruncationInk != nil) {
+                            let ink: Int
+                            if let nativeTruncationInk {
+                                ink = TextSystem.ink(nativeTruncationInk, "text", &inks)
+                            } else {
+                                let cluster = max(1, CTTypesetterSuggestClusterBreak(typesetter, start, Double(lineWidth)))
+                                let index = min(length - 1, start + cluster - 1)
+                                ink = string.truncationInk(near: index)
+                            }
+                            tokenAttributes.setInk(ink, color: NSColor(cgColor: theme.color(inks[ink].ref, default: inks[ink].fallback)))
+                        }
+                        return truncationToken(font: base.0, attributes: tokenAttributes)
+                    }, unfitted: { _ in CTTypesetterCreateLine(typesetter, range) }).line
                     truncated = true
                 } else {
                     line = CTTypesetterCreateLine(typesetter, range)
