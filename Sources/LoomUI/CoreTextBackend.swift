@@ -599,8 +599,16 @@ extension LoomCoreTextBackend {
             TextSystem.prepareSingleLine(storage, maxWidth: maxWidth)
         }
 
-        public func hostLayout(lines: [CTLine], origins: [CGPoint], size: CGSize, lineHeight: CGFloat, paletteIdentity: Int) -> LoomHostTextLayout? {
-            LoomHostTextLayout(lines: lines, origins: origins, size: size, lineHeight: lineHeight, string: storage, paletteIdentity: paletteIdentity, supported: true)
+        public func hostLayout(
+            lines: [CTLine], origins: [CGPoint], size: CGSize, lineHeight: CGFloat, paletteIdentity: Int,
+            fills: [(rect: CGRect, color: CGColor)] = [], spoilers: [(range: NSRange, rect: CGRect)] = [],
+            spoilerColor: CGColor? = nil, emojis: [(range: NSRange, id: String, rect: CGRect)] = [],
+            lineFills: [[(rect: CGRect, color: CGColor)]] = [], onSpoilerReveal: (() -> Void)? = nil
+        ) -> LoomHostTextLayout? {
+            LoomHostTextLayout(lines: lines, origins: origins, size: size, lineHeight: lineHeight, string: storage,
+                               paletteIdentity: paletteIdentity, supported: lines.count == origins.count,
+                               fills: fills, vouchedKeys: [kCTRunDelegateAttributeName as String], spoilers: spoilers,
+                               spoilerColor: spoilerColor, emojis: emojis, lineFills: lineFills, onSpoilerReveal: onSpoilerReveal)
         }
 
         public var size: CGSize { storage.size() }
