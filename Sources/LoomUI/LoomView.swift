@@ -1639,20 +1639,22 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if let slot = meta["heightState"]?.asString {
                 runtime.set(slot, .int(Int(newSize.height)))
             }
-            let force = !keepsLayoutOnResize || !committed
-            if let onFrameSizeChange {
-                let passes = renderPasses
-                frameSizeUpdateRequiresForce = frameSizeUpdateRequiresForce || force
-                onFrameSizeChange(previous, newSize)
-                if renderPasses == passes {
-                    update(force: false)
-                }
-                frameSizeUpdateRequiresForce = false
-            } else {
-                update(force: force)
+            frameSizeUpdateRequiresForce = frameSizeUpdateRequiresForce || !keepsLayoutOnResize || !committed
+            let passes = renderPasses
+            onFrameSizeChange?(previous, newSize)
+            if onFrameSizeChange == nil || renderPasses == passes {
+                update(force: false)
             }
+            frameSizeUpdateRequiresForce = false
             frameClock?.refresh()
         }
+    }
+
+    private static func undrawnContainers(_ moved: [Element]) -> [Element]? {
+        let undrawn = moved.allSatisfy { e in
+            e.renderObject == nil && (e.kind.isTransparent || e.kind == .zstack || e.kind == .vstack || e.kind == .hstack)
+        }
+        return undrawn ? moved : nil
     }
 
     private func invalidateThemedText(_ root: Element, identity: Int) {
@@ -1815,6 +1817,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func updateNow() { update(force: !committed) }
 
+    func updateIfPending() {
+        guard runtime.hasPendingChanges || heldUpdate != nil || !committed else { return }
+        updateNow()
+    }
+
     public func updateNow(movingRows duration: Double) {
         guard committed, duration > 0 else {
             updateNow()
@@ -1951,8 +1958,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let movedRows = Set(result.lazyRowMoves.compactMap { $0.row.map(ObjectIdentifier.init) })
         let listMoves = captureListMoves(result.lazyRowMoves)
         layoutEngine.rowsResized = false
+        let resizesRootAlone = contentResized && committed && !requestedForce && !result.needsLayout && result.changed.isEmpty && removed.isEmpty && result.lazyRowMoves.isEmpty
+            && !insetsChanged && pins.isEmpty && motion.isEmpty && reorderAnimation == nil && curve == nil && !runtime.hasGeometryBindings
+            && !layoutEngine.hasDeferredResize && renderer.presentations.isEmpty && renderer.screenWallpapers.count == 0
+            && natives.values.allSatisfy { $0.view.autoresizingMask.isEmpty || $0.view.superview?.autoresizesSubviews == false }
         if result.needsLayout || force || insetsChanged || contentResized {
-            if textsAlone { layoutEngine.recordMoves() }
+            if textsAlone || resizesRootAlone { layoutEngine.recordMoves() }
             realizeRevealedRows()
             layoutShapingInParallel(CGSize(width: size.width, height: size.height))
             applyPins(pins, keep: true, excluding: movedRows)
@@ -1992,6 +2003,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             }
         }
         let moved = textsAlone ? layoutEngine.takeMoves() : nil
+        let resizedContainers = resizesRootAlone && !layoutEngine.hasDeferredResize ? layoutEngine.takeMoves(keepingOrigins: true).flatMap(LoomView.undrawnContainers) : nil
         recordShifts(pins)
         defer {
             renderer.clearRowShifts()
@@ -2012,7 +2024,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         renderer.liveResizing = isLiveResizing
         for r in resumes { renderer.setPinOffset(ObjectIdentifier(r.scroll), resumeTarget(r)) }
         let textsPlaced = moved != nil && !insetsChanged && !contentResized && !layoutEngine.hasDeferredResize
-        if force || contentResized || (result.needsLayout && !textsPlaced) || insetsChanged || !removed.isEmpty || structural || grew || animation > 0 || curve != nil
+        if let resizedContainers {
+            renderer.resizeRoot(contentFrame)
+            settleMotionMarks(resizedContainers)
+            for e in resizedContainers { e.touched = false }
+        } else if force || contentResized || (result.needsLayout && !textsPlaced) || insetsChanged || !removed.isEmpty || structural || grew || animation > 0 || curve != nil
             || !renderer.renderMotion(result.changed, root: runtime.root, moved: textsPlaced ? moved : nil) {
             #if DEBUG || LOOM_DIAGNOSTICS
             if let trace = runtime.diagnostics?.onRender {
@@ -2044,7 +2060,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if raisedView != nil || !renderer.raised.isEmpty || !scrollRaisedViews.isEmpty { syncRaisedView(animation: animation) }
         if belowView != nil || !renderer.lowered.isEmpty { syncBelowView(animation: animation) }
         if inactivePaused { syncInactivePause() }
-        syncFields(animation: animation, resizeOnly: result.changed.isEmpty && isLiveResizing)
+        if resizedContainers == nil { syncFields(animation: animation, resizeOnly: result.changed.isEmpty && isLiveResizing) }
         if !renderer.presentations.isEmpty { syncPresentationHostFrames(animation: reorderAnimation == nil ? result.animation : 0, curve: result.animationCurve) }
         if runtime.dropTargets, dropShield != nil || !renderer.raised.isEmpty { syncDropShield() }
         if !keyframeMirrors.isEmpty { syncKeyframeMirrors() }

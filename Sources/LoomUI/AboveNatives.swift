@@ -126,10 +126,10 @@ extension Renderer {
         return false
     }
 
-    func routeRaised(_ e: Element, host: CALayer, offset: CGPoint, forced: Bool, visible: CGRect?, revisit: Bool) -> Bool {
+    func routeRaised(_ e: Element, host: CALayer, offset: CGPoint, forced: Bool, visible: CGRect?, revisit: Bool, shallow: Bool = false) -> Bool {
         let id = ObjectIdentifier(e)
         if !e.style.aboveNatives, (!overMedia.isEmpty && overMedia[id]?.element === e) || (!scrollRaised.isEmpty && scrollRaised[id] != nil) {
-            return routeOverMedia(e, host: host, offset: offset, forced: forced, visible: visible, revisit: revisit)
+            return routeOverMedia(e, host: host, offset: offset, forced: forced, visible: visible, revisit: revisit, shallow: shallow)
         }
         var rerouted = false
         if !scrollRaised.isEmpty, let a = scrollRaised[id] {
@@ -163,11 +163,11 @@ extension Renderer {
         anchor.offset = offset
         anchor.fade = Renderer.ownFade(e)?.duration ?? 0
         placeRaised(anchor)
-        walk(e, host: anchor.layer, offset: .zero, forced: forced || existing == nil, visible: nil, revisit: revisit)
+        walk(e, host: anchor.layer, offset: .zero, forced: forced || existing == nil, visible: nil, revisit: revisit, shallow: shallow && existing != nil)
         return true
     }
 
-    private func routeOverMedia(_ e: Element, host: CALayer, offset: CGPoint, forced: Bool, visible: CGRect?, revisit: Bool) -> Bool {
+    private func routeOverMedia(_ e: Element, host: CALayer, offset: CGPoint, forced: Bool, visible: CGRect?, revisit: Bool, shallow: Bool) -> Bool {
         let id = ObjectIdentifier(e)
         var rerouted = false
         if !raised.isEmpty, let a = raised[id] {
@@ -206,7 +206,7 @@ extension Renderer {
         anchor.offset = offset
         anchor.fade = Renderer.ownFade(e)?.duration ?? 0
         if existing == nil { placeScrollRaised(anchor, animation: 0) }
-        walk(e, host: anchor.layer, offset: .zero, forced: forced || existing == nil, visible: nil, revisit: revisit)
+        walk(e, host: anchor.layer, offset: .zero, forced: forced || existing == nil, visible: nil, revisit: revisit, shallow: shallow && existing != nil)
         return true
     }
 

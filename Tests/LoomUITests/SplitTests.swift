@@ -577,6 +577,40 @@ final class SplitTests: XCTestCase {
         XCTAssertFalse(fixture.split.needsLayout)
     }
 
+    func testWindowResizeMovesThePanesWithoutADocumentPass() throws {
+        let fixture = try DragFixture()
+        let split = fixture.split
+        let renders = split.view.renderer.renders
+        for width in [1010, 1040, 990, 1200] as [CGFloat] {
+            split.setFrameSize(NSSize(width: width, height: 300))
+            split.layoutSubtreeIfNeeded()
+            XCTAssertEqual(fixture.delegate.leading.view.frame, NSRect(x: 0, y: 0, width: 300, height: 300))
+            XCTAssertEqual(fixture.delegate.trailing.view.frame, NSRect(x: 0, y: 0, width: width, height: 300))
+            XCTAssertEqual(fixture.delegate.trailing.slot.0, 300)
+            XCTAssertEqual(split.handleFrame, NSRect(x: 295, y: 0, width: 10, height: 300))
+        }
+        XCTAssertEqual(split.view.renderer.renders, renders, "a resize that moves no drawn element renders nothing")
+        XCTAssertTrue(split.view.hitTest(NSPoint(x: 1100, y: 150)) === fixture.delegate.trailing.view)
+        XCTAssertTrue(split.view.hitTest(NSPoint(x: 300, y: 150)) === split.view)
+    }
+
+    func testTheHandleHoldsItsDocumentPlaceDuringADragAndCatchesUpOnRelease() throws {
+        let fixture = try DragFixture()
+        let view = fixture.split.view
+        func drawn() throws -> CGRect { view.rect(of: try XCTUnwrap(view.element(id: "handle"))) }
+        let start = try drawn()
+        XCTAssertEqual(start, fixture.handle)
+        try fixture.begin()
+        try fixture.send(.leftMouseDragged, x: 420)
+        XCTAssertEqual(fixture.width, 420)
+        XCTAssertEqual(fixture.handle.midX, 420)
+        XCTAssertEqual(try drawn(), start)
+        try fixture.send(.leftMouseUp, x: 420)
+        XCTAssertEqual(try drawn(), fixture.handle)
+        XCTAssertTrue(fixture.split.view.hitTest(NSPoint(x: 420, y: 150)) === fixture.split.view)
+        XCTAssertTrue(fixture.split.view.hitTest(NSPoint(x: 300, y: 150)) === fixture.delegate.leading.view)
+    }
+
     func testHitsOutsideTheHandleReachThePanes() throws {
         let fixture = try DragFixture()
         XCTAssertTrue(fixture.split.view.hitTest(NSPoint(x: fixture.handle.midX, y: 150)) === fixture.split.view)
@@ -652,6 +686,28 @@ final class SplitTests: XCTestCase {
         XCTAssertEqual(split.additionalWidthForTrailing(width: 358, minimumLeadingWidth: 380), 238)
     }
 
+    func testTheOverlayBackdropDimsExactlyItsPlanRectWhileTheWindowResizes() throws {
+        let (split, main, window, _) = trailingSplit(width: 1100)
+        defer { window.close() }
+        defer { withExtendedLifetime(main) {} }
+        let pane = SplitTestPane()
+        split.setTrailing(pane: pane, width: 358, minimumLeadingWidth: 380, overlayWhenNarrow: true)
+        split.layoutSubtreeIfNeeded()
+        split.setFrameSize(NSSize(width: 500, height: 650))
+        split.layoutSubtreeIfNeeded()
+        XCTAssertTrue(pane.overlay)
+        let renders = split.view.renderer.renders
+        for width in [500, 520, 560, 510] as [CGFloat] {
+            split.setFrameSize(NSSize(width: width, height: 650))
+            split.layoutSubtreeIfNeeded()
+            let backdrop = try XCTUnwrap(split.backdropFrame)
+            let element = try XCTUnwrap(split.view.element(id: "backdrop"))
+            XCTAssertEqual(split.view.rect(of: element).intersection(split.bounds), backdrop)
+            XCTAssertEqual(pane.view.superview?.frame, NSRect(x: width - 358, y: 0, width: 358, height: 650))
+        }
+        XCTAssertEqual(split.view.renderer.renders, renders)
+    }
+
     func testRightToLeftPutsTheTrailingPaneOnTheLeftAndReservesItThere() {
         let (split, main, window, _) = trailingSplit(width: 1100)
         defer { window.close() }
@@ -662,7 +718,7 @@ final class SplitTests: XCTestCase {
         XCTAssertEqual(main.slot.0, 358, "the reserved width is on the left")
         XCTAssertEqual(main.slot.1, 0)
         XCTAssertEqual(pane.view.superview?.frame, NSRect(x: 0, y: 0, width: 358, height: 650))
-        XCTAssertEqual(pane.view.superview?.autoresizingMask, [.maxXMargin, .height])
+        XCTAssertEqual(pane.view.superview?.autoresizingMask, [], "the split places a locally docked trailing pane itself")
         split.setFrameSize(NSSize(width: 500, height: 650))
         split.layoutSubtreeIfNeeded()
         XCTAssertTrue(pane.overlay)

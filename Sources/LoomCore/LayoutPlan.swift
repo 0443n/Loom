@@ -2,12 +2,24 @@ import Foundation
 
 public final class LoomLayoutPlan {
     private let runtime: LoomRuntime
+    private let planSlot: Int?
+    private var recent: [String: (arguments: [Value], result: LoomRecord)] = [:]
 
-    public init(document: Document, tokens: Value = .null) {
+    public init(document: Document, tokens: Value = .null, reusesResults: Bool = false) {
         runtime = LoomRuntime(document: document, initialState: ["tokens": tokens], trust: .app)
+        planSlot = reusesResults ? document.slot(named: "plan") : nil
     }
 
     public func evaluate(_ handler: String, _ arguments: [Value]) -> LoomRecord {
+        guard let planSlot else { return run(handler, arguments) }
+        if let last = recent[handler], last.arguments == arguments { return last.result }
+        _ = runtime.set(slot: planSlot, .null)
+        let result = run(handler, arguments)
+        recent[handler] = (arguments, result)
+        return result
+    }
+
+    private func run(_ handler: String, _ arguments: [Value]) -> LoomRecord {
         guard runtime.handle(handler, arguments), case let .record(result) = runtime.value(of: "plan") else {
             preconditionFailure("Missing layout plan for \(handler)")
         }

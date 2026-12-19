@@ -112,7 +112,7 @@ extension LoomView {
         let arguments = dragArguments(e, &g, dx: dx, dy: dy, ended: false, time: time)
         dragGesture = g
         runtime.perform(action: action, on: e, arguments: arguments)
-        updateNow()
+        updateIfPending()
         renderer.tracking = false
         return true
     }

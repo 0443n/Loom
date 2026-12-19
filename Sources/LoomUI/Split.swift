@@ -169,7 +169,7 @@ private final class LoomSplitTween {
 }
 
 
-private final class LoomSplitSlot: LoomNativeControl {
+private final class LoomSplitSlot: LoomHostFramedControl {
     let view: NSView
 
     init(_ view: NSView) {
@@ -380,6 +380,7 @@ public final class LoomSplit {
     private var forceNotice = false
     private var handleActive = false
     private(set) var handleFrame: NSRect = .zero
+    private var documentHandle: NSRect = .zero
     var isHandleActive: Bool { handleActive }
     private var handleDown = false
     private var dragOrigin: NSPoint = .zero
@@ -498,24 +499,55 @@ public final class LoomSplit {
     }
 
     private var rendersDeferred = false
+    private static let backdropCover: CGFloat = 100_000
+
+    private struct DocumentState: Equatable {
+        var slots: [String]
+        var handle: NSRect?
+        var backdropX: CGFloat?
+        var backdropAlpha: CGFloat
+        var trailing: Bool
+    }
+
+    private var renderedState: DocumentState?
 
     private func render() {
         guard !rendersDeferred else { return }
+        if !handleDown { documentHandle = handleFrame }
+        let next = DocumentState(
+            slots: mounted.compactMap { $0.pane == nil ? nil : $0.slot },
+            handle: handleActive && documentHandle.width > 0 && documentHandle.height > 0 ? documentHandle : nil,
+            backdropX: backdropFrame.map { $0.maxX >= bounds.width ? $0.minX : $0.maxX - LoomSplit.backdropCover },
+            backdropAlpha: backdropFrame == nil ? 0 : metrics.dimension("scrim") * backdropOpacity,
+            trailing: trailingSlot != nil)
+        if next != renderedState {
+            renderedState = next
+            view.runtime.set("view", documentValue(next))
+            view.updateNow()
+        }
+        placeSlots()
+    }
+
+    private func documentValue(_ state: DocumentState) -> Value {
         var panes: [Value] = []
         panes.reserveCapacity(mounted.count)
         for (index, entry) in mounted.enumerated() where entry.pane != nil {
-            panes.append(.record(["slot": .string(entry.slot), "rect": rect(entry.rect), "z": .int(-index)]))
+            panes.append(.record(["slot": .string(entry.slot), "z": .int(-index)]))
         }
-        var state: [String: Value] = ["panes": .list(panes), "handle": .null, "backdrop": .null, "trailing": .null]
-        if handleActive, handleFrame.width > 0, handleFrame.height > 0 { state["handle"] = rect(handleFrame) }
-        if let backdropFrame {
-            state["backdrop"] = .record(["rect": rect(backdropFrame), "alpha": .double(Double(metrics.dimension("scrim") * backdropOpacity))])
+        var record: [String: Value] = ["panes": .list(panes), "handle": state.handle.map(rect) ?? .null, "backdrop": .null, "trailing": .bool(state.trailing)]
+        if let x = state.backdropX {
+            record["backdrop"] = .record(["x": .double(Double(x)), "cover": .double(Double(LoomSplit.backdropCover)), "alpha": .double(Double(state.backdropAlpha))])
         }
-        if let trailingSlot { state["trailing"] = rect(trailingSlot) }
-        let value = Value.record(state)
-        guard view.runtime.value(of: "view") != value else { return }
-        view.runtime.set("view", value)
-        view.updateNow()
+        return .record(record)
+    }
+
+    private func placeSlots() {
+        for entry in mounted {
+            guard let pane = entry.pane, pane.splitPaneIsLoaded else { continue }
+            let paneView = pane.splitPaneView
+            if paneView.superview === view { place(paneView, entry.rect) }
+        }
+        if let trailingSlot, trailingContainer.superview?.isDescendant(of: view) == true { place(trailingContainer, trailingSlot) }
     }
 
     private func rect(_ rect: NSRect) -> Value {
@@ -657,14 +689,14 @@ public final class LoomSplit {
     public var layoutTokens: [String: Int] = [:] {
         didSet {
             guard layoutTokens != oldValue else { return }
-            planner = LoomLayoutPlan(document: LoomPlans.split, tokens: .record(layoutTokens.mapValues(Value.int)))
+            planner = LoomLayoutPlan(document: LoomPlans.split, tokens: .record(layoutTokens.mapValues(Value.int)), reusesResults: true)
             metrics = planner.evaluate("style", [])
             trailingContainer.layer?.cornerRadius = metrics.dimension("corner")
             needsLayout = true
         }
     }
 
-    private var planner = LoomLayoutPlan(document: LoomPlans.split)
+    private var planner = LoomLayoutPlan(document: LoomPlans.split, reusesResults: true)
     private lazy var metrics = planner.evaluate("style", [])
     private var trailingLayoutWidth: CGFloat = 0
 
@@ -918,6 +950,7 @@ public final class LoomSplit {
         acceptAllDrags = false
         delegate?.splitViewDidEndResize()
         endHandleLiveResize()
+        render()
     }
 
     public func setTrailing(pane: LoomSplitPane?, width: CGFloat, minimumLeadingWidth: CGFloat, animated: Bool = false, overlayWhenNarrow: Bool = false, replacementIsPop: Bool = false, owner: LoomSplitTrailingOwner? = nil) {
@@ -1112,7 +1145,7 @@ public final class LoomSplit {
             .double(hostBounds.height), .double(Double(trailingOwner?.splitOwnerNavigationMinY ?? 0)), .double(insets.left), .double(insets.top),
             .double(insets.right), .double(insets.bottom)]).frame("rect")
         let container = trailingContainer
-        container.autoresizingMask = trailingPaneOnLeft ? [.maxXMargin, .height] : [.minXMargin, .height]
+        container.autoresizingMask = host == nil ? [] : trailingPaneOnLeft ? [.maxXMargin, .height] : [.minXMargin, .height]
         if let host {
             dockTrailing(nil)
             let current = container.frame

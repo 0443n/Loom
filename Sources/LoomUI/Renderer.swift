@@ -1619,6 +1619,14 @@ final class Renderer {
         return needsPrefetch
     }
 
+    func resizeRoot(_ frame: CGRect) {
+        guard root.frame != frame else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        root.frame = frame
+        CATransaction.commit()
+    }
+
     func render(_ rootElement: Element, removed: [Element], animation: Double, explicit: Bool = false, flushCurve: LoomCurve? = nil, asyncText: Bool = false,
                 rootFrame: CGRect? = nil, crossfades: [LoomListRowCrossfade] = []) {
         (hostView as? LoomView)?.invalidateRenderedText()
@@ -2264,8 +2272,8 @@ final class Renderer {
             walkLifted(e, into: liftHost, forced: forced, revisit: revisit)
             return
         }
-        if activePresentation == nil, e.style.belowNatives || (!lowered.isEmpty && lowered[ObjectIdentifier(e)] != nil), routeLowered(e, host: host, offset: offset, forced: forced, visible: visible, revisit: revisit) { return }
-        if activePresentation == nil, e.style.aboveNatives || (routesRaised && ((!raised.isEmpty && raised[ObjectIdentifier(e)] != nil) || (!scrollRaised.isEmpty && scrollRaised[ObjectIdentifier(e)] != nil) || (!overMedia.isEmpty && overMedia[ObjectIdentifier(e)]?.element === e))), routeRaised(e, host: host, offset: offset, forced: forced, visible: visible, revisit: revisit) { return }
+        if activePresentation == nil, e.style.belowNatives || (!lowered.isEmpty && lowered[ObjectIdentifier(e)] != nil), routeLowered(e, host: host, offset: offset, forced: forced, visible: visible, revisit: revisit, shallow: shallow) { return }
+        if activePresentation == nil, e.style.aboveNatives || (routesRaised && ((!raised.isEmpty && raised[ObjectIdentifier(e)] != nil) || (!scrollRaised.isEmpty && scrollRaised[ObjectIdentifier(e)] != nil) || (!overMedia.isEmpty && overMedia[ObjectIdentifier(e)]?.element === e))), routeRaised(e, host: host, offset: offset, forced: forced, visible: visible, revisit: revisit, shallow: shallow) { return }
         if e.style.hidden {
             let id = ObjectIdentifier(e)
             if e.renderObject != nil || !e.children.isEmpty || (e.kind == .media && mediaFrames[id] != nil) { detach(e, preserveBlendingGlassContext: true) }

@@ -52,24 +52,27 @@ public final class LayoutEngine {
     static let movedLimit = 32
     private var movesRecorded = false
     private var movesOverflowed = false
+    private var movesShifted = false
     private var movedElements: [Element] = []
 
     public func recordMoves() {
         movesRecorded = true
         movesOverflowed = false
+        movesShifted = false
         movedElements.removeAll(keepingCapacity: true)
     }
 
-    public func takeMoves() -> [Element]? {
+    public func takeMoves(keepingOrigins: Bool = false) -> [Element]? {
         movesRecorded = false
         var moved: [Element] = []
         swap(&moved, &movedElements)
-        return movesOverflowed ? nil : moved
+        return movesOverflowed || (keepingOrigins && movesShifted) ? nil : moved
     }
 
     @inline(__always)
-    private func noteMove(_ e: Element) {
+    private func noteMove(_ e: Element, to origin: CGPoint) {
         guard movesRecorded else { return }
+        if e.frame.origin != origin { movesShifted = true }
         if movedElements.count < LayoutEngine.movedLimit { movedElements.append(e) } else { movesOverflowed = true }
     }
 
@@ -497,7 +500,7 @@ public final class LayoutEngine {
         storedPlaceCount &+= 1
         if e.frame != frame {
             if e.frame != .zero, e.layoutParentKind == .list || e.layoutParentKind == .hlist { rowsResized = true }
-            noteMove(e)
+            noteMove(e, to: frame.origin)
             e.touched = true
             e.dirty.insert(.moved)
             var p = e.parent
@@ -996,7 +999,7 @@ public final class LayoutEngine {
         guard c.frame.size != .zero, c.frame.size != target.size else { return false }
         markDeferred(c)
         if c.frame.origin != target.origin {
-            noteMove(c)
+            noteMove(c, to: target.origin)
             c.frame.origin = target.origin
             c.touched = true
             c.dirty.insert(.moved)

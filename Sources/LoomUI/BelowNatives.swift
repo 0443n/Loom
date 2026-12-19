@@ -39,7 +39,7 @@ final class LoomBelowView: NSView {
 }
 
 extension Renderer {
-    func routeLowered(_ e: Element, host: CALayer, offset: CGPoint, forced: Bool, visible: CGRect?, revisit: Bool) -> Bool {
+    func routeLowered(_ e: Element, host: CALayer, offset: CGPoint, forced: Bool, visible: CGRect?, revisit: Bool, shallow: Bool = false) -> Bool {
         let id = ObjectIdentifier(e)
         let existing = lowered[id]
         if let a = existing, host === a.layer { return false }
@@ -63,7 +63,7 @@ extension Renderer {
         anchor.offset = offset
         anchor.fade = Renderer.ownFade(e)?.duration ?? 0
         placeRaised(anchor)
-        walk(e, host: anchor.layer, offset: .zero, forced: forced || existing == nil, visible: nil, revisit: revisit)
+        walk(e, host: anchor.layer, offset: .zero, forced: forced || existing == nil, visible: nil, revisit: revisit, shallow: shallow && existing != nil)
         return true
     }
 
