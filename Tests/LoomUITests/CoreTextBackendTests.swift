@@ -327,5 +327,17 @@ final class CoreTextBackendTests: XCTestCase {
                                            backgroundFills: [(CGRect(x: 0, y: 2, width: 4, height: 1), NSColor.black.cgColor)])
         XCTAssertEqual(filled.fills.map(\.rect), [CGRect(x: 0, y: 0, width: 4, height: 1)])
         XCTAssertEqual(filled.backgroundFills.map(\.rect), [CGRect(x: 0, y: 2, width: 4, height: 1)])
+        let title = NSFont.systemFont(ofSize: 15, weight: .medium)
+        let named = LoomCoreTextBackend.NativeFaces(bold: faces.bold, italic: faces.italic, boldItalic: faces.boldItalic, mono: faces.mono, named: ["title": title])
+        var titled = LoomRun(location: 0, length: 5)
+        titled.fontName = "title"
+        titled.weight = "bold"
+        var unknown = LoomRun(location: 6, length: 4)
+        unknown.fontName = "missing"
+        unknown.weight = "bold"
+        let mixed = LoomParsedSpans(LoomRichText(string: "Title body", runs: [titled, unknown]))
+        let shaped = try XCTUnwrap(backend.coreLayout(LoomTextRequest(text: mixed, font: font, maxWidth: 400), theme: .light, nativeFont: base, nativeInk: .black, nativeFaces: named))
+        XCTAssertEqual(shaped.selectionText?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont, title)
+        XCTAssertEqual(shaped.selectionText?.attribute(.font, at: 6, effectiveRange: nil) as? NSFont, faces.bold)
     }
 }
