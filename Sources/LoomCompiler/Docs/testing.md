@@ -166,7 +166,7 @@ vstack #root (0, 0, 400×640)
   `{"expect": "element(\"title\").text == \"Ready\""}` evaluates a test expression against the view after the preceding actions. `loomc check` validates its syntax. Replaying a scenario fails when its expectation is false. Use `{"expect": true}` or `{"expect": false}` for a literal result.
 - Host libraries are mocked under `"libraries"`, keyed `"lib.fn"`: a plain value or `{"value": …}`; a source publishes later values with `"publish": [{"value": …, "delayMs": 25}]`;
   `{"reply": {"handler": "$event", "args": [true], "delayMs": 25}}` runs a handler; `{"error": …}` fails an async call; `"sequence": […]` consumes one script per call. Mocking a host library needs `--profile <dir>` or `--library <manifest.json>`.
-  For an async function, `{"sequence": [{"value": "ready"}, {"error": "offline"}]}` replies to the first call and sends the second to its `catch` block.
+  For an async function, `{"sequence": [{"value": "ready"}, {"error": "offline"}]}` replies to the first call and sends the second to its `catch` block; `{"value": …, "delayMs": 400}` or `{"error": …, "delayMs": 400}` replies after that much test clock, so `advance(ms)` can check what shows while the call is pending.
 
 A Loom mock file uses blocks with the same fields:
 

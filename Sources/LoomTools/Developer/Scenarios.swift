@@ -83,6 +83,7 @@ public struct LoomScenario {
                 throw LoomToolError("\(name): delayMs is out of range")
             }
         }
+        try validateDelay(fields["delayMs"])
         for reply in try records("reply", multiple: false) + records("replies", multiple: true) {
             guard let handler = reply["handler"]?.asString, !handler.isEmpty else { throw LoomToolError("\(name): reply requires a handler") }
             if let args = reply["args"], args.asList == nil { throw LoomToolError("\(name): reply args must be a list") }
@@ -341,7 +342,7 @@ final class LoomMockSession {
                     libraries.implementAsync(name) { [weak self] arguments, call in
                         guard let self else { return }
                         let response = self.response(name, arguments, scripted)
-                        self.schedule(0) {
+                        self.schedule(self.delay(response?.delay, name) ?? 0) {
                             if let failure = response?.failure { call.fail(failure) } else { call.reply(response?.value ?? .null) }
                         }
                     }
@@ -356,6 +357,7 @@ final class LoomMockSession {
     struct Response {
         var value: Value?
         var failure: Value?
+        var delay: Value?
         var replies: [[String: Value]] = []
         var publications: [[String: Value]] = []
     }
@@ -387,11 +389,11 @@ final class LoomMockSession {
         let replyList = fields["replies"]
         let publish = fields["publish"]
         guard result != nil || reply != nil || replyList != nil || publish != nil else {
-            return Response(value: value, failure: failure)
+            return Response(value: value, failure: failure, delay: failure == nil ? nil : fields["delayMs"])
         }
         var replies = replyList?.asList?.compactMap(\.fixtureFields) ?? []
         if let reply = reply?.fixtureFields { replies.insert(reply, at: 0) }
-        return Response(value: result, failure: failure, replies: replies, publications: publish?.asList?.compactMap(\.fixtureFields) ?? [])
+        return Response(value: result, failure: failure, delay: fields["delayMs"], replies: replies, publications: publish?.asList?.compactMap(\.fixtureFields) ?? [])
     }
 
     private func delay(_ value: Value?, _ name: String) -> Double? {
