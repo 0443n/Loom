@@ -547,6 +547,13 @@ extension LoomCoreTextBackend {
             TextSystem.shapeAttributedText(storage, maxWidth: width, alignment: .leading, lineLimit: lineLimit)
         }
 
+        public func nodeLayout(width: CGFloat, lineLimit: Int, alignment: LoomTextAlignment, truncation: CTLineTruncationType) -> LoomHostTextLayout? {
+            guard let shaped = LoomCoreTextBackend.shape(storage, maxWidth: width, alignment: alignment, lineLimit: lineLimit, truncation: truncation,
+                                                         alignsToSystemBaseline: false) else { return nil }
+            return LoomHostTextLayout(lines: shaped.lines, origins: shaped.origins, size: shaped.size, lineHeight: shaped.lineHeight,
+                                      string: storage, paletteIdentity: 0, supported: true)
+        }
+
         public func replacingForeground(withAttribute key: String) -> Self {
             guard storage.length > 0, let color = storage.attribute(.init(key), at: 0, effectiveRange: nil) else { return self }
             let result = NSMutableAttributedString(attributedString: storage)
