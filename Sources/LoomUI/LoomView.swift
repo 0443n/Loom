@@ -156,6 +156,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var bypassesLoomParentResponder = false
     public var hostedSubviewPressRegions: [LoomHostedSubviewPressRegion] = []
     private var hostedSubviewPress: LoomHostedSubviewPress?
+    public var tracksPointerInActiveApp = false {
+        didSet {
+            if tracksPointerInActiveApp != oldValue { installPointerTrackingAreas() }
+        }
+    }
     public var pointerTrackingRects: [CGRect]? {
         didSet {
             if pointerTrackingRects != oldValue { installPointerTrackingAreas() }
@@ -6481,7 +6486,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func installPointerTrackingAreas() {
         for area in pointerTrackingAreas { removeTrackingArea(area) }
-        let options: NSTrackingArea.Options = [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow]
+        let options: NSTrackingArea.Options = [.mouseMoved, .mouseEnteredAndExited, tracksPointerInActiveApp ? .activeInActiveApp : .activeInKeyWindow]
         if let pointerTrackingRects {
             pointerTrackingAreas = pointerTrackingRects.map { NSTrackingArea(rect: $0, options: options, owner: self, userInfo: nil) }
         } else {
