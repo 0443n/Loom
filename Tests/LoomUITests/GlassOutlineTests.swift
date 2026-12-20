@@ -16,9 +16,61 @@ final class GlassOutlineTests: XCTestCase {
     }
 
     private func layer(_ view: LoomView, id: String) throws -> LoomLayer {
-        var found: Element?
+        var found: Element? = view.runtime.root.style.id == id ? view.runtime.root : nil
         view.runtime.root.forEachDescendant { if found == nil, $0.style.id == id { found = $0 } }
         return try XCTUnwrap(found?.renderObject as? LoomLayer)
+    }
+
+    func testScaleKeepsGlassMountedAndResizesItWithContent() throws {
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        let surface = try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()")
+        context.makeGlass = { _ in LoomDocumentModalView.HostedControl(view: LoomView(document: surface)) }
+        let frame = CGRect(x: 0, y: 0, width: 800, height: 640)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let controller = LoomWindowScale()
+        controller.install(on: window, percent: 100) { _ in .zero }
+        let view = LoomView(document: try LoomCompiler.compile("""
+        HStack(spacing: 20) {
+            Text("Previous Tip").fillWidth().frame(height: 32).glass(radius: 16, interactive: true).id("previous")
+            Text("Next Tip").fillWidth().frame(height: 32).glass(radius: 16, interactive: true).id("next")
+        }.fillWidth().keyframes(opacity: [0, 1], duration: 0.2).id("navigation")
+        """), context: context, frame: frame)
+        view.autoresizingMask = [.width, .height]
+        window.contentView?.addSubview(view)
+        controller.attach(view, to: window)
+        view.updateNow()
+        let buttons = try ["previous", "next"].map { id in
+            let owner = try layer(view, id: id)
+            return (id, owner, try XCTUnwrap(owner.surface?.hostedGlass))
+        }
+        let detaches = view.layerDetaches
+        let navigation = try layer(view, id: "navigation")
+        func checkButtons() throws {
+            XCTAssertTrue(try layer(view, id: "navigation") === navigation)
+            XCTAssertEqual(navigation.animationKeys() ?? [], [])
+            XCTAssertEqual(navigation.opacity, 1)
+            XCTAssertEqual(view.layerDetaches, detaches)
+            for (id, owner, slot) in buttons {
+                XCTAssertTrue(try layer(view, id: id) === owner)
+                XCTAssertTrue(owner.surface?.hostedGlass === slot)
+                XCTAssertTrue(slot.layer?.superlayer === owner)
+                XCTAssertEqual(slot.glass.view.frame.size, owner.bounds.size)
+                XCTAssertEqual(owner.contentsScale, controller.metrics(for: window).density)
+                XCTAssertEqual(owner.bounds.width, (view.bounds.width - 20) / 2, accuracy: 1)
+                XCTAssertEqual(slot.layer?.animationKeys() ?? [], [])
+            }
+        }
+        for percent in [110, 125, 150, 175, 200, 100] {
+            controller.setPercent(percent)
+            try checkButtons()
+            var theme = view.theme
+            theme.imageScale = controller.metrics(for: window).density
+            view.theme = theme
+            view.updateNow()
+            try checkButtons()
+        }
     }
 
     func testGlassOnAPathTakesThePathShapeAndARoundedRectDoesNot() throws {
@@ -57,5 +109,11 @@ final class GlassOutlineTests: XCTestCase {
         let longSecond = try XCTUnwrap(LoomEffects.path(long))
         XCTAssertFalse(longFirst === longSecond)
         XCTAssertNil(LoomEffects.path("M0 0 X"))
+    }
+}
+
+extension LoomDocumentModalView.HostedControl: LoomHostedGlass {
+    public func update(_ spec: LoomGlassSpec, size: CGSize, transition: LoomGlassTransition?) {
+        view.frame = CGRect(origin: .zero, size: size)
     }
 }

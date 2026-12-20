@@ -915,6 +915,26 @@ final class Renderer {
         for c in e.children { detach(c) }
     }
 
+    @discardableResult
+    func detachExceptGlass(_ e: Element) -> Bool {
+        let layer = e.renderObject as? LoomLayer
+        let surface = layer?.surface
+        var keep = surface?.hostedGlass != nil || surface?.glassGroup != nil || surface?.glass != nil
+        for child in e.children {
+            if detachExceptGlass(child) { keep = true }
+        }
+        if keep {
+            layer?.contentsScale = scale
+            e.dirty.insert(.paint)
+            e.touched = true
+        } else {
+            LoomLayer.geometryGeneration &+= 1
+            detachFromBlendingGlassTree(e)
+            detachNode(e)
+        }
+        return keep
+    }
+
     private func detachNode(_ e: Element) {
         detaches &+= 1
         if e.kind == .scroll { setScroll(ObjectIdentifier(e), nil) }

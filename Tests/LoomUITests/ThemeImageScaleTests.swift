@@ -107,6 +107,35 @@ final class ThemeImageScaleTests: XCTestCase {
         XCTAssertEqual(view.rect(of: element).size, CGSize(width: 24, height: 24))
     }
 
+    func testGlassButtonKeepsItsLabelWidthWhenNewDensityIconsArrive() throws {
+        let doc = try LoomCompiler.compile("""
+        HStack(spacing: 0) {
+            Spacer()
+            Button {
+                Text("Next Tip").font(size: 13, weight: "medium").lineLimit(1).id("label")
+                Image("icon.archiveScaleProbe").id("icon")
+            }.spacing(4).justify(.center).pixelCenter("round").padding(leading: 14, trailing: 14)
+             .frame(height: 32).clip().glass(radius: 20, interactive: true).id("next")
+        }.frame(width: 320)
+        """)
+        let context = LoomUIContext(theme: theme(scale: 1, image: icon(pixels: 12)), localize: { $0 })
+        let view = LoomView(document: doc, context: context, frame: CGRect(x: 0, y: 0, width: 320, height: 50))
+        view.setDeveloperRasterScale(1)
+        view.updateNow()
+        func width(_ id: String) throws -> CGFloat {
+            view.rect(of: try XCTUnwrap(view.element(id: id))).width
+        }
+        let label = try width("label")
+        let button = try width("next")
+        for density: CGFloat in [1.1, 1.25, 1.5, 1.75, 2, 1] {
+            view.setDeveloperRasterScale(density)
+            view.theme = theme(scale: density, image: icon(pixels: Int(ceil(12 * density))))
+            view.updateNow()
+            XCTAssertEqual(try width("label"), label, accuracy: 1)
+            XCTAssertEqual(try width("next"), button, accuracy: 2)
+        }
+    }
+
     func testPaletteSwitchWithUnchangedIconSizesDoesNotRemeasure() throws {
         let retina = icon(pixels: 48)
         let (view, element) = try probeView(theme(scale: 2, image: retina))

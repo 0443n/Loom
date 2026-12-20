@@ -781,6 +781,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         themeStats.full += 1
+        let wasRescaling = renderer.rescaling
+        renderer.rescaling = wasRescaling || next.imageScale != old.imageScale
+        defer { renderer.rescaling = wasRescaling }
         pipeline.retheme(next, runtime: runtime, keepsLayout: next.nativeFonts == old.nativeFonts && next.fontFamily == old.fontFamily && sameCompactSegments, beforeRenderer: forgetWarmRanges)
         content.backgroundColor = next.colorOrNil(.token(backgroundToken))
         update(force: true)

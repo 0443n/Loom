@@ -66,7 +66,7 @@ final class LoomPipeline {
         layoutEngine.scale = scale
         textSystem.scale = scale
         root.invalidateSubtreeLayout()
-        renderer.detach(root)
+        renderer.detachExceptGlass(root)
         return true
     }
 
@@ -80,8 +80,13 @@ final class LoomPipeline {
         textSystem.theme = next
         textSystem.reset()
         beforeRenderer()
+        let densityChanged = renderer.theme.imageScale != next.imageScale
         renderer.theme = next
-        renderer.detach(runtime.root)
+        if densityChanged {
+            renderer.detachExceptGlass(runtime.root)
+        } else {
+            renderer.detach(runtime.root)
+        }
         if keepsLayout {
             LoomPipeline.touchSubtree(runtime.root)
         } else {

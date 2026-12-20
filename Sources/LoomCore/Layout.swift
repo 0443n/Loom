@@ -1217,7 +1217,7 @@ public final class LayoutEngine {
                 idealSum += w
             }
             let left = max(0, mainAvail - used)
-            if idealSum <= left {
+            if idealSum <= left || (idealSum - left <= mainAvail.ulp * 4 && used != used.rounded()) {
                 if !place, flexCount == 0, !percentFill, !e.baselineAligned, LayoutEngine.acceptsRange(e) {
                     idealFitsAt = (used, idealSum)
                 }

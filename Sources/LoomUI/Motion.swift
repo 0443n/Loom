@@ -186,7 +186,8 @@ extension Renderer {
 
     func applyKeyframes(_ e: Element, _ l: LoomLayer) {
         let frames = e.style.keyframes
-        guard l.keyframes != frames else {
+        let skipEntrance = rescaling && frames?.repeatCount.isFinite == true && frames?.since == nil && e.style.scrub == nil
+        guard l.keyframes != frames || skipEntrance else {
             if l.sampledTrack != nil { sampled.reapply(l) }
             return
         }
@@ -198,7 +199,7 @@ extension Renderer {
                 mask.removeAnimation(forKey: "loom.kf.width.mask")
                 mask.removeAnimation(forKey: "loom.kf.height.mask")
             }
-            Renderer.settle(l, from: shown, duration: min(old.settle, limits.duration))
+            if !suppressesLayoutAnimations { Renderer.settle(l, from: shown, duration: min(old.settle, limits.duration)) }
             for sub in l.sublayers ?? [] where sub is LoomPathLayer { sub.removeAnimation(forKey: "loom.kf.foreground") }
             if l.keyframes?.values["reveal"] != nil, l.mask is LoomRevealMask { l.mask = nil }
             if let old = l.keyframes, old.values.keys.contains(where: LoomKeyframes.shapeTracks.contains) {
@@ -219,8 +220,7 @@ extension Renderer {
         let retimes = frames?.timeline != l.keyframes?.timeline && sampled.count > 0
         l.keyframes = frames
         if retimes { sampled.retime(e) }
-        guard var k = frames else { return }
-        if rescaling, k.repeatCount.isFinite, k.since == nil, e.style.scrub == nil { return }
+        guard var k = frames, !skipEntrance else { return }
         if k.sampled, let rest = sampleKeyframes(e, l, k) { k = rest }
         let limits = self.limits
         let scrubbed = e.style.scrub != nil
