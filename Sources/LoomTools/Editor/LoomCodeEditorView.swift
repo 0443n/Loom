@@ -284,16 +284,29 @@ public final class LoomCodeEditorView: NSView, NSTextViewDelegate, NSTextStorage
 
     static func jsonCompletions(_ text: String, cursor: Int, items: [LoomCompletionItem]) -> (range: NSRange, items: [LoomCompletionItem]) {
         let ns = text as NSString
-        let empty = (NSRange(location: cursor, length: 0), [LoomCompletionItem]())
-        guard cursor <= ns.length else { return empty }
-        let line = ns.lineRange(for: NSRange(location: cursor, length: 0))
-        let before = ns.substring(with: NSRange(location: line.location, length: cursor - line.location))
-        let quotes = before.filter { $0 == "\"" }.count
-        guard quotes % 2 == 1, let open = before.lastIndex(of: "\"") else { return empty }
-        let prefix = String(before[before.index(after: open)...])
-        let start = cursor - (prefix as NSString).length
-        let matches = items.filter { prefix.isEmpty || $0.label.lowercased().hasPrefix(prefix.lowercased()) }
-        return (NSRange(location: start, length: cursor - start), matches)
+        guard cursor >= 0, cursor <= ns.length else {
+            return (NSRange(location: max(0, min(cursor, ns.length)), length: 0), [])
+        }
+        var i = cursor
+        while i > 0 {
+            let unit = ns.character(at: i - 1)
+            if unit == 10 || unit == 13 { break }
+            i -= 1
+        }
+        var start: Int?
+        while i < cursor {
+            let unit = ns.character(at: i)
+            i += 1
+            if unit == 34 {
+                start = start == nil ? i : nil
+            } else if unit == 92, start != nil {
+                i += 1
+            }
+        }
+        guard let start else { return (NSRange(location: cursor, length: 0), []) }
+        let range = NSRange(location: start, length: cursor - start)
+        let prefix = ns.substring(with: range).lowercased()
+        return (range, prefix.isEmpty ? items : items.filter { $0.label.lowercased().hasPrefix(prefix) })
     }
 
     public static func classify(_ text: String, language: Language, libraries: Set<String> = []) -> [LoomCodeToken] {
