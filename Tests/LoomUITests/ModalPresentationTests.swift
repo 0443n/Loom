@@ -46,14 +46,6 @@ final class ModalPresentationTests: XCTestCase {
         super.tearDown()
     }
 
-    func waitUntil(_ condition: () -> Bool, timeout: Double = 5, file: StaticString = #filePath, line: UInt = #line) {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition() && Date() < deadline {
-            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
-        }
-        XCTAssertTrue(condition(), file: file, line: line)
-    }
-
     func window(_ frame: NSRect = NSRect(x: 100, y: 100, width: 500, height: 400)) -> NSWindow {
         let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -194,20 +186,15 @@ final class ModalPresentationTests: XCTestCase {
         XCTAssertEqual(progressEscapes, 1)
     }
 
-    func testRedirectMouseAfterClosingClosesOnAnyClickOrKey() {
+    func testRedirectMouseAfterClosingDismissesWithoutConsumingTheKey() {
         let w = window()
         w.orderFront(nil)
         let modal = LoomModalView.present(content(), size: NSSize(width: 200, height: 100), in: w.contentView!, style: style, animated: false, options: [.contentBelowBackground, .redirectMouseAfterClosing])
         var closed = false
         modal.onDisappear = { closed = true }
-        let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0)!
-        NSApp.postEvent(key, atStart: true)
-        let deadline = Date().addingTimeInterval(5)
-        while !modal.isClosing, Date() < deadline {
-            if let event = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(0.01), inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
-        }
+        XCTAssertFalse(modal.routeKey(0))
         XCTAssertTrue(modal.isClosing)
-        waitUntil { closed }
+        waitForModal { closed }
         XCTAssertTrue(closed)
         w.close()
     }
@@ -346,7 +333,7 @@ final class ModalPresentationTests: XCTestCase {
             XCTAssertNotNil(weakPresentation, "the overlay stays while a modal uses it")
             second.close(.noneDelayed(0))
         }
-        waitUntil { weakPresentation == nil }
+        waitForModal { weakPresentation == nil }
         XCTAssertNil(weakPresentation, "the overlay presentation is released with its last modal")
         XCTAssertFalse(child.childWindows?.contains { $0 === weakOverlayWindow } ?? false)
         main.close()
@@ -364,7 +351,7 @@ final class ModalPresentationTests: XCTestCase {
             weakModal = LoomModalView.present(content(), size: NSSize(width: 200, height: 100), for: child, style: style, animated: false)
             child.close()
         }
-        waitUntil { weakModal == nil }
+        waitForModal { weakModal == nil }
         XCTAssertNil(weakModal)
         main.close()
     }

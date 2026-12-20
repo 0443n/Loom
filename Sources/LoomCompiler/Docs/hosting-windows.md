@@ -56,6 +56,8 @@ Use `LoomModalView.present(preview, size: size, for: window, style: .init(dim: n
 
 Close the returned handle explicitly when the preview ends. Window closure still removes it. This option keeps content inside the preview and disables the separate visual effect view, `.contentBelowBackground` and `.redirectMouseAfterClosing`, which would intercept input.
 
+For a `LoomDocumentModal` preview that can be cancelled with Escape, set `traits.focus = nil` and `traits.handlesAllEvents = false`. Keep the defaults for `handlesEvents`, `redirectsMouse` and `contentBelow`. The preview reserves Escape alone. Pointer events, Return, typing and accessibility navigation remain available to the window underneath. A regular sheet with `focus = nil` and the default `handlesAllEvents = true` still blocks interaction behind it.
+
 ### Drawer
 
 `LoomDrawer(content: view, motion: .named("desktop", milliseconds: 230))` shows a `LoomView` the host built (its own document, trust, images, layers and libraries, such as a `.user` page from a package)

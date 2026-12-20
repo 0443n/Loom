@@ -63,6 +63,7 @@ public final class LoomDocumentModalView: NSView {
     let contentControl: ContentSlot
     public var isOverlay = false
     public var redirectsMouse = false
+    var isPassivePreview = false
     public var isMorphing = false
     public var onEvent: ((String, [Value]) -> Void)?
     public var onParentResize: ((NSSize) -> Void)?
@@ -132,6 +133,7 @@ public final class LoomDocumentModalView: NSView {
     }
 
     public override func hitTest(_ point: NSPoint) -> NSView? {
+        if isPassivePreview { return nil }
         let hit = super.hitTest(point)
         guard redirectsMouse else { return hit }
         return hit === self || hit === loomView ? nil : hit

@@ -55,18 +55,19 @@ final class DocumentModalPlanTests: XCTestCase {
         XCTAssertEqual(empty[2]["to"]?.asDouble, 1)
     }
 
+    func testPreviewOnlyReservesEscapeAndOtherSheetsStillBlockInput() {
+        func enabled(_ values: [Value]) -> Set<String> {
+            Set(plan("modalBindings", values).compactMap { $0.value == .bool(true) ? $0.key : nil })
+        }
+        let sheet: Set<String> = ["escape", "enter", "responder", "blocks"]
+        XCTAssertEqual(enabled([true, false, false, true, true, false]), sheet)
+        XCTAssertEqual(enabled([true, false, false, false, .null, true]), sheet)
+        XCTAssertEqual(enabled([true, true, false, false, .null, false]), sheet.union(["any"]))
+        XCTAssertEqual(enabled([true, false, false, false, .null, false]), ["preview", "escape"])
+        XCTAssertEqual(enabled([false, true, true, true, true, false]), ["pointer"])
+    }
+
     func testInputHandlesEscapeDelegatesEnterAndProtectsNonClosableSheets() {
-        let handles = plan("modalBindings", [.bool(true), .bool(false), .bool(false), .bool(true)])
-        XCTAssertEqual(handles["escape"], .bool(true))
-        XCTAssertEqual(handles["enter"], .bool(true))
-        XCTAssertEqual(handles["responder"], .bool(true))
-        XCTAssertEqual(handles["any"], .bool(false))
-        XCTAssertEqual(handles["blocks"], .bool(true))
-        let redirect = plan("modalBindings", [.bool(false), .bool(true), .bool(true), .bool(true)])
-        XCTAssertEqual(redirect["escape"], .bool(false))
-        XCTAssertEqual(redirect["any"], .bool(false))
-        XCTAssertEqual(redirect["blocks"], .bool(false))
-        XCTAssertEqual(redirect["pointer"], .bool(true))
         func input(_ event: String, _ handles: Bool, _ redirect: Bool, _ closing: Bool, _ closable: Bool, _ accepts: Bool, _ cancels: Bool, loading: Bool? = nil) -> LoomRecord {
             plan("modalInput", [.string(event), .bool(handles), .bool(redirect), .bool(closing), .bool(closable), .bool(accepts), .bool(cancels),
                 loading.map { .record(["loading": .bool($0)]) } ?? .null])

@@ -252,7 +252,8 @@ public final class LoomDocumentModal: NSObject {
         self.animated = animated
         self.isOverlay = isOverlay
         let traits = content.modalTraits
-        let bindings = Self.evaluate("modalBindings", [.bool(traits.handlesEvents), .bool(traits.handlesAllEvents), .bool(traits.redirectsMouse), .bool(isOverlay)])
+        let bindings = Self.evaluate("modalBindings", [.bool(traits.handlesEvents), .bool(traits.handlesAllEvents),
+            .bool(traits.redirectsMouse), .bool(isOverlay), traits.focus.map(Value.bool) ?? .null, .bool(traits.contentBelow)])
         blocksContentInteraction = bindings["blocks"] == .bool(true)
         let parentBounds = (parentView ?? window.contentView)?.bounds ?? content.modalFrame
         let root = Self.root(parentBounds, window, content)
@@ -260,6 +261,7 @@ public final class LoomDocumentModal: NSObject {
         let rootFrame = root.frame("rect")
         let chrome = content.modalChrome(bounds: rootFrame.size)
         rootView = LoomDocumentModalView(frame: rootFrame, chrome: chrome)
+        rootView.isPassivePreview = bindings["preview"] == .bool(true)
         contentSize = content.modalSize
         super.init()
         content.modalAttach(self, window: window)
@@ -275,21 +277,13 @@ public final class LoomDocumentModal: NSObject {
         } else {
             content.modalLoad()
         }
-        var keys = Bindings()
+        func handler(_ event: String, _ fallback: KeyResult = .invokeNext) -> (() -> KeyResult)? {
+            guard bindings[event] == .bool(true) else { return nil }
+            return { [weak self] in self?.route(event) ?? fallback }
+        }
+        var keys = Bindings(any: handler("any", .rejected), escape: handler("escape"), enter: handler("enter"), pointer: handler("pointer", .rejected))
         if bindings["responder"] == .bool(true) {
             keys.responder = { [weak content] in content?.modalFirstResponder() }
-        }
-        if bindings["any"] == .bool(true) {
-            keys.any = { [weak self] in self?.route("any") ?? .rejected }
-        }
-        if bindings["escape"] == .bool(true) {
-            keys.escape = { [weak self] in self?.route("escape") ?? .invokeNext }
-        }
-        if bindings["enter"] == .bool(true) {
-            keys.enter = { [weak self] in self?.route("enter") ?? .invokeNext }
-        }
-        if bindings["pointer"] == .bool(true) {
-            keys.pointer = { [weak self] in self?.route("pointer") ?? .rejected }
         }
         Self.host.bind(window, self, keys, content)
         Self.registry.append(Weak(modal: self))
@@ -314,7 +308,7 @@ public final class LoomDocumentModal: NSObject {
         let subviews = view.subviews
         for modal in presented.reversed() where modal.parentView == nil && modal.presentingWindow.contentView === view {
             let root = modal.rootView
-            guard let index = subviews.firstIndex(of: root), !root.isHidden else { continue }
+            guard !root.isPassivePreview, let index = subviews.firstIndex(of: root), !root.isHidden else { continue }
             var visible = Array(subviews[index...])
             if let contentView = modal.content?.view, let below = subviews.firstIndex(of: contentView), below < index {
                 visible.insert(contentView, at: 0)
@@ -384,8 +378,8 @@ public final class LoomDocumentModal: NSObject {
     public func show() {
         guard let content else { return }
         cancelReady = content.modalWhenReady { [weak self] in
-            Self.host.arrowCursor()
             guard let self, let content = self.content else { return }
+            if !self.rootView.isPassivePreview { Self.host.arrowCursor() }
             self.present(content)
         }
     }
@@ -396,7 +390,7 @@ public final class LoomDocumentModal: NSObject {
         cancelReady?()
         cancelReady = nil
         Self.host.unbind(presentingWindow, self)
-        if let content {
+        if let content, !rootView.isPassivePreview {
             Self.host.bind(presentingWindow, self, Bindings(closingPress: { [weak self] in self?.finishClosing() }), content)
         }
         content?.modalWillDisappear()
@@ -707,7 +701,7 @@ public final class LoomDocumentModal: NSObject {
         if plan["standalone"] == .string("above") {
             revealStandaloneContent()
         }
-        let focus = Self.evaluate("modalFocus", [traits.focus.map(Value.bool) ?? .null])
+        let focus = Self.evaluate("modalFocus", [rootView.isPassivePreview ? .null : traits.focus.map(Value.bool) ?? .null])
         switch focus.layoutName("focus") {
         case "controller": _ = window.makeFirstResponder(content.modalFirstResponder())
         case "clear": _ = window.makeFirstResponder(nil)
@@ -785,12 +779,14 @@ public final class LoomDocumentModal: NSObject {
         removeMonitor(window, owner)
         let key = ObjectIdentifier(owner)
         monitors[key] = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak window, weak owner] event in
-            guard let window, let owner = owner as? LoomDocumentModal, event.window === window, presented.last(where: { $0.presentingWindow === window }) === owner || owner.isClosing else { return event }
+            guard let window, let owner = owner as? LoomDocumentModal, event.window === window else { return event }
+            let escape = event.type == .keyDown && event.keyCode == 53
+            guard owner.isClosing || presented.last(where: { $0.presentingWindow === window && (escape || !$0.rootView.isPassivePreview) }) === owner else { return event }
             if event.type != .keyDown {
                 bindings.closingPress?()
                 return bindings.pointer?() == .invoked ? nil : event
             }
-            let handler = event.keyCode == 53 ? bindings.escape : event.keyCode == 36 || event.keyCode == 76 ? bindings.enter : bindings.any
+            let handler = escape ? bindings.escape : event.keyCode == 36 || event.keyCode == 76 ? bindings.enter : bindings.any
             return handler?() == .invoked ? nil : event
         }
     }

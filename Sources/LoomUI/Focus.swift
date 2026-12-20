@@ -6,6 +6,7 @@ extension LoomView {
         var parent = superview
         while let view = parent {
             if let modal = view as? LoomModalView, modal.options.contains(.preserveFocus) { return true }
+            if let modal = view as? LoomDocumentModalView, modal.isPassivePreview { return true }
             parent = view.superview
         }
         return false

@@ -592,18 +592,14 @@ public final class LoomModalView: NSView {
         }
         monitor = NSEvent.addLocalMonitorForEvents(matching: redirect ? [.keyDown, .leftMouseDown] : .keyDown) { [weak self] event in
             guard let self, event.window === self.window else { return event }
-            if redirect {
-                guard event.type == .leftMouseDown || self.isTop else { return event }
-                self.close()
-                return event
-            }
-            guard self.isTop else { return event }
+            if event.type == .leftMouseDown { self.close(); return event }
             return self.routeKey(event.keyCode) ? nil : event
         }
     }
 
     func routeKey(_ code: UInt16) -> Bool {
-        guard !options.contains(.preserveFocus) else { return false }
+        guard blocksInput, isTop else { return false }
+        if options.contains(.redirectMouseAfterClosing) { close(); return false }
         if style.anchor != nil, onPopoverKey?(code) == true { return true }
         guard code == 53 else { return false }
         handleEscape()

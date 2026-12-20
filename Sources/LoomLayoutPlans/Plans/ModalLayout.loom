@@ -20,9 +20,11 @@ on metrics() {
     ]
 }
 
-on modalBindings(handles, all, redirect, overlay) {
-    plan = ["responder": handles, "escape": handles, "enter": handles, "any": handles && all,
-        "pointer": redirect, "blocks": !overlay || !redirect]
+on modalBindings(handles, all, redirect, overlay, focus, below) {
+    let preview = handles && !all && focus == nil && !redirect && !below
+    plan = ["preview": preview, "responder": handles && !preview, "escape": handles,
+        "enter": handles && !preview, "any": handles && all,
+        "pointer": redirect, "blocks": !preview && (!overlay || !redirect)]
 }
 
 on modalInput(event, handles, redirect, closing, closable, accepts, cancels, footer) {
