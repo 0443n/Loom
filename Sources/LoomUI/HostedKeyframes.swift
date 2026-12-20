@@ -98,21 +98,21 @@ public enum LoomHostedKeyframes {
         let main = LoomCurve.timingFunction(frames.timing)
         let segments = frames.curves.map { $0.map(LoomCurve.timingFunction) }
         let now = CACurrentMediaTime()
-        if mask != nil {
+        let isolated = mask != nil || timeline != nil
+        if isolated {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
+            if let timeline { CATransaction.setAnimationTimingFunction(timeline) }
         }
-        defer { if mask != nil { CATransaction.commit() } }
-        var last: (CALayer, String, CAKeyframeAnimation)?
+        defer { if isolated { CATransaction.commit() } }
         for (track, path, values, additive) in channels {
             let host: CALayer = track == "strokeEnd" ? (mask ?? layer) : layer
             let animation = CAKeyframeAnimation(keyPath: path)
             animation.values = values
             if let times = frames.times, times.count == values.count { animation.keyTimes = times.map { NSNumber(value: $0) } }
             animation.calculationMode = .linear
-            if let timeline {
-                animation.timingFunction = timeline
-            } else {
+            animation.timingFunction = timeline
+            if timeline == nil {
                 let count = max(1, values.count - 1)
                 if let own = frames.trackCurves[track] {
                     animation.timingFunctions = Array(repeating: LoomCurve.timingFunction(own), count: count)
@@ -133,11 +133,7 @@ public enum LoomHostedKeyframes {
                 animation.isRemovedOnCompletion = false
             }
             let name = !absolute && present.count == 1 ? key : key + "." + track
-            last = (host, name, animation)
-            if track != present.last { host.add(animation, forKey: name) }
-        }
-        if let (host, name, animation) = last {
-            if let completion { animation.delegate = Done(completion) }
+            if track == present.last, let completion { animation.delegate = Done(completion) }
             host.add(animation, forKey: name)
         }
         if let mask {
