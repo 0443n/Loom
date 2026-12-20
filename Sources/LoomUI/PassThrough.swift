@@ -47,7 +47,7 @@ extension LoomView {
         var candidate: NSView? = hit
         while let view = candidate, view !== root {
             for (id, control) in natives where control.view === view {
-                if passesHits(control, id: id) || (root === self && (control.clipsToScrollViewport || control.drawsOutsideFrame) && clippedAway(id, point: point)) { return view }
+                if passesHits(control, id: id) || (root === self && clippedAway(id, point: point)) { return view }
                 return control.hitPolicy == .subviews && hit === view ? view : nil
             }
             candidate = view.superview

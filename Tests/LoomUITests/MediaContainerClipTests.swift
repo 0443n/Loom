@@ -61,4 +61,43 @@ final class MediaContainerClipTests: XCTestCase {
         XCTAssertEqual(try visibleRect(of: "shown", in: view).width, 300, accuracy: 0.5)
         XCTAssertEqual(try visibleRect(of: "hidden", in: view).width, 40, accuracy: 0.5)
     }
+
+    func testNativeSlotClipsToRectangularViewportWithoutResizing() throws {
+        let viewport = #"""
+        ZStack(alignment: .topLeading) {
+            VStack(spacing: 0) {
+                VStack(spacing: 0) { Media("rows").fillWidth().fillHeight() }
+                    .frame(height: 723).fillWidth().margin(top: -top)
+            }.frame(height: 723 - top).fillWidth().clip().margin(top: top)
+        }.fillWidth().frame(height: 723)
+        """#
+        let frame = CGRect(x: 0, y: 0, width: 328, height: 723)
+        for content in [viewport, "ScrollView { \(viewport) }.fillWidth().fillHeight()"] {
+            let doc = try LoomCompiler.compile("state top = 54\n" + content)
+            let view = LoomView(document: try Document(data: doc.encoded()), frame: frame)
+            view.mediaFollowsScroll = true
+            let slot = LoomViewSlot(ClipRow().view)
+            view.media = { _, _ in slot }
+            let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+            windows.append(window)
+            view.updateNow()
+            XCTAssertEqual(slot.view.frame, frame)
+            let mask = try XCTUnwrap(slot.view.layer?.mask as? CAShapeLayer)
+            let path = try XCTUnwrap(mask.path)
+            let visible = slot.view.convert(path.boundingBoxOfPath, to: view)
+            XCTAssertEqual(visible, CGRect(x: 0, y: 54, width: 328, height: 669))
+            func hitRows(_ y: CGFloat) -> Bool {
+                view.hitTest(view.convert(CGPoint(x: 40, y: y), to: view.superview)) === slot.view
+            }
+            XCTAssertFalse(hitRows(53))
+            XCTAssertTrue(hitRows(55))
+            view.runtime.set("top", .int(0))
+            view.updateNow()
+            XCTAssertEqual(slot.view.frame, frame)
+            XCTAssertNil(slot.view.layer?.mask)
+            XCTAssertTrue(hitRows(53))
+        }
+    }
 }
