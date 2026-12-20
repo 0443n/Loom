@@ -39,6 +39,26 @@ final class RippleTests: XCTestCase {
         (layer.sublayers ?? []).compactMap { $0 as? LoomRippleLayer }
     }
 
+    func testButtonFeedbackAndCursorAreIndependentDefaults() throws {
+        let window = window()
+        let old = (LoomView.buttonPointer, LoomView.buttonFeedback)
+        defer { (LoomView.buttonPointer, LoomView.buttonFeedback) = old; window.close() }
+        let p = CGPoint(x: 30, y: 20)
+        let view = try pressableRow(".accessibility(\"Row\", role: \"button\")", window: window)
+        let row = try XCTUnwrap(view.element(id: "row"))
+        LoomView.buttonPointer = true
+        XCTAssertEqual(view.elementCursor(at: p), .pointingHand)
+        XCTAssertFalse(row.defaultFeedback)
+        LoomView.buttonPointer = false
+        LoomView.buttonFeedback = true
+        XCTAssertNil(view.elementCursor(at: p))
+        XCTAssertTrue(row.defaultFeedback)
+        let disabled = try pressableRow(".disabled(true)", window: window)
+        LoomView.buttonPointer = true
+        XCTAssertNil(disabled.elementCursor(at: p))
+        XCTAssertFalse(try XCTUnwrap(disabled.element(id: "row")).defaultFeedback)
+    }
+
     func testRadiusReachesTheFarthestCorner() {
         let bounds = CGRect(x: 0, y: 0, width: 200, height: 40)
         XCTAssertEqual(LoomRippleLayer.radius(from: CGPoint(x: 30, y: 10), in: bounds), hypot(170, 30), accuracy: 0.0001)

@@ -6,11 +6,13 @@ import XCTest
 
 final class OpeningPressTests: XCTestCase {
     private final class Window: NSWindow {
+        var rightEvents: [NSEvent.EventType] = []
         var onMouseUp: ((NSEvent) -> Void)?
         override var canBecomeKey: Bool { true }
 
         override func sendEvent(_ event: NSEvent) {
             if event.type == .leftMouseUp { onMouseUp?(event) }
+            if [.rightMouseDown, .rightMouseDragged, .rightMouseUp].contains(event.type) { rightEvents.append(event.type) }
             super.sendEvent(event)
         }
     }
@@ -52,15 +54,50 @@ final class OpeningPressTests: XCTestCase {
         try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: TimeInterval(number), windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
     }
 
-    private func menu() throws -> LoomMenuPresenter {
+    private func menu(consumeOutsideClick: Bool = false) throws -> LoomMenuPresenter {
         let document = try LoomCompiler.compile("""
         VStack(spacing: 0) {
             Text("First").frame(width: 120, height: 30).id("menu.0").onTap { emit("menuPick", 0) }
             Text("Second").frame(width: 120, height: 30).id("menu.1").onTap { emit("menuPick", 1) }
         }
         """)
-        return LoomMenuPresenter(entries: [LoomMenuEntry(title: "First"), LoomMenuEntry(title: "Second")], style: .init(backdrop: .veil, dark: false, fill: CGColor(gray: 1, alpha: 1))) { _ in
+        return LoomMenuPresenter(entries: [LoomMenuEntry(title: "First"), LoomMenuEntry(title: "Second")], style: .init(backdrop: .veil, dark: false, fill: CGColor(gray: 1, alpha: 1), consumeOutsideClick: consumeOutsideClick)) { _ in
             LoomView(document: document)
+        }
+    }
+
+    func testOutsideRightClickDoesNotOpenAnotherContextMenu() throws {
+        let menu = try menu(consumeOutsideClick: true)
+        let (window, view, point) = try opener(action: "menu") { _ in }
+        defer { menu.close(); window.close() }
+        menu.show(event: try event(.rightMouseUp, point, in: window, number: 1), from: view)
+        NSApp.sendEvent(try event(.rightMouseDown, point, in: window, number: 2))
+        XCTAssertTrue(menu.isClosed)
+        NSApp.sendEvent(try event(.rightMouseDragged, point, in: window, number: 3))
+        NSApp.sendEvent(try event(.rightMouseUp, point, in: window, number: 4))
+        XCTAssertTrue(window.rightEvents.isEmpty)
+        NSApp.sendEvent(try event(.rightMouseDown, point, in: window, number: 5))
+        XCTAssertEqual(window.rightEvents, [.rightMouseDown])
+    }
+
+    func testOutsideClickDismissesWithoutActivatingTheOpener() throws {
+        for consume in [true, false] {
+            let menu = try menu(consumeOutsideClick: consume)
+            var actions = 0, releases = 0
+            let (window, view, point) = try opener(action: "menu") { _ in actions += 1 }
+            defer { menu.close(); window.close() }
+            window.onMouseUp = { _ in releases += 1 }
+            menu.show(event: try event(.rightMouseUp, point, in: window, number: 1), from: view)
+            NSApp.sendEvent(try event(.leftMouseDown, point, in: window, number: 2))
+            XCTAssertEqual(menu.isClosed, consume)
+            NSApp.sendEvent(try event(.leftMouseUp, point, in: window, number: 3))
+            XCTAssertEqual(actions, consume ? 0 : 1)
+            if consume {
+                XCTAssertEqual(releases, 0)
+                NSApp.sendEvent(try event(.leftMouseDown, point, in: window, number: 4))
+                NSApp.sendEvent(try event(.leftMouseUp, point, in: window, number: 5))
+                XCTAssertEqual(actions, 1)
+            }
         }
     }
 

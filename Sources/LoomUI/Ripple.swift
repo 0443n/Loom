@@ -62,7 +62,7 @@ final class LoomRippleLayer: CALayer {
 extension LoomView {
     func beginRipple(_ e: Element, at p: CGPoint) {
         endRipple()
-        guard let ref = e.style.ripple, !e.style.disabled, let host = e.renderObject as? CALayer,
+        guard let ref = e.style.ripple ?? (e.defaultFeedback ? .token("track") : nil), !e.style.disabled, let host = e.renderObject as? CALayer,
               let color = renderer.theme.colorOrNil(ref) else { return }
         activeRipple = LoomRippleLayer.grow(in: host, at: host.convert(p, from: content), color: color)
     }

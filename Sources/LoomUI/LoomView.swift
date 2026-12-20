@@ -553,6 +553,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var longPress: DispatchWorkItem?
     private var firedLongPress = false
     public private(set) weak var activeElement: Element?
+    public private(set) var activationEvent: NSEvent?
+    public static var buttonPointer = false
+    public static var buttonFeedback = false
     var busyAnnouncement = LoomBusyAnnouncement()
     public var busyAnnouncer: ((String) -> Void)?
 
@@ -3582,7 +3585,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if runtime.hoverHandlers { updateHoverHandler(p) }
         if runtime.scrubHandlers { updateScrubHover(p) }
         updateStateHover(p)
-        guard let p = p, pointerCensus.contains(.hoverColor), let (e, _) = hit(runtime.root, p, { $0.style.hoverColor != nil && !$0.style.disabled }) else {
+        guard let p = p, (Self.buttonFeedback || pointerCensus.contains(.hoverColor)), let (e, _) = hit(runtime.root, p, { !$0.style.disabled && ($0.style.hoverColor != nil || $0.defaultFeedback) }) else {
             setHovered(nil)
             return
         }
@@ -3631,7 +3634,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             renderer.pressTarget = on ? e : nil
             if renderer.statefulTargets.contains(e) { renderer.applyStateContent(e) }
         }
-        let colored = e.style.pressColor != nil || e.style.hoverColor != nil
+        let colored = e.style.pressColor != nil || e.style.hoverColor != nil || e.defaultFeedback
         if colored { applyStateBackground(e, pressed: on) }
         if LoomGlassTouch.target(e) != nil { return }
         if e.style.pressScale != 1 {
@@ -4352,6 +4355,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             point = pressedHit(e, at: release)
         }
         guard let local = point else { return }
+        activationEvent = event
+        defer { activationEvent = nil }
         if e.kind == .pieChart {
             if let id = (e.renderObject as? PieChartLayer)?.click(at: local), let a = e.style.onChange { runtime.perform(action: a, on: e, arguments: [.string(id)]) }
             return

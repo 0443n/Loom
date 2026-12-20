@@ -739,15 +739,16 @@ public final class LoomMenuPresenter {
 
     public struct Style {
         public var backdrop: LoomMenuPanel.Backdrop
-        public var dark, rim: Bool
+        public var dark, rim, consumeOutsideClick: Bool
         public var fill: CGColor
         public var cornerRadius: CGFloat
-        public init(backdrop: LoomMenuPanel.Backdrop, dark: Bool, fill: CGColor, cornerRadius: CGFloat = LoomMenuPanel.cornerRadius, rim: Bool = true) {
+        public init(backdrop: LoomMenuPanel.Backdrop, dark: Bool, fill: CGColor, cornerRadius: CGFloat = LoomMenuPanel.cornerRadius, rim: Bool = true, consumeOutsideClick: Bool = false) {
             self.backdrop = backdrop
             self.dark = dark
             self.fill = fill
             self.cornerRadius = cornerRadius
             self.rim = rim
+            self.consumeOutsideClick = consumeOutsideClick
         }
     }
 
@@ -1329,6 +1330,22 @@ public final class LoomMenuPresenter {
             return handleKeyDown(event) || blockedParentEvent ? nil : event
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
             if inMenu { return event }
+            if style.consumeOutsideClick {
+                let button = event.buttonNumber
+                var release: Any?
+                release = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseUp, .rightMouseUp, .otherMouseUp, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]) { next in
+                    guard next.buttonNumber == button else { return next }
+                    switch next.type {
+                    case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged: return nil
+                    default:
+                        if let release { NSEvent.removeMonitor(release) }
+                        release = nil
+                        return [.leftMouseUp, .rightMouseUp, .otherMouseUp].contains(next.type) ? nil : next
+                    }
+                }
+                closeAll()
+                return nil
+            }
             if appearMode == .click {
                 if (event.type == .rightMouseDown && isParentEvent && !blockedParentEvent) || event.type == .otherMouseDown {
                     close(animated: false)

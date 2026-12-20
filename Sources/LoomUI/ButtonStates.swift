@@ -1,10 +1,16 @@
 import AppKit
 import LoomCore
 
+extension Element {
+    var defaultFeedback: Bool {
+        LoomView.buttonFeedback && !style.disabled && (kind == .button || (style.onTap != nil && style.accessibilityRole == "button"))
+    }
+}
+
 extension Renderer {
     func stateBackground(_ e: Element, pressed on: Bool, hovered: Bool) -> CGColor? {
         if on, let press = e.style.pressColor { return theme.color(press, default: "highlight") }
-        if hovered, !e.style.disabled, let hover = e.style.hoverColor, let c = theme.colorOrNil(hover) { return c }
+        if hovered, !e.style.disabled, let hover = e.style.hoverColor ?? (e.defaultFeedback && e.style.pressColor == nil ? .token("highlight") : nil), let c = theme.colorOrNil(hover) { return c }
         if e.kind == .slider || e.kind == .progress || e.kind == .stepSlider { return nil }
         return theme.colorOrNil(e.style.background) ?? (e.renderObject as? LoomLayer)?.groupBackground
     }
@@ -95,7 +101,11 @@ extension LoomView {
     }
 
     func elementCursor(at p: CGPoint) -> NSCursor? {
-        guard pointerCensus.contains(.cursor), let (e, local) = hit(runtime.root, p, { !$0.style.cursor.isEmpty || ($0.kind == .stepSlider && isInteractive($0)) }) else { return nil }
+        guard Self.buttonPointer || pointerCensus.contains(.cursor), let (e, local) = hit(runtime.root, p, {
+            !$0.style.cursor.isEmpty || ($0.kind == .stepSlider && isInteractive($0)) ||
+                (Self.buttonPointer && !$0.style.disabled && ($0.kind == .button || $0.style.onTap != nil) && $0.style.accessibilityRole != "none")
+        }) else { return nil }
+        if e.style.cursor.isEmpty && e.kind != .stepSlider { return .pointingHand }
         if e.style.cursor.isEmpty {
             return (e.renderObject as? StepSliderLayer)?.stepRects.contains { $0.contains(local) } == true ? .pointingHand : nil
         }
