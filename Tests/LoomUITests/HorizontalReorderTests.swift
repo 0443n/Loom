@@ -5,6 +5,7 @@ import XCTest
 @testable import LoomUI
 
 final class HorizontalReorderTests: XCTestCase {
+    private var events: [String] = []
     private var windows: [NSWindow] = []
 
     override func tearDown() {
@@ -31,6 +32,7 @@ final class HorizontalReorderTests: XCTestCase {
         let view = LoomView(document: try Document(data: doc.encoded()), context: LoomUIContext(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: width, height: 100))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 100), styleMask: [.borderless], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
+        view.onEmit = { [weak self] name, args in self?.events.append(name + ":" + args.map { $0.text }.joined(separator: ",")) }
         window.contentView = view
         windows.append(window)
         view.updateNow()
@@ -65,8 +67,6 @@ final class HorizontalReorderTests: XCTestCase {
 
     func testAChipDragsAlongXWithAClearPlateAndNoGap() throws {
         let view = try makeView()
-        var events: [String] = []
-        view.onEmit = { name, args in events.append(name + ":" + args.map { $0.text }.joined(separator: ",")) }
         let a = try chip(view, "a")
         let aRect = view.rect(of: a)
         let start = try center(view, "a")
@@ -82,7 +82,9 @@ final class HorizontalReorderTests: XCTestCase {
         XCTAssertEqual(try keys(view), ["all", "b", "c", "a", "add"])
         XCTAssertEqual(lifted.plate.frame.minX, (aRect.minX + c.x - start.x).rounded())
         XCTAssertEqual(lifted.plate.frame.minY, aRect.minY, "the chip moves in x only")
-        XCTAssertNotNil(lifted.plate.animation(forKey: "loom.reorder.follow"))
+        let spring = try XCTUnwrap(lifted.plate.animation(forKey: "loom.reorder.follow") as? CASpringAnimation)
+        XCTAssertTrue(spring.isAdditive)
+        XCTAssertEqual((spring.fromValue as? NSValue)?.pointValue, CGPoint(x: start.x - c.x, y: 0))
         XCTAssertNil(view.renderer.reorderGap?.superlayer, "no gap: the strip's own background shows through the empty slot")
         let bLayer = try XCTUnwrap(try chip(view, "b").renderObject as? CALayer)
         let slide = try XCTUnwrap((bLayer.animationKeys() ?? []).compactMap { bLayer.animation(forKey: $0) as? CABasicAnimation }.first { $0.keyPath == "position" })
@@ -98,8 +100,6 @@ final class HorizontalReorderTests: XCTestCase {
 
     func testTheFixedChipsNeitherLiftNorTakeTheHole() throws {
         let view = try makeView()
-        var events: [String] = []
-        view.onEmit = { name, args in events.append(name + ":" + args.map { $0.text }.joined(separator: ",")) }
         let start = try center(view, "b")
         let first = try center(view, "all")
         view.mouseDown(with: event(.leftMouseDown, start, in: view))
@@ -134,8 +134,6 @@ final class HorizontalReorderTests: XCTestCase {
 
     func testVoiceOverMovesEarlierAndLater() throws {
         let view = try makeView()
-        var events: [String] = []
-        view.onEmit = { name, args in events.append(name + ":" + args.map { $0.text }.joined(separator: ",")) }
         XCTAssertEqual(view.moveActions(for: try chip(view, "a")).map(\.name), ["Move Later"])
         XCTAssertEqual(view.moveActions(for: try chip(view, "b")).map(\.name), ["Move Earlier", "Move Later"])
         XCTAssertEqual(view.moveActions(for: try chip(view, "c")).map(\.name), ["Move Earlier"])

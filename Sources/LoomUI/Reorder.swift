@@ -20,6 +20,25 @@ final class LoomLift {
         plate.mask = shape
     }
 
+    func move(to target: CGPoint, animation: CABasicAnimation?, key: String) {
+        let offset = CGPoint(x: plate.position.x - target.x, y: plate.position.y - target.y)
+        guard offset != .zero else { return }
+        plate.position = target
+        if let animation {
+            animation.fromValue = NSValue(point: offset)
+            animation.toValue = NSValue(point: .zero)
+            animation.isAdditive = true
+            plate.add(animation, forKey: key)
+        }
+        for view in host.subviews {
+            view.setFrameOrigin(CGPoint(x: view.frame.minX - offset.x, y: view.frame.minY - offset.y))
+            if let animation {
+                if view.layer == nil { view.wantsLayer = true }
+                view.layer?.add(animation, forKey: key)
+            }
+        }
+    }
+
     var plateFrame: CGRect {
         get { plate.frame }
         set {
@@ -286,49 +305,22 @@ extension LoomView {
 
     private func followReorder(_ r: LoomReorder, _ p: CGPoint) {
         guard let lift = r.lift, let container = r.container else { return }
+        var target = lift.plate.position
         if r.grid {
             guard let start = r.startOrigin else { return }
-            let target = CGPoint(x: (start.x + p.x - r.down.x).rounded(), y: (start.y + p.y - r.down.y).rounded())
-            let old = lift.plate.position
-            guard target != old else { return }
-            lift.plate.position = target
-            for v in lift.host.subviews { v.setFrameOrigin(NSPoint(x: v.frame.minX + target.x - old.x, y: v.frame.minY + target.y - old.y)) }
-            r.followed = true
-            return
-        }
-        if r.horizontal {
+            target = CGPoint(x: (start.x + p.x - r.down.x).rounded(), y: (start.y + p.y - r.down.y).rounded())
+        } else if r.horizontal {
             var left: CGFloat = -.infinity
             if let s = scrollAncestor(container, horizontal: true) { left = frameInRoot(s).minX - s.scrollOffset.x }
-            let x = max(left, (r.rowTop + p.x - r.down.x).rounded())
-            let old = lift.plate.position.x
-            guard x != old else { return }
-            lift.plate.position.x = x
-            for v in lift.host.subviews { v.setFrameOrigin(NSPoint(x: v.frame.minX + x - old, y: v.frame.minY)) }
-            if !r.followed && !r.hold {
-                let a = CASpringAnimation(keyPath: "position")
-                a.mass = 3
-                a.stiffness = 1000
-                a.damping = 500
-                a.duration = 0.5
-                a.speed = Float(0.5 / 0.2)
-                a.timingFunction = CAMediaTimingFunction(name: .linear)
-                a.fromValue = NSValue(point: NSPoint(x: old - x, y: 0))
-                a.toValue = NSValue(point: .zero)
-                a.isAdditive = true
-                lift.plate.add(a, forKey: "loom.reorder.follow")
-            }
-            r.followed = true
-            return
+            target.x = max(left, (r.rowTop + p.x - r.down.x).rounded())
+        } else {
+            var top: CGFloat = 0
+            if let s = scrollAncestor(container) { top = frameInRoot(s).minY - s.scrollOffset.y }
+            target.y = max(top, (r.rowTop + p.y - r.down.y).rounded())
         }
-        var top: CGFloat = 0
-        if let s = scrollAncestor(container) { top = frameInRoot(s).minY - s.scrollOffset.y }
-        let y = max(top, (r.rowTop + p.y - r.down.y).rounded())
-        let old = lift.plate.position.y
-        guard y != old else { return }
-        lift.plate.position.y = y
-        for v in lift.host.subviews { v.setFrameOrigin(NSPoint(x: v.frame.minX, y: v.frame.minY + y - old)) }
-        if !r.followed {
-            let layer = lift.plate
+        guard target != lift.plate.position else { return }
+        var spring: CASpringAnimation?
+        if !r.followed && !r.grid && !(r.horizontal && r.hold) {
             let a = CASpringAnimation(keyPath: "position")
             a.mass = 3
             a.stiffness = 1000
@@ -336,11 +328,9 @@ extension LoomView {
             a.duration = 0.5
             a.speed = Float(0.5 / 0.2)
             a.timingFunction = CAMediaTimingFunction(name: .linear)
-            a.fromValue = NSValue(point: NSPoint(x: 0, y: old - y))
-            a.toValue = NSValue(point: .zero)
-            a.isAdditive = true
-            layer.add(a, forKey: "loom.reorder.follow")
+            spring = a
         }
+        lift.move(to: target, animation: spring, key: "loom.reorder.follow")
         r.followed = true
     }
 
@@ -396,26 +386,15 @@ extension LoomView {
             return
         }
         r.landing = true
-        let from = lift.plate.position
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self, weak r] in
             guard let self = self, let r = r, self.reorder === r else { return }
             self.landReorder(r, emit: true)
         }
-        lift.plate.position = dest.origin
-        if from != dest.origin {
-            let a = CABasicAnimation(keyPath: "position")
-            a.fromValue = NSValue(point: from)
-            a.duration = r.hold ? LoomView.stripSlide.duration : LoomView.reorderDrop
-            a.timingFunction = CAMediaTimingFunction(name: r.hold ? .easeOut : .default)
-            lift.plate.add(a, forKey: "loom.reorder.drop")
-            if !lift.host.subviews.isEmpty {
-                NSAnimationContext.runAnimationGroup { ctx in
-                    ctx.duration = a.duration
-                    for v in lift.host.subviews { v.animator().setFrameOrigin(NSPoint(x: v.frame.minX + dest.minX - from.x, y: v.frame.minY + dest.minY - from.y)) }
-                }
-            }
-        }
+        let a = CABasicAnimation(keyPath: "position")
+        a.duration = r.hold ? LoomView.stripSlide.duration : LoomView.reorderDrop
+        a.timingFunction = CAMediaTimingFunction(name: r.hold ? .easeOut : .default)
+        lift.move(to: dest.origin, animation: a, key: "loom.reorder.drop")
         CATransaction.commit()
     }
 
@@ -429,6 +408,8 @@ extension LoomView {
         r.gap = nil
         if let lift = r.lift {
             for v in lift.host.subviews {
+                v.layer?.removeAnimation(forKey: "loom.reorder.follow")
+                v.layer?.removeAnimation(forKey: "loom.reorder.drop")
                 let f = convert(v.frame, from: lift.host)
                 addSubview(v, positioned: .below, relativeTo: lift.host)
                 v.frame = f

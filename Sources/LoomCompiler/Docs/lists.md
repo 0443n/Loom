@@ -290,6 +290,7 @@ ScrollView {
 - The indexes are positions in the list the loop shows. A loop over a filtered list maps them back by id: `let a = shown[from].id`, `let b = shown[to].id`, then move `a` to the position of `b` in the full list.
 - The new order holds until the list changes, so set the reordered list in the handler.
 - A test cannot drag; it calls the handler: `handle("move", args: [0, 2])` leaves the ids as 2, 3, 1, 4.
+- Native controls follow the lifted row through the initial spring and the drop. Loom restores them to the row before running the move handler.
 - Draw a row's separator inside the row, so it moves with the row. In a horizontal `HStack` or `ScrollView(.horizontal)` the same drag runs along x; `.onMove(hold: true)` starts after a hold, as a tab strip does.
 
 ### moveDisabled
