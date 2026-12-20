@@ -87,11 +87,13 @@ public enum LoomTextMeasure {
 
     static var sizes = MeasureCache<MeasureKey, [Double]>(limit: cacheLimit)
     static var hostFont: HostFont?
+    static var hostDigitFont: HostFont?
     static var revision = 0
 
-    public static func setHostFont(_ provider: HostFont?) {
+    public static func setHostFont(_ provider: HostFont?, digits: HostFont? = nil) {
         lock.lock()
         hostFont = provider
+        hostDigitFont = digits
         revision += 1
         fonts.removeAll()
         frames.removeAll(keepingCapacity: true)
@@ -150,13 +152,14 @@ public enum LoomTextMeasure {
         lock.lock()
         let known = fonts[key]
         let provider = hostFont
+        let digitsProvider = hostDigitFont
         let resolvedRevision = revision
         lock.unlock()
         if let known { return known }
         let weight = fontWeight(key.weight)
         var made: NSFont
         if key.digits {
-            made = NSFont.monospacedDigitSystemFont(ofSize: key.size, weight: weight)
+            made = digitsProvider?(key.size, weight) ?? NSFont.monospacedDigitSystemFont(ofSize: key.size, weight: weight)
         } else if key.monospaced {
             if #available(macOS 10.15, *) { made = NSFont.monospacedSystemFont(ofSize: key.size, weight: weight) } else { made = NSFont.monospacedDigitSystemFont(ofSize: key.size, weight: weight) }
         } else if !key.name.isEmpty, let named = NSFont(name: key.name, size: key.size) {

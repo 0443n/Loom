@@ -103,6 +103,34 @@ final class HostSpansTests: XCTestCase {
                        NSAttributedString(string: "Family", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold)]).size().width)
     }
 
+    func testThemeFontFamilyAndHostDigitsResolveSizedAndDigitMetrics() throws {
+        let courier = try XCTUnwrap(NSFont(name: "Courier", size: 13))
+        let courierBold = try XCTUnwrap(NSFont(name: "Courier-Bold", size: 13))
+        var theme = LoomTheme.light
+        theme.fontFamily = LoomFontFamily(
+            id: "courier",
+            font: { size, weight, _ in
+                NSFont(name: weight.rawValue >= NSFont.Weight.semibold.rawValue ? "Courier-Bold" : "Courier", size: size) ?? .systemFont(ofSize: size)
+            },
+            digits: { size, _ in
+                NSFont(name: "Menlo-Regular", size: size) ?? .systemFont(ofSize: size)
+            }
+        )
+        XCTAssertEqual(LoomTextMetrics.font(FontSpec(size: 13, weight: "regular"), theme: theme).fontName, courier.fontName)
+        XCTAssertEqual(LoomTextMetrics.font(FontSpec(size: 13, weight: "semibold"), theme: theme).fontName, courierBold.fontName)
+        XCTAssertEqual(LoomTextMetrics.font(FontSpec(size: 13, digits: true), theme: theme).fontName, "Menlo-Regular")
+        let expectedWidth = NSAttributedString(string: "12:34", attributes: [.font: try XCTUnwrap(NSFont(name: "Menlo-Regular", size: 13))]).size().width
+        XCTAssertEqual(LoomCoreTextBackend.shared.width("12:34", font: FontSpec(size: 13, digits: true), trailingWhitespace: true, palette: theme), expectedWidth)
+
+        LoomTextMetrics.setHostFonts(
+            { size, _ in NSFont(name: "Courier", size: size) ?? .systemFont(ofSize: size) },
+            digits: { size, _ in NSFont(name: "Menlo-Regular", size: size) ?? .systemFont(ofSize: size) }
+        )
+        defer { LoomTextMetrics.setHostFonts(nil) }
+        XCTAssertEqual(LoomTextMetrics.font(FontSpec(size: 13, digits: true)).fontName, "Menlo-Regular")
+        XCTAssertEqual(LoomTextMeasure.font(.record(["size": .int(13), "digits": .bool(true)])).fontName, "Menlo-Regular")
+    }
+
     func testAppDesignDrawsAndMeasuresWithTheHostFamily() throws {
         LoomTextMetrics.setHostFonts { size, weight in
             NSFont(name: weight == .regular ? "Menlo-Regular" : "Menlo-Bold", size: size) ?? .systemFont(ofSize: size)
