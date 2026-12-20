@@ -48,7 +48,7 @@ final class LoomPopoverAnchor {
     func observe(_ modal: LoomModalView, closeOnMouseExit: Bool) {
         if closeOnMouseExit {
             let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow], owner: modal, userInfo: nil)
-            modal.container.addTrackingArea(area)
+            modal.containerView.addTrackingArea(area)
             exitArea = area
         }
         scroll = source?.addScrollObserver(strips: true) { [weak modal] _ in modal?.refreshAnchor() }
@@ -89,7 +89,7 @@ final class LoomPopoverAnchor {
             if pointer == nil {
                 let host = LoomLayerHost(document: LoomPlans.floating, theme: content.theme, initialState: ["edge": .string(side)],
                                          size: frame.size, trust: .app, scale: modal.window?.backingScaleFactor)
-                modal.container.layer?.addSublayer(host.layer)
+                modal.containerView.layer?.addSublayer(host.layer)
                 pointer = host
             }
             if let pointer {

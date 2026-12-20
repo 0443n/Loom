@@ -316,6 +316,17 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
     static let noActions: [String: CAAction] = ["position": NSNull(), "bounds": NSNull(), "opacity": NSNull(), "contents": NSNull(), "hidden": NSNull(), "backgroundColor": NSNull()]
     static let layerActions: [String: CAAction] = noActions.merging(["cornerRadius": NSNull(), "borderWidth": NSNull(), "borderColor": NSNull(), "sublayers": NSNull(), "onOrderIn": NSNull(), "onOrderOut": NSNull()]) { $1 }
 
+    public lazy var slot: LoomLayerSlot = {
+        let slot = LoomLayerSlot(interactive: true)
+        slot.view.frame = frame
+        frame.origin = .zero
+        slot.view.layerContentsRedrawPolicy = .never
+        slot.onResize = { [weak self] size in self?.frame.size = size }
+        slot.bindSearch(self)
+        install(in: slot.view)
+        return slot
+    }()
+
     public func install(in view: NSView) {
         precondition(!editorOnly)
         host = view
@@ -1038,106 +1049,6 @@ final class LoomSearchAccessibility: NSAccessibilityElement {
     override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
         if selector == #selector(setAccessibilityValue(_:)) { return true }
         return super.isAccessibilitySelectorAllowed(selector)
-    }
-}
-
-public final class LoomSearchView: NSView {
-    public typealias State = LoomSearchField.State
-    public typealias Style = LoomSearchField.Style
-
-    public let field: LoomSearchField
-
-    public init(frame: NSRect, style: Style) {
-        field = LoomSearchField(frame: NSRect(origin: .zero, size: frame.size), style: style)
-        super.init(frame: frame)
-        wantsLayer = true
-        layerContentsRedrawPolicy = .never
-        field.install(in: self)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    public override var isFlipped: Bool { true }
-    public override var wantsUpdateLayer: Bool { true }
-
-    public var style: Style {
-        get { field.style }
-        set { field.style = newValue }
-    }
-
-    public var onText: ((String) -> Void)? {
-        get { field.onText }
-        set { field.onText = newValue }
-    }
-
-    public var onState: ((State, String?, Bool) -> Void)? {
-        get { field.onState }
-        set { field.onState = newValue }
-    }
-
-    public var state: State { field.state }
-    public var query: String { field.query }
-    public var isResponder: Bool { field.isResponder }
-
-    public func change(state: State, animated: Bool) {
-        field.change(state: state, animated: animated)
-    }
-
-    public func setString(_ string: String) {
-        field.setString(string)
-    }
-
-    public func setSize(_ size: NSSize, animated: Bool) {
-        field.setSize(size, animated: animated)
-        setFrameSize(size)
-    }
-
-    public override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        field.frame = bounds
-    }
-
-    public override func layout() {
-        super.layout()
-        field.frame = bounds
-    }
-
-    public override func scrollWheel(with event: NSEvent) {
-        if let onScroll = field.onScroll { onScroll(event) } else { super.scrollWheel(with: event) }
-    }
-
-    public override func mouseDown(with event: NSEvent) {
-        field.mouseDown(at: convert(event.locationInWindow, from: nil))
-    }
-
-    public override func mouseUp(with event: NSEvent) {
-        field.mouseUp(at: convert(event.locationInWindow, from: nil))
-    }
-
-    public override func isAccessibilityElement() -> Bool { !isHidden && field.accessibilityShowsField }
-    public override func accessibilityRole() -> NSAccessibility.Role? { .textField }
-    public override func accessibilitySubrole() -> NSAccessibility.Subrole? { .searchField }
-    public override func accessibilityLabel() -> String? { field.style.placeholder }
-    public override func accessibilityPerformPress() -> Bool { field.accessibilityPress() }
-
-    public override func setAccessibilityFocused(_ accessibilityFocused: Bool) {
-        super.setAccessibilityFocused(accessibilityFocused)
-        field.accessibilityFocusChanged(accessibilityFocused)
-    }
-
-    public override func setAccessibilityValue(_ accessibilityValue: Any?) {
-        field.accessibilitySetValue(accessibilityValue)
-    }
-
-    public override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
-        if selector == #selector(setAccessibilityValue(_:)) { return true }
-        return super.isAccessibilitySelectorAllowed(selector)
-    }
-
-    public override func accessibilityChildren() -> [Any]? {
-        (super.accessibilityChildren() ?? []) + field.accessibilityClearChildren(parent: self)
     }
 }
 

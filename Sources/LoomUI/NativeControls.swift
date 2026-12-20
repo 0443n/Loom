@@ -111,7 +111,10 @@ public extension LoomNativeSlot {
 public final class LoomViewSlot: LoomNativeSlot {
     public let view: NSView
 
-    public init(_ view: NSView) {
+    public let owner: AnyObject?
+
+    public init(_ view: NSView, owner: AnyObject? = nil) {
+        self.owner = owner
         self.view = view
     }
 }

@@ -460,7 +460,7 @@ final class LazyGridTests: XCTestCase {
         let start = try center(view, 0)
         view.mouseDown(with: mouse(.leftMouseDown, start, in: view))
         view.mouseDragged(with: mouse(.leftMouseDragged, NSPoint(x: start.x + 6, y: start.y), in: view))
-        let lift = try XCTUnwrap(view.subviews.compactMap { $0 as? LoomLiftView }.first)
+        let lift = try XCTUnwrap(view.reorder?.lift)
         let origin = lift.plate.position
         let target = try center(view, 4)
         view.mouseDragged(with: mouse(.leftMouseDragged, target, in: view))
@@ -521,7 +521,7 @@ final class LazyGridTests: XCTestCase {
         let start = try center(view, 2)
         view.mouseDown(with: mouse(.leftMouseDown, start, in: view))
         view.mouseDragged(with: mouse(.leftMouseDragged, NSPoint(x: start.x, y: start.y + 25), in: view))
-        XCTAssertNotNil(view.subviews.compactMap { $0 as? LoomLiftView }.first)
+        XCTAssertNotNil(view.reorder?.lift)
         let target = try center(view, 5)
         view.mouseDragged(with: mouse(.leftMouseDragged, target, in: view))
         XCTAssertEqual(fe.displayOrder?.prefix(7).map { $0 }, [0, 1, 3, 4, 5, 2, 6])

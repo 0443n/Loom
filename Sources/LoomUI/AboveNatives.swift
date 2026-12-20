@@ -607,14 +607,15 @@ extension Renderer {
 }
 
 extension LoomView {
-    func raisedLayerHost() -> CALayer? {
-        if let v = raisedView { return v.content }
+    func raisedLayerHost(forLift: Bool = false) -> LoomRaisedView {
+        if !forLift, let raisedView { return raisedView }
         let v = LoomRaisedView(frame: bounds)
+        if forLift { return v }
         v.owner = self
         v.fit(bounds)
         raisedView = v
         addSubview(v)
-        return v.content
+        return v
     }
 
     func syncRaisedView(animation: Double) {
@@ -646,7 +647,7 @@ extension LoomView {
 
     func raiseAboveNatives() {
         guard let v = raisedView, v.superview === self else { return }
-        let lift = subviews.last { $0 is LoomLiftView } ?? dropShield.flatMap { $0.superview === self ? $0 : nil }
+        let lift = reorder?.lift?.host ?? dropShield.flatMap { $0.superview === self ? $0 : nil }
         if let lift {
             guard let i = subviews.firstIndex(of: v), let j = subviews.firstIndex(of: lift), i != j - 1 else { return }
             addSubview(v, positioned: .below, relativeTo: lift)
@@ -714,7 +715,7 @@ extension LoomView {
     }
 
     private func keepAboveNatives(_ c: NSView) {
-        let ceiling = raisedView.flatMap { $0.superview === self ? $0 : nil } ?? subviews.first { $0 is LoomLiftView }
+        let ceiling = raisedView.flatMap { $0.superview === self ? $0 : nil } ?? reorder?.lift?.host
         if let ceiling {
             guard let i = subviews.firstIndex(of: c), let j = subviews.firstIndex(of: ceiling), i != j - 1 else { return }
             addSubview(c, positioned: .below, relativeTo: ceiling)

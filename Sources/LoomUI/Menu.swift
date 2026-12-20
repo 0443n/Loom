@@ -117,6 +117,23 @@ public struct LoomMenuMotion: Equatable {
 }
 
 public final class LoomMenuPanel: NSView {
+    var moved: ((NSEvent) -> Void)?
+    var exited: ((NSEvent) -> Void)?
+    private var area: NSTrackingArea?
+
+    public override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area { removeTrackingArea(area) }
+        guard moved != nil || exited != nil else { return }
+        let t = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(t)
+        area = t
+    }
+
+    public override func mouseMoved(with event: NSEvent) { moved?(event) }
+    public override func mouseEntered(with event: NSEvent) { moved?(event) }
+    public override func mouseExited(with event: NSEvent) { exited?(event) }
+
     public enum Backdrop: Equatable {
         case glass
         case blur
@@ -166,7 +183,7 @@ public final class LoomMenuPanel: NSView {
     public let radius: CGFloat
     private let effect: NSView?
     private let glassClip: NSView?
-    private let fill = LoomMenuPlainView()
+    private let fill = LoomLayerSlot(interactive: true).view
     private let contentHost: NSView?
     private let shadowLayer: LoomMenuShadowLayer?
     private let rimLayer = CALayer()
@@ -218,12 +235,14 @@ public final class LoomMenuPanel: NSView {
             effect = nil
         }
         effect?.appearance = appearance
-        glassClip = backdrop == .glass ? LoomMenuPlainView() : nil
-        contentHost = backdrop == .glass && glassHostsContent ? LoomMenuPlainView() : nil
+        glassClip = backdrop == .glass ? LoomLayerSlot(interactive: true).view : nil
+        contentHost = backdrop == .glass && glassHostsContent ? LoomLayerSlot(interactive: true).view : nil
         super.init(frame: .zero)
         wantsLayer = true
         autoresizesSubviews = false
-        fill.wantsLayer = true
+        fill.autoresizesSubviews = false
+        glassClip?.autoresizesSubviews = false
+        contentHost?.autoresizesSubviews = false
         fill.layer?.isOpaque = false
         fill.layer?.backgroundColor = color
         if let effect, let glassClip {
@@ -499,32 +518,39 @@ public final class LoomMenuPanel: NSView {
     }
 }
 
-final class LoomMenuPlainView: NSView {
-    override var isFlipped: Bool { true }
-    override func resizeSubviews(withOldSize oldSize: NSSize) {}
-}
-
-public final class LoomMenuSurface: NSView {
+public final class LoomMenuSurface {
     public static let inset: CGFloat = 20
     public let panel: LoomMenuPanel
+    let slot = LoomLayerSlot(interactive: true)
 
     public init(panel: LoomMenuPanel) {
         self.panel = panel
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.isOpaque = false
-        autoresizesSubviews = false
-        addSubview(panel)
+        slot.view.layer?.isOpaque = false
+        slot.view.layer?.masksToBounds = false
+        slot.view.autoresizesSubviews = false
+        slot.view.addSubview(panel)
+        slot.onResize = { [weak panel] size in
+            let inset = LoomMenuSurface.inset
+            panel?.frame = NSRect(x: inset, y: inset, width: max(0, size.width - inset * 2), height: max(0, size.height - inset * 2))
+        }
+        slot.passThroughBackground = true
     }
 
-    public required init?(coder: NSCoder) { nil }
+    public var frame: CGRect {
+        get { slot.view.frame }
+        set { slot.view.frame = newValue }
+    }
 
-    public override func resizeSubviews(withOldSize oldSize: NSSize) {}
-
-    public override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        let inset = LoomMenuSurface.inset
-        panel.frame = NSRect(x: inset, y: inset, width: max(0, newSize.width - inset * 2), height: max(0, newSize.height - inset * 2))
+    func dismiss(completion: @escaping () -> Void) {
+        slot.ignoreHits = true
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = LoomMenuPanel.dismissDuration
+            if let timing = LoomMenuPanel.dismissTiming { context.timingFunction = timing }
+            slot.view.animator().alphaValue = 0
+        }, completionHandler: {
+            self.slot.view.removeFromSuperview()
+            completion()
+        })
     }
 }
 
@@ -723,50 +749,6 @@ final class LoomMenuWindow: NSPanel {
     }
 }
 
-final class LoomMenuRoot: NSView {
-    private var isDismissed = false
-
-    override var isFlipped: Bool { true }
-    override func resizeSubviews(withOldSize oldSize: NSSize) {}
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        guard !isDismissed, let view = super.hitTest(point), view !== self, !(view is LoomMenuSurface) else { return nil }
-        return view
-    }
-
-    func dismiss(completion: @escaping () -> Void) {
-        isDismissed = true
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = LoomMenuPanel.dismissDuration
-            if let timing = LoomMenuPanel.dismissTiming { context.timingFunction = timing }
-            animator().alphaValue = 0
-        }, completionHandler: {
-            self.removeFromSuperview()
-            completion()
-        })
-    }
-}
-
-final class LoomMenuTracker: NSView {
-    var moved: ((NSEvent) -> Void)?
-    var exited: ((NSEvent) -> Void)?
-    private var area: NSTrackingArea?
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let area { removeTrackingArea(area) }
-        let t = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
-        addTrackingArea(t)
-        area = t
-    }
-
-    override func mouseMoved(with event: NSEvent) { moved?(event) }
-    override func mouseEntered(with event: NSEvent) { moved?(event) }
-    override func mouseExited(with event: NSEvent) { exited?(event) }
-}
-
 public final class LoomMenuPresenter {
     public enum AppearMode {
         case click
@@ -797,8 +779,6 @@ public final class LoomMenuPresenter {
     final class Level {
         var entries: [LoomMenuEntry]
         let window: LoomMenuWindow
-        let root: LoomMenuRoot
-        let tracker: LoomMenuTracker
         let surface: LoomMenuSurface
         let content: LoomView
         let parentRow: Int?
@@ -810,19 +790,17 @@ public final class LoomMenuPresenter {
         var hoverArmed: Int?
         var hoverTimer: Timer?
 
-        init(entries: [LoomMenuEntry], window: LoomMenuWindow, root: LoomMenuRoot, tracker: LoomMenuTracker, surface: LoomMenuSurface, content: LoomView, parentRow: Int?) {
+        init(entries: [LoomMenuEntry], window: LoomMenuWindow, surface: LoomMenuSurface, content: LoomView, parentRow: Int?) {
             self.entries = entries
             self.window = window
-            self.root = root
-            self.tracker = tracker
             self.surface = surface
             self.content = content
             self.parentRow = parentRow
         }
 
         var frame: NSRect {
-            get { window.convertToScreen(root.frame) }
-            set { root.frame = window.convertFromScreen(newValue) }
+            get { window.convertToScreen(surface.frame) }
+            set { surface.frame = window.convertFromScreen(newValue) }
         }
 
         func contains(_ screenPoint: NSPoint) -> Bool {
@@ -942,8 +920,6 @@ public final class LoomMenuPresenter {
             let old = level.frame
             let frame = NSRect(x: old.minX, y: old.maxY - size.height - inset * 2, width: size.width + inset * 2, height: size.height + inset * 2)
             level.frame = adjust(frame, parent: index == 0 ? nil : levels[index - 1])
-            level.surface.frame = NSRect(origin: .zero, size: frame.size)
-            level.tracker.frame = level.surface.panel.frame
             NSAccessibility.post(element: level.content, notification: .layoutChanged)
         }
         if let topPanel, let frame = levels.first?.frame {
@@ -1060,7 +1036,7 @@ public final class LoomMenuPresenter {
         panel.view.removeFromSuperview()
         panel.view.frame = NSRect(x: floor((frame.width - viewSize.width) / 2), y: panel.extra, width: viewSize.width, height: viewSize.height)
         container.addSubview(panel.view)
-        window.contentView?.addSubview(container, positioned: .below, relativeTo: level.root)
+        window.contentView?.addSubview(container, positioned: .below, relativeTo: level.surface.slot.view)
         topPanelHost = container
         fitHost()
         panel.shown?(level.surface.panel.bounds.height)
@@ -1148,25 +1124,20 @@ public final class LoomMenuPresenter {
         let frame = NSRect(x: 0, y: 0, width: size.width + inset * 2, height: size.height + inset * 2)
         surface.frame = frame
         let window = host ?? makeHost()
-        let root = LoomMenuRoot(frame: frame)
-        root.wantsLayer = true
-        root.layer?.isOpaque = false
-        root.addSubview(surface)
-        let tracker = LoomMenuTracker(frame: panel.frame)
-        root.addSubview(tracker)
-        window.contentView?.addSubview(root)
-        let level = Level(entries: entries, window: window, root: root, tracker: tracker, surface: surface, content: content, parentRow: parentRow)
+        window.contentView?.addSubview(surface.slot.view)
+        let level = Level(entries: entries, window: window, surface: surface, content: content, parentRow: parentRow)
         level.source = source
-        tracker.moved = { [weak self, weak level] event in
+        panel.moved = { [weak self, weak level] event in
             guard let self, let level, self.levels.last(where: { $0.contains(NSEvent.mouseLocation) }) === level else { return }
             level.content.mouseMoved(with: event)
             self.pointerMoved(in: level, event: event)
         }
-        tracker.exited = { [weak self, weak level] event in
+        panel.exited = { [weak self, weak level] event in
             guard let self, let level else { return }
             level.content.mouseExited(with: event)
             self.pointerExited(level)
         }
+        panel.updateTrackingAreas()
         content.onEmit = { [weak self, weak level] name, args in
             guard let self, let level else { return }
             if name == "menuLoadMore" {
@@ -1251,8 +1222,6 @@ public final class LoomMenuPresenter {
         frame = index == 0 ? keepInside(frame) : adjust(frame, parent: levels[index - 1])
         guard frame != old else { return }
         level.frame = frame
-        level.surface.frame = NSRect(origin: .zero, size: frame.size)
-        level.tracker.frame = level.surface.panel.frame
         if index == 0, let topPanel, topPanelHost != nil {
             layoutTopPanel(topPanel, menu: frame)
         }
@@ -1631,7 +1600,7 @@ public final class LoomMenuPresenter {
         if let parent = levels.last, let row = removed.first?.parentRow, parent.selected == row { select(parent, nil) }
         for level in removed {
             release(level)
-            level.root.dismiss { [weak self] in self?.fitHost() }
+            level.surface.dismiss { [weak self] in self?.fitHost() }
         }
     }
 

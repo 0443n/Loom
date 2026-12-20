@@ -191,7 +191,31 @@ public struct LoomSectionMotion: Equatable {
     }
 }
 
+public protocol LoomStageDropTarget: AnyObject {
+    func enter(_ sender: NSDraggingInfo)
+    func updateDrop(at location: NSPoint)
+    func performDrop(at location: NSPoint) -> Bool
+    func endDrop()
+}
+
 public final class LoomNavigationStage: NSView {
+    public weak var dropTarget: LoomStageDropTarget?
+
+    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { dropTarget != nil || super.acceptsFirstMouse(for: event) }
+    public override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard let dropTarget else { return [] }
+        dropTarget.enter(sender)
+        return .copy
+    }
+    public override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard let dropTarget else { return [] }
+        dropTarget.updateDrop(at: sender.draggingLocation)
+        return .copy
+    }
+    public override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { dropTarget?.performDrop(at: sender.draggingLocation) ?? false }
+    public override func draggingExited(_ sender: NSDraggingInfo?) { dropTarget?.endDrop() }
+    public override func draggingEnded(_ sender: NSDraggingInfo?) { dropTarget?.endDrop() }
+
     private static let positionKey = "position"
     private static let opacityKey = "opacity"
     public static var standardHeaderMotion: LoomSectionMotion { LoomSectionMotion(duration: NavigationLayout.metrics.dimension("header"), timing: CAMediaTimingFunction(name: .init(rawValue: NavigationLayout.metrics.layoutName("headerCurve")))) }

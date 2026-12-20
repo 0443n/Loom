@@ -1,15 +1,14 @@
 import AppKit
 import LoomCore
 
-final class LoomLiftView: NSView {
-    let plate = CALayer()
+final class LoomLift {
+    let host: LoomRaisedView
+    var plate: CALayer { host.content }
     let content = CALayer()
     let shape = CAShapeLayer()
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layerContentsRedrawPolicy = .never
+    init(host: LoomRaisedView) {
+        self.host = host
         let still: [String: CAAction] = ["bounds": NSNull(), "position": NSNull(), "sublayers": NSNull(), "backgroundColor": NSNull(), "path": NSNull(), "mask": NSNull()]
         plate.anchorPoint = .zero
         plate.actions = still
@@ -19,7 +18,6 @@ final class LoomLiftView: NSView {
         shape.actions = still
         plate.addSublayer(content)
         plate.mask = shape
-        layer?.addSublayer(plate)
     }
 
     var plateFrame: CGRect {
@@ -32,13 +30,6 @@ final class LoomLiftView: NSView {
         }
     }
 
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var isFlipped: Bool { true }
-    override var wantsUpdateLayer: Bool { true }
-    override func updateLayer() {}
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func isAccessibilityElement() -> Bool { false }
 }
 
 final class LoomReorder {
@@ -62,7 +53,7 @@ final class LoomReorder {
     var followed = false
     var landing = false
     var sliding = false
-    var lift: LoomLiftView?
+    var lift: LoomLift?
     var gap: CALayer?
     weak var cardHost: CALayer?
     weak var clip: Element?
@@ -244,11 +235,11 @@ extension LoomView {
             r.slots = fe.children.compactMap { localSlot($0, in: container, horizontal: r.horizontal) }
             guard r.slots.count == fe.children.count else { return false }
         }
-        let lift = LoomLiftView(frame: bounds)
+        let lift = LoomLift(host: raisedLayerHost(forLift: true))
         lift.plateFrame = rect
         r.startOrigin = lift.plate.position
-        addSubview(lift)
         r.lift = lift
+        addSubview(lift.host)
         r.active = true
         renderer.lifted = group
         renderer.liftHost = lift.content
@@ -269,8 +260,8 @@ extension LoomView {
         group.forEachDescendant { d in
             guard let control = nativeControl(for: d), let l = d.renderObject as? CALayer, l.superlayer != nil else { return }
             let v = control.view
-            if v.superview !== lift { lift.addSubview(v) }
-            let frame = control.frame(for: l.convert(l.bounds, to: lift.layer))
+            if v.superview !== lift.host { lift.host.addSubview(v) }
+            let frame = control.frame(for: l.convert(l.bounds, to: lift.host.layer))
             if v.frame != frame { v.frame = frame }
         }
     }
@@ -301,7 +292,7 @@ extension LoomView {
             let old = lift.plate.position
             guard target != old else { return }
             lift.plate.position = target
-            for v in lift.subviews { v.setFrameOrigin(NSPoint(x: v.frame.minX + target.x - old.x, y: v.frame.minY + target.y - old.y)) }
+            for v in lift.host.subviews { v.setFrameOrigin(NSPoint(x: v.frame.minX + target.x - old.x, y: v.frame.minY + target.y - old.y)) }
             r.followed = true
             return
         }
@@ -312,7 +303,7 @@ extension LoomView {
             let old = lift.plate.position.x
             guard x != old else { return }
             lift.plate.position.x = x
-            for v in lift.subviews { v.setFrameOrigin(NSPoint(x: v.frame.minX + x - old, y: v.frame.minY)) }
+            for v in lift.host.subviews { v.setFrameOrigin(NSPoint(x: v.frame.minX + x - old, y: v.frame.minY)) }
             if !r.followed && !r.hold {
                 let a = CASpringAnimation(keyPath: "position")
                 a.mass = 3
@@ -335,7 +326,7 @@ extension LoomView {
         let old = lift.plate.position.y
         guard y != old else { return }
         lift.plate.position.y = y
-        for v in lift.subviews { v.setFrameOrigin(NSPoint(x: v.frame.minX, y: v.frame.minY + y - old)) }
+        for v in lift.host.subviews { v.setFrameOrigin(NSPoint(x: v.frame.minX, y: v.frame.minY + y - old)) }
         if !r.followed {
             let layer = lift.plate
             let a = CASpringAnimation(keyPath: "position")
@@ -418,10 +409,10 @@ extension LoomView {
             a.duration = r.hold ? LoomView.stripSlide.duration : LoomView.reorderDrop
             a.timingFunction = CAMediaTimingFunction(name: r.hold ? .easeOut : .default)
             lift.plate.add(a, forKey: "loom.reorder.drop")
-            if !lift.subviews.isEmpty {
+            if !lift.host.subviews.isEmpty {
                 NSAnimationContext.runAnimationGroup { ctx in
                     ctx.duration = a.duration
-                    for v in lift.subviews { v.animator().setFrameOrigin(NSPoint(x: v.frame.minX + dest.minX - from.x, y: v.frame.minY + dest.minY - from.y)) }
+                    for v in lift.host.subviews { v.animator().setFrameOrigin(NSPoint(x: v.frame.minX + dest.minX - from.x, y: v.frame.minY + dest.minY - from.y)) }
                 }
             }
         }
@@ -437,16 +428,16 @@ extension LoomView {
         r.gap?.removeFromSuperlayer()
         r.gap = nil
         if let lift = r.lift {
-            for v in lift.subviews {
-                let f = convert(v.frame, from: lift)
-                addSubview(v, positioned: .below, relativeTo: lift)
+            for v in lift.host.subviews {
+                let f = convert(v.frame, from: lift.host)
+                addSubview(v, positioned: .below, relativeTo: lift.host)
                 v.frame = f
             }
         }
         if let group = r.group { touch(group) }
         CATransaction.commit()
         updateForReorder(animation: 0, curve: nil)
-        r.lift?.removeFromSuperview()
+        r.lift?.host.removeFromSuperview()
         r.lift = nil
         guard emit, let fe = r.forEach, r.hole != r.from else { return }
         runtime.performMove(fe, from: r.from, to: r.hole)
@@ -470,7 +461,7 @@ extension LoomView {
             cancelReorder(revert: false)
             return
         }
-        if let lift = r.lift, lift.frame != bounds { lift.frame = bounds }
+        if let lift = r.lift, lift.host.frame != bounds { lift.host.frame = bounds }
         placeLiftedNatives(r)
         guard !r.sliding, let slot = slotRect(group) else { return }
         refreshLiftStyle(r)

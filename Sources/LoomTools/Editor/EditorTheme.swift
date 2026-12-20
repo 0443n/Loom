@@ -254,9 +254,9 @@ struct EditorDesign {
         return rendered
     }
 
-    static func searchStyle(dark: Bool) -> LoomSearchView.Style {
+    static func searchStyle(dark: Bool) -> LoomSearchField.Style {
         let iconTint = muted(dark: dark)
-        return LoomSearchView.Style(
+        return LoomSearchField.Style(
             background: surface(dark: dark).cgColor,
             searchImage: renderedSymbolCGImage("magnifyingglass", pointSize: 12.5, weight: .medium, color: iconTint, canvasSize: NSSize(width: 16, height: 16)),
             clearImage: renderedSymbolCGImage("xmark.circle.fill", pointSize: 13, weight: .medium, color: iconTint, canvasSize: NSSize(width: 16, height: 16)),

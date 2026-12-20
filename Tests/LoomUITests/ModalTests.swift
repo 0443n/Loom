@@ -35,7 +35,7 @@ final class ModalTests: XCTestCase {
         XCTAssertEqual(page.frame, NSRect(x: 0, y: 0, width: 300, height: 200))
         XCTAssertEqual(page.superview?.frame, NSRect(x: 1, y: 1, width: 300, height: 200))
         XCTAssertEqual(modal.layer?.backgroundColor?.alpha ?? 0, 0.6, accuracy: 0.001)
-        XCTAssertTrue(modal.container.layer?.shouldRasterize == true)
+        XCTAssertTrue(modal.containerView.layer?.shouldRasterize == true)
         modal.close(.noneDelayed(0))
         XCTAssertNil(modal.superview)
         w.close()
@@ -44,7 +44,7 @@ final class ModalTests: XCTestCase {
     func testBottomToCenterUsesTheModalSprings() {
         let w = window()
         let modal = LoomModalView.present(content(), size: NSSize(width: 300, height: 200), in: w.contentView!, style: style)
-        let position = modal.container.layer?.animation(forKey: "position") as? CASpringAnimation
+        let position = modal.containerView.layer?.animation(forKey: "position") as? CASpringAnimation
         XCTAssertEqual(position?.mass, 3)
         XCTAssertEqual(position?.stiffness, 1000)
         XCTAssertEqual(position?.damping, 500)
@@ -63,10 +63,10 @@ final class ModalTests: XCTestCase {
         modal.resize(NSSize(width: 300, height: 280))
         XCTAssertEqual(modal.containerFrame, NSRect(x: 99, y: 59, width: 302, height: 282))
         XCTAssertEqual(page.frame.size, NSSize(width: 300, height: 280))
-        XCTAssertNotNil(modal.container.layer?.animation(forKey: "bounds.size.height"))
-        XCTAssertNotNil(modal.container.layer?.animation(forKey: "position"))
+        XCTAssertNotNil(modal.containerView.layer?.animation(forKey: "bounds.size.height"))
+        XCTAssertNotNil(modal.containerView.layer?.animation(forKey: "position"))
         modal.resize(NSSize(width: 360, height: 280))
-        XCTAssertNotNil(modal.container.layer?.animation(forKey: "bounds"))
+        XCTAssertNotNil(modal.containerView.layer?.animation(forKey: "bounds"))
         modal.close(.noneDelayed(0))
         w.close()
     }
@@ -149,11 +149,11 @@ final class ModalTests: XCTestCase {
         w.contentView!.addSubview(source)
         let modal = LoomModalView.present(content(), size: NSSize(width: 300, height: 200), in: w.contentView!, style: style, morphFrom: { [weak source] in source })
         XCTAssertEqual(source.layer?.opacity, 0, "the source is held while the modal is open")
-        XCTAssertNil(modal.container.layer?.animation(forKey: "position"), "a morph replaces the bottom-to-centre motion")
+        XCTAssertNil(modal.containerView.layer?.animation(forKey: "position"), "a morph replaces the bottom-to-centre motion")
         XCTAssertTrue(modal.subviews.contains { $0.layer?.animation(forKey: "modalMorph.position") != nil })
-        waitForModal { !modal.container.isHidden && modal.subviews.allSatisfy { $0.layer?.animation(forKey: "modalMorph.position") == nil } }
+        waitForModal { !modal.containerView.isHidden && modal.subviews.allSatisfy { $0.layer?.animation(forKey: "modalMorph.position") == nil } }
         XCTAssertTrue(modal.subviews.allSatisfy { $0.layer?.animation(forKey: "modalMorph.position") == nil })
-        XCTAssertFalse(modal.container.isHidden)
+        XCTAssertFalse(modal.containerView.isHidden)
         var closed = false
         modal.close(completion: { closed = true })
         XCTAssertEqual(modal.layer?.animation(forKey: "modalMorph.dim")?.duration ?? 0, 0.4, accuracy: 0.0001)
@@ -173,7 +173,7 @@ final class ModalTests: XCTestCase {
         source.wantsLayer = true
         w.contentView!.addSubview(source)
         let modal = LoomModalView.present(content(), size: NSSize(width: 300, height: 200), in: w.contentView!, style: style, morphFrom: { [weak source] in source })
-        waitForModal { !modal.container.isHidden && modal.subviews.allSatisfy { $0.layer?.animation(forKey: "modalMorph.position") == nil } }
+        waitForModal { !modal.containerView.isHidden && modal.subviews.allSatisfy { $0.layer?.animation(forKey: "modalMorph.position") == nil } }
         modal.close(.noMorph)
         XCTAssertNil(modal.layer?.animation(forKey: "modalMorph.dim"))
         XCTAssertEqual(source.layer?.opacity, 1)

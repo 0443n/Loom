@@ -2,29 +2,73 @@ import AppKit
 import LoomCore
 
 final class LoomNativeContainerView: NSView {
-    let content: NSView
+    let content: NSView?
+    var resized: ((CGSize) -> Void)?
+    var moved: ((Bool) -> Void)?
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        moved?(true)
+    }
+    override func setFrameOrigin(_ point: NSPoint) {
+        let changed = point != frame.origin
+        super.setFrameOrigin(point)
+        if changed { moved?(false) }
+    }
+    var passThroughBackground = false
+    var ignoreHits = false
     let takesHits: Bool
+    var usesFlippedCoordinates = true
+    var accepts: ((CGPoint) -> Bool)?
+    weak var search: LoomSearchField?
+    var press: ((NSEvent) -> Void)?
+    var zoom: ((NSEvent) -> Bool)?
+    override func mouseDown(with event: NSEvent) {
+        if let search { search.mouseDown(at: convert(event.locationInWindow, from: nil)) }
+        else if let press { press(event) }
+        else { super.mouseDown(with: event) }
+    }
+    override func mouseUp(with event: NSEvent) {
+        if let search { search.mouseUp(at: convert(event.locationInWindow, from: nil)) }
+        else { super.mouseUp(with: event) }
+    }
+    override func scrollWheel(with event: NSEvent) {
+        if let scroll = search?.onScroll { scroll(event) } else { super.scrollWheel(with: event) }
+    }
+    override func accessibilityChildren() -> [Any]? {
+        search?.accessibilityChildren(parent: self) ?? super.accessibilityChildren()
+    }
+    override func magnify(with event: NSEvent) {
+        if zoom?(event) != true { super.magnify(with: event) }
+    }
     private(set) var mirror = CGPoint(x: 1, y: 1)
 
-    init(_ content: NSView, takesHits: Bool) {
+    init(_ content: NSView?, takesHits: Bool) {
         self.content = content
         self.takesHits = takesHits
-        super.init(frame: content.frame)
+        super.init(frame: content?.frame ?? .zero)
         wantsLayer = true
         layer?.masksToBounds = true
-        content.frame = bounds
-        addSubview(content)
+        if let content {
+            content.frame = bounds
+            addSubview(content)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override var isFlipped: Bool { true }
+    override var isFlipped: Bool { usesFlippedCoordinates }
     override var wantsUpdateLayer: Bool { true }
-    override func hitTest(_ point: NSPoint) -> NSView? { takesHits ? super.hitTest(point) : nil }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if ignoreHits { return nil }
+        if let accepts { return accepts(point) ? self : nil }
+        guard takesHits, let target = super.hitTest(point) else { return nil }
+        return passThroughBackground && target === self ? nil : target
+    }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        if content.frame != bounds { content.frame = bounds }
+        resized?(newSize)
+        if let content, content.frame != bounds { content.frame = bounds }
         applyMirror()
     }
 
@@ -52,9 +96,48 @@ final class LoomNativeContainerView: NSView {
     }
 }
 
+public final class LoomLayerSlot {
+    fileprivate let container: LoomNativeContainerView
+    public var view: NSView { container }
+    var passThroughBackground: Bool {
+        get { container.passThroughBackground }
+        set { container.passThroughBackground = newValue }
+    }
+    var ignoreHits: Bool {
+        get { container.ignoreHits }
+        set { container.ignoreHits = newValue }
+    }
+
+    func bindSearch(_ field: LoomSearchField) {
+        container.search = field
+        container.setAccessibilityElement(false)
+    }
+
+    public func interaction(accepts: @escaping (CGPoint) -> Bool, press: @escaping (NSEvent) -> Void, zoom: @escaping (NSEvent) -> Bool) {
+        container.accepts = accepts
+        container.press = press
+        container.zoom = zoom
+    }
+
+    public var onResize: ((CGSize) -> Void)? {
+        get { container.resized }
+        set { container.resized = newValue }
+    }
+    public var onMove: ((Bool) -> Void)? {
+        get { container.moved }
+        set { container.moved = newValue }
+    }
+
+    public init(_ control: LoomNativeControl? = nil, flipped: Bool = true, interactive: Bool = false) {
+        container = LoomNativeContainerView(control?.view, takesHits: control.map { $0.hitPolicy != .none } ?? interactive)
+        container.usesFlippedCoordinates = flipped
+    }
+}
+
 public class LoomNativeContainer: LoomNativeMotionControl {
     public let control: LoomNativeControl
-    private let container: LoomNativeContainerView
+    private let slot: LoomLayerSlot
+    private var container: LoomNativeContainerView { slot.container }
 
     public static func wrapping(_ control: LoomNativeControl) -> LoomNativeContainer {
         control is LoomNativePlaybackControl ? LoomNativePlaybackContainer(control) : LoomNativeContainer(control)
@@ -62,7 +145,7 @@ public class LoomNativeContainer: LoomNativeMotionControl {
 
     fileprivate init(_ control: LoomNativeControl) {
         self.control = control
-        container = LoomNativeContainerView(control.view, takesHits: control.hitPolicy != .none)
+        slot = LoomLayerSlot(control)
     }
 
     public var view: NSView { container }

@@ -91,12 +91,12 @@ public final class LoomModalView: NSView {
         case scaleToRect(NSRect, NSView)
     }
 
-    final class Container: NSView {
-        let clip: FlippedView
+    final class Container {
+        let view = LoomLayerSlot(interactive: true).view
+        let clip = LoomLayerSlot(interactive: true).view
         let border: CALayer?
 
         init(frame: NSRect, style: Style, scale: CGFloat) {
-            clip = FlippedView(frame: .zero)
             border = style.border.map { color in
                 let layer = CALayer()
                 layer.anchorPoint = .zero
@@ -106,10 +106,10 @@ public final class LoomModalView: NSView {
                 if #available(macOS 10.15, *) { layer.cornerCurve = .continuous }
                 return layer
             }
-            super.init(frame: frame)
-            wantsLayer = true
-            layerContentsRedrawPolicy = .never
-            guard let layer else { return }
+            view.frame = frame
+            view.autoresizesSubviews = false
+            view.layerContentsRedrawPolicy = .never
+            guard let layer = view.layer else { return }
             layer.cornerRadius = style.cornerRadius
             if #available(macOS 10.15, *) { layer.cornerCurve = .continuous }
             layer.backgroundColor = style.background
@@ -122,10 +122,10 @@ public final class LoomModalView: NSView {
                 shadow.shadowBlurRadius = 20
                 shadow.shadowColor = NSColor.black.withAlphaComponent(0.3)
                 shadow.shadowOffset = .zero
-                self.shadow = shadow
+                view.shadow = shadow
             }
             if let border {
-                border.frame = bounds
+                border.frame = view.bounds
                 layer.addSublayer(border)
             }
             clip.wantsLayer = true
@@ -134,22 +134,12 @@ public final class LoomModalView: NSView {
             clip.layer?.cornerRadius = style.cornerRadius
             if #available(macOS 10.15, *) { clip.layer?.cornerCurve = .continuous }
             clip.frame = contentFrame(for: frame.size)
-            addSubview(clip)
+            view.addSubview(clip)
         }
-
-        required init?(coder: NSCoder) { nil }
-
-        override var isFlipped: Bool { true }
 
         func contentFrame(for size: NSSize) -> NSRect {
             border == nil ? NSRect(origin: .zero, size: size) : NSRect(origin: .zero, size: size).insetBy(dx: 1, dy: 1)
         }
-
-        override func resizeSubviews(withOldSize oldSize: NSSize) {}
-    }
-
-    final class FlippedView: NSView {
-        override var isFlipped: Bool { true }
     }
 
     private struct Weak {
@@ -204,8 +194,8 @@ public final class LoomModalView: NSView {
     private(set) public var isClosing = false
 
     public var isPresented: Bool { superview != nil && !isClosing }
-    public var containerFrame: NSRect { container.frame }
-    public var containerView: NSView { container }
+    public var containerFrame: NSRect { containerView.frame }
+    public var containerView: NSView { container.view }
 
     private var root: NSView { effect ?? self }
 
@@ -249,7 +239,7 @@ public final class LoomModalView: NSView {
             content.frame = NSRect(origin: .zero, size: style.fullScreen ? container.clip.bounds.size : contentSize)
             container.clip.addSubview(content)
         }
-        addSubview(container)
+        addSubview(containerView)
         center()
     }
 
@@ -281,13 +271,13 @@ public final class LoomModalView: NSView {
             return
         }
         if style.fullScreen {
-            container.frame = bounds
+            containerView.frame = bounds
             container.clip.frame = container.contentFrame(for: bounds.size)
             content.frame = container.clip.bounds
             layoutFooter(size: container.clip.bounds.size, duration: nil)
             return
         }
-        container.setFrameOrigin(NSPoint(x: round((bounds.width - container.frame.width) / 2), y: round((bounds.height - container.frame.height) / 2)))
+        containerView.setFrameOrigin(NSPoint(x: round((bounds.width - containerView.frame.width) / 2), y: round((bounds.height - containerView.frame.height) / 2)))
     }
 
     public override func resizeSubviews(withOldSize oldSize: NSSize) {
@@ -428,17 +418,17 @@ public final class LoomModalView: NSView {
         } else if animated, !LoomModalView.reduceMotion() {
             switch appear {
             case .alpha, .animateBackground: break
-            default: LoomModalView.add(container.layer, "opacity", from: 0.1, to: 1, duration: 0.25, spring: true)
+            default: LoomModalView.add(containerView.layer, "opacity", from: 0.1, to: 1, duration: 0.25, spring: true)
             }
-            if !style.fullScreen, let layer = container.layer {
-                let origin = container.frame.origin
+            if !style.fullScreen, let layer = containerView.layer {
+                let origin = containerView.frame.origin
                 switch appear {
                 case .bottomToCenter:
                     LoomModalView.add(layer, "position", from: NSValue(point: NSPoint(x: origin.x, y: origin.y + 100)), to: NSValue(point: origin), duration: 0.2, spring: true)
                 case .scaleCenter:
-                    LoomModalView.scaleSpring(layer, from: 0.5, size: container.frame.size, scale: LoomModalView.scale(self), duration: 0.35)
+                    LoomModalView.scaleSpring(layer, from: 0.5, size: containerView.frame.size, scale: LoomModalView.scale(self), duration: 0.35)
                 case let .scaleFrom(rect):
-                    let to = container.frame
+                    let to = containerView.frame
                     LoomModalView.add(layer, "opacity", from: 0.1, to: 1, duration: 0.15, spring: true)
                     LoomModalView.add(layer, "position", from: NSValue(point: rect.origin), to: NSValue(point: to.origin), duration: 0.3, spring: true)
                     LoomModalView.add(layer, "transform.scale.x", from: rect.width / max(1, to.width), to: 1, duration: 0.3, spring: true)
@@ -502,7 +492,7 @@ public final class LoomModalView: NSView {
         closeMorphCorners = shape.corners
         let border = morphBorder
         let clip = container.clip
-        morph = LoomModalMorph.open(host: self, realView: container, liveContent: clip, restoreLiveContent: { [weak self] view in self?.reattach(view) }, controlImage: sourceImage, modalImage: nil, backgroundColor: style.background, borderWidth: border.0, borderColor: border.1, cornerRadius: style.cornerRadius, controlCornerRadius: shape.radius, controlCorners: shape.corners, from: displayed, to: container.frame, completion: { [weak self] in
+        morph = LoomModalMorph.open(host: self, realView: containerView, liveContent: clip, restoreLiveContent: { [weak self] view in self?.reattach(view) }, controlImage: sourceImage, modalImage: nil, backgroundColor: style.background, borderWidth: border.0, borderColor: border.1, cornerRadius: style.cornerRadius, controlCornerRadius: shape.radius, controlCorners: shape.corners, from: displayed, to: containerView.frame, completion: { [weak self] in
             self?.morph = nil
         })
     }
@@ -511,14 +501,14 @@ public final class LoomModalView: NSView {
         morphSnapshot = nil
         let rect = convert(window.convertFromScreen(snapshot.screenRect), from: nil)
         let border = morphBorder
-        morph = LoomModalMorph.open(host: self, realView: container, liveContent: container.clip, restoreLiveContent: { [weak self] view in self?.reattach(view) }, controlImage: snapshot.image, modalImage: nil, backgroundColor: style.background, borderWidth: border.0, borderColor: border.1, cornerRadius: style.cornerRadius, controlCornerRadius: 0, from: rect, to: container.frame, completion: { [weak self] in
+        morph = LoomModalMorph.open(host: self, realView: containerView, liveContent: container.clip, restoreLiveContent: { [weak self] view in self?.reattach(view) }, controlImage: snapshot.image, modalImage: nil, backgroundColor: style.background, borderWidth: border.0, borderColor: border.1, cornerRadius: style.cornerRadius, controlCornerRadius: 0, from: rect, to: containerView.frame, completion: { [weak self] in
             self?.morph = nil
         })
     }
 
     private func reattach(_ view: NSView) {
-        view.frame = container.contentFrame(for: container.bounds.size)
-        container.addSubview(view)
+        view.frame = container.contentFrame(for: containerView.bounds.size)
+        containerView.addSubview(view)
     }
 
     static func controlShape(_ view: NSView) -> (radius: CGFloat, corners: CACornerMask) {
@@ -702,9 +692,9 @@ public final class LoomModalView: NSView {
             target = NSRect(x: round((bounds.width - requested.width) / 2), y: round((bounds.height - requested.height) / 2), width: requested.width, height: requested.height)
         }
         let full = target.size
-        guard target != container.frame else { return }
+        guard target != containerView.frame else { return }
         let duration: CFTimeInterval? = animated ? 0.2 : nil
-        LoomModalView.change(container, to: target, duration: duration)
+        LoomModalView.change(containerView, to: target, duration: duration)
         LoomModalView.change(container.clip, to: container.contentFrame(for: full), duration: duration)
         if let border = container.border {
             LoomModalView.change(border, size: full, duration: duration)
@@ -722,7 +712,7 @@ public final class LoomModalView: NSView {
         let window = self.window
         let wasDimOwner = LoomModalView.lastDim(in: window, except: nil) === self
         isClosing = true
-        if let area = style.anchor?.exitArea { container.removeTrackingArea(area) }
+        if let area = style.anchor?.exitArea { containerView.removeTrackingArea(area) }
         style.anchor?.detach()
         if let source = style.anchor?.source, source.anchoredPopover === self { source.anchoredPopover = nil }
         removeEventHandlers()
@@ -826,7 +816,7 @@ public final class LoomModalView: NSView {
         let starting = live != nil ? morph?.presentedOpeningFrame : nil
         morph?.cancel()
         let root = self.root
-        morph = LoomModalMorph.close(host: self, realView: container, liveContent: container.clip, restoreLiveContent: { [weak self] view in self?.reattach(view) }, controlImage: image, modalImage: nil, backgroundColor: style.background, borderWidth: border.0, borderColor: border.1, cornerRadius: style.cornerRadius, controlCornerRadius: corner, controlCorners: corners, to: target, from: container.frame, liveControl: live, startingFrame: starting, completion: { [weak self, weak root] in
+        morph = LoomModalMorph.close(host: self, realView: containerView, liveContent: container.clip, restoreLiveContent: { [weak self] view in self?.reattach(view) }, controlImage: image, modalImage: nil, backgroundColor: style.background, borderWidth: border.0, borderColor: border.1, cornerRadius: style.cornerRadius, controlCornerRadius: corner, controlCorners: corners, to: target, from: containerView.frame, liveControl: live, startingFrame: starting, completion: { [weak self, weak root] in
             if live != nil {
                 self?.morph?.cancel()
                 self?.morph = nil
@@ -845,7 +835,7 @@ public final class LoomModalView: NSView {
         guard !options.contains(.preserveFocus) else { return nil }
         let hit = super.hitTest(point)
         guard options.contains(.redirectMouseAfterClosing) else { return hit }
-        return hit === self || hit === container || hit === container.clip ? nil : hit
+        return hit === self || hit === containerView || hit === container.clip ? nil : hit
     }
 
     public override func scrollWheel(with event: NSEvent) {
@@ -864,7 +854,7 @@ public final class LoomModalView: NSView {
 
     private func outside(_ event: NSEvent) -> Bool {
         let point = convert(event.locationInWindow, from: nil)
-        return bounds.contains(point) && !container.frame.contains(point)
+        return bounds.contains(point) && !containerView.frame.contains(point)
     }
 
     public override func mouseDown(with event: NSEvent) {

@@ -5,6 +5,8 @@ public final class LoomMagnifyView: NSView {
     public var maxMagnify: CGFloat = 8
     public var minMagnify: CGFloat = 1
     public private(set) var contentView: NSView
+    public var onLayout: (() -> Void)?
+    public var onRelease: ((NSEvent) -> Void)?
     public var onMagnify: ((CGFloat) -> Void)?
     public var onSmartSize: ((NSSize) -> Void)?
 
@@ -91,6 +93,7 @@ public final class LoomMagnifyView: NSView {
     public override func layout() {
         super.layout()
         updateLayout(size: frame.size, animated: false)
+        onLayout?()
     }
 
     public func updateLayout(size: NSSize, animated: Bool) {
@@ -171,7 +174,7 @@ public final class LoomMagnifyView: NSView {
     public override func mouseUp(with event: NSEvent) {
         moveStart = .zero
         moveContentStart = .zero
-        super.mouseUp(with: event)
+        if let onRelease { onRelease(event) } else { super.mouseUp(with: event) }
     }
 
     public override func mouseDragged(with event: NSEvent) {

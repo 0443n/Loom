@@ -1,5 +1,5 @@
 import AppKit
-import LoomTools
+@testable import LoomTools
 import LoomUI
 import XCTest
 
@@ -8,7 +8,7 @@ final class EditorSidebarFilterTests: XCTestCase {
         _ = NSApplication.shared
         LoomCompilation.useInProcessCompiler()
         let browser = try makeBrowser()
-        let field = try XCTUnwrap(views(LoomSearchView.self, in: browser).first)
+        let field = browser.searchField
         let table = try XCTUnwrap(views(NSTableView.self, in: browser).first)
         let counter = CountingDataSource(browser)
         table.dataSource = counter
@@ -37,7 +37,7 @@ final class EditorSidebarFilterTests: XCTestCase {
         _ = NSApplication.shared
         LoomCompilation.useInProcessCompiler()
         let browser = try makeBrowser()
-        let field = try XCTUnwrap(views(LoomSearchView.self, in: browser).first)
+        let field = browser.searchField
         let table = try XCTUnwrap(views(NSTableView.self, in: browser).first)
         let counter = CountingDataSource(browser)
         table.dataSource = counter

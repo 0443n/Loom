@@ -56,7 +56,7 @@ public final class LoomEditorBrowserView: NSView, NSTableViewDataSource, NSTable
     private let sidebarToggleButton = NSButton()
     private let sidebarHeaderSep = HairlineSeparatorView()
     private let searchContainer = NSView()
-    private let searchField = LoomSearchView(frame: .zero, style: EditorDesign.searchStyle(dark: false))
+    let searchField = LoomSearchField(frame: .zero, style: EditorDesign.searchStyle(dark: false))
     private let list = SidebarTableView()
     private let listScroll = NSScrollView()
     private let emptySearchView = NSView()
@@ -209,8 +209,9 @@ public final class LoomEditorBrowserView: NSView, NSTableViewDataSource, NSTable
             sidebarToggleButton.heightAnchor.constraint(equalToConstant: 26),
         ])
 
-        searchField.setAccessibilityIdentifier("browser.filter")
-        searchField.setAccessibilityLabel("Filter pages and projects")
+        let searchHost = searchField.slot.view
+        searchHost.setAccessibilityIdentifier("browser.filter")
+        searchHost.setAccessibilityLabel("Filter pages and projects")
         searchField.onText = { [weak self] text in
             self?.applySearchFilter(text)
         }
@@ -221,14 +222,14 @@ public final class LoomEditorBrowserView: NSView, NSTableViewDataSource, NSTable
                 self?.applySearchFilter(text)
             }
         }
-        searchField.translatesAutoresizingMaskIntoConstraints = false
-        searchContainer.addSubview(searchField)
+        searchHost.translatesAutoresizingMaskIntoConstraints = false
+        searchContainer.addSubview(searchHost)
         NSLayoutConstraint.activate([
-            searchField.topAnchor.constraint(equalTo: searchContainer.topAnchor, constant: 8),
-            searchField.leadingAnchor.constraint(equalTo: searchContainer.leadingAnchor, constant: 10),
-            searchField.trailingAnchor.constraint(equalTo: searchContainer.trailingAnchor, constant: -10),
-            searchField.heightAnchor.constraint(equalToConstant: 30),
-            searchField.bottomAnchor.constraint(equalTo: searchContainer.bottomAnchor, constant: -8),
+            searchHost.topAnchor.constraint(equalTo: searchContainer.topAnchor, constant: 8),
+            searchHost.leadingAnchor.constraint(equalTo: searchContainer.leadingAnchor, constant: 10),
+            searchHost.trailingAnchor.constraint(equalTo: searchContainer.trailingAnchor, constant: -10),
+            searchHost.heightAnchor.constraint(equalToConstant: 30),
+            searchHost.bottomAnchor.constraint(equalTo: searchContainer.bottomAnchor, constant: -8),
         ])
 
         let column = NSTableColumn(identifier: .init("item"))

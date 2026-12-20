@@ -2,21 +2,6 @@ import AppKit
 import LoomCore
 
 public final class LoomDocumentModalView: NSView {
-    public final class ContentView: NSView {
-        public override var isFlipped: Bool { true }
-
-        override init(frame frameRect: NSRect) {
-            super.init(frame: frameRect)
-            wantsLayer = true
-            layerContentsRedrawPolicy = .never
-            autoresizesSubviews = false
-        }
-
-        required init?(coder: NSCoder) { nil }
-
-        public override func isAccessibilityElement() -> Bool { false }
-    }
-
     final class ContentSlot: LoomNativeSlot {
         let view: NSView
 
@@ -59,7 +44,7 @@ public final class LoomDocumentModalView: NSView {
 
     public let loomView: LoomView
     public let containerHost = LoomPresentationHost(frame: .zero)
-    public let contentView = ContentView(frame: .zero)
+    public let contentView = LoomLayerSlot(interactive: true).view
     let contentControl: ContentSlot
     public var isOverlay = false
     public var redirectsMouse = false
@@ -79,6 +64,9 @@ public final class LoomDocumentModalView: NSView {
     }
 
     public init(frame: NSRect, chrome: LoomDocumentModal.Chrome) {
+        contentView.autoresizesSubviews = false
+        contentView.setAccessibilityElement(false)
+        contentView.layerContentsRedrawPolicy = .never
         contentControl = ContentSlot(wrapper: contentView)
         imageStore.images = chrome.images
         footerView = chrome.footerView

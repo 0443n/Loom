@@ -1376,7 +1376,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         renderer.glassGroupFactory = native?.makeGlassGroup
         renderer.onInlineMedia = { [weak self] in self?.scheduleInlinePlayback() }
         renderer.onPagerSettled = { [weak self] e in self?.pagerSettled(e) }
-        renderer.raisedHost = { [weak self] in self?.raisedLayerHost() }
+        renderer.raisedHost = { [weak self] in self?.raisedLayerHost().content }
         renderer.loweredHost = { [weak self] in self?.belowLayerHost() }
         renderer.scrollRaisedHost = { [weak self] in self?.scrollRaisedLayerHost($0) }
         textMenu = native?.textMenu
@@ -1491,7 +1491,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func didAddSubview(_ subview: NSView) {
         super.didAddSubview(subview)
-        if raisedView != nil, subview !== raisedView, !(subview is LoomLiftView), !(subview is LoomGlassHostView) { raiseAboveNatives() }
+        if raisedView != nil, subview !== raisedView, subview !== reorder?.lift?.host, !(subview is LoomGlassHostView) { raiseAboveNatives() }
     }
 
     public override func makeBackingLayer() -> CALayer {

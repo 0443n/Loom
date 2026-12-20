@@ -54,7 +54,7 @@ final class HorizontalReorderTests: XCTestCase {
         return try XCTUnwrap(found).children.map { $0.key.text }
     }
 
-    private func lift(_ view: LoomView) -> LoomLiftView? { view.subviews.compactMap { $0 as? LoomLiftView }.first }
+    private func lift(_ view: LoomView) -> LoomLift? { view.reorder?.lift }
 
     private func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) {
         let deadline = Date().addingTimeInterval(timeout)
