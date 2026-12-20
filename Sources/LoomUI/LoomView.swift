@@ -1595,7 +1595,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var frameSizeUpdateRequiresForce = false
     public var onFrameSizeChange: ((_ previous: NSSize, _ current: NSSize) -> Void)?
     public var onLiveResize: ((LoomLiveResizeEvent) -> Void)?
-    public var isLiveResizing: Bool { liveResizing || inLiveResize }
+    public var isLiveResizing: Bool { liveResizing || inLiveResize || window?.inLiveResize == true }
 
     public override func viewWillStartLiveResize() {
         super.viewWillStartLiveResize()
@@ -2046,10 +2046,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 runtime.mergeLazyRowRemovals(into: &removed)
             }
         }
-        if renderer.rescaling {
+        renderer.liveResizing = isLiveResizing
+        if renderer.suppressesLayoutAnimations {
             result.animation = 0
             result.animationCurve = nil
-            if let slider = dragging, let track = sliderTrack, let window {
+            if renderer.rescaling, let slider = dragging, let track = sliderTrack, let window {
                 let center = convert(window.convertPoint(fromScreen: track.start), from: nil)
                 anchorDuringScale(slider, at: center.y)
             }
@@ -2065,15 +2066,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let recounted = counts.contains { $0.0.rowCount != $0.1 }
         let structural = !force && (!result.removed.isEmpty || layoutEngine.rowsResized || recounted || result.changed.contains { $0.dirty.contains(.children) })
         let grew = fieldHeightsChanged() && !force
-        let animation = renderer.rescaling ? 0 : reorderAnimation ?? (result.animation > 0 ? result.animation : (structural || grew ? structuralAnimation : 0))
+        let animation = renderer.suppressesLayoutAnimations ? 0 : reorderAnimation ?? (result.animation > 0 ? result.animation : (structural || grew ? structuralAnimation : 0))
         let crossfades = animation > 0 && tracksListMoveRows && reorder == nil ? listMoveCrossfades(listMoves) : []
         retireListMoveNatives(crossfades)
         let liftsMoves = animation > 0 && !crossfadesListMoves && listMoveBackdrop != nil && !result.lazyRowMoves.isEmpty
         let groupsControls = liftsMoves || !natives.isEmpty
         if !natives.isEmpty { LoomFrameCommit.joinRunLoopCommit() }
         if groupsControls { CATransaction.begin() }
-        renderer.slideCurve = renderer.rescaling ? nil : curve
-        renderer.liveResizing = isLiveResizing
+        renderer.slideCurve = renderer.suppressesLayoutAnimations ? nil : curve
         for r in resumes { renderer.setPinOffset(ObjectIdentifier(r.scroll), resumeTarget(r)) }
         let textsPlaced = moved != nil && !insetsChanged && !contentResized && !layoutEngine.hasDeferredResize
         if let resizedContainers {
@@ -2337,7 +2337,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if stale || (!resizeOnly && (placed == nil || mediaRects[id] != placed)) {
                 nativeStamps[id] = stamp
                 if let placed { mediaRects[id] = placed }
-                control.update(e, theme: appliedTheme, animated: !created && !renderer.rescaling)
+                control.update(e, theme: appliedTheme, animated: !created && !renderer.suppressesLayoutAnimations)
             }
             if control is LoomNativeSnapshotControl { syncNativeSnapshot(control, e, id: id) }
             if let animated = control as? LoomNativeAnimatedControl { syncControlTimeline(animated, e, id: id) }
@@ -2354,7 +2354,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 continue
             }
             let motion = runtime.hasTransitions && e.kind == .media && (container == nil || control.followsAncestorOpacity) ? LoomNativeMotion.owner(e) : nil
-            let moveMotion = container == nil && !renderer.rescaling ? motion : nil
+            let moveMotion = container == nil && !renderer.suppressesLayoutAnimations ? motion : nil
             if let motion, motion.exit != nil {
                 nativeExits[id] = motion
             } else if !nativeExits.isEmpty {
@@ -2364,13 +2364,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 if control.followsAncestorOpacity { followStaticOpacity(control, e, container?.view) } else { resetFollowedOpacity(control.view) }
                 if !control.followsAncestorMotion, let layer = control.view.layer { LoomNativeFollow.apply([:], to: layer, tracked: followedTargets) }
             }
-            if created, committed, !nativeAppearSuppressed, !renderer.quietAppears, !renderer.rescaling, let motion, !adoptedNativeIds.contains(id), container == nil || LoomView.drawsAppear(e), !lastLiveNatives.contains(id),
+            if created, committed, !nativeAppearSuppressed, !renderer.quietAppears, !renderer.suppressesLayoutAnimations, let motion, !adoptedNativeIds.contains(id), container == nil || LoomView.drawsAppear(e), !lastLiveNatives.contains(id),
                !natives.contains(where: { $0.key != id && $0.value.view === control.view }) {
                 control.view.frame = frame
                 motion.appear(control, springPivot: nativeAppearanceSpringPivot?(e, control.view))
             } else if control.view.frame != frame {
                 if e.kind == .media, container == nil, nativeMovesFollowCurve || control is LoomNativeMotionControl {
-                    let curve: LoomCurve? = created || renderer.tracking || renderer.rescaling ? nil : animation > 0 ? renderer.flushCurve ?? LoomCurve(kind: .timing("easeOut"), duration: animation, delay: 0) : moveMotion?.curve
+                    let curve: LoomCurve? = created || renderer.tracking || renderer.suppressesLayoutAnimations ? nil : animation > 0 ? renderer.flushCurve ?? LoomCurve(kind: .timing("easeOut"), duration: animation, delay: 0) : moveMotion?.curve
                     if let curve { suppressFollow(id, for: curve.duration + curve.delay) }
                     LoomNativeMotion.move(control, to: frame, curve: curve)
                 } else if animation == 0, !created, let moveMotion {
@@ -2452,7 +2452,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 resetFollowedOpacity(n.view)
                 dropFollowMirrors(n.view, live: liveNative)
                 n.view.isHidden = true
-            } else if let exit, committed, !renderer.quietAppears, !renderer.rescaling, leavesVisibly(n.view), !natives.contains(where: { liveNative.contains($0.key) && $0.value.view === n.view }) {
+            } else if let exit, committed, !renderer.quietAppears, !renderer.suppressesLayoutAnimations, leavesVisibly(n.view), !natives.contains(where: { liveNative.contains($0.key) && $0.value.view === n.view }) {
                 exit.leave(n.view, live: { [weak self] view in self?.natives.values.contains { $0.view === view } ?? false })
             } else {
                 resetFollowedOpacity(n.view)

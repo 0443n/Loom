@@ -149,8 +149,9 @@ final class Renderer {
     private var animatesEverything = false
     var rescaling = false
     var tracking = false
-    private var allowsTransitions: Bool { !initial && !rescaling }
     var liveResizing = false
+    var suppressesLayoutAnimations: Bool { liveResizing || rescaling }
+    private var allowsTransitions: Bool { !initial && !suppressesLayoutAnimations }
     var trust: LoomTrust = .untrusted
     var effectBudget: LoomEffectBudget?
     var emitterGate = LoomUserActionGate(runsPerAction: LoomEffectBudget.plugin.emitters)
@@ -1809,7 +1810,7 @@ final class Renderer {
             observeBlendingGlassChange(e)
             let l = e.renderObject as! LoomLayer
             let duration = e.style.animation
-            let animate = duration > 0 && !tracking && !liveResizing && !rescaling
+            let animate = duration > 0 && !tracking && !suppressesLayoutAnimations
             let recolor = !tracking && !rescaling ? e.style.colorCurve : nil
             if !animate, recolor == nil, !l.animating, !l.pixelSteps {
                 paintMotion(e, l)
@@ -2542,10 +2543,10 @@ final class Renderer {
             if e.kind == .divider, l.isHidden != walkingLifted { l.isHidden = walkingLifted }
             let rehosted = !moved && !created
             if rehosted { l.removeAnimation(forKey: "position") }
-            let animate = s.animation > 0 && (!created || promotedFrom != nil) && !tracking && !liveResizing && !rescaling && !rehosted
+            let animate = s.animation > 0 && (!created || promotedFrom != nil) && !tracking && !suppressesLayoutAnimations && !rehosted
             let structural = !animate && !created && !tracking && animation > 0 && moved && !still && !holdsRowContent && !(holdsRowPlacement && rowLevel)
             let slide = structural && slideCurve != nil
-            let compensating = compensateShifts && animation == 0 && rowLevel && moved && !created && !(pinning && navigating) && (shift != 0 || contentMoving || Renderer.moving(l))
+            let compensating = compensateShifts && !suppressesLayoutAnimations && animation == 0 && rowLevel && moved && !created && !(pinning && navigating) && (shift != 0 || contentMoving || Renderer.moving(l))
             let rowMotion = structural && !slide && rowLevel && !animatesEverything
             let implicit = rowMotion && shift == 0 && !compensating && !walkingPin && l.zPosition == 0 && !Renderer.moving(l)
             let additive = (rowMotion && !implicit) || compensating
@@ -2601,7 +2602,7 @@ final class Renderer {
                     if !pendingGhosts.isEmpty, let ghost = pendingGhosts.removeValue(forKey: ghostRowKey(e)) {
                         morphGhost(ghost, into: l, from: from, oldSize: origin.size, to: center, size: box.size)
                     }
-                } else if created, rowLevel, rowMotionOrigins.isEmpty, !lingeringMotions.isEmpty, let late = lingeringShift(e) {
+                } else if created, rowLevel, !suppressesLayoutAnimations, rowMotionOrigins.isEmpty, !lingeringMotions.isEmpty, let late = lingeringShift(e) {
                     addLateResidual(l, dy: late.shift, linger: late.linger)
                 }
             }
@@ -2994,7 +2995,7 @@ final class Renderer {
             host.addSublayer(l)
         }
         let structural = moved && animation > 0 && !tracking && !still && !holdsRowContent
-        let compensating = compensateShifts && animation == 0 && rowLevel && moved && !(pinning && navigating) && (shift != 0 || contentMoving || Renderer.moving(l))
+        let compensating = compensateShifts && !suppressesLayoutAnimations && animation == 0 && rowLevel && moved && !(pinning && navigating) && (shift != 0 || contentMoving || Renderer.moving(l))
         let implicit = structural && rowLevel && shift == 0 && !compensating && !walkingPin && l.zPosition == 0 && !Renderer.moving(l)
         let additive = (structural && rowLevel && !implicit) || compensating
         if implicit { l.mayMove = true } else if l.mayMove { Renderer.convertImplicit(l) }
@@ -3017,7 +3018,7 @@ final class Renderer {
                 if !pendingGhosts.isEmpty, let ghost = pendingGhosts.removeValue(forKey: ghostRowKey(e)) {
                     morphGhost(ghost, into: l, from: from, oldSize: origin.size, to: center, size: frame.size)
                 }
-            } else if created, rowLevel, rowMotionOrigins.isEmpty, !lingeringMotions.isEmpty, let late = lingeringShift(e) {
+            } else if created, rowLevel, !suppressesLayoutAnimations, rowMotionOrigins.isEmpty, !lingeringMotions.isEmpty, let late = lingeringShift(e) {
                 addLateResidual(l, dy: late.shift, linger: late.linger)
             }
         }

@@ -40,6 +40,34 @@ final class LiveResizeTests: XCTestCase {
         super.tearDown()
     }
 
+    @MainActor func testLiveResizeKeepsCenteredHostedCardAndPlaceholderInStep() throws {
+        let bounds = CGRect(x: 0, y: 0, width: 720, height: 600)
+        let card = LoomView(document: try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()"))
+        let view = LoomView(document: try LoomCompiler.compile("""
+        ZStack {
+            Rect().frame(width: 180, height: 40).fill(.accent).animation(duration: 0.2).id("placeholder")
+            Media("card").frame(width: 320, height: 320).transition("slideRightFade@50/0.3/spring|fade/0.15/easeOut").id("card")
+        }.fillWidth().fillHeight()
+        """), frame: bounds, media: { _, _ in LoomDocumentModalView.HostedControl(view: card) })
+        let window = NSWindow(contentRect: bounds, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = view
+        view.updateNow()
+        let placeholder = try XCTUnwrap(view.element(id: "placeholder")?.renderObject as? CALayer)
+        view.viewWillStartLiveResize()
+        defer { view.viewDidEndLiveResize() }
+        for size in [CGSize(width: 840, height: 682), CGSize(width: 648, height: 510)] {
+            view.setFrameSize(size)
+            XCTAssertEqual(card.frame.midX, size.width / 2)
+            XCTAssertEqual(card.frame.midY, size.height / 2)
+            XCTAssertEqual(placeholder.frame.midX, size.width / 2)
+            XCTAssertEqual(placeholder.frame.midY, size.height / 2)
+            XCTAssertEqual(card.layer?.animationKeys() ?? [], [])
+            XCTAssertNil(placeholder.animation(forKey: "position"))
+        }
+    }
+
     func testTextBoxServesWideningMatchesDirectShaping() {
         let system = TextSystem(theme: .light)
         system.sharedBoxes = nil
@@ -849,9 +877,19 @@ final class LiveResizeTests: XCTestCase {
         let chip = try XCTUnwrap(view.element(id: "chip_heart")?.renderObject as? CALayer)
         let emoji = try XCTUnwrap(view.nativeView(for: try XCTUnwrap(view.element(id: "emoji_heart")))?.layer)
         func shownMidY(_ layer: CALayer) throws -> CGFloat {
-            let root = try XCTUnwrap(view.layer?.presentation())
-            let shown = try XCTUnwrap(layer.presentation())
-            return shown.convert(shown.bounds, to: root).midY
+            let root = try XCTUnwrap(view.layer)
+            if let displayed = root.presentation() {
+                let shown = try XCTUnwrap(layer.presentation())
+                return shown.convert(shown.bounds, to: displayed).midY
+            }
+            var cursor: CALayer? = layer
+            while let current = cursor, current !== root {
+                XCTAssertNil(current.animation(forKey: "position"))
+                XCTAssertNil(current.animation(forKey: "bounds"))
+                cursor = current.superlayer
+            }
+            XCTAssertTrue(cursor === root)
+            return layer.convert(layer.bounds, to: root).midY
         }
         let rest = try shownMidY(emoji) - shownMidY(chip)
 
