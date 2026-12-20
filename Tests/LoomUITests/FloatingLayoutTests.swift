@@ -27,9 +27,16 @@ final class FloatingLayoutTests: XCTestCase {
         XCTAssertEqual(footer.frame, CGRect(x: 0, y: 112, width: 400, height: 48))
         modal.resize(CGSize(width: 240, height: 120), animated: false)
         XCTAssertEqual(modal.containerFrame, CGRect(x: 130, y: 40, width: 240, height: 120))
+        body.setScrollInsets(top: 7, bottom: 11)
+        XCTAssertEqual(body.firstScroll()?.contentInsetTop, 7)
+        XCTAssertEqual(body.firstScroll()?.contentInsetBottom, 59)
         modal.setFooter(nil)
         XCTAssertNil(footer.superview)
-        XCTAssertEqual(body.firstScroll()?.contentInsetBottom, 5)
+        XCTAssertEqual(body.firstScroll()?.contentInsetBottom, 11)
+        modal.setFooter(footer, height: 30)
+        modal.close(.noneDelayed(0))
+        XCTAssertNil(footer.superview)
+        XCTAssertEqual(body.firstScroll()?.contentInsetBottom, 11)
     }
 
     func testPopoverFlipsTracksAndClosesWhenItsAnchorDisappears() throws {
@@ -76,6 +83,28 @@ final class FloatingLayoutTests: XCTestCase {
         let next = try XCTUnwrap(source.presentPopover(content, at: "target", size: size, animated: false))
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
         XCTAssertTrue(next.isClosing)
+    }
+
+    func testPopoverFollowsItsHostWithoutConsumingAModalSource() throws {
+        let parent = try page()
+        let source = try page("Rect().fill(.accent).frame(width: 20, height: 20).id(\"target\")")
+        source.setFrameSize(CGSize(width: 60, height: 40))
+        source.setFrameOrigin(CGPoint(x: 80, y: 30))
+        parent.addSubview(source)
+        let window = NSWindow(contentRect: parent.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = parent
+        defer { window.close() }
+        source.updateNow()
+        LoomModalMorphContext.registerOwner(source)
+        defer { LoomModalMorphContext.clearOwner(source) }
+        let modal = try XCTUnwrap(source.presentPopover(try page(), at: "target", size: CGSize(width: 80, height: 40), animated: false))
+        XCTAssertTrue(LoomModalMorphContext.consumeOwner() === source)
+        let start = modal.containerFrame
+        source.setFrameOrigin(CGPoint(x: 120, y: 50))
+        XCTAssertEqual(modal.containerFrame, start.offsetBy(dx: 40, dy: 20))
+        source.isHidden = true
+        XCTAssertFalse(modal.isPresented)
     }
 
     func testHorizontalEdgesAndEscape() throws {

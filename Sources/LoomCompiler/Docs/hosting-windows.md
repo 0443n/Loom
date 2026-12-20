@@ -40,11 +40,11 @@ Route a horizontal gesture through `LoomSwipeTracker.fingerDelta` with the devic
 
 Present a sheet with `LoomModalView.present(body, size: desired, in: parent, style: .init(sheet: .bottom), appear: .alpha)`. Choose `.top`, `.bottom` or `.center`. A sheet shrinks to fit its parent and restores its requested size when there is room. Call `modal.resize(_:animated:)` when the content's preferred size changes.
 
-`modal.setFooter(footer, height: 48)` keeps the body at full height and floats a separate Loom document above its bottom edge. The first scroll gets the footer height in addition to its existing bottom inset. A document with explicit content insets owns its own clearance. Remove the footer with `modal.setFooter(nil)`.
+`modal.setFooter(footer, height: 48)` keeps the body at full height and floats a separate Loom document above its bottom edge. The first scroll adds the footer height to the latest bottom inset, including changes made while the footer is visible. A document with explicit content insets owns its own clearance. Remove the footer with `modal.setFooter(nil)`.
 
 `source.presentPopover(content, at: "button", size: size, edge: .below)` returns a `LoomModalView` for an attached source and a visible element. Supply an unattached content document. Use `.above`, `.below`, `.left` or `.right`. The popover flips to the roomier side when needed, fits the window, and keeps its arrow on the visible anchor as the document changes or scrolls. Set `arrow: false` to omit the arrow.
 
-A missing anchor closes the popover. A transient popover also closes on outside clicks and when its window loses key status. Pass `transient: false` to keep it open. The top popover offers key codes to `onPopoverKey` first. Return true for consumed keys. Escape falls through to `onEscape` and dismissal, and unhandled keys pass through to the responder chain.
+Moving the host repositions the popover. Hiding the host or removing the anchor closes it. A transient popover also closes on outside clicks and when its window loses key status. Pass `transient: false` to keep it open. The top popover offers key codes to `onPopoverKey` first. Return true for consumed keys. Escape falls through to `onEscape` and dismissal, and unhandled keys pass through to the responder chain.
 
 ### Drawer
 

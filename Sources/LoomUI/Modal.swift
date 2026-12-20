@@ -174,7 +174,6 @@ public final class LoomModalView: NSView {
     public var onPopoverKey: ((UInt16) -> Bool)?
     private var footer: LoomView?
     private var footerHeight: CGFloat = 0
-    private var originalInsets: (top: CGFloat, bottom: CGFloat)?
     public var onEscape: (() -> Bool)?
     public var onAppear: (() -> Void)?
     public var onDisappear: (() -> Void)?
@@ -329,8 +328,8 @@ public final class LoomModalView: NSView {
                 modal.close()
             }
         }
-        var source = source ?? (morphSnapshot == nil ? LoomModalMorphContext.current : nil)
-        if source == nil, morphSnapshot == nil, let owner = LoomModalMorphContext.consumeOwner() {
+        var source = source ?? (style.anchor == nil && morphSnapshot == nil ? LoomModalMorphContext.current : nil)
+        if style.anchor == nil, source == nil, morphSnapshot == nil, let owner = LoomModalMorphContext.consumeOwner() {
             source = { [weak owner] in owner }
         }
         var snapshot = source == nil ? morphSnapshot : nil
@@ -659,12 +658,7 @@ public final class LoomModalView: NSView {
         if let footer {
             Self.change(footer, to: CGRect(x: 0, y: size.height - height, width: size.width, height: height), duration: duration)
         }
-        if let body = content as? LoomView, footer != nil || originalInsets != nil {
-            let scroll = body.firstScroll()
-            let base = originalInsets ?? (top: scroll?.contentInsetTop ?? 0, bottom: scroll?.contentInsetBottom ?? 0)
-            originalInsets = footer == nil ? nil : base
-            body.setScrollInsets(top: base.top, bottom: base.bottom + height)
-        }
+        (content as? LoomView)?.footerInset = height
     }
 
     public func resize(_ size: NSSize, animated: Bool = true) {
@@ -728,18 +722,21 @@ public final class LoomModalView: NSView {
         let root = self.root
         let below = contentBelow ? content : nil
         let finish: () -> Void = { [weak self, weak root, weak below] in
+            defer { completion?() }
+            guard let self else { return }
             root?.removeFromSuperview()
             below?.removeFromSuperview()
-            self?.releaseSource()
-            if let self, self.style.anchor != nil, self.content.superview === self.container.clip {
+            self.releaseSource()
+            if self.style.anchor != nil, self.content.superview === self.container.clip {
                 self.content.removeFromSuperview()
             }
-            if let self, let base = self.originalInsets, let body = self.content as? LoomView {
-                body.setScrollInsets(top: base.top, bottom: base.bottom)
+            if let footer = self.footer {
+                footer.removeFromSuperview()
+                self.footer = nil
+                (self.content as? LoomView)?.footerInset = 0
             }
-            self?.overlayPresentation = nil
-            self?.onDisappear?()
-            completion?()
+            self.overlayPresentation = nil
+            self.onDisappear?()
         }
         if disappear == .common, closeMorph(finish: finish) {
             return

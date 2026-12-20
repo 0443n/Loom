@@ -395,6 +395,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var paging = LoomPaging()
 
     private var scrollInsets: (top: CGFloat, bottom: CGFloat)?
+    var footerInset: CGFloat = 0 {
+        didSet {
+            if footerInset != oldValue, committed, applyScrollInsets(reset: oldValue > 0) { update(force: true) }
+        }
+    }
 
     public func setScrollInsets(top: CGFloat, bottom: CGFloat) {
         scrollInsets = (top, bottom)
@@ -402,10 +407,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     @discardableResult
-    private func applyScrollInsets() -> Bool {
-        guard let insets = scrollInsets, let scroll = firstScroll(), !scroll.hasStyleContentInsets, scroll.contentInsetTop != insets.top || scroll.contentInsetBottom != insets.bottom else { return false }
-        scroll.contentInsetTop = insets.top
-        scroll.contentInsetBottom = insets.bottom
+    private func applyScrollInsets(reset: Bool = false) -> Bool {
+        guard scrollInsets != nil || footerInset > 0 || reset, let scroll = firstScroll(), !scroll.hasStyleContentInsets else { return false }
+        let top = scrollInsets?.top ?? 0
+        let bottom = (scrollInsets?.bottom ?? 0) + footerInset
+        guard scroll.contentInsetTop != top || scroll.contentInsetBottom != bottom else { return false }
+        scroll.contentInsetTop = top
+        scroll.contentInsetBottom = bottom
         scroll.invalidateLayout()
         scroll.forEachDescendant { $0.touched = true }
         return true
@@ -1615,6 +1623,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if hasTooltips { syncTooltips() }
             schedulePrefetch()
         }
+    }
+
+    public override func setFrameOrigin(_ newOrigin: NSPoint) {
+        super.setFrameOrigin(newOrigin)
+        anchoredPopover?.refreshAnchor()
     }
 
     public override func setFrameSize(_ newSize: NSSize) {
@@ -6558,6 +6571,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func viewDidHide() {
         super.viewDidHide()
+        anchoredPopover?.close(.noneDelayed(0))
         onHostHide?()
         hostedSubviewPress?.end(in: self)
         renderer.pointerTransforms?.reset()
