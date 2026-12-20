@@ -87,6 +87,22 @@ A span's `style` names a host font style (`"appText.italic"`): the run takes the
 - The paragraph is one text layout: spans add no layers or elements, and tests read only the plain `text`. At most 512 spans.
 - Text with ranged styles from the host (message entities with UTF-16 `offset` and `length`) becomes spans with `textRuns(text, marks, base)`: map each entity to a mark record with its style fields, and the library hands raw text and entities instead of an attributed string (`stdlib` topic).
 
+### Display text for ranged marks
+
+A mark with a string `replacement` displays that string once in place of the marked source. Use this for a localized date, a custom label or an inline object. All offsets still refer to the original UTF-16 text. Keep the original offset or another stable identifier in the link target.
+
+```loom
+state starts = 1700000000
+Text(spans: textRuns("When: D • Details", [
+    ["offset": 6, "length": 1, "replacement": formatDate(starts, "long"), "weight": "medium"],
+    ["offset": 10, "length": 7, "link": "details"]
+]))
+```
+
+- A zero-length replacement mark inserts text between its neighbours. An empty replacement deletes its range. A style that intersects replaced text covers the whole replacement. Links and selections use the displayed text.
+- Edits apply in source order, breaking ties in list order. An edit starting inside an earlier edit is skipped. A boundary inside a surrogate pair moves to its start.
+- Swift hosts can pass the same marks to `LoomTextEdits(text, marks: [(range: NSRange, replacement: String?)])`. Pass nil for a style. The result has `text` and one optional output range per input mark in `ranges`. Skip nil entries for invalid, conflicting or empty results. The initializer returns nil if the text or mark count exceeds the VM limits.
+
 ### Search highlight
 
 Split the text around the query and style the match:
@@ -108,6 +124,9 @@ Text(spans: parts(name, lower(query))).id("title")
 ### Block backgrounds and quotes
 
 A span record with `background` and `block: true` joins neighbouring block runs of that colour into one rounded shape around their lines; give the `Text` 5 pt of padding. A record with `quote: ["id": "q1", "color": .accent]` makes its run a block quote with a bar on its leading edge. Geometry: the `metrics` topic.
+
+For a preformatted block, set `mono: true` on each run and give each the same `quote` record. For example, `["id": "sample", "code": true, "header": "Swift", "link": "copy:sample"]` puts a tappable title above the code. The body keeps its own links. Omit the header link for an inert block.
+Separate consecutive blocks with a newline and give each a distinct id to keep their headers and actions independent.
 
 ### Pill backgrounds
 

@@ -91,6 +91,26 @@ final class TextQuoteTests: XCTestCase {
         XCTAssertEqual(LoomSpans.parse(LoomParsedSpans(rich).asValueList()), rich)
     }
 
+    func testConsecutiveCodeBlocksKeepIndependentHeadersAndCopyTargets() throws {
+        let spans = #"""
+        [["text": "let x = 42", "quote": ["id": "1", "code": true, "header": "Swift", "link": "first"]],
+         ["text": "\n"],
+         ["text": "print(x)", "quote": ["id": "2", "code": true, "header": "Python", "link": "second"]]]
+        """#
+        let blocks = try box(spans)
+        XCTAssertEqual(blocks.quotes.map(\.headerText), ["Swift", "Python"])
+        let first = try XCTUnwrap(blocks.quotes.first)
+        let second = try XCTUnwrap(blocks.quotes.last)
+        XCTAssertLessThanOrEqual(first.frame.maxY, second.frame.minY)
+        for (block, link) in zip(blocks.quotes, ["first", "second"]) {
+            let bar = try XCTUnwrap(block.headerFrame)
+            XCTAssertEqual(blocks.link(at: CGPoint(x: bar.midX, y: bar.midY)), link)
+        }
+        let preview = try box(spans, limit: 1)
+        XCTAssertTrue(preview.quotes.isEmpty)
+        XCTAssertEqual(preview.size.height, try box(#"[["text": "let x = 42", "quote": ["id": "1"]]]"#, limit: 1).size.height)
+    }
+
     func testCodeBlockHeaderDrawsItsBarTitleAndFill() throws {
         let view = LoomView(document: try LoomCompiler.compile("""
         ZStack(alignment: .topLeading) {

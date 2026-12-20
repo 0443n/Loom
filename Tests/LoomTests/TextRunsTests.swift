@@ -72,4 +72,54 @@ final class TextRunsTests: XCTestCase {
         XCTAssertEqual(out.count, 512)
         XCTAssertEqual(out.compactMap { field($0, "text")?.asString }.joined(), text)
     }
+
+    func testDisplayReplacementsPreserveSourceLinksAndIntersectingStyles() throws {
+        let out = try runs("😀 @d 1:23 let x", .list([
+            mark(11, 5, ["mono": .bool(true), "quote": .record(["id": .string("p"), "code": .bool(true), "header": .string("Swift")])]),
+            mark(6, 4, ["replacement": .string("▶"), "link": .string("seek:6")]),
+            mark(3, 2, ["replacement": .string("Dec 20"), "link": .string("date:3")]),
+            mark(4, 2, ["italic": .bool(true)]),
+            mark(3, 7, ["weight": .string("bold")])
+        ]))
+        let rich = LoomSpans.parse(.list(out))
+        XCTAssertEqual(rich.string, "😀 Dec 20 ▶ let x")
+        XCTAssertEqual(rich.runs.filter { $0.italic }.map(\.range), [NSRange(location: 3, length: 6), NSRange(location: 9, length: 1)])
+        XCTAssertEqual(rich.runs.compactMap(\.link), ["date:3", "seek:6"])
+        XCTAssertEqual(rich.runs.filter { $0.weight == "bold" }.map(\.length), [6, 1, 1])
+        XCTAssertEqual(rich.runs.last?.quote?.header, "Swift")
+        XCTAssertEqual(rich.runs.last?.quote?.code, true)
+        XCTAssertEqual(rich.runs.last?.mono, true)
+        XCTAssertTrue(out.allSatisfy { field($0, "replacement") == nil })
+    }
+
+    func testInsertionsDoNotInheritEitherNeighbourAndCanFillEmptyText() throws {
+        let insert = mark(1, 0, ["replacement": .string("📅"), "link": .string("event")])
+        let out = try runs("ab", .list([mark(0, 1, ["italic": .bool(true)]), insert, mark(1, 1, ["mono": .bool(true)])]))
+        XCTAssertEqual(out, [.record(["text": .string("a"), "italic": .bool(true)]),
+                             .record(["text": .string("📅"), "link": .string("event")]),
+                             .record(["text": .string("b"), "mono": .bool(true)])])
+        XCTAssertEqual(try runs("", .list([mark(0, 0, ["replacement": .string("now")])])), [.record(["text": .string("now")])])
+    }
+
+    func testConflictingReplacementIsDiscardedAndDeletionClipsSurroundingMarks() throws {
+        let out = try runs("abcde", .list([
+            mark(2, 2, ["replacement": .string("later"), "link": .string("wrong")]),
+            mark(1, 2, ["replacement": .string("X")]),
+            mark(3, Int.max, ["replacement": .string("")]),
+            mark(0, 4, ["underline": .bool(true)])
+        ]))
+        XCTAssertEqual(out, [.record(["text": .string("a"), "underline": .bool(true)]),
+                             .record(["text": .string("X"), "underline": .bool(true)])])
+    }
+
+    func testHostEditsMapByInputIndexAndRespectUTF8Limit() throws {
+        let edit = try XCTUnwrap(LoomTextEdits("😀bc", marks: [
+            (NSRange(location: 3, length: 1), nil), (NSRange(location: 1, length: 2), "x"),
+            (NSRange(location: NSNotFound, length: Int.max), "ignored"), (NSRange(location: 2, length: 1), "overlap")
+        ]))
+        XCTAssertEqual(edit.text, "xc")
+        XCTAssertEqual(edit.ranges, [NSRange(location: 1, length: 1), NSRange(location: 0, length: 1), nil, nil])
+        let large = String(repeating: "😀", count: VM.stringLimit / 4)
+        XCTAssertNil(LoomTextEdits("a", marks: [(NSRange(location: 0, length: 0), large)]))
+    }
 }

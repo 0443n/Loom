@@ -51,7 +51,7 @@ extension TextSystem {
         let lift = attrs.font.map { LoomTextBaseline.lift($0, lineHeight: lineHeight, spacing: spacing) } ?? 0
         var maxW: CGFloat = 0
         var first = true
-        var wasQuoted = false
+        var previousQuote: Int?
         var truncated = false
         var source: CTLine?
         var start = 0
@@ -60,27 +60,25 @@ extension TextSystem {
             var offset: CGFloat = 0
             var additional: CGFloat = 0
             var quotedSpace: CGFloat?
-            var opens = false
-            if let qi = quote(at: start) {
+            let currentQuote = quote(at: start)
+            let opens = currentQuote != previousQuote
+            let isLastAllowed = limit != Int.max && lines.count == limit - 1
+            let clips = truncation == Int(TextKey.clip)
+            if let qi = currentQuote {
                 let space = CGFloat(quotes[qi].quote.space)
                 breakInset = space * 2 + quoteGap
                 offset = space * 2
                 additional = breakInset
-                if !wasQuoted {
-                    height += space + spacing + header(qi)
-                    opens = true
+                if opens {
+                    height += space + spacing + (isLastAllowed && !clips ? 0 : header(qi))
                 }
                 quotedSpace = space
-                wasQuoted = true
-            } else {
-                wasQuoted = false
             }
+            previousQuote = currentQuote
             var originY = floor(height + lineHeight - spacing * 2) + lift
             if !first { originY += spacing }
-            let isLastAllowed = limit != Int.max && lines.count == limit - 1
             let breakWidth = width - breakInset
             let count: Int
-            let clips = truncation == Int(TextKey.clip)
             if isLastAllowed && !clips && start < length && breakWidth > 0 && breakWidth.isFinite {
                 count = 1
             } else {
@@ -121,7 +119,7 @@ extension TextSystem {
             lines.append(line)
             origins.append(CGPoint(x: offset, y: originY))
             start += count
-            if let space = quotedSpace, start >= length || quote(at: start) == nil {
+            if let space = quotedSpace, start >= length || quote(at: start) != currentQuote {
                 height += space + space / 2
             }
             if isLastAllowed {
@@ -156,16 +154,13 @@ extension TextSystem {
     static func combine(_ rects: [(frame: CGRect, quote: Int)]) -> [(frame: CGRect, quote: Int)] {
         guard rects.count > 1 else { return rects }
         var result: [(frame: CGRect, quote: Int)] = []
-        var big = rects[0]
-        var maxW = big.frame.width
-        for i in 1..<rects.count {
-            let current = rects[i]
-            if current.frame.intersects(big.frame) {
-                big.frame = big.frame.union(current.frame)
-                if i == rects.count - 1 { result.append(big) }
+        var maxW: CGFloat = 0
+        for current in rects {
+            if result.last?.quote == current.quote {
+                let index = result.count - 1
+                result[index].frame = result[index].frame.union(current.frame)
             } else {
-                result.append(big)
-                if i == rects.count - 1 { result.append(current) } else { big = current }
+                result.append(current)
             }
             maxW = max(maxW, current.frame.width)
         }
