@@ -109,6 +109,43 @@ final class FloatingLayoutTests: XCTestCase {
         XCTAssertFalse(modal.isPresented)
     }
 
+    func testPreviewDeclinesAccessibilityFocusUntilDetached() throws {
+        let source = try page()
+        let window = host(source)
+        let body = try page("""
+        VStack {
+            KeyEntry(text: "1", selection: [0, 0]).id("entry")
+            TimePicker(time: ["hours": 1, "minutes": 2]).id("time")
+            CodeField(count: 4).id("code")
+        }
+        """)
+        source.addSubview(body)
+        body.updateNow()
+        let entry = try XCTUnwrap(body.element(id: "entry")?.renderObject as? KeyEntryLayer)
+        let time = try XCTUnwrap(body.element(id: "time")?.renderObject as? TimePickerLayer)
+        let code = try XCTUnwrap(body.element(id: "code")?.renderObject as? CodeFieldLayer)
+        let fields: [(NSAccessibilityElement, LoomKeyFieldResponder)] = [
+            (entry.accessibilityEntry, entry.responder),
+            (try XCTUnwrap(time.fieldAccessibilityElements.first), time.responder),
+            (try XCTUnwrap(code.accessibilityCells.first), code.responder)
+        ]
+        XCTAssertTrue(fields.allSatisfy { $0.1.acceptsFirstResponder })
+        let preview = LoomModalView.present(body, size: source.bounds.size, in: source, animated: false, options: .preserveFocus)
+        for (field, responder) in fields {
+            XCTAssertTrue(window.makeFirstResponder(source))
+            XCTAssertFalse(responder.acceptsFirstResponder, String(describing: field))
+            XCTAssertFalse(responder.becomeFirstResponder(), String(describing: field))
+            field.setAccessibilityFocused(true)
+            XCTAssertTrue(window.firstResponder === source)
+        }
+        preview.close(.noneDelayed(0))
+        source.addSubview(body)
+        for (field, responder) in fields {
+            field.setAccessibilityFocused(true)
+            XCTAssertTrue(window.firstResponder === responder, String(describing: field))
+        }
+    }
+
     func testPreviewLeavesKeysFocusAndHitsWithTheWindow() throws {
         let source = try page()
         let window = host(source)

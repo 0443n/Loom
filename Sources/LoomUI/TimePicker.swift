@@ -128,10 +128,10 @@ class LoomKeyFieldResponder: NSResponder {
         set {}
     }
 
-    override var acceptsFirstResponder: Bool { field?.acceptsFocus ?? false }
+    override var acceptsFirstResponder: Bool { field?.acceptsFocus == true && view?.isPassivePreview != true }
 
     override func becomeFirstResponder() -> Bool {
-        field?.becameFocused() ?? false
+        acceptsFirstResponder && field?.becameFocused() == true
     }
 
     override func resignFirstResponder() -> Bool {
@@ -322,7 +322,7 @@ final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer {
     }
 
     func focus(_ index: Int) {
-        guard isEnabled, fieldLayers.indices.contains(index) else { return }
+        guard responder.acceptsFirstResponder, fieldLayers.indices.contains(index) else { return }
         if isFocused {
             if focusedField != index {
                 focusedField = index

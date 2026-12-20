@@ -5,22 +5,6 @@ import XCTest
 @testable import LoomUI
 
 final class CodeFieldTests: XCTestCase {
-    static let legacyBehaviour = [
-        "cells: count x 40x40, 8 pt apart, 10 pt padding, centred in the frame, radius 10, grayBackground fill; digits in the 24 pt monospaced medium font at y 7, centred: testCellsUseTheLegacyGeometry",
-        "the focused cell (window first responder, not locked) has a 1 pt accent border: testFocusBordersTheFirstEmptyCellAndLockingClearsIt",
-        "a digit fills the focused cell and moves right; from the last cell to the first empty one; each typed digit reports an edit (takeError): testTypingFillsCellsMovesRightAndSubmitsOnTheLastCell",
-        "a full code typed in the last cell submits (takeNext) once: testTypingFillsCellsMovesRightAndSubmitsOnTheLastCell",
-        "Delete clears the focused cell and moves left without wrapping, and reports no edit to the screen: testDeleteClearsAndMovesLeft",
-        "Tab and Right move right, Left moves left, both wrapping; Tab from the last cell of a full code submits: testTabAndArrowsWrapAndTabFromTheLastFullCellSubmits",
-        "Return submits a full code, or focuses and shakes the first empty cell without a beep (invoke): testReturnSubmitsOrShakesTheFirstEmptyCell",
-        "a non-digit key shakes the focused cell: testNonDigitShakesTheCell",
-        "locked: keys are ignored, digits turn grayText, no border: testFocusBordersTheFirstEmptyCellAndLockingClearsIt, testLockedIgnoresKeys",
-        "paste of exactly count digits fills every cell, focuses the last and submits once (legacy submitted twice); other lengths do nothing: testPasteFillsAndSubmitsOnce",
-        "the screen clears or fills the code through the binding (moveToStart, insertAll): testTheBindingClearsAndFillsTheCells",
-        "shake: the whole field moves 3 pt for 0.04 s x 4 autoreversed and beeps (View.shake): testShakeMovesTheWholeField",
-        "VoiceOver: each cell is a text field \"Digit n of m\" valued with its digit: testVoiceOverCells",
-    ]
-
     func make(count: Int = 5, code: String = "", locked: Bool = false) throws -> (NSWindow, LoomView) {
         let doc = try LoomCompiler.compile("""
         state code = "\(code)"

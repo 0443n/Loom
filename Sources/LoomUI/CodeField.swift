@@ -319,7 +319,7 @@ final class CodeFieldLayer: LoomLayer, LoomKeyFieldLayer {
     }
 
     func focus(_ index: Int) {
-        guard index < cellLayers.count, view?.isPassivePreview != true else { return }
+        guard cellLayers.indices.contains(index), responder.acceptsFirstResponder else { return }
         if isFocused {
             guard focusedCell != index else { return }
             focusedCell = index

@@ -325,10 +325,6 @@ final class KeyEntryLayer: LoomLayer, LoomKeyFieldLayer {
         send(["kind": .string("select"), "start": .int(characters.lowerBound), "end": .int(characters.upperBound)])
     }
 
-    func focusForAccessibility() {
-        if !isFocused { view?.window?.makeFirstResponder(responder) }
-    }
-
     var screenFrame: CGRect {
         view?.screenRect(bounds, in: self) ?? .zero
     }
@@ -394,7 +390,8 @@ final class LoomKeyEntryAccessibility: NSAccessibilityElement {
     }
 
     override func setAccessibilityFocused(_ focused: Bool) {
-        if focused { entry?.focusForAccessibility() }
+        guard focused, let entry, !entry.isFocused, entry.responder.acceptsFirstResponder else { return }
+        entry.view?.window?.makeFirstResponder(entry.responder)
     }
 
     override func setAccessibilityValue(_ value: Any?) {

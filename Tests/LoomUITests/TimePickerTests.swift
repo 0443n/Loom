@@ -5,26 +5,14 @@ import XCTest
 @testable import LoomUI
 
 final class TimePickerTests: XCTestCase {
-    static let legacyBehaviour = [
-        "drawn as sublayers of the picker's own layer, no native view; fields: hours and minutes, plus seconds while the time has seconds, two-digit text + 6 x text + 4, grey colons; minutes 30 pt from the trailing edge without seconds, centred with them: testIsALayerFieldInputWithTwoFieldsAndTheLegacyLayout, testSecondsAddAThirdFieldAndCentreTheMinutes",
-        "the focused field (window first responder) is filled with accent at radius 4, its digits in underSelectedColor: testFocusFillsTheFieldWithAccentAndEscapeResigns",
-        "a typed digit (row or keypad) replaces the value first; a second one appends while the value is 1-9, clamps to 23 or 59 and moves right: testTypedDigitsReplaceThenAppendAndMoveRight, testASecondDigitAfterZeroOrTenReplacesAndStays, testKeypadDigitsAndSecondsAppend",
-        "Tab and Right move right, Left moves left, wrapping over two or three fields: testTabRightAndLeftCycleTheFields, testWithoutSecondsLeftFromHoursAndRightFromMinutesWrap",
-        "Escape resigns the field: testFocusFillsTheFieldWithAccentAndEscapeResigns",
-        "a click focuses the field under the pointer; a click on the pill between fields or on a neighbouring label changes nothing: testAClickFocusesTheFieldUnderThePointer, testClicksOutsideTheFieldsDontFocus",
-        "every accepted edit reports the new time (update); the picker shows the screen's time, so an edit the screen doesn't keep is undone: testTypedDigitsReplaceThenAppendAndMoveRight, testThePickerAlwaysShowsTheScreensTime",
-        "VoiceOver: a Time group (or its caption) valued HH:MM[:SS] with Hours/Minutes/Seconds incrementors that wrap: testVoiceOverGroupWithWrappingIncrementors",
-        "shake: the picker (with its glass) moves 3 pt for 0.04 s x 4 autoreversed: testShakeMovesThePickerLayerAsTheLegacyShake",
-        "keyboard focus in a modal: the screen focuses it as a field input, and the host passes Tab, Left and Right to the focused field (TimePickerHost): testTheHostPassesTabAndArrowsToTheFocusedFieldOnly",
-    ]
-
     func make(_ time: String = "[\"hours\": 9, \"minutes\": 5, \"seconds\": nil]", label: String = "", keep: Bool = true) throws -> (NSWindow, LoomView) {
         let accessibility = label.isEmpty ? "" : ".accessibility(\"\(label)\")"
         let doc = try LoomCompiler.compile("""
         state time = \(time)
+        state locked = false
         state seen = nil
         state changes = 0
-        VStack(spacing: 0, alignment: .leading) { Text("Opening").id("label"); TimePicker(time: time).frame(width: 120, height: 30).glass(radius: 16).id("t")\(accessibility).onChange { \(keep ? "time = newValue; " : "")seen = newValue; changes = changes + 1 }; Spacer() }.padding(20)
+        VStack(spacing: 0, alignment: .leading) { Text("Opening").id("label"); TimePicker(time: time).frame(width: 120, height: 30).glass(radius: 16).id("t").disabled(locked)\(accessibility).onChange { \(keep ? "time = newValue; " : "")seen = newValue; changes = changes + 1 }; Spacer() }.padding(20)
         """)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -341,22 +329,8 @@ final class TimePickerTests: XCTestCase {
     }
 
     func testDisablingTheTimePickerEndsEditingAndBlocksNativeActions() throws {
-        let doc = try LoomCompiler.compile("""
-        state locked = false
-        state time = ["hours": 9, "minutes": 5]
-        state changes = 0
-        TimePicker(time: time).frame(width: 120, height: 30).id("t").disabled(locked).onChange {
-            time = newValue
-            changes = changes + 1
-        }
-        """)
-        let frame = NSRect(x: 0, y: 0, width: 300, height: 100)
-        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: true)
-        window.isReleasedWhenClosed = false
+        let (window, view) = try make()
         defer { window.close() }
-        let view = LoomView(document: doc, frame: frame)
-        window.contentView = view
-        view.updateNow()
         let picker = try picker(view)
         let hour = try XCTUnwrap(picker.accessibilityGroup.accessibilityChildren()?.first as? LoomTimeFieldElement)
         XCTAssertTrue(view.focusField(id: "t"))
