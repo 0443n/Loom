@@ -1,3 +1,4 @@
+@_exported import LoomGlassHosting
 import AppKit
 import LoomCore
 
@@ -152,62 +153,3 @@ public struct LoomNativePreview {
 }
 
 public typealias LoomNativeControlPreview = (_ element: Element, _ size: CGSize, _ scale: CGFloat) -> LoomNativePreview?
-
-public struct LoomGlassSpec: Equatable {
-    public var radius: CGFloat
-    public var tint: CGColor?
-    public var tintAlpha: CGFloat
-    public var appearance: String?
-    public var shadow: Bool
-    public var border: Bool
-    public var forceBlur: Bool
-    public var customTint: Bool
-
-    public init(radius: CGFloat, tint: CGColor? = nil, tintAlpha: CGFloat = 0.3, appearance: String? = nil, shadow: Bool = true, border: Bool = true, forceBlur: Bool = false, customTint: Bool = false) {
-        self.radius = radius
-        self.tint = tint
-        self.tintAlpha = tintAlpha
-        self.appearance = appearance
-        self.shadow = shadow
-        self.border = border
-        self.forceBlur = forceBlur
-        self.customTint = customTint
-    }
-}
-
-public struct LoomGlassTransition {
-    public var duration: Double
-    public var timingFunction: CAMediaTimingFunction
-}
-
-public enum LoomHostedGlassLayout {
-    case standalone
-    case grouped
-    case deferred
-}
-
-public protocol LoomHostedGlass: AnyObject {
-    var view: NSView { get }
-    func update(_ spec: LoomGlassSpec, size: CGSize, transition: LoomGlassTransition?)
-    func update(_ spec: LoomGlassSpec, size: CGSize, transition: LoomGlassTransition?, layout: LoomHostedGlassLayout)
-}
-
-public extension LoomHostedGlass {
-    func update(_ spec: LoomGlassSpec, size: CGSize, transition: LoomGlassTransition?, layout: LoomHostedGlassLayout) {
-        update(spec, size: size, transition: transition)
-    }
-}
-
-public typealias LoomGlassFactory = (_ spec: LoomGlassSpec) -> LoomHostedGlass?
-
-public protocol LoomHostedGlassGroup: AnyObject {
-    var view: NSView { get }
-    func add(_ glass: LoomHostedGlass)
-    func remove(_ glass: LoomHostedGlass)
-    func setOrder(_ glasses: [LoomHostedGlass]) -> Bool
-    func place(_ glass: LoomHostedGlass, frame: CGRect, transition: LoomGlassTransition?) -> [CALayer]
-    func press(_ glass: LoomHostedGlass, transform: CATransform3D, spring: LoomSpring?)
-    func layout(size: CGSize)
-}
-
-public typealias LoomGlassGroupFactory = (_ spacing: CGFloat) -> LoomHostedGlassGroup?

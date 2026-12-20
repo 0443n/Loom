@@ -1,17 +1,7 @@
 import AppKit
 import LoomCore
 
-public struct LoomSpring: Equatable {
-    public let mass: CGFloat
-    public let stiffness: CGFloat
-    public let damping: CGFloat
-
-    public init(mass: CGFloat, stiffness: CGFloat, damping: CGFloat) {
-        self.mass = mass
-        self.stiffness = stiffness
-        self.damping = damping
-    }
-
+extension LoomSpring {
     static let liftOn = LoomSpring(mass: 1.36, stiffness: 568, damping: 39.7)
     static let liftOff = LoomSpring(mass: 2, stiffness: 460, damping: 21.8)
 

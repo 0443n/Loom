@@ -230,21 +230,16 @@ extension Renderer {
     }
 
     func attachStandaloneGlass(_ slot: LoomHostedGlassSlot, _ l: LoomLayer) {
-        guard let view = hostView, let root = view.layer as? LoomRootLayer, let spec = slot.spec else { return }
-        let host = slot.host
-        guard let hl = slot.layer else { return }
+        guard let spec = slot.spec else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        root.pinned.insert(ObjectIdentifier(hl))
-        if slot.glass.view.superview !== host { host.addSubview(slot.glass.view) }
-        if host.superview !== view { view.addSubview(host) }
-        if hl.superlayer !== l || l.sublayers?.first !== hl { l.insertSublayer(hl, at: 0) }
+        defer { CATransaction.commit() }
+        guard slot.mount(in: self, owner: l) != nil else { return }
         let size = l.bounds.size
-        host.frame = CGRect(origin: .zero, size: size)
+        slot.resizeWrapper(size)
         slot.glass.update(spec, size: size, transition: nil)
         slot.size = size
         slot.generation = themeGeneration
-        CATransaction.commit()
     }
 
     static func translationOnly(_ t: CATransform3D) -> Bool {
@@ -363,9 +358,7 @@ extension Renderer {
         if let old = slot.group {
             leaveGlassGroup(slot, from: old)
         } else {
-            if let hl = slot.layer { (hostView?.layer as? LoomRootLayer)?.pinned.remove(ObjectIdentifier(hl)) }
-            slot.standaloneHost?.removeFromSuperview()
-            slot.layer?.removeFromSuperlayer()
+            slot.unmount(from: hostView?.layer as? LoomRootLayer)
         }
         tier.group.add(slot.glass)
         tier.members.append(slot)

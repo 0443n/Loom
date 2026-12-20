@@ -1491,7 +1491,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func didAddSubview(_ subview: NSView) {
         super.didAddSubview(subview)
-        if raisedView != nil, subview !== raisedView, subview !== reorder?.lift?.host, !(subview is LoomGlassHostView) { raiseAboveNatives() }
+        guard raisedView != nil, subview !== raisedView, subview !== reorder?.lift?.host else { return }
+        if let child = subview.layer, (layer as? LoomRootLayer)?.isPinned(child) == true { return }
+        raiseAboveNatives()
     }
 
     public override func makeBackingLayer() -> CALayer {

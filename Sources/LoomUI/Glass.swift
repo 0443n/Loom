@@ -222,7 +222,7 @@ final class LoomGlass {
 final class LoomRootLayer: CALayer {
     var pinned = Set<ObjectIdentifier>()
 
-    private func isPinned(_ layer: CALayer) -> Bool {
+    func isPinned(_ layer: CALayer) -> Bool {
         !pinned.isEmpty && pinned.contains(ObjectIdentifier(layer))
     }
 
@@ -274,7 +274,8 @@ final class LoomGlassHostView: NSView {
 }
 
 final class LoomHostedGlassSlot {
-    private(set) var standaloneHost: LoomGlassHostView?
+    private var wrapper: LoomGlassHostView?
+    private(set) weak var layer: CALayer?
     let glass: LoomHostedGlass
     let poolKey: String
     var spec: LoomGlassSpec?
@@ -299,19 +300,43 @@ final class LoomHostedGlassSlot {
         self.poolKey = poolKey
     }
 
-    var host: LoomGlassHostView {
-        if let standaloneHost { return standaloneHost }
-        let host = LoomGlassHostView(frame: .zero)
-        if #available(macOS 14.0, *) { host.clipsToBounds = false }
-        host.wantsLayer = true
-        host.layer?.masksToBounds = false
-        host.layerContentsRedrawPolicy = .never
-        host.autoresizesSubviews = false
-        standaloneHost = host
-        return host
+    func mount(in renderer: Renderer, owner: LoomLayer) -> CALayer? {
+        guard let view = renderer.hostView, let root = view.layer as? LoomRootLayer else { return nil }
+        let surface = glass.view
+        if !glass.providesHost, wrapper == nil { wrapper = LoomGlassHostView(frame: .zero) }
+        let host = wrapper ?? surface
+        if layer == nil {
+            if #available(macOS 14.0, *) { host.clipsToBounds = false }
+            host.wantsLayer = true
+            host.layer?.masksToBounds = false
+            host.layerContentsRedrawPolicy = .never
+            host.autoresizesSubviews = false
+            layer = host.layer
+        }
+        guard let layer else { return nil }
+        if let wrapper, surface.superview !== wrapper { wrapper.addSubview(surface) }
+        root.pinned.insert(ObjectIdentifier(layer))
+        if host.superview !== view { view.addSubview(host) }
+        if layer.superlayer !== owner || owner.sublayers?.first !== layer { owner.insertSublayer(layer, at: 0) }
+        return layer
     }
 
-    var layer: CALayer? { standaloneHost?.layer }
+    func resizeWrapper(_ size: CGSize) {
+        wrapper?.frame = CGRect(origin: .zero, size: size)
+    }
+
+    func unmount(from root: LoomRootLayer?) {
+        guard let layer else { return }
+        root?.pinned.remove(ObjectIdentifier(layer))
+        (wrapper ?? glass.view).removeFromSuperview()
+        layer.removeFromSuperlayer()
+        if wrapper == nil {
+            layer.mask = nil
+            layer.cornerRadius = 0
+            layer.masksToBounds = false
+        }
+        self.layer = nil
+    }
 }
 
 extension Renderer {
@@ -412,7 +437,6 @@ extension Renderer {
     }
 
     func placeHostedGlass(_ slot: LoomHostedGlassSlot, on l: LoomLayer, element e: Element, spec: LoomGlassSpec, replacing replaced: LoomHostedGlassSlot? = nil) {
-        guard let view = hostView, let root = view.layer as? LoomRootLayer else { return }
         let size = l.bounds.size
         let v = slot.backdrop
         CATransaction.begin()
@@ -435,15 +459,10 @@ extension Renderer {
         }
         if let g = slot.group { leaveGlassGroup(slot, from: g) }
         slot.owner = l
-        let host = slot.host
-        guard let hl = slot.layer else {
+        guard let hl = slot.mount(in: self, owner: l) else {
             CATransaction.commit()
             return
         }
-        if slot.glass.view.superview !== host { host.addSubview(slot.glass.view) }
-        root.pinned.insert(ObjectIdentifier(hl))
-        if host.superview !== view { view.addSubview(host) }
-        if hl.superlayer !== l || l.sublayers?.first !== hl { l.insertSublayer(hl, at: 0) }
         let clip = LoomSurfaceValues.field(v, "clip")?.isTruthy == true
         if hl.masksToBounds != clip { hl.masksToBounds = clip }
         let radius = clip ? min(spec.radius, min(size.width, size.height) / 2) : 0
@@ -451,7 +470,7 @@ extension Renderer {
         if clip, #available(macOS 10.15, *), hl.cornerCurve != .continuous { hl.cornerCurve = .continuous }
         let resized = slot.size != size
         if resized {
-            host.frame = CGRect(origin: .zero, size: size)
+            slot.resizeWrapper(size)
         }
         if resized || slot.spec != spec || slot.generation != themeGeneration {
             let morphs = resized && slot.size != .zero && l.animating
@@ -528,11 +547,7 @@ extension Renderer {
             leaveGlassGroup(slot, from: g)
         }
         slot.owner = nil
-        if let hl = slot.layer {
-            (hostView?.layer as? LoomRootLayer)?.pinned.remove(ObjectIdentifier(hl))
-        }
-        slot.standaloneHost?.removeFromSuperview()
-        slot.layer?.removeFromSuperlayer()
+        slot.unmount(from: hostView?.layer as? LoomRootLayer)
         slot.size = .zero
         slot.generation = -1
         slot.heldSize = nil

@@ -76,6 +76,11 @@ extension LoomView {
         return l.surface?.hostedGlass?.group != nil
     }
 
+    public func hostedGlassGroup(id: String) -> LoomHostedGlassGroup? {
+        guard let e = element(id: id), let l = e.renderObject as? LoomLayer else { return nil }
+        return l.surface?.hostedGlass?.group?.group
+    }
+
     public func hostedGlassView(id: String) -> NSView? {
         guard let e = element(id: id), let l = e.renderObject as? LoomLayer else { return nil }
         return l.surface?.hostedGlass?.glass.view
