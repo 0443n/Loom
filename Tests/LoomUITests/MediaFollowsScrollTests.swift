@@ -712,7 +712,7 @@ final class MediaFollowsScrollTests: XCTestCase {
             XCTAssertTrue(lastRowIsHosted())
             XCTAssertEqual(container.document.subviews.count, settled)
         }
-        XCTAssertFalse(container.document.subviews.contains { $0.isHidden && !($0 is LoomScrollRaisedView) && $0 !== container.document.overlay })
+        XCTAssertFalse(container.document.subviews.contains { $0.isHidden && $0 !== container.document.raised && $0 !== container.document.overlay })
     }
 
     func testLayerDependentRowsKeepTheirLayers() throws {

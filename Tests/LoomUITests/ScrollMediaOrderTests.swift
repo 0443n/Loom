@@ -67,15 +67,6 @@ final class ScrollMediaOrderTests: XCTestCase {
         return view
     }
 
-    private func isDescendant(_ l: CALayer, of top: CALayer) -> Bool {
-        var x: CALayer? = l
-        while let y = x {
-            if y === top { return true }
-            x = y.superlayer
-        }
-        return false
-    }
-
     private func document(_ view: LoomView) throws -> LoomMediaScrollContainer.Document {
         let scroll = try XCTUnwrap(view.firstScroll())
         return try XCTUnwrap(view.mediaContainers[ObjectIdentifier(scroll)]).document
@@ -97,7 +88,7 @@ final class ScrollMediaOrderTests: XCTestCase {
                 let photoIndex = try XCTUnwrap(document.subviews.firstIndex(of: photo))
                 let raisedIndex = try XCTUnwrap(document.subviews.firstIndex(of: raised))
                 XCTAssertLessThan(photoIndex, raisedIndex)
-                XCTAssertTrue(isDescendant(try layer(view, "pill\(r)"), of: raised.content))
+                XCTAssertTrue(Renderer.reaches(try layer(view, "pill\(r)"), raised.content))
                 XCTAssertNotNil(view.renderer.overMedia[ObjectIdentifier(try XCTUnwrap(view.element(id: "pill\(r)")))])
             }
             XCTAssertEqual(view.renderer.scrollRaised.count, 3)
@@ -113,7 +104,7 @@ final class ScrollMediaOrderTests: XCTestCase {
             for r in [1, 3] {
                 let element = try XCTUnwrap(view.element(id: "pill\(r)"))
                 XCTAssertNotNil(view.renderer.overMedia[ObjectIdentifier(element)])
-                XCTAssertTrue(isDescendant(try layer(view, "pill\(r)"), of: raised.content))
+                XCTAssertTrue(Renderer.reaches(try layer(view, "pill\(r)"), raised.content))
                 XCTAssertTrue(view.rect(of: try XCTUnwrap(view.element(id: "m\(r)"))).intersects(view.rect(of: element)))
             }
             XCTAssertNil(view.element(id: "pill2"))
@@ -152,8 +143,8 @@ final class ScrollMediaOrderTests: XCTestCase {
         """#)
         let content = try XCTUnwrap((view.firstScroll()?.renderObject as? ScrollLayer)?.content)
         for r in 1...3 {
-            XCTAssertTrue(isDescendant(try layer(view, "before\(r)"), of: content))
-            XCTAssertTrue(isDescendant(try layer(view, "after\(r)"), of: content))
+            XCTAssertTrue(Renderer.reaches(try layer(view, "before\(r)"), content))
+            XCTAssertTrue(Renderer.reaches(try layer(view, "after\(r)"), content))
         }
         XCTAssertTrue(view.renderer.overMedia.isEmpty)
         XCTAssertTrue(view.renderer.scrollRaised.isEmpty)
@@ -200,7 +191,7 @@ final class ScrollMediaOrderTests: XCTestCase {
         """
         let ignored = try makeView(source)
         let content = try XCTUnwrap((ignored.firstScroll()?.renderObject as? ScrollLayer)?.content)
-        XCTAssertTrue(isDescendant(try layer(ignored, "chip"), of: content))
+        XCTAssertTrue(Renderer.reaches(try layer(ignored, "chip"), content))
         XCTAssertTrue(ignored.renderer.scrollRaised.isEmpty)
         XCTAssertTrue(ignored.renderer.raised.isEmpty)
 
@@ -210,7 +201,7 @@ final class ScrollMediaOrderTests: XCTestCase {
         let raised = try XCTUnwrap(view.scrollRaisedViews[ObjectIdentifier(scroll)])
         XCTAssertNil(view.raisedView)
         XCTAssertTrue(raised.superview === document)
-        XCTAssertTrue(isDescendant(try layer(view, "chip"), of: raised.content))
+        XCTAssertTrue(Renderer.reaches(try layer(view, "chip"), raised.content))
         XCTAssertTrue(view.renderer.scrollRaised.isEmpty)
         XCTAssertEqual(view.renderer.raised.count, 1)
     }
@@ -231,8 +222,8 @@ final class ScrollMediaOrderTests: XCTestCase {
         let scroll = try XCTUnwrap(view.firstScroll())
         let lifted = try XCTUnwrap(document.raised)
         let explicit = try XCTUnwrap(view.scrollRaisedViews[ObjectIdentifier(scroll)])
-        XCTAssertTrue(isDescendant(try layer(view, "pill"), of: lifted.content))
-        XCTAssertTrue(isDescendant(try layer(view, "chip"), of: explicit.content))
+        XCTAssertTrue(Renderer.reaches(try layer(view, "pill"), lifted.content))
+        XCTAssertTrue(Renderer.reaches(try layer(view, "chip"), explicit.content))
         let video = try XCTUnwrap(media["video"]?.view)
         let order = document.subviews
         let indices = [video, lifted, explicit].compactMap { v in order.firstIndex { $0 === v } }
@@ -247,7 +238,7 @@ final class ScrollMediaOrderTests: XCTestCase {
         for native in [false, true] {
             let view = try makeView(Self.rows(pill: Self.pill), native: native, lifts: false)
             let content = try XCTUnwrap((view.firstScroll()?.renderObject as? ScrollLayer)?.content)
-            for r in 1...3 { XCTAssertTrue(isDescendant(try layer(view, "pill\(r)"), of: content)) }
+            for r in 1...3 { XCTAssertTrue(Renderer.reaches(try layer(view, "pill\(r)"), content)) }
             XCTAssertTrue(view.renderer.overMedia.isEmpty)
             XCTAssertTrue(view.renderer.scrollRaised.isEmpty)
             XCTAssertNil(try document(view).raised)
@@ -260,11 +251,11 @@ final class ScrollMediaOrderTests: XCTestCase {
         view.liftsContentOverMedia = true
         CATransaction.flush()
         let raised = try XCTUnwrap(try document(view).raised)
-        for r in 1...3 { XCTAssertTrue(isDescendant(try layer(view, "pill\(r)"), of: raised.content)) }
+        for r in 1...3 { XCTAssertTrue(Renderer.reaches(try layer(view, "pill\(r)"), raised.content)) }
         view.liftsContentOverMedia = false
         CATransaction.flush()
         let content = try XCTUnwrap((view.firstScroll()?.renderObject as? ScrollLayer)?.content)
-        for r in 1...3 { XCTAssertTrue(isDescendant(try layer(view, "pill\(r)"), of: content)) }
+        for r in 1...3 { XCTAssertTrue(Renderer.reaches(try layer(view, "pill\(r)"), content)) }
         XCTAssertTrue(view.renderer.overMedia.isEmpty)
         XCTAssertTrue(view.renderer.scrollRaised.isEmpty)
     }
@@ -272,7 +263,7 @@ final class ScrollMediaOrderTests: XCTestCase {
     func testLiftingNeedsMediaThatFollowsTheScroll() throws {
         let view = try makeView(Self.rows(pill: Self.pill), follow: false)
         let content = try XCTUnwrap((view.firstScroll()?.renderObject as? ScrollLayer)?.content)
-        XCTAssertTrue(isDescendant(try layer(view, "pill1"), of: content))
+        XCTAssertTrue(Renderer.reaches(try layer(view, "pill1"), content))
         XCTAssertTrue(view.renderer.overMedia.isEmpty)
         XCTAssertTrue(view.renderer.scrollRaised.isEmpty)
     }
@@ -299,7 +290,7 @@ final class ScrollMediaOrderTests: XCTestCase {
             XCTAssertNil(view.renderer.overMedia[ObjectIdentifier(box)], "a sibling holding media is never lifted")
             XCTAssertNil(view.renderer.scrollRaised[ObjectIdentifier(box)])
             XCTAssertNotNil(view.renderer.overMedia[ObjectIdentifier(pill)], "content after every media of the level draws above them")
-            XCTAssertTrue(isDescendant(try layer(view, "pill\(r)"), of: raised.content))
+            XCTAssertTrue(Renderer.reaches(try layer(view, "pill\(r)"), raised.content))
         }
     }
 
@@ -323,9 +314,9 @@ final class ScrollMediaOrderTests: XCTestCase {
         let raised = try XCTUnwrap(try document(view).raised)
         for r in 1...3 {
             XCTAssertNil(view.renderer.overMedia[ObjectIdentifier(try XCTUnwrap(view.element(id: "mid\(r)")))])
-            XCTAssertTrue(isDescendant(try layer(view, "mid\(r)"), of: content))
+            XCTAssertTrue(Renderer.reaches(try layer(view, "mid\(r)"), content))
             XCTAssertNotNil(view.renderer.overMedia[ObjectIdentifier(try XCTUnwrap(view.element(id: "pill\(r)")))])
-            XCTAssertTrue(isDescendant(try layer(view, "pill\(r)"), of: raised.content))
+            XCTAssertTrue(Renderer.reaches(try layer(view, "pill\(r)"), raised.content))
         }
     }
 
@@ -348,19 +339,19 @@ final class ScrollMediaOrderTests: XCTestCase {
         """#)
         let pill = try XCTUnwrap(view.element(id: "pill2"))
         XCTAssertNotNil(view.renderer.overMedia[ObjectIdentifier(pill)])
-        XCTAssertTrue(isDescendant(try layer(view, "pill2"), of: try XCTUnwrap(try document(view).raised).content))
+        XCTAssertTrue(Renderer.reaches(try layer(view, "pill2"), try XCTUnwrap(try document(view).raised).content))
         let content = try XCTUnwrap((view.firstScroll()?.renderObject as? ScrollLayer)?.content)
         for flag in ["late", "faded"] {
             view.runtime.set(flag, .bool(true))
             view.updateNow()
             CATransaction.flush()
             XCTAssertNil(view.renderer.scrollRaised[ObjectIdentifier(pill)], flag)
-            XCTAssertTrue(isDescendant(try layer(view, "pill2"), of: content), flag)
+            XCTAssertTrue(Renderer.reaches(try layer(view, "pill2"), content), flag)
             view.runtime.set(flag, .bool(false))
             view.updateNow()
             CATransaction.flush()
             XCTAssertNotNil(view.renderer.scrollRaised[ObjectIdentifier(pill)], flag)
-            XCTAssertTrue(isDescendant(try layer(view, "pill2"), of: try XCTUnwrap(try document(view).raised).content), flag)
+            XCTAssertTrue(Renderer.reaches(try layer(view, "pill2"), try XCTUnwrap(try document(view).raised).content), flag)
         }
     }
 
@@ -380,7 +371,7 @@ final class ScrollMediaOrderTests: XCTestCase {
             }
             """#)
             let content = try XCTUnwrap((view.firstScroll()?.renderObject as? ScrollLayer)?.content)
-            for r in 1...3 { XCTAssertTrue(isDescendant(try layer(view, "pill\(r)"), of: content), modifier) }
+            for r in 1...3 { XCTAssertTrue(Renderer.reaches(try layer(view, "pill\(r)"), content), modifier) }
             XCTAssertTrue(view.renderer.overMedia.isEmpty, modifier)
             XCTAssertTrue(view.renderer.scrollRaised.isEmpty, modifier)
         }
@@ -395,7 +386,7 @@ final class ScrollMediaOrderTests: XCTestCase {
         view.media = { _, _ in OrderRow() }
         view.updateNow()
         let content = try XCTUnwrap((view.firstScroll()?.renderObject as? ScrollLayer)?.content)
-        XCTAssertTrue(isDescendant(try layer(view, "pill1"), of: content))
+        XCTAssertTrue(Renderer.reaches(try layer(view, "pill1"), content))
         XCTAssertTrue(view.renderer.scrollRaised.isEmpty)
     }
 
@@ -420,7 +411,7 @@ final class ScrollMediaOrderTests: XCTestCase {
         XCTAssertEqual(back, visible)
         for id in back {
             let pill = try XCTUnwrap(view.element(id: id))
-            XCTAssertTrue(isDescendant(try XCTUnwrap(pill.renderObject as? CALayer), of: raised.content))
+            XCTAssertTrue(Renderer.reaches(try XCTUnwrap(pill.renderObject as? CALayer), raised.content))
             XCTAssertEqual(view.rect(of: pill), view.frameInRoot(pill))
         }
     }

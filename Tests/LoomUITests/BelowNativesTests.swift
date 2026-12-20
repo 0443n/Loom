@@ -137,7 +137,7 @@ final class BelowNativesTests: XCTestCase {
         """)
         XCTAssertNil(view.belowView)
         XCTAssertTrue(view.renderer.lowered.isEmpty)
-        XCTAssertFalse(view.subviews.contains { $0 is LoomBelowView })
+        XCTAssertFalse(view.subviews.contains { ($0 as? LoomRaisedView)?.plane == .below })
         XCTAssertTrue(Renderer.reaches(try layer(view, "backdrop"), view.content))
     }
 
@@ -164,13 +164,28 @@ final class BelowNativesTests: XCTestCase {
         XCTAssertNotNil(view.raisedView)
     }
 
+    func testSwitchingDirectlyBetweenPlanesReleasesTheOldAnchor() throws {
+        let view = try makeView("""
+        state above = true
+        Rect().frame(width: 30, height: 20).background(.accent).aboveNatives(above).belowNatives().id("moving")
+        """)
+        for above in [false, true, false] {
+            view.runtime.set("above", .bool(above))
+            view.updateNow()
+            XCTAssertEqual(view.renderer.raised.count, above ? 1 : 0)
+            XCTAssertEqual(view.renderer.lowered.count, above ? 0 : 1)
+            let plane = try XCTUnwrap(above ? view.raisedView?.content : view.belowView?.content)
+            XCTAssertTrue(Renderer.reaches(try layer(view, "moving"), plane))
+        }
+    }
+
     func testTheSnapshotDrawsTheBelowPlane() throws {
         let view = try makeView(scene)
         let image = try XCTUnwrap(view.snapshotImage(scale: 1))
         let width = image.width
         let ctx = try XCTUnwrap(CGContext(data: nil, width: width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: image.height))
-        let data = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
+        let data = try XCTUnwrap(ctx.makeImage()?.dataProvider?.data) as Data
         let x = width * 5 / 6
         let y = image.height / 6
         let offset = y * ctx.bytesPerRow + x * 4

@@ -2299,8 +2299,10 @@ final class Renderer {
             walkLifted(e, into: liftHost, forced: forced, revisit: revisit)
             return
         }
-        if activePresentation == nil, e.style.belowNatives || (!lowered.isEmpty && lowered[ObjectIdentifier(e)] != nil), routeLowered(e, host: host, offset: offset, forced: forced, visible: visible, revisit: revisit, shallow: shallow) { return }
-        if activePresentation == nil, e.style.aboveNatives || (routesRaised && ((!raised.isEmpty && raised[ObjectIdentifier(e)] != nil) || (!scrollRaised.isEmpty && scrollRaised[ObjectIdentifier(e)] != nil) || (!overMedia.isEmpty && overMedia[ObjectIdentifier(e)]?.element === e))), routeRaised(e, host: host, offset: offset, forced: forced, visible: visible, revisit: revisit, shallow: shallow) { return }
+        if activePresentation == nil,
+           e.style.belowNatives || e.style.aboveNatives || (!lowered.isEmpty && lowered[ObjectIdentifier(e)] != nil)
+            || (routesRaised && (raised[ObjectIdentifier(e)] != nil || scrollRaised[ObjectIdentifier(e)] != nil || overMedia[ObjectIdentifier(e)]?.element === e)),
+           routeRaised(e, host: host, offset: offset, forced: forced, visible: visible, revisit: revisit, shallow: shallow) { return }
         if e.style.hidden {
             let id = ObjectIdentifier(e)
             if e.renderObject != nil || !e.children.isEmpty || (e.kind == .media && mediaFrames[id] != nil) { detach(e, preserveBlendingGlassContext: true) }

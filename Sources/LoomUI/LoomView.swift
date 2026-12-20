@@ -89,7 +89,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var interactionProxies: [String: LoomInteractionView] = [:]
     var interactionHidden: Set<String> = []
     var raisedView: LoomRaisedView?
-    var belowView: LoomBelowView?
+    var belowView: LoomRaisedView?
     var scrollRaisedViews: [ObjectIdentifier: LoomRaisedView] = [:]
     var plugins: [LoomViewPlugin] = []
     var composer: LoomTransformComposer?
@@ -1377,7 +1377,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         renderer.onInlineMedia = { [weak self] in self?.scheduleInlinePlayback() }
         renderer.onPagerSettled = { [weak self] e in self?.pagerSettled(e) }
         renderer.raisedHost = { [weak self] in self?.raisedLayerHost().content }
-        renderer.loweredHost = { [weak self] in self?.belowLayerHost() }
+        renderer.loweredHost = { [weak self] in self?.raisedLayerHost(below: true).content }
         renderer.scrollRaisedHost = { [weak self] in self?.scrollRaisedLayerHost($0) }
         textMenu = native?.textMenu
         copyText = native?.copyText
@@ -2092,7 +2092,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !plugins.isEmpty { for p in plugins { p.didRender(self) } }
         if hasTooltips, !isLiveResizing { syncTooltips() }
         if raisedView != nil || !renderer.raised.isEmpty || !scrollRaisedViews.isEmpty { syncRaisedView(animation: animation) }
-        if belowView != nil || !renderer.lowered.isEmpty { syncBelowView(animation: animation) }
+        if belowView != nil || !renderer.lowered.isEmpty { syncRaisedView(animation: animation, below: true) }
         if inactivePaused { syncInactivePause() }
         if resizedContainers == nil { syncFields(animation: animation, resizeOnly: result.changed.isEmpty && isLiveResizing) }
         if !renderer.presentations.isEmpty { syncPresentationHostFrames(animation: reorderAnimation == nil ? result.animation : 0, curve: result.animationCurve) }

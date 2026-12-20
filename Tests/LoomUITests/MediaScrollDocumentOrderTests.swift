@@ -22,7 +22,7 @@ final class MediaScrollDocumentOrderTests: XCTestCase {
         let overlay = NSView()
         document.overlay = overlay
         document.addSubview(overlay)
-        let raised = LoomScrollRaisedView(frame: document.bounds)
+        let raised = LoomRaisedView(frame: document.bounds, plane: .overMedia)
         document.raised = raised
         document.addSubview(raised, positioned: .below, relativeTo: overlay)
         let top = LoomRaisedView(frame: document.bounds)
@@ -45,7 +45,7 @@ final class MediaScrollDocumentOrderTests: XCTestCase {
 
     func testAnOverlayInstalledOverALiftedViewMovesUnderIt() {
         let document = LoomMediaScrollContainer.Document(frame: NSRect(x: 0, y: 0, width: 100, height: 400))
-        let raised = LoomScrollRaisedView(frame: document.bounds)
+        let raised = LoomRaisedView(frame: document.bounds, plane: .overMedia)
         document.raised = raised
         document.addSubview(raised)
         let top = LoomRaisedView(frame: document.bounds)

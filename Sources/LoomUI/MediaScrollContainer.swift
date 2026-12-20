@@ -11,7 +11,7 @@ final class LoomMediaScrollContainer: NSView {
         override func isAccessibilityElement() -> Bool { false }
 
         weak var overlay: NSView?
-        var raised: LoomScrollRaisedView?
+        var raised: LoomRaisedView?
         private var placingMedia = false
         private var restacking = false
 
@@ -32,7 +32,7 @@ final class LoomMediaScrollContainer: NSView {
                 raised.scroll = scroll
                 return raised.content
             }
-            let v = raised ?? LoomScrollRaisedView(frame: bounds)
+            let v = raised ?? LoomRaisedView(frame: bounds, plane: .overMedia)
             v.owner = owner
             v.scroll = scroll
             v.fit(bounds)
@@ -46,7 +46,7 @@ final class LoomMediaScrollContainer: NSView {
         }
 
         private var raisedCeiling: NSView? {
-            subviews.first { $0 is LoomRaisedView || ($0 === overlay && overlay != nil) }
+            subviews.first { ($0 as? LoomRaisedView)?.plane == .above || ($0 === overlay && overlay != nil) }
         }
 
         func follow(_ content: CALayer) {
@@ -68,7 +68,7 @@ final class LoomMediaScrollContainer: NSView {
             restacking = true
             defer { restacking = false }
             if let overlay, overlay.superview === self {
-                if let top = subviews.first(where: { $0 is LoomRaisedView }) {
+                if let top = subviews.first(where: { ($0 as? LoomRaisedView)?.plane == .above }) {
                     if let i = subviews.firstIndex(of: overlay), let j = subviews.firstIndex(of: top), i != j - 1 {
                         addSubview(overlay, positioned: .below, relativeTo: top)
                     }
@@ -188,7 +188,7 @@ extension LoomView {
         container.clip(toVisible: visible)
     }
 
-    private func mediaContainer(scroll x: Element, layer s: ScrollLayer) -> LoomMediaScrollContainer {
+    func mediaContainer(scroll x: Element, layer s: ScrollLayer) -> LoomMediaScrollContainer {
         let id = ObjectIdentifier(x)
         let container: LoomMediaScrollContainer
         if let c = mediaContainers[id] {
