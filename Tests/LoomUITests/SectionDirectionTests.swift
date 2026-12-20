@@ -42,6 +42,29 @@ final class SectionDirectionTests: XCTestCase {
         return sections.handleScrollEvent(try XCTUnwrap(NSEvent(cgEvent: event)))
     }
 
+    func testCancelledSwipeNeverRequestsASelection() throws {
+        let (sections, _) = sections(2, rtl: false)
+        var requests: [Int] = []
+        sections.requestSelection = { requests.append($0) }
+        XCTAssertTrue(try swipe(sections, 1, finger: -210))
+        XCTAssertTrue(try swipe(sections, 8, finger: 0))
+        XCTAssertTrue(requests.isEmpty)
+        XCTAssertEqual(sections.selectedIndex, 0)
+    }
+
+    func testReleasedSwipeWaitsForTheRequestedPage() throws {
+        let (sections, _) = sections(2, rtl: false)
+        var requests: [Int] = []
+        sections.requestSelection = { requests.append($0) }
+        XCTAssertTrue(try swipe(sections, 1, finger: -210))
+        XCTAssertTrue(try swipe(sections, 4, finger: 0))
+        XCTAssertEqual(requests, [1])
+        XCTAssertEqual(sections.selectedIndex, 0)
+        sections.select(1, animated: false)
+        XCTAssertEqual(sections.selectedIndex, 1)
+        XCTAssertFalse(sections.isAttached(0))
+    }
+
     func testRightToLeftPutsTheNextSectionOnTheLeft() {
         let (sections, pages) = sections(3, rtl: true)
         sections.select(1, animated: false)

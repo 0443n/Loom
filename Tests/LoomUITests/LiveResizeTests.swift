@@ -632,7 +632,7 @@ final class LiveResizeTests: XCTestCase {
             let view = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 400))
             var relayoutFlags: [Bool] = []
             var slot: (CGFloat, CGFloat) = (0, 0)
-            var splitPaneView: NSView { view }
+            var splitPaneSlot: LoomSplitSlot { LoomSplitSlot(view) }
             func splitPaneSetSlot(leading: CGFloat, trailing: CGFloat, relayout: Bool) {
                 slot = (leading, trailing)
                 relayoutFlags.append(relayout)

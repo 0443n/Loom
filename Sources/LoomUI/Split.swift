@@ -32,7 +32,7 @@ public struct LoomSplitProportion: Equatable {
 }
 
 public protocol LoomSplitPane: AnyObject {
-    var splitPaneView: NSView { get }
+    var splitPaneSlot: LoomSplitSlot { get }
     var splitPaneIsLoaded: Bool { get }
     var splitPaneInsets: NSEdgeInsets { get }
     func splitPanePrepare(frame: NSRect)
@@ -47,6 +47,7 @@ public protocol LoomSplitPane: AnyObject {
 }
 
 public extension LoomSplitPane {
+    var splitPaneView: NSView { splitPaneSlot.view }
     var splitPaneIsLoaded: Bool { true }
     var splitPaneInsets: NSEdgeInsets { NSEdgeInsets() }
     func splitPanePrepare(frame: NSRect) {}
@@ -65,7 +66,7 @@ public extension LoomSplitPane {
 public protocol LoomSplitTrailingOwner: AnyObject {
     var splitOwnerIsCovered: Bool { get }
     var splitOwnerNavigationMinY: CGFloat { get }
-    func splitTrailingHost(reservedWidth: CGFloat?) -> NSView?
+    func splitTrailingHost(reservedWidth: CGFloat?) -> LoomView?
 }
 
 public protocol LoomSplitDelegate: AnyObject {
@@ -169,14 +170,14 @@ private final class LoomSplitTween {
 }
 
 
-private final class LoomSplitSlot: LoomHostFramedControl {
-    let view: NSView
+public final class LoomSplitSlot: LoomHostFramedControl {
+    public let view: NSView
 
-    init(_ view: NSView) {
+    public init(_ view: NSView) {
         self.view = view
     }
 
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+    public func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
 }
 
 private final class LoomSplitSlotSource {
@@ -511,7 +512,7 @@ public final class LoomSplit {
     private func slot(_ name: String) -> LoomNativeControl? {
         if name == "trailing" { return LoomSplitSlot(trailingContainer) }
         guard let entry = mounted.first(where: { $0.slot == name }), let pane = entry.pane else { return nil }
-        return LoomSplitSlot(pane.splitPaneView)
+        return pane.splitPaneSlot
     }
 
     private var rendersDeferred = false

@@ -66,11 +66,12 @@ final class LoomPageTransitionTests: XCTestCase {
         let active = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         let previous = NSView(frame: NSRect(x: -267, y: 0, width: 800, height: 600))
         active.wantsLayer = true
+        previous.wantsLayer = true
         stage.addSubview(active)
         let swipe = LoomSwipeBack()
         swipe.begin(on: stage, active: LoomPage(view: active, backdrop: NSView(), opaque: true), previous: LoomPage(view: previous, backdrop: NSView(), opaque: false))
         XCTAssertTrue(stage.subviews.first === previous)
-        XCTAssertEqual(previous.subviews.count, 1)
+        XCTAssertEqual(previous.layer?.sublayers?.count, 1)
 
         let available = swipe.update(on: stage, delta: 200, geometry: geometry, active: active, activeMetrics: .init(), previous: previous, previousMetrics: .init(insetLeft: 2))
         XCTAssertEqual(available, 200)
@@ -79,7 +80,7 @@ final class LoomPageTransitionTests: XCTestCase {
         XCTAssertEqual(active.layer?.opacity ?? 1, 0.5, accuracy: 0.001)
 
         swipe.removeUnderlays()
-        XCTAssertTrue(previous.subviews.isEmpty)
+        XCTAssertTrue(previous.layer?.sublayers?.isEmpty != false)
     }
 
     func testCancelledSwipeSettlesWhereTheSwipeStartedWithTheSkinsMotion() {

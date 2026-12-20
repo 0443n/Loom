@@ -90,12 +90,13 @@ public struct LoomTransitionPlan: Equatable {
 public struct LoomPage {
     public let view: NSView
     public let backdrop: NSView
-    public let opaque: Bool
+    public var metrics: LoomPageMetrics
+    public var opaque: Bool { metrics.opaque }
 
     public init(view: NSView, backdrop: NSView, opaque: Bool) {
         self.view = view
         self.backdrop = backdrop
-        self.opaque = opaque
+        self.metrics = LoomPageMetrics(opaque: opaque)
     }
 }
 

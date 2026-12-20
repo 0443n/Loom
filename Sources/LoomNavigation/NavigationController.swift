@@ -3,7 +3,14 @@ import LoomCore
 
 public final class LoomNavigationController<Screen: AnyObject> {
     public let stage: LoomNavigationStage
-    public var screens: [Screen]
+    public private(set) var screens: [Screen]
+    public private(set) var displayed: Screen
+    public var previous: Screen? { screens.dropLast().last }
+    public var locked = false
+    private var generation = 0
+    private let swipe = LoomSwipeBack()
+    private var interaction: (active: LoomPage, previous: LoomPage)?
+    public var onDisplay: ((Screen) -> Void)?
 
     private final class Focus {
         weak var view: NSView?
@@ -17,14 +24,39 @@ public final class LoomNavigationController<Screen: AnyObject> {
 
     public init(root: Screen) {
         screens = [root]
+        displayed = root
         stage = LoomNavigationStage(frame: .zero)
     }
 
+    public func setRoot(_ screen: Screen) {
+        if let root = screens.first, root !== screen { remove(root) }
+        insert(screen, at: 0)
+    }
+
+    public func insert(_ screen: Screen, at index: Int) {
+        if let old = screens.firstIndex(where: { $0 === screen }) { screens.remove(at: old) }
+        screens.insert(screen, at: max(0, min(index, screens.count)))
+    }
+
+    @discardableResult
+    public func remove(_ screen: Screen) -> Bool {
+        guard let index = screens.firstIndex(where: { $0 === screen }) else { return false }
+        screens.remove(at: index)
+        forgetFocus(for: screen)
+        return true
+    }
+
+    @discardableResult
+    public func truncate(to count: Int) -> [Screen] {
+        guard (0..<screens.count).contains(count) else { return [] }
+        let removed = Array(screens.dropFirst(count))
+        screens.removeLast(removed.count)
+        for screen in removed { forgetFocus(for: screen) }
+        return removed
+    }
+
     public func push(_ screen: Screen) {
-        if let index = screens.firstIndex(where: { $0 === screen }) {
-            screens.remove(at: index)
-        }
-        screens.append(screen)
+        insert(screen, at: screens.count)
     }
 
     @discardableResult
@@ -46,15 +78,73 @@ public final class LoomNavigationController<Screen: AnyObject> {
     }
 
     @discardableResult
-    public func popToRoot() -> ArraySlice<Screen> {
-        let removed = screens.dropFirst()
-        if !removed.isEmpty {
-            screens.removeLast(removed.count)
-            for screen in removed {
-                forgetFocus(for: screen)
+    public func popToRoot() -> [Screen] { truncate(to: 1) }
+
+    public func beginSwipe(active: LoomPage, previous: LoomPage, distanceThreshold: Bool) {
+        locked = true
+        stage.swipeBackUsesDistanceThreshold = distanceThreshold
+        interaction = (active, previous)
+        swipe.begin(on: stage, active: active, previous: previous)
+    }
+
+    public func trackSwipe(_ delta: CGFloat, geometry: LoomStageGeometry) -> CGFloat {
+        guard let pair = interaction else { return 0 }
+        return swipe.update(on: stage, delta: delta, geometry: geometry, active: pair.active.view, activeMetrics: pair.active.metrics,
+                            previous: pair.previous.view, previousMetrics: pair.previous.metrics)
+    }
+
+    public func cancelSwipe(geometry: LoomStageGeometry, duration: CFTimeInterval, curve: CAMediaTimingFunctionName?, animated: Bool) {
+        guard let pair = interaction else { return }
+        interaction = nil
+        locked = false
+        let hidden = previous
+        swipe.cancel(on: stage, geometry: geometry, active: pair.active.view, activeMetrics: pair.active.metrics,
+                     previous: pair.previous.view, previousMetrics: pair.previous.metrics, duration: duration, curve: curve,
+                     animated: animated, previousStillHidden: { [weak self, weak hidden] in self?.displayed !== hidden })
+    }
+
+    public var interactiveX: CGFloat? { interaction.map { stage.logicalX(of: $0.previous.view) } }
+
+    public func display(_ screen: Screen, page: LoomPage, replacing outgoing: LoomPage?, push: Bool,
+                        geometry: LoomStageGeometry, duration: CFTimeInterval, interactiveX: CGFloat?,
+                        updateHeaders: () -> Void, departed: @escaping () -> Void, arrived: @escaping () -> Void,
+                        cleanup: @escaping () -> Void) {
+        generation &+= 1
+        let ticket = generation
+        let previous = displayed
+        locked = true
+        let commit = {
+            self.displayed = screen
+            self.onDisplay?(screen)
+        }
+        let finish = { [weak self] in
+            defer { cleanup() }
+            guard let self, self.generation == ticket, self.displayed === screen else { return }
+            arrived()
+            if self.generation == ticket { self.locked = false }
+        }
+        defer {
+            if interaction != nil {
+                interaction = nil
+                swipe.removeUnderlays()
             }
         }
-        return removed
+        guard let outgoing else {
+            stage.addSubview(page.view)
+            commit()
+            departed()
+            finish()
+            updateHeaders()
+            return
+        }
+        let plan = LoomTransitionPlan(isPush: push, geometry: geometry, incoming: page.metrics, outgoing: outgoing.metrics,
+                                      outgoingX: stage.logicalX(of: outgoing.view), interactiveX: interactiveX)
+        stage.transition(isPush: push, incoming: page, outgoing: outgoing, plan: plan, motion: geometry.motion(base: duration),
+                         interactive: interactiveX != nil, commit: commit, updateHeaders: updateHeaders,
+                         outgoingFinished: { [weak self] _ in
+                             guard let self, self.displayed !== previous else { return }
+                             departed()
+                         }, incomingFinished: { _ in finish() })
     }
 
     public func rememberFocus(for screen: Screen, in page: NSView, window: NSWindow) {

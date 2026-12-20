@@ -24,6 +24,9 @@ public final class LoomSections {
     public var onSelect: ((Int) -> Void)?
     public var onPosition: ((CGFloat, Bool) -> Void)?
     public var canPage: ((NSPoint) -> Bool)?
+    public var preparePage: ((Int) -> Void)?
+    public var requestSelection: ((Int) -> Void)?
+    public var routesWheelExternally = false
     public var onPageDetach: ((Int) -> Void)?
 
     private var contents: [NSView?]
@@ -199,7 +202,7 @@ public final class LoomSections {
     }
 
     private func windowDidChange() {
-        guard view.window != nil, monitor == nil else { return }
+        guard !routesWheelExternally, view.window != nil, monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
             guard let self, event.window === self.view.window else { return event }
             return self.handleScrollEvent(event) ? nil : event
@@ -221,8 +224,26 @@ public final class LoomSections {
         }
     }
 
+    public func cancelPaging() {
+        paging.reset()
+        catchSettle()
+        settle(to: selectedIndex, animated: false)
+    }
+
+    public func reset(count: Int, selected: Int) {
+        generation += 1
+        paging.reset()
+        offset = 0
+        for i in attached { detach(i) }
+        contents = Array(repeating: nil, count: max(1, count))
+        stamps = Array(repeating: 0, count: contents.count)
+        selectedIndex = max(0, min(selected, contents.count - 1))
+        attach(selectedIndex)
+    }
+
     private func attach(_ index: Int, parked: Bool = false) {
         guard !attached.contains(index) else { return }
+        preparePage?(index)
         if let content = contents[index] {
             content.frame = parked ? bounds : pageFrame(index)
             content.alphaValue = parked ? 0 : 1
@@ -328,11 +349,11 @@ public final class LoomSections {
         for i in attached where i != selectedIndex { detach(i) }
     }
 
-    private func canBeginPaging(towards delta: CGFloat) -> Bool {
+    private func canBeginPaging(towards delta: CGFloat, at point: NSPoint) -> Bool {
         guard let window = view.window else { return false }
         let neighbor = delta > 0 ? selectedIndex - 1 : selectedIndex + 1
         guard contents.indices.contains(neighbor) else { return false }
-        let p = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        let p = view.convert(routesWheelExternally ? point : window.mouseLocationOutsideOfEventStream, from: nil)
         guard bounds.contains(p) else { return false }
         return canPage?(p) ?? true
     }
@@ -340,7 +361,7 @@ public final class LoomSections {
     @discardableResult
     public func handleScrollEvent(_ event: NSEvent) -> Bool {
         let sign: CGFloat = rightToLeft ? -1 : 1
-        let (consumed, step) = paging.handle(event) { canBeginPaging(towards: $0 * sign) }
+        let (consumed, step) = paging.handle(event) { canBeginPaging(towards: $0 * sign, at: event.locationInWindow) }
         switch step {
         case .none: break
         case let .begin(delta):
@@ -348,7 +369,13 @@ public final class LoomSections {
             track(delta * sign)
         case let .track(delta): track(delta * sign)
         case .cancel: settle(to: selectedIndex, animated: true)
-        case let .release(velocity): settle(to: LoomPaging.target(selected: selectedIndex, offset: offset, width: bounds.width, velocity: velocity * sign), animated: true)
+        case let .release(velocity):
+            let target = LoomPaging.target(selected: selectedIndex, offset: offset, width: bounds.width, velocity: velocity * sign)
+            if target != selectedIndex, let requestSelection {
+                requestSelection(target)
+            } else {
+                settle(to: target, animated: true)
+            }
         }
         return consumed
     }
