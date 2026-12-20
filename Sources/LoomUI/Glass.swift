@@ -274,7 +274,7 @@ final class LoomGlassHostView: NSView {
 }
 
 final class LoomHostedGlassSlot {
-    private var wrapper: LoomGlassHostView?
+    private(set) var standaloneHost: LoomGlassHostView?
     private(set) weak var layer: CALayer?
     let glass: LoomHostedGlass
     let poolKey: String
@@ -300,11 +300,17 @@ final class LoomHostedGlassSlot {
         self.poolKey = poolKey
     }
 
+    private(set) lazy var host = glass.providesHost ? glass.view : makeStandaloneHost()
+
+    private func makeStandaloneHost() -> LoomGlassHostView {
+        let wrapper = LoomGlassHostView(frame: .zero)
+        standaloneHost = wrapper
+        return wrapper
+    }
+
     func mount(in renderer: Renderer, owner: LoomLayer) -> CALayer? {
         guard let view = renderer.hostView, let root = view.layer as? LoomRootLayer else { return nil }
         let surface = glass.view
-        if !glass.providesHost, wrapper == nil { wrapper = LoomGlassHostView(frame: .zero) }
-        let host = wrapper ?? surface
         if layer == nil {
             if #available(macOS 14.0, *) { host.clipsToBounds = false }
             host.wantsLayer = true
@@ -314,7 +320,7 @@ final class LoomHostedGlassSlot {
             layer = host.layer
         }
         guard let layer else { return nil }
-        if let wrapper, surface.superview !== wrapper { wrapper.addSubview(surface) }
+        if let wrapper = standaloneHost, surface.superview !== wrapper { wrapper.addSubview(surface) }
         root.pinned.insert(ObjectIdentifier(layer))
         if host.superview !== view { view.addSubview(host) }
         if layer.superlayer !== owner || owner.sublayers?.first !== layer { owner.insertSublayer(layer, at: 0) }
@@ -322,15 +328,15 @@ final class LoomHostedGlassSlot {
     }
 
     func resizeWrapper(_ size: CGSize) {
-        wrapper?.frame = CGRect(origin: .zero, size: size)
+        standaloneHost?.frame = CGRect(origin: .zero, size: size)
     }
 
     func unmount(from root: LoomRootLayer?) {
         guard let layer else { return }
         root?.pinned.remove(ObjectIdentifier(layer))
-        (wrapper ?? glass.view).removeFromSuperview()
+        host.removeFromSuperview()
         layer.removeFromSuperlayer()
-        if wrapper == nil {
+        if standaloneHost == nil {
             layer.mask = nil
             layer.cornerRadius = 0
             layer.masksToBounds = false
