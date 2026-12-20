@@ -81,7 +81,8 @@ public struct LoomFontFamily: Hashable {
                 }
                 return styled(NSFont(name: weight >= .semibold ? "Menlo-Bold" : "Menlo-Regular", size: size) ?? base, italic: italic)
             }
-            return styled(LoomTheme.font(base, design: design, size: size), italic: italic)
+            let face = styled(LoomTheme.font(base, design: design, size: size), italic: italic)
+            return italic && !face.fontDescriptor.symbolicTraits.contains(.italic) ? styled(base, italic: true) : face
         })
     }
 
