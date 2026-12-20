@@ -5,6 +5,7 @@ public final class LoomModalMorph {
     public static let allCorners = LoomModalTransition.allCorners
 
     public static var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    public static var captureScreenRect: ((CGRect, UInt32) -> CGImage?)?
     public static var durationScale: () -> Double = { 1 }
 
     private static let settings = LoomModalTransition.Settings(
@@ -66,9 +67,10 @@ public final class LoomModalMorph {
             return nil
         }
         let ns = window.convertToScreen(view.convert(rect, to: nil))
+        guard let id = UInt32(exactly: window.windowNumber) else { return nil }
+        if let captureScreenRect { return captureScreenRect(ns, id) }
         let primaryHeight = NSScreen.screens.first?.frame.height ?? ns.maxY
         let cg = CGRect(x: ns.minX, y: primaryHeight - ns.maxY, width: ns.width, height: ns.height)
-        guard let id = UInt32(exactly: window.windowNumber) else { return nil }
         return capture(cg, window: id)
     }
 
