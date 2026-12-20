@@ -25,14 +25,14 @@ public final class LoomDocumentModalView: NSView {
         }
     }
 
-    final class HostedControl: LoomNativeControl {
-        let view: NSView
+    public final class HostedControl: LoomNativeControl {
+        public let view: NSView
 
-        init(view: NSView) {
+        public init(view: NSView) {
             self.view = view
         }
 
-        func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+        public func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
     }
 
     private final class ImageStore {
