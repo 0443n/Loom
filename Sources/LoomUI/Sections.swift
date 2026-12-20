@@ -313,7 +313,7 @@ public final class LoomSections {
         content.layer?.removeAnimation(forKey: "position")
         content.setFrameOrigin(origin)
         guard from != origin, let layer = content.layer else { completion?(true); return }
-        let delegate = completion.map { c in LoomRevealDelegate(c) }
+        let delegate = completion.map(LoomAnimationCompletion.init)
         layer.add(LoomSections.spring(from: NSValue(point: from), to: NSValue(point: origin), delegate: delegate), forKey: "position")
     }
 

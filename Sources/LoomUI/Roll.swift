@@ -24,12 +24,6 @@ struct TextRollSpec: Equatable {
 }
 
 final class TextRoll {
-    private final class Done: NSObject, CAAnimationDelegate {
-        let completion: () -> Void
-        init(_ completion: @escaping () -> Void) { self.completion = completion }
-        func animationDidStop(_ anim: CAAnimation, finished flag: Bool) { completion() }
-    }
-
     private struct Column {
         let cells: [CALayer]
         let steps: Int
@@ -197,7 +191,7 @@ final class TextRoll {
                 }
                 if first {
                     first = false
-                    opacity.delegate = Done(completion)
+                    opacity.delegate = LoomAnimationCompletion { _ in completion() }
                 }
                 cell.add(transform, forKey: "rollTransform")
                 cell.add(opacity, forKey: "rollOpacity")

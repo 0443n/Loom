@@ -173,6 +173,8 @@ host.onEmit = { name, args in … }
 
 For a native layer whose frame must change, pass a Loom keyframe record to `LoomHostedKeyframes.run`. With `absolute: true`, paired x and y tracks set the anchor position in the parent, width and height set zero-origin bounds, and matrix (six affine or sixteen 3D entries per sample) or scale sets the transform. Each track gets a key under the supplied prefix, even a lone opacity track. Use the same since and times for synchronised layers. Without absolute, x and y remain additive.
 
+When a hosted run starts, its completion runs once when the last scheduled track ends or is interrupted. A held last frame releases the callback after that first stop. If the run returns false, the host handles cleanup directly. A timeline curve controls the whole run. Without one, a track’s own curve takes precedence over segment curves and the default curve.
+
 For a hosted layer, `clip` reads corners and animation, `transition` reads transition ("fade"), duration and curve, and `sequence` takes decoded frames plus a record specifying frame, duration, repeat, since and offset in seconds. A zero duration holds the selected frame. For gradients provide paired params.endX and params.endY and gradientStops (one list per sample, one value per color). For a host color interpolator supply params.color progress samples.
 
 ### Implicit motion in a hosted layer

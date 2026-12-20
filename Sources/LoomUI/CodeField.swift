@@ -295,7 +295,7 @@ final class CodeFieldLayer: LoomLayer, LoomKeyFieldLayer {
         alpha.timingFunction = CAMediaTimingFunction(name: .easeOut)
         alpha.isRemovedOnCompletion = false
         alpha.fillMode = .forwards
-        alpha.delegate = LoomCodeFieldRemoval(t)
+        alpha.delegate = LoomAnimationCompletion { [weak t] _ in t?.removeFromSuperlayer() }
         t.add(alpha, forKey: "opacity")
         let shrink = CABasicAnimation(keyPath: "transform")
         shrink.fromValue = NSValue(caTransform3D: CodeFieldLayer.scaled(1, t.bounds.size, scale))
@@ -466,18 +466,6 @@ final class CodeFieldLayer: LoomLayer, LoomKeyFieldLayer {
     }
 
     var accessibilityCells: [LoomCodeCellElement] { axCells }
-}
-
-final class LoomCodeFieldRemoval: NSObject, CAAnimationDelegate {
-    private weak var layer: CALayer?
-
-    init(_ layer: CALayer) {
-        self.layer = layer
-    }
-
-    func animationDidStop(_ anim: CAAnimation, finished flag: Bool) {
-        layer?.removeFromSuperlayer()
-    }
 }
 
 final class LoomCodeFieldAccessibility: NSAccessibilityElement {

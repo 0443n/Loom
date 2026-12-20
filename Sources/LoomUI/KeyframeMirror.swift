@@ -37,22 +37,6 @@ final class LoomKeyframeMirror {
     }
 }
 
-final class LoomKeyframeMirrorEnd: NSObject, CAAnimationDelegate {
-    private var completion: (() -> Void)?
-    private let completesWhenCut: Bool
-
-    init(_ completion: @escaping () -> Void, completesWhenCut: Bool = false) {
-        self.completion = completion
-        self.completesWhenCut = completesWhenCut
-    }
-
-    func animationDidStop(_ anim: CAAnimation, finished flag: Bool) {
-        let done = completion
-        completion = nil
-        if flag || completesWhenCut { done?() }
-    }
-}
-
 enum LoomKeyframeMirroring {
     static let keyPrefix = "loom.mirror."
     static let maskName = "loom.mirror.mask"
@@ -96,21 +80,17 @@ enum LoomKeyframeMirroring {
     static func apply(_ k: LoomKeyframes, to layer: CALayer, flippedParent flippedSuperview: Bool, flipped: Bool, maximumDuration: Double, maximumRepeats: Float, maximumBlur: Double = 0, holdsLastFrame: Bool = false, completesWhenCut: Bool = false, completion: (() -> Void)?) -> Bool {
         remove(from: layer)
         let duration = min(k.duration, maximumDuration)
-        let main = LoomCurve.timingFunction(k.timing)
-        let segments = k.curves.map { $0.map(LoomCurve.timingFunction) }
-        var end: LoomKeyframeMirrorEnd? = completion.map { LoomKeyframeMirrorEnd($0, completesWhenCut: completesWhenCut) }
+        let timing = LoomKeyframeTiming(k)
+        var end = completion.map { done in
+            LoomAnimationCompletion { finished in
+                if finished || completesWhenCut { done() }
+            }
+        }
         func make(_ path: String, _ values: [Any], additive: Bool, track: String?, times: [Double]?) -> CAAnimation {
             let a = CAKeyframeAnimation(keyPath: path)
             a.values = values
             if let times, times.count == values.count { a.keyTimes = times.map { NSNumber(value: $0) } }
-            let n = max(1, values.count - 1)
-            if let track, let own = k.trackCurves[track] {
-                a.timingFunctions = Array(repeating: LoomCurve.timingFunction(own), count: n)
-            } else if let segments, !segments.isEmpty {
-                a.timingFunctions = (0..<n).map { segments[min($0, segments.count - 1)] }
-            } else {
-                a.timingFunctions = Array(repeating: main, count: n)
-            }
+            a.timingFunctions = timing.functions(for: track, values: values.count)
             a.isAdditive = additive
             a.duration = duration
             a.repeatCount = min(k.repeatCount, maximumRepeats)

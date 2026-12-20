@@ -1217,7 +1217,7 @@ final class TextMorph {
         clock.fromValue = 1
         clock.toValue = 1
         clock.duration = total
-        clock.delegate = TextMorphEnd(self)
+        clock.delegate = LoomAnimationCompletion { [weak self] _ in self?.end() }
         container.add(clock, forKey: "morph.clock")
         DispatchQueue.main.asyncAfter(deadline: .now() + total + 0.25) { [weak self] in
             self?.end()
@@ -1237,18 +1237,6 @@ final class TextMorph {
         ended = true
         host = nil
         container.removeFromSuperlayer()
-    }
-}
-
-final class TextMorphEnd: NSObject, CAAnimationDelegate {
-    private weak var morph: TextMorph?
-
-    init(_ morph: TextMorph) {
-        self.morph = morph
-    }
-
-    func animationDidStop(_ anim: CAAnimation, finished flag: Bool) {
-        morph?.end()
     }
 }
 

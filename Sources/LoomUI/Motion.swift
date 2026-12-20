@@ -1,6 +1,39 @@
 import AppKit
 import LoomCore
 
+final class LoomAnimationCompletion: NSObject, CAAnimationDelegate {
+    private var completion: ((Bool) -> Void)?
+
+    init(_ completion: @escaping (Bool) -> Void) { self.completion = completion }
+
+    func animationDidStop(_ anim: CAAnimation, finished flag: Bool) {
+        let done = completion
+        completion = nil
+        done?(flag)
+    }
+}
+
+struct LoomKeyframeTiming {
+    private let main: CAMediaTimingFunction
+    private let segments: [CAMediaTimingFunction]
+    private let tracks: [String: LoomTiming]
+
+    init(_ frames: LoomKeyframes) {
+        main = LoomCurve.timingFunction(frames.timing)
+        segments = frames.curves?.map(LoomCurve.timingFunction) ?? []
+        tracks = frames.trackCurves
+    }
+
+    func functions(for track: String?, values: Int) -> [CAMediaTimingFunction] {
+        let count = max(1, values - 1)
+        if let track, let own = tracks[track] {
+            return Array(repeating: LoomCurve.timingFunction(own), count: count)
+        }
+        if segments.isEmpty { return Array(repeating: main, count: count) }
+        return (0..<count).map { segments[min($0, segments.count - 1)] }
+    }
+}
+
 extension LoomCurve {
     static let standard = LoomCurve.spring(response: 0.5, bounce: 0)
 
@@ -194,8 +227,7 @@ extension Renderer {
         let delay = scrubbed ? 0 : min(k.delay, limits.duration)
         let duration = min(k.duration, limits.duration)
         let globalStart = CACurrentMediaTime() + delay
-        let main = LoomCurve.timingFunction(k.timing)
-        let segments = k.curves.map { $0.map(LoomCurve.timingFunction) }
+        let timing = LoomKeyframeTiming(k)
         let keyTimes = k.times?.map { NSNumber(value: $0) }
         func make(_ path: String, _ values: [Any], additive: Bool = false, track: String? = nil, sampled: [Double]? = nil) -> CAAnimation {
             let a = CAKeyframeAnimation(keyPath: path)
@@ -205,12 +237,8 @@ extension Renderer {
             if let sampled, sampled.count == values.count {
                 a.keyTimes = sampled.map { NSNumber(value: $0) }
                 a.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .linear), count: n)
-            } else if let track, let own = k.trackCurves[track] {
-                a.timingFunctions = Array(repeating: LoomCurve.timingFunction(own), count: n)
-            } else if let segments = segments, !segments.isEmpty {
-                a.timingFunctions = (0..<n).map { segments[min($0, segments.count - 1)] }
             } else {
-                a.timingFunctions = Array(repeating: main, count: n)
+                a.timingFunctions = timing.functions(for: track, values: values.count)
             }
             a.isAdditive = additive
             a.duration = duration
@@ -265,12 +293,8 @@ extension Renderer {
             }
             if track == "startAngle" {
                 for gradient in Renderer.gradientLayers(l) where Renderer.isConic(gradient) {
-                    let segment: (Int) -> CAMediaTimingFunction = { i in
-                        if let own = k.trackCurves[track] { return LoomCurve.timingFunction(own) }
-                        if let segments, !segments.isEmpty { return segments[min(i, segments.count - 1)] }
-                        return main
-                    }
-                    let (points, times) = Renderer.conicSamples(values, times: k.times, center: gradient.startPoint, curve: segment)
+                    let curves = timing.functions(for: track, values: values.count)
+                    let (points, times) = Renderer.conicSamples(values, times: k.times, center: gradient.startPoint) { curves[$0] }
                     gradient.add(make("endPoint", points, track: track, sampled: times), forKey: "loom.kf.startAngle")
                 }
                 continue
@@ -611,7 +635,7 @@ extension Renderer {
         a.fromValue = start
         a.toValue = s.content.position.x
         a.isRemovedOnCompletion = true
-        a.delegate = LoomRevealDelegate { [weak s, weak pager, weak self] finished in
+        a.delegate = LoomAnimationCompletion { [weak s, weak pager, weak self] finished in
             guard let s, s.revealFrom != nil, s.content.animation(forKey: LoomView.revealKey) == nil else { return }
             s.revealFrom = nil
             if finished, let pager { self?.onPagerSettled?(pager) }

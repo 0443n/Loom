@@ -892,7 +892,7 @@ public final class LoomModalView: LoomPresentationSlot {
         animation.toValue = to
         animation.isRemovedOnCompletion = removeOnCompletion
         animation.fillMode = .forwards
-        if let completion { animation.delegate = LoomRevealDelegate(completion) }
+        if let completion { animation.delegate = LoomAnimationCompletion(completion) }
         layer.add(animation, forKey: keyPath)
     }
 

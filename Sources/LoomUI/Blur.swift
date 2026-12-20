@@ -60,7 +60,11 @@ enum LoomBlur {
     }
 
     static func animate(_ l: LoomLayer, _ a: CAAnimation, key: String) {
-        a.delegate = LoomBlurCleanup(l)
+        a.delegate = LoomAnimationCompletion { [weak l] finished in
+            guard finished, let l, l.superlayer != nil, l.hasFilters,
+                  l.animation(forKey: animationKey) == nil, l.animation(forKey: keyframeKey) == nil else { return }
+            if radius(l) == 0 { remove(l) }
+        }
         l.add(a, forKey: key)
     }
 
@@ -88,20 +92,6 @@ enum LoomBlur {
             }
         }
         return (base, radius.map { max(0, $0) }, duration.map { max(0, $0) })
-    }
-}
-
-final class LoomBlurCleanup: NSObject, CAAnimationDelegate {
-    private weak var layer: LoomLayer?
-
-    init(_ layer: LoomLayer) {
-        self.layer = layer
-    }
-
-    func animationDidStop(_ anim: CAAnimation, finished flag: Bool) {
-        guard flag, let l = layer, l.superlayer != nil, l.hasFilters else { return }
-        guard l.animation(forKey: LoomBlur.animationKey) == nil, l.animation(forKey: LoomBlur.keyframeKey) == nil else { return }
-        if LoomBlur.radius(l) == 0 { LoomBlur.remove(l) }
     }
 }
 

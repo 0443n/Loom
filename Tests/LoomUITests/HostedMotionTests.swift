@@ -14,10 +14,6 @@ final class HostedMotionTests: XCTestCase {
         super.tearDown()
     }
 
-    private func record(_ fields: [String: Value]) -> Value {
-        .record(LoomRecord(fields))
-    }
-
     func testHostedClipFollowsTheDocumentAndCancelsOnSnap() throws {
         let layer = CALayer()
         let corners: Value = ["topLeading": 10, "topTrailing": 10]
@@ -59,13 +55,14 @@ final class HostedMotionTests: XCTestCase {
     func testAbsoluteHostedGeometryUsesLayerCoordinatesAndTheSameClock() throws {
         let layer = CALayer()
         let start = CACurrentMediaTime()
-        let motion = record(["absolute": .bool(true), "since": .double(start), "duration": .double(0.3),
+        let motion: Value = ["absolute": true, "since": .double(start), "duration": 0.3,
                              "x": [1, 2], "y": [3, 4], "width": [10, 20], "height": [14, 24],
-                             "matrix": [[1, 0, 0, 1, 0, 0], [2, 0, 0, 2, 3, 4]], "opacity": [0, 1]])
+                             "matrix": [[1, 0, 0, 1, 0, 0], [2, 0, 0, 2, 3, 4]], "opacity": [0, 1], "opacityCurve": "easeOut", "curves": ["easeIn"]]
         XCTAssertTrue(LoomHostedKeyframes.run(motion, on: layer, key: "test"))
         func track(_ name: String) throws -> CAKeyframeAnimation {
             let track = try XCTUnwrap(layer.animation(forKey: "test." + name) as? CAKeyframeAnimation)
             XCTAssertFalse(track.isAdditive)
+            XCTAssertEqual(track.timingFunctions, [CAMediaTimingFunction(name: name == "opacity" ? .easeOut : .easeIn)])
             XCTAssertEqual(track.beginTime, start, accuracy: 0.0001)
             return track
         }
@@ -121,8 +118,8 @@ final class HostedMotionTests: XCTestCase {
     func testHostedKeyframesRunADocumentTimelineOnAHostLayer() throws {
         let layer = CALayer()
         layer.bounds = CGRect(x: 0, y: 0, width: 36, height: 36)
-        XCTAssertTrue(LoomHostedKeyframes.run(record(["y": .list([.double(30), .double(-4), .double(0)]), "times": .list([.double(0), .double(0.4), .double(1)]),
-                                                      "duration": .double(0.2), "timelineCurve": .string("easeOut")]), on: layer, key: "move"))
+        let spec: Value = ["y": [30, -4, 0], "times": [0, 0.4, 1], "duration": 0.2, "timelineCurve": "easeOut"]
+        XCTAssertTrue(LoomHostedKeyframes.run(spec, on: layer, key: "move"))
         let move = try XCTUnwrap(layer.animation(forKey: "move") as? CAKeyframeAnimation)
         XCTAssertEqual(move.keyPath, "position")
         XCTAssertTrue(move.isAdditive)
@@ -132,24 +129,23 @@ final class HostedMotionTests: XCTestCase {
         XCTAssertNil(move.timingFunctions)
         XCTAssertEqual(move.duration, 0.2)
 
-        var finished = false
-        XCTAssertTrue(LoomHostedKeyframes.run(record(["opacity": .list([.double(0.8), .double(0)]), "duration": .double(0.2), "curve": .string("easeOut"), "keep": .bool(true)]),
-                                              on: layer, key: "opacity", completion: { finished = true }))
+        var completions = 0
+        let held: Value = ["opacity": [0.8, 0], "duration": 0.2, "curve": "easeOut", "keep": true]
+        XCTAssertTrue(LoomHostedKeyframes.run(held, on: layer, key: "opacity", completion: { completions += 1 }))
         let fade = try XCTUnwrap(layer.animation(forKey: "opacity") as? CAKeyframeAnimation)
         XCTAssertFalse(fade.isRemovedOnCompletion)
         XCTAssertEqual(fade.fillMode, .forwards)
         XCTAssertEqual(fade.timingFunctions, [CAMediaTimingFunction(name: .easeOut)])
         fade.delegate?.animationDidStop?(fade, finished: true)
-        XCTAssertTrue(finished)
+        fade.delegate?.animationDidStop?(fade, finished: false)
+        XCTAssertEqual(completions, 1)
 
-        XCTAssertFalse(LoomHostedKeyframes.run(record(["opacity": .list([.double(0), .double(1)]), "duration": .double(0)]), on: layer, key: "none"))
+        XCTAssertFalse(LoomHostedKeyframes.run(["opacity": [0, 1], "duration": 0], on: layer, key: "none"))
     }
 
     func testHostedStrokeMaskDrawsThePathAtTheLayerScaleAndKeepsAnOwnMask() throws {
-        let brush = record([
-            "strokeEnd": .list([.double(0), .double(1)]), "delay": .double(0.4), "duration": .double(0.35), "curve": .string("easeIn"),
-            "strokeMask": record(["path": .string("M4 6 C18 2 32 9 46 5"), "box": .double(50), "lineWidth": .double(18)])
-        ])
+        let brush: Value = ["strokeEnd": [0, 1], "delay": 0.4, "duration": 0.35, "curve": "easeIn",
+                            "strokeMask": ["path": "M4 6 C18 2 32 9 46 5", "box": 50, "lineWidth": 18]]
         let layer = CALayer()
         layer.bounds = CGRect(x: 0, y: 0, width: 25, height: 25)
         XCTAssertTrue(LoomHostedKeyframes.run(brush, on: layer, key: "brush"))

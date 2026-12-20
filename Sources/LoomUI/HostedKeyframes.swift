@@ -2,12 +2,6 @@ import AppKit
 import LoomCore
 
 public enum LoomHostedKeyframes {
-    private final class Done: NSObject, CAAnimationDelegate {
-        let completion: () -> Void
-        init(_ completion: @escaping () -> Void) { self.completion = completion }
-        func animationDidStop(_ anim: CAAnimation, finished flag: Bool) { completion() }
-    }
-
     public static let tracks: [String] = ["x", "y", "width", "height", "cornerRadius", "opacity", "strokeEnd"]
     public static let strokeMaskName = "loom.hostedStrokeMask"
 
@@ -95,8 +89,7 @@ public enum LoomHostedKeyframes {
         }
         let keep = record["keep"]?.isTruthy == true
         let timeline = timing ?? LoomTiming.parse(record["timelineCurve"]).map(LoomCurve.timingFunction)
-        let main = LoomCurve.timingFunction(frames.timing)
-        let segments = frames.curves.map { $0.map(LoomCurve.timingFunction) }
+        let curves = LoomKeyframeTiming(frames)
         let now = CACurrentMediaTime()
         let isolated = mask != nil || timeline != nil
         if isolated {
@@ -112,16 +105,7 @@ public enum LoomHostedKeyframes {
             if let times = frames.times, times.count == values.count { animation.keyTimes = times.map { NSNumber(value: $0) } }
             animation.calculationMode = .linear
             animation.timingFunction = timeline
-            if timeline == nil {
-                let count = max(1, values.count - 1)
-                if let own = frames.trackCurves[track] {
-                    animation.timingFunctions = Array(repeating: LoomCurve.timingFunction(own), count: count)
-                } else if let segments, !segments.isEmpty {
-                    animation.timingFunctions = (0 ..< count).map { segments[min($0, segments.count - 1)] }
-                } else {
-                    animation.timingFunctions = Array(repeating: main, count: count)
-                }
-            }
+            if timeline == nil { animation.timingFunctions = curves.functions(for: track, values: values.count) }
             animation.isAdditive = additive
             animation.duration = frames.duration
             if frames.delay > 0 || frames.since != nil {
@@ -133,7 +117,7 @@ public enum LoomHostedKeyframes {
                 animation.isRemovedOnCompletion = false
             }
             let name = !absolute && present.count == 1 ? key : key + "." + track
-            if track == present.last, let completion { animation.delegate = Done(completion) }
+            if track == present.last, let completion { animation.delegate = LoomAnimationCompletion { _ in completion() } }
             host.add(animation, forKey: name)
         }
         if let mask {

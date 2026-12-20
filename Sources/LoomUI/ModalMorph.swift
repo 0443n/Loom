@@ -13,7 +13,7 @@ public final class LoomModalMorph {
         snapshot: snapshotImage,
         configureMask: { $0.actions = ["position": NSNull(), "bounds": NSNull(), "path": NSNull()] },
         prepareViews: LoomModalView.prepare,
-        makeDelegate: LoomRevealDelegate.init
+        makeDelegate: LoomAnimationCompletion.init
     )
 
     private let transition: LoomModalTransition

@@ -268,28 +268,12 @@ public final class LoomRowMotion {
         }
     }
 
-    private final class GhostRelease: NSObject, CAAnimationDelegate {
-        weak var owner: LoomRowMotion?
-        weak var layer: CALayer?
-        let id: AnyHashable
-
-        init(owner: LoomRowMotion, layer: CALayer, id: AnyHashable) {
-            self.owner = owner
-            self.layer = layer
-            self.id = id
-        }
-
-        func animationDidStop(_ anim: CAAnimation, finished flag: Bool) {
-            layer?.removeFromSuperlayer()
-            if let owner, owner.fading[id] === layer {
-                owner.fading.removeValue(forKey: id)
-            }
-        }
-    }
-
     private func fadeOutGhost(_ layer: CALayer, id: AnyHashable) {
         let animation = Self.opacity(from: 1, to: 0, duration: policy.duration)
-        animation.delegate = GhostRelease(owner: self, layer: layer, id: id)
+        animation.delegate = LoomAnimationCompletion { [weak self, weak layer] _ in
+            layer?.removeFromSuperlayer()
+            if let self, self.fading[id] === layer { self.fading.removeValue(forKey: id) }
+        }
         layer.add(animation, forKey: Self.fadeKey)
     }
 
@@ -302,23 +286,6 @@ public final class LoomRowMotion {
         animation.isRemovedOnCompletion = true
         animation.fillMode = .forwards
         return animation
-    }
-
-    private final class ClipRelease: NSObject, CAAnimationDelegate {
-        weak var layer: CALayer?
-        weak var mask: CALayer?
-
-        init(layer: CALayer, mask: CALayer) {
-            self.layer = layer
-            self.mask = mask
-        }
-
-        func animationDidStop(_ anim: CAAnimation, finished flag: Bool) {
-            guard let layer, let mask, layer.mask === mask else { return }
-            if flag || mask.animation(forKey: LoomRowMotion.clipKey) == nil {
-                layer.mask = nil
-            }
-        }
     }
 
     private func clip(_ layer: CALayer, row: CGRect, from old: CGFloat, down: CGFloat, root: CALayer) {
@@ -346,7 +313,10 @@ public final class LoomRowMotion {
         group.duration = policy.duration
         group.timingFunction = policy.timing
         group.isRemovedOnCompletion = true
-        group.delegate = ClipRelease(layer: layer, mask: mask)
+        group.delegate = LoomAnimationCompletion { [weak layer, weak mask] finished in
+            guard let layer, let mask, layer.mask === mask else { return }
+            if finished || mask.animation(forKey: LoomRowMotion.clipKey) == nil { layer.mask = nil }
+        }
         mask.removeAnimation(forKey: Self.clipKey)
         mask.add(group, forKey: Self.clipKey)
     }

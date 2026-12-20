@@ -121,12 +121,6 @@ struct LoomMinimalRevealAlignment {
     }
 }
 
-final class LoomRevealDelegate: NSObject, CAAnimationDelegate {
-    private let completion: (Bool) -> Void
-    init(_ completion: @escaping (Bool) -> Void) { self.completion = completion }
-    func animationDidStop(_ anim: CAAnimation, finished flag: Bool) { completion(flag) }
-}
-
 extension ScrollLayer {
     func cancelReveal(keepMotion: Bool = false) {
         guard revealFrom != nil else { return }
@@ -293,7 +287,7 @@ extension LoomView {
         animation.toValue = NSValue(point: .zero)
         animation.isAdditive = true
         animation.isRemovedOnCompletion = true
-        animation.delegate = LoomRevealDelegate { [weak self, weak layer, weak scroll] _ in
+        animation.delegate = LoomAnimationCompletion { [weak self, weak layer, weak scroll] _ in
             guard let self, let layer, let scroll, layer.revealFrom != nil, !(layer.content.animationKeys() ?? []).contains(where: { $0.hasPrefix(LoomView.revealKey) }) else { return }
             layer.pendingRevealFlash = nil
             layer.cancelReveal()
@@ -424,7 +418,7 @@ extension LoomView {
             animation.beginTime = flash.convertTime(CACurrentMediaTime(), from: nil) + delay
             animation.fillMode = .both
         }
-        animation.delegate = LoomRevealDelegate { [weak flash] _ in flash?.removeFromSuperlayer() }
+        animation.delegate = LoomAnimationCompletion { [weak flash] _ in flash?.removeFromSuperlayer() }
         flash.add(animation, forKey: "opacity")
         return flash
     }

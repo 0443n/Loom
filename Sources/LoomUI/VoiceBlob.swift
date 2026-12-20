@@ -110,21 +110,6 @@ enum VoiceBlobGeometry {
     }
 }
 
-final class VoiceBlobAnimationProxy: NSObject, CAAnimationDelegate {
-    weak var blob: VoiceBlobShape?
-    let generation: Int
-
-    init(_ blob: VoiceBlobShape, generation: Int) {
-        self.blob = blob
-        self.generation = generation
-    }
-
-    func animationDidStop(_ anim: CAAnimation, finished flag: Bool) {
-        guard flag else { return }
-        blob?.cycleEnded(generation)
-    }
-}
-
 final class VoiceBlobShape {
     static let noActions: [String: CAAction] = ["position": NSNull(), "bounds": NSNull(), "path": NSNull(), "transform": NSNull(), "fillColor": NSNull(), "hidden": NSNull(), "onOrderIn": NSNull(), "onOrderOut": NSNull(), "sublayers": NSNull()]
     static let morphKey = "blobMorph"
@@ -234,7 +219,9 @@ final class VoiceBlobShape {
         if !immediate { a.beginTime = shape.convertTime(begin, from: nil) }
         a.fillMode = .both
         a.isRemovedOnCompletion = true
-        a.delegate = VoiceBlobAnimationProxy(self, generation: generation)
+        a.delegate = LoomAnimationCompletion { [weak self, generation] finished in
+            if finished { self?.cycleEnded(generation) }
+        }
         shape.path = values[steps]
         shape.add(a, forKey: VoiceBlobShape.morphKey)
     }
