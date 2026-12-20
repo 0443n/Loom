@@ -107,6 +107,68 @@ final class FloatingLayoutTests: XCTestCase {
         XCTAssertFalse(modal.isPresented)
     }
 
+    func testPreviewLeavesKeysFocusAndHitsWithTheWindow() throws {
+        let source = try page()
+        let window = NSWindow(contentRect: source.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = source
+        defer { window.close() }
+        XCTAssertTrue(window.makeFirstResponder(source))
+        let previousTarget = LoomModalView.resolveWindowTarget
+        let previousEscape = LoomModalView.installWindowEscapeHandler
+        defer {
+            LoomModalView.resolveWindowTarget = previousTarget
+            LoomModalView.installWindowEscapeHandler = previousEscape
+        }
+        LoomModalView.resolveWindowTarget = { _ in XCTFail("A preview cannot activate an overlay window"); return nil }
+        LoomModalView.installWindowEscapeHandler = { _, _ in XCTFail("Unexpected Escape binding"); return nil }
+        let body = try page("""
+        state value = ""
+        TextField("Name", text: $value).id("name")
+        """)
+        let preview = try XCTUnwrap(LoomModalView.present(body, size: CGSize(width: 100, height: 80), for: window,
+                                                         style: .init(dim: nil, visualEffect: true), animated: false,
+                                                         options: [.preserveFocus, .contentBelowBackground, .redirectMouseAfterClosing]))
+        defer { preview.close(.noneDelayed(0)) }
+        XCTAssertTrue(preview.isPresented)
+        XCTAssertFalse(LoomModalView.hasModals(in: window))
+        XCTAssertFalse(preview.routeKey(53))
+        XCTAssertFalse(body.acceptsFirstResponder)
+        body.updateNow()
+        XCTAssertFalse(body.focusField(id: "name"))
+        body.moveFocus(forward: true)
+        XCTAssertTrue(window.firstResponder === source)
+        for point in [CGPoint(x: 12, y: 10), CGPoint(x: 160, y: 120)] {
+            XCTAssertNil(preview.hitTest(point))
+            XCTAssertTrue(source.hitTest(point) === source)
+        }
+        XCTAssertTrue(preview.isPresented)
+        NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
+        XCTAssertFalse(preview.isPresented)
+        XCTAssertTrue(body.acceptsFirstResponder)
+        XCTAssertTrue(window.firstResponder === source)
+    }
+
+    func testPopoverExitIsIndependentOfOutsideClicks() throws {
+        let source = try page(#"ZStack(alignment: .topLeading) { Rect().frame(width: 20, height: 20).id("target") }.fillWidth().fillHeight()"#)
+        let window = NSWindow(contentRect: source.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = source
+        defer { window.close() }
+        source.updateNow()
+        let event = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseExited, location: .zero, modifierFlags: [], timestamp: 0,
+                                                         windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+        for closes in [false, true] {
+            let modal = try XCTUnwrap(source.presentPopover(try page(), at: "target", size: CGSize(width: 112, height: 80),
+                                                           transient: false, closeOnMouseExit: closes, animated: false))
+            defer { modal.close(.noneDelayed(0)) }
+            XCTAssertEqual(modal.container.trackingAreas.contains { $0 === modal.style.anchor?.exitArea }, closes)
+            modal.mouseExited(with: event)
+            XCTAssertEqual(modal.isClosing, closes)
+            XCTAssertNil(modal.style.anchor?.exitArea)
+        }
+    }
+
     func testHorizontalEdgesAndEscape() throws {
         let source = try page("ZStack(alignment: .topLeading) { Rect().frame(width: 20, height: 20).id(\"target\") }.fillWidth().fillHeight()")
         let window = NSWindow(contentRect: source.bounds, styleMask: [.borderless], backing: .buffered, defer: false)

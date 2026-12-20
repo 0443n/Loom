@@ -2,6 +2,15 @@ import AppKit
 import LoomCore
 
 extension LoomView {
+    var isPassivePreview: Bool {
+        var parent = superview
+        while let view = parent {
+            if let modal = view as? LoomModalView, modal.options.contains(.preserveFocus) { return true }
+            parent = view.superview
+        }
+        return false
+    }
+
     func focusables() -> [Element] {
         var out: [Element] = []
         func visit(_ e: Element) {
@@ -68,6 +77,7 @@ extension LoomView {
     }
 
     public func focus(_ e: Element?) {
+        if e != nil, isPassivePreview { return }
         if let e, e.style.disabled, e.kind == .textField || e.kind.isFieldInput { return }
         focused = e
         defer { publishFocusedField() }

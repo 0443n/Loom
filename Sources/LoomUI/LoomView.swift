@@ -2879,6 +2879,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     @discardableResult
     public func focusField(id: String) -> Bool {
+        guard !isPassivePreview else { return false }
         if scheduled { update(force: false) }
         guard let e = textInputElement(id: id), !e.style.disabled else { return false }
         if let responder = keyFieldResponder(e) ?? materializedInput(e)?.responder {
@@ -6386,7 +6387,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var scalesHostLayerOnPress = false
 
     public override var acceptsFirstResponder: Bool {
-        guard acceptsFocus else { return false }
+        guard acceptsFocus, !isPassivePreview else { return false }
         guard let event = NSApp?.currentEvent, event.type == .leftMouseDown,
               let window, event.window == nil || event.window === window else { return true }
         let point = convert(event.locationInWindow, from: nil)

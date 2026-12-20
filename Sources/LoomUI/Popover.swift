@@ -5,7 +5,7 @@ import LoomLayoutPlans
 extension LoomView {
     @discardableResult
     public func presentPopover(_ content: LoomView, at id: String, size: CGSize, edge: LoomPopoverEdge = .below,
-                               arrow: Bool = true, transient: Bool = true, animated: Bool = true) -> LoomModalView? {
+                               arrow: Bool = true, transient: Bool = true, closeOnMouseExit: Bool = false, animated: Bool = true) -> LoomModalView? {
         guard let parent = window?.contentView, !isDescendant(of: content), content.superview == nil,
               let target = element(id: id), !target.style.hidden, rect(of: target).intersects(visibleRect),
               size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return nil }
@@ -16,7 +16,7 @@ extension LoomView {
         let modal = LoomModalView.present(content, size: size, in: parent, style: style, appear: .alpha, animated: animated)
         guard modal.isPresented else { return nil }
         anchoredPopover = modal
-        anchor.observe(modal)
+        anchor.observe(modal, closeOnMouseExit: closeOnMouseExit)
         return modal
     }
 }
@@ -43,7 +43,14 @@ final class LoomPopoverAnchor {
         self.transient = transient
     }
 
-    func observe(_ modal: LoomModalView) {
+    private(set) var exitArea: NSTrackingArea?
+
+    func observe(_ modal: LoomModalView, closeOnMouseExit: Bool) {
+        if closeOnMouseExit {
+            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow], owner: modal, userInfo: nil)
+            modal.container.addTrackingArea(area)
+            exitArea = area
+        }
         scroll = source?.addScrollObserver(strips: true) { [weak modal] _ in modal?.refreshAnchor() }
         if transient, let window = modal.window {
             resign = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak modal] _ in
@@ -55,6 +62,7 @@ final class LoomPopoverAnchor {
     func detach() {
         if let scroll { source?.removeScrollObserver(scroll) }
         if let resign { NotificationCenter.default.removeObserver(resign) }
+        exitArea = nil
         scroll = nil
         resign = nil
     }

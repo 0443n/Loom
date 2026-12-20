@@ -168,6 +168,17 @@ public final class LoomNavigationController<Screen: AnyObject> {
     }
 }
 
+extension LoomNavigationController {
+    public func push(contentsOf pages: [Screen], display: (Screen) -> Void = { _ in }) {
+        guard let last = pages.last else { return }
+        for page in pages { push(page) }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        display(last)
+        CATransaction.commit()
+    }
+}
+
 public struct LoomSectionMotion: Equatable {
     public var duration: CFTimeInterval
     public var timing: CAMediaTimingFunction

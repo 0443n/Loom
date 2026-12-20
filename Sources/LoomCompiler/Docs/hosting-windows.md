@@ -34,6 +34,8 @@ A host can render one subtree in a view of its own, to move, morph or fade it as
 
 Use `LoomNavigationController(root:)` for a stack of screen objects. `push(_:)` promotes an existing instance without duplicating it, `pop()` keeps the last page, and `popToRoot()` returns the removed pages. The stage hosts the page and its backdrop. Build a `LoomTransitionPlan` with the stage geometry and page metrics, then run `stage.transition` for push or pop.
 
+For a preloaded stack, use `navigation.push(contentsOf: [parent, detail]) { top in … }`. The stack applies normal push identity rules in order, then calls the closure once with the final page and implicit actions disabled. Attach only that page using the host’s immediate display path. Skip explicit transitions. An empty batch does nothing. Omit the closure to prepare the stack before mounting the host.
+
 Route a horizontal gesture through `LoomSwipeTracker.fingerDelta` with the device and interface directions. For back, begin a `LoomSwipeBack` with the active and previous pages. Feed the tracker's distance to `update` and the returned displacement to `settle(at:)`. On release use `shouldCommit` with a positive stage width. Fling projection follows the chosen direction. On cancellation call `cancel` and keep the stack. On commit pop once, pass the previous page's current logical x as `interactiveX`, and remove the underlays when handing off to the transition.
 
 ### Sheets and anchored popovers
@@ -44,7 +46,15 @@ Present a sheet with `LoomModalView.present(body, size: desired, in: parent, sty
 
 `source.presentPopover(content, at: "button", size: size, edge: .below)` returns a `LoomModalView` for an attached source and a visible element. Supply an unattached content document. Use `.above`, `.below`, `.left` or `.right`. The popover flips to the roomier side when needed, fits the window, and keeps its arrow on the visible anchor as the document changes or scrolls. Set `arrow: false` to omit the arrow.
 
+Pointer exit is independent of transient dismissal. With the default `closeOnMouseExit: false`, leaving the popover background keeps it open. Set it to true for a hover panel that closes after the pointer leaves its body.
+
 Moving the host repositions the popover. Hiding the host or removing the anchor closes it. A transient popover also closes on outside clicks and when its window loses key status. Pass `transient: false` to keep it open. The top popover offers key codes to `onPopoverKey` first. Return true for consumed keys. Escape falls through to `onEscape` and dismissal, and unhandled keys pass through to the responder chain.
+
+### Noninteractive previews
+
+Use `LoomModalView.present(preview, size: size, for: window, style: .init(dim: nil), options: .preserveFocus)` to show a preview while someone keeps typing. It attaches directly to the requested window without activating it or consuming the next implicit morph. All hits, including hits on the preview, pass through. Loom fields and footers inside it decline focus. It installs no key handlers and leaves `hasModals(in:)` and Escape routing to the interactive presentation below it.
+
+Close the returned handle explicitly when the preview ends. Window closure still removes it. This option keeps content inside the preview and disables the separate visual effect view, `.contentBelowBackground` and `.redirectMouseAfterClosing`, which would intercept input.
 
 ### Drawer
 

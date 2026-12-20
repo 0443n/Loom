@@ -25,6 +25,7 @@ public final class LoomModalView: NSView {
         public static let overlay = Options(rawValue: 1)
         public static let contentBelowBackground = Options(rawValue: 2)
         public static let redirectMouseAfterClosing = Options(rawValue: 4)
+        public static let preserveFocus = Options(rawValue: 8)
     }
 
     public enum SheetEdge: String {
@@ -306,6 +307,10 @@ public final class LoomModalView: NSView {
 
     @discardableResult
     public static func present(_ content: NSView, size: NSSize, for window: NSWindow, style: Style = Style(), appear: Appear = .bottomToCenter, animated: Bool = true, key: String? = nil, morphFrom source: (() -> NSView?)? = nil, morphSnapshot: (image: CGImage, screenRect: CGRect)? = nil, options: Options = []) -> LoomModalView? {
+        if options.contains(.preserveFocus) {
+            guard let parent = window.contentView else { return nil }
+            return present(content, size: size, in: parent, style: style, appear: appear, animated: animated, key: key, morphFrom: source, morphSnapshot: morphSnapshot, options: options)
+        }
         let target = resolveWindowTarget?(window) ?? defaultWindowTarget(for: window, inset: style.inset)
         guard let parent = target.parent ?? target.window.contentView else { return nil }
         var style = style
@@ -322,18 +327,27 @@ public final class LoomModalView: NSView {
     }
 
     private static func present(_ content: NSView, size: NSSize, in parent: NSView, style: Style, appear: Appear, animated: Bool, key: String?, morphFrom source: (() -> NSView?)?, morphSnapshot: (image: CGImage, screenRect: CGRect)?, options: Options, overlay: LoomModalOverlayPresentation?) -> LoomModalView {
-        LoomView.releaseActivePointerLock()
+        let passive = options.contains(.preserveFocus)
+        var style = style
+        var options = options
+        if passive {
+            style.visualEffect = false
+            options.subtract([.contentBelowBackground, .redirectMouseAfterClosing])
+        } else {
+            LoomView.releaseActivePointerLock()
+        }
         if let key, overlay == nil {
             for modal in presented.compactMap(\.modal) where modal.key == key && modal.window === parent.window && modal.overlayPresentation == nil {
                 modal.close()
             }
         }
-        var source = source ?? (style.anchor == nil && morphSnapshot == nil ? LoomModalMorphContext.current : nil)
-        if style.anchor == nil, source == nil, morphSnapshot == nil, let owner = LoomModalMorphContext.consumeOwner() {
+        let implicitMorph = !passive && style.anchor == nil && morphSnapshot == nil
+        var source = source ?? (implicitMorph ? LoomModalMorphContext.current : nil)
+        if implicitMorph, source == nil, let owner = LoomModalMorphContext.consumeOwner() {
             source = { [weak owner] in owner }
         }
         var snapshot = source == nil ? morphSnapshot : nil
-        if source == nil, snapshot == nil, animated, appear == .bottomToCenter, !style.fullScreen, !options.contains(.contentBelowBackground), !LoomModalView.reduceMotion(), !LoomModalMorph.reduceMotion(), let pending = LoomModalMorphContext.consumeSnapshot() {
+        if implicitMorph, source == nil, animated, appear == .bottomToCenter, !style.fullScreen, !options.contains(.contentBelowBackground), !LoomModalView.reduceMotion(), !LoomModalMorph.reduceMotion(), let pending = LoomModalMorphContext.consumeSnapshot() {
             snapshot = (pending.image, pending.screenRect)
         }
         let prepared = options.contains(.contentBelowBackground) ? nil : source.flatMap { LoomModalView.prepareMorphImage($0, parent: parent, animated: animated, style: style) }
@@ -353,7 +367,7 @@ public final class LoomModalView: NSView {
     }
 
     public static func hasModals(in window: NSWindow) -> Bool {
-        presented.contains { $0.modal?.isClosing == false && $0.modal?.isPresented(in: window) == true }
+        presented.contains { $0.modal?.blocksInput == true && $0.modal?.isPresented(in: window) == true }
     }
 
     public static func closeAll(in window: NSWindow? = nil) {
@@ -568,6 +582,7 @@ public final class LoomModalView: NSView {
                 self?.close(.noneDelayed(0))
             }
         }
+        guard !options.contains(.preserveFocus) else { return }
         let redirect = options.contains(.redirectMouseAfterClosing)
         if !redirect, style.anchor == nil, let window, let removeHandler = Self.installWindowEscapeHandler?(window, { [weak self] in
             self?.handleEscape()
@@ -588,6 +603,7 @@ public final class LoomModalView: NSView {
     }
 
     func routeKey(_ code: UInt16) -> Bool {
+        guard !options.contains(.preserveFocus) else { return false }
         if style.anchor != nil, onPopoverKey?(code) == true { return true }
         guard code == 53 else { return false }
         handleEscape()
@@ -612,8 +628,10 @@ public final class LoomModalView: NSView {
         }
     }
 
+    private var blocksInput: Bool { !isClosing && !options.contains(.preserveFocus) }
+
     private var isTop: Bool {
-        LoomModalView.presented.last(where: { $0.modal?.window === window && $0.modal?.isClosing == false })?.modal === self
+        LoomModalView.presented.last(where: { $0.modal?.window === window && $0.modal?.blocksInput == true })?.modal === self
     }
 
     private static func lastDim(in window: NSWindow?, except: LoomModalView?) -> LoomModalView? {
@@ -708,6 +726,7 @@ public final class LoomModalView: NSView {
         let window = self.window
         let wasDimOwner = LoomModalView.lastDim(in: window, except: nil) === self
         isClosing = true
+        if let area = style.anchor?.exitArea { container.removeTrackingArea(area) }
         style.anchor?.detach()
         if let source = style.anchor?.source, source.anchoredPopover === self { source.anchoredPopover = nil }
         removeEventHandlers()
@@ -727,7 +746,7 @@ public final class LoomModalView: NSView {
             root?.removeFromSuperview()
             below?.removeFromSuperview()
             self.releaseSource()
-            if self.style.anchor != nil, self.content.superview === self.container.clip {
+            if self.style.anchor != nil || self.options.contains(.preserveFocus), self.content.superview === self.container.clip {
                 self.content.removeFromSuperview()
             }
             if let footer = self.footer {
@@ -827,6 +846,7 @@ public final class LoomModalView: NSView {
     }
 
     public override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !options.contains(.preserveFocus) else { return nil }
         let hit = super.hitTest(point)
         guard options.contains(.redirectMouseAfterClosing) else { return hit }
         return hit === self || hit === container || hit === container.clip ? nil : hit
@@ -837,7 +857,9 @@ public final class LoomModalView: NSView {
     }
     public override func mouseMoved(with event: NSEvent) {}
     public override func mouseEntered(with event: NSEvent) {}
-    public override func mouseExited(with event: NSEvent) {}
+    public override func mouseExited(with event: NSEvent) {
+        if style.anchor?.exitArea != nil, isTop { close() }
+    }
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
 
     public override func cursorUpdate(with event: NSEvent) {
