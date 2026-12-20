@@ -55,6 +55,17 @@ final class ThemeStyleTests: XCTestCase {
         XCTAssertTrue(LoomThemeStyle().isEmpty)
     }
 
+    func testFamilyFacesRespectWeightItalicsAndFallback() {
+        let family = LoomFontFamily(id: "courier", postScriptName: "Courier", styles: [(.ultraLight, ""), (.semibold, "Bold")])
+        XCTAssertEqual(family.font(13, weight: .regular).fontName, "Courier")
+        XCTAssertEqual(family.font(13, weight: .heavy).fontName, "Courier-Bold")
+        XCTAssertEqual(family.digits(12, weight: .regular).familyName, "Courier")
+        XCTAssertTrue(LoomFontFamily.monospaced.font(13, weight: .semibold, italic: true).fontDescriptor.symbolicTraits.contains(.italic))
+        XCTAssertEqual(LoomFontFamily.system.digits(15, weight: .medium), NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .medium))
+        let missing = LoomFontFamily(id: "missing", postScriptName: "LoomMissingFont", styles: [])
+        XCTAssertEqual(missing.font(12, weight: .light), NSFont.systemFont(ofSize: 12, weight: .light))
+    }
+
     func testAFontFamilyResolvesStyledTextAndDigitsAndChangesTheIdentity() {
         let serif = LoomFontFamily(id: "courier", font: { size, weight, _ in
             NSFont(name: weight.rawValue >= NSFont.Weight.semibold.rawValue ? "Courier-Bold" : "Courier", size: size) ?? .systemFont(ofSize: size)

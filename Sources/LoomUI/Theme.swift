@@ -64,6 +64,42 @@ public struct LoomFontFamily: Hashable {
         self.tabular = digits
     }
 
+    public static let system = LoomFontFamily(id: "system", font: { size, weight, italic in
+        styled(.systemFont(ofSize: size, weight: weight), italic: italic)
+    }, digits: { .monospacedDigitSystemFont(ofSize: $0, weight: $1) })
+
+    public static let rounded = designed("rounded")
+    public static let serif = designed("serif")
+    public static let monospaced = designed("monospaced")
+
+    private static func designed(_ design: String) -> Self {
+        Self(id: design, font: { size, weight, italic in
+            let base = NSFont.systemFont(ofSize: size, weight: weight)
+            if design == "monospaced" {
+                if #available(macOS 10.15, *) {
+                    return styled(.monospacedSystemFont(ofSize: size, weight: weight), italic: italic)
+                }
+                return styled(NSFont(name: weight >= .semibold ? "Menlo-Bold" : "Menlo-Regular", size: size) ?? base, italic: italic)
+            }
+            return styled(LoomTheme.font(base, design: design, size: size), italic: italic)
+        })
+    }
+
+    private static func styled(_ font: NSFont, italic: Bool) -> NSFont {
+        guard italic else { return font }
+        let descriptor = font.fontDescriptor
+        return NSFont(descriptor: descriptor.withSymbolicTraits(descriptor.symbolicTraits.union(.italic)), size: font.pointSize) ?? font
+    }
+
+    public init(id: String, postScriptName: String, styles: [(NSFont.Weight, String)]) {
+        self.init(id: id, font: { size, weight, italic in
+            let face = styles.last(where: { $0.0 <= weight })?.1 ?? "Regular"
+            let suffix = italic ? (face == "Regular" ? "" : face) + "Italic" : face
+            let name = suffix.isEmpty ? postScriptName : postScriptName + "-" + suffix
+            return NSFont(name: name, size: size) ?? Self.system.font(size, weight: weight, italic: italic)
+        })
+    }
+
     public func font(_ size: CGFloat, weight: NSFont.Weight, italic: Bool = false) -> NSFont {
         text(size, weight, italic)
     }
