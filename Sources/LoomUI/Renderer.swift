@@ -1277,17 +1277,7 @@ final class Renderer {
         let size = l.bounds.size
         guard size.width >= 1, size.height >= 1 else { return nil }
         let scale = max(1, hostView?.window?.backingScaleFactor ?? 2)
-        let width = Int((size.width * scale).rounded(.up)), height = Int((size.height * scale).rounded(.up))
-        guard width * height <= Renderer.ghostPixelLimit, let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
-        if l.contentsAreFlipped() {
-            context.translateBy(x: 0, y: CGFloat(height))
-            context.scaleBy(x: 1, y: -1)
-        }
-        context.scaleBy(x: scale, y: scale)
-        l.render(in: context)
-        guard let image = context.makeImage() else { return nil }
+        guard let image = LoomRaster.capture(l, size: size, scale: scale, flipped: l.contentsAreFlipped(), pixelLimit: Renderer.ghostPixelLimit) else { return nil }
         let ghost = CALayer()
         ghost.contents = image
         ghost.contentsScale = scale

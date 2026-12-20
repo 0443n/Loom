@@ -35,6 +35,16 @@ Each action is an accessibility link whose press and show-menu run `tap` and `me
 Spoilers need no action: `loomView.concealsSpoiler(at:)` tells such a host whether a still concealed spoiler is under a point, and a revealed one is plain text again.
 `layout.withSelectionGeometry(_:)` sets per-line drag and selection paint offsets, such as the inset of a right-to-left line in a quote, without a drawing decoration.
 
+### Connected text backgrounds and raster images
+
+Use `LoomSelectionShape.connectedPath(rects, inset: 1, outerRadius: 5, innerRadius: 3)` for the outline of a run of wrapped text. Pass line rectangles in points. Positive inset expands each line. An empty rectangle separates paragraphs. Nearby overlapping rows meet at a shared edge, with separate radii for outer corners and inward steps. Pass the result to `LoomSelectionShape.svg` for a document path.
+
+For exact parity with a document span carrying `block: true`, pass its padded, overlapping lines in text order to `LoomSelectionShape.fillBlock(_:color:outerRadius:innerRadius:in:)`. It composites the fill once, even when translucent.
+
+For a bitmap consumer, `connectedImage(rects, color: ink, scale: 2, outerRadius: 5, innerRadius: 3)` returns an optional origin and image. Place the image at that origin. A positive `strokeWidth` outlines the path and reserves space for the stroke. Set `flipped: false` for bottom-up coordinates.
+
+`LoomRaster.image(in: frame, scale: scale) { context in … }` draws in the frame's original coordinates, y down by default, with transparent pixels and an optional RGB space. The engine checks its bitmap limits before allocating or calling the closure. Use it for trusted drawing outside a frame commit. For document content use `view.renderedImage(ofElement: id, scale: scale)`.
+
 ### Native fonts
 
 A host can register exact AppKit fonts for named text styles through `LoomTheme.nativeFonts`. A matching style at its registered size uses the native font and standard-resolution smoothing. Other styles and sizes keep regular Loom font resolution.

@@ -949,67 +949,7 @@ final class TextBox {
     static func fillBlock(_ rects: [CGRect], color: CGColor, in ctx: CGContext) {
         guard !rects.isEmpty else { return }
         let outer = rects.count == 1 ? rects[0].height / 2 : 10
-        let clear = CGColor(gray: 0, alpha: 0)
-        func full(_ p: CGPoint, _ corner: Int, _ r: CGFloat) {
-            let dx: CGFloat = corner % 2 == 0 ? 0 : -r, dy: CGFloat = corner < 2 ? 0 : -r
-            ctx.clear(CGRect(x: p.x + dx, y: p.y + dy, width: r, height: r))
-            ctx.setFillColor(color)
-            ctx.fillEllipse(in: CGRect(x: p.x + dx * 2, y: p.y + dy * 2, width: r * 2, height: r * 2))
-        }
-        func joint(_ p: CGPoint, _ corner: Int, _ r: CGFloat) {
-            let left = corner % 2 == 0, upper = corner < 2
-            ctx.setFillColor(color)
-            ctx.fill(CGRect(x: left ? p.x - r : p.x, y: upper ? p.y : p.y - r, width: r, height: r))
-            ctx.setFillColor(clear)
-            ctx.fillEllipse(in: CGRect(x: left ? p.x - r * 2 : p.x, y: upper ? p.y : p.y - r * 2, width: r * 2, height: r * 2))
-        }
-        ctx.saveGState()
-        ctx.clip(to: rects.dropFirst().reduce(rects[0]) { $0.union($1) })
-        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-        ctx.setBlendMode(.copy)
-        ctx.setFillColor(color)
-        for rect in rects { ctx.fill(rect) }
-        for i in rects.indices {
-            let rect = rects[i]
-            let previous: CGRect? = i > 0 ? rects[i - 1] : nil
-            let next: CGRect? = i + 1 < rects.count ? rects[i + 1] : nil
-            func gap(_ a: CGRect?, _ b: CGRect?) -> CGFloat {
-                guard let a, let b else { return blockInnerRadius }
-                return min(blockInnerRadius, floor((b.minY - a.maxY) / 2))
-            }
-            if let previous {
-                if previous.contains(CGPoint(x: rect.minX, y: rect.minY)) {
-                    if abs(rect.minX - previous.minX) >= blockInnerRadius { joint(CGPoint(x: rect.minX, y: previous.maxY), 0, next.map { _ in gap(previous, next) } ?? blockInnerRadius) }
-                } else {
-                    full(CGPoint(x: rect.minX, y: rect.minY), 0, outer)
-                }
-                if previous.contains(CGPoint(x: rect.maxX - 1, y: rect.minY)) {
-                    if abs(rect.maxX - previous.maxX) >= blockInnerRadius { joint(CGPoint(x: rect.maxX, y: previous.maxY), 1, next.map { _ in gap(previous, next) } ?? blockInnerRadius) }
-                } else {
-                    full(CGPoint(x: rect.maxX, y: rect.minY), 1, outer)
-                }
-            } else {
-                full(CGPoint(x: rect.minX, y: rect.minY), 0, outer)
-                full(CGPoint(x: rect.maxX, y: rect.minY), 1, outer)
-            }
-            if let next {
-                if next.contains(CGPoint(x: rect.minX, y: rect.maxY)) {
-                    if abs(rect.maxX - next.maxX) >= blockInnerRadius { joint(CGPoint(x: rect.minX, y: next.minY), 2, previous.map { _ in gap(previous, next) } ?? blockInnerRadius) }
-                } else {
-                    full(CGPoint(x: rect.minX, y: rect.maxY), 2, outer)
-                }
-                if next.contains(CGPoint(x: rect.maxX - 1, y: rect.maxY)) {
-                    if abs(rect.maxX - next.maxX) >= blockInnerRadius { joint(CGPoint(x: rect.maxX, y: next.minY), 3, previous.map { _ in gap(previous, next) } ?? blockInnerRadius) }
-                } else {
-                    full(CGPoint(x: rect.maxX, y: rect.maxY), 3, outer)
-                }
-            } else {
-                full(CGPoint(x: rect.minX, y: rect.maxY), 2, outer)
-                full(CGPoint(x: rect.maxX, y: rect.maxY), 3, outer)
-            }
-        }
-        ctx.endTransparencyLayer()
-        ctx.restoreGState()
+        LoomSelectionShape.fillBlock(rects, color: color, outerRadius: outer, innerRadius: blockInnerRadius, in: ctx)
     }
 
     func link(at p: CGPoint) -> String? {

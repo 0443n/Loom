@@ -272,24 +272,15 @@ public final class LoomSnapshotImages: LoomImageSource {
         guard size.width >= 1, size.height >= 1 else { return nil }
         let fit = maximumPointSize.map { min(1, $0 / max(size.width, size.height)) } ?? 1
         let scale = max(1, requestedScale ?? view.window?.backingScaleFactor ?? 2) * fit
-        let width = Int((size.width * scale).rounded(.up)), height = Int((size.height * scale).rounded(.up))
-        guard width > 0, height > 0, width * height <= 4096 * 4096, let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
         if let layer = view.layer {
-            if layer.contentsAreFlipped() || view.isFlipped {
-                context.translateBy(x: 0, y: CGFloat(height))
-                context.scaleBy(x: 1, y: -1)
-            }
-            context.scaleBy(x: scale, y: scale)
-            layer.render(in: context)
-        } else {
-            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
-            view.cacheDisplay(in: view.bounds, to: rep)
-            guard let image = rep.cgImage else { return nil }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return LoomRaster.capture(layer, size: size, scale: scale, flipped: layer.contentsAreFlipped() || view.isFlipped)
         }
-        return context.makeImage()
+        guard let pixels = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale),
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let image = rep.cgImage else { return nil }
+        let frame = CGRect(x: 0, y: 0, width: pixels.width, height: pixels.height)
+        return LoomRaster.image(in: frame, scale: 1, flipped: false, space: LoomRasterSpace.sRGB) { $0.draw(image, in: frame) }
     }
 }
 
