@@ -51,7 +51,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
     public var onScroll: ((NSEvent) -> Void)?
     public var onCommand: ((Selector) -> Bool)?
     public var onCancel: (() -> Void)?
-    public var onInput: ((NSTextView) -> Void)?
+    private var selectionAnchor: Int?
     public var onWindowDeparture: (() -> Void)?
     public private(set) var snapshot = Snapshot(state: .none, query: "", responder: false)
 
@@ -635,7 +635,6 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
         scroll = made.scroll
         input = made.input
         layoutInput()
-        onInput?(made.input)
         return made.input
     }
 
@@ -744,7 +743,11 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
 
     public func textDidChange(_ notification: Notification) {
         guard let input else { return }
+        selectionAnchor = nil
         LoomSingleLineEditor.normalize(input)
+        if !input.hasMarkedText(), let storage = input.textStorage {
+            LoomWritingDirection.alignParagraphs(storage, around: NSRange(location: 0, length: storage.length))
+        }
         let trimmed = input.string.trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
         if trimmed != input.string {
             setString(trimmed)
@@ -776,10 +779,38 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
         layoutParts(animated: false)
     }
 
+    public func textViewDidChangeSelection(_ notification: Notification) {
+        selectionAnchor = nil
+    }
+
+    private func moveVisually(_ input: NSTextView, command: Selector) -> Bool {
+        let right = command == #selector(NSResponder.moveRight(_:)) || command == #selector(NSResponder.moveRightAndModifySelection(_:))
+        guard right || command == #selector(NSResponder.moveLeft(_:)) || command == #selector(NSResponder.moveLeftAndModifySelection(_:)),
+              !input.hasMarkedText(), input.selectedRanges.count == 1, let storage = input.textStorage else { return false }
+        let full = NSRange(location: 0, length: storage.length)
+        guard let line = LoomTextKitEditor.bidiLine(storage, range: full, full: full) else { return false }
+        let extending = command == #selector(NSResponder.moveLeftAndModifySelection(_:)) || command == #selector(NSResponder.moveRightAndModifySelection(_:))
+        let selection = input.selectedRange()
+        let forward = right != line.rightToLeftBase
+        let anchor = selectionAnchor ?? (forward ? selection.location : NSMaxRange(selection))
+        let head = anchor == selection.location ? NSMaxRange(selection) : selection.location
+        let target: Int
+        if !extending, selection.length > 0 {
+            target = forward ? NSMaxRange(selection) : selection.location
+        } else {
+            target = line.neighbor(of: head, right: right, text: storage.string as NSString) ?? head
+        }
+        input.setSelectedRange(NSRange(location: extending ? min(anchor, target) : target, length: extending ? abs(target - anchor) : 0))
+        selectionAnchor = extending ? anchor : nil
+        input.scrollRangeToVisible(NSRange(location: target, length: 0))
+        return true
+    }
+
     public func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         if let onCommand, onCommand(commandSelector) {
             return true
         }
+        if #available(macOS 27.0, *), moveVisually(textView, command: commandSelector) { return true }
         if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
             setString("")
             focus()

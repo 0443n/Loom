@@ -8,6 +8,26 @@ extension LoomTextKitEditor {
         let line: CTLine
         let origin: CGFloat
         let rightToLeftBase: Bool
+
+        func visualX(_ index: Int) -> CGFloat {
+            origin + CTLineGetOffsetForStringIndex(line, index - range.location, nil)
+        }
+
+        func neighbor(of head: Int, right: Bool, text: NSString) -> Int? {
+            let current = visualX(head)
+            var best: (index: Int, x: CGFloat)?
+            var boundary = range.location
+            while true {
+                if boundary != head {
+                    let x = visualX(boundary)
+                    let beyond = right ? x > current + 0.5 : x < current - 0.5
+                    if beyond, best.map({ right ? x < $0.x : x > $0.x }) ?? true { best = (boundary, x) }
+                }
+                if boundary >= NSMaxRange(range) { break }
+                boundary = NSMaxRange(text.rangeOfComposedCharacterSequence(at: boundary))
+            }
+            return best?.index
+        }
     }
 
     static func isRightToLeft(_ scalar: Unicode.Scalar) -> Bool {
@@ -57,25 +77,26 @@ extension LoomTextKitEditor {
         let full = lineRange(at: index, upstream: upstream)
         var range = full
         if range.length > 0, text.character(at: NSMaxRange(range) - 1) == 10 { range.length -= 1 }
-        guard range.length > 0, text.substring(with: range).unicodeScalars.contains(where: Self.isRightToLeft) else { return nil }
-        let rightToLeft = isRightToLeftParagraph(at: range.location)
+        return Self.bidiLine(textStorage, range: range, full: full) {
+            let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
+            return layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil).minX
+        }
+    }
+
+    static func bidiLine(_ textStorage: NSTextStorage, range: NSRange, full: NSRange, origin: () -> CGFloat = { 0 }) -> BidiLine? {
+        guard range.length > 0, (textStorage.string as NSString).substring(with: range).unicodeScalars.contains(where: isRightToLeft) else { return nil }
+        let rightToLeft = LoomWritingDirection.paragraphIsRightToLeft(textStorage, at: range.location) ?? false
         let content = NSMutableAttributedString(attributedString: textStorage.attributedSubstring(from: range))
         let style = NSMutableParagraphStyle()
         style.baseWritingDirection = rightToLeft ? .rightToLeft : .leftToRight
         content.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: content.length))
         let line = CTLineCreateWithAttributedString(content)
-        let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
-        let used = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
-        return BidiLine(range: range, full: full, line: line, origin: used.minX, rightToLeftBase: rightToLeft)
-    }
-
-    func visualX(_ index: Int, in line: BidiLine) -> CGFloat {
-        line.origin + CTLineGetOffsetForStringIndex(line.line, index - line.range.location, nil)
+        return BidiLine(range: range, full: full, line: line, origin: origin(), rightToLeftBase: rightToLeft)
     }
 
     func bidiCaretX(at index: Int) -> CGFloat? {
         guard let line = bidiLine(at: index, upstream: false), index >= line.range.location, index <= NSMaxRange(line.range) else { return nil }
-        return visualX(index, in: line)
+        return line.visualX(index)
     }
 
     func visualTarget(right: Bool, extending: Bool) -> Int {
@@ -86,19 +107,7 @@ extension LoomTextKitEditor {
             return horizontalTarget(forward: right != rightToLeft, extending: true)
         }
         let text = textStorage.string as NSString
-        let current = visualX(head, in: line)
-        var best: (index: Int, x: CGFloat)?
-        var boundary = line.range.location
-        while true {
-            if boundary != head {
-                let x = visualX(boundary, in: line)
-                let beyond = right ? x > current + 0.5 : x < current - 0.5
-                if beyond, best.map({ right ? x < $0.x : x > $0.x }) ?? true { best = (boundary, x) }
-            }
-            if boundary >= NSMaxRange(line.range) { break }
-            boundary = NSMaxRange(text.rangeOfComposedCharacterSequence(at: boundary))
-        }
-        if let best { return best.index }
+        if let target = line.neighbor(of: head, right: right, text: text) { return target }
         if right != line.rightToLeftBase { return min(NSMaxRange(line.full), text.length) }
         guard line.full.location > 0 else { return 0 }
         if text.character(at: line.full.location - 1) == 10 { return line.full.location - 1 }

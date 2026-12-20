@@ -21,6 +21,42 @@ final class SearchTests: XCTestCase {
         return (window, view)
     }
 
+    func testVisualSearchSelectionAndComposedCharacters() throws {
+        guard #available(macOS 27.0, *) else { throw XCTSkip() }
+        let (window, field) = make()
+        defer { window.close() }
+        let input = field.textInput
+        field.setString("שָׁלוֹם")
+        let storage = try XCTUnwrap(input.textStorage)
+        XCTAssertEqual((storage.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.alignment, .right)
+        let first = (input.string as NSString).rangeOfComposedCharacterSequence(at: 0)
+        input.setSelectedRange(NSRange(location: 0, length: 0))
+        func move(_ selector: Selector) {
+            XCTAssertTrue(field.textView(input, doCommandBy: selector))
+        }
+        move(#selector(NSResponder.moveLeftAndModifySelection(_:)))
+        XCTAssertEqual(input.selectedRange(), first)
+        move(#selector(NSResponder.moveLeftAndModifySelection(_:)))
+        XCTAssertGreaterThan(input.selectedRange().length, first.length)
+        move(#selector(NSResponder.moveRightAndModifySelection(_:)))
+        XCTAssertEqual(input.selectedRange(), first)
+        move(#selector(NSResponder.moveRight(_:)))
+        XCTAssertEqual(input.selectedRange(), NSRange(location: 0, length: 0))
+        move(#selector(NSResponder.moveLeft(_:)))
+        XCTAssertEqual(input.selectedRange().location, first.length)
+        field.setString("abc אבג def")
+        input.setSelectedRange(NSRange(location: 0, length: 0))
+        var stops = [0]
+        for _ in 0..<storage.length {
+            move(#selector(NSResponder.moveRight(_:)))
+            stops.append(input.selectedRange().location)
+        }
+        XCTAssertEqual(stops.last, storage.length)
+        XCTAssertTrue(zip(stops, stops.dropFirst()).contains(where: { $0 > $1 }))
+        field.setString("abc")
+        XCTAssertFalse(field.textView(input, doCommandBy: #selector(NSResponder.moveLeft(_:))))
+    }
+
     func testIdleCentresThePlaceholderAndFocusSlidesTheEditorWithIt() throws {
         let (w, v) = make()
         let idle = v.holder.frame
