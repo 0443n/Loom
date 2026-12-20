@@ -120,9 +120,18 @@ public final class LoomBitmap {
         consumed = true
         guard context.bytesPerRow == bytesPerRow, context.height == height, context.bitsPerPixel == key.bits * 4 else { return nil }
         let snapshot = Data(bytes: data, count: bytesPerRow * height)
+        return Self.image(snapshot, width: width, height: height, bytesPerRow: bytesPerRow, space: space, bits: key.bits, format: key.format)
+    }
+
+    public static func image(_ pixels: [UInt8], width: Int, height: Int, bytesPerRow: Int, space: CGColorSpace) -> CGImage? {
+        guard width > 0, height > 0, bytesPerRow / 4 >= width, pixels.count / bytesPerRow >= height else { return nil }
+        return image(Data(pixels.prefix(height * bytesPerRow)), width: width, height: height, bytesPerRow: bytesPerRow, space: space, bits: 8, format: bgra)
+    }
+
+    private static func image(_ snapshot: Data, width: Int, height: Int, bytesPerRow: Int, space: CGColorSpace, bits: Int, format: UInt32) -> CGImage? {
         guard let provider = CGDataProvider(data: snapshot as CFData),
-              let image = CGImage(width: width, height: height, bitsPerComponent: key.bits, bitsPerPixel: key.bits * 4,
-                                  bytesPerRow: bytesPerRow, space: space, bitmapInfo: CGBitmapInfo(rawValue: key.format),
+              let image = CGImage(width: width, height: height, bitsPerComponent: bits, bitsPerPixel: bits * 4,
+                                  bytesPerRow: bytesPerRow, space: space, bitmapInfo: CGBitmapInfo(rawValue: format),
                                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
         #if DEBUG
         LoomBitmap.liveLock.lock()
