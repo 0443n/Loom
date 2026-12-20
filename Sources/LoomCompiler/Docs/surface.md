@@ -180,6 +180,15 @@ It shapes only the view it is written on: children keep their own hit areas, and
 
 `blend("multiply")` composites the view onto what is behind it: `multiply`, `screen`, `overlay`, `darken`, `lighten`, `colorDodge`, `colorBurn`, `softLight`, `hardLight`, `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity`, `linearBurn`, `linearDodge`, `plusL`, `subtract`, `divide`, `sourceAtop`, `sourceIn`, `sourceOut`, `sourceOver`.
 
+In a `LoomContextInk` bitmap, `.blend("destinationOut")` erases earlier pixels with the alpha of a `Path` fill or stroke, or a solid `Circle` or `Rect`. A round stroke follows the pointer and later marks paint normally.
+
+```loom
+Path("M4 4 Q12 8 20 4").contentMode("original").border("#000000", width: 4)
+    .lineCap("round").frame(width: 24, height: 16).blend("destinationOut")
+```
+
+For incremental painting, prepare only the new marks with the same canvas bounds. Call `ink.renderedImage(scale: scale, over: previous)` outside the frame commit. Pass nil for the first frame. The result is a new bitmap and the previous image stays available for undo. A pixel size mismatch returns nil. Replay the full drawing after changing scale or size.
+
 `.blend("plusL")` applies Core Animation's plus-lighter operation to colour and alpha. Use it for additive light over a translucent background.
 
 Core Animation's own operations are `plusL`, `plusD` and the `BlendMode` names (`screenBlendMode`, `multiplyBlendMode` and the other modes above except the `source` ones). They blend gamma-encoded colour like native AppKit layers and `CGContext`, and reach everything drawn behind the view through plain containers.

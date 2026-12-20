@@ -185,9 +185,11 @@ public final class LoomContextInk {
         let lineCap: CGLineCap
         let lineJoin: CGLineJoin
         let fillRule: CGPathFillRule
+        var erases = false
 
         func draw(in context: CGContext) {
             context.saveGState()
+            if erases { context.setBlendMode(.destinationOut) }
             context.beginPath()
             context.addPath(path)
             if let fill { context.setFillColor(fill) }
@@ -295,6 +297,21 @@ public final class LoomContextInk {
             let result = DisplayList()
             result.operations = operations
             return result
+        }
+
+        func image(in bounds: CGRect, scale: CGFloat, space: CGColorSpace, over previous: CGImage? = nil) -> CGImage? {
+            guard scale > 0, LoomRuntimeLimits.isSane(bounds), space.model == .rgb,
+                  let pixels = LoomRuntimeLimits.bitmap(width: bounds.width, height: bounds.height, scale: scale) else { return nil }
+            if let previous, previous.width != pixels.width || previous.height != pixels.height { return nil }
+            guard let context = LoomRasterSpace.context(width: pixels.width, height: pixels.height, space: space) else { return nil }
+            if let previous {
+                context.draw(previous, in: CGRect(x: 0, y: 0, width: pixels.width, height: pixels.height))
+            }
+            context.translateBy(x: 0, y: CGFloat(pixels.height))
+            context.scaleBy(x: scale, y: -scale)
+            context.translateBy(x: -bounds.minX, y: -bounds.minY)
+            guard draw(in: context, dirtyRect: bounds, flipped: true) else { return nil }
+            return context.makeImage()
         }
 
         @discardableResult
@@ -423,12 +440,11 @@ public final class LoomContextInk {
     }
 
     public func renderedImage(scale: CGFloat, colorSpace: CGColorSpace = CGColorSpaceCreateDeviceRGB()) -> CGImage? {
-        guard scale > 0, let pixels = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale),
-              let context = LoomRasterSpace.context(width: pixels.width, height: pixels.height, space: colorSpace) else { return nil }
-        context.translateBy(x: 0, y: CGFloat(pixels.height))
-        context.scaleBy(x: scale, y: -scale)
-        guard draw(in: context, dirtyRect: CGRect(origin: .zero, size: size), flipped: true) else { return nil }
-        return context.makeImage()
+        displayList.image(in: CGRect(origin: .zero, size: size), scale: scale, space: colorSpace)
+    }
+
+    public func renderedImage(scale: CGFloat, colorSpace: CGColorSpace = CGColorSpaceCreateDeviceRGB(), over previous: CGImage?) -> CGImage? {
+        displayList.image(in: CGRect(origin: .zero, size: size), scale: scale, space: colorSpace, over: previous)
     }
 
     @discardableResult
@@ -650,7 +666,7 @@ public final class LoomContextInk {
         let bounds = stroke == nil ? path.boundingBoxOfPath
             : path.copy(strokingWithWidth: width, lineCap: lineCap, lineJoin: lineJoin, miterLimit: 10).boundingBoxOfPath
         return [.vector(Vector(bounds: bounds, path: path, fill: fill, stroke: stroke, width: width, lineCap: lineCap,
-                               lineJoin: lineJoin, fillRule: style.fillRule == "evenOdd" ? .evenOdd : .winding))]
+                               lineJoin: lineJoin, fillRule: style.fillRule == "evenOdd" ? .evenOdd : .winding, erases: style.blend == "destinationOut"))]
     }
 
     private static func border(_ frame: CGRect, style: ElementStyle, theme: LoomTheme) -> Paint? {
@@ -686,16 +702,9 @@ extension LoomView {
     public func artworkImage(source: String, scale: CGFloat) -> CGImage? {
         guard scale > 0, let artwork = element(id: source) else { return nil }
         let bounds = artwork.frame.offsetBy(dx: artwork.style.offsetX, dy: artwork.style.offsetY)
-        guard bounds.minX.isFinite, bounds.minY.isFinite,
-              let pixels = LoomRuntimeLimits.bitmap(width: bounds.width, height: bounds.height, scale: scale),
-              let context = LoomRasterSpace.context(width: pixels.width, height: pixels.height) else { return nil }
         let display = LoomContextInk.DisplayList()
         display.prepare(root: artwork, theme: theme, font: { [theme] in theme.font($0) })
-        context.translateBy(x: 0, y: CGFloat(pixels.height))
-        context.scaleBy(x: scale, y: -scale)
-        context.translateBy(x: -bounds.minX, y: -bounds.minY)
-        guard display.draw(in: context, dirtyRect: bounds, flipped: true) else { return nil }
-        return context.makeImage()
+        return display.image(in: bounds, scale: scale, space: LoomRasterSpace.sRGB)
     }
 
     public func artworkMask(source: String, placement: String) -> CALayer? {

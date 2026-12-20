@@ -161,6 +161,41 @@ final class LoomContextInkTests: XCTestCase {
         for x in [1, 12, 22] { XCTAssertEqual(image.colorAt(x: x, y: 8)?.alphaComponent, 1) }
     }
 
+    func testIncrementalPathEraserMatchesFullReplayAndLeavesPreviousFrameIntact() throws {
+        let document = try LoomCompiler.compile("""
+        state base = true
+        state erase = false
+        ZStack(alignment: .topLeading) {
+            if base { Rect().frame(width: 24, height: 11).fill("#ff0000") }
+            if erase {
+                Path("M4 4 Q12 8 20 4").contentMode("original").border("#000000", width: 4)
+                    .lineCap("round").frame(width: 24, height: 16).blend("destinationOut")
+                Path("M0 0H3V3H0Z").contentMode("original").fill("#00000080")
+                    .frame(width: 24, height: 16).blend("destinationOut")
+                Rect().frame(width: 2, height: 2).offset(x: 11, y: 5).fill("#ffffff")
+            }
+        }.frame(width: 24, height: 16)
+        """)
+        let ink = LoomContextInk(document: document)
+        let size = CGSize(width: 24, height: 16)
+        for scale in [1, 2] {
+            func frame(_ base: Bool, _ erase: Bool, over previous: CGImage? = nil) throws -> CGImage {
+                ink.prepare(state: ["base": .bool(base), "erase": .bool(erase)], size: size, theme: .light)
+                return try XCTUnwrap(ink.renderedImage(scale: CGFloat(scale), over: previous))
+            }
+            let original = try frame(true, false)
+            let result = try frame(false, true, over: original)
+            let combined = try frame(true, true)
+            XCTAssertEqual(try XCTUnwrap(result.dataProvider?.data) as Data, try XCTUnwrap(combined.dataProvider?.data) as Data)
+            let pixels = NSBitmapImageRep(cgImage: result)
+            XCTAssertEqual(pixels.colorAt(x: 4 * scale, y: 4 * scale)?.alphaComponent, 0)
+            XCTAssertEqual(pixels.colorAt(x: 12 * scale, y: 6 * scale)?.alphaComponent, 1)
+            XCTAssertEqual(try XCTUnwrap(pixels.colorAt(x: scale, y: scale)).alphaComponent, 0.5, accuracy: 0.01)
+            XCTAssertEqual(NSBitmapImageRep(cgImage: original).colorAt(x: 4 * scale, y: 4 * scale)?.alphaComponent, 1)
+            XCTAssertNil(ink.renderedImage(scale: CGFloat(3 - scale), over: original))
+        }
+    }
+
     func testRoundedFillAndClippedStripeMatchAppKitInTheOriginalContext() throws {
         let frame = CGRect(x: 4.25, y: 7.7, width: 57.5, height: 24.25)
         let accent = NSColor(srgbRed: 0.2, green: 0.5, blue: 0.8, alpha: 0.81)
