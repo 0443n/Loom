@@ -141,6 +141,7 @@ public enum LoomCompiler {
         let tokens = try lexer.tokens()
         var parser = Parser(tokens, recordsViewSpans: includesSourceMap)
         var file = try parser.file()
+        let sourceIsModule = file.isModule
         var graph: ModuleGraph?
         var referencing = [source]
         if !file.moduleImports.isEmpty {
@@ -195,7 +196,7 @@ public enum LoomCompiler {
         gen.collectsWarnings = warnings != nil
         gen.lintsUnscrolledLists = warnings != nil && trust < .app
         gen.themeVocabulary = theme
-        var document = try gen.run()
+        var document = try gen.run(sourceIsModule: sourceIsModule)
         gen.recorder.symbols.documentFunctions = gen.documentFunctionTable()
         document.symbols = gen.recorder.symbols
         if trust < .app {
@@ -489,7 +490,7 @@ struct Codegen {
         }
     }
 
-    mutating func run() throws -> Document {
+    mutating func run(sourceIsModule: Bool) throws -> Document {
         var state: [StateSlot] = []
         let global = Scope(parent: nil)
         for (i, s) in file.state.enumerated() {
@@ -528,7 +529,9 @@ struct Codegen {
             }
             state.append(StateSlot(name: name, initial: v))
         }
-        guard !file.roots.isEmpty else { throw error("no views", nil) }
+        guard !file.roots.isEmpty else {
+            throw CompileError(message: "no views", line: 0, column: 0, isViewlessModule: sourceIsModule)
+        }
         let rootViews = try views(file.roots, global)
         let root: Int32
         if rootViews.count == 1 {
