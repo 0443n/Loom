@@ -136,6 +136,12 @@ template is also limited to 1 MiB before interpolation.
 ## Typed JSON and dates
 
 `jsonParse(text)` returns Loom data, or `nil` for invalid or oversized JSON.
+
+Swift hosts can read metadata with `LoomJSON.decodeUTF8(data, maxBytes: limit, maxNodes: budget, strict: true)`.
+Strict mode rejects trailing commas and duplicate object keys, including escaped equivalents.
+Only integer tokens in range become `.int`. Both `1.0` and `1e0` stay `.double`, so a schema can require an integer literal.
+The default reader and `jsonParse` still accept trailing commas and recover exact integers from decimal notation.
+
 `percentEncode(text, allowed)` escapes what a part of a URL does not allow, as Foundation's `addingPercentEncoding`: `"https://example.com/gift/" + percentEncode(slug, "segment")`. `allowed` is `"path"` (the default, keeps `/`),
 `"segment"` (one path component: `/`, `?`, `#` and `%` are escaped too), `"query"`, `"fragment"`, `"host"` or `"unreserved"` (letters, digits and `-._~`, for a query value). An unknown set gives `nil`.
 

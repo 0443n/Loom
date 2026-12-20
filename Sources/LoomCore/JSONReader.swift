@@ -7,12 +7,14 @@ struct LoomJSONReader<Bytes: Collection> where Bytes.Element == UInt8 {
     private var cursor: Bytes.Index
     private var nodes: Int
     private let uniqueKeys: Bool
+    private let strict: Bool
 
-    init(_ bytes: Bytes, nodes: Int, uniqueKeys: Bool = false) {
+    init(_ bytes: Bytes, nodes: Int, uniqueKeys: Bool = false, strict: Bool = false) {
         self.bytes = bytes
         cursor = bytes.starts(with: [0xef, 0xbb, 0xbf]) ? bytes.index(bytes.startIndex, offsetBy: 3) : bytes.startIndex
         self.nodes = nodes
         self.uniqueKeys = uniqueKeys
+        self.strict = strict
     }
 
     mutating func read(depth: Int) -> Value? {
@@ -25,9 +27,7 @@ struct LoomJSONReader<Bytes: Collection> where Bytes.Element == UInt8 {
         cursor == bytes.endIndex ? nil : bytes[cursor]
     }
 
-    private mutating func next() {
-        bytes.formIndex(after: &cursor)
-    }
+    private mutating func next() { bytes.formIndex(after: &cursor) }
 
     private mutating func take(_ expected: UInt8) -> Bool {
         guard byte == expected else { return false }
@@ -64,19 +64,28 @@ struct LoomJSONReader<Bytes: Collection> where Bytes.Element == UInt8 {
         for byte in text.utf8 { try expect(byte) }
     }
 
-    private mutating func array(depth: Int) throws -> [Value] {
+    private mutating func beginContainer(_ depth: Int) throws {
         guard depth > 0 else { throw Failure.invalid }
         next()
         skipWhitespace()
+    }
+
+    private mutating func ended(_ close: UInt8) throws -> Bool {
+        skipWhitespace()
+        if take(close) { return true }
+        try expect(44)
+        skipWhitespace()
+        return !strict && take(close)
+    }
+
+    private mutating func array(depth: Int) throws -> [Value] {
+        try beginContainer(depth)
+        if take(93) { return [] }
         var values: [Value] = []
-        while !take(93) {
+        repeat {
             let element = try value(depth: depth - 1, preceding: values)
             values.append(element)
-            skipWhitespace()
-            if take(93) { break }
-            try expect(44)
-            skipWhitespace()
-        }
+        } while try !ended(93)
         return values
     }
 
@@ -89,9 +98,8 @@ struct LoomJSONReader<Bytes: Collection> where Bytes.Element == UInt8 {
     }
 
     private mutating func record(depth: Int, shape: LoomShape?) throws -> LoomRecord {
-        guard depth > 0 else { throw Failure.invalid }
-        next()
-        skipWhitespace()
+        try beginContainer(depth)
+        if take(125) { return LoomRecord() }
         var fields: [String: Value] = [:]
         var ordered: [Value] = []
         var seen: UInt64 = 0
@@ -101,7 +109,7 @@ struct LoomJSONReader<Bytes: Collection> where Bytes.Element == UInt8 {
                 fields[shape.keys[i]] = ordered[i]
             }
         }
-        while !take(125) {
+        repeat {
             let key = try string()
             skipWhitespace()
             try expect(58)
@@ -120,11 +128,7 @@ struct LoomJSONReader<Bytes: Collection> where Bytes.Element == UInt8 {
                 if fields.isEmpty, let shape, seen != 0 { copyFields(from: shape) }
                 if fields[key] == nil { fields[key] = value } else if uniqueKeys { throw Failure.invalid }
             }
-            skipWhitespace()
-            if take(125) { break }
-            try expect(44)
-            skipWhitespace()
-        }
+        } while try !ended(125)
         if fields.isEmpty, let shape, seen != 0 {
             if seen.nonzeroBitCount == shape.count {
                 return LoomRecord(shape: LoomShape.of(sorted: shape.keys), values: ordered)
@@ -143,9 +147,7 @@ struct LoomJSONReader<Bytes: Collection> where Bytes.Element == UInt8 {
             case 34:
                 let fragment = String(decoding: bytes[start..<cursor], as: UTF8.self)
                 next()
-                guard var result = output else { return fragment }
-                result += fragment
-                return result
+                return output.map { $0 + fragment } ?? fragment
             case 92:
                 if output == nil { output = "" }
                 output?.append(String(decoding: bytes[start..<cursor], as: UTF8.self))
@@ -209,12 +211,9 @@ struct LoomJSONReader<Bytes: Collection> where Bytes.Element == UInt8 {
     }
 
     private mutating func digits() -> Int {
-        var count = 0
-        while let byte, (48...57).contains(byte) {
-            next()
-            count += 1
-        }
-        return count
+        let start = cursor
+        while let byte, (48...57).contains(byte) { next() }
+        return bytes.distance(from: start, to: cursor)
     }
 
     private mutating func number() throws -> Value {
@@ -255,6 +254,7 @@ struct LoomJSONReader<Bytes: Collection> where Bytes.Element == UInt8 {
         }
         let token = String(decoding: bytes[start..<cursor], as: UTF8.self)
         guard let scalar = Double(token), scalar.isFinite else { throw Failure.invalid }
+        if strict { return .double(scalar) }
         if scalar == 0 { return .int(0) }
         if scalar.rounded(.towardZero) == scalar,
            let integer = exactInteger(bytes[significandStart..<significandEnd], negative: negative,
@@ -267,10 +267,9 @@ struct LoomJSONReader<Bytes: Collection> where Bytes.Element == UInt8 {
     private func exactInteger(_ significand: Bytes.SubSequence, negative: Bool, digits: Int, shift: Int) -> Int? {
         guard (-digits...19).contains(shift) else { return nil }
         let kept = digits + min(shift, 0)
-        var count = 0
         var magnitude: UInt64 = 0
-        for byte in significand where byte != 46 {
-            if count >= kept {
+        for (index, byte) in significand.lazy.filter({ $0 != 46 }).enumerated() {
+            if index >= kept {
                 guard byte == 48 else { return nil }
             } else {
                 let (scaled, overflow) = magnitude.multipliedReportingOverflow(by: 10)
@@ -278,7 +277,6 @@ struct LoomJSONReader<Bytes: Collection> where Bytes.Element == UInt8 {
                 guard !overflow, !sumOverflow else { return nil }
                 magnitude = sum
             }
-            count += 1
         }
         for _ in 0..<max(shift, 0) {
             let (scaled, overflow) = magnitude.multipliedReportingOverflow(by: 10)
