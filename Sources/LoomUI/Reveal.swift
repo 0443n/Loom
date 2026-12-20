@@ -245,6 +245,17 @@ extension LoomView {
         return true
     }
 
+    func anchorDuringScale(_ row: Element, at center: CGFloat) {
+        guard let scroll = scrollAncestor(row) else { return }
+        let frame = absoluteFrame(row)
+        let viewport = absoluteFrame(scroll)
+        let top = viewport.minY + scroll.contentInsetTop + frame.height / 2
+        let bottom = viewport.maxY - scroll.contentInsetBottom - frame.height / 2
+        let offset = scroll.scrollOffset.y + frame.midY - min(max(top, center), bottom)
+        let scale = renderer.scale
+        scroll.scrollOffset.y = min(max(0, (offset * scale).rounded() / scale), scroll.maxScrollOffset)
+    }
+
     private func revealMinimally(id: String, edge: LoomMinimalRevealAlignment.Edge, previous: String?) {
         updateForMinimalReveal()
         guard let row = element(id: id), !row.style.hidden, let scroll = scrollAncestor(row) else { return }

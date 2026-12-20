@@ -147,7 +147,9 @@ final class Renderer {
     private(set) var animation: Double = 0
     private(set) var flushCurve: LoomCurve?
     private var animatesEverything = false
+    var rescaling = false
     var tracking = false
+    private var allowsTransitions: Bool { !initial && !rescaling }
     var liveResizing = false
     var trust: LoomTrust = .untrusted
     var effectBudget: LoomEffectBudget?
@@ -1679,7 +1681,7 @@ final class Renderer {
         }
         CATransaction.setDisableActions(animation == 0)
         if animation > 0 { CATransaction.setAnimationDuration(animation) }
-        collectMatched(removed, retiring: animation > 0 && !initial, exitsRetire: !initial)
+        collectMatched(removed, retiring: animation > 0 && !initial, exitsRetire: allowsTransitions)
         var reprojected: Set<ObjectIdentifier> = []
         if !crossfades.isEmpty {
             let curve = structuralCurve
@@ -1703,7 +1705,7 @@ final class Renderer {
         var swaps: [(LoomLayer, CATransition)] = []
         var flips: [(LoomLayer, CGImage)] = []
         for e in removed where reprojected.isEmpty || !reprojected.contains(ObjectIdentifier(e)) {
-            if !initial, let host = transitionHost(e) {
+            if allowsTransitions, let host = transitionHost(e) {
                 if transitioning.insert(ObjectIdentifier(host.0)).inserted {
                     let transition = host.1.style.contentTransition
                     if transition == "flip" || (transition == "flipOrFade" && LoomCardFlip.running(on: host.0) == nil) {
@@ -1715,7 +1717,7 @@ final class Renderer {
                 }
                 detach(e)
             } else {
-                (animation > 0 || Renderer.ownFade(e) != nil || Renderer.hasExit(e)) && !initial ? retire(e) : detach(e)
+                (animation > 0 || Renderer.ownFade(e) != nil || Renderer.hasExit(e)) && allowsTransitions ? retire(e) : detach(e)
             }
         }
         TextRasterizer.shared.beginSync()
@@ -1807,8 +1809,8 @@ final class Renderer {
             observeBlendingGlassChange(e)
             let l = e.renderObject as! LoomLayer
             let duration = e.style.animation
-            let animate = duration > 0 && !tracking && !liveResizing
-            let recolor = !tracking ? e.style.colorCurve : nil
+            let animate = duration > 0 && !tracking && !liveResizing && !rescaling
+            let recolor = !tracking && !rescaling ? e.style.colorCurve : nil
             if !animate, recolor == nil, !l.animating, !l.pixelSteps {
                 paintMotion(e, l)
                 _ = l.consumeHostChange()
@@ -2540,7 +2542,7 @@ final class Renderer {
             if e.kind == .divider, l.isHidden != walkingLifted { l.isHidden = walkingLifted }
             let rehosted = !moved && !created
             if rehosted { l.removeAnimation(forKey: "position") }
-            let animate = s.animation > 0 && (!created || promotedFrom != nil) && !tracking && !liveResizing && !rehosted
+            let animate = s.animation > 0 && (!created || promotedFrom != nil) && !tracking && !liveResizing && !rescaling && !rehosted
             let structural = !animate && !created && !tracking && animation > 0 && moved && !still && !holdsRowContent && !(holdsRowPlacement && rowLevel)
             let slide = structural && slideCurve != nil
             let compensating = compensateShifts && animation == 0 && rowLevel && moved && !created && !(pinning && navigating) && (shift != 0 || contentMoving || Renderer.moving(l))
@@ -2551,7 +2553,7 @@ final class Renderer {
             l.curve = animate ? (s.animationCurve ?? LoomCurve(kind: .timing("default"), duration: min(s.animation, limits.duration), delay: 0)) : (structural && !slide && !additive && !implicit ? structuralCurve : nil)
             l.geometryOnly = structural && !animatesEverything
             LoomLayer.actionShift = animate && moved ? shift : 0
-            let recolor = !created && !tracking ? s.colorCurve : nil
+            let recolor = !created && !tracking && !rescaling ? s.colorCurve : nil
             l.colorCurve = recolor
             l.animating = animate || (structural && !slide && !additive && !implicit) || recolor != nil
             let steps = animate && l.modelOpacity == 0 && e.style.opacity > 0 && e.style.animationAppear == "pixelSteps"
@@ -2647,7 +2649,7 @@ final class Renderer {
             if let k = l.keyframes, k.lists["text"] != nil, k == s.keyframes, (l as? TextLayer)?.textTrackStale == true { l.keyframes = nil }
             if s.keyframes != nil || l.keyframes != nil { applyKeyframes(e, l) }
             if s.zIndex != 0 || l.zIndexed { applyZIndex(s, l) }
-            if created && !promoted && !initial && !reattaching && !Renderer.realizedRow(e) && !((animation > 0 || s.animation > 0) && moveMatched(e, l, host: host)) { appear(e, l) }
+            if created && !promoted && allowsTransitions && !reattaching && !Renderer.realizedRow(e) && !((animation > 0 || s.animation > 0) && moveMatched(e, l, host: host)) { appear(e, l) }
             childHost = l.contentHost
             if let s = l as? ScrollLayer {
                 if e.kind == .scroll {
@@ -2673,7 +2675,7 @@ final class Renderer {
                 if s.horizontal, let from = e.takeRevealAnimation() {
                     let pager = pagers && e.style.pager
                     let shift = pager ? e.takePagerShift() : 0
-                    if !initial, from != e.scrollOffset.x { springReveal(s, from: from, to: e.scrollOffset.x, pager: pager ? e : nil, shift: shift) } else if pager { e.pagerKeep = -1 }
+                    if allowsTransitions, from != e.scrollOffset.x { springReveal(s, from: from, to: e.scrollOffset.x, pager: pager ? e : nil, shift: shift) } else if pager { e.pagerKeep = -1 }
                 }
                 let id = ObjectIdentifier(e)
                 if animation > 0, contentResiduals[id] != nil, before.y != s.content.position.y {
@@ -3226,7 +3228,7 @@ final class Renderer {
         let center = CGPoint(x: box.midX, y: box.midY)
         if l.position != center { l.position = center }
         paint(e, l)
-        if created && !initial && appears { appear(e, l) }
+        if created && allowsTransitions && appears { appear(e, l) }
     }
 
     private func clearSubtree(_ e: Element) {

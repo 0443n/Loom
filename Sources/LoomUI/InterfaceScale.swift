@@ -42,10 +42,14 @@ public struct LoomInterfaceScale: Equatable {
         (length * density).rounded() / backing
     }
 
-    func minimum(_ size: CGSize, available: CGSize) -> CGSize {
-        let width = points(size.width), height = points(size.height)
-        return CGSize(width: available.width > 0 ? min(width, available.width) : width,
-                      height: available.height > 0 ? min(height, available.height) : height)
+    func minimum(_ size: CGSize, frame: CGSize, maximum: CGSize, available: CGSize) -> CGSize {
+        func limit(_ base: CGFloat, _ current: CGFloat, _ maximum: CGFloat, _ available: CGFloat) -> CGFloat {
+            let scaled = points(base)
+            guard scaled < current, scaled < maximum, available <= 0 || scaled < available else { return min(base, current, maximum) }
+            return scaled
+        }
+        return CGSize(width: limit(size.width, frame.width, maximum.width, available.width),
+                      height: limit(size.height, frame.height, maximum.height, available.height))
     }
 }
 
@@ -56,6 +60,7 @@ extension NSWindow {
 public final class LoomWindowScale: NSObject {
     public static let shared = LoomWindowScale()
     public static let didChange = Notification.Name("LoomWindowScaleDidChange")
+    public static let didLayout = Notification.Name("LoomWindowScaleDidLayout")
     private final class State {
         let documents = NSHashTable<LoomView>.weakObjects()
         var metrics: LoomInterfaceScale
@@ -79,8 +84,8 @@ public final class LoomWindowScale: NSObject {
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(activated), name: NSWindow.didBecomeKeyNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(resized), name: NSWindow.didResizeNotification, object: nil)
-        for event in [NSWindow.didChangeScreenNotification, NSWindow.didChangeBackingPropertiesNotification] {
-            NotificationCenter.default.addObserver(self, selector: #selector(screenChanged), name: event, object: nil)
+        for event in [NSWindow.didChangeScreenNotification, NSWindow.didChangeBackingPropertiesNotification, NSWindow.didEndLiveResizeNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(refreshWindow), name: event, object: nil)
         }
     }
 
@@ -97,9 +102,7 @@ public final class LoomWindowScale: NSObject {
     }
 
     public func refresh() {
-        for window in states.keyEnumerator().allObjects.compactMap({ $0 as? NSWindow }) {
-            apply(window, animated: true)
-        }
+        apply(states.keyEnumerator().allObjects.compactMap { $0 as? NSWindow })
     }
 
     public func metrics(for window: NSWindow) -> LoomInterfaceScale {
@@ -109,8 +112,12 @@ public final class LoomWindowScale: NSObject {
     public func setMinimum(_ size: CGSize, for window: NSWindow) {
         guard let state = states.object(forKey: window) else { window.minSize = size; return }
         state.minimum = size
-        state.appliedMinimum = state.metrics.minimum(size, available: display?(window)?.size ?? .zero)
-        window.minSize = state.appliedMinimum
+        updateMinimum(window, state: state, available: display?(window)?.size ?? .zero)
+    }
+
+    private func updateMinimum(_ window: NSWindow, state: State, available: CGSize) {
+        state.appliedMinimum = state.metrics.minimum(state.minimum, frame: window.frame.size, maximum: window.maxSize, available: available)
+        if window.minSize != state.appliedMinimum { window.minSize = state.appliedMinimum }
     }
 
     @objc private func activated(_ notification: Notification) {
@@ -136,14 +143,14 @@ public final class LoomWindowScale: NSObject {
         root.needsLayout = true
     }
 
-    @objc private func screenChanged(_ notification: Notification) {
+    @objc private func refreshWindow(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, states.object(forKey: window) != nil else { return }
-        apply(window, animated: true)
+        apply([window])
     }
 
     private func register(_ window: NSWindow) {
         if states.object(forKey: window) == nil { states.setObject(State(window), forKey: window) }
-        apply(window, animated: false)
+        apply([window])
     }
 
     func attach(_ view: LoomView, to window: NSWindow) {
@@ -158,7 +165,16 @@ public final class LoomWindowScale: NSObject {
         if view.prepareScale(state.metrics), view.committed { view.update(force: true) }
     }
 
-    private func apply(_ window: NSWindow, animated: Bool) {
+    private func apply(_ windows: [NSWindow]) {
+        LoomFrameCommit.joinRunLoopCommit()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setAnimationDuration(0)
+        for window in windows { apply(window) }
+        CATransaction.commit()
+    }
+
+    private func apply(_ window: NSWindow) {
         guard let state = states.object(forKey: window), !state.applying, let root = window.contentView else { return }
         let available = display?(window) ?? .zero
         let next = LoomInterfaceScale(percent: percent, backing: window.backingScaleFactor, display: available.size)
@@ -167,40 +183,23 @@ public final class LoomWindowScale: NSObject {
         defer { state.applying = false }
         state.metrics = next
         if window.minSize != state.appliedMinimum { state.minimum = window.minSize }
-        let minimum = next.minimum(state.minimum, available: available.size)
-        if minimum != window.minSize { setMinimum(state.minimum, for: window) }
+        updateMinimum(window, state: state, available: available.size)
         guard previous != next else { return }
-        let changing = previous.factor != next.factor
-        if changing && animated && window.isVisible && !LoomSwitchMotion.reduceMotion {
-            let fade = CATransition()
-            fade.duration = 0.2
-            fade.type = .fade
-            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            root.layer?.add(fade, forKey: "interfaceScale")
-        }
-        NotificationCenter.default.post(name: Self.didChange, object: window)
         let documents = state.documents.allObjects.filter { $0.window === window }
+        for view in documents { view.renderer.rescaling = true }
+        defer { for view in documents { view.renderer.rescaling = false } }
+        NotificationCenter.default.post(name: Self.didChange, object: window)
         let pending = documents.compactMap { view -> (LoomView, Int)? in
             view.prepareScale(next) ? (view, view.renderPasses) : nil
         }
-        if changing {
-            let old = root.bounds.size
-            if !window.styleMask.contains(.fullScreen), window.frame.width < minimum.width || window.frame.height < minimum.height {
-                var frame = window.frame
-                frame.size.width = max(frame.width, minimum.width)
-                frame.size.height = max(frame.height, minimum.height)
-                frame.origin.y = window.frame.maxY - frame.height
-                if !available.isEmpty {
-                    frame.origin.x = max(available.minX, min(available.maxX - frame.width, frame.minX))
-                    frame.origin.y = max(available.minY, min(available.maxY - frame.height, frame.minY))
-                }
-                let autoresizes = root.autoresizesSubviews
-                root.autoresizesSubviews = false
-                window.setFrame(frame, display: false)
-                root.autoresizesSubviews = autoresizes
-            }
-            resizeContent(window, state: state, from: old)
+        if previous.factor != next.factor {
+            resizeContent(window, state: state, from: root.bounds.size)
             root.layoutSubtreeIfNeeded()
+            NotificationCenter.default.post(name: Self.didLayout, object: window)
+            if next.factor != 1, state.viewport != next.viewport(root.frame.size) {
+                resizeContent(window, state: state, from: state.viewport)
+                root.layoutSubtreeIfNeeded()
+            }
         }
         for (view, passes) in pending where view.window === window {
             if view.committed && passes == view.renderPasses { view.update(force: true) }

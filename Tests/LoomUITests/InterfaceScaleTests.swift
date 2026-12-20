@@ -18,11 +18,16 @@ final class InterfaceScaleTests: XCTestCase {
         }
     }
 
-    func testAutomaticUsesDisplayPointsAndCapsMinimum() {
+    func testAutomaticUsesDisplayPointsAndMinimumLeavesResizeRoom() {
         XCTAssertEqual(LoomInterfaceScale(percent: 0, backing: 2, display: CGSize(width: 1440, height: 900)).factor, 1)
         XCTAssertEqual(LoomInterfaceScale(percent: 0, backing: 1, display: CGSize(width: 1920, height: 1200)).factor, 1.25)
         let scale = LoomInterfaceScale(percent: 200, backing: 2)
-        XCTAssertEqual(scale.minimum(CGSize(width: 380, height: 550), available: CGSize(width: 1280, height: 720)), CGSize(width: 760, height: 720))
+        let minimum = CGSize(width: 380, height: 550)
+        let large = CGSize(width: 1600, height: 1200)
+        let narrow = CGSize(width: 760, height: 1200)
+        XCTAssertEqual(scale.minimum(minimum, frame: large, maximum: large, available: .zero), CGSize(width: 760, height: 1100))
+        XCTAssertEqual(scale.minimum(minimum, frame: large, maximum: narrow, available: large), CGSize(width: 380, height: 1100))
+        XCTAssertEqual(scale.minimum(minimum, frame: large, maximum: large, available: CGSize(width: 1280, height: 720)), CGSize(width: 760, height: 550))
     }
 
     func testLiveRelayoutPreservesStateAndScroll() throws {
@@ -80,6 +85,50 @@ final class InterfaceScaleTests: XCTestCase {
         }
     }
 
+    func testScaleCommitsNewLayoutWithoutReplayingTransitions() throws {
+        final class VisibleWindow: NSWindow {
+            override var isVisible: Bool { true }
+        }
+        let window = VisibleWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let root = try XCTUnwrap(window.contentView)
+        root.wantsLayer = true
+        let view = LoomView(document: try LoomCompiler.compile("""
+        Rect().fill(.accent).fillWidth().frame(height: 40).transition("fade").animation(duration: 0.3).keyframes(opacity: [0, 1], duration: 0.2).id("bar")
+        """), frame: root.bounds)
+        view.autoresizingMask = [.width, .height]
+        root.addSubview(view)
+        let controller = LoomWindowScale()
+        var display = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        controller.install(on: window, percent: 0) { _ in display }
+        controller.attach(view, to: window)
+        view.updateNow()
+        let token = NotificationCenter.default.addObserver(forName: LoomWindowScale.didChange, object: window, queue: nil) { _ in
+            XCTAssertTrue(CATransaction.disableActions())
+            XCTAssertEqual(CATransaction.animationDuration(), 0)
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        let frame = window.frame
+        let bar = try XCTUnwrap(view.element(id: "bar"))
+        for percent in [200, 100, 150, 0] {
+            let before = view.renderPasses
+            if percent == 200 {
+                display.size = CGSize(width: 2880, height: 1800)
+                NotificationCenter.default.post(name: NSWindow.didChangeScreenNotification, object: window)
+            } else {
+                controller.setPercent(percent)
+            }
+            XCTAssertEqual(window.frame, frame)
+            XCTAssertEqual(view.renderPasses, before + 1)
+            XCTAssertEqual(bar.frame.width, 800 / (percent == 0 ? 2 : CGFloat(percent) / 100), accuracy: 1)
+            XCTAssertNil(root.layer?.animation(forKey: "interfaceScale"))
+            let layer = try XCTUnwrap(bar.renderObject as? CALayer)
+            XCTAssertEqual(layer.animationKeys() ?? [], [])
+            XCTAssertEqual(layer.bounds.width, bar.frame.width, accuracy: 1)
+        }
+    }
+
     func testSliderTracksTheOriginalDragAcrossRelayout() throws {
         for rtl in [false, true] {
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 640, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
@@ -88,10 +137,27 @@ final class InterfaceScaleTests: XCTestCase {
             let root = try XCTUnwrap(window.contentView)
             let controller = LoomWindowScale()
             controller.install(on: window, percent: 100) { _ in .zero }
-            let view = LoomView(document: try LoomCompiler.compile("""
+            let libraries = LoomLibraries([LoomLibrary(name: "probe", summary: "Scale", functions: [
+                LoomFunction("apply", ["index"], kind: .action, access: .app, summary: "Set the scale")
+            ])])
+            libraries.implementAction("probe.apply") { args, _ in
+                controller.setPercent([100, 100, 110, 125, 150, 175, 200][args[0].asInt ?? 0])
+            }
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.libraries = libraries
+            let document = try LoomCompiler.compile("""
+            import probe
             state value = 0
-            Slider(value, min: 0, max: 6, lineWidth: 5, step: 1).onChange { value = round(newValue) }.frame(width: 240, height: 22).id("scale")
-            """), frame: root.bounds)
+            ScrollView {
+                VStack(spacing: 0) {
+                    Spacer().frame(height: 340)
+                    Slider(value, min: 0, max: 6, lineWidth: 5, step: 1).onChange { value = round(newValue); probe.apply(value) }.frame(width: 240, height: 22).id("scale")
+                    Spacer().frame(height: 240)
+                }.fillWidth()
+            }.id("scroll")
+            """, libraries: libraries, trust: .app)
+            let view = LoomView(document: document, context: context, frame: root.bounds)
+            view.trust = .app
             if rtl { view.userInterfaceLayoutDirection = .rightToLeft }
             view.autoresizingMask = [.width, .height]
             root.addSubview(view)
@@ -106,16 +172,100 @@ final class InterfaceScaleTests: XCTestCase {
             view.mouseDragged(with: try event(.leftMouseDragged, 0.5))
             view.updateNow()
             XCTAssertEqual(view.runtime.value(of: "value")?.asDouble, 3)
-            controller.setPercent(125)
+            XCTAssertEqual(controller.percent, 125)
             view.mouseDragged(with: try event(.leftMouseDragged, 0.99))
             view.updateNow()
             XCTAssertEqual(view.runtime.value(of: "value")?.asDouble, 6)
-            controller.setPercent(200)
+            XCTAssertEqual(controller.percent, 200)
+            let scroll = try XCTUnwrap(view.element(id: "scroll"))
+            XCTAssertGreaterThan(scroll.scrollOffset.y, 0)
+            let slider = try XCTUnwrap(view.element(id: "scale"))
+            XCTAssertEqual(view.rect(of: slider).midY * 2, rect.midY, accuracy: 1)
+            let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer)
+            XCTAssertEqual(layer.content.animationKeys() ?? [], [])
             view.mouseDragged(with: try event(.leftMouseDragged, 0.15))
             view.mouseUp(with: try event(.leftMouseUp, 0.15))
             view.updateNow()
             XCTAssertEqual(view.runtime.value(of: "value")?.asDouble, 1)
+            XCTAssertEqual(controller.percent, 100)
         }
+    }
+
+    func testScalingKeepsTheFrameAndAllowsResizingInBothDirections() throws {
+        let window = NSWindow(contentRect: CGRect(x: 40, y: 35, width: 760, height: 660), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let root = try XCTUnwrap(window.contentView)
+        let split = LoomSplit(frame: root.bounds)
+        split.collapseToSingle = true
+        split.setProportion(LoomSplitProportion(min: 650, max: 1250), state: .dual)
+        root.addSubview(split.view)
+        split.layout()
+        let original = window.frame
+        let maximum = CGSize(width: 1200, height: 900)
+        window.maxSize = maximum
+        let controller = LoomWindowScale()
+        controller.install(on: window, percent: 100) { _ in CGRect(origin: .zero, size: maximum) }
+        controller.attach(split.view, to: window)
+        let token = NotificationCenter.default.addObserver(forName: LoomWindowScale.didLayout, object: window, queue: nil) { _ in
+            let frame = window.frame
+            if split.state == .single {
+                window.styleMask.remove(.fullSizeContentView)
+            } else {
+                window.styleMask.insert(.fullSizeContentView)
+            }
+            if window.frame != frame { window.setFrame(frame, display: false) }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        let minimum = CGSize(width: 380, height: 550)
+        controller.setMinimum(minimum, for: window)
+        for percent in [100, 200, 100, 150, 200, 100] {
+            controller.setPercent(percent)
+            XCTAssertEqual(window.frame, original)
+            controller.setMinimum(minimum, for: window)
+            controller.refresh()
+            XCTAssertEqual(window.frame, original)
+            XCTAssertTrue(window.styleMask.contains(.resizable))
+            XCTAssertEqual(window.maxSize, maximum)
+            let metrics = controller.metrics(for: window)
+            for delta: CGFloat in [0, -60, 60, 0] {
+                var target = original
+                target.size.width += delta
+                target.size.height += delta
+                XCTAssertLessThanOrEqual(window.minSize.width, target.width)
+                XCTAssertLessThanOrEqual(window.minSize.height, target.height)
+                window.setFrame(target, display: false)
+                XCTAssertEqual(window.frame, target)
+                let viewport = metrics.viewport(root.frame.size)
+                XCTAssertEqual(root.bounds.width, viewport.width, accuracy: 0.001)
+                XCTAssertEqual(root.bounds.height, viewport.height, accuracy: 0.001)
+                XCTAssertEqual(split.frame.width, viewport.width, accuracy: 0.001)
+                XCTAssertEqual(split.frame.height, viewport.height, accuracy: 0.001)
+                XCTAssertEqual(split.state, percent == 100 ? .dual : .single)
+            }
+        }
+        XCTAssertEqual(window.minSize, minimum)
+    }
+
+    func testLargerWindowRestoresScaledMinimumAfterLiveResize() {
+        let frame = CGRect(x: 0, y: 0, width: 640, height: 600)
+        let window = NSWindow(contentRect: frame, styleMask: [.resizable, .borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let minimum = CGSize(width: 380, height: 550)
+        window.minSize = minimum
+        let controller = LoomWindowScale()
+        controller.install(on: window, percent: 200) { _ in CGRect(x: 0, y: 0, width: 1920, height: 1200) }
+        XCTAssertEqual(window.frame, frame)
+        XCTAssertEqual(window.minSize, minimum)
+        let larger = CGRect(x: 0, y: 0, width: 960, height: 1150)
+        window.setFrame(larger, display: false)
+        NotificationCenter.default.post(name: NSWindow.didEndLiveResizeNotification, object: window)
+        XCTAssertEqual(window.frame, larger)
+        XCTAssertEqual(window.minSize, CGSize(width: 760, height: 1100))
+        controller.setPercent(100)
+        XCTAssertEqual(window.frame, larger)
+        XCTAssertEqual(window.minSize, minimum)
     }
 
     func testTwoWindowsScaleNativeFieldsAndRestoreMinimums() throws {
@@ -148,8 +298,8 @@ final class InterfaceScaleTests: XCTestCase {
         for (field, height) in fields {
             XCTAssertEqual(field.stringValue, "Retained")
             XCTAssertEqual(field.convert(field.bounds, to: nil).height, height * 2, accuracy: 1)
-            XCTAssertEqual(field.window?.minSize, CGSize(width: 760, height: 800))
-            XCTAssertGreaterThanOrEqual(field.window?.frame.width ?? 0, 760)
+            XCTAssertEqual(field.window?.minSize, CGSize(width: 380, height: 400))
+            XCTAssertEqual(field.window?.frame, frame)
         }
         controller.setPercent(100)
         for window in windows {

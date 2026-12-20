@@ -121,6 +121,31 @@ final class ScrollFrameCommitTests: XCTestCase {
         XCTAssertEqual(probe.committedMarks, 2)
     }
 
+    func testScaleAcrossWindowsJoinsOneRunLoopCommit() throws {
+        let probe = CommitProbe()
+        let controller = LoomWindowScale()
+        let doc = try LoomCompiler.compile("Text(\"Hello\").fillWidth()")
+        for _ in 0..<2 {
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            windows.append(window)
+            controller.install(on: window, percent: 100) { _ in .zero }
+            let root = try XCTUnwrap(window.contentView)
+            let view = LoomView(document: doc, frame: root.bounds)
+            view.autoresizingMask = [.width, .height]
+            root.addSubview(view)
+            controller.attach(view, to: window)
+            view.updateNow()
+            view.onFrameSizeChange = { _, _ in probe.mark() }
+        }
+        CATransaction.flush()
+        controller.setPercent(200)
+        XCTAssertEqual(probe.pendingMarks, 2)
+        XCTAssertEqual(probe.committedMarks, 0)
+        CATransaction.flush()
+        XCTAssertEqual(probe.committedMarks, 2)
+    }
+
     func testScrollWithHostedViewsCommitsOnceWithTheRunLoop() throws {
         let probe = CommitProbe()
         let (view, scroll) = try makeView(rows: 40) { ProbeRow() }

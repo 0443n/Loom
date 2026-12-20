@@ -220,6 +220,7 @@ extension Renderer {
         l.keyframes = frames
         if retimes { sampled.retime(e) }
         guard var k = frames else { return }
+        if rescaling, k.repeatCount.isFinite, k.since == nil, e.style.scrub == nil { return }
         if k.sampled, let rest = sampleKeyframes(e, l, k) { k = rest }
         let limits = self.limits
         let scrubbed = e.style.scrub != nil
