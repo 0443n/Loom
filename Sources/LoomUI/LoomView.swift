@@ -1499,6 +1499,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public var onWindowWillChange: ((NSWindow?) -> Void)?
     public var onWindowChange: ((LoomWindowChange) -> Void)?
+    weak var anchoredPopover: LoomModalView?
     public var onHostLayout: (() -> Void)?
     public var onHostHide: (() -> Void)?
     public var onHostAppearanceChange: (() -> Void)?
@@ -2118,6 +2119,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         committed = true
         if first, scheduled { scheduleFlush() }
         guard finishLazyRowRemovals(removed) else { return }
+        anchoredPopover?.refreshAnchor()
         onUpdate?(metrics)
         checkLoadMore()
     }
@@ -2142,6 +2144,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         metrics.elements = runtime.liveElements
         metrics.evaluations = runtime.stats.evaluations
         metrics.measures = layoutEngine.measureCount
+        anchoredPopover?.refreshAnchor()
         onUpdate?(metrics)
     }
 
@@ -6208,6 +6211,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         metrics.liveLayers = renderer.liveLayers
         metrics.createdLayers = renderer.createdLayers
         guard finishLazyRowRemovals(removed) else { return }
+        anchoredPopover?.refreshAnchor()
         onUpdate?(metrics)
         if coalescesListScrollUpdates, e.kind == .scroll, listWindowEligible, let window = listScrollOffsets(e) {
             listScrollWindow = (ObjectIdentifier(e), window)
@@ -6532,6 +6536,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             refreshInlinePlayback()
             refreshFireTimers()
         }
+        if window == nil { anchoredPopover?.close(.noneDelayed(0)) }
         onWindowChange?(.attachment(window))
         observeVisibleRect()
     }

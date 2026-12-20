@@ -30,6 +30,22 @@ A host can render one subtree in a view of its own, to move, morph or fade it as
 - **Clicks.** Over a painted `aboveNatives()` part of the subtree the click goes to the `LoomView`, which hit-tests the element as usual (keep the host at the element's frame while it takes clicks); elsewhere it reaches the host's hosted views; over the subtree's other layers it falls through to the views below the host.
 - **Accessibility.** Hosted views keep their place in the `LoomView`'s accessibility children; the host view itself is not an element.
 
+### Navigation stack and swipe back
+
+Use `LoomNavigationController(root:)` for a stack of screen objects. `push(_:)` promotes an existing instance without duplicating it, `pop()` keeps the last page, and `popToRoot()` returns the removed pages. The stage hosts the page and its backdrop. Build a `LoomTransitionPlan` with the stage geometry and page metrics, then run `stage.transition` for push or pop.
+
+Route a horizontal gesture through `LoomSwipeTracker.fingerDelta` with the device and interface directions. For back, begin a `LoomSwipeBack` with the active and previous pages. Feed the tracker's distance to `update` and the returned displacement to `settle(at:)`. On release use `shouldCommit` with a positive stage width. Fling projection follows the chosen direction. On cancellation call `cancel` and keep the stack. On commit pop once, pass the previous page's current logical x as `interactiveX`, and remove the underlays when handing off to the transition.
+
+### Sheets and anchored popovers
+
+Present a sheet with `LoomModalView.present(body, size: desired, in: parent, style: .init(sheet: .bottom), appear: .alpha)`. Choose `.top`, `.bottom` or `.center`. A sheet shrinks to fit its parent and restores its requested size when there is room. Call `modal.resize(_:animated:)` when the content's preferred size changes.
+
+`modal.setFooter(footer, height: 48)` keeps the body at full height and floats a separate Loom document above its bottom edge. The first scroll gets the footer height in addition to its existing bottom inset. A document with explicit content insets owns its own clearance. Remove the footer with `modal.setFooter(nil)`.
+
+`source.presentPopover(content, at: "button", size: size, edge: .below)` returns a `LoomModalView` for an attached source and a visible element. Supply an unattached content document. Use `.above`, `.below`, `.left` or `.right`. The popover flips to the roomier side when needed, fits the window, and keeps its arrow on the visible anchor as the document changes or scrolls. Set `arrow: false` to omit the arrow.
+
+A missing anchor closes the popover. A transient popover also closes on outside clicks and when its window loses key status. Pass `transient: false` to keep it open. The top popover offers key codes to `onPopoverKey` first. Return true for consumed keys. Escape falls through to `onEscape` and dismissal, and unhandled keys pass through to the responder chain.
+
 ### Drawer
 
 `LoomDrawer(content: view, motion: .named("desktop", milliseconds: 230))` shows a `LoomView` the host built (its own document, trust, images, layers and libraries, such as a `.user` page from a package)

@@ -1,4 +1,6 @@
 import AppKit
+import LoomCore
+import LoomLayoutPlans
 
 public protocol LoomMorphLiveLandingSource: AnyObject {
     var morphLandingLayer: CALayer? { get }
@@ -25,7 +27,15 @@ public final class LoomModalView: NSView {
         public static let redirectMouseAfterClosing = Options(rawValue: 4)
     }
 
+    public enum SheetEdge: String {
+        case top, bottom, center
+    }
+
+    static let floatingLayout = LoomLayoutPlan(document: LoomPlans.floating, reusesResults: true)
+
     public struct Style {
+        public var sheet: SheetEdge?
+        var anchor: LoomPopoverAnchor?
         public var dim: CGColor?
         public var background: CGColor?
         public var border: CGColor?
@@ -36,7 +46,8 @@ public final class LoomModalView: NSView {
         public var closable: Bool
         public var shadow: Bool
 
-        public init(dim: CGColor? = CGColor(gray: 0, alpha: 0.6), background: CGColor? = nil, border: CGColor? = nil, cornerRadius: CGFloat = 20, inset: CGFloat = 0, fullScreen: Bool = false, visualEffect: Bool = false, closable: Bool = true, shadow: Bool = true) {
+        public init(dim: CGColor? = CGColor(gray: 0, alpha: 0.6), background: CGColor? = nil, border: CGColor? = nil, cornerRadius: CGFloat = 20, inset: CGFloat = 0, fullScreen: Bool = false, visualEffect: Bool = false, closable: Bool = true, shadow: Bool = true, sheet: SheetEdge? = nil) {
+            self.sheet = sheet
             self.dim = dim
             self.background = background
             self.border = border
@@ -160,6 +171,10 @@ public final class LoomModalView: NSView {
     public private(set) var key: String?
     public private(set) var overlayPresentation: LoomModalOverlayPresentation?
     public var onBackgroundClick: (() -> Void)?
+    public var onPopoverKey: ((UInt16) -> Bool)?
+    private var footer: LoomView?
+    private var footerHeight: CGFloat = 0
+    private var originalInsets: (top: CGFloat, bottom: CGFloat)?
     public var onEscape: (() -> Bool)?
     public var onAppear: (() -> Void)?
     public var onDisappear: (() -> Void)?
@@ -261,10 +276,15 @@ public final class LoomModalView: NSView {
 
     private func center() {
         centerContentBelow()
+        if !style.fullScreen, !contentBelow, style.sheet != nil || style.anchor != nil {
+            if superview != nil { resize(contentSize, animated: false) }
+            return
+        }
         if style.fullScreen {
             container.frame = bounds
             container.clip.frame = container.contentFrame(for: bounds.size)
             content.frame = container.clip.bounds
+            layoutFooter(size: container.clip.bounds.size, duration: nil)
             return
         }
         container.setFrameOrigin(NSPoint(x: round((bounds.width - container.frame.width) / 2), y: round((bounds.height - container.frame.height) / 2)))
@@ -381,6 +401,10 @@ public final class LoomModalView: NSView {
             parent.addSubview(root, positioned: .below, relativeTo: below)
         } else {
             parent.addSubview(root)
+        }
+        if style.anchor != nil || style.sheet != nil {
+            center()
+            guard !isClosing else { return }
         }
         CATransaction.flush()
         let source = morphCandidate()
@@ -546,7 +570,7 @@ public final class LoomModalView: NSView {
             }
         }
         let redirect = options.contains(.redirectMouseAfterClosing)
-        if !redirect, let window, let removeHandler = Self.installWindowEscapeHandler?(window, { [weak self] in
+        if !redirect, style.anchor == nil, let window, let removeHandler = Self.installWindowEscapeHandler?(window, { [weak self] in
             self?.handleEscape()
         }) {
             removeWindowEscapeHandler = removeHandler
@@ -559,10 +583,16 @@ public final class LoomModalView: NSView {
                 self.close()
                 return event
             }
-            guard event.keyCode == 53, self.isTop else { return event }
-            self.handleEscape()
-            return nil
+            guard self.isTop else { return event }
+            return self.routeKey(event.keyCode) ? nil : event
         }
+    }
+
+    func routeKey(_ code: UInt16) -> Bool {
+        if style.anchor != nil, onPopoverKey?(code) == true { return true }
+        guard code == 53 else { return false }
+        handleEscape()
+        return true
     }
 
     private func handleEscape() {
@@ -608,6 +638,35 @@ public final class LoomModalView: NSView {
         layer.add(animation, forKey: "backgroundColor")
     }
 
+    func refreshAnchor() {
+        guard isPresented, style.anchor != nil else { return }
+        resize(contentSize, animated: false)
+    }
+
+    public func setFooter(_ view: LoomView?, height: CGFloat = 0) {
+        guard !contentBelow, !isClosing, height.isFinite, view !== content, view === footer || view?.superview == nil else { return }
+        if footer !== view {
+            footer?.removeFromSuperview()
+            footer = view
+            if let view { container.clip.addSubview(view, positioned: .above, relativeTo: content) }
+        }
+        footerHeight = view == nil ? 0 : max(0, height)
+        layoutFooter(size: container.clip.bounds.size, duration: nil)
+    }
+
+    private func layoutFooter(size: CGSize, duration: CFTimeInterval?) {
+        let height = min(footerHeight, size.height)
+        if let footer {
+            Self.change(footer, to: CGRect(x: 0, y: size.height - height, width: size.width, height: height), duration: duration)
+        }
+        if let body = content as? LoomView, footer != nil || originalInsets != nil {
+            let scroll = body.firstScroll()
+            let base = originalInsets ?? (top: scroll?.contentInsetTop ?? 0, bottom: scroll?.contentInsetBottom ?? 0)
+            originalInsets = footer == nil ? nil : base
+            body.setScrollInsets(top: base.top, bottom: base.bottom + height)
+        }
+    }
+
     public func resize(_ size: NSSize, animated: Bool = true) {
         guard !style.fullScreen else { return }
         if contentBelow {
@@ -620,8 +679,21 @@ public final class LoomModalView: NSView {
         let animated = animated && !morphing
         let size = NSSize(width: max(size.width, 2), height: max(size.height, 2))
         contentSize = size
-        let full = LoomModalView.containerSize(size, border: container.border != nil)
-        let target = NSRect(x: round((bounds.width - full.width) / 2), y: round((bounds.height - full.height) / 2), width: full.width, height: full.height)
+        let requested = LoomModalView.containerSize(size, border: container.border != nil)
+        let target: CGRect
+        if let anchor = style.anchor {
+            guard let frame = anchor.frame(in: self, size: requested) else {
+                close(.noneDelayed(0))
+                return
+            }
+            target = frame
+        } else if let sheet = style.sheet {
+            target = Self.floatingLayout.evaluate("sheet", [.double(bounds.width), .double(bounds.height), .double(requested.width),
+                                                          .double(requested.height), .string(sheet.rawValue)]).frame("body")
+        } else {
+            target = NSRect(x: round((bounds.width - requested.width) / 2), y: round((bounds.height - requested.height) / 2), width: requested.width, height: requested.height)
+        }
+        let full = target.size
         guard target != container.frame else { return }
         let duration: CFTimeInterval? = animated ? 0.2 : nil
         LoomModalView.change(container, to: target, duration: duration)
@@ -629,7 +701,9 @@ public final class LoomModalView: NSView {
         if let border = container.border {
             LoomModalView.change(border, size: full, duration: duration)
         }
-        LoomModalView.change(content, to: NSRect(origin: .zero, size: size), duration: duration)
+        let bodySize = container.contentFrame(for: full).size
+        LoomModalView.change(content, to: NSRect(origin: .zero, size: bodySize), duration: duration)
+        layoutFooter(size: bodySize, duration: duration)
         if morphing {
             morph?.retarget(to: target, contentSize: container.contentFrame(for: full).size)
         }
@@ -640,6 +714,8 @@ public final class LoomModalView: NSView {
         let window = self.window
         let wasDimOwner = LoomModalView.lastDim(in: window, except: nil) === self
         isClosing = true
+        style.anchor?.detach()
+        if let source = style.anchor?.source, source.anchoredPopover === self { source.anchoredPopover = nil }
         removeEventHandlers()
         LoomModalView.presented.removeAll { $0.modal == nil || $0.modal === self }
         if wasDimOwner, let below = LoomModalView.lastDim(in: window, except: self) {
@@ -655,6 +731,12 @@ public final class LoomModalView: NSView {
             root?.removeFromSuperview()
             below?.removeFromSuperview()
             self?.releaseSource()
+            if let self, self.style.anchor != nil, self.content.superview === self.container.clip {
+                self.content.removeFromSuperview()
+            }
+            if let self, let base = self.originalInsets, let body = self.content as? LoomView {
+                body.setScrollInsets(top: base.top, bottom: base.bottom)
+            }
             self?.overlayPresentation = nil
             self?.onDisappear?()
             completion?()
@@ -771,7 +853,7 @@ public final class LoomModalView: NSView {
     }
 
     public override func mouseDown(with event: NSEvent) {
-        pressedOutside = !isClosing && outside(event)
+        pressedOutside = !isClosing && style.anchor?.transient != false && outside(event)
     }
 
     public override func mouseUp(with event: NSEvent) {

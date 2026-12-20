@@ -52,11 +52,13 @@ public struct LoomSwipeTracker: Equatable {
     }
 
     public func shouldCommit(width: CGFloat, at time: TimeInterval, cancelled: Bool, flings: Bool) -> Bool {
+        guard width.isFinite, width > 0, distance.isFinite else { return false }
         let threshold = width * Self.commitFraction
         guard flings else { return abs(distance) > threshold }
         guard !cancelled, distance > 0 else { return false }
         if distance > threshold { return true }
         guard time - lastTime < Self.flingWindow, distance >= Self.flingMinimumDistance else { return false }
-        return velocity > Self.flingMinimumVelocity && distance + velocity * Self.flingProjection > threshold
+        let speed = direction == .back ? velocity : -velocity
+        return speed > Self.flingMinimumVelocity && distance + speed * Self.flingProjection > threshold
     }
 }

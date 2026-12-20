@@ -54,6 +54,37 @@ final class LoomSwipeTrackerTests: XCTestCase {
         XCTAssertFalse(swipe.shouldCommit(width: 800, at: 0.03, cancelled: false, flings: false))
     }
 
+    func testFlingProjectsIntoTheRequestedDirectionAndRequiresAStage() {
+        for sign: CGFloat in [-1, 1] {
+            var swipe = LoomSwipeTracker(fingerDelta: sign * 4, at: 0)
+            swipe.track(fingerDelta: sign * 4, at: 0.008)
+            swipe.track(fingerDelta: sign * 30, at: 0.016)
+            swipe.track(fingerDelta: sign * 30, at: 0.024)
+            XCTAssertTrue(swipe.shouldCommit(width: 800, at: 0.03, cancelled: false, flings: true))
+            XCTAssertFalse(swipe.shouldCommit(width: 0, at: 0.03, cancelled: false, flings: false))
+            XCTAssertFalse(swipe.shouldCommit(width: 800, at: 0.03, cancelled: true, flings: true))
+        }
+    }
+
+    func testStackAndInteractiveTransitionCommitFromTheTrackedDistance() {
+        let root = NSObject(), child = NSObject()
+        let navigation = LoomNavigationController(root: root)
+        navigation.push(child)
+        var swipe = LoomSwipeTracker(fingerDelta: 5, at: 0)
+        swipe.track(fingerDelta: 5, at: 0.01)
+        swipe.track(fingerDelta: 160, at: 0.02)
+        let frame = LoomNavigationStage.swipePosition(delta: swipe.distance, width: 480, activeX: 0, previousX: -160, fullSlide: false)
+        swipe.settle(at: frame.position)
+        XCTAssertTrue(swipe.shouldCommit(width: 480, at: 0.03, cancelled: false, flings: true))
+        let plan = LoomTransitionPlan(isPush: false, geometry: LoomStageGeometry(width: 480), incoming: .init(), outgoing: .init(),
+                                      outgoingX: frame.position, interactiveX: frame.previous)
+        XCTAssertEqual(plan.incomingFrom, frame.previous)
+        XCTAssertEqual(plan.outgoingTo, 480)
+        XCTAssertTrue(navigation.pop() === child)
+        XCTAssertNil(navigation.pop())
+        XCTAssertTrue(navigation.screens.first === root)
+    }
+
     func testAPauseResetsTheVelocity() {
         var swipe = LoomSwipeTracker(fingerDelta: 4, at: 0)
         swipe.track(fingerDelta: 4, at: 0.008)
