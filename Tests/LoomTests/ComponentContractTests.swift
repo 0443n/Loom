@@ -83,7 +83,9 @@ final class ComponentContractTests: XCTestCase {
         let outer = try XCTUnwrap(result.prelude.range(of: "ZStack { Group {"))
         let inner = try XCTUnwrap(result.prelude.range(of: "VStack { Group {", range: outer.upperBound..<result.prelude.endIndex))
         XCTAssertNotNil(result.prelude.range(of: "emit(\"pick\", title)", range: inner.upperBound..<result.prelude.endIndex))
-        XCTAssertEqual(LoomComponentContracts.builtInCalls(in: #"Text("BuiltIn()") // BuiltIn()"#).count, 0)
+        let source = #"Text("🌟 BuiltIn()") BuiltIn ( ) // BuiltIn()"#
+        var lexer = Lexer(source)
+        XCTAssertEqual(try LoomComponentContracts.builtInCalls(lexer.tokens(), in: source).map { String(source[$0]) }, ["BuiltIn ( )"])
         let thrice = compose([layer("desk", "VStack { BuiltIn()\nBuiltIn()\nBuiltIn() }")])
         XCTAssertNotNil(thrice.failures["component.Pill"])
     }
@@ -101,27 +103,28 @@ final class ComponentContractTests: XCTestCase {
         XCTAssertTrue(official.protectedPrelude?.contains("weight: \"bold\"") == true)
     }
 
+    func testProbeSuppliesOnlyTheTextBindingsInTheSample() throws {
+        let prelude = try LoomCompiler.PreparedPrelude(#"component Field(text, copy, hint) { VStack { SearchField(hint, text: text).id("search"); TextField(hint, text: copy) } }"#)
+        var field = LoomComponentContract(name: "Field", family: "test", version: 1, summary: "Search", parameters: ["text", "copy", "hint"],
+            events: [:], ids: ["search"], roles: [], sample: #"text: $query, copy: $query, hint: "$price""#)
+        try LoomComponentContracts.check(field, prelude: prelude)
+        field.sample = #"text: $query, copy: $draft, hint: "$price""#
+        try LoomComponentContracts.check(field, prelude: prelude)
+        field.ids = ["missing"]
+        XCTAssertThrowsError(try LoomComponentContracts.check(field, prelude: prelude))
+        field.ids = []
+        field.sample = #"text: $query, copy: "", hint: "$price""#
+        XCTAssertThrowsError(try LoomComponentContracts.check(field, prelude: prelude))
+    }
+
     func testScreenContractsCompareOnlyTheEventsTheHostSees() throws {
-        let handled = try LoomCompiler.compile("""
-        on dismiss() { }
-        Button { Text("A") }.onTap { emit("primary") }
-        """, libraries: LoomLibraries(), trust: .user)
-        let restyled = try LoomCompiler.compile("""
-        on dismiss() { }
-        VStack {
-            Button { Text("A") }.onTap { emit("primary") }
-            Button { Text("Cancel") }.onTap { emit("dismiss") }
+        func screen(_ body: String) throws -> LoomScreenContract {
+            try LoomScreenContract(LoomCompiler.compile("on dismiss() { }\n" + body, libraries: LoomLibraries(), trust: .user))
         }
-        """, libraries: LoomLibraries(), trust: .user)
-        let leaking = try LoomCompiler.compile("""
-        on dismiss() { }
-        Button { Text("A") }.onTap {
-            emit("primary")
-            emit("other")
-        }
-        """, libraries: LoomLibraries(), trust: .user)
-        XCTAssertTrue(LoomScreenContract(handled).accepts(LoomScreenContract(restyled)))
-        XCTAssertFalse(LoomScreenContract(handled).accepts(LoomScreenContract(leaking)))
+        let primary = #"Button { Text("A") }.onTap { emit("primary") }"#
+        let handled = try screen(primary)
+        XCTAssertTrue(try handled.accepts(screen(#"VStack { \#(primary) Button { Text("Cancel") }.onTap { emit("dismiss") } }"#)))
+        XCTAssertFalse(try handled.accepts(screen(#"Button { Text("A") }.onTap { emit("primary"); emit("other") }"#)))
     }
 
     func testFieldModifiersAtACallReachTheOnlyFieldWhenTheRootIsChrome() throws {

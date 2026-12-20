@@ -46,6 +46,8 @@ A contract is a prelude component the core screens call by name, plus an entry t
 | `protected` | Whether an official skin may restyle the component inside protected screens |
 | `sample` | Props for the probe compile, the contract tests and golden shots |
 
+For a text or search field, use a sample such as `text: $query, placeholder: "Search"`. The compiler gives each distinct binding in the sample one empty string slot during the check. Quoted dollar signs stay literal. The screen owns the actual state. A skin implementation still cannot declare state.
+
 A core screen calls the contract like any component; a skin changes what it draws:
 
 ```loom

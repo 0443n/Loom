@@ -27,7 +27,7 @@ public enum LoomComponentContracts {
             throw failure("Keep one root view, as the built-in \(component.name) has: callers put modifiers on it")
         }
         guard let body = Self.body(of: base) else { throw failure("Invalid base component") }
-        let uses = Self.builtInCalls(in: source)
+        let uses = Self.builtInCalls(proposedTokens, in: source)
         guard uses.count <= maximumBuiltInUses else { throw failure("Use BuiltIn() at most \(maximumBuiltInUses) times") }
         var text = source
         if single, uses.count == 1, let range = uses.first, let root = component.body.last,
@@ -42,14 +42,26 @@ public enum LoomComponentContracts {
     }
 
     public static func check(_ contract: LoomComponentContract, prelude: LoomCompiler.PreparedPrelude) throws {
-        let probe = contract.name + "(" + contract.sample + ")"
+        var probe = ""
+        var sampleState: [StateSlot] = []
+        if contract.sample.contains("$") {
+            var lexer = Lexer(contract.sample)
+            let tokens = try lexer.tokens()
+            var seen = Set<String>()
+            for (token, next) in zip(tokens, tokens.dropFirst()) where token.kind == .symbol("$") {
+                guard case let .ident(name) = next.kind, seen.insert(name).inserted else { continue }
+                sampleState.append(StateSlot(name: name, initial: .string("")))
+                probe += "state \(name) = \"\"\n"
+            }
+        }
+        probe += contract.name + "(" + contract.sample + ")"
         let document: Document
         do {
             document = try LoomCompiler.compile(probe, prelude: prelude, libraries: LoomLibraries(), trust: .user)
         } catch {
             throw failure("\(contract.name) doesn't compile with the contract's sample props: \(error)")
         }
-        if let problem = contract.violation(in: document) { throw failure(problem) }
+        if let problem = contract.violation(in: document, sampleState: sampleState) { throw failure(problem) }
     }
 
     static func isSingleView(_ body: [ViewAST]) -> Bool {
@@ -85,46 +97,14 @@ public enum LoomComponentContracts {
         return nil
     }
 
-    static func builtInCalls(in text: String) -> [Range<String.Index>] {
+    static func builtInCalls(_ tokens: [Token], in source: String) -> [Range<String.Index>] {
         var ranges: [Range<String.Index>] = []
-        var index = text.startIndex
-        var quoted = false
-        func isIdentifier(_ character: Character) -> Bool { character.isLetter || character.isNumber || character == "_" }
-        while index < text.endIndex {
-            let character = text[index]
-            if quoted {
-                if character == "\\" {
-                    index = text.index(after: index)
-                } else if character == "\"" {
-                    quoted = false
-                }
-                if index < text.endIndex { index = text.index(after: index) }
-                continue
-            }
-            if character == "\"" {
-                quoted = true
-                index = text.index(after: index)
-                continue
-            }
-            if character == "/", text.index(after: index) < text.endIndex, text[text.index(after: index)] == "/" {
-                while index < text.endIndex, text[index] != "\n" { index = text.index(after: index) }
-                continue
-            }
-            if text[index...].hasPrefix("BuiltIn"), index == text.startIndex || !isIdentifier(text[text.index(before: index)]) {
-                var cursor = text.index(index, offsetBy: 7)
-                while cursor < text.endIndex, text[cursor] == " " { cursor = text.index(after: cursor) }
-                if cursor < text.endIndex, text[cursor] == "(" {
-                    cursor = text.index(after: cursor)
-                    while cursor < text.endIndex, text[cursor] == " " { cursor = text.index(after: cursor) }
-                    if cursor < text.endIndex, text[cursor] == ")" {
-                        let end = text.index(after: cursor)
-                        ranges.append(index..<end)
-                        index = end
-                        continue
-                    }
-                }
-            }
-            index = text.index(after: index)
+        for i in tokens.indices.dropLast(2) where tokens[i].kind == .ident("BuiltIn") {
+            guard tokens[i + 1].kind == .symbol("("), tokens[i + 2].kind == .symbol(")") else { continue }
+            let start = String.Index(utf16Offset: tokens[i].loc.offset, in: source)
+            let end = String.Index(utf16Offset: tokens[i + 2].end, in: source)
+            ranges.append(start..<end)
+            if ranges.count > maximumBuiltInUses { break }
         }
         return ranges
     }

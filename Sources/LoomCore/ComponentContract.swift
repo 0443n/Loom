@@ -28,10 +28,6 @@ public struct LoomComponentContract: Codable, Equatable {
         self.sample = sample
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case name, family, version, summary, parameters, events, ids, roles, sizes, protected, sample
-    }
-
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
@@ -48,7 +44,11 @@ public struct LoomComponentContract: Codable, Equatable {
     }
 
     public func violation(in document: Document) -> String? {
-        guard document.state.isEmpty, document.sources.isEmpty, document.functions.isEmpty, document.handlers.isEmpty else {
+        violation(in: document, sampleState: [])
+    }
+
+    package func violation(in document: Document, sampleState: [StateSlot]) -> String? {
+        guard document.state == sampleState, document.sources.isEmpty, document.functions.isEmpty, document.handlers.isEmpty else {
             return "\(name) must be presentation only: no state, sources, handlers or library calls"
         }
         let screen = LoomScreenContract(document)
