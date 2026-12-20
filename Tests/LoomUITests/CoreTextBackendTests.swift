@@ -30,6 +30,17 @@ final class CoreTextBackendTests: XCTestCase {
         XCTAssertEqual(CTTypesetterSuggestLineBreak(CTFramesetterGetTypesetter(label.framesetter), 0, 200), 4)
     }
 
+    func testLabelForegroundAtIndexReadsEachRunAndRejectsOutOfRange() {
+        let text = NSMutableAttributedString(string: "ab", attributes: [.foregroundColor: NSColor.red])
+        text.addAttribute(.foregroundColor, value: NSColor.blue, range: NSRange(location: 1, length: 1))
+        let label = LoomCoreTextBackend.Label(input: text)
+        XCTAssertEqual(label.foreground(at: 0), .red)
+        XCTAssertEqual(label.foreground(at: 1), .blue)
+        XCTAssertNil(label.foreground(at: 2))
+        XCTAssertNil(label.foreground(at: -1))
+        XCTAssertNil(LoomCoreTextBackend.Label("x", font: .systemFont(ofSize: 13)).foreground(at: 0))
+    }
+
     func testLabelPreservesHostDecorations() throws {
         let label = LoomCoreTextBackend.Label("abc", font: .systemFont(ofSize: 13))
         let rect = CGRect(x: 1, y: 2, width: 8, height: 13)

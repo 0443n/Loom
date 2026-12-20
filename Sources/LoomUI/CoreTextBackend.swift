@@ -542,6 +542,9 @@ extension LoomCoreTextBackend {
         public var line: CTLine { CTLineCreateWithAttributedString(storage) }
         public var firstFont: NSFont? { storage.length == 0 ? nil : storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont }
         public var firstColor: NSColor? { storage.length == 0 ? nil : storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor }
+        public func foreground(at index: Int) -> NSColor? {
+            index >= 0 && index < storage.length ? storage.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor : nil
+        }
         public var bridged: NSAttributedString { storage }
         public func draw(at point: CGPoint) { storage.draw(at: point) }
         public func draw(in rect: CGRect) { storage.draw(in: rect) }
