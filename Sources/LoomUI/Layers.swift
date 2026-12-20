@@ -2335,7 +2335,12 @@ final class ImageLayer: LoomLayer {
         return sameContent && swapFade == 0 ? 0 : e.style.crossfade
     }
 
-    private func applyLoaded(_ image: CGImage?, animated: Bool) {
+    override func layoutSublayers() {
+        super.layoutSublayers()
+        if let mask = mask as? LoomCaptureMask { mask.frame = bounds }
+    }
+
+    func applyLoaded(_ image: CGImage?, animated: Bool) {
         if owner?.style.holdsFirst == true, paintedContents != nil, let firstName, firstName == sourceKey?.name {
             kept = (image, animated)
             return
