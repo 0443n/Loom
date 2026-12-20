@@ -93,6 +93,17 @@ public struct LoomHostTextLayout {
     public let size: CGSize
     public let lineHeight: CGFloat
     public let string: NSString
+    var sourceSpans: LoomParsedSpans?
+    var quotes: [TextQuote] = []
+    var quoteScale: CGFloat = 2
+
+    mutating func attach(_ spans: LoomParsedSpans, quotes: [TextQuote], scale: CGFloat) {
+        sourceSpans = spans
+        self.quotes = quotes
+        quoteScale = scale
+        estimatedCost += spans.count * MemoryLayout<LoomRun>.stride + quotes.count * MemoryLayout<TextQuote>.stride
+    }
+
     public private(set) var links: [(range: NSRange, target: String)]
     public private(set) var actions: [LoomHostTextAction] = []
     public private(set) var backgroundFills: [(rect: CGRect, color: CGColor)]

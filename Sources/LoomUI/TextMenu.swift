@@ -10,8 +10,9 @@ public struct LoomTextMenu {
     public let linkText: String?
     public let selectionRange: NSRange?
     public let selectionOnly: Bool
+    public let spans: LoomRichText?
 
-    public init(event: NSEvent, text: String, link: String?, attributedText: NSAttributedString? = nil, linkValue: Any? = nil, linkText: String? = nil, selectionRange: NSRange? = nil, selectionOnly: Bool = false) {
+    public init(event: NSEvent, text: String, link: String?, attributedText: NSAttributedString? = nil, linkValue: Any? = nil, linkText: String? = nil, selectionRange: NSRange? = nil, selectionOnly: Bool = false, spans: LoomRichText? = nil) {
         self.event = event
         self.text = text
         self.link = link
@@ -20,6 +21,7 @@ public struct LoomTextMenu {
         self.linkText = linkText ?? link
         self.selectionRange = selectionRange
         self.selectionOnly = selectionOnly
+        self.spans = spans
     }
 }
 
@@ -70,6 +72,9 @@ extension LoomView {
     @discardableResult
     func openContextMenu(_ event: NSEvent, at p: CGPoint) -> Bool {
         if let hit = textActionHit(at: p) {
+            if let element = hit.element, hasTextSelection(in: element), let box = textBox(element),
+               box.selectionRects(textSelection.range).contains(where: { $0.standardized.contains(textPoint(element, box, root: p)) }),
+               openTextMenu(element, event: event, at: p) { return true }
             menuEvent = event
             defer { menuEvent = nil }
             return performTextAction("menu", hit)
@@ -88,13 +93,14 @@ extension LoomView {
         let selectionOnly = selectionOnlyTextMenu?(e) == true
         let nativeSelection = usesNativeParagraphTextInteraction || selectionOnly
         if nativeSelection, e.style.disabled { return false }
-        let link = usesNativeParagraphTextInteraction ? box.nativeParagraphLink(at: local)?.target : box.link(at: local)
+        let hit = usesNativeParagraphTextInteraction ? nil : box.linkHit(at: local)
+        let link = usesNativeParagraphTextInteraction ? box.nativeParagraphLink(at: local)?.target : hit?.target
         let length = box.string.length
         var range: NSRange?
         if textSelection.element === e, textSelection.range.location != NSNotFound, textSelection.range.length > 0, NSMaxRange(textSelection.range) <= length {
             range = textSelection.range
         } else if kind == .anywhere || link != nil {
-            range = box.wordRange(at: local, nativeParagraph: nativeSelection).flatMap { $0.length > 0 && NSMaxRange($0) <= length ? $0 : nil }
+            range = hit?.range ?? box.wordRange(at: local, nativeParagraph: nativeSelection).flatMap { $0.length > 0 && NSMaxRange($0) <= length ? $0 : nil }
         }
         if kind == .linksOrSelection, range == nil { return false }
         if e.style.selectable, let r = range, textSelection.element !== e || textSelection.range != r {
@@ -105,6 +111,7 @@ extension LoomView {
         let attributed = attributedRange.flatMap { attributedText(in: $0, element: e, box: box) }
         let linkValue = link.map { self.linkValue($0, in: e) }
         let linkText = link.flatMap { target -> String? in
+            if let range = hit?.range, NSMaxRange(range) <= length { return box.string.substring(with: range) }
             let word = box.wordRange(at: local, nativeParagraph: usesNativeParagraphTextInteraction)
             let candidates = box.links.filter { $0.target == target && NSMaxRange($0.range) <= length }
             let hit = candidates.first { l in word.map { NSIntersectionRange(l.range, $0).length > 0 } ?? false } ?? candidates.first
@@ -113,7 +120,7 @@ extension LoomView {
         menuEvent = event
         defer { menuEvent = nil }
         present(self, LoomTextMenu(event: event, text: text, link: link, attributedText: attributed, linkValue: linkValue, linkText: linkText,
-                                   selectionRange: nativeSelection ? range : nil, selectionOnly: selectionOnly))
+                                   selectionRange: range, selectionOnly: selectionOnly, spans: range.flatMap(box.selectedSpans)))
         return true
     }
 

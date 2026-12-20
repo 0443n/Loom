@@ -136,6 +136,20 @@ final class HostTextActionTests: XCTestCase {
         XCTAssertEqual(view.runtime.value(of: "action"), .string("mention"))
     }
 
+    func testSelectionMenuWinsOverASelectedActionOnly() throws {
+        let (view, element) = try makeView(textModifiers: ".selectable()")
+        let point = try point(view, element, action: 0)
+        var menu: LoomTextMenu?
+        view.textMenu = { _, request in menu = request }
+        view.setTextSelection(element, mention)
+        XCTAssertTrue(view.openContextMenu(event(view, .rightMouseDown, point), at: point))
+        XCTAssertEqual(menu?.selectionRange, mention)
+        XCTAssertEqual(view.runtime.value(of: "count"), .int(0))
+        view.clearTextSelection()
+        XCTAssertTrue(view.openContextMenu(event(view, .rightMouseDown, point), at: point))
+        XCTAssertEqual(view.runtime.value(of: "count"), .int(1))
+    }
+
     func testAccessibilityExposesEveryActionAsAPressableLink() throws {
         let (view, element) = try makeView()
         XCTAssertEqual(view.accessibilityRole(for: element), .group)

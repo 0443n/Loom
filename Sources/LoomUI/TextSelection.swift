@@ -3,6 +3,14 @@ import CoreText
 import LoomCore
 
 extension TextBox {
+    func selectedSpans(_ range: NSRange) -> LoomRichText? {
+        if let hostSpans { return hostSpans.rich.slice(range) }
+        guard key.host == nil, !key.spans.isNull else { return nil }
+        let rich = TextSystem.spanText(key.spans, markdown: key.markdown, boldInk: key.boldInk, linkWeight: key.linkWeight)
+        guard rich.string.utf16.elementsEqual((string as String).utf16) else { return nil }
+        return rich.slice(range)
+    }
+
     func lineFrame(_ i: Int) -> CGRect {
         let line = lines[i]
         let w = LoomTypesetter.lineWidth(line)
@@ -65,9 +73,11 @@ extension TextBox {
         guard x >= 0, x < width else { return nil }
         let index = min(max(0, CTLineGetStringIndexForPosition(line, CGPoint(x: x, y: point.y))), string.length - 1)
         guard let link = links.first(where: { NSLocationInRange(index, $0.range) }) else { return nil }
-        let start = CTLineGetOffsetForStringIndex(line, link.range.location, nil)
-        let end = CTLineGetOffsetForStringIndex(line, NSMaxRange(link.range), nil)
-        return (link.target, CGRect(x: start + origin.x, y: origin.y, width: end - start, height: ceil(ascent + ceil(descent) + leading)))
+        let visible = NSIntersectionRange(lineRange(i), link.range)
+        guard visible.length > 0 else { return nil }
+        let start = CTLineGetOffsetForStringIndex(line, visible.location, nil)
+        let end = CTLineGetOffsetForStringIndex(line, NSMaxRange(visible), nil)
+        return (link.target, CGRect(x: min(start, end) + origin.x, y: origin.y, width: abs(end - start), height: ceil(ascent + ceil(descent) + leading)))
     }
 
     func selectedRange(start: CGPoint, current: CGPoint, byWord: Bool) -> NSRange {
@@ -263,6 +273,11 @@ extension LoomView {
         return box.string.substring(with: range)
     }
 
+    public var selectedSpans: LoomRichText? {
+        guard let range = selectedTextRange, let element = textSelection.element, let box = textBox(element) else { return nil }
+        return box.selectedSpans(range)
+    }
+
     func selectionColor(for element: Element) -> CGColor {
         if window?.isKeyWindow == false { return NSColor.lightGray.cgColor }
         return textSelectionColor?(element) ?? theme.colorOrNil(.token("selection")) ?? theme.color(.token("accent"), default: "accent").copy(alpha: 0.3) ?? NSColor.selectedTextBackgroundColor.cgColor
@@ -270,6 +285,10 @@ extension LoomView {
 
     public func setTextSelection(_ e: Element?, _ range: NSRange) {
         guard e == nil || textSelectionPermitted else { return }
+        if let e, range.location != NSNotFound {
+            guard let box = textBox(e), range.location >= 0, range.location <= box.string.length,
+                  range.length >= 0, range.length <= box.string.length - range.location else { return }
+        }
         let previous = textSelection.element
         textSelection.element = range.location == NSNotFound ? nil : e
         textSelection.range = textSelection.element == nil ? NSRange(location: NSNotFound, length: 0) : range

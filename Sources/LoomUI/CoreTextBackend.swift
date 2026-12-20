@@ -238,13 +238,30 @@ public final class LoomCoreTextBackend: LoomTextBackend {
 
     private func make(_ key: LayoutKey, theme: LoomTheme) -> LoomCoreTextLayout? {
         let request = key.request
-        guard let attributed = LoomSpanShaper.attributed(request.text.rich, font: request.font, color: request.color, theme: theme, resolvesInk: true,
-                                                       nativeFont: key.nativeFont, nativeInk: key.nativeInk, nativeFaces: key.nativeFaces),
-              let shaped = Self.shape(attributed.text, maxWidth: request.maxWidth, alignment: request.alignment,
-                                      lineLimit: request.lineLimit == 0 ? nil : request.lineLimit,
-                                      truncation: Self.truncation(request.truncation), mode: request.lineMode, alignsToSystemBaseline: request.alignsToSystemBaseline,
-                                      wrapsBeforeTruncating: request.wrapsBeforeTruncating,
-                                      embedded: key.nativeFaces == nil ? [] : attributed.emojis.map(\.range), pixelScale: request.pixelScale) else { return nil }
+        let rich = request.text.rich
+        let quotes = rich.quotes
+        guard let attributed = LoomSpanShaper.attributed(rich, font: request.font, color: request.color, theme: theme, resolvesInk: true,
+                                                       nativeFont: key.nativeFont, nativeInk: key.nativeInk, nativeFaces: key.nativeFaces, allowsQuotes: request.lineMode == .standard) else { return nil }
+        let shaped: Shaped
+        var boxes: [TextQuote] = []
+        if quotes.isEmpty {
+            guard let result = Self.shape(attributed.text, maxWidth: request.maxWidth, alignment: request.alignment,
+                                          lineLimit: request.lineLimit == 0 ? nil : request.lineLimit,
+                                          truncation: Self.truncation(request.truncation), mode: request.lineMode, alignsToSystemBaseline: request.alignsToSystemBaseline,
+                                          wrapsBeforeTruncating: request.wrapsBeforeTruncating,
+                                          embedded: key.nativeFaces == nil ? [] : attributed.emojis.map(\.range), pixelScale: request.pixelScale) else { return nil }
+            shaped = result
+        } else {
+            let font = key.nativeFont ?? LoomTextMetrics.font(request.font, theme: theme)
+            let metrics = LoomTypesetter.lineHeight(font)
+            let breaker = LoomTypesetter.Breaker(CTTypesetterCreateWithAttributedString(attributed.text), length: attributed.text.length)
+            let result = TextSystem.quotedLines(breaker, width: request.maxWidth, limit: request.lineLimit > 0 ? request.lineLimit : Int.max,
+                                                quotes: quotes, lineHeight: metrics.height, spacing: metrics.spacing, truncation: Int(request.truncation.rawValue),
+                                                attrs: Style(font: font), font: request.font, theme: theme)
+            boxes = result.boxes
+            shaped = Shaped(lines: result.lines, origins: result.origins, size: CGSize(width: result.width, height: result.height),
+                            lineHeight: metrics.height, truncated: result.truncated)
+        }
         let length = attributed.text.length
         let placed = attributed.emojis.filter { $0.range.location >= 0 && $0.range.length > 0 && NSMaxRange($0.range) <= length }
         let emojis: [(range: NSRange, id: String, rect: CGRect)]
@@ -259,6 +276,9 @@ public final class LoomCoreTextBackend: LoomTextBackend {
         guard var host = LoomHostTextLayout(lines: shaped.lines, origins: shaped.origins, size: shaped.size, lineHeight: shaped.lineHeight,
                                             string: attributed.text.string, paletteIdentity: theme.identity, supported: true,
                                             emojis: emojis, trusted: true) else { return nil }
+        if !request.text.isPlain {
+            host.attach(request.text, quotes: boxes, scale: theme.resolvedImageScale(fallback: request.pixelScale ?? 2))
+        }
         if !attributed.links.isEmpty { host = host.withLinks(attributed.links, paletteIdentity: theme.identity) }
         return LoomCoreTextLayout(host: host, truncated: shaped.truncated,
                                   selectionText: key.nativeFont == nil ? nil : attributed.text.copy() as? NSAttributedString,
@@ -389,12 +409,12 @@ enum LoomSpanShaper {
         let emojis: [(range: NSRange, id: String)]
     }
 
-    static func supports(_ run: LoomRun, native: Bool = false) -> Bool {
-        run.background == nil && run.image == nil && run.quote == nil && (native || !run.spoiler) && (native || !run.underline) && !run.badge && !run.block
+    static func supports(_ run: LoomRun, native: Bool, allowsQuotes: Bool) -> Bool {
+        run.background == nil && run.image == nil && (allowsQuotes || run.quote == nil) && (native || !run.spoiler) && (native || !run.underline) && !run.badge && !run.block
     }
 
     static func attributed(_ rich: LoomRichText, font spec: FontSpec, color: ColorRef?, theme: LoomTheme, resolvesInk: Bool,
-                           nativeFont: NSFont? = nil, nativeInk: NSColor? = nil, nativeFaces: LoomCoreTextBackend.NativeFaces? = nil) -> Attributed? {
+                           nativeFont: NSFont? = nil, nativeInk: NSColor? = nil, nativeFaces: LoomCoreTextBackend.NativeFaces? = nil, allowsQuotes: Bool = false) -> Attributed? {
         let length = rich.string.utf16.count
         let baseFont = nativeFont ?? LoomTextMetrics.font(spec, theme: theme)
         var base: [NSAttributedString.Key: Any] = [.font: baseFont]
@@ -406,7 +426,7 @@ enum LoomSpanShaper {
         var links: [(range: NSRange, target: String)] = []
         var emojis: [(range: NSRange, id: String)] = []
         for run in rich.runs {
-            guard supports(run, native: nativeFaces != nil) else { return nil }
+            guard supports(run, native: nativeFaces != nil, allowsQuotes: allowsQuotes) else { return nil }
             guard run.location >= 0, run.length > 0, run.length <= length - run.location else { continue }
             let range = run.range
             if let face = nativeFaces?.face(for: run) {

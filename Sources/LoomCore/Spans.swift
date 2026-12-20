@@ -348,6 +348,22 @@ public struct LoomRichText: Hashable {
         self.runs = runs
     }
 
+    public func slice(_ range: NSRange) -> LoomRichText? {
+        let source = string as NSString
+        guard range.location >= 0, range.location <= source.length, range.length > 0,
+              range.length <= source.length - range.location else { return nil }
+        let selected = runs.compactMap { run -> LoomRun? in
+            guard run.location >= 0, run.length > 0 else { return nil }
+            let intersection = NSIntersectionRange(range, run.range)
+            guard intersection.length > 0 else { return nil }
+            var part = run
+            part.location = intersection.location - range.location
+            part.length = intersection.length
+            return part
+        }
+        return LoomRichText(string: source.substring(with: range), runs: selected)
+    }
+
     public var links: [(range: NSRange, target: String)] {
         runs.compactMap { r in r.link.map { (r.range, $0) } }
     }

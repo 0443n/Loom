@@ -210,6 +210,7 @@ final class TextBox {
     var hasStrike = false
     var legacyStrikes: [LoomLegacyStrike] = []
     var hiddenBackground = false
+    var hostSpans: LoomParsedSpans?
     var quotes: [TextQuote] = []
     var backgroundFills: [(rect: CGRect, color: CGColor)] = []
     var fills: [(rect: CGRect, color: CGColor)] = []
@@ -528,6 +529,7 @@ final class TextBox {
         ctx.saveGState()
         configureGlyphDrawing(in: ctx, smooth: smoothFonts(at: backingScale))
         drawSelection(selection, in: ctx)
+        if !quotes.isEmpty, spoiler != .only { drawQuotes(in: ctx) }
         if let decoration = hostDecoration {
             decoration.draw(ctx, spoiler == .only ? .glyphsOnly : .full) {
                 if decoration.clipsGlyphsToSelection {
@@ -953,7 +955,13 @@ final class TextBox {
     }
 
     func link(at p: CGPoint) -> String? {
-        if let target = quoteLink(at: p) { return target }
+        linkHit(at: p)?.target
+    }
+
+    func linkHit(at p: CGPoint) -> (target: String, frame: CGRect, range: NSRange?)? {
+        for quote in quotes {
+            if let target = quote.link, let frame = quote.headerFrame, frame.contains(p) { return (target, frame, nil) }
+        }
         guard !links.isEmpty else { return nil }
         for (line, o) in zip(lines, origins) {
             var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
@@ -965,7 +973,8 @@ final class TextBox {
                 guard lo < hi else { continue }
                 let x0 = o.x + CTLineGetOffsetForStringIndex(line, lo, nil)
                 let x1 = o.x + CTLineGetOffsetForStringIndex(line, hi, nil)
-                if p.x >= min(x0, x1), p.x <= max(x0, x1) { return link.target }
+                let frame = CGRect(x: min(x0, x1), y: o.y - ascent, width: abs(x1 - x0), height: ascent + descent)
+                if frame.contains(p) { return (link.target, frame, link.range) }
             }
         }
         return nil
@@ -1453,6 +1462,9 @@ public final class TextSystem: TextMeasurer {
                     guard case let .range(range) = action.area else { return true }
                     return range.location >= 0 && range.location <= layout.string.length && range.length > 0 && range.length <= layout.string.length - range.location
                 }
+                box.quotes = layout.quotes
+                box.imageScale = layout.quoteScale
+                box.hostSpans = layout.sourceSpans
                 box.backgroundFills = layout.backgroundFills
                 box.fills = layout.fills
                 box.hostLineFills = layout.lineFills
@@ -2127,20 +2139,14 @@ public final class TextSystem: TextMeasurer {
         let breakWidth = k.truncation == TextKey.balance && limit == Int.max ? TextSystem.balancedWidth(breaker, width: width) : width
         var quoteBoxes: [TextQuote] = []
         if !quoteRanges.isEmpty {
-            let headerLines = TextSystem.quoteHeaderLines(quoteRanges, k: k, theme: theme)
-            let q = TextSystem.quotedLines(breaker, width: width, limit: limit, quotes: quoteRanges, lineHeight: lineHeight, spacing: spacing, truncation: Int(k.truncation), attrs: attrs, headerWidths: headerLines.map { $0?.width ?? 0 })
+            let q = TextSystem.quotedLines(breaker, width: width, limit: limit, quotes: quoteRanges, lineHeight: lineHeight, spacing: spacing, truncation: Int(k.truncation), attrs: attrs, font: k.font, theme: theme)
             lines = q.lines
             origins = q.origins
             maxW = q.width
             y = q.height
             truncated = q.truncated
             truncationSource = q.source
-            quoteBoxes = q.rects.map { r in
-                let quote = quoteRanges[r.quote].quote
-                let header = headerLines[r.quote]
-                return TextQuote(frame: r.frame, color: theme.color(quote.color, default: "accent"), secondary: quote.secondary.map { theme.color($0, default: "accent") }, tertiary: quote.tertiary.map { theme.color($0, default: "accent") }, icon: quote.icon.flatMap { theme.images?($0) },
-                                 code: quote.code, header: header?.line, headerAscent: header?.ascent ?? 0, headerHeight: header?.height ?? 0, link: quote.link)
-            }
+            quoteBoxes = q.boxes
         } else {
             while start < length {
                 let indent = lines.isEmpty ? firstLineIndent : 0

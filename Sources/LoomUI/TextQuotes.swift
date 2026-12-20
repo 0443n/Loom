@@ -27,12 +27,13 @@ extension TextSystem {
     static let quoteHeaderBar: CGFloat = 22
     static let quoteHeaderInset: CGFloat = 8
 
-    static func quotedLines(_ breaker: LoomTypesetter.Breaker, width: CGFloat, limit: Int, quotes: [(range: NSRange, quote: LoomQuote)], lineHeight: CGFloat, spacing: CGFloat, truncation: Int, attrs: LoomCoreTextBackend.Style, headerWidths: [CGFloat] = []) -> (lines: [CTLine], origins: [CGPoint], width: CGFloat, height: CGFloat, truncated: Bool, rects: [(frame: CGRect, quote: Int)], source: CTLine?) {
+    static func quotedLines(_ breaker: LoomTypesetter.Breaker, width: CGFloat, limit: Int, quotes: [(range: NSRange, quote: LoomQuote)], lineHeight: CGFloat, spacing: CGFloat, truncation: Int, attrs: LoomCoreTextBackend.Style, font: FontSpec, theme: LoomTheme) -> (lines: [CTLine], origins: [CGPoint], width: CGFloat, height: CGFloat, truncated: Bool, boxes: [TextQuote], source: CTLine?) {
+        let headers = quoteHeaderLines(quotes, font: font, theme: theme)
         let length = breaker.length
         func header(_ qi: Int) -> CGFloat { quotes[qi].quote.header == nil ? 0 : quoteHeaderSpace }
         func minimumWidth(_ qi: Int) -> CGFloat {
-            guard quotes[qi].quote.header != nil, qi < headerWidths.count else { return 0 }
-            return headerWidths[qi] + CGFloat(quotes[qi].quote.space) * 2 + quoteGap
+            guard quotes[qi].quote.header != nil, qi < headers.count else { return 0 }
+            return (headers[qi]?.width ?? 0) + CGFloat(quotes[qi].quote.space) * 2 + quoteGap
         }
         func quote(at index: Int) -> Int? {
             guard length > 0 else { return nil }
@@ -128,12 +129,18 @@ extension TextSystem {
             }
         }
         if lines.isEmpty { height = lineHeight + spacing }
-        return (lines, origins, maxW, height, truncated, combine(rects), source)
+        let boxes = combine(rects).map { rect in
+            let quote = quotes[rect.quote].quote
+            let header = headers[rect.quote]
+            return TextQuote(frame: rect.frame, color: theme.color(quote.color, default: "accent"), secondary: quote.secondary.map { theme.color($0, default: "accent") }, tertiary: quote.tertiary.map { theme.color($0, default: "accent") }, icon: quote.icon.flatMap { theme.images?($0) },
+                             code: quote.code, header: header?.line, headerAscent: header?.ascent ?? 0, headerHeight: header?.height ?? 0, link: quote.link)
+        }
+        return (lines, origins, maxW, height, truncated, boxes, source)
     }
 
-    static func quoteHeaderLines(_ quotes: [(range: NSRange, quote: LoomQuote)], k: TextKey, theme: LoomTheme) -> [(line: CTLine, width: CGFloat, ascent: CGFloat, height: CGFloat)?] {
+    static func quoteHeaderLines(_ quotes: [(range: NSRange, quote: LoomQuote)], font: FontSpec, theme: LoomTheme) -> [(line: CTLine, width: CGFloat, ascent: CGFloat, height: CGFloat)?] {
         guard quotes.contains(where: { $0.quote.header != nil }) else { return Array(repeating: nil, count: quotes.count) }
-        var spec = k.font
+        var spec = font
         spec.weight = "medium"
         let font = theme.font(spec)
         return quotes.map { entry in
@@ -166,13 +173,6 @@ extension TextSystem {
 }
 
 extension TextBox {
-    func quoteLink(at p: CGPoint) -> String? {
-        for q in quotes {
-            if let target = q.link, let header = q.headerFrame, header.contains(p) { return target }
-        }
-        return nil
-    }
-
     func drawQuotes(in ctx: CGContext) {
         let radius = TextSystem.quoteRadius
         for q in quotes {

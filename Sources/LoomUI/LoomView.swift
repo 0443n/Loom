@@ -3829,22 +3829,17 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var onRenderedTextInvalidated: (() -> Void)?
 
     func link(at p: CGPoint) -> (Element, String)? {
-        if usesNativeParagraphTextInteraction, let hit = nativeParagraphLinkHit(at: p) {
-            return (hit.element, hit.target)
-        }
-        guard !usesNativeParagraphTextInteraction else { return nil }
-        guard pointerCensus.contains(.markupText), let (e, local) = hitTextInteraction(at: p, matching: { $0.kind == .text && !$0.style.disabled && TextSystem.hasMarkup($0) }), let box = e.textLayout as? TextBox, !box.links.isEmpty || box.quotes.contains(where: { $0.link != nil }) else { return nil }
-        let inset = e.style.padding
-        let content = CGRect(x: inset.leading, y: inset.top, width: e.frame.width - inset.horizontal, height: e.frame.height - inset.vertical)
-        let dx: CGFloat
-        switch e.style.textAlign {
-        case .center: dx = ((content.width - box.size.width) / 2).rounded()
-        case .end: dx = content.width - box.size.width
-        default: dx = 0
-        }
-        let dy = max(0, ((content.height - box.size.height) / 2).rounded())
-        guard let target = box.link(at: CGPoint(x: local.x - content.minX - max(0, dx), y: local.y - content.minY - dy)) else { return nil }
-        return (e, target)
+        textLink(at: p).map { ($0.element, $0.target) }
+    }
+
+    public func textLink(at point: CGPoint) -> (element: Element, target: String, frame: CGRect)? {
+        if usesNativeParagraphTextInteraction { return nativeParagraphLinkHit(at: point) }
+        guard pointerCensus.contains(.markupText),
+              let (element, _) = hitTextInteraction(at: point, matching: { $0.kind == .text && !$0.style.disabled && TextSystem.hasMarkup($0) }),
+              let box = textBox(element), !box.links.isEmpty || !box.quotes.isEmpty else { return nil }
+        let local = textPoint(element, box, root: point)
+        guard let link = box.linkHit(at: local) else { return nil }
+        return (element, link.target, link.frame.offsetBy(dx: point.x - local.x, dy: point.y - local.y))
     }
 
     public func nativeParagraphLink(at point: CGPoint) -> (target: String, frame: CGRect)? {
