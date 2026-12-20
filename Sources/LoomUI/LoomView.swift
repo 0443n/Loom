@@ -3525,16 +3525,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard let l = e.renderObject as? CALayer else { return }
         let color = renderer.stateBackground(e, pressed: on, hovered: hovered === e)
         guard l.backgroundColor != color else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        l.backgroundColor = color
-        if animated, e.style.animation > 0 {
-            let a = CABasicAnimation(keyPath: "backgroundColor")
-            a.duration = e.style.animation
-            a.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            l.add(a, forKey: "backgroundColor")
-        }
-        CATransaction.commit()
+        let curve = animated ? LoomCurve(kind: .timing("easeOut"), duration: e.style.animation, delay: 0) : nil
+        LoomCurve.update(l, properties: [.backgroundColor], curve: curve) { l.backgroundColor = color }
     }
 
     private func setHovered(_ e: Element?) {

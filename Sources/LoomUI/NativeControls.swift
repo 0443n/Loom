@@ -104,19 +104,7 @@ public extension LoomNativeSlot {
             view.frame = frame
             return
         }
-        let from = layer.presentation() ?? layer
-        let position = from.position
-        let bounds = from.bounds
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        view.frame = frame
-        CATransaction.commit()
-        if position != layer.position {
-            layer.add(curve.animation(keyPath: "position", from: NSValue(point: position), to: NSValue(point: layer.position)), forKey: "position")
-        }
-        if bounds != layer.bounds {
-            layer.add(curve.animation(keyPath: "bounds", from: NSValue(rect: bounds), to: NSValue(rect: layer.bounds)), forKey: "bounds")
-        }
+        LoomCurve.update(layer, properties: [.position, .bounds], curve: curve) { view.frame = frame }
     }
 }
 

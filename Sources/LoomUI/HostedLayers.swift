@@ -36,25 +36,50 @@ public extension LoomHostedMotionLayer {
     func setShown(_ shown: Bool) {}
 }
 
+public enum LoomLayerProperty: String {
+    case position, bounds, transform, sublayerTransform, opacity, contents, backgroundColor
+    case cornerRadius, borderWidth, borderColor, shadowOpacity, shadowRadius, shadowOffset, shadowColor, shadowPath
+}
+
 public extension LoomCurve {
-    static func place(_ layer: CALayer, in frame: CGRect, curve: LoomCurve?) {
-        let from = layer.presentation() ?? layer
-        let position = from.position, bounds = from.bounds
+    static func update(_ layer: CALayer, properties: [LoomLayerProperty], curve: LoomCurve?, changes: () -> Void) {
+        update([(layer, properties)], curve: curve, changes: changes)
+    }
+
+    internal static func update(_ layers: [(CALayer, [LoomLayerProperty])], curve: LoomCurve?, changes: () -> Void) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.frame = frame
-        CATransaction.commit()
-        guard let curve, curve.duration > 0 else {
-            layer.removeAnimation(forKey: "position")
-            layer.removeAnimation(forKey: "bounds")
+        defer { CATransaction.commit() }
+        guard let curve, curve.duration > 0, curve.duration.isFinite else {
+            changes()
+            for (layer, properties) in layers {
+                for property in properties { layer.removeAnimation(forKey: property.rawValue) }
+            }
             return
         }
-        if position != layer.position {
-            layer.add(curve.animation(keyPath: "position", from: NSValue(point: position), to: NSValue(point: layer.position)), forKey: "position")
+        var values: [(CALayer, String, NSObject?, NSObject?)] = []
+        for (layer, properties) in layers {
+            let shown = layer.presentation() ?? layer
+            for property in properties {
+                let key = property.rawValue
+                let model = layer.value(forKey: key) as? NSObject
+                values.append((layer, key, model, shown === layer ? model : shown.value(forKey: key) as? NSObject))
+            }
         }
-        if bounds != layer.bounds {
-            layer.add(curve.animation(keyPath: "bounds", from: NSValue(rect: bounds), to: NSValue(rect: layer.bounds)), forKey: "bounds")
+        changes()
+        for (layer, key, model, from) in values {
+            let to = layer.value(forKey: key) as? NSObject
+            guard model != to else { continue }
+            guard from != to else {
+                layer.removeAnimation(forKey: key)
+                continue
+            }
+            layer.add(curve.animation(keyPath: key, from: from, to: to), forKey: key)
         }
+    }
+
+    static func place(_ layer: CALayer, in frame: CGRect, curve: LoomCurve?) {
+        update(layer, properties: [.position, .bounds], curve: curve) { layer.frame = frame }
     }
 }
 

@@ -84,24 +84,9 @@ public class LoomNativeContainer: LoomNativeMotionControl {
             container.frame = frame
             return
         }
-        let shown = layer.presentation() ?? layer
-        let inner = control.view.layer.map { ($0, $0.presentation() ?? $0) }
-        let position = shown.position, bounds = shown.bounds, mirrored = shown.sublayerTransform
-        let content = inner.map { ($0.1.position, $0.1.bounds) }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        container.frame = frame
-        CATransaction.commit()
-        func add(_ layer: CALayer, _ key: String, _ from: NSValue, _ to: NSValue) {
-            if from != to { layer.add(curve.animation(keyPath: key, from: from, to: to), forKey: key) }
-        }
-        add(layer, "position", NSValue(point: position), NSValue(point: layer.position))
-        add(layer, "bounds", NSValue(rect: bounds), NSValue(rect: layer.bounds))
-        add(layer, "sublayerTransform", NSValue(caTransform3D: mirrored), NSValue(caTransform3D: layer.sublayerTransform))
-        if let layer = inner?.0, let content {
-            add(layer, "position", NSValue(point: content.0), NSValue(point: layer.position))
-            add(layer, "bounds", NSValue(rect: content.1), NSValue(rect: layer.bounds))
-        }
+        var targets: [(CALayer, [LoomLayerProperty])] = [(layer, [.position, .bounds, .sublayerTransform])]
+        if let inner = control.view.layer { targets.append((inner, [.position, .bounds])) }
+        LoomCurve.update(targets, curve: curve) { container.frame = frame }
     }
 
     private func round(_ style: ElementStyle, animated: Bool) {

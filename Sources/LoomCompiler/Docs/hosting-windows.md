@@ -162,3 +162,16 @@ host.onEmit = { name, args in … }
 For a native layer whose frame must change, pass a Loom keyframe record to `LoomHostedKeyframes.run`. With `absolute: true`, paired x and y tracks set the anchor position in the parent, width and height set zero-origin bounds, and matrix (six affine or sixteen 3D entries per sample) or scale sets the transform. Each track gets a key under the supplied prefix, even a lone opacity track. Use the same since and times for synchronised layers. Without absolute, x and y remain additive.
 
 For a hosted layer, `clip` reads corners and animation, `transition` reads transition ("fade"), duration and curve, and `sequence` takes decoded frames plus a record specifying frame, duration, repeat, since and offset in seconds. A zero duration holds the selected frame. For gradients provide paired params.endX and params.endY and gradientStops (one list per sample, one value per color). For a host color interpolator supply params.color progress samples.
+
+### Implicit motion in a hosted layer
+
+Keep document transitions in `.animation`, `.transition` and `.keyframes`. When an existing platform binding owns a layer, use the element's Loom curve for related model changes.
+
+```swift
+LoomCurve.update(layer, properties: [.position, .opacity], curve: curve) {
+    layer.position = target
+    layer.opacity = visible ? 1 : 0
+}
+```
+
+The changes commit together with automatic layer actions suppressed. Only changed properties in the list animate. A new target starts at the current presentation value. A nil or zero-duration curve snaps the listed properties and cancels only their keyed animations. Pass nil for reduced motion. For frame changes alone, `LoomCurve.place(_:in:curve:)` updates position and bounds.
