@@ -41,16 +41,6 @@ public struct LoomInterfaceScale: Equatable {
     public func points(_ length: CGFloat) -> CGFloat {
         (length * density).rounded() / backing
     }
-
-    func minimum(_ size: CGSize, frame: CGSize, maximum: CGSize, available: CGSize) -> CGSize {
-        func limit(_ base: CGFloat, _ current: CGFloat, _ maximum: CGFloat, _ available: CGFloat) -> CGFloat {
-            let scaled = points(base)
-            guard scaled < current, scaled < maximum, available <= 0 || scaled < available else { return min(base, current, maximum) }
-            return scaled
-        }
-        return CGSize(width: limit(size.width, frame.width, maximum.width, available.width),
-                      height: limit(size.height, frame.height, maximum.height, available.height))
-    }
 }
 
 extension NSWindow {
@@ -64,15 +54,13 @@ public final class LoomWindowScale: NSObject {
     private final class State {
         let documents = NSHashTable<LoomView>.weakObjects()
         var metrics: LoomInterfaceScale
-        var minimum: CGSize
-        var appliedMinimum: CGSize
+        var minimum: CGSize?
+        var appliedMinimum: CGSize?
         var applying = false
         var viewport: CGSize = .zero
 
         init(_ window: NSWindow) {
             metrics = LoomInterfaceScale(percent: 100, backing: window.backingScaleFactor)
-            minimum = window.minSize
-            appliedMinimum = minimum
         }
     }
 
@@ -84,7 +72,7 @@ public final class LoomWindowScale: NSObject {
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(activated), name: NSWindow.didBecomeKeyNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(resized), name: NSWindow.didResizeNotification, object: nil)
-        for event in [NSWindow.didChangeScreenNotification, NSWindow.didChangeBackingPropertiesNotification, NSWindow.didEndLiveResizeNotification] {
+        for event in [NSWindow.didChangeScreenNotification, NSWindow.didChangeBackingPropertiesNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(refreshWindow), name: event, object: nil)
         }
     }
@@ -116,8 +104,17 @@ public final class LoomWindowScale: NSObject {
     }
 
     private func updateMinimum(_ window: NSWindow, state: State, available: CGSize) {
-        state.appliedMinimum = state.metrics.minimum(state.minimum, frame: window.frame.size, maximum: window.maxSize, available: available)
-        if window.minSize != state.appliedMinimum { window.minSize = state.appliedMinimum }
+        guard let minimum = state.minimum else { return }
+        func limit(_ value: CGFloat, _ extent: CGFloat, _ maximum: CGFloat, _ visible: CGFloat) -> CGFloat {
+            min(value, extent, maximum, visible > 0 ? visible : value)
+        }
+        let frame = window.frame.size
+        let maximum = window.maxSize
+        let size = CGSize(width: limit(minimum.width, frame.width, maximum.width, available.width),
+                          height: limit(minimum.height, frame.height, maximum.height, available.height))
+        guard state.appliedMinimum != size else { return }
+        state.appliedMinimum = size
+        window.minSize = size
     }
 
     @objc private func activated(_ notification: Notification) {
@@ -182,7 +179,6 @@ public final class LoomWindowScale: NSObject {
         state.applying = true
         defer { state.applying = false }
         state.metrics = next
-        if window.minSize != state.appliedMinimum { state.minimum = window.minSize }
         updateMinimum(window, state: state, available: available.size)
         guard previous != next else { return }
         let documents = state.documents.allObjects.filter { $0.window === window }

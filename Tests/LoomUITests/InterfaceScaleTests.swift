@@ -18,16 +18,9 @@ final class InterfaceScaleTests: XCTestCase {
         }
     }
 
-    func testAutomaticUsesDisplayPointsAndMinimumLeavesResizeRoom() {
+    func testAutomaticUsesDisplayPoints() {
         XCTAssertEqual(LoomInterfaceScale(percent: 0, backing: 2, display: CGSize(width: 1440, height: 900)).factor, 1)
         XCTAssertEqual(LoomInterfaceScale(percent: 0, backing: 1, display: CGSize(width: 1920, height: 1200)).factor, 1.25)
-        let scale = LoomInterfaceScale(percent: 200, backing: 2)
-        let minimum = CGSize(width: 380, height: 550)
-        let large = CGSize(width: 1600, height: 1200)
-        let narrow = CGSize(width: 760, height: 1200)
-        XCTAssertEqual(scale.minimum(minimum, frame: large, maximum: large, available: .zero), CGSize(width: 760, height: 1100))
-        XCTAssertEqual(scale.minimum(minimum, frame: large, maximum: narrow, available: large), CGSize(width: 380, height: 1100))
-        XCTAssertEqual(scale.minimum(minimum, frame: large, maximum: large, available: CGSize(width: 1280, height: 720)), CGSize(width: 760, height: 550))
     }
 
     func testLiveRelayoutPreservesStateAndScroll() throws {
@@ -247,25 +240,33 @@ final class InterfaceScaleTests: XCTestCase {
         XCTAssertEqual(window.minSize, minimum)
     }
 
-    func testLargerWindowRestoresScaledMinimumAfterLiveResize() {
-        let frame = CGRect(x: 0, y: 0, width: 640, height: 600)
-        let window = NSWindow(contentRect: frame, styleMask: [.resizable, .borderless], backing: .buffered, defer: false)
+    func testScreenHeightWindowCanShrinkVerticallyAtEveryScale() {
+        let frame = CGRect(x: 43, y: 33, width: 1145, height: 867)
+        let display = CGRect(x: 0, y: 33, width: 1512, height: 867)
+        let window = NSWindow(contentRect: frame, styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let minimum = CGSize(width: 380, height: 550)
-        window.minSize = minimum
+        window.toolbar = NSToolbar(identifier: "scale")
         let controller = LoomWindowScale()
-        controller.install(on: window, percent: 200) { _ in CGRect(x: 0, y: 0, width: 1920, height: 1200) }
-        XCTAssertEqual(window.frame, frame)
-        XCTAssertEqual(window.minSize, minimum)
-        let larger = CGRect(x: 0, y: 0, width: 960, height: 1150)
-        window.setFrame(larger, display: false)
-        NotificationCenter.default.post(name: NSWindow.didEndLiveResizeNotification, object: window)
-        XCTAssertEqual(window.frame, larger)
-        XCTAssertEqual(window.minSize, CGSize(width: 760, height: 1100))
-        controller.setPercent(100)
-        XCTAssertEqual(window.frame, larger)
-        XCTAssertEqual(window.minSize, minimum)
+        controller.install(on: window, percent: 100) { _ in display }
+        let minimum = CGSize(width: 380, height: 550)
+        controller.setMinimum(minimum, for: window)
+        let initial = (window.minSize, window.contentMinSize, window.maxSize)
+        for percent in [100, 150, 100, 200, 100, 110, 125, 175, 100] {
+            controller.setPercent(percent)
+            controller.refresh()
+            XCTAssertEqual(window.frame, frame)
+            for height: CGFloat in [600, 770, 620, frame.height] {
+                XCTAssertEqual(window.minSize, initial.0)
+                XCTAssertEqual(window.contentMinSize, initial.1)
+                XCTAssertEqual(window.maxSize, initial.2)
+                XCTAssertLessThan(window.minSize.height, height)
+                let target = CGRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height)
+                window.setFrame(target, display: false)
+                NotificationCenter.default.post(name: NSWindow.didEndLiveResizeNotification, object: window)
+                XCTAssertEqual(window.frame, target)
+            }
+        }
     }
 
     func testTwoWindowsScaleNativeFieldsAndRestoreMinimums() throws {
