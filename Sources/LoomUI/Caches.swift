@@ -1,7 +1,7 @@
 import AppKit
 import LoomCore
 
-final class LoomImageCache<Key: Hashable> {
+public final class LoomImageCache<Key: Hashable> {
     private struct Entry {
         let image: CGImage?
         let bytes: Int
@@ -16,7 +16,7 @@ final class LoomImageCache<Key: Hashable> {
     let byteLimit: Int
     let countLimit: Int
 
-    init(byteLimit: Int, countLimit: Int) {
+    public init(byteLimit: Int, countLimit: Int) {
         self.byteLimit = byteLimit
         self.countLimit = countLimit
     }
@@ -24,7 +24,7 @@ final class LoomImageCache<Key: Hashable> {
     var count: Int { entries.count }
     var keys: [Key] { Array(entries.keys) }
 
-    func get(_ key: Key, owner: AnyObject? = nil) -> CGImage?? {
+    public func get(_ key: Key, owner: AnyObject? = nil) -> CGImage?? {
         guard let entry = entries[key] else { return nil }
         if entry.owned {
             guard let current = entry.owner else { return nil }
@@ -35,7 +35,7 @@ final class LoomImageCache<Key: Hashable> {
         return .some(entry.image)
     }
 
-    func set(_ key: Key, _ image: CGImage?, owner: AnyObject? = nil) {
+    public func set(_ key: Key, _ image: CGImage?, owner: AnyObject? = nil) {
         let size = image.map { $0.bytesPerRow * $0.height } ?? 0
         if let old = entries.updateValue(Entry(image: image, bytes: size, owned: owner != nil, owner: owner), forKey: key) {
             bytes -= old.bytes
@@ -87,7 +87,7 @@ final class LoomImageCache<Key: Hashable> {
         if destination < order.count { order.removeLast(order.count - destination) }
     }
 
-    func removeAll() {
+    public func removeAll() {
         entries.removeAll()
         order.removeAll()
         head = 0

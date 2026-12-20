@@ -72,8 +72,13 @@ final class LoomWallpaperLayer: CALayer {
 }
 
 public enum LoomWallpaperGradient {
-    public static func preview(size: CGSize, colors: [SIMD3<Float>], flipVertical: Bool = false) -> CGImage? {
-        image(size: size, colors: colors.prefix(4).map { [$0.x, $0.y, $0.z].map { min(1, max(0, $0)) } }, positions: positions(0), flipVertical: flipVertical)
+    public static func preview(size: CGSize, colors: [NSColor], flipVertical: Bool = false) -> CGImage {
+        let values = colors.prefix(4).map { color -> [Float] in
+            let c = color.colorSpace.colorSpaceModel == .rgb ? color : color.usingColorSpace(.sRGB) ?? .black
+            return [c.redComponent, c.greenComponent, c.blueComponent].map { min(1, max(0, Float($0))) }
+        }
+        return still(size: size, colors: values, phase: 0, flipVertical: flipVertical)
+            ?? image(size: CGSize(width: 1, height: 1), colors: values, positions: positions(0))!
     }
 
     static let basePositions: [CGPoint] = [
@@ -115,22 +120,31 @@ public enum LoomWallpaperGradient {
         let from: Int
         let to: Int
         let duration: Double
+        var flipVertical = false
     }
 
-    private static var stills: [Key: CGImage] = [:]
+    private static let stillLock = NSLock()
+    private static let stills = LoomImageCache<Key>(byteLimit: 16 << 20, countLimit: 16)
     private static var morphs: [Key: [CGImage]] = [:]
 
     static func purgeImages() {
+        stillLock.lock()
         stills.removeAll()
+        stillLock.unlock()
         morphs.removeAll()
     }
 
-    static func still(size: CGSize, colors: [[Float]], phase: Int) -> CGImage? {
-        let key = Key(width: Int(size.width), height: Int(size.height), colors: colors, from: phase, to: phase, duration: 0)
-        if let hit = stills[key] { return hit }
-        guard let made = image(size: size, colors: colors, positions: positions(phase)) else { return nil }
-        if stills.count >= 16 { stills.removeAll() }
-        stills[key] = made
+    static func still(size: CGSize, colors: [[Float]], phase: Int, flipVertical: Bool = false) -> CGImage? {
+        guard let (width, height) = LoomRuntimeLimits.bitmap(width: max(1, size.width), height: max(1, size.height), scale: 1, rounding: .towardZero) else { return nil }
+        let key = Key(width: width, height: height, colors: colors, from: phase, to: phase, duration: 0, flipVertical: flipVertical)
+        stillLock.lock()
+        let hit = stills.get(key)
+        stillLock.unlock()
+        if let hit { return hit }
+        guard let made = image(size: size, colors: colors, positions: positions(phase), flipVertical: flipVertical) else { return nil }
+        stillLock.lock()
+        stills.set(key, made)
+        stillLock.unlock()
         return made
     }
 
