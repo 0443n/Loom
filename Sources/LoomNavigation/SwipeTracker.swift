@@ -6,6 +6,10 @@ public struct LoomSwipeTracker: Equatable {
         case forward
     }
 
+    public enum Phase: Equatable {
+        case began, changed, committed, cancelled
+    }
+
     public static let commitFraction: CGFloat = 0.25
     public static let flingWindow: TimeInterval = 0.08
     public static let flingMinimumDistance: CGFloat = 36
@@ -14,7 +18,8 @@ public struct LoomSwipeTracker: Equatable {
 
     public let direction: Direction
     public private(set) var distance: CGFloat = 0
-    public private(set) var moved = false
+    public private(set) var phase = Phase.began
+    public var moved: Bool { phase != .began }
     public private(set) var velocity: CGFloat = 0
     private var lastTime: TimeInterval
 
@@ -33,10 +38,11 @@ public struct LoomSwipeTracker: Equatable {
     }
 
     public mutating func track(fingerDelta: CGFloat, at time: TimeInterval) {
+        guard phase == .began || phase == .changed else { return }
         if moved {
             distance += direction == .back ? fingerDelta : -fingerDelta
         } else {
-            moved = true
+            phase = .changed
             distance = 0
         }
         if time > lastTime {
@@ -48,7 +54,20 @@ public struct LoomSwipeTracker: Equatable {
     }
 
     public mutating func settle(at available: CGFloat) {
-        distance = available
+        if phase == .began || phase == .changed { distance = available }
+    }
+
+    public func ending(width: CGFloat, at time: TimeInterval, cancelled: Bool, flings: Bool) -> Self {
+        guard phase == .began || phase == .changed else { return self }
+        var result = self
+        result.phase = shouldCommit(width: width, at: time, cancelled: cancelled, flings: flings) ? .committed : .cancelled
+        return result
+    }
+
+    public var aborted: Self {
+        var result = self
+        result.phase = .cancelled
+        return result
     }
 
     public func shouldCommit(width: CGFloat, at time: TimeInterval, cancelled: Bool, flings: Bool) -> Bool {

@@ -31,6 +31,23 @@ final class LoomSwipeTrackerTests: XCTestCase {
         XCTAssertEqual(forward.distance, 12)
     }
 
+    func testFinishingPreservesTravelAndAbortingNeverCommits() {
+        var swipe = LoomSwipeTracker(fingerDelta: 2, at: 0)
+        XCTAssertEqual(swipe.phase, .began)
+        swipe.track(fingerDelta: 2, at: 0.01)
+        swipe.track(fingerDelta: 140, at: 0.02)
+        XCTAssertEqual(swipe.phase, .changed)
+        let finished = swipe.ending(width: 400, at: 0.03, cancelled: false, flings: true)
+        XCTAssertEqual(finished.phase, .committed)
+        XCTAssertEqual(finished.distance, 140)
+        var cancelled = swipe.aborted
+        cancelled.track(fingerDelta: 60, at: 0.04)
+        cancelled.settle(at: 10)
+        XCTAssertEqual(cancelled.distance, 140)
+        XCTAssertEqual(cancelled.ending(width: 400, at: 0.05, cancelled: false, flings: true).phase, .cancelled)
+        XCTAssertEqual(swipe.ending(width: 400, at: 0.03, cancelled: true, flings: true).phase, .cancelled)
+    }
+
     func testDistancePastAQuarterCommitsAndACancelNeverFlings() {
         var swipe = LoomSwipeTracker(fingerDelta: 4, at: 0)
         swipe.track(fingerDelta: 4, at: 0.2)
