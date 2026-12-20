@@ -319,7 +319,7 @@ final class CodeFieldLayer: LoomLayer, LoomKeyFieldLayer {
     }
 
     func focus(_ index: Int) {
-        guard index < cellLayers.count else { return }
+        guard index < cellLayers.count, view?.isPassivePreview != true else { return }
         if isFocused {
             guard focusedCell != index else { return }
             focusedCell = index
@@ -429,12 +429,6 @@ final class CodeFieldLayer: LoomLayer, LoomKeyFieldLayer {
 
     func setSecretText(_ text: String) {
         configure(count: digits.count, locked: locked, code: text, animated: true)
-    }
-
-    @discardableResult
-    func focusSecret() -> Bool {
-        guard let window = view?.window else { return false }
-        return window.firstResponder === responder || window.makeFirstResponder(responder)
     }
 
     func paste() {

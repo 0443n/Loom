@@ -2894,6 +2894,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func textInputResponder(id: String) -> NSResponder? {
+        guard !isPassivePreview else { return nil }
         if scheduled { update(force: false) }
         if let e = element(id: id), let responder = keyFieldResponder(e) ?? (nativeInput(for: e) ?? materializedInput(e))?.responder { return responder }
         guard let e = textInputElement(id: id) else { return nil }
@@ -2955,8 +2956,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func firstTextInputResponder() -> NSResponder? {
-        if scheduled { update(force: false) }
-        guard hasTextInput else { return nil }
+        guard !isPassivePreview, hasTextInput else { return nil }
         var found: NSResponder?
         func visit(_ e: Element) {
             if found != nil { return }

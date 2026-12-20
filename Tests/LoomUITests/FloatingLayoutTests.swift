@@ -8,6 +8,15 @@ final class FloatingLayoutTests: XCTestCase {
         LoomView(document: try LoomCompiler.compile(source), frame: CGRect(x: 0, y: 0, width: 320, height: 240), trust: .app)
     }
 
+    private func host(_ page: LoomView) -> NSWindow {
+        let window = NSWindow(contentRect: page.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = page
+        page.updateNow()
+        addTeardownBlock { window.close() }
+        return window
+    }
+
     func testSheetGrowsBackAndTheFooterCoversTheScroll() throws {
         let parent = try page()
         let body = try page("ScrollView { Rect().fill(.background).frame(width: 120, height: 400) }.fillWidth().fillHeight()")
@@ -47,11 +56,7 @@ final class FloatingLayoutTests: XCTestCase {
             if shown { Rect().fill(.accent).frame(width: 20, height: 20).offset(x: 10, y: y).id("target") }
         }.background(.accent).fillWidth().fillHeight()
         """)
-        let window = NSWindow(contentRect: source.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = source
-        defer { window.close() }
-        source.updateNow()
+        let window = host(source)
         let content = try page()
         let size = CGSize(width: 112, height: 80)
         XCTAssertNil(source.presentPopover(content, at: "missing", size: size))
@@ -91,10 +96,7 @@ final class FloatingLayoutTests: XCTestCase {
         source.setFrameSize(CGSize(width: 60, height: 40))
         source.setFrameOrigin(CGPoint(x: 80, y: 30))
         parent.addSubview(source)
-        let window = NSWindow(contentRect: parent.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = parent
-        defer { window.close() }
+        _ = host(parent)
         source.updateNow()
         LoomModalMorphContext.registerOwner(source)
         defer { LoomModalMorphContext.clearOwner(source) }
@@ -109,10 +111,7 @@ final class FloatingLayoutTests: XCTestCase {
 
     func testPreviewLeavesKeysFocusAndHitsWithTheWindow() throws {
         let source = try page()
-        let window = NSWindow(contentRect: source.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = source
-        defer { window.close() }
+        let window = host(source)
         XCTAssertTrue(window.makeFirstResponder(source))
         let previousTarget = LoomModalView.resolveWindowTarget
         let previousEscape = LoomModalView.installWindowEscapeHandler
@@ -122,10 +121,8 @@ final class FloatingLayoutTests: XCTestCase {
         }
         LoomModalView.resolveWindowTarget = { _ in XCTFail("A preview cannot activate an overlay window"); return nil }
         LoomModalView.installWindowEscapeHandler = { _, _ in XCTFail("Unexpected Escape binding"); return nil }
-        let body = try page("""
-        state value = ""
-        TextField("Name", text: $value).id("name")
-        """)
+        let body = try page(#"TextField("Name").secretField("name").id("name")"#)
+        let footer = try page(#"CodeField(count: 4).secretField("code").id("code")"#)
         let preview = try XCTUnwrap(LoomModalView.present(body, size: CGSize(width: 100, height: 80), for: window,
                                                          style: .init(dim: nil, visualEffect: true), animated: false,
                                                          options: [.preserveFocus, .contentBelowBackground, .redirectMouseAfterClosing]))
@@ -134,10 +131,18 @@ final class FloatingLayoutTests: XCTestCase {
         XCTAssertFalse(LoomModalView.hasModals(in: window))
         XCTAssertFalse(preview.routeKey(53))
         XCTAssertFalse(body.acceptsFirstResponder)
-        body.updateNow()
-        XCTAssertFalse(body.focusField(id: "name"))
-        body.moveFocus(forward: true)
-        XCTAssertTrue(window.firstResponder === source)
+        preview.setFooter(footer, height: 40)
+        for (page, id) in [(body, "name"), (footer, "code")] {
+            page.updateNow()
+            XCTAssertTrue(page.secretField(id).isAttached)
+            XCTAssertNil(page.firstTextInputResponder())
+            XCTAssertNil(page.textInputResponder(id: id))
+            XCTAssertFalse(page.focusField(id: id))
+            XCTAssertFalse(page.secretField(id).focus())
+            page.moveFocus(forward: true)
+            page.secretField(id).submit()
+            XCTAssertTrue(window.firstResponder === source)
+        }
         for point in [CGPoint(x: 12, y: 10), CGPoint(x: 160, y: 120)] {
             XCTAssertNil(preview.hitTest(point))
             XCTAssertTrue(source.hitTest(point) === source)
@@ -146,16 +151,14 @@ final class FloatingLayoutTests: XCTestCase {
         NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
         XCTAssertFalse(preview.isPresented)
         XCTAssertTrue(body.acceptsFirstResponder)
+        XCTAssertNotNil(body.firstTextInputResponder())
+        XCTAssertNotNil(footer.textInputResponder(id: "code"))
         XCTAssertTrue(window.firstResponder === source)
     }
 
     func testPopoverExitIsIndependentOfOutsideClicks() throws {
         let source = try page(#"ZStack(alignment: .topLeading) { Rect().frame(width: 20, height: 20).id("target") }.fillWidth().fillHeight()"#)
-        let window = NSWindow(contentRect: source.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = source
-        defer { window.close() }
-        source.updateNow()
+        let window = host(source)
         let event = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseExited, location: .zero, modifierFlags: [], timestamp: 0,
                                                          windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
         for closes in [false, true] {
@@ -171,11 +174,7 @@ final class FloatingLayoutTests: XCTestCase {
 
     func testHorizontalEdgesAndEscape() throws {
         let source = try page("ZStack(alignment: .topLeading) { Rect().frame(width: 20, height: 20).id(\"target\") }.fillWidth().fillHeight()")
-        let window = NSWindow(contentRect: source.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = source
-        defer { window.close() }
-        source.updateNow()
+        let window = host(source)
         let modal = try XCTUnwrap(source.presentPopover(try page(), at: "target", size: CGSize(width: 500, height: 200), edge: .left, arrow: false, transient: false, animated: false))
         XCTAssertEqual(modal.containerFrame, CGRect(x: 20, y: 0, width: 300, height: 200))
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
