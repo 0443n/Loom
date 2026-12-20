@@ -12,6 +12,20 @@ final class ImagePipelineTests: XCTestCase {
         return ctx.makeImage()!
     }
 
+    func testTemplateTintPreservesAlphaAndUsesTheTargetSpace() throws {
+        let mask = try XCTUnwrap(LoomRasterSpace.context(width: 3, height: 2))
+        mask.setFillColor(CGColor(gray: 1, alpha: 0.5))
+        mask.fill(CGRect(x: 0, y: 0, width: 1, height: 2))
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
+        let image = LoomImageTransform.tinted(try XCTUnwrap(mask.makeImage()), color: .black, space: space)
+        XCTAssertEqual(image.width, 3)
+        XCTAssertEqual(image.height, 2)
+        XCTAssertEqual(image.colorSpace, space)
+        let bytes = try XCTUnwrap(image.dataProvider?.data) as Data
+        XCTAssertEqual(Int(bytes[3]), 128, accuracy: 1)
+        XCTAssertEqual(bytes[7], 0)
+    }
+
     private func drainMainQueue() {
         let done = expectation(description: "main queue drained")
         DispatchQueue.main.async { done.fulfill() }

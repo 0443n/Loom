@@ -1,11 +1,11 @@
 import CoreGraphics
 import Foundation
 
-final class LoomBitmap {
-    static let bgra = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+public final class LoomBitmap {
+    public static let bgra = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
     static let ownedLimit = 32 << 10
 
-    static func rowBytes(_ width: Int, bytesPerPixel: Int = 4) -> Int {
+    public static func rowBytes(_ width: Int, bytesPerPixel: Int = 4) -> Int {
         (width * bytesPerPixel + 63) & ~63
     }
 

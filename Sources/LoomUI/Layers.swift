@@ -2529,9 +2529,9 @@ final class ImageLayer: LoomLayer {
         return ctx.makeImage()
     }
 
-    static func tinted(_ original: CGImage, _ color: CGColor, grey: Bool = false) -> CGImage? {
+    static func tinted(_ original: CGImage, _ color: CGColor, grey: Bool = false, space: CGColorSpace? = nil) -> CGImage? {
         guard let image = grey ? inRGB(original) : original else { return nil }
-        guard let ctx = LoomRasterSpace.context(width: image.width, height: image.height, space: image.colorSpace ?? LoomRasterSpace.sRGB) else { return nil }
+        guard let ctx = LoomRasterSpace.context(width: image.width, height: image.height, space: space ?? image.colorSpace ?? LoomRasterSpace.sRGB) else { return nil }
         let r = CGRect(x: 0, y: 0, width: image.width, height: image.height)
         ctx.clip(to: r, mask: image)
         ctx.setFillColor(color)

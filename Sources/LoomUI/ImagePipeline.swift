@@ -356,6 +356,10 @@ public final class LoomImagePipeline: LoomImageSource {
 }
 
 public enum LoomImageTransform {
+    public static func tinted(_ image: CGImage, color: NSColor, space: CGColorSpace) -> CGImage {
+        ImageLayer.tinted(image, color.cgColor, space: space) ?? image
+    }
+
     public static func apply(_ image: CGImage, size: CGSize, scale: CGFloat, options: LoomImageOptions) -> CGImage? {
         guard scale > 0, let (pw, ph) = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale, rounding: .toNearestOrAwayFromZero),
               let bitmap = LoomBitmap(width: pw, height: ph, space: LoomRasterSpace.sRGB) else { return nil }
