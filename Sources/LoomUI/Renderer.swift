@@ -93,6 +93,7 @@ final class Renderer {
     private(set) var scopedRenders = 0
     let root: CALayer
     var scale: CGFloat = 2
+    var interfaceScale: CGFloat = 1
     var fractionalLayerFrameIDs: Set<String> = []
     var fractionalFrames = false
     var segmentsCount = 0
@@ -862,7 +863,7 @@ final class Renderer {
                 l.rasterSpace = space
                 switch l {
                 case let f as FlatLayer:
-                    f.paint(Flattener.plan(e, theme: theme, scale: scale, text: textSystem, lift: isSourceImage), size: f.bounds.size, scale: scale, async: false)
+                    f.paint(Flattener.plan(e, theme: theme, scale: scale, interfaceScale: interfaceScale, text: textSystem, lift: isSourceImage), size: f.bounds.size, scale: scale, async: false)
                 case let c as CounterLayer:
                     c.rerasterize()
                 case is TextLayer:
@@ -1276,7 +1277,7 @@ final class Renderer {
     private func snapshot(_ l: CALayer) -> CALayer? {
         let size = l.bounds.size
         guard size.width >= 1, size.height >= 1 else { return nil }
-        let scale = max(1, hostView?.window?.backingScaleFactor ?? 2)
+        let scale = max(1, hostView?.window?.loomRasterScale ?? 2)
         guard let image = LoomRaster.capture(l, size: size, scale: scale, flipped: l.contentsAreFlipped(), pixelLimit: Renderer.ghostPixelLimit) else { return nil }
         let ghost = CALayer()
         ghost.contents = image
@@ -2564,6 +2565,9 @@ final class Renderer {
             let insetsLayer = e.kind == .divider || e.kind == .image || e.kind == .spinner || e.kind == .svg || e.kind == .media || e.kind == .segments
             var box = insetsLayer ? frame.inset(by: s.padding) : frame
             if insetsLayer && !preservesFractionalFrame { box = snap(box) }
+            if e.kind == .divider {
+                box = grid.divider(box, slot: e.frame.inset(by: s.padding).size, vertical: e.layoutParentKind == .hstack)
+            }
             if keepsFlip { box.origin = .zero }
             if e.kind == .text, s.pushesContent, (e.textLayout as? TextBox)?.string.length ?? 0 == 0 { box.size.height = 0 }
             let oldSize = l.bounds.size
@@ -3035,7 +3039,7 @@ final class Renderer {
         if l.modelCornerRadius != radius { l.cornerRadius = radius }
         if sizeChanged || l.paintedContents == nil || !e.dirty.isSubset(of: [.moved, .opacity]) || e.children.contains(where: { $0.touched }) {
             counters.flatPlanned &+= 1
-            let plan = Flattener.plan(e, theme: theme, scale: scale, text: textSystem, lift: isSourceImage)
+            let plan = Flattener.plan(e, theme: theme, scale: scale, interfaceScale: interfaceScale, text: textSystem, lift: isSourceImage)
             if cached, plan.overlays.isEmpty, let key = FlatImageKey(plan.ops, size: frame.size, scale: scale, space: l.rasterSpace) {
                 l.clearOverlays()
                 l.generation += 1
@@ -3398,7 +3402,8 @@ final class Renderer {
             repaintDrawnBox(l, s)
             if let r = s.background, !r.isLiteral { bits.insert(.base) } else if l.groupBackground != nil { bits.insert(.base) }
         }
-        if (l.shader?.borderWidth ?? l.borderWidth) != s.borderWidth { l.borderWidth = s.borderWidth }
+        let border = grid.stroke(s.borderWidth)
+        if (l.shader?.borderWidth ?? l.borderWidth) != border { l.borderWidth = border }
         if s.borderWidth > 0 {
             l.borderColor = theme.color(s.borderColor, default: "separator")
             if !(s.borderColor?.isLiteral ?? false) { bits.insert(.border) }
@@ -3518,7 +3523,7 @@ final class Renderer {
         let s = e.style
         if bits.contains(.flat), let f = l as? FlatLayer {
             guard adoptTexts(e) else { return false }
-            f.paint(Flattener.plan(e, theme: theme, scale: scale, text: textSystem, lift: isSourceImage), size: f.bounds.size, scale: scale, async: false)
+            f.paint(Flattener.plan(e, theme: theme, scale: scale, interfaceScale: interfaceScale, text: textSystem, lift: isSourceImage), size: f.bounds.size, scale: scale, async: false)
             return true
         }
         var ok = true
@@ -3709,6 +3714,8 @@ final class Renderer {
         state.refresh()
         CATransaction.commit()
     }
+
+    var grid: LoomInterfaceScale { LoomInterfaceScale(factor: interfaceScale, density: scale) }
 
     func snap(_ r: CGRect) -> CGRect {
         guard LoomRuntimeLimits.isSane(r) else { return .zero }

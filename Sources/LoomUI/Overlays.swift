@@ -271,7 +271,7 @@ public final class LoomSnapshotImages: LoomImageSource {
         let size = view.bounds.size
         guard size.width >= 1, size.height >= 1 else { return nil }
         let fit = maximumPointSize.map { min(1, $0 / max(size.width, size.height)) } ?? 1
-        let scale = max(1, requestedScale ?? view.window?.backingScaleFactor ?? 2) * fit
+        let scale = max(1, requestedScale ?? view.window?.loomRasterScale ?? 2) * fit
         if let layer = view.layer {
             return LoomRaster.capture(layer, size: size, scale: scale, flipped: layer.contentsAreFlipped() || view.isFlipped)
         }
@@ -329,7 +329,7 @@ public enum LoomWindowPop {
     static func scaleCenter(_ content: NSView, from: CGFloat, to: CGFloat, duration: Double, holds: Bool) {
         if content.layer == nil { content.wantsLayer = true }
         guard let layer = content.layer else { return }
-        let backing = content.window?.backingScaleFactor ?? 2
+        let backing = content.window?.loomRasterScale ?? 2
         let center = CGPoint(x: (content.frame.width / 2 * backing).rounded(.down) / backing, y: (content.frame.height / 2 * backing).rounded(.down) / backing)
         func scaled(_ s: CGFloat) -> NSValue {
             var t = CATransform3DMakeTranslation(center.x, center.y, 0)

@@ -102,7 +102,7 @@ public final class LoomModalMorph {
         guard let layer = view.layer else {
             return nil
         }
-        let scale = view.window?.backingScaleFactor ?? 2
+        let scale = view.window?.loomRasterScale ?? 2
         let width = Int((view.bounds.width * scale).rounded())
         let height = Int((view.bounds.height * scale).rounded())
         guard width > 0, height > 0, let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {

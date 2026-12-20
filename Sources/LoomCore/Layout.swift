@@ -32,6 +32,7 @@ public final class LayoutEngine {
     public var placeCount: Int { storedPlaceCount }
     public var arrangeCount: Int { storedArrangeCount }
     public var scale: CGFloat = 2
+    public var interfaceScale: CGFloat = 1
     public var fractionalFrames = false
     public var visibleResizeOnly = false {
         didSet { bandsStacks = visibleResizeOnly }
@@ -1059,20 +1060,25 @@ public final class LayoutEngine {
         return nil
     }
 
+    private func center(_ free: CGFloat, pixel: Bool = false, round: Bool = false) -> CGFloat {
+        let unit = interfaceScale != 1 || (pixel && !round) ? max(1, scale) : 1
+        return (free / 2 * unit).rounded(round ? .toNearestOrAwayFromZero : .down) / unit
+    }
+
     private func offset(_ a: Align, _ free: CGFloat, pixel: Bool = false, round: Bool = false, exact: Bool = false, overflow: Bool = false) -> CGFloat {
         guard free.isFinite else { return 0 }
         if free < 0 {
             guard overflow else { return 0 }
             switch a {
             case .start, .stretch: return 0
-            case .center: return exact ? free / 2 : (free / 2).rounded(.down)
+            case .center: return exact ? free / 2 : center(free)
             case .end: return free
             }
         }
         guard free > 0 else { return 0 }
         switch a {
         case .start, .stretch: return 0
-        case .center: return exact ? free / 2 : round ? (free / 2).rounded() : pixel ? (free / 2 * scale).rounded(.down) / scale : (free / 2).rounded(.down)
+        case .center: return exact ? free / 2 : center(free, pixel: pixel, round: round)
         case .end: return free
         }
     }
@@ -1289,7 +1295,7 @@ public final class LayoutEngine {
             for k in 0..<flexCount { total += weight(children[indices[k]]) }
             var free = max(0, mainAvail - used)
             let ceilShares = e.storedStyle.ceilShares
-            let unit: CGFloat = e.storedStyle.pixelShares ? max(1, scale) : 1
+            let unit: CGFloat = e.storedStyle.pixelShares || interfaceScale != 1 ? max(1, scale) : 1
             let free0 = free, total0 = total
             for k in 0..<flexCount where total > 0 {
                 let i = indices[k]
@@ -1345,14 +1351,14 @@ public final class LayoutEngine {
                 switch e.storedStyle.justify {
                 case "start", "top", "leading", "spaceBetween": pos = 0
                 case "end", "bottom", "trailing": pos = free
-                default: pos = (free / 2).rounded(.down)
+                default: pos = center(free)
                 }
             } else if free > 0.5 && flexCount == 0 && band == nil {
                 switch e.storedStyle.justify {
                 case "start", "top", "leading": pos = 0
                 case "end", "bottom", "trailing": pos = free
                 case "spaceBetween": if children.count > 1 { gap += free / CGFloat(children.count - 1) } else { pos = 0 }
-                default: pos = e.storedStyle.pixelCenter ? (e.storedStyle.roundCenter ? (free / 2).rounded() : (free / 2 * scale).rounded(.down) / scale) : (free / 2).rounded(.down)
+                default: pos = center(free, pixel: e.storedStyle.pixelCenter, round: e.storedStyle.pixelCenter && e.storedStyle.roundCenter)
                 }
             }
             let pixel = e.storedStyle.pixelCenter

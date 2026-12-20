@@ -112,7 +112,7 @@ public final class LoomAttributedText: NSView {
 
     private func refreshFontSmoothing() {
         guard usesNativeFontSmoothing else { return }
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1
+        let scale = window?.loomRasterScale ?? NSScreen.main?.backingScaleFactor ?? 1
         let smoothing = Value.bool(scale == 1)
         guard loom.runtime.value(of: "smooth") != smoothing else { return }
         loom.runtime.set("smooth", smoothing)

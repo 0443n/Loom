@@ -217,13 +217,15 @@ enum Flattener {
         plan(e, theme: theme, scale: scale, text: text).ops
     }
 
-    static func plan(_ e: Element, theme: LoomTheme, scale: CGFloat, text: TextSystem? = nil, lift: (Element) -> Bool = { _ in false }) -> FlatPlan {
+    static func plan(_ e: Element, theme: LoomTheme, scale: CGFloat, interfaceScale: CGFloat = 1, text: TextSystem? = nil, lift: (Element) -> Bool = { _ in false }) -> FlatPlan {
         var out = FlatPlan()
-        collect(e, origin: CGPoint(x: -e.frame.minX, y: -e.frame.minY), theme: theme, scale: scale, text: text, skip: lift, root: true, into: &out)
+        let grid = LoomInterfaceScale(factor: interfaceScale, density: scale)
+        collect(e, origin: CGPoint(x: -e.frame.minX, y: -e.frame.minY), theme: theme, grid: grid, text: text, skip: lift, root: true, into: &out)
         return out
     }
 
-    private static func collect(_ e: Element, origin: CGPoint, theme: LoomTheme, scale: CGFloat, text: TextSystem?, skip: (Element) -> Bool, root: Bool = false, into out: inout FlatPlan) {
+    private static func collect(_ e: Element, origin: CGPoint, theme: LoomTheme, grid: LoomInterfaceScale, text: TextSystem?, skip: (Element) -> Bool, root: Bool = false, into out: inout FlatPlan) {
+        let scale = grid.density
         let s = e.style
         if s.hidden { return }
         if skip(e) {
@@ -231,7 +233,7 @@ enum Flattener {
             return
         }
         if e.kind.isTransparent {
-            for c in e.children { collect(c, origin: origin, theme: theme, scale: scale, text: text, skip: skip, into: &out) }
+            for c in e.children { collect(c, origin: origin, theme: theme, grid: grid, text: text, skip: skip, into: &out) }
             return
         }
         let frame = e.frame.offsetBy(dx: origin.x, dy: origin.y)
@@ -239,7 +241,7 @@ enum Flattener {
         let alpha = root ? 1 : s.opacity
         if alpha < 1, e.children.isEmpty, e.kind == .svg || e.kind == .text || s.borderWidth > 0 {
             var content = FlatPlan()
-            collect(e, origin: origin, theme: theme, scale: scale, text: text, skip: { _ in false }, root: true, into: &content)
+            collect(e, origin: origin, theme: theme, grid: grid, text: text, skip: { _ in false }, root: true, into: &content)
             if !content.ops.isEmpty { out.append(.translucent(r, alpha, content.ops)) }
             return
         }
@@ -250,7 +252,9 @@ enum Flattener {
         case .rect:
             if let c = theme.colorOrNil(s.background ?? s.foreground) { out.append(.fill(r, color(c), s.cornerRadius, ellipse: false)) }
         case .divider:
-            out.append(.fill(r.inset(by: s.padding), color(theme.color(s.foreground ?? s.background, default: "separator")), 0, ellipse: false))
+            let slot = r.inset(by: s.padding)
+            let ink = grid.divider(slot, slot: slot.size, vertical: e.layoutParentKind == .hstack)
+            out.append(.fill(ink, color(theme.color(s.foreground ?? s.background, default: "separator")), 0, ellipse: false))
         default:
             if let c = theme.colorOrNil(s.background) {
                 if case .record = s.corners, let radii = LoomCornerRadii(s.corners, fallback: s.cornerRadius), radii.drawn {
@@ -262,7 +266,7 @@ enum Flattener {
         }
         if s.borderWidth > 0 {
             let radius = e.kind == .circle ? min(r.width, r.height) / 2 : s.cornerRadius
-            out.append(.stroke(r, color(theme.color(s.borderColor, default: "separator")), s.borderWidth, radius))
+            out.append(.stroke(r, color(theme.color(s.borderColor, default: "separator")), grid.stroke(s.borderWidth), radius))
         }
         switch e.kind {
         case .text:
@@ -279,7 +283,7 @@ enum Flattener {
             break
         }
         let childOrigin = CGPoint(x: r.minX, y: r.minY)
-        for c in e.children { collect(c, origin: childOrigin, theme: theme, scale: scale, text: text, skip: skip, into: &out) }
+        for c in e.children { collect(c, origin: childOrigin, theme: theme, grid: grid, text: text, skip: skip, into: &out) }
     }
 
     static func usedWidth(_ ops: [DrawOp], size: CGSize) -> CGFloat {

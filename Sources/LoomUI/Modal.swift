@@ -200,7 +200,7 @@ public final class LoomModalView: LoomPresentationSlot {
     private var root: NSView { effect ?? view }
 
     private static func scale(_ view: NSView) -> CGFloat {
-        view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        view.window?.loomRasterScale ?? NSScreen.main?.backingScaleFactor ?? 2
     }
 
     private var contentBelow: Bool { options.contains(.contentBelowBackground) }

@@ -365,7 +365,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
         rect.offsetBy(dx: frame.minX, dy: frame.minY)
     }
 
-    var scale: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
+    var scale: CGFloat { window?.loomRasterScale ?? NSScreen.main?.backingScaleFactor ?? 2 }
 
     private func applyStyle() {
         if editorOnly && loomPresentation == nil { return }

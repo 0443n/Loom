@@ -472,6 +472,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return l
     }()
     private var dragging: Element?
+    private var sliderTrack: (start: CGFloat, span: CGFloat, scale: CGFloat)?
+
+    private func sliderPoint(_ point: CGPoint, in layer: CALayer) -> CGPoint {
+        if let window, let track = sliderTrack, track.scale != renderer.interfaceScale, track.span != 0 {
+            let fraction = (window.convertPoint(toScreen: point).x - track.start) / track.span
+            return CGPoint(x: layer.bounds.minX + fraction * layer.bounds.width, y: layer.bounds.midY)
+        }
+        return layer.convert(convert(point, from: nil), from: content)
+    }
     private var knobGrab: CGPoint?
     private var sliderPending: (id: ObjectIdentifier, fraction: Double)?
     private var segmentsTracking: Element?
@@ -1536,18 +1545,24 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         onHostLayout?()
     }
 
+    weak var scaleController: LoomWindowScale?
+
+    func prepareScale(_ metrics: LoomInterfaceScale) -> Bool {
+        let changed = renderer.interfaceScale != metrics.factor
+        renderer.interfaceScale = metrics.factor
+        layoutEngine.interfaceScale = metrics.factor
+        let raster = pipeline.setScale(metrics.density, root: runtime.root)
+        guard raster || changed else { return false }
+        if !raster { runtime.root.invalidateSubtreeLayout() }
+        if runtime.readsImageSizes { runtime.refreshEnvironment() }
+        return true
+    }
+
     public override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        let s = window?.backingScaleFactor ?? renderer.scale
         let space = LoomRasterSpace.of(window)
-        if s != renderer.scale {
-            renderer.scale = s
+        if let window, prepareScale((scaleController ?? .shared).metrics(for: window)) {
             renderer.space = space
-            layoutEngine.scale = s
-            textSystem.scale = s
-            if runtime.readsImageSizes { runtime.refreshEnvironment() }
-            runtime.root.invalidateSubtreeLayout()
-            renderer.detach(runtime.root)
             update(force: true)
             notifyThemeListeners()
         } else if space !== renderer.space {
@@ -1558,14 +1573,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     @_spi(LoomTools) public func setDeveloperRasterScale(_ factor: CGFloat?) {
-        let scale = factor ?? window?.backingScaleFactor ?? 2
-        guard renderer.scale != scale else { return }
-        renderer.scale = scale
-        layoutEngine.scale = scale
-        textSystem.scale = scale
+        let scale = factor ?? window.map { LoomWindowScale.shared.metrics(for: $0).density } ?? 2
+        guard pipeline.setScale(scale, root: runtime.root) else { return }
         if runtime.readsImageSizes { runtime.refreshEnvironment() }
-        runtime.root.invalidateSubtreeLayout()
-        renderer.detach(runtime.root)
         update(force: true)
         notifyThemeListeners()
     }
@@ -1576,10 +1586,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func adoptBacking(of window: NSWindow?) {
         guard !committed, let window else { return }
-        renderer.scale = window.backingScaleFactor
+        _ = prepareScale(LoomWindowScale.shared.metrics(for: window))
         renderer.space = LoomRasterSpace.of(window)
-        layoutEngine.scale = renderer.scale
-        textSystem.scale = renderer.scale
     }
 
     private var liveResizing = false
@@ -3684,7 +3692,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                   let windowPress, self.windowPointerPress === windowPress, !windowPress.hasDragged else { return }
             if windowPress.checksWindowHit {
                 guard let hit = self.windowPointerHit(e, in: windowPress) else { return }
-                let tolerance = CGRect(x: hit.cursor.x - 2, y: hit.cursor.y - 2, width: 4, height: 4)
+                let radius = 2 * self.renderer.interfaceScale
+                let tolerance = CGRect(x: hit.cursor.x - radius, y: hit.cursor.y - radius, width: 2 * radius, height: 2 * radius)
                 guard NSPointInRect(windowPoint, tolerance) else { return }
             } else {
                 guard abs(self.pointer.x - self.pressPoint.x) <= 2, abs(self.pointer.y - self.pressPoint.y) <= 2 else { return }
@@ -3989,7 +3998,17 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 knobGrab = verticalKnobHit(e, local) ? p : nil
                 return
             }
-            if e.style.lineWidth != nil { scrub(e, "start", nil) }
+            if e.style.lineWidth != nil {
+                if let window, let layer = e.renderObject as? BarLayer {
+                    func screenX(_ x: CGFloat) -> CGFloat {
+                        let local = layer.convert(CGPoint(x: x, y: layer.bounds.midY), to: content)
+                        return window.convertPoint(toScreen: convert(local, to: nil)).x
+                    }
+                    let start = screenX(layer.bounds.minX)
+                    sliderTrack = (start, screenX(layer.bounds.maxX) - start, renderer.interfaceScale)
+                }
+                scrub(e, "start", nil)
+            }
             if e.style.lineWidth == nil {
                 slide(e, local)
             } else if let l = e.renderObject as? BarLayer, let bar = l.linear, !bar.live {
@@ -4089,7 +4108,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         if pointerLockState != nil, routeCapturedPointer(event) { return }
         if LoomOpeningPress.consume(event, from: self) { return }
-        windowPointerPress?.trackDrag(to: event.locationInWindow, threshold: pressSlop)
+        windowPointerPress?.trackDrag(to: event.locationInWindow, threshold: pressSlop * renderer.interfaceScale)
         if pressElement != nil || pressAnchor != nil { pressedPoint = convert(event.locationInWindow, from: nil) }
         if selectionMouseDragged(event) {
             if textSelection.hasSelection {
@@ -4110,8 +4129,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         if let e = dragging, let l = e.renderObject as? CALayer {
-            let local = l.convert(CGPoint(x: p.x, y: p.y), from: content)
-            slide(e, local)
+            slide(e, sliderPoint(event.locationInWindow, in: l))
             return
         }
         if let e = segmentsTracking {
@@ -4232,7 +4250,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 if l.bounds.contains(local) { clickVertical(e, local) }
             }
         } else if let e = dragging, e.style.lineWidth != nil, let l = e.renderObject as? CALayer {
-            let local = l.convert(convert(event.locationInWindow, from: nil), from: content)
+            let local = sliderPoint(event.locationInWindow, in: l)
             scrub(e, "end", nil)
             if let b = l as? BarLayer, let bar = b.linear {
                 let f = bar.fraction(atX: local.x, bounds: b.bounds, scale: b.contentsScale)
@@ -4247,6 +4265,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             scrub(e, "end", nil)
         }
         dragging = nil
+        sliderTrack = nil
         let toggleDragged = toggleDrag?.dragged == true ? liftedToggle : nil
         let draggedToggle = toggleDragged == nil ? nil : toggleDrag?.element
         let clickedToggle = toggleDragged == nil ? toggleDrag?.element : nil
@@ -6505,6 +6524,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if let window { LoomWindowScale.shared.attach(self, to: window) }
         if window == nil, pinchRoutingMonitor != nil { updatePinchRouting() }
         updateWindowInputMonitor()
         if window == nil, !windowOverlays.isEmpty { closeWindowOverlays() }

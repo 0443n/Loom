@@ -201,7 +201,7 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
 
     private var window: NSWindow? { host?.window ?? input.window }
 
-    var scale: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
+    var scale: CGFloat { window?.loomRasterScale ?? NSScreen.main?.backingScaleFactor ?? 2 }
 
     public func backingPropertiesChanged() {
         titleCache.removeAll()

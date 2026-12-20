@@ -179,7 +179,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
 
     var count: Int { items.count }
 
-    private var scale: CGFloat { view?.window?.backingScaleFactor ?? 2 }
+    private var scale: CGFloat { view?.window?.loomRasterScale ?? 2 }
 
     private var layout: LoomTabGroupLayout { LoomTabGroupLayout(size: size, count: items.count, scale: scale, rightToLeft: view?.layoutEngine.rightToLeft == true) }
 

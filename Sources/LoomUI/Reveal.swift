@@ -214,7 +214,7 @@ extension LoomView {
         layer?.cancelReveal(keepMotion: true)
         let frame = revealRowFrame(row)
         let rowY = frame.minY - absoluteFrame(scroll).minY + scroll.scrollOffset.y
-        let geometry = LoomRevealGeometry(viewport: scroll.frame.height, insetTop: scroll.contentInsetTop, insetBottom: scroll.contentInsetBottom, contentHeight: scroll.contentSize.height, scale: window?.backingScaleFactor ?? 2)
+        let geometry = LoomRevealGeometry(viewport: scroll.frame.height, insetTop: scroll.contentInsetTop, insetBottom: scroll.contentInsetBottom, contentHeight: scroll.contentSize.height, scale: window?.loomRasterScale ?? 2)
         guard let target = geometry.centeredOffset(rowY: rowY, rowHeight: frame.height), target != scroll.scrollOffset.y else {
             if flash { flashRow(row, in: scroll, delay: 0) }
             return true
