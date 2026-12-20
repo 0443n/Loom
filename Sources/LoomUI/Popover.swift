@@ -47,7 +47,7 @@ final class LoomPopoverAnchor {
 
     func observe(_ modal: LoomModalView, closeOnMouseExit: Bool) {
         if closeOnMouseExit {
-            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow], owner: modal, userInfo: nil)
+            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow], owner: modal.view, userInfo: nil)
             modal.containerView.addTrackingArea(area)
             exitArea = area
         }
@@ -74,7 +74,7 @@ final class LoomPopoverAnchor {
               let target = source.element(id: id), !target.style.hidden else { return nil }
         let rect = source.rect(of: target).intersection(source.visibleRect)
         guard !rect.isEmpty else { return nil }
-        let anchor = modal.convert(rect, from: source).intersection(modal.bounds)
+        let anchor = modal.view.convert(rect, from: source).intersection(modal.bounds)
         guard !anchor.isEmpty else { return nil }
         let plan = LoomModalView.floatingLayout.evaluate("popover", [
             .double(modal.bounds.width), .double(modal.bounds.height), .double(size.width), .double(size.height),

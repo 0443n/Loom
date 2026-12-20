@@ -717,7 +717,7 @@ final class InteractionTests: XCTestCase {
             let initialFrame = try XCTUnwrap(source()?.frame)
 
             let modal = LoomModalView.present(NSView(), size: NSSize(width: 180, height: 120), in: parent, morphFrom: source)
-            XCTAssertTrue(modal.subviews.contains { $0.layer?.animation(forKey: "modalMorph.position") != nil })
+            XCTAssertTrue(modal.view.subviews.contains { $0.layer?.animation(forKey: "modalMorph.position") != nil })
             XCTAssertTrue(rowLayer.isHidden)
             XCTAssertFalse(neighborLayer.isHidden)
 
@@ -741,19 +741,19 @@ final class InteractionTests: XCTestCase {
 
             modal.close()
             if remainsVisible {
-                let morphLayer = try XCTUnwrap(modal.subviews.first { $0.layer?.animation(forKey: "modalMorph.position") != nil }?.layer)
+                let morphLayer = try XCTUnwrap(modal.view.subviews.first { $0.layer?.animation(forKey: "modalMorph.position") != nil }?.layer)
                 let position = morphLayer.animation(forKey: "modalMorph.position") as? CAKeyframeAnimation
-                let target = modal.convert(updatedFrame, from: view)
+                let target = modal.view.convert(updatedFrame, from: view)
                 XCTAssertEqual((position?.values?.last as? NSValue)?.pointValue, NSPoint(
                     x: target.minX + target.width * morphLayer.anchorPoint.x,
                     y: target.minY + target.height * morphLayer.anchorPoint.y
                 ))
             }
             let deadline = Date().addingTimeInterval(5)
-            while modal.superview != nil, Date() < deadline {
+            while modal.view.superview != nil, Date() < deadline {
                 RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
             }
-            XCTAssertNil(modal.superview)
+            XCTAssertNil(modal.view.superview)
             XCTAssertFalse(view.interactionHidden.contains("row"))
 
             view.runtime.set("offset", .int(0))

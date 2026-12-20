@@ -5,8 +5,33 @@ final class LoomNativeContainerView: NSView {
     let content: NSView?
     var resized: ((CGSize) -> Void)?
     var moved: ((Bool) -> Void)?
+    weak var surface: LoomPresentationSlot?
+    private var mounted: LoomPresentationSlot?
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        mounted = superview != nil && surface?.retainWhilePresented == true ? surface : nil
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if let surface { surface.moved?(event) } else { super.mouseMoved(with: event) }
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        if let surface { surface.moved?(event) } else { super.mouseEntered(with: event) }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if let surface { surface.exited?(event) } else { super.mouseExited(with: event) }
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if let cursor = surface?.cursor { cursor() } else { super.cursorUpdate(with: event) }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window == nil { mounted = nil } else if surface?.retainWhilePresented == true { mounted = surface }
         moved?(true)
     }
     override func setFrameOrigin(_ point: NSPoint) {
@@ -29,9 +54,11 @@ final class LoomNativeContainerView: NSView {
     }
     override func mouseUp(with event: NSEvent) {
         if let search { search.mouseUp(at: convert(event.locationInWindow, from: nil)) }
+        else if let release = surface?.release { release(event) }
         else { super.mouseUp(with: event) }
     }
     override func scrollWheel(with event: NSEvent) {
+        guard surface?.blocksScroll != true else { return }
         if let scroll = search?.onScroll { scroll(event) } else { super.scrollWheel(with: event) }
     }
     override func accessibilityChildren() -> [Any]? {
@@ -59,14 +86,17 @@ final class LoomNativeContainerView: NSView {
     override var isFlipped: Bool { usesFlippedCoordinates }
     override var wantsUpdateLayer: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? {
-        if ignoreHits { return nil }
+        if ignoreHits || surface?.passive == true { return nil }
         if let accepts { return accepts(point) ? self : nil }
         guard takesHits, let target = super.hitTest(point) else { return nil }
+        if let route = surface?.route { return route(target, point) }
         return passThroughBackground && target === self ? nil : target
     }
 
     override func setFrameSize(_ newSize: NSSize) {
+        let previous = frame.size
         super.setFrameSize(newSize)
+        if previous != newSize { surface?.resize(from: previous) }
         resized?(newSize)
         if let content, content.frame != bounds { content.frame = bounds }
         applyMirror()
@@ -96,7 +126,7 @@ final class LoomNativeContainerView: NSView {
     }
 }
 
-public final class LoomLayerSlot {
+public class LoomLayerSlot {
     fileprivate let container: LoomNativeContainerView
     public var view: NSView { container }
     var passThroughBackground: Bool {
@@ -132,6 +162,37 @@ public final class LoomLayerSlot {
         container = LoomNativeContainerView(control?.view, takesHits: control.map { $0.hitPolicy != .none } ?? interactive)
         container.usesFlippedCoordinates = flipped
     }
+}
+
+public class LoomPresentationSlot: LoomLayerSlot {
+    var retainWhilePresented: Bool { false }
+    var passive: Bool { false }
+    var blocksScroll: Bool { false }
+    var moved: ((NSEvent) -> Void)?
+    var exited: ((NSEvent) -> Void)?
+    var cursor: (() -> Void)?
+    var release: ((NSEvent) -> Void)?
+    var press: ((NSEvent) -> Void)? {
+        get { container.press }
+        set { container.press = newValue }
+    }
+    public var frame: CGRect {
+        get { view.frame }
+        set { view.frame = newValue }
+    }
+    public var bounds: CGRect { view.bounds }
+    public var layer: CALayer? { view.layer }
+    public var window: NSWindow? { view.window }
+
+    init(frame: CGRect) {
+        super.init(interactive: true)
+        view.frame = frame
+        view.setAccessibilityElement(false)
+        container.surface = self
+    }
+
+    func resize(from previous: CGSize) {}
+    var route: ((NSView, CGPoint) -> NSView?)?
 }
 
 public class LoomNativeContainer: LoomNativeMotionControl {

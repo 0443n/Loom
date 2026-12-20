@@ -116,23 +116,8 @@ public struct LoomMenuMotion: Equatable {
     }
 }
 
-public final class LoomMenuPanel: NSView {
-    var moved: ((NSEvent) -> Void)?
-    var exited: ((NSEvent) -> Void)?
-    private var area: NSTrackingArea?
-
-    public override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let area { removeTrackingArea(area) }
-        guard moved != nil || exited != nil else { return }
-        let t = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
-        addTrackingArea(t)
-        area = t
-    }
-
-    public override func mouseMoved(with event: NSEvent) { moved?(event) }
-    public override func mouseEntered(with event: NSEvent) { moved?(event) }
-    public override func mouseExited(with event: NSEvent) { exited?(event) }
+public final class LoomMenuPanel: LoomPresentationSlot {
+    public static let identifier = NSUserInterfaceItemIdentifier("loom.menu.panel")
 
     public enum Backdrop: Equatable {
         case glass
@@ -238,8 +223,22 @@ public final class LoomMenuPanel: NSView {
         glassClip = backdrop == .glass ? LoomLayerSlot(interactive: true).view : nil
         contentHost = backdrop == .glass && glassHostsContent ? LoomLayerSlot(interactive: true).view : nil
         super.init(frame: .zero)
-        wantsLayer = true
-        autoresizesSubviews = false
+        route = { [weak self] hit, point in
+            guard let self else { return hit }
+            guard self.clipsContentHitsToReveal, hit === self.content || hit.isDescendant(of: self.content) else { return hit }
+            let local = self.view.convert(point, from: self.view.superview)
+            let collapsed = self.backdrop == .glass || self.backdropRect == self.bodyRect ? nil : self.backdropRect
+            if let collapsed, !collapsed.contains(local) { return self.view }
+            let contentPoint = self.content.convert(local, from: self.view)
+            if self.content.layer?.mask?.presentation()?.frame.contains(contentPoint) != false { return hit }
+            if collapsed != nil { return self.view }
+            for sibling in self.view.subviews.reversed() where sibling !== self.content && !self.content.isDescendant(of: sibling) {
+                if let fallback = sibling.hitTest(local) { return fallback }
+            }
+            return self.view
+        }
+        view.identifier = Self.identifier
+        view.autoresizesSubviews = false
         fill.autoresizesSubviews = false
         glassClip?.autoresizesSubviews = false
         contentHost?.autoresizesSubviews = false
@@ -251,9 +250,9 @@ public final class LoomMenuPanel: NSView {
             if #available(macOS 10.15, *) { glassClip.layer?.cornerCurve = .continuous }
             glassClip.layer?.masksToBounds = true
             glassClip.addSubview(effect)
-            addSubview(glassClip)
+            view.addSubview(glassClip)
         } else if let effect {
-            addSubview(effect)
+            view.addSubview(effect)
         }
         if let contentHost, let effect {
             contentHost.wantsLayer = true
@@ -261,8 +260,8 @@ public final class LoomMenuPanel: NSView {
             contentHost.addSubview(content)
             effect.setValue(contentHost, forKey: "contentView")
         } else {
-            addSubview(fill)
-            addSubview(content)
+            view.addSubview(fill)
+            view.addSubview(content)
         }
         guard let layer else { return }
         if let shadowLayer { layer.insertSublayer(shadowLayer, at: 0) }
@@ -286,7 +285,7 @@ public final class LoomMenuPanel: NSView {
             if #available(macOS 10.15, *) { sub?.cornerCurve = .continuous }
         }
         layer.masksToBounds = false
-        if #available(macOS 14.0, *) { clipsToBounds = false }
+        if #available(macOS 14.0, *) { view.clipsToBounds = false }
         if effect is NSVisualEffectView { effect?.layer?.masksToBounds = true }
         if backdrop != .glass || contentHost == nil {
             for sub in [fill.layer, content.layer, rimLayer, hairlineLayer] { sub?.masksToBounds = true }
@@ -294,31 +293,7 @@ public final class LoomMenuPanel: NSView {
         layer.backgroundColor = CGColor(gray: 0, alpha: 0.001)
     }
 
-    public required init?(coder: NSCoder) { nil }
-
-    public override var isFlipped: Bool { true }
-
-    public override func hitTest(_ point: NSPoint) -> NSView? {
-        guard let hit = super.hitTest(point) else { return nil }
-        guard clipsContentHitsToReveal, hit === content || hit.isDescendant(of: content) else { return hit }
-        let local = convert(point, from: superview)
-        let collapsed = backdrop == .glass || backdropRect == bodyRect ? nil : backdropRect
-        if let collapsed, !collapsed.contains(local) { return self }
-        let contentPoint = content.convert(local, from: self)
-        if content.layer?.mask?.presentation()?.frame.contains(contentPoint) != false { return hit }
-        if collapsed != nil { return self }
-        for sibling in subviews.reversed() where sibling !== content && !content.isDescendant(of: sibling) {
-            if let fallback = sibling.hitTest(local) { return fallback }
-        }
-        return self
-    }
-
-    public override func resizeSubviews(withOldSize oldSize: NSSize) {}
-
-    public override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        relayout()
-    }
+    override func resize(from previous: CGSize) { relayout() }
 
     private func relayout() {
         let bounds = self.bounds
@@ -429,7 +404,7 @@ public final class LoomMenuPanel: NSView {
         }
         let views: [NSView] = [fill, content, effect is NSVisualEffectView ? effect : nil].compactMap { $0 }
         var targets: [(layer: CALayer, size: CGSize, local: (CGRect) -> CGRect)] = views.compactMap { view in
-            view.layer.map { ($0, view.bounds.size, { rect in view.convert(rect, from: self) }) }
+            view.layer.map { ($0, view.bounds.size, { rect in view.convert(rect, from: self.view) }) }
         }
         if hasRim {
             targets += [rimLayer, hairlineLayer].map { sublayer in
@@ -528,7 +503,7 @@ public final class LoomMenuSurface {
         slot.view.layer?.isOpaque = false
         slot.view.layer?.masksToBounds = false
         slot.view.autoresizesSubviews = false
-        slot.view.addSubview(panel)
+        slot.view.addSubview(panel.view)
         slot.onResize = { [weak panel] size in
             let inset = LoomMenuSurface.inset
             panel?.frame = NSRect(x: inset, y: inset, width: max(0, size.width - inset * 2), height: max(0, size.height - inset * 2))
@@ -804,7 +779,7 @@ public final class LoomMenuPresenter {
         }
 
         func contains(_ screenPoint: NSPoint) -> Bool {
-            surface.panel.bounds.contains(surface.panel.convert(window.convertPoint(fromScreen: screenPoint), from: nil))
+            surface.panel.bounds.contains(surface.panel.view.convert(window.convertPoint(fromScreen: screenPoint), from: nil))
         }
     }
 
@@ -1137,7 +1112,7 @@ public final class LoomMenuPresenter {
             level.content.mouseExited(with: event)
             self.pointerExited(level)
         }
-        panel.updateTrackingAreas()
+        panel.view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: panel.view, userInfo: nil))
         content.onEmit = { [weak self, weak level] name, args in
             guard let self, let level else { return }
             if name == "menuLoadMore" {

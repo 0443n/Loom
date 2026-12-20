@@ -428,12 +428,14 @@ extension LoomView {
         guard let root else { return nil }
         var clip = source is TextLayer ? source.bounds.insetBy(dx: -TextLayer.outset.width, dy: -TextLayer.outset.height) : source.bounds
         var current: CALayer? = source
+        var scrollable = false
         while let ancestor = current {
             guard !ancestor.isHidden, ancestor.opacity > 0, ancestor.mask == nil,
                   (ancestor as? LoomLayer)?.shader == nil, (ancestor as? LoomLayer)?.hasFilters != true,
                   CATransform3DIsAffine(ancestor.transform), CATransform3DIsIdentity(ancestor.sublayerTransform) else { return nil }
             let scroll = ancestor is ScrollLayer
-            if ancestor.masksToBounds && (!scroll || viewport) {
+            if scroll { scrollable = true }
+            if ancestor.masksToBounds && (viewport || (!scroll && !(ancestor === root && scrollable))) {
                 guard ancestor.cornerRadius == 0 else { return nil }
                 let from = viewport ? (ancestor.presentation() ?? ancestor) : ancestor
                 let to = viewport ? (source.presentation() ?? source) : source

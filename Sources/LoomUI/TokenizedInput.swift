@@ -129,7 +129,8 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
     let placeholder = CALayer()
     let placeholderText = CALayer()
     private var knob: CALayer?
-    let input: LoomSearchInput
+    let input = LoomSingleLineEditor.make()
+    private let editor = LoomSingleLineEditor()
     private var tokenLayers: [TokenLayer] = []
     private var failed: Set<Int64> = []
     private var contentHeight: CGFloat = 30
@@ -150,11 +151,6 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
         self.style = style
         self.frame = frame
         size = frame.size
-        if #available(macOS 13.0, *) {
-            input = LoomSearchInput(usingTextLayoutManager: false)
-        } else {
-            input = LoomSearchInput(frame: .zero)
-        }
         super.init()
         layer.actions = LoomTokenizedView.noActions
         layer.anchorPoint = .zero
@@ -251,32 +247,10 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
     }
 
     private func configureInput() {
-        input.focusRingType = .none
-        input.backgroundColor = .clear
-        input.drawsBackground = false
-        input.isRichText = false
-        input.allowsUndo = false
-        input.isAutomaticTextCompletionEnabled = false
-        input.isContinuousSpellCheckingEnabled = false
-        input.isGrammarCheckingEnabled = false
-        input.isAutomaticSpellingCorrectionEnabled = false
-        input.isAutomaticTextReplacementEnabled = false
-        input.isAutomaticQuoteSubstitutionEnabled = false
-        input.isAutomaticDashSubstitutionEnabled = false
-        if #available(macOS 14.0, *) {
-            input.inlinePredictionType = .no
-        }
-        if #available(macOS 15.0, *) {
-            input.writingToolsBehavior = .none
-        }
-        input.textContainer?.maximumNumberOfLines = 1
-        input.textContainer?.widthTracksTextView = true
-        input.textContainer?.heightTracksTextView = false
-        input.isHorizontallyResizable = false
-        input.isVerticallyResizable = false
         input.delegate = self
-        input.onResign = { [weak self] in self?.resigned() }
-        input.onBackingChange = { [weak self] in self?.backingPropertiesChanged() }
+        editor.onResign = { [weak self] in self?.resigned() }
+        editor.onBackingChange = { [weak self] in self?.backingPropertiesChanged() }
+        editor.bind(input)
     }
 
     public var isBare = false {
@@ -812,6 +786,7 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
     }
 
     public func textDidChange(_ notification: Notification) {
+        LoomSingleLineEditor.normalize(input)
         textChanged()
     }
 

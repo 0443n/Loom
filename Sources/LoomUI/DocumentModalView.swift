@@ -1,7 +1,7 @@
 import AppKit
 import LoomCore
 
-public final class LoomDocumentModalView: NSView {
+public final class LoomDocumentModalView: LoomPresentationSlot {
     final class ContentSlot: LoomNativeSlot {
         let view: NSView
 
@@ -74,10 +74,13 @@ public final class LoomDocumentModalView: NSView {
         context = chromeContext
         loomView = LoomView(document: chrome.document, context: chromeContext, initialState: chrome.state, frame: NSRect(origin: .zero, size: frame.size), trust: .app, rendersInitially: false)
         super.init(frame: frame)
-        wantsLayer = true
-        layer?.masksToBounds = true
-        layerContentsRedrawPolicy = .never
-        autoresizingMask = [.width, .height]
+        route = { [weak self] hit, _ in
+            guard let self else { return hit }
+            return self.redirectsMouse && (hit === self.view || hit === self.loomView) ? nil : hit
+        }
+        view.layerContentsRedrawPolicy = .never
+        view.autoresizingMask = [.width, .height]
+        cursor = { LoomDocumentModal.host.arrowCursor() }
         loomView.autoresizingMask = [.width, .height]
         loomView.backgroundToken = "clear"
         loomView.acceptsFocus = false
@@ -93,7 +96,7 @@ public final class LoomDocumentModalView: NSView {
         loomView.onUpdate = { [weak self] _ in
             self?.syncContainer()
         }
-        addSubview(loomView)
+        view.addSubview(loomView)
         LoomDocumentModalView.joinRunLoopCommit()
         presentContainer()
         if !presented || loomView.hasPendingUpdate {
@@ -102,16 +105,11 @@ public final class LoomDocumentModalView: NSView {
         containerHost.frame = containerFrame
     }
 
-    required init?(coder: NSCoder) { nil }
+    override var passive: Bool { isPassivePreview }
+    override var blocksScroll: Bool { !redirectsMouse }
 
-    public override var isFlipped: Bool { true }
-
-    public override func isAccessibilityElement() -> Bool { false }
-
-    public override func setFrameSize(_ newSize: NSSize) {
-        let changed = newSize != frame.size
-        super.setFrameSize(newSize)
-        guard changed else { return }
+    override func resize(from previous: CGSize) {
+        let newSize = bounds.size
         LoomDocumentModalView.joinRunLoopCommit()
         loomView.runtime.set("bw", .double(Double(newSize.width)))
         loomView.runtime.set("bh", .double(Double(newSize.height)))
@@ -119,23 +117,6 @@ public final class LoomDocumentModalView: NSView {
         loomView.updateNow()
         onParentResize?(newSize)
     }
-
-    public override func hitTest(_ point: NSPoint) -> NSView? {
-        if isPassivePreview { return nil }
-        let hit = super.hitTest(point)
-        guard redirectsMouse else { return hit }
-        return hit === self || hit === loomView ? nil : hit
-    }
-
-    public override func scrollWheel(with event: NSEvent) {
-        if redirectsMouse { super.scrollWheel(with: event) }
-    }
-
-    public override func cursorUpdate(with event: NSEvent) {
-        LoomDocumentModal.host.arrowCursor()
-    }
-
-    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
 
     public var containerElement: Element? { loomView.element(id: "modal.container") }
 
@@ -239,7 +220,7 @@ public final class LoomDocumentModalView: NSView {
             let applied: Bool
             switch carrier {
             case .chrome:
-                applied = loomView.mirrorKeyframes(of: id, onto: self, holdsLastFrame: holdsLastFrame, completesWhenCut: true, completion: end)
+                applied = loomView.mirrorKeyframes(of: id, onto: view, holdsLastFrame: holdsLastFrame, completesWhenCut: true, completion: end)
             case .box:
                 applied = loomView.mirrorKeyframes(of: id, onto: containerHost, holdsLastFrame: holdsLastFrame, completesWhenCut: true, completion: end)
             case .content:

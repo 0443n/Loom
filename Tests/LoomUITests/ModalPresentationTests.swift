@@ -71,9 +71,9 @@ final class ModalPresentationTests: XCTestCase {
         let parent = w.contentView!
         let overlay = LoomModalView.present(content(), size: NSSize(width: 200, height: 100), in: parent, style: style, animated: false, options: .overlay)
         let later = LoomModalView.present(content(), size: NSSize(width: 200, height: 100), in: parent, style: style, animated: false)
-        XCTAssertLessThan(parent.subviews.firstIndex(of: later)!, parent.subviews.firstIndex(of: overlay)!)
+        XCTAssertLessThan(parent.subviews.firstIndex(of: later.view)!, parent.subviews.firstIndex(of: overlay.view)!)
         let overlayAgain = LoomModalView.present(content(), size: NSSize(width: 200, height: 100), in: parent, style: style, animated: false, options: .overlay)
-        XCTAssertEqual(parent.subviews.last, overlayAgain)
+        XCTAssertEqual(parent.subviews.last, overlayAgain.view)
         [later, overlay, overlayAgain].forEach { $0.close(.noneDelayed(0)) }
         w.close()
     }
@@ -88,7 +88,7 @@ final class ModalPresentationTests: XCTestCase {
 
         let modal = LoomModalView.present(content(), size: NSSize(width: 200, height: 100), in: parent, style: style, animated: false, options: .contentBelowBackground)
         defer { modal.close(.noneDelayed(0)) }
-        XCTAssertEqual(parent.subviews, [modal.content, modal, externalOverlay])
+        XCTAssertEqual(parent.subviews, [modal.content, modal.view, externalOverlay])
     }
 
     func testModalsOpenBelowFloatingViews() {
@@ -98,9 +98,9 @@ final class ModalPresentationTests: XCTestCase {
         parent.addSubview(floating)
         let modal = LoomModalView.present(content(), size: NSSize(width: 200, height: 100), in: parent, style: style, animated: false)
         XCTAssertEqual(parent.subviews.last, floating)
-        XCTAssertEqual(parent.subviews.firstIndex(of: modal), parent.subviews.firstIndex(of: floating)! - 1)
+        XCTAssertEqual(parent.subviews.firstIndex(of: modal.view), parent.subviews.firstIndex(of: floating)! - 1)
         let overlay = LoomModalView.present(content(), size: NSSize(width: 200, height: 100), in: parent, style: style, animated: false, options: .overlay)
-        XCTAssertEqual(parent.subviews.last, overlay)
+        XCTAssertEqual(parent.subviews.last, overlay.view)
         [modal, overlay].forEach { $0.close(.noneDelayed(0)) }
         w.close()
     }
@@ -111,7 +111,7 @@ final class ModalPresentationTests: XCTestCase {
         let page = content()
         let modal = LoomModalView.present(page, size: page.frame.size, in: parent, style: style, options: .contentBelowBackground)
         XCTAssertTrue(page.superview === parent)
-        XCTAssertEqual(parent.subviews.firstIndex(of: page)! + 1, parent.subviews.firstIndex(of: modal))
+        XCTAssertEqual(parent.subviews.firstIndex(of: page)! + 1, parent.subviews.firstIndex(of: modal.view))
         XCTAssertEqual(page.frame, NSRect(x: 150, y: 150, width: 200, height: 100))
         XCTAssertNil(modal.container.border)
         XCTAssertTrue(modal.container.clip.subviews.isEmpty)
@@ -125,7 +125,7 @@ final class ModalPresentationTests: XCTestCase {
         XCTAssertEqual(page.frame, NSRect(x: 150, y: 140, width: 300, height: 120))
         modal.close(.noneDelayed(0))
         XCTAssertNil(page.superview)
-        XCTAssertNil(modal.superview)
+        XCTAssertNil(modal.view.superview)
         w.close()
     }
 
@@ -146,10 +146,10 @@ final class ModalPresentationTests: XCTestCase {
         let parent = w.contentView!
         let page = content()
         let modal = LoomModalView.present(page, size: page.frame.size, in: parent, style: style, animated: false, options: [.contentBelowBackground, .redirectMouseAfterClosing])
-        XCTAssertNil(modal.hitTest(NSPoint(x: 10, y: 10)))
-        XCTAssertNil(modal.hitTest(NSPoint(x: 250, y: 200)))
+        XCTAssertNil(modal.view.hitTest(NSPoint(x: 10, y: 10)))
+        XCTAssertNil(modal.view.hitTest(NSPoint(x: 250, y: 200)))
         let plain = LoomModalView.present(content(), size: NSSize(width: 200, height: 100), in: parent, style: style, animated: false)
-        XCTAssertTrue(plain.hitTest(NSPoint(x: 10, y: 10)) === plain)
+        XCTAssertTrue(plain.view.hitTest(NSPoint(x: 10, y: 10)) === plain.view)
         [plain, modal].forEach { $0.close(.noneDelayed(0)) }
         w.close()
     }
@@ -259,7 +259,7 @@ final class ModalPresentationTests: XCTestCase {
         LoomModalView.windowRedirect = { [weak target] window in target ?? window }
         LoomModalView.parentViewRedirect = { [weak parent] _ in parent }
         let modal = LoomModalView.present(content(), size: NSSize(width: 100, height: 60), for: requested, style: style, animated: false)
-        XCTAssertTrue(modal?.superview === parent)
+        XCTAssertTrue(modal?.view.superview === parent)
         XCTAssertEqual(modal?.frame, parent.bounds)
         XCTAssertTrue(LoomModalView.hasModals(in: target))
         XCTAssertFalse(LoomModalView.hasModals(in: requested))
@@ -286,7 +286,7 @@ final class ModalPresentationTests: XCTestCase {
 
         let modal = try XCTUnwrap(LoomModalView.present(content(), size: NSSize(width: 100, height: 60), for: requested, style: style, animated: false))
         defer { modal.close(.noneDelayed(0)) }
-        XCTAssertTrue(modal.superview === parent)
+        XCTAssertTrue(modal.view.superview === parent)
         XCTAssertTrue(modal.isPresented(in: target))
         XCTAssertFalse(modal.isPresented(in: requested))
         XCTAssertEqual(modal.frame, parent.bounds.insetBy(dx: 12, dy: 12))
@@ -301,7 +301,7 @@ final class ModalPresentationTests: XCTestCase {
         w.close()
         modal.close(.noneDelayed(0))
         XCTAssertEqual(disappearCount, 1)
-        XCTAssertNil(modal.superview)
+        XCTAssertNil(modal.view.superview)
         XCTAssertNil(modal.content.superview)
         XCTAssertFalse(LoomModalView.hasModals(in: w))
     }
@@ -361,7 +361,7 @@ final class ModalPresentationTests: XCTestCase {
         w.orderFront(nil)
         let modal = LoomModalView.present(content(), size: NSSize(width: 200, height: 100), for: w, style: style, animated: false)
         XCTAssertNil(modal?.overlayPresentation)
-        XCTAssertTrue(modal?.superview === w.contentView)
+        XCTAssertTrue(modal?.view.superview === w.contentView)
         modal?.close(.noneDelayed(0))
         w.close()
     }

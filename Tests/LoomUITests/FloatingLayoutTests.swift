@@ -31,7 +31,7 @@ final class FloatingLayoutTests: XCTestCase {
         XCTAssertEqual(footer.frame, CGRect(x: 0, y: 152, width: 320, height: 48))
         XCTAssertEqual(body.firstScroll()?.contentInsetTop, 8)
         XCTAssertEqual(body.firstScroll()?.contentInsetBottom, 53)
-        modal.setFrameSize(CGSize(width: 500, height: 160))
+        modal.view.setFrameSize(CGSize(width: 500, height: 160))
         XCTAssertEqual(modal.containerFrame, CGRect(x: 50, y: 0, width: 400, height: 160))
         XCTAssertEqual(footer.frame, CGRect(x: 0, y: 112, width: 400, height: 48))
         modal.resize(CGSize(width: 240, height: 120), animated: false)
@@ -181,7 +181,7 @@ final class FloatingLayoutTests: XCTestCase {
             XCTAssertTrue(window.firstResponder === source)
         }
         for point in [CGPoint(x: 12, y: 10), CGPoint(x: 160, y: 120)] {
-            XCTAssertNil(preview.hitTest(point))
+            XCTAssertNil(preview.view.hitTest(point))
             XCTAssertTrue(source.hitTest(point) === source)
         }
         XCTAssertTrue(preview.isPresented)
@@ -195,7 +195,7 @@ final class FloatingLayoutTests: XCTestCase {
         let chrome = LoomDocumentModal.Chrome(document: document, state: [:], context: .init(theme: .light, localize: { $0 }))
         let root = LoomDocumentModalView(frame: source.bounds, chrome: chrome)
         root.isPassivePreview = true
-        source.addSubview(root)
+        source.addSubview(root.view)
         root.contentView.addSubview(body)
         XCTAssertTrue(body.window === window)
         XCTAssertNil(body.firstTextInputResponder())
@@ -214,7 +214,7 @@ final class FloatingLayoutTests: XCTestCase {
                                                            transient: false, closeOnMouseExit: closes, animated: false))
             defer { modal.close(.noneDelayed(0)) }
             XCTAssertEqual(modal.containerView.trackingAreas.contains { $0 === modal.style.anchor?.exitArea }, closes)
-            modal.mouseExited(with: event)
+            modal.view.mouseExited(with: event)
             XCTAssertEqual(modal.isClosing, closes)
             XCTAssertNil(modal.style.anchor?.exitArea)
         }

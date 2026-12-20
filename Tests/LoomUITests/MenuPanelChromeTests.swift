@@ -88,10 +88,10 @@ final class MenuPanelChromeTests: XCTestCase {
         panel.bodyRect = body
         for backdrop in [NSRect(x: 5, y: 7, width: 180, height: 85), body, nil] {
             panel.backdropRect = backdrop
-            panel.layoutSubtreeIfNeeded()
-            XCTAssertEqual(panel.content.convert(panel.content.bounds, to: panel), body)
+            panel.view.layoutSubtreeIfNeeded()
+            XCTAssertEqual(panel.content.convert(panel.content.bounds, to: panel.view), body)
             let material = try XCTUnwrap(panel.materialView)
-            XCTAssertEqual(material.convert(material.bounds, to: panel), backdrop ?? body)
+            XCTAssertEqual(material.convert(material.bounds, to: panel.view), backdrop ?? body)
         }
     }
 
@@ -145,10 +145,10 @@ final class MenuPanelChromeTests: XCTestCase {
         try XCTSkipUnless(LoomMenuPanel.supportsGlass)
         let hosted = panel(.glass)
         XCTAssertEqual(hosted.backdrop, .glass)
-        XCTAssertFalse(hosted.content.superview === hosted)
+        XCTAssertFalse(hosted.content.superview === hosted.view)
         let sibling = panel(.glass) { $0.glassHostsContent = false }
         XCTAssertEqual(sibling.backdrop, .glass)
-        XCTAssertTrue(sibling.content.superview === sibling)
+        XCTAssertTrue(sibling.content.superview === sibling.view)
         XCTAssertEqual(sibling.content.layer?.masksToBounds, true)
     }
 

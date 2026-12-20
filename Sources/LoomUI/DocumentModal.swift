@@ -301,14 +301,14 @@ public final class LoomDocumentModal: NSObject {
     }
 
     public static func isOverlayRoot(_ view: NSView) -> Bool {
-        (view as? LoomDocumentModalView)?.isOverlay == true
+        ((view as? LoomNativeContainerView)?.surface as? LoomDocumentModalView)?.isOverlay == true
     }
 
     public static func accessibilityChildren(of view: NSView) -> [NSView]? {
         let subviews = view.subviews
         for modal in presented.reversed() where modal.parentView == nil && modal.presentingWindow.contentView === view {
             let root = modal.rootView
-            guard !root.isPassivePreview, let index = subviews.firstIndex(of: root), !root.isHidden else { continue }
+            guard !root.isPassivePreview, let index = subviews.firstIndex(of: root.view), !root.view.isHidden else { continue }
             var visible = Array(subviews[index...])
             if let contentView = modal.content?.view, let below = subviews.firstIndex(of: contentView), below < index {
                 visible.insert(contentView, at: 0)
@@ -454,7 +454,7 @@ public final class LoomDocumentModal: NSObject {
                 cornerRadius: content?.modalCornerRadius ?? Self.metrics.dimension("morphCorner"), controlCornerRadius: closeMorphControlCorner, controlCorners: closeMorphControlCorners,
                 control: sourceRect, modal: rootView.containerFrame, liveControl: liveControl, startingFrame: startingFrame, completion: { [weak self, weak background] in
                     guard let self else {
-                        background?.removeFromSuperview()
+                        background?.view.removeFromSuperview()
                         return
                     }
                     self.morph = nil
@@ -464,7 +464,7 @@ public final class LoomDocumentModal: NSObject {
                     }
                     self.releaseSource()
                     background?.play("dismiss", [.string("morphEnd"), .null], moving: [.chrome], holdsLastFrame: true) { [weak background] in
-                        background?.removeFromSuperview()
+                        background?.view.removeFromSuperview()
                     }
                     self.detach()
                 })
@@ -481,12 +481,12 @@ public final class LoomDocumentModal: NSObject {
         releaseSource()
         if case let .noneDelayed(duration) = dismissal {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(duration)) { [weak self, weak background] in
-                background?.removeFromSuperview()
+                background?.view.removeFromSuperview()
                 self?.detach()
             }
         } else {
             background.play("dismiss", [.string("common"), layerMotion.map(Value.double) ?? .null], moving: [.chrome, .box], holdsLastFrame: true) { [weak self, weak background] in
-                background?.removeFromSuperview()
+                background?.view.removeFromSuperview()
                 self?.detach()
             }
         }
@@ -494,14 +494,14 @@ public final class LoomDocumentModal: NSObject {
         case .common, .noMorph, .noneDelayed, .animateBackground:
             break
         case let .scaleToRect(newRect, contentView):
-            let oldRect = contentView.convert(contentView.bounds, to: background)
-            background.addSubview(contentView)
+            let oldRect = contentView.convert(contentView.bounds, to: background.view)
+            background.view.addSubview(contentView)
             contentView.frame = oldRect
-            background.play("fly", Self.flight(background.convertToLayer(oldRect), background.convertToLayer(newRect)), moving: [.flight], flight: contentView.layer, holdsLastFrame: true)
+            background.play("fly", Self.flight(background.view.convertToLayer(oldRect), background.view.convertToLayer(newRect)), moving: [.flight], flight: contentView.layer, holdsLastFrame: true)
         case let .scaleLayerToRect(destination, layer, source, sourceRect):
             guard let backgroundLayer = background.layer else { break }
-            let oldRect = background.convertToLayer(source.convert(sourceRect, to: background))
-            let newRect = background.convertToLayer(destination)
+            let oldRect = background.view.convertToLayer(source.convert(sourceRect, to: background.view))
+            let newRect = background.view.convertToLayer(destination)
             guard !oldRect.isEmpty else { break }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -530,7 +530,7 @@ public final class LoomDocumentModal: NSObject {
         morph?.cancel()
         morph = nil
         releaseSource()
-        rootView.removeFromSuperview()
+        rootView.view.removeFromSuperview()
         detach()
     }
 
@@ -665,11 +665,11 @@ public final class LoomDocumentModal: NSObject {
 
         let background = rootView
         let presentedContainer = containerView
-        let revealBackground = Self.host.prepare([background]) {
+        let revealBackground = Self.host.prepare([background.view]) {
             if let belowView {
-                view.addSubview(background, positioned: .below, relativeTo: belowView)
+                view.addSubview(background.view, positioned: .below, relativeTo: belowView)
             } else {
-                view.addSubview(background)
+                view.addSubview(background.view)
             }
             Self.syncBackdrops(in: window, changing: self, closing: false, animated: animated)
         }
@@ -736,7 +736,7 @@ public final class LoomDocumentModal: NSObject {
     private static func syncBackdrops(in window: NSWindow, changing: LoomDocumentModal, closing: Bool, animated: Bool) {
         let stack = presented.filter { $0.presentingWindow === window }
         let items = stack.map { modal -> Value in
-            .record(["attached": .bool(modal.rootView.superview != nil), "full": modal.rootView.value("full") ?? .null,
+            .record(["attached": .bool(modal.rootView.view.superview != nil), "full": modal.rootView.value("full") ?? .null,
                      "blur": modal.rootView.value("blur") ?? .null, "alpha": modal.rootView.value("dimAlpha") ?? .null])
         }
         let plan = styled("modalStack", [.list(items), stack.firstIndex(where: { $0 === changing }).map(Value.int) ?? .null,

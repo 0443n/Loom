@@ -127,25 +127,13 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
             return true
         }
         clearElement.setAccessibilityParent(presentation)
-        let editor = makeInput()
+        _ = makeInput()
         if let scroll {
             scroll.removeFromSuperview()
             scroll.isHidden = false
             loomEditor = LoomSearchEditorControl(view: scroll) { [weak self] size in
                 self?.sizeEditor(for: size)
             }
-        }
-        if let editor = editor as? LoomSearchInput {
-            editor.activateForAccessibility = { [weak self] in
-                guard let self else { return }
-                if !routeLoomEditor(.accessibility), state == .none, isEmpty { change(state: .focus, animated: true) }
-            }
-            editor.presentationAccessibilityFrame = { [weak self, weak presentation] in
-                guard let self, let presentation, let window, !showsText else { return nil }
-                return window.convertToScreen(presentation.convert(presentation.bounds, to: nil))
-            }
-            editor.showsSearchCursor = { [weak self] in self?.showsText == true }
-            editor.permitsSearchFocus = { [weak self] in self?.showsText == true }
         }
         presentation.media = { [weak self] element, _ in
             element.style.image == "search.editor" ? self?.loomEditor : nil
@@ -166,6 +154,10 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
         }
         presentation.hostAccessibilityChildren = { [weak self, weak presentation] defaults in
             guard let self, let presentation else { return defaults() }
+            if !showsText {
+                accessibilityField.setAccessibilityParent(presentation)
+                return [accessibilityField]
+            }
             let children = defaults() ?? []
             guard clearAccessibilityLabel != nil, loomClearFrame(in: presentation) != nil else { return children }
             return children + [clearElement]
@@ -232,7 +224,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
         ])
         guard value != loomFacts else { return }
         loomFacts = value
-        if let input { window?.invalidateCursorRects(for: input) }
+        input?.isHidden = !showsText
         _ = loomPresentation.handle("searchChrome", [value, .bool(animated)])
     }
 
@@ -273,7 +265,8 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
     lazy var spinner = CALayer()
     let spinnerSize = NSSize(width: 18, height: 18)
     private(set) var scroll: NSClipView?
-    private(set) var input: LoomSearchInput?
+    private(set) var input: NSTextView?
+    private let editor = LoomSingleLineEditor()
     private var placeholderSize = NSSize.zero
     private var clearSize = NSSize.zero
     private var lock = false
@@ -608,7 +601,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
         made.input.textColor = style.textColor
         made.input.insertionPointColor = style.textColor
         made.input.delegate = self
-        made.input.onBecome = { [weak self] in
+        editor.onBecome = { [weak self] in
             guard let self, !self.isResponder else { return }
             self.isResponder = true
             self.onResponder?(true)
@@ -619,7 +612,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
             self.becoming = false
             self.report()
         }
-        made.input.onResign = { [weak self] in
+        editor.onResign = { [weak self] in
             guard let self, self.isResponder else { return }
             self.isResponder = false
             self.onResponder?(false)
@@ -628,14 +621,17 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
             }
             self.report()
         }
+        made.input.setAccessibilityRole(.textField)
+        made.input.setAccessibilitySubrole(.searchField)
         made.input.setAccessibilityLabel(style.placeholder)
         made.input.setAccessibilityPlaceholderValue(style.placeholder)
         made.scroll.isHidden = !editorOnly && state != .focus
         if !editorOnly {
-            made.input.onBackingChange = { [weak self] in self?.applyStyle() }
-            made.input.onWindowWillChange = { [weak self] next in self?.windowWillChange(next) }
+            editor.onBackingChange = { [weak self] in self?.applyStyle() }
+            editor.onWindowWillChange = { [weak self] next in self?.windowWillChange(next) }
             if installed { host?.addSubview(made.scroll) }
         }
+        editor.bind(made.input)
         scroll = made.scroll
         input = made.input
         layoutInput()
@@ -643,40 +639,12 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
         return made.input
     }
 
-    private static func makeField(frame: NSRect, font: NSFont) -> (scroll: NSClipView, input: LoomSearchInput) {
+    private static func makeField(frame: NSRect, font: NSFont) -> (scroll: NSClipView, input: NSTextView) {
         let scroll = NSClipView(frame: frame)
         scroll.drawsBackground = false
-        let input: LoomSearchInput
-        if #available(macOS 13.0, *) {
-            input = LoomSearchInput(usingTextLayoutManager: false)
-            input.frame = NSRect(origin: .zero, size: scroll.frame.size)
-        } else {
-            input = LoomSearchInput(frame: NSRect(origin: .zero, size: scroll.frame.size))
-        }
+        let input = LoomSingleLineEditor.make()
+        input.frame = NSRect(origin: .zero, size: scroll.frame.size)
         input.wantsLayer = true
-        input.focusRingType = .none
-        input.backgroundColor = .clear
-        input.drawsBackground = false
-        input.isRichText = false
-        input.allowsUndo = false
-        input.isAutomaticTextCompletionEnabled = false
-        input.isContinuousSpellCheckingEnabled = false
-        input.isGrammarCheckingEnabled = false
-        input.isAutomaticSpellingCorrectionEnabled = false
-        input.isAutomaticTextReplacementEnabled = false
-        input.isAutomaticQuoteSubstitutionEnabled = false
-        input.isAutomaticDashSubstitutionEnabled = false
-        if #available(macOS 14.0, *) {
-            input.inlinePredictionType = .no
-        }
-        if #available(macOS 15.0, *) {
-            input.writingToolsBehavior = .none
-        }
-        input.textContainer?.maximumNumberOfLines = 1
-        input.textContainer?.widthTracksTextView = true
-        input.textContainer?.heightTracksTextView = false
-        input.isHorizontallyResizable = false
-        input.isVerticallyResizable = false
         input.font = font
         scroll.documentView = input
         return (scroll, input)
@@ -690,6 +658,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
         if state == .focus {
             let input = makeInput()
             if scroll?.isHidden == true { scroll?.isHidden = false }
+            input.isHidden = false
             if !becoming { window?.makeFirstResponder(input) }
             lock = false
             if !editorOnly {
@@ -733,7 +702,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
 
     public func setString(_ string: String) {
         if string.isEmpty, input == nil { return }
-        makeInput().string = string
+        makeInput().string = string.trimmingCharacters(in: CharacterSet(charactersIn: "\n\r"))
         textDidChange(Notification(name: NSText.didChangeNotification))
     }
 
@@ -775,7 +744,8 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
 
     public func textDidChange(_ notification: Notification) {
         guard let input else { return }
-        let trimmed = input.string.trimmingCharacters(in: CharacterSet(charactersIn: "\n\r"))
+        LoomSingleLineEditor.normalize(input)
+        let trimmed = input.string.trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
         if trimmed != input.string {
             setString(trimmed)
             return
@@ -827,7 +797,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
     }
 
     private func windowWillChange(_ newWindow: NSWindow?) {
-        if window != nil, window !== newWindow { onWindowDeparture?() }
+        if window !== newWindow { onWindowDeparture?() }
         if newWindow == nil, isEmpty { change(state: .none, animated: false) }
     }
 
@@ -856,10 +826,10 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
         pressedClear = false
     }
 
-    public var accessibilityShowsField: Bool { scroll?.isHidden != false }
+    public var accessibilityShowsField: Bool { editorOnly ? !showsText : scroll?.isHidden != false }
 
     public func accessibilityPress() -> Bool {
-        change(state: .focus, animated: true)
+        if !routeLoomEditor(.accessibility) { change(state: .focus, animated: true) }
         return true
     }
 
@@ -869,7 +839,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
 
     public func accessibilitySetValue(_ value: Any?) {
         if accessibilityShowsField { _ = accessibilityPress() }
-        makeInput().setAccessibilityValue(value)
+        makeInput().setAccessibilityValue((value as? NSAttributedString)?.string ?? (value as? String) ?? "")
     }
 
     var showsClearForAccessibility: Bool {
@@ -903,6 +873,9 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
     }
 
     var screenFrame: NSRect {
+        if let presentation = loomPresentation, let window {
+            return window.convertToScreen(presentation.convert(presentation.bounds, to: nil))
+        }
         guard let window, let host else { return .zero }
         return window.convertToScreen(host.convert(hostRect(bounds), to: nil))
     }
@@ -1052,85 +1025,71 @@ final class LoomSearchAccessibility: NSAccessibilityElement {
     }
 }
 
-public final class LoomSearchInput: NSTextView {
+final class LoomSingleLineEditor {
     var onBecome: (() -> Void)?
-    var onWindowWillChange: ((NSWindow?) -> Void)?
     var onResign: (() -> Void)?
     var onBackingChange: (() -> Void)?
-    var activateForAccessibility: (() -> Void)?
-    var presentationAccessibilityFrame: (() -> NSRect?)?
-    var showsSearchCursor: (() -> Bool)?
-    var permitsSearchFocus: (() -> Bool)?
+    var onWindowWillChange: ((NSWindow?) -> Void)?
+    private var attachment: NSKeyValueObservation?
+    private var focus: NSKeyValueObservation?
+    private var scale: NSKeyValueObservation?
+    private var active = false
 
-    public override var acceptsFirstResponder: Bool { permitsSearchFocus?() != false && super.acceptsFirstResponder }
-
-    public override func resetCursorRects() {
-        if showsSearchCursor?() != false { super.resetCursorRects() }
-    }
-
-    public override func viewDidChangeBackingProperties() {
-        super.viewDidChangeBackingProperties()
-        onBackingChange?()
-    }
-
-    public override func viewWillMove(toWindow newWindow: NSWindow?) {
-        super.viewWillMove(toWindow: newWindow)
-        onWindowWillChange?(newWindow)
-    }
-
-    public override func accessibilityFrame() -> NSRect {
-        presentationAccessibilityFrame?() ?? super.accessibilityFrame()
-    }
-
-    public override func accessibilityPerformPress() -> Bool {
-        guard let activateForAccessibility else { return super.accessibilityPerformPress() }
-        activateForAccessibility()
-        return true
-    }
-
-    public override func setAccessibilityFocused(_ accessibilityFocused: Bool) {
-        if accessibilityFocused { activateForAccessibility?() }
-        super.setAccessibilityFocused(accessibilityFocused)
-    }
-
-    public override func accessibilityRole() -> NSAccessibility.Role? { .textField }
-    public override func accessibilitySubrole() -> NSAccessibility.Subrole? { .searchField }
-
-    public override func setAccessibilityValue(_ accessibilityValue: Any?) {
-        activateForAccessibility?()
-        let text = (accessibilityValue as? String) ?? (accessibilityValue as? NSAttributedString)?.string ?? ""
-        string = text.replacingOccurrences(of: "\n", with: " ")
-        delegate?.textDidChange?(Notification(name: NSText.didChangeNotification, object: self))
-    }
-
-    public override func accessibilitySetValue(_ value: Any?, forAttribute attribute: NSAccessibility.Attribute) {
-        if attribute == .value {
-            setAccessibilityValue(value)
-        } else {
-            super.accessibilitySetValue(value, forAttribute: attribute)
+    func bind(_ input: NSTextView) {
+        attachment = input.observe(\.window, options: [.initial, .old]) { [weak self] editor, change in
+            guard let self else { return }
+            if let old = change.oldValue ?? nil, old !== editor.window { onWindowWillChange?(editor.window) }
+            focus = editor.window?.observe(\.firstResponder, options: [.initial]) { [weak self, weak editor] window, _ in
+                self?.setActive(window.firstResponder === editor)
+            }
+            scale = editor.window?.observe(\.backingScaleFactor, options: [.initial]) { [weak self] _, _ in self?.onBackingChange?() }
+            if editor.window == nil { setActive(false) }
         }
     }
 
-    public override func paste(_ sender: Any?) {
-        guard let text = NSPasteboard.general.string(forType: .string) else { return }
-        let range = selectedRange()
-        let current = string as NSString
-        guard range.location != NSNotFound, NSMaxRange(range) <= current.length else { return }
-        let pasted = text.replacingOccurrences(of: "\n", with: " ")
-        string = current.replacingCharacters(in: range, with: pasted)
-        setSelectedRange(NSRange(location: range.location + (pasted as NSString).length, length: 0))
-        delegate?.textDidChange?(Notification(name: NSText.didChangeNotification, object: self))
+    private func setActive(_ value: Bool) {
+        guard value != active else { return }
+        active = value
+        if value { onBecome?() } else { onResign?() }
     }
 
-    public override func becomeFirstResponder() -> Bool {
-        let became = super.becomeFirstResponder()
-        if became { onBecome?() }
-        return became
+    static func normalize(_ input: NSTextView) {
+        guard !input.hasMarkedText(), input.string.contains("\n") else { return }
+        let selection = input.selectedRange()
+        input.string = input.string.replacingOccurrences(of: "\n", with: " ")
+        input.setSelectedRange(selection)
     }
 
-    public override func resignFirstResponder() -> Bool {
-        let resigned = super.resignFirstResponder()
-        if resigned { onResign?() }
-        return resigned
+    static func make() -> NSTextView {
+        let input: NSTextView
+        if #available(macOS 13.0, *) {
+            input = NSTextView(usingTextLayoutManager: false)
+        } else {
+            input = NSTextView(frame: .zero)
+        }
+        input.focusRingType = .none
+        input.backgroundColor = .clear
+        input.drawsBackground = false
+        input.isRichText = false
+        input.allowsUndo = false
+        input.isAutomaticTextCompletionEnabled = false
+        input.isContinuousSpellCheckingEnabled = false
+        input.isGrammarCheckingEnabled = false
+        input.isAutomaticSpellingCorrectionEnabled = false
+        input.isAutomaticTextReplacementEnabled = false
+        input.isAutomaticQuoteSubstitutionEnabled = false
+        input.isAutomaticDashSubstitutionEnabled = false
+        if #available(macOS 14.0, *) {
+            input.inlinePredictionType = .no
+        }
+        if #available(macOS 15.0, *) {
+            input.writingToolsBehavior = .none
+        }
+        input.textContainer?.maximumNumberOfLines = 1
+        input.textContainer?.widthTracksTextView = true
+        input.textContainer?.heightTracksTextView = false
+        input.isHorizontallyResizable = false
+        input.isVerticallyResizable = false
+        return input
     }
 }

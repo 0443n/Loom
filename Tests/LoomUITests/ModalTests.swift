@@ -37,7 +37,7 @@ final class ModalTests: XCTestCase {
         XCTAssertEqual(modal.layer?.backgroundColor?.alpha ?? 0, 0.6, accuracy: 0.001)
         XCTAssertTrue(modal.containerView.layer?.shouldRasterize == true)
         modal.close(.noneDelayed(0))
-        XCTAssertNil(modal.superview)
+        XCTAssertNil(modal.view.superview)
         w.close()
     }
 
@@ -81,8 +81,8 @@ final class ModalTests: XCTestCase {
         XCTAssertEqual(first.layer?.backgroundColor?.alpha ?? 0, 0.6, accuracy: 0.001)
         XCTAssertNotNil(first.layer?.animation(forKey: "backgroundColor"))
         first.close(.noneDelayed(0))
-        waitForModal { second.superview == nil }
-        XCTAssertNil(second.superview)
+        waitForModal { second.view.superview == nil }
+        XCTAssertNil(second.view.superview)
         w.close()
     }
 
@@ -105,10 +105,10 @@ final class ModalTests: XCTestCase {
         var clicks = 0
         modal.onBackgroundClick = { clicks += 1 }
         func click(_ p: NSPoint) {
-            let at = modal.convert(p, to: nil)
+            let at = modal.view.convert(p, to: nil)
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 let e = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
-                type == .leftMouseDown ? modal.mouseDown(with: e) : modal.mouseUp(with: e)
+                type == .leftMouseDown ? modal.view.mouseDown(with: e) : modal.view.mouseUp(with: e)
             }
         }
         click(NSPoint(x: 200, y: 200))
@@ -150,19 +150,19 @@ final class ModalTests: XCTestCase {
         let modal = LoomModalView.present(content(), size: NSSize(width: 300, height: 200), in: w.contentView!, style: style, morphFrom: { [weak source] in source })
         XCTAssertEqual(source.layer?.opacity, 0, "the source is held while the modal is open")
         XCTAssertNil(modal.containerView.layer?.animation(forKey: "position"), "a morph replaces the bottom-to-centre motion")
-        XCTAssertTrue(modal.subviews.contains { $0.layer?.animation(forKey: "modalMorph.position") != nil })
-        waitForModal { !modal.containerView.isHidden && modal.subviews.allSatisfy { $0.layer?.animation(forKey: "modalMorph.position") == nil } }
-        XCTAssertTrue(modal.subviews.allSatisfy { $0.layer?.animation(forKey: "modalMorph.position") == nil })
+        XCTAssertTrue(modal.view.subviews.contains { $0.layer?.animation(forKey: "modalMorph.position") != nil })
+        waitForModal { !modal.containerView.isHidden && modal.view.subviews.allSatisfy { $0.layer?.animation(forKey: "modalMorph.position") == nil } }
+        XCTAssertTrue(modal.view.subviews.allSatisfy { $0.layer?.animation(forKey: "modalMorph.position") == nil })
         XCTAssertFalse(modal.containerView.isHidden)
         var closed = false
         modal.close(completion: { closed = true })
         XCTAssertEqual(modal.layer?.animation(forKey: "modalMorph.dim")?.duration ?? 0, 0.4, accuracy: 0.0001)
-        let landing = modal.subviews.compactMap { ($0.layer?.animation(forKey: "modalMorph.position") as? CAKeyframeAnimation)?.values?.last as? NSValue }.first
+        let landing = modal.view.subviews.compactMap { ($0.layer?.animation(forKey: "modalMorph.position") as? CAKeyframeAnimation)?.values?.last as? NSValue }.first
         XCTAssertEqual(landing?.pointValue, NSPoint(x: 40, y: 20), "the source in the unflipped content view, in the flipped backdrop")
-        waitForModal { closed && modal.superview == nil }
+        waitForModal { closed && modal.view.superview == nil }
         XCTAssertTrue(closed)
         XCTAssertEqual(source.layer?.opacity, 1, "the source is released after the close morph")
-        XCTAssertNil(modal.superview)
+        XCTAssertNil(modal.view.superview)
         w.close()
     }
 
@@ -173,7 +173,7 @@ final class ModalTests: XCTestCase {
         source.wantsLayer = true
         w.contentView!.addSubview(source)
         let modal = LoomModalView.present(content(), size: NSSize(width: 300, height: 200), in: w.contentView!, style: style, morphFrom: { [weak source] in source })
-        waitForModal { !modal.containerView.isHidden && modal.subviews.allSatisfy { $0.layer?.animation(forKey: "modalMorph.position") == nil } }
+        waitForModal { !modal.containerView.isHidden && modal.view.subviews.allSatisfy { $0.layer?.animation(forKey: "modalMorph.position") == nil } }
         modal.close(.noMorph)
         XCTAssertNil(modal.layer?.animation(forKey: "modalMorph.dim"))
         XCTAssertEqual(source.layer?.opacity, 1)
