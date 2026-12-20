@@ -23,7 +23,7 @@ final class TokenizedInputTests: XCTestCase {
     }
 
     func visible(_ v: LoomTokenizedView) -> [LoomTokenizedView.TokenLayer] {
-        (v.container.sublayers ?? []).compactMap { $0 as? LoomTokenizedView.TokenLayer }.filter { !$0.removing }
+        (v.container.sublayers ?? []).compactMap { $0 as? LoomTokenizedView.TokenLayer }.filter { $0.opacity > 0 }
     }
 
     func testEmptyFieldShowsThePlaceholderAndKeepsTheMinimumHeight() {
@@ -210,10 +210,12 @@ final class TokenizedInputTests: XCTestCase {
         defer { window.close() }
         v.addTokens(tokens(["A", "B", "C", "D", "E"]), animated: false)
         let original = visible(v)
+        let first = try XCTUnwrap(v.accessibilityChildren(parent: v.host!).first as? NSAccessibilityElement)
         var changes: [[Int64]] = []
         v.onTokens = { changes.append($0.map(\.id)) }
         v.removeTokens([1, 3], animated: true)
         v.addTokens(tokens(["New"], from: 1), animated: false)
+        XCTAssertEqual(first.accessibilityFrame(), .zero)
         let replacement = try XCTUnwrap(visible(v).last)
         v.removeTokens([2, 4], animated: true)
         v.removeTokens([3, 5], animated: false)

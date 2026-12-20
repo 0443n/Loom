@@ -5,14 +5,15 @@ import XCTest
 @testable import LoomUI
 
 final class TokenFieldTests: XCTestCase {
-    func make(_ source: String, theme: LoomTheme = .light) throws -> (NSWindow, LoomView) {
+    func make(_ source: String, theme: LoomTheme = .light) throws -> (NSWindow, LoomView, LoomTokenizedView) {
         let doc = try LoomCompiler.compile(source)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let view = LoomView(document: doc, context: LoomUIContext(theme: theme, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: 400, height: 200), trust: .app)
         window.contentView = view
         view.updateNow()
-        return (window, view)
+        addTeardownBlock { window.close() }
+        return (window, view, try XCTUnwrap(field(view)))
     }
 
     func field(_ view: LoomView) -> LoomTokenizedView? {
@@ -29,8 +30,7 @@ final class TokenFieldTests: XCTestCase {
     """
 
     func testCompilesToANativeTokenizedViewSizedByItsRows() throws {
-        let (w, view) = try make(TokenFieldTests.source)
-        let f = try XCTUnwrap(field(view))
+        let (_, view, f) = try make(TokenFieldTests.source)
         XCTAssertEqual(f.style.placeholder, "Find")
         XCTAssertEqual(f.tokens.map(\.title), ["Alice", "Bob Smith", "Charlie Brown"])
         XCTAssertEqual(f.frame.width, 340)
@@ -40,25 +40,21 @@ final class TokenFieldTests: XCTestCase {
         XCTAssertTrue(f.input.superview === view)
         XCTAssertTrue(f.layer.superlayer === view.element(id: "t")?.renderObject as? CALayer)
         XCTAssertEqual(view.subviews.filter { !($0 is NSTextView) }.count, view.subviews.count - 1)
-        w.close()
     }
 
     func testNativeTokenTitleFontParticipatesInMeasurementAndRendering() throws {
         var theme = LoomTheme.light
         let font = NSFont.monospacedDigitSystemFont(ofSize: 19, weight: .regular)
         theme.nativeFonts["tokenTitle"] = font
-        let (w, view) = try make(TokenFieldTests.source, theme: theme)
-        let field = try XCTUnwrap(field(view))
+        let (_, view, field) = try make(TokenFieldTests.source, theme: theme)
         let expectedHeight = LoomTokenizedView.height(titles: field.tokens.map(\.title), width: 340, font: font)
         XCTAssertEqual(field.style.font, font)
         XCTAssertEqual(field.frame.height, expectedHeight)
         XCTAssertEqual(view.element(id: "t")?.frame.height, expectedHeight)
-        w.close()
     }
 
     func testTypingWritesTheBindingAndBackspaceRunsOnRemove() throws {
-        let (w, view) = try make(TokenFieldTests.source)
-        let f = try XCTUnwrap(field(view))
+        let (_, view, f) = try make(TokenFieldTests.source)
         f.setString("hello")
         view.updateNow()
         XCTAssertEqual(view.runtime.value(of: "q"), .string("hello"))
@@ -69,12 +65,10 @@ final class TokenFieldTests: XCTestCase {
         XCTAssertTrue(f.perform(command: #selector(NSResponder.deleteBackward(_:))))
         view.updateNow()
         XCTAssertEqual(view.runtime.value(of: "removed"), .int(3))
-        w.close()
     }
 
     func testSlotChangesAddAndRemoveTokensAndResizeTheElement() throws {
-        let (w, view) = try make(TokenFieldTests.source)
-        let f = try XCTUnwrap(field(view))
+        let (_, view, f) = try make(TokenFieldTests.source)
         view.runtime.set("toks", .list([.record(["id": .int(1), "title": .string("Alice")])]))
         view.updateNow()
         XCTAssertEqual(f.tokens.map(\.id), [1])
@@ -83,7 +77,6 @@ final class TokenFieldTests: XCTestCase {
         view.runtime.set("q", .string("abc"))
         view.updateNow()
         XCTAssertEqual(f.query, "abc")
-        w.close()
     }
 
     func testResizingReusesFittingTitlesAndRedrawsForTruncationThemeAndScale() throws {
@@ -137,11 +130,9 @@ final class TokenFieldTests: XCTestCase {
     }
 
     func testFailedTokensAreMarked() throws {
-        let (w, view) = try make(TokenFieldTests.source)
-        let f = try XCTUnwrap(field(view))
+        let (_, _, f) = try make(TokenFieldTests.source)
         let failed = (f.container.sublayers ?? []).compactMap { $0 as? LoomTokenizedView.TokenLayer }.filter(\.isFailed).map(\.token.id)
         XCTAssertEqual(failed, [2])
-        w.close()
     }
 
     func mouse(_ type: NSEvent.EventType, _ view: LoomView, _ f: LoomTokenizedView, _ local: NSPoint) {
@@ -151,8 +142,7 @@ final class TokenFieldTests: XCTestCase {
     }
 
     func testTheViewRoutesPressesToTokensAndTheirClearButtons() throws {
-        let (w, view) = try make(TokenFieldTests.source)
-        let f = try XCTUnwrap(field(view))
+        let (w, view, f) = try make(TokenFieldTests.source)
         let bob = try XCTUnwrap(f.rect(forToken: 2))
         mouse(.leftMouseDown, view, f, NSPoint(x: bob.minX + 12, y: bob.midY))
         mouse(.leftMouseUp, view, f, NSPoint(x: bob.minX + 12, y: bob.midY))
@@ -170,18 +160,21 @@ final class TokenFieldTests: XCTestCase {
         let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
         XCTAssertFalse(view.acceptsFirstMouse(for: down))
         XCTAssertNotNil(view.tokenRect(e, token: 3))
-        w.close()
     }
 
     func testAnOverflowingFieldScrollsUnderTheWheelAndClipsItsInput() throws {
         let many = (1...14).map { "[\"id\": \($0), \"title\": \"Person number \($0)\"]" }.joined(separator: ", ")
-        let (w, view) = try make("""
+        let (w, view, f) = try make("""
         state toks = [\(many)]
         state q = ""
         VStack(spacing: 0, alignment: .leading) { TokenField("Find", text: $q, tokens: toks).id("t").frame(width: 340); Spacer() }
         """)
-        let f = try XCTUnwrap(field(view))
         XCTAssertEqual(f.frame.height, 108)
+        let token = try XCTUnwrap(view.accessibilityChildren()?.first as? NSAccessibilityElement)
+        let rect = try XCTUnwrap(f.hostRect(forToken: 1))
+        let screen = w.convertToScreen(view.convert(rect, to: nil))
+        XCTAssertEqual(token.accessibilityFrame(), screen)
+        XCTAssertEqual((view.accessibilityHitTest(CGPoint(x: screen.midX, y: screen.midY)) as? NSAccessibilityElement)?.accessibilityLabel(), "Person number 1")
         XCTAssertTrue(f.scrolls)
         XCTAssertEqual(f.bounds.minY, 0)
         XCTAssertGreaterThan(f.input.frame.minY, f.frame.maxY - 16)
@@ -193,31 +186,32 @@ final class TokenFieldTests: XCTestCase {
         XCTAssertTrue(view.tokenField(at: CGPoint(x: f.frame.minX + 20, y: f.frame.minY + 20)) === f)
         XCTAssertNil(view.tokenField(at: CGPoint(x: f.frame.minX + 20, y: f.frame.maxY + 20)))
         try wheel(-400)
+        XCTAssertEqual(token.accessibilityFrame(), .zero)
         XCTAssertGreaterThan(f.bounds.minY, 0)
         XCTAssertEqual(f.layer.bounds.minY, f.bounds.minY)
         XCTAssertLessThanOrEqual(f.input.frame.maxY, f.frame.maxY)
         XCTAssertNil(f.input.layer?.mask)
         try wheel(400)
+        XCTAssertEqual(token.accessibilityFrame(), screen)
         XCTAssertEqual(f.bounds.minY, 0)
         XCTAssertNotNil(f.input.layer?.mask)
-        w.close()
     }
 
     func testTheViewListsTokensAndTheInputForVoiceOverAndDetachesOnRemoval() throws {
-        let (w, view) = try make("""
+        let (_, view, f) = try make("""
         state shown = true
         state q = ""
         VStack(spacing: 0, alignment: .leading) { if shown { TokenField("Find", text: $q, tokens: [["id": 1, "title": "Alice"]]).id("t").frame(width: 340) }; Spacer() }
         """)
-        let f = try XCTUnwrap(field(view))
         let children = view.accessibilityChildren() ?? []
-        XCTAssertTrue(children.contains { ($0 as? NSAccessibilityElement)?.accessibilityLabel() == "Alice" })
+        let token = try XCTUnwrap(children.first as? NSAccessibilityElement)
+        XCTAssertEqual(token.accessibilityLabel(), "Alice")
         XCTAssertTrue(children.contains { ($0 as AnyObject) === f.input })
         XCTAssertNotNil(f.layer.superlayer)
         view.runtime.set("shown", .bool(false))
         view.updateNow()
         XCTAssertNil(f.layer.superlayer)
         XCTAssertNil(f.input.superview)
-        w.close()
+        XCTAssertEqual(token.accessibilityFrame(), .zero)
     }
 }

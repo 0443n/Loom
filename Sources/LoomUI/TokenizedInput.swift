@@ -49,7 +49,6 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
         let title = CALayer()
         let clear = CALayer()
         var fresh = true
-        var removing = false
         var isSelected = false
         var isFailed = false
         var toolTip: NSString?
@@ -248,7 +247,7 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
 
     private func configureInput() {
         input.delegate = self
-        editor.onResign = { [weak self] in self?.resigned() }
+        editor.onResign = { [weak self] in self?.setFocused(false) }
         editor.onBackingChange = { [weak self] in self?.backingPropertiesChanged() }
         editor.bind(input)
     }
@@ -377,7 +376,7 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
         CATransaction.setDisableActions(true)
         let selected = selectedIndex.flatMap { $0 < tokens.count ? tokens[$0].id : nil }
         for t in tokenLayers {
-            t.isSelected = selected == t.token.id && !t.removing
+            t.isSelected = selected == t.token.id
             t.isFailed = failed.contains(t.token.id)
             t.backgroundColor = tokenColor(t)
         }
@@ -405,7 +404,7 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
         if !input.string.isEmpty { input.string = "" }
         textChanged()
         layoutContainer(animated: animated)
-        scroll(to: scrollLimit ?? max(0, contentHeight - bounds.height), animated: animated)
+        scroll(to: scrollLimit ?? contentHeight)
         onTokens?(tokens)
     }
 
@@ -414,22 +413,10 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
         let set = Set(ids)
         guard tokens.contains(where: { set.contains($0.id) }) else { return }
         tokens.removeAll { set.contains($0.id) }
-        if set.count == 1, let id = set.first {
-            for t in tokenLayers where t.token.id == id && !t.removing {
-                fadeOut(t, animated: animated)
-            }
-        } else {
-            let removed = tokenLayers.filter { set.contains($0.token.id) && !$0.removing }
-            var remaining = removed.count
-            let finishBatch: () -> Void = { [weak self] in
-                remaining -= 1
-                if remaining == 0 {
-                    self?.tokenLayers.removeAll { $0.removing && $0.superlayer == nil }
-                }
-            }
-            for t in removed {
-                fadeOut(t, animated: animated, finishBatch: finishBatch)
-            }
+        tokenLayers.removeAll { layer in
+            guard set.contains(layer.token.id) else { return false }
+            fadeOut(layer, animated: animated)
+            return true
         }
         selectedIndex = selected.flatMap { tokens.firstIndex(of: $0) }
         layoutContainer(animated: animated)
@@ -446,24 +433,15 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
         if !added.isEmpty { addTokens(added, animated: animated, scrollLimit: previousScrollLimit) }
     }
 
-    private func fadeOut(_ t: TokenLayer, animated: Bool, finishBatch: (() -> Void)? = nil) {
-        t.removing = true
-        let finish: () -> Void = { [weak self, weak t] in
-            t?.removeFromSuperlayer()
-            if let finishBatch {
-                finishBatch()
-            } else if let t {
-                self?.tokenLayers.removeAll { $0 === t }
-            }
-        }
+    private func fadeOut(_ t: TokenLayer, animated: Bool) {
         guard animated else {
-            finish()
+            t.removeFromSuperlayer()
             return
         }
         let from = t.presentation()?.opacity ?? t.opacity
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        CATransaction.setCompletionBlock(finish)
+        CATransaction.setCompletionBlock { [weak t] in t?.removeFromSuperlayer() }
         t.opacity = 0
         let a = LoomTokenizedView.basic("opacity", from: from, to: Float(0))
         t.add(a, forKey: "opacity")
@@ -511,7 +489,7 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
     public func markAsFailed(_ ids: [Int64], animated: Bool) {
         failed = Set(ids)
         paintTokens()
-        let shaking = tokenLayers.filter { failed.contains($0.token.id) && !$0.removing }
+        let shaking = tokenLayers.filter { failed.contains($0.token.id) }
         shaking.forEach(shake)
         if !shaking.isEmpty { NSSound.beep() }
     }
@@ -533,13 +511,13 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
     }
 
     public func addTooltip(for id: Int64, text: String) {
-        guard let t = tokenLayers.first(where: { $0.token.id == id && !$0.removing }) else { return }
+        guard let t = tokenLayers.first(where: { $0.token.id == id }) else { return }
         t.toolTip = text as NSString?
         updateToolTips()
     }
 
     public func rect(forToken id: Int64) -> NSRect? {
-        tokenLayers.first { $0.token.id == id && !$0.removing }?.frame
+        tokenLayers.first { $0.token.id == id }?.frame
     }
 
     public func hostRect(forToken id: Int64) -> NSRect? {
@@ -558,7 +536,7 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
     private func updateToolTips() {
         removeToolTips()
         guard let host else { return }
-        for t in tokenLayers where !t.removing {
+        for t in tokenLayers {
             if let owner = t.toolTip { toolTipTags.append(host.addToolTip(hostRect(t.frame), owner: owner, userData: nil)) }
         }
     }
@@ -599,10 +577,9 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let mainw = bounds.width
-        let visible = tokenLayers.filter { !$0.removing }
-        let laid = LoomTokenizedView.layout(widths: visible.map(\.bounds.width), width: mainw)
+        let laid = LoomTokenizedView.layout(widths: tokenLayers.map(\.bounds.width), width: mainw)
         let springs = !LoomTokenizedView.reducesMotion
-        for (t, origin) in zip(visible, laid.origins) {
+        for (t, origin) in zip(tokenLayers, laid.origins) {
             if springs, animated, !t.fresh, t.position != origin {
                 let from = t.presentation()?.position ?? t.position
                 t.position = origin
@@ -636,8 +613,8 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
             resizeSelf(height: height, animated: animated && !first)
             if !first || height != frame.height { onHeight?(height, animated) }
         }
-        scroll(to: bounds.minY, animated: false)
-        if !tokenLayers.allSatisfy({ $0.toolTip == nil }) { updateToolTips() }
+        scroll(to: bounds.minY)
+        if !toolTipTags.isEmpty || tokenLayers.contains(where: { $0.toolTip != nil }) { updateToolTips() }
     }
 
     private func move(_ l: CALayer, to p: NSPoint, animated: Bool) {
@@ -698,7 +675,7 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
         }
     }
 
-    private func scroll(to y: CGFloat, animated: Bool) {
+    private func scroll(to y: CGFloat) {
         let target = min(max(0, y), max(0, contentHeight - bounds.height))
         guard scrollY != target else { return }
         scrollY = target
@@ -753,7 +730,7 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
     public func scrollWheel(with event: NSEvent) -> Bool {
         guard scrolls else { return false }
         let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 10
-        scroll(to: bounds.minY - delta, animated: false)
+        scroll(to: bounds.minY - delta)
         return true
     }
 
@@ -774,10 +751,6 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
         guard focused != isFocused else { return }
         isFocused = focused
         onFocus?(focused)
-    }
-
-    private func resigned() {
-        setFocused(false)
     }
 
     public func setString(_ string: String) {
@@ -845,7 +818,7 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
     private var pressed: (token: TokenLayer, onClear: Bool)?
 
     private func hit(_ p: NSPoint) -> (token: TokenLayer, onClear: Bool)? {
-        for t in tokenLayers.reversed() where !t.removing && t.frame.contains(p) {
+        for t in tokenLayers.reversed() where t.frame.contains(p) {
             let local = NSPoint(x: p.x - t.frame.minX, y: p.y - t.frame.minY)
             return (t, t.clear.frame.contains(local))
         }
@@ -870,13 +843,13 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
     }
 
     public func accessibilityChildren(parent: NSView) -> [Any] {
-        var children: [Any] = tokenLayers.filter { !$0.removing }.map { t in
+        var children: [Any] = tokenLayers.map { t in
             let e = LoomTokenAccessibility()
             e.setAccessibilityRole(.button)
             e.setAccessibilityLabel(t.token.title)
             e.setAccessibilityParent(parent)
-            e.setAccessibilityFrameInParentSpace(hostRect(t.frame))
-            e.setAccessibilitySelected(t.isSelected)
+            e.field = self
+            e.token = t
             return e
         }
         children.append(input)
@@ -884,7 +857,19 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
     }
 }
 
-final class LoomTokenAccessibility: NSAccessibilityElement {}
+final class LoomTokenAccessibility: NSAccessibilityElement {
+    weak var field: LoomTokenizedView?
+    weak var token: LoomTokenizedView.TokenLayer?
+
+    override func isAccessibilitySelected() -> Bool { token?.isSelected == true }
+
+    override func accessibilityFrame() -> NSRect {
+        guard let field, let host = field.host, let token, token.superlayer != nil, token.opacity > 0 else { return .zero }
+        let visible = token.frame.intersection(field.bounds)
+        guard !visible.isEmpty else { return .zero }
+        return NSAccessibility.screenRect(fromView: host, rect: field.hostRect(visible))
+    }
+}
 
 extension LoomView {
     func tokenField(at p: CGPoint) -> LoomTokenizedView? {
