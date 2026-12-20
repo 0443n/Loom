@@ -29,9 +29,9 @@ A host that needs a pre-shaped layout or a measurement doesn't have to build pla
 
 ### Selections across spans
 
-`view.selectedSpans` returns the selected part of one rich Text element, including links, quotes and inline emoji, for document spans and layouts shaped from spans. Each run is clipped to the selection and rebased to the start of its string. Hosts can also use `rich.slice(range)` with UTF-16 offsets. Invalid and empty ranges return nil.
+`view.selectedSpans` returns the selected part of one rich Text element, including links, quotes and inline emoji, for document spans and layouts shaped from spans. Each run is clipped to the selection and rebased to the start of its string. Hosts can also use `rich.slice(range)` with UTF-16 offsets. Empty ranges, out-of-bounds offsets and ranges that split a character return nil.
 
-`view.textLink(at: point)` returns the element, target and hit line fragment in view coordinates, including linked quote headers. Set `view.textMenu` to receive the selected `spans`, `selectionRange` and text. A secondary click on a selected action opens the selection menu. Outside the selection the action receives its usual menu event.
+`view.textLink(at: point)` returns the element, target and hit line fragment in view coordinates, including linked quote headers. Native paragraphs and document spans use the same hit regions. Set `view.textMenu` to receive the selected `spans`, `selectionRange` and text. A secondary click on a selected action opens the selection menu. Outside the selection the action receives its usual menu event.
 
 ### Host text actions
 

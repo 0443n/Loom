@@ -10,6 +10,7 @@ struct TextQuote {
     var icon: CGImage?
     var code = false
     var header: CTLine?
+    var headerText: String?
     var headerAscent: CGFloat = 0
     var headerHeight: CGFloat = 0
     var link: String?
@@ -133,7 +134,7 @@ extension TextSystem {
             let quote = quotes[rect.quote].quote
             let header = headers[rect.quote]
             return TextQuote(frame: rect.frame, color: theme.color(quote.color, default: "accent"), secondary: quote.secondary.map { theme.color($0, default: "accent") }, tertiary: quote.tertiary.map { theme.color($0, default: "accent") }, icon: quote.icon.flatMap { theme.images?($0) },
-                             code: quote.code, header: header?.line, headerAscent: header?.ascent ?? 0, headerHeight: header?.height ?? 0, link: quote.link)
+                             code: quote.code, header: header?.line, headerText: quote.header, headerAscent: header?.ascent ?? 0, headerHeight: header?.height ?? 0, link: quote.link)
         }
         return (lines, origins, maxW, height, truncated, boxes, source)
     }

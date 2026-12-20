@@ -3841,8 +3841,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func textLink(at point: CGPoint) -> (element: Element, target: String, frame: CGRect)? {
-        if usesNativeParagraphTextInteraction { return nativeParagraphLinkHit(at: point) }
-        guard pointerCensus.contains(.markupText),
+        guard usesNativeParagraphTextInteraction || pointerCensus.contains(.markupText),
               let (element, _) = hitTextInteraction(at: point, matching: { $0.kind == .text && !$0.style.disabled && TextSystem.hasMarkup($0) }),
               let box = textBox(element), !box.links.isEmpty || !box.quotes.isEmpty else { return nil }
         let local = textPoint(element, box, root: point)
@@ -3851,16 +3850,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func nativeParagraphLink(at point: CGPoint) -> (target: String, frame: CGRect)? {
-        guard usesNativeParagraphTextInteraction, let hit = nativeParagraphLinkHit(at: point) else { return nil }
+        guard usesNativeParagraphTextInteraction, let hit = textLink(at: point) else { return nil }
         return (hit.target, hit.frame)
-    }
-
-    private func nativeParagraphLinkHit(at point: CGPoint) -> (element: Element, target: String, frame: CGRect)? {
-        guard let (element, _) = hitTextInteraction(at: point, matching: { $0.kind == .text && !$0.style.disabled && TextSystem.hasMarkup($0) }),
-              let box = textBox(element),
-              let link = box.nativeParagraphLink(at: textPoint(element, box, root: point)) else { return nil }
-        let offset = textPoint(element, box, root: .zero)
-        return (element, link.target, link.frame.offsetBy(dx: -offset.x, dy: -offset.y))
     }
 
     func openLink(_ e: Element, _ target: String) {

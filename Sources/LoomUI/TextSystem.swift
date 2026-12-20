@@ -958,9 +958,9 @@ final class TextBox {
         linkHit(at: p)?.target
     }
 
-    func linkHit(at p: CGPoint) -> (target: String, frame: CGRect, range: NSRange?)? {
+    func linkHit(at p: CGPoint) -> (target: String, frame: CGRect, range: NSRange?, header: String?)? {
         for quote in quotes {
-            if let target = quote.link, let frame = quote.headerFrame, frame.contains(p) { return (target, frame, nil) }
+            if let target = quote.link, let frame = quote.headerFrame, frame.contains(p) { return (target, frame, nil, quote.headerText) }
         }
         guard !links.isEmpty else { return nil }
         for (line, o) in zip(lines, origins) {
@@ -968,13 +968,13 @@ final class TextBox {
             let w = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
             guard p.y >= o.y - ascent, p.y <= o.y + descent, p.x >= o.x, p.x <= o.x + w else { continue }
             let r = CTLineGetStringRange(line)
-            for link in links {
+            for link in links where link.range.location >= 0 && link.range.length > 0 && link.range.length <= string.length - link.range.location {
                 let lo = max(link.range.location, r.location), hi = min(link.range.location + link.range.length, r.location + r.length)
                 guard lo < hi else { continue }
                 let x0 = o.x + CTLineGetOffsetForStringIndex(line, lo, nil)
                 let x1 = o.x + CTLineGetOffsetForStringIndex(line, hi, nil)
                 let frame = CGRect(x: min(x0, x1), y: o.y - ascent, width: abs(x1 - x0), height: ascent + descent)
-                if frame.contains(p) { return (link.target, frame, link.range) }
+                if frame.contains(p) { return (link.target, frame, link.range, nil) }
             }
         }
         return nil

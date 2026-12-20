@@ -351,7 +351,7 @@ public struct LoomRichText: Hashable {
     public func slice(_ range: NSRange) -> LoomRichText? {
         let source = string as NSString
         guard range.location >= 0, range.location <= source.length, range.length > 0,
-              range.length <= source.length - range.location else { return nil }
+              range.length <= source.length - range.location, source.rangeOfComposedCharacterSequences(for: range) == range else { return nil }
         let selected = runs.compactMap { run -> LoomRun? in
             guard run.location >= 0, run.length > 0 else { return nil }
             let intersection = NSIntersectionRange(range, run.range)

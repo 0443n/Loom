@@ -17,6 +17,9 @@ final class SpanSelectionTests: XCTestCase {
         XCTAssertEqual(selected.runs.map(\.range), [NSRange(location: 0, length: 5), NSRange(location: 5, length: 4)])
         XCTAssertEqual(selected.runs.first?.weight, "bold")
         XCTAssertEqual(selected.links.first?.target, "article")
+        XCTAssertEqual(rich.slice(NSRange(location: 0, length: 2))?.string, "🐈")
+        XCTAssertNil(rich.slice(NSRange(location: 0, length: 1)))
+        XCTAssertNil(rich.slice(NSRange(location: 1, length: 1)))
         XCTAssertNil(rich.slice(NSRange(location: NSNotFound, length: 1)))
         XCTAssertNil(rich.slice(NSRange(location: 1, length: Int.max)))
     }
@@ -43,6 +46,18 @@ final class SpanSelectionTests: XCTestCase {
         let headerPoint = CGPoint(x: header.midX + origin.x, y: header.midY + origin.y)
         XCTAssertEqual(view.textLink(at: headerPoint)?.target, "header")
         XCTAssertEqual(view.textLink(at: headerPoint)?.frame, header.offsetBy(dx: origin.x, dy: origin.y))
+        view.nativeParagraphText = LoomCoreTextBackend.Label(rich.string, font: .systemFont(ofSize: 13))
+        XCTAssertEqual(view.nativeParagraphLink(at: headerPoint)?.target, "header")
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: headerPoint, modifierFlags: [], timestamp: 0,
+                                                     windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        var menu: LoomTextMenu?
+        view.textMenu = { _, request in menu = request }
+        XCTAssertTrue(view.openContextMenu(event, at: headerPoint))
+        XCTAssertEqual(menu?.link, "header")
+        XCTAssertEqual(menu?.linkText, "Reference")
+        XCTAssertEqual(menu?.text, "Reference")
+        XCTAssertNil(menu?.selectionRange)
+        XCTAssertNil(view.selectedText)
         let fragments = box.rects(for: box.links.map(\.range))
         XCTAssertGreaterThan(fragments.count, 1)
         for fragment in fragments where fragment.width > 0 {
@@ -50,6 +65,7 @@ final class SpanSelectionTests: XCTestCase {
             let hit = try XCTUnwrap(view.textLink(at: point))
             XCTAssertEqual(hit.target, "article")
             XCTAssertTrue(hit.frame.contains(point))
+            XCTAssertEqual(view.nativeParagraphLink(at: point)?.frame, hit.frame)
         }
         let range = NSRange(location: 3, length: 9)
         view.setTextSelection(element, range)

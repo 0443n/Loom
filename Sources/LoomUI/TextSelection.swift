@@ -61,25 +61,6 @@ extension TextBox {
         return index == string.length ? index - 1 : index
     }
 
-    func nativeParagraphLink(at point: CGPoint) -> (target: String, frame: CGRect)? {
-        guard !links.isEmpty else { return nil }
-        let i = findIndex(point)
-        guard i >= 0, string.length > 0 else { return nil }
-        let line = lines[i]
-        let origin = origins[i]
-        let x = point.x - origin.x
-        var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
-        let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
-        guard x >= 0, x < width else { return nil }
-        let index = min(max(0, CTLineGetStringIndexForPosition(line, CGPoint(x: x, y: point.y))), string.length - 1)
-        guard let link = links.first(where: { NSLocationInRange(index, $0.range) }) else { return nil }
-        let visible = NSIntersectionRange(lineRange(i), link.range)
-        guard visible.length > 0 else { return nil }
-        let start = CTLineGetOffsetForStringIndex(line, visible.location, nil)
-        let end = CTLineGetOffsetForStringIndex(line, NSMaxRange(visible), nil)
-        return (link.target, CGRect(x: min(start, end) + origin.x, y: origin.y, width: abs(end - start), height: ceil(ascent + ceil(descent) + leading)))
-    }
-
     func selectedRange(start: CGPoint, current: CGPoint, byWord: Bool) -> NSRange {
         var selected = NSRange(location: NSNotFound, length: 0)
         guard !lines.isEmpty else { return selected }

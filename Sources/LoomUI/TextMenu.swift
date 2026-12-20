@@ -42,7 +42,7 @@ extension LoomView {
     func textMenuKind(_ e: Element) -> LoomTextMenuKind? {
         guard e.kind == .text, !e.style.hidden else { return nil }
         if e.style.onLink != nil { return .anywhere }
-        if TextSystem.hasMarkup(e), let box = e.textLayout as? TextBox, !box.links.isEmpty {
+        if TextSystem.hasMarkup(e), let box = e.textLayout as? TextBox, !box.links.isEmpty || box.quotes.contains(where: { $0.link != nil }) {
             var p = e.parent
             while let x = p {
                 if x.style.onLink != nil { return .anywhere }
@@ -93,30 +93,26 @@ extension LoomView {
         let selectionOnly = selectionOnlyTextMenu?(e) == true
         let nativeSelection = usesNativeParagraphTextInteraction || selectionOnly
         if nativeSelection, e.style.disabled { return false }
-        let hit = usesNativeParagraphTextInteraction ? nil : box.linkHit(at: local)
-        let link = usesNativeParagraphTextInteraction ? box.nativeParagraphLink(at: local)?.target : hit?.target
+        let hit = box.linkHit(at: local)
+        let link = hit?.target
         let length = box.string.length
         var range: NSRange?
         if textSelection.element === e, textSelection.range.location != NSNotFound, textSelection.range.length > 0, NSMaxRange(textSelection.range) <= length {
             range = textSelection.range
-        } else if kind == .anywhere || link != nil {
-            range = hit?.range ?? box.wordRange(at: local, nativeParagraph: nativeSelection).flatMap { $0.length > 0 && NSMaxRange($0) <= length ? $0 : nil }
+        } else if let hit {
+            range = hit.range
+        } else if kind == .anywhere {
+            range = box.wordRange(at: local, nativeParagraph: nativeSelection).flatMap { $0.length > 0 && NSMaxRange($0) <= length ? $0 : nil }
         }
-        if kind == .linksOrSelection, range == nil { return false }
+        if kind == .linksOrSelection, range == nil, link == nil { return false }
         if e.style.selectable, let r = range, textSelection.element !== e || textSelection.range != r {
             setTextSelection(e, r)
         }
-        let text = range.map { box.string.substring(with: $0) } ?? (selectionOnly ? "" : box.string as String)
-        let attributedRange = range ?? (nativeSelection ? nil : NSRange(location: 0, length: length))
+        let text = range.map { box.string.substring(with: $0) } ?? hit?.header ?? (selectionOnly ? "" : box.string as String)
+        let attributedRange = range ?? (nativeSelection || hit?.header != nil ? nil : NSRange(location: 0, length: length))
         let attributed = attributedRange.flatMap { attributedText(in: $0, element: e, box: box) }
         let linkValue = link.map { self.linkValue($0, in: e) }
-        let linkText = link.flatMap { target -> String? in
-            if let range = hit?.range, NSMaxRange(range) <= length { return box.string.substring(with: range) }
-            let word = box.wordRange(at: local, nativeParagraph: usesNativeParagraphTextInteraction)
-            let candidates = box.links.filter { $0.target == target && NSMaxRange($0.range) <= length }
-            let hit = candidates.first { l in word.map { NSIntersectionRange(l.range, $0).length > 0 } ?? false } ?? candidates.first
-            return hit.map { box.string.substring(with: $0.range) }
-        }
+        let linkText = hit?.range.map { box.string.substring(with: $0) } ?? hit?.header
         menuEvent = event
         defer { menuEvent = nil }
         present(self, LoomTextMenu(event: event, text: text, link: link, attributedText: attributed, linkValue: linkValue, linkText: linkText,
