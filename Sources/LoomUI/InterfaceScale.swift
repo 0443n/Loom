@@ -9,7 +9,7 @@ public struct LoomInterfaceScale: Equatable {
     public init(percent: Int, backing: CGFloat, display: CGSize = .zero) {
         let automatic = min(display.width / 1440, display.height / 900)
         let choice = percent == 0 ? ([2, 1.75, 1.5, 1.25, 1.1].first { automatic >= $0 } ?? 1) : CGFloat(percent) / 100
-        factor = min(2, max(1, choice))
+        factor = min(2, max(0.5, choice))
         self.backing = backing.isFinite && backing > 0 ? backing : 1
     }
 

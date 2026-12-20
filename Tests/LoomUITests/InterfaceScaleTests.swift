@@ -7,7 +7,7 @@ import LoomCompiler
 final class InterfaceScaleTests: XCTestCase {
     func testLogicalViewportAndDevicePixels() {
         for backing: CGFloat in [1, 2] {
-            for percent in [100, 110, 125, 150, 175, 200] {
+            for percent in stride(from: 50, through: 200, by: 5) {
                 let scale = LoomInterfaceScale(percent: percent, backing: backing)
                 XCTAssertEqual(scale.viewport(CGSize(width: 800, height: 600)).width * scale.factor, 800, accuracy: 0.0001)
                 XCTAssertEqual(scale.pixel * scale.density, 1, accuracy: 0.0001)
