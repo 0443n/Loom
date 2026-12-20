@@ -577,6 +577,10 @@ final class InteractionTests: XCTestCase {
         try click(plainPoint, covered: true)
         XCTAssertEqual(view.runtime.value(of: "taps"), .int(1))
         XCTAssertEqual(view.runtime.value(of: "plainTaps"), .int(2))
+        window.cursor = .zero
+        view.mouseDown(with: try pointerEvent(.leftMouseDown, in: view, at: judgedPoint))
+        view.mouseUp(with: try pointerEvent(.leftMouseUp, in: view, at: judgedPoint))
+        XCTAssertEqual(view.runtime.value(of: "taps"), .int(2))
     }
 
     func testWindowLongPressRejectsInactiveTargetAndChangedWindow() throws {

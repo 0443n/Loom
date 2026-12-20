@@ -3677,10 +3677,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if let e = g.element { pressedGlass[ObjectIdentifier(e)] = nil }
     }
 
-    private func windowPointerHit(_ target: Element, in press: WindowPointerPress) -> (cursor: CGPoint, local: CGPoint)? {
+    private func windowPointerHit(_ target: Element, in press: WindowPointerPress, at location: CGPoint? = nil) -> (cursor: CGPoint, local: CGPoint)? {
         guard let pressWindow = press.window, window === pressWindow, !isHiddenOrHasHiddenAncestor,
               !target.style.disabled, let contentView = pressWindow.contentView else { return nil }
-        let cursor = pressWindow.mouseLocationOutsideOfEventStream
+        let cursor = location ?? pressWindow.mouseLocationOutsideOfEventStream
         let point = convert(cursor, from: nil)
         guard visibleRect.contains(point) else { return nil }
         let contentPoint = contentView.superview?.convert(cursor, from: nil) ?? cursor
@@ -4343,7 +4343,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let point: CGPoint?
         if let windowPress, windowPress.checksWindowHit {
             guard !event.modifierFlags.contains(.control) else { return }
-            point = windowPointerHit(e, in: windowPress)?.local
+            point = windowPointerHit(e, in: windowPress, at: event.locationInWindow)?.local
         } else {
             let release = convert(event.locationInWindow, from: nil)
             point = pressedHit(e, at: release)
