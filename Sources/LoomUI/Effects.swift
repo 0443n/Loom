@@ -190,7 +190,9 @@ struct LoomDrawnBox: Hashable {
     }
 }
 
-enum LoomEffects {
+public enum LoomEffects {
+    public static func vectorPath(_ data: StaticString) -> CGPath? { path(data.description) }
+
     static func number(_ v: Value?) -> CGFloat? { v?.asDouble.map { CGFloat($0) } }
 
     static func field(_ v: Value, _ name: String) -> Value? {

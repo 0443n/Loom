@@ -74,6 +74,8 @@ public struct LoomImageOptions: Hashable {
         self.init(contentMode: contentMode, topLeft: radius, topRight: radius, bottomLeft: radius, bottomRight: radius, blur: blur)
     }
 
+    public func cornerPath(in rect: CGRect) -> CGPath { LoomCornerRadii(self).path(rect) }
+
     public var hasCorners: Bool { topLeft > 0 || topRight > 0 || bottomLeft > 0 || bottomRight > 0 }
 
     var key: String { "\(contentMode)|\(topLeft),\(topRight),\(bottomLeft),\(bottomRight)|\(blur)" }

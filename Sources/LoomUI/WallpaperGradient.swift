@@ -71,7 +71,11 @@ final class LoomWallpaperLayer: CALayer {
     }
 }
 
-enum LoomWallpaperGradient {
+public enum LoomWallpaperGradient {
+    public static func preview(size: CGSize, colors: [SIMD3<Float>], flipVertical: Bool = false) -> CGImage? {
+        image(size: size, colors: colors.prefix(4).map { [$0.x, $0.y, $0.z].map { min(1, max(0, $0)) } }, positions: positions(0), flipVertical: flipVertical)
+    }
+
     static let basePositions: [CGPoint] = [
         CGPoint(x: 0.80, y: 0.10),
         CGPoint(x: 0.60, y: 0.20),
@@ -139,7 +143,7 @@ enum LoomWallpaperGradient {
         return made
     }
 
-    static func image(size: CGSize, colors: [[Float]], positions: [CGPoint]) -> CGImage? {
+    static func image(size: CGSize, colors: [[Float]], positions: [CGPoint], flipVertical: Bool = false) -> CGImage? {
         guard let (width, height) = LoomRuntimeLimits.bitmap(width: max(1, size.width), height: max(1, size.height), scale: 1, rounding: .towardZero) else { return nil }
         let rowBytes = LoomBitmap.rowBytes(width)
         var bytes = [UInt8](repeating: 0, count: rowBytes * height)
@@ -153,7 +157,7 @@ enum LoomWallpaperGradient {
                                 green: color.count > 1 ? color[1] : 0,
                                 blue: color.count > 2 ? color[2] : 0))
         }
-        fill(&bytes, rowBytes: rowBytes, width: width, height: height, points: points)
+        fill(&bytes, rowBytes: rowBytes, width: width, height: height, points: points, flipVertical: flipVertical)
         guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
                        bytesPerRow: rowBytes, space: LoomRasterSpace.sRGB, bitmapInfo: CGBitmapInfo(rawValue: LoomBitmap.bgra),
@@ -164,7 +168,7 @@ enum LoomWallpaperGradient {
         let x, y, red, green, blue: Float
     }
 
-    private static func fill(_ bytes: inout [UInt8], rowBytes: Int, width: Int, height: Int, points: [Point]) {
+    private static func fill(_ bytes: inout [UInt8], rowBytes: Int, width: Int, height: Int, points: [Point], flipVertical: Bool) {
         let four = points.count == 4
         var xs = SIMD4<Float>(), ys = SIMD4<Float>()
         var reds = SIMD4<Float>(), greens = SIMD4<Float>(), blues = SIMD4<Float>()
@@ -184,7 +188,7 @@ enum LoomWallpaperGradient {
             let directPixelY = Float(y) / Float(height)
             let centerDistanceY = directPixelY - 0.5
             let centerDistanceY2 = centerDistanceY * centerDistanceY
-            let line = rowBytes * y
+            let line = rowBytes * (flipVertical ? height - 1 - y : y)
             var x = 0
             while x < width {
                 let directPixelX = Float(x) / Float(width)
