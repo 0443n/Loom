@@ -739,15 +739,15 @@ public final class LoomMenuPresenter {
 
     public struct Style {
         public var backdrop: LoomMenuPanel.Backdrop
-        public var dark: Bool
+        public var dark, rim: Bool
         public var fill: CGColor
         public var cornerRadius: CGFloat
-
-        public init(backdrop: LoomMenuPanel.Backdrop, dark: Bool, fill: CGColor, cornerRadius: CGFloat = LoomMenuPanel.cornerRadius) {
+        public init(backdrop: LoomMenuPanel.Backdrop, dark: Bool, fill: CGColor, cornerRadius: CGFloat = LoomMenuPanel.cornerRadius, rim: Bool = true) {
             self.backdrop = backdrop
             self.dark = dark
             self.fill = fill
             self.cornerRadius = cornerRadius
+            self.rim = rim
         }
     }
 
@@ -1093,7 +1093,7 @@ public final class LoomMenuPresenter {
         content.backgroundToken = "clear"
         content.setAccessibilityRole(.menu)
         let size = LoomMenuLayout.measure(content, maxHeight: maxHeight, screenHeight: screen.visibleFrame.height)
-        let panel = LoomMenuPanel(content: content, backdrop: style.backdrop, dark: style.dark, fill: style.fill, scale: screen.backingScaleFactor, cornerRadius: style.cornerRadius, shadow: style.backdrop == .glass && LoomMenuPanel.supportsGlass ? .glassMenu : .menu)
+        let panel = LoomMenuPanel(content: content, backdrop: style.backdrop, dark: style.dark, fill: style.fill, scale: screen.backingScaleFactor, cornerRadius: style.cornerRadius, rim: style.rim, shadow: style.backdrop == .glass && LoomMenuPanel.supportsGlass ? .glassMenu : .menu)
         let surface = LoomMenuSurface(panel: panel)
         let inset = LoomMenuSurface.inset
         let frame = NSRect(x: 0, y: 0, width: size.width + inset * 2, height: size.height + inset * 2)

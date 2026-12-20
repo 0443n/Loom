@@ -175,24 +175,24 @@ final class MenuPanelChromeTests: XCTestCase {
 
         let topView = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 60))
         let entry = LoomMenuEntry(title: "Reply", data: .record(LoomRecord(["title": .string("Reply")])))
-        let presenter = LoomMenuPresenter(entries: [entry], style: .init(backdrop: .veil, dark: false, fill: fill)) { _ in
+        let presenter = LoomMenuPresenter(entries: [entry], style: .init(backdrop: .veil, dark: false, fill: fill, rim: false)) { _ in
             LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 200, height: 40))
         }
         presenter.topPanel = LoomMenuPresenter.TopPanel(view: topView, size: topView.frame.size, extra: 40)
         let showEvent = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: NSPoint(x: 200, y: 260), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         presenter.show(event: showEvent, from: anchor)
         defer { presenter.close() }
-
+        let panel = try XCTUnwrap(presenter.levels.first?.surface.panel)
+        XCTAssertTrue(borderedLayers(panel).isEmpty)
+        XCTAssertEqual(shadowLayers(panel).count, 1)
         let host = try XCTUnwrap(presenter.topPanelWindow)
         let topSuperview = try XCTUnwrap(topView.superview)
         let extraScreenPoint = host.convertPoint(toScreen: topSuperview.convert(NSPoint(x: 130, y: 10), to: nil))
         let extraPointInHost = host.convertPoint(fromScreen: extraScreenPoint)
         LoomMenuPresenter.keepOpenOnNextMouseUp(for: topView)
-
         let dragOffUp = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: extraPointInHost, modifierFlags: [], timestamp: 0, windowNumber: host.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
         _ = presenter.handle(dragOffUp)
         XCTAssertFalse(presenter.isClosed)
-
         let topCenterScreen = host.convertPoint(toScreen: topView.convert(NSPoint(x: 130, y: 30), to: nil))
         let topPointInHost = host.convertPoint(fromScreen: topCenterScreen)
         let clickOnTopUp = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: topPointInHost, modifierFlags: [], timestamp: 0, windowNumber: host.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
