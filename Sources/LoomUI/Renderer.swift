@@ -915,24 +915,26 @@ final class Renderer {
         for c in e.children { detach(c) }
     }
 
-    @discardableResult
-    func detachExceptGlass(_ e: Element) -> Bool {
-        let layer = e.renderObject as? LoomLayer
-        let surface = layer?.surface
-        var keep = surface?.hostedGlass != nil || surface?.glassGroup != nil || surface?.glass != nil
-        for child in e.children {
-            if detachExceptGlass(child) { keep = true }
-        }
-        if keep {
-            layer?.contentsScale = scale
+    private static let layoutAnimationKeys: Set<String> = [
+        "position", "bounds", "transform", "contents", "opacity", "appear", listMoveEntrance,
+        LoomRowMotion.positionKey, LoomRowMotion.boundsKey, LoomRowMotion.innerKey, LoomRowMotion.enterKey
+    ]
+
+    func rescale(_ e: Element) {
+        if let layer = e.renderObject as? LoomLayer {
+            for key in layer.animationKeys() ?? [] where key.hasPrefix(Self.residualPrefix) || Self.layoutAnimationKeys.contains(key) {
+                layer.removeAnimation(forKey: key)
+            }
+            if layer.mask?.name == LoomRowMotion.clipKey { layer.mask = nil }
+            if let scroll = layer as? ScrollLayer {
+                scroll.cancelReveal()
+                scroll.dropResiduals()
+            }
+            layer.contentsScale = scale
             e.dirty.insert(.paint)
-            e.touched = true
-        } else {
-            LoomLayer.geometryGeneration &+= 1
-            detachFromBlendingGlassTree(e)
-            detachNode(e)
         }
-        return keep
+        e.touched = true
+        for child in e.children { rescale(child) }
     }
 
     private func detachNode(_ e: Element) {
@@ -3071,7 +3073,7 @@ final class Renderer {
                 else { l.keepDisplayedContents() }
             } else {
                 let prefetch = activeCreateMargin > createMargin
-                let repaint = !prefetch && l.paintedContents != nil && !sizeChanged
+                let repaint = !rescaling && !prefetch && l.paintedContents != nil && !sizeChanged
                 counters.flatPainted &+= 1
                 l.paint(plan, size: frame.size, scale: scale, async: prefetch || repaint, repaint: repaint)
             }

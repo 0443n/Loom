@@ -695,7 +695,7 @@ final class TextLayer: LoomLayer {
     private struct EmojiKey: Equatable {
         var id: String
         var size: CGSize
-        var scale: CGFloat
+        var scale: CGFloat?
         var tint: CGColor?
     }
     private struct EmojiSlot {
@@ -1712,7 +1712,8 @@ final class TextLayer: LoomLayer {
             let l = emoji[i].layer
             if l.frame != frame { l.frame = frame }
             if l.contentsScale != contentsScale { l.contentsScale = contentsScale }
-            var key = EmojiKey(id: item.id, size: frame.size, scale: contentsScale, tint: emoji[i].media == nil ? nil : tint)
+            let hosted = emoji[i].media != nil
+            var key = EmojiKey(id: item.id, size: frame.size, scale: hosted ? nil : contentsScale, tint: hosted ? tint : nil)
             guard emoji[i].key != key else { continue }
             emoji[i].generation &+= 1
             emoji[i].request?.cancel()
@@ -1724,9 +1725,11 @@ final class TextLayer: LoomLayer {
             }
             if let media = renderer?.images?.inlineMedia(item.id, size: frame.size, tint: tint) {
                 let m = media.layer
+                m.contentsScale = contentsScale
                 m.frame = frame
                 replaceSublayer(l, with: m)
                 media.hosted(in: renderer?.mediaOwnerView)
+                key.scale = nil
                 key.tint = tint
                 emoji[i] = EmojiSlot(layer: m, key: key, media: media)
                 needsPlaybackCheck = true
@@ -1742,6 +1745,7 @@ final class TextLayer: LoomLayer {
                 emoji[i].media = nil
                 emoji[i].layer = target
                 emoji[i].concealed = false
+                key.scale = contentsScale
                 key.tint = nil
             }
             if item.id.contains(":"), let themed = renderer?.theme.images?(item.id) {
@@ -2275,7 +2279,8 @@ final class ImageLayer: LoomLayer {
         defer { offersShown = true }
         let sameContent = contents != nil && sourceKey.map { source.contentIdentity($0.name) == source.contentIdentity(name) } == true
         let hideClearImage = k.hasBakedBlur && sourceKey?.hasBakedBlur != true
-        let fade = hostedSwapFade(e, to: name, sameContent: sameContent)
+        var resampling = sameContent && !hideClearImage && sourceKey?.scale != scale
+        let fade = resampling ? 0 : hostedSwapFade(e, to: name, sameContent: sameContent)
         if isSourceBacked || plainKey != nil, !sameContent || hideClearImage { removeAnimation(forKey: "contents") }
         if plainKey != nil, animation(forKey: "opacity")?.value(forKey: Self.iconFadeKey) as? Bool == true {
             removeAnimation(forKey: "opacity")
@@ -2303,6 +2308,9 @@ final class ImageLayer: LoomLayer {
         deliveredNow = false
         let deliver: (CGImage?, Bool) -> Void = { [weak self] image, animated in
             guard let self = self, self.generation == g else { return }
+            guard image != nil || !resampling else { return }
+            let animated = animated && !resampling
+            resampling = false
             let loading = LoomImageLoad.loading === self
             if loading {
                 self.deliveredNow = true
@@ -2516,7 +2524,7 @@ final class ImageLayer: LoomLayer {
             image = tint.flatMap { tint in plain.flatMap { ImageLayer.tinted($0, tint, grey: k.greyTint) } } ?? plain
             if tint != nil, found { ImageLayer.cache.set(k, image) }
         }
-        if changed, e.style.crossfade > 0, image != nil {
+        if changed, e.style.crossfade > 0, image != nil, imageRenderer?.rescaling != true {
             if hadImage { crossfade(e.style.crossfade) } else { fadeIn(e.style.crossfade) }
         }
         contents = image

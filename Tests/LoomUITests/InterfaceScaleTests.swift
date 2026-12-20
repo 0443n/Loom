@@ -29,17 +29,19 @@ final class InterfaceScaleTests: XCTestCase {
         let root = try XCTUnwrap(window.contentView)
         root.wantsLayer = true
         root.autoresizesSubviews = true
+        let source = FakeImageSource()
         let view = LoomView(document: try LoomCompiler.compile("""
         state label = "Initial"
         ScrollView {
             VStack(spacing: 0) {
+                Image("peer:photo").frame(width: 100, height: 100).id("photo")
                 Text(label).font(size: 13).id("label")
                 Divider().id("separator")
                 Divider().frame(height: 0.5).id("hairline")
                 for i in range(60) { Text("Row \\(i)").frame(height: 40).fillWidth() }
             }.fillWidth()
         }.id("scroll")
-        """), frame: root.bounds)
+        """), frame: root.bounds, images: source)
         view.autoresizingMask = [.width, .height]
         root.addSubview(view)
         let controller = LoomWindowScale()
@@ -48,14 +50,29 @@ final class InterfaceScaleTests: XCTestCase {
         view.runtime.set("label", .string("Retained"))
         view.updateNow()
         let scroll = try XCTUnwrap(view.element(id: "scroll"))
-        scroll.scrollOffset.y = 140
+        let photo = try XCTUnwrap(view.element(id: "photo")?.renderObject as? CALayer)
+        let scrollLayer = try XCTUnwrap(scroll.renderObject as? CALayer)
+        source.synchronous = false
+        view.scroll(scroll, toOffset: 140, animated: true, duration: 1)
+        XCTAssertNotNil(view.scrollFlight(of: scroll))
         let label = try XCTUnwrap(view.element(id: "label"))
         for percent in [125, 200, 110, 100] {
+            photo.add(CABasicAnimation(keyPath: "bounds"), forKey: LoomRowMotion.boundsKey)
             let before = view.renderPasses
             controller.setPercent(percent)
             let metrics = controller.metrics(for: window)
             XCTAssertEqual(view.frame.width, 800 / metrics.factor, accuracy: 0.01)
             XCTAssertEqual(scroll.frame.width, view.bounds.width, accuracy: 0.01)
+            XCTAssertTrue(scroll.renderObject === scrollLayer)
+            XCTAssertTrue(view.element(id: "photo")?.renderObject === photo)
+            XCTAssertEqual(photo.contentsScale, metrics.density)
+            XCTAssertEqual(source.loads.last?.scale, metrics.density)
+            source.loads.last?.update(nil, false)
+            XCTAssertNotNil(photo.contents)
+            let replacement = FakeImageSource.image("photo-\(percent)")
+            source.loads.last?.update(replacement, true)
+            XCTAssertTrue(photo.contents as AnyObject? === replacement)
+            XCTAssertEqual(photo.animationKeys() ?? [], [])
             XCTAssertEqual(view.layoutEngine.scale, metrics.density)
             XCTAssertEqual(view.textSystem.scale, metrics.density)
             XCTAssertEqual(view.renderer.grid.stroke(0.5) * metrics.density, 1, accuracy: 0.001)
@@ -64,6 +81,7 @@ final class InterfaceScaleTests: XCTestCase {
             XCTAssertEqual(hairline.frame.height, 0.5)
             let ink = try XCTUnwrap(hairline.renderObject as? CALayer)
             XCTAssertEqual(ink.bounds.height * metrics.density, 1, accuracy: 0.001)
+            XCTAssertNil(view.scrollFlight(of: scroll))
             XCTAssertEqual(scroll.scrollOffset.y, 140, accuracy: 0.01)
             XCTAssertEqual(label.style.text, "Retained")
             XCTAssertGreaterThan(view.renderPasses, before)

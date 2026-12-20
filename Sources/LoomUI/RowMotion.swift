@@ -117,7 +117,7 @@ public final class LoomRowMotion {
         captured.removeAll(keepingCapacity: true)
         ghosts.removeAll(keepingCapacity: true)
         pending = LoomRowMotionPlan()
-        guard let view, let root = view.layer else { return }
+        guard let view, !view.renderer.rescaling, let root = view.layer else { return }
         let targets = targets(view, root)
         if !targets.isEmpty {
             let margins = view.renderMargins
@@ -166,7 +166,7 @@ public final class LoomRowMotion {
             pending = LoomRowMotionPlan()
         }
         let motion = pending
-        guard !motion.isEmpty || !fading.isEmpty, let view, let root = view.layer else { return }
+        guard !motion.isEmpty || !fading.isEmpty, let view, !view.renderer.rescaling, let root = view.layer else { return }
         var targets = targets(view, root)
         if !fading.isEmpty {
             for id in targets.keys {

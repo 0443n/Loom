@@ -1583,6 +1583,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func prepareScale(_ metrics: LoomInterfaceScale) -> Bool {
         let changed = renderer.interfaceScale != metrics.factor
+        if changed { layerScroll?.stopGlide(touching: true, reason: "scale") }
         renderer.interfaceScale = metrics.factor
         layoutEngine.interfaceScale = metrics.factor
         let raster = pipeline.setScale(metrics.density, root: runtime.root)

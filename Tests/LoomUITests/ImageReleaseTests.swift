@@ -62,7 +62,7 @@ final class ImageReleaseTests: XCTestCase {
             Image("photo:2").frame(width: 100, height: 100).id("second")
         }
         """)
-        let view = LoomView(document: document, frame: NSRect(x: 0, y: 0, width: 300, height: 300), images: images)
+        let view = LoomView(document: document, frame: NSRect(x: 0, y: 0, width: 300, height: 300), images: images, rendersInitially: false)
         if setsDelay { view.imageReleaseDelay = delay }
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
