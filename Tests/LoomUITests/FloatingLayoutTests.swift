@@ -193,15 +193,22 @@ final class FloatingLayoutTests: XCTestCase {
         XCTAssertTrue(window.firstResponder === source)
         let document = try LoomCompiler.compile(#"Media("modal:content").fillWidth().fillHeight().id("modal.content")"#)
         let chrome = LoomDocumentModal.Chrome(document: document, state: [:], context: .init(theme: .light, localize: { $0 }))
-        let root = LoomDocumentModalView(frame: source.bounds, chrome: chrome)
-        root.isPassivePreview = true
-        source.addSubview(root.view)
-        root.contentView.addSubview(body)
+        weak var mounted: LoomDocumentModalView?
+        autoreleasepool {
+            let root = LoomDocumentModalView(frame: source.bounds, chrome: chrome)
+            mounted = root
+            root.isPassivePreview = true
+            source.addSubview(root.view)
+            root.contentView.addSubview(body)
+        }
+        XCTAssertNotNil(mounted)
         XCTAssertTrue(body.window === window)
         XCTAssertNil(body.firstTextInputResponder())
         XCTAssertFalse(body.secretField("name").focus())
         XCTAssertTrue(source.hitTest(CGPoint(x: 160, y: 120)) === source)
         XCTAssertTrue(window.firstResponder === source)
+        mounted?.view.removeFromSuperview()
+        XCTAssertNil(mounted)
     }
 
     func testPopoverExitIsIndependentOfOutsideClicks() throws {

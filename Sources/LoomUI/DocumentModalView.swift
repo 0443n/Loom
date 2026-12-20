@@ -99,12 +99,11 @@ public final class LoomDocumentModalView: LoomPresentationSlot {
         view.addSubview(loomView)
         LoomDocumentModalView.joinRunLoopCommit()
         presentContainer()
-        if !presented || loomView.hasPendingUpdate {
-            loomView.updateNow()
-        }
+        if !presented || loomView.hasPendingUpdate { loomView.updateNow() }
         containerHost.frame = containerFrame
     }
 
+    override var retainWhilePresented: Bool { true }
     override var passive: Bool { isPassivePreview }
     override var blocksScroll: Bool { !redirectsMouse }
 
