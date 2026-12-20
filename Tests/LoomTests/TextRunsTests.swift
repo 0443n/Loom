@@ -11,11 +11,6 @@ final class TextRunsTests: XCTestCase {
         return runtime.value(of: "out")?.asList ?? []
     }
 
-    private func field(_ value: Value, _ key: String) -> Value? {
-        guard case let .record(record) = value else { return nil }
-        return record[key]
-    }
-
     private func mark(_ offset: Int, _ length: Int, _ fields: [String: Value]) -> Value {
         var record = fields
         record["offset"] = .int(offset)
@@ -28,16 +23,11 @@ final class TextRunsTests: XCTestCase {
             mark(9, 10, ["weight": .string("bold")]),
             mark(14, 5, ["italic": .bool(true), "link": .string("w")]),
         ]), base: .record(["color": .string("text")]))
-        XCTAssertEqual(out.map { field($0, "text")?.asString }, ["Hello 😀 ", "bold ", "world"])
-        XCTAssertEqual(field(out[0], "weight"), nil)
-        XCTAssertEqual(field(out[0], "color")?.asString, "text")
-        XCTAssertEqual(field(out[1], "weight")?.asString, "bold")
-        XCTAssertNil(field(out[1], "italic"))
-        XCTAssertEqual(field(out[2], "weight")?.asString, "bold")
-        XCTAssertEqual(field(out[2], "italic"), .bool(true))
-        XCTAssertEqual(field(out[2], "link")?.asString, "w")
-        XCTAssertNil(field(out[2], "offset"))
-        XCTAssertNil(field(out[2], "length"))
+        XCTAssertEqual(out, [
+            .record(["text": .string("Hello 😀 "), "color": .string("text")]),
+            .record(["text": .string("bold "), "color": .string("text"), "weight": .string("bold")]),
+            .record(["text": .string("world"), "color": .string("text"), "weight": .string("bold"), "italic": .bool(true), "link": .string("w")])
+        ])
     }
 
     func testLaterMarksWinAndRangesClampToText() throws {
@@ -48,29 +38,33 @@ final class TextRunsTests: XCTestCase {
             mark(3, 0, ["weight": .string("bold")]),
             .string("ignored"),
         ]))
-        XCTAssertEqual(out.map { field($0, "text")?.asString }, ["ab", "cd", "ef"])
-        XCTAssertEqual(out.map { field($0, "color")?.asString }, ["link", "red", "red"])
-        XCTAssertTrue(out.allSatisfy { field($0, "weight") == nil })
+        XCTAssertEqual(out, [.record(["text": .string("ab"), "color": .string("link")]),
+                             .record(["text": .string("cd"), "color": .string("red")]),
+                             .record(["text": .string("ef"), "color": .string("red")])])
     }
 
     func testBoundaryInsideSurrogatePairMovesToItsStart() throws {
         let out = try runs("a😀b", .list([mark(2, 2, ["mono": .bool(true)])]))
-        XCTAssertEqual(out.map { field($0, "text")?.asString }, ["a", "😀b"])
-        XCTAssertEqual(field(out[1], "mono"), .bool(true))
+        XCTAssertEqual(out, [.record(["text": .string("a")]), .record(["text": .string("😀b"), "mono": .bool(true)])])
     }
 
     func testEmptyTextAndPlainText() throws {
         XCTAssertEqual(try runs("", .list([mark(0, 1, ["weight": .string("bold")])])), [])
-        let plain = try runs("plain", .list([]))
-        XCTAssertEqual(plain.map { field($0, "text")?.asString }, ["plain"])
+        XCTAssertEqual(try runs("plain", .list([])), [.record(["text": .string("plain")])])
     }
 
-    func testRunCountIsCappedAndTheLastRunKeepsTheRest() throws {
-        let text = String(repeating: "ab", count: 600)
-        let marks = Value.list((0..<600).map { mark($0 * 2, 1, ["weight": .string("bold")]) })
-        let out = try runs(text, marks)
+    func testRunLimitKeepsTextWithoutExtendingLinksOrRevealingSpoilers() throws {
+        let text = String(repeating: "a", count: 511) + "D next"
+        var marks = (0..<511).map { mark($0, 1, ["link": .string(String($0))]) }
+        marks.append(mark(511, 1, ["replacement": .string("Today"), "link": .string("date")]))
+        marks.append(mark(511, 6, ["italic": .bool(true)]))
+        marks.append(mark(513, 4, ["spoiler": .bool(true)]))
+        let out = try runs(text, .list(marks))
         XCTAssertEqual(out.count, 512)
-        XCTAssertEqual(out.compactMap { field($0, "text")?.asString }.joined(), text)
+        XCTAssertEqual(out.last, .record(["text": .string("Today next"), "italic": .bool(true), "spoiler": .bool(true)]))
+        let rich = LoomSpans.parse(.list(out))
+        XCTAssertEqual(rich.string, String(repeating: "a", count: 511) + "Today next")
+        XCTAssertEqual(rich.links.count, 511)
     }
 
     func testDisplayReplacementsPreserveSourceLinksAndIntersectingStyles() throws {
@@ -89,7 +83,7 @@ final class TextRunsTests: XCTestCase {
         XCTAssertEqual(rich.runs.last?.quote?.header, "Swift")
         XCTAssertEqual(rich.runs.last?.quote?.code, true)
         XCTAssertEqual(rich.runs.last?.mono, true)
-        XCTAssertTrue(out.allSatisfy { field($0, "replacement") == nil })
+        for case let .record(run) in out { XCTAssertNil(run["replacement"]) }
     }
 
     func testInsertionsDoNotInheritEitherNeighbourAndCanFillEmptyText() throws {

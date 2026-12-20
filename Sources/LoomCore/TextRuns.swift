@@ -79,7 +79,6 @@ public struct LoomTextEdits {
 }
 
 extension VM {
-    static let textRunLimit = 512
     private static let markRangeKeys: Set<String> = ["offset", "length", "text", "replacement"]
 
     static func textRuns(_ text: String, marks: [Value], base: LoomRecord?) -> Value {
@@ -101,23 +100,23 @@ extension VM {
             cuts.insert(range.location)
             cuts.insert(NSMaxRange(range))
         }
-        let points = cuts.sorted()
+        var points = cuts.sorted()
+        let mergedTail = points.count > LoomSpans.maxSpans + 1
+        if mergedTail { points.removeSubrange(LoomSpans.maxSpans..<(points.count - 1)) }
         var spans: [Value] = []
-        spans.reserveCapacity(Swift.min(points.count - 1, textRunLimit))
-        var initial: [String: Value] = [:]
-        if let base {
-            for (key, value) in base where !markRangeKeys.contains(key) { initial[key] = value }
-        }
-        for (from, end) in zip(points, points.dropFirst()) {
-            let last = spans.count == textRunLimit - 1
-            let to = last ? units.count : end
+        spans.reserveCapacity(points.count - 1)
+        var initial = base?.dictionary ?? [:]
+        if base != nil { for key in markRangeKeys { initial[key] = nil } }
+        for (from, to) in zip(points, points.dropFirst()) {
             var span = initial
-            for range in ranges where range.start <= from && end <= range.end {
+            for range in ranges where range.start <= from && to <= range.end {
                 for (key, value) in range.fields where !markRangeKeys.contains(key) { span[key] = value }
+            }
+            if mergedTail, to == units.count, ranges.contains(where: { $0.end > from && $0.fields["spoiler"]?.isTruthy == true }) {
+                span["spoiler"] = .bool(true)
             }
             span["text"] = .string(String(decoding: units[from..<to], as: UTF16.self))
             spans.append(.record(span))
-            if last { break }
         }
         return .list(spans)
     }
