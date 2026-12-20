@@ -22,8 +22,8 @@ public final class LoomModalMorph {
         self.transition = transition
     }
 
-    var isOpening: Bool { transition.isOpening }
-    var presentedOpeningFrame: NSRect? { transition.presentedOpeningFrame }
+    public var isOpening: Bool { transition.isOpening }
+    public var presentedOpeningFrame: NSRect? { transition.presentedOpeningFrame }
 
     @discardableResult
     public static func open(host: NSView, realView: NSView?, liveContent: NSView?, restoreLiveContent: ((NSView) -> Void)? = nil, controlImage: CGImage?, modalImage: CGImage?, backgroundColor: CGColor?, borderWidth: CGFloat = 0, borderColor: CGColor? = nil, cornerRadius: CGFloat, controlCornerRadius: CGFloat, controlCorners: CACornerMask = LoomModalMorph.allCorners, from controlRect: NSRect, to modalRect: NSRect, completion: @escaping () -> Void) -> LoomModalMorph? {
@@ -43,7 +43,7 @@ public final class LoomModalMorph {
                                  to: controlRect, from: modalRect, liveControl: liveControl, startingFrame: startingFrame, settings: settings, completion: completion).map(LoomModalMorph.init)
     }
 
-    func retarget(to modal: NSRect, contentSize: CGSize) {
+    public func retarget(to modal: NSRect, contentSize: CGSize) {
         transition.retarget(to: modal, contentSize: contentSize)
     }
 
