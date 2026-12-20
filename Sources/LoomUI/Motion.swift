@@ -1,12 +1,12 @@
 import AppKit
 import LoomCore
 
-final class LoomAnimationCompletion: NSObject, CAAnimationDelegate {
+public final class LoomAnimationCompletion: NSObject, CAAnimationDelegate {
     private var completion: ((Bool) -> Void)?
 
-    init(_ completion: @escaping (Bool) -> Void) { self.completion = completion }
+    public init(_ completion: @escaping (Bool) -> Void) { self.completion = completion }
 
-    func animationDidStop(_ anim: CAAnimation, finished flag: Bool) {
+    public func animationDidStop(_ anim: CAAnimation, finished flag: Bool) {
         let done = completion
         completion = nil
         done?(flag)

@@ -48,6 +48,32 @@ final class OverlayEffectTests: XCTestCase {
         XCTAssertTrue(vertical.allSatisfy { $0.x.isFinite && $0.y.isFinite }, "a vertical flight has no division by zero")
     }
 
+    func testVerticalFlightInstallsFiniteKeyframesAndPulse() throws {
+        let layer = CALayer()
+        let start = CGPoint(x: 35, y: 140), end = CGPoint(x: 35, y: 20)
+        LoomParabola.animate(layer, from: start, to: end, duration: 0.4)
+        let move = try XCTUnwrap(layer.animation(forKey: "position") as? CAKeyframeAnimation)
+        let points = try XCTUnwrap(move.values as? [NSValue]).map(\.pointValue)
+        XCTAssertEqual(points, LoomParabola.points(from: start, to: end, elevation: 50))
+        let pulse = try XCTUnwrap(layer.animation(forKey: "transform.scale") as? CABasicAnimation)
+        XCTAssertEqual(pulse.duration, move.duration / 2)
+        XCTAssertTrue(pulse.autoreverses)
+    }
+
+    func testEffectLayersSuppressImplicitAnimations() {
+        let shape = LoomEffects.shapeLayer(scale: 2)
+        let gradient = LoomEffects.gradientLayer(scale: 1)
+        let video = LoomEffects.videoLayer()
+        XCTAssertEqual(shape.contentsScale, 2)
+        XCTAssertEqual(gradient.contentsScale, 1)
+        for layer: CALayer in [shape, gradient, video] {
+            for key in ["bounds", "opacity", "path", "colors"] {
+                let action = layer.action(forKey: key)
+                XCTAssertTrue(action == nil || action is NSNull)
+            }
+        }
+    }
+
     func testEffectsLibraryCompiles() throws {
         XCTAssertNoThrow(try LoomCompiler.compile("""
         import effects

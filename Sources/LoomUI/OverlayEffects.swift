@@ -45,7 +45,34 @@ final class LoomOverlayEffects {
     }
 }
 
-struct LoomParabola {
+public enum LoomParabola {
+    public static func animate(_ flying: CALayer, from: CGPoint, to: CGPoint, duration: Double, elevation: CGFloat = 50,
+                               peak: Double = 2, begin: CFTimeInterval = 0, removeOnCompletion: Bool = true, completion: ((Bool) -> Void)? = nil) {
+        let path = points(from: from, to: to, elevation: elevation)
+        let move = CAKeyframeAnimation(keyPath: "position")
+        move.values = path.map { NSValue(point: $0) }
+        move.duration = duration
+        move.calculationMode = .linear
+        move.timingFunction = CAMediaTimingFunction(name: .linear)
+        move.beginTime = begin
+        move.fillMode = .both
+        move.isRemovedOnCompletion = removeOnCompletion
+        move.delegate = completion.map(LoomAnimationCompletion.init)
+        flying.add(move, forKey: "position")
+        if peak != 1 {
+            let grow = CABasicAnimation(keyPath: "transform.scale")
+            grow.fromValue = 1
+            grow.toValue = peak
+            grow.duration = duration / 2
+            grow.autoreverses = true
+            grow.timingFunction = CAMediaTimingFunction(name: .linear)
+            grow.beginTime = begin
+            grow.fillMode = .both
+            grow.isRemovedOnCompletion = removeOnCompletion
+            flying.add(grow, forKey: "transform.scale")
+        }
+    }
+
     static func points(from a: CGPoint, to b: CGPoint, elevation: CGFloat, count: Int = 10) -> [CGPoint] {
         let mid = CGPoint(x: (a.x + b.x) / 2, y: a.y + (a.y > b.y ? elevation : -elevation))
         let straight = abs(a.y - b.y) < 5 && abs(a.x - b.x) < 5
@@ -193,35 +220,14 @@ extension LoomView {
         guard duration > 0, size.width > 0, size.height > 0, let effect = overlayEffects?(name, size) else { then(); return }
         overlay.container.frame = layer?.bounds ?? overlay.container.frame
         let a = CGPoint(x: start.midX, y: start.midY), b = CGPoint(x: end.midX, y: end.midY)
-        let path = LoomParabola.points(from: a, to: b, elevation: CGFloat(fields["elevation"]?.asDouble ?? 50))
         let flying = effect.layer
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         flying.frame = CGRect(x: b.x - size.width / 2, y: b.y - size.height / 2, width: size.width, height: size.height)
         let key = overlay.add(effect, layer: flying, finish: then)
         let begin = overlayBeginTime(overlay.container)
-        let move = CAKeyframeAnimation(keyPath: "position")
-        move.values = path.map { NSValue(point: $0) }
-        move.duration = duration
-        move.calculationMode = .linear
-        move.timingFunction = CAMediaTimingFunction(name: .linear)
-        move.beginTime = begin
-        move.fillMode = .both
-        move.isRemovedOnCompletion = false
-        flying.add(move, forKey: "position")
-        let peak = fields["scale"]?.asDouble ?? 2
-        if peak != 1 {
-            let grow = CABasicAnimation(keyPath: "transform.scale")
-            grow.fromValue = 1
-            grow.toValue = peak
-            grow.duration = duration / 2
-            grow.autoreverses = true
-            grow.timingFunction = CAMediaTimingFunction(name: .linear)
-            grow.beginTime = begin
-            grow.fillMode = .both
-            grow.isRemovedOnCompletion = false
-            flying.add(grow, forKey: "transform.scale")
-        }
+        LoomParabola.animate(flying, from: a, to: b, duration: duration, elevation: CGFloat(fields["elevation"]?.asDouble ?? 50),
+                             peak: fields["scale"]?.asDouble ?? 2, begin: begin, removeOnCompletion: false)
         CATransaction.commit()
         effect.play {}
         finishOverlay(after: duration) { [weak overlay] in overlay?.remove(key) }

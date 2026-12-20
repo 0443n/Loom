@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import LoomCore
 
 final class LoomGradientLayer: CAGradientLayer {
@@ -191,6 +192,24 @@ struct LoomDrawnBox: Hashable {
 }
 
 public enum LoomEffects {
+    public static func shapeLayer(scale: CGFloat) -> CAShapeLayer {
+        let layer = LoomPathLayer()
+        layer.contentsScale = scale
+        return layer
+    }
+
+    public static func gradientLayer(scale: CGFloat) -> CAGradientLayer {
+        let layer = LoomGradientLayer()
+        layer.contentsScale = scale
+        return layer
+    }
+
+    public static func videoLayer() -> AVSampleBufferDisplayLayer {
+        let layer = AVSampleBufferDisplayLayer()
+        layer.delegate = LoomActionlessDelegate.shared
+        return layer
+    }
+
     public static func vectorPath(_ data: StaticString) -> CGPath? { path(data.description) }
 
     static func number(_ v: Value?) -> CGFloat? { v?.asDouble.map { CGFloat($0) } }

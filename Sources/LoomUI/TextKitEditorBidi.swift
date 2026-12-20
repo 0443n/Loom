@@ -18,14 +18,7 @@ extension LoomTextKitEditor {
     }
 
     func isRightToLeftParagraph(at index: Int) -> Bool {
-        let text = textStorage.string as NSString
-        guard text.length > 0 else { return false }
-        var start = 0
-        var end = 0
-        var contentsEnd = 0
-        text.getParagraphStart(&start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: min(index, text.length), length: 0))
-        guard end > start else { return false }
-        return paragraphIsRightToLeft(contents: NSRange(location: start, length: contentsEnd - start), styleLocation: start)
+        LoomWritingDirection.paragraphIsRightToLeft(textStorage, at: min(index, textStorage.length)) ?? false
     }
 
     func bidiIndex(at point: CGPoint, character: Int) -> Int? {

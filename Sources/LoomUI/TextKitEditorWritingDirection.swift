@@ -35,10 +35,19 @@ public enum LoomWritingDirection {
         }
         return false
     }
-}
 
-extension LoomTextKitEditor {
-    func paragraphIsRightToLeft(contents: NSRange, styleLocation: Int) -> Bool {
+    public static func paragraphIsRightToLeft(_ textStorage: NSTextStorage, at index: Int) -> Bool? {
+        let text = textStorage.string as NSString
+        guard index >= 0, index <= text.length, text.length > 0 else { return nil }
+        var start = 0
+        var end = 0
+        var contentsEnd = 0
+        text.getParagraphStart(&start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: index, length: 0))
+        guard end > start else { return nil }
+        return paragraphIsRightToLeft(textStorage, contents: NSRange(location: start, length: contentsEnd - start), styleLocation: start)
+    }
+
+    private static func paragraphIsRightToLeft(_ textStorage: NSTextStorage, contents: NSRange, styleLocation: Int) -> Bool {
         let style = styleLocation < textStorage.length ? textStorage.attribute(.paragraphStyle, at: styleLocation, effectiveRange: nil) as? NSParagraphStyle : nil
         switch style?.baseWritingDirection {
         case .rightToLeft?: return true
@@ -47,25 +56,31 @@ extension LoomTextKitEditor {
         }
     }
 
-    func alignParagraphs(around editedRange: NSRange) {
-        guard alignsParagraphsByWritingDirection else { return }
+    public static func alignParagraphs(_ textStorage: NSTextStorage, around editedRange: NSRange, interfaceRightToLeft: Bool = false) {
         let string = textStorage.string as NSString
         guard string.length > 0 else { return }
         let location = min(editedRange.location, string.length)
         let paragraphs = string.paragraphRange(for: NSRange(location: location, length: min(editedRange.length, string.length - location)))
-        mutateStorage {
-            string.enumerateSubstrings(in: paragraphs, options: [.byParagraphs, .substringNotRequired]) { _, contents, enclosing, _ in
-                guard enclosing.length > 0 else { return }
-                let rightToLeft = self.paragraphIsRightToLeft(contents: contents, styleLocation: enclosing.location)
-                let target: NSTextAlignment = rightToLeft || self.interfaceRightToLeft ? .right : .natural
-                self.textStorage.enumerateAttribute(.paragraphStyle, in: enclosing, options: []) { value, range, _ in
-                    let style = value as? NSParagraphStyle ?? NSParagraphStyle.default
-                    guard style.alignment != target else { return }
-                    let updated = (style.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
-                    updated.alignment = target
-                    self.textStorage.addAttribute(.paragraphStyle, value: updated, range: range)
-                }
+        string.enumerateSubstrings(in: paragraphs, options: [.byParagraphs, .substringNotRequired]) { _, contents, enclosing, _ in
+            guard enclosing.length > 0 else { return }
+            let rightToLeft = paragraphIsRightToLeft(textStorage, contents: contents, styleLocation: enclosing.location)
+            let target: NSTextAlignment = rightToLeft || interfaceRightToLeft ? .right : .natural
+            textStorage.enumerateAttribute(.paragraphStyle, in: enclosing, options: []) { value, range, _ in
+                let style = value as? NSParagraphStyle ?? NSParagraphStyle.default
+                guard style.alignment != target else { return }
+                let updated = (style.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+                updated.alignment = target
+                textStorage.addAttribute(.paragraphStyle, value: updated, range: range)
             }
+        }
+    }
+}
+
+extension LoomTextKitEditor {
+    func alignParagraphs(around editedRange: NSRange) {
+        guard alignsParagraphsByWritingDirection else { return }
+        mutateStorage {
+            LoomWritingDirection.alignParagraphs(textStorage, around: editedRange, interfaceRightToLeft: interfaceRightToLeft)
         }
     }
 

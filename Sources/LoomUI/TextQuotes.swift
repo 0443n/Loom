@@ -209,11 +209,13 @@ extension TextBox {
                 ctx.restoreGState()
             }
             ctx.saveGState()
-            TextBox.drawQuoteBar(ctx, frame: frame, radius: radius, lineWidth: TextSystem.quoteBar, tint: q.color, secondary: q.secondary, tertiary: q.tertiary)
+            LoomHostTextLayout.drawQuoteBar(ctx, frame: frame, radius: radius, lineWidth: TextSystem.quoteBar, tint: q.color, secondary: q.secondary, tertiary: q.tertiary)
             ctx.restoreGState()
         }
     }
+}
 
+public extension LoomHostTextLayout {
     static func drawQuoteBar(_ ctx: CGContext, frame: CGRect, radius: CGFloat, lineWidth: CGFloat, tint: CGColor, secondary: CGColor?, tertiary: CGColor?) {
         let bar = CGRect(x: frame.minX, y: frame.minY, width: lineWidth, height: frame.height)
         ctx.move(to: CGPoint(x: bar.minX, y: bar.minY + radius))

@@ -5,7 +5,15 @@ import QuartzCore
     @objc(behaviorWithType:) func makeEmitterBehavior(_ type: NSString) -> NSObject?
 }
 
-enum SpoilerDust {
+public extension CAEmitterCell {
+    func setColorsOverLife(_ colors: [CGColor]) {
+        guard let behavior = SpoilerDust.behavior("colorOverLife") else { return }
+        behavior.setValue(colors, forKey: "colors")
+        setValue([behavior], forKey: "emitterBehaviors")
+    }
+}
+
+public enum SpoilerDust {
     static let hideDuration: Double = 0.2
     static let revealDuration: Double = 0.2
 
@@ -26,7 +34,7 @@ enum SpoilerDust {
         return (cls as AnyObject).makeEmitterBehavior?(type as NSString)
     }
 
-    static func make() -> CAEmitterLayer {
+    public static func make() -> CAEmitterLayer {
         let cell = CAEmitterCell()
         cell.contents = speckle
         cell.contentsScale = 1.8
@@ -68,11 +76,15 @@ enum SpoilerDust {
         return layer
     }
 
-    static func update(_ layer: CAEmitterLayer, rect: CGRect, color: CGColor) {
-        if layer.frame != rect { layer.frame = rect }
+    public static func update(_ layer: CAEmitterLayer, rect: CGRect, color: CGColor) {
         let word = CGRect(origin: .zero, size: rect.size).insetBy(dx: 2, dy: 2)
         let area = word.isNull ? 0 : Float(word.width * word.height)
-        layer.setValue([NSValue(rect: word.isNull ? .zero : word)], forKey: "emitterRects")
+        update(layer, rect: rect, color: color, wordRects: [word.isNull ? .zero : word], birthRate: min(100000, area * 0.35))
+    }
+
+    public static func update(_ layer: CAEmitterLayer, rect: CGRect, color: CGColor, wordRects: [CGRect], birthRate: Float) {
+        if layer.frame != rect { layer.frame = rect }
+        layer.setValue(wordRects.map(NSValue.init(rect:)), forKey: "emitterRects")
         let radius = max(rect.width, rect.height)
         if layer.value(forKey: "emitterBehaviors") != nil {
             layer.setValue(radius, forKeyPath: "emitterBehaviors.fingerAttractor.radius")
@@ -80,12 +92,12 @@ enum SpoilerDust {
         }
         if let cell = layer.emitterCells?.first {
             cell.color = color
-            cell.birthRate = min(100000, area * 0.35)
+            cell.birthRate = birthRate
             layer.emitterCells = [cell]
         }
     }
 
-    static func freeze(_ layer: CALayer, _ frozen: Bool) {
+    public static func freeze(_ layer: CALayer, _ frozen: Bool) {
         guard frozen != (layer.speed == 0) else { return }
         if frozen {
             let paused = layer.convertTime(CACurrentMediaTime(), from: nil)
