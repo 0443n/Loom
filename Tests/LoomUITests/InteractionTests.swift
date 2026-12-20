@@ -406,6 +406,37 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(view.focused?.style.id, "gift")
     }
 
+    func testStationaryPressStillActivatesAndCanRestoreScaling() throws {
+        let previous = LoomView.allowsPressScaling
+        defer { LoomView.allowsPressScaling = previous }
+        let window = window()
+        defer { window.close() }
+        let view = try makeView("""
+        Text("Forward").frame(width: 120, height: 36).pressScale(1.03).onTap { emit("forward") }.id("action")
+        """, window: window)
+        let action = try XCTUnwrap(view.element(id: "action"))
+        let layer = try XCTUnwrap(action.renderObject as? CALayer)
+        let point = CGPoint(x: view.rect(of: action).midX, y: view.rect(of: action).midY)
+        var taps = 0
+        view.onEmit = { name, _ in if name == "forward" { taps += 1 } }
+        LoomView.allowsPressScaling = false
+        for host in [false, true] {
+            view.scalesHostLayerOnPress = host
+            view.mouseDown(with: try pointerEvent(.leftMouseDown, in: view, at: point))
+            XCTAssertNil(layer.animation(forKey: LoomView.pressScaleKey))
+            XCTAssertNil(view.layer?.animation(forKey: LoomView.pressScaleKey))
+            view.mouseUp(with: try pointerEvent(.leftMouseUp, in: view, at: point))
+        }
+        XCTAssertEqual(taps, 2)
+        XCTAssertTrue(view.pressScale(action, on: true))
+        XCTAssertNil(layer.animation(forKey: LoomView.pressScaleKey))
+        XCTAssertTrue(view.pressScale(action, on: false))
+        LoomView.allowsPressScaling = true
+        XCTAssertTrue(view.pressScale(action, on: true))
+        XCTAssertNotNil(layer.animation(forKey: LoomView.pressScaleKey))
+        XCTAssertTrue(view.pressScale(action, on: false))
+    }
+
     func testStandaloneButtonKeepsItsMorphSourcePressedThroughActivation() throws {
         let frame = CGRect(x: 0, y: 0, width: 31, height: 29)
         let window = NonRetinaWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)

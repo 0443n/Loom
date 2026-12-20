@@ -584,6 +584,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public private(set) var activationEvent: NSEvent?
     public static var buttonPointer = false
     public static var buttonFeedback = false
+    public static var allowsPressScaling = true
     var busyAnnouncement = LoomBusyAnnouncement()
     public var busyAnnouncer: ((String) -> Void)?
 
@@ -3681,6 +3682,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if colored { applyStateBackground(e, pressed: on) }
         if LoomGlassTouch.target(e) != nil { return }
         if e.style.pressScale != 1 {
+            if on && !Self.allowsPressScaling { return }
             if scalesHostLayerOnPress, let layer {
                 LoomView.pressScale(layer, e.style.pressScale, on, hostBackingScale: renderer.scale)
                 return
@@ -4368,7 +4370,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         longPress = nil
         guard let e = pressed else { return }
         pressed = nil
-        let releasesAfterActivation = scalesHostLayerOnPress && e.style.pressScale != 1
+        let releasesAfterActivation = Self.allowsPressScaling && scalesHostLayerOnPress && e.style.pressScale != 1
         if !releasesAfterActivation { setPressed(e, false) }
         defer { if releasesAfterActivation { setPressed(e, false) } }
         if dragged {

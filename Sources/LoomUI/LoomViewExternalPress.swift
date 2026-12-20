@@ -49,6 +49,7 @@ extension LoomView {
     @discardableResult
     public func pressScale(_ e: Element, on: Bool) -> Bool {
         guard e.style.pressScale != 1, let l = e.renderObject as? CALayer else { return false }
+        if on && !Self.allowsPressScaling { return true }
         if LoomView.pressScale(l, e.style.pressScale, on) { followPress(of: e, layer: l) }
         return true
     }
