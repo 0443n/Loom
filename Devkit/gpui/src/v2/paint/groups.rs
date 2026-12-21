@@ -112,9 +112,9 @@ impl Painter<'_, '_> {
             rounded: None,
         };
         let mut scene = Scene::default();
-        self.nested += 1;
+        self.immediate += 1;
         let drawn = self.draw(&mut scene, state, range);
-        self.nested -= 1;
+        self.immediate -= 1;
         drawn?;
         scene.finish();
         self.cache.rasters += 1;
@@ -194,9 +194,9 @@ impl Painter<'_, '_> {
         let wide = if masked { 2 * sw + 2 * GUTTER } else { sw };
         let slot = match cached {
             Some(_) => None,
-            None if self.nested > 0 || self.cache.layer_stable(&key) => None,
+            None if self.immediate > 0 || self.cache.layer_stable(&key) => None,
             // Children that change every frame share a scratch page.
-            None => self.cache.slot(self.renderer, wide, sh)?,
+            None => self.cache.slot(self.renderer, self.level, wide, sh)?,
         };
         let (content, mask) = if let Some(layer) = cached {
             layer
@@ -209,12 +209,12 @@ impl Painter<'_, '_> {
                     alpha: 1.,
                     rounded: None,
                 };
-                self.nested += 1;
+                self.level += 1;
                 let mut drawn = self.draw(&mut target, at(x), children);
                 if masked && drawn.is_ok() {
                     drawn = self.draw(&mut target, at(x + sw + 2 * GUTTER), i + 1..item.split);
                 }
-                self.nested -= 1;
+                self.level -= 1;
                 self.cache.pages[page].scene = target;
                 drawn?;
                 let side = PAGE as f32;
@@ -291,6 +291,7 @@ impl Painter<'_, '_> {
     /// that samples them.
     pub(super) fn flush(&mut self) -> Result<()> {
         let size = dimensions(PAGE, PAGE)?;
+        self.cache.pages.sort_by_key(|page| std::cmp::Reverse(page.level));
         for page in &mut self.cache.pages {
             page.scene.finish();
             let previous = self.renderer.take_scene_texture();

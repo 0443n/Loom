@@ -48,6 +48,7 @@ pub(super) const PAGE: u32 = 2048;
 pub(super) const GUTTER: u32 = 2;
 
 pub(super) struct Page {
+    pub level: u32,
     pub texture: GpuTexture,
     pub scene: Scene,
     x: u32,
@@ -222,16 +223,17 @@ impl Cache {
     pub(super) fn slot(
         &mut self,
         renderer: &mut MetalRenderer,
+        level: u32,
         w: u32,
         h: u32,
     ) -> Result<Option<(usize, u32, u32)>> {
         if w + 2 * GUTTER > PAGE || h + 2 * GUTTER > PAGE {
             return Ok(None);
         }
-        if let Some(page) = self.pages.last_mut()
-            && let Some((x, y)) = page.alloc(w, h)
+        if let Some(index) = self.pages.iter().rposition(|page| page.level == level)
+            && let Some((x, y)) = self.pages[index].alloc(w, h)
         {
-            return Ok(Some((self.pages.len() - 1, x, y)));
+            return Ok(Some((index, x, y)));
         }
         let texture = match self.take((PAGE, PAGE)) {
             Some(texture) => texture,
@@ -247,6 +249,7 @@ impl Cache {
             }
         };
         let mut page = Page {
+            level,
             texture,
             scene: self.spare_scenes.pop().unwrap_or_default(),
             x: 0,

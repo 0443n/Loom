@@ -179,9 +179,12 @@ struct Painter<'a, 'b> {
     renderer: &'a mut MetalRenderer,
     cache: &'a mut Cache,
     items: &'a [Record<'b>],
-    // Above zero while drawing into an offscreen target, whose nested groups
-    // must not use scratch pages that render after it.
-    nested: u32,
+    // Above zero while drawing into a target that renders immediately, whose
+    // nested groups must not use scratch pages that render after it.
+    immediate: u32,
+    // Nesting depth of scratch pages. Pages render deepest first, so a page
+    // only samples pages that are already rendered.
+    level: u32,
 }
 
 impl Painter<'_, '_> {
@@ -270,7 +273,8 @@ pub(super) fn paint(
         renderer,
         cache,
         items,
-        nested: 0,
+        immediate: 0,
+        level: 0,
     };
     painter.draw(scene, state, 0..items.len())?;
     painter.flush()?;

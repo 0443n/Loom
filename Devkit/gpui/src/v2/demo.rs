@@ -2214,6 +2214,10 @@ pub(super) fn single(index: usize, t: f32, w: f32, h: f32) -> Vec<u8> {
 
 // ---------------------------------------------------------------- harness
 
+#[cfg(test)]
+mod checks {
+use super::*;
+
 fn surface(w: u32, h: u32) -> Result<Surface> {
     let mut s = Surface::new(MetalRenderer::new_headless(Default::default())?, w, h, 1.)?;
     s.stage(&setup())?;
@@ -2453,16 +2457,17 @@ fn demo_video() {
 #[test]
 #[ignore]
 fn grid_profile() {
-    let mut s = Surface::new(MetalRenderer::new_headless(Default::default()).unwrap(), 1920, 1080, 1.).unwrap();
+    let mut s = Surface::new(MetalRenderer::new_headless(Default::default()).unwrap(), 3200, 1800, 2.).unwrap();
     s.stage(&setup()).unwrap();
     let start = std::time::Instant::now();
     let mut n = 0u32;
     while start.elapsed().as_secs() < 12 {
-        let frame = grid(n as f32 / 60., 1920., 1080.);
+        let frame = grid(n as f32 / 60., 1600., 900.);
         s.prepare(&frame).unwrap();
         let c = s.renderer.render_scene(&s.scene, s.viewport).unwrap();
         objc2_metal::MTLCommandBuffer::waitUntilCompleted(&*c);
         n += 1;
     }
     println!("frames {n}");
+}
 }

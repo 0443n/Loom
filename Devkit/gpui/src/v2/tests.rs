@@ -908,3 +908,35 @@ fn churn_bench() {
         println!("churn {stage} p50={:.3} p95={:.3} max={:.3} rasters={}", v[149], v[284], v[299], s.cache.rasters);
     }
 }
+
+#[test]
+fn nested_changing_groups_share_leveled_scratch_pages() {
+    // A mask inside a rotation inside a fading group, all changing each frame.
+    let frame = |step: u32| {
+        let t = step as f32 * 0.25;
+        let (sin, cos) = t.sin_cos();
+        let mut list = List::new();
+        list.quad([0., 0., 96., 96.], WHITE);
+        list.push(9, &[F(0.75)]);
+        list.quad([4. + t, 4., 40., 40.], RED);
+        list.push(11, &[F(cos), F(sin), F(-sin), F(cos), F(48.), F(48.)]);
+        list.push(66, &[]);
+        list.quad([-20., -20., 40., 30. + t], WHITE);
+        list.push(67, &[]);
+        list.quad([-20., -20., 40., 40.], BLUE);
+        list.quad([-6., -6., 12., 12.], GREEN);
+        list.push(68, &[]);
+        list.push(12, &[]);
+        list.push(10, &[]);
+        list.finish()
+    };
+    let mut warm = surface(96, 96);
+    for step in 0..6 {
+        let pixels = warm.read(&frame(step)).unwrap();
+        assert!(pixels == surface(96, 96).read(&frame(step)).unwrap());
+        // The green square at the rotation center shows through the mask,
+        // faded over white.
+        check(&pixels, 96, 48, 48, [64, 255, 64, 255]);
+        assert_eq!(warm.cache.layer_count(), 0);
+    }
+}
