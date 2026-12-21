@@ -193,3 +193,65 @@ extension LoomView {
         return ctx.makeImage()
     }
 }
+
+public protocol LoomBackgroundColorView: AnyObject {
+    var backgroundColor: NSColor { get set }
+}
+
+public extension NSView {
+    var snapshot: NSImage {
+        snapshot(in: bounds) ?? NSImage()
+    }
+
+    func snapshotBitmap(in region: CGRect) -> NSBitmapImageRep? {
+        guard let rep = bitmapImageRepForCachingDisplay(in: region) else { return nil }
+        cacheDisplay(in: region, to: rep)
+        return rep
+    }
+
+    func snapshot(in region: CGRect) -> NSImage? {
+        guard let rep = snapshotBitmap(in: region) else { return nil }
+        let image = NSImage(size: region.size)
+        image.addRepresentation(rep)
+        return image
+    }
+
+    func snapshotLayers() -> CGImage? {
+        guard let layer else { return nil }
+        let scale = backingScaleFactor
+        let size = CGSize(width: (bounds.width * scale).rounded() / scale, height: (bounds.height * scale).rounded() / scale)
+        return LoomRaster.image(in: CGRect(origin: .zero, size: size), scale: scale) { context in
+            displayLayersForSnapshot()
+            layer.render(in: context)
+        }
+    }
+
+    private func displayLayersForSnapshot() {
+        layer?.setNeedsDisplay()
+        layer?.displayIfNeeded()
+        subviews.forEach { $0.displayLayersForSnapshot() }
+    }
+
+    var backingScaleFactor: CGFloat {
+        window == nil ? System.backingScale : convertToBacking(CGSize(width: 1, height: 1)).width
+    }
+
+    var background: NSColor {
+        get {
+            if let view = self as? LoomBackgroundColorView {
+                return view.backgroundColor
+            }
+            if let backgroundColor = layer?.backgroundColor {
+                return NSColor(cgColor: backgroundColor) ?? .white
+            }
+            return .white
+        }
+        set {
+            if let view = self as? LoomBackgroundColorView {
+                view.backgroundColor = newValue
+            } else {
+                layer?.backgroundColor = newValue.cgColor
+            }
+        }
+    }
+}

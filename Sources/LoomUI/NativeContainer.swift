@@ -1,5 +1,7 @@
 import AppKit
 import LoomCore
+import LoomNavigation
+@_exported import struct LoomNavigation.LoomSwipeTracker
 
 final class LoomNativeContainerView: NSView {
     let content: NSView?
@@ -255,4 +257,58 @@ public class LoomNativeContainer: LoomNativeMotionControl {
 final class LoomNativePlaybackContainer: LoomNativeContainer, LoomNativePlaybackControl {
     var playsInBackgroundWindow: Bool { (control as? LoomNativePlaybackControl)?.playsInBackgroundWindow ?? false }
     func setPlayable(_ playable: Bool) { (control as? LoomNativePlaybackControl)?.setPlayable(playable) }
+}
+
+public protocol LoomEventTransparentView: AnyObject {
+    var isEventLess: Bool { get }
+}
+
+public struct LoomWindowBridge {
+    public var inLiveSwiping: (NSWindow) -> Bool = { _ in false }
+    public var navigationSwipeBlocked: (NSWindow) -> Bool = { _ in false }
+    public var ensureSwipeBlocker: (NSWindow, @escaping (NSWindow) -> Bool) -> Void = { _, _ in }
+    public var setScrollWheelHandler: (NSWindow, AnyObject, @escaping (NSEvent) -> Bool) -> Void = { _, _, _ in }
+    public var trackSwipe: (NSWindow, NSView, @escaping (NSEvent?) -> Void) -> Void = { _, _, _ in }
+    public var acceptsFirstMouse: (NSWindow) -> Bool = { _ in true }
+
+    public init() {}
+}
+
+public extension LoomView {
+    static var accessibilityTreeEnabled: () -> Bool = { true }
+    static var readingOrder: ([Any], Any?) -> [Any] = { items, _ in items }
+    static var defaultBackgroundColor: () -> CGColor = { NSColor.clear.cgColor }
+    static var windowBridge = LoomWindowBridge()
+    static var isWindowLiveSwiping: (NSWindow) -> Bool { { windowBridge.inLiveSwiping($0) } }
+}
+
+public extension NSView {
+    func _mouseInside() -> Bool {
+        guard let window else { return false }
+        let point = window.mouseLocationOutsideOfEventStream
+        guard let hit = window.contentView?.hitTest(point) else { return false }
+        let transparent = (hit as? LoomEventTransparentView)?.isEventLess == true
+        return (transparent || hit === self || hit.isDescendant(of: self)) && NSPointInRect(convert(point, from: nil), bounds)
+    }
+
+    func onHorizontalSwipe(in window: NSWindow?, _ handler: @escaping (inout LoomSwipeTracker, Bool) -> Bool) {
+        guard let window else { return }
+        let bridge = LoomView.windowBridge
+        bridge.ensureSwipeBlocker(window) { !$0.sheets.isEmpty || LoomMenuPresenter.isShown }
+        bridge.setScrollWheelHandler(window, self) { [weak self, weak window] event in
+            guard event.phase == .began, let self, let window, !bridge.inLiveSwiping(window),
+                  !(self is LoomNavigationStage && bridge.navigationSwipeBlocked(window)),
+                  var tracker = LoomSwipeTracker(event, inverted: System.isScrollInverted), self._mouseInside(),
+                  handler(&tracker, true) else { return false }
+            bridge.trackSwipe(window, self) { [weak self] event in
+                guard let self else { return }
+                if let event, event.type == .scrollWheel, event.phase == .changed, !self._mouseInside() { return }
+                let flings = (self as? LoomNavigationStage)?.swipeBackUsesDistanceThreshold == false
+                guard var next = tracker.advanced(by: event, inverted: System.isScrollInverted, width: self.bounds.width, flings: flings) else { return }
+                _ = handler(&next, event != nil)
+                tracker = next
+            }
+            return false
+        }
+    }
 }

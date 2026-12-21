@@ -235,3 +235,185 @@ extension LoomView {
         }
     }
 }
+
+public enum ScrollDirection {
+    case top
+    case bottom
+    case none
+}
+
+public struct ScrollPosition: Equatable {
+    public let rect: NSRect
+    public let visibleRows: NSRange
+    public let direction: ScrollDirection
+
+    public init(_ rect: NSRect = NSZeroRect, _ direction: ScrollDirection = .none, _ visibleRows: NSRange = NSMakeRange(NSNotFound, 0)) {
+        self.rect = rect
+        self.visibleRows = visibleRows
+        self.direction = direction
+    }
+}
+
+public enum TableSavingSide: Equatable {
+    case lower
+    case upper
+    case aroundIndex(AnyHashable)
+}
+
+public struct TableScrollFocus: Equatable {
+    public static func == (lhs: TableScrollFocus, rhs: TableScrollFocus) -> Bool {
+        lhs.focus == rhs.focus
+    }
+
+    public let focus: Bool
+    public let string: String?
+    public let range: NSRange?
+    public let innerId: AnyHashable?
+    public let action: (() -> Void)?
+
+    public var isWholeRow: Bool { innerId == nil && string == nil }
+
+    public init(focus: Bool, string: String? = nil, range: NSRange? = nil, innerId: AnyHashable? = nil, action: (() -> Void)? = nil) {
+        self.focus = focus
+        self.action = action
+        self.string = string
+        self.range = range
+        self.innerId = innerId
+    }
+}
+
+public enum TableScrollState: Equatable {
+    case top(id: AnyHashable, innerId: AnyHashable?, animated: Bool, focus: TableScrollFocus, inset: CGFloat)
+    case bottom(id: AnyHashable, innerId: AnyHashable?, animated: Bool, focus: TableScrollFocus, inset: CGFloat)
+    case center(id: AnyHashable, innerId: AnyHashable?, animated: Bool, focus: TableScrollFocus, inset: CGFloat)
+    case saveVisible(TableSavingSide, Bool)
+    case none(liveUpdate: Bool)
+    case down(Bool)
+    case up(Bool)
+
+    public static var CenterEmpty: TableScrollState {
+        .center(id: 0, innerId: nil, animated: true, focus: .init(focus: true), inset: 0)
+    }
+
+    public static func CenterActionEmpty(_ f: @escaping () -> Void) -> TableScrollState {
+        .center(id: 0, innerId: nil, animated: true, focus: .init(focus: true, action: f), inset: 0)
+    }
+}
+
+public extension TableScrollState {
+    func swap(to stableId: AnyHashable, innerId: AnyHashable? = nil, focus update: (TableScrollFocus) -> TableScrollFocus = { $0 }) -> TableScrollState {
+        switch self {
+        case let .top(_, _, animated, focus, inset):
+            return .top(id: stableId, innerId: innerId, animated: animated, focus: update(focus), inset: inset)
+        case let .bottom(_, _, animated, focus, inset):
+            return .bottom(id: stableId, innerId: innerId, animated: animated, focus: update(focus), inset: inset)
+        case let .center(_, _, animated, focus, inset):
+            return .center(id: stableId, innerId: innerId, animated: animated, focus: update(focus), inset: inset)
+        default:
+            return self
+        }
+    }
+
+    var animated: Bool {
+        switch self {
+        case let .top(_, _, animated, _, _),
+             let .bottom(_, _, animated, _, _),
+             let .center(_, _, animated, _, _),
+             let .saveVisible(_, animated),
+             let .down(animated),
+             let .up(animated):
+            return animated
+        case .none:
+            return true
+        }
+    }
+}
+
+public class TableScrollListener: NSObject {
+    public let handler: (ScrollPosition) -> Void
+    public let dispatchWhenVisibleRangeUpdated: Bool
+
+    public init(dispatchWhenVisibleRangeUpdated: Bool = true, _ handler: @escaping (ScrollPosition) -> Void) {
+        self.dispatchWhenVisibleRangeUpdated = dispatchWhenVisibleRangeUpdated
+        self.handler = handler
+    }
+}
+
+private final class ScrollClipView: NSClipView {
+    override var wantsUpdateLayer: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override var backgroundColor: NSColor {
+        get { .clear }
+        set { super.backgroundColor = .clear }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func isAccessibilityElement() -> Bool { false }
+
+    override func accessibilityParent() -> Any? {
+        LoomView.accessibilityTreeEnabled() ? super.accessibilityParent() : nil
+    }
+}
+
+open class ScrollView: NSScrollView {
+    public var applyExternalScroll: ((NSEvent) -> Bool)? = nil
+    public var hitTestRedirect: ((NSView, NSPoint) -> NSView?)?
+
+    override public static var isCompatibleWithResponsiveScrolling: Bool { true }
+    open override var mouseDownCanMoveWindow: Bool { false }
+    open override func isAccessibilityElement() -> Bool { false }
+    open override func accessibilityParent() -> Any? {
+        LoomView.accessibilityTreeEnabled() ? super.accessibilityParent() : nil
+    }
+
+    override public init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        let clipView = ScrollClipView(frame: contentView.frame)
+        contentView = clipView
+        automaticallyAdjustsContentInsets = false
+        if responds(to: NSSelectorFromString("setAllowedPocketEdges:")) {
+            setValue(0, forKey: "allowedPocketEdges")
+        }
+        drawsBackground = false
+        layerContentsRedrawPolicy = .never
+        autoresizingMask = []
+        wantsLayer = true
+        layer?.backgroundColor = LoomView.defaultBackgroundColor()
+        scrollerStyle = .overlay
+    }
+
+    open override var wantsUpdateLayer: Bool { true }
+    open override func updateLayer() {}
+
+    open override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let target = super.hitTest(point) else { return nil }
+        return hitTestRedirect?(target, point) ?? target
+    }
+
+    open override func scrollWheel(with event: NSEvent) {
+        if let window, applyExternalScroll?(event) == true || LoomView.isWindowLiveSwiping(window) { return }
+        super.scrollWheel(with: event)
+    }
+
+    open override var scrollerStyle: NSScroller.Style {
+        set { super.scrollerStyle = .overlay }
+        get { .overlay }
+    }
+
+    required public convenience init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        assert(Thread.isMainThread)
+    }
+}
