@@ -18,6 +18,7 @@ final class GPUIMirror {
         var uploadSeconds = 0.0
     }
 
+    private static let logs = ProcessInfo.processInfo.environment["LOOM_GPUI_STATS"] == "1"
     static var makeHook: () -> GPUIMirrorHook? = {
         (NSClassFromString("LoomGPUIMirrorShapes") as? NSObject.Type)?.init() as? GPUIMirrorHook
     }
@@ -72,6 +73,11 @@ final class GPUIMirror {
         sink.end()
         statistics.walkSeconds = walked - started
         statistics.uploadSeconds = CACurrentMediaTime() - walked
+        if Self.logs, sequence == 1 || sequence % 60 == 0 {
+            NSLog("Loom GPUI mirror frame %llu: visited %d drawn %d skipped %d unsupported %d items %d images %d walk %.3f ms encode %.3f ms", sequence,
+                  statistics.visited, statistics.drawn, statistics.skipped, statistics.unsupported, items.count, resources.imageCount,
+                  statistics.walkSeconds * 1000, statistics.uploadSeconds * 1000)
+        }
         return (natives, animates || resources.hasPendingWork)
     }
 
@@ -140,6 +146,26 @@ final class GPUIMirror {
     }
 
     func emit(_ item: GPUIItem) { items.append(item) }
+
+    func recolor(from index: Int, _ convert: (UInt32) -> UInt32) {
+        for position in items.indices.dropFirst(index) {
+            switch items[position] {
+            case var .quad(quad):
+                quad.fill = convert(quad.fill)
+                quad.border = convert(quad.border)
+                quad.shadow.color = convert(quad.shadow.color)
+                items[position] = .quad(quad)
+            case var .gradient(gradient):
+                for stop in gradient.stops.indices { gradient.stops[stop].color = convert(gradient.stops[stop].color) }
+                items[position] = .gradient(gradient)
+            case var .path(path):
+                path.color = convert(path.color)
+                items[position] = .path(path)
+            default:
+                break
+            }
+        }
+    }
 
     func withLocalSpace(_ node: GPUIMirrorNode, _ draw: (GPUIMirrorNode) -> Void) {
         let transform = node.space.local
@@ -252,7 +278,7 @@ final class GPUIMirror {
         guard rect.origin.x.isFinite, rect.origin.y.isFinite, rect.size.width.isFinite, rect.size.height.isFinite else { return }
         if !rect.intersects(space.clip) {
             let shadow = shown.shadowOpacity > 0
-            if shown.masksToBounds || node.kind == .native || (!shadow && !node.kind.isSpecial && layer.sublayers == nil) {
+            if shown.masksToBounds || node.kind == .native || (!shadow && !node.kind.isSpecial && layer.sublayers == nil && !contentsOverflow(node)) {
                 statistics.skipped += 1
                 return
             }
@@ -338,7 +364,7 @@ final class GPUIMirror {
         let clips = masks && (!radii.isZero || !rect.contains(node.space.clip))
         var inner = node
         if masks { inner.space.clip = node.space.clip.intersection(rect) }
-        let contents = visible ? contents(of: node) : nil
+        let contents = visible || (!masks && contentsOverflow(node)) ? contents(of: node) : nil
         if node.kind.isSpecial {
             let draw = {
                 switch self.hook?.paint(inner, in: self) ?? .unsupported {
@@ -387,8 +413,8 @@ final class GPUIMirror {
             guard !path.isEmpty else { return }
             box = node.space.rect(path.boundingBoxOfPath)
         } else if color(shown.backgroundColor) & 0xFF == 0 {
-            guard shown.contents != nil, let image = contents(of: node), image.opaque else {
-                statistics.unsupported += 1
+            guard let image = shown.contents.flatMap({ _ in contents(of: node) }), image.opaque else {
+                if !silhouette(node, color: tint) { statistics.unsupported += 1 }
                 return
             }
         }
@@ -404,6 +430,37 @@ final class GPUIMirror {
         } else {
             items.append(.quad(GPUIQuad(rect: box, radii: quad.radii, shadow: shadow)))
         }
+    }
+
+    private func silhouette(_ node: GPUIMirrorNode, color: UInt32) -> Bool {
+        let shown = node.shown
+        let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+        guard let contents = node.layer.contents, CFGetTypeID(contents as AnyObject) == CGImage.typeID,
+              shown.contentsRect == unit, shown.contentsCenter == unit else { return false }
+        let image = contents as! CGImage
+        let density = max(0.01, shown.contentsScale)
+        let natural = CGSize(width: CGFloat(image.width) / density, height: CGFloat(image.height) / density)
+        let gravity = shown.contentsGravity
+        let placed = gravity == .resize ? node.bounds : Self.placed(natural, gravity, in: node.bounds)
+        guard placed.width > 0, placed.height > 0 else { return true }
+        let padding = Int((3 * shown.shadowRadius * density).rounded(.up)) + 1
+        guard let shadow = resources.shadow(of: image, width: Int((placed.width * density).rounded(.up)), height: Int((placed.height * density).rounded(.up)),
+                                            blur: shown.shadowRadius * density, padding: padding, color: color | 0xFF) else { return false }
+        let offset = shown.shadowOffset
+        let target = node.space.rect(placed.insetBy(dx: -CGFloat(padding) / density, dy: -CGFloat(padding) / density).offsetBy(dx: offset.width, dy: offset.height))
+        guard target.intersects(node.space.clip) else { return true }
+        items.append(.image(GPUIImage(resource: shadow.resource, rect: target, opacity: Float(color & 0xFF) / 255)))
+        return true
+    }
+
+    private func contentsOverflow(_ node: GPUIMirrorNode) -> Bool {
+        let shown = node.shown
+        guard let contents = node.layer.contents, shown.contentsGravity != .resize, CFGetTypeID(contents as AnyObject) == CGImage.typeID else { return false }
+        let image = contents as! CGImage
+        let part = shown.contentsRect, density = max(0.01, shown.contentsScale)
+        let natural = CGSize(width: CGFloat(image.width) * part.width / density, height: CGFloat(image.height) * part.height / density)
+        guard natural.width > 0, natural.height > 0 else { return false }
+        return node.space.rect(Self.placed(natural, shown.contentsGravity, in: node.bounds)).intersects(node.space.clip)
     }
 
     private func contents(of node: GPUIMirrorNode) -> GPUIMirrorResources.Shown? {

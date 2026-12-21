@@ -47,6 +47,8 @@ final class GPUIMirrorResources {
     }
 
     static let maximumSide = 8192
+    static let maximumPixels = 33_554_432
+    static let maximumCommands = 100_000
     static let retainedFrames: UInt64 = 2
     private static let queue = DispatchQueue(label: "loom.gpui.mirror.images", qos: .userInteractive)
     private static var nextHandle: UInt64 = 0
@@ -107,18 +109,39 @@ final class GPUIMirrorResources {
         return shown(entry)
     }
 
-    func made(_ key: AnyHashable, width: Int, height: Int, rgba: () -> Data?) -> Shown? {
+    func made(_ key: AnyHashable, owner: AnyObject? = nil, width: Int, height: Int, rgba: () -> Data?) -> Shown? {
         let key = Key.made(key)
         if let entry = images[key] {
             entry.lastFrame = frame
             return shown(entry)
         }
         guard width > 0, height > 0, let data = rgba(), data.count == width * height * 4 else { return nil }
-        let entry = Entry(owner: nil, resource: Self.makeHandle(), size: CGSize(width: width, height: height), opaque: false)
+        let entry = Entry(owner: owner, resource: Self.makeHandle(), size: CGSize(width: width, height: height), opaque: false)
         entry.lastFrame = frame
         images[key] = entry
         ready.append((entry, GPUIImageUpload(resource: entry.resource, width: width, height: height, bytesPerRow: width * 4, rgba: data)))
         return shown(entry)
+    }
+
+    private struct ShadowKey: Hashable {
+        var image: ObjectIdentifier
+        var width: Int
+        var height: Int
+        var blur: CGFloat
+        var color: UInt32
+    }
+
+    func shadow(of image: CGImage, width: Int, height: Int, blur: CGFloat, padding: Int, color: UInt32) -> Shown? {
+        let key = ShadowKey(image: ObjectIdentifier(image), width: width, height: height, blur: blur, color: color)
+        let wide = width + 2 * padding, tall = height + 2 * padding
+        guard width > 0, height > 0, wide <= Self.maximumSide, tall <= Self.maximumSide, wide * tall <= 4_000_000 else { return nil }
+        return made(key, owner: image, width: wide, height: tall) {
+            guard let context = Self.context(wide, tall) else { return nil }
+            let tint = CGColor(srgbRed: CGFloat(color >> 24) / 255, green: CGFloat(color >> 16 & 0xFF) / 255, blue: CGFloat(color >> 8 & 0xFF) / 255, alpha: 1)
+            context.setShadow(offset: CGSize(width: 2 * wide, height: 0), blur: 2 * blur, color: tint)
+            context.draw(image, in: CGRect(x: padding - 2 * wide, y: padding, width: width, height: height))
+            return context.makeImage()?.dataProvider?.data as Data?
+        }
     }
 
     func path(_ path: CGPath) -> GPUIResource {
@@ -137,6 +160,7 @@ final class GPUIMirrorResources {
     static func commands(_ path: CGPath) -> [GPUIPathCommand] {
         var commands: [GPUIPathCommand] = []
         path.applyWithBlock { element in
+            guard commands.count < maximumCommands else { return }
             let points = element.pointee.points
             switch element.pointee.type {
             case .moveToPoint: commands.append(.init(verb: .move, first: points[0]))
@@ -168,8 +192,9 @@ final class GPUIMirrorResources {
         let points = (object as? NSImage)?.size ?? layer.bounds.size
         let pixels = surface.map { CGSize(width: $0.width, height: $0.height) } ?? CGSize(width: points.width * scale, height: points.height * scale)
         guard pixels.width > 0, pixels.height > 0, pixels.width.isFinite, pixels.height.isFinite else { return nil }
-        let width = min(Self.maximumSide, Int(pixels.width.rounded(.up)))
-        let height = min(Self.maximumSide, Int(pixels.height.rounded(.up)))
+        let fit = min(1, CGFloat(Self.maximumSide) / max(pixels.width, pixels.height), (CGFloat(Self.maximumPixels) / (pixels.width * pixels.height)).squareRoot())
+        let width = max(1, Int((pixels.width * fit).rounded(fit < 1 ? .down : .up)))
+        let height = max(1, Int((pixels.height * fit).rounded(fit < 1 ? .down : .up)))
         let canvas = CALayer()
         canvas.bounds = CGRect(x: 0, y: 0, width: width, height: height)
         canvas.contents = object
@@ -190,7 +215,8 @@ final class GPUIMirrorResources {
     }
 
     private static func convert(_ image: CGImage, resource: GPUIResource) -> GPUIImageUpload? {
-        let scale = min(1, CGFloat(maximumSide) / CGFloat(max(image.width, image.height)))
+        let scale = min(1, CGFloat(maximumSide) / CGFloat(max(image.width, image.height)),
+                        (CGFloat(maximumPixels) / (CGFloat(image.width) * CGFloat(image.height))).squareRoot())
         let width = max(1, Int(CGFloat(image.width) * scale))
         let height = max(1, Int(CGFloat(image.height) * scale))
         guard let context = context(width, height) else { return nil }
