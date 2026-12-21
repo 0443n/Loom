@@ -1,5 +1,6 @@
 #if DEBUG && os(macOS)
 import Foundation
+import QuartzCore
 
 struct BridgeV2 {
     enum Opcode: UInt32 {
@@ -62,14 +63,12 @@ struct BridgeV2 {
         return Data(bytes)
     }
 }
-#endif
-
-#if DEBUG && os(macOS)
-import QuartzCore
 
 private final class MetalThread {
     private let condition = NSCondition()
     private var tasks = [() -> Void]()
+    private var pending = [UInt64: Int]()
+    private var failed = Set<UInt64>()
 
     init() {
         let thread = Thread { [self] in
@@ -93,6 +92,39 @@ private final class MetalThread {
         condition.unlock()
     }
 
+    func submit(_ surface: UInt64, _ data: Data) -> Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        guard failed.remove(surface) == nil else { return false }
+        pending[surface, default: 0] += 1
+        tasks.append { [self] in
+            condition.lock()
+            let remaining = (pending[surface] ?? 1) - 1
+            pending[surface] = remaining > 0 ? remaining : nil
+            condition.unlock()
+            let bytes = [UInt8](data)
+            let ok = remaining == 0 ? loom_gpui_v2_submit(surface, bytes, bytes.count)
+                                    : loom_gpui_v2_resources(surface, bytes, bytes.count)
+            if !ok {
+                condition.lock()
+                failed.insert(surface)
+                condition.unlock()
+                NSLog("Loom GPUI rejected frame for surface %llu", surface)
+            }
+        }
+        condition.signal()
+        return true
+    }
+
+    func destroy(_ surface: UInt64) {
+        enqueue { [self] in
+            loom_gpui_v2_destroy(surface)
+            condition.lock()
+            failed.remove(surface)
+            condition.unlock()
+        }
+    }
+
     func sync<T>(_ work: @escaping () -> T) -> T {
         let done = DispatchSemaphore(value: 0)
         var result: T?
@@ -112,24 +144,17 @@ extension BridgeV2 {
         guard input.count >= 2 else { return nil }
         if operation == "submit", input.count == 3, let id = input[1] as? NSNumber,
            let data = input[2] as? Data, data.count >= 40 {
-            let surface = id.uint64Value
-            worker.enqueue {
-                let bytes = [UInt8](data)
-                if !loom_gpui_v2_submit(surface, bytes, bytes.count) {
-                    NSLog("Loom GPUI rejected frame for surface %llu", surface)
-                }
-            }
-            return true
+            return worker.submit(id.uint64Value, data)
         }
         if operation == "destroy", input.count == 2, let id = input[1] as? NSNumber {
-            worker.enqueue { loom_gpui_v2_destroy(id.uint64Value) }
+            worker.destroy(id.uint64Value)
             return true
         }
         let i = operation == "render" ? 1 : 2
         guard input.count == 5, let w = input[i] as? NSNumber, let h = input[i + 1] as? NSNumber,
               let s = input[i + 2] as? NSNumber, let width = UInt32(exactly: w.doubleValue),
               let height = UInt32(exactly: h.doubleValue), (1...16384).contains(width),
-              (1...16384).contains(height), s.floatValue.isFinite, s.floatValue > 0 else { return nil }
+              (1...16384).contains(height), s.floatValue.isFinite, s.floatValue > 0, s.floatValue <= 64, width * height <= 33_554_432 else { return nil }
         let scale = s.floatValue
         if operation == "create", let layer = input[1] as? CAMetalLayer {
             return worker.sync {
@@ -142,7 +167,7 @@ extension BridgeV2 {
             worker.enqueue { _ = loom_gpui_v2_resize(id.uint64Value, width, height, scale) }
             return true
         }
-        if operation == "render", let data = input[4] as? Data, data.count >= 40, width * height <= 33_554_432 {
+        if operation == "render", let data = input[4] as? Data, data.count >= 40 {
             let bytes = [UInt8](data)
             let count = Int(width * height) * 4
             var output = [UInt8](repeating: 0, count: count)

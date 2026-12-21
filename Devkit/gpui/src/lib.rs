@@ -145,7 +145,11 @@ pub fn loom_gpui_v1(
 }
 
 #[cfg(has_effects)]
-mod effects;
+mod effects {
+    include!("effects.rs");
+}
 #[cfg(has_paths)]
-mod paths;
+mod paths {
+    include!("paths.rs");
+}
 mod v2;

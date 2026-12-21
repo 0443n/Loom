@@ -7,6 +7,8 @@ use gpui::{
 use std::ops::Range;
 use tiny_skia::Transform;
 
+mod cache;
+pub(super) use cache::Cache;
 mod gradient;
 mod groups;
 
@@ -127,7 +129,7 @@ impl State {
                 bounds: shape_bounds,
                 corner_radii: radii,
                 content_mask: self.mask(),
-                background: Background::from(gpui::Hsla::from(color)),
+                background: Background::from(color),
                 border_style: Default::default(),
                 border_widths: Default::default(),
                 border_color: Default::default(),
@@ -174,7 +176,7 @@ impl State {
 
 struct Painter<'a, 'b> {
     renderer: &'a mut MetalRenderer,
-    retained: &'a mut Vec<Rc<Texture>>,
+    cache: &'a mut Cache,
     items: &'a [Record<'b>],
 }
 
@@ -189,7 +191,7 @@ impl Painter<'_, '_> {
             match item.op {
                 3 => state.paint_quad(scene, item.p),
                 4 => state.gradient(scene, item.p)?,
-                5 => state.image(scene, item, self.retained),
+                5 => state.image(scene, item, &mut self.cache.retained),
                 6 => {
                     #[cfg(has_paths)]
                     {
@@ -216,11 +218,19 @@ impl Painter<'_, '_> {
                                 bounds.size.height.0.ceil() as u32,
                             );
                             dimensions(w, h)?;
-                            let data = crate::effects::gradient(item.op, item.p, w, h)
-                                .context("gradient failed")?;
-                            let tex = Texture::rgba(self.renderer, w, h, w as usize * 4, &data)?;
-                            state.sprite(scene, tex.tile, bounds, radii, 1.);
-                            self.retained.push(tex);
+                            let key = cache::key(&self.items[i..=i], &[w as f32, h as f32]);
+                            let tile = if let Some(tile) = self.cache.get(&key) {
+                                tile
+                            } else {
+                                let data = crate::effects::gradient(item.op, item.p, w, h)
+                                    .context("gradient failed")?;
+                                let tex =
+                                    Texture::rgba(self.renderer, w, h, w as usize * 4, &data)?;
+                                let tile = tex.tile;
+                                self.cache.insert(key, tex);
+                                tile
+                            };
+                            state.sprite(scene, tile, bounds, radii, 1.);
                         }
                     }
                 }
@@ -235,7 +245,7 @@ impl Painter<'_, '_> {
 pub(super) fn paint(
     renderer: &mut MetalRenderer,
     scene: &mut Scene,
-    retained: &mut Vec<Rc<Texture>>,
+    cache: &mut Cache,
     viewport: Size<DevicePixels>,
     scale: f32,
     items: &[Record],
@@ -248,8 +258,10 @@ pub(super) fn paint(
     };
     Painter {
         renderer,
-        retained,
+        cache,
         items,
     }
-    .draw(scene, state, 0..items.len())
+    .draw(scene, state, 0..items.len())?;
+    cache.finish();
+    Ok(())
 }
