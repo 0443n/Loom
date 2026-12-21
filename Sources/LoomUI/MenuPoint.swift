@@ -17,8 +17,9 @@ extension LoomView {
     func tapPointArguments(_ e: Element, _ local: CGPoint?) -> [Value] {
         guard e.style.tapPoint else { return [] }
         let frame = absoluteFrame(e)
+        let event = e.style.tapOnPress ? LoomOpeningPress.event(for: self) : activationEvent
         let point = local ?? CGPoint(x: frame.width / 2, y: frame.height / 2)
-        return [.double(Double(point.x)), .double(Double(point.y)), .double(Double(frame.minX + point.x)), .double(Double(frame.minY + point.y))]
+        return [.double(Double(point.x)), .double(Double(point.y)), .double(Double(frame.minX + point.x)), .double(Double(frame.minY + point.y)), LoomView.keyModifiers(event?.modifierFlags ?? [])]
     }
 
     @_spi(LoomTools) public func automationMenu(_ element: Element, at local: CGPoint? = nil) -> Bool {

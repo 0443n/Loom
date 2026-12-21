@@ -244,7 +244,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         var arguments: [Value] = []
         if e.style.tapPoint {
             let frame = frame(of: e)
-            arguments = [.double(Double(local.x)), .double(Double(local.y)), .double(Double(frame.minX + local.x)), .double(Double(frame.minY + local.y))]
+            arguments = [.double(Double(local.x)), .double(Double(local.y)), .double(Double(frame.minX + local.x)), .double(Double(frame.minY + local.y)), .list([])]
         }
         runtime.perform(action: action, on: e, arguments: arguments, directInput: true)
         return true

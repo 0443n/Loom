@@ -17,7 +17,7 @@ Pointer actions and their values, pointer feedback, key routing order, focus, te
 
 | Action | Runs | Values |
 |---|---|---|
-| `onTap` (`action`) | on mouse up, Space or Return when focused | `x`, `y` in the view, `rootX`, `rootY` in the document, when the block reads them |
+| `onTap` (`action`) | on mouse up, Space or Return when focused | `x`, `y` in the view, `rootX`, `rootY` in the document, and `modifiers` from the activating mouse event when the block reads them |
 | `onDoubleTap` | on the second click's mouse up | `x`, `y` in the view |
 | `onLongPress` | after a 0.35 s hold without moving | none |
 | `onHover` | when the pointer enters and leaves, and on each move when the block reads `x`, `y` | `hovering`, `x`, `y` |
@@ -41,7 +41,7 @@ Pointer actions and their values, pointer feedback, key routing order, focus, te
 `onTap { actions }` (alias `action`)
 
 Runs on mouse up over the view or on Space or Return when focused. A drag never taps. On controls it runs with the control's action. `TextField` runs it on Return, and `Toggle(value:)` runs it when it has no `.onChange`.
-Blocks that read `x`, `y` get the click point in the view and `rootX`, `rootY` in the document, as in `onMenu`. Document-defined names keep their meaning. Keyboard and VoiceOver activation and `tap("id")` use the view's centre. Text fields and `Segments` supply their own values without a pointer position.
+A click supplies `modifiers` as in `on key`. Activations without a mouse event supply an empty list. Blocks that read `x`, `y` get the click point in the view and `rootX`, `rootY` in the document, as in `onMenu`. Document-defined names keep their meaning. Keyboard and VoiceOver activation and `tap("id")` use the view's centre. Text fields and `Segments` supply their own values without a pointer position.
 
 ### onDoubleTap
 
@@ -62,7 +62,7 @@ With `delay:` and `onDrag` on the view or an ancestor, the long press starts the
 
 ### tapOnPress
 
-`tapOnPress()`: runs `onTap` on mouse down instead of mouse up.
+`tapOnPress()`: runs `onTap` on mouse down with the modifiers held at that point.
 
 ### onHover
 

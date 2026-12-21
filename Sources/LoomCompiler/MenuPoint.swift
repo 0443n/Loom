@@ -5,7 +5,7 @@ extension Codegen {
     static let menuOnlyNames = ["segment"]
 
     static func pointNames(_ key: PropKey) -> [String] {
-        key == .onMenu ? menuPointNames + menuOnlyNames : menuPointNames
+        menuPointNames + (key == .onMenu ? menuOnlyNames : ["modifiers"])
     }
 
     mutating func actionProp(_ key: PropKey, _ stmts: [StmtAST], scope: Scope, exclusive: Bool, props: inout [Prop]) throws {

@@ -45,8 +45,8 @@ final class PerViewDragThresholdTests: XCTestCase {
         return view
     }
 
-    private func event(_ view: LoomView, _ type: NSEvent.EventType, _ p: CGPoint) -> NSEvent {
-        NSEvent.mouseEvent(with: type, location: view.convert(p, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    private func event(_ view: LoomView, _ type: NSEvent.EventType, _ p: CGPoint, flags: NSEvent.ModifierFlags = []) -> NSEvent {
+        NSEvent.mouseEvent(with: type, location: view.convert(p, to: nil), modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
     }
 
     private func press(_ view: LoomView, _ points: [CGPoint]) {
@@ -57,6 +57,25 @@ final class PerViewDragThresholdTests: XCTestCase {
 
     private func value(_ view: LoomView, _ name: String) -> Int {
         view.runtime.value(of: name)?.asInt ?? -1
+    }
+
+    func testTapBindsReleaseModifiersAlongsideCoordinates() throws {
+        let view = try makeView(slider: #".onTap { taps += contains(modifiers, "shift") && x == 15 && rootY == 120 ? 10 : 1 }"#)
+        let point = CGPoint(x: 29, y: 120)
+        view.mouseDown(with: event(view, .leftMouseDown, point, flags: .shift))
+        view.mouseUp(with: event(view, .leftMouseUp, point, flags: .shift))
+        XCTAssertEqual(value(view, "taps"), 10)
+        press(view, [point])
+        XCTAssertEqual(value(view, "taps"), 11)
+    }
+
+    func testTapOnPressUsesTheOpeningEvent() throws {
+        let view = try makeView(slider: #".tapOnPress().onTap { taps += contains(modifiers, "option") ? 10 : 1 }"#)
+        let point = CGPoint(x: 29, y: 120)
+        view.mouseDown(with: event(view, .leftMouseDown, point, flags: .option))
+        XCTAssertEqual(value(view, "taps"), 10)
+        view.mouseUp(with: event(view, .leftMouseUp, point))
+        XCTAssertEqual(value(view, "taps"), 10)
     }
 
     func testAZeroThresholdViewGetsOneAndTwoPointMoves() throws {
