@@ -61,6 +61,22 @@ impl Surface {
         Ok(())
     }
 
+    fn stage(&mut self, bytes: &[u8]) -> Result<()> {
+        let mut pending = None;
+        frame::parse(
+            frame::body(bytes)?,
+            &self.renderer,
+            &self.resources,
+            &mut pending,
+        )?;
+        if let Some(resources) = pending {
+            self.resources = resources;
+            self.last = None;
+            self.cache.begin(true);
+        }
+        Ok(())
+    }
+
     fn prepare(&mut self, bytes: &[u8]) -> Result<()> {
         let body = frame::body(bytes)?;
         if self.last.as_deref() == Some(body) {
@@ -146,6 +162,11 @@ pub fn loom_gpui_v2_destroy(id: u64) {
         SURFACES.with_borrow_mut(|surfaces| surfaces.remove(&id));
         Ok(())
     })
+}
+
+#[ffi_export]
+pub fn loom_gpui_v2_stage(id: u64, frame: c_slice::Ref<'_, u8>) -> bool {
+    with_surface(id, |surface| surface.stage(&frame))
 }
 
 #[ffi_export]
