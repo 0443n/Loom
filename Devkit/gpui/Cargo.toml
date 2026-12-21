@@ -24,6 +24,7 @@ clipboard-win = { version = "5.5", optional = true }
 anyhow = "1"
 gpui_renderer_metal = { git = "https://github.com/TelegramMessenger/gpui", rev = "bcd47f4253b8bb897263736e7e013ee50762fd98", features = ["headless-renderer"] }
 objc2 = "0.6"
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLAllocation", "MTLCommandBuffer", "MTLResource", "MTLTexture"] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CAMetalLayer"] }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 tiny-skia-path = "0.12"
@@ -33,4 +34,3 @@ crate-type = ["staticlib"]
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 png = "0.18"
-objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLCommandBuffer"] }

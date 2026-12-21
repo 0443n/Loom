@@ -9,6 +9,7 @@ use tiny_skia::Transform;
 
 mod cache;
 pub(super) use cache::Cache;
+mod gpu;
 mod gradient;
 mod groups;
 
@@ -190,7 +191,16 @@ impl Painter<'_, '_> {
             let item = &self.items[i];
             match item.op {
                 3 => state.paint_quad(scene, item.p),
-                4 => state.gradient(scene, item.p)?,
+                4 => {
+                    // Diagonal multi-stop gradients would otherwise need one
+                    // quad per pixel row and stop.
+                    let [x, y, x2, y2] = floats(item.p, 32);
+                    if word(item.p, 48) <= 2 || x == x2 || y == y2 {
+                        state.gradient(scene, item.p)?
+                    } else {
+                        self.gradient(scene, state, item)?
+                    }
+                }
                 5 => state.image(scene, item, &mut self.cache.retained),
                 6 => {
                     #[cfg(has_paths)]
@@ -208,24 +218,42 @@ impl Painter<'_, '_> {
                         );
                     }
                 }
-                64 | 65 => {
-                    #[cfg(has_effects)]
-                    {
-                        let (bounds, radii) = state.shape(item.p);
-                        if !bounds.is_empty() && bounds.intersects(&state.clip) {
-                            let (w, h) = (
-                                bounds.size.width.0.ceil() as u32,
-                                bounds.size.height.0.ceil() as u32,
-                            );
-                            dimensions(w, h)?;
-                            let tile = self.cache.gradient(self.renderer, item, w, h)?;
-                            state.sprite(scene, tile, bounds, radii, 1.);
-                        }
-                    }
-                }
+                64 | 65 => self.gradient(scene, state, item)?,
                 _ => self.group(scene, state, i)?,
             }
             i = item.end + 1;
+        }
+        Ok(())
+    }
+}
+
+impl Painter<'_, '_> {
+    fn gradient(&mut self, scene: &mut Scene, state: State, item: &Record) -> Result<()> {
+        let (bounds, radii) = state.shape(item.p);
+        if bounds.is_empty() || !bounds.intersects(&state.clip) || state.alpha <= 0. {
+            return Ok(());
+        }
+        let (w, h) = (
+            bounds.size.width.0.ceil() as u32,
+            bounds.size.height.0.ceil() as u32,
+        );
+        dimensions(w, h)?;
+        let force = word(item.p, 48) as usize > gpu::MAX_GPU_STOPS;
+        #[cfg(has_effects)]
+        if let Some(tile) = self.cache.gradient(self.renderer, item, w, h, force)? {
+            state.sprite(scene, tile, bounds, radii, 1.);
+            return Ok(());
+        }
+        if !gpu::gradient(
+            self.renderer,
+            scene,
+            state,
+            item.op,
+            item.p,
+            &mut self.cache.uniforms,
+        )? && item.op == 4
+        {
+            state.gradient(scene, item.p)?;
         }
         Ok(())
     }

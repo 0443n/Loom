@@ -483,22 +483,25 @@ fn retained_groups_survive_translation_but_not_resize() {
     let mut s = surface(64, 32);
     let first = frame(0., 0.5);
     s.prepare(&first).unwrap();
-    let tile = s.scene.polychrome_sprites[0].tile;
+    assert_eq!(s.scene.customs.len(), 1);
+    assert_eq!(s.cache.rasters, 1);
     let mut next = first.clone();
     next[16] = 2;
     next[24..32].copy_from_slice(&12f64.to_le_bytes());
     assert_eq!(s.last.as_deref(), Some(frame::body(&next).unwrap()));
     s.prepare(&next).unwrap();
+    // A whole-pixel move and a new opacity reuse the offscreen texture.
     let changed = frame(8., 0.25);
     let pixels = s.read(&changed).unwrap();
-    let moved = s.scene.polychrome_sprites[0].tile;
-    assert_eq!(tile.tile_id, moved.tile_id);
-    assert_eq!(tile.texture_id, moved.texture_id);
+    assert_eq!(s.cache.rasters, 1);
+    assert_eq!(s.cache.layer_count(), 1);
     check(&pixels, 64, 1, 1, [0; 4]);
     check(&pixels, 64, 14, 1, [0, 0, 255, 64]);
+    assert!(pixels == surface(64, 32).read(&changed).unwrap());
     s.resize(64, 32, 2.).unwrap();
     assert!(s.last.is_none());
     let pixels = s.read(&changed).unwrap();
+    assert_eq!(s.cache.rasters, 2);
     check(&pixels, 64, 14, 1, [0; 4]);
     check(&pixels, 64, 28, 1, [0, 0, 255, 64]);
 }
@@ -687,7 +690,7 @@ fn animation_swarm() {
             let complete = start.elapsed();
             assert!(command.error().is_none());
             assert_eq!(
-                s.scene.polychrome_sprites.len(),
+                s.scene.polychrome_sprites.len() + s.scene.customs.len(),
                 if mode == "rotation" { 24 } else { 192 }
             );
             if seq >= 30 {
@@ -717,23 +720,71 @@ fn animation_swarm() {
     }
 }
 
+// Compares readbacks after premultiplying, where nearly transparent pixels
+// cannot amplify rounding differences. A resampled bitmap and an exact shader
+// may disagree along hard edges such as a sweep's seam, so 1% may differ.
+fn close(a: &[u8], b: &[u8], tolerance: u8) -> bool {
+    let premultiplied = |p: &[u8; 4]| {
+        let a = p[3] as u16;
+        [0, 1, 2].map(|i| ((p[i] as u16 * a + 127) / 255) as u8).into_iter().chain([p[3]])
+    };
+    let pixels = a.as_chunks::<4>().0;
+    let differ = pixels
+        .iter()
+        .zip(b.as_chunks::<4>().0)
+        .filter(|(x, y)| {
+            premultiplied(x).zip(premultiplied(y)).any(|(p, q)| p.abs_diff(q) > tolerance)
+        })
+        .count();
+    a.len() == b.len() && differ * 100 <= pixels.len()
+}
+
 #[test]
-fn animated_gradients_share_tiles_and_track_changes() {
+fn changing_gradients_use_a_shader_and_stable_ones_a_bitmap() {
     let mut warm = surface(1024, 768);
     warm.prepare(&swarm(0, false)).unwrap();
-    let tile = warm.scene.polychrome_sprites[0].tile;
-    let next = swarm(1, false);
-    let pixels = warm.read(&next).unwrap();
-    let moved = warm.scene.polychrome_sprites[0].tile;
-    assert_eq!(tile.texture_id, moved.texture_id);
-    assert_eq!(tile.tile_id, moved.tile_id);
-    assert_eq!(warm.cache.tile_count(), 2);
-    let mut cold = surface(1024, 768);
-    assert!(pixels == cold.read(&next).unwrap());
-    let changed = swarm(2, true);
-    let mut cold = surface(1024, 768);
-    assert!(warm.read(&changed).unwrap() == cold.read(&changed).unwrap());
-    assert_eq!(warm.cache.tile_count(), 26);
+    // New gradients are drawn by the shader in their first frame.
+    assert_eq!(warm.scene.customs.len(), 192);
+    for seq in 1..4 {
+        let frame = swarm(seq, true);
+        let pixels = warm.read(&frame).unwrap();
+        let cold = surface(1024, 768).read(&frame).unwrap();
+        // Shader and bitmap evaluate the same stops within rounding.
+        assert!(close(&pixels, &cold, 2));
+        // The 24 recolored gradients stay on the shader, the rest are cached.
+        assert_eq!(warm.scene.customs.len(), 24);
+        assert_eq!(warm.scene.polychrome_sprites.len(), 168);
+        assert_eq!(warm.cache.tile_count(), 2);
+        assert_eq!(warm.cache.rasters, 0);
+    }
+}
+
+#[test]
+fn rotation_reuses_one_texture_and_keeps_draw_order() {
+    // A rotated group drawn between two overlapping quads stays between them.
+    let frame = |angle: f32| {
+        let (sin, cos) = angle.sin_cos();
+        let mut list = List::new();
+        list.quad([0., 0., 64., 64.], RED);
+        list.push(11, &[F(cos), F(sin), F(-sin), F(cos), F(32.), F(32.)]);
+        list.quad([-12., -12., 24., 24.], GREEN);
+        list.quad([-6., -6., 12., 12.], BLUE);
+        list.push(12, &[]);
+        list.quad([30., 30., 4., 4.], WHITE);
+        list.finish()
+    };
+    let mut warm = surface(64, 64);
+    for step in 0..6 {
+        let angle = 0.3 + step as f32 * 0.2;
+        let pixels = warm.read(&frame(angle)).unwrap();
+        assert!(pixels == surface(64, 64).read(&frame(angle)).unwrap());
+        check(&pixels, 64, 2, 2, [255, 0, 0, 255]);
+        check(&pixels, 64, 32, 32, [255; 4]);
+        check(&pixels, 64, 32, 27, [0, 0, 255, 255]);
+        check(&pixels, 64, 32, 21, [0, 255, 0, 255]);
+    }
+    assert_eq!(warm.cache.rasters, 1);
+    assert_eq!(warm.cache.layer_count(), 1);
 }
 
 #[test]
@@ -749,8 +800,8 @@ fn warped_source_tracks_nested_opacity_and_clip() {
         let frame = list.finish();
         let mut cold = surface(96, 96);
         assert!(warm.read(&frame).unwrap() == cold.read(&frame).unwrap());
-        assert_eq!(warm.cache.source_count(), 1);
+        assert_eq!(warm.cache.layer_count(), 1);
     }
     warm.prepare(&List::new().finish()).unwrap();
-    assert_eq!(warm.cache.source_count(), 0);
+    assert_eq!(warm.cache.layer_count(), 0);
 }
