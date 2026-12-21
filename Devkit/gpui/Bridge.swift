@@ -7,6 +7,9 @@ final class MetalBridge: ValueTransformer {
     private static let lock = NSLock()
 
     override func transformedValue(_ value: Any?) -> Any? {
+        if let input = value as? [Any], let operation = input.first as? String {
+            return BridgeV2.transform(operation, input)
+        }
         guard let input = value as? [Double], (5...261).contains(input.count), input.count % 2 == 1,
               let side = UInt32(exactly: input[0]), (1...1024).contains(side),
               let top = UInt32(exactly: input[3]), let bottom = UInt32(exactly: input[4]) else { return nil }

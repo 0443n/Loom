@@ -1,0 +1,217 @@
+mod frame;
+mod paint;
+
+use anyhow::{Context, Result, bail, ensure};
+use frame::{Resources, Texture};
+use gpui::{DevicePixels, Scene, Size, size};
+use gpui_renderer_metal::MetalRenderer;
+use objc2_quartz_core::CAMetalLayer;
+use safer_ffi::{layout::Opaque, prelude::*};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    panic::AssertUnwindSafe,
+    rc::Rc,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+fn dimensions(w: u32, h: u32) -> Result<Size<DevicePixels>> {
+    ensure!(
+        (1..=16384).contains(&w) && (1..=16384).contains(&h) && w * h <= 33_554_432,
+        "invalid dimensions"
+    );
+    Ok(size(DevicePixels(w as i32), DevicePixels(h as i32)))
+}
+
+struct Surface {
+    renderer: MetalRenderer,
+    viewport: Size<DevicePixels>,
+    scale: f32,
+    resources: Resources,
+    retained: Vec<Rc<Texture>>,
+    scene: Scene,
+    last: Option<Vec<u8>>,
+}
+
+impl Surface {
+    fn new(mut renderer: MetalRenderer, w: u32, h: u32, scale: f32) -> Result<Self> {
+        renderer.update_transparency(true);
+        let mut surface = Self {
+            renderer,
+            viewport: Default::default(),
+            scale,
+            resources: Default::default(),
+            retained: Vec::new(),
+            scene: Scene::default(),
+            last: None,
+        };
+        surface.resize(w, h, scale)?;
+        Ok(surface)
+    }
+
+    fn resize(&mut self, w: u32, h: u32, scale: f32) -> Result<()> {
+        ensure!(
+            scale.is_finite() && scale > 0. && scale <= 64.,
+            "invalid scale"
+        );
+        self.viewport = dimensions(w, h)?;
+        self.scale = scale;
+        self.renderer.update_drawable_size(self.viewport);
+        self.last = None;
+        Ok(())
+    }
+
+    fn prepare(&mut self, bytes: &[u8]) -> Result<()> {
+        let body = frame::body(bytes)?;
+        if self.last.as_deref() == Some(body) {
+            return Ok(());
+        }
+        let mut pending = None;
+        let items = frame::parse(body, &self.renderer, &self.resources, &mut pending)?;
+        self.scene.clear();
+        self.retained.clear();
+        let mut last = self.last.take().unwrap_or_default();
+        paint::paint(
+            &mut self.renderer,
+            &mut self.scene,
+            &mut self.retained,
+            self.viewport,
+            self.scale,
+            &items,
+        )?;
+        self.scene.finish();
+        if let Some(resources) = pending {
+            self.resources = resources;
+        } else {
+            last.clear();
+            last.extend_from_slice(body);
+            self.last = Some(last);
+        }
+        Ok(())
+    }
+
+    fn read(&mut self, bytes: &[u8]) -> Result<Vec<u8>> {
+        self.prepare(bytes)?;
+        Ok(self
+            .renderer
+            .render_scene_to_image(&self.scene, self.viewport)?
+            .into_bytes())
+    }
+}
+
+thread_local! {
+    static SURFACES: RefCell<HashMap<u64, Surface>> = RefCell::new(HashMap::new());
+}
+
+fn guard<T: Default>(f: impl FnOnce() -> Result<T>) -> T {
+    match std::panic::catch_unwind(AssertUnwindSafe(f)) {
+        Ok(Ok(value)) => value,
+        Ok(Err(err)) => {
+            eprintln!("Loom GPUI v2: {err:#}");
+            T::default()
+        }
+        Err(_) => T::default(),
+    }
+}
+
+#[ffi_export]
+pub fn loom_gpui_v2_attach(layer: &Opaque<CAMetalLayer>, w: u32, h: u32, scale: f32) -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    guard(|| {
+        let renderer = MetalRenderer::from_layer(Default::default(), layer, true)?;
+        let surface = Surface::new(renderer, w, h, scale)?;
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        SURFACES.with_borrow_mut(|surfaces| surfaces.insert(id, surface));
+        Ok(id)
+    })
+}
+
+fn with_surface(id: u64, f: impl FnOnce(&mut Surface) -> Result<()>) -> bool {
+    guard(|| {
+        SURFACES.with_borrow_mut(|surfaces| {
+            f(surfaces.get_mut(&id).context("unknown surface")?)?;
+            Ok(true)
+        })
+    })
+}
+
+#[ffi_export]
+pub fn loom_gpui_v2_resize(id: u64, w: u32, h: u32, scale: f32) -> bool {
+    with_surface(id, |surface| surface.resize(w, h, scale))
+}
+
+#[ffi_export]
+pub fn loom_gpui_v2_destroy(id: u64) {
+    guard(|| {
+        SURFACES.with_borrow_mut(|surfaces| surfaces.remove(&id));
+        Ok(())
+    })
+}
+
+#[ffi_export]
+pub fn loom_gpui_v2(id: u64, frame: c_slice::Ref<'_, u8>) -> bool {
+    with_surface(id, |surface| {
+        surface.prepare(&frame)?;
+        surface.renderer.draw(&surface.scene);
+        Ok(())
+    })
+}
+
+fn headless(w: u32, h: u32, scale: f32, frame: &[u8]) -> Result<Vec<u8>> {
+    Surface::new(
+        MetalRenderer::new_headless(Default::default())?,
+        w,
+        h,
+        scale,
+    )?
+    .read(frame)
+}
+
+#[ffi_export]
+pub fn loom_gpui_v2_render(
+    w: u32,
+    h: u32,
+    scale: f32,
+    frame: c_slice::Ref<'_, u8>,
+    mut output: c_slice::Mut<'_, u8>,
+) -> bool {
+    guard(|| {
+        dimensions(w, h)?;
+        ensure!(
+            output.len() == (w * h * 4) as usize,
+            "invalid output buffer"
+        );
+        let data = headless(w, h, scale, &frame)?;
+        for (src, dst) in data.chunks_exact(4).zip(output.chunks_exact_mut(4)) {
+            let a = src[3] as u16;
+            for c in 0..3 {
+                dst[c] = ((src[c] as u16 * a + 127) / 255) as u8;
+            }
+            dst[3] = src[3];
+        }
+        Ok(true)
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn render_png(
+    width: u32,
+    height: u32,
+    scale: f32,
+    frame: &[u8],
+    path: &std::path::Path,
+) -> bool {
+    guard(|| {
+        let mut pixels = headless(width, height, scale, frame)?;
+        for p in pixels.chunks_exact_mut(4) {
+            p.swap(0, 2);
+        }
+        let mut encoder = png::Encoder::new(std::fs::File::create(path)?, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(&pixels)?;
+        writer.finish()?;
+        Ok(true)
+    })
+}
