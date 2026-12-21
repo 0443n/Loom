@@ -28,6 +28,13 @@ public struct LoomSwipeTracker: Equatable {
         return rightToLeft ? -delta : delta
     }
 
+    public static func isConsumed<Node: AnyObject>(at point: CGPoint, startingAt hit: Node?, parent: KeyPath<Node, Node?>) -> Bool {
+        guard let hit else { return false }
+        return sequence(first: hit, next: { $0[keyPath: parent] }).contains {
+            ($0 as? LoomHorizontalScrollConsumer)?.consumesHorizontalScroll(atWindowPoint: point) == true
+        }
+    }
+
     public static func begins(scrollingDeltaX: CGFloat, scrollingDeltaY: CGFloat) -> Bool {
         scrollingDeltaY == 0 && scrollingDeltaX != 0
     }
