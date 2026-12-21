@@ -165,6 +165,10 @@ final class GPUIMirrorShapesTests: XCTestCase {
         let bar = shape(CGPath(rect: CGRect(x: 6, y: 10, width: 16, height: 44), transform: nil))
         bar.fillColor = CGColor(gray: 1, alpha: 1)
         group.addSublayer(bar)
+        let cap = CALayer()
+        cap.frame = CGRect(x: 6, y: 2, width: 16, height: 6)
+        cap.backgroundColor = blue
+        group.addSublayer(cap)
         try compare("replica-tint", group, meanLimit: 1, outlierLimit: 0)
     }
 
