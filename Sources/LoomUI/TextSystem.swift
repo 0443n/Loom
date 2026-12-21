@@ -493,7 +493,7 @@ final class TextBox {
                 ctx.clip(using: .evenOdd)
             }
         }
-        configureGlyphDrawing(in: ctx, smooth: smoothFonts(at: backingScale))
+        Self.configureGlyphDrawing(in: ctx, smooth: smoothFonts(at: backingScale))
         ctx.setFillColor(color)
         ctx.setStrokeColor(color)
         let recolored = inkColors != nil
@@ -527,7 +527,7 @@ final class TextBox {
 
     private func drawHost(in ctx: CGContext, color: CGColor, backingScale: CGFloat, selection: (range: NSRange, color: CGColor)?, spoiler: SpoilerMode) {
         ctx.saveGState()
-        configureGlyphDrawing(in: ctx, smooth: smoothFonts(at: backingScale))
+        Self.configureGlyphDrawing(in: ctx, smooth: smoothFonts(at: backingScale))
         drawSelection(selection, in: ctx)
         if !quotes.isEmpty, spoiler != .only { drawQuotes(in: ctx) }
         if let decoration = hostDecoration {
@@ -586,7 +586,7 @@ final class TextBox {
         return false
     }
 
-    private func configureGlyphDrawing(in ctx: CGContext, smooth: Bool) {
+    static func configureGlyphDrawing(in ctx: CGContext, smooth: Bool) {
         ctx.setAllowsAntialiasing(true)
         ctx.setShouldAntialias(true)
         ctx.setAllowsFontSubpixelPositioning(true)

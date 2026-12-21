@@ -625,6 +625,14 @@ extension LoomCoreTextBackend {
 
         public var firstLineWidth: CGFloat { firstLine?.frame.width ?? 0 }
 
+        public func drawFirstLine(in context: CGContext, at origin: CGPoint, filter: LoomHostTextContentFilter? = nil) {
+            guard let (line, frame) = firstLine else { return }
+            TextBox.configureGlyphDrawing(in: context, smooth: abs(context.ctm.a) <= 1)
+            context.textPosition = CGPoint(x: origin.x + penOffset(line, width: size.width), y: origin.y + frame.minY)
+            if let filter { filter.draw(line, in: context) }
+            else { CTLineDraw(line, context) }
+        }
+
         public func penOffset(_ line: CTLine, width: CGFloat) -> CGFloat {
             CGFloat(CTLineGetPenOffsetForFlush(line, alignment == .center ? 0.5 : 0, Double(width)))
         }
