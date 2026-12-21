@@ -32,3 +32,20 @@ let package = Package(
         ),
     ]
 )
+
+if let rust = Context.environment["LOOM_ANDROID"] {
+    package.products = [.library(name: "LoomAndroid", type: .dynamic, targets: ["LoomAndroid"])]
+    package.targets = [
+        .target(name: "CLoomHost"),
+        .target(
+            name: "LoomAndroid",
+            dependencies: ["CLoomHost", .product(name: "LoomCore", package: "Loom"), .product(name: "LoomCompiler", package: "Loom")],
+            path: "Sources/LoomDesktop",
+            exclude: ["main.swift"],
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-u", "-Xlinker", "ANativeActivity_onCreate", rust]),
+                .linkedLibrary("android"), .linkedLibrary("log"), .linkedLibrary("dl"), .linkedLibrary("m")
+            ]
+        )
+    ]
+}

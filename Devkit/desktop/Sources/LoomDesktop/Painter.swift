@@ -116,6 +116,20 @@ final class Painter {
             return
         }
         let gradient = Self.gradient(s.gradient, bounds, palette)
+        #if os(Android)
+        if let gradient, let tint = gradient.stops.first?.ink, gradient.stops.allSatisfy({ $0.ink == tint }),
+           let parent = e.parent, parent.style.mask.asString == "content", parent.children.count == 2,
+           let mask = parent.children.first(where: { $0.style.maskContent }) {
+            var names = Set<String>()
+            mask.forEachDescendant { child in
+                if !child.style.hidden, !child.style.image.isEmpty { names.insert(child.style.image) }
+            }
+            if names.count == 1, let name = names.first, case let .vector(vector, _)? = images.art(name) {
+                c.vector(vector, bounds, current: tint, tint: tint)
+                return
+            }
+        }
+        #endif
         let ink = gradient == nil ? fillInk(e) : nil
         if s.backdrop != .null { surface(s.backdrop, c, bounds, radii) }
         if let ink, let mask = s.mask.fields, let name = mask["image"]?.asString, let id = images.picture(name) {
