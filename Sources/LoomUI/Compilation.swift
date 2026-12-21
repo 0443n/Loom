@@ -24,6 +24,8 @@ public enum LoomCompilation {
 
     public static var compileWithModules: ((String, String?, LoomLibraries?, LoomTrust, LoomModuleResolver?, String?) throws -> (document: Document, sourceMap: [Int32: Range<Int>]))?
 
+    public static var editSource: ((String, [String: String]) throws -> String)?
+
     public static var compileEncoded: ((String, String?, LoomLibraries?, LoomTrust, LoomModuleResolver?, String?) throws -> Data)?
 
     public static func encoded(_ source: String, prelude: String?, libraries: LoomLibraries?, trust: LoomTrust, modules: LoomModuleResolver? = nil, sourceID: String? = nil) throws -> Data {

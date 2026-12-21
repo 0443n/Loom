@@ -98,6 +98,7 @@ public final class LoomAgentTools {
         LoomToolSpec(name: "loom_record_stop", description: "Stop local capture.", parameters: [("screen", "string", "screen id")], required: ["screen"]),
         LoomToolSpec(name: "loom_replay", description: "Rebuild a recorded frame in the VM.", parameters: [("screen", "string", "screen id"), ("step", "number", "frame index")], required: ["screen"]),
         LoomToolSpec(name: "loom_step", description: "Step forward or back.", parameters: [("screen", "string", "screen id"), ("direction", "string", "forward or back")], required: ["screen"]),
+        LoomToolSpec(name: "loom_ast", description: "Apply compiler edits after preview checks.", parameters: [("id", "string", "screen id"), ("edits", "array", "structural operations")], required: ["id", "edits"]),
         LoomToolSpec(name: "loom_graph", description: "Compiler dependencies or reverse users.", parameters: [("query", "string", "screen, component or library function"), ("offset", "number", "resume cursor")], required: ["query"]),
         LoomToolSpec(name: "loom_budget", description: "Measure mock interactions against the screen budget.", parameters: [("screen", "string", "screen id")], required: ["screen"]),
         LoomToolSpec(name: "loom_query", description: "Find matching elements in a screen.", parameters: [("screen", "string", "screen id"), ("selector", "string", "kind=text and truncated")], required: ["screen", "selector"]),
@@ -215,6 +216,9 @@ public final class LoomAgentTools {
             return try render(preview, inspect: true)
         case "loom_render":
             return try render(args)
+        case "loom_ast":
+            guard let edits = args["edits"] as? [[String: String]], edits.allSatisfy({ $0["op"] != nil }) else { throw LoomToolError("Expected structural operations") }
+            return try dispatch("loom_edit_screen", args)
         case "loom_write_screen", "loom_edit_screen":
             let id = try screenId(args)
             let source = try name == "loom_write_screen" ? string(args, "source") : patched(id: id, args["edits"])
@@ -257,7 +261,9 @@ public final class LoomAgentTools {
             let id = try historyId(args)
             if name == "loom_goto", let element = args["element"] as? String {
                 guard let current = host.source(of: id), host.draft(of: id) == nil else { throw LoomToolError("Save the screen first") }
-                let source = try LoomElementSource(current).restoring(element, property: args["property"] as? String, from: historical(id, args, "version"))
+                var edit = ["op": "restore", "element": element, "prior": try historical(id, args, "version")]
+                edit["property"] = args["property"] as? String
+                let source = try (LoomCompilation.editSource ?? LoomElementSource.edit)(current, edit)
                 return try dispatch("loom_edit_screen", ["id": id, "edits": [["old": current, "new": source]], "request": "Restore " + element, "apply": true])
             }
             if args["property"] != nil { throw LoomToolError("Specify an element to restore") }
@@ -531,6 +537,11 @@ public final class LoomAgentTools {
         var text = base
         for (index, edit) in edits.enumerated() {
             let number = index + 1
+            if let operation = edit["op"] as? String {
+                guard operation != "restore", let fields = edit as? [String: String] else { throw LoomToolError("Invalid structural edit") }
+                text = try (LoomCompilation.editSource ?? LoomElementSource.edit)(text, fields)
+                continue
+            }
             guard let old = edit["old"] as? String, !old.isEmpty else { throw LoomToolError("edit \(number) has no old text") }
             let new = (edit["new"] as? String) ?? ""
             guard let first = text.range(of: old) else {

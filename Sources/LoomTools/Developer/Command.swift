@@ -14,7 +14,7 @@ public struct LoomDeveloperCommand {
         }
     }
 
-    public static let commands: Set<String> = ["record", "graph", "budget", "validate", "query", "diff", "new", "check", "test", "shot", "tree", "profile", "run", "find", "docs", "help", "--help", "-h"]
+    public static let commands: Set<String> = ["ast", "record", "graph", "budget", "validate", "query", "diff", "new", "check", "test", "shot", "tree", "profile", "run", "find", "docs", "help", "--help", "-h"]
     public static func usage(_ program: String = "loomc") -> String {
         """
     \(program) new <screen|component|plugin> [name]
@@ -22,6 +22,7 @@ public struct LoomDeveloperCommand {
     \(program) test <file|dir|screen> [--filter text] [--scenario name]
     \(program) shot <screen> [--scenario name] [--dark] [--rtl] <out.png>
     \(program) shot <screen> --all <dir> [--rtl]  every scenario of the mock file, light and dark, into <dir>
+    \(program) ast <screen> '<JSON edit array>' [--output path]
     \(program) record <screen> [--scenario name] [--width points] [--step n] [--element id] [--anonymize true]
     \(program) graph <screen|component|lib.fn> [--offset n] [--limit n]
     \(program) budget <screen> [--scenario name]
@@ -63,7 +64,7 @@ public struct LoomDeveloperCommand {
             return Result(ok: true, message: usage, payload: ["usage": usage])
         }
         let optionsByCommand: [String: Set<String>] = [
-            "record": ["--step", "--scenario", "--width", "--element", "--anonymize"], "graph": ["--limit", "--offset"], "budget": ["--scenario", "--profile", "--library"], "validate": ["--inset", "--scenario", "--width", "--profile", "--library"], "query": ["--tokens", "--scenario", "--width", "--profile", "--library"], "diff": ["--points", "--color"], "new": [], "check": ["--library", "--profile", "--trust"], "test": ["--filter", "--scenario", "--library", "--profile", "--trust"],
+            "ast": ["--output", "--profile", "--library"], "record": ["--step", "--scenario", "--width", "--element", "--anonymize"], "graph": ["--limit", "--offset"], "budget": ["--scenario", "--profile", "--library"], "validate": ["--inset", "--scenario", "--width", "--profile", "--library"], "query": ["--tokens", "--scenario", "--width", "--profile", "--library"], "diff": ["--points", "--color"], "new": [], "check": ["--library", "--profile", "--trust"], "test": ["--filter", "--scenario", "--library", "--profile", "--trust"],
             "shot": ["--scenario", "--all", "--library", "--profile", "--trust"], "tree": ["--element", "--question", "--tokens", "--width", "--scenario", "--library", "--profile", "--trust"], "profile": ["--scenario", "--library", "--profile", "--trust", "--top"],
             "run": ["--scenario", "--journal", "--library", "--profile", "--trust"], "find": [], "docs": []
         ]
@@ -147,6 +148,24 @@ public struct LoomDeveloperCommand {
             let output = local(positionals[1])
             let report = try tools.shotSummary(screen(positionals[0]), scenario: scenario, dark: dark, rightToLeft: rightToLeft, to: output)
             return result("Rendered \(output.path) (\(report.width)×\(report.height), scenario \(report.scenario), theme \(report.theme))", report.dictionary)
+        case "ast":
+            try require(2...2)
+            let file = try screen(positionals[0])
+            let base = try String(contentsOf: file, encoding: .utf8)
+            let edits = try JSONDecoder().decode([[String: String]].self, from: Data(positionals[1].utf8))
+            guard !edits.isEmpty, edits.allSatisfy({ $0["op"] != nil }) else { throw LoomToolError("Expected structural operations") }
+            let source = try LoomAgentTools.apply(edits, to: base)
+            _ = try tools.compile(file, source: source)
+            let diff = LoomAgentTools.shortDiff(from: base, to: source, name: file.deletingPathExtension().lastPathComponent)
+            if let value = values["--output"] {
+                let output = local(value)
+                guard output.pathExtension == "loom", !FileManager.default.fileExists(atPath: output.path) || output == file else {
+                    throw LoomToolError("Choose a new .loom file or the original screen")
+                }
+                guard try String(contentsOf: file, encoding: .utf8) == base else { throw LoomToolError("The screen changed") }
+                try source.write(to: output, atomically: true, encoding: .utf8)
+            }
+            return result(diff, ["diff": diff, "source": source])
         case "record":
             try require(1...1)
             let report = try tools.record(screen(positionals[0]), scenario: scenario, width: values["--width"].flatMap(Double.init), step: values["--step"].flatMap(Int.init) ?? -1, element: values["--element"], anonymize: values["--anonymize"] == "true")

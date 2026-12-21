@@ -30,7 +30,7 @@ public struct LoomElementSource {
                 switch view {
                 case let .call(name, args, children, _, modifiers, location):
                     let ids = args.filter { $0.label == "id" } + modifiers.filter { $0.name == "id" }.flatMap(\.args)
-                    if ids.contains(where: { if case let .expr(.literal(.string(value))) = $0.value { return value == id }; return false }),
+                    if id == "@\(location.line):\(location.column)" || id == "@\(name)" || ids.contains(where: { if case let .expr(.literal(.string(value))) = $0.value { return value == id }; return false }),
                        let end = spans[location.offset] {
                         found.append(Node(name: name, range: location.offset..<end, modifiers: modifiers, children: children ?? []))
                     }
