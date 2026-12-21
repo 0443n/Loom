@@ -213,7 +213,12 @@ private final class StoryRingDrawLayer: CALayer {
 
 final class StoryRingLayer: LoomLayer {
     private let ring = StoryRingDrawLayer()
+    #if DEBUG && os(macOS)
+    weak var gpuiView: LoomView?
+    private var colorLayer: CALayer?
+    #else
     private var colorLayer: LoomCAGradient?
+    #endif
     private static let dashLength = 0.0333
     private static let copies = LoomReplication(count: 30, rotation: -.pi / 2, step: 2 * .pi * dashLength, delay: 0.025)
     private static let spin = LoomScalarTrack(.rotation, .tween(0, 2 * .pi), duration: 2, repeats: true)
@@ -280,8 +285,30 @@ final class StoryRingLayer: LoomLayer {
             ring.displayIfNeeded()
         }
         guard m.showsProgress else { return }
+        let frame = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.width)
+        let inset = m.lineWidth * 0.5
+        let stroke = LoomEllipseStroke(rect: frame.insetBy(dx: inset, dy: inset), width: m.progressWidth)
+        let loading = m.upload == nil
+        let mask = LoomStrokeLayer(bounds: frame, stroke: stroke, end: m.progressValue.map(Double.init) ?? Self.dashLength, replicas: loading ? Self.copies : nil)
+        #if DEBUG && os(macOS)
+        if LoomGPUIOverlay.enabled {
+            let overlay = colorLayer as? LoomGPUIOverlay ?? LoomGPUIOverlay()
+            if colorLayer == nil {
+                overlay.opacity = 0
+                colorLayer = overlay
+                addSublayer(overlay)
+            }
+            overlay.apply(mask, paint: .init(start: .zero, end: .init(x: 0, y: 1), colors: m.progressColors),
+                          scale: contentsScale, rotation: loading ? Self.sweep : Self.spin,
+                          trim: loading ? Self.trim : nil, animated: animated, view: gpuiView)
+            return
+        }
+        let current = colorLayer as? LoomCAGradient
+        #else
+        let current = colorLayer
+        #endif
         let colorLayer: LoomCAGradient
-        if let current = self.colorLayer {
+        if let current {
             colorLayer = current
             if previous?.progressColors != m.progressColors {
                 colorLayer.colors = m.progressColors
@@ -294,11 +321,6 @@ final class StoryRingLayer: LoomLayer {
             self.colorLayer = colorLayer
             addSublayer(colorLayer)
         }
-        let frame = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.width)
-        let inset = m.lineWidth * 0.5
-        let stroke = LoomEllipseStroke(rect: frame.insetBy(dx: inset, dy: inset), width: m.progressWidth)
-        let loading = m.upload == nil
-        let mask = LoomStrokeLayer(bounds: frame, stroke: stroke, end: m.progressValue.map(Double.init) ?? Self.dashLength, replicas: loading ? Self.copies : nil)
         let transaction = LoomFrameCommit.transaction
         colorLayer.apply(mask, in: transaction, transition: animated ? 0.3 : nil)
         colorLayer.animateMask(loading ? Self.sweep : Self.spin, trim: loading ? Self.trim : nil, in: transaction)

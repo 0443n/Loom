@@ -191,6 +191,9 @@ final class StoryRingTests: XCTestCase {
     }
 
     func testLoadingMaskSwitchesToUploadAndReusesItsStroke() throws {
+        #if DEBUG && os(macOS)
+        try XCTSkipIf(LoomGPUIOverlay.enabled, "This test inspects CA masks. GPUIOverlayTests checks the Metal surface.")
+        #endif
         CATransaction.begin()
         defer { CATransaction.commit() }
         let layer = StoryRingLayer()

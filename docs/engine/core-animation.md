@@ -2,7 +2,7 @@
 
 A frame describes what to draw and when it moves. The engine owns identity, layout, paint, hit testing and animation time. Each host owns native resources, input, accessibility and presentation. A layer is a retained display item or one of its drawing parts. Backends may draw an item directly or retain a native subtree. A one-to-one CA binding means one native object per requested layer, with no second tree of Swift reference wrappers.
 
-The engine and its portable rendering module are Swift on macOS, iOS, Linux and Windows. Core Animation serves both Apple hosts. GPUI supplies rendering and text on Linux and Windows through a thin C interface. The first implementation covers the animated StoryRing overlay on CA. The GPUI adapter, general paths, spring sampling and the rest of the renderer remain to build.
+The engine and its portable rendering module are Swift on macOS, iOS, Linux and Windows. Core Animation serves both Apple hosts. GPUI supplies rendering and text on Linux and Windows through a thin C interface. The first implementation covers the animated StoryRing overlay on CA and on GPUI Metal in macOS Debug builds. A native Linux or Windows host, general paths, spring sampling and the rest of the renderer remain to build.
 
 ## What Swift uses today
 
@@ -71,9 +71,39 @@ Resolve support once per device, scale, appearance and accessibility configurati
 | Blur, backdrop, glass | Distinguish item blur from backdrop sampling and named materials. Host decides availability and reduced transparency. | Fall back from glass to supported backdrop blur plus tint, then an opaque theme fill. For content blur use a prepared filtered surface. For concealed content use an opaque cover if filtering fails. Never expose the original. |
 | Other effects | Native masks, paths, gradients, shadows, shaders, particles, portals or scene surfaces. | Expand simple geometry, pre-render complex paint off-thread within a pixel budget, or use a poster/static color. Omit decorative motion first. No dependency on private classes in the model. |
 
+## Test both renderers on a Mac
+
+Every migrated primitive needs a Mac comparison before replacing its old implementation. Use the same Debug app, document, theme, scale, viewport, animation time and input trace for both backends. Select once at launch. With `LOOM_BACKEND` unset or set to `ca`, the app uses Core Animation. `LOOM_BACKEND=gpui` selects GPUI for the migrated overlay across all windows. The switch and loader compile only under `DEBUG && os(macOS)`. Release ignores both variables. iOS uses CA.
+
+From the Loom root, with rustup and Xcode's Metal toolchain installed, build the optional development bundle and run both tests.
+
+```sh
+bash Devkit/gpui/build.sh
+export LOOM_GPUI_BUNDLE="$PWD/Devkit/gpui/target/LoomGPUI.bundle"
+LOOM_BACKEND=ca swift test --filter 'StoryRingTests|GPUIOverlayTests'
+LOOM_BACKEND=gpui swift test --filter 'StoryRingTests|GPUIOverlayTests'
+```
+
+Launch the Debug Telegram executable directly or set the same variables in its scheme. Supply an absolute path to the locally built bundle. The app never discovers plug-ins in documents or skins.
+
+```sh
+export TG_ISOLATED_PROFILE=loom-ca
+LOOM_BACKEND=gpui "$TELEGRAM_DEBUG_APP/Contents/MacOS/Telegram"
+```
+
+Use [the fixture](../../Devkit/gpui/StoryRing.loom) in a 400 × 600 Loom host. Create `LoomTestAnimationClock` before attaching a view initialized with `rendersInitially: false`. Hold at frame zero while the GPU result arrives. With Dev Inspector enabled, run `tools/tgdev/tgdev windows` and `tools/tgdev/tgdev shot --window "$ID" -o gpui.png` from Telegram. Relaunch with `LOOM_BACKEND=ca`, look up the new ID and capture `ca.png`. Compare each ring's crop as well as the whole window. Check alpha coverage, direction and endpoint placement. A blank or fallback frame fails even if most pixels match. Repeat with an interrupted upload and delayed copies. Compare preparation, CA boundaries, frame times and physical footprint for scroll and motion. Keep the Release before/after gate separate from this Debug backend comparison.
+
+### What runs today
+
+`LoomUI/GPUI.swift` receives the same stroke, gradient and motion values as CA. Swift samples rotation, interrupted trim end and 30 delayed trim starts against the frame clock. It resolves two sRGB colors and emits start angle and sweep pairs in radians. A serial queue keeps GPU readback off the frame thread. While a layer has work in flight it keeps only the latest requested time. The Debug host displays the resulting transparent image in an actionless layer. AppKit, the final composite, cross-fades, the static ring and all unmigrated content stay on the Apple path. This does not switch the entire Telegram compositor.
+
+The optional bundle in `Devkit/gpui` uses a Foundation value transformer as its loadable entry point. [Bridge.h](../../Devkit/gpui/Bridge.h) declares the synchronous `loom_gpui_v1` call. Swift supplies side in pixels, centerline radius, width, two RGBA words and an arc count. The bridge reads two scalar angles per arc and returns only nontransparent pixels by index. Both callbacks finish before return. Rust builds one GPUI stroked path with round caps, remaps the stops from circle bounds into path bounds, submits a GPUI Scene to Metal and reads back BGRA. A single worker owns the renderer and releases it after 200 ms idle. The scalar readback is for inspection. A native presenter should consume the surface directly.
+
+An unsupported gradient, unsupported geometry, unavailable bundle or failed render displays a two-point magenta border and logs `Loom GPUI unsupported` with the reason. Try three `loadingColors` stops. The adapter accepts centered circles up to 1024 device pixels, vertical two-stop paint and at most 128 arcs. The diagnostic applies to the migrated slice. A missing capability must never silently switch that slice back to CA in Debug.
+
 ## GPUI on Linux and Windows
 
-[Zed at 424843ec](https://github.com/zed-industries/zed/blob/424843ec7fd80495be12ed3d7daaa4f4dbc4dacf/Cargo.toml#L508-L515) pins [gpui and gpui_platform at ae352876](https://github.com/zed-industries/gpui/tree/ae352876787d0f3ec39592b7ba8fc6186eb4700e/crates). Start the adapter at that full revision, `ae352876787d0f3ec39592b7ba8fc6186eb4700e`, and commit its Cargo.lock. Keep both crates on the same revision. Build the adapter separately from SwiftPM on Linux and Windows. Enable the image feature and the selected Linux window systems. No GPUI dependency enters an Apple build. Update in a dedicated change with a reviewed lockfile diff, both builds, ABI checks, fixed-time image and text fixtures, frame and memory measurements and a rollback to the previous pin if any regress.
+[Zed at 424843ec](https://github.com/zed-industries/zed/blob/424843ec7fd80495be12ed3d7daaa4f4dbc4dacf/Cargo.toml#L508-L515) pins [gpui and gpui_platform at ae352876](https://github.com/zed-industries/gpui/tree/ae352876787d0f3ec39592b7ba8fc6186eb4700e/crates). The [Mac adapter manifest](../../Devkit/gpui/Cargo.toml) pins gpui and gpui_renderer_metal to `ae352876787d0f3ec39592b7ba8fc6186eb4700e` with a committed Cargo.lock. Keep every platform crate on this same revision. Build the adapter separately from SwiftPM on Linux and Windows. Enable the image feature and the selected Linux window systems. Only the separately built Mac Debug bundle needs Cargo on Apple hosts. Update in a dedicated change with a reviewed lockfile diff, both builds, ABI checks, fixed-time image and text fixtures, frame and memory measurements and a rollback to the previous pin if any regress.
 
 Use the renderer, atlas and platform text system. A minimal host element provides the GPUI paint callback and frame wakeups. No GPUI view per Loom node, entity state for screens, style cascade, layout pass over Loom children or parallel event model. Swift owns all scene decisions. The mapping follows [Window painting](https://github.com/zed-industries/gpui/blob/ae352876787d0f3ec39592b7ba8fc6186eb4700e/crates/gpui/src/window.rs), [backgrounds](https://github.com/zed-industries/gpui/blob/ae352876787d0f3ec39592b7ba8fc6186eb4700e/crates/gpui/src/color.rs), [paths](https://github.com/zed-industries/gpui/blob/ae352876787d0f3ec39592b7ba8fc6186eb4700e/crates/gpui/src/path.rs) and [platform selection](https://github.com/zed-industries/gpui/blob/ae352876787d0f3ec39592b7ba8fc6186eb4700e/crates/gpui_platform/src/gpui_platform.rs).
 
@@ -106,7 +136,7 @@ First engine task is a Linux or Windows prototype. Submit a two-stop gradient an
 
 1. Prove typed paint and explicit tracks on the animated StoryRing mask. Compare native layer counts, timing, animation keys, resets, geometry and memory. Keep the document language and host API stable.
 2. Move shared time and transaction ownership to the existing frame driver. Convert basic transforms, paintMotion, masks and gradients, then keyframes, springs, retargeting and removal. Compare fixed-time traces against the original renderer and verify one submission on list, modal and multi-view frames.
-3. Emit stable IDs, order and change flags from the current traversal, first into a test recorder. Validate replay against full frames on reorder, clipping, recycle and scroll. Feed the CA adapter directly before enabling a second renderer.
+3. Emit stable IDs, order and change flags from the current traversal, first into a test recorder. Validate replay against full frames on reorder, clipping, recycle and scroll. Feed the CA adapter directly before extending the second renderer beyond the ring.
 4. Add resource, text, effect and hosted-surface capabilities. Migrate tools, Loom2D and Loom3D through the same surface contract. Compare pixels, input, accessibility and Release performance before deleting each native path.
 5. Replay common Swift fixtures through CA and both GPUI hosts. Require equal tree order, endpoints, change sets, sampled transforms and trim fractions. Test fractional scale, RTL, pause, dropped frames and disabling each capability. Measure alternating Release runs in Telegram for preparation, commits, hitches, live and post-close footprint. Reject regressions.
 
