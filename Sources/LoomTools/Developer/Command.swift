@@ -14,7 +14,7 @@ public struct LoomDeveloperCommand {
         }
     }
 
-    public static let commands: Set<String> = ["new", "check", "test", "shot", "tree", "profile", "run", "find", "docs", "help", "--help", "-h"]
+    public static let commands: Set<String> = ["diff", "new", "check", "test", "shot", "tree", "profile", "run", "find", "docs", "help", "--help", "-h"]
     public static func usage(_ program: String = "loomc") -> String {
         """
     \(program) new <screen|component|plugin> [name]
@@ -22,6 +22,7 @@ public struct LoomDeveloperCommand {
     \(program) test <file|dir|screen> [--filter text] [--scenario name]
     \(program) shot <screen> [--scenario name] [--dark] [--rtl] <out.png>
     \(program) shot <screen> --all <dir> [--rtl]  every scenario of the mock file, light and dark, into <dir>
+    \(program) diff <before.json> <after.json> [--points n] [--color n]
     \(program) tree <screen> [--scenario name]   [--element id] [--question why] [--width points] [--tokens n]
     \(program) profile <screen> [--scenario name]
     \(program) run <screen> [--scenario name] --journal <out.json>
@@ -57,7 +58,7 @@ public struct LoomDeveloperCommand {
             return Result(ok: true, message: usage, payload: ["usage": usage])
         }
         let optionsByCommand: [String: Set<String>] = [
-            "new": [], "check": ["--library", "--profile", "--trust"], "test": ["--filter", "--scenario", "--library", "--profile", "--trust"],
+            "diff": ["--points", "--color"], "new": [], "check": ["--library", "--profile", "--trust"], "test": ["--filter", "--scenario", "--library", "--profile", "--trust"],
             "shot": ["--scenario", "--all", "--library", "--profile", "--trust"], "tree": ["--element", "--question", "--tokens", "--width", "--scenario", "--library", "--profile", "--trust"], "profile": ["--scenario", "--library", "--profile", "--trust", "--top"],
             "run": ["--scenario", "--journal", "--library", "--profile", "--trust"], "find": [], "docs": []
         ]
@@ -141,6 +142,18 @@ public struct LoomDeveloperCommand {
             let output = local(positionals[1])
             let report = try tools.shotSummary(screen(positionals[0]), scenario: scenario, dark: dark, rightToLeft: rightToLeft, to: output)
             return result("Rendered \(output.path) (\(report.width)×\(report.height), scenario \(report.scenario), theme \(report.theme))", report.dictionary)
+        case "diff":
+            try require(2...2)
+            func read(_ path: String) throws -> [[String: Any]] {
+                let data = try Data(contentsOf: local(path))
+                guard let value = LoomJSON.decodeUTF8(data, maxBytes: 4 << 20, maxNodes: 200000, maxDepth: 32)?.json,
+                      let rows = value as? [[String: Any]] ?? (value as? [String: Any])?["elements"] as? [[String: Any]] else {
+                    throw LoomToolError("Expected an element tree")
+                }
+                return rows
+            }
+            let changes = try LoomElementDiff.compare(read(positionals[0]), read(positionals[1]), points: values["--points"].flatMap(Double.init) ?? 0, color: values["--color"].flatMap(Int.init) ?? 0)
+            return result(String(decoding: try JSONSerialization.data(withJSONObject: changes, options: [.sortedKeys]), as: UTF8.self), ["changes": changes])
         case "tree":
             try require(1...1)
             let elements = try tools.tree(screen(positionals[0]), scenario: scenario, element: values["--element"], question: values["--question"], tokens: values["--tokens"].flatMap(Int.init), width: values["--width"].flatMap(Double.init))

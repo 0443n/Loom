@@ -201,6 +201,10 @@ public final class LoomDeveloperTools {
             let view = session.view
             guard let data = view.snapshotPNG(scale: 2, drawsNativeControls: true) else { throw LoomToolError("failed to capture PNG") }
             try data.write(to: output, options: .atomic)
+            if ProcessInfo.processInfo.environment["LOOM_SHOT_TREE"] == "1" {
+                let tree = LoomElementDiff.snapshot(view.agentTree(limit: 5000, details: true, tokens: 64000))
+                try JSONSerialization.data(withJSONObject: tree, options: [.sortedKeys]).write(to: output.appendingPathExtension("json"), options: .atomic)
+            }
             return ShotSummary(
                 png: output.path,
                 width: Int(view.bounds.width * 2),

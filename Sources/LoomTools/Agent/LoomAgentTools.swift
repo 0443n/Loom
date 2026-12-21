@@ -10,6 +10,7 @@ public protocol LoomAgentHost: AnyObject {
     var themes: [(name: String, theme: LoomTheme)] { get }
     var renderDirectory: URL { get }
     func screens() -> [(id: String, origin: String)]
+    func bundledSource(of id: String) -> String?
     func source(of id: String) -> String?
     func bundledDocument(of id: String) -> Document?
     func moduleContext(for id: String?, useCurrentSource: Bool) -> (resolver: LoomModuleResolver?, sourceID: String?)
@@ -42,6 +43,7 @@ extension LoomAgentHost {
     public var libraries: LoomLibraries { context.libraries }
     public var overrideLibraries: LoomLibraries { libraries.refusingSensitive() }
     public var overrideTrust: LoomTrust { .user }
+    public func bundledSource(of id: String) -> String? { nil }
     public func changeRefusal(id: String) -> String? { nil }
     public func draft(of id: String) -> String? { nil }
     public func writeDraft(id: String, source: String) -> Bool { false }
@@ -86,6 +88,7 @@ public final class LoomAgentTools {
         LoomToolSpec(name: "loom_list_screens", description: "Lists the screens the host has, with origin bundled or override.", parameters: [], required: []),
         LoomToolSpec(name: "loom_read_screen", description: "Returns a screen's current source and its state contract.", parameters: [("id", "string", "screen id, e.g. \(exampleScreen)")], required: ["id"]),
         LoomToolSpec(name: "loom_check", description: "Compiles Loom source and reports errors with line and column; with id, also checks the screen contract and returns a diff against the screen's current source. With id and edits instead of source, checks the screen with the edits applied.", parameters: [("source", "string", "Loom source"), ("id", "string", "screen id to check the contract against"), ("edits", "array", editsDescription)], required: []),
+        LoomToolSpec(name: "loom_diff", description: "Compare screen history versions.", parameters: [("id", "string", "screen id"), ("version", "number", "baseline"), ("to", "number", "target"), ("points", "number", "geometry tolerance"), ("color", "number", "channel tolerance")], required: ["id", "version"]),
         LoomToolSpec(name: "loom_tree", description: "Inspect a screen subtree.", parameters: [("screen", "string", "screen id"), ("element", "string", "id or @ path"), ("tokens", "number", "reply budget")], required: ["screen"]),
         LoomToolSpec(name: "loom_why", description: "Explain position, truncation or color.", parameters: [("screen", "string", "screen id"), ("element", "string", "id or @ path"), ("question", "string", "why")], required: ["screen", "element", "question"]),
         LoomToolSpec(name: "loom_render", description: "Renders Loom source or a screen to a PNG and returns its path, the element tree, emitted events and timings. With id and edits, renders the screen with the edits applied. Actions run in order: {\"tap\": \"text or id\"}, {\"set\": {\"slot\": value}}, {\"scroll\": dy}. App actions are recorded in skippedActions, not run.", parameters: [("source", "string", "Loom source"), ("id", "string", "screen id (instead of source)"), ("edits", "array", editsDescription), ("state", "object", "initial state slot values"), ("width", "number", "default 400"), ("height", "number", "default 700"), ("theme", "string", "theme name, e.g. Day or Night"), ("actions", "array", "interactions to run before capturing")], required: []),
@@ -166,6 +169,12 @@ public final class LoomAgentTools {
                 return try check(try patched(id: id, args["edits"]), id: id)
             }
             return try check(try string(args, "source"), id: args["id"] as? String)
+        case "loom_diff":
+            let id = try screenId(args)
+            let before = try historical(id, args, "version")
+            let after = try args["to"] == nil ? host.source(of: id) : historical(id, args, "to")
+            guard let after else { throw LoomToolError("No current source") }
+            return ["changes": try visualDiff(id, before, after, args)]
         case "loom_tree", "loom_why":
             var preview = args
             preview["id"] = try string(args, "screen")
@@ -190,6 +199,9 @@ public final class LoomAgentTools {
             let id = try screenId(args)
             let source = try patched(id: id, args["edits"])
             var report = try check(source, id: id)
+            if report["errors"] == nil, report["contract"] == nil, host.moduleImporters(of: id) == nil, let original = host.draft(of: id) ?? host.source(of: id) {
+                report["changes"] = try visualDiff(id, original, source, args)
+            }
             guard report["errors"] == nil, report["contract"] == nil, args["dry_run"] as? Bool != true else {
                 report["installed"] = false
                 return report
@@ -198,7 +210,9 @@ public final class LoomAgentTools {
                 return LoomAgentTools.drafted(id, report: report)
             }
             try host.writeScreen(id: id, source: source, request: (args["request"] as? String) ?? "")
-            return applied(id, diff: report["diff"])
+            var installed = applied(id, diff: report["diff"])
+            installed["changes"] = report["changes"]
+            return installed
         case "loom_revert_screen":
             let id = try screenId(args)
             let before = host.source(of: id) ?? ""
@@ -208,6 +222,12 @@ public final class LoomAgentTools {
             return try host.history(id: try historyId(args)).report
         case "loom_undo", "loom_redo", "loom_goto":
             let id = try historyId(args)
+            if name == "loom_goto", let element = args["element"] as? String {
+                guard let current = host.source(of: id), host.draft(of: id) == nil else { throw LoomToolError("Save the screen first") }
+                let source = try LoomElementSource(current).restoring(element, property: args["property"] as? String, from: historical(id, args, "version"))
+                return try dispatch("loom_edit_screen", ["id": id, "edits": [["old": current, "new": source]], "request": "Restore " + element, "apply": true])
+            }
+            if args["property"] != nil { throw LoomToolError("Specify an element to restore") }
             let move: LoomOverrideHistory.Move
             switch name {
             case "loom_undo": move = .undo(try count(args, "steps") ?? 1)
@@ -267,6 +287,22 @@ public final class LoomAgentTools {
         var out = (try? host.history(id: id))?.cursor ?? [:]
         out["diff"] = diff as? String ?? ""
         return out
+    }
+
+    private func historical(_ id: String, _ args: [String: Any], _ key: String) throws -> String {
+        guard let number = try count(args, key) else { throw LoomToolError("Missing " + key) }
+        if number == 0, let source = host.bundledSource(of: id) { return source }
+        guard let version = try host.history(id: id).version(number) else { throw LoomToolError("No such version") }
+        return version.source
+    }
+
+    private func visualDiff(_ id: String, _ before: String, _ after: String, _ args: [String: Any]) throws -> [[String: Any]] {
+        func rows(_ source: String) throws -> [[String: Any]] {
+            let preview = try render(["id": id, "source": source, "tokens": 64000, "width": args["width"] ?? 400], inspect: true)
+            guard let rows = preview["elements"] as? [[String: Any]] else { throw LoomToolError("Cannot preview " + id) }
+            return rows
+        }
+        return try LoomElementDiff.compare(rows(before), rows(after), points: Double(count(args, "points") ?? 0), color: count(args, "color") ?? 0)
     }
 
     private func historyId(_ args: [String: Any]) throws -> String {
@@ -451,6 +487,7 @@ public final class LoomAgentTools {
     static func drafted(_ id: String, report: [String: Any]) -> [String: Any] {
         var out: [String: Any] = ["installed": false, "draft": true, "id": id,
                                   "note": "Saved as the unapplied change in the open editor. The user applies it with Run; to apply it yourself when asked, call again with apply true."]
+        out["changes"] = report["changes"]
         out["diff"] = report["diff"]
         return out
     }
@@ -507,7 +544,7 @@ public final class LoomAgentTools {
         let size = CGSize(width: dimension("width", 400), height: dimension("height", 700))
         let state = ((args["state"] as? [String: Any]) ?? [:]).mapValues { Value(json: $0) }
         let t0 = CACurrentMediaTime()
-        let view = LoomView(document: doc, context: context, initialState: state, frame: NSRect(origin: .zero, size: size))
+        let view = LoomView(document: doc, context: context, initialState: state, frame: NSRect(origin: .zero, size: size), startsSources: false)
         view.trust = .user
         var events: [[String: Any]] = []
         view.onEmit = { [unowned view] name, values in

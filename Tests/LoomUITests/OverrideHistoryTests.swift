@@ -41,6 +41,21 @@ final class OverrideHistoryTests: XCTestCase {
         return url
     }
 
+    func testVisualHistory() throws {
+        let root = tempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        base = #"VStack { Text("🎨").color(.secondary).frame(width: 80).id("title") }"#
+        let tools = LoomAgentTools(host: try host(root))
+        let edited = tools.call("loom_edit_screen", ["id": "s", "edits": [["old": "80", "new": "90"], ["old": "secondary", "new": "accent"]]])
+        let change = try XCTUnwrap((edited["changes"] as? [[String: Any]])?.first, "\(edited)")
+        XCTAssertNotNil(change["resized"])
+        XCTAssertNotNil(change["recolored"])
+        let diff = tools.call("loom_diff", ["id": "s", "version": 0, "points": 10, "color": 255])
+        XCTAssertEqual((diff["changes"] as? [[String: Any]])?.count, 0, "\(diff)")
+        let restore = tools.call("loom_goto", ["id": "s", "version": 0, "element": "title", "property": "frame"])
+        XCTAssertEqual(tools.host.source(of: "s"), base.replacingOccurrences(of: "secondary", with: "accent"), "\(restore)")
+    }
+
     func testSemanticTree() throws {
         let root = tempDir()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -257,7 +272,7 @@ final class OverrideHistoryTests: XCTestCase {
         func keys(_ result: [String: Any]) -> Set<String> { Set(result.keys).subtracting(["ok"]) }
         func check(_ result: [String: Any], _ label: String) {
             XCTAssertEqual(result["ok"] as? Bool, true, "\(label): \(result)")
-            XCTAssertEqual(keys(result), move, label)
+            XCTAssertEqual(keys(result), label == "edit" ? move.union(["changes"]) : move, label)
             XCTAssertNotNil(result["diff"] as? String, label)
             XCTAssertNotNil(result["version"] as? Int, label)
             XCTAssertNotNil(result["versions"] as? Int, label)
