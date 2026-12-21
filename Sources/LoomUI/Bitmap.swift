@@ -337,3 +337,13 @@ public extension NSImage {
         return result
     }
 }
+
+public extension CGContext {
+    func colorAt(_ point: CGPoint) -> NSColor {
+        let x = Int(point.x * scale), y = Int(point.y * scale)
+        guard x >= 0, x < width, y >= 0, y < height, let data = makeImage()?.dataProvider?.data else { return .clear }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        CFDataGetBytes(data, CFRange(location: y * bytesPerRow + x * 4, length: 4), &pixel)
+        return NSColor(deviceRed: CGFloat(pixel[2]) / 255, green: CGFloat(pixel[1]) / 255, blue: CGFloat(pixel[0]) / 255, alpha: 1)
+    }
+}
