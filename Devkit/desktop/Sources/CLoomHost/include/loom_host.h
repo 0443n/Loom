@@ -50,7 +50,13 @@ bool loom_host_run(const char *_Nonnull title, float width, float height,
                    void (*_Nonnull key)(uint32_t kind, uint32_t code, uint32_t modifiers));
 bool loom_host_capture(const char *_Nonnull path, float width, float height, float scale,
                        void (*_Nonnull frame)(float width, float height, float scale, double time),
+                       void (*_Nonnull mouse)(uint32_t kind, float x, float y, uint32_t button, uint32_t clicks, uint32_t modifiers),
+                       void (*_Nonnull scroll)(float x, float y, float dx, float dy, bool precise),
+                       void (*_Nonnull key)(uint32_t kind, uint32_t code, uint32_t modifiers),
                        bool (*_Nonnull step)(uint32_t index));
+void loom_host_send_mouse(uint32_t kind, float x, float y, bool secondary);
+void loom_host_send_scroll(float x, float y, float dx, float dy);
+bool loom_host_send_key(const char *_Nonnull text, bool typed);
 void loom_host_redraw(void);
 void loom_host_wake(double seconds);
 void loom_host_copy(const char *_Nonnull text);

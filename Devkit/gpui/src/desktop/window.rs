@@ -39,6 +39,8 @@ thread_local! {
     static PENDING: RefCell<Pending> = RefCell::default();
     static START: Instant = Instant::now();
     static GENERATION: Cell<u64> = const { Cell::new(0) };
+    #[cfg(feature = "capture")]
+    static QUEUE: RefCell<Vec<gpui::PlatformInput>> = RefCell::default();
 }
 
 fn now() -> f64 {
@@ -278,9 +280,12 @@ pub fn loom_host_capture(
     height: f32,
     scale: f32,
     frame: extern "C" fn(f32, f32, f32, f64),
+    mouse: extern "C" fn(u32, f32, f32, u32, u32, u32),
+    scroll: extern "C" fn(f32, f32, f32, f32, bool),
+    key: extern "C" fn(u32, u32, u32),
     step: extern "C" fn(u32) -> bool,
 ) -> bool {
-    HOOKS.set(Some(Hooks { frame, input: None }));
+    HOOKS.set(Some(Hooks { frame, input: Some(Input { mouse, scroll, key }) }));
     let result = (|| -> gpui::Result<()> {
         let mut cx = gpui::HeadlessAppContext::with_platform(
             gpui_platform::current_text_system(),
@@ -308,6 +313,10 @@ pub fn loom_host_capture(
             if !step(index) {
                 break;
             }
+            for event in QUEUE.take() {
+                cx.update_window(window, |_, window, cx| window.dispatch_event(event, cx))?;
+                draw(&mut cx)?;
+            }
             draw(&mut cx)?;
         }
         let image = cx.capture_screenshot(window)?;
@@ -323,6 +332,53 @@ pub fn loom_host_capture(
         eprintln!("Loom capture: {e:#}");
     }
     result.is_ok()
+}
+
+#[cfg(feature = "capture")]
+#[ffi_export]
+pub fn loom_host_send_mouse(kind: u32, x: f32, y: f32, secondary: bool) {
+    let position = gpui::point(px(x), px(y));
+    let button = if secondary { MouseButton::Right } else { MouseButton::Left };
+    let modifiers = Modifiers::default();
+    let event = match kind {
+        0 => gpui::PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers }),
+        1 => gpui::PlatformInput::MouseDown(MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false }),
+        _ => gpui::PlatformInput::MouseUp(MouseUpEvent { button, position, modifiers, click_count: 1 }),
+    };
+    QUEUE.with_borrow_mut(|q| q.push(event));
+}
+
+#[cfg(feature = "capture")]
+#[ffi_export]
+pub fn loom_host_send_scroll(x: f32, y: f32, dx: f32, dy: f32) {
+    let event = ScrollEvent {
+        position: gpui::point(px(x), px(y)),
+        delta: ScrollDelta::Pixels(gpui::point(px(dx), px(dy))),
+        ..Default::default()
+    };
+    QUEUE.with_borrow_mut(|q| q.push(gpui::PlatformInput::Scroll(event)));
+}
+
+#[cfg(all(feature = "capture", target_os = "macos"))]
+const HOST: gpui::OperatingSystem = gpui::OperatingSystem::Mac;
+#[cfg(all(feature = "capture", target_os = "windows"))]
+const HOST: gpui::OperatingSystem = gpui::OperatingSystem::Windows;
+#[cfg(all(feature = "capture", not(any(target_os = "macos", target_os = "windows"))))]
+const HOST: gpui::OperatingSystem = gpui::OperatingSystem::Linux;
+
+#[cfg(feature = "capture")]
+#[ffi_export]
+pub fn loom_host_send_key(text: char_p::Ref<'_>, typed: bool) -> bool {
+    let text = text.to_str();
+    let keystroke = if typed {
+        Ok(gpui::Keystroke { modifiers: Modifiers::default(), key: text.to_lowercase(), key_char: Some(text.to_owned()) })
+    } else {
+        gpui::Keystroke::parse_with_os(text, HOST)
+    };
+    let Ok(keystroke) = keystroke else { return false };
+    let event = KeyDownEvent { keystroke, is_held: false, prefer_character_input: false };
+    QUEUE.with_borrow_mut(|q| q.push(gpui::PlatformInput::KeyDown(event)));
+    true
 }
 
 #[ffi_export]

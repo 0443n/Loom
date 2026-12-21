@@ -12,7 +12,7 @@ struct Options {
     }
 
     static let usage = """
-    usage: LoomDesktop <screen.loom> [--mock file.json] [--prelude prelude.loom] [--scenario name] [--theme file.json[:name]]
+    usage: LoomDesktop [screen.loom] [--mock file.json] [--prelude prelude.loom] [--scenario name] [--theme file.json[:name]]
                        [--icons folder] [--strings file.strings] [--media file.json] [--size WxH] [--scale n] [--verbose]
                        [--shot out.png] [--click x,y] [--menu x,y] [--hover x,y] [--scroll x,y,dx,dy] [--type text] [--key name] [--wait seconds]
     """
@@ -33,6 +33,17 @@ struct Options {
     var verbose = false
     var background: String?
     var title: String?
+    let home: Bool
+
+    private static func start() -> URL? {
+        guard var base = Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent() else { return nil }
+        while base.pathComponents.count > 1 {
+            let page = base.appendingPathComponent("demo/home.loom")
+            if FileManager.default.fileExists(atPath: page.path) { return page }
+            base.deleteLastPathComponent()
+        }
+        return nil
+    }
 
     static func defaults(_ file: URL) throws -> [String: Defaults] {
         guard FileManager.default.fileExists(atPath: file.path) else { return [:] }
@@ -99,8 +110,14 @@ struct Options {
             default: throw Failure("unknown option \(argument)\n" + Self.usage)
             }
         }
-        guard let screen else { throw Failure(Self.usage) }
-        self.screen = URL(fileURLWithPath: screen)
+        home = screen == nil
+        if let screen {
+            self.screen = URL(fileURLWithPath: screen)
+        } else if let page = Self.start() {
+            self.screen = page
+        } else {
+            throw Failure(Self.usage)
+        }
         let folder = self.screen.deletingLastPathComponent()
         func find(_ name: String) -> URL? {
             var base = folder

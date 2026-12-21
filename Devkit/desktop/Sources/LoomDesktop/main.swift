@@ -8,24 +8,15 @@ enum Desktop {
     static var ahead = 0.0
     static var home: Screen?
 
-    static func start() throws -> Screen {
-        var folder = Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent()
-        while let base = folder {
-            let page = base.appendingPathComponent("demo/home.loom")
-            if FileManager.default.fileExists(atPath: page.path) { return try start(page, base) }
-            folder = base.path == "/" || base.pathComponents.count < 2 ? nil : base.deletingLastPathComponent()
-        }
-        throw Failure(Options.usage)
-    }
-
-    private static func start(_ page: URL, _ base: URL) throws -> Screen {
+    static func start(_ options: Options) throws -> Screen {
+        let base = options.screen.deletingLastPathComponent().deletingLastPathComponent()
         var screens: [(title: String, file: URL)] = [("Welcome", base.appendingPathComponent("demo/welcome.loom"))]
         if FileManager.default.fileExists(atPath: base.appendingPathComponent("assets/prelude/prelude.loom").path) {
             let known = try Options.defaults(base.appendingPathComponent("fixtures/desktop.json"))
             screens = known.map { ($0.value.title ?? $0.key, base.appendingPathComponent("fixtures/\($0.key).loom")) }.sorted { $0.title < $1.title } + screens
         }
         let list = Value.list(screens.enumerated().map { .record(["id": .int($0.offset), "title": .string($0.element.title), "detail": .string($0.element.file.lastPathComponent)]) })
-        let made = try Screen(Options([page.path]), state: ["screens": list])
+        let made = try Screen(options, state: ["screens": list])
         made.emitted = { name, args in
             guard name == "open", let index = args.first?.asInt, screens.indices.contains(index) else { return false }
             do {
@@ -64,36 +55,49 @@ func mouse(_ kind: UInt32, _ x: Float, _ y: Float, _ button: UInt32, _ clicks: U
     }
 }
 
-func perform(_ step: Options.Step) {
-    guard let screen = Desktop.screen else { return }
-    switch step {
-    case let .click(x, y):
-        screen.move(CGPoint(x: x, y: y), held: false)
-        screen.down(CGPoint(x: x, y: y), button: 0, clicks: 1, modifiers: 0)
-        screen.up(CGPoint(x: x, y: y), button: 0, clicks: 1, modifiers: 0)
-    case let .menu(x, y):
-        screen.down(CGPoint(x: x, y: y), button: 1, clicks: 1, modifiers: 0)
-        screen.up(CGPoint(x: x, y: y), button: 1, clicks: 1, modifiers: 0)
-    case let .hover(x, y): screen.move(CGPoint(x: x, y: y), held: false)
-    case let .scroll(x, y, dx, dy): screen.scroll(CGPoint(x: x, y: y), dx: dx, dy: dy, precise: true)
-    case let .type(text): screen.type(text)
-    case let .key(name): screen.key(name, modifiers: 0)
-    case let .wait(seconds): Desktop.ahead += seconds
+func scroll(_ x: Float, _ y: Float, _ dx: Float, _ dy: Float, _ precise: Bool) {
+    Desktop.screen?.scroll(CGPoint(x: Double(x), y: Double(y)), dx: Double(dx), dy: Double(dy), precise: precise)
+}
+
+func key(_ kind: UInt32, _ code: UInt32, _ modifiers: UInt32) {
+    if kind == 0, Int(code) < Screen.keys.count {
+        let name = Screen.keys[Int(code)]
+        if name == "escape", Desktop.screen?.editing != true, Desktop.back() { return }
+        Desktop.screen?.key(name, modifiers: modifiers)
+    } else if kind == 1, let scalar = Unicode.Scalar(code) {
+        Desktop.screen?.type(String(Character(scalar)))
     }
 }
 
+#if LOOM_CAPTURE
+func perform(_ step: Options.Step) {
+    func press(_ x: Double, _ y: Double, _ secondary: Bool) {
+        for kind: UInt32 in 0...2 { loom_host_send_mouse(kind, Float(x), Float(y), secondary) }
+    }
+    switch step {
+    case let .click(x, y): press(x, y, false)
+    case let .menu(x, y): press(x, y, true)
+    case let .hover(x, y): loom_host_send_mouse(0, Float(x), Float(y), false)
+    case let .scroll(x, y, dx, dy): loom_host_send_scroll(Float(x), Float(y), Float(dx), Float(dy))
+    case let .type(text): for character in text { _ = loom_host_send_key(String(character), true) }
+    case let .key(name): if !loom_host_send_key(name, false) { Log.warn("unknown key \(name)") }
+    case let .wait(seconds): Desktop.ahead += seconds
+    }
+}
+#endif
+
 do {
-    let arguments = Array(CommandLine.arguments.dropFirst())
-    let options = arguments.isEmpty ? nil : try Options(arguments)
-    Log.verbose = options?.verbose ?? false
-    let screen = try options.map { try Screen($0) } ?? Desktop.start()
+    let options = try Options(Array(CommandLine.arguments.dropFirst()))
+    Log.verbose = options.verbose
+    let screen = try options.home ? Desktop.start(options) : Screen(options)
     Desktop.screen = screen
-    Desktop.steps = options?.steps ?? []
+    Desktop.steps = options.steps
     let width = Float(screen.initialSize.width), height = Float(screen.initialSize.height)
     let finished: Bool
-    if let options, let shot = options.shot {
+    if let shot = options.shot {
         #if LOOM_CAPTURE
-        finished = loom_host_capture(shot, width, height, Float(options.scale), { frame($0, $1, $2, $3) }, { index in
+        finished = loom_host_capture(shot, width, height, Float(options.scale), { frame($0, $1, $2, $3) }, { mouse($0, $1, $2, $3, $4, $5) },
+                                     { scroll($0, $1, $2, $3, $4) }, { key($0, $1, $2) }, { index in
             guard Int(index) < Desktop.steps.count else { return false }
             perform(Desktop.steps[Int(index)])
             return true
@@ -102,17 +106,8 @@ do {
         throw Failure("this build cannot capture \(shot)")
         #endif
     } else {
-        finished = loom_host_run(screen.title, width, height, { frame($0, $1, $2, $3) }, { mouse($0, $1, $2, $3, $4, $5) }, { x, y, dx, dy, precise in
-            Desktop.screen?.scroll(CGPoint(x: Double(x), y: Double(y)), dx: Double(dx), dy: Double(dy), precise: precise)
-        }, { kind, code, modifiers in
-            if kind == 0, Int(code) < Screen.keys.count {
-                let name = Screen.keys[Int(code)]
-                if name == "escape", Desktop.screen?.editing != true, Desktop.back() { return }
-                Desktop.screen?.key(name, modifiers: modifiers)
-            } else if kind == 1, let scalar = Unicode.Scalar(code) {
-                Desktop.screen?.type(String(Character(scalar)))
-            }
-        })
+        finished = loom_host_run(screen.title, width, height, { frame($0, $1, $2, $3) }, { mouse($0, $1, $2, $3, $4, $5) },
+                                 { scroll($0, $1, $2, $3, $4) }, { key($0, $1, $2) })
     }
     exit(finished ? 0 : 1)
 } catch {

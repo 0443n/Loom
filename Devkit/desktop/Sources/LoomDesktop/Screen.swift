@@ -62,7 +62,7 @@ final class Screen: LoomRuntimeDelegate {
         updates = scenario.update
         let shade = options.background ?? document.meta["background"]?.asString
         background = shade == "clear" ? palette.ink(.token("background"), "background") : palette.ink(shade.flatMap { ColorRef(string: $0) }, "background")
-        title = options.title ?? options.screen.deletingPathExtension().lastPathComponent
+        title = options.title ?? (document.title.isEmpty ? options.screen.deletingPathExtension().lastPathComponent : document.title)
         initialSize = options.size ?? CGSize(width: scenario.width ?? 420, height: scenario.height ?? 700)
         size = initialSize
     }
