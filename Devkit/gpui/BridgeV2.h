@@ -90,3 +90,10 @@ enum LoomShapesOpcode {
 typedef LoomGradientPayload LoomRadialPayload;
 typedef LoomGradientPayload LoomSweepPayload;
 #pragma pack(pop)
+
+typedef struct { uint8_t *data; size_t length; } LoomOutput;
+bool loom_gpui_v2_render(uint32_t widthPx, uint32_t heightPx, float scale, LoomBytes frame, LoomOutput bgra);
+static inline bool loom_gpui_v2_readback(uint32_t widthPx, uint32_t heightPx, float scale,
+                                         const uint8_t *bytes, size_t length, uint8_t *bgra, size_t capacity) {
+    return loom_gpui_v2_render(widthPx, heightPx, scale, (LoomBytes){bytes, length}, (LoomOutput){bgra, capacity});
+}
