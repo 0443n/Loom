@@ -11,6 +11,11 @@ public enum LoomScreenOrigin: Equatable {
 
     public var isUserChange: Bool { userChangeURL != nil }
 
+    public var isOfficialSkin: Bool {
+        guard case let .userPrelude(url) = self, let skin = LoomScreenResolver.activeSkin?() else { return false }
+        return skin.official && skin.source == url
+    }
+
     public var userChangeURL: URL? {
         switch self {
         case let .override(url), let .userPrelude(url): return url
@@ -101,9 +106,7 @@ public struct LoomScreenResolver {
 
         public var protectedPrelude: String? { protectedPreludeText?.text }
 
-        public func keepsSensitiveActions(_ id: String) -> Bool {
-            official && !takesOnlyProtectedComponents(id)
-        }
+        public func keepsSensitiveActions(_ id: String) -> Bool { official }
 
         public func takesOnlyProtectedComponents(_ id: String) -> Bool {
             isLocked(id) || isProtected(id) || LoomScreenResolver.lockedScreen?(id) == true

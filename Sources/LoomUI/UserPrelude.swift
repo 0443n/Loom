@@ -478,6 +478,17 @@ public final class LoomUserPrelude {
         return .applied
     }
 
+    #if DEBUG
+    fileprivate func lookupIssue(_ id: String, resolver: LoomScreenResolver, source: URL) -> (String, String)? {
+        locked {
+            guard let host, components == source else { return ("not warmed", "inactive skin prelude") }
+            guard resolver.documentTrust == host.resolver.documentTrust, resolver.refusesSensitive == host.resolver.refusesSensitive else { return ("refusal", "resolver trust mismatch") }
+            if entries[id]?.compiled == .served { return ("unchanged", "same as bundled") }
+            return nil
+        }
+    }
+    #endif
+
     static func libraries(for id: String, skin: LoomScreenResolver.Skin?, resolver: LoomScreenResolver) -> LoomLibraries {
         skin?.keepsSensitiveActions(id) == true ? resolver.libraries : resolver.overrideLibraries
     }
@@ -524,14 +535,19 @@ public final class LoomUserPrelude {
             return (bundled, .userPreludeFallback(url, Self.missingReason))
         }
         let trust = resolver.documentTrust
-        let refusesSensitive = resolver.refusesSensitive
-        let checksSkin = LoomScreenResolver.activeSkin?()?.source == url
+        let active = skin(from: url)
+        let refusesSensitive = resolver.refusesSensitive && active?.official != true
+        let checksSkin = active != nil
         if let verdict = locked({ memo.verdict }), verdict.matches(bundled, trust: trust, refusesSensitive: refusesSensitive, checksSkin: checksSkin) {
             return verdict.problem.map { (bundled, .userPreludeFallback(url, $0)) } ?? (memo.document, .userPrelude(url))
         }
         count { $0.contractChecks += 1 }
         let document = memo.document
-        var problem = Self.libraries(for: id, skin: skin(from: url), resolver: resolver).violation(document, trust: trust) ?? LoomScreenResolver.contractViolation(document, against: bundled)
+        var problem = Self.libraries(for: id, skin: active, resolver: resolver).violation(document, trust: trust) ?? LoomScreenResolver.contractViolation(document, against: bundled)
+        if problem == nil, active?.official == true, document.functions != bundled.functions {
+            let added = document.functions.filter { !bundled.functions.contains($0) }
+            problem = resolver.libraries.refusingSensitive().violation(functionNames: added, trust: trust)
+        }
         if problem == nil, checksSkin, !LoomScreenContract(bundled).accepts(LoomScreenContract(document)) {
             problem = "screen contract changed"
         }
@@ -1434,3 +1450,34 @@ public final class LoomUserPrelude {
         return data
     }
 }
+
+#if DEBUG
+extension LoomScreenResolver {
+    public func skinStatus(id: String, document: Document, origin: LoomScreenOrigin) -> [String: String] {
+        guard let skin = Self.activeSkin?() else { return ["status": "inactive"] }
+        func report(_ status: String, _ reason: String = "") -> [String: String] {
+            var result = ["id": skin.source.deletingPathExtension().lastPathComponent, "status": status]
+            if !reason.isEmpty { result["reason"] = reason }
+            return result
+        }
+        switch origin {
+        case .skin: return report("applied", "replacement")
+        case .userPrelude(skin.source): return report("applied")
+        case .userPrelude, .override: return report("fallback", "local override")
+        case let .rejectedOverride(_, reason): return report("refusal", reason)
+        case let .userPreludeFallback(_, reason):
+            if [LoomUserPrelude.waitingReason, LoomUserPrelude.changedReason, LoomUserPrelude.missingReason, LoomUserPrelude.sourcesUnavailableReason].contains(reason) {
+                return report("not warmed", reason)
+            }
+            if case .fallback(reason) = userPrelude?.status(id: id) { return report("failure", reason) }
+            return report("fallback", reason)
+        case .bundled:
+            if let reason = skinRefusal(id: id, bundled: document, skin: skin) { return report(skin.failed(id) ? "failure" : "refusal", reason) }
+            if !skin.takesOnlyProtectedComponents(id), skin.replacement(id) != nil { return report("fallback", "replacement contract changed") }
+            guard let userPrelude else { return report("not warmed", "no prelude worker") }
+            if let issue = userPrelude.lookupIssue(id, resolver: self, source: skin.source) { return report(issue.0, issue.1) }
+            return report("not warmed", "no skinned document mounted")
+        }
+    }
+}
+#endif
