@@ -788,6 +788,12 @@ public struct LoomHostTextContentFilter {
         self.applyBGRA = applyBGRA
     }
 
+    public func draw(_ line: CTLine, in context: CGContext) {
+        for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+            draw(run, in: context, range: CFRange(location: 0, length: CTRunGetGlyphCount(run)))
+        }
+    }
+
     public func draw(_ run: CTRun, in ctx: CGContext, range: CFRange) {
         let attributes = CTRunGetAttributes(run) as NSDictionary
         if let value = attributes[kCTFontAttributeName], CFGetTypeID(value as CFTypeRef) == CTFontGetTypeID(),
