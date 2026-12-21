@@ -7,7 +7,8 @@ final class NativeOwner: ClipboardOwner {
 
     var sequence: UInt32 { GetClipboardSequenceNumber() }
 
-    func open() -> Bool {
+    func open(writing: Bool) -> Bool {
+        guard writing else { return OpenClipboard(nil) }
         let name = Array("STATIC".utf16) + [0]
         guard let handle = CreateWindowExW(0, name, nil, 0, 0, 0, 0, 0, nil, nil, nil, nil) else { return false }
         guard OpenClipboard(handle) else {
@@ -18,10 +19,15 @@ final class NativeOwner: ClipboardOwner {
         return true
     }
 
-    func close() {
-        CloseClipboard()
-        DestroyWindow(window)
-        window = nil
+    func close() -> UInt32? {
+        defer {
+            if let window { DestroyWindow(window) }
+            window = nil
+        }
+        guard CloseClipboard() else { return nil }
+        let completed = sequence
+        guard window == nil || GetClipboardOwner() == window else { return nil }
+        return completed
     }
 
     func empty() -> Bool { EmptyClipboard() }

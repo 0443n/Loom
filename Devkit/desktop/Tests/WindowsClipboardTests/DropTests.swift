@@ -5,6 +5,8 @@ final class DropTests: XCTestCase {
     func testURLPriorityAndFallback() {
         let owner = FakeOwner(), url = "https://example.org/a%20b?x=1#c"
         let board = Clipboard(owner)
+        XCTAssertTrue(board.copyURL("https://example.org/東京/🚀"))
+        XCTAssertEqual(board.url, "https://example.org/東京/🚀")
         XCTAssertTrue(board.copyURL(url))
         XCTAssertEqual(board.url, url)
         XCTAssertEqual(board.text, url)
@@ -27,6 +29,9 @@ final class DropTests: XCTestCase {
         let owner = FakeOwner()
         let board = Clipboard(owner)
         let paths = [#"D:\my #1\🎨.png"#, #"\\host\共享\two.txt"#, #"D:\my #1\🎨.png"#]
+        let urls = paths.compactMap(WindowsFormat.fileURL)
+        XCTAssertEqual(urls.compactMap(WindowsFormat.path), paths)
+        XCTAssertEqual(urls.first?.absoluteString, "file:///D:/my%20%231/%F0%9F%8E%A8.png")
         XCTAssertTrue(board.copyPaths(paths))
         XCTAssertEqual(board.paths, paths)
         let bytes = try XCTUnwrap(owner.offers[.files])

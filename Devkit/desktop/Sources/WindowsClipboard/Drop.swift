@@ -3,8 +3,8 @@ import Foundation
 extension WindowsFormat {
     static func url(_ value: String) -> String? {
         guard value.utf16.count < Format.url.limit / 2,
-              !value.contains(where: { $0.isWhitespace }),
-              let url = URL(string: value, encodingInvalidCharacters: false),
+              !value.contains(where: { $0.isWhitespace }), !value.utf8.contains(where: { $0 < 32 || $0 == 127 }),
+              let url = URL(string: value, encodingInvalidCharacters: !value.utf8.allSatisfy { $0 < 128 }),
               let scheme = url.scheme?.lowercased(), !url.isFileURL,
               !["http", "https"].contains(scheme) || url.host?.isEmpty == false else { return nil }
         return value
@@ -52,7 +52,7 @@ extension Clipboard {
     func copyURL(_ url: String) -> Bool {
         guard let valid = WindowsFormat.url(url),
               let bytes = WindowsFormat.wide(valid, limit: Format.url.limit) else { return false }
-        return replace([.url: bytes, .text: bytes])
+        return replace([.url: bytes])
     }
 
     func copyPaths(_ paths: [String]) -> Bool {
@@ -70,5 +70,39 @@ extension Clipboard {
             }
             return nil
         }
+    }
+}
+
+extension WindowsFormat {
+    static func path(_ url: URL) -> String? {
+        guard url.isFileURL, url.query == nil, url.fragment == nil,
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: true),
+              !parts.percentEncodedPath.lowercased().contains("%2f"),
+              !parts.percentEncodedPath.lowercased().contains("%5c") else { return nil }
+        var path = parts.path
+        if let host = parts.host, !host.isEmpty {
+            path = "//" + host + path
+        } else if path.hasPrefix("/"), !path.hasPrefix("//") {
+            path.removeFirst()
+        }
+        path = path.replacingOccurrences(of: "/", with: "\\")
+        return validPath(path) ? path : nil
+    }
+
+    static func fileURL(_ path: String) -> URL? {
+        guard validPath(path) else { return nil }
+        var parts = URLComponents()
+        parts.scheme = "file"
+        let normalized = path.replacingOccurrences(of: "\\", with: "/")
+        if normalized.hasPrefix("//") {
+            let unc = normalized.dropFirst(2).split(separator: "/", maxSplits: 1)
+            guard unc.count == 2 else { return nil }
+            parts.host = String(unc[0])
+            parts.path = "/" + unc[1]
+        } else {
+            parts.host = ""
+            parts.path = "/" + normalized
+        }
+        return parts.url
     }
 }

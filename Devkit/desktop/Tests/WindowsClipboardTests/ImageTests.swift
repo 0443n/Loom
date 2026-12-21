@@ -68,12 +68,13 @@ final class ImageTests: XCTestCase {
             XCTAssertTrue(GetProcessHandleCount(GetCurrentProcess(), &count))
             return [count, GetGuiResources(GetCurrentProcess(), DWORD(GR_USEROBJECTS)), GetGuiResources(GetCurrentProcess(), DWORD(GR_GDIOBJECTS))]
         }
-        try cycle()
+        for _ in 0..<5 { try cycle() }
         let before = handles()
         for _ in 0..<100 { try cycle() }
         let after = handles()
         print("PNG \(sample.count) bytes, 100 cycles, kernel/user/GDI \(before) -> \(after)")
-        XCTAssertEqual(after, before)
+        XCTAssertLessThanOrEqual(after[0], before[0])
+        XCTAssertEqual(after.dropFirst(), before.dropFirst())
     }
     #endif
 }

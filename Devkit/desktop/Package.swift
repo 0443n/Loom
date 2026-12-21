@@ -1,5 +1,6 @@
 // swift-tools-version:5.9
 import PackageDescription
+import Foundation
 
 let library = Context.environment["LOOM_HOST_LIBRARY"] ?? Context.packageDirectory + "/../gpui/target/release"
 
@@ -26,8 +27,8 @@ let package = Package(
     dependencies: [.package(name: "Loom", path: "../..")],
     targets: [
         .target(name: "CLoomHost"),
-        .target(name: "WindowsClipboard", dependencies: ["CLoomHost"], linkerSettings: hostLink),
-        .testTarget(name: "WindowsClipboardTests", dependencies: ["WindowsClipboard"]),
+        .target(name: "WindowsClipboard", dependencies: ["CLoomHost"]),
+        .testTarget(name: "WindowsClipboardTests", dependencies: ["WindowsClipboard"], linkerSettings: hostLink),
         .executableTarget(
             name: "LoomDesktop",
             dependencies: ["CLoomHost", .product(name: "LoomCore", package: "Loom"), .product(name: "LoomCompiler", package: "Loom")],
@@ -37,6 +38,7 @@ let package = Package(
     ]
 )
 
+let services = Context.environment["LOOM_PLATFORM_SERVICES"] ?? Context.packageDirectory + "/../../../PlatformServices"
 if let rust = Context.environment["LOOM_ANDROID"] {
     package.products = [.library(name: "LoomAndroid", type: .dynamic, targets: ["LoomAndroid"])]
     package.targets = [
@@ -52,4 +54,11 @@ if let rust = Context.environment["LOOM_ANDROID"] {
             ]
         )
     ]
+} else if Context.environment["LOOM_PLATFORM_SERVICES"] != nil || FileManager.default.fileExists(atPath: services + "/Package.swift") {
+    package.dependencies.append(.package(name: "PlatformServices", path: services))
+    for target in package.targets where target.name != "CLoomHost" {
+        target.swiftSettings = (target.swiftSettings ?? []) + [.define("LOOM_PLATFORM_SERVICES")]
+        target.dependencies.append(.product(name: "PlatformServices", package: "PlatformServices"))
+        if target.name == "LoomDesktop" { target.dependencies.append("WindowsClipboard") }
+    }
 }

@@ -13,12 +13,15 @@ final class FakeOwner: ClipboardOwner {
     var fail: Format?
     var onRead: (() -> Void)?
 
-    func open() -> Bool {
+    func open(writing: Bool) -> Bool {
         opens += 1
         return opens > contention
     }
 
-    func close() { closes += 1 }
+    func close() -> UInt32? {
+        closes += 1
+        return sequence
+    }
 
     func empty() -> Bool {
         sequence &+= 1
@@ -109,6 +112,13 @@ final class ClipboardTests: XCTestCase {
         XCTAssertEqual(board.url, "https://example.org/#emoji")
         XCTAssertEqual(board.text, board.url)
         XCTAssertNil(board.paths)
+        let revision = try XCTUnwrap(board.publish([:]))
+        XCTAssertEqual(revision, board.changeCount)
+        let next = try XCTUnwrap(board.update(.text, bytes: WindowsFormat.text("label"), revision: revision))
+        XCTAssertEqual(next, board.changeCount)
+        XCTAssertNotNil(board.update(.files, bytes: WindowsFormat.drop(paths), revision: next))
+        XCTAssertEqual(board.paths, paths)
+        XCTAssertEqual(board.text, "label")
         XCTAssertTrue(board.replace([:]))
         XCTAssertNil(board.text)
     }

@@ -554,6 +554,8 @@ final class Screen: LoomRuntimeDelegate {
         loom_host_redraw()
     }
 
+    static var copy: (String) -> Bool = { loom_host_copy($0); return true }
+
     static let keys = ["enter", "backspace", "delete", "left", "right", "up", "down", "home", "end", "tab", "escape", "pageup", "pagedown", "a", "c", "x", "z"]
 
     var editing: Bool { painter.field?.element != nil }
@@ -581,10 +583,9 @@ final class Screen: LoomRuntimeDelegate {
         case "end", "down", "pagedown": field.place(field.text.count, extending: extending)
         case "escape": focus(nil)
         case "a": field.selectAll()
-        case "c" where !e.style.secure && !field.selected.isEmpty: loom_host_copy(field.selected)
-        case "x" where !e.style.secure && !field.selected.isEmpty:
-            loom_host_copy(field.selected)
-            field.replace(field.selection, "")
+        case "c", "x":
+            guard !e.style.secure, !field.selection.isEmpty, Self.copy(field.selected) else { return }
+            if name == "x" { field.replace(field.selection, "") }
         case "z": field.revert()
         default: break
         }
