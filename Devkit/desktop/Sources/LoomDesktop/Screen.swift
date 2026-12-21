@@ -25,7 +25,9 @@ final class Screen: LoomRuntimeDelegate {
     private var drag: Element?
     private var selecting = false
     private var longPress: (() -> Void)?
+    private var nextFocusSession: UInt64 = 1
     var emitted: ((String, [Value]) -> Bool)?
+    var onFieldSync: ((Field?, Bool) -> Void)?
     let title: String
     let initialSize: CGSize
 
@@ -98,8 +100,13 @@ final class Screen: LoomRuntimeDelegate {
             guard appeared || measured else { break }
             root = session.layout(in: size)
         }
-        painter.field?.sync()
-        if let field = painter.field, field.element?.parent == nil { painter.field = nil }
+        if let field = painter.field {
+            if field.element?.parent == nil {
+                focus(nil)
+            } else if field.sync() {
+                onFieldSync?(field, false)
+            }
+        }
         painter.time = time
         let wake = painter.paint(root, size: size, background: background)
         cursor()
@@ -288,6 +295,7 @@ final class Screen: LoomRuntimeDelegate {
                     field.place(index(e, field, p), extending: modifiers & 1 != 0)
                     selecting = true
                 }
+                onFieldSync?(field, true)
             }
             return
         }
@@ -416,10 +424,32 @@ final class Screen: LoomRuntimeDelegate {
 
     private func focus(_ e: Element?) {
         guard painter.field?.element !== e else { return }
-        if let old = painter.field?.element, let action = old.style.onFocus { runtime.perform(action: action, on: old, arguments: [.bool(false), .bool(false), .bool(true)]) }
-        painter.field = e.map(Field.init)
-        if let e, let action = e.style.onFocus { runtime.perform(action: action, on: e, arguments: [.bool(true), .bool(true), .bool(true)]) }
+        if let old = painter.field {
+            if old.editor.endSession().committed { edited(old) }
+            if let element = old.element, let action = element.style.onFocus {
+                runtime.perform(action: action, on: element, arguments: [.bool(false), .bool(false), .bool(true)])
+            }
+        }
+        if let e {
+            let session = nextFocusSession
+            nextFocusSession += 1
+            painter.field = Field(e, sessionID: session)
+            if let action = e.style.onFocus {
+                runtime.perform(action: action, on: e, arguments: [.bool(true), .bool(true), .bool(true)])
+            }
+        } else {
+            painter.field = nil
+        }
+        onFieldSync?(painter.field, true)
         loom_host_redraw()
+    }
+
+    var hasMultipleFields: Bool {
+        var count = 0
+        runtime.root.forEachDescendant {
+            if Field.takes($0), !$0.style.disabled, !$0.style.hidden, !$0.isInactiveAlternative { count += 1 }
+        }
+        return count > 1
     }
 
     private func index(_ e: Element, _ field: Field, _ p: CGPoint) -> Int {
@@ -436,7 +466,7 @@ final class Screen: LoomRuntimeDelegate {
             if x !== e, x.kind.isScroll { local = CGPoint(x: local.x + x.scrollOffset.x, y: local.y + x.scrollOffset.y) }
         }
         let inset = Painter.fieldInset(e, images)
-        let block = Field.block(e, type, width: max(0, e.frame.width - inset - 8) + 16)
+        let block = Field.block(e, type, width: max(0, e.frame.width - inset - 8) + 16, active: field)
         let multiline = e.kind == .textField && e.style.lineLimit > 1
         let line = multiline ? max(0, min(block.lines - 1, Int((Double(local.y) - 5) / max(1, block.height)))) : 0
         return field.index(byte: block.byte(line, Double(local.x - inset) + field.shift), secure: e.style.secure)
@@ -444,9 +474,21 @@ final class Screen: LoomRuntimeDelegate {
 
     private func edited(_ field: Field) {
         guard let e = field.element else { return }
+        field.markSynced()
         let value = Value.string(field.text)
         if e.style.binding != nil { runtime.writeBinding(e, value) } else { e.style.onChange.map { runtime.perform(action: $0, on: e, arguments: [value], directInput: true) } }
         if e.style.binding != nil, let action = e.style.onChange { runtime.perform(action: action, on: e, arguments: [value], directInput: true) }
+    }
+
+    func imeCommitText(_ text: String, cursor: Int, session: UInt64) -> Bool {
+        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
+        let result = field.editor.commitText(text, newCursorPosition: cursor, session: session)
+        guard !result.rejected else { return false }
+        if result.committed { edited(field) }
+        reveal(field)
+        if field.editor.batchDepth == 0 { onFieldSync?(field, false) }
+        loom_host_redraw()
+        return true
     }
 
     private func reveal(_ field: Field) {

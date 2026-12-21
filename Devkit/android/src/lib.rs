@@ -1,4 +1,5 @@
 mod gpu;
+mod ime;
 mod stage;
 mod text;
 
@@ -18,6 +19,7 @@ unsafe extern "C" {
     fn loom_android_tap(x: f32, y: f32);
     fn loom_android_scroll(x: f32, y: f32, dy: f32);
     fn loom_android_back(release: bool) -> bool;
+    fn loom_android_ime_commit(session: u64, cursor: i32, seq: u64) -> bool;
     fn loom_android_stop();
 }
 
@@ -38,15 +40,19 @@ pub extern "C" fn loom_host_redraw() {
 }
 
 fn prepare(app: &AndroidApp) -> std::io::Result<()> {
+    let assets = app.asset_manager();
+    let (archive, folder) = if let Some(asset) = assets.open(c"demo.tar") {
+        (asset, "demo")
+    } else if let Some(asset) = assets.open(c"settings.tar") {
+        (asset, "settings")
+    } else {
+        return Err(std::io::Error::other("missing demo.tar or settings.tar"));
+    };
     let root = app
         .internal_data_path()
         .ok_or_else(|| std::io::Error::other("no internal storage"))?
-        .join("settings");
-    let assets = app.asset_manager();
-    let asset = assets
-        .open(c"settings.tar")
-        .ok_or_else(|| std::io::Error::other("missing settings.tar"))?;
-    tar::Archive::new(asset).unpack(&root)?;
+        .join(folder);
+    tar::Archive::new(archive).unpack(&root)?;
     std::env::set_current_dir(root)
 }
 
@@ -110,6 +116,31 @@ fn input(app: &AndroidApp, scale: f32, touch: &mut Option<Touch>) {
     }) {}
 }
 
+fn dispatch_ime(pending_at: &mut Option<Instant>, pending_seq: &mut u64) {
+    let commands = ime::drain();
+    if commands.is_empty() {
+        return;
+    }
+    for cmd in commands {
+        match cmd {
+            ime::ImeCommand::Commit {
+                session,
+                text,
+                cursor,
+                seq,
+                at,
+            } => {
+                ime::set_dispatch_text(&text);
+                if unsafe { loom_android_ime_commit(session, cursor, seq) } {
+                    *pending_at = Some(pending_at.map_or(at, |old| old.min(at)));
+                    *pending_seq = (*pending_seq).max(seq);
+                    loom_host_redraw();
+                }
+            }
+        }
+    }
+}
+
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
     android_logger::init_once(
@@ -119,6 +150,7 @@ fn android_main(app: AndroidApp) {
     );
     let start = Instant::now();
     std::panic::set_hook(Box::new(|info| log::error!("{info}")));
+    ime::init(&app);
     if let Err(e) = prepare(&app) {
         log::error!("assets: {e}");
         return;
@@ -126,13 +158,16 @@ fn android_main(app: AndroidApp) {
     if !unsafe { loom_android_start() } {
         return;
     }
-    log::info!("settings.root loaded {:?}", start.elapsed());
+    log::info!("screen loaded {:?}", start.elapsed());
     let mut gpu = None;
     let mut touch = None;
     let mut running = true;
     let mut first = true;
     let mut active = false;
+    let mut pending_ime_at: Option<Instant> = None;
+    let mut pending_ime_seq: u64 = 0;
     while running {
+        dispatch_ime(&mut pending_ime_at, &mut pending_ime_seq);
         let timeout = if active && gpu.is_some() {
             WAKE.get()
                 .map(|t| t.saturating_duration_since(Instant::now()))
@@ -175,6 +210,7 @@ fn android_main(app: AndroidApp) {
                 _ => {}
             }
         });
+        dispatch_ime(&mut pending_ime_at, &mut pending_ime_seq);
         if !active || !running || WAKE.get().is_none_or(|t| t > Instant::now()) {
             continue;
         }
@@ -198,10 +234,19 @@ fn android_main(app: AndroidApp) {
         }
         let layout = begin.elapsed().as_micros();
         if stage::stage(|s| s.draw(renderer)) {
-            log::info!(
-                "frame_us={} layout_paint_us={layout}",
-                begin.elapsed().as_micros()
-            );
+            if let Some(edit_at) = pending_ime_at.take() {
+                let edit_us = edit_at.elapsed().as_micros() as u64;
+                ime::record_presented(pending_ime_seq, edit_us);
+                log::info!(
+                    "ime_edit_us={edit_us} frame_us={} layout_paint_us={layout}",
+                    begin.elapsed().as_micros()
+                );
+            } else {
+                log::info!(
+                    "frame_us={} layout_paint_us={layout}",
+                    begin.elapsed().as_micros()
+                );
+            }
             if first {
                 log::info!(
                     "first_present_us={} size={size:?} scale={scale}",

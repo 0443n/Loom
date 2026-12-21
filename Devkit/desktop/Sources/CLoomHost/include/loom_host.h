@@ -1,12 +1,15 @@
 #ifndef LOOM_HOST_H
 #define LOOM_HOST_H
 
-#ifdef __ANDROID__
-void loom_android_log(const char *_Nonnull text);
-#endif
-
 #include <stdbool.h>
 #include <stdint.h>
+
+#ifdef __ANDROID__
+void loom_android_log(const char *_Nonnull text);
+void loom_android_ime_state(uint64_t session, uint32_t flags, int32_t limit, const char *_Nonnull text, int32_t sel_start, int32_t sel_end, int32_t comp_start, int32_t comp_end, uint64_t ack_seq, bool restart);
+uint32_t loom_android_ime_text_len(void);
+uint8_t loom_android_ime_text_byte(uint32_t index);
+#endif
 
 void loom_text_begin(void);
 void loom_text_span(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, uint32_t color, uint32_t background, float kern);

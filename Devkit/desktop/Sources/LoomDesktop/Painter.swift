@@ -535,7 +535,7 @@ final class Painter {
             loom_path_stroke(ink.faded(c.alpha).packed, Float(1.5 * c.t.magnitude), 1, 1)
         }
         let area = CGRect(x: inset, y: 0, width: max(0, bounds.width - inset - 8), height: bounds.height)
-        let block = Field.block(e, type, width: area.width + 16)
+        let block = Field.block(e, type, width: area.width + 16, active: active)
         let multiline = e.kind == .textField && e.style.lineLimit > 1
         let top = Double(multiline ? 5 : (area.height - block.size.height) / 2)
         c.clipping(area, Radii()) { inner in
