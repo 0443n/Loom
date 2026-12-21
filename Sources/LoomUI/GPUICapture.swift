@@ -7,6 +7,7 @@ import QuartzCore
 public enum LoomHeadless {
     public static let enabled = ProcessInfo.processInfo.environment["LOOM_HEADLESS"] == "1"
     public static let scale: CGFloat = 2
+    public static let frame = CGRect(x: 0, y: 0, width: 1080, height: 800)
     private static let device = MTLCreateSystemDefaultDevice()
     private static let queue = device?.makeCommandQueue()
 
