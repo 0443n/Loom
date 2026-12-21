@@ -178,6 +178,7 @@ fn fixed_list_to_png() {
     list.quad([0., 0., 32., 16.], GREEN);
     list.push(12, &[]);
     let frame = list.finish();
+    std::fs::create_dir_all("target").unwrap();
     let file = std::path::Path::new("target/gpui-v2.png");
     assert!(render_png(200, 128, 1., &frame, file));
     let pixels = headless(200, 128, 1., &frame).unwrap();
@@ -500,4 +501,84 @@ fn retained_groups_survive_translation_but_not_resize() {
     let pixels = s.read(&changed).unwrap();
     check(&pixels, 64, 14, 1, [0; 4]);
     check(&pixels, 64, 28, 1, [0, 0, 255, 64]);
+}
+
+#[test]
+fn skipped_frame_preserves_resource_updates() {
+    let mut s = surface(32, 32);
+    let mut first = List::new();
+    first.upload(1);
+    first.image(1, 0., 0.);
+    s.stage(&first.finish()).unwrap();
+    assert!(s.scene.polychrome_sprites.is_empty());
+    let mut second = List::new();
+    second.image(1, 8., 8.);
+    let second = second.finish();
+    let pixels = s.read(&second).unwrap();
+    check(&pixels, 32, 12, 12, [0, 255, 0, 128]);
+    let mut release = List::new();
+    release.push(14, &[1, 0, 1, 0]);
+    s.stage(&release.finish()).unwrap();
+    assert!(s.prepare(&second).is_err());
+}
+
+#[cfg(all(has_paths, has_effects))]
+#[test]
+fn path_mask_over_radial_gradient() {
+    let mut list = List::new();
+    let mut path = vec![7, 0, 1, 0, 4];
+    for (op, x, y) in [(0, 0., 0.), (1, 32., 0.), (1, 0., 32.), (4, 0., 0.)] {
+        path.extend([op, F(x), F(y), 0, 0, 0, 0]);
+    }
+    list.push(15, &path);
+    list.push(66, &[]);
+    list.push(
+        6,
+        &[
+            7,
+            0,
+            1,
+            0,
+            0,
+            0xffffff80,
+            0,
+            0,
+            0,
+            0,
+            F(10.),
+            0,
+            F(1.),
+            0,
+            0,
+        ],
+    );
+    list.push(67, &[]);
+    list.push(
+        64,
+        &[
+            0,
+            0,
+            F(32.),
+            F(32.),
+            0,
+            0,
+            0,
+            0,
+            F(0.2),
+            F(0.2),
+            F(0.8),
+            F(0.8),
+            2,
+            0,
+            RED,
+            F(1.),
+            BLUE,
+        ],
+    );
+    list.push(68, &[]);
+    list.push(16, &[7, 0, 1, 0]);
+    let pixels = headless(32, 32, 1., &list.finish()).unwrap();
+    check(&pixels, 32, 6, 6, [253, 0, 2, 128]);
+    check(&pixels, 32, 27, 2, [0, 0, 255, 128]);
+    check(&pixels, 32, 27, 27, [0; 4]);
 }
