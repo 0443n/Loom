@@ -255,6 +255,20 @@ final class ImagePipelineTests: XCTestCase {
         XCTAssertEqual(alpha(out.width / 2, out.height / 2), 255)
     }
 
+    func testOddPointAvatarHasNoExposedEdgePixels() throws {
+        for scale: CGFloat in [1, 1.5, 2, 3] {
+            let size = CGSize(width: 51, height: 51)
+            let image = try XCTUnwrap(LoomImageTransform.apply(photo(), size: size, scale: scale, options: LoomImageOptions(radius: 25.5)))
+            let data = try XCTUnwrap(image.dataProvider?.data) as Data
+            for x in [0, image.width - 1] {
+                for y in [0, image.height - 1] {
+                    XCTAssertEqual(data[y * image.bytesPerRow + 4 * x + 3], 0, "scale \(scale) at \(x), \(y)")
+                }
+            }
+            XCTAssertEqual(data[(image.height / 2) * image.bytesPerRow + 4 * (image.width / 2) + 3], 255)
+        }
+    }
+
     func testClippedCornersUseTheBitmapStride() throws {
         let options = LoomImageOptions(topLeft: 3, topRight: 11, bottomLeft: 0, bottomRight: 3)
         let output = try XCTUnwrap(LoomImageTransform.apply(photo(), size: CGSize(width: 9, height: 13), scale: 1, options: options))

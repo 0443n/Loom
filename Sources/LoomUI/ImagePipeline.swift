@@ -388,7 +388,7 @@ public enum LoomImageTransform {
         ctx.draw(image, in: rect)
         let output = options.blur > 0 ? blur(bitmap, radius: options.blur * scale) : bitmap
         guard options.hasCorners else { return output.makeImage() }
-        return addCorners(output.context, size: size, scale: scale, options: options)
+        return addCorners(output.context, scale: scale, options: options)
     }
 
     public static func slice(_ mode: String) -> NSEdgeInsets? {
@@ -480,18 +480,17 @@ public enum LoomImageTransform {
         }
     }
 
-    private struct MaskKey: Hashable { let kind: Int; let radius: Int; let scale: CGFloat }
+    private struct MaskKey: Hashable { let kind: Int; let radius: Int }
     private static let maskLock = NSLock()
     private static var masks: [MaskKey: (bytes: [UInt8], side: Int, rowBytes: Int)] = [:]
 
-    private static func mask(kind: Int, radius: Int, scale: CGFloat) -> (bytes: [UInt8], side: Int, rowBytes: Int)? {
-        let key = MaskKey(kind: kind, radius: radius, scale: scale)
+    private static func mask(kind: Int, radius: Int) -> (bytes: [UInt8], side: Int, rowBytes: Int)? {
+        let key = MaskKey(kind: kind, radius: radius)
         maskLock.lock()
         if let m = masks[key] { maskLock.unlock(); return m }
         maskLock.unlock()
-        guard let (side, _) = LoomRuntimeLimits.bitmap(width: CGFloat(radius), height: CGFloat(radius), scale: scale, rounding: .towardZero),
+        guard let (side, _) = LoomRuntimeLimits.bitmap(width: CGFloat(radius), height: CGFloat(radius), scale: 1),
               let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: LoomRasterSpace.sRGB, bitmapInfo: LoomBitmap.bgra) else { return nil }
-        ctx.scaleBy(x: scale, y: scale)
         ctx.setBlendMode(.copy)
         ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
         let r = CGFloat(radius), d = r * 2
@@ -512,24 +511,18 @@ public enum LoomImageTransform {
         return m
     }
 
-    private static func addCorners(_ image: CGContext, size: CGSize, scale: CGFloat, options: LoomImageOptions) -> CGImage? {
-        let corners: [(Int, CGFloat, CGPoint)] = [
-            (0, options.topLeft, CGPoint(x: 0, y: 0)),
-            (1, options.topRight, CGPoint(x: size.width - options.topRight, y: 0)),
-            (2, options.bottomLeft, CGPoint(x: 0, y: size.height - options.bottomLeft)),
-            (3, options.bottomRight, CGPoint(x: size.width - options.bottomRight, y: size.height - options.bottomRight)),
-        ]
+    private static func addCorners(_ image: CGContext, scale: CGFloat, options: LoomImageOptions) -> CGImage? {
+        let corners = [options.topLeft, options.topRight, options.bottomLeft, options.bottomRight]
         let width = image.width, height = image.height, rowBytes = image.bytesPerRow
         guard let source = image.data else { return nil }
         var pixels = withExtendedLifetime(image) { Data(bytes: source, count: rowBytes * height) }
 
         @inline(__always) func apply(_ shade: (Int, UInt8) -> Void) {
-            for (kind, radius, at) in corners where radius > .ulpOfOne {
-                guard let r = Int(exactly: radius.rounded(.towardZero)),
-                      let m = mask(kind: kind, radius: r, scale: scale),
-                      let x = Int(exactly: (at.x * scale).rounded(.towardZero)),
-                      let y = Int(exactly: (at.y * scale).rounded(.towardZero)),
-                      x > -m.side, y > -m.side, x < width, y < height else { continue }
+            for (kind, radius) in corners.enumerated() where radius > .ulpOfOne {
+                guard let r = Int(exactly: (radius * scale).rounded(.towardZero)), r > 0,
+                      let m = mask(kind: kind, radius: r) else { continue }
+                let x = kind == 1 || kind == 3 ? width - m.side : 0
+                let y = kind >= 2 ? height - m.side : 0
                 let columns = max(0, -x)..<min(width - x, m.side)
                 for row in max(0, -y)..<min(height - y, m.side) {
                     let dst = (y + row) * rowBytes + x * 4
