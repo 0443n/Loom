@@ -21,11 +21,18 @@ public enum LoomHeadless {
 
     public static func image(of window: NSWindow) -> CGImage? {
         guard let root = window.contentView?.layer else { return nil }
+        window.displayIfNeeded()
+        display(root)
         CATransaction.flush()
         let mirrored = LoomGPUIHost.surface(for: window)?.showsFrames == true ? mirrored(root) : nil
         if LoomGPUIHost.enabled, mirrored == nil { return nil }
         if mirrored != nil { record(window, root) }
         return composed(window, below: mirrored, layers: layers(root, masked: true))
+    }
+
+    private static func display(_ layer: CALayer) {
+        layer.displayIfNeeded()
+        layer.sublayers?.forEach(display)
     }
 
     private static func composed(_ window: NSWindow, below: CGImage?, layers: CGImage?) -> CGImage? {
