@@ -5,17 +5,36 @@ import LoomCore
 
 final class Images {
     enum Art {
-        case vector(LoomVector, tint: String?)
+        case vector(LoomVector, Icon)
         case bitmap(UInt32, scale: Double)
     }
 
-    private struct IconEntry: Decodable {
-        let file: String
-        let tint: String?
+    struct Plate {
+        let shape: String
+        let color: ColorRef
+        let inset: Double
+        let side: Double
+
+        init?(_ text: String) {
+            let parts = text.split(separator: ":").map(String.init)
+            guard parts.count == 4, let color = ColorRef(string: parts[1]), let inset = Double(parts[2]), let side = Double(parts[3]), side > 0 else { return nil }
+            (shape, self.color, self.inset, self.side) = (parts[0], color, inset, side)
+        }
+    }
+
+    struct Icon: Decodable {
+        var file: String
+        var tint: String?
+        var plate: String?
+        var flip: Bool?
+        var mirror: Bool?
+        var zoom: Double?
+
+        var base: Plate? { plate.flatMap(Plate.init) }
     }
 
     private let folder: URL?
-    private let icons: [String: IconEntry]
+    private let icons: [String: Icon]
     private let mediaFolder: URL?
     private let media: [String: String]
     private var arts: [String: Art?] = [:]
@@ -27,7 +46,7 @@ final class Images {
         self.folder = folder
         let index = folder?.appendingPathComponent("icons.json")
         if let index, FileManager.default.fileExists(atPath: index.path) {
-            icons = try JSONDecoder().decode([String: IconEntry].self, from: Data(contentsOf: index))
+            icons = try JSONDecoder().decode([String: Icon].self, from: Data(contentsOf: index))
         } else {
             icons = [:]
         }
@@ -53,16 +72,25 @@ final class Images {
     private func load(_ name: String) -> Art? {
         if let file = lookup(name) { return .bitmap(open(file), scale: 1) }
         guard let folder else { return nil }
-        let entry = icons[name] ?? IconEntry(file: name.hasPrefix("icon.") ? String(name.dropFirst(5)) + ".svg" : name + ".svg", tint: nil)
+        let entry = icons[name] ?? Self.named(name)
         let file = folder.appendingPathComponent(entry.file).standardizedFileURL
         guard file.path.hasPrefix(folder.standardizedFileURL.path + "/"), FileManager.default.fileExists(atPath: file.path) else { return nil }
         guard file.pathExtension == "svg" else { return .bitmap(open(file), scale: bitmapScale) }
         do {
-            return .vector(try LoomSVG.compile(String(contentsOf: file, encoding: .utf8)).vector, tint: entry.tint)
+            return .vector(try LoomSVG.compile(String(contentsOf: file, encoding: .utf8)).vector, entry)
         } catch {
             Log.warn("\(file.lastPathComponent): \(error)")
             return nil
         }
+    }
+
+    private static func named(_ name: String) -> Icon {
+        let parts = name.split(separator: ":").map(String.init)
+        if parts.count > 1, parts[0] == "theme" {
+            return Icon(file: parts[1] + ".svg", tint: parts.count > 2 ? parts[2] + (parts.count > 3 ? "@" + parts[3] : "") : nil)
+        }
+        if parts.count > 3, parts[0] == "symbol" { return Icon(file: "symbol." + parts[1] + ".svg", tint: parts[3] == "gray" ? "secondary" : parts[3]) }
+        return Icon(file: (name.hasPrefix("icon.") ? String(name.dropFirst(5)) : name) + ".svg")
     }
 
     private func lookup(_ name: String) -> URL? {
@@ -75,7 +103,10 @@ final class Images {
 
     func size(_ name: String) -> CGSize? {
         switch art(name) {
-        case let .vector(vector, _)?: return vector.size
+        case let .vector(vector, icon)?:
+            if let base = icon.base { return CGSize(width: base.side, height: base.side) }
+            let zoom = CGFloat(icon.zoom ?? 1)
+            return CGSize(width: vector.size.width * zoom, height: vector.size.height * zoom)
         case let .bitmap(id, scale)?:
             guard loom_image_state(id) == 1 else { return nil }
             return CGSize(width: Double(loom_image_width(id)) / scale, height: Double(loom_image_height(id)) / scale)

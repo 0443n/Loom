@@ -88,8 +88,7 @@ struct Options {
         func find(_ name: String) -> URL? {
             var base = folder
             for _ in 0..<4 {
-                let file = base.appendingPathComponent(name)
-                if FileManager.default.fileExists(atPath: file.path) { return file }
+                for file in [base.appendingPathComponent(name), base.appendingPathComponent("assets/" + name)] where FileManager.default.fileExists(atPath: file.path) { return file }
                 base.deleteLastPathComponent()
             }
             return nil

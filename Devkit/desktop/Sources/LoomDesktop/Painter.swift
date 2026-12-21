@@ -239,9 +239,20 @@ final class Painter {
         }
         guard !name.isEmpty, rect.width > 0, rect.height > 0 else { return }
         switch images.art(name) {
-        case let .vector(vector, own)?:
-            let placed = Self.placed(vector.size, in: rect, mode: s.contentMode)
-            c.vector(vector, placed, current: palette.ink(e.effectiveForeground, "text"), tint: tint ?? own.map { palette.ink(.token($0), "text") })
+        case let .vector(vector, icon)?:
+            var c = c
+            var placed = Self.placed(images.size(name) ?? vector.size, in: rect, mode: s.contentMode)
+            if let base = icon.base {
+                let k = placed.width / CGFloat(base.side), plate = placed.insetBy(dx: k * CGFloat(base.inset), dy: k * CGFloat(base.inset))
+                let radius = base.shape == "circle" ? Double(plate.width) / 2 : base.shape == "round" ? Double(k) * 5 : 0
+                c.fill(plate, Radii(radius), palette.ink(base.color))
+                placed = CGRect(x: placed.midX - vector.size.width * k / 2, y: placed.midY - vector.size.height * k / 2, width: vector.size.width * k, height: vector.size.height * k)
+            }
+            if icon.flip == true || icon.mirror == true {
+                let x = Double(placed.midX), y = Double(placed.midY)
+                c.t = Affine.translation(-x, -y).then(.scale(icon.mirror == true ? -1 : 1, icon.flip == true ? -1 : 1)).then(.translation(x, y)).then(c.t)
+            }
+            c.vector(vector, placed, current: palette.ink(e.effectiveForeground, "text"), tint: tint ?? icon.tint.flatMap { ColorRef(string: $0) }.map { palette.ink($0, "text") })
         case let .bitmap(id, scale)?:
             let size = CGSize(width: Double(loom_image_width(id)) / scale, height: Double(loom_image_height(id)) / scale)
             if s.contentMode.hasPrefix("slice") || s.contentMode.hasPrefix("nine"), size.width > 0 {

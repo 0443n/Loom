@@ -135,7 +135,7 @@ final class Typesetter: TextMeasurer {
         let root = palette.face(spec)
         var flags: UInt32 = 0
         if s.underline { flags |= 2 }
-        if s.strikethrough || s.legacyStrike { flags |= 4 }
+        if s.strikethrough { flags |= 4 }
         let parsed = e.textRuns
         let text = parsed.string.isEmpty && !s.counter.isEmpty ? s.counter + (s.counterCount ?? "") : parsed.string
         guard !parsed.isPlain, !text.isEmpty else {
