@@ -18,8 +18,9 @@ final class WaveformTests: XCTestCase {
     state lo = 0
     state hi = 0
     state progress = 0
+    state alignment = "center"
     ZStack(alignment: .topLeading) {
-        Waveform(peaks, from: lo, to: hi, progress: progress, color: "#0000ffff", outside: "#ff0000ff", played: "#00ff00ff").frame(width: 30, height: 20).id("wave")
+        Waveform(peaks, from: lo, to: hi, progress: progress, color: "#0000ffff", outside: "#ff0000ff", played: "#00ff00ff", bars: ["alignment": alignment]).frame(width: 30, height: 20).id("wave")
     }
     """
 
@@ -66,6 +67,27 @@ final class WaveformTests: XCTestCase {
         let px = Int(x * scale), row = h - 1 - Int(y * scale)
         let i = (row * w + px) * 4
         return Array(data[i ..< i + 3])
+    }
+
+    func testBottomAlignedInkSurvivesDetachedRedraw() throws {
+        let (view, layer) = try makeView()
+        view.runtime.set("alignment", .string("bottom"))
+        view.runtime.set("progress", .double(10))
+        view.updateNow()
+        let parent = try XCTUnwrap(layer.superlayer)
+        for detached in [false, true] {
+            if detached { layer.removeFromSuperlayer() }
+            let played = try XCTUnwrap(layer.sublayers?.first?.sublayers?.first as? WaveformPlayedLayer)
+            played.setNeedsDisplay()
+            played.displayIfNeeded()
+            layer.setNeedsDisplay()
+            layer.displayIfNeeded()
+            if detached { parent.addSublayer(layer) }
+            for x: CGFloat in [1, 7, 13] {
+                XCTAssertEqual(pixel(layer, x, 3), [0, 0, 0])
+                XCTAssertNotEqual(pixel(layer, x, 18), [0, 0, 0])
+            }
+        }
     }
 
     func testBarsTakeTheirRangeColours() throws {

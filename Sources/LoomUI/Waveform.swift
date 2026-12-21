@@ -167,12 +167,12 @@ final class WaveformLayer: LoomLayer {
     }
 
     override func draw(in ctx: CGContext) {
-        let d = drawing
-        guard !d.peaks.isEmpty, bounds.width > 0, bounds.height > 0 else { return }
+        guard !drawing.peaks.isEmpty, bounds.width > 0, bounds.height > 0 else { return }
         draws += 1
+        orientWaveform(ctx)
         let paths = currentPaths()
-        WaveformLayer.fill(ctx, paths.outside, d.outside)
-        WaveformLayer.fill(ctx, paths.inside, d.unplayed)
+        WaveformLayer.fill(ctx, paths.outside, drawing.outside)
+        WaveformLayer.fill(ctx, paths.inside, drawing.unplayed)
     }
 }
 
@@ -199,6 +199,16 @@ final class WaveformPlayedLayer: CALayer {
 
     override func draw(in ctx: CGContext) {
         guard let inside, bounds.width > 0, bounds.height > 0 else { return }
+        orientWaveform(ctx)
         WaveformLayer.fill(ctx, inside, drawing.played)
+    }
+}
+
+private extension CALayer {
+    func orientWaveform(_ ctx: CGContext) {
+        if !contentsAreFlipped() {
+            ctx.translateBy(x: 0, y: bounds.height)
+            ctx.scaleBy(x: 1, y: -1)
+        }
     }
 }
