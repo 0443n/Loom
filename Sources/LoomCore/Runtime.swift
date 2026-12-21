@@ -979,6 +979,7 @@ public final class LoomRuntime {
         set { storedRealizedTooltipCount = newValue }
     }
     private var isBuildingInitialTree = true
+    package var traceInput: ((String, String, [Value]) -> Void)?
     public private(set) var slots: [Value]
     private var storedRoot: Element?
     public private(set) var root: Element! {
@@ -1202,6 +1203,7 @@ public final class LoomRuntime {
     private lazy var runsChange = document.handlers.contains { $0.name == "change" }
 
     private func deliver(_ slot: Int, _ value: Value) {
+        traceInput?("source", document.state[slot].name, [value])
         guard set(slot: slot, value) else { return }
         if runsChange, slot < document.state.count { handle("change", [.string(document.state[slot].name)]) }
     }
@@ -2350,6 +2352,7 @@ public final class LoomRuntime {
             if !notifyChange, let successor { successor.set(document.state[slot].name, value) }
             return
         }
+        if notifyChange { traceInput?("source", document.state[slot].name, [value]) }
         let mainState: OffMainMainState
         if let existing = offMainMain {
             mainState = existing
@@ -3259,6 +3262,7 @@ public final class LoomRuntime {
             }) { return }
         }
         #endif
+        traceInput?("input", String(action), [.string(element?.style.id ?? "")] + arguments)
         let previous = isHandlingDirectInput
         isHandlingDirectInput = directInput
         if directInput {
@@ -3557,6 +3561,7 @@ public final class LoomRuntime {
                 guard let self else { return }
                 var capture = snapshot
                 target.storeLocally(handle, in: &capture)
+                self.traceInput?("timer", String(describing: kind), [.double(seconds), .string(name ?? "")])
                 self.runScheduled(ops, locals: capture)
             }
             if case .scheduled = result, actionTimers == nil {
@@ -7276,7 +7281,8 @@ struct LocalRecordChange {
     let old: Value
 }
 
-final class HostEnvironment: LoomEnvironment {
+final class HostEnvironment: LoomEnvironment, LoomSeedObserver {
+    func seed(_ value: Int) { (inner as? LoomSeedObserver)?.seed(value) }
     var inner: LoomEnvironment?
     let pure: [(([Value]) -> Value)?]
     let regexPrograms = LoomRegex.ProgramCache()

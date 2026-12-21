@@ -203,3 +203,9 @@ struct LoomMeter {
         depth > 0 && busy &+ (now &- started) > UInt64(LoomRuntimeLimits.evaluationSeconds * 1e9)
     }
 }
+
+extension Value {
+    @_spi(LoomTools) public func traceSize(limit: Int) -> Int? {
+        LoomRuntimeLimits.externalSize(self, byteLimit: limit)
+    }
+}

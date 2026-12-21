@@ -370,7 +370,7 @@ final class LoomDeveloperSession {
 
     init(_ document: Document, context: LoomUIContext, registry: LoomLibraries, scenario: LoomScenario,
          diagnostics: LoomDiagnostics?, recordCalls: Bool, trust: LoomTrust = .app, frame overrideFrame: CGRect? = nil,
-         profiler: LoomProfiler? = nil) throws {
+         profiler: LoomProfiler? = nil, trace: LoomRecording? = nil) throws {
         let start = CACurrentMediaTime()
         self.scenario = scenario
         mocks = LoomMockSession(recordCalls: recordCalls)
@@ -402,6 +402,7 @@ final class LoomDeveloperSession {
         view.runtime.developerTimerClock = { [weak mocks] kind, seconds, fire in
             mocks?.scheduleTimer(kind, seconds: seconds, fire: fire)
         }
+        try trace?.attach(view)
         view.runtime.activateSources()
         prepareMs = (CACurrentMediaTime() - start) * 1000
         view.updateNow()

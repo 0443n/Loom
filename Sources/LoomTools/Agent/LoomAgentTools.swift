@@ -76,6 +76,8 @@ public struct LoomToolError: Error, CustomStringConvertible {
 public final class LoomAgentTools {
     public let host: LoomAgentHost
 
+    public var recordingView: ((String) throws -> LoomView?)?
+    var recordings: [String: LoomRecording] = [:]
     let contracts: Set<String>
 
     public init(host: LoomAgentHost, contracts: Set<String> = LoomHostProfile.current.contractNames) {
@@ -92,6 +94,10 @@ public final class LoomAgentTools {
         LoomToolSpec(name: "loom_read_screen", description: "Returns a screen's current source and its state contract.", parameters: [("id", "string", "screen id, e.g. \(exampleScreen)")], required: ["id"]),
         LoomToolSpec(name: "loom_check", description: "Compiles Loom source and reports errors with line and column; with id, also checks the screen contract and returns a diff against the screen's current source. With id and edits instead of source, checks the screen with the edits applied.", parameters: [("source", "string", "Loom source"), ("id", "string", "screen id to check the contract against"), ("edits", "array", editsDescription)], required: []),
         LoomToolSpec(name: "loom_diff", description: "Compare screen history versions.", parameters: [("id", "string", "screen id"), ("version", "number", "baseline"), ("to", "number", "target"), ("points", "number", "geometry tolerance"), ("color", "number", "channel tolerance")], required: ["id", "version"]),
+        LoomToolSpec(name: "loom_record_start", description: "Start a bounded, local recording.", parameters: [("screen", "string", "screen id"), ("seconds", "number", "1 through 60")], required: ["screen"]),
+        LoomToolSpec(name: "loom_record_stop", description: "Stop local capture.", parameters: [("screen", "string", "screen id")], required: ["screen"]),
+        LoomToolSpec(name: "loom_replay", description: "Rebuild a recorded frame in the VM.", parameters: [("screen", "string", "screen id"), ("step", "number", "frame index")], required: ["screen"]),
+        LoomToolSpec(name: "loom_step", description: "Step forward or back.", parameters: [("screen", "string", "screen id"), ("direction", "string", "forward or back")], required: ["screen"]),
         LoomToolSpec(name: "loom_graph", description: "Compiler dependencies or reverse users.", parameters: [("query", "string", "screen, component or library function"), ("offset", "number", "resume cursor")], required: ["query"]),
         LoomToolSpec(name: "loom_budget", description: "Measure mock interactions against the screen budget.", parameters: [("screen", "string", "screen id")], required: ["screen"]),
         LoomToolSpec(name: "loom_query", description: "Find matching elements in a screen.", parameters: [("screen", "string", "screen id"), ("selector", "string", "kind=text and truncated")], required: ["screen", "selector"]),
@@ -183,6 +189,8 @@ public final class LoomAgentTools {
                 guard let source = host.source(of: id) else { throw LoomToolError("Missing " + id) }
                 return try compile(source, id: id, useCurrentSource: true)
             }
+        case "loom_record_start", "loom_record_stop", "loom_replay", "loom_step":
+            return try trace(name, id: screenId(["id": string(args, "screen")]), args: args)
         case "loom_budget":
             let id = try screenId(["id": string(args, "screen")])
             guard let source = host.source(of: id) else { throw LoomToolError("Screen unavailable") }

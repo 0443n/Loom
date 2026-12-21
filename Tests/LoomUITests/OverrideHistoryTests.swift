@@ -52,6 +52,51 @@ final class OverrideHistoryTests: XCTestCase {
         XCTAssertNil(LoomDebugSymbols.split(payload, nodes: 0))
     }
 
+    func testMockRecordingAndRedaction() throws {
+        let root = tempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        base = """
+        state title = "Amélie"
+        Text(title).id("name")
+        """
+        let tools = LoomAgentTools(host: try host(root))
+        let started = tools.call("loom_record_start", ["screen": "s"])
+        XCTAssertEqual(started["mode"] as? String, "mock", "\(started)")
+        let replay = tools.call("loom_replay", ["screen": "s", "anonymize": true])
+        XCTAssertEqual(replay["matched"] as? Bool, true, "\(replay)")
+        XCTAssertEqual((replay["state"] as? [String: Any])?["title"] as? String, "xxxxxx")
+        XCTAssertFalse(String(describing: replay).contains("Amélie"))
+        XCTAssertNotNil(tools.call("loom_step", ["screen": "s", "direction": "back"])["error"])
+        _ = tools.call("loom_record_stop", ["screen": "s", "discard": true])
+        XCTAssertNotNil(tools.call("loom_replay", ["screen": "s"])["error"])
+    }
+
+    func testRecordingRingAndReplay() throws {
+        var now = 0.0
+        let document = try LoomCompiler.compile("""
+        state n = 1
+        on advance() { n = n + 1 }
+        Text(str(random(n, 100)))
+        """)
+        let trace = try LoomRecording(document: document, context: LoomUIContext(theme: .light, localize: { $0 }), registry: LoomLibraries(),
+                                      trust: .app, scenario: LoomScenario(), seconds: 1, live: false, clock: { now })
+        let session = try LoomDeveloperSession(document, context: LoomUIContext(theme: .light, localize: { $0 }), registry: LoomLibraries(),
+                                               scenario: LoomScenario(), diagnostics: nil, recordCalls: false, trace: trace)
+        for i in 1...3 {
+            now = Double(i)
+            session.view.runtime.handle("advance")
+            session.view.updateNow()
+        }
+        XCTAssertEqual(trace.summary["frames"] as? Int, 2)
+        let last = try trace.replay(1)
+        XCTAssertEqual((last["state"] as? [String: Any])?["n"] as? Int, 4)
+        XCTAssertTrue(String(describing: last["events"]).contains("seed"))
+        XCTAssertTrue(String(describing: last["events"]).contains("input"))
+        let prior = try trace.replay(direction: "back")
+        XCTAssertEqual((prior["state"] as? [String: Any])?["n"] as? Int, 3)
+        XCTAssertEqual(try trace.replay(direction: "forward")["matched"] as? Bool, true)
+    }
+
     func testFocusedGraph() throws {
         let root = tempDir()
         defer { try? FileManager.default.removeItem(at: root) }

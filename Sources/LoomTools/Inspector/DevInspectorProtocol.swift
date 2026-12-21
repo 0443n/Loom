@@ -4,7 +4,7 @@ import LoomCore
 import Security
 
 public enum DevInspectorCommand: String, CaseIterable {
-    case ping, windows, shot, tree, screens, open, back, close, wait, click, key, type, scroll, fling, mock, stubs
+    case ping, windows, record_start, record_stop, replay, step, shot, tree, screens, open, back, close, wait, click, key, type, scroll, fling, mock, stubs
 
     public var needsInput: Bool {
         switch self {

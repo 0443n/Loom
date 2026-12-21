@@ -91,6 +91,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var raisedView: LoomRaisedView?
     var belowView: LoomRaisedView?
     var scrollRaisedViews: [ObjectIdentifier: LoomRaisedView] = [:]
+    @_spi(LoomTools) public var traceFrame: ((LoomView) -> Void)? {
+        didSet {
+            (runtime.environment as? ContextEnvironment)?.onSeed = traceFrame == nil ? nil : { [weak self] seed in
+                self?.runtime.traceInput?("seed", "random", [.int(seed)])
+            }
+        }
+    }
     var plugins: [LoomViewPlugin] = []
     var composer: LoomTransformComposer?
     var hitTransforms = false
@@ -2165,6 +2172,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         renderer.slideCurve = nil
         if !resumes.isEmpty { renderer.clearPinOffsets() }
         if !plugins.isEmpty { for p in plugins { p.didRender(self) } }
+        traceFrame?(self)
         if hasTooltips, !isLiveResizing { syncTooltips() }
         if raisedView != nil || !renderer.raised.isEmpty || !scrollRaisedViews.isEmpty { syncRaisedView(animation: animation) }
         if belowView != nil || !renderer.lowered.isEmpty { syncRaisedView(animation: animation, below: true) }
@@ -6257,6 +6265,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         defer { refreshInlinePlayback() }
         if !plugins.isEmpty { for p in plugins { p.didScroll(self, e) } }
+        traceFrame?(self)
         let movable = e.kind == .scroll && !isLiveResizing
             && !heldBlocksFastPath(e) && minimalRevealAlignment == nil
             && interactionHidden.isEmpty

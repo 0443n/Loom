@@ -585,7 +585,9 @@ public struct LoomUIContext {
     }
 }
 
-final class ContextEnvironment: LoomEnvironment, LoomTextFontProvider, LoomSpanTextLayout {
+final class ContextEnvironment: LoomEnvironment, LoomTextFontProvider, LoomSpanTextLayout, LoomSeedObserver {
+    var onSeed: ((Int) -> Void)?
+    func seed(_ value: Int) { onSeed?(value) }
     var theme: LoomTheme {
         didSet { detachedTextSystem?.theme = theme }
     }
