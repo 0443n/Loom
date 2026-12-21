@@ -24,6 +24,8 @@ swift build -c release --product loomc
 |---|---|
 | `LoomCore` | Values, bytecode, the binary codec, runtime and layout; no AppKit |
 | `LoomCompiler` | The language; the prelude, libraries and tooling come from the host profile; embedded docs in `Sources/LoomCompiler/Docs` |
+| [`LoomCoreAnimation`](docs/engine/core-animation.md) | Portable Swift layer values, explicit animation tracks and sampling |
+| `LoomCoreAnimationCA` | Core Animation bindings for macOS and iOS |
 | `LoomUI` | `LoomView`, the renderer, text and native controls |
 | `LoomNavigation` | A generic navigation stack of screens |
 | `LoomTools` | Editor, gallery, developer commands, agent tools |

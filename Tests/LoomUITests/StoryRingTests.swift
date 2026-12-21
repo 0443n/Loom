@@ -1,5 +1,7 @@
 import AppKit
 import XCTest
+import LoomCoreAnimation
+import LoomCoreAnimationCA
 @testable import LoomCompiler
 @testable import LoomCore
 @testable import LoomUI
@@ -188,8 +190,85 @@ final class StoryRingTests: XCTestCase {
         XCTAssertEqual(m.progressWidth, 2, Self.behaviors[8])
     }
 
+    func testLoadingMaskSwitchesToUploadAndReusesItsStroke() throws {
+        CATransaction.begin()
+        defer { CATransaction.commit() }
+        let layer = StoryRingLayer()
+        layer.bounds = CGRect(x: 0, y: 0, width: 44, height: 44)
+        var value = model(["loading": .bool(true), "active": .bool(true)])
+        layer.apply(value)
+        let paint = try XCTUnwrap(layer.sublayers?.last as? LoomCAGradient)
+        XCTAssertEqual(paint.startPoint, .zero)
+        XCTAssertEqual(paint.endPoint, CGPoint(x: 0, y: 1))
+        XCTAssertTrue(paint.action(forKey: "colors") is NSNull)
+        let copies = try XCTUnwrap(paint.mask as? CAReplicatorLayer)
+        XCTAssertEqual(copies.instanceCount, 30)
+        XCTAssertEqual(copies.instanceDelay, 0.025)
+        XCTAssertEqual(copies.animation(forKey: "rotation")?.duration, 4)
+        let dash = try XCTUnwrap(copies.sublayers?.first as? CAShapeLayer)
+        let trim = try XCTUnwrap(dash.animation(forKey: "dash") as? CAKeyframeAnimation)
+        XCTAssertEqual(trim.keyTimes, [0, 0.45, 0.55, 1])
+        XCTAssertEqual(trim.duration, 2.5)
+        XCTAssertEqual(dash.path?.boundingBox, CGRect(x: 1, y: 1, width: 42, height: 42))
+        value.upload = 0.5
+        layer.apply(value)
+        XCTAssertTrue(paint.mask === dash)
+        XCTAssertNil(dash.animation(forKey: "dash"))
+        XCTAssertEqual(dash.strokeEnd, 0.5)
+        XCTAssertEqual(dash.animation(forKey: "rotation")?.duration, 2)
+        layer.bounds.size = CGSize(width: 80, height: 80)
+        layer.layoutSublayers()
+        XCTAssertEqual(dash.path?.boundingBox.width, 78)
+        value.upload = nil
+        layer.apply(value)
+        XCTAssertTrue(paint.mask?.sublayers?.first === dash)
+        XCTAssertNil(dash.animation(forKey: "rotation"))
+        layer.reset()
+        XCTAssertNil(paint.superlayer)
+    }
+
+    func testTransactionRetargetsAnUploadAtLayerTime() throws {
+        CATransaction.begin()
+        defer { CATransaction.commit() }
+        let frame = LoomAnimationTransaction(targetTime: 15)
+        let gradient = LoomCAGradient()
+        gradient.speed = 0.5
+        let rect = CGRect(x: 0, y: 0, width: 24, height: 24)
+        let stroke = LoomEllipseStroke(rect: rect, width: 1)
+        gradient.apply(.init(bounds: rect, stroke: stroke, end: 0.2), in: frame)
+        gradient.apply(.init(bounds: rect, stroke: stroke, end: 0.6), in: frame, transition: 0.3)
+        let mask = try XCTUnwrap(gradient.mask as? CAShapeLayer)
+        let trim = try XCTUnwrap(mask.animation(forKey: "strokeEnd") as? CABasicAnimation)
+        XCTAssertEqual(trim.beginTime, mask.convertTime(15, from: nil))
+        XCTAssertEqual(trim.toValue as? Double, 0.6)
+        XCTAssertEqual(mask.strokeEnd, 0.6)
+        XCTAssertEqual(trim.duration, 0.3)
+        XCTAssertEqual(mask.animationKeys(), ["strokeEnd"])
+        gradient.apply(.init(bounds: rect, stroke: stroke, end: 1), in: frame)
+        XCTAssertNil(mask.animation(forKey: "strokeEnd"))
+        XCTAssertEqual(mask.strokeEnd, 1)
+    }
+
+    func testFrameClockSharesAndRestoresTheTransactionTime() throws {
+        let (view, _) = try makeView()
+        let clock = LoomFrameClock(view: view)
+        var samples: [Double?] = []
+        let cancel = clock.add(maxFps: 0) { _ in
+            samples.append(LoomFrameCommit.transaction.targetTime)
+            LoomFrameCommit.frame(bracket: true) {
+                samples.append(LoomFrameCommit.transaction.targetTime)
+            }
+        }
+        defer { cancel() }
+        clock.deliver(42)
+        XCTAssertEqual(samples, [42, 42])
+        XCTAssertNil(LoomFrameCommit.transaction.targetTime)
+    }
+
     func testLoadingCrossFadeAndRedraws() throws {
         let (view, layer) = try makeView()
+        CATransaction.begin()
+        defer { CATransaction.commit() }
         let draws = layer.draws
         XCTAssertFalse(layer.showsProgress, Self.behaviors[7])
         view.runtime.set("ring", .record(["count": .int(2), "unseen": .int(1), "loading": .bool(true)]))

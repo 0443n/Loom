@@ -1,5 +1,6 @@
 import AppKit
 import LoomCore
+import LoomCoreAnimation
 
 final class LoomFrameClock: NSObject {
     final class Subscriber {
@@ -321,6 +322,9 @@ final class LoomFrameClock: NSObject {
     func deliver(_ now: CFTimeInterval) {
         frames += 1
         frameTarget = now
+        let previous = LoomFrameCommit.transaction
+        if previous.targetTime == nil { LoomFrameCommit.transaction = LoomAnimationTransaction(targetTime: now) }
+        defer { LoomFrameCommit.transaction = previous }
         if batchesFrames { LoomRetiredContents.release() }
         let snapshot = subscribers
         let shared = snapshot.count > 1

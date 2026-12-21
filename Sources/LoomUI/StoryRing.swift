@@ -1,5 +1,7 @@
 import AppKit
 import LoomCore
+import LoomCoreAnimation
+import LoomCoreAnimationCA
 
 struct LoomStoryRingModel: Equatable {
     static let basicColors: [CGColor] = [LoomTheme.rgb(0x34C76F), LoomTheme.rgb(0x3DA1FD)]
@@ -209,151 +211,16 @@ private final class StoryRingDrawLayer: CALayer {
     }
 }
 
-private final class StoryRingQuietShape: CAShapeLayer {
-    override func action(forKey event: String) -> CAAction? { NSNull() }
-}
-
-private final class StoryRingQuietReplicator: CAReplicatorLayer {
-    override func action(forKey event: String) -> CAAction? { NSNull() }
-}
-
-private final class StoryRingQuietGradient: CAGradientLayer {
-    override func action(forKey event: String) -> CAAction? { NSNull() }
-}
-
-private final class StoryRingProgressLayer: CALayer {
-    enum Value: Equatable {
-        case indefinite
-        case progress(Float)
-    }
-
-    struct Params: Equatable {
-        var size: CGSize
-        var lineWidth: CGFloat
-        var radius: CGFloat
-        var value: Value
-    }
-
-    private(set) var params: Params?
-    let upload = StoryRingQuietShape()
-    let dash = StoryRingQuietShape()
-    let replicator = StoryRingQuietReplicator()
-
-    override init() {
-        super.init()
-        anchorPoint = .zero
-        upload.fillColor = nil
-        upload.strokeColor = NSColor.white.cgColor
-        upload.lineCap = .round
-        dash.fillColor = nil
-        dash.strokeColor = NSColor.white.cgColor
-        dash.lineCap = .round
-        dash.lineJoin = .round
-        dash.strokeEnd = 0.0333
-        let count = 1.0 / dash.strokeEnd
-        let angle = (2.0 * Double.pi) / Double(count)
-        replicator.addSublayer(dash)
-        replicator.instanceCount = Int(count)
-        replicator.instanceTransform = CATransform3DMakeRotation(CGFloat(angle), 0, 0, 1)
-        replicator.transform = CATransform3DMakeRotation(-.pi / 2, 0, 0, 1)
-        replicator.instanceDelay = 0.025
-    }
-
-    override init(layer: Any) {
-        super.init(layer: layer)
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func action(forKey event: String) -> CAAction? { NSNull() }
-
-    func reset() {
-        params = nil
-        dash.path = nil
-        upload.path = nil
-    }
-
-    func update(_ next: Params, animated: Bool) {
-        guard next != params else {
-            ensureAnimations(animated: false)
-            return
-        }
-        if params?.size != next.size || params?.radius != next.radius {
-            reset()
-        }
-        params = next
-        dash.lineWidth = next.lineWidth
-        upload.lineWidth = next.lineWidth
-        let bounds = CGRect(origin: .zero, size: next.size)
-        let circle = CGRect(x: (next.size.width - next.radius * 2) * 0.5, y: (next.size.height - next.radius * 2) * 0.5, width: next.radius * 2, height: next.radius * 2)
-        if upload.path == nil {
-            upload.path = CGPath(ellipseIn: circle, transform: nil)
-            upload.frame = bounds
-        }
-        if dash.path == nil {
-            dash.path = CGPath(ellipseIn: circle, transform: nil)
-            replicator.frame = bounds
-            dash.frame = bounds
-        }
-        ensureAnimations(animated: animated)
-    }
-
-    func ensureAnimations(animated: Bool) {
-        guard let params else { return }
-        switch params.value {
-        case let .progress(value):
-            if replicator.superlayer != nil { replicator.removeFromSuperlayer() }
-            if upload.superlayer == nil { addSublayer(upload) }
-            let target = CGFloat(value)
-            if upload.strokeEnd != target {
-                if animated {
-                    let a = CABasicAnimation(keyPath: "strokeEnd")
-                    a.fromValue = upload.presentation()?.strokeEnd ?? upload.strokeEnd
-                    a.toValue = target
-                    a.duration = 0.3
-                    a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                    upload.add(a, forKey: "strokeEnd")
-                }
-                upload.strokeEnd = target
-            }
-            if upload.animation(forKey: "rotation") == nil {
-                let rotation = CABasicAnimation(keyPath: "transform.rotation.z")
-                rotation.duration = 2
-                rotation.fromValue = NSNumber(value: Float(0))
-                rotation.toValue = NSNumber(value: Float(Double.pi * 2))
-                rotation.repeatCount = .infinity
-                rotation.timingFunction = CAMediaTimingFunction(name: .linear)
-                upload.add(rotation, forKey: "rotation")
-            }
-        case .indefinite:
-            if upload.superlayer != nil { upload.removeFromSuperlayer() }
-            if replicator.superlayer == nil { addSublayer(replicator) }
-            if replicator.animation(forKey: "rotation") == nil {
-                let rotation = CABasicAnimation(keyPath: "transform.rotation.z")
-                rotation.duration = 4
-                rotation.fromValue = NSNumber(value: -Double.pi / 2)
-                rotation.toValue = NSNumber(value: -Double.pi / 2 + Double.pi * 2)
-                rotation.repeatCount = .infinity
-                rotation.timingFunction = CAMediaTimingFunction(name: .linear)
-                replicator.add(rotation, forKey: "rotation")
-            }
-            if dash.animation(forKey: "dash") == nil {
-                let animation = CAKeyframeAnimation(keyPath: "strokeStart")
-                animation.keyTimes = [0, 0.45, 0.55, 1]
-                animation.values = [dash.strokeStart, dash.strokeEnd, dash.strokeEnd, dash.strokeStart]
-                animation.timingFunction = CAMediaTimingFunction(name: .linear)
-                animation.duration = 2.5
-                animation.repeatCount = .infinity
-                dash.add(animation, forKey: "dash")
-            }
-        }
-    }
-}
-
 final class StoryRingLayer: LoomLayer {
     private let ring = StoryRingDrawLayer()
-    private var colorLayer: StoryRingQuietGradient?
-    private var progress: StoryRingProgressLayer?
+    private var colorLayer: LoomCAGradient?
+    private static let dashLength = 0.0333
+    private static let copies = LoomReplication(count: 30, rotation: -.pi / 2, step: 2 * .pi * dashLength, delay: 0.025)
+    private static let spin = LoomScalarTrack(.rotation, .tween(0, 2 * .pi), duration: 2, repeats: true)
+    private static let sweep = LoomScalarTrack(.rotation, .tween(-.pi / 2, 1.5 * .pi), duration: 4, repeats: true)
+    private static let trim = LoomScalarTrack(.strokeStart, .keyframes([
+        .init(0, 0), .init(0.45, dashLength), .init(0.55, dashLength), .init(1, 0)
+    ]), duration: 2.5, repeats: true)
     private(set) var model: LoomStoryRingModel?
     private(set) var draws = 0
 
@@ -375,7 +242,6 @@ final class StoryRingLayer: LoomLayer {
         ring.removeAllAnimations()
         colorLayer?.removeFromSuperlayer()
         colorLayer = nil
-        progress = nil
     }
 
     override func configure(_ e: Element, theme: LoomTheme) {
@@ -385,7 +251,7 @@ final class StoryRingLayer: LoomLayer {
     override func layoutSublayers() {
         super.layoutSublayers()
         if let model, ring.frame.size != bounds.size {
-            layoutRing(model, animated: false)
+            layoutRing(model, previous: model, animated: false)
         }
     }
 
@@ -393,8 +259,6 @@ final class StoryRingLayer: LoomLayer {
         let animated = model != nil
         let previous = model
         model = next
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
         if previous?.drawing != next.drawing || ring.frame.size != bounds.size {
             ring.model = next.drawing
             if ring.frame != bounds { ring.frame = bounds }
@@ -403,46 +267,41 @@ final class StoryRingLayer: LoomLayer {
             ring.displayIfNeeded()
             draws += 1
         }
-        layoutRing(next, animated: animated && previous?.upload != nil && next.upload != nil && previous?.upload != next.upload && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        layoutRing(next, previous: previous, animated: animated && previous?.upload != nil && next.upload != nil && previous?.upload != next.upload && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         if previous?.showsProgress != next.showsProgress {
             fade(next.showsProgress, animated: animated)
         }
-        CATransaction.commit()
     }
 
-    private func layoutRing(_ m: LoomStoryRingModel, animated: Bool) {
+    private func layoutRing(_ m: LoomStoryRingModel, previous: LoomStoryRingModel?, animated: Bool) {
         if ring.frame != bounds {
             ring.frame = bounds
             ring.setNeedsDisplay()
             ring.displayIfNeeded()
         }
         guard m.showsProgress else { return }
-        let colorLayer: StoryRingQuietGradient
+        let colorLayer: LoomCAGradient
         if let current = self.colorLayer {
             colorLayer = current
+            if previous?.progressColors != m.progressColors {
+                colorLayer.colors = m.progressColors
+            }
         } else {
-            colorLayer = StoryRingQuietGradient()
+            colorLayer = LoomCAGradient()
             colorLayer.anchorPoint = .zero
             colorLayer.opacity = 0
+            colorLayer.apply(.init(start: .zero, end: .init(x: 0, y: 1), colors: m.progressColors))
             self.colorLayer = colorLayer
             addSublayer(colorLayer)
         }
-        colorLayer.colors = m.progressColors
-        colorLayer.startPoint = CGPoint(x: 0, y: 0)
-        colorLayer.endPoint = CGPoint(x: 0, y: 1)
-        let size = CGSize(width: bounds.width, height: bounds.width)
-        colorLayer.frame = CGRect(origin: .zero, size: size)
-        let progress: StoryRingProgressLayer
-        if let current = self.progress {
-            progress = current
-        } else {
-            progress = StoryRingProgressLayer()
-            self.progress = progress
-            colorLayer.mask = progress
-        }
-        progress.frame = CGRect(origin: .zero, size: size)
-        let radius = (size.width - m.lineWidth) * 0.5
-        progress.update(.init(size: size, lineWidth: m.progressWidth, radius: radius, value: m.progressValue.map { .progress($0) } ?? .indefinite), animated: animated)
+        let frame = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.width)
+        let inset = m.lineWidth * 0.5
+        let stroke = LoomEllipseStroke(rect: frame.insetBy(dx: inset, dy: inset), width: m.progressWidth)
+        let loading = m.upload == nil
+        let mask = LoomStrokeLayer(bounds: frame, stroke: stroke, end: m.progressValue.map(Double.init) ?? Self.dashLength, replicas: loading ? Self.copies : nil)
+        let transaction = LoomFrameCommit.transaction
+        colorLayer.apply(mask, in: transaction, transition: animated ? 0.3 : nil)
+        colorLayer.animateMask(loading ? Self.sweep : Self.spin, trim: loading ? Self.trim : nil, in: transaction)
     }
 
     private func fade(_ shows: Bool, animated: Bool) {
@@ -452,7 +311,6 @@ final class StoryRingLayer: LoomLayer {
             if let colorLayer { animateOpacity(colorLayer, to: 1, animated: animated) }
         } else if let colorLayer {
             self.colorLayer = nil
-            self.progress = nil
             if animated {
                 animateOpacity(colorLayer, to: 0, animated: true) { [weak colorLayer] in
                     colorLayer?.removeFromSuperlayer()
@@ -470,14 +328,8 @@ final class StoryRingLayer: LoomLayer {
             completion?()
             return
         }
-        CATransaction.begin()
-        CATransaction.setCompletionBlock(completion)
-        let a = CABasicAnimation(keyPath: "opacity")
-        a.fromValue = from
-        a.toValue = value
-        a.duration = 0.2
-        a.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        layer.add(a, forKey: "storyRingOpacity")
-        CATransaction.commit()
+        let transaction = LoomFrameCommit.transaction
+        let track = LoomScalarTrack(.opacity, .tween(Double(from), Double(value)), duration: 0.2, curve: .easeOut)
+        transaction.animate(track, on: layer, key: "storyRingOpacity", completion: completion)
     }
 }
