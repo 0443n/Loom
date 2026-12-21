@@ -143,3 +143,9 @@ pub fn loom_gpui_v1(
     })
     .unwrap_or(false)
 }
+
+#[cfg(has_effects)]
+mod effects;
+#[cfg(has_paths)]
+mod paths;
+mod v2;
