@@ -10,6 +10,7 @@ final class LoomRecording {
         let scroll: LoomView.LoomScrollPosition?
         let events: [Value]
         let geometry: [[Int]]
+        let content: Int?
         let bytes: Int
     }
 
@@ -21,6 +22,7 @@ final class LoomRecording {
     private let scenario: LoomScenario
     private let clock: () -> Double
     private weak var view: LoomView?
+    private weak var runtime: LoomRuntime?
     private var pending = [Value]()
     private var pendingBytes = 0
     private var storage = 0
@@ -50,6 +52,8 @@ final class LoomRecording {
         guard target.traceFrame == nil, target.runtime.traceInput == nil, target.runtime.secretSlots.isEmpty else {
             throw LoomToolError("Cannot record a secure or already recorded view")
         }
+        guard target.runtime.document == document else { throw LoomToolError("Recording document changed") }
+        runtime = target.runtime
         view = target
         rtl = target.userInterfaceLayoutDirection == .rightToLeft
         target.runtime.traceInput = { [weak self] kind, name, arguments in
@@ -66,34 +70,47 @@ final class LoomRecording {
         if live { capture(target) }
     }
 
-    private func geometry(_ view: LoomView) -> [[Int]] {
-        view.agentTree(limit: 512, tokens: 64000).compactMap { $0["frame"] as? [Int] }
+    private func snapshot(_ view: LoomView) -> (geometry: [[Int]], content: Int?) {
+        let rows = view.agentTree(limit: 513)
+        var hash = Hasher()
+        for row in rows.prefix(512) {
+            for key in ["kind", "id", "text"] { hash.combine(row[key] as? String) }
+            hash.combine(row["depth"] as? Int)
+            hash.combine(row["value"] as? Double)
+            hash.combine(row["tappable"] as? Bool)
+        }
+        return (rows.prefix(512).compactMap { $0["frame"] as? [Int] }, rows.count > 512 ? nil : hash.finalize())
     }
 
     private func capture(_ view: LoomView) {
         defer { pending.removeAll(); pendingBytes = 0 }
-        guard allowed?(view) != false, view.runtime.secretSlots.isEmpty, view.runtime.document.state.count == document.state.count else {
+        guard view.runtime === runtime, allowed?(view) != false, view.runtime.secretSlots.isEmpty else {
             detach()
             frames.removeAll()
+            storage = 0
+            cursor = 0
             return
         }
         let now = clock()
         let slots = view.runtime.slots
         let scroll = view.scrollPosition()
         guard let bytes = Value.list([.list(slots), scroll?.key ?? .null]).traceSize(limit: 2 << 20) else { dropped += 1; return }
-        let layout = geometry(view)
-        let size = bytes + pendingBytes + 256 + layout.count * 80
+        let layout = snapshot(view)
+        let size = bytes + pendingBytes + 256 + layout.geometry.count * 80
         while let first = frames.first, now - first.time > Double(seconds) || frames.count >= 600 || storage + size > 8 << 20 {
             storage -= frames.removeFirst().bytes
             cursor = max(0, cursor - 1)
         }
-        frames.append(Frame(time: now, size: view.bounds.size, slots: slots, scroll: scroll, events: pending, geometry: layout, bytes: size))
+        frames.append(Frame(time: now, size: view.bounds.size, slots: slots, scroll: scroll, events: pending, geometry: layout.geometry, content: layout.content, bytes: size))
         storage += size
     }
 
     func detach() {
         view?.traceFrame = nil
-        view?.runtime.traceInput = nil
+        runtime?.traceInput = nil
+        runtime = nil
+        pending.removeAll()
+        pendingBytes = 0
         view = nil
     }
 
@@ -166,7 +183,10 @@ final class LoomRecording {
         reply["step"] = next
         reply["ms"] = Int((frame.time - frames[0].time) * 1000)
         reply["size"] = [frame.size.width, frame.size.height]
-        reply["matched"] = frame.geometry == geometry(view)
+        let rendered = snapshot(view)
+        reply["complete"] = frame.content != nil && rendered.content != nil
+        reply["geometryMatched"] = frame.geometry == rendered.geometry
+        reply["matched"] = frame.content != nil && frame.content == rendered.content && frame.geometry == rendered.geometry
         let mask = anonymize || live
         reply["anonymized"] = mask
         reply["state"] = state.mapValues { mask ? masked($0) : $0.json }

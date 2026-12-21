@@ -71,6 +71,21 @@ final class OverrideHistoryTests: XCTestCase {
         XCTAssertNotNil(tools.call("loom_replay", ["screen": "s"])["error"])
     }
 
+    func testRecordingStopsOnDocumentReplacementEvenWithTheSameSlots() throws {
+        let context = LoomUIContext(theme: .light, localize: { $0 })
+        let original = try LoomCompiler.compile("state title = \"first\"\nText(title)")
+        let replacement = try LoomCompiler.compile("state title = \"second\"\nText(title).id(\"next\")")
+        let session = try LoomDeveloperSession(original, context: context, registry: LoomLibraries(), scenario: LoomScenario(),
+                                               diagnostics: nil, recordCalls: false)
+        let trace = try LoomRecording(document: original, context: context, registry: LoomLibraries(), trust: .app, scenario: LoomScenario(), seconds: 2, live: true)
+        try trace.attach(session.view)
+        XCTAssertTrue(try trace.replay(0)["complete"] as? Bool == true)
+        session.view.reload(context: context, document: replacement)
+        session.view.updateNow()
+        XCTAssertEqual(trace.summary["recording"] as? Bool, false)
+        XCTAssertThrowsError(try trace.replay(0))
+    }
+
     func testRecordingRingAndReplay() throws {
         var now = 0.0
         let document = try LoomCompiler.compile("""
