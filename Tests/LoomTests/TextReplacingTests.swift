@@ -35,11 +35,18 @@ final class TextReplacingTests: XCTestCase {
 
     func testFindMatchesFoundationRangeOf() {
         for (text, target, _) in Self.corpus {
+            #if os(Linux)
+            let start = text.indices.first { text[$0...].hasPrefix(target) }
+            let expected: Value = target.isEmpty ? .null : start.map { .int($0.utf16Offset(in: text)) } ?? .null
+            #else
             let expected: Value = target.isEmpty ? .null : text.range(of: target).map { .int(text.utf16.distance(from: text.utf16.startIndex, to: $0.lowerBound)) } ?? .null
+            #endif
             XCTAssertEqual(libs.callPure("text.find", [.string(text), .string(target)]), expected, "\(text.debugDescription) \(target.debugDescription)")
         }
         XCTAssertEqual(libs.callPure("text.find", [.string("a\r\n\n\nb"), .string("\n\n\n")]), .null)
         XCTAssertEqual(libs.callPure("text.find", [.string("a\r\n\n\n\nb"), .string("\n\n\n")]), .int(3))
+        XCTAssertEqual(libs.callPure("text.find", [.string("👨‍👩‍👧 👨"), .string("👨")]), .int(9))
+        XCTAssertEqual(libs.callPure("text.find", [.string("🇺🇸🇺🇸"), .string("🇸🇺")]), .null)
     }
 
     func testReplacingRejectsOversizedInput() {
