@@ -127,6 +127,18 @@ final class GPUIMirrorTests: XCTestCase {
         XCTAssertEqual(sink.items, [])
     }
 
+    func testContentsOverflowingAnOffscreenLayerAreDrawn() throws {
+        let layer = box(-50, 0, 40, 40)
+        layer.contents = try image(80, 40)
+        layer.contentsScale = 1
+        layer.contentsGravity = .center
+        record()
+        XCTAssertEqual(sink.images.map(\.rect), [rect(-70, 0, 80, 40)])
+        layer.masksToBounds = true
+        record()
+        XCTAssertEqual(sink.items, [])
+    }
+
     func testHiddenAndTransparentSubtrees() {
         let hidden = box(0, 0, 50, 50, red)
         box(0, 0, 10, 10, green, in: hidden)

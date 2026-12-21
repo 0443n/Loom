@@ -278,7 +278,7 @@ final class GPUIMirror {
         guard rect.origin.x.isFinite, rect.origin.y.isFinite, rect.size.width.isFinite, rect.size.height.isFinite else { return }
         if !rect.intersects(space.clip) {
             let shadow = shown.shadowOpacity > 0
-            if shown.masksToBounds || node.kind == .native || (!shadow && !node.kind.isSpecial && layer.sublayers == nil) {
+            if shown.masksToBounds || node.kind == .native || (!shadow && !node.kind.isSpecial && layer.sublayers == nil && !contentsOverflow(node)) {
                 statistics.skipped += 1
                 return
             }
@@ -364,7 +364,7 @@ final class GPUIMirror {
         let clips = masks && (!radii.isZero || !rect.contains(node.space.clip))
         var inner = node
         if masks { inner.space.clip = node.space.clip.intersection(rect) }
-        let contents = visible ? contents(of: node) : nil
+        let contents = visible || (!masks && contentsOverflow(node)) ? contents(of: node) : nil
         if node.kind.isSpecial {
             let draw = {
                 switch self.hook?.paint(inner, in: self) ?? .unsupported {
@@ -451,6 +451,16 @@ final class GPUIMirror {
         guard target.intersects(node.space.clip) else { return true }
         items.append(.image(GPUIImage(resource: shadow.resource, rect: target, opacity: Float(color & 0xFF) / 255)))
         return true
+    }
+
+    private func contentsOverflow(_ node: GPUIMirrorNode) -> Bool {
+        let shown = node.shown
+        guard let contents = node.layer.contents, shown.contentsGravity != .resize, CFGetTypeID(contents as AnyObject) == CGImage.typeID else { return false }
+        let image = contents as! CGImage
+        let part = shown.contentsRect, density = max(0.01, shown.contentsScale)
+        let natural = CGSize(width: CGFloat(image.width) * part.width / density, height: CGFloat(image.height) * part.height / density)
+        guard natural.width > 0, natural.height > 0 else { return false }
+        return node.space.rect(Self.placed(natural, shown.contentsGravity, in: node.bounds)).intersects(node.space.clip)
     }
 
     private func contents(of node: GPUIMirrorNode) -> GPUIMirrorResources.Shown? {

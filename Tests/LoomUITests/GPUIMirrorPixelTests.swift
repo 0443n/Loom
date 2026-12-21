@@ -203,6 +203,47 @@ final class GPUIMirrorPixelTests: XCTestCase {
         try compare(root, "content-shadow", allowed: 0.02)
     }
 
+    private struct Seeded: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return state ^ state >> 29
+        }
+    }
+
+    func testRandomTrees() throws {
+        let image = try picture(48, 32)
+        let gravities: [CALayerContentsGravity] = [.resize, .resizeAspect, .resizeAspectFill, .center, .top, .bottomRight, .left]
+        for seed in 1 ... 40 {
+            var generator = Seeded(state: UInt64(seed) &* 7919)
+            func chance(_ odds: Double) -> Bool { Double.random(in: 0 ..< 1, using: &generator) < odds }
+            func number(_ range: ClosedRange<CGFloat>) -> CGFloat { CGFloat.random(in: range, using: &generator).rounded() }
+            let root = makeRoot()
+            var parents = [root]
+            for _ in 0 ..< 12 {
+                let parent = parents[Int.random(in: 0 ..< parents.count, using: &generator)]
+                let frame = CGRect(x: number(-10 ... 90), y: number(-10 ... 70), width: number(16 ... 80), height: number(16 ... 60))
+                let layer = box(frame, chance(0.7) ? color(number(0 ... 4) / 4, number(0 ... 4) / 4, number(0 ... 4) / 4, chance(0.2) ? 0.5 : 1) : nil, in: parent)
+                layer.masksToBounds = chance(0.4)
+                layer.isGeometryFlipped = chance(0.2)
+                if chance(0.4) { layer.cornerRadius = number(2 ... 8) }
+                if chance(0.2) { layer.borderWidth = 2; layer.borderColor = color(0, 0, 0) }
+                if chance(0.2) { layer.opacity = 0.5 }
+                if chance(0.15) { layer.transform = CATransform3DMakeRotation(number(-3 ... 3), 0, 0, 1) }
+                if chance(0.1) { layer.transform = CATransform3DScale(layer.transform, 1.5, 1.5, 1) }
+                if chance(0.2) { layer.zPosition = number(-2 ... 2) }
+                if chance(0.1) { layer.bounds.origin = CGPoint(x: number(-10 ... 10), y: number(-10 ... 10)) }
+                if chance(0.4) {
+                    layer.contents = image
+                    layer.contentsGravity = gravities[Int.random(in: 0 ..< gravities.count, using: &generator)]
+                    if chance(0.3) { layer.contentsRect = CGRect(x: 0.25, y: 0, width: 0.5, height: 0.5) }
+                }
+                parents.append(layer)
+            }
+            try compare(root, "tree-\(seed)", tolerance: 32, allowed: 0.025)
+        }
+    }
+
     func testLoomDocument() throws {
         let source = """
         VStack(spacing: 6, alignment: .leading) {
