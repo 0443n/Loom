@@ -53,7 +53,44 @@ jobs:
         if: matrix.crate == 'gpui' && runner.os == 'macOS'
         run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
       - run: cargo build --locked
-        working-directory: Devkit/${{ matrix.crate }}
+        if: matrix.crate == 'gpui'
+        working-directory: Devkit/gpui
+      - uses: ./.github/actions/setup-ffmpeg
+        if: matrix.crate == 'media'
+      - name: Build and decode media fixtures
+        if: matrix.crate == 'media'
+        working-directory: Devkit/media
+        shell: bash
+        run: |
+          cargo build --release --locked
+          cargo test --release --locked -- --nocapture --test-threads=1
+      - name: Test media C ABI
+        if: matrix.crate == 'media' && runner.os != 'Windows'
+        working-directory: Devkit/media
+        shell: bash
+        run: |
+          cc -Iinclude tests/abi.c -Ltarget/release -lloom_media -o target/abi
+          LD_LIBRARY_PATH="$PWD/target/release" target/abi
+      - name: Test Windows media C ABI
+        if: matrix.crate == 'media' && runner.os == 'Windows'
+        working-directory: Devkit/media
+        shell: pwsh
+        run: |
+          clang -Iinclude tests/abi.c target/release/loom_media.dll.lib -o target/release/abi.exe
+          if ($LASTEXITCODE -ne 0) { throw 'C compilation failed' }
+          ./target/release/abi.exe
+      - uses: actions/upload-artifact@v4
+        if: matrix.crate == 'media'
+        with:
+          name: media-${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            Devkit/media/include/loom_media.h
+            Devkit/media/target/frames/
+            Devkit/media/target/release/libloom_media.dylib
+            Devkit/media/target/release/libloom_media.so
+            Devkit/media/target/release/loom_media.dll
+            Devkit/media/target/release/loom_media.dll.lib
 
   loom-desktop:
     name: LoomDesktop artifacts
