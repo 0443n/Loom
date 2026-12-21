@@ -25,8 +25,8 @@ final class GPUIMirror {
     static var nativeClasses: [AnyClass] = [
         CAMetalLayer.self, AVPlayerLayer.self, AVSampleBufferDisplayLayer.self, AVCaptureVideoPreviewLayer.self, CAEmitterLayer.self, NSText.self,
     ] + ["CAOpenGLLayer", "CALayerHost", "WKWebView", "NSTextInsertionIndicator"].compactMap { NSClassFromString($0) }
-    static var materialClasses: [AnyClass] = [NSVisualEffectView.self, LoomGlassLayer.self, LoomGlassHostLayer.self]
-        + ["CABackdropLayer", "NSGlassEffectView", "NSGlassEffectContainerView"].compactMap { NSClassFromString($0) }
+    static var materialClasses: [AnyClass] = [NSVisualEffectView.self, LoomGlassLayer.self]
+        + ["CABackdropLayer", "NSGlassEffectView"].compactMap { NSClassFromString($0) }
 
     let resources = GPUIMirrorResources()
     var hook: GPUIMirrorHook?
@@ -38,6 +38,7 @@ final class GPUIMirror {
     private var animates = false
     private var sequence: UInt64 = 0
     private var delay = 0.0
+    private var onlyChild: [ObjectIdentifier: CALayer?] = [:]
     private var kinds: [ObjectIdentifier: GPUIMirrorKind] = [:]
     private var colors: [ObjectIdentifier: (CGColor, UInt32)] = [:]
     private let encoder = GPUIDisplayEncoder()
@@ -62,6 +63,7 @@ final class GPUIMirror {
         natives.removeAll(keepingCapacity: true)
         animates = false
         delay = 0
+        onlyChild.removeAll(keepingCapacity: true)
         if colors.count > 4096 { colors.removeAll(keepingCapacity: true) }
         resources.beginFrame()
         walkRoot(root, size: size)
@@ -100,6 +102,9 @@ final class GPUIMirror {
     func kind(of layer: CALayer) -> GPUIMirrorKind {
         let known = classified(type(of: layer))
         guard known == .plain else { return known }
+        if layer is LoomGlassHostLayer {
+            return (layer.superlayer as? LoomLayer)?.surface?.hostedGlass?.layer === layer ? .material : .plain
+        }
         if let delegate = layer.delegate {
             let owner = classified(type(of: delegate))
             if owner != .plain { return owner }
@@ -200,7 +205,9 @@ final class GPUIMirror {
         }
         grouped(opacity) {
             var ordered = sublayers
-            if sublayers.contains(where: { $0.zPosition != 0 }) {
+            if !onlyChild.isEmpty, let child = onlyChild[ObjectIdentifier(node.layer)] {
+                ordered = sublayers.filter { $0 === child }
+            } else if sublayers.contains(where: { $0.zPosition != 0 }) {
                 ordered = sublayers.enumerated().sorted {
                     ($0.element.zPosition, $0.offset) < ($1.element.zPosition, $1.offset)
                 }.map(\.element)
@@ -342,8 +349,42 @@ final class GPUIMirror {
         return (clip.rect, clip.radii)
     }
 
+    private static let glassContainer: AnyClass? = NSClassFromString("NSGlassEffectContainerView")
+
+    private static func isGlassContainer(_ layer: CALayer) -> Bool {
+        guard let glassContainer, let delegate = layer.delegate else { return false }
+        return (delegate as? NSView)?.isKind(of: glassContainer) == true
+    }
+
+    private func glass(_ node: GPUIMirrorNode) -> UInt32 {
+        guard #available(macOS 26.0, *), let view = node.layer.delegate as? NSView else { return 0 }
+        let content: NSView?
+        var tint: CGColor?
+        if let effect = view as? NSGlassEffectView {
+            content = effect.contentView
+            tint = effect.tintColor?.cgColor
+        } else if let container = view as? NSGlassEffectContainerView {
+            content = container.contentView
+        } else {
+            return 0
+        }
+        var path: [(CALayer, CALayer)] = []
+        var child = content?.layer
+        while let current = child, current !== node.layer, let parent = current.superlayer {
+            path.append((parent, current))
+            child = parent
+        }
+        if child === node.layer {
+            for (parent, only) in path { onlyChild[ObjectIdentifier(parent)] = .some(only) }
+        } else {
+            onlyChild[ObjectIdentifier(node.layer)] = .some(nil)
+        }
+        return color(tint)
+    }
+
     private func paint(_ node: GPUIMirrorNode) {
         let layer = node.layer, shown = node.shown
+        let glassTint = node.kind == .material || Self.isGlassContainer(layer) ? glass(node) : 0
         let rect = node.rect
         if node.kind == .native {
             let area = rect.intersection(node.space.clip)
@@ -374,6 +415,7 @@ final class GPUIMirror {
                 }
             }
             if clips { scoped(.pushClip(rect, radii), .popClip, draw) } else { draw() }
+            if visible, glassTint != 0 { items.append(.quad(GPUIQuad(rect: rect, radii: radii, fill: glassTint))) }
         }
         let hasChildren = walks && layer.sublayers != nil
         let draw = {
