@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import json, pathlib, re, shutil, sys
+import colorsys, json, math, pathlib, re, shutil, struct, sys, zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
 SCREENS = {
@@ -13,19 +13,15 @@ APPEARANCE = "packages/TelegramTheme/Sources/TelegramTheme/Appearance.swift"
 HOOKS = "packages/TelegramTheme/Sources/TelegramTheme/TelegramThemeHooks.swift"
 ICONS = "packages/TelegramTheme/Sources/TelegramTheme/Icons"
 INSTALL = "Telegram-Mac/packages-integration/hooks/LoomUIInstall.swift"
+ROWS = "packages/ChatListUI/Sources/ChatListUI/ChatListLoomRowsImages.swift"
+PALETTES = "packages/ColorPalette/Sources/ColorPalette/Palettes"
+CONTEXT = "Telegram-Mac/packages-integration/hooks/LoomUIContextExtensions.swift"
+THEMES = {"Current": "day", "Day": "day", "Night": "nightAccent"}
 STRINGS = "Telegram-Mac/en.lproj/Localizable.strings"
 THEME = "tools/loom/theme/themes.json"
-MEDIA = {"photo:sample": "sample.jpg", "gif:sample": "sample.gif", "video:sample": "sample.webm", "sticker:sample": "sample.webp"}
-TOKENS = {
-    "accentIcon": "accent", "accentIconBubble_incoming": "accent", "accentIconBubble_outgoing": "accent", "badge": "accent", "badgeMuted": "gray",
-    "chatReplyTitleBubble_incoming": "accent", "chatReplyTitleBubble_outgoing": "accent", "darkGrayText": "secondary", "fileActivityForeground": "accentText",
-    "fileActivityForegroundBubble_incoming": "accentText", "fileActivityForegroundBubble_outgoing": "accentText", "grayForeground": "gray",
-    "grayIconBubble_incoming": "grayIcon", "grayIconBubble_outgoing": "grayIcon", "grayText": "secondary", "grayTextBubble_incoming": "secondary",
-    "grayTextBubble_outgoing": "secondary", "greenUI": "green", "listBackground": "card", "listSelectionText": "accentText", "redUI": "red",
-    "underSelectedColor": "accentText", "webPreviewActivity": "accent", "webPreviewActivityBubble_incoming": "accent", "webPreviewActivityBubble_outgoing": "accent",
-}
+MEDIA = {"gif:sample": "sample.gif", "video:sample": "sample.webm", "sticker:sample": "plane.tgs"}
 CUSTOM = {
-    "verifyDialog": ("iconVerifyDialog", "accent", None), "locationPin": ("iconLocationPin", "accentText", "circle:accent:0:40"),
+    "verifyDialog": ("iconVerifyDialog", "accent", "circle:#ffffff:4:16"), "verifyDialogActive": ("iconVerifyDialog", "palette.listSelectionText", "circle:palette.accentSelect:4:16"), "locationPin": ("iconLocationPin", "accentText", "circle:accent:0:40"),
     "settingsPremium": ("iconPremiumSettings", "#ffffff", "round:#8a6cff:0:24"), "sentFailed": ("iconMessageSentFailed", None, None),
     "peerMediaDownloadFilePause": ("iconPipPause", "accent", None),
 }
@@ -35,16 +31,16 @@ def tint(text):
     text = text.strip()
     if text.startswith(".palette("):
         name = re.search(r"\\\.(\w+)", text)[1]
-        return TOKENS.get(name, name)
+        return "palette." + name
     if text.startswith(".alpha("):
         name, k = re.search(r"\\\.(\w+), ([\d.]+)", text).groups()
-        return f"{TOKENS.get(name, name)}@{k}"
+        return f"palette.{name}@{k}"
     if text.startswith(".fixed("):
         code = re.search(r"0x([0-9a-f]{6})", text)
         return "#" + code[1] if code else "#ffffff"
     if text == ".darkerGrayIcon":
         return "grayIcon.darker"
-    return "accentText" if text == ".selectedBadgeBg" else None
+    return "palette.underSelectedColor" if text == ".selectedBadgeBg" else None
 
 
 def recipes(source):
@@ -102,6 +98,10 @@ def mapping(root):
             add(name, themed[key], f'("{name}", .{key})' in upright or "Key.callOutgoing" in name)
         elif key in assets:
             add(name, {"image": key}, False)
+    rows = (root / ROWS).read_text()
+    for name, key, turned in re.findall(r'\("(\w+)", \.(\w+), (true|false)\)', rows[rows.index("func namedImages(icons"):]):
+        if key in themed:
+            add("icon.chatList" + name, themed[key], turned == "true")
     for color, body in re.findall(r"\((\.\w+(?:\([^\n]*?\))?), \[((?:\n            )?\(\"icon\..*?)\]\)", source, re.S):
         for name, image in re.findall(r'\("(icon\.[\w.]+)", \.(\w+)\)', body):
             add(name, {"image": image, "tint": tint(color)}, False)
@@ -109,7 +109,7 @@ def mapping(root):
             icons[name] = {"file": asset + ".svg", **({"tint": tint(color)} if tint(color) else {})}
     for name, asset, color in re.findall(r'\("(icon\.[\w.]+)", "(\w+)", (\.\w+(?:\(.*?\)+)?)\)', source):
         icons[name] = {"file": asset + ".svg", **({"tint": tint(color)} if tint(color) else {})}
-    icons["next"] = {"file": "Icon_GeneralNext.svg", "tint": "secondary@0.5"}
+    icons["next"] = {"file": "Icon_GeneralNext.svg", "tint": "palette.grayText@0.5"}
     icons["check"] = {"file": "Icon_UsernameAvailability.svg", "tint": "accent"}
     icons["icon.peerCheck"] = icons["check"]
     icons["icon.peerPremium"] = {"file": "Icon_Peer_Premium.svg", "tint": "accent"}
@@ -131,6 +131,87 @@ def closure(root):
         if mock.exists():
             found[mock.name] = mock.read_text()
     return found
+
+
+def themes(root):
+    base = json.loads((root / THEME).read_text())
+    source = (root / CONTEXT).read_text()
+    source = source[source.index("static func telegramColors"):source.index("private static func systemColor")]
+    for name, file in THEMES.items():
+        palette = json.loads((root / PALETTES / f"{file}.json").read_text())["colors"]
+
+        def code(value):
+            value = value[0] if isinstance(value, list) else value
+            if found := re.fullmatch(r"(darker|lighter)\(#(\w{6}), ([\d.]+)\)", value):
+                h, l, v = colorsys.rgb_to_hsv(*(int(found[2][i:i + 2], 16) / 255 for i in (0, 2, 4)))
+                k = 1 - float(found[3]) if found[1] == "darker" else 1 + float(found[3])
+                value = "#" + "".join(format(round(c * 255), "02x") for c in colorsys.hsv_to_rgb(h, l, min(1, v * k)))
+            color, _, alpha = value.partition(":")
+            return color + format(round(float(alpha or 1) * 255), "02x")
+
+        fields = {key: code(value) for key, value in palette.items()}
+        for key in ("underSelectedColor", "listSelectionText", "listSelectionGrayText"):
+            fields.setdefault(key, "#ffffffff")
+        fields.setdefault("listSelectionBackground", fields["accentSelect"])
+        colors = base[name]["colors"]
+        for key, body in re.findall(r'"(\w+)": (.*?)(?=, "|,?\n)', source):
+            body = body.split(" : ")[-1] if body.startswith("colors.hasSubtle") or body.startswith("colors.parent") else body
+            found = re.fullmatch(r"colors\.(\w+)(?:\.withAlphaComponent\(([\d.]+)\))?", body)
+            fixed = re.fullmatch(r"NSColor\(0x(\w{6})\)", body)
+            if found and found[1] in fields:
+                colors.setdefault(key, fields[found[1]] if not found[2] else fields[found[1]][:7] + format(round(float(found[2]) * 255), "02x"))
+            elif fixed:
+                colors.setdefault(key, "#" + fixed[1] + "ff")
+        for key, value in fields.items():
+            colors["palette." + key] = value
+            colors.setdefault(key, value)
+    return base
+
+
+def bubble(path, outgoing):
+    width, height, radius, tail, grid = 96, 80, 32, 12, 4
+
+    def inside(x, y):
+        x = width - x if outgoing else x
+        if height - 28 <= y <= height and tail - tail * ((y - height + 28) / 28) ** 3 <= x <= tail + radius:
+            return True
+        cx, cy = min(max(x, tail + radius), width - radius), min(max(y, radius), height - radius)
+        return x >= tail and (x - cx) ** 2 + (y - cy) ** 2 <= radius ** 2
+
+    def alpha(x, y):
+        hits = sum(inside(x + (i + 0.5) / grid, y + (j + 0.5) / grid) for i in range(grid) for j in range(grid))
+        return (255, 255, 255, round(hits * 255 / grid ** 2))
+
+    png(path, width, height, alpha)
+
+
+def landscape(path):
+    width, height = 520, 390
+
+    def ridge(x, base, size, seed):
+        return base - size * sum(math.sin(x / width * f * math.pi + seed * f) / f for f in (2, 5, 11, 23))
+
+    def at(x, y):
+        t = y / height
+        color = [a + (b - a) * min(1, t * 1.6) for a, b in zip((88, 92, 164), (255, 176, 128))]
+        glow = max(0, 1 - math.hypot(x - 350, y - 190) / 170)
+        color = [255, 236, 190] if math.hypot(x - 350, y - 190) < 34 else [c + (g - c) * glow * 0.6 for c, g in zip(color, (255, 220, 160))]
+        for base, size, seed, shade in ((250, 34, 1.3, (150, 96, 128)), (290, 30, 2.9, (92, 66, 112)), (335, 22, 4.7, (44, 38, 74))):
+            edge = min(1, max(0, y - ridge(x, base, size, seed)))
+            color = [c + (s - c) * edge for c, s in zip(color, shade)]
+        return (*(round(min(255, max(0, c))) for c in color), 255)
+
+    png(path, width, height, at)
+
+
+def png(path, width, height, pixel):
+    rows = b"".join(b"\0" + b"".join(bytes(pixel(x, y)) for x in range(width)) for y in range(height))
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    head = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
 
 
 def fresh(folder):
@@ -159,7 +240,7 @@ def main():
         target.parent.mkdir(exist_ok=True)
         shutil.copy(file, target)
     text = "\n".join([*screens.values(), *(f.read_text() for f in prelude.rglob("*.loom")), *(f.read_text() for f in fixtures.glob("*.json"))])
-    shutil.copy(root / THEME, fresh(assets / "theme"))
+    (fresh(assets / "theme") / "themes.json").write_text(json.dumps(themes(root), indent=1))
 
     icons = fresh(assets / "icons")
     index = mapping(root)
@@ -181,7 +262,10 @@ def main():
     media = fresh(assets / "media")
     for file in set(MEDIA.values()):
         shutil.copy(HERE.parent / "media/fixtures" / file, media / file)
-    (media / "media.json").write_text(json.dumps(MEDIA, indent=2))
+    landscape(media / "landscape.png")
+    bubble(media / "bubble.in.png", False)
+    bubble(media / "bubble.out.png", True)
+    (media / "media.json").write_text(json.dumps({**MEDIA, "photo:sample": "landscape.png", "bubble.in": "bubble.in.png", "bubble.out": "bubble.out.png"}, indent=2))
     print(f"{len(screens)} screen files, {len(index)} icons, {len(kept)} strings; no drawing for: {', '.join(missing) or 'none'}")
 
 

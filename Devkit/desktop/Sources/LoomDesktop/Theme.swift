@@ -187,11 +187,14 @@ struct Palette {
     static let monospaced = "Menlo"
     static let serif = "Times New Roman"
     static let rounded = ".AppleSystemUIFontRounded"
+    private static let medium = 501.0
     #elseif os(Windows)
+    private static let medium = 500.0
     static let monospaced = "Consolas"
     static let serif = "Georgia"
     static let rounded = system
     #else
+    private static let medium = 500.0
     static let monospaced = "DejaVu Sans Mono"
     static let serif = "DejaVu Serif"
     static let rounded = system
@@ -202,7 +205,7 @@ struct Palette {
         case "ultraLight": return 100
         case "thin": return 200
         case "light": return 300
-        case "medium": return 500
+        case "medium": return medium
         case "semibold": return 600
         case "bold": return 700
         case "heavy": return 800

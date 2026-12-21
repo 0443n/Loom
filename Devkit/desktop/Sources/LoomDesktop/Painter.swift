@@ -116,8 +116,13 @@ final class Painter {
             return
         }
         let gradient = Self.gradient(s.gradient, bounds, palette)
-        var ink = gradient == nil ? fillInk(e) : nil
-        if ink == nil, gradient == nil, s.backdrop != .null { ink = palette.ink(.token("elevatedBackground"), "card").faded(0.86) }
+        let ink = gradient == nil ? fillInk(e) : nil
+        if s.backdrop != .null { surface(s.backdrop, c, bounds, radii) }
+        if let ink, let mask = s.mask.fields, let name = mask["image"]?.asString, let id = images.picture(name) {
+            let scale = max(1, mask["assetScale"]?.asDouble ?? 1)
+            slices(id, CGSize(width: Double(loom_image_width(id)) / scale, height: Double(loom_image_height(id)) / scale), mask["slice"]?.asString ?? "", c, bounds, ink)
+            return
+        }
         let sides = s.borderSides.fields
         let border = sides == nil && e.kind != .segments ? Double(s.borderWidth) : 0
         c.fill(bounds, radii, ink, gradient: gradient, border: border, borderInk: border > 0 ? palette.ink(s.borderColor, "separator") : .clear)
@@ -128,6 +133,32 @@ final class Painter {
         c.fill(CGRect(x: 0, y: bounds.height - side("bottom"), width: bounds.width, height: side("bottom")), line)
         c.fill(CGRect(x: 0, y: 0, width: side("leading"), height: bounds.height), line)
         c.fill(CGRect(x: bounds.width - side("trailing"), y: 0, width: side("trailing"), height: bounds.height), line)
+    }
+
+    private func surface(_ value: Value, _ c: Canvas, _ bounds: CGRect, _ own: Radii) {
+        let fields = value.fields ?? [:]
+        var radii = own
+        if radii.isZero, let radius = (fields["radius"] ?? fields["cornerRadius"])?.asDouble { radii = Radii(radius).clamped(bounds.size) }
+        guard value.asString == "glass" || fields["material"]?.text == "glass" || fields["tint"] != nil else {
+            c.fill(bounds, radii, palette.ink(.token("elevatedBackground"), "card").faded(0.9))
+            return
+        }
+        let look = fields["appearance"]?.text
+        let dark = look == "dark" || (look != "light" && palette.isDark)
+        let alpha = fields["tintAlpha"]?.asDouble
+        let tint: Ink
+        if let parts = fields["tint"]?.asList?.compactMap(\.asDouble), parts.count >= 3 {
+            tint = Ink(parts[0], parts[1], parts[2], parts.count > 3 ? parts[3] : 1)
+        } else if let named = fields["tint"], named != .null {
+            tint = palette.ink(ColorRef(named), "card")
+        } else {
+            tint = palette.ink(.token("card"), "card").opaque(0.3)
+        }
+        let coat = alpha.map(tint.opaque) ?? tint
+        let base = dark ? Ink(0.17, 0.17, 0.18) : Ink(1, 1, 1)
+        let border = fields["border"]?.isTruthy ?? true
+        if fields["shadow"]?.isTruthy ?? true { c.shadow(bounds, radius: radii.tl, dx: 0, dy: 1, blur: 6, Ink(0, 0, 0, 0.12)) }
+        c.fill(bounds, radii, base.mixed(coat.opaque(1), coat.a).opaque(dark ? 0.94 : 0.97), border: border ? 0.5 : 0, borderInk: dark ? Ink(1, 1, 1, 0.12) : Ink(0, 0, 0, 0.06))
     }
 
     static func gradient(_ value: Value, _ bounds: CGRect, _ palette: Palette) -> Gradient? {
@@ -311,11 +342,21 @@ final class Painter {
         let pair = Self.pairs[Int(hash % UInt32(Self.pairs.count))]
         let round = abs(rect.width - rect.height) < 1 && radii.isZero ? Radii(Double(rect.width) / 2) : radii
         c.fill(rect, round, nil, gradient: Gradient(stops: [(0, Ink(rgb: pair.0)), (1, Ink(rgb: pair.1))], angle: 180))
+        guard let mark = name.firstIndex(of: ":"), name.hasPrefix("avatar") else { return }
+        let initials = name[name.index(after: mark)...].split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
+        guard !initials.isEmpty else { return }
+        let block = type.line(initials, Face(family: Palette.rounded, size: (Double(rect.height) * 0.42).rounded(), weight: 600), Ink(1, 1, 1))
+        c.text(block, x: Double(rect.minX), y: Double(rect.midY) - Double(block.size.height) / 2, width: Double(rect.width), align: .center)
     }
 
     private func media(_ e: Element, _ c: Canvas, _ rect: CGRect, _ radii: Radii) {
         let name = e.style.image.isEmpty ? e.style.text : e.style.image
         guard let id = images.picture(name) else {
+            if name.hasPrefix("chat-reaction-emoji:") {
+                let block = type.line(String(name.dropFirst(20)), Face(family: Palette.system, size: Double(rect.height) * 0.86, weight: 400), Ink(0, 0, 0))
+                c.text(block, x: Double(rect.midX) - Double(block.size.width) / 2, y: Double(rect.midY) - Double(block.size.height) / 2, width: Double(block.size.width), align: .start)
+                return
+            }
             Log.missing("media", name)
             placeholder(name, c, rect, radii)
             return

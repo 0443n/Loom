@@ -1,10 +1,52 @@
 import CLoomHost
 import Foundation
+import LoomCore
 
 enum Desktop {
     static var screen: Screen?
     static var steps: [Options.Step] = []
     static var ahead = 0.0
+    static var home: Screen?
+
+    static func start() throws -> Screen {
+        var folder = Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent()
+        while let base = folder {
+            let page = base.appendingPathComponent("demo/home.loom")
+            if FileManager.default.fileExists(atPath: page.path) { return try start(page, base) }
+            folder = base.path == "/" || base.pathComponents.count < 2 ? nil : base.deletingLastPathComponent()
+        }
+        throw Failure(Options.usage)
+    }
+
+    private static func start(_ page: URL, _ base: URL) throws -> Screen {
+        var screens: [(title: String, file: URL)] = [("Welcome", base.appendingPathComponent("demo/welcome.loom"))]
+        if FileManager.default.fileExists(atPath: base.appendingPathComponent("assets/prelude/prelude.loom").path) {
+            let known = try Options.defaults(base.appendingPathComponent("fixtures/desktop.json"))
+            screens = known.map { ($0.value.title ?? $0.key, base.appendingPathComponent("fixtures/\($0.key).loom")) }.sorted { $0.title < $1.title } + screens
+        }
+        let list = Value.list(screens.enumerated().map { .record(["id": .int($0.offset), "title": .string($0.element.title), "detail": .string($0.element.file.lastPathComponent)]) })
+        let made = try Screen(Options([page.path]), state: ["screens": list])
+        made.emitted = { name, args in
+            guard name == "open", let index = args.first?.asInt, screens.indices.contains(index) else { return false }
+            do {
+                screen = try Screen(Options([screens[index].file.path]))
+            } catch {
+                Log.warn("\(error)")
+                home?.show(["problem": .string("\(error)")])
+            }
+            loom_host_redraw()
+            return true
+        }
+        home = made
+        return made
+    }
+
+    static func back() -> Bool {
+        guard let home, screen !== home else { return false }
+        screen = home
+        loom_host_redraw()
+        return true
+    }
 }
 
 func frame(_ width: Float, _ height: Float, _ scale: Float, _ time: Double) {
@@ -41,14 +83,15 @@ func perform(_ step: Options.Step) {
 }
 
 do {
-    let options = try Options(Array(CommandLine.arguments.dropFirst()))
-    Log.verbose = options.verbose
-    let screen = try Screen(options)
+    let arguments = Array(CommandLine.arguments.dropFirst())
+    let options = arguments.isEmpty ? nil : try Options(arguments)
+    Log.verbose = options?.verbose ?? false
+    let screen = try options.map { try Screen($0) } ?? Desktop.start()
     Desktop.screen = screen
-    Desktop.steps = options.steps
+    Desktop.steps = options?.steps ?? []
     let width = Float(screen.initialSize.width), height = Float(screen.initialSize.height)
     let finished: Bool
-    if let shot = options.shot {
+    if let options, let shot = options.shot {
         #if LOOM_CAPTURE
         finished = loom_host_capture(shot, width, height, Float(options.scale), { frame($0, $1, $2, $3) }, { index in
             guard Int(index) < Desktop.steps.count else { return false }
@@ -63,7 +106,9 @@ do {
             Desktop.screen?.scroll(CGPoint(x: Double(x), y: Double(y)), dx: Double(dx), dy: Double(dy), precise: precise)
         }, { kind, code, modifiers in
             if kind == 0, Int(code) < Screen.keys.count {
-                Desktop.screen?.key(Screen.keys[Int(code)], modifiers: modifiers)
+                let name = Screen.keys[Int(code)]
+                if name == "escape", Desktop.screen?.editing != true, Desktop.back() { return }
+                Desktop.screen?.key(name, modifiers: modifiers)
             } else if kind == 1, let scalar = Unicode.Scalar(code) {
                 Desktop.screen?.type(String(Character(scalar)))
             }

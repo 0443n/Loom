@@ -82,7 +82,7 @@ final class TextBlock {
     }
 }
 
-final class Typesetter: TextMeasurer {
+final class Typesetter: TextMeasurer, LoomSpanTextLayout {
     struct Key: Hashable {
         var spans: [Span]
         var width: Double
@@ -132,19 +132,31 @@ final class Typesetter: TextMeasurer {
         let s = e.style
         let spec = e.effectiveFont
         let base = palette.ink(e.effectiveForeground, "text")
-        let root = palette.face(spec)
         var flags: UInt32 = 0
         if s.underline { flags |= 2 }
         if s.strikethrough { flags |= 4 }
         let parsed = e.textRuns
         let text = parsed.string.isEmpty && !s.counter.isEmpty ? s.counter + (s.counterCount ?? "") : parsed.string
         guard !parsed.isPlain, !text.isEmpty else {
-            return Content(spans: [Span(text: text.isEmpty ? "\u{200b}" : text, face: root, flags: flags, ink: base, kern: Double(s.kerning))], marks: [])
+            return Content(spans: [Span(text: text.isEmpty ? "\u{200b}" : text, face: palette.face(spec), flags: flags, ink: base, kern: Double(s.kerning))], marks: [])
         }
-        let source = text as NSString
+        return content(parsed.rich, spec, base, flags, kern: Double(s.kerning), link: s.markdownLinkInk)
+    }
+
+    func loomSpanTextSize(_ spans: Value, style s: Style, maxWidth: CGFloat, lineLimit: Int?) -> (size: CGSize, lines: Int)? {
+        let rich = s.markdown.isEmpty ? LoomSpans.parse(spans) : LoomSpans.parse(spans, markdown: s.markdown, boldInk: s.markdownInk, linkWeight: s.markdownLink)
+        guard !rich.string.isEmpty else { return (.zero, 0) }
+        let spans = content(rich, s.font, Ink(0, 0, 0), 0, kern: Double(s.kerning), link: nil).spans
+        let made = block(Key(spans: spans, width: maxWidth < .greatestFiniteMagnitude ? Double(maxWidth) : .infinity, limit: lineLimit ?? 0,
+                             truncation: UInt32(min(3, s.truncation)), indent: 0, lineHeight: nil))
+        return (made.size, made.lines)
+    }
+
+    private func content(_ rich: LoomRichText, _ spec: FontSpec, _ base: Ink, _ flags: UInt32, kern: Double, link: ColorRef?) -> Content {
+        let source = rich.string as NSString
         var spans: [Span] = [], marks: [Mark] = []
         var offset = 0
-        for run in parsed.rich.runs where run.location >= 0 && run.location + run.length <= source.length {
+        for run in rich.runs where run.location >= 0 && run.location + run.length <= source.length {
             let piece = source.substring(with: NSRange(location: run.location, length: run.length))
             var font = spec
             if let style = run.style { font.style = style; font.size = nil; font.weight = nil }
@@ -153,11 +165,11 @@ final class Typesetter: TextMeasurer {
             if run.mono || run.code { font.monospaced = true }
             var face = palette.face(font)
             if run.rounded { face.family = Palette.rounded }
-            var span = Span(text: piece, face: face, flags: flags, ink: base, kern: run.kern ?? Double(s.kerning))
+            var span = Span(text: piece, face: face, flags: flags, ink: base, kern: run.kern ?? kern)
             if run.italic { span.flags |= 1 }
             if run.underline { span.flags |= 2 }
             if run.strike { span.flags |= 4 }
-            if let color = run.color { span.ink = palette.ink(color, "text") } else if run.link != nil { span.ink = palette.ink(s.markdownLinkInk, "accent") }
+            if let color = run.color { span.ink = palette.ink(color, "text") } else if run.link != nil { span.ink = palette.ink(link, "accent") }
             if let background = run.background { span.background = palette.ink(background, "surface") }
             var mark = Mark(start: offset, end: offset + piece.utf8.count, link: run.link, spoiler: run.spoiler)
             if let image = run.image ?? run.emoji {

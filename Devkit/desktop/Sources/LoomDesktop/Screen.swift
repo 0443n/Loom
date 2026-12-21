@@ -4,7 +4,11 @@ import LoomCompiler
 import LoomCore
 
 final class Screen: LoomRuntimeDelegate {
-    private let session: LoomLayoutSession
+    private lazy var session = open()
+    private let document: Document
+    private let state: [String: Value]
+    private let libraries: LoomLibraries
+    private let rightToLeft: Bool
     private let clock: Clock
     private let mock: Mock
     private let environment: Environment
@@ -21,12 +25,13 @@ final class Screen: LoomRuntimeDelegate {
     private var drag: Element?
     private var selecting = false
     private var longPress: (() -> Void)?
+    var emitted: ((String, [Value]) -> Bool)?
     let title: String
     let initialSize: CGSize
 
     private var runtime: LoomRuntime { session.runtime }
 
-    init(_ options: Options) throws {
+    init(_ options: Options, state extra: [String: Value] = [:]) throws {
         let prelude = try Prelude(options.prelude)
         let scenario = try Scenario(options.mock, name: options.scenario)
         var themeName = options.themeName
@@ -38,7 +43,6 @@ final class Screen: LoomRuntimeDelegate {
         let source = try String(contentsOf: options.screen, encoding: .utf8)
         let file = options.screen.standardizedFileURL.resolvingSymlinksInPath()
         let folder = file.deletingLastPathComponent()
-        let document: Document
         do {
             document = try LoomCompiler.compile(source, prelude: prelude.text.isEmpty ? nil : prelude.text, libraries: prelude.libraries,
                                                 resources: LoomSVG.fileResolver(base: folder), modules: LoomScreenBuild.moduleFiles(root: folder), sourceID: file.path)
@@ -52,21 +56,32 @@ final class Screen: LoomRuntimeDelegate {
         painter = Painter(type: type, images: images)
         let images = images
         environment.sizes = { images.size($0) }
-        session = LoomLayoutSession(document: document, state: scenario.state, measurer: type, environment: environment,
-                                    libraries: mock.libraries(prelude.libraries, for: document), trust: .app, imageSizes: { images.size($0) })
-        session.engine.rightToLeft = scenario.rightToLeft
+        state = scenario.state.merging(extra) { $1 }
+        libraries = mock.libraries(prelude.libraries, for: document)
+        rightToLeft = scenario.rightToLeft
         updates = scenario.update
-        let shade = document.meta["background"]?.asString
+        let shade = options.background ?? document.meta["background"]?.asString
         background = shade == "clear" ? palette.ink(.token("background"), "background") : palette.ink(shade.flatMap { ColorRef(string: $0) }, "background")
-        title = options.screen.deletingPathExtension().lastPathComponent
+        title = options.title ?? options.screen.deletingPathExtension().lastPathComponent
         initialSize = options.size ?? CGSize(width: scenario.width ?? 420, height: scenario.height ?? 700)
         size = initialSize
-        let clock = clock
-        runtime.actionTimerClock = { kind, seconds, fire in clock.timer(kind, seconds, fire) }
-        runtime.delegate = self
     }
 
-    func loomRuntime(_ runtime: LoomRuntime, emitted name: String, args: [Value]) { Log.note("event \(name)(\(args.map(\.text).joined(separator: ", ")))") }
+    private func open() -> LoomLayoutSession {
+        let images = images, clock = clock
+        let made = LoomLayoutSession(document: document, state: state, measurer: type, environment: environment, libraries: libraries, trust: .app,
+                                     imageSizes: { images.size($0) })
+        made.engine.rightToLeft = rightToLeft
+        made.runtime.actionTimerClock = { kind, seconds, fire in clock.timer(kind, seconds, fire) }
+        made.runtime.delegate = self
+        return made
+    }
+
+    func loomRuntime(_ runtime: LoomRuntime, emitted name: String, args: [Value]) {
+        if let emitted, emitted(name, args) { return }
+        Log.note("event \(name)(\(args.map(\.text).joined(separator: ", ")))")
+    }
+
     func loomRuntimeNeedsFlush(_ runtime: LoomRuntime) { loom_host_redraw() }
     func loomRuntimeWillScheduleActions(_ runtime: LoomRuntime) {}
 
@@ -454,6 +469,10 @@ final class Screen: LoomRuntimeDelegate {
     }
 
     static let keys = ["enter", "backspace", "delete", "left", "right", "up", "down", "home", "end", "tab", "escape", "pageup", "pagedown", "a", "c", "x", "z"]
+
+    var editing: Bool { painter.field?.element != nil }
+
+    func show(_ values: [String: Value]) { updates.merge(values) { $1 } }
 
     func key(_ name: String, modifiers: UInt32) {
         let extending = modifiers & 1 != 0, command = modifiers & 16 != 0, word = modifiers & 4 != 0 || (modifiers & 2 != 0 && modifiers & 16 != 0)

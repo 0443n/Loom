@@ -31,6 +31,23 @@ struct Options {
     var shot: String?
     var steps: [Step] = []
     var verbose = false
+    var background: String?
+    var title: String?
+
+    static func defaults(_ file: URL) throws -> [String: Defaults] {
+        guard FileManager.default.fileExists(atPath: file.path) else { return [:] }
+        return try JSONDecoder().decode([String: Defaults].self, from: Data(contentsOf: file))
+    }
+
+    struct Defaults: Decodable {
+        let title: String?
+        let mock: String?
+        let scenario: String?
+        let theme: String?
+        let background: String?
+        let width: Double?
+        let height: Double?
+    }
 
     init(_ arguments: [String]) throws {
         var screen: String?
@@ -94,6 +111,15 @@ struct Options {
             return nil
         }
         let beside = self.screen.deletingPathExtension().appendingPathExtension("mock.json")
+        let shared = folder.appendingPathComponent("desktop.json")
+        if let own = try Self.defaults(shared)[self.screen.deletingPathExtension().lastPathComponent] {
+            title = own.title
+            if mock == nil, let name = own.mock, scenario == nil { mock = folder.appendingPathComponent(name) }
+            scenario = scenario ?? own.scenario
+            background = own.background
+            if let theme = own.theme, !arguments.contains("--theme") { themeName = theme }
+            if size == nil, let width = own.width, let height = own.height { size = CGSize(width: width, height: height) }
+        }
         if mock == nil, FileManager.default.fileExists(atPath: beside.path) { mock = beside }
         prelude = prelude ?? find("prelude/prelude.loom") ?? find("prelude.loom")
         theme = theme ?? find("theme/themes.json")
