@@ -101,6 +101,14 @@ final class ClipboardTests: XCTestCase {
         XCTAssertTrue(board.copy(value))
         XCTAssertNotEqual(board.changeCount, count)
         XCTAssertEqual(board.text, value)
+        let paths = [#"C:\Docs\one 📎.txt"#, #"D:\two.txt"#, #"C:\Docs\one 📎.txt"#]
+        XCTAssertTrue(board.copyPaths(paths))
+        XCTAssertEqual(board.paths, paths)
+        XCTAssertNil(board.text)
+        XCTAssertTrue(board.copyURL("https://example.org/#emoji"))
+        XCTAssertEqual(board.url, "https://example.org/#emoji")
+        XCTAssertEqual(board.text, board.url)
+        XCTAssertNil(board.paths)
         XCTAssertTrue(board.replace([:]))
         XCTAssertNil(board.text)
     }

@@ -49,16 +49,20 @@ final class Clipboard {
         return nil
     }
 
-    func read(_ format: Format) -> [UInt8]? {
+    func snapshot<T>(_ body: ((Format) -> [UInt8]?) -> T?) -> T? {
         access {
             let sequence = owner.sequence
-            let count = owner.size(format)
-            guard count > 0, count <= format.limit, !cancelled(),
-                  let bytes = owner.read(format, count: count), bytes.count == count,
-                  sequence == owner.sequence, !cancelled() else { return nil }
-            return bytes
+            let result = body { format in
+                let count = owner.size(format)
+                guard count > 0, count <= format.limit, !cancelled(),
+                      let bytes = owner.read(format, count: count), bytes.count == count else { return nil }
+                return bytes
+            }
+            return sequence == owner.sequence && !cancelled() ? result : nil
         }
     }
+
+    func read(_ format: Format) -> [UInt8]? { snapshot { $0(format) } }
 
     func replace(_ offers: [Format: [UInt8]]) -> Bool {
         guard offers.allSatisfy({ !$1.isEmpty && $1.count <= $0.limit }) else { return false }
