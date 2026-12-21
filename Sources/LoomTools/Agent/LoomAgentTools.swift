@@ -100,6 +100,7 @@ public final class LoomAgentTools {
         LoomToolSpec(name: "loom_record_stop", description: "Stop local capture.", parameters: [("screen", "string", "screen id")], required: ["screen"]),
         LoomToolSpec(name: "loom_replay", description: "Rebuild a recorded frame in the VM.", parameters: [("screen", "string", "screen id"), ("step", "number", "frame index")], required: ["screen"]),
         LoomToolSpec(name: "loom_step", description: "Step forward or back.", parameters: [("screen", "string", "screen id"), ("direction", "string", "forward or back")], required: ["screen"]),
+        LoomToolSpec(name: "loom_task", description: "Fix measured layout findings with bounded AST edits.", parameters: [("goal", "string", "layout rule"), ("screen", "string", "screen id"), ("budget", "number", "max attempts"), ("tokens", "number", "max estimated tokens"), ("variants", "array", "candidate edits")], required: ["goal", "screen", "budget"]),
         LoomToolSpec(name: "loom_ast", description: "Apply compiler edits after preview checks.", parameters: [("id", "string", "screen id"), ("edits", "array", "structural operations")], required: ["id", "edits"]),
         LoomToolSpec(name: "loom_contract_test", description: "Render a contract sample and inspect its invariants.", parameters: [("component", "string", "contract name"), ("skin", "string", "skin id")], required: ["component"]),
         LoomToolSpec(name: "loom_previews", description: "Compare screen or component variants in a labeled sheet.", parameters: [("screen", "string", "screen id"), ("component", "string", "contract name"), ("variants", "array", "sizes, skins, themes and edits")], required: ["variants"]),
@@ -222,6 +223,9 @@ public final class LoomAgentTools {
             return try render(preview, inspect: true)
         case "loom_render":
             return try render(args)
+        case "loom_task":
+            let id = try screenId(["id": string(args, "screen")])
+            return try task(id, goal: string(args, "goal"), attempts: count(args, "budget") ?? 0, tokens: count(args, "tokens") ?? 4000, args: args)
         case "loom_ast":
             guard let edits = args["edits"] as? [[String: String]], edits.allSatisfy({ $0["op"] != nil }) else { throw LoomToolError("Expected structural operations") }
             return try dispatch("loom_edit_screen", args)

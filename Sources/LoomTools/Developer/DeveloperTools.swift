@@ -94,7 +94,7 @@ public final class LoomDeveloperTools {
     }
 
     public func test(fixture file: URL, document: Document, registry: LoomLibraries, trust: LoomTrust = .app,
-                     invoke: (name: String, arguments: [Value])? = nil, filter: String? = nil) throws -> LoomTestReport {
+                     invoke: (name: String, arguments: [Value])? = nil, filter: String? = nil, context: ((LoomScenario) -> LoomUIContext)? = nil) throws -> LoomTestReport {
         let source = try String(contentsOf: file, encoding: .utf8)
         let blocks = try LoomFixtureBlock.parse(source, keyword: "test")
         guard !blocks.isEmpty else { throw LoomToolError("expected at least one test") }
@@ -102,7 +102,7 @@ public final class LoomDeveloperTools {
         let screen = file.deletingPathExtension().deletingPathExtension().appendingPathExtension("loom")
         let scenarios = try LoomScenarioFile.load(beside: screen)
         let results = run(cases, file: file.path, selected: nil, scenarios: scenarios) { scenario in
-            let session = try LoomDeveloperSession(document, context: self.context(for: scenario), registry: registry, scenario: scenario,
+            let session = try LoomDeveloperSession(document, context: context?(scenario) ?? self.context(for: scenario), registry: registry, scenario: scenario,
                                                    diagnostics: nil, recordCalls: true, trust: trust)
             if let invoke {
                 _ = session.view.runtime.handle(invoke.name, invoke.arguments)

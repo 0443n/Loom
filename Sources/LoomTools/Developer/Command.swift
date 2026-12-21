@@ -14,7 +14,7 @@ public struct LoomDeveloperCommand {
         }
     }
 
-    public static let commands: Set<String> = ["contract-test", "previews", "ast", "record", "graph", "budget", "validate", "query", "diff", "new", "check", "test", "shot", "tree", "profile", "run", "find", "docs", "help", "--help", "-h"]
+    public static let commands: Set<String> = ["task", "contract-test", "previews", "ast", "record", "graph", "budget", "validate", "query", "diff", "new", "check", "test", "shot", "tree", "profile", "run", "find", "docs", "help", "--help", "-h"]
     public static func usage(_ program: String = "loomc") -> String {
         """
     \(program) new <screen|component|plugin> [name]
@@ -22,6 +22,7 @@ public struct LoomDeveloperCommand {
     \(program) test <file|dir|screen> [--filter text] [--scenario name]
     \(program) shot <screen> [--scenario name] [--dark] [--rtl] <out.png>
     \(program) shot <screen> --all <dir> [--rtl]  every scenario of the mock file, light and dark, into <dir>
+    \(program) task <screen> "<goal>" <budget> [--tokens n] [--element id] [--variants JSON]   dry run
     \(program) contract-test [component]
     \(program) previews <screen|@Contract> '<JSON variants>' <out.png>
     \(program) ast <screen> '<JSON edit array>' [--output path]
@@ -66,7 +67,7 @@ public struct LoomDeveloperCommand {
             return Result(ok: true, message: usage, payload: ["usage": usage])
         }
         let optionsByCommand: [String: Set<String>] = [
-            "contract-test": [], "previews": [], "ast": ["--output", "--profile", "--library"], "record": ["--step", "--scenario", "--width", "--element", "--anonymize"], "graph": ["--limit", "--offset"], "budget": ["--scenario", "--profile", "--library"], "validate": ["--inset", "--scenario", "--width", "--profile", "--library"], "query": ["--tokens", "--scenario", "--width", "--profile", "--library"], "diff": ["--points", "--color"], "new": [], "check": ["--library", "--profile", "--trust"], "test": ["--filter", "--scenario", "--library", "--profile", "--trust"],
+            "task": ["--tokens", "--element", "--variants"], "contract-test": [], "previews": [], "ast": ["--output", "--profile", "--library"], "record": ["--step", "--scenario", "--width", "--element", "--anonymize"], "graph": ["--limit", "--offset"], "budget": ["--scenario", "--profile", "--library"], "validate": ["--inset", "--scenario", "--width", "--profile", "--library"], "query": ["--tokens", "--scenario", "--width", "--profile", "--library"], "diff": ["--points", "--color"], "new": [], "check": ["--library", "--profile", "--trust"], "test": ["--filter", "--scenario", "--library", "--profile", "--trust"],
             "shot": ["--scenario", "--all", "--library", "--profile", "--trust"], "tree": ["--element", "--question", "--tokens", "--width", "--scenario", "--library", "--profile", "--trust"], "profile": ["--scenario", "--library", "--profile", "--trust", "--top"],
             "run": ["--scenario", "--journal", "--library", "--profile", "--trust"], "find": [], "docs": []
         ]
@@ -164,6 +165,29 @@ public struct LoomDeveloperCommand {
             guard output.pathExtension == "png" else { throw LoomToolError("Use a PNG destination") }
             let report = try tools.previews(component == nil ? screen(key) : nil, component: component, variants: variants, output: output)
             return result(String(decoding: try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]), as: UTF8.self), report)
+        case "task":
+            try require(3...3)
+            guard let attempts = Int(positionals[2]), let tokens = Int(values["--tokens"] ?? "4000") else { throw LoomToolError("Expected numeric budgets") }
+            let file = try screen(positionals[0])
+            let id = file.deletingPathExtension().lastPathComponent
+            var args: [String: Any] = ["screen": id, "goal": positionals[1], "budget": attempts, "tokens": tokens, "dry_run": true]
+            args["element"] = values["--element"]
+            if let variants = values["--variants"] {
+                args["variants"] = try JSONDecoder().decode([[String: [[String: String]]]].self, from: Data(variants.utf8))
+            }
+            let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: scratch) }
+            var context = tools.context(for: LoomScenario())
+            context.libraries = tools.registry
+            var night = LoomScenario()
+            night.theme = "dark"
+            let themes = [("light", context.theme), ("dark", tools.context(for: night).theme)]
+            let host = LoomDirectoryHost(bundled: { [id: file] }, overrides: scratch, renderDirectory: scratch, prelude: profile.prelude,
+                                         context: { context }, themes: { themes }, grantsAppAccess: true)
+            let report = LoomAgentTools(host: host).call("loom_task", args)
+            let success = ["satisfied", "success"].contains(report["stop"] as? String ?? "")
+            return result(String(decoding: try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]), as: UTF8.self), report, ok: success)
         case "ast":
             try require(2...2)
             let file = try screen(positionals[0])

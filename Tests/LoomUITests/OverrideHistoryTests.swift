@@ -130,6 +130,35 @@ final class OverrideHistoryTests: XCTestCase {
         XCTAssertThrowsError(try change("wrap", ["container": "HStack"], element: "@Text"))
     }
 
+    func testAutonomousLayoutTask() throws {
+        let root = tempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        base = #"VStack(spacing: 3) { Text("Skin name").frame(width: 12).lineLimit(1).id("title") }"#
+        let tools = LoomAgentTools(host: try host(root))
+        var args: [String: Any] = ["screen": "s", "goal": "fix spacing", "budget": 2]
+        args["variants"] = [["edits": [["op": "set", "element": "@VStack", "parameter": "spacing", "value": "bad()"]]]]
+        args["budget"] = 1
+        XCTAssertEqual(tools.call("loom_task", args)["stop"] as? String, "budget")
+        XCTAssertEqual(try tools.host.history(id: "s").current, 0)
+        args["budget"] = 3
+        let reply = tools.call("loom_task", args)
+        XCTAssertEqual(reply["stop"] as? String, "success", "\(reply)")
+        XCTAssertEqual((reply["transcript"] as? [[String: Any]])?.count, 2)
+        XCTAssertEqual(try tools.host.history(id: "s").current, 1)
+        args["variants"] = nil
+        XCTAssertEqual(tools.call("loom_task", args)["stop"] as? String, "satisfied")
+        args["goal"] = "fix truncation"
+        args["dry_run"] = true
+        let trial = tools.call("loom_task", args)
+        XCTAssertEqual(trial["stop"] as? String, "success", "\(trial)")
+        XCTAssertEqual(try tools.host.history(id: "s").current, 1)
+        args["dry_run"] = false
+        args["tokens"] = 256
+        args["variants"] = [["edits": [["op": "replace", "element": "title", "value": String(repeating: "a", count: 600)]]]]
+        XCTAssertEqual(tools.call("loom_task", args)["stop"] as? String, "tokens")
+        XCTAssertEqual(try tools.host.history(id: "s").current, 1)
+    }
+
     func testStructuralTransaction() throws {
         let root = tempDir()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -394,11 +423,11 @@ final class OverrideHistoryTests: XCTestCase {
     }
 
     func testHistoryKeepsTheLastFiftyVersions() throws {
-        base = "meta height = 1800\n" + base
+        base = #"Text("v0")"#
         let host = try host(tempDir())
         let tools = LoomAgentTools(host: host)
         for index in 1...55 {
-            let result = tools.call("loom_edit_screen", ["id": "s", "edits": [["old": "VStack {", "new": "VStack {\n    Text(\"v\(index)\")"]], "request": "add \(index)"])
+            let result = edit(tools, "v\(index - 1)", "v\(index)", "set \(index)")
             XCTAssertEqual(result["version"] as? Int, index, "\(result)")
         }
         let history = try host.history(id: "s")
