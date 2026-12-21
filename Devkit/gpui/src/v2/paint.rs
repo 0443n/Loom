@@ -1,0 +1,267 @@
+use super::*;
+use frame::*;
+use gpui::{
+    AtlasTile, Background, Bounds, ContentMask, Corners, Edges, PolychromeSprite, Quad,
+    ScaledPixels as Px, Shadow, linear_color_stop, linear_gradient, point, rgba,
+};
+use std::ops::Range;
+use tiny_skia::Transform;
+
+mod cache;
+pub(super) use cache::Cache;
+mod gradient;
+mod groups;
+
+type Rect = Bounds<Px>;
+type Radii = Corners<Px>;
+
+fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+    Bounds::new(point(Px(x), Px(y)), size(Px(w), Px(h)))
+}
+
+#[derive(Clone, Copy)]
+struct State {
+    matrix: Transform,
+    clip: Rect,
+    alpha: f32,
+    rounded: Option<(Rect, Radii)>,
+}
+
+impl State {
+    fn mask(self) -> ContentMask<Px> {
+        ContentMask { bounds: self.clip }
+    }
+
+    fn with_content_mask(self, bounds: Rect) -> Self {
+        Self {
+            clip: self.clip.intersect(&bounds),
+            ..self
+        }
+    }
+
+    fn shape(self, p: &[u8]) -> (Rect, Radii) {
+        let m = self.matrix;
+        let [x, y, w, h] = floats(p, 0);
+        let bounds = rect(m.sx * x + m.tx, m.sy * y + m.ty, m.sx * w, m.sy * h);
+        let [tl, tr, br, bl] = floats(p, 16);
+        let scale = m.sx.min(m.sy);
+        let inherited = self
+            .rounded
+            .filter(|(b, _)| *b == bounds)
+            .map(|(_, r)| r)
+            .unwrap_or_default();
+        let radius = |v: f32, other: Px| Px((v * scale).max(other.0));
+        let corners = Radii {
+            top_left: radius(tl, inherited.top_left),
+            top_right: radius(tr, inherited.top_right),
+            bottom_right: radius(br, inherited.bottom_right),
+            bottom_left: radius(bl, inherited.bottom_left),
+        }
+        .clamp_radii_for_quad_size(bounds.size);
+        (bounds, corners)
+    }
+
+    fn sprite(
+        self,
+        scene: &mut Scene,
+        tile: AtlasTile,
+        bounds: Rect,
+        corner_radii: Radii,
+        opacity: f32,
+    ) {
+        scene.insert_primitive(PolychromeSprite {
+            order: 0,
+            pad: 0,
+            tile,
+            grayscale: false.into(),
+            opacity: opacity * self.alpha,
+            bounds,
+            content_mask: self.mask(),
+            corner_radii,
+        });
+    }
+
+    fn image(self, scene: &mut Scene, item: &Record, retained: &mut Vec<Rc<Texture>>) {
+        let p = item.p;
+        let (bounds, radii) = self.shape(&p[16..]);
+        let [x, y, w, h] = floats(p, 48);
+        let opacity = scalar(p, 64).clamp(0., 1.);
+        if bounds.is_empty() || w <= 0. || h <= 0. || opacity <= 0. {
+            return;
+        }
+        let image = item.image.as_ref().unwrap();
+        let mut tile = image.tile;
+        let crop = |a: f32, len: f32, n: i32| {
+            let start = (a * n as f32).round().clamp(0., n as f32) as i32;
+            let end = ((a + len) * n as f32).round().clamp(0., n as f32) as i32;
+            (start, end - start)
+        };
+        let (left, width) = crop(x, w, tile.bounds.size.width.0);
+        let (top, height) = crop(y, h, tile.bounds.size.height.0);
+        if width <= 0 || height <= 0 {
+            return;
+        }
+        tile.bounds.origin.x.0 += left;
+        tile.bounds.origin.y.0 += top;
+        tile.bounds.size = size(DevicePixels(width), DevicePixels(height));
+        self.sprite(scene, tile, bounds, radii, opacity);
+        retained.push(image.clone());
+    }
+
+    fn paint_drop_shadows(self, scene: &mut Scene, bounds: Rect, radii: Radii, p: &[u8]) {
+        let color = word(p, 60);
+        if color & 255 == 0 {
+            return;
+        }
+        let [dx, dy, blur, spread] = floats(p, 44);
+        let m = self.matrix;
+        let scale = m.sx.min(m.sy);
+        let shape_bounds =
+            (bounds + point(Px(dx * m.sx), Px(dy * m.sy))).dilate(Px(spread * scale));
+        if shape_bounds.is_empty() {
+            return;
+        }
+        let blur_radius = Px(blur.max(0.) * scale);
+        let color = rgba(color).opacity(self.alpha).into();
+        if blur_radius.0 == 0. {
+            scene.insert_primitive(Quad {
+                order: 0,
+                bounds: shape_bounds,
+                corner_radii: radii,
+                content_mask: self.mask(),
+                background: Background::from(color),
+                border_style: Default::default(),
+                border_widths: Default::default(),
+                border_color: Default::default(),
+            });
+        } else {
+            scene.insert_primitive(Shadow {
+                order: 0,
+                blur_radius,
+                bounds: shape_bounds.dilate(blur_radius * 3.),
+                corner_radii: Default::default(),
+                content_mask: self.mask(),
+                color,
+                shape_bounds,
+                shape_corner_radii: radii,
+                inset: false.into(),
+                pad: 0,
+            });
+        }
+    }
+
+    fn paint_quad(self, scene: &mut Scene, p: &[u8]) {
+        let (bounds, corner_radii) = self.shape(p);
+        if bounds.is_empty() {
+            return;
+        }
+        self.paint_drop_shadows(scene, bounds, corner_radii, p);
+        let (fill, border) = (word(p, 32), word(p, 40));
+        let width = scalar(p, 36).max(0.) * self.matrix.sx.min(self.matrix.sy);
+        if fill & 255 == 0 && (width == 0. || border & 255 == 0) {
+            return;
+        }
+        scene.insert_primitive(Quad {
+            order: 0,
+            bounds,
+            corner_radii,
+            content_mask: self.mask(),
+            background: rgba(fill).opacity(self.alpha).into(),
+            border_style: Default::default(),
+            border_widths: Edges::all(Px(width)),
+            border_color: rgba(border).opacity(self.alpha).into(),
+        });
+    }
+}
+
+struct Painter<'a, 'b> {
+    renderer: &'a mut MetalRenderer,
+    cache: &'a mut Cache,
+    items: &'a [Record<'b>],
+}
+
+impl Painter<'_, '_> {
+    fn draw(&mut self, scene: &mut Scene, state: State, range: Range<usize>) -> Result<()> {
+        if state.clip.is_empty() || state.alpha <= 0. {
+            return Ok(());
+        }
+        let mut i = range.start;
+        while i < range.end {
+            let item = &self.items[i];
+            match item.op {
+                3 => state.paint_quad(scene, item.p),
+                4 => state.gradient(scene, item.p)?,
+                5 => state.image(scene, item, &mut self.cache.retained),
+                6 => {
+                    #[cfg(has_paths)]
+                    {
+                        let m = state.matrix;
+                        ensure!(
+                            crate::paths::paint(
+                                scene,
+                                item.path.as_ref().unwrap(),
+                                &item.p[16..],
+                                [m.sx, m.ky, m.kx, m.sy, m.tx, m.ty],
+                                state.mask()
+                            ),
+                            "path paint failed"
+                        );
+                    }
+                }
+                64 | 65 => {
+                    #[cfg(has_effects)]
+                    {
+                        let (bounds, radii) = state.shape(item.p);
+                        if !bounds.is_empty() && bounds.intersects(&state.clip) {
+                            let (w, h) = (
+                                bounds.size.width.0.ceil() as u32,
+                                bounds.size.height.0.ceil() as u32,
+                            );
+                            dimensions(w, h)?;
+                            let key = cache::key(&self.items[i..=i], &[w as f32, h as f32]);
+                            let tile = if let Some(tile) = self.cache.get(&key) {
+                                tile
+                            } else {
+                                let data = crate::effects::gradient(item.op, item.p, w, h)
+                                    .context("gradient failed")?;
+                                let tex =
+                                    Texture::rgba(self.renderer, w, h, w as usize * 4, &data)?;
+                                let tile = tex.tile;
+                                self.cache.insert(key, tex);
+                                tile
+                            };
+                            state.sprite(scene, tile, bounds, radii, 1.);
+                        }
+                    }
+                }
+                _ => self.group(scene, state, i)?,
+            }
+            i = item.end + 1;
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn paint(
+    renderer: &mut MetalRenderer,
+    scene: &mut Scene,
+    cache: &mut Cache,
+    viewport: Size<DevicePixels>,
+    scale: f32,
+    items: &[Record],
+) -> Result<()> {
+    let state = State {
+        matrix: Transform::from_scale(scale, scale),
+        clip: rect(0., 0., viewport.width.0 as f32, viewport.height.0 as f32),
+        alpha: 1.,
+        rounded: None,
+    };
+    Painter {
+        renderer,
+        cache,
+        items,
+    }
+    .draw(scene, state, 0..items.len())?;
+    cache.finish();
+    Ok(())
+}
