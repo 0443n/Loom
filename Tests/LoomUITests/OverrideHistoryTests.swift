@@ -144,6 +144,25 @@ final class OverrideHistoryTests: XCTestCase {
         XCTAssertTrue(tools.host.source(of: "s")?.contains("new") == true)
     }
 
+    func testPreviewSheetIsolatedVariants() throws {
+        let root = tempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        base = "Text(\"first\").id(\"label\")"
+        let tools = LoomAgentTools(host: try host(root))
+        let variants: [[String: Any]] = [
+            ["theme": "both", "width": 320, "height": 68],
+            ["scale": 2, "width": 400, "height": 68, "edits": [["op": "set", "element": "label", "parameter": "0", "value": "\"second\""]]]
+        ]
+        let result = tools.call("loom_previews", ["screen": "s", "variants": variants])
+        let reports = try XCTUnwrap(result["variants"] as? [[String: Any]], "\(result.keys)")
+        XCTAssertEqual(reports.count, 3)
+        XCTAssertTrue(String(describing: reports[2]["changes"]).contains("second"))
+        let image = try XCTUnwrap((result["images"] as? [[String: String]])?.first?["base64"])
+        XCTAssertTrue(image.hasPrefix("iVBOR"))
+        XCTAssertEqual(tools.host.source(of: "s"), base)
+        XCTAssertNotNil(tools.call("loom_previews", ["screen": "s", "variants": [["scale": 99]]])["error"])
+    }
+
     func testFocusedGraph() throws {
         let root = tempDir()
         defer { try? FileManager.default.removeItem(at: root) }

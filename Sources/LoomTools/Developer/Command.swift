@@ -14,7 +14,7 @@ public struct LoomDeveloperCommand {
         }
     }
 
-    public static let commands: Set<String> = ["ast", "record", "graph", "budget", "validate", "query", "diff", "new", "check", "test", "shot", "tree", "profile", "run", "find", "docs", "help", "--help", "-h"]
+    public static let commands: Set<String> = ["previews", "ast", "record", "graph", "budget", "validate", "query", "diff", "new", "check", "test", "shot", "tree", "profile", "run", "find", "docs", "help", "--help", "-h"]
     public static func usage(_ program: String = "loomc") -> String {
         """
     \(program) new <screen|component|plugin> [name]
@@ -22,6 +22,7 @@ public struct LoomDeveloperCommand {
     \(program) test <file|dir|screen> [--filter text] [--scenario name]
     \(program) shot <screen> [--scenario name] [--dark] [--rtl] <out.png>
     \(program) shot <screen> --all <dir> [--rtl]  every scenario of the mock file, light and dark, into <dir>
+    \(program) previews <screen|@Contract> '<JSON variants>' <out.png>
     \(program) ast <screen> '<JSON edit array>' [--output path]
     \(program) record <screen> [--scenario name] [--width points] [--step n] [--element id] [--anonymize true]
     \(program) graph <screen|component|lib.fn> [--offset n] [--limit n]
@@ -64,7 +65,7 @@ public struct LoomDeveloperCommand {
             return Result(ok: true, message: usage, payload: ["usage": usage])
         }
         let optionsByCommand: [String: Set<String>] = [
-            "ast": ["--output", "--profile", "--library"], "record": ["--step", "--scenario", "--width", "--element", "--anonymize"], "graph": ["--limit", "--offset"], "budget": ["--scenario", "--profile", "--library"], "validate": ["--inset", "--scenario", "--width", "--profile", "--library"], "query": ["--tokens", "--scenario", "--width", "--profile", "--library"], "diff": ["--points", "--color"], "new": [], "check": ["--library", "--profile", "--trust"], "test": ["--filter", "--scenario", "--library", "--profile", "--trust"],
+            "previews": [], "ast": ["--output", "--profile", "--library"], "record": ["--step", "--scenario", "--width", "--element", "--anonymize"], "graph": ["--limit", "--offset"], "budget": ["--scenario", "--profile", "--library"], "validate": ["--inset", "--scenario", "--width", "--profile", "--library"], "query": ["--tokens", "--scenario", "--width", "--profile", "--library"], "diff": ["--points", "--color"], "new": [], "check": ["--library", "--profile", "--trust"], "test": ["--filter", "--scenario", "--library", "--profile", "--trust"],
             "shot": ["--scenario", "--all", "--library", "--profile", "--trust"], "tree": ["--element", "--question", "--tokens", "--width", "--scenario", "--library", "--profile", "--trust"], "profile": ["--scenario", "--library", "--profile", "--trust", "--top"],
             "run": ["--scenario", "--journal", "--library", "--profile", "--trust"], "find": [], "docs": []
         ]
@@ -148,6 +149,15 @@ public struct LoomDeveloperCommand {
             let output = local(positionals[1])
             let report = try tools.shotSummary(screen(positionals[0]), scenario: scenario, dark: dark, rightToLeft: rightToLeft, to: output)
             return result("Rendered \(output.path) (\(report.width)×\(report.height), scenario \(report.scenario), theme \(report.theme))", report.dictionary)
+        case "previews":
+            try require(3...3)
+            let key = positionals[0]
+            let component = key.hasPrefix("@") ? String(key.dropFirst()) : nil
+            guard let variants = try JSONSerialization.jsonObject(with: Data(positionals[1].utf8)) as? [[String: Any]] else { throw LoomToolError("Expected a JSON variant array") }
+            let output = local(positionals[2])
+            guard output.pathExtension == "png" else { throw LoomToolError("Use a PNG destination") }
+            let report = try tools.previews(component == nil ? screen(key) : nil, component: component, variants: variants, output: output)
+            return result(String(decoding: try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]), as: UTF8.self), report)
         case "ast":
             try require(2...2)
             let file = try screen(positionals[0])

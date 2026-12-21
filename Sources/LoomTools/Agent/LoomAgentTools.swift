@@ -76,6 +76,8 @@ public struct LoomToolError: Error, CustomStringConvertible {
 public final class LoomAgentTools {
     public let host: LoomAgentHost
 
+    public var previewSkins: (() -> [String: () throws -> LoomPreviewSkin])?
+    public var previewContracts = LoomHostProfile.current.previewContracts
     public var recordingView: ((String) throws -> LoomView?)?
     var recordings: [String: LoomRecording] = [:]
     let contracts: Set<String>
@@ -99,6 +101,7 @@ public final class LoomAgentTools {
         LoomToolSpec(name: "loom_replay", description: "Rebuild a recorded frame in the VM.", parameters: [("screen", "string", "screen id"), ("step", "number", "frame index")], required: ["screen"]),
         LoomToolSpec(name: "loom_step", description: "Step forward or back.", parameters: [("screen", "string", "screen id"), ("direction", "string", "forward or back")], required: ["screen"]),
         LoomToolSpec(name: "loom_ast", description: "Apply compiler edits after preview checks.", parameters: [("id", "string", "screen id"), ("edits", "array", "structural operations")], required: ["id", "edits"]),
+        LoomToolSpec(name: "loom_previews", description: "Compare screen or component variants in a labeled sheet.", parameters: [("screen", "string", "screen id"), ("component", "string", "contract name"), ("variants", "array", "sizes, skins, themes and edits")], required: ["variants"]),
         LoomToolSpec(name: "loom_graph", description: "Compiler dependencies or reverse users.", parameters: [("query", "string", "screen, component or library function"), ("offset", "number", "resume cursor")], required: ["query"]),
         LoomToolSpec(name: "loom_budget", description: "Measure mock interactions against the screen budget.", parameters: [("screen", "string", "screen id")], required: ["screen"]),
         LoomToolSpec(name: "loom_query", description: "Find matching elements in a screen.", parameters: [("screen", "string", "screen id"), ("selector", "string", "kind=text and truncated")], required: ["screen", "selector"]),
@@ -182,6 +185,7 @@ public final class LoomAgentTools {
                 return try check(try patched(id: id, args["edits"]), id: id)
             }
             return try check(try string(args, "source"), id: args["id"] as? String)
+        case "loom_previews": return try previews(args)
         case "loom_graph":
             let query = try string(args, "query")
             let screens = host.screens().map(\.id).filter { host.moduleImporters(of: $0) == nil }
@@ -462,11 +466,11 @@ public final class LoomAgentTools {
         }
     }
 
-    func compile(_ source: String, id: String?, useCurrentSource: Bool) throws -> Document {
+    func compile(_ source: String, id: String?, useCurrentSource: Bool, prelude: String? = nil) throws -> Document {
         let modules = host.moduleContext(for: id, useCurrentSource: useCurrentSource)
         let libraries = host.overrideLibraries
         let trust = host.overrideTrust
-        let result = try LoomCompilation.sourceMap(source, prelude: fullPrelude, libraries: libraries, trust: trust,
+        let result = try LoomCompilation.sourceMap(source, prelude: prelude ?? fullPrelude, libraries: libraries, trust: trust,
                                                    modules: modules.resolver, sourceID: modules.sourceID)
         var document = result.document
         if document.symbols == nil, !result.sourceMap.isEmpty {
