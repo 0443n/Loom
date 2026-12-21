@@ -172,12 +172,10 @@ enum LoomGPUIHost {
     private static let afterCommit = 2_000_001
     private static var surfaces: [ObjectIdentifier: LoomGPUIWindowSurface] = [:]
     private static var observer: CFRunLoopObserver?
-    private static let drawsShapes: Void = { GPUIMirror.makeHook = { GPUIMirrorShapes() } }()
     private static var closing: NSObjectProtocol?
 
     static func attach(_ window: NSWindow) {
         guard enabled, surfaces[ObjectIdentifier(window)]?.window !== window, LoomGPUIRenderer.shared != nil else { return }
-        drawsShapes
         surfaces[ObjectIdentifier(window)] = LoomGPUIWindowSurface(window: window)
         guard observer == nil else { return }
         observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, afterCommit) { _, _ in pass() }
