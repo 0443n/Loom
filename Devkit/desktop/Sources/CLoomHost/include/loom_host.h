@@ -1,6 +1,10 @@
 #ifndef LOOM_HOST_H
 #define LOOM_HOST_H
 
+#ifdef __ANDROID__
+void loom_android_log(const char *_Nonnull text);
+#endif
+
 #include <stdbool.h>
 #include <stdint.h>
 

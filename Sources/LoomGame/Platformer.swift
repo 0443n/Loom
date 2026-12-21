@@ -32,7 +32,7 @@ public struct LoomPlatformerTuning: Equatable {
     public var maxFallSpeed: Float = 22
     public var coyoteTime: Float = 0.1
     public var jumpBuffer: Float = 0.12
-    public var slopeCos: Float = cos(50 * .pi / 180)
+    public var slopeCos: Float = cosf(50 * .pi / 180)
     public var snap: Float = 0.25
     public var airJumps = 0
     public var skin: Float = 0.01
@@ -41,8 +41,8 @@ public struct LoomPlatformerTuning: Equatable {
     public init() {}
 
     public var slopeDegrees: Float {
-        get { acos(max(-1, min(1, slopeCos))) * 180 / .pi }
-        set { slopeCos = cos(max(0, min(89, newValue)) * .pi / 180) }
+        get { acosf(max(-1, min(1, slopeCos))) * 180 / .pi }
+        set { slopeCos = cosf(max(0, min(89, newValue)) * .pi / 180) }
     }
 }
 

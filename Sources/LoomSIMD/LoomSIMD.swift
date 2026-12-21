@@ -89,8 +89,8 @@ public struct simd_quatf: Equatable, Sendable {
 
     @inlinable public init(angle: Float, axis: SIMD3<Float>) {
         let half = angle / 2
-        let imag = axis * Foundation.sin(half)
-        vector = SIMD4(imag.x, imag.y, imag.z, Foundation.cos(half))
+        let imag = axis * Foundation.sinf(half)
+        vector = SIMD4(imag.x, imag.y, imag.z, Foundation.cosf(half))
     }
 
     @inlinable public var imag: SIMD3<Float> { SIMD3(vector.x, vector.y, vector.z) }
