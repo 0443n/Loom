@@ -308,3 +308,196 @@ fn resource_lifetime_and_atomic_validation() {
         assert!(s.prepare(&malformed[..len]).is_err());
     }
 }
+
+fn mixed() -> Vec<u8> {
+    let mut list = List::new();
+    list.push(11, &[F(1.), 0, 0, F(1.), 0, 0]);
+    for i in 0..2000 {
+        let x = (i % 50) as f32 * 40. + 4.;
+        let y = (i / 50) as f32 * 36. + 4.;
+        match i % 5 {
+            0 => list.image(1, x, y),
+            1 => list.push(
+                4,
+                &[
+                    F(x),
+                    F(y),
+                    F(32.),
+                    F(28.),
+                    F(4.),
+                    F(4.),
+                    F(4.),
+                    F(4.),
+                    0,
+                    0,
+                    0,
+                    F(1.),
+                    2,
+                    0,
+                    BLUE,
+                    F(1.),
+                    GREEN,
+                ],
+            ),
+            2 => list.push(
+                3,
+                &[
+                    F(x),
+                    F(y),
+                    F(32.),
+                    F(28.),
+                    F(4.),
+                    F(4.),
+                    F(4.),
+                    F(4.),
+                    BLUE,
+                    F(1.),
+                    WHITE,
+                    0,
+                    F(2.),
+                    F(2.),
+                    0,
+                    0x00000080,
+                ],
+            ),
+            _ => list.quad([x, y, 32., 28.], 0x468accff),
+        }
+    }
+    list.push(12, &[]);
+    list.finish()
+}
+
+#[test]
+#[ignore]
+fn studio_2000() {
+    use objc2_metal::MTLCommandBuffer;
+    use std::time::Instant;
+    let mut s = surface(2000, 1440);
+    let mut upload = List::new();
+    upload.upload(1);
+    s.prepare(&upload.finish()).unwrap();
+    let mut frame = mixed();
+    for changed in [false, true] {
+        let mut cpu = Vec::new();
+        let mut total = Vec::new();
+        for seq in 0..330u64 {
+            frame[16..24].copy_from_slice(&seq.to_le_bytes());
+            if changed {
+                frame[60..64].copy_from_slice(&((seq % 5) as f32).to_le_bytes());
+            }
+            let start = Instant::now();
+            s.prepare(&frame).unwrap();
+            let command = s.renderer.render_scene(&s.scene, s.viewport).unwrap();
+            let submit = start.elapsed().as_secs_f64() * 1000.;
+            command.waitUntilCompleted();
+            let complete = start.elapsed().as_secs_f64() * 1000.;
+            assert!(command.error().is_none());
+            if seq >= 30 {
+                cpu.push(submit);
+                total.push(complete);
+            }
+        }
+        assert_eq!(s.scene.quads.len(), 1600);
+        assert_eq!(s.scene.polychrome_sprites.len(), 400);
+        assert_eq!(s.scene.shadows.len(), 400);
+        for (stage, mut values) in [("submit", cpu), ("complete", total)] {
+            values.sort_by(f64::total_cmp);
+            println!(
+                "2000 items changed={changed} {stage} ms mean={:.3} p50={:.3} p95={:.3} p99={:.3} max={:.3}",
+                values.iter().sum::<f64>() / 300.,
+                values[149],
+                values[284],
+                values[296],
+                values[299]
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore]
+fn studio_layer_2000() {
+    use std::time::Instant;
+    let layer = CAMetalLayer::new();
+    let hz = std::env::var("LOOM_GPUI_BENCH_HZ")
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
+        .unwrap_or(0);
+    let id = loom_gpui_v2_attach((&*layer).into(), 2000, 1440, 1.);
+    assert_ne!(id, 0);
+    objc2::rc::autoreleasepool(|_| assert!(layer.nextDrawable().is_some()));
+    let mut upload = List::new();
+    upload.upload(1);
+    let registration = upload.finish();
+    assert!(loom_gpui_v2(id, registration.as_slice().into()));
+    let mut frame = mixed();
+    for changed in [false, true] {
+        let mut times = Vec::new();
+        let epoch = Instant::now();
+        for seq in 0..330u64 {
+            frame[16..24].copy_from_slice(&seq.to_le_bytes());
+            if changed {
+                frame[60..64].copy_from_slice(&((seq % 5) as f32).to_le_bytes());
+            }
+            if hz > 0 {
+                let target = std::time::Duration::from_secs_f64(seq as f64 / hz as f64);
+                std::thread::sleep(target.saturating_sub(epoch.elapsed()));
+            }
+            let start = Instant::now();
+            objc2::rc::autoreleasepool(|_| assert!(loom_gpui_v2(id, frame.as_slice().into())));
+            let elapsed = start.elapsed().as_secs_f64() * 1000.;
+            assert!(elapsed < 500., "drawable timeout");
+            if seq >= 30 {
+                times.push(elapsed);
+            }
+        }
+        times.sort_by(f64::total_cmp);
+        println!(
+            "layer hz={hz} changed={changed} ms mean={:.3} p50={:.3} p95={:.3} p99={:.3} max={:.3}",
+            times.iter().sum::<f64>() / 300.,
+            times[149],
+            times[284],
+            times[296],
+            times[299]
+        );
+    }
+    assert!(loom_gpui_v2_resize(id, 256, 256, 2.));
+    assert_eq!(layer.drawableSize().width, 256.);
+    loom_gpui_v2_destroy(id);
+    assert!(SURFACES.with_borrow(|surfaces| !surfaces.contains_key(&id)));
+}
+
+#[test]
+fn retained_groups_survive_translation_but_not_resize() {
+    let frame = |offset: f32, alpha: f32| {
+        let mut list = List::new();
+        list.push(11, &[F(1.), 0, 0, F(1.), F(offset), 0]);
+        list.push(9, &[F(alpha)]);
+        list.quad([0., 0., 12., 12.], RED);
+        list.quad([4., 0., 12., 12.], BLUE);
+        list.push(10, &[]);
+        list.push(12, &[]);
+        list.finish()
+    };
+    let mut s = surface(64, 32);
+    let first = frame(0., 0.5);
+    s.prepare(&first).unwrap();
+    let tile = s.scene.polychrome_sprites[0].tile;
+    let mut next = first.clone();
+    next[16] = 2;
+    next[24..32].copy_from_slice(&12f64.to_le_bytes());
+    assert_eq!(s.last.as_deref(), Some(frame::body(&next).unwrap()));
+    s.prepare(&next).unwrap();
+    let changed = frame(8., 0.25);
+    let pixels = s.read(&changed).unwrap();
+    let moved = s.scene.polychrome_sprites[0].tile;
+    assert_eq!(tile.tile_id, moved.tile_id);
+    assert_eq!(tile.texture_id, moved.texture_id);
+    check(&pixels, 64, 1, 1, [0; 4]);
+    check(&pixels, 64, 14, 1, [0, 0, 255, 64]);
+    s.resize(64, 32, 2.).unwrap();
+    assert!(s.last.is_none());
+    let pixels = s.read(&changed).unwrap();
+    check(&pixels, 64, 14, 1, [0; 4]);
+    check(&pixels, 64, 28, 1, [0, 0, 255, 64]);
+}
