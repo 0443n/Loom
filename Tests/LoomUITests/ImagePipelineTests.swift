@@ -12,6 +12,21 @@ final class ImagePipelineTests: XCTestCase {
         return ctx.makeImage()!
     }
 
+    func testUndoOrientationRestoresEveryPixel() throws {
+        let context = try XCTUnwrap(LoomRasterSpace.context(width: 3, height: 2))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        let image = try XCTUnwrap(context.makeImage())
+        for raw in UInt32(1)...8 {
+            let orientation = try XCTUnwrap(CGImagePropertyOrientation(rawValue: raw))
+            let result = try XCTUnwrap(LoomImageTransform.undoOrientation(orientation, of: image))
+            let restored = try XCTUnwrap(LoomRasterSpace.context(width: 3, height: 2))
+            restored.concatenate(CIImage(cgImage: result).orientationTransform(for: orientation))
+            restored.draw(result, in: CGRect(x: 0, y: 0, width: result.width, height: result.height))
+            XCTAssertEqual(restored.makeImage()?.dataProvider?.data as Data?, image.dataProvider?.data as Data?)
+        }
+    }
+
     func testTemplateTintPreservesAlphaAndUsesTheTargetSpace() throws {
         let mask = try XCTUnwrap(LoomRasterSpace.context(width: 3, height: 2))
         mask.setFillColor(CGColor(gray: 1, alpha: 0.5))

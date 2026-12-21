@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import Accelerate
 import LoomCore
 
@@ -356,6 +357,21 @@ public final class LoomImagePipeline: LoomImageSource {
 }
 
 public enum LoomImageTransform {
+    public static func undoOrientation(_ orientation: CGImagePropertyOrientation, of image: CGImage) -> CGImage? {
+        let transform = CIImage(cgImage: image).orientationTransform(for: orientation).inverted()
+        let source = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let bounds = source.applying(transform)
+        let space = LoomRasterSpace.canonical(image.colorSpace)
+        let floating = image.colorSpace?.model == .rgb && image.bitmapInfo.contains(.floatComponents)
+        guard let context = CGContext(data: nil, width: Int(bounds.width), height: Int(bounds.height),
+                                      bitsPerComponent: floating ? image.bitsPerComponent : 8, bytesPerRow: 0,
+                                      space: space, bitmapInfo: floating ? image.bitmapInfo.rawValue : LoomBitmap.bgra) else { return nil }
+        context.translateBy(x: -bounds.minX, y: -bounds.minY)
+        context.concatenate(transform)
+        context.draw(image, in: source)
+        return context.makeImage()
+    }
+
     public static func tinted(_ image: CGImage, color: NSColor, space: CGColorSpace) -> CGImage {
         ImageLayer.tinted(image, color.cgColor, space: space) ?? image
     }
