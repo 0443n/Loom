@@ -41,6 +41,22 @@ final class OverrideHistoryTests: XCTestCase {
         return url
     }
 
+    func testRejectedTransactionDoesNotConsumeHistory() throws {
+        let root = tempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        base = #"VStack { Text("Skin name").frame(width: 150).lineLimit(1).id("title") }"#
+        let tools = LoomAgentTools(host: try host(root))
+        let result = tools.call("loom_edit_screen", ["id": "s", "edits": [["old": "150", "new": "12"]]])
+        XCTAssertEqual(result["installed"] as? Bool, false, "\(result)")
+        XCTAssertEqual((result["transaction"] as? [String: Any])?["passed"] as? Bool, false)
+        XCTAssertEqual(tools.host.source(of: "s"), base)
+        XCTAssertEqual(try tools.host.history(id: "s").current, 0)
+        try #"test "fixed" { expect(element("title").frame.width == 150) }"#.write(to: root.appendingPathComponent("screens/s.test.loom"), atomically: true, encoding: .utf8)
+        let failed = tools.call("loom_edit_screen", ["id": "s", "edits": [["old": "150", "new": "160"]]])
+        XCTAssertEqual((failed["transaction"] as? [String: Any])?["tests"] as? Int, 1, "\(failed)")
+        XCTAssertEqual(tools.host.source(of: "s"), base)
+    }
+
     func testLayoutRules() throws {
         let rows: [[String: Any]] = [
             ["kind": "vstack", "depth": 0, "frame": [0, 0, 100, 80], "layout": ["align": "leading", "spacing": 13] as [String: Any], "visible": true],
@@ -196,6 +212,7 @@ final class OverrideHistoryTests: XCTestCase {
     }
 
     func testHistoryKeepsTheLastFiftyVersions() throws {
+        base = "meta height = 1800\n" + base
         let host = try host(tempDir())
         let tools = LoomAgentTools(host: host)
         for index in 1...55 {
@@ -298,7 +315,7 @@ final class OverrideHistoryTests: XCTestCase {
         func keys(_ result: [String: Any]) -> Set<String> { Set(result.keys).subtracting(["ok"]) }
         func check(_ result: [String: Any], _ label: String) {
             XCTAssertEqual(result["ok"] as? Bool, true, "\(label): \(result)")
-            XCTAssertEqual(keys(result), label == "edit" ? move.union(["changes"]) : move, label)
+            XCTAssertEqual(keys(result), ["edit", "write"].contains(label) ? move.union(["changes", "transaction"]) : move, label)
             XCTAssertNotNil(result["diff"] as? String, label)
             XCTAssertNotNil(result["version"] as? Int, label)
             XCTAssertNotNil(result["versions"] as? Int, label)

@@ -75,13 +75,15 @@ public struct LoomCommandLine {
         let stringsPath = host.stringsPath
         let strings = root.flatMap { root in stringsPath.map { LoomDirectoryHost.loadStrings(root.appendingPathComponent($0)) } } ?? [:]
         let first = themes[0].theme
+        var context = LoomUIContext(theme: first, localize: { strings[$0] ?? $0 })
+        context.libraries = host.profile.libraries()
         let directoryHost = LoomDirectoryHost(
             bundled: { bundledScreens },
             overrides: overrides,
             renderDirectory: out,
             prelude: host.profile.prelude,
             vocabulary: .init(colors: first.colors.keys.sorted(), fonts: first.fontSizes.keys.sorted(), images: themeDir.map { LoomTheme.exportedImageNames(in: $0) } ?? []),
-            context: { LoomUIContext(theme: first, localize: { strings[$0] ?? $0 }) },
+            context: { context },
             themes: { themes },
             strings: { strings }
         )

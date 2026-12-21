@@ -187,33 +187,36 @@ public final class LoomAgentTools {
             return try render(preview, inspect: true)
         case "loom_render":
             return try render(args)
-        case "loom_write_screen":
+        case "loom_write_screen", "loom_edit_screen":
             let id = try screenId(args)
-            let source = try string(args, "source")
-            let report = try check(source, id: id)
-            guard report["errors"] == nil, report["contract"] == nil else { return report.merging(["installed": false]) { a, _ in a } }
-            if args["apply"] as? Bool != true, host.writeDraft(id: id, source: source) {
-                return LoomAgentTools.drafted(id, report: report)
-            }
-            try host.writeScreen(id: id, source: source, request: (args["request"] as? String) ?? "")
-            return applied(id, diff: report["diff"])
-        case "loom_edit_screen":
-            let id = try screenId(args)
-            let source = try patched(id: id, args["edits"])
+            let source = try name == "loom_write_screen" ? string(args, "source") : patched(id: id, args["edits"])
             var report = try check(source, id: id)
-            if report["errors"] == nil, report["contract"] == nil, host.moduleImporters(of: id) == nil, let original = host.draft(of: id) ?? host.source(of: id) {
-                report["changes"] = try visualDiff(id, original, source, args)
+            report["installed"] = false
+            guard report["errors"] == nil, report["contract"] == nil else { return report }
+            let original = host.draft(of: id) ?? host.source(of: id)
+            if host.moduleImporters(of: id) == nil, let original {
+                do {
+                    var review = try transaction(id, original, source)
+                    if var previews = review["previews"] as? [[String: Any]], !previews.isEmpty {
+                        report["changes"] = previews[0].removeValue(forKey: "changes")
+                        review["previews"] = previews
+                    }
+                    report["transaction"] = review
+                    guard review["passed"] as? Bool == true else { return report }
+                } catch {
+                    report["transaction"] = ["passed": false, "failures": [String(describing: error)]] as [String: Any]
+                    return report
+                }
             }
-            guard report["errors"] == nil, report["contract"] == nil, args["dry_run"] as? Bool != true else {
-                report["installed"] = false
-                return report
-            }
+            guard args["dry_run"] as? Bool != true else { return report }
+            guard original == (host.draft(of: id) ?? host.source(of: id)) else { throw LoomToolError("Screen changed during validation") }
             if args["apply"] as? Bool != true, host.writeDraft(id: id, source: source) {
                 return LoomAgentTools.drafted(id, report: report)
             }
             try host.writeScreen(id: id, source: source, request: (args["request"] as? String) ?? "")
             var installed = applied(id, diff: report["diff"])
             installed["changes"] = report["changes"]
+            installed["transaction"] = report["transaction"]
             return installed
         case "loom_revert_screen":
             let id = try screenId(args)
@@ -425,7 +428,7 @@ public final class LoomAgentTools {
         }
     }
 
-    private func compile(_ source: String, id: String?, useCurrentSource: Bool) throws -> Document {
+    func compile(_ source: String, id: String?, useCurrentSource: Bool) throws -> Document {
         let modules = host.moduleContext(for: id, useCurrentSource: useCurrentSource)
         let libraries = host.overrideLibraries
         let trust = host.overrideTrust
@@ -489,6 +492,7 @@ public final class LoomAgentTools {
     static func drafted(_ id: String, report: [String: Any]) -> [String: Any] {
         var out: [String: Any] = ["installed": false, "draft": true, "id": id,
                                   "note": "Saved as the unapplied change in the open editor. The user applies it with Run; to apply it yourself when asked, call again with apply true."]
+        out["transaction"] = report["transaction"]
         out["changes"] = report["changes"]
         out["diff"] = report["diff"]
         return out

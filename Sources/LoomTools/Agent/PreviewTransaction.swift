@@ -1,0 +1,69 @@
+import AppKit
+import LoomCore
+@_spi(LoomTools) import LoomUI
+
+public struct LoomPreviewCheck {
+    public let rows: [[String: Any]]
+    public let issues: [[String: Any]]
+    public let milliseconds: Double
+
+    public init(_ view: LoomView, started: Double) {
+        milliseconds = (CACurrentMediaTime() - started) * 1000
+        rows = view.inspectionRows()
+        issues = LoomElementIndex(rows).validate(safeArea: view.bounds, dark: view.theme.isDark)
+    }
+
+    public func compare(with prior: LoomPreviewCheck?, limit: Double = 500) -> [String: Any] {
+        func key(_ row: [String: Any]) -> String { (row["rule"] as? String ?? "") + "/" + (row["element"] as? String ?? "") }
+        var remaining = Dictionary(grouping: prior?.issues ?? [], by: key).mapValues(\.count)
+        let new = issues.filter { issue in
+            let name = key(issue)
+            if remaining[name, default: 0] == 0 { return true }
+            remaining[name, default: 0] -= 1
+            return false
+        }
+        let passed = new.isEmpty && milliseconds <= limit && rows.last?["more"] == nil
+        return ["passed": passed, "newFindings": Array(new.prefix(30)), "firstFrameMs": milliseconds, "limitMs": limit,
+                "changes": LoomElementDiff.compare(prior?.rows ?? [], rows)]
+    }
+}
+
+extension LoomAgentTools {
+    func transaction(_ id: String, _ before: String, _ after: String) throws -> [String: Any] {
+        let old = try compile(before, id: id, useCurrentSource: true)
+        let candidate = try compile(after, id: id, useCurrentSource: false)
+        let file = (host as? LoomDirectoryHost)?.screenURL(id)
+        let scenario = try file.map { try LoomScenarioFile.load(beside: $0).resolve(nil) } ?? LoomScenario()
+        let registry = host.overrideLibraries
+        let tools = LoomDeveloperTools(trust: host.overrideTrust)
+        var results = [[String: Any]](), failures = [String]()
+        var tested = 0
+        for dark in [false, true] {
+            try autoreleasepool {
+                let theme = host.themes.first { $0.theme.isDark == dark }?.theme ?? (dark ? .dark : .light)
+                let context = LoomUIContext(theme: theme, localize: host.context.localize)
+                func preview(_ document: Document) throws -> LoomPreviewCheck {
+                    let started = CACurrentMediaTime()
+                    let session = try LoomDeveloperSession(document, context: context, registry: registry, scenario: scenario,
+                                                           diagnostics: nil, recordCalls: true, trust: host.overrideTrust)
+                    let check = LoomPreviewCheck(session.view, started: started)
+                    if scenario.actions.isEmpty { return check }
+                    try session.playScenario()
+                    return LoomPreviewCheck(session.view, started: started)
+                }
+                let prior = try preview(old)
+                var result = try preview(candidate).compare(with: prior)
+                let name = dark ? "dark" : "light"
+                result["theme"] = name
+                if result["passed"] as? Bool != true { failures.append(name + " layout or first frame budget") }
+                results.append(result)
+            }
+        }
+        if let fixture = file?.deletingPathExtension().appendingPathExtension("test.loom"), FileManager.default.fileExists(atPath: fixture.path) {
+            let report = try tools.test(fixture: fixture, document: candidate, registry: registry, trust: host.overrideTrust)
+            tested = report.tests.count
+            failures += report.tests.compactMap { test in test.error.map { test.name + ": " + $0 } }
+        }
+        return ["passed": failures.isEmpty, "failures": Array(failures.prefix(10)), "tests": tested, "previews": results]
+    }
+}

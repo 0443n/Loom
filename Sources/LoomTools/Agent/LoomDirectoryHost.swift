@@ -141,6 +141,8 @@ public final class LoomDirectoryHost: LoomAgentHost {
         return bundledSource(of: id)
     }
 
+    func screenURL(_ id: String) -> URL? { bundled()[id] }
+
     public func bundledSource(of id: String) -> String? {
         guard let url = bundled()[id], url.pathExtension == "loom" else { return nil }
         return try? resolver.baselineText(for: id, bundledURL: url)
