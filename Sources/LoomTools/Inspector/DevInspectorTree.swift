@@ -15,14 +15,14 @@ public enum DevInspectorTree {
         return [clamp(rect.minX), clamp(rect.minY), clamp(rect.width), clamp(rect.height)]
     }
 
-    public static func loom(_ view: LoomView, screen: String?, depth: Int, limit: Int) -> [String: Any] {
+    public static func loom(_ view: LoomView, screen: String?, depth: Int, limit: Int, element: String? = nil, question: String? = nil, tokens: Int = 8000) -> [String: Any] {
         var flags: [String: Element] = [:]
         for element in view.elements(where: { !$0.style.id.isEmpty }, limit: max(limit, 1) * 4) where flags[element.style.id] == nil {
             flags[element.style.id] = element
         }
         let active = view.activeElement
         var elements: [[String: Any]] = []
-        for var item in view.agentTree(limit: limit) {
+        for var item in view.agentTree(limit: limit, details: true, element: element, question: question, tokens: tokens) {
             if let level = item["depth"] as? Int, level > depth { continue }
             if let frame = item["frame"] as? [Int], frame.count == 4 {
                 item["frame"] = frameArray(windowRect(CGRect(x: frame[0], y: frame[1], width: frame[2], height: frame[3]), in: view))

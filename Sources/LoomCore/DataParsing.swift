@@ -84,6 +84,12 @@ public enum LoomJSON {
         return result
     }
 
+    public static func boundedObject(_ value: Value) -> Any? {
+        var remaining = 256 * 1024
+        var nodes = 32768
+        return object(value, depth: depthLimit, nodes: &nodes, remaining: &remaining)
+    }
+
     private static func object(_ value: Value, depth: Int, nodes: inout Int, remaining: inout Int) -> Any? {
         guard depth >= 0, nodes > 0, remaining > 0 else { return nil }
         nodes -= 1

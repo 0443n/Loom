@@ -86,6 +86,8 @@ public final class LoomAgentTools {
         LoomToolSpec(name: "loom_list_screens", description: "Lists the screens the host has, with origin bundled or override.", parameters: [], required: []),
         LoomToolSpec(name: "loom_read_screen", description: "Returns a screen's current source and its state contract.", parameters: [("id", "string", "screen id, e.g. \(exampleScreen)")], required: ["id"]),
         LoomToolSpec(name: "loom_check", description: "Compiles Loom source and reports errors with line and column; with id, also checks the screen contract and returns a diff against the screen's current source. With id and edits instead of source, checks the screen with the edits applied.", parameters: [("source", "string", "Loom source"), ("id", "string", "screen id to check the contract against"), ("edits", "array", editsDescription)], required: []),
+        LoomToolSpec(name: "loom_tree", description: "Inspect a screen subtree.", parameters: [("screen", "string", "screen id"), ("element", "string", "id or @ path"), ("tokens", "number", "reply budget")], required: ["screen"]),
+        LoomToolSpec(name: "loom_why", description: "Explain position, truncation or color.", parameters: [("screen", "string", "screen id"), ("element", "string", "id or @ path"), ("question", "string", "why")], required: ["screen", "element", "question"]),
         LoomToolSpec(name: "loom_render", description: "Renders Loom source or a screen to a PNG and returns its path, the element tree, emitted events and timings. With id and edits, renders the screen with the edits applied. Actions run in order: {\"tap\": \"text or id\"}, {\"set\": {\"slot\": value}}, {\"scroll\": dy}. App actions are recorded in skippedActions, not run.", parameters: [("source", "string", "Loom source"), ("id", "string", "screen id (instead of source)"), ("edits", "array", editsDescription), ("state", "object", "initial state slot values"), ("width", "number", "default 400"), ("height", "number", "default 700"), ("theme", "string", "theme name, e.g. Day or Night"), ("actions", "array", "interactions to run before capturing")], required: []),
         LoomToolSpec(name: "loom_write_screen", description: "Checks and installs a screen override; the running screen updates live. Ask the user first. Pass request, the user's wish in their words, so the change can be redone when the bundled screen changes. For a small change, loom_edit_screen sends only the edits.", parameters: [("id", "string", "screen id"), ("source", "string", "Loom source"), ("request", "string", "what the user asked for, kept with the change"), ("apply", "boolean", "while the screen is open in an editor that keeps drafts, true installs the change; without it the change becomes the editor's unapplied draft")], required: ["id", "source"]),
         LoomToolSpec(name: "loom_edit_screen", description: "Changes a screen by exact text replacements on its current source (the user's change if there is one, else the original), checks the result like loom_write_screen and installs it. Every old text must occur exactly once; the edits apply in order, all or none. Returns a short diff, or compile errors with line numbers and the line's text. dry_run checks without installing. Read the screen with loom_read_screen first and copy old text from it exactly.", parameters: [("id", "string", "screen id"), ("edits", "array", editsDescription), ("request", "string", "what the user asked for, kept with the change"), ("dry_run", "boolean", "check and return the diff without installing"), ("apply", "boolean", "while the screen is open in an editor that keeps drafts, true installs the change; without it the change becomes the editor's unapplied draft")], required: ["id", "edits"]),
@@ -164,6 +166,14 @@ public final class LoomAgentTools {
                 return try check(try patched(id: id, args["edits"]), id: id)
             }
             return try check(try string(args, "source"), id: args["id"] as? String)
+        case "loom_tree", "loom_why":
+            var preview = args
+            preview["id"] = try string(args, "screen")
+            if name == "loom_why" {
+                _ = try string(args, "element")
+                _ = try string(args, "question")
+            }
+            return try render(preview, inspect: true)
         case "loom_render":
             return try render(args)
         case "loom_write_screen":
@@ -381,8 +391,23 @@ public final class LoomAgentTools {
         let modules = host.moduleContext(for: id, useCurrentSource: useCurrentSource)
         let libraries = host.overrideLibraries
         let trust = host.overrideTrust
-        let document = try LoomCompilation.document(source, prelude: fullPrelude, libraries: libraries, trust: trust,
-                                                    modules: modules.resolver, sourceID: modules.sourceID)
+        let result = try LoomCompilation.sourceMap(source, prelude: fullPrelude, libraries: libraries, trust: trust,
+                                                   modules: modules.resolver, sourceID: modules.sourceID)
+        var document = result.document
+        if document.symbols == nil, !result.sourceMap.isEmpty {
+            let symbols = LoomDebugSymbols()
+            let locations = result.sourceMap.sorted { $0.value.lowerBound < $1.value.lowerBound }
+            var line = 1, column = 1, offset = 0
+            var units = source.utf16.makeIterator()
+            for (node, range) in locations {
+                while offset < range.lowerBound, let unit = units.next() {
+                    if unit == 10 { line += 1; column = 1 } else { column += 1 }
+                    offset += 1
+                }
+                symbols.nodeSites[node] = LoomSourceSite(file: nil, line: line, column: column)
+            }
+            document.symbols = symbols
+        }
         if let problem = libraries.violation(document, trust: trust) {
             throw LoomCompilation.Failure(message: problem, line: LoomAgentTools.firstLine(mentioning: problem, in: source), column: 1)
         }
@@ -449,7 +474,7 @@ public final class LoomAgentTools {
         return text
     }
 
-    private func render(_ args: [String: Any]) throws -> [String: Any] {
+    private func render(_ args: [String: Any], inspect: Bool = false) throws -> [String: Any] {
         let id = try args["id"] == nil ? nil : screenId(args)
         let supplied: String?
         if let id, args["edits"] != nil {
@@ -464,6 +489,7 @@ public final class LoomAgentTools {
         } catch let e as LoomCompilation.Failure {
             return compileErrors(e)
         }
+        if let id { doc.symbols?.assignRootFile(id + ".loom") }
         var context = host.context
         if let name = args["theme"] as? String {
             guard let theme = host.themes.first(where: { $0.name.lowercased() == name.lowercased() })?.theme else { throw LoomToolError("unknown theme \(name); themes: \(host.themes.map { $0.name }.joined(separator: ", "))") }
@@ -506,6 +532,12 @@ public final class LoomAgentTools {
             view.updateNow()
         }
         if !skippedActions.isEmpty { notes.append("previews don't run app actions; skipped: \(skippedActions.joined(separator: ", "))") }
+        if inspect {
+            let element = args["element"] as? String
+            let rows = view.agentTree(limit: 5000, details: true, element: element, question: args["question"] as? String, tokens: args["tokens"] as? Int ?? 8000)
+            if let element, rows.isEmpty { throw LoomToolError("No element \(element) within the budget") }
+            return ["elements": rows]
+        }
         let url = host.renderDirectory.appendingPathComponent("loom-\(UUID().uuidString.prefix(8)).png")
         try? FileManager.default.createDirectory(at: host.renderDirectory, withIntermediateDirectories: true)
         guard let png = view.snapshotPNG(scale: 2) else { throw LoomToolError("render failed") }

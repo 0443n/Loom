@@ -41,6 +41,24 @@ final class OverrideHistoryTests: XCTestCase {
         return url
     }
 
+    func testSemanticTree() throws {
+        let root = tempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        base = #"VStack(spacing: 7) { Text("A long line of text").color(.secondary).lineLimit(1).frame(width: 30).id("title"); Text("next") }"#
+        let tools = LoomAgentTools(host: try host(root))
+        func inspect(_ question: String) throws -> [String: Any] {
+            let reply = tools.call("loom_why", ["screen": "s", "element": "title", "question": question])
+            let rows = try XCTUnwrap(reply["elements"] as? [[String: Any]], "\(reply)")
+            XCTAssertEqual(rows.count, 1)
+            return try XCTUnwrap(rows.first)
+        }
+        let text = try inspect("why truncated")
+        XCTAssertEqual((text["measurement"] as? [String: Any])?["truncated"] as? Bool, true)
+        XCTAssertTrue((text["source"] as? String)?.contains("s.loom") == true, "\(text)")
+        XCTAssertNotNil(try inspect("why here")["layout"])
+        XCTAssertTrue((try inspect("why this color")["why"] as? String)?.contains("secondary") == true)
+    }
+
     func track() {
         LoomScreenResolver.versioning = LoomOverrideVersioning(flavour: "beta", build: build, abi: abi)
     }

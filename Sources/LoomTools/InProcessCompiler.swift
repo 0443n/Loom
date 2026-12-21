@@ -16,7 +16,9 @@ extension LoomCompilation {
             let (document, map) = try LoomCompiler.compileWithSourceMap(source, prelude: prelude, preludeCache: editorPreludeCache, libraries: libraries, trust: trust, modules: modules, sourceID: sourceID, moduleParseCache: moduleParseCache, warnings: { warnings.append(Failure(message: $0.message, line: $0.line, column: $0.column)) })
             lastWarnings = warnings
             if trust == .app, let e = LoomShaders.compileError(document) { throw Failure(message: e.message, line: e.line, column: e.column) }
-            return (try Document(data: document.encoded()), map)
+            var checked = try Document(data: document.encoded())
+            checked.symbols = document.symbols
+            return (checked, map)
         } catch let e as CompileError {
             if let file = e.file, file != sourceID {
                 throw Failure(message: "\(file):\(e)")

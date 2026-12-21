@@ -149,6 +149,7 @@ public struct LoomHostTooling {
 }
 
 public struct LoomHostProfile {
+    public var skinImplementations: [String: String] = [:]
     public let name: String
     public let tooling: LoomHostTooling
     public let iconTable: Data?

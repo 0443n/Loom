@@ -27,12 +27,17 @@ extension LoomView {
         return nil
     }
 
-    @_spi(LoomTools) public func agentTree(limit: Int) -> [[String: Any]] {
+    @_spi(LoomTools) public func agentTree(limit: Int, details: Bool = false, element: String? = nil, question: String? = nil, tokens: Int = 8000) -> [[String: Any]] {
         var out: [[String: Any]] = []
         let redactor = runtime.redactor()
-        func visit(_ e: Element, _ depth: Int) {
-            guard out.count < limit, !e.style.hidden else { return }
-            if !e.kind.isTransparent {
+        var remaining = min(64000, max(256, tokens)) * 3
+        var found = false
+        func visit(_ e: Element, _ depth: Int, _ path: String, _ inside: Bool) {
+            guard out.count < limit, remaining > 0, details || !e.style.hidden else { return }
+            let selected = inside || (!found && (element == e.style.id || element == path))
+            if selected { found = true }
+            let shown = selected && !e.kind.isTransparent
+            if shown {
                 let f = drawnFrameInRoot(e)
                 func clamp(_ v: CGFloat) -> Int { v.isFinite ? Int(max(-1_000_000, min(1_000_000, v))) : 0 }
                 var item: [String: Any] = ["kind": "\(e.kind)", "depth": depth, "frame": [clamp(f.minX), clamp(f.minY), clamp(f.width), clamp(f.height)]]
@@ -45,11 +50,25 @@ extension LoomView {
                 }
                 if !e.style.id.isEmpty { item["id"] = e.style.id }
                 if isInteractive(e) { item["tappable"] = true }
+                if details {
+                    inspect(e, frame: f, path: path, question: question, item: &item)
+                    if let label = item["text"] as? String { item["text"] = String(label.prefix(256)) }
+                    guard let data = try? JSONSerialization.data(withJSONObject: item) else { return }
+                    remaining -= data.count + 1
+                    if remaining < 0 {
+                        if !out.isEmpty { out[out.count - 1]["more"] = true }
+                        return
+                    }
+                }
                 out.append(item)
+                if question != nil { return }
             }
-            for c in e.children where e.hostsChosenAlternative(c) { visit(c, e.kind.isTransparent ? depth : depth + 1) }
+            for (index, c) in e.children.enumerated() where e.hostsChosenAlternative(c) {
+                if found && !selected || remaining <= 0 || out.count >= limit { break }
+                visit(c, shown ? depth + 1 : depth, details ? path + ".\(index)" : "", selected)
+            }
         }
-        visit(runtime.root, 0)
+        visit(runtime.root, 0, "@0", element == nil)
         return out
     }
 

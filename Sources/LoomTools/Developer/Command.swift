@@ -22,7 +22,7 @@ public struct LoomDeveloperCommand {
     \(program) test <file|dir|screen> [--filter text] [--scenario name]
     \(program) shot <screen> [--scenario name] [--dark] [--rtl] <out.png>
     \(program) shot <screen> --all <dir> [--rtl]  every scenario of the mock file, light and dark, into <dir>
-    \(program) tree <screen> [--scenario name]   the element tree: kind, id, frame and text of every view
+    \(program) tree <screen> [--scenario name]   [--element id] [--question why] [--width points] [--tokens n]
     \(program) profile <screen> [--scenario name]
     \(program) run <screen> [--scenario name] --journal <out.json>
     \(program) find <visible text>
@@ -58,7 +58,7 @@ public struct LoomDeveloperCommand {
         }
         let optionsByCommand: [String: Set<String>] = [
             "new": [], "check": ["--library", "--profile", "--trust"], "test": ["--filter", "--scenario", "--library", "--profile", "--trust"],
-            "shot": ["--scenario", "--all", "--library", "--profile", "--trust"], "tree": ["--scenario", "--library", "--profile", "--trust"], "profile": ["--scenario", "--library", "--profile", "--trust", "--top"],
+            "shot": ["--scenario", "--all", "--library", "--profile", "--trust"], "tree": ["--element", "--question", "--tokens", "--width", "--scenario", "--library", "--profile", "--trust"], "profile": ["--scenario", "--library", "--profile", "--trust", "--top"],
             "run": ["--scenario", "--journal", "--library", "--profile", "--trust"], "find": [], "docs": []
         ]
         guard let allowed = optionsByCommand[command] else { throw LoomToolError("unknown command \(command). Run \(program) help.") }
@@ -143,7 +143,10 @@ public struct LoomDeveloperCommand {
             return result("Rendered \(output.path) (\(report.width)×\(report.height), scenario \(report.scenario), theme \(report.theme))", report.dictionary)
         case "tree":
             try require(1...1)
-            let elements = try tools.tree(screen(positionals[0]), scenario: scenario)
+            let elements = try tools.tree(screen(positionals[0]), scenario: scenario, element: values["--element"], question: values["--question"], tokens: values["--tokens"].flatMap(Int.init), width: values["--width"].flatMap(Double.init))
+            if values["--question"] != nil {
+                return result(String(decoding: try JSONSerialization.data(withJSONObject: elements, options: [.sortedKeys]), as: UTF8.self), ["elements": elements])
+            }
             return result(LoomDeveloperTools.describeTree(elements), ["elements": elements])
         case "profile":
             try require(1...1)

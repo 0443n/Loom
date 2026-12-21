@@ -212,12 +212,27 @@ public final class LoomDeveloperTools {
         }
     }
 
-    public func tree(_ screen: URL, scenario name: String? = nil) throws -> [[String: Any]] {
-        let scenario = try LoomScenarioFile.load(beside: screen).resolve(name)
+    public func tree(_ screen: URL, scenario name: String? = nil, element: String? = nil, question: String? = nil, tokens: Int? = nil, width: Double? = nil) throws -> [[String: Any]] {
+        var scenario = try LoomScenarioFile.load(beside: screen).resolve(name)
+        if let width {
+            guard (1...4096).contains(width) else { throw LoomToolError("width must be 1...4096") }
+            scenario.width = width
+        }
         let document = try compile(screen)
         let session = try makeSession(document, scenario: scenario)
         try session.playScenario()
-        return session.view.agentTree(limit: 5000)
+        var rows = session.view.agentTree(limit: 5000, details: true, element: element, question: question, tokens: tokens ?? 8000)
+        if let element, rows.isEmpty { throw LoomToolError("No element \(element) within the budget") }
+        if !profile.skinImplementations.isEmpty {
+            for i in rows.indices {
+                for call in rows[i]["components"] as? [String] ?? [] {
+                    guard let name = call.split(separator: "@").first.map(String.init), let skin = profile.skinImplementations[name] else { continue }
+                    rows[i]["skin"] = "\(skin)/components/\(name).loom"
+                    break
+                }
+            }
+        }
+        return rows
     }
 
     public static func describeTree(_ elements: [[String: Any]]) -> String {

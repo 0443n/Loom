@@ -463,7 +463,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var frameClock: LoomFrameClock?
     private(set) var fields: [ObjectIdentifier: NSTextField] = [:]
     private var multilineFields: Set<ObjectIdentifier> = []
-    private var pressed: Element?
+    private(set) var pressed: Element?
     public internal(set) var focused: Element?
     let focusRing: CALayer = {
         let l = CALayer()
@@ -503,7 +503,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var chartLegendPressed: ChartLegendPress?
     private weak var hoveredNativeChart: Element?
     private var firedOnPress = false
-    private weak var hovered: Element?
+    private(set) weak var hovered: Element?
     private weak var hoverHandler: Element?
     private var lastHoverPoint: CGPoint = .zero
     private weak var scrubHover: Element?
