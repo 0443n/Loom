@@ -164,6 +164,16 @@ private func replicaSample(_ layer: CALayer, time: Double, delay: Double) -> CAL
 
 @objc(LoomGPUIMirrorShapes)
 final class GPUIMirrorShapes: NSObject, GPUIMirrorHook {
+    private var tint = SIMD3<Float>(repeating: 1)
+
+    private func tinted(_ color: UInt32) -> UInt32 {
+        guard tint != SIMD3(repeating: 1) else { return color }
+        func channel(_ shift: Int, _ factor: Float) -> UInt32 {
+            UInt32((Float((color >> shift) & 255) * factor).rounded()) << shift
+        }
+        return channel(24, tint.x) | channel(16, tint.y) | channel(8, tint.z) | (color & 255)
+    }
+
     func shown(_ layer: CALayer, delay: Double, in mirror: GPUIMirror) -> CALayer? {
         guard delay != 0 || layer is CAShapeLayer else { return nil }
         return replicaSample(layer, time: mirror.time, delay: delay)
@@ -192,15 +202,22 @@ final class GPUIMirrorShapes: NSObject, GPUIMirrorHook {
         case .replicator:
             guard let group = node.shown as? CAReplicatorLayer else { return .paint }
             var transform = CATransform3DIdentity
+            let parent = tint
+            defer { tint = parent }
+            let rgba = group.instanceColor.map { mirror.color($0) } ?? 0xFFFFFFFF
+            let initial = SIMD3(Float(rgba >> 24), Float(rgba >> 16 & 255), Float(rgba >> 8 & 255)) / 255
+            let offsets = SIMD3(group.instanceRedOffset, group.instanceGreenOffset, group.instanceBlueOffset)
             let alpha = Float(group.instanceColor?.alpha ?? 1)
             for index in 0..<max(0, min(group.instanceCount, 1000)) {
+                let rgb = initial + offsets * Float(index)
+                tint = parent * SIMD3(max(0, min(1, rgb.x)), max(0, min(1, rgb.y)), max(0, min(1, rgb.z)))
                 let opacity = max(0, min(1, alpha + Float(index) * group.instanceAlphaOffset))
                 mirror.children(of: node, transform: transform, opacity: opacity, delay: Double(index) * group.instanceDelay)
                 transform = CATransform3DConcat(transform, group.instanceTransform)
             }
             return .subtree
         case .material:
-            let fill = mirror.color(materialColor(node.layer))
+            let fill = tinted(mirror.color(materialColor(node.layer)))
             mirror.emit(.quad(GPUIQuad(rect: node.rect, radii: node.radii, fill: fill)))
             if node.layer is LoomGlassLayer { return .subtree }
         case .emitter: return .subtree
@@ -211,8 +228,8 @@ final class GPUIMirrorShapes: NSObject, GPUIMirrorHook {
 
     private func shape(_ layer: CAShapeLayer, node: GPUIMirrorNode, mirror: GPUIMirror) {
         guard let path = layer.path, !path.isEmpty else { return }
-        let fill = mirror.color(layer.fillColor)
-        let stroke = mirror.color(layer.strokeColor)
+        let fill = tinted(mirror.color(layer.fillColor))
+        let stroke = tinted(mirror.color(layer.strokeColor))
         let start = Float(max(0, min(1, layer.strokeStart)))
         let end = Float(max(0, min(1, layer.strokeEnd)))
         let hasStroke = stroke != 0 && layer.lineWidth > 0 && start < end
@@ -247,7 +264,7 @@ final class GPUIMirrorShapes: NSObject, GPUIMirrorHook {
             if rgba == 0, color.alpha == 0 {
                 rgba = mirror.color(color.copy(alpha: 1)) & 0xFFFFFF00
             }
-            stops.append(GPUIStop(location: location, color: rgba))
+            stops.append(GPUIStop(location: location, color: tinted(rgba)))
         }
         var kind = GPUIGradient.Kind.linear
         if layer.type == .radial { kind = .radial }

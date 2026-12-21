@@ -1,5 +1,7 @@
 #if DEBUG && os(macOS)
 import AppKit
+import LoomCompiler
+import LoomCore
 import Metal
 import XCTest
 @testable import LoomUI
@@ -150,6 +152,22 @@ final class GPUIMirrorShapesTests: XCTestCase {
         try compare("replicas", group)
     }
 
+    func testReplicaColors() throws {
+        let group = CAReplicatorLayer()
+        group.frame = rect
+        group.instanceCount = 4
+        group.instanceTransform = CATransform3DMakeTranslation(22, 0, 0)
+        group.instanceColor = CGColor(srgbRed: 0.5, green: 1, blue: 0, alpha: 0.8)
+        group.instanceRedOffset = -0.1
+        group.instanceGreenOffset = -0.2
+        group.instanceBlueOffset = 0.25
+        group.instanceAlphaOffset = -0.1
+        let bar = shape(CGPath(rect: CGRect(x: 6, y: 10, width: 16, height: 44), transform: nil))
+        bar.fillColor = CGColor(gray: 1, alpha: 1)
+        group.addSublayer(bar)
+        try compare("replica-tint", group, meanLimit: 1, outlierLimit: 0)
+    }
+
     func testGradientWithReplicatedStrokeMask() throws {
         let group = CAReplicatorLayer()
         group.frame = rect
@@ -173,7 +191,7 @@ final class GPUIMirrorShapesTests: XCTestCase {
         sweep.isGeometryFlipped = true
         try compare("reflected-sweep", sweep)
         let radial = gradient(.radial)
-        radial.colors = [blue, red.copy(alpha: 0)!]
+        radial.colors = [blue, try XCTUnwrap(red.copy(alpha: 0))]
         radial.locations = nil
         try compare("transparent-stop", radial)
     }
@@ -271,6 +289,22 @@ final class GPUIMirrorShapesTests: XCTestCase {
             try compare(name, host, reference: reference, meanLimit: 1, outlierLimit: 0)
         }
         withExtendedLifetime(view) {}
+    }
+
+    func testGlassUsesLoomTheme() throws {
+        let document = try Document(data: LoomCompiler.compile("Rect()").encoded())
+        for theme in [LoomTheme.light, .dark] {
+            let host = LoomLayerHost(document: document, theme: theme, size: rect.size, scale: 2, rendersInitially: false)
+            let glass = LoomGlassLayer()
+            glass.frame = rect
+            host.layer.addSublayer(glass)
+            let reference = CALayer()
+            reference.frame = rect
+            reference.backgroundColor = try XCTUnwrap(theme.colors["background"])
+            try compare(theme.isDark ? "glass-dark" : "glass-light", host.layer, reference: reference,
+                        meanLimit: 0.5, outlierLimit: 0)
+            withExtendedLifetime(host) {}
+        }
     }
 
     func testNativeHoles() throws {
