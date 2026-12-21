@@ -9,9 +9,26 @@ extension Builtin {
     }
 }
 
-enum LoomLocaleFormatters {
+public enum LoomLocaleFormatters {
     private static let lock = NSLock()
     private static let capacity = 64
+
+    private static let temperatureSuffix: String = {
+        let formatter = MeasurementFormatter()
+        formatter.locale = Locale.current
+        let sample = Measurement(value: 0, unit: UnitTemperature.fahrenheit)
+        return formatter.string(from: sample).contains("F") ? "°F" : "°C"
+    }()
+
+    public static func temperature(_ value: Double) -> String {
+        let formatter = MeasurementFormatter()
+        formatter.locale = Locale.current
+        formatter.unitStyle = .short
+        formatter.numberFormatter.maximumFractionDigits = 0
+        formatter.unitOptions = .temperatureWithoutUnit
+        let valueString = formatter.string(from: Measurement(value: value, unit: UnitTemperature.celsius)).trimmingCharacters(in: CharacterSet(charactersIn: "0123456789-,.").inverted)
+        return valueString + temperatureSuffix
+    }
 
     private struct ZoneLocaleKey: Hashable {
         let locale: Locale

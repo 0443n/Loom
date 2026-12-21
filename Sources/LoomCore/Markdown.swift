@@ -139,3 +139,72 @@ public struct LoomMarkdown {
         return result
     }
 }
+
+public final class LoomMarkdownTemplate {
+    private let prefix = "LMMDVALUE" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+    private var values: [(String, String)] = []
+    private var remainingUnits = 400_000
+
+    public init() {}
+
+    public func insert(_ value: String) -> String {
+        guard values.count < 256, remainingUnits > 0 else { return "" }
+        let text = String(decoding: value.utf16.prefix(remainingUnits), as: UTF16.self)
+        remainingUnits -= text.utf16.count
+        let marker = prefix + "N\(values.count)END"
+        values.append((marker, text))
+        return marker
+    }
+
+    public func plainRuns(_ template: String, emphasizeLinks: Bool = false) -> Value {
+        let parsed = LoomMarkdown.parse(template)
+        let source = parsed.string as NSString
+        var emphasis = parsed.bold
+        if emphasizeLinks {
+            emphasis.append(contentsOf: parsed.links.map(\.range))
+            emphasis.sort { $0.location < $1.location }
+        }
+        var runs: [Value] = []
+        var remaining = 400_000
+        func append(_ range: NSRange, bold: Bool) {
+            guard range.length > 0, remaining > 0 else { return }
+            let text = NSMutableString(string: source.substring(with: range))
+            substitute(in: text, limit: remaining) { text.replaceCharacters(in: $0, with: $1) }
+            let bounded = String(decoding: (text as String).utf16.prefix(remaining), as: UTF16.self)
+            remaining -= bounded.utf16.count
+            runs.append(.record(["text": .string(bounded), "bold": .bool(bold)]))
+        }
+        var cursor = 0
+        for range in emphasis {
+            if cursor < range.location {
+                append(NSRange(location: cursor, length: range.location - cursor), bold: false)
+                cursor = range.location
+            }
+            if cursor < range.upperBound {
+                append(NSRange(location: cursor, length: range.upperBound - cursor), bold: true)
+                cursor = range.upperBound
+            }
+        }
+        append(NSRange(location: cursor, length: source.length - cursor), bold: false)
+        return .list(runs)
+    }
+
+    public func substituted(_ text: String) -> String {
+        let result = NSMutableString(string: text)
+        substitute(in: result, limit: 400_000) { result.replaceCharacters(in: $0, with: $1) }
+        return result as String
+    }
+
+    private func substitute(in text: NSString, limit: Int, replace: (NSRange, String) -> Void) {
+        for (marker, value) in values {
+            var end = text.length
+            while end > 0 {
+                let range = text.range(of: marker, options: .backwards, range: NSRange(location: 0, length: end))
+                guard range.location != NSNotFound else { break }
+                let available = max(0, limit - text.length + range.length)
+                replace(range, String(decoding: value.utf16.prefix(available), as: UTF16.self))
+                end = range.location
+            }
+        }
+    }
+}
