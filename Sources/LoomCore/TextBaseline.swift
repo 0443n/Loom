@@ -1,5 +1,5 @@
 import Foundation
-#if canImport(AppKit)
+#if canImport(AppKit) && canImport(CoreText)
 import AppKit
 import CoreText
 

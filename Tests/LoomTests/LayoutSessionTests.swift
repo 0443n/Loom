@@ -38,4 +38,29 @@ final class LayoutSessionTests: XCTestCase {
         XCTAssertEqual(title.textRuns.string, "Changed")
         XCTAssertEqual(title.frame.width, 49)
     }
+
+    func testHostMeasuresDocumentExpressionsBeforeInitialLayout() throws {
+        final class Host: TextMeasurer, LoomSpanTextLayout {
+            func measureText(_ element: Element, maxWidth: CGFloat) -> CGSize { .zero }
+            func imageSize(_ element: Element) -> CGSize { .zero }
+            func loomSpanTextSize(_ spans: Value, style: Style, maxWidth: CGFloat, lineLimit: Int?) -> (size: CGSize, lines: Int)? {
+                XCTAssertEqual(LoomSpans.plainText(spans), "ab")
+                XCTAssertEqual(style.font.size, 17)
+                XCTAssertEqual(maxWidth, 81)
+                XCTAssertEqual(lineLimit, 2)
+                return (CGSize(width: 15.5, height: 24), 1)
+            }
+        }
+        let doc = try LoomCompiler.compile("""
+        import text
+        VStack {
+            Text(str(text.measure("ab", 17, 81, 2)[0]))
+            Text(str(text.size([["text": "ab"]], ["size": 17], 81, 2)[0]))
+            Text(str(text.measure("", 17)[2]))
+        }
+        """, libraries: .standard)
+        let session = LoomLayoutSession(document: doc, measurer: Host())
+        let root = session.layout(in: CGSize(width: 200, height: 80))
+        XCTAssertEqual(root.layoutChildren.map { $0.style.text }, ["16", "15.5", "0"])
+    }
 }

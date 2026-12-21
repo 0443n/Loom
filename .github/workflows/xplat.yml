@@ -102,8 +102,8 @@ jobs:
             Devkit/media/target/release/loom_media.dll.lib
 
   loom-desktop:
-    name: LoomDesktop artifacts
-    if: false
+    name: LoomDesktop artifacts (reserved for xplat-host)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - run: echo "Reserved for xplat-host"

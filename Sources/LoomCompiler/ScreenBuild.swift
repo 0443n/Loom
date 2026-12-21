@@ -26,17 +26,22 @@ public enum LoomScreenBuild {
 
     public static func moduleFiles(root: URL) -> LoomModuleResolver {
         let root = root.standardizedFileURL.resolvingSymlinksInPath()
-        let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
+        let components = root.pathComponents
+        func contains(_ file: URL) -> Bool {
+            let path = file.pathComponents
+            return path.count > components.count && path.starts(with: components)
+        }
         return { path, importer in
             let base: URL
             if let importer {
-                guard importer.hasPrefix(prefix) else { throw Failure(description: "module importer leaves the source directory") }
-                base = root.appendingPathComponent(String(importer.dropFirst(prefix.count))).deletingLastPathComponent()
+                let source = URL(fileURLWithPath: importer).standardizedFileURL
+                guard contains(source) else { throw Failure(description: "module importer leaves the source directory") }
+                base = source.deletingLastPathComponent()
             } else {
                 base = root
             }
             let file = base.appendingPathComponent(path).standardizedFileURL.resolvingSymlinksInPath()
-            guard file.path.hasPrefix(prefix) else { throw Failure(description: "module path leaves the source directory") }
+            guard contains(file) else { throw Failure(description: "module path leaves the source directory") }
             let info = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
             guard info.isRegularFile == true, let size = info.fileSize, size <= 1_048_576 else {
                 throw Failure(description: "module must be a regular file of at most 1 MiB")
@@ -85,10 +90,14 @@ public enum LoomScreenBuild {
         let input = file.standardizedFileURL.resolvingSymlinksInPath()
         let base = input.deletingLastPathComponent()
         var moduleRoot = base
-        while moduleRoot.path != "/", moduleRoot.lastPathComponent != "Loom" {
-            moduleRoot.deleteLastPathComponent()
+        while moduleRoot.lastPathComponent != "Loom" {
+            let parent = moduleRoot.deletingLastPathComponent()
+            guard !parent.path.isEmpty, parent.pathComponents.count < moduleRoot.pathComponents.count else {
+                moduleRoot = base
+                break
+            }
+            moduleRoot = parent
         }
-        if moduleRoot.path == "/" { moduleRoot = base }
         let files = moduleFiles(root: moduleRoot)
         let svg = LoomSVG.fileResolver(base: base)
         var inputs = [Input(path: input.path, text: source)]
