@@ -13,10 +13,10 @@ fn frame(id: u64, at: f64) -> Vec<u8> {
 fn save(name: &str, idx: usize, width: u32, height: u32, mut pixels: Vec<u8>) {
     for p in pixels.chunks_exact_mut(4) {
         let alpha = u16::from(p[3]);
-        if alpha > 0 {
-            for c in &mut p[..3] {
-                *c = ((u16::from(*c) * 255 + alpha / 2) / alpha) as u8;
-            }
+        for c in &mut p[..3] {
+            *c = (u16::from(*c) * 255 + alpha / 2)
+                .checked_div(alpha)
+                .unwrap_or(0) as u8;
         }
     }
     image::save_buffer(

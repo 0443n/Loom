@@ -316,3 +316,6 @@ fn open_bytes(data: Option<slice::Ref<'_, u8>>) -> u64 {
 fn frame_at(id: u64, seconds: f64, rgba: Option<slice::Mut<'_, u8>>) -> bool {
     rgba.is_some_and(|buffer| loom_media_frame_at(id, seconds, buffer))
 }
+
+#[cfg(test)]
+mod malformed;

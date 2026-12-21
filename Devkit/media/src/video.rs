@@ -87,3 +87,27 @@ fn from_streams(info: &str, pixels: Vec<u8>) -> Option<Media> {
     }
     Media::raster(size, starts, last.checked_add(delay)?, pixels)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn variable_pts_and_malformed_output() {
+        let header = "#dimensions 0: 1x1\n#tb 0: 1/1000000\n";
+        let valid = format!("{header}0,0,90,10,4,0\n0,0,100,35,4,0\n0,0,135,25,4,0");
+        let media = from_streams(&valid, vec![0; 12]).unwrap();
+        assert_eq!(media.starts, [0, 10, 45]);
+        assert_eq!(media.duration, 70);
+        assert!(from_streams(&valid, vec![0; 11]).is_none());
+        for bad in [
+            "",
+            "0,0,0,10,4,0\n0,0,-1,10,4,0",
+            "0,0,0,10,7,0",
+            "0,0,-1,10,4,0\n0,0,9223372036854775807,10,4,0",
+            "0,0,0,10,4,0\n0,0,5,18446744073709551615,4,0",
+        ] {
+            assert!(from_streams(&format!("{header}{bad}"), vec![0; 8]).is_none());
+        }
+    }
+}
