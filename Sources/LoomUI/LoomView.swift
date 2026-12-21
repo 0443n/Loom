@@ -2644,6 +2644,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let maximum = viewport ? 0 : corners.map { max($0.topLeading, $0.topTrailing, $0.bottomLeading, $0.bottomTrailing) } ?? candidate.style.cornerRadius
             guard let rect = unposed ? unposedFrameInRoot(candidate) : content.flatMap({ renderer.layerFrame(candidate, in: $0) }) ?? renderer.layerFrameInRoot(candidate) else { continue }
             let radius = corners?.masked == true ? maximum : min(maximum, min(rect.width, rect.height) / 2)
+            if case let .record(spec) = candidate.style.mask, spec["path"]?.asString != nil,
+               let mask = (candidate.renderObject as? CALayer)?.mask as? LoomPathMask, mask.lineWidth == 0, let path = mask.path {
+                var transform = CGAffineTransform(a: 1, b: 0, c: 0, d: flipsY ? -1 : 1, tx: rect.minX - frame.minX, ty: flipsY ? frame.maxY - rect.minY : rect.minY - frame.minY)
+                if let localPath = path.copy(using: &transform) {
+                    paths.append(localPath)
+                    owners.append(ObjectIdentifier(candidate))
+                }
+            }
             guard overflows || (!rect.insetBy(dx: radius, dy: 0).contains(frame) && !rect.insetBy(dx: 0, dy: radius).contains(frame)) else { continue }
 
             var local = rect.offsetBy(dx: -frame.minX, dy: -frame.minY)

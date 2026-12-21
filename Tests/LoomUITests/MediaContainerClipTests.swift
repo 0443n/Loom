@@ -28,6 +28,24 @@ final class MediaContainerClipTests: XCTestCase {
         XCTAssertEqual(sources.last, "active")
     }
 
+    func testNativeMediaTracksChangingPathAtConstantSize() throws {
+        let slot = ClipRow()
+        let doc = try LoomCompiler.compile(#"""
+        state shaped = true
+        ZStack {
+            Media("preview").frame(width: 80, height: 80)
+        }.frame(width: 80, height: 80).clip().mask(path: shaped ? "M40 0L80 40L40 80L0 40Z" : nil)
+        """#)
+        let view = LoomView(document: doc, frame: CGRect(x: 0, y: 0, width: 80, height: 80), media: { _, _ in slot })
+        view.updateNow()
+        let path = try XCTUnwrap((slot.view.layer?.mask as? CAShapeLayer)?.path)
+        XCTAssertTrue(path.contains(CGPoint(x: 40, y: 40)))
+        XCTAssertFalse(path.contains(CGPoint(x: 4, y: 4)))
+        view.runtime.set("shaped", .bool(false))
+        view.updateNow()
+        XCTAssertNil(slot.view.layer?.mask)
+    }
+
     override func tearDown() {
         windows.forEach { $0.close() }
         windows = []
