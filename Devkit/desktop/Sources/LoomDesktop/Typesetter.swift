@@ -52,7 +52,11 @@ final class TextBlock {
         let widest = (widths.max() ?? 0).rounded(.up)
         if let line = key.lineHeight {
             height = line
-            baselines = (0..<lines).map { ((Double($0) * line + (line - ascent - descent) / 2 + ascent) * 2).rounded() / 2 }
+            let first: Double = (line - ascent - descent) / 2 + ascent
+            baselines = (0..<lines).map { (index: Int) -> Double in
+                let y: Double = Double(index) * line + first
+                return (y * 2).rounded() / 2
+            }
             size = CGSize(width: widest, height: Double(lines) * line)
         } else {
             let line = (ascent + descent).rounded(.down), spacing = (line * 0.12).rounded(.down)

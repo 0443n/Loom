@@ -1,6 +1,6 @@
 use super::{media, stage, text};
 use gpui::{
-    AnyWindowHandle, App, AppContext, Bounds, ClipboardItem, Context, FocusHandle, InteractiveElement, IntoElement,
+    App, AppContext, Bounds, ClipboardItem, Context, FocusHandle, InteractiveElement, IntoElement,
     KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
     Render, ScrollDelta, ScrollEvent, Styled, TaskExt, TitlebarOptions, Window, WindowBounds, WindowOptions, canvas, div,
     px, size,
@@ -294,7 +294,7 @@ pub fn loom_host_capture(
         );
         cx.update(load_fonts);
         let extent = size(px(width.clamp(16., 8192.)), px(height.clamp(16., 8192.)));
-        let window: AnyWindowHandle = cx.open_window(extent, screen)?.into();
+        let window: gpui::AnyWindowHandle = cx.open_window(extent, screen)?.into();
         cx.simulate_window_scale_factor_change(window, scale.clamp(1., 4.));
         let draw = |cx: &mut gpui::HeadlessAppContext| -> gpui::Result<()> {
             for _ in 0..16 {

@@ -86,6 +86,11 @@ func perform(_ step: Options.Step) {
 }
 #endif
 
+if CommandLine.arguments.contains("--help") {
+    print(Options.usage)
+    exit(0)
+}
+
 do {
     let options = try Options(Array(CommandLine.arguments.dropFirst()))
     Log.verbose = options.verbose

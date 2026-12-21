@@ -4,11 +4,17 @@ import PackageDescription
 let library = Context.environment["LOOM_HOST_LIBRARY"] ?? Context.packageDirectory + "/../gpui/target/release"
 
 #if os(Windows)
-let rpaths: [LinkerSetting] = []
+let rpaths: [LinkerSetting] = [.unsafeFlags(["-Xlinker", "/STACK:8388608"])]
 #elseif os(macOS)
-let rpaths: [LinkerSetting] = [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path"])]
+let rpaths: [LinkerSetting] = [
+    .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path"]),
+    .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", library], .when(configuration: .debug)),
+]
 #else
-let rpaths: [LinkerSetting] = [.unsafeFlags(["-Xlinker", "-rpath=$ORIGIN"])]
+let rpaths: [LinkerSetting] = [
+    .unsafeFlags(["-Xlinker", "-rpath=$ORIGIN"]),
+    .unsafeFlags(["-Xlinker", "-rpath=" + library], .when(configuration: .debug)),
+]
 #endif
 
 let package = Package(

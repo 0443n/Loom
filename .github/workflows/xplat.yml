@@ -102,8 +102,91 @@ jobs:
             Devkit/media/target/release/loom_media.dll.lib
 
   loom-desktop:
-    name: LoomDesktop artifacts (reserved for xplat-host)
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    name: LoomDesktop on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
     steps:
-      - run: echo "Reserved for xplat-host"
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-ffmpeg
+      - name: Select Xcode 26.2 and install the Metal compiler
+        if: runner.os == 'macOS'
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.2.app
+          xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+      - name: Install GPUI Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config x11-apps xdotool xvfb
+      - uses: swift-actions/setup-swift@v3
+        if: runner.os == 'Linux'
+        with:
+          swift-version: '6.2.3'
+      - uses: compnerd/gha-setup-swift@main
+        if: runner.os == 'Windows'
+        with:
+          swift-version: swift-6.2.3-release
+          swift-build: 6.2.3-RELEASE
+      - name: Build and package
+        shell: bash
+        working-directory: Devkit/desktop
+        run: ./package.sh
+      - uses: actions/upload-artifact@v4
+        if: runner.os != 'Windows'
+        with:
+          name: LoomDesktop-${{ matrix.os }}
+          if-no-files-found: error
+          path: Devkit/desktop/dist/LoomDesktop.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: LoomDesktop-${{ matrix.os }}
+          if-no-files-found: error
+          path: Devkit/desktop/dist/LoomDesktop/
+      - name: Draw, click, type and scroll without a window
+        shell: bash
+        working-directory: Devkit/desktop/dist
+        run: |
+          mkdir -p shots
+          LoomDesktop/LoomDesktop --shot shots/home.png
+          LoomDesktop/LoomDesktop LoomDesktop/demo/welcome.loom --click 60,220 --click 200,220 --type Loom --scroll 200,500,0,-200 --shot shots/welcome.png
+      - name: Open a window and press the button on Linux
+        if: runner.os == 'Linux'
+        working-directory: Devkit/desktop/dist
+        run: |
+          xvfb-run -a -s '-screen 0 1280x1024x24' bash -e <<'SCRIPT'
+          LoomDesktop/LoomDesktop LoomDesktop/demo/welcome.loom &
+          app=$!
+          window=$(timeout 60 xdotool search --sync --onlyvisible --name 'Loom on GPUI' | head -1)
+          sleep 3
+          import -window root shots/window.png
+          xdotool mousemove --window "$window" 60 220 click 1
+          sleep 1
+          import -window root shots/window-pressed.png
+          kill -0 "$app"
+          kill "$app"
+          SCRIPT
+          test "$(compare -metric AE shots/window.png shots/window-pressed.png null: 2>&1 | cut -d' ' -f1)" != 0
+      - name: Open a window on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: Devkit/desktop/dist
+        run: |
+          $app = Start-Process LoomDesktop/LoomDesktop.exe -ArgumentList 'LoomDesktop/demo/welcome.loom' -PassThru
+          Start-Sleep 10
+          if ($app.HasExited) { throw "LoomDesktop exited with $($app.ExitCode)" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $image = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+          $image.Save("$PWD/shots/window.png")
+          Stop-Process $app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: LoomDesktop-shots-${{ matrix.os }}
+          if-no-files-found: ignore
+          path: Devkit/desktop/dist/shots/
