@@ -1,0 +1,63 @@
+name: Cross-platform Loom
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    name: Swift 6.2 on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: swift-actions/setup-swift@v3
+        if: runner.os != 'Windows'
+        with:
+          swift-version: '6.2.3'
+      - uses: compnerd/gha-setup-swift@main
+        if: runner.os == 'Windows'
+        with:
+          swift-version: swift-6.2.3-release
+          swift-build: 6.2.3-RELEASE
+      - run: swift --version
+      - run: swift build --target LoomGeometry
+      - run: swift build --target LoomCore
+      - run: swift build --target LoomCompiler
+      - run: swift build --target LoomCoreAnimation
+      - run: swift test --filter LoomTests
+
+  rust:
+    name: Rust ${{ matrix.crate }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+        crate: [gpui, media]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GPUI Linux dependencies
+        if: matrix.crate == 'gpui' && runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev pkg-config
+      - name: Install Metal compiler
+        if: matrix.crate == 'gpui' && runner.os == 'macOS'
+        run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+      - run: cargo build --locked
+        working-directory: Devkit/${{ matrix.crate }}
+
+  loom-desktop:
+    name: LoomDesktop artifacts
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Reserved for xplat-host"
