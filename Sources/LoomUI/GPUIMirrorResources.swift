@@ -62,6 +62,7 @@ final class GPUIMirrorResources {
     private var paths: [Key: Entry] = [:]
     private var conversions: [Conversion] = []
     private var ready: [(Entry, GPUIImageUpload)] = []
+    private var levels: [ObjectIdentifier: (CGImage, Float)] = [:]
     private var newPaths: [(GPUIResource, [GPUIPathCommand])] = []
 
     var imageCount: Int { images.count }
@@ -77,6 +78,7 @@ final class GPUIMirrorResources {
         epoch += 1
         images.removeAll()
         paths.removeAll()
+        levels.removeAll()
         conversions.removeAll()
         ready.removeAll()
         newPaths.removeAll()
@@ -121,6 +123,19 @@ final class GPUIMirrorResources {
         images[key] = entry
         ready.append((entry, GPUIImageUpload(resource: entry.resource, width: width, height: height, bytesPerRow: width * 4, rgba: data)))
         return shown(entry)
+    }
+
+    func level(_ image: CGImage) -> Float {
+        let key = ObjectIdentifier(image)
+        if let known = levels[key] { return known.1 }
+        guard let context = Self.context(1, 1) else { return 0.65 }
+        context.interpolationQuality = .medium
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard let data = context.makeImage()?.dataProvider?.data as Data?, data.count >= 4, data[3] > 0 else { return 0.65 }
+        let level = min(1, (Float(data[0]) + Float(data[1]) + Float(data[2])) / (3 * Float(data[3])))
+        if levels.count >= 8 { levels.removeAll() }
+        levels[key] = (image, level)
+        return level
     }
 
     private struct ShadowKey: Hashable {
