@@ -149,6 +149,7 @@ public struct LoomHostTooling {
 }
 
 public struct LoomHostProfile {
+    public var contractNames: Set<String> = []
     public var skinImplementations: [String: String] = [:]
     public let name: String
     public let tooling: LoomHostTooling
@@ -175,7 +176,10 @@ public struct LoomHostProfile {
     public func libraries() -> LoomLibraries { makeLibraries() }
 
     public func with(tooling: LoomHostTooling) -> LoomHostProfile {
-        LoomHostProfile(name: name, prelude: loadPrelude, preludeDocs: loadPreludeDocs, docs: docs, libraries: makeLibraries, tooling: tooling, iconTable: iconTable)
+        var result = LoomHostProfile(name: name, prelude: loadPrelude, preludeDocs: loadPreludeDocs, docs: docs, libraries: makeLibraries, tooling: tooling, iconTable: iconTable)
+        result.contractNames = contractNames
+        result.skinImplementations = skinImplementations
+        return result
     }
 
     public static let engine = LoomHostProfile(name: "Loom", prelude: { nil }, libraries: { LoomLibraries.standard.merged(with: LoomLibraries()) })

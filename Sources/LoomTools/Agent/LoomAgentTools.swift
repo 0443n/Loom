@@ -76,7 +76,10 @@ public struct LoomToolError: Error, CustomStringConvertible {
 public final class LoomAgentTools {
     public let host: LoomAgentHost
 
-    public init(host: LoomAgentHost) {
+    let contracts: Set<String>
+
+    public init(host: LoomAgentHost, contracts: Set<String> = LoomHostProfile.current.contractNames) {
+        self.contracts = contracts
         self.host = host
     }
 
@@ -89,6 +92,7 @@ public final class LoomAgentTools {
         LoomToolSpec(name: "loom_read_screen", description: "Returns a screen's current source and its state contract.", parameters: [("id", "string", "screen id, e.g. \(exampleScreen)")], required: ["id"]),
         LoomToolSpec(name: "loom_check", description: "Compiles Loom source and reports errors with line and column; with id, also checks the screen contract and returns a diff against the screen's current source. With id and edits instead of source, checks the screen with the edits applied.", parameters: [("source", "string", "Loom source"), ("id", "string", "screen id to check the contract against"), ("edits", "array", editsDescription)], required: []),
         LoomToolSpec(name: "loom_diff", description: "Compare screen history versions.", parameters: [("id", "string", "screen id"), ("version", "number", "baseline"), ("to", "number", "target"), ("points", "number", "geometry tolerance"), ("color", "number", "channel tolerance")], required: ["id", "version"]),
+        LoomToolSpec(name: "loom_graph", description: "Compiler dependencies or reverse users.", parameters: [("query", "string", "screen, component or library function"), ("offset", "number", "resume cursor")], required: ["query"]),
         LoomToolSpec(name: "loom_budget", description: "Measure mock interactions against the screen budget.", parameters: [("screen", "string", "screen id")], required: ["screen"]),
         LoomToolSpec(name: "loom_query", description: "Find matching elements in a screen.", parameters: [("screen", "string", "screen id"), ("selector", "string", "kind=text and truncated")], required: ["screen", "selector"]),
         LoomToolSpec(name: "loom_tree", description: "Inspect a screen subtree.", parameters: [("screen", "string", "screen id"), ("element", "string", "id or @ path"), ("tokens", "number", "reply budget")], required: ["screen"]),
@@ -171,6 +175,14 @@ public final class LoomAgentTools {
                 return try check(try patched(id: id, args["edits"]), id: id)
             }
             return try check(try string(args, "source"), id: args["id"] as? String)
+        case "loom_graph":
+            let query = try string(args, "query")
+            let screens = host.screens().map(\.id).filter { host.moduleImporters(of: $0) == nil }
+            return try LoomProjectGraph.slice(query, screens: screens, contracts: contracts, offset: count(args, "offset") ?? 0,
+                                              limit: min(40, count(args, "limit") ?? 40), batch: 32) { id in
+                guard let source = host.source(of: id) else { throw LoomToolError("Missing " + id) }
+                return try compile(source, id: id, useCurrentSource: true)
+            }
         case "loom_budget":
             let id = try screenId(["id": string(args, "screen")])
             guard let source = host.source(of: id) else { throw LoomToolError("Screen unavailable") }

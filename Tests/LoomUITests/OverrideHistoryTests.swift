@@ -41,6 +41,34 @@ final class OverrideHistoryTests: XCTestCase {
         return url
     }
 
+    func testCompilerLocationsEnvelope() throws {
+        let doc = try LoomCompiler.compile("component Badge() { Text(\"a\") }\nBadge()")
+        let ranges = Data([0, 1, 2])
+        let payload = try XCTUnwrap(doc.symbols).attaching(to: ranges)
+        let decoded = try XCTUnwrap(LoomDebugSymbols.split(payload, nodes: doc.nodes.count))
+        XCTAssertEqual(decoded.map, ranges)
+        XCTAssertEqual(decoded.symbols?.calls, doc.symbols?.calls)
+        XCTAssertNil(LoomDebugSymbols.split(payload.prefix(7), nodes: doc.nodes.count))
+        XCTAssertNil(LoomDebugSymbols.split(payload, nodes: 0))
+    }
+
+    func testFocusedGraph() throws {
+        let root = tempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        base = """
+        state active = false
+        on flip() { active = !active }
+        component Badge() { Text("hello") }
+        Badge()
+        """
+        let tools = LoomAgentTools(host: try host(root, extra: ["another": "Text(\"Badge()\")"]), contracts: ["Badge"])
+        let result = tools.call("loom_graph", ["query": "s"])
+        XCTAssertEqual(result["contracts"] as? [String], ["Badge"], "\(result)")
+        XCTAssertEqual(result["writes"] as? [String], ["active"])
+        let users = tools.call("loom_graph", ["query": "Badge"])
+        XCTAssertEqual((users["users"] as? [[String: Any]])?.compactMap { $0["screen"] as? String }, ["s"])
+    }
+
     func testBudgetAndEditGate() throws {
         let root = tempDir()
         defer { try? FileManager.default.removeItem(at: root) }
