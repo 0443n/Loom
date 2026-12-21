@@ -10,8 +10,43 @@ pub(super) struct Layer {
     used: bool,
 }
 
+/// Side of a scratch page. Groups whose children change every frame are
+/// packed into shared pages that render in one pass per page.
+pub(super) const PAGE: u32 = 2048;
+pub(super) const GUTTER: u32 = 2;
+
+pub(super) struct Page {
+    pub texture: GpuTexture,
+    pub scene: Scene,
+    x: u32,
+    y: u32,
+    shelf: u32,
+}
+
+impl Page {
+    fn alloc(&mut self, w: u32, h: u32) -> Option<(u32, u32)> {
+        let (w, h) = (w + 2 * GUTTER, h + 2 * GUTTER);
+        if self.x + w > PAGE {
+            self.y += self.shelf;
+            self.x = 0;
+            self.shelf = 0;
+        }
+        if self.x + w > PAGE || self.y + h > PAGE {
+            return None;
+        }
+        let at = (self.x + GUTTER, self.y + GUTTER);
+        self.x += w;
+        self.shelf = self.shelf.max(h);
+        Some(at)
+    }
+}
+
 #[derive(Default)]
 pub(in crate::v2) struct Cache {
+    pub(super) pages: Vec<Page>,
+    spare_scenes: Vec<Scene>,
+    // Uncached layers by the frame they first appeared in and their last.
+    layer_seen: HashMap<Vec<u8>, (u64, u64)>,
     layers: HashMap<Vec<u8>, Layer>,
     layer_bytes: usize,
     pool: HashMap<(u32, u32), Vec<GpuTexture>>,
@@ -41,7 +76,7 @@ pub(in crate::v2) struct Cache {
 const RASTER_BUDGET: usize = 256 * 1024;
 const MAX_GRADIENT_PIXELS: usize = 256 * 256;
 const LAYER_BUDGET: usize = 256 * 1024 * 1024;
-const POOL_BUDGET: usize = 64 * 1024 * 1024;
+const POOL_BUDGET: usize = 128 * 1024 * 1024;
 
 fn texture_bytes((w, h): (u32, u32)) -> usize {
     w as usize * h as usize * 4
@@ -67,6 +102,7 @@ impl Cache {
                 self.recycle(layer);
             }
             self.layer_bytes = 0;
+            self.layer_seen.clear();
         }
         for layer in self.layers.values_mut() {
             layer.used = false;
@@ -99,6 +135,12 @@ impl Cache {
         self.paths.retain(|_, (_, _, used)| std::mem::take(used));
         let frame = self.frame;
         self.fresh.retain(|_, (_, last)| *last == frame);
+        self.layer_seen.retain(|_, (_, last)| *last == frame);
+        for mut page in std::mem::take(&mut self.pages) {
+            page.scene.clear();
+            self.spare_scenes.push(page.scene);
+            self.give((PAGE, PAGE), page.texture);
+        }
     }
 
     fn layer_size(layer: &Layer) -> usize {
@@ -125,6 +167,63 @@ impl Cache {
         let texture = self.pool.get_mut(&size)?.pop()?;
         self.pool_bytes -= texture_bytes(size);
         Some(texture)
+    }
+
+    /// Whether an uncached layer was also drawn in the previous frame, in
+    /// which case it is worth a texture of its own.
+    pub(super) fn layer_stable(&mut self, key: &[u8]) -> bool {
+        let frame = self.frame;
+        match self.layer_seen.get_mut(key) {
+            Some((first, last)) => {
+                *last = frame;
+                *first < frame
+            }
+            None => {
+                self.layer_seen.insert(key.to_vec(), (frame, frame));
+                false
+            }
+        }
+    }
+
+    /// Reserves a rectangle in this frame's scratch pages, or None if it is
+    /// larger than a page.
+    pub(super) fn slot(
+        &mut self,
+        renderer: &mut MetalRenderer,
+        w: u32,
+        h: u32,
+    ) -> Result<Option<(usize, u32, u32)>> {
+        if w + 2 * GUTTER > PAGE || h + 2 * GUTTER > PAGE {
+            return Ok(None);
+        }
+        if let Some(page) = self.pages.last_mut()
+            && let Some((x, y)) = page.alloc(w, h)
+        {
+            return Ok(Some((self.pages.len() - 1, x, y)));
+        }
+        let texture = match self.take((PAGE, PAGE)) {
+            Some(texture) => texture,
+            None => {
+                // Rendering an empty scene allocates a private render target.
+                let previous = renderer.take_scene_texture();
+                renderer.set_scene_texture(None);
+                let result = renderer.render_scene(&Scene::default(), dimensions(PAGE, PAGE)?);
+                let texture = renderer.take_scene_texture();
+                renderer.set_scene_texture(previous);
+                result?;
+                texture.context("missing scratch page")?
+            }
+        };
+        let mut page = Page {
+            texture,
+            scene: self.spare_scenes.pop().unwrap_or_default(),
+            x: 0,
+            y: 0,
+            shelf: 0,
+        };
+        let (x, y) = page.alloc(w, h).context("scratch page overflow")?;
+        self.pages.push(page);
+        Ok(Some((self.pages.len() - 1, x, y)))
     }
 
     pub(super) fn layer(&mut self, key: &[u8]) -> Option<&Layer> {

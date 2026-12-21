@@ -1,4 +1,5 @@
 use super::*;
+use cache::{GUTTER, PAGE};
 use gpu::GpuTexture;
 
 fn transform(p: &[u8]) -> Transform {
@@ -99,17 +100,22 @@ impl Painter<'_, '_> {
     /// Renders children into a private texture on the GPU. The command buffer
     /// is committed to the queue that later draws the frame, so the frame sees
     /// the finished texture without the CPU waiting for it.
+    /// The children are clipped to the area inset by the gutter.
     fn raster(&mut self, range: Range<usize>, area: Rect, m: Transform) -> Result<GpuTexture> {
         let (w, h) = extent(area);
         let size = dimensions(w, h)?;
+        let g = GUTTER as f32;
         let state = State {
             matrix: m.post_translate(-area.left().0, -area.top().0),
-            clip: rect(0., 0., w as f32, h as f32),
+            clip: rect(g, g, w as f32 - 2. * g, h as f32 - 2. * g),
             alpha: 1.,
             rounded: None,
         };
         let mut scene = Scene::default();
-        self.draw(&mut scene, state, range)?;
+        self.nested += 1;
+        let drawn = self.draw(&mut scene, state, range);
+        self.nested -= 1;
+        drawn?;
         scene.finish();
         self.cache.rasters += 1;
         let previous = self.renderer.take_scene_texture();
@@ -167,20 +173,92 @@ impl Painter<'_, '_> {
                 ],
             )
         };
-        let (content, mask) = match self.cache.layer(&key) {
-            Some(layer) => (layer.content.clone(), layer.mask.clone()),
-            None => {
-                let content = self.raster(children, source, m)?;
-                let mask = if item.op == 66 {
-                    Some(self.raster(i + 1..item.split, source, m)?)
-                } else {
-                    None
-                };
-                self.cache
-                    .store_layer(key, size, content.clone(), mask.clone());
-                (content, mask)
-            }
+        let (sw, sh) = size;
+        // Own textures carry a transparent border like scratch slots, so the
+        // filtered edges of a rotated group match whichever one it uses.
+        let padded = (sw + 2 * GUTTER, sh + 2 * GUTTER);
+        let g = GUTTER as f32;
+        let own_uv = [
+            g / padded.0 as f32,
+            g / padded.1 as f32,
+            (g + sw as f32) / padded.0 as f32,
+            (g + sh as f32) / padded.1 as f32,
+        ];
+        let mut uv = own_uv;
+        let mut mask_offset = [0., 0.];
+        let cached = self
+            .cache
+            .layer(&key)
+            .map(|layer| (layer.content.clone(), layer.mask.clone()));
+        let masked = item.op == 66;
+        let wide = if masked { 2 * sw + 2 * GUTTER } else { sw };
+        let slot = match cached {
+            Some(_) => None,
+            None if self.nested > 0 || self.cache.layer_stable(&key) => None,
+            // Children that change every frame share a scratch page.
+            None => self.cache.slot(self.renderer, wide, sh)?,
         };
+        let (content, mask) = if let Some(layer) = cached {
+            layer
+        } else if let Some((page, x, y)) = slot {
+                self.cache.rasters += 1;
+                let mut target = std::mem::take(&mut self.cache.pages[page].scene);
+                let at = |x: u32| State {
+                    matrix: m.post_translate(x as f32 - source.left().0, y as f32 - source.top().0),
+                    clip: rect(x as f32, y as f32, sw as f32, sh as f32),
+                    alpha: 1.,
+                    rounded: None,
+                };
+                self.nested += 1;
+                let mut drawn = self.draw(&mut target, at(x), children);
+                if masked && drawn.is_ok() {
+                    drawn = self.draw(&mut target, at(x + sw + 2 * GUTTER), i + 1..item.split);
+                }
+                self.nested -= 1;
+                self.cache.pages[page].scene = target;
+                drawn?;
+                let side = PAGE as f32;
+                uv = [
+                    x as f32 / side,
+                    y as f32 / side,
+                    (x + sw) as f32 / side,
+                    (y + sh) as f32 / side,
+                ];
+                if masked {
+                    mask_offset = [(sw + 2 * GUTTER) as f32 / side, 0.];
+                }
+                let texture = self.cache.pages[page].texture.clone();
+                (texture.clone(), masked.then_some(texture))
+        } else {
+            let area = source.dilate(Px(g));
+            let content = self.raster(children, area, m)?;
+            let mask = if masked {
+                Some(self.raster(i + 1..item.split, area, m)?)
+            } else {
+                None
+            };
+            self.cache
+                .store_layer(key, padded, content.clone(), mask.clone());
+            (content, mask)
+        };
+        self.composite(scene, state, i, source, dest, projection, content, mask, uv, mask_offset)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn composite(
+        &mut self,
+        scene: &mut Scene,
+        state: State,
+        i: usize,
+        source: Rect,
+        dest: Rect,
+        projection: Transform,
+        content: GpuTexture,
+        mask: Option<GpuTexture>,
+        uv: [f32; 4],
+        mask_offset: [f32; 2],
+    ) -> Result<()> {
+        let item = &self.items[i];
         let (l, t, r, b) = (
             source.left().0,
             source.top().0,
@@ -201,10 +279,28 @@ impl Painter<'_, '_> {
                     apply(projection, l, b),
                 ],
                 bounds: dest,
+                uv,
+                mask_offset,
                 opacity: state.alpha,
                 rounded: (item.op == 7).then(|| state.shape(item.p)),
             },
         )
+    }
+
+    /// Renders this frame's scratch pages, one pass each, before the frame
+    /// that samples them.
+    pub(super) fn flush(&mut self) -> Result<()> {
+        let size = dimensions(PAGE, PAGE)?;
+        for page in &mut self.cache.pages {
+            page.scene.finish();
+            let previous = self.renderer.take_scene_texture();
+            self.renderer.set_scene_texture(Some(page.texture.clone()));
+            let result = self.renderer.render_scene(&page.scene, size);
+            self.renderer.take_scene_texture();
+            self.renderer.set_scene_texture(previous);
+            result?;
+        }
+        Ok(())
     }
 
     pub(super) fn group(&mut self, scene: &mut Scene, mut state: State, i: usize) -> Result<()> {

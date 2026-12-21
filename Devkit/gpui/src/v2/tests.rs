@@ -519,18 +519,24 @@ fn retained_groups_survive_translation_but_not_resize() {
     next[24..32].copy_from_slice(&12f64.to_le_bytes());
     assert_eq!(s.last.as_deref(), Some(frame::body(&next).unwrap()));
     s.prepare(&next).unwrap();
-    // A whole-pixel move and a new opacity reuse the offscreen texture.
+    // The first frame drew the group in a scratch page. Seen again, it gets a
+    // texture of its own, which whole-pixel moves and new opacities reuse.
+    assert_eq!(s.cache.layer_count(), 0);
     let changed = frame(8., 0.25);
     let pixels = s.read(&changed).unwrap();
-    assert_eq!(s.cache.rasters, 1);
+    assert_eq!(s.cache.rasters, 2);
     assert_eq!(s.cache.layer_count(), 1);
     check(&pixels, 64, 1, 1, [0; 4]);
     check(&pixels, 64, 14, 1, [0, 0, 255, 64]);
     assert!(pixels == surface(64, 32).read(&changed).unwrap());
+    let moved = frame(16., 0.75);
+    let pixels = s.read(&moved).unwrap();
+    assert_eq!(s.cache.rasters, 2);
+    assert!(pixels == surface(64, 32).read(&moved).unwrap());
     s.resize(64, 32, 2.).unwrap();
     assert!(s.last.is_none());
     let pixels = s.read(&changed).unwrap();
-    assert_eq!(s.cache.rasters, 2);
+    assert_eq!(s.cache.rasters, 3);
     check(&pixels, 64, 14, 1, [0; 4]);
     check(&pixels, 64, 28, 1, [0, 0, 255, 64]);
 }
@@ -812,7 +818,8 @@ fn rotation_reuses_one_texture_and_keeps_draw_order() {
         check(&pixels, 64, 32, 27, [0, 0, 255, 255]);
         check(&pixels, 64, 32, 21, [0, 255, 0, 255]);
     }
-    assert_eq!(warm.cache.rasters, 1);
+    // One scratch render, then one texture reused for every later angle.
+    assert_eq!(warm.cache.rasters, 2);
     assert_eq!(warm.cache.layer_count(), 1);
 }
 
@@ -829,7 +836,8 @@ fn warped_source_tracks_nested_opacity_and_clip() {
         let frame = list.finish();
         let mut cold = surface(96, 96);
         assert!(warm.read(&frame).unwrap() == cold.read(&frame).unwrap());
-        assert_eq!(warm.cache.layer_count(), 1);
+        // New children start in a scratch page and keep one texture after.
+        assert!(warm.cache.layer_count() <= 1);
     }
     warm.prepare(&List::new().finish()).unwrap();
     assert_eq!(warm.cache.layer_count(), 0);
@@ -858,4 +866,45 @@ fn cached_paths_follow_new_generations() {
     let pixels = s.read(&frame(2, true)).unwrap();
     check(&pixels, 64, 28, 4, [0; 4]);
     check(&pixels, 64, 60, 4, [255; 4]);
+}
+
+// Every group's children move by a fraction of a pixel each frame, so each
+// opacity group renders offscreen again.
+fn churn(frame: u32) -> Vec<u8> {
+    let mut list = List::new();
+    let t = frame as f32 * 0.37;
+    for i in 0..64 {
+        let x = (i % 8) as f32 * 120. + 10.;
+        let y = (i / 8) as f32 * 90. + 10.;
+        list.push(9, &[F(0.6)]);
+        list.quad([x + t.sin() * 10., y, 60., 40.], RED);
+        list.quad([x + 20., y + 20. + t.cos() * 10., 60., 40.], BLUE);
+        list.push(10, &[]);
+    }
+    list.finish()
+}
+
+#[test]
+#[ignore]
+fn churn_bench() {
+    use objc2_metal::MTLCommandBuffer;
+    use std::time::Instant;
+    let mut s = surface(1024, 768);
+    let (mut cpu, mut total) = (Vec::new(), Vec::new());
+    for seq in 0..330 {
+        let frame = churn(seq);
+        let start = Instant::now();
+        s.prepare(&frame).unwrap();
+        let command = s.renderer.render_scene(&s.scene, s.viewport).unwrap();
+        let submit = start.elapsed().as_secs_f64() * 1000.;
+        command.waitUntilCompleted();
+        if seq >= 30 {
+            cpu.push(submit);
+            total.push(start.elapsed().as_secs_f64() * 1000.);
+        }
+    }
+    for (stage, mut v) in [("submit", cpu), ("complete", total)] {
+        v.sort_by(f64::total_cmp);
+        println!("churn {stage} p50={:.3} p95={:.3} max={:.3} rasters={}", v[149], v[284], v[299], s.cache.rasters);
+    }
 }

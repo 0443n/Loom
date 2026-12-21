@@ -244,3 +244,51 @@ pub(crate) fn render_png(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "demo")]
+mod live {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    static EVENTS: Mutex<Vec<f64>> = Mutex::new(Vec::new());
+
+    /// Draws a demo frame through the same path as `loom_gpui_v2` and returns
+    /// the milliseconds spent preparing and encoding it.
+    #[ffi_export]
+    pub fn loom_gpui_v2_demo(id: u64, seconds: f64, width: f32, height: f32, scene: i32) -> f64 {
+        let frame = if scene < 0 {
+            demo::grid(seconds as f32, width, height)
+        } else {
+            demo::single(scene as usize, seconds as f32, width, height)
+        };
+        let start = std::time::Instant::now();
+        let ok = with_surface(id, |surface| {
+            surface.renderer.observer = Some(Arc::new(|event| {
+                use gpui_renderer_metal::FrameEvent;
+                let record = match event {
+                    FrameEvent::Encoded { waited, encoded } => [0., waited, encoded],
+                    FrameEvent::Completed { started, ended } => [1., ended - started, 0.],
+                    FrameEvent::Presented(at) => [2., at, 0.],
+                };
+                EVENTS.lock().unwrap().extend(record);
+            }));
+            surface.prepare(&frame)?;
+            surface.renderer.draw(&surface.scene);
+            Ok(())
+        });
+        if ok {
+            start.elapsed().as_secs_f64() * 1000.
+        } else {
+            -1.
+        }
+    }
+
+    #[ffi_export]
+    pub fn loom_gpui_v2_demo_events(mut out: c_slice::Mut<'_, f64>) -> u32 {
+        let mut events = EVENTS.lock().unwrap();
+        let n = (out.len() / 3 * 3).min(events.len());
+        out[..n].copy_from_slice(&events[..n]);
+        events.drain(..n);
+        n as u32
+    }
+}

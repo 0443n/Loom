@@ -37,12 +37,12 @@ vertex LoomOut loom_layer_vertex(uint id [[vertex_id]], constant float *v [[buff
     return o;
 }
 
-// u: opacity, mask, rounded, clip x y w h, radii tl tr br bl.
+// u: opacity, mask, rounded, clip x y w h, radii tl tr br bl, mask uv offset.
 fragment float4 loom_layer_fragment(LoomOut in [[stage_in]], constant float *u [[buffer(4)]],
         texture2d<float> a [[texture(0)]], texture2d<float> b [[texture(1)]], sampler s [[sampler(0)]]) {
     float4 c = a.sample(s, in.uv) * u[0];
     if (u[1] > 0.5) {
-        c *= b.sample(s, in.uv).a;
+        c *= b.sample(s, in.uv + float2(u[11], u[12])).a;
     }
     if (u[2] > 0.5) {
         c *= loom_rrect(in.local, float4(u[3], u[4], u[5], u[6]), float4(u[7], u[8], u[9], u[10]));
@@ -111,6 +111,10 @@ pub(super) struct Layer<'a> {
     /// and bottom-left corners.
     pub corners: [[f32; 2]; 4],
     pub bounds: Rect,
+    /// Texture coordinates of the corners' rectangle, and the offset of the
+    /// mask from the content when both share a texture.
+    pub uv: [f32; 4],
+    pub mask_offset: [f32; 2],
     pub opacity: f32,
     pub rounded: Option<(Rect, Radii)>,
 }
@@ -122,17 +126,19 @@ pub(super) fn layer(
     layer: Layer,
 ) -> Result<()> {
     let mut vertices = [0f32; 36];
-    const UV: [[f32; 2]; 4] = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+    let [u0, v0, u1, v1] = layer.uv;
+    let uv = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
     for (n, corner) in [0, 1, 3, 1, 2, 3].into_iter().enumerate() {
         let [x, y] = layer.corners[corner];
         let [nx, ny] = ndc(layer.bounds, x, y);
-        vertices[n * 6..n * 6 + 6].copy_from_slice(&[nx, ny, UV[corner][0], UV[corner][1], x, y]);
+        vertices[n * 6..n * 6 + 6].copy_from_slice(&[nx, ny, uv[corner][0], uv[corner][1], x, y]);
     }
-    let mut uniforms = [0f32; 11];
+    let mut uniforms = [0f32; 13];
+    uniforms[11..].copy_from_slice(&layer.mask_offset);
     uniforms[0] = layer.opacity;
     uniforms[1] = layer.mask.is_some() as u32 as f32;
     if let Some((clip, r)) = layer.rounded {
-        uniforms[2..].copy_from_slice(&[
+        uniforms[2..11].copy_from_slice(&[
             1.,
             clip.left().0,
             clip.top().0,

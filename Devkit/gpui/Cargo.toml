@@ -6,6 +6,7 @@ publish = false
 
 [features]
 desktop = ["dep:clipboard-win", "dep:futures", "dep:gpui_platform", "dep:icu_segmenter", "dep:loom_media"]
+demo = []
 capture = ["desktop", "dep:image", "gpui/test-support", "gpui_platform/headless-renderer", "gpui_platform/test-support", "gpui_platform/text-system"]
 
 [dependencies]
