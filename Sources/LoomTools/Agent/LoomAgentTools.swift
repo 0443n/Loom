@@ -89,6 +89,7 @@ public final class LoomAgentTools {
         LoomToolSpec(name: "loom_read_screen", description: "Returns a screen's current source and its state contract.", parameters: [("id", "string", "screen id, e.g. \(exampleScreen)")], required: ["id"]),
         LoomToolSpec(name: "loom_check", description: "Compiles Loom source and reports errors with line and column; with id, also checks the screen contract and returns a diff against the screen's current source. With id and edits instead of source, checks the screen with the edits applied.", parameters: [("source", "string", "Loom source"), ("id", "string", "screen id to check the contract against"), ("edits", "array", editsDescription)], required: []),
         LoomToolSpec(name: "loom_diff", description: "Compare screen history versions.", parameters: [("id", "string", "screen id"), ("version", "number", "baseline"), ("to", "number", "target"), ("points", "number", "geometry tolerance"), ("color", "number", "channel tolerance")], required: ["id", "version"]),
+        LoomToolSpec(name: "loom_query", description: "Find matching elements in a screen.", parameters: [("screen", "string", "screen id"), ("selector", "string", "kind=text and truncated")], required: ["screen", "selector"]),
         LoomToolSpec(name: "loom_tree", description: "Inspect a screen subtree.", parameters: [("screen", "string", "screen id"), ("element", "string", "id or @ path"), ("tokens", "number", "reply budget")], required: ["screen"]),
         LoomToolSpec(name: "loom_why", description: "Explain position, truncation or color.", parameters: [("screen", "string", "screen id"), ("element", "string", "id or @ path"), ("question", "string", "why")], required: ["screen", "element", "question"]),
         LoomToolSpec(name: "loom_render", description: "Renders Loom source or a screen to a PNG and returns its path, the element tree, emitted events and timings. With id and edits, renders the screen with the edits applied. Actions run in order: {\"tap\": \"text or id\"}, {\"set\": {\"slot\": value}}, {\"scroll\": dy}. App actions are recorded in skippedActions, not run.", parameters: [("source", "string", "Loom source"), ("id", "string", "screen id (instead of source)"), ("edits", "array", editsDescription), ("state", "object", "initial state slot values"), ("width", "number", "default 400"), ("height", "number", "default 700"), ("theme", "string", "theme name, e.g. Day or Night"), ("actions", "array", "interactions to run before capturing")], required: []),
@@ -175,9 +176,10 @@ public final class LoomAgentTools {
             let after = try args["to"] == nil ? host.source(of: id) : historical(id, args, "to")
             guard let after else { throw LoomToolError("No current source") }
             return ["changes": try visualDiff(id, before, after, args)]
-        case "loom_tree", "loom_why":
+        case "loom_tree", "loom_why", "loom_query":
             var preview = args
             preview["id"] = try string(args, "screen")
+            if name == "loom_query" { _ = try string(args, "selector") }
             if name == "loom_why" {
                 _ = try string(args, "element")
                 _ = try string(args, "question")
@@ -570,6 +572,9 @@ public final class LoomAgentTools {
         }
         if !skippedActions.isEmpty { notes.append("previews don't run app actions; skipped: \(skippedActions.joined(separator: ", "))") }
         if inspect {
+            if let selector = args["selector"] as? String {
+                return try LoomElementIndex(view.inspectionRows()).query(selector, tokens: args["tokens"] as? Int ?? 2000)
+            }
             let element = args["element"] as? String
             let rows = view.agentTree(limit: 5000, details: true, element: element, question: args["question"] as? String, tokens: args["tokens"] as? Int ?? 8000)
             if let element, rows.isEmpty { throw LoomToolError("No element \(element) within the budget") }

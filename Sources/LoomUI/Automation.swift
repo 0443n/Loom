@@ -27,10 +27,16 @@ extension LoomView {
         return nil
     }
 
-    @_spi(LoomTools) public func agentTree(limit: Int, details: Bool = false, element: String? = nil, question: String? = nil, tokens: Int = 8000) -> [[String: Any]] {
+    @_spi(LoomTools) public func inspectionRows() -> [[String: Any]] {
+        var rows = agentTree(limit: 5001, details: true, tokens: 64000, analysis: true)
+        if rows.count == 5001 { rows.removeLast(); rows[4999]["more"] = true }
+        return rows
+    }
+
+    @_spi(LoomTools) public func agentTree(limit: Int, details: Bool = false, element: String? = nil, question: String? = nil, tokens: Int = 8000, analysis: Bool = false) -> [[String: Any]] {
         var out: [[String: Any]] = []
         let redactor = runtime.redactor()
-        var remaining = min(64000, max(256, tokens)) * 3
+        var remaining = analysis ? 8 << 20 : min(64000, max(256, tokens)) * 3
         var found = false
         func visit(_ e: Element, _ depth: Int, _ path: String, _ inside: Bool) {
             guard out.count < limit, remaining > 0, details || !e.style.hidden else { return }

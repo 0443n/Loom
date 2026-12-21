@@ -41,6 +41,18 @@ final class OverrideHistoryTests: XCTestCase {
         return url
     }
 
+    func testSemanticSelectors() throws {
+        let root = tempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        base = #"VStack { Text("Clip me").color(.accent).lineLimit(1).frame(width: 18).id("title"); Text("other") }"#
+        let tools = LoomAgentTools(host: try host(root))
+        for selector in ["kind=text and truncated", "ancestor=vstack and width < 24 and id=title", "color=#2481cc and text~clip", "state.disabled=false and id=title"] {
+            let result = tools.call("loom_query", ["screen": "s", "selector": selector])
+            XCTAssertEqual(result["count"] as? Int, 1, "\(selector) \(result)")
+        }
+        XCTAssertThrowsError(try LoomElementIndex([]).query("unknown"))
+    }
+
     func testVisualHistory() throws {
         let root = tempDir()
         defer { try? FileManager.default.removeItem(at: root) }

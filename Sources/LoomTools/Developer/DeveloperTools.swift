@@ -216,7 +216,7 @@ public final class LoomDeveloperTools {
         }
     }
 
-    public func tree(_ screen: URL, scenario name: String? = nil, element: String? = nil, question: String? = nil, tokens: Int? = nil, width: Double? = nil) throws -> [[String: Any]] {
+    public func tree(_ screen: URL, scenario name: String? = nil, element: String? = nil, question: String? = nil, tokens: Int? = nil, width: Double? = nil, analysis: Bool = false) throws -> [[String: Any]] {
         var scenario = try LoomScenarioFile.load(beside: screen).resolve(name)
         if let width {
             guard (1...4096).contains(width) else { throw LoomToolError("width must be 1...4096") }
@@ -225,7 +225,7 @@ public final class LoomDeveloperTools {
         let document = try compile(screen)
         let session = try makeSession(document, scenario: scenario)
         try session.playScenario()
-        var rows = session.view.agentTree(limit: 5000, details: true, element: element, question: question, tokens: tokens ?? 8000)
+        var rows = analysis ? session.view.inspectionRows() : session.view.agentTree(limit: 5000, details: true, element: element, question: question, tokens: tokens ?? 8000)
         if let element, rows.isEmpty { throw LoomToolError("No element \(element) within the budget") }
         if !profile.skinImplementations.isEmpty {
             for i in rows.indices {
