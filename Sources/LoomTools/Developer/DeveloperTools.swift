@@ -202,7 +202,10 @@ public final class LoomDeveloperTools {
             guard let data = view.snapshotPNG(scale: 2, drawsNativeControls: true) else { throw LoomToolError("failed to capture PNG") }
             try data.write(to: output, options: .atomic)
             if ProcessInfo.processInfo.environment["LOOM_SHOT_TREE"] == "1" {
-                let tree = LoomElementDiff.snapshot(view.agentTree(limit: 5000, details: true, tokens: 64000))
+                let rows = view.inspectionRows()
+                let tree = LoomElementDiff.snapshot(rows)
+                let issues = LoomElementIndex(rows).validate(safeArea: view.bounds, dark: view.theme.isDark)
+                try JSONSerialization.data(withJSONObject: issues, options: [.sortedKeys]).write(to: output.appendingPathExtension("layout"), options: .atomic)
                 try JSONSerialization.data(withJSONObject: tree, options: [.sortedKeys]).write(to: output.appendingPathExtension("json"), options: .atomic)
             }
             return ShotSummary(
@@ -213,6 +216,24 @@ public final class LoomDeveloperTools {
                 theme: scenario.theme ?? "light",
                 layers: view.metrics.liveLayers
             )
+        }
+    }
+
+    public func validateLayout(_ screen: URL, scenario name: String?, width: Double?, inset: Double) throws -> [[String: Any]] {
+        let document = try compile(screen)
+        var scenario = try LoomScenarioFile.load(beside: screen).resolve(name)
+        guard (1...4096).contains(width ?? 1), (0...1024).contains(inset) else { throw LoomToolError("Invalid width or inset") }
+        if let width { scenario.width = width }
+        return try ["light", "dark"].flatMap { theme -> [[String: Any]] in
+            scenario.theme = theme
+            let session = try makeSession(document, scenario: scenario)
+            try session.playScenario()
+            let view = session.view
+            return view.layoutFindings(safeArea: view.bounds.insetBy(dx: inset, dy: inset)).map { issue in
+                var issue = issue
+                issue["theme"] = theme
+                return issue
+            }
         }
     }
 
