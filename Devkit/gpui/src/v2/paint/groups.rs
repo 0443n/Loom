@@ -173,10 +173,9 @@ impl Painter<'_, '_> {
         let mut m = state.matrix;
         let mut projection = Transform::identity();
         if item.op == 11 {
-            let sx = m.sx.hypot(m.ky);
-            let sy = m.sy.hypot(m.kx);
-            projection = m.pre_scale(1. / sx, 1. / sy);
-            m = Transform::from_scale(sx, sy);
+            let scale = m.sx.hypot(m.ky).max(m.sy.hypot(m.kx));
+            projection = m.pre_scale(1. / scale, 1. / scale);
+            m = Transform::from_scale(scale, scale);
         }
         let Some(inverse) = projection.invert() else {
             return Ok(());
@@ -293,7 +292,8 @@ impl Painter<'_, '_> {
                     return Ok(());
                 }
                 state.matrix = m;
-                if (m.kx != 0. || m.ky != 0. || m.sx <= 0. || m.sy <= 0.)
+                let nonuniform = (m.sx - m.sy).abs() > 1e-5 * m.sx.abs().max(m.sy.abs());
+                if (m.kx != 0. || m.ky != 0. || m.sx <= 0. || m.sy <= 0. || nonuniform)
                     && !(children.len() == 1 && single.op == 6)
                 {
                     return self.isolate(scene, state, i);

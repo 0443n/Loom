@@ -430,7 +430,7 @@ fn studio_layer_2000() {
     let mut upload = List::new();
     upload.upload(1);
     let registration = upload.finish();
-    assert!(loom_gpui_v2(id, registration.as_slice().into()));
+    assert!(loom_gpui_v2_stage(id, registration.as_slice().into()));
     let mut frame = mixed();
     for changed in [false, true] {
         let mut times = Vec::new();
@@ -581,4 +581,18 @@ fn path_mask_over_radial_gradient() {
     check(&pixels, 32, 6, 6, [253, 0, 2, 128]);
     check(&pixels, 32, 27, 2, [0, 0, 255, 128]);
     check(&pixels, 32, 27, 27, [0; 4]);
+}
+
+#[test]
+fn nonuniform_scale_preserves_an_elliptical_clip() {
+    let mut list = List::new();
+    list.push(11, &[F(3.), 0, 0, F(1.), F(3.), F(2.)]);
+    list.push(7, &[0, 0, F(20.), F(20.), F(10.), F(10.), F(10.), F(10.)]);
+    list.quad([0., 0., 20., 20.], WHITE);
+    list.push(8, &[]);
+    list.push(12, &[]);
+    let pixels = headless(66, 24, 1., &list.finish()).unwrap();
+    check(&pixels, 66, 13, 3, [0; 4]);
+    check(&pixels, 66, 33, 3, [255; 4]);
+    check(&pixels, 66, 8, 12, [255; 4]);
 }
