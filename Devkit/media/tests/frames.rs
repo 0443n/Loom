@@ -43,9 +43,17 @@ fn decode_fixtures() {
     ] {
         let path = format!("fixtures/{name}");
         let bytes = fs::read(&path).unwrap();
-        let started = Instant::now();
+        let mut opens = [Duration::ZERO; 7];
+        for elapsed in &mut opens {
+            let started = Instant::now();
+            let id = loom_media_open_bytes(bytes.as_slice().into());
+            *elapsed = started.elapsed();
+            assert_ne!(id, 0, "{name}");
+            loom_media_close(id);
+        }
+        opens.sort_unstable();
+        let opened = opens[opens.len() / 2];
         let id = loom_media_open_bytes(bytes.as_slice().into());
-        let opened = started.elapsed();
         assert_ne!(id, 0, "{name}");
         let (w, h) = (loom_media_width(id), loom_media_height(id));
         assert_eq!(
@@ -60,6 +68,7 @@ fn decode_fixtures() {
         assert_eq!(loom_media_duration(id), duration, "{name}");
         let mut buf = vec![0; (w * h * 4) as usize];
         let mut total = Duration::ZERO;
+        let repeats = if name.ends_with(".tgs") { 5 } else { 1000 };
         let first = frame(id, 0.0);
         let mut changed = false;
         for i in 0..count as usize {
@@ -69,10 +78,12 @@ fn decode_fixtures() {
                 duration * i as f64 / f64::from(count)
             };
             let start = Instant::now();
-            assert!(
-                loom_media_frame_at(id, t, buf.as_mut_slice().into()),
-                "{name} {i}"
-            );
+            for _ in 0..repeats {
+                assert!(
+                    loom_media_frame_at(id, t, buf.as_mut_slice().into()),
+                    "{name} {i}"
+                );
+            }
             total += start.elapsed();
             assert!(
                 buf.chunks_exact(4)
@@ -83,10 +94,11 @@ fn decode_fixtures() {
             save(name, i, w, h, buf.clone());
         }
         println!(
-            "{name} {w}x{h} {count} frames: open {opened:.3?}, mean frame_at {:.3?}",
-            total / count
+            "{name} {w}x{h} {count} frames: median open {opened:.3?}, mean frame_at {:.3?}",
+            total / (count * repeats)
         );
         assert_eq!(changed, count > 1, "{name}");
+        assert_eq!(loom_media_clock(id, duration * 5.0, true), 0.0);
         assert_eq!(buf, frame(id, f64::MAX));
         assert_eq!(first, frame(id, -1.0));
         match name {

@@ -25,10 +25,17 @@ const MAX_FRAMES: usize = 600;
 const SECOND: u64 = 1_000_000;
 const MAX_DURATION: u64 = 300 * SECOND;
 
-fn read_bounded(input: impl Read, limit: usize) -> Option<Vec<u8>> {
+fn read_bounded(mut input: impl Read, limit: usize) -> Option<Vec<u8>> {
     let mut data = Vec::new();
-    input.take(limit as u64 + 1).read_to_end(&mut data).ok()?;
-    (data.len() <= limit).then_some(data)
+    input
+        .by_ref()
+        .take(limit as u64)
+        .read_to_end(&mut data)
+        .ok()?;
+    if data.len() == limit && input.read(&mut [0]).ok()? != 0 {
+        return None;
+    }
+    Some(data)
 }
 
 #[derive(Clone, Copy)]
@@ -118,6 +125,9 @@ impl Media {
             duration += (u64::from(num) * 1000 / u64::from(den)).max(10_000);
             if duration > MAX_DURATION {
                 return None;
+            }
+            if pixels.capacity() > MAX_OUTPUT / 2 && pixels.capacity() - pixels.len() < size.bytes {
+                pixels.try_reserve_exact(MAX_OUTPUT - pixels.len()).ok()?;
             }
             pixels.extend_from_slice(frame.buffer());
         }
@@ -290,11 +300,11 @@ pub fn loom_media_clock(id: u64, elapsed_seconds: f64, repeat: bool) -> f64 {
     if duration == 0.0 || !elapsed_seconds.is_finite() || elapsed_seconds <= 0.0 {
         return 0.0;
     }
-    if repeat {
-        elapsed_seconds % duration
-    } else {
-        elapsed_seconds.min(duration)
+    if !repeat {
+        return elapsed_seconds.min(duration);
     }
+    let position = ((elapsed_seconds % duration) * SECOND as f64).round();
+    (position / SECOND as f64) % duration
 }
 
 pub fn loom_media_frame_at(id: u64, seconds: f64, mut rgba: slice::Mut<'_, u8>) -> bool {
