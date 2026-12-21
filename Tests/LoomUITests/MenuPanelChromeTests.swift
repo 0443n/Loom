@@ -164,7 +164,7 @@ final class MenuPanelChromeTests: XCTestCase {
         XCTAssertEqual(frame.size, NSSize(width: 260, height: 110))
     }
 
-    func testTopPanelExtraStripIsNotTopPanelEventAndClearsKeepOpen() throws {
+    @MainActor func testTopPanelExtraStripIsNotTopPanelEventAndClearsKeepOpen() async throws {
         let doc = try LoomCompiler.compile("state items = []\nText(\"Row\")")
         let window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 500, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -196,9 +196,10 @@ final class MenuPanelChromeTests: XCTestCase {
         let topCenterScreen = host.convertPoint(toScreen: topView.convert(NSPoint(x: 130, y: 30), to: nil))
         let topPointInHost = host.convertPoint(fromScreen: topCenterScreen)
         let clickOnTopUp = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: topPointInHost, modifierFlags: [], timestamp: 0, windowNumber: host.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+        let closed = expectation(description: "The top panel closes on the next click")
+        presenter.onClose = { closed.fulfill() }
         _ = presenter.handle(clickOnTopUp)
-
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        await fulfillment(of: [closed], timeout: 2)
         XCTAssertTrue(presenter.isClosed)
     }
 
