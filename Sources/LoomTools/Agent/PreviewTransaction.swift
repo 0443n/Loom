@@ -84,6 +84,8 @@ extension LoomAgentTools {
             tested = report.tests.count
             failures += report.tests.compactMap { test in test.error.map { test.name + ": " + $0 } }
         }
-        return ["passed": failures.isEmpty, "failures": Array(failures.prefix(10)), "tests": tested, "previews": results]
+        let budget = try tools.measureBudget(candidate, file: file, scenario: scenario, registry: registry, trust: host.overrideTrust)
+        failures += budget["regressions"] as? [String] ?? []
+        return ["budget": budget, "passed": failures.isEmpty, "failures": Array(failures.prefix(10)), "tests": tested, "previews": results]
     }
 }

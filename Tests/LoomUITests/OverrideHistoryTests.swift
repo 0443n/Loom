@@ -41,6 +41,22 @@ final class OverrideHistoryTests: XCTestCase {
         return url
     }
 
+    func testBudgetAndEditGate() throws {
+        let root = tempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let tools = LoomAgentTools(host: try host(root))
+        let sidecar = root.appendingPathComponent("screens/s.budget.json")
+        try #"{"firstFrameMs":0}"#.write(to: sidecar, atomically: true, encoding: .utf8)
+        let result = tools.call("loom_budget", ["screen": "s"])
+        XCTAssertEqual(result["passed"] as? Bool, false, "\(result)")
+        XCTAssertEqual((result["measured"] as? [String: Double])?.count, 6)
+        let edit = tools.call("loom_edit_screen", ["id": "s", "edits": [["old": "title", "new": "Title"]]])
+        XCTAssertEqual(edit["installed"] as? Bool, false)
+        XCTAssertEqual(try tools.host.history(id: "s").current, 0)
+        try #"{"unknown":0}"#.write(to: sidecar, atomically: true, encoding: .utf8)
+        XCTAssertEqual(tools.call("loom_budget", ["screen": "s"])["ok"] as? Bool, false)
+    }
+
     func testSkinSamplesRejectNewTruncation() throws {
         let contract = LoomComponentContract(name: "Title", family: "test", version: 1, summary: "", parameters: [], events: [:], ids: [], roles: [], sample: "")
         let source = try LoomComponentContracts.probe(contract).0

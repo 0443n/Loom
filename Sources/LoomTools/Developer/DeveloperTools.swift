@@ -362,6 +362,7 @@ struct FixtureArgs {
 
 final class LoomDeveloperSession {
     let view: LoomView
+    private(set) var prepareMs = 0.0
     let mocks: LoomMockSession
     let scenario: LoomScenario
     var onEvent: ((String, [Value]) -> Void)?
@@ -370,6 +371,7 @@ final class LoomDeveloperSession {
     init(_ document: Document, context: LoomUIContext, registry: LoomLibraries, scenario: LoomScenario,
          diagnostics: LoomDiagnostics?, recordCalls: Bool, trust: LoomTrust = .app, frame overrideFrame: CGRect? = nil,
          profiler: LoomProfiler? = nil) throws {
+        let start = CACurrentMediaTime()
         self.scenario = scenario
         mocks = LoomMockSession(recordCalls: recordCalls)
         var context = context
@@ -401,6 +403,7 @@ final class LoomDeveloperSession {
             mocks?.scheduleTimer(kind, seconds: seconds, fire: fire)
         }
         view.runtime.activateSources()
+        prepareMs = (CACurrentMediaTime() - start) * 1000
         view.updateNow()
     }
 
