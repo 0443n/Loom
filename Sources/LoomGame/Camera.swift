@@ -66,7 +66,7 @@ public struct LoomCameraRig: Equatable {
         previousShake = shakeOffset
         let wantLead = velocity * lookAhead
         if lookAheadSmoothing > 0 {
-            lead += (wantLead - lead) * (1 - exp(-dt / lookAheadSmoothing))
+            lead += (wantLead - lead) * (1 - expf(-dt / lookAheadSmoothing))
         } else {
             lead = wantLead
         }
@@ -75,7 +75,7 @@ public struct LoomCameraRig: Equatable {
         anchor.replace(with: target - simd_sign(delta) * half, where: simd_abs(delta) .> half)
         let want = goal
         if smoothing > 0 {
-            let weight = 1 - exp(-dt / smoothing)
+            let weight = 1 - expf(-dt / smoothing)
             position += (want - position) * weight
             if (weight > 0 && position == previous) || simd_length_squared(want - position) < 1e-8 {
                 position = want
@@ -96,9 +96,9 @@ public struct LoomCameraRig: Equatable {
         let power = trauma * trauma
         let t = shakeTime * shakeFrequency * 6.283_185
         let wave = SIMD3<Float>(
-            sin(t + phases.x) * 0.6 + sin(t * 2.31 + phases.y) * 0.4,
-            sin(t * 1.13 + phases.y) * 0.6 + sin(t * 2.73 + phases.z) * 0.4,
-            sin(t * 0.91 + phases.z) * 0.6 + sin(t * 1.97 + phases.x) * 0.4)
+            sinf(t + phases.x) * 0.6 + sinf(t * 2.31 + phases.y) * 0.4,
+            sinf(t * 1.13 + phases.y) * 0.6 + sinf(t * 2.73 + phases.z) * 0.4,
+            sinf(t * 0.91 + phases.z) * 0.6 + sinf(t * 1.97 + phases.x) * 0.4)
         shakeOffset = shakeAmplitude * wave * power
         trauma = max(0, trauma - shakeDecay * dt)
         if trauma == 0 { shakeOffset = .zero }
