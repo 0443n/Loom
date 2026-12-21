@@ -245,6 +245,9 @@ pub(crate) fn render_png(
 #[cfg(test)]
 mod tests;
 
+#[cfg(any(test, feature = "demo"))]
+mod demo;
+
 #[cfg(feature = "demo")]
 mod live {
     use super::*;
