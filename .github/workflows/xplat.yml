@@ -18,6 +18,9 @@ jobs:
         os: [macos-latest, ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
+      - name: Select Xcode 26.2 for the matching SDK and XCTest
+        if: runner.os == 'macOS'
+        run: sudo xcode-select --switch /Applications/Xcode_26.2.app
       - uses: swift-actions/setup-swift@v3
         if: runner.os != 'Windows'
         with:
@@ -28,11 +31,17 @@ jobs:
           swift-version: swift-6.2.3-release
           swift-build: 6.2.3-RELEASE
       - run: swift --version
-      - run: swift build --target LoomGeometry
-      - run: swift build --target LoomCore
-      - run: swift build --target LoomCompiler
-      - run: swift build --target LoomCoreAnimation
-      - run: swift test --filter LoomTests
+      - name: Build portable modules and run LoomTests
+        shell: bash
+        run: |
+          flags=()
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            flags=(-Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types)
+          fi
+          for target in LoomGeometry LoomCore LoomCompiler LoomCoreAnimation; do
+            swift build --target "$target" "${flags[@]}"
+          done
+          swift test --filter LoomTests "${flags[@]}"
 
   rust:
     name: Rust ${{ matrix.crate }} on ${{ matrix.os }}
