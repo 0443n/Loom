@@ -596,3 +596,161 @@ fn nonuniform_scale_preserves_an_elliptical_clip() {
     check(&pixels, 66, 33, 3, [255; 4]);
     check(&pixels, 66, 8, 12, [255; 4]);
 }
+
+// Geometry and opacity change every frame. In the second workload a subset
+// of the gradients also changes color, forcing real atlas updates.
+fn swarm(frame: u32, recolor: bool) -> Vec<u8> {
+    let mut list = List::new();
+    let t = frame as f32 * 0.043;
+    for i in 0..192 {
+        let phase = i as f32 * 2.4 + t * (1. + (i % 7) as f32 * 0.1);
+        let (sin, cos) = phase.sin_cos();
+        let x = 8. + (i % 16) as f32 * 64. + sin * 22.;
+        let y = 8. + (i / 16) as f32 * 64. + cos * 22.;
+        let radius = F(12. + 11. * sin);
+        let color = if recolor && i % 8 == 0 {
+            0xff0080ff | ((frame + i) % 256) << 16
+        } else {
+            0xf03c90ff
+        };
+        list.push(9, &[F(0.7 + 0.29 * cos)]);
+        list.push(
+            64 + i % 2,
+            &[
+                F(x),
+                F(y),
+                F(48.),
+                F(48.),
+                radius,
+                radius,
+                radius,
+                radius,
+                F(0.5),
+                F(0.5),
+                F(1.),
+                F(1.),
+                3,
+                0,
+                color,
+                F(0.45),
+                0x3747e8ff,
+                F(1.),
+                0x18edd5a0,
+            ],
+        );
+        list.push(10, &[]);
+    }
+    list.finish()
+}
+
+fn pinwheels(frame: u32) -> Vec<u8> {
+    let mut list = List::new();
+    for i in 0..24 {
+        let (sin, cos) = (frame as f32 * 0.04 + 0.01 + i as f32).sin_cos();
+        let x = 96. + (i % 6) as f32 * 164.;
+        let y = 96. + (i / 6) as f32 * 192.;
+        list.push(11, &[F(cos), F(sin), F(-sin), F(cos), F(x), F(y)]);
+        for j in 0..12 {
+            let (v, u) = (j as f32 * std::f32::consts::TAU / 12.).sin_cos();
+            list.quad(
+                [u * 30. - 12., v * 30. - 12., 24., 24.],
+                0x1030ffa0 + (i << 26) + (j << 20),
+            );
+        }
+        list.quad([-16., -16., 32., 32.], WHITE);
+        list.push(12, &[]);
+    }
+    list.finish()
+}
+
+#[test]
+#[ignore]
+fn animation_swarm() {
+    use objc2_metal::MTLCommandBuffer;
+    use std::time::Instant;
+
+    for mode in ["motion", "recolor", "rotation"] {
+        let mut s = surface(1024, 768);
+        let mut cpu = Vec::new();
+        let mut total = Vec::new();
+        for seq in 0..330 {
+            let frame = if mode == "rotation" {
+                pinwheels(seq)
+            } else {
+                swarm(seq, mode == "recolor")
+            };
+            let start = Instant::now();
+            s.prepare(&frame).unwrap();
+            let command = s.renderer.render_scene(&s.scene, s.viewport).unwrap();
+            let submit = start.elapsed();
+            command.waitUntilCompleted();
+            let complete = start.elapsed();
+            assert!(command.error().is_none());
+            assert_eq!(
+                s.scene.polychrome_sprites.len(),
+                if mode == "rotation" { 24 } else { 192 }
+            );
+            if seq >= 30 {
+                cpu.push(submit.as_secs_f64() * 1000.);
+                total.push(complete.as_secs_f64() * 1000.);
+            }
+            if matches!(seq, 30 | 179 | 329) {
+                let pixels = s.read(&frame).unwrap();
+                if let Some(dir) = std::env::var_os("LOOM_GPUI_FRAMES") {
+                    let path = std::path::Path::new(&dir).join(format!("{mode}-{seq}.bgra"));
+                    std::fs::write(path, &pixels).unwrap();
+                }
+                let hash = pixels.iter().fold(0xcbf29ce484222325u64, |h, &b| {
+                    (h ^ b as u64).wrapping_mul(0x100000001b3)
+                });
+                println!("{mode} frame={seq} BGRA={hash:016x}");
+            }
+        }
+        for (stage, mut values) in [("submit", cpu), ("complete", total)] {
+            values.sort_by(f64::total_cmp);
+            let misses = values.iter().filter(|&&v| v > 1000. / 120.).count();
+            println!(
+                "swarm {mode} {stage} ms p50={:.3} p95={:.3} p99={:.3} max={:.3} over120={misses}",
+                values[149], values[284], values[296], values[299]
+            );
+        }
+    }
+}
+
+#[test]
+fn animated_gradients_share_tiles_and_track_changes() {
+    let mut warm = surface(1024, 768);
+    warm.prepare(&swarm(0, false)).unwrap();
+    let tile = warm.scene.polychrome_sprites[0].tile;
+    let next = swarm(1, false);
+    let pixels = warm.read(&next).unwrap();
+    let moved = warm.scene.polychrome_sprites[0].tile;
+    assert_eq!(tile.texture_id, moved.texture_id);
+    assert_eq!(tile.tile_id, moved.tile_id);
+    assert_eq!(warm.cache.tile_count(), 2);
+    let mut cold = surface(1024, 768);
+    assert!(pixels == cold.read(&next).unwrap());
+    let changed = swarm(2, true);
+    let mut cold = surface(1024, 768);
+    assert!(warm.read(&changed).unwrap() == cold.read(&changed).unwrap());
+    assert_eq!(warm.cache.tile_count(), 26);
+}
+
+#[test]
+fn warped_source_tracks_nested_opacity_and_clip() {
+    let mut warm = surface(96, 96);
+    for (offset, opacity) in [(48., 0.5), (50., 0.5), (50., 0.25), (4., 0.25)] {
+        let mut list = List::new();
+        list.push(11, &[0, F(1.), F(-1.), 0, F(offset), F(48.)]);
+        list.push(9, &[F(opacity)]);
+        list.quad([-20., -20., 40., 40.], RED);
+        list.push(10, &[]);
+        list.push(12, &[]);
+        let frame = list.finish();
+        let mut cold = surface(96, 96);
+        assert!(warm.read(&frame).unwrap() == cold.read(&frame).unwrap());
+        assert_eq!(warm.cache.source_count(), 1);
+    }
+    warm.prepare(&List::new().finish()).unwrap();
+    assert_eq!(warm.cache.source_count(), 0);
+}

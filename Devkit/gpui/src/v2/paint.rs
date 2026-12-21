@@ -218,18 +218,7 @@ impl Painter<'_, '_> {
                                 bounds.size.height.0.ceil() as u32,
                             );
                             dimensions(w, h)?;
-                            let key = cache::key(&self.items[i..=i], &[w as f32, h as f32]);
-                            let tile = if let Some(tile) = self.cache.get(&key) {
-                                tile
-                            } else {
-                                let data = crate::effects::gradient(item.op, item.p, w, h)
-                                    .context("gradient failed")?;
-                                let tex =
-                                    Texture::rgba(self.renderer, w, h, w as usize * 4, &data)?;
-                                let tile = tex.tile;
-                                self.cache.insert(key, tex);
-                                tile
-                            };
+                            let tile = self.cache.gradient(self.renderer, item, w, h)?;
                             state.sprite(scene, tile, bounds, radii, 1.);
                         }
                     }

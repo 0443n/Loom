@@ -120,17 +120,20 @@ fn apply_corners(pixels: &mut [u8], area: Rect, bounds: Rect, r: Radii) {
     }
 }
 
-fn warp(mut bgra: Vec<u8>, source: Rect, dest: Rect, m: Transform) -> Result<Vec<u8>> {
-    let (w, h) = extent(dest);
-    dimensions(w, h)?;
+fn premultiply(bgra: &mut [u8]) {
     for px in bgra.as_chunks_mut::<4>().0 {
         let a = px[3] as u16;
         for c in &mut px[..3] {
             *c = ((*c as u16 * a + 127) / 255) as u8;
         }
     }
+}
+
+fn warp(bgra: &[u8], source: Rect, dest: Rect, m: Transform) -> Result<Vec<u8>> {
+    let (w, h) = extent(dest);
+    dimensions(w, h)?;
     let (sw, sh) = extent(source);
-    let input = tiny_skia::PixmapRef::from_bytes(&bgra, sw, sh).context("invalid intermediate")?;
+    let input = tiny_skia::PixmapRef::from_bytes(bgra, sw, sh).context("invalid intermediate")?;
     let mut output = tiny_skia::Pixmap::new(w, h).context("invalid warp")?;
     let paint = tiny_skia::PixmapPaint {
         quality: tiny_skia::FilterQuality::Bilinear,
@@ -223,13 +226,28 @@ impl Painter<'_, '_> {
             state.sprite(scene, tile, dest, radii, 1.);
             return Ok(());
         }
-        let mut pixels = self.raster(children, source, m)?;
+        // The warp depends on the projection, but its offscreen render only
+        // depends on the children, scale and clipped source rectangle.
+        let mut pixels = if item.op == 11 {
+            let source_key = cache::source_key(&self.items[children.clone()], m.sx, source);
+            let input = if let Some(input) = self.cache.source(&source_key) {
+                input
+            } else {
+                let mut pixels = self.raster(children, source, m)?;
+                premultiply(&mut pixels);
+                let input = Rc::new(pixels);
+                self.cache.store_source(source_key, input.clone());
+                input
+            };
+            warp(&input, source, dest, projection)?
+        } else {
+            self.raster(children, source, m)?
+        };
         match item.op {
             7 if radii == Radii::default() => {
                 let (clip, corners) = state.shape(item.p);
                 apply_corners(&mut pixels, dest, clip, corners);
             }
-            11 => pixels = warp(pixels, source, dest, projection)?,
             66 => {
                 let mask = self.raster(i + 1..item.split, source, m)?;
                 for (a, b) in pixels[3..]
