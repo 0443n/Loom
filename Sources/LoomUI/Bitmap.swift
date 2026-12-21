@@ -143,10 +143,30 @@ public final class LoomBitmap {
     }
 }
 
+public enum WindowColorSpace {
+    public static let defaultsKey = "TGWindowsUseSRGB"
+
+    public static let usesSRGB: Bool = {
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: defaultsKey) == nil { return true }
+        return defaults.bool(forKey: defaultsKey)
+    }()
+
+    public static let sRGB: CGColorSpace = LoomRasterSpace.sRGB
+    private static let deviceRGB: CGColorSpace = CGColorSpaceCreateDeviceRGB()
+
+    public static func apply(to window: NSWindow) {
+        if usesSRGB { window.colorSpace = .sRGB }
+    }
+
+    public static func retagged(_ image: CGImage) -> CGImage {
+        guard usesSRGB, let colorSpace = image.colorSpace, CFEqual(colorSpace, deviceRGB) else { return image }
+        return image.copy(colorSpace: sRGB) ?? image
+    }
+}
+
 public let deviceColorSpace: CGColorSpace = {
-    let defaults = UserDefaults.standard
-    let usesSRGB = defaults.object(forKey: "TGWindowsUseSRGB") == nil ? true : defaults.bool(forKey: "TGWindowsUseSRGB")
-    return usesSRGB ? LoomRasterSpace.sRGB : CGColorSpaceCreateDeviceRGB()
+    WindowColorSpace.usesSRGB ? WindowColorSpace.sRGB : CGColorSpaceCreateDeviceRGB()
 }()
 
 public enum DisplayColorTarget {

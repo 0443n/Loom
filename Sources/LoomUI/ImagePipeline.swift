@@ -716,3 +716,33 @@ public struct TransformImageResult {
         self.highQuality = highQuality
     }
 }
+
+public extension LoomImagePipeline {
+    static var deliverOnMain: (@escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }
+    static var redrawScope: (() -> Void) -> Void = { $0() }
+}
+
+public extension ImageDataTransformation {
+    func render(_ arguments: TransformImageArguments, completion: @escaping (TransformImageResult?) -> Void) -> LoomImageRequest {
+        let lock = NSLock()
+        var cancelled = false
+        let draw = {
+            LoomImagePipeline.background {
+                lock.lock(); let stopped = cancelled; lock.unlock()
+                guard !stopped else { return }
+                var result: TransformImageResult?
+                LoomImagePipeline.redrawScope {
+                    guard let context = self.execute(arguments, self.data) else { return }
+                    lock.lock(); let stopped = cancelled; lock.unlock()
+                    guard !stopped else { return }
+                    result = TransformImageResult(context.displayImage(content: true), context.isHighQuality)
+                }
+                completion(result)
+            }
+        }
+        if let prepare { prepare(arguments, data, draw) } else { draw() }
+        return LoomImageRequest {
+            lock.lock(); cancelled = true; lock.unlock()
+        }
+    }
+}
