@@ -41,7 +41,7 @@ public enum LoomComponentContracts {
         return text
     }
 
-    public static func check(_ contract: LoomComponentContract, prelude: LoomCompiler.PreparedPrelude) throws {
+    public static func probe(_ contract: LoomComponentContract) throws -> (String, [StateSlot]) {
         var probe = ""
         var sampleState: [StateSlot] = []
         if contract.sample.contains("$") {
@@ -55,6 +55,11 @@ public enum LoomComponentContracts {
             }
         }
         probe += contract.name + "(" + contract.sample + ")"
+        return (probe, sampleState)
+    }
+
+    public static func check(_ contract: LoomComponentContract, prelude: LoomCompiler.PreparedPrelude) throws {
+        let (probe, sampleState) = try probe(contract)
         let document: Document
         do {
             document = try LoomCompiler.compile(probe, prelude: prelude, libraries: LoomLibraries(), trust: .user)
