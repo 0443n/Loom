@@ -78,6 +78,32 @@ public enum LoomSelectionShape {
         return path
     }
 
+    public static func lineRects(_ lines: [(frame: CGRect, flush: CGFloat)], width: CGFloat, join: CGFloat,
+                                 padding: (side: CGFloat, top: CGFloat, bottom: CGFloat) = (0, 0, 0)) -> [CGRect] {
+        var spans = lines.map { $0.frame.width }
+        for index in lines.indices.sorted(by: { spans[$0] > spans[$1] }) {
+            let span = spans[index]
+            for other in [index - 1, index + 1] where spans.indices.contains(other) && span > spans[other] && span - spans[other] < join {
+                spans[other] = span
+            }
+        }
+        return zip(lines, spans).map { line, span in
+            let centered = line.flush == 0.5
+            let x = centered ? floor((width - span) / 2) : (line.flush == 1 ? width - span : line.frame.minX) - padding.side
+            return CGRect(x: x, y: line.frame.minY - padding.top, width: span + padding.side * (centered ? 4 : 2),
+                          height: line.frame.height + padding.top + padding.bottom)
+        }
+    }
+
+    public static func blockImage(_ rects: [CGRect], color: CGColor, scale: CGFloat, space: CGColorSpace,
+                                  outerRadius: CGFloat, innerRadius: CGFloat, flipped: Bool) -> (origin: CGPoint, image: CGImage)? {
+        let frame = rects.reduce(CGRect.null) { $0.union($1) }
+        guard !frame.isEmpty else { return nil }
+        return LoomRaster.image(in: frame, scale: scale, flipped: flipped, space: space) {
+            fillBlock(rects, color: color, outerRadius: outerRadius, innerRadius: innerRadius, in: $0)
+        }.map { (frame.origin, $0) }
+    }
+
     public static func fillBlock(_ rects: [CGRect], color: CGColor, outerRadius: CGFloat, innerRadius: CGFloat, in context: CGContext) {
         guard !rects.isEmpty, outerRadius.isFinite, innerRadius.isFinite else { return }
         context.saveGState()
