@@ -4,7 +4,7 @@ import PackageDescription
 let library = Context.environment["LOOM_HOST_LIBRARY"] ?? Context.packageDirectory + "/../gpui/target/release"
 
 #if os(Windows)
-let rpaths: [LinkerSetting] = [.unsafeFlags(["-Xlinker", "/STACK:8388608"])]
+let rpaths: [LinkerSetting] = [.unsafeFlags(["-Xlinker", "/STACK:8388608", "-Xlinker", "/MANIFEST:EMBED", "-Xlinker", "/MANIFESTUAC:NO", "-Xlinker", "/MANIFESTINPUT:" + Context.packageDirectory + "/windows/LoomDesktop.exe.manifest"])]
 #elseif os(macOS)
 let rpaths: [LinkerSetting] = [
     .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path"]),
@@ -17,6 +17,8 @@ let rpaths: [LinkerSetting] = [
 ]
 #endif
 
+let hostLink: [LinkerSetting] = [.unsafeFlags(["-L", library]), .linkedLibrary("loom_gpui")] + rpaths
+
 let package = Package(
     name: "LoomDesktop",
     platforms: [.macOS(.v14)],
@@ -24,11 +26,13 @@ let package = Package(
     dependencies: [.package(name: "Loom", path: "../..")],
     targets: [
         .target(name: "CLoomHost"),
+        .target(name: "WindowsClipboard", dependencies: ["CLoomHost"], linkerSettings: hostLink),
+        .testTarget(name: "WindowsClipboardTests", dependencies: ["WindowsClipboard"]),
         .executableTarget(
             name: "LoomDesktop",
             dependencies: ["CLoomHost", .product(name: "LoomCore", package: "Loom"), .product(name: "LoomCompiler", package: "Loom")],
             swiftSettings: Context.environment["LOOM_HOST_CAPTURE"] == "0" ? [] : [.define("LOOM_CAPTURE")],
-            linkerSettings: [.unsafeFlags(["-L", library]), .linkedLibrary("loom_gpui")] + rpaths
+            linkerSettings: hostLink
         ),
     ]
 )
