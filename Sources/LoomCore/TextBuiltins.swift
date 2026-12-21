@@ -178,3 +178,156 @@ public enum LoomText {
         return VM.string(String(text[lo..<hi]))
     }
 }
+
+private enum LoomLinkDetector {
+    static let dataDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+    static let tonRegex = try? NSRegularExpression(pattern: #"\b[a-zA-Z0-9.-]+\.ton\b"#)
+    static let tonConnectRegex = try? NSRegularExpression(pattern: #"\b(?:tg|tc)://\?[^\s]*[^\s.,;:!?)\]"'>]"#)
+    static let allowedSchemes: Set<String> = ["http", "https", "ftp", "tg", "mailto"]
+    static let alphanumeric = CharacterSet.alphanumerics
+
+    static func rawRanges(in text: String, mentions: Bool, hashtags: Bool, commands: Bool, dotInMention: Bool) -> [NSRange] {
+        let utf16 = Array(text.utf16)
+        let length = utf16.count
+        var containsSomething = false
+        var digitsInRow = 0
+        var schemeSequence = 0
+        var dotSequence = 0
+        var lastChar: UInt16 = 0
+        for c in utf16 {
+            if mentions && c == 64 { containsSomething = true; break }
+            if hashtags && c == 35 { containsSomething = true; break }
+            if c >= 48 && c <= 57 {
+                digitsInRow += 1
+                if digitsInRow >= 6 { containsSomething = true; break }
+                schemeSequence = 0
+                dotSequence = 0
+            } else if !(c != 32 && digitsInRow > 0) {
+                digitsInRow = 0
+            }
+            if c == 58 {
+                schemeSequence = schemeSequence == 0 ? 1 : 0
+            } else if c == 47 {
+                if commands || schemeSequence == 2 { containsSomething = true; break }
+                schemeSequence = schemeSequence == 1 ? 2 : 0
+            } else if c == 46 {
+                dotSequence = (dotSequence == 0 && lastChar != 32) ? 1 : 0
+            } else if c != 32 && lastChar == 46 && dotSequence == 1 {
+                containsSomething = true; break
+            } else {
+                dotSequence = 0
+            }
+            lastChar = c
+        }
+        guard containsSomething else { return [] }
+        var results: [NSRange] = []
+        let full = NSRange(location: 0, length: length)
+        dataDetector?.enumerateMatches(in: text, options: [], range: full) { match, _, _ in
+            guard let match else { return }
+            let scheme = match.url?.scheme?.lowercased()
+            if (match.resultType == .link || match.resultType == .phoneNumber),
+               scheme == nil || allowedSchemes.contains(scheme!) {
+                results.append(match.range)
+            }
+        }
+        tonRegex?.enumerateMatches(in: text, options: [], range: full) { match, _, _ in
+            if let match { results.append(match.range) }
+        }
+        tonConnectRegex?.enumerateMatches(in: text, options: [], range: full) { match, _, _ in
+            if let match { results.append(match.range) }
+        }
+        if mentions || hashtags || commands {
+            func isAlnum(_ u: UInt16) -> Bool {
+                UnicodeScalar(u).map { alphanumeric.contains($0) } ?? false
+            }
+            var mentionStart = -1
+            var hashtagStart = -1
+            var commandStart = -1
+            var previous: UInt16 = 0
+            for i in 0 ..< length {
+                let c = utf16[i]
+                if (mentions || hashtags) && commandStart == -1 {
+                    if mentionStart != -1 {
+                        let ok = (c >= 48 && c <= 57) || (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || (dotInMention && c == 46)
+                        if !ok {
+                            if i > mentionStart + 1 {
+                                let startChar = utf16[mentionStart + 1]
+                                if i - mentionStart > 1 && !(startChar >= 48 && startChar <= 57) {
+                                    results.append(NSRange(location: mentionStart, length: i - mentionStart))
+                                }
+                            }
+                            mentionStart = -1
+                        }
+                    } else if hashtagStart != -1 {
+                        if c == 32 || (!isAlnum(c) && c != 95) {
+                            if i > hashtagStart + 1 {
+                                results.append(NSRange(location: hashtagStart, length: i - hashtagStart))
+                            }
+                            hashtagStart = -1
+                        }
+                    }
+                    if c == 64 { mentionStart = i }
+                    else if c == 35 { hashtagStart = i }
+                }
+                if commands && mentionStart == -1 && hashtagStart == -1 {
+                    if commandStart != -1 && !isAlnum(c) && c != 64 && c != 95 {
+                        if i - commandStart > 1 {
+                            results.append(NSRange(location: commandStart, length: i - commandStart))
+                        }
+                        commandStart = -1
+                    } else if c == 47 && (previous == 0 || previous == 32 || previous == 10 || previous == 9) {
+                        commandStart = i
+                    }
+                }
+                previous = c
+            }
+            if mentionStart != -1 && mentionStart + 1 < length - 1 {
+                let startChar = utf16[mentionStart + 1]
+                if length - mentionStart > 1 && !(startChar >= 48 && startChar <= 57) {
+                    results.append(NSRange(location: mentionStart, length: length - mentionStart))
+                }
+            }
+            if hashtagStart != -1 && hashtagStart + 1 < length - 1 {
+                results.append(NSRange(location: hashtagStart, length: length - hashtagStart))
+            }
+            if commandStart != -1 && commandStart + 1 < length {
+                results.append(NSRange(location: commandStart, length: length - commandStart))
+            }
+        }
+        return results
+    }
+}
+
+public func detectedTextLinks(in text: String, mentions: Bool = false, hashtags: Bool = false, commands: Bool = false, dotInMention: Bool = false) -> [(text: String, range: NSRange)] {
+    let raw = LoomLinkDetector.rawRanges(in: text, mentions: mentions, hashtags: hashtags, commands: commands, dotInMention: dotInMention)
+    guard !raw.isEmpty else { return [] }
+    let nsText = text as NSString
+    var accepted = IndexSet()
+    return raw.compactMap { range in
+        guard range.location >= 0, range.length >= 0,
+              range.location <= nsText.length, range.length <= nsText.length - range.location else { return nil }
+        if range.length > 0 {
+            let span = range.location ..< range.upperBound
+            guard !accepted.intersects(integersIn: span) else { return nil }
+            accepted.insert(integersIn: span)
+        }
+        return (nsText.substring(with: range), range)
+    }
+}
+
+public func textLinkRuns(in text: String) -> [(text: String, linked: Bool)] {
+    let source = text as NSString
+    var runs: [(String, Bool)] = []
+    var start = 0
+    for link in detectedTextLinks(in: text).sorted(by: { $0.range.location < $1.range.location }) where link.range.length > 0 {
+        if start < link.range.location {
+            runs.append((source.substring(with: NSRange(location: start, length: link.range.location - start)), false))
+        }
+        runs.append((link.text, true))
+        start = NSMaxRange(link.range)
+    }
+    if start < source.length {
+        runs.append((source.substring(from: start), false))
+    }
+    return runs
+}

@@ -1,4 +1,5 @@
 import AppKit
+@_exported import struct LoomGlassHosting.System
 
 public struct LoomInterfaceScale: Equatable {
     public let factor: CGFloat
@@ -201,5 +202,32 @@ public final class LoomWindowScale: NSObject {
             if view.committed && passes == view.renderPasses { view.update(force: true) }
             view.notifyThemeListeners()
         }
+    }
+}
+
+public func floorToScreenPixels(_ scaleFactor: CGFloat, _ value: CGFloat) -> CGFloat {
+    floor(value * scaleFactor) / scaleFactor
+}
+
+public func floorToScreenPixels(_ value: CGFloat) -> CGFloat {
+    floorToScreenPixels(System.backingScale, value)
+}
+
+public extension CGSize {
+    func multipliedByScreenScale() -> CGSize {
+        let scale = System.backingScale
+        return CGSize(width: width * scale, height: height * scale)
+    }
+}
+
+public extension CGPoint {
+    var toScreenPixel: CGPoint {
+        CGPoint(x: floorToScreenPixels(x), y: floorToScreenPixels(y))
+    }
+}
+
+public extension CGRect {
+    var toScreenPixel: CGRect {
+        CGRect(x: floorToScreenPixels(origin.x), y: floorToScreenPixels(origin.y), width: floorToScreenPixels(width), height: floorToScreenPixels(height))
     }
 }

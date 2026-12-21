@@ -1,7 +1,7 @@
 import AppKit
 
 extension LoomView {
-    public static var scrollInverted: () -> Bool = { true }
+    public static var scrollInverted: () -> Bool = { System.isScrollInverted }
 
     public static var isScrollInverted: Bool { scrollInverted() }
 }

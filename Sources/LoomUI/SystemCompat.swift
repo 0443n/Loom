@@ -1,5 +1,8 @@
 import AppKit
 import Metal
+#if canImport(WebKit)
+import WebKit
+#endif
 
 public extension CALayer {
     var loomContinuousCorners: Bool {
@@ -89,3 +92,28 @@ public extension NSScreen {
         return 60
     }
 }
+
+public var uiLocalizationFunc: ((String) -> String)?
+
+public func localizedString(_ key: String) -> String {
+    uiLocalizationFunc?(key) ?? NSLocalizedString(key, comment: "")
+}
+
+public func delay(_ delay: Double, onQueue queue: DispatchQueue = .main, closure: @escaping () -> Void) {
+    queue.asyncAfter(deadline: .now() + delay, execute: closure)
+}
+
+#if canImport(WebKit)
+public final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    private let f: (WKScriptMessage) -> Void
+
+    public init(_ f: @escaping (WKScriptMessage) -> Void) {
+        self.f = f
+        super.init()
+    }
+
+    public func userContentController(_ controller: WKUserContentController, didReceive scriptMessage: WKScriptMessage) {
+        f(scriptMessage)
+    }
+}
+#endif
