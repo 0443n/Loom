@@ -6,7 +6,10 @@ public final class LoomModalMorph {
 
     public static var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     public static var captureScreenRect: ((CGRect, UInt32) -> CGImage?)?
+    public static var primaryScreenHeight: () -> CGFloat? = { NSScreen.screens.first?.frame.height }
     public static var durationScale: () -> Double = { 1 }
+    public static var roundedCornerRadius: ((NSView) -> CGFloat?)?
+    public static var beep: () -> Void = { NSSound.beep() }
 
     private static let settings = LoomModalTransition.Settings(
         reduceMotion: { LoomModalMorph.reduceMotion() },
@@ -69,7 +72,7 @@ public final class LoomModalMorph {
         let ns = window.convertToScreen(view.convert(rect, to: nil))
         guard let id = UInt32(exactly: window.windowNumber) else { return nil }
         if let captureScreenRect { return captureScreenRect(ns, id) }
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? ns.maxY
+        let primaryHeight = primaryScreenHeight() ?? ns.maxY
         let cg = CGRect(x: ns.minX, y: primaryHeight - ns.maxY, width: ns.width, height: ns.height)
         return capture(cg, window: id)
     }
@@ -138,6 +141,34 @@ public final class LoomModalMorph {
             for col in 0..<side where pixels[start + col * 4 + 3] >= 8 { return false }
         }
         return true
+    }
+
+    public static func controlShape(_ view: NSView, coverageRatio: CGFloat = 0.7) -> (radius: CGFloat, corners: CACornerMask) {
+        let circle = min(view.bounds.width, view.bounds.height) / 2
+        guard circle > 0 else {
+            return (0, allCorners)
+        }
+        let threshold = min(view.bounds.width, view.bounds.height) * coverageRatio
+        func scan(_ v: NSView) -> (CGFloat, CACornerMask) {
+            if let radius = roundedCornerRadius?(v) {
+                return (max(0, min(radius, min(v.bounds.width, v.bounds.height) / 2)), allCorners)
+            }
+            if let provider = v as? LoomMorphCornerProviding {
+                return (provider.morphCornerRadius, provider.morphCorners)
+            }
+            var radius = v.layer?.cornerRadius ?? 0
+            var corners = allCorners
+            for sub in v.subviews where min(sub.bounds.width, sub.bounds.height) >= threshold {
+                let hit = scan(sub)
+                if hit.0 > radius {
+                    radius = hit.0
+                    corners = hit.1
+                }
+            }
+            return (radius, corners)
+        }
+        let hit = scan(view)
+        return (min(circle, hit.0), hit.1)
     }
 
     public func cancel() {

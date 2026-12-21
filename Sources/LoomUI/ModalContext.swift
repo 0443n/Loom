@@ -14,9 +14,19 @@ public enum LoomModalMorphContext {
     public static let snapshotMaxAge: CFAbsoluteTime = 0.4
     public static let ownerMaxAge: CFAbsoluteTime = 60
 
-    public static var acceptsOwner: (NSView) -> Bool = { _ in true }
+    public static var acceptsOwner: (NSView) -> Bool = { view in
+        view is LoomAttributedText || view is LoomPresentationHost
+    }
 
     public private(set) static var current: (() -> NSView?)?
+    public private(set) static var currentRegion: (() -> InteractionContentAnchor.Region?)?
+
+    public static func withRegion<Result>(_ region: (() -> InteractionContentAnchor.Region?)?, perform action: () throws -> Result) rethrows -> Result {
+        let previous = currentRegion
+        currentRegion = region
+        defer { currentRegion = previous }
+        return try action()
+    }
 
     private static var pending: Snapshot?
     private static var pendingTime: CFAbsoluteTime = 0
@@ -193,5 +203,84 @@ public final class LoomModalOverlayPresentation {
     private func updateFrame() {
         guard let mainWindow, let view = mainWindow.contentView else { return }
         window.setFrame(mainWindow.convertToScreen(view.convert(view.bounds, to: nil)), display: true)
+    }
+}
+
+public protocol InteractionContentViewProtocol: AnyObject {
+    func contentInteractionView(for stableId: AnyHashable, animateIn: Bool) -> NSView?
+    func contentInteractionAnchor(for stableId: AnyHashable, animateIn: Bool) -> InteractionContentAnchor?
+    func interactionControllerDidFinishAnimation(interactive: Bool, for stableId: AnyHashable)
+    func addAccesoryOnCopiedView(for stableId: AnyHashable, view: NSView)
+}
+
+public extension InteractionContentViewProtocol {
+    func contentInteractionAnchor(for stableId: AnyHashable, animateIn: Bool) -> InteractionContentAnchor? {
+        contentInteractionView(for: stableId, animateIn: animateIn).map(InteractionContentAnchor.init(view:))
+    }
+}
+
+public struct InteractionContentAnchor {
+    public struct Region {
+        public let view: NSView
+        public let rect: NSRect
+
+        public init(view: NSView, rect: NSRect) {
+            self.view = view
+            self.rect = rect
+        }
+    }
+
+    public struct Resolved {
+        public let screenFrame: NSRect
+        fileprivate let view: NSView
+        fileprivate let region: NSRect?
+
+        public func frame(in target: NSView) -> NSRect? {
+            guard let window = target.window else { return nil }
+            let frame = target.convert(window.convertFromScreen(screenFrame), from: nil)
+            return InteractionContentAnchor.isValid(frame) ? frame : nil
+        }
+
+        public func snapshotView() -> NSView? {
+            guard let region else { return view.copy() as? NSView }
+            let snapshot = NSView(frame: NSRect(origin: .zero, size: region.size))
+            snapshot.wantsLayer = true
+            snapshot.layer?.contents = LoomModalMorph.controlImage(view, rect: region)
+            return snapshot
+        }
+
+        public func transitionImage() -> NSImage? {
+            if let region {
+                return LoomModalMorph.controlImage(view, rect: region).map { NSImage(cgImage: $0, size: region.size) }
+            }
+            guard let snapshot = snapshotView(), let contents = snapshot.layer?.contents,
+                  CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return nil }
+            return NSImage(cgImage: contents as! CGImage, size: snapshot.frame.size)
+        }
+    }
+
+    private let source: () -> (view: NSView, region: NSRect?)?
+
+    public init(view: NSView) {
+        source = { [weak view] in view.map { ($0, nil) } }
+    }
+
+    public init(region: @escaping () -> Region?) {
+        source = { region().map { ($0.view, $0.rect) } }
+    }
+
+    public var isAttached: Bool { source()?.view.window != nil }
+
+    public func resolve() -> Resolved? {
+        guard let source = source(), let window = source.view.window else { return nil }
+        let rect = source.region ?? source.view.bounds
+        guard Self.isValid(rect) else { return nil }
+        let screenFrame = window.convertToScreen(source.view.convert(rect, to: nil))
+        guard Self.isValid(screenFrame) else { return nil }
+        return Resolved(screenFrame: screenFrame, view: source.view, region: source.region)
+    }
+
+    private static func isValid(_ rect: NSRect) -> Bool {
+        !rect.isEmpty && rect.minX.isFinite && rect.minY.isFinite && rect.width.isFinite && rect.height.isFinite
     }
 }
