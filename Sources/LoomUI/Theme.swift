@@ -52,6 +52,41 @@ public struct LoomColorFilter: Hashable {
     }
 }
 
+public typealias FontSize = CGFloat
+
+public extension FontSize {
+    static let small: CGFloat = 11.0
+    static let short: CGFloat = 12.0
+    static let text: CGFloat = 13.0
+    static let title: CGFloat = 14.0
+    static let header: CGFloat = 15.0
+    static let huge: CGFloat = 18.0
+}
+
+public extension NSFont {
+    static func themed(_ size: FontSize, weight: NSFont.Weight, italic: Bool = false) -> NSFont { LoomFontFamily.current.font(size, weight: weight, italic: italic) }
+    static func normal(_ size: FontSize) -> NSFont { LoomFontFamily.current.normal(size) }
+    static func normalMonospaced(_ size: FontSize) -> NSFont { LoomFontFamily.monospaced.font(size, weight: .regular) }
+    static func light(_ size: FontSize) -> NSFont { LoomFontFamily.current.font(size, weight: .light) }
+    static func italic(_ size: FontSize) -> NSFont { LoomFontFamily.current.font(size, weight: .regular, italic: true) }
+    static func boldItalic(_ size: FontSize) -> NSFont { LoomFontFamily.current.font(size, weight: .medium, italic: true) }
+    static func italicMonospace(_ size: FontSize) -> NSFont { LoomFontFamily.monospaced.font(size, weight: .regular, italic: true) }
+    static func semiboldItalicMonospace(_ size: FontSize) -> NSFont { LoomFontFamily.monospaced.font(size, weight: .semibold, italic: true) }
+    static func semiboldMonospace(_ size: FontSize) -> NSFont { LoomFontFamily.monospaced.font(size, weight: .semibold) }
+    static func avatar(_ size: FontSize) -> NSFont {
+        if #available(macOS 10.15, *) { return LoomFontFamily.rounded.font(size, weight: .bold) }
+        return NSFont(name: ".SFCompactRounded-Semibold", size: size) ?? .systemFont(ofSize: size, weight: .heavy)
+    }
+    static func digits(_ size: FontSize, weight: NSFont.Weight = .regular) -> NSFont { LoomFontFamily.current.digits(size, weight: weight) }
+    static func serif(_ size: FontSize, weight: NSFont.Weight = .regular, italic: Bool = false) -> NSFont {
+        LoomFontFamily.serif.font(size, weight: weight, italic: italic)
+    }
+    static func medium(_ size: FontSize) -> NSFont { LoomFontFamily.current.medium(size) }
+    static func semibold(_ size: FontSize) -> NSFont { LoomFontFamily.current.bold(size) }
+    static func bold(_ size: FontSize) -> NSFont { LoomFontFamily.current.bold(size) }
+    static func code(_ size: FontSize) -> NSFont { LoomFontFamily.monospaced.font(size, weight: .medium) }
+}
+
 public struct LoomFontFamily: Hashable {
     public let id: String
     private let text: (CGFloat, NSFont.Weight, Bool) -> NSFont
@@ -103,6 +138,26 @@ public struct LoomFontFamily: Hashable {
 
     public func font(_ size: CGFloat, weight: NSFont.Weight, italic: Bool = false) -> NSFont {
         text(size, weight, italic)
+    }
+
+    public func normal(_ size: CGFloat) -> NSFont { font(size, weight: .regular) }
+    public func medium(_ size: CGFloat) -> NSFont { font(size, weight: .medium) }
+    public func bold(_ size: CGFloat) -> NSFont { font(size, weight: .semibold) }
+
+    private static let currentLock = NSLock()
+    private static var storedCurrent = LoomFontFamily.system
+
+    public static var current: LoomFontFamily {
+        get {
+            currentLock.lock()
+            defer { currentLock.unlock() }
+            return storedCurrent
+        }
+        set {
+            currentLock.lock()
+            storedCurrent = newValue
+            currentLock.unlock()
+        }
     }
 
     public func digits(_ size: CGFloat, weight: NSFont.Weight) -> NSFont {

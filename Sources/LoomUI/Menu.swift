@@ -1741,3 +1741,103 @@ public final class LoomMenuPresenter {
         restoreMouseMoved = nil
     }
 }
+
+public protocol ContextMenuSource: AnyObject {
+    var presentationPalette: AnyObject { get }
+    var items: [ContextMenuItem] { get set }
+    var parentItem: ContextMenuItem? { get }
+    func refresh()
+}
+
+open class ContextMenuItem: NSObject {
+    public static var disposeContextObject: ((Any) -> Void)?
+
+    public private(set) var entry: LoomMenuEntry
+    public var title: String {
+        get { entry.title }
+        set { entry.title = newValue; redraw() }
+    }
+    public var isEnabled: Bool {
+        get { entry.enabled }
+        set { entry.enabled = newValue; redraw() }
+    }
+    public var isSeparatorItem: Bool { entry.separator }
+    public static func separator() -> ContextMenuItem {
+        let item = ContextMenuItem("")
+        item.entry.separator = true
+        item.entry.data = .record(["separator": .bool(true)])
+        return item
+    }
+    public var isHidden = false { didSet { redraw() } }
+    public var image: NSImage? { didSet { redraw() } }
+    public var state: NSControl.StateValue { didSet { redraw() } }
+    public var keyEquivalent = "" { didSet { redraw() } }
+    public var keyEquivalentModifierMask: NSEvent.ModifierFlags = .command { didSet { redraw() } }
+    public var childMenu: ContextMenuSource?
+
+    public weak var owningMenu: ContextMenuSource? {
+        didSet { if owningMenu !== oldValue, owningMenu != nil { didAttachToMenu() } }
+    }
+
+    open func didAttachToMenu() {}
+
+    open override func isEqual(_ object: Any?) -> Bool {
+        guard let item = object as? ContextMenuItem else { return false }
+        return item.title == title && item.state == state
+    }
+
+    public enum KeyEquiavalent: String {
+        case none = ""
+        case cmds = "⌘S"
+        case cmdc = "⌘C"
+        case cmde = "⌘E"
+        case cmdr = "⌘R"
+    }
+
+    open var rowFields: [String: Any] { [:] }
+
+    open func rowEvent(_ name: String, value: Any?) -> Bool { false }
+
+    public var handler: (() -> Void)?
+    public var hover: (() -> Void)?
+    public var contextObject: Any?
+
+    public var customImage: LoomViewSlot?
+    public var itemImage: String? { didSet { redraw() } }
+    public var templateImage: NSImage? { didSet { redraw() } }
+
+    public var destructive: Bool { didSet { redraw() } }
+
+    public func redraw() { owningMenu?.refresh() }
+
+    public var stateOnImage: NSImage? { didSet { redraw() } }
+
+    public var lockImage: NSImage? { didSet { redraw() } }
+
+    public let keyEquivalentValue: KeyEquiavalent
+    public let titleSpans: Value?
+    public let overrideWidth: CGFloat?
+    public let removeTail: Bool
+    public let locked: Bool
+
+    public init(_ title: String, handler: (() -> Void)? = nil, hover: (() -> Void)? = nil, image: NSImage? = nil, state: NSControl.StateValue? = nil, destructive: Bool = false, itemImage: String? = nil, keyEquivalent: KeyEquiavalent = .none, removeTail: Bool = true, overrideWidth: CGFloat? = nil, titleSpans: Value? = nil, locked: Bool = false) {
+        self.handler = handler
+        self.hover = hover
+        self.destructive = destructive
+        self.itemImage = itemImage
+        self.removeTail = removeTail
+        self.overrideWidth = overrideWidth
+        self.keyEquivalentValue = keyEquivalent
+        self.titleSpans = titleSpans
+        self.locked = locked
+        let truncated = removeTail && title.count > 30 ? String(title.prefix(30)) + "…" : title
+        self.entry = LoomMenuEntry(title: truncated)
+        self.image = image
+        self.state = state ?? .off
+        super.init()
+    }
+
+    deinit {
+        if let contextObject { Self.disposeContextObject?(contextObject) }
+    }
+}
