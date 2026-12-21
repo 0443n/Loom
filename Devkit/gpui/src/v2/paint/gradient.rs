@@ -9,7 +9,14 @@ impl State {
         }
         let (w, h) = (bounds.size.width.0, bounds.size.height.0);
         let [x, y, x2, y2] = floats(p, 32);
-        let (dx, dy) = ((x2 - x) * w, (y2 - y) * h);
+        let (u, v) = (x2 - x, y2 - y);
+        let (nx, ny) = (u / w, v / h);
+        let norm = nx * nx + ny * ny;
+        if norm == 0. {
+            return Ok(());
+        }
+        let factor = (u * u + v * v) / norm;
+        let (dx, dy) = (nx * factor, ny * factor);
         let len = dx.hypot(dy);
         if len == 0. {
             return Ok(());
@@ -59,20 +66,19 @@ impl State {
                 continue;
             }
             let span = |origin: f32, delta: f32, limit: f32| {
-                let mut left = if i == 0 {
+                let left = if i == 0 {
                     if delta > 0. { 0. } else { limit }
                 } else {
                     (origin + a * delta).round()
                 };
-                let mut right = if i + 2 == count {
+                let right = if i + 2 == count {
                     if delta > 0. { limit } else { 0. }
                 } else {
                     (origin + b * delta).round()
                 };
-                if left > right {
-                    std::mem::swap(&mut left, &mut right)
-                }
-                (left, right - left)
+                let left = left.clamp(0., limit);
+                let right = right.clamp(0., limit);
+                (left.min(right), (right - left).abs())
             };
             if vertical {
                 let (y, height) = span(oy, dy, self.clip.bottom().0);

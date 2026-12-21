@@ -28,7 +28,7 @@ struct Surface {
     viewport: Size<DevicePixels>,
     scale: f32,
     resources: Resources,
-    retained: Vec<Rc<Texture>>,
+    cache: paint::Cache,
     scene: Scene,
     last: Option<Vec<u8>>,
 }
@@ -41,7 +41,7 @@ impl Surface {
             viewport: Default::default(),
             scale,
             resources: Default::default(),
-            retained: Vec::new(),
+            cache: Default::default(),
             scene: Scene::default(),
             last: None,
         };
@@ -61,6 +61,22 @@ impl Surface {
         Ok(())
     }
 
+    fn stage(&mut self, bytes: &[u8]) -> Result<()> {
+        let mut pending = None;
+        frame::parse(
+            frame::body(bytes)?,
+            &self.renderer,
+            &self.resources,
+            &mut pending,
+        )?;
+        if let Some(resources) = pending {
+            self.resources = resources;
+            self.last = None;
+            self.cache.begin(true);
+        }
+        Ok(())
+    }
+
     fn prepare(&mut self, bytes: &[u8]) -> Result<()> {
         let body = frame::body(bytes)?;
         if self.last.as_deref() == Some(body) {
@@ -69,12 +85,12 @@ impl Surface {
         let mut pending = None;
         let items = frame::parse(body, &self.renderer, &self.resources, &mut pending)?;
         self.scene.clear();
-        self.retained.clear();
+        self.cache.begin(pending.is_some());
         let mut last = self.last.take().unwrap_or_default();
         paint::paint(
             &mut self.renderer,
             &mut self.scene,
-            &mut self.retained,
+            &mut self.cache,
             self.viewport,
             self.scale,
             &items,
@@ -149,6 +165,11 @@ pub fn loom_gpui_v2_destroy(id: u64) {
 }
 
 #[ffi_export]
+pub fn loom_gpui_v2_stage(id: u64, frame: c_slice::Ref<'_, u8>) -> bool {
+    with_surface(id, |surface| surface.stage(&frame))
+}
+
+#[ffi_export]
 pub fn loom_gpui_v2(id: u64, frame: c_slice::Ref<'_, u8>) -> bool {
     with_surface(id, |surface| {
         surface.prepare(&frame)?;
@@ -182,7 +203,12 @@ pub fn loom_gpui_v2_render(
             "invalid output buffer"
         );
         let data = headless(w, h, scale, &frame)?;
-        for (src, dst) in data.chunks_exact(4).zip(output.chunks_exact_mut(4)) {
+        for (src, dst) in data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(output.as_chunks_mut::<4>().0)
+        {
             let a = src[3] as u16;
             for c in 0..3 {
                 dst[c] = ((src[c] as u16 * a + 127) / 255) as u8;
@@ -203,7 +229,7 @@ pub(crate) fn render_png(
 ) -> bool {
     guard(|| {
         let mut pixels = headless(width, height, scale, frame)?;
-        for p in pixels.chunks_exact_mut(4) {
+        for p in pixels.as_chunks_mut::<4>().0 {
             p.swap(0, 2);
         }
         let mut encoder = png::Encoder::new(std::fs::File::create(path)?, width, height);
@@ -215,3 +241,6 @@ pub(crate) fn render_png(
         Ok(true)
     })
 }
+
+#[cfg(test)]
+mod tests;

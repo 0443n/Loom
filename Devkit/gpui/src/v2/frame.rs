@@ -20,7 +20,11 @@ pub(super) fn floats<const N: usize>(bytes: &[u8], i: usize) -> [f32; N] {
 
 fn check_floats(bytes: &[u8]) -> Result<()> {
     ensure!(
-        bytes.chunks_exact(4).all(|f| scalar(f, 0).abs() <= 1e9),
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|f| scalar(f, 0).abs() <= 1e9),
         "invalid geometry"
     );
     Ok(())
@@ -75,7 +79,7 @@ impl Texture {
         for bytes in rgba.chunks_exact(stride) {
             data.extend_from_slice(&bytes[..row]);
         }
-        for pixel in data.chunks_exact_mut(4) {
+        for pixel in data.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
         }
         let bgra = gpui::BgraImage::from_premultiplied_bgra(w, h, data)?;
@@ -178,11 +182,11 @@ pub(super) fn parse<'a>(
                 check_floats(&p[44..60])?;
             }
             (4 | 64 | 65, len)
-                if len >= 68 && len <= 52 + 4096 * 8 && len == 52 + 8 * word(p, 48) as usize =>
+                if (68..=52 + 4096 * 8).contains(&len) && len == 52 + 8 * word(p, 48) as usize =>
             {
                 check_floats(&p[..48])?;
                 let mut last = f32::NEG_INFINITY;
-                for stop in p[52..].chunks_exact(8) {
+                for stop in p[52..].as_chunks::<8>().0 {
                     let t = scalar(stop, 0);
                     ensure!(t.is_finite() && t >= last, "invalid stop");
                     last = t;
@@ -235,8 +239,7 @@ pub(super) fn parse<'a>(
                 continue;
             }
             (15, len)
-                if len >= 20
-                    && len <= 20 + 28 * 100_000
+                if (20..=20 + 28 * 100_000).contains(&len)
                     && len == 20 + 28 * word(p, 16) as usize =>
             {
                 let map = &mut pending.get_or_insert_with(|| resources.clone()).paths;
