@@ -28,6 +28,12 @@ pub(in crate::v2) struct Cache {
     /// Offscreen renders since creation, for tests.
     pub(in crate::v2) rasters: usize,
     tiles: HashMap<Vec<u8>, (Rc<Texture>, bool)>,
+    // Built paths by their commands, style, transform and clip. Entries own
+    // their commands, so the address in a key cannot be reused while cached.
+    #[cfg(has_paths)]
+    paths: HashMap<Vec<u8>, (Rc<[u8]>, Option<gpui::PaintedPath>, bool)>,
+    #[cfg(has_paths)]
+    path_key: Vec<u8>,
     pub(super) retained: Vec<Rc<Texture>>,
 }
 
@@ -89,6 +95,8 @@ impl Cache {
             }
         }
         self.tiles.retain(|_, (_, used)| *used);
+        #[cfg(has_paths)]
+        self.paths.retain(|_, (_, _, used)| std::mem::take(used));
         let frame = self.frame;
         self.fresh.retain(|_, (_, last)| *last == frame);
     }
@@ -150,6 +158,39 @@ impl Cache {
             self.transient.push(old);
             self.layer_bytes -= Self::layer_size(self.transient.last().unwrap());
         }
+    }
+
+    /// Returns the tiles of a path, built again only when its commands,
+    /// style, transform or clip change.
+    #[cfg(has_paths)]
+    pub(super) fn path(&mut self, item: &Record, state: State) -> Result<Option<gpui::PaintedPath>> {
+        let commands = item.path.as_ref().unwrap();
+        let m = state.matrix;
+        let affine = [m.sx, m.ky, m.kx, m.sy, m.tx, m.ty];
+        let mask = state.mask();
+        let key = &mut self.path_key;
+        key.clear();
+        key.extend((Rc::as_ptr(commands) as *const u8 as usize).to_le_bytes());
+        key.extend((commands.len() as u64).to_le_bytes());
+        let clip = mask.bounds;
+        for v in affine.into_iter().chain([
+            clip.origin.x.0,
+            clip.origin.y.0,
+            clip.size.width.0,
+            clip.size.height.0,
+        ]) {
+            key.extend(v.to_le_bytes());
+        }
+        key.extend_from_slice(&item.p[16..]);
+        if let Some((_, path, used)) = self.paths.get_mut(key.as_slice()) {
+            *used = true;
+            return Ok(path.clone());
+        }
+        let path = crate::paths::build(commands, &item.p[16..], affine, mask)
+            .context("path paint failed")?;
+        self.paths
+            .insert(key.clone(), (commands.clone(), path.clone(), true));
+        Ok(path)
     }
 
     /// Returns a cached bitmap for a gradient that has kept its parameters

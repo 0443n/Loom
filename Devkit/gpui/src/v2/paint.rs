@@ -204,18 +204,8 @@ impl Painter<'_, '_> {
                 5 => state.image(scene, item, &mut self.cache.retained),
                 6 => {
                     #[cfg(has_paths)]
-                    {
-                        let m = state.matrix;
-                        ensure!(
-                            crate::paths::paint(
-                                scene,
-                                item.path.as_ref().unwrap(),
-                                &item.p[16..],
-                                [m.sx, m.ky, m.kx, m.sy, m.tx, m.ty],
-                                state.mask()
-                            ),
-                            "path paint failed"
-                        );
+                    if let Some(path) = self.cache.path(item, state)? {
+                        scene.insert_primitive(path);
                     }
                 }
                 64 | 65 => self.gradient(scene, state, item)?,

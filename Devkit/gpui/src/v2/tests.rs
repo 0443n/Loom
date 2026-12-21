@@ -805,3 +805,28 @@ fn warped_source_tracks_nested_opacity_and_clip() {
     warm.prepare(&List::new().finish()).unwrap();
     assert_eq!(warm.cache.layer_count(), 0);
 }
+
+#[cfg(has_paths)]
+#[test]
+fn cached_paths_follow_new_generations() {
+    let frame = |generation: u32, right: bool| {
+        let mut list = List::new();
+        let x = if right { 32. } else { 0. };
+        let mut path = vec![7, 0, generation, 0, 4];
+        for (op, px, py) in [(0, x, 0.), (1, x + 32., 0.), (1, x + 32., 32.), (4, 0., 0.)] {
+            path.extend([op, F(px), F(py), 0, 0, 0, 0]);
+        }
+        list.push(15, &path);
+        list.push(6, &[7, 0, generation, 0, 0, WHITE, 0, 0, 0, 0, F(10.), 0, F(1.), 0, 0]);
+        list.finish()
+    };
+    let mut s = surface(64, 32);
+    for _ in 0..2 {
+        let pixels = s.read(&frame(1, false)).unwrap();
+        check(&pixels, 64, 28, 4, [255; 4]);
+        check(&pixels, 64, 60, 4, [0; 4]);
+    }
+    let pixels = s.read(&frame(2, true)).unwrap();
+    check(&pixels, 64, 28, 4, [0; 4]);
+    check(&pixels, 64, 60, 4, [255; 4]);
+}
