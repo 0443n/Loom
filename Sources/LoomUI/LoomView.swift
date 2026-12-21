@@ -619,13 +619,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public var theme: LoomTheme {
         get { presentationUpdate?.theme ?? pendingTheme ?? tokenBase ?? appliedTheme }
-        set {
-            if presentationUpdate != nil {
-                presentationUpdate?.theme = newValue
-            } else {
-                setTheme(newValue)
-            }
-        }
+        set { setTheme(newValue) }
     }
 
     public func performPresentationUpdate(_ changes: () -> Void) {
@@ -647,6 +641,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func setTheme(_ requested: LoomTheme, force: Bool = false, defersHidden: Bool = false) {
+        if presentationUpdate != nil { presentationUpdate?.theme = requested; return }
         guard !runtime.isPreparingLazyRowResource, !retiringLazyRuntime else { return }
         #if DEBUG
         let next: LoomTheme
@@ -1312,13 +1307,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         retired.replacement = runtime
         forgetWarmRanges()
         runtime.delegate = self
-        if trust == .app { bindLazyRowResources?(self) }
-        syncLazyRowHostTextPolicy()
-        runtime.actionTimerClock = retired.actionTimerClock
-        if playbackActive { runtime.activateSources() }
-        syncShaderLibrary()
-        if !plugins.isEmpty || !LoomPlugins.factories.isEmpty { attachPlugins() }
-        setTheme(context.theme, force: true)
+        performPresentationUpdate {
+            theme = context.theme
+            if trust == .app { bindLazyRowResources?(self) }
+            syncLazyRowHostTextPolicy()
+            runtime.actionTimerClock = retired.actionTimerClock
+            if playbackActive { runtime.activateSources() }
+            syncShaderLibrary()
+            if !plugins.isEmpty || !LoomPlugins.factories.isEmpty { attachPlugins() }
+        }
     }
 
     public func install(libraries: LoomLibraries) {

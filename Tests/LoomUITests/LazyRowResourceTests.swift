@@ -890,6 +890,7 @@ final class LazyRowResourceTests: XCTestCase {
             XCTAssertEqual(retiredRuntime.activeSubscriptions, 0)
             guard let replacementList = replacementView.runtime.lazyForEaches.first else { return XCTFail("Replacement lazy list missing") }
             XCTAssertEqual(replacementList.rowCount, 600)
+            replacementView.replaceTheme(replacementView.theme)
             XCTAssertTrue(replacementList.children.isEmpty)
             XCTAssertEqual(replacementList.rowHeights[541], 0)
             self.installHeightHint(replacementView.runtime)
