@@ -2,6 +2,7 @@ package org.telegram.loom.android;
 
 import android.app.NativeActivity;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -27,6 +28,17 @@ public class LoomActivity extends NativeActivity {
     public static final int FLAG_SUBMIT = 8;
     public static final int FLAG_HAS_NEXT = 16;
 
+    public static final int ACTION_KEY_ENTER = 100;
+    public static final int ACTION_KEY_BACKSPACE = 101;
+    public static final int ACTION_KEY_FORWARD_DELETE = 102;
+    public static final int ACTION_KEY_LEFT = 103;
+    public static final int ACTION_KEY_RIGHT = 104;
+    public static final int ACTION_KEY_HOME = 105;
+    public static final int ACTION_KEY_END = 106;
+    public static final int ACTION_KEY_TAB = 107;
+    public static final int ACTION_KEY_SHIFT_TAB = 108;
+    public static final int ACTION_KEY_ESCAPE = 109;
+
     private LoomInputView inputView;
     private InputMethodManager imm;
     private volatile long activeSession = 0;
@@ -36,9 +48,12 @@ public class LoomActivity extends NativeActivity {
     private volatile int cachedSelEnd = 0;
     private volatile int cachedCompStart = -1;
     private volatile int cachedCompEnd = -1;
+    private volatile long cachedCommits = 0;
+    private volatile String cachedLastAction = "";
     private volatile boolean imeVisible = false;
     private volatile boolean resumed = false;
     private volatile long suppressDismissUntilMs = 0;
+    private volatile long activeConnectionId = 0;
     private LoomInputConnection activeConnection;
 
     private static native boolean nativeBeginBatch(long session);
@@ -50,6 +65,9 @@ public class LoomActivity extends NativeActivity {
     private static native boolean nativeSetSelection(long session, int start, int end);
     private static native boolean nativeReplaceText(long session, int start, int end, String text, int cursor);
     private static native boolean nativeDeleteSurroundingText(long session, int before, int after, boolean codePoints);
+    private static native boolean nativePerformAction(long session, int action);
+    private static native void nativeDismissKeyboard(long session);
+    private static native void nativeRejectStale();
     private static native String nativeQueryText(long session, int kind, int arg1, int arg2);
     private static native int[] nativeQueryState(long session);
     private static native long[] nativeMetrics();
@@ -62,7 +80,13 @@ public class LoomActivity extends NativeActivity {
         addContentView(inputView, new ViewGroup.LayoutParams(1, 1));
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
-                imeVisible = insets.isVisible(WindowInsets.Type.ime());
+                boolean wasVisible = imeVisible;
+                boolean visible = insets.isVisible(WindowInsets.Type.ime());
+                imeVisible = visible;
+                long session = activeSession;
+                if (wasVisible && !visible && session != 0 && resumed && SystemClock.uptimeMillis() > suppressDismissUntilMs) {
+                    nativeDismissKeyboard(session);
+                }
                 return view.onApplyWindowInsets(insets);
             });
         }
@@ -72,12 +96,54 @@ public class LoomActivity extends NativeActivity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        long session = activeSession;
+        if (session != 0 && inputView != null && imm != null) {
+            suppressDismissUntilMs = SystemClock.uptimeMillis() + 800;
+            inputView.post(() -> {
+                if (activeSession == session && resumed) {
+                    inputView.requestFocus();
+                    imm.restartInput(inputView);
+                    imm.showSoftInput(inputView, 0);
+                }
+            });
+        }
     }
 
     @Override
     protected void onPause() {
         resumed = false;
+        suppressDismissUntilMs = SystemClock.uptimeMillis() + 1000;
         super.onPause();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        long session = activeSession;
+        if (hasFocus && resumed && session != 0 && inputView != null && imm != null) {
+            suppressDismissUntilMs = SystemClock.uptimeMillis() + 800;
+            inputView.post(() -> {
+                if (activeSession == session && resumed) {
+                    inputView.requestFocus();
+                    imm.showSoftInput(inputView, 0);
+                }
+            });
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        suppressDismissUntilMs = SystemClock.uptimeMillis() + 500;
+        super.onConfigurationChanged(newConfig);
+        long session = activeSession;
+        if (session != 0 && inputView != null && imm != null) {
+            inputView.post(() -> {
+                if (activeSession == session && resumed) {
+                    inputView.requestFocus();
+                    imm.updateSelection(inputView, cachedSelStart, cachedSelEnd, cachedCompStart, cachedCompEnd);
+                }
+            });
+        }
     }
 
     public View getInputView() {
@@ -86,6 +152,10 @@ public class LoomActivity extends NativeActivity {
 
     public long getActiveSession() {
         return activeSession;
+    }
+
+    public int getActiveFlags() {
+        return activeFlags;
     }
 
     public String getCurrentText() {
@@ -108,12 +178,24 @@ public class LoomActivity extends NativeActivity {
         return cachedCompEnd;
     }
 
+    public long getCommitCount() {
+        return cachedCommits;
+    }
+
+    public String getLastAction() {
+        return cachedLastAction;
+    }
+
     public boolean isSoftKeyboardVisible() {
         return imeVisible;
     }
 
     public long[] getNativeMetrics() {
         return nativeMetrics();
+    }
+
+    public void notifyLastAction(String action) {
+        cachedLastAction = action != null ? action : "";
     }
 
     public void syncImeSession(
@@ -124,18 +206,24 @@ public class LoomActivity extends NativeActivity {
             int selEnd,
             int compStart,
             int compEnd,
+            long commits,
             boolean restartInput
     ) {
+        long previous = activeSession;
+        activeSession = session;
+        activeFlags = flags;
+        cachedText = text != null ? text : "";
+        cachedSelStart = selStart;
+        cachedSelEnd = selEnd;
+        cachedCompStart = compStart;
+        cachedCompEnd = compEnd;
+        cachedCommits = commits;
+        boolean needRestart = restartInput || session != previous;
         runOnUiThread(() -> {
-            long previous = activeSession;
-            activeSession = session;
-            activeFlags = flags;
-            cachedText = text != null ? text : "";
-            cachedSelStart = selStart;
-            cachedSelEnd = selEnd;
-            cachedCompStart = compStart;
-            cachedCompEnd = compEnd;
             if (inputView == null || imm == null) {
+                return;
+            }
+            if (activeSession != session) {
                 return;
             }
             if (session == 0) {
@@ -144,13 +232,13 @@ public class LoomActivity extends NativeActivity {
                 inputView.clearFocus();
                 return;
             }
-            if (restartInput || session != previous) {
-                suppressDismissUntilMs = SystemClock.uptimeMillis() + 600;
+            if (needRestart) {
+                suppressDismissUntilMs = SystemClock.uptimeMillis() + 800;
                 inputView.requestFocus();
                 imm.restartInput(inputView);
                 imm.showSoftInput(inputView, 0);
                 inputView.post(() -> {
-                    if (activeSession == session && resumed) {
+                    if (activeSession == session && resumed && !imeVisible) {
                         imm.showSoftInput(inputView, 0);
                     }
                 });
@@ -170,6 +258,17 @@ public class LoomActivity extends NativeActivity {
         @Override
         public boolean onCheckIsTextEditor() {
             return activeSession != 0;
+        }
+
+        @Override
+        public boolean onKeyPreIme(int keyCode, KeyEvent event) {
+            if (keyCode == KeyEvent.KEYCODE_BACK && activeSession != 0) {
+                if (event.getAction() == KeyEvent.ACTION_UP) {
+                    nativeDismissKeyboard(activeSession);
+                }
+                return true;
+            }
+            return super.onKeyPreIme(keyCode, event);
         }
 
         @Override
@@ -213,7 +312,8 @@ public class LoomActivity extends NativeActivity {
             if (Build.VERSION.SDK_INT >= 30) {
                 outAttrs.setInitialSurroundingText(cachedText);
             }
-            LoomInputConnection conn = new LoomInputConnection(this, session);
+            long connId = ++activeConnectionId;
+            LoomInputConnection conn = new LoomInputConnection(this, session, connId);
             activeConnection = conn;
             return conn;
         }
@@ -221,60 +321,75 @@ public class LoomActivity extends NativeActivity {
 
     final class LoomInputConnection extends BaseInputConnection {
         private final long sessionId;
+        private final long connectionId;
 
-        LoomInputConnection(View targetView, long sessionId) {
+        LoomInputConnection(View targetView, long sessionId, long connectionId) {
             super(targetView, true);
             this.sessionId = sessionId;
+            this.connectionId = connectionId;
+        }
+
+        private boolean isCurrent() {
+            if (sessionId == 0 || sessionId != activeSession || connectionId != activeConnectionId) {
+                nativeRejectStale();
+                return false;
+            }
+            return true;
         }
 
         @Override
         public boolean beginBatchEdit() {
-            return nativeBeginBatch(sessionId);
+            return isCurrent() && nativeBeginBatch(sessionId);
         }
 
         @Override
         public boolean endBatchEdit() {
-            return nativeEndBatch(sessionId);
+            return isCurrent() && nativeEndBatch(sessionId);
         }
 
         @Override
         public boolean setComposingText(CharSequence text, int newCursorPosition) {
-            return nativeSetComposingText(sessionId, text != null ? text.toString() : "", newCursorPosition);
+            return isCurrent() && nativeSetComposingText(sessionId, text != null ? text.toString() : "", newCursorPosition);
         }
 
         @Override
         public boolean setComposingRegion(int start, int end) {
-            return nativeSetComposingRegion(sessionId, start, end);
+            return isCurrent() && nativeSetComposingRegion(sessionId, start, end);
         }
 
         @Override
         public boolean finishComposingText() {
-            return nativeFinishComposingText(sessionId);
+            return isCurrent() && nativeFinishComposingText(sessionId);
         }
 
         @Override
         public boolean commitText(CharSequence text, int newCursorPosition) {
-            return nativeCommitText(sessionId, text != null ? text.toString() : "", newCursorPosition);
+            return isCurrent() && nativeCommitText(sessionId, text != null ? text.toString() : "", newCursorPosition);
         }
 
         @Override
         public boolean setSelection(int start, int end) {
-            return nativeSetSelection(sessionId, start, end);
+            return isCurrent() && nativeSetSelection(sessionId, start, end);
         }
 
         @Override
         public boolean replaceText(int start, int end, CharSequence text, int newCursorPosition, TextAttribute textAttribute) {
-            return nativeReplaceText(sessionId, start, end, text != null ? text.toString() : "", newCursorPosition);
+            return isCurrent() && nativeReplaceText(sessionId, start, end, text != null ? text.toString() : "", newCursorPosition);
         }
 
         @Override
         public boolean deleteSurroundingText(int beforeLength, int afterLength) {
-            return nativeDeleteSurroundingText(sessionId, beforeLength, afterLength, false);
+            return isCurrent() && nativeDeleteSurroundingText(sessionId, beforeLength, afterLength, false);
         }
 
         @Override
         public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
-            return nativeDeleteSurroundingText(sessionId, beforeLength, afterLength, true);
+            return isCurrent() && nativeDeleteSurroundingText(sessionId, beforeLength, afterLength, true);
+        }
+
+        @Override
+        public boolean performEditorAction(int editorAction) {
+            return isCurrent() && nativePerformAction(sessionId, editorAction);
         }
 
         @Override
@@ -365,8 +480,41 @@ public class LoomActivity extends NativeActivity {
 
         @Override
         public boolean sendKeyEvent(KeyEvent event) {
-            if (event == null || event.getAction() != KeyEvent.ACTION_DOWN) {
+            if (event == null || !isCurrent()) {
+                return false;
+            }
+            if (event.getAction() == KeyEvent.ACTION_MULTIPLE) {
+                String chars = event.getCharacters();
+                if (chars != null && !chars.isEmpty()) {
+                    return nativeCommitText(sessionId, chars, 1);
+                }
                 return true;
+            }
+            if (event.getAction() != KeyEvent.ACTION_DOWN) {
+                return true;
+            }
+            switch (event.getKeyCode()) {
+                case KeyEvent.KEYCODE_ENTER:
+                case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                    return nativePerformAction(sessionId, ACTION_KEY_ENTER);
+                case KeyEvent.KEYCODE_DEL:
+                    return nativePerformAction(sessionId, ACTION_KEY_BACKSPACE);
+                case KeyEvent.KEYCODE_FORWARD_DEL:
+                    return nativePerformAction(sessionId, ACTION_KEY_FORWARD_DELETE);
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                    return nativePerformAction(sessionId, ACTION_KEY_LEFT);
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    return nativePerformAction(sessionId, ACTION_KEY_RIGHT);
+                case KeyEvent.KEYCODE_MOVE_HOME:
+                    return nativePerformAction(sessionId, ACTION_KEY_HOME);
+                case KeyEvent.KEYCODE_MOVE_END:
+                    return nativePerformAction(sessionId, ACTION_KEY_END);
+                case KeyEvent.KEYCODE_TAB:
+                    return nativePerformAction(sessionId, event.isShiftPressed() ? ACTION_KEY_SHIFT_TAB : ACTION_KEY_TAB);
+                case KeyEvent.KEYCODE_ESCAPE:
+                    return nativePerformAction(sessionId, ACTION_KEY_ESCAPE);
+                default:
+                    break;
             }
             int ch = event.getUnicodeChar();
             if (ch > 0 && !Character.isISOControl(ch)) {
@@ -377,7 +525,9 @@ public class LoomActivity extends NativeActivity {
 
         @Override
         public void closeConnection() {
-            nativeFinishComposingText(sessionId);
+            if (sessionId != 0 && sessionId == activeSession && connectionId == activeConnectionId) {
+                nativeFinishComposingText(sessionId);
+            }
             super.closeConnection();
         }
     }

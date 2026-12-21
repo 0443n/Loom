@@ -42,3 +42,13 @@ if [[ ! -f build/debug.jks ]]; then
 fi
 apksigner sign --ks build/debug.jks --ks-pass pass:android --out build/LoomAndroid.apk build/aligned.apk
 apksigner verify build/LoomAndroid.apk
+rm -rf build/test-classes build/test-dex build/test-base.apk build/test-aligned.apk
+mkdir -p build/test-classes build/test-dex
+javac --release 11 -classpath "$ANDROID_HOME/platforms/android-35/android.jar:build/classes" -d build/test-classes test/java/org/telegram/loom/android/test/ImeInstrumentation.java
+d8 --min-api 28 --lib "$ANDROID_HOME/platforms/android-35/android.jar" --classpath build/classes --output build/test-dex build/test-classes/org/telegram/loom/android/test/*.class
+aapt2 link -I "$ANDROID_HOME/platforms/android-35/android.jar" --manifest test/AndroidManifest.xml -o build/test-base.apk
+cp build/test-dex/classes.dex build/test-classes.dex
+(cd build && mv test-classes.dex classes.dex && zip -q -0 test-base.apk classes.dex)
+zipalign -f -p 4 build/test-base.apk build/test-aligned.apk
+apksigner sign --ks build/debug.jks --ks-pass pass:android --out build/LoomAndroidTest.apk build/test-aligned.apk
+apksigner verify build/LoomAndroidTest.apk

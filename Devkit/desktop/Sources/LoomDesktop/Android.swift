@@ -19,7 +19,7 @@ private func readImeText() -> String {
 
 private func syncField(_ field: Field?, restart: Bool) {
     guard let field, let element = field.element else {
-        loom_android_ime_state(0, 0, 0, "", 0, 0, -1, -1, pendingAckSeq, restart)
+        loom_android_ime_state(0, 0, 0, "", 0, 0, -1, -1, 0, pendingAckSeq, restart)
         return
     }
     var flags: UInt32 = 0
@@ -39,6 +39,7 @@ private func syncField(_ field: Field?, restart: Bool) {
         Int32(sel.end),
         Int32(marked?.start ?? -1),
         Int32(marked?.end ?? -1),
+        UInt64(field.editor.commitCount),
         pendingAckSeq,
         restart
     )
@@ -139,6 +140,18 @@ public func imeReplace(_ session: UInt64, _ start: Int32, _ end: Int32, _ cursor
 public func imeDelete(_ session: UInt64, _ before: Int32, _ after: Int32, _ codePoints: Bool, _ seq: UInt64) -> Bool {
     pendingAckSeq = max(pendingAckSeq, seq)
     return screen?.imeDeleteSurrounding(before: Int(before), after: Int(after), codePoints: codePoints, session: session) ?? false
+}
+
+@_cdecl("loom_android_ime_action")
+public func imeAction(_ session: UInt64, _ action: UInt32, _ seq: UInt64) -> Bool {
+    pendingAckSeq = max(pendingAckSeq, seq)
+    return screen?.imePerformAction(action, session: session) ?? false
+}
+
+@_cdecl("loom_android_ime_dismiss")
+public func imeDismiss(_ session: UInt64, _ seq: UInt64) {
+    pendingAckSeq = max(pendingAckSeq, seq)
+    screen?.imeDismissed(session: session)
 }
 
 @_cdecl("loom_android_stop")

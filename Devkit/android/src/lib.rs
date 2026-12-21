@@ -30,12 +30,18 @@ unsafe extern "C" {
     fn loom_android_ime_selection(session: u64, start: i32, end: i32, seq: u64) -> bool;
     fn loom_android_ime_replace(session: u64, start: i32, end: i32, cursor: i32, seq: u64) -> bool;
     fn loom_android_ime_delete(session: u64, before: i32, after: i32, code_points: bool, seq: u64) -> bool;
+    fn loom_android_ime_action(session: u64, action: u32, seq: u64) -> bool;
+    fn loom_android_ime_dismiss(session: u64, seq: u64);
     fn loom_android_stop();
 }
 
 #[ffi_export]
 pub fn loom_android_log(text: char_p::Ref<'_>) {
-    log::info!("Swift {}", text.to_str());
+    let message = text.to_str();
+    log::info!("Swift {message}");
+    if message.starts_with("submit ") {
+        ime::notify_action(message);
+    }
 }
 
 thread_local! {static WAKE:Cell<Option<Instant>>=const{Cell::new(None)};}
@@ -71,12 +77,31 @@ fn input(app: &AndroidApp, scale: f32, touch: &mut TouchTracker) {
         return;
     };
     while events.next(|event| {
-        if let InputEvent::KeyEvent(key) = event
-            && key.key_code() == Keycode::Back
-            && unsafe { loom_android_back(key.action() == KeyAction::Up) }
-        {
-            loom_host_redraw();
-            return InputStatus::Handled;
+        if let InputEvent::KeyEvent(key) = event {
+            if key.key_code() == Keycode::Back
+                && unsafe { loom_android_back(key.action() == KeyAction::Up) }
+            {
+                loom_host_redraw();
+                return InputStatus::Handled;
+            }
+            if key.action() == KeyAction::Down {
+                let action = match key.key_code() {
+                    Keycode::Enter | Keycode::NumpadEnter => Some(100),
+                    Keycode::Del => Some(101),
+                    Keycode::ForwardDel => Some(102),
+                    Keycode::DpadLeft => Some(103),
+                    Keycode::DpadRight => Some(104),
+                    Keycode::MoveHome => Some(105),
+                    Keycode::MoveEnd => Some(106),
+                    Keycode::Tab => Some(107),
+                    Keycode::Escape => Some(109),
+                    _ => None,
+                };
+                if let Some(code) = action && ime::enqueue_hardware_action(code) {
+                    loom_host_redraw();
+                    return InputStatus::Handled;
+                }
+            }
         }
         let InputEvent::MotionEvent(event) = event else {
             return InputStatus::Unhandled;
@@ -157,6 +182,13 @@ fn dispatch_ime(pending_at: &mut Option<Instant>, pending_seq: &mut u64) {
             }
             ime::ImeCommand::Delete { session, before, after, code_points, seq, at } => {
                 (unsafe { loom_android_ime_delete(session, before, after, code_points, seq) }, seq, at)
+            }
+            ime::ImeCommand::Action { session, action, seq, at } => {
+                (unsafe { loom_android_ime_action(session, action, seq) }, seq, at)
+            }
+            ime::ImeCommand::Dismiss { session, seq, at } => {
+                unsafe { loom_android_ime_dismiss(session, seq) };
+                (true, seq, at)
             }
         };
         if applied {
@@ -259,12 +291,13 @@ fn android_main(app: AndroidApp) {
             )
         }
         let layout = begin.elapsed().as_micros();
-        if stage::stage(|s| s.draw(renderer)) {
+        if let Some(timing) = stage::stage(|s| s.draw(renderer)) {
             if let Some(edit_at) = pending_ime_at.take() {
-                let edit_us = edit_at.elapsed().as_micros() as u64;
-                ime::record_presented(pending_ime_seq, edit_us);
+                let edit_us = timing.present_at.saturating_duration_since(edit_at).as_micros() as u64;
+                let submit_us = timing.submit_at.saturating_duration_since(edit_at).as_micros() as u64;
+                ime::record_presented(pending_ime_seq, edit_us, submit_us);
                 log::info!(
-                    "ime_edit_us={edit_us} frame_us={} layout_paint_us={layout}",
+                    "ime_edit_us={edit_us} ime_submit_us={submit_us} frame_us={} layout_paint_us={layout}",
                     begin.elapsed().as_micros()
                 );
             } else {

@@ -283,7 +283,7 @@ final class Screen: LoomRuntimeDelegate {
         }
         painter.pressed = e
         if Field.takes(e) {
-            focus(e)
+            focus(e, notify: false)
             if let field = painter.field {
                 if clicks == 2 {
                     field.place(index(e, field, p), extending: false)
@@ -422,7 +422,7 @@ final class Screen: LoomRuntimeDelegate {
         }
     }
 
-    private func focus(_ e: Element?) {
+    private func focus(_ e: Element?, notify: Bool = true) {
         guard painter.field?.element !== e else { return }
         if let old = painter.field {
             if old.editor.endSession().committed { edited(old) }
@@ -440,7 +440,7 @@ final class Screen: LoomRuntimeDelegate {
         } else {
             painter.field = nil
         }
-        onFieldSync?(painter.field, true)
+        if notify { onFieldSync?(painter.field, true) }
         loom_host_redraw()
     }
 
@@ -535,6 +535,91 @@ final class Screen: LoomRuntimeDelegate {
         return finishImeEdit(field, result)
     }
 
+    func imePerformAction(_ action: UInt32, session: UInt64) -> Bool {
+        guard let field = painter.field, let e = field.element, field.sessionID == session else { return false }
+        switch action {
+        case 2, 3, 4:
+            if field.editor.finishComposingText(session: session).committed { edited(field) }
+            if let tap = e.style.onTap {
+                runtime.perform(action: tap, on: e, arguments: [.string(field.text)], directInput: true)
+            }
+            onFieldSync?(field, false)
+            loom_host_redraw()
+            return true
+        case 5, 107:
+            tab(back: false, selectAll: false)
+            return true
+        case 7, 108:
+            tab(back: true, selectAll: false)
+            return true
+        case 6:
+            if field.editor.finishComposingText(session: session).committed { edited(field) }
+            if let tap = e.style.onTap {
+                runtime.perform(action: tap, on: e, arguments: [.string(field.text)], directInput: true)
+            }
+            focus(nil)
+            return true
+        case 100:
+            if field.editor.finishComposingText(session: session).committed { edited(field) }
+            if let tap = e.style.onTap {
+                runtime.perform(action: tap, on: e, arguments: [.string(field.text)], directInput: true)
+                onFieldSync?(field, false)
+                loom_host_redraw()
+                return true
+            }
+            if e.kind == .textField && e.style.lineLimit > 1 {
+                return finishImeEdit(field, field.editor.commitText("\n", newCursorPosition: 1, session: session))
+            }
+            onFieldSync?(field, false)
+            loom_host_redraw()
+            return true
+        case 101:
+            if !field.selection.isEmpty {
+                return finishImeEdit(field, field.editor.commitText("", newCursorPosition: 1, session: session))
+            }
+            return finishImeEdit(field, field.editor.deleteSurroundingText(beforeUTF16: 1, afterUTF16: 0, session: session))
+        case 102:
+            if !field.selection.isEmpty {
+                return finishImeEdit(field, field.editor.commitText("", newCursorPosition: 1, session: session))
+            }
+            return finishImeEdit(field, field.editor.deleteSurroundingText(beforeUTF16: 0, afterUTF16: 1, session: session))
+        case 103:
+            field.place(field.selection.isEmpty ? max(0, field.caret - 1) : field.selection.lowerBound, extending: false)
+            reveal(field)
+            onFieldSync?(field, false)
+            loom_host_redraw()
+            return true
+        case 104:
+            field.place(field.selection.isEmpty ? min(field.text.count, field.caret + 1) : field.selection.upperBound, extending: false)
+            reveal(field)
+            onFieldSync?(field, false)
+            loom_host_redraw()
+            return true
+        case 105:
+            field.place(0, extending: false)
+            reveal(field)
+            onFieldSync?(field, false)
+            loom_host_redraw()
+            return true
+        case 106:
+            field.place(field.text.count, extending: false)
+            reveal(field)
+            onFieldSync?(field, false)
+            loom_host_redraw()
+            return true
+        case 109:
+            focus(nil)
+            return true
+        default:
+            return false
+        }
+    }
+
+    func imeDismissed(session: UInt64) {
+        guard let field = painter.field, field.sessionID == session else { return }
+        focus(nil)
+    }
+
     private func reveal(_ field: Field) {
         guard let e = field.element, e.style.lineLimit <= 1 || e.kind != .textField else { return }
         let width = Double(e.frame.width - Painter.fieldInset(e, images) - 8)
@@ -593,13 +678,16 @@ final class Screen: LoomRuntimeDelegate {
         reveal(field)
     }
 
-    private func tab(back: Bool) {
+    private func tab(back: Bool, selectAll: Bool = true) {
         var fields: [Element] = []
         runtime.root.forEachDescendant { if Field.takes($0), !$0.style.disabled, !$0.style.hidden, !$0.isInactiveAlternative { fields.append($0) } }
         guard !fields.isEmpty else { return }
         let at = fields.firstIndex { $0 === painter.field?.element }
         focus(fields[((at ?? (back ? 0 : -1)) + (back ? -1 : 1) + fields.count) % fields.count])
-        painter.field?.selectAll()
+        if selectAll, let field = painter.field {
+            field.selectAll()
+            onFieldSync?(field, false)
+        }
     }
 
     private func page(_ name: String) {

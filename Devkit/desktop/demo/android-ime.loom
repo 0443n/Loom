@@ -47,7 +47,7 @@ VStack(spacing: 12, alignment: .leading) {
     ScrollView {
         VStack(spacing: 0, alignment: .leading) {
             for i in range(24) {
-                Text("Item \(i + 1)\(query == "" ? "" : " · " + query)").padding(h: 12, v: 8)
+                Text("Item \(i + 1)").padding(h: 12, v: 8)
                 Divider()
             }
         }

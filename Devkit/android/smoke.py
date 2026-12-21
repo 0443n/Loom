@@ -13,7 +13,7 @@ output.mkdir(parents=True, exist_ok=True)
 sdk = Path(os.getenv("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
 device = os.getenv("ANDROID_SERIAL", "emulator-5554")
 package = "org.telegram.loom.android"
-activity = package + "/android.app.NativeActivity"
+activity = package + "/org.telegram.loom.android.LoomActivity"
 
 
 def adb(*args):

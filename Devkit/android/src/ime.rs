@@ -92,6 +92,17 @@ pub enum ImeCommand {
         seq: u64,
         at: Instant,
     },
+    Action {
+        session: u64,
+        action: u32,
+        seq: u64,
+        at: Instant,
+    },
+    Dismiss {
+        session: u64,
+        seq: u64,
+        at: Instant,
+    },
 }
 
 struct ImeShared {
@@ -106,9 +117,11 @@ struct ImeShared {
     comp_start: i32,
     comp_end: i32,
     batch_depth: u32,
+    commits: u64,
     edit_seq: u64,
     presented_seq: u64,
     last_edit_us: u64,
+    last_submit_us: u64,
     stale_rejected: u64,
     queue: VecDeque<ImeCommand>,
 }
@@ -127,9 +140,11 @@ impl Default for ImeShared {
             comp_start: -1,
             comp_end: -1,
             batch_depth: 0,
+            commits: 0,
             edit_seq: 0,
             presented_seq: 0,
             last_edit_us: 0,
+            last_submit_us: 0,
             stale_rejected: 0,
             queue: VecDeque::new(),
         }
@@ -633,6 +648,95 @@ extern "system" fn native_delete_surrounding_text<'local>(
     matches!(outcome.into_outcome(), jni::Outcome::Ok(true))
 }
 
+extern "system" fn native_perform_action<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session: jlong,
+    action: jint,
+) -> jboolean {
+    let outcome = env.with_env(|_env| -> jni::errors::Result<bool> {
+        Ok(enqueue_command(session, |shared, sid, seq, at| {
+            let code = action.max(0) as u32;
+            if code == 101 {
+                let lo = shared.sel_start.min(shared.sel_end);
+                let hi = shared.sel_start.max(shared.sel_end);
+                if lo < hi {
+                    replace_range_shadow(shared, lo, hi, "", 1, false);
+                } else {
+                    apply_shadow_delete(shared, 1, 0, false);
+                }
+            } else if code == 102 {
+                let lo = shared.sel_start.min(shared.sel_end);
+                let hi = shared.sel_start.max(shared.sel_end);
+                if lo < hi {
+                    replace_range_shadow(shared, lo, hi, "", 1, false);
+                } else {
+                    apply_shadow_delete(shared, 0, 1, false);
+                }
+            } else if code == 100 && (shared.flags & 1) != 0 && (shared.flags & 8) == 0 {
+                let (s, e) = if shared.comp_start >= 0 && shared.comp_end >= shared.comp_start {
+                    (shared.comp_start as usize, shared.comp_end as usize)
+                } else {
+                    (shared.sel_start.min(shared.sel_end), shared.sel_start.max(shared.sel_end))
+                };
+                replace_range_shadow(shared, s, e, "\n", 1, false);
+            } else {
+                shared.comp_start = -1;
+                shared.comp_end = -1;
+            }
+            Some(ImeCommand::Action {
+                session: sid,
+                action: code,
+                seq,
+                at,
+            })
+        }))
+    });
+    matches!(outcome.into_outcome(), jni::Outcome::Ok(true))
+}
+
+extern "system" fn native_reject_stale<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+) {
+    let _ = env.with_env(|_env| -> jni::errors::Result<()> {
+        state().lock().unwrap().stale_rejected += 1;
+        Ok(())
+    });
+}
+
+extern "system" fn native_dismiss_keyboard<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session: jlong,
+) {
+    let _ = env.with_env(|_env| -> jni::errors::Result<()> {
+        let _ = enqueue_command(session, |_shared, sid, seq, at| {
+            Some(ImeCommand::Dismiss {
+                session: sid,
+                seq,
+                at,
+            })
+        });
+        Ok(())
+    });
+}
+
+pub fn enqueue_hardware_action(action: u32) -> bool {
+    let sid = { state().lock().unwrap().active_session };
+    if sid == 0 {
+        return false;
+    }
+    enqueue_command(sid as jlong, |_shared, session, seq, at| {
+        Some(ImeCommand::Action {
+            session,
+            action,
+            seq,
+            at,
+        })
+    })
+}
+
 extern "system" fn native_query_text<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
@@ -725,7 +829,9 @@ extern "system" fn native_metrics<'local>(
                 shared.edit_seq as jlong,
                 shared.presented_seq as jlong,
                 shared.last_edit_us as jlong,
+                shared.last_submit_us as jlong,
                 shared.stale_rejected as jlong,
+                shared.commits as jlong,
             ]
         };
         let arr = env.new_long_array(values.len())?;
@@ -801,6 +907,21 @@ pub fn init(app: &AndroidApp) {
                     native_delete_surrounding_text as *mut c_void,
                 ),
                 NativeMethod::from_raw_parts(
+                    jni_str!("nativePerformAction"),
+                    jni_str!("(JI)Z"),
+                    native_perform_action as *mut c_void,
+                ),
+                NativeMethod::from_raw_parts(
+                    jni_str!("nativeDismissKeyboard"),
+                    jni_str!("(J)V"),
+                    native_dismiss_keyboard as *mut c_void,
+                ),
+                NativeMethod::from_raw_parts(
+                    jni_str!("nativeRejectStale"),
+                    jni_str!("()V"),
+                    native_reject_stale as *mut c_void,
+                ),
+                NativeMethod::from_raw_parts(
                     jni_str!("nativeQueryText"),
                     jni_str!("(JIII)Ljava/lang/String;"),
                     native_query_text as *mut c_void,
@@ -831,12 +952,30 @@ pub fn drain() -> Vec<ImeCommand> {
     shared.queue.drain(..).collect()
 }
 
-pub fn record_presented(seq: u64, edit_us: u64) {
+pub fn record_presented(seq: u64, edit_us: u64, submit_us: u64) {
     let mut shared = state().lock().unwrap();
     if seq > shared.presented_seq {
         shared.presented_seq = seq;
     }
     shared.last_edit_us = edit_us;
+    shared.last_submit_us = submit_us;
+}
+
+pub fn notify_action(action: &str) {
+    let activity = { state().lock().unwrap().activity.clone() };
+    let (Ok(vm), Some(activity)) = (JavaVM::singleton(), activity) else {
+        return;
+    };
+    let _ = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+        let jtext = env.new_string(action)?;
+        env.call_method(
+            activity.as_ref().as_ref(),
+            jni_str!("notifyLastAction"),
+            jni_sig!("(Ljava/lang/String;)V"),
+            &[JValue::Object(&jtext)],
+        )?;
+        Ok(())
+    });
 }
 
 fn push_to_java(
@@ -847,6 +986,7 @@ fn push_to_java(
     sel_end: i32,
     comp_start: i32,
     comp_end: i32,
+    commits: u64,
     restart_input: bool,
 ) {
     let activity = { state().lock().unwrap().activity.clone() };
@@ -863,12 +1003,13 @@ fn push_to_java(
             JValue::Int(sel_end),
             JValue::Int(comp_start),
             JValue::Int(comp_end),
+            JValue::Long(commits as jlong),
             JValue::Bool(restart_input),
         ];
         env.call_method(
             activity.as_ref().as_ref(),
             jni_str!("syncImeSession"),
-            jni_sig!("(JILjava/lang/String;IIIIZ)V"),
+            jni_sig!("(JILjava/lang/String;IIIIJZ)V"),
             &args,
         )?;
         Ok(())
@@ -888,6 +1029,7 @@ pub fn loom_android_ime_state(
     sel_end: i32,
     comp_start: i32,
     comp_end: i32,
+    commits: u64,
     ack_seq: u64,
     restart: bool,
 ) {
@@ -899,7 +1041,6 @@ pub fn loom_android_ime_state(
             if session_changed {
                 shared.queue.clear();
                 shared.batch_depth = 0;
-                shared.edit_seq = 0;
             }
             shared.active_session = session;
             shared.flags = flags;
@@ -910,6 +1051,7 @@ pub fn loom_android_ime_state(
             shared.sel_end = sel_end.max(0) as usize;
             shared.comp_start = comp_start;
             shared.comp_end = comp_end;
+            shared.commits = commits;
             true
         } else {
             false
@@ -924,6 +1066,7 @@ pub fn loom_android_ime_state(
             sel_end,
             comp_start,
             comp_end,
+            commits,
             restart,
         );
     }
