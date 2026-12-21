@@ -186,6 +186,23 @@ final class GPUIMirrorPixelTests: XCTestCase {
         try compare(root, "shadow", allowed: 0.02)
     }
 
+    func testContentShadow() throws {
+        let root = makeRoot()
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 160, height: 120, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(color(1, 0.5, 0))
+        context.fillEllipse(in: CGRect(x: 0, y: 0, width: 100, height: 100))
+        context.fill(CGRect(x: 120, y: 60, width: 20, height: 60))
+        let layer = box(CGRect(x: 30, y: 20, width: 80, height: 60), nil, in: root)
+        layer.contents = try XCTUnwrap(context.makeImage())
+        layer.shadowOpacity = 0.6
+        layer.shadowRadius = 3
+        layer.shadowOffset = CGSize(width: 2, height: 5)
+        layer.shadowColor = color(0, 0, 0.4)
+        try compare(root, "content-shadow", allowed: 0.02)
+    }
+
     func testLoomDocument() throws {
         let source = """
         VStack(spacing: 6, alignment: .leading) {

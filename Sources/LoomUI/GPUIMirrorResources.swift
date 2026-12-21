@@ -109,18 +109,39 @@ final class GPUIMirrorResources {
         return shown(entry)
     }
 
-    func made(_ key: AnyHashable, width: Int, height: Int, rgba: () -> Data?) -> Shown? {
+    func made(_ key: AnyHashable, owner: AnyObject? = nil, width: Int, height: Int, rgba: () -> Data?) -> Shown? {
         let key = Key.made(key)
         if let entry = images[key] {
             entry.lastFrame = frame
             return shown(entry)
         }
         guard width > 0, height > 0, let data = rgba(), data.count == width * height * 4 else { return nil }
-        let entry = Entry(owner: nil, resource: Self.makeHandle(), size: CGSize(width: width, height: height), opaque: false)
+        let entry = Entry(owner: owner, resource: Self.makeHandle(), size: CGSize(width: width, height: height), opaque: false)
         entry.lastFrame = frame
         images[key] = entry
         ready.append((entry, GPUIImageUpload(resource: entry.resource, width: width, height: height, bytesPerRow: width * 4, rgba: data)))
         return shown(entry)
+    }
+
+    private struct ShadowKey: Hashable {
+        var image: ObjectIdentifier
+        var width: Int
+        var height: Int
+        var blur: CGFloat
+        var color: UInt32
+    }
+
+    func shadow(of image: CGImage, width: Int, height: Int, blur: CGFloat, padding: Int, color: UInt32) -> Shown? {
+        let key = ShadowKey(image: ObjectIdentifier(image), width: width, height: height, blur: blur, color: color)
+        let wide = width + 2 * padding, tall = height + 2 * padding
+        guard width > 0, height > 0, wide <= Self.maximumSide, tall <= Self.maximumSide, wide * tall <= 4_000_000 else { return nil }
+        return made(key, owner: image, width: wide, height: tall) {
+            guard let context = Self.context(wide, tall) else { return nil }
+            let tint = CGColor(srgbRed: CGFloat(color >> 24) / 255, green: CGFloat(color >> 16 & 0xFF) / 255, blue: CGFloat(color >> 8 & 0xFF) / 255, alpha: 1)
+            context.setShadow(offset: CGSize(width: 2 * wide, height: 0), blur: 2 * blur, color: tint)
+            context.draw(image, in: CGRect(x: padding - 2 * wide, y: padding, width: width, height: height))
+            return context.makeImage()?.dataProvider?.data as Data?
+        }
     }
 
     func path(_ path: CGPath) -> GPUIResource {

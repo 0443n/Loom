@@ -18,6 +18,7 @@ final class GPUIMirror {
         var uploadSeconds = 0.0
     }
 
+    private static let logs = ProcessInfo.processInfo.environment["LOOM_GPUI_STATS"] == "1"
     static var makeHook: () -> GPUIMirrorHook? = {
         (NSClassFromString("LoomGPUIMirrorShapes") as? NSObject.Type)?.init() as? GPUIMirrorHook
     }
@@ -72,6 +73,11 @@ final class GPUIMirror {
         sink.end()
         statistics.walkSeconds = walked - started
         statistics.uploadSeconds = CACurrentMediaTime() - walked
+        if Self.logs, sequence == 1 || sequence % 60 == 0 {
+            NSLog("Loom GPUI mirror frame %llu: visited %d drawn %d skipped %d unsupported %d items %d images %d walk %.3f ms encode %.3f ms", sequence,
+                  statistics.visited, statistics.drawn, statistics.skipped, statistics.unsupported, items.count, resources.imageCount,
+                  statistics.walkSeconds * 1000, statistics.uploadSeconds * 1000)
+        }
         return (natives, animates || resources.hasPendingWork)
     }
 
@@ -407,8 +413,8 @@ final class GPUIMirror {
             guard !path.isEmpty else { return }
             box = node.space.rect(path.boundingBoxOfPath)
         } else if color(shown.backgroundColor) & 0xFF == 0 {
-            guard shown.contents != nil, let image = contents(of: node), image.opaque else {
-                statistics.unsupported += 1
+            guard let image = shown.contents.flatMap({ _ in contents(of: node) }), image.opaque else {
+                if !silhouette(node, color: tint) { statistics.unsupported += 1 }
                 return
             }
         }
@@ -424,6 +430,27 @@ final class GPUIMirror {
         } else {
             items.append(.quad(GPUIQuad(rect: box, radii: quad.radii, shadow: shadow)))
         }
+    }
+
+    private func silhouette(_ node: GPUIMirrorNode, color: UInt32) -> Bool {
+        let shown = node.shown
+        let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+        guard let contents = node.layer.contents, CFGetTypeID(contents as AnyObject) == CGImage.typeID,
+              shown.contentsRect == unit, shown.contentsCenter == unit else { return false }
+        let image = contents as! CGImage
+        let density = max(0.01, shown.contentsScale)
+        let natural = CGSize(width: CGFloat(image.width) / density, height: CGFloat(image.height) / density)
+        let gravity = shown.contentsGravity
+        let placed = gravity == .resize ? node.bounds : Self.placed(natural, gravity, in: node.bounds)
+        guard placed.width > 0, placed.height > 0 else { return true }
+        let padding = Int((3 * shown.shadowRadius * density).rounded(.up)) + 1
+        guard let shadow = resources.shadow(of: image, width: Int((placed.width * density).rounded(.up)), height: Int((placed.height * density).rounded(.up)),
+                                            blur: shown.shadowRadius * density, padding: padding, color: color | 0xFF) else { return false }
+        let offset = shown.shadowOffset
+        let target = node.space.rect(placed.insetBy(dx: -CGFloat(padding) / density, dy: -CGFloat(padding) / density).offsetBy(dx: offset.width, dy: offset.height))
+        guard target.intersects(node.space.clip) else { return true }
+        items.append(.image(GPUIImage(resource: shadow.resource, rect: target, opacity: Float(color & 0xFF) / 255)))
+        return true
     }
 
     private func contents(of node: GPUIMirrorNode) -> GPUIMirrorResources.Shown? {
