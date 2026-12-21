@@ -35,90 +35,98 @@ fn lerp(a: Point, b: Point, f: f32) -> Point {
     a + (b - a) * Point::from_xy(f, f)
 }
 
-#[derive(Default)]
-struct Measure {
-    edges: Vec<(Point, Point, f32, bool)>,
-    length: f32,
-    moved: bool,
+#[derive(Clone, Copy)]
+enum Edge {
+    Line(Point, Point),
+    Cubic(Point, Point, Point, Point),
 }
 
-impl Measure {
-    fn line(&mut self, a: Point, b: Point) -> Option<()> {
-        if self.edges.len() >= 262144 {
-            return None;
+impl Edge {
+    fn split(self, t: f32) -> (Self, Self) {
+        match self {
+            Self::Line(a, b) => {
+                let mid = lerp(a, b, t);
+                (Self::Line(a, mid), Self::Line(mid, b))
+            }
+            Self::Cubic(a, b, c, d) => {
+                let (ab, bc, cd) = (lerp(a, b, t), lerp(b, c, t), lerp(c, d, t));
+                let (p, q) = (lerp(ab, bc, t), lerp(bc, cd, t));
+                let mid = lerp(p, q, t);
+                (Self::Cubic(a, ab, p, mid), Self::Cubic(mid, q, cd, d))
+            }
         }
-        let length = a.distance(b);
-        if length > 0. {
-            self.edges.push((a, b, length, self.moved));
-            self.length += length;
-            self.moved = false;
-        }
-        Some(())
     }
 
-    fn cubic(&mut self, [a, b, c, d]: [Point; 4], tolerance: f32, depth: u8) -> Option<()> {
-        if depth == 0
-            || (b.distance(lerp(a, d, 1. / 3.)) <= tolerance
-                && c.distance(lerp(a, d, 2. / 3.)) <= tolerance)
-        {
-            return self.line(a, d);
+    fn length(self, depth: u8) -> f32 {
+        match self {
+            Self::Line(a, b) => a.distance(b),
+            Self::Cubic(a, b, c, d) => {
+                let chord = a.distance(d);
+                let polygon = a.distance(b) + b.distance(c) + c.distance(d);
+                if depth == 0 || polygon - chord < 0.01 {
+                    return (polygon + chord) * 0.5;
+                }
+                let (left, right) = self.split(0.5);
+                left.length(depth - 1) + right.length(depth - 1)
+            }
         }
-        let (ab, bc, cd) = (lerp(a, b, 0.5), lerp(b, c, 0.5), lerp(c, d, 0.5));
-        let (p, q) = (lerp(ab, bc, 0.5), lerp(bc, cd, 0.5));
-        let mid = lerp(p, q, 0.5);
-        self.cubic([a, ab, p, mid], tolerance, depth - 1)?;
-        self.cubic([mid, q, cd, d], tolerance, depth - 1)
+    }
+
+    fn append(self, out: &mut PathBuilder, moved: bool) {
+        if moved || out.is_empty() {
+            let (Self::Line(p, _) | Self::Cubic(p, ..)) = self;
+            out.move_to(p.x, p.y);
+        }
+        match self {
+            Self::Line(_, p) => out.line_to(p.x, p.y),
+            Self::Cubic(_, a, b, p) => out.cubic_to(a.x, a.y, b.x, b.y, p.x, p.y),
+        }
     }
 }
 
-fn trim(path: &Path, from: f32, to: f32, scale: f32) -> Option<Path> {
-    let mut measure = Measure::default();
+fn trim(path: &Path, from: f32, to: f32) -> Option<Path> {
+    let mut edges = Vec::with_capacity(path.len());
+    let mut total = 0.;
     let mut pos = Point::default();
     let mut first = pos;
-    let tolerance = 0.06 / scale;
+    let mut moved = true;
     for segment in path.segments() {
-        pos = match segment {
+        let edge = match segment {
             PathSegment::MoveTo(p) => {
                 first = p;
-                measure.moved = true;
-                p
+                pos = p;
+                moved = true;
+                continue;
             }
-            PathSegment::LineTo(p) => {
-                measure.line(pos, p)?;
-                p
-            }
+            PathSegment::LineTo(p) => Edge::Line(pos, p),
             PathSegment::QuadTo(c, p) => {
-                measure.cubic(
-                    [pos, lerp(pos, c, 2. / 3.), lerp(p, c, 2. / 3.), p],
-                    tolerance,
-                    14,
-                )?;
-                p
+                Edge::Cubic(pos, lerp(pos, c, 2. / 3.), lerp(p, c, 2. / 3.), p)
             }
-            PathSegment::CubicTo(a, b, p) => {
-                measure.cubic([pos, a, b, p], tolerance, 14)?;
-                p
-            }
-            PathSegment::Close => {
-                measure.line(pos, first)?;
-                first
-            }
+            PathSegment::CubicTo(a, b, p) => Edge::Cubic(pos, a, b, p),
+            PathSegment::Close => Edge::Line(pos, first),
+        };
+        let (Edge::Line(_, p) | Edge::Cubic(_, _, _, p)) = edge;
+        pos = p;
+        let length = edge.length(10);
+        if length > 0. {
+            edges.push((edge, length, moved));
+            total += length;
+            moved = false;
         }
     }
-    let (start, end) = (measure.length * from, measure.length * to);
+    let (start, end) = (total * from, total * to);
     let mut offset = 0.;
     let mut out = PathBuilder::new();
-    for (a, b, length, moved) in measure.edges {
+    for (edge, length, moved) in edges {
         if offset >= end {
             break;
         }
         if offset + length > start {
-            if moved || out.is_empty() {
-                let p = lerp(a, b, ((start - offset) / length).max(0.));
-                out.move_to(p.x, p.y);
-            }
-            let p = lerp(a, b, ((end - offset) / length).min(1.));
-            out.line_to(p.x, p.y);
+            let t0 = ((start - offset) / length).max(0.);
+            let t1 = ((end - offset) / length).min(1.);
+            let part = if t1 < 1. { edge.split(t1).0 } else { edge };
+            let part = if t0 > 0. { part.split(t0 / t1).1 } else { part };
+            part.append(&mut out, moved);
         }
         offset += length;
     }
@@ -187,7 +195,7 @@ fn draw(
         }
         let scale = a.hypot(b).max(c.hypot(d)).clamp(1., 64.);
         if from > 0. || to < 1. {
-            let Some(part) = trim(&path, from, to, scale) else {
+            let Some(part) = trim(&path, from, to) else {
                 return Some(());
             };
             path = part;
@@ -259,7 +267,7 @@ mod tests {
             path.move_to(10., y);
             path.line_to(90., y);
         }
-        let part = trim(&path.finish().unwrap(), 0.25, 0.875, 1.).unwrap();
+        let part = trim(&path.finish().unwrap(), 0.25, 0.875).unwrap();
         assert_eq!(
             part.points(),
             &[
@@ -275,7 +283,7 @@ mod tests {
     fn trim_includes_closing_edge() {
         let path =
             PathBuilder::from_rect(tiny_skia_path::Rect::from_xywh(0., 0., 20., 20.).unwrap());
-        let part = trim(&path, 0.75, 1., 2.).unwrap();
+        let part = trim(&path, 0.75, 1.).unwrap();
         assert_eq!(
             part.points(),
             &[Point::from_xy(0., 20.), Point::from_xy(0., 0.)]
