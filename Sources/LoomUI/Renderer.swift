@@ -3793,6 +3793,8 @@ struct ViewportImage {
 
 extension Renderer {
     static let viewportPrefix = "loom.viewport."
+    static let viewportFlightKey = viewportPrefix + "flight"
+    private static let viewportFlightSignatureKey = "loom.viewport.flight.sig"
     private static let unitRect = CGRect(x: 0, y: 0, width: 1, height: 1)
 
     static func viewportRect(_ mode: String) -> CGRect? {
@@ -3836,6 +3838,112 @@ extension Renderer {
         return CGRect(x: x, y: contentsFlipped ? top : 1 - top - h, width: w, height: h)
     }
 
+    private func viewportPlacement(of l: LoomLayer) -> (scroll: ScrollLayer, rect: CGRect, hosted: LoomHostedPresentation?, row: LoomLayer?)? {
+        if let scroll = Renderer.viewport(of: l) {
+            return (scroll, scroll.convert(l.bounds, from: l), nil, nil)
+        }
+        guard !presentations.isEmpty else { return nil }
+        for hosted in presentations.values {
+            guard let hostLayer = hosted.host?.layer, Renderer.reaches(l, hostLayer),
+                  let rowElement = hosted.element, let rowLayer = rowElement.renderObject as? LoomLayer,
+                  let original = hosted.originalLayer,
+                  let scroll = (original as? ScrollLayer) ?? Renderer.viewport(of: original) else { continue }
+            let rowRect = original.convert(rowElement.frame.offsetBy(dx: hosted.originalOffset.x, dy: hosted.originalOffset.y), to: scroll)
+            let local = rowLayer.convert(l.bounds, from: l)
+            let rect = CGRect(x: rowRect.minX + local.minX, y: rowRect.minY + local.minY, width: local.width, height: local.height)
+            return (scroll, rect, hosted, rowLayer)
+        }
+        return nil
+    }
+
+    private func keyframeChain(for l: LoomLayer, stopAt stop: CALayer, row: LoomLayer?) -> (bubble: LoomLayer?, row: LoomLayer?) {
+        var first: LoomLayer? = l.keyframes != nil ? l : nil
+        var last: LoomLayer? = first
+        var current = l.superlayer
+        while let candidate = current, candidate !== stop {
+            if let loom = candidate as? LoomLayer, loom.keyframes != nil {
+                if first == nil { first = loom }
+                last = loom
+            }
+            if candidate === row { break }
+            current = candidate.superlayer
+        }
+        if let row {
+            let bubble = first !== row ? first : nil
+            return (bubble, row.keyframes != nil ? row : nil)
+        }
+        return first !== last ? (first, last) : (first, nil)
+    }
+
+    private func syncViewportFlight(_ l: LoomLayer, stopAt stop: CALayer, row: LoomLayer?, resting: CGRect, attached g: CGRect, contentsFlipped: Bool) {
+        let chain = keyframeChain(for: l, stopAt: stop, row: row)
+        let bubbleLayer = chain.bubble
+        let rowLayer = chain.row
+        let rowKf = rowLayer?.keyframes
+        let bubbleKf = bubbleLayer?.keyframes
+        let timeline = bubbleKf ?? rowKf
+        guard let k = timeline, let since = k.since else {
+            if l.animation(forKey: Renderer.viewportFlightKey) != nil { l.removeAnimation(forKey: Renderer.viewportFlightKey) }
+            return
+        }
+        let duration = min(k.duration, limits.duration)
+        let delay = min(k.delay, limits.duration)
+        if CACurrentMediaTime() >= since + delay + duration {
+            if l.animation(forKey: Renderer.viewportFlightKey) != nil { l.removeAnimation(forKey: Renderer.viewportFlightKey) }
+            return
+        }
+        let rx = rowKf?.values["x"], ry = rowKf?.values["y"]
+        let rsx = rowKf?.values["scaleX"], rsy = rowKf?.values["scaleY"]
+        let bx = bubbleKf?.values["x"], by = bubbleKf?.values["y"]
+        let bw = bubbleKf?.values["width"], bh = bubbleKf?.values["height"]
+        let count = max(rx?.count ?? 0, ry?.count ?? 0, rsx?.count ?? 0, rsy?.count ?? 0, bx?.count ?? 0, by?.count ?? 0, bw?.count ?? 0, bh?.count ?? 0)
+        guard count >= 2 else {
+            if l.animation(forKey: Renderer.viewportFlightKey) != nil { l.removeAnimation(forKey: Renderer.viewportFlightKey) }
+            return
+        }
+        let sig = "\(since):\(duration):\(delay):\(resting.minX):\(resting.minY):\(resting.width):\(resting.height):\(g.minX):\(g.minY):\(g.width):\(g.height):\(contentsFlipped):\(count)"
+        if let existing = l.animation(forKey: Renderer.viewportFlightKey), existing.value(forKey: Renderer.viewportFlightSignatureKey) as? String == sig {
+            return
+        }
+        let rowSign: Double = rowLayer?.owner?.mirroredInParent == true ? -1 : 1
+        let bubbleSign: Double = bubbleLayer?.owner?.mirroredInParent == true ? -1 : 1
+        let rowBaseX = Double(rowLayer?.transform.m41 ?? 0), rowBaseY = Double(rowLayer?.transform.m42 ?? 0)
+        let bubbleBaseX = Double(bubbleLayer?.transform.m41 ?? 0), bubbleBaseY = Double(bubbleLayer?.transform.m42 ?? 0)
+        let rowCenterX = Double(rowLayer.map { resting.minX - $0.convert(l.bounds, from: l).minX + $0.bounds.width / 2 } ?? resting.midX)
+        let rowCenterY = Double(rowLayer.map { resting.minY - $0.convert(l.bounds, from: l).minY + $0.bounds.height / 2 } ?? resting.midY)
+        func sample(_ track: [Double]?, _ i: Int, fallback: Double) -> Double {
+            guard let track, !track.isEmpty else { return fallback }
+            return track[min(i, track.count - 1)]
+        }
+        var rects: [NSValue] = []
+        rects.reserveCapacity(count)
+        for i in 0 ..< count {
+            let drx = rx != nil ? sample(rx, i, fallback: 0) * rowSign - rowBaseX : 0
+            let dry = ry != nil ? sample(ry, i, fallback: 0) - rowBaseY : 0
+            let dbx = bx != nil ? sample(bx, i, fallback: bubbleBaseX) * bubbleSign - bubbleBaseX : 0
+            let dby = by != nil ? sample(by, i, fallback: bubbleBaseY) - bubbleBaseY : 0
+            let w = bw != nil ? max(0.01, sample(bw, i, fallback: Double(resting.width))) : Double(resting.width)
+            let h = bh != nil ? max(0.01, sample(bh, i, fallback: Double(resting.height))) : Double(resting.height)
+            let sx = rsx != nil ? max(0.01, sample(rsx, i, fallback: 1)) : 1
+            let sy = rsy != nil ? max(0.01, sample(rsy, i, fallback: 1)) : 1
+            let ux = Double(resting.minX) + dbx
+            let uy = Double(resting.minY) + dby
+            let x = rowCenterX + (ux - rowCenterX) * sx + drx
+            let y = rowCenterY + (uy - rowCenterY) * sy + dry
+            let frame = CGRect(x: x, y: y, width: w * sx, height: h * sy)
+            rects.append(NSValue(rect: Renderer.viewportContentsRect(layerRect: frame, attached: g, contentsFlipped: contentsFlipped)))
+        }
+        let anim = CAKeyframeAnimation(keyPath: "contentsRect")
+        anim.values = rects
+        if let times = k.times, times.count == count { anim.keyTimes = times.map { NSNumber(value: $0) } }
+        anim.timingFunctions = LoomKeyframeTiming(k).functions(for: nil, values: count)
+        anim.duration = duration
+        anim.beginTime = l.convertTime(since, from: nil) + delay
+        anim.fillMode = .backwards
+        anim.setValue(sig, forKey: Renderer.viewportFlightSignatureKey)
+        l.add(anim, forKey: Renderer.viewportFlightKey)
+    }
+
     func placeViewportImages() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -3846,12 +3954,21 @@ extension Renderer {
                 released.append(id)
                 continue
             }
-            guard l.superlayer != nil, let scroll = Renderer.viewport(of: l), l.bounds.width > 0, l.bounds.height > 0 else { continue }
+            guard l.superlayer != nil, l.bounds.width > 0, l.bounds.height > 0,
+                  let placed = viewportPlacement(of: l) else { continue }
             let g = entry.rect
             let flipped = l.contentsAreFlipped()
-            let rect = Renderer.viewportContentsRect(layerRect: scroll.convert(l.bounds, from: l), attached: g, contentsFlipped: flipped)
+            let rect = Renderer.viewportContentsRect(layerRect: placed.rect, attached: g, contentsFlipped: flipped)
             if l.contentsRect != rect { l.contentsRect = rect }
-            Renderer.counterViewportResiduals(l, content: scroll.content, attached: g, contentsFlipped: flipped)
+            let stop: CALayer = placed.hosted?.host?.layer ?? placed.scroll
+            syncViewportFlight(l, stopAt: stop, row: placed.row, resting: placed.rect, attached: g, contentsFlipped: flipped)
+            if placed.hosted == nil {
+                Renderer.counterViewportResiduals(l, content: placed.scroll.content, attached: g, contentsFlipped: flipped)
+            } else {
+                for key in l.animationKeys() ?? [] where key.hasPrefix(Renderer.viewportPrefix) && key != Renderer.viewportFlightKey {
+                    l.removeAnimation(forKey: key)
+                }
+            }
         }
         for id in released {
             if let l = takeViewportImage(id)?.layer { Renderer.resetViewport(l) }
@@ -3861,7 +3978,7 @@ extension Renderer {
 
     static func counterViewportResiduals(_ l: CALayer, content: CALayer, attached g: CGRect, contentsFlipped: Bool) {
         let sources = content.animationKeys() ?? []
-        let mine = (l.animationKeys() ?? []).filter { $0.hasPrefix(viewportPrefix) }
+        let mine = (l.animationKeys() ?? []).filter { $0.hasPrefix(viewportPrefix) && $0 != viewportFlightKey }
         guard !sources.isEmpty || !mine.isEmpty else { return }
         var live = Set<String>()
         for key in sources {

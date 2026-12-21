@@ -139,6 +139,77 @@ final class ViewportImageTests: XCTestCase {
         XCTAssertFalse((image.animationKeys() ?? []).contains { $0.hasPrefix(Renderer.viewportPrefix) })
     }
 
+    func testHostedFlightAnimatesViewportContentsRectWithoutSnapping() throws {
+        let attached = CGRect(x: 0, y: -30, width: 300, height: 460)
+        let image = try gradient()
+        var theme = LoomTheme.light
+        theme.images = { name in name == "grad" ? image : nil }
+        let now = CACurrentMediaTime()
+        let source = """
+        state flying = false
+        state since = 0
+        ScrollView {
+            VStack(spacing: 0) {
+                Rect().frame(width: 300, height: 200)
+                ZStack(alignment: .topLeading) {
+                    Image("grad").contentMode("viewport 0 -30 300 460").frame(width: 120, height: 40).offset(x: 160, y: 10).id("v")
+                        .keyframes(x: flying ? [100, 130, 160] : [], y: flying ? [50, 30, 10] : [], width: flying ? [180, 150, 120] : [], height: flying ? [30, 35, 40] : [], duration: 0.67, since: since)
+                }.frame(width: 300, height: 60).id("row")
+                    .keyframes(x: flying ? [-60, -30, 0] : [], y: flying ? [80, 40, 0] : [], duration: 0.67, since: since)
+                Rect().frame(width: 300, height: 300)
+            }
+        }.frame(width: 300, height: 400)
+        """
+        let view = LoomView(document: try LoomCompiler.compile(source), theme: theme, initialState: ["flying": .bool(false), "since": .double(now)],
+                            frame: NSRect(x: 0, y: 0, width: 300, height: 400), trust: .app, rendersInitially: false)
+        view.updateNow()
+        let (restingImage, scroll) = try layers(view)
+        let restingRect = restingImage.contentsRect
+        let expectedResting = Renderer.viewportContentsRect(layerRect: CGRect(x: 160, y: 210, width: 120, height: 40), attached: attached, contentsFlipped: restingImage.contentsAreFlipped())
+        XCTAssertEqual(restingRect.minX, expectedResting.minX, accuracy: 1e-6)
+        XCTAssertEqual(restingRect.minY, expectedResting.minY, accuracy: 1e-6)
+        XCTAssertEqual(restingRect.width, expectedResting.width, accuracy: 1e-6)
+        XCTAssertEqual(restingRect.height, expectedResting.height, accuracy: 1e-6)
+
+        let rowElement = try XCTUnwrap(view.element(id: "row"))
+        let host = LoomPresentationHost(frame: NSRect(x: 0, y: 200, width: 300, height: 60))
+        view.addSubview(host)
+        view.setPresentationHosts([(element: rowElement, host: host)])
+        view.runtime.set("since", .double(CACurrentMediaTime()))
+        view.runtime.set("flying", .bool(true))
+        view.updateNow()
+
+        let hostedImage = try XCTUnwrap(view.element(id: "v")?.renderObject as? ImageLayer)
+        XCTAssertNil(Renderer.viewport(of: hostedImage))
+        XCTAssertEqual(hostedImage.contentsRect.minX, restingRect.minX, accuracy: 1e-6)
+        XCTAssertEqual(hostedImage.contentsRect.minY, restingRect.minY, accuracy: 1e-6)
+        XCTAssertEqual(hostedImage.contentsRect.width, restingRect.width, accuracy: 1e-6)
+        XCTAssertEqual(hostedImage.contentsRect.height, restingRect.height, accuracy: 1e-6)
+
+        let anim = try XCTUnwrap(hostedImage.animation(forKey: Renderer.viewportFlightKey) as? CAKeyframeAnimation)
+        XCTAssertEqual(anim.keyPath, "contentsRect")
+        let values = try XCTUnwrap(anim.values as? [NSValue]).map(\.rectValue)
+        XCTAssertEqual(values.count, 3)
+        let expectedStart = Renderer.viewportContentsRect(layerRect: CGRect(x: 40, y: 330, width: 180, height: 30), attached: attached, contentsFlipped: hostedImage.contentsAreFlipped())
+        XCTAssertEqual(values[0].minX, expectedStart.minX, accuracy: 1e-6)
+        XCTAssertEqual(values[0].minY, expectedStart.minY, accuracy: 1e-6)
+        XCTAssertEqual(values[0].width, expectedStart.width, accuracy: 1e-6)
+        XCTAssertEqual(values[0].height, expectedStart.height, accuracy: 1e-6)
+        XCTAssertEqual(values[2].minX, restingRect.minX, accuracy: 1e-6)
+        XCTAssertEqual(values[2].minY, restingRect.minY, accuracy: 1e-6)
+        XCTAssertEqual(values[2].width, restingRect.width, accuracy: 1e-6)
+        XCTAssertEqual(values[2].height, restingRect.height, accuracy: 1e-6)
+
+        view.setPresentationHosts([])
+        view.runtime.set("flying", .bool(false))
+        view.updateNow()
+        let landed = try layers(view).image
+        XCTAssertEqual(landed.contentsRect.minX, restingRect.minX, accuracy: 1e-6)
+        XCTAssertEqual(landed.contentsRect.minY, restingRect.minY, accuracy: 1e-6)
+        XCTAssertNil(landed.animation(forKey: Renderer.viewportFlightKey))
+        _ = scroll
+    }
+
     func testVouchedKeysAdmitHostValuesThatPlainHostTextRejects() throws {
         let font = NSFont.systemFont(ofSize: 13)
         let string = NSAttributedString(string: "Vouched link", attributes: [.font: font, .link: ClosureLink(action: {})])
