@@ -95,13 +95,55 @@ private func replicaValue(_ animation: CAPropertyAnimation, at time: Double) -> 
     return NSNumber(value: start.doubleValue + fraction * (end.doubleValue - start.doubleValue))
 }
 
-private func replicaSample(_ layer: CALayer, time: Double) -> CALayer? {
+private func replicaSample(_ layer: CALayer, time: Double, delay: Double) -> CALayer? {
     guard let keys = layer.animationKeys(), !keys.isEmpty else { return nil }
-    let sample: CALayer = layer is CAShapeLayer ? CAShapeLayer(layer: layer) : CALayer(layer: layer)
-    let geometry = LoomLayerPresentation.geometry(of: layer, at: time)
+    let base = layer.presentation() ?? layer
+    let sample: CALayer
+    if let shape = base as? CAShapeLayer {
+        let copy = CAShapeLayer()
+        copy.path = shape.path
+        copy.fillColor = shape.fillColor
+        copy.fillRule = shape.fillRule
+        copy.strokeColor = shape.strokeColor
+        copy.lineWidth = shape.lineWidth
+        copy.lineCap = shape.lineCap
+        copy.lineJoin = shape.lineJoin
+        copy.miterLimit = shape.miterLimit
+        copy.lineDashPattern = shape.lineDashPattern
+        copy.lineDashPhase = shape.lineDashPhase
+        copy.strokeStart = shape.strokeStart
+        copy.strokeEnd = shape.strokeEnd
+        sample = copy
+    } else if let gradient = base as? CAGradientLayer {
+        let copy = CAGradientLayer()
+        copy.colors = gradient.colors
+        copy.locations = gradient.locations
+        copy.type = gradient.type
+        copy.startPoint = gradient.startPoint
+        copy.endPoint = gradient.endPoint
+        sample = copy
+    } else if base is CAReplicatorLayer { return nil }
+    else { sample = CALayer() }
+    sample.anchorPoint = base.anchorPoint
+    sample.transform = base.transform
+    sample.sublayerTransform = base.sublayerTransform
+    sample.opacity = base.opacity
+    sample.backgroundColor = base.backgroundColor
+    sample.borderColor = base.borderColor
+    sample.borderWidth = base.borderWidth
+    sample.cornerRadius = base.cornerRadius
+    sample.maskedCorners = base.maskedCorners
+    sample.masksToBounds = base.masksToBounds
+    sample.isGeometryFlipped = base.isGeometryFlipped
+    sample.contents = base.contents
+    sample.contentsScale = base.contentsScale
+    sample.contentsGravity = base.contentsGravity
+    sample.contentsRect = base.contentsRect
+    sample.contentsCenter = base.contentsCenter
+    let geometry = LoomLayerPresentation.geometry(of: layer, at: time - delay)
     sample.position = geometry.position
     sample.bounds = geometry.bounds
-    let local = layer.convertTime(time, from: nil)
+    let local = layer.convertTime(time, from: nil) - delay * Double(layer.speed)
     for key in keys {
         guard let animation = layer.animation(forKey: key) as? CAPropertyAnimation, let path = animation.keyPath,
               let value = replicaValue(animation, at: local) else { continue }
@@ -124,7 +166,7 @@ private func replicaSample(_ layer: CALayer, time: Double) -> CALayer? {
 final class GPUIMirrorShapes: NSObject, GPUIMirrorHook {
     func shown(_ layer: CALayer, delay: Double, in mirror: GPUIMirror) -> CALayer? {
         guard delay != 0 || layer is CAShapeLayer else { return nil }
-        return replicaSample(layer, time: mirror.time - delay)
+        return replicaSample(layer, time: mirror.time, delay: delay)
     }
 
     func clip(_ mask: CALayer, of owner: GPUIMirrorNode, in mirror: GPUIMirror) -> (rect: CGRect, radii: GPUIRadii)? {
@@ -196,16 +238,23 @@ final class GPUIMirrorShapes: NSObject, GPUIMirrorHook {
 
     private func gradient(_ layer: CAGradientLayer, node: GPUIMirrorNode, mirror: GPUIMirror) {
         guard let colors = layer.colors as? [CGColor], (2...4096).contains(colors.count), !node.rect.isEmpty else { return }
-        let locations = layer.locations
+        let locations = layer.locations ?? []
         var stops = [GPUIStop]()
         for (i, color) in colors.enumerated() {
-            let t = locations?.count == colors.count ? locations![i].floatValue : Float(i) / Float(colors.count - 1)
+            let t = locations.count == colors.count ? locations[i].floatValue : Float(i) / Float(colors.count - 1)
             let location = max(stops.last?.location ?? 0, min(1, t))
-            stops.append(GPUIStop(location: location, color: mirror.color(color)))
+            var rgba = mirror.color(color)
+            if rgba == 0, color.alpha == 0 {
+                rgba = mirror.color(color.copy(alpha: 1)) & 0xFFFFFF00
+            }
+            stops.append(GPUIStop(location: location, color: rgba))
         }
         var kind = GPUIGradient.Kind.linear
         if layer.type == .radial { kind = .radial }
         if #available(macOS 10.14, *), layer.type == .conic { kind = .sweep }
+        if kind == .sweep && !node.space.flipped {
+            stops = stops.reversed().map { GPUIStop(location: 1 - $0.location, color: $0.color) }
+        }
         func unit(_ p: CGPoint) -> CGPoint {
             node.space.flipped ? p : CGPoint(x: p.x, y: 1 - p.y)
         }
