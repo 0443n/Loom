@@ -18,11 +18,13 @@ final class GPUIMirror {
         var uploadSeconds = 0.0
     }
 
-    static var makeHook: () -> GPUIMirrorHook? = { nil }
+    static var makeHook: () -> GPUIMirrorHook? = {
+        (NSClassFromString("LoomGPUIMirrorShapes") as? NSObject.Type)?.init() as? GPUIMirrorHook
+    }
     static var nativeClasses: [AnyClass] = [
-        CAMetalLayer.self, AVPlayerLayer.self, AVSampleBufferDisplayLayer.self, AVCaptureVideoPreviewLayer.self, NSText.self,
+        CAMetalLayer.self, AVPlayerLayer.self, AVSampleBufferDisplayLayer.self, AVCaptureVideoPreviewLayer.self, CAEmitterLayer.self, NSText.self,
     ] + ["CAOpenGLLayer", "CALayerHost", "WKWebView", "NSTextInsertionIndicator"].compactMap { NSClassFromString($0) }
-    static var materialClasses: [AnyClass] = [NSVisualEffectView.self]
+    static var materialClasses: [AnyClass] = [NSVisualEffectView.self, LoomGlassLayer.self, LoomGlassHostLayer.self]
         + ["CABackdropLayer", "NSGlassEffectView", "NSGlassEffectContainerView"].compactMap { NSClassFromString($0) }
 
     let resources = GPUIMirrorResources()
@@ -91,8 +93,12 @@ final class GPUIMirror {
 
     func kind(of layer: CALayer) -> GPUIMirrorKind {
         let known = classified(type(of: layer))
-        guard known == .plain, let delegate = layer.delegate else { return known }
-        return classified(type(of: delegate))
+        guard known == .plain else { return known }
+        if let delegate = layer.delegate {
+            let owner = classified(type(of: delegate))
+            if owner != .plain { return owner }
+        }
+        return layer.backgroundFilters?.isEmpty ?? true ? .plain : .material
     }
 
     private func classified(_ type: AnyClass) -> GPUIMirrorKind {
@@ -114,7 +120,7 @@ final class GPUIMirror {
     func displayed(_ layer: CALayer) -> CALayer {
         guard let keys = layer.animationKeys(), !keys.isEmpty else { return layer }
         animates = true
-        if delay != 0, let delayed = hook?.shown(layer, delay: delay, in: self) { return delayed }
+        if delay != 0 || layer is CAShapeLayer, let delayed = hook?.shown(layer, delay: delay, in: self) { return delayed }
         return layer.presentation() ?? layer
     }
 
