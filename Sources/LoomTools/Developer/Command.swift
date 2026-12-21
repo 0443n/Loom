@@ -14,7 +14,7 @@ public struct LoomDeveloperCommand {
         }
     }
 
-    public static let commands: Set<String> = ["previews", "ast", "record", "graph", "budget", "validate", "query", "diff", "new", "check", "test", "shot", "tree", "profile", "run", "find", "docs", "help", "--help", "-h"]
+    public static let commands: Set<String> = ["contract-test", "previews", "ast", "record", "graph", "budget", "validate", "query", "diff", "new", "check", "test", "shot", "tree", "profile", "run", "find", "docs", "help", "--help", "-h"]
     public static func usage(_ program: String = "loomc") -> String {
         """
     \(program) new <screen|component|plugin> [name]
@@ -22,6 +22,7 @@ public struct LoomDeveloperCommand {
     \(program) test <file|dir|screen> [--filter text] [--scenario name]
     \(program) shot <screen> [--scenario name] [--dark] [--rtl] <out.png>
     \(program) shot <screen> --all <dir> [--rtl]  every scenario of the mock file, light and dark, into <dir>
+    \(program) contract-test [component]
     \(program) previews <screen|@Contract> '<JSON variants>' <out.png>
     \(program) ast <screen> '<JSON edit array>' [--output path]
     \(program) record <screen> [--scenario name] [--width points] [--step n] [--element id] [--anonymize true]
@@ -65,7 +66,7 @@ public struct LoomDeveloperCommand {
             return Result(ok: true, message: usage, payload: ["usage": usage])
         }
         let optionsByCommand: [String: Set<String>] = [
-            "previews": [], "ast": ["--output", "--profile", "--library"], "record": ["--step", "--scenario", "--width", "--element", "--anonymize"], "graph": ["--limit", "--offset"], "budget": ["--scenario", "--profile", "--library"], "validate": ["--inset", "--scenario", "--width", "--profile", "--library"], "query": ["--tokens", "--scenario", "--width", "--profile", "--library"], "diff": ["--points", "--color"], "new": [], "check": ["--library", "--profile", "--trust"], "test": ["--filter", "--scenario", "--library", "--profile", "--trust"],
+            "contract-test": [], "previews": [], "ast": ["--output", "--profile", "--library"], "record": ["--step", "--scenario", "--width", "--element", "--anonymize"], "graph": ["--limit", "--offset"], "budget": ["--scenario", "--profile", "--library"], "validate": ["--inset", "--scenario", "--width", "--profile", "--library"], "query": ["--tokens", "--scenario", "--width", "--profile", "--library"], "diff": ["--points", "--color"], "new": [], "check": ["--library", "--profile", "--trust"], "test": ["--filter", "--scenario", "--library", "--profile", "--trust"],
             "shot": ["--scenario", "--all", "--library", "--profile", "--trust"], "tree": ["--element", "--question", "--tokens", "--width", "--scenario", "--library", "--profile", "--trust"], "profile": ["--scenario", "--library", "--profile", "--trust", "--top"],
             "run": ["--scenario", "--journal", "--library", "--profile", "--trust"], "find": [], "docs": []
         ]
@@ -149,6 +150,11 @@ public struct LoomDeveloperCommand {
             let output = local(positionals[1])
             let report = try tools.shotSummary(screen(positionals[0]), scenario: scenario, dark: dark, rightToLeft: rightToLeft, to: output)
             return result("Rendered \(output.path) (\(report.width)×\(report.height), scenario \(report.scenario), theme \(report.theme))", report.dictionary)
+        case "contract-test":
+            try require(0...1)
+            let selected = profile.previewContracts.filter { positionals.isEmpty || $0.key == positionals.first }
+            let report = try LoomContractTests.run(selected, prelude: profile.prelude ?? "", reference: profile.referencePrelude?())
+            return result(String(decoding: try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]), as: UTF8.self), report, ok: report["passed"] as? Bool == true)
         case "previews":
             try require(3...3)
             let key = positionals[0]

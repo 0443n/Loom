@@ -337,6 +337,7 @@ extension LoomView {
         case "levelIndicator": return .levelIndicator
         case "progressIndicator": return .progressIndicator
         case "group", "groupWithChildren": return .group
+        case "row": return .row
         case "menuItem": return .menuItem
         case "tabGroup": return .tabGroup
         default: return nil

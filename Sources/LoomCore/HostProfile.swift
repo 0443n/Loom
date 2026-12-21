@@ -149,6 +149,7 @@ public struct LoomHostTooling {
 }
 
 public struct LoomHostProfile {
+    public var referencePrelude: (() -> String)?
     public var previewContracts: [String: LoomComponentContract] = [:]
     public var previewSkins: [String: () throws -> LoomHostProfile] = [:]
     public var contractNames: Set<String> = []

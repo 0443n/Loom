@@ -11,6 +11,7 @@ public struct LoomComponentContract: Codable, Equatable {
     public var roles: [String]
     public var sizes: [String: [String: String]]
     public var protected: Bool
+    public var variants: [String] = []
     public var sample: String
 
     public init(name: String, family: String, version: Int, summary: String, parameters: [String], events: [String: [Int]], ids: [String],
@@ -41,6 +42,7 @@ public struct LoomComponentContract: Codable, Equatable {
         sizes = try container.decodeIfPresent([String: [String: String]].self, forKey: .sizes) ?? [:]
         protected = try container.decodeIfPresent(Bool.self, forKey: .protected) ?? false
         sample = try container.decode(String.self, forKey: .sample)
+        variants = try container.decodeIfPresent([String].self, forKey: .variants) ?? []
     }
 
     public func violation(in document: Document) -> String? {
