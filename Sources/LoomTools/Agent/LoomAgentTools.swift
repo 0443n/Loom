@@ -560,6 +560,13 @@ public final class LoomAgentTools {
             if text.range(of: old, range: text.index(after: first.lowerBound)..<text.endIndex) != nil {
                 throw LoomToolError("edit \(number): old text occurs more than once; include more of the surrounding lines")
             }
+            if old.first?.isUppercase == true, new.first?.isUppercase == true {
+                let edit = ["op": "replace", "offset": String(first.lowerBound.utf16Offset(in: text)), "old": String(text[first]), "value": new]
+                if let replacement = try? (LoomCompilation.editSource ?? LoomElementSource.edit)(text, edit) {
+                    text = replacement
+                    continue
+                }
+            }
             text.replaceSubrange(first, with: new)
         }
         guard text != base else { throw LoomToolError("the edits change nothing") }

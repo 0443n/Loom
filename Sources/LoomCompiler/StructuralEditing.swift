@@ -50,7 +50,12 @@ extension LoomElementSource {
         }
         let action = try field("op")
         if action == "rename" { return try rename(identifier(field("from")), identifier(field("toName"))) }
-        let element = try field("element")
+        let element: String
+        if action == "replace", let raw = op["offset"], let start = Int(raw) {
+            guard let end = spans[start], let loc = tokens.first(where: { $0.loc.offset == start })?.loc,
+                  text(start..<end) == op["old"] else { throw problem("Expected one complete view at this position") }
+            element = "@\(loc.line):\(loc.column)"
+        } else { element = try field("element") }
         if action == "restore" { return try restoring(element, property: op["property"], from: field("prior")) }
         let target = try node(element)
         let padding = indent(target.range.lowerBound)

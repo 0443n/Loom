@@ -174,6 +174,22 @@ final class OverrideHistoryTests: XCTestCase {
         XCTAssertEqual(try tools.host.history(id: "s").current, 1)
     }
 
+    func testExactEditsChooseACompleteCallAfterUnicode() throws {
+        let source = #"HStack { Text("🦆") Text("before") }"#
+        var matched = false
+        let previous = LoomCompilation.editSource
+        defer { LoomCompilation.editSource = previous }
+        LoomCompilation.editSource = { source, fields in
+            let result = try LoomElementSource.edit(source, fields)
+            matched = fields["op"] == "replace"
+            return result
+        }
+        let changed = try LoomAgentTools.apply([["old": #"Text("before")"#, "new": #"Text("after")"#]], to: source)
+        XCTAssertTrue(matched)
+        XCTAssertEqual(changed, #"HStack { Text("🦆") Text("after") }"#)
+        XCTAssertEqual(try LoomAgentTools.apply([["old": "after", "new": "before"]], to: changed), source)
+    }
+
     func testStructuralTransaction() throws {
         let root = tempDir()
         defer { try? FileManager.default.removeItem(at: root) }
