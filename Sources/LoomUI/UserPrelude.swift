@@ -329,6 +329,7 @@ public final class LoomUserPrelude {
     private var entries: [String: Entry] = [:]
     private var recentSkinKeys: [(String, Set<String>)] = []
     private var stashed: [Table] = []
+    private var staged: (table: Table?, documents: [String: Resolved])?
     public var stashedCount = 3
     private var ineligible: Set<String> = []
     private var rewarming: Set<String> = []
@@ -551,6 +552,7 @@ public final class LoomUserPrelude {
 
     private func retained(id: String, entry: Entry, host: Host, use: Use = .open) -> Resolved? {
         let hit: Resolved? = locked {
+            if let memo = staged?.documents[id], memo.key == entry.key { return memo }
             guard let memo = resolved[id], memo.key == entry.key else { return nil }
             if !use.isPrewarm, let index = resolvedOrder.lastIndex(of: id), index != resolvedOrder.count - 1 {
                 resolvedOrder.remove(at: index)
@@ -705,18 +707,22 @@ public final class LoomUserPrelude {
     }
 
     private func stashCurrent() {
-        guard let url = components, let key = preludeKey, !entries.isEmpty else { return }
+        guard let url = components, let key = preludeKey, !entries.isEmpty || !ineligible.isEmpty else { return }
         stash(Table(key: key, url: url, entries: entries, ineligible: ineligible))
     }
 
     private func stash(_ table: Table) {
         stashed.removeAll { $0.key == table.key && $0.url == table.url }
-        guard stashedCount > 0, !table.entries.isEmpty else { return }
+        guard stashedCount > 0, !table.entries.isEmpty || !table.ineligible.isEmpty else { return }
         stashed.insert(table, at: 0)
         if stashed.count > stashedCount { stashed.removeLast(stashed.count - stashedCount) }
     }
 
     private func takeStashed(key: String, url: URL) -> Table? {
+        if let table = staged?.table, table.key == key, table.url == url {
+            stashed.removeAll { $0.key == key && $0.url == url }
+            return table
+        }
         guard let index = stashed.firstIndex(where: { $0.key == key && $0.url == url }) else { return nil }
         return stashed.remove(at: index)
     }
@@ -735,7 +741,7 @@ public final class LoomUserPrelude {
         guard let text = skin.preludeText else { return true }
         let key = text.digest(after: "skin-v2\n")
         let open = subscribedIDs?() ?? []
-        return locked { missing(open, in: known(key: key, url: skin.source)).isEmpty }
+        return missing(open, in: locked { known(key: key, url: skin.source) }).isEmpty
     }
 
     private func known(key: String, url: URL) -> Table? {
@@ -745,26 +751,67 @@ public final class LoomUserPrelude {
 
     private func missing(_ open: Set<String>, in table: Table?) -> Set<String> {
         guard let table else { return open }
-        return open.filter { table.entries[$0] == nil && !table.ineligible.contains($0) }
+        let host = locked { self.host }
+        return open.filter { id in
+            guard let entry = table.entries[id] else { return !table.ineligible.contains(id) }
+            return entry.servedKey != host?.servedKey(id)
+        }
     }
 
-    public func prepare(_ skin: LoomScreenResolver.Skin, within timeout: TimeInterval, priority: QualityOfService = .userInitiated, completion: @escaping () -> Void) {
+    public func prepareSwitch(_ skin: LoomScreenResolver.Skin, cancelled: @escaping () -> Bool, completion: @escaping (Bool) -> Void) {
+        guard !cancelled() else { return }
+        guard let host = locked({ self.host }), let text = skin.preludeText, host.resolver.userComponents() == nil else {
+            return DispatchQueue.main.async { completion(true) }
+        }
+        let key = text.digest(after: "skin-v2\n")
+        let open = subscribedIDs?() ?? []
+        prepare(skin, within: nil, cancelled: cancelled) { [self] in
+            guard !cancelled() else { return }
+            let table = locked { known(key: key, url: skin.source) }
+            guard missing(open, in: table).isEmpty else { return completion(false) }
+            DispatchQueue.global(qos: .userInitiated).async { [self] in
+                var decoded = [String: Resolved]()
+                for id in open {
+                    guard !cancelled() else { return }
+                    guard let entry = table?.entries[id], entry.compiled == .file || entry.compiled.isMemory else { continue }
+                    if let (doc, bytes) = document(for: entry, id: id, host: host, counting: false) {
+                        decoded[id] = Resolved(key: entry.key, document: doc, cost: bytes * Self.decodedCostFactor)
+                    } else {
+                        locked { stashed.removeAll { $0.key == key && $0.url == skin.source } }
+                        return DispatchQueue.main.async { completion(false) }
+                    }
+                }
+                DispatchQueue.main.async { [self, decoded] in
+                    guard !cancelled() else { return }
+                    let latest = subscribedIDs?() ?? []
+                    guard latest.isSubset(of: open), missing(latest, in: table).isEmpty else {
+                        return prepareSwitch(skin, cancelled: cancelled, completion: completion)
+                    }
+                    locked { staged = (table, decoded) }
+                    completion(true)
+                    locked { staged = nil }
+                }
+            }
+        }
+    }
+
+    public func prepare(_ skin: LoomScreenResolver.Skin, within timeout: TimeInterval?, priority: QualityOfService = .userInitiated, cancelled: @escaping () -> Bool = { false }, completion: @escaping () -> Void) {
         guard let host = locked({ self.host }), let text = skin.preludeText, host.resolver.userComponents() == nil else {
             DispatchQueue.main.async(execute: completion)
             return
         }
         let key = text.digest(after: "skin-v2\n")
         let open = subscribedIDs?() ?? []
-        let (seed, wanted): (Table?, Set<String>) = locked {
-            let table = known(key: key, url: skin.source)
-            return (table, missing(open, in: table))
-        }
+        let seed = locked { known(key: key, url: skin.source) }
+        let wanted = missing(open, in: seed)
         guard !wanted.isEmpty else {
             DispatchQueue.main.async(execute: completion)
             return
         }
         let preparation = Preparation(key: key, url: skin.source, seed: seed, completion: completion)
-        DispatchQueue.global(qos: priority == .utility ? .utility : .userInitiated).asyncAfter(deadline: .now() + timeout) { preparation.finish() }
+        if let timeout {
+            DispatchQueue.global(qos: priority == .utility ? .utility : .userInitiated).asyncAfter(deadline: .now() + timeout) { preparation.finish() }
+        }
         locked { pending += 1 }
         host.screens { [weak self] list in
             guard let self else { return preparation.finish() }
@@ -775,16 +822,16 @@ public final class LoomUserPrelude {
                 }
                 guard let list else { return }
                 let screens = list.filter { wanted.contains($0.id) }
+                for id in wanted.subtracting(screens.map(\.id)) { preparation.skip(id) }
                 let pass = WarmPass(open: [])
                 if let directory = self.resolved(host).cacheDirectory { try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
                 let work = WorkList(screens)
                 let workers = DispatchGroup()
                 for _ in 0..<max(1, min(self.maxPreparing, screens.count)) {
                     workers.enter()
-                    let worker = Thread { [weak self] in
+                    let worker = Thread {
                         defer { workers.leave() }
-                        while let screen = work.next() {
-                            guard let self else { return }
+                        while !cancelled(), let screen = work.next() {
                             autoreleasepool {
                                 _ = self.process(screen, skin: skin, prelude: text, preludeKey: key, generation: 0, host: host, pass: pass, into: preparation)
                             }
@@ -802,8 +849,15 @@ public final class LoomUserPrelude {
                     guard self.preludeKey == key, self.components == skin.source else {
                         if let current = self.stashed.first(where: { $0.key == key && $0.url == skin.source }) {
                             var combined = current
-                            for (id, entry) in table.entries where combined.entries[id] == nil { combined.entries[id] = entry }
-                            combined.ineligible.formUnion(table.ineligible)
+                            for id in wanted {
+                                if let entry = table.entries[id] {
+                                    combined.entries[id] = entry
+                                    combined.ineligible.remove(id)
+                                } else if table.ineligible.contains(id) {
+                                    combined.entries[id] = nil
+                                    combined.ineligible.insert(id)
+                                }
+                            }
                             self.stash(combined)
                         } else {
                             self.stash(table)

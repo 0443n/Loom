@@ -1,3 +1,4 @@
+import QuartzCore
 import XCTest
 @testable import LoomCompiler
 @testable import LoomCore
@@ -8,6 +9,45 @@ extension UserPreludeTests {
         LoomScreenResolver.Skin(prelude: prelude.replacingOccurrences(of: "pageInset = 20", with: "pageInset = \(inset)"),
                                 source: directory.appendingPathComponent("Skins/\(file).tgskin"),
                                 isLocked: { _ in false }, replacement: { _ in nil }, failed: { _ in false })
+    }
+
+    func testSwitchStagesLateSubscribersBeyondTheRetentionBudget() throws {
+        var active: LoomScreenResolver.Skin?
+        LoomScreenResolver.activeSkin = { active }
+        defer { LoomScreenResolver.activeSkin = nil }
+        let store = LoomUserPrelude()
+        store.retainedCount = 0
+        var open: Set<String> = ["settings.main"]
+        store.subscribedIDs = { open }
+        let resolver = install(store)
+        let main = try bundled("settings.main"), rows = try bundled("settings.rows")
+        let next = skin(inset: 31, file: "alternate")
+        let ready = expectation(description: "swap")
+        let ticket = Progress(totalUnitCount: 1)
+        store.prepareSwitch(next, cancelled: { ticket.isCancelled }) { _ in XCTFail("cancelled switch") }
+        ticket.cancel()
+        store.prepareSwitch(next, cancelled: { false }) { success in
+            XCTAssertTrue(success)
+            let before = store.counters.decodes
+            XCTAssertNil(active)
+            var revealed = false
+            LoomView.replaceAppearance {
+                XCTAssertTrue(CATransaction.disableActions())
+                active = next
+                store.componentsChanged()
+                LoomView.afterAppearanceChange { revealed = true }
+                XCTAssertEqual(resolver.resolve(id: "settings.main", bundled: main).1, .userPrelude(next.source))
+                XCTAssertEqual(resolver.resolve(id: "settings.rows", bundled: rows).1, .userPrelude(next.source))
+                XCTAssertFalse(revealed)
+            }
+            XCTAssertTrue(revealed)
+            XCTAssertFalse(LoomView.isReplacingAppearance)
+            XCTAssertEqual(store.counters.decodes, before)
+            ready.fulfill()
+        }
+        open.insert("settings.rows")
+        wait(for: [ready], timeout: 30)
+        XCTAssertTrue(store.waitUntilIdle())
     }
 
     func testRevertingToTheLastSkinIsSkinnedOnTheFirstResolve() throws {

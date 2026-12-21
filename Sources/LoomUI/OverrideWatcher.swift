@@ -175,6 +175,31 @@ public final class LoomOverrideWatcher {
         return Set(subscriptions.values.map { $0.id })
     }
 
+    private var revision = 0
+
+    public func reloadAll() {
+        precondition(Thread.isMainThread)
+        lock.lock()
+        revision &+= 1
+        let targets = Array(subscriptions.values)
+        lock.unlock()
+        for target in targets { target.handler() }
+    }
+
+    public func observe<T>(id: String, prepare: @escaping () -> T, apply: @escaping (T) -> Void) -> Subscription {
+        subscribe(id: id) { [weak self] in
+            guard let self else { return }
+            if Thread.isMainThread { return apply(prepare()) }
+            lock.lock()
+            let version = revision
+            lock.unlock()
+            let result = prepare()
+            DispatchQueue.main.async { [weak self] in
+                if self?.revision == version { apply(result) }
+            }
+        }
+    }
+
     public func notify(_ ids: Set<String>) {
         guard !ids.isEmpty else { return }
         queue.async { [self] in

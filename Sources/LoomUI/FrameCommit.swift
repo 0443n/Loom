@@ -165,6 +165,30 @@ enum LoomRetiredContents {
 }
 
 extension LoomView {
+    private static var appearanceCompletions: [() -> Void]?
+    public static var isReplacingAppearance: Bool { appearanceCompletions != nil }
+
+    public static func afterAppearanceChange(_ action: @escaping () -> Void) {
+        if isReplacingAppearance { appearanceCompletions?.append(action) } else { action() }
+    }
+
+    public static func replaceAppearance(_ changes: () -> Void) {
+        precondition(Thread.isMainThread)
+        guard !isReplacingAppearance else { return changes() }
+        LoomFrameCommit.frame(bracket: true, joinsRunLoop: true) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            appearanceCompletions = []
+            changes()
+            while let completions = appearanceCompletions, !completions.isEmpty {
+                appearanceCompletions = []
+                completions.forEach { $0() }
+            }
+            appearanceCompletions = nil
+            CATransaction.commit()
+        }
+    }
+
     public static func beginFrameBatching() { LoomFrameCommit.beginFrames() }
 
     public static func endFrameBatching() { LoomFrameCommit.endFrames() }

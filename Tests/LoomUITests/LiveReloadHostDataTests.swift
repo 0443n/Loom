@@ -58,6 +58,38 @@ final class LiveReloadHostDataTests: XCTestCase {
         return out
     }
 
+    func testAppearanceSwapPreservesDraftSelectionAndScrollOffsets() throws {
+        func screen(_ title: String) throws -> Document {
+            try LoomCompiler.compile("""
+            state draft = ""
+            VStack(spacing: 0) {
+                Text("\(title)")
+                TextField("Draft", text: $draft).frame(width: 220, height: 30).id("draft")
+                ScrollView { Text("First").frame(height: 900) }.frame(width: 220, height: 100).id("first")
+                ScrollView { Text("Second").frame(height: 600) }.frame(width: 220, height: 100).id("second")
+            }
+            """)
+        }
+        let view = LoomView(document: try screen("Old"), initialState: ["draft": .string("unsent message")], frame: NSRect(x: 0, y: 0, width: 320, height: 300))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        windows.append(window)
+        view.updateNow()
+        XCTAssertTrue(view.focusField(id: "draft"))
+        let selection = NSRange(location: 1, length: 4)
+        try XCTUnwrap(window.firstResponder as? NSText).selectedRange = selection
+        view.scroll(try XCTUnwrap(view.scrollElement(id: "first")), by: 125)
+        view.scroll(try XCTUnwrap(view.scrollElement(id: "second")), by: 80)
+        let next = try screen("New")
+        LoomView.replaceAppearance { view.reload(context: LoomUIContext(theme: .dark, localize: { $0 }), document: next) }
+        XCTAssertEqual(view.scrollElement(id: "first")?.scrollOffset.y, 125)
+        XCTAssertEqual(view.scrollElement(id: "second")?.scrollOffset.y, 80)
+        let editor = try XCTUnwrap(window.firstResponder as? NSText)
+        XCTAssertEqual(editor.string, "unsent message")
+        XCTAssertEqual(editor.selectedRange, selection)
+    }
+
     func testLiveSwapKeepsHostPublishedListAndUpdates() throws {
         let session = Session()
         let libs = libraries(session)

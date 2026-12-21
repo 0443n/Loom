@@ -150,7 +150,7 @@ final class Renderer {
     var rescaling = false
     var tracking = false
     var liveResizing = false
-    var suppressesLayoutAnimations: Bool { liveResizing || rescaling }
+    var suppressesLayoutAnimations: Bool { liveResizing || rescaling || LoomView.isReplacingAppearance }
     private var allowsTransitions: Bool { !initial && !suppressesLayoutAnimations }
     var trust: LoomTrust = .untrusted
     var effectBudget: LoomEffectBudget?

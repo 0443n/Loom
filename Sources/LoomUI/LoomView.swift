@@ -1211,13 +1211,22 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return true
     }
 
-    #if DEBUG
     public func reload(context: LoomUIContext, document: Document, bindLazyRowResources: ((LoomView) -> Void)? = nil) {
-        guard runtime.document != document else { return }
-        let position = scrollPosition()
-        let offset = firstScroll()?.scrollOffset
+        guard runtime.document != document else {
+            if Self.isReplacingAppearance { update(theme: context); updateNow() }
+            return
+        }
+        let field = focusedFieldId
+        let selection = field == nil ? nil : (window?.firstResponder as? NSText)?.selectedRange
+        let first = firstScroll()
+        let position = first.flatMap { scrollPosition(of: $0) }
+        let offset = first?.scrollOffset
+        let others = renderer.scrolls.values.compactMap { scroll -> (String, CGPoint)? in
+            guard scroll !== first, !scroll.style.id.isEmpty, scroll.scrollOffset != .zero else { return nil }
+            return (scroll.style.id, scroll.scrollOffset)
+        }
+        if let position { setScrollPosition(position, updateImmediately: false) }
         update(context: context, document: document, bindLazyRowResources: bindLazyRowResources)
-        if let position { setScrollPosition(position) }
         updateNow()
         if position != nil {
             setScrollPosition(nil)
@@ -1225,8 +1234,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             self.scroll(scroll, byX: offset.x - scroll.scrollOffset.x)
             self.scroll(scroll, by: offset.y - scroll.scrollOffset.y)
         }
+        for (id, offset) in others {
+            guard let scroll = scrollElement(id: id) else { continue }
+            self.scroll(scroll, byX: offset.x - scroll.scrollOffset.x)
+            self.scroll(scroll, by: offset.y - scroll.scrollOffset.y)
+        }
+        if let field, focusField(id: field), let selection, let editor = window?.firstResponder as? NSText,
+           NSMaxRange(selection) <= editor.string.utf16.count { editor.selectedRange = selection }
     }
-    #endif
 
     public func update(context: LoomUIContext, document: Document? = nil) {
         update(context: context, document: document, bindLazyRowResources: nil)
