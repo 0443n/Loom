@@ -47,6 +47,8 @@ final class GPUIMirrorResources {
     }
 
     static let maximumSide = 8192
+    static let maximumPixels = 33_554_432
+    static let maximumCommands = 100_000
     static let retainedFrames: UInt64 = 2
     private static let queue = DispatchQueue(label: "loom.gpui.mirror.images", qos: .userInteractive)
     private static var nextHandle: UInt64 = 0
@@ -137,6 +139,7 @@ final class GPUIMirrorResources {
     static func commands(_ path: CGPath) -> [GPUIPathCommand] {
         var commands: [GPUIPathCommand] = []
         path.applyWithBlock { element in
+            guard commands.count < maximumCommands else { return }
             let points = element.pointee.points
             switch element.pointee.type {
             case .moveToPoint: commands.append(.init(verb: .move, first: points[0]))
@@ -168,8 +171,9 @@ final class GPUIMirrorResources {
         let points = (object as? NSImage)?.size ?? layer.bounds.size
         let pixels = surface.map { CGSize(width: $0.width, height: $0.height) } ?? CGSize(width: points.width * scale, height: points.height * scale)
         guard pixels.width > 0, pixels.height > 0, pixels.width.isFinite, pixels.height.isFinite else { return nil }
-        let width = min(Self.maximumSide, Int(pixels.width.rounded(.up)))
-        let height = min(Self.maximumSide, Int(pixels.height.rounded(.up)))
+        let fit = min(1, CGFloat(Self.maximumSide) / max(pixels.width, pixels.height), (CGFloat(Self.maximumPixels) / (pixels.width * pixels.height)).squareRoot())
+        let width = max(1, Int((pixels.width * fit).rounded(fit < 1 ? .down : .up)))
+        let height = max(1, Int((pixels.height * fit).rounded(fit < 1 ? .down : .up)))
         let canvas = CALayer()
         canvas.bounds = CGRect(x: 0, y: 0, width: width, height: height)
         canvas.contents = object
@@ -190,7 +194,8 @@ final class GPUIMirrorResources {
     }
 
     private static func convert(_ image: CGImage, resource: GPUIResource) -> GPUIImageUpload? {
-        let scale = min(1, CGFloat(maximumSide) / CGFloat(max(image.width, image.height)))
+        let scale = min(1, CGFloat(maximumSide) / CGFloat(max(image.width, image.height)),
+                        (CGFloat(maximumPixels) / (CGFloat(image.width) * CGFloat(image.height))).squareRoot())
         let width = max(1, Int(CGFloat(image.width) * scale))
         let height = max(1, Int(CGFloat(image.height) * scale))
         guard let context = context(width, height) else { return nil }
