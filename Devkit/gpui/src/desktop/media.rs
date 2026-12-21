@@ -1,28 +1,127 @@
 use super::stage::{self, corners, rect};
-use gpui::{App, Bounds, Corners, ImageFrame, Pixels, RenderImage, Window};
-use image::{AnimationDecoder, ImageDecoder, ImageFormat, ImageReader, Limits, RgbaImage, codecs::gif::GifDecoder};
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use gpui::{App, BgraImage, Bounds, Corners, ImageFrame, Pixels, RenderImage, Window};
+use loom_media::{loom_media_duration, loom_media_frame_at, loom_media_height, loom_media_open_path, loom_media_width};
 use safer_ffi::prelude::*;
-use std::{cell::RefCell, collections::HashMap, fs::File, io::BufReader, path::Path, sync::Arc, time::Duration};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    sync::{
+        Arc, Condvar, LazyLock, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, Sender, channel},
+    },
+    time::Duration,
+};
 
-const MAX_SIDE: u32 = 4096;
-const MAX_FRAMES: usize = 600;
+const WORKERS: usize = 4;
+const TICK: f64 = 1. / 60.;
 
-struct Frame {
-    pixels: RgbaImage,
-    end: f64,
+struct Pixmap {
+    width: u32,
+    height: u32,
+    data: Vec<u8>,
 }
 
+enum Job {
+    Open(u32, String),
+    Frame(u32, u64, i64),
+}
+
+enum Done {
+    Opened(u32, u64),
+    Frame(u32, i64, Option<Pixmap>),
+}
+
+struct Pool {
+    jobs: Mutex<Sender<Job>>,
+    done: Mutex<(usize, Vec<Done>)>,
+    changed: Condvar,
+    notify: Mutex<Option<UnboundedSender<()>>>,
+}
+
+static POOL: LazyLock<Pool> = LazyLock::new(|| {
+    let (send, receive) = channel();
+    let receive = Arc::new(Mutex::new(receive));
+    for _ in 0..WORKERS {
+        let receive = receive.clone();
+        std::thread::spawn(move || work(&receive));
+    }
+    Pool { jobs: Mutex::new(send), done: Mutex::default(), changed: Condvar::new(), notify: Mutex::new(None) }
+});
+
+static FAILED: AtomicBool = AtomicBool::new(false);
+
+fn work(jobs: &Mutex<Receiver<Job>>) {
+    loop {
+        let Ok(job) = jobs.lock().map_err(|_| ()).and_then(|j| j.recv().map_err(|_| ())) else { return };
+        let done = match job {
+            Job::Open(id, path) => Done::Opened(id, loom_media_open_path(path.as_bytes().into())),
+            Job::Frame(id, media, tick) => Done::Frame(id, tick, frame(media, tick as f64 * TICK)),
+        };
+        if let Ok(mut state) = POOL.done.lock() {
+            state.0 -= 1;
+            state.1.push(done);
+        }
+        POOL.changed.notify_all();
+        if let Ok(notify) = POOL.notify.lock()
+            && let Some(notify) = notify.as_ref()
+        {
+            let _ = notify.unbounded_send(());
+        }
+    }
+}
+
+fn frame(media: u64, seconds: f64) -> Option<Pixmap> {
+    let (width, height) = (loom_media_width(media), loom_media_height(media));
+    let mut data = vec![0; width as usize * height as usize * 4];
+    loom_media_frame_at(media, seconds, data.as_mut_slice().into()).then_some(Pixmap { width, height, data })
+}
+
+fn submit(job: Job) {
+    if let Ok(mut state) = POOL.done.lock() {
+        state.0 += 1;
+    }
+    if POOL.jobs.lock().is_ok_and(|jobs| jobs.send(job).is_err()) {
+        FAILED.store(true, Ordering::Relaxed);
+    }
+}
+
+pub fn notify() -> UnboundedReceiver<()> {
+    let (send, receive) = unbounded();
+    if let Ok(mut notify) = POOL.notify.lock() {
+        *notify = Some(send);
+    }
+    receive
+}
+
+#[cfg(feature = "capture")]
+pub fn wait() -> bool {
+    let Ok(state) = POOL.done.lock() else { return false };
+    let busy = state.0 > 0 || !state.1.is_empty();
+    if FAILED.load(Ordering::Relaxed) || !busy {
+        return false;
+    }
+    POOL.changed.wait_timeout_while(state, Duration::from_secs(20), |s| s.0 > 0).is_ok_and(|(_, late)| !late.timed_out())
+}
+
+#[derive(Default)]
 struct Media {
-    frames: Vec<Frame>,
-    prepared: HashMap<(usize, u32, u8), Arc<RenderImage>>,
+    handle: u64,
+    failed: bool,
+    duration: f64,
+    size: (u32, u32),
+    wanted: Option<i64>,
+    tick: i64,
+    pixels: Option<Pixmap>,
+    prepared: HashMap<(u32, u8), Arc<RenderImage>>,
 }
 
 #[derive(Default)]
 struct Store {
-    items: HashMap<u32, Media>,
+    items: Vec<Media>,
     paths: HashMap<String, u32>,
     retired: Vec<Arc<RenderImage>>,
-    next: u32,
 }
 
 thread_local! {
@@ -37,7 +136,7 @@ pub struct Draw {
 }
 
 impl Draw {
-    pub fn paint(&self, window: &mut Window, _: &mut App) {
+    pub fn paint(&self, window: &mut Window) {
         if let Err(e) = window.paint_image(self.bounds, self.image, self.radii, self.data.clone(), 0, false) {
             eprintln!("Loom image: {e}");
         }
@@ -45,80 +144,98 @@ impl Draw {
 }
 
 pub fn sweep(cx: &mut App, window: &mut Window) {
-    for image in STORE.with_borrow_mut(|s| std::mem::take(&mut s.retired)) {
+    let done = POOL.done.lock().map(|mut s| std::mem::take(&mut s.1)).unwrap_or_default();
+    let retired = STORE.with_borrow_mut(|s| {
+        for result in done {
+            match result {
+                Done::Opened(id, handle) => {
+                    let Some(media) = s.items.get_mut(id as usize) else { continue };
+                    media.handle = handle;
+                    media.failed = handle == 0;
+                    media.duration = loom_media_duration(handle);
+                    media.size = (loom_media_width(handle), loom_media_height(handle));
+                }
+                Done::Frame(id, tick, pixels) => {
+                    let Some(media) = s.items.get_mut(id as usize) else { continue };
+                    media.wanted = None;
+                    media.tick = tick;
+                    if pixels.is_some() {
+                        media.pixels = pixels;
+                        s.retired.extend(media.prepared.drain().map(|(_, image)| image));
+                    } else {
+                        media.failed = media.pixels.is_none();
+                    }
+                }
+            }
+        }
+        std::mem::take(&mut s.retired)
+    });
+    for image in retired {
         cx.drop_image(image, Some(window));
     }
 }
 
-fn decode(path: &Path) -> Option<Vec<Frame>> {
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_SIDE);
-    limits.max_image_height = Some(MAX_SIDE);
-    let mut reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
-    if reader.format() == Some(ImageFormat::Gif) {
-        let mut decoder = GifDecoder::new(BufReader::new(File::open(path).ok()?)).ok()?;
-        decoder.set_limits(limits).ok()?;
-        let mut end = 0.;
-        let frames = decoder.into_frames().take(MAX_FRAMES).map_while(Result::ok).map(|frame| {
-            end += Duration::from(frame.delay()).as_secs_f64().max(0.02);
-            Frame { pixels: frame.into_buffer(), end }
-        });
-        return Some(frames.collect::<Vec<_>>()).filter(|f| !f.is_empty());
-    }
-    reader.limits(limits);
-    Some(vec![Frame { pixels: reader.decode().ok()?.into_rgba8(), end: 0. }])
-}
-
-fn prepare(pixels: &RgbaImage, tint: u32, opacity: u8) -> Option<Arc<RenderImage>> {
+fn prepare(pixels: &Pixmap, tint: u32, opacity: u8) -> Option<Arc<RenderImage>> {
     let [tr, tg, tb, ta] = tint.to_be_bytes();
-    let mut data = pixels.clone().into_raw();
+    let strength = u32::from(opacity) * if ta > 0 { u32::from(ta) } else { 255 } / 255;
+    let mut data = pixels.data.clone();
     for p in data.chunks_exact_mut(4) {
-        let mut alpha = u32::from(p[3]) * u32::from(opacity) / 255;
         if ta > 0 {
-            [p[0], p[1], p[2]] = [tr, tg, tb];
-            alpha = alpha * u32::from(ta) / 255;
+            for (c, t) in p.iter_mut().zip([tr, tg, tb]) {
+                *c = t;
+            }
+            for c in 0..3 {
+                p[c] = (u32::from(p[c]) * u32::from(p[3]) / 255) as u8;
+            }
+        }
+        if strength < 255 {
+            for c in p.iter_mut() {
+                *c = (u32::from(*c) * strength / 255) as u8;
+            }
         }
         p.swap(0, 2);
-        p[3] = alpha as u8;
     }
-    let frame = ImageFrame::from_bgra(pixels.width(), pixels.height(), data, Duration::ZERO).ok()?;
-    Some(Arc::new(RenderImage::from_frames([frame])))
+    let image = BgraImage::from_premultiplied_bgra(pixels.width, pixels.height, data).ok()?;
+    Some(Arc::new(RenderImage::from_frames([ImageFrame { image, delay: Duration::ZERO }])))
 }
 
 #[ffi_export]
 pub fn loom_image_open(path: char_p::Ref<'_>) -> u32 {
     let path = path.to_str();
-    if let Some(id) = STORE.with_borrow(|s| s.paths.get(path).copied()) {
-        return id;
-    }
-    let frames = decode(Path::new(path));
     STORE.with_borrow_mut(|s| {
-        let id = match frames {
-            Some(frames) => {
-                s.next += 1;
-                s.items.insert(s.next, Media { frames, prepared: HashMap::new() });
-                s.next
-            }
-            None => 0,
-        };
+        if let Some(id) = s.paths.get(path) {
+            return id + 1;
+        }
+        let id = s.items.len() as u32;
+        s.items.push(Media::default());
         s.paths.insert(path.to_owned(), id);
-        id
+        submit(Job::Open(id, path.to_owned()));
+        id + 1
     })
+}
+
+fn read<T: Default>(id: u32, f: impl FnOnce(&Media) -> T) -> T {
+    STORE.with_borrow(|s| s.items.get(id.wrapping_sub(1) as usize).map_or_else(T::default, f))
+}
+
+#[ffi_export]
+pub fn loom_image_state(id: u32) -> u32 {
+    read(id, |m| if m.failed { 2 } else { u32::from(m.handle != 0) })
 }
 
 #[ffi_export]
 pub fn loom_image_width(id: u32) -> u32 {
-    STORE.with_borrow(|s| s.items.get(&id).map_or(0, |m| m.frames[0].pixels.width()))
+    read(id, |m| m.size.0)
 }
 
 #[ffi_export]
 pub fn loom_image_height(id: u32) -> u32 {
-    STORE.with_borrow(|s| s.items.get(&id).map_or(0, |m| m.frames[0].pixels.height()))
+    read(id, |m| m.size.1)
 }
 
 #[ffi_export]
 pub fn loom_image_duration(id: u32) -> f64 {
-    STORE.with_borrow(|s| s.items.get(&id).and_then(|m| m.frames.last()).map_or(0., |f| f.end))
+    read(id, |m| m.duration)
 }
 
 #[ffi_export]
@@ -139,24 +256,31 @@ pub fn loom_image_paint(
     d: f32,
     tint: u32,
     opacity: f32,
-) {
+) -> bool {
     let data = STORE.with_borrow_mut(|s| {
-        let media = s.items.get_mut(&id)?;
-        let duration = media.frames.last()?.end;
-        let time = if duration > 0. && time.is_finite() { time.max(0.) % duration } else { 0. };
-        let index = media.frames.partition_point(|f| f.end <= time).min(media.frames.len() - 1);
-        let key = (index, tint, (opacity.clamp(0., 1.) * 255.).round() as u8);
+        let index = id.wrapping_sub(1);
+        let media = s.items.get_mut(index as usize)?;
+        if media.handle == 0 {
+            return None;
+        }
+        let time = if media.duration > 0. && time.is_finite() { time.max(0.) % media.duration } else { 0. };
+        let tick = (time / TICK).floor() as i64;
+        if media.wanted.is_none() && !media.failed && (media.pixels.is_none() || media.tick != tick) {
+            media.wanted = Some(tick);
+            submit(Job::Frame(index, media.handle, tick));
+        }
+        let key = (tint, (opacity.clamp(0., 1.) * 255.).round() as u8);
         if let Some(image) = media.prepared.get(&key) {
             return Some(image.clone());
         }
-        let image = prepare(&media.frames[index].pixels, tint, key.2)?;
-        if media.prepared.len() >= 64 {
+        let image = prepare(media.pixels.as_ref()?, tint, key.1)?;
+        if media.prepared.len() >= 32 {
             s.retired.extend(media.prepared.drain().map(|(_, image)| image));
         }
         media.prepared.insert(key, image.clone());
         Some(image)
     });
-    if let Some(data) = data {
-        stage::image(Draw { bounds: rect(x, y, w, h), image: rect(ix, iy, iw, ih), radii: corners(a, b, c, d), data });
-    }
+    let Some(data) = data else { return false };
+    stage::image(Draw { bounds: rect(x, y, w, h), image: rect(ix, iy, iw, ih), radii: corners(a, b, c, d), data });
+    true
 }

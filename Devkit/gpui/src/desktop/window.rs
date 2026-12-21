@@ -5,6 +5,7 @@ use gpui::{
     Render, ScrollDelta, ScrollEvent, Styled, TaskExt, TitlebarOptions, Window, WindowBounds, WindowOptions, canvas, div,
     px, size,
 };
+use futures::StreamExt;
 use safer_ffi::prelude::*;
 use std::{
     cell::{Cell, RefCell},
@@ -144,7 +145,7 @@ impl Render for Screen {
                         stage::end()
                     },
                     |_, scene, window, cx| {
-                        scene.paint(window, cx);
+                        scene.paint(window);
                         listen(window);
                         settle(window, cx);
                     },
@@ -238,7 +239,16 @@ pub fn loom_host_run(
                 titlebar: Some(TitlebarOptions { title: Some(title.into()), ..Default::default() }),
                 ..Default::default()
             };
-            cx.open_window(options, screen).detach_and_log_err(cx);
+            let window = cx.open_window(options, screen);
+            let mut ready = media::notify();
+            cx.spawn(async move |cx| {
+                let window = window.await?;
+                while ready.next().await.is_some() {
+                    window.update(cx, |_, window, _| window.refresh())?;
+                }
+                gpui::Result::<()>::Ok(())
+            })
+            .detach_and_log_err(cx);
             cx.on_window_closed(|cx, _| cx.quit()).detach();
             cx.activate(true);
         });
@@ -268,10 +278,16 @@ pub fn loom_host_capture(
         let window: AnyWindowHandle = cx.open_window(extent, screen)?.into();
         cx.simulate_window_scale_factor_change(window, scale.clamp(1., 4.));
         let draw = |cx: &mut gpui::HeadlessAppContext| -> gpui::Result<()> {
-            cx.update_window(window, |_, window, cx| {
-                window.refresh();
-                window.draw(cx).clear(cx);
-            })
+            for _ in 0..16 {
+                cx.update_window(window, |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })?;
+                if !media::wait() {
+                    break;
+                }
+            }
+            Ok(())
         };
         draw(&mut cx)?;
         for index in 0.. {

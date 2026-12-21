@@ -1,6 +1,6 @@
 use super::{media, text};
 use gpui::{
-    App, Background, BorderStyle, Bounds, BoxShadow, ContentMask, Corners, CursorStyle, Edges, FillOptions,
+    Background, BorderStyle, Bounds, BoxShadow, ContentMask, Corners, CursorStyle, Edges, FillOptions,
     FillRule, Hsla, LineCap, LineJoin, Path, PathBuilder, PathStyle, Pixels, StrokeOptions, Window,
     linear_color_stop, linear_gradient, point, px, quad, rgba, size,
 };
@@ -121,7 +121,7 @@ fn strip(bounds: Bounds<Pixels>, angle: f32, from: f32, to: f32) -> Option<Bound
 }
 
 impl Scene {
-    pub fn paint(&self, window: &mut Window, cx: &mut App) {
+    pub fn paint(&self, window: &mut Window) {
         window.set_window_cursor_style(match self.cursor {
             1 => CursorStyle::PointingHand,
             2 => CursorStyle::IBeam,
@@ -130,13 +130,13 @@ impl Scene {
             _ => CursorStyle::Arrow,
         });
         for item in self.items.iter() {
-            window.with_content_mask(Some(ContentMask { bounds: item.clip }), |window| item.shape.paint(window, cx));
+            window.with_content_mask(Some(ContentMask { bounds: item.clip }), |window| item.shape.paint(window));
         }
     }
 }
 
 impl Shape {
-    fn paint(&self, window: &mut Window, cx: &mut App) {
+    fn paint(&self, window: &mut Window) {
         match self {
             Shape::Quad(bounds, radii, fill, edges, border) => {
                 let radii = radii.clamp_radii_for_quad_size(bounds.size);
@@ -174,7 +174,7 @@ impl Shape {
                     block.paint(*line as usize, *x, *baseline, *scale, *opacity, *ink, window);
                 }
             }
-            Shape::Image(draw) => draw.paint(window, cx),
+            Shape::Image(draw) => draw.paint(window),
         }
     }
 }
