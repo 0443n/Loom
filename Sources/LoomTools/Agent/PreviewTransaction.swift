@@ -26,6 +26,13 @@ public struct LoomPreviewCheck {
                 }
                 guard let candidate = frames.last else { throw LoomToolError("No candidate") }
                 var result = candidate.compare(with: frames.dropLast().last)
+                if let (document, makeContext) = samples.last {
+                    let context = makeContext(theme)
+                    let budget = try LoomDeveloperTools(trust: .user).measureBudget(document, file: nil, scenario: LoomScenario(),
+                                                                                     registry: context.libraries, trust: .user, preview: context)
+                    result["budget"] = budget
+                    if budget["passed"] as? Bool != true { result["passed"] = false }
+                }
                 result["theme"] = name
                 reports.append(result)
             }
@@ -92,7 +99,7 @@ extension LoomAgentTools {
             tested = report.tests.count
             failures += report.tests.compactMap { test in test.error.map { test.name + ": " + $0 } }
         }
-        let budget = try tools.measureBudget(candidate, file: file, scenario: scenario, registry: registry, trust: host.overrideTrust)
+        let budget = try tools.measureBudget(candidate, file: file, scenario: scenario, registry: registry, trust: host.overrideTrust, preview: previewContext(scenario.theme == "dark"))
         failures += budget["regressions"] as? [String] ?? []
         return ["budget": budget, "passed": failures.isEmpty, "failures": Array(failures.prefix(10)), "tests": tested, "previews": results]
     }

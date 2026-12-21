@@ -46,9 +46,9 @@ extension LoomDeveloperTools {
         return try measureBudget(document, file: screen, scenario: scenario, registry: registry, trust: trust)
     }
 
-    func measureBudget(_ document: Document, file: URL?, scenario: LoomScenario, registry: LoomLibraries, trust: LoomTrust, repetitions: Int = 3) throws -> [String: Any] {
+    func measureBudget(_ document: Document, file: URL?, scenario: LoomScenario, registry: LoomLibraries, trust: LoomTrust, repetitions: Int = 3, preview: LoomUIContext? = nil) throws -> [String: Any] {
         let policy = try LoomScreenBudget(document, file: file)
-        let context = context(for: scenario)
+        let context = preview ?? context(for: scenario)
         func open() throws -> LoomDeveloperSession {
             try LoomDeveloperSession(document, context: context, registry: registry, scenario: scenario, diagnostics: nil, recordCalls: false, trust: trust)
         }

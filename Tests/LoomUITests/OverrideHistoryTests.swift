@@ -241,6 +241,25 @@ final class OverrideHistoryTests: XCTestCase {
         XCTAssertEqual(tools.call("loom_budget", ["screen": "s"])["ok"] as? Bool, false)
     }
 
+    func testDraftMovesOnlyCommitAfterSuccessfulWrite() throws {
+        let cache = LoomDraftHistory()
+        let file = tempDir().appendingPathComponent("draft.tgskin")
+        let a = Data("a".utf8), b = Data("b".utf8)
+        let params = ["component": "Label"]
+        XCTAssertThrowsError(try cache.save(file, original: a, candidate: b, method: "skin_override", params: params) { throw LoomToolError("disk") })
+        XCTAssertEqual(cache.report(file, original: a)["current"] as? Int, 0)
+        _ = try cache.save(file, original: a, candidate: b, method: "skin_override", params: params) {}
+        var focused = ""
+        XCTAssertEqual(try cache.restore(file, original: b, method: "skin_undo", params: [:], probe: { focused = $0 + "." + $1 }), a)
+        XCTAssertEqual(focused, "component.Label")
+        XCTAssertThrowsError(try cache.save(file, original: b, candidate: b, method: "skin_undo", params: [:]) {})
+        _ = try cache.save(file, original: b, candidate: a, method: "skin_undo", params: [:]) {}
+        XCTAssertEqual(try cache.restore(file, original: a, method: "skin_redo", params: [:]), b)
+        XCTAssertThrowsError(try cache.restore(file, original: Data("external".utf8), method: "skin_goto", params: ["version": "1"]))
+        cache.remove(file)
+        XCTAssertThrowsError(try cache.restore(file, original: a, method: "skin_redo", params: [:]))
+    }
+
     func testSkinSamplesRejectNewTruncation() throws {
         let contract = LoomComponentContract(name: "Title", family: "test", version: 1, summary: "", parameters: [], events: [:], ids: [], roles: [], sample: "")
         let source = try LoomComponentContracts.probe(contract).0
