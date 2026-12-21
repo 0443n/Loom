@@ -6,7 +6,7 @@ let benchSettings: [SwiftSetting] = ProcessInfo.processInfo.environment["LOOM_BE
 
 let package = Package(
     name: "Loom",
-    platforms: [.macOS(.v10_13)],
+    platforms: [.macOS(.v10_13), .iOS(.v15)],
     products: [
         .library(name: "LoomBenchSupport", targets: ["LoomBenchSupport"]),
         .library(name: "LoomCore", targets: ["LoomCore"]),
@@ -15,6 +15,8 @@ let package = Package(
         .library(name: "LoomUI", targets: ["LoomUI"]),
         .library(name: "LoomUIShared", targets: ["LoomUI"]),
         .library(name: "LoomNavigation", targets: ["LoomNavigation"]),
+        .library(name: "LoomCoreAnimation", targets: ["LoomCoreAnimation"]),
+        .library(name: "LoomCoreAnimationCA", targets: ["LoomCoreAnimationCA"]),
         .library(name: "LoomGeometry", type: .static, targets: ["LoomGeometry"]),
         .library(name: "LoomTools", targets: ["LoomTools"]),
         .library(name: "LoomGalleryDemos", targets: ["LoomGalleryDemos"]),
@@ -39,6 +41,8 @@ let package = Package(
         .target(name: "LoomBenchSupport", swiftSettings: benchSettings),
         .target(name: "LoomSIMD"),
         .target(name: "LoomGeometry"),
+        .target(name: "LoomCoreAnimation", dependencies: ["LoomGeometry"]),
+        .target(name: "LoomCoreAnimationCA", dependencies: ["LoomCoreAnimation"]),
         .target(name: "LoomAtomic"),
         .target(name: "LoomGame", dependencies: ["LoomSIMD"]),
         .target(name: "LoomTiledImport", dependencies: ["LoomSIMD", "LoomGame", "LoomWireBytes"], linkerSettings: [.linkedLibrary("z", .when(platforms: [.macOS]))]),
@@ -48,7 +52,7 @@ let package = Package(
         .plugin(name: "LoomPlans", capability: .buildTool(), dependencies: ["loom-plans"]),
         .target(name: "LoomLayoutPlans", dependencies: ["LoomCore"], exclude: ["Plans"], plugins: [.plugin(name: "LoomPlans")]),
         .target(name: "LoomGlassHosting"),
-        .target(name: "LoomUI", dependencies: ["LoomGlassHosting", "LoomSIMD", "LoomCore", "LoomAtomic", "LoomNavigation", "LoomGeometry", "LoomLayoutPlans"], swiftSettings: benchSettings),
+        .target(name: "LoomUI", dependencies: ["LoomCoreAnimation", "LoomCoreAnimationCA", "LoomGlassHosting", "LoomSIMD", "LoomCore", "LoomAtomic", "LoomNavigation", "LoomGeometry", "LoomLayoutPlans"], swiftSettings: benchSettings),
         .target(name: "LoomNavigation", dependencies: ["LoomCore", "LoomLayoutPlans"]),
         .target(name: "Loom2DAtomics"),
         .target(name: "LoomWorkers", dependencies: ["Loom2DAtomics"]),
@@ -84,14 +88,14 @@ let package = Package(
         .testTarget(name: "Loom3DPhysicsTests", dependencies: ["Loom3DPhysics"]),
         .testTarget(name: "LoomAssetTests", dependencies: ["LoomAssetServer", "LoomAssetClient", "LoomAssetWire", "LoomPayloadTransport", "LoomCMSVerifierServer"]),
         .testTarget(name: "LoomGameTests", dependencies: ["LoomGame", "LoomBenchSupport", "LoomTiledImport"]),
-        .testTarget(name: "LoomTests", dependencies: ["LoomCore", "LoomCompiler", "LoomGeometry", "LoomTools"]),
-        .testTarget(name: "LoomUITests", dependencies: ["LoomCore", "LoomCompiler", "LoomUI", "LoomNavigation", "LoomTools", "LoomFuzz"]),
+        .testTarget(name: "LoomTests", dependencies: ["LoomCoreAnimation", "LoomCore", "LoomCompiler", "LoomGeometry", "LoomTools"]),
+        .testTarget(name: "LoomUITests", dependencies: ["LoomCoreAnimation", "LoomCoreAnimationCA", "LoomCore", "LoomCompiler", "LoomUI", "LoomNavigation", "LoomTools", "LoomFuzz"]),
     ]
 )
 
 #if !os(macOS)
-let portableTargets: Set<String> = ["LoomSIMD", "LoomGeometry", "LoomAtomic", "LoomGame", "LoomWireBytes", "LoomTiledImport", "LoomCore", "LoomCompiler"]
+let portableTargets: Set<String> = ["LoomSIMD", "LoomGeometry", "LoomCoreAnimation", "LoomAtomic", "LoomGame", "LoomWireBytes", "LoomTiledImport", "LoomCore", "LoomCompiler"]
 package.targets = package.targets.filter { portableTargets.contains($0.name) }
-package.targets.append(.testTarget(name: "LoomTests", dependencies: ["LoomCore", "LoomCompiler", "LoomGeometry"]))
+package.targets.append(.testTarget(name: "LoomTests", dependencies: ["LoomCoreAnimation", "LoomCore", "LoomCompiler", "LoomGeometry"]))
 package.products = package.products.filter { portableTargets.contains($0.name) }
 #endif

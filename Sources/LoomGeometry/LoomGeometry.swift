@@ -106,3 +106,6 @@ extension CGRect {
     }
 }
 #endif
+
+public typealias LoomRect = CGRect
+public typealias LoomPoint = CGPoint

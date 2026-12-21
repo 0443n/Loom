@@ -1,6 +1,6 @@
 # Input
 
-Pointer actions and their values, pointer feedback, key routing order, focus, text input, list keyboard selection, and drag and drop.
+Pointer actions, feedback, key routing, focus, text input, list selection and drag and drop.
 
 [Rules](#rules) · [Pointer actions](#pointer-actions) · [Pointer feedback](#pointer-feedback) · [Keys](#keys) · [Focus](#focus) · [Text input](#text-input) · [Keyboard selection in a list](lists.md#keyboard-selection-in-a-list) · [Drag and drop](#drag-and-drop)
 
@@ -40,8 +40,9 @@ Pointer actions and their values, pointer feedback, key routing order, focus, te
 
 `onTap { actions }` (alias `action`)
 
-Runs on mouse up over the view or on Space or Return when focused. A drag never taps. On controls it runs with the control's action. `TextField` runs it on Return, and `Toggle(value:)` runs it when it has no `.onChange`.
-A click supplies `modifiers` as in `on key`. Activations without a mouse event supply an empty list. Blocks that read `x`, `y` get the click point in the view and `rootX`, `rootY` in the document, as in `onMenu`. Document-defined names keep their meaning. Keyboard and VoiceOver activation and `tap("id")` use the view's centre. Text fields and `Segments` supply their own values without a pointer position.
+Runs on mouse up over the view or on Space or Return when focused. Drags never tap. Controls also run their own action. `TextField` taps on Return and `Toggle(value:)` taps only without `.onChange`.
+
+Clicks supply `modifiers` as in `on key`, otherwise the list is empty. Read `x`, `y` for view coordinates and `rootX`, `rootY` for document coordinates. Document names take precedence. Keyboard, VoiceOver and `tap("id")` use the view centre. Text fields and `Segments` supply values without coordinates.
 
 ### onDoubleTap
 

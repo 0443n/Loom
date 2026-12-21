@@ -375,7 +375,7 @@ VStack(spacing: 12, alignment: .leading) {
             Circle().fill(.orange).frame(width: 10, height: 10).offset(x: p[0] - 5, y: p[1] - 5)
         }
         Circle().fill(.green).frame(width: 12, height: 12).offset(x: 18, y: 18)
-        Circle().stroke(.red, width: 2).frame(width: 14, height: 14).offset(x: goal[0] - 7, y: goal[1] - 7)
+        Circle().border(.red, 2).frame(width: 14, height: 14).offset(x: goal[0] - 7, y: goal[1] - 7)
     }.frame(width: 480, height: 176).background(.card).cornerRadius(12).id("path.physics")
 }.padding(16)
 """#)

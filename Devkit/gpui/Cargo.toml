@@ -1,0 +1,22 @@
+[package]
+name = "loom-gpui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+objc2 = "0.6"
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CAMetalLayer"] }
+tiny-skia-path = "0.12"
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e", default-features = false }
+gpui_renderer_metal = { git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e", features = ["headless-renderer"] }
+safer-ffi = { version = "0.1", default-features = false, features = ["std"] }
+
+[lib]
+crate-type = ["staticlib"]
+
+[dev-dependencies]
+png = "0.18"
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLCommandBuffer"] }
