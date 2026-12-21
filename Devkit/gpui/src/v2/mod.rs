@@ -215,3 +215,6 @@ pub(crate) fn render_png(
         Ok(true)
     })
 }
+
+#[cfg(test)]
+mod tests;
