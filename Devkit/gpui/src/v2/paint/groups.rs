@@ -43,7 +43,7 @@ fn path_bounds(item: &Record) -> Rect {
         0.
     };
     let mut bounds = Rect::default();
-    for cmd in item.path.as_ref().unwrap().chunks_exact(28) {
+    for cmd in item.path.as_ref().unwrap().as_chunks::<28>().0 {
         let n = match word(cmd, 0) {
             0 | 1 => 1,
             2 => 2,
@@ -123,7 +123,7 @@ fn apply_corners(pixels: &mut [u8], area: Rect, bounds: Rect, r: Radii) {
 fn warp(mut bgra: Vec<u8>, source: Rect, dest: Rect, m: Transform) -> Result<Vec<u8>> {
     let (w, h) = extent(dest);
     dimensions(w, h)?;
-    for px in bgra.chunks_exact_mut(4) {
+    for px in bgra.as_chunks_mut::<4>().0 {
         let a = px[3] as u16;
         for c in &mut px[..3] {
             *c = ((*c as u16 * a + 127) / 255) as u8;
@@ -159,11 +159,11 @@ impl Painter<'_, '_> {
             rounded: None,
         };
         let mut scene = Scene::default();
-        let checkpoint = self.retained.len();
+        let checkpoint = self.cache.retained.len();
         self.draw(&mut scene, state, range)?;
         scene.finish();
         let pixels = self.renderer.render_scene_to_image(&scene, size)?;
-        self.retained.truncate(checkpoint);
+        self.cache.retained.truncate(checkpoint);
         Ok(pixels.into_bytes())
     }
 
@@ -196,16 +196,39 @@ impl Painter<'_, '_> {
             return Ok(());
         }
         let (w, h) = extent(dest);
+        let radii = if item.op == 7 && state.shape(item.p).0 == dest {
+            state.shape(item.p).1
+        } else {
+            Radii::default()
+        };
+        let key = cache::key(
+            &self.items[i..=item.end],
+            &[
+                m.sx,
+                m.sy,
+                m.tx - source.left().0,
+                m.ty - source.top().0,
+                source.size.width.0,
+                source.size.height.0,
+                projection.sx,
+                projection.ky,
+                projection.kx,
+                projection.sy,
+                projection.tx - dest.left().0 + source.left().0,
+                projection.ty - dest.top().0 + source.top().0,
+                w as f32,
+                h as f32,
+            ],
+        );
+        if let Some(tile) = self.cache.get(&key) {
+            state.sprite(scene, tile, dest, radii, 1.);
+            return Ok(());
+        }
         let mut pixels = self.raster(children, source, m)?;
-        let mut radii = Radii::default();
         match item.op {
-            7 => {
+            7 if radii == Radii::default() => {
                 let (clip, corners) = state.shape(item.p);
-                if clip == dest {
-                    radii = corners
-                } else {
-                    apply_corners(&mut pixels, dest, clip, corners)
-                }
+                apply_corners(&mut pixels, dest, clip, corners);
             }
             11 => pixels = warp(pixels, source, dest, projection)?,
             66 => {
@@ -222,7 +245,7 @@ impl Painter<'_, '_> {
         }
         let texture = Texture::upload(self.renderer, w, h, pixels)?;
         state.sprite(scene, texture.tile, dest, radii, 1.);
-        self.retained.push(texture);
+        self.cache.insert(key, texture);
         Ok(())
     }
 
