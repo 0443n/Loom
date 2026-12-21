@@ -1,8 +1,4 @@
-#if canImport(CoreGraphics)
-import CoreGraphics
-#else
 import Foundation
-#endif
 
 public struct LoomTransform3D: Equatable, Sendable {
     public var m11: CGFloat, m12: CGFloat, m13: CGFloat, m14: CGFloat
@@ -30,7 +26,7 @@ public struct LoomTransform3D: Equatable, Sendable {
 
     public var isIdentity: Bool { self == .identity }
 
-    public init(affine m: CGAffineTransform) {
+    public init(affine m: LoomTransform) {
         self.init(m11: m.a, m12: m.b, m13: 0, m14: 0, m21: m.c, m22: m.d, m23: 0, m24: 0, m31: 0, m32: 0, m33: 1, m34: 0, m41: m.tx, m42: m.ty, m43: 0, m44: 1)
     }
 

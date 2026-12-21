@@ -1,16 +1,16 @@
 import Foundation
 
 public struct RadialProgressSegment {
-    public var from: CGPoint
-    public var to: CGPoint
+    public var from: LoomPoint
+    public var to: LoomPoint
 
-    @inlinable public init(from: CGPoint, to: CGPoint) {
+    @inlinable public init(from: LoomPoint, to: LoomPoint) {
         self.from = from
         self.to = to
     }
 
     @inlinable public func interpolated(to other: RadialProgressSegment, _ t: CGFloat) -> RadialProgressSegment {
-        return RadialProgressSegment(from: CGPoint(x: self.from.x + (other.from.x - self.from.x) * t, y: self.from.y + (other.from.y - self.from.y) * t), to: CGPoint(x: self.to.x + (other.to.x - self.to.x) * t, y: self.to.y + (other.to.y - self.to.y) * t))
+        return RadialProgressSegment(from: LoomPoint(x: self.from.x + (other.from.x - self.from.x) * t, y: self.from.y + (other.from.y - self.from.y) * t), to: LoomPoint(x: self.to.x + (other.to.x - self.to.x) * t, y: self.to.y + (other.to.y - self.to.y) * t))
     }
 
     @inlinable public var length: CGFloat {
@@ -36,11 +36,11 @@ public struct RadialProgressGlyphGeometry {
         let arrowHeadSize: CGFloat = 15.0 * factor
         let arrowLength: CGFloat = 18.0 * factor
         let arrowHeadOffset: CGFloat = 1.0 * factor
-        let tip = CGPoint(x: diameter / 2.0, y: diameter / 2.0 + arrowLength / 2.0 + arrowHeadOffset)
+        let tip = LoomPoint(x: diameter / 2.0, y: diameter / 2.0 + arrowLength / 2.0 + arrowHeadOffset)
         return RadialProgressGlyphGeometry(
-            stem: RadialProgressSegment(from: CGPoint(x: diameter / 2.0, y: diameter / 2.0 - arrowLength / 2.0 + arrowHeadOffset), to: CGPoint(x: diameter / 2.0, y: diameter / 2.0 + arrowLength / 2.0 - 1.0 + arrowHeadOffset)),
-            first: RadialProgressSegment(from: CGPoint(x: diameter / 2.0 - arrowHeadSize / 2.0, y: diameter / 2.0 + arrowLength / 2.0 - arrowHeadSize / 2.0 + arrowHeadOffset), to: tip),
-            second: RadialProgressSegment(from: CGPoint(x: diameter / 2.0 + arrowHeadSize / 2.0, y: diameter / 2.0 + arrowLength / 2.0 - arrowHeadSize / 2.0 + arrowHeadOffset), to: tip),
+            stem: RadialProgressSegment(from: LoomPoint(x: diameter / 2.0, y: diameter / 2.0 - arrowLength / 2.0 + arrowHeadOffset), to: LoomPoint(x: diameter / 2.0, y: diameter / 2.0 + arrowLength / 2.0 - 1.0 + arrowHeadOffset)),
+            first: RadialProgressSegment(from: LoomPoint(x: diameter / 2.0 - arrowHeadSize / 2.0, y: diameter / 2.0 + arrowLength / 2.0 - arrowHeadSize / 2.0 + arrowHeadOffset), to: tip),
+            second: RadialProgressSegment(from: LoomPoint(x: diameter / 2.0 + arrowHeadSize / 2.0, y: diameter / 2.0 + arrowLength / 2.0 - arrowHeadSize / 2.0 + arrowHeadOffset), to: tip),
             lineWidth: diameter < 24.0 ? 1.3 : 2.0)
     }
 
@@ -57,11 +57,11 @@ public struct RadialProgressGlyphGeometry {
     @inlinable public static func cross(diameter: CGFloat, ringInnerRadius: CGFloat) -> RadialProgressGlyphGeometry {
         let lineWidth: CGFloat = 2.0
         let crossSize: CGFloat = min(diameter < 40 ? 9 : 14.0, max(0, ringInnerRadius - lineWidth / 2.0 - ringGap) * sqrt(2.0))
-        let center = CGPoint(x: diameter / 2.0, y: diameter / 2.0)
+        let center = LoomPoint(x: diameter / 2.0, y: diameter / 2.0)
         return RadialProgressGlyphGeometry(
             stem: RadialProgressSegment(from: center, to: center),
-            first: RadialProgressSegment(from: CGPoint(x: center.x - crossSize / 2.0, y: center.y - crossSize / 2.0), to: CGPoint(x: center.x + crossSize / 2.0, y: center.y + crossSize / 2.0)),
-            second: RadialProgressSegment(from: CGPoint(x: center.x + crossSize / 2.0, y: center.y - crossSize / 2.0), to: CGPoint(x: center.x - crossSize / 2.0, y: center.y + crossSize / 2.0)),
+            first: RadialProgressSegment(from: LoomPoint(x: center.x - crossSize / 2.0, y: center.y - crossSize / 2.0), to: LoomPoint(x: center.x + crossSize / 2.0, y: center.y + crossSize / 2.0)),
+            second: RadialProgressSegment(from: LoomPoint(x: center.x + crossSize / 2.0, y: center.y - crossSize / 2.0), to: LoomPoint(x: center.x - crossSize / 2.0, y: center.y + crossSize / 2.0)),
             lineWidth: lineWidth)
     }
 
@@ -77,7 +77,7 @@ public struct RadialProgressGlyphGeometry {
 }
 
 public struct RadialProgressFlowPath {
-    public let points: [CGPoint]
+    public let points: [LoomPoint]
     public let distances: [CGFloat]
     public let stemLength: CGFloat
     public let entryDistance: CGFloat
@@ -92,30 +92,30 @@ public struct RadialProgressFlowPath {
         return self.stemLength / (2.0 * CGFloat.pi * self.radius)
     }
 
-    public static func make(diameter: CGFloat, ringCenter: CGPoint, ringRadius: CGFloat) -> RadialProgressFlowPath {
+    public static func make(diameter: CGFloat, ringCenter: LoomPoint, ringRadius: CGFloat) -> RadialProgressFlowPath {
         let factor = diameter / 50.0
-        let center = CGPoint(x: diameter / 2.0, y: diameter / 2.0)
+        let center = LoomPoint(x: diameter / 2.0, y: diameter / 2.0)
         let arrow = RadialProgressGlyphGeometry.arrow(diameter: diameter)
-        func design(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            return CGPoint(x: center.x + x * factor, y: center.y + y * factor)
+        func design(_ x: CGFloat, _ y: CGFloat) -> LoomPoint {
+            return LoomPoint(x: center.x + x * factor, y: center.y + y * factor)
         }
         let tip = arrow.first.to
         let curveStart = design(-18.283, 11.771)
         var lastControl = design(-19.755, 9.240)
         var entry = design(-20.299, 7.769)
         let entryAngle = atan2(entry.y - ringCenter.y, entry.x - ringCenter.x)
-        let projected = CGPoint(x: ringCenter.x + cos(entryAngle) * ringRadius, y: ringCenter.y + sin(entryAngle) * ringRadius)
-        lastControl = CGPoint(x: lastControl.x + projected.x - entry.x, y: lastControl.y + projected.y - entry.y)
+        let projected = LoomPoint(x: ringCenter.x + cos(entryAngle) * ringRadius, y: ringCenter.y + sin(entryAngle) * ringRadius)
+        lastControl = LoomPoint(x: lastControl.x + projected.x - entry.x, y: lastControl.y + projected.y - entry.y)
         entry = projected
 
-        var points: [CGPoint] = [arrow.stem.from, arrow.stem.to, tip]
-        func cubic(_ p0: CGPoint, _ p1: CGPoint, _ p2: CGPoint, _ p3: CGPoint) {
+        var points: [LoomPoint] = [arrow.stem.from, arrow.stem.to, tip]
+        func cubic(_ p0: LoomPoint, _ p1: LoomPoint, _ p2: LoomPoint, _ p3: LoomPoint) {
             let steps = 48
             for step in 1 ... steps {
                 let t = CGFloat(step) / CGFloat(steps)
                 let u = 1 - t
                 let a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t
-                points.append(CGPoint(x: a * p0.x + b * p1.x + c * p2.x + d * p3.x, y: a * p0.y + b * p1.y + c * p2.y + d * p3.y))
+                points.append(LoomPoint(x: a * p0.x + b * p1.x + c * p2.x + d * p3.x, y: a * p0.y + b * p1.y + c * p2.y + d * p3.y))
             }
         }
         cubic(tip, design(0, 21.719), design(-12.189, 21.021), curveStart)
@@ -124,7 +124,7 @@ public struct RadialProgressFlowPath {
         let arcSteps = 180
         for step in 1 ... arcSteps {
             let angle = entryAngle + CGFloat(step) / CGFloat(arcSteps) * 2.0 * CGFloat.pi
-            points.append(CGPoint(x: ringCenter.x + cos(angle) * ringRadius, y: ringCenter.y + sin(angle) * ringRadius))
+            points.append(LoomPoint(x: ringCenter.x + cos(angle) * ringRadius, y: ringCenter.y + sin(angle) * ringRadius))
         }
         var distances: [CGFloat] = [0]
         for index in 1 ..< points.count {
@@ -133,7 +133,7 @@ public struct RadialProgressFlowPath {
         return RadialProgressFlowPath(points: points, distances: distances, stemLength: arrow.stem.length, entryDistance: distances[entryIndex], entryAngle: entryAngle, radius: ringRadius, arrowLineWidth: arrow.lineWidth, diameter: diameter)
     }
 
-    @inlinable public func point(at distance: CGFloat) -> CGPoint {
+    @inlinable public func point(at distance: CGFloat) -> LoomPoint {
         let distance = min(max(0, distance), self.distances[self.distances.count - 1])
         var low = 0
         var high = self.distances.count - 1
@@ -148,11 +148,11 @@ public struct RadialProgressFlowPath {
         let span = self.distances[high] - self.distances[low]
         let t = span > 0 ? (distance - self.distances[low]) / span : 0
         let a = self.points[low], b = self.points[high]
-        return CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+        return LoomPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
     }
 
-    @inlinable public func segment(from start: CGFloat, to end: CGFloat) -> [CGPoint] {
-        var result: [CGPoint] = [self.point(at: start)]
+    @inlinable public func segment(from start: CGFloat, to end: CGFloat) -> [LoomPoint] {
+        var result: [LoomPoint] = [self.point(at: start)]
         for index in self.distances.indices where self.distances[index] > start && self.distances[index] < end {
             result.append(self.points[index])
         }

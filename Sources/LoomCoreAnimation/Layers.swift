@@ -90,3 +90,26 @@ public struct LoomAnimationTransaction: Sendable {
         targetTime.map { $0 - start - Double(replica) * delay }
     }
 }
+
+#if canImport(CoreGraphics)
+public extension LoomLinearGradient {
+    @_disfavoredOverload
+    init(start: CGPoint, end: CGPoint, colors: Palette) {
+        self.init(start: LoomPoint(start), end: LoomPoint(end), colors: colors)
+    }
+}
+
+public extension LoomEllipseStroke {
+    @_disfavoredOverload
+    init(rect: CGRect, width: Double) {
+        self.init(rect: LoomRect(rect), width: width)
+    }
+}
+
+public extension LoomStrokeLayer {
+    @_disfavoredOverload
+    init(bounds: CGRect, stroke: LoomEllipseStroke, end: Double, replicas: LoomReplication? = nil) {
+        self.init(bounds: LoomRect(bounds), stroke: stroke, end: end, replicas: replicas)
+    }
+}
+#endif

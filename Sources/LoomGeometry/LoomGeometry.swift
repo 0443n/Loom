@@ -1,9 +1,88 @@
-#if canImport(CoreGraphics)
-@_exported import CoreGraphics
-#else
 @_exported import Foundation
 
-public struct CGAffineTransform: Equatable, Sendable {
+public struct LoomPoint: Hashable, Sendable {
+    public var x, y: CGFloat
+
+    @inlinable public init(x: CGFloat = 0, y: CGFloat = 0) {
+        self.x = x
+        self.y = y
+    }
+
+    public static let zero = LoomPoint()
+
+    @inlinable public func applying(_ t: LoomTransform) -> LoomPoint {
+        LoomPoint(x: t.a * x + t.c * y + t.tx, y: t.b * x + t.d * y + t.ty)
+    }
+}
+
+public struct LoomSize: Hashable, Sendable {
+    public var width, height: CGFloat
+
+    @inlinable public init(width: CGFloat = 0, height: CGFloat = 0) {
+        self.width = width
+        self.height = height
+    }
+
+    public static let zero = LoomSize()
+
+    @inlinable public func applying(_ t: LoomTransform) -> LoomSize {
+        LoomSize(width: t.a * width + t.c * height, height: t.b * width + t.d * height)
+    }
+}
+
+public struct LoomRect: Hashable, Sendable {
+    public var origin: LoomPoint
+    public var size: LoomSize
+
+    @inlinable public init(origin: LoomPoint = .zero, size: LoomSize = .zero) {
+        self.origin = origin
+        self.size = size
+    }
+
+    @inlinable public init(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) {
+        self.init(origin: LoomPoint(x: x, y: y), size: LoomSize(width: width, height: height))
+    }
+
+    public static let zero = LoomRect()
+    public static let null = LoomRect(origin: LoomPoint(x: .infinity, y: .infinity))
+
+    @inlinable public var isNull: Bool { origin.x == .infinity || origin.y == .infinity }
+    @inlinable public var isEmpty: Bool { isNull || size.width == 0 || size.height == 0 }
+    @inlinable public var width: CGFloat { abs(size.width) }
+    @inlinable public var height: CGFloat { abs(size.height) }
+    @inlinable public var minX: CGFloat { origin.x + min(0, size.width) }
+    @inlinable public var minY: CGFloat { origin.y + min(0, size.height) }
+    @inlinable public var midX: CGFloat { origin.x + size.width / 2 }
+    @inlinable public var midY: CGFloat { origin.y + size.height / 2 }
+    @inlinable public var maxX: CGFloat { origin.x + max(0, size.width) }
+    @inlinable public var maxY: CGFloat { origin.y + max(0, size.height) }
+
+    @inlinable public func contains(_ point: LoomPoint) -> Bool {
+        point.x >= minX && point.x < maxX && point.y >= minY && point.y < maxY
+    }
+
+    @inlinable public func insetBy(dx: CGFloat, dy: CGFloat) -> LoomRect {
+        guard !isNull, width >= 2 * dx, height >= 2 * dy else { return .null }
+        return LoomRect(x: minX + dx, y: minY + dy, width: width - 2 * dx, height: height - 2 * dy)
+    }
+
+    @inlinable public func offsetBy(dx: CGFloat, dy: CGFloat) -> LoomRect {
+        LoomRect(x: origin.x + dx, y: origin.y + dy, width: size.width, height: size.height)
+    }
+
+    @inlinable public func applying(_ t: LoomTransform) -> LoomRect {
+        if t.isIdentity || isNull { return self }
+        let a = origin.applying(t)
+        let b = LoomPoint(x: origin.x + size.width, y: origin.y).applying(t)
+        let c = LoomPoint(x: origin.x, y: origin.y + size.height).applying(t)
+        let d = LoomPoint(x: origin.x + size.width, y: origin.y + size.height).applying(t)
+        let left = min(a.x, b.x, c.x, d.x)
+        let top = min(a.y, b.y, c.y, d.y)
+        return LoomRect(x: left, y: top, width: max(a.x, b.x, c.x, d.x) - left, height: max(a.y, b.y, c.y, d.y) - top)
+    }
+}
+
+public struct LoomTransform: Hashable, Sendable {
     public var a: CGFloat
     public var b: CGFloat
     public var c: CGFloat
@@ -24,7 +103,7 @@ public struct CGAffineTransform: Equatable, Sendable {
         self.init(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0)
     }
 
-    public static let identity = CGAffineTransform()
+    public static let identity = LoomTransform()
 
     @inlinable public init(translationX x: CGFloat, y: CGFloat) {
         self.init(a: 1, b: 0, c: 0, d: 1, tx: x, ty: y)
@@ -42,8 +121,8 @@ public struct CGAffineTransform: Equatable, Sendable {
 
     @inlinable public var isIdentity: Bool { self == .identity }
 
-    @inlinable public func concatenating(_ t: CGAffineTransform) -> CGAffineTransform {
-        CGAffineTransform(
+    @inlinable public func concatenating(_ t: LoomTransform) -> LoomTransform {
+        LoomTransform(
             a: a * t.a + b * t.c,
             b: a * t.b + b * t.d,
             c: c * t.a + d * t.c,
@@ -52,22 +131,22 @@ public struct CGAffineTransform: Equatable, Sendable {
             ty: tx * t.b + ty * t.d + t.ty)
     }
 
-    @inlinable public func translatedBy(x: CGFloat, y: CGFloat) -> CGAffineTransform {
-        CGAffineTransform(translationX: x, y: y).concatenating(self)
+    @inlinable public func translatedBy(x: CGFloat, y: CGFloat) -> LoomTransform {
+        LoomTransform(translationX: x, y: y).concatenating(self)
     }
 
-    @inlinable public func scaledBy(x: CGFloat, y: CGFloat) -> CGAffineTransform {
-        CGAffineTransform(scaleX: x, y: y).concatenating(self)
+    @inlinable public func scaledBy(x: CGFloat, y: CGFloat) -> LoomTransform {
+        LoomTransform(scaleX: x, y: y).concatenating(self)
     }
 
-    @inlinable public func rotated(by angle: CGFloat) -> CGAffineTransform {
-        CGAffineTransform(rotationAngle: angle).concatenating(self)
+    @inlinable public func rotated(by angle: CGFloat) -> LoomTransform {
+        LoomTransform(rotationAngle: angle).concatenating(self)
     }
 
-    @inlinable public func inverted() -> CGAffineTransform {
+    @inlinable public func inverted() -> LoomTransform {
         let determinant = a * d - b * c
         if determinant == 0 { return self }
-        return CGAffineTransform(
+        return LoomTransform(
             a: d / determinant,
             b: -b / determinant,
             c: -c / determinant,
@@ -76,36 +155,3 @@ public struct CGAffineTransform: Equatable, Sendable {
             ty: (b * tx - a * ty) / determinant)
     }
 }
-
-extension CGPoint {
-    @inlinable public func applying(_ t: CGAffineTransform) -> CGPoint {
-        CGPoint(x: t.a * x + t.c * y + t.tx, y: t.b * x + t.d * y + t.ty)
-    }
-}
-
-extension CGSize {
-    @inlinable public func applying(_ t: CGAffineTransform) -> CGSize {
-        CGSize(width: t.a * width + t.c * height, height: t.b * width + t.d * height)
-    }
-}
-
-extension CGRect {
-    @inlinable public func applying(_ t: CGAffineTransform) -> CGRect {
-        if t.isIdentity || isNull { return self }
-        let corners = [
-            CGPoint(x: minX, y: minY).applying(t),
-            CGPoint(x: maxX, y: minY).applying(t),
-            CGPoint(x: minX, y: maxY).applying(t),
-            CGPoint(x: maxX, y: maxY).applying(t),
-        ]
-        let xs = corners.map(\.x)
-        let ys = corners.map(\.y)
-        let left = xs.min() ?? 0
-        let top = ys.min() ?? 0
-        return CGRect(x: left, y: top, width: (xs.max() ?? 0) - left, height: (ys.max() ?? 0) - top)
-    }
-}
-#endif
-
-public typealias LoomRect = CGRect
-public typealias LoomPoint = CGPoint
