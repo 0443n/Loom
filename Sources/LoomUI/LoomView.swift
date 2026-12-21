@@ -591,6 +591,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public private(set) var activationEvent: NSEvent?
     public static var buttonPointer = false
     public static var buttonFeedback = false
+    public static var buttonHoverFallback = true
     public static var allowsPressScaling = true
     var busyAnnouncement = LoomBusyAnnouncement()
     public var busyAnnouncer: ((String) -> Void)?
@@ -3652,7 +3653,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if runtime.hoverHandlers { updateHoverHandler(p) }
         if runtime.scrubHandlers { updateScrubHover(p) }
         updateStateHover(p)
-        guard let p = p, (Self.buttonFeedback || pointerCensus.contains(.hoverColor)), let (e, _) = hit(runtime.root, p, { !$0.style.disabled && ($0.style.hoverColor != nil || $0.defaultFeedback) }) else {
+        guard let p = p, ((Self.buttonFeedback && Self.buttonHoverFallback) || pointerCensus.contains(.hoverColor)), let (e, _) = hit(runtime.root, p, { !$0.style.disabled && ($0.style.hoverColor != nil || $0.defaultHoverFeedback) }) else {
             setHovered(nil)
             return
         }
@@ -3720,7 +3721,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             renderer.pressTarget = on ? e : nil
             if renderer.statefulTargets.contains(e) { renderer.applyStateContent(e) }
         }
-        let colored = e.style.pressColor != nil || e.style.hoverColor != nil || e.defaultFeedback
+        let colored = e.style.pressColor != nil || e.style.hoverColor != nil || e.defaultHoverFeedback
         if colored { applyStateBackground(e, pressed: on) }
         if LoomGlassTouch.target(e) != nil { return }
         if e.style.pressScale != 1 {
@@ -3735,7 +3736,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 return
             }
         }
-        if colored || e.style.ripple != nil || e.style.pressOpacity >= 1 { return }
+        if colored || e.defaultFeedback || e.style.ripple != nil || e.style.pressOpacity >= 1 { return }
         let dim = Float(e.style.pressOpacity)
         guard let (l, base) = pressTarget(e) else {
             for c in e.children { setPressedChildren(c, on) }

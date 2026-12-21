@@ -2,6 +2,8 @@ import AppKit
 import LoomCore
 
 extension Element {
+    var defaultHoverFeedback: Bool { LoomView.buttonHoverFallback && defaultFeedback }
+
     var defaultFeedback: Bool {
         LoomView.buttonFeedback && !style.disabled && (kind == .button || (style.onTap != nil && style.accessibilityRole == "button"))
     }
@@ -10,7 +12,7 @@ extension Element {
 extension Renderer {
     func stateBackground(_ e: Element, pressed on: Bool, hovered: Bool) -> CGColor? {
         if on, let press = e.style.pressColor { return theme.color(press, default: "highlight") }
-        if hovered, !e.style.disabled, let hover = e.style.hoverColor ?? (e.defaultFeedback && e.style.pressColor == nil ? .token("highlight") : nil), let c = theme.colorOrNil(hover) { return c }
+        if hovered, !e.style.disabled, let hover = e.style.hoverColor ?? (e.defaultHoverFeedback && e.style.pressColor == nil ? .token("highlight") : nil), let c = theme.colorOrNil(hover) { return c }
         if e.kind == .slider || e.kind == .progress || e.kind == .stepSlider { return nil }
         return theme.colorOrNil(e.style.background) ?? (e.renderObject as? LoomLayer)?.groupBackground
     }

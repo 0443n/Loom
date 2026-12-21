@@ -59,6 +59,27 @@ final class RippleTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(disabled.element(id: "row")).defaultFeedback)
     }
 
+    func testExplicitHoverColorsAndRipplesSurviveDisablingFallbackFill() throws {
+        let window = window()
+        let old = (LoomView.buttonFeedback, LoomView.buttonHoverFallback)
+        defer { (LoomView.buttonFeedback, LoomView.buttonHoverFallback) = old; window.close() }
+        LoomView.buttonFeedback = true
+        LoomView.buttonHoverFallback = true
+        let view = try pressableRow(".background(.accent).accessibility(\"Title\", role: \"button\")", window: window)
+        let row = try XCTUnwrap(view.element(id: "row"))
+        XCTAssertTrue(row.defaultHoverFeedback)
+        LoomView.buttonHoverFallback = false
+        XCTAssertFalse(row.defaultHoverFeedback)
+        XCTAssertEqual(view.renderer.stateBackground(row, pressed: false, hovered: true), view.renderer.stateBackground(row, pressed: false, hovered: false))
+        let point = CGPoint(x: 30, y: 20)
+        view.mouseDown(with: try event(.leftMouseDown, in: view, at: point))
+        XCTAssertEqual(ripples(in: try XCTUnwrap(row.renderObject as? CALayer)).count, 1)
+        view.mouseUp(with: try event(.leftMouseUp, in: view, at: point))
+        let explicit = try pressableRow(".hoverColor(.accent)", window: window)
+        let target = try XCTUnwrap(explicit.element(id: "row"))
+        XCTAssertEqual(explicit.renderer.stateBackground(target, pressed: false, hovered: true), LoomTheme.light.colorOrNil(.token("accent")))
+    }
+
     func testRadiusReachesTheFarthestCorner() {
         let bounds = CGRect(x: 0, y: 0, width: 200, height: 40)
         XCTAssertEqual(LoomRippleLayer.radius(from: CGPoint(x: 30, y: 10), in: bounds), hypot(170, 30), accuracy: 0.0001)
