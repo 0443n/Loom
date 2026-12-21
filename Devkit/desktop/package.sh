@@ -9,7 +9,7 @@ out=dist/LoomDesktop
 
 case "$(uname -s)" in
     Darwin) name=libloom_gpui.dylib; link=(-- -C "link-arg=-Wl,-install_name,@rpath/$name"); swift=() ;;
-    Linux) name=libloom_gpui.so; link=(-- -C "link-arg=-Wl,-soname,$name"); swift=(-static-stdlib) ;;
+    Linux) name=libloom_gpui.so; link=(-- -C "link-arg=-Wl,-soname,$name"); swift=(--static-swift-stdlib) ;;
     *) name=loom_gpui.dll; link=(); swift=() ;;
 esac
 

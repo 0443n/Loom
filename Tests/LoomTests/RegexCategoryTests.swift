@@ -45,10 +45,19 @@ final class RegexCategoryTests: XCTestCase {
         Text("")
         """#)
         let runtime = LoomRuntime(document: doc, trust: .app)
-        let cores = ["hello", "two words", "Привет, мир", "Ёжик №5", "مرحبا بك", "مُحَمَّد", "e\u{301}", "a\u{323}\u{301}b", "٣ كتب", "x", "王小明", "line\nbreak"]
+        let cores = ["hello", "two words", "Привет, мир", "Ёжик №5", "مرحبا بك", "مُحَمَّد", "e\u{301}", "a\u{323}\u{301}b", "٣ كتب", "x", "王小明", "𐐀", "line\nbreak"]
         let edges = ["", " ", "--", "!?", "\n\t", "🙂", "«", "»…", "_", "\u{200D}", "\u{301}"]
         let inputs = cores.flatMap { core in edges.flatMap { a in edges.map { a + core + $0 } } } + edges
+        #if os(Linux)
+        let expected = inputs.map { input -> Value in
+            let scalars = input.unicodeScalars
+            let keep = CharacterSet.alphanumerics.contains
+            guard let start = scalars.firstIndex(where: keep), let end = scalars.lastIndex(where: keep) else { return .string("") }
+            return .string(String(scalars[start...end]))
+        }
+        #else
         let expected = inputs.map { Value.string($0.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)) }
+        #endif
         _ = runtime.handle("run", [.list(inputs.map { .string($0) })])
         let actual = runtime.value(of: "out")?.asList ?? []
         XCTAssertEqual(actual.count, expected.count)
