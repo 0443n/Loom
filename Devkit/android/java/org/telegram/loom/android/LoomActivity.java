@@ -6,6 +6,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -17,6 +18,7 @@ import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.view.inputmethod.SurroundingText;
+import android.view.inputmethod.TextAttribute;
 
 public class LoomActivity extends NativeActivity {
     public static final int FLAG_MULTILINE = 1;
@@ -39,7 +41,15 @@ public class LoomActivity extends NativeActivity {
     private volatile long suppressDismissUntilMs = 0;
     private LoomInputConnection activeConnection;
 
+    private static native boolean nativeBeginBatch(long session);
+    private static native boolean nativeEndBatch(long session);
+    private static native boolean nativeSetComposingText(long session, String text, int cursor);
     private static native boolean nativeCommitText(long session, String text, int cursor);
+    private static native boolean nativeSetComposingRegion(long session, int start, int end);
+    private static native boolean nativeFinishComposingText(long session);
+    private static native boolean nativeSetSelection(long session, int start, int end);
+    private static native boolean nativeReplaceText(long session, int start, int end, String text, int cursor);
+    private static native boolean nativeDeleteSurroundingText(long session, int before, int after, boolean codePoints);
     private static native String nativeQueryText(long session, int kind, int arg1, int arg2);
     private static native int[] nativeQueryState(long session);
     private static native long[] nativeMetrics();
@@ -218,8 +228,67 @@ public class LoomActivity extends NativeActivity {
         }
 
         @Override
+        public boolean beginBatchEdit() {
+            return nativeBeginBatch(sessionId);
+        }
+
+        @Override
+        public boolean endBatchEdit() {
+            return nativeEndBatch(sessionId);
+        }
+
+        @Override
+        public boolean setComposingText(CharSequence text, int newCursorPosition) {
+            return nativeSetComposingText(sessionId, text != null ? text.toString() : "", newCursorPosition);
+        }
+
+        @Override
+        public boolean setComposingRegion(int start, int end) {
+            return nativeSetComposingRegion(sessionId, start, end);
+        }
+
+        @Override
+        public boolean finishComposingText() {
+            return nativeFinishComposingText(sessionId);
+        }
+
+        @Override
         public boolean commitText(CharSequence text, int newCursorPosition) {
             return nativeCommitText(sessionId, text != null ? text.toString() : "", newCursorPosition);
+        }
+
+        @Override
+        public boolean setSelection(int start, int end) {
+            return nativeSetSelection(sessionId, start, end);
+        }
+
+        @Override
+        public boolean replaceText(int start, int end, CharSequence text, int newCursorPosition, TextAttribute textAttribute) {
+            return nativeReplaceText(sessionId, start, end, text != null ? text.toString() : "", newCursorPosition);
+        }
+
+        @Override
+        public boolean deleteSurroundingText(int beforeLength, int afterLength) {
+            return nativeDeleteSurroundingText(sessionId, beforeLength, afterLength, false);
+        }
+
+        @Override
+        public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
+            return nativeDeleteSurroundingText(sessionId, beforeLength, afterLength, true);
+        }
+
+        @Override
+        public int getCursorCapsMode(int reqModes) {
+            int[] state = nativeQueryState(sessionId);
+            if (state == null || state.length < 6 || state[0] == 0) {
+                return 0;
+            }
+            String full = nativeQueryText(sessionId, 3, 0, 0);
+            if (full == null) {
+                return 0;
+            }
+            int offset = Math.max(0, Math.min(full.length(), Math.min(state[1], state[2])));
+            return TextUtils.getCapsMode(full, offset, reqModes);
         }
 
         @Override
@@ -304,6 +373,12 @@ public class LoomActivity extends NativeActivity {
                 return nativeCommitText(sessionId, new String(Character.toChars(ch)), 1);
             }
             return true;
+        }
+
+        @Override
+        public void closeConnection() {
+            nativeFinishComposingText(sessionId);
+            super.closeConnection();
         }
     }
 }

@@ -202,4 +202,56 @@ final class FieldEditModelTests: XCTestCase {
         XCTAssertEqual(second.text, "")
         XCTAssertEqual(second.commitCount, 0)
     }
+
+    func testIMETraceComposingRegionReplacementAndUndo() {
+        var editor = LoomFieldEditor(text: "helLo wrld", multiline: true, sessionID: 10)
+        _ = editor.setComposingRegion(utf16Start: 6, utf16End: 10, session: 10)
+        XCTAssertEqual(editor.markedText, "wrld")
+        XCTAssertEqual(editor.commitCount, 0)
+
+        let composed = editor.setComposingText("worl", newCursorPosition: 1, session: 10)
+        XCTAssertFalse(composed.committed)
+        XCTAssertEqual(editor.text, "helLo worl")
+        XCTAssertEqual(editor.utf16Marked, LoomUTF16Range(start: 6, end: 10))
+        XCTAssertEqual(editor.commitCount, 0)
+
+        let committed = editor.commitText("world!", newCursorPosition: 1, session: 10)
+        XCTAssertTrue(committed.committed)
+        XCTAssertEqual(editor.text, "helLo world!")
+        XCTAssertNil(editor.marked)
+        XCTAssertEqual(editor.utf16Selection, LoomUTF16Range(start: 12, end: 12))
+        XCTAssertEqual(editor.commitCount, 1)
+
+        _ = editor.setSelection(utf16Start: 3, utf16End: 4, session: 10)
+        XCTAssertEqual(editor.selectedText, "L")
+        _ = editor.commitText("l", newCursorPosition: 1, session: 10)
+        XCTAssertEqual(editor.text, "hello world!")
+        XCTAssertEqual(editor.utf16Selection, LoomUTF16Range(start: 4, end: 4))
+        XCTAssertEqual(editor.commitCount, 2)
+
+        _ = editor.revert()
+        XCTAssertEqual(editor.text, "helLo world!")
+    }
+
+    func testIMETraceMultilineCJKAndEmojiFlags() {
+        var editor = LoomFieldEditor(multiline: true, sessionID: 11)
+        _ = editor.setComposingText("zhong", newCursorPosition: 1, session: 11)
+        _ = editor.setComposingText("zhongguo", newCursorPosition: 1, session: 11)
+        XCTAssertEqual(editor.commitCount, 0)
+        _ = editor.commitText("中国", newCursorPosition: 1, session: 11)
+        XCTAssertEqual(editor.commitCount, 1)
+
+        _ = editor.commitText("\n🇺🇳👍🏽", newCursorPosition: 1, session: 11)
+        XCTAssertEqual(editor.text, "中国\n🇺🇳👍🏽")
+        XCTAssertEqual(editor.text.count, 5)
+        XCTAssertEqual(editor.utf16Count, 2 + 1 + 4 + 4)
+
+        _ = editor.deleteSurroundingText(beforeUTF16: 1, afterUTF16: 0, session: 11)
+        XCTAssertEqual(editor.text, "中国\n🇺🇳")
+        XCTAssertEqual(editor.utf16Selection, LoomUTF16Range(start: 7, end: 7))
+
+        _ = editor.deleteSurroundingText(beforeUTF16: 1, afterUTF16: 0, session: 11)
+        XCTAssertEqual(editor.text, "中国\n")
+        XCTAssertEqual(editor.utf16Selection, LoomUTF16Range(start: 3, end: 3))
+    }
 }

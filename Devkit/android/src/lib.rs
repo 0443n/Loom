@@ -19,7 +19,14 @@ unsafe extern "C" {
     fn loom_android_tap(x: f32, y: f32);
     fn loom_android_scroll(x: f32, y: f32, dy: f32);
     fn loom_android_back(release: bool) -> bool;
+    fn loom_android_ime_batch(session: u64, begin: bool, seq: u64) -> bool;
+    fn loom_android_ime_compose(session: u64, cursor: i32, seq: u64) -> bool;
     fn loom_android_ime_commit(session: u64, cursor: i32, seq: u64) -> bool;
+    fn loom_android_ime_compose_region(session: u64, start: i32, end: i32, seq: u64) -> bool;
+    fn loom_android_ime_finish_compose(session: u64, seq: u64) -> bool;
+    fn loom_android_ime_selection(session: u64, start: i32, end: i32, seq: u64) -> bool;
+    fn loom_android_ime_replace(session: u64, start: i32, end: i32, cursor: i32, seq: u64) -> bool;
+    fn loom_android_ime_delete(session: u64, before: i32, after: i32, code_points: bool, seq: u64) -> bool;
     fn loom_android_stop();
 }
 
@@ -122,21 +129,39 @@ fn dispatch_ime(pending_at: &mut Option<Instant>, pending_seq: &mut u64) {
         return;
     }
     for cmd in commands {
-        match cmd {
-            ime::ImeCommand::Commit {
-                session,
-                text,
-                cursor,
-                seq,
-                at,
-            } => {
-                ime::set_dispatch_text(&text);
-                if unsafe { loom_android_ime_commit(session, cursor, seq) } {
-                    *pending_at = Some(pending_at.map_or(at, |old| old.min(at)));
-                    *pending_seq = (*pending_seq).max(seq);
-                    loom_host_redraw();
-                }
+        let (applied, seq, at) = match cmd {
+            ime::ImeCommand::Batch { session, begin, seq, at } => {
+                (unsafe { loom_android_ime_batch(session, begin, seq) }, seq, at)
             }
+            ime::ImeCommand::Compose { session, text, cursor, seq, at } => {
+                ime::set_dispatch_text(&text);
+                (unsafe { loom_android_ime_compose(session, cursor, seq) }, seq, at)
+            }
+            ime::ImeCommand::Commit { session, text, cursor, seq, at } => {
+                ime::set_dispatch_text(&text);
+                (unsafe { loom_android_ime_commit(session, cursor, seq) }, seq, at)
+            }
+            ime::ImeCommand::ComposeRegion { session, start, end, seq, at } => {
+                (unsafe { loom_android_ime_compose_region(session, start, end, seq) }, seq, at)
+            }
+            ime::ImeCommand::FinishCompose { session, seq, at } => {
+                (unsafe { loom_android_ime_finish_compose(session, seq) }, seq, at)
+            }
+            ime::ImeCommand::Selection { session, start, end, seq, at } => {
+                (unsafe { loom_android_ime_selection(session, start, end, seq) }, seq, at)
+            }
+            ime::ImeCommand::Replace { session, start, end, text, cursor, seq, at } => {
+                ime::set_dispatch_text(&text);
+                (unsafe { loom_android_ime_replace(session, start, end, cursor, seq) }, seq, at)
+            }
+            ime::ImeCommand::Delete { session, before, after, code_points, seq, at } => {
+                (unsafe { loom_android_ime_delete(session, before, after, code_points, seq) }, seq, at)
+            }
+        };
+        if applied {
+            *pending_at = Some(pending_at.map_or(at, |old| old.min(at)));
+            *pending_seq = (*pending_seq).max(seq);
+            loom_host_redraw();
         }
     }
 }

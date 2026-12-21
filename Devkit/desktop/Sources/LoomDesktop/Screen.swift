@@ -480,15 +480,59 @@ final class Screen: LoomRuntimeDelegate {
         if e.style.binding != nil, let action = e.style.onChange { runtime.perform(action: action, on: e, arguments: [value], directInput: true) }
     }
 
-    func imeCommitText(_ text: String, cursor: Int, session: UInt64) -> Bool {
-        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
-        let result = field.editor.commitText(text, newCursorPosition: cursor, session: session)
+    private func finishImeEdit(_ field: Field, _ result: LoomFieldEditResult) -> Bool {
         guard !result.rejected else { return false }
         if result.committed { edited(field) }
         reveal(field)
         if field.editor.batchDepth == 0 { onFieldSync?(field, false) }
         loom_host_redraw()
         return true
+    }
+
+    func imeBatch(begin: Bool, session: UInt64) -> Bool {
+        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
+        if begin {
+            return field.editor.beginBatchEdit(session: session)
+        }
+        return finishImeEdit(field, field.editor.endBatchEdit(session: session))
+    }
+
+    func imeSetComposingText(_ text: String, cursor: Int, session: UInt64) -> Bool {
+        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
+        return finishImeEdit(field, field.editor.setComposingText(text, newCursorPosition: cursor, session: session))
+    }
+
+    func imeCommitText(_ text: String, cursor: Int, session: UInt64) -> Bool {
+        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
+        return finishImeEdit(field, field.editor.commitText(text, newCursorPosition: cursor, session: session))
+    }
+
+    func imeSetComposingRegion(start: Int, end: Int, session: UInt64) -> Bool {
+        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
+        return finishImeEdit(field, field.editor.setComposingRegion(utf16Start: start, utf16End: end, session: session))
+    }
+
+    func imeFinishComposingText(session: UInt64) -> Bool {
+        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
+        return finishImeEdit(field, field.editor.finishComposingText(session: session))
+    }
+
+    func imeSetSelection(start: Int, end: Int, session: UInt64) -> Bool {
+        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
+        return finishImeEdit(field, field.editor.setSelection(utf16Start: start, utf16End: end, session: session))
+    }
+
+    func imeReplaceText(start: Int, end: Int, text: String, cursor: Int, session: UInt64) -> Bool {
+        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
+        return finishImeEdit(field, field.editor.replaceText(utf16Start: start, utf16End: end, text: text, newCursorPosition: cursor, session: session))
+    }
+
+    func imeDeleteSurrounding(before: Int, after: Int, codePoints: Bool, session: UInt64) -> Bool {
+        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
+        let result = codePoints
+            ? field.editor.deleteSurroundingTextInCodePoints(beforeCodePoints: before, afterCodePoints: after, session: session)
+            : field.editor.deleteSurroundingText(beforeUTF16: before, afterUTF16: after, session: session)
+        return finishImeEdit(field, result)
     }
 
     private func reveal(_ field: Field) {

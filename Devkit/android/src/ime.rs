@@ -36,10 +36,59 @@ pub extern "C" fn loom_android_ime_text_byte(index: u32) -> u8 {
 }
 
 pub enum ImeCommand {
+    Batch {
+        session: u64,
+        begin: bool,
+        seq: u64,
+        at: Instant,
+    },
+    Compose {
+        session: u64,
+        text: String,
+        cursor: i32,
+        seq: u64,
+        at: Instant,
+    },
     Commit {
         session: u64,
         text: String,
         cursor: i32,
+        seq: u64,
+        at: Instant,
+    },
+    ComposeRegion {
+        session: u64,
+        start: i32,
+        end: i32,
+        seq: u64,
+        at: Instant,
+    },
+    FinishCompose {
+        session: u64,
+        seq: u64,
+        at: Instant,
+    },
+    Selection {
+        session: u64,
+        start: i32,
+        end: i32,
+        seq: u64,
+        at: Instant,
+    },
+    Replace {
+        session: u64,
+        start: i32,
+        end: i32,
+        text: String,
+        cursor: i32,
+        seq: u64,
+        at: Instant,
+    },
+    Delete {
+        session: u64,
+        before: i32,
+        after: i32,
+        code_points: bool,
         seq: u64,
         at: Instant,
     },
@@ -56,6 +105,7 @@ struct ImeShared {
     sel_end: usize,
     comp_start: i32,
     comp_end: i32,
+    batch_depth: u32,
     edit_seq: u64,
     presented_seq: u64,
     last_edit_us: u64,
@@ -76,6 +126,7 @@ impl Default for ImeShared {
             sel_end: 0,
             comp_start: -1,
             comp_end: -1,
+            batch_depth: 0,
             edit_seq: 0,
             presented_seq: 0,
             last_edit_us: 0,
@@ -95,67 +146,313 @@ fn utf16_len(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
-fn byte_for_utf16(text: &str, target: usize, round_up: bool) -> usize {
-    let mut seen = 0;
-    for (byte_idx, ch) in text.char_indices() {
-        let width = ch.len_utf16();
-        if target <= seen {
-            return byte_idx;
-        }
-        if target < seen + width {
-            return if round_up {
-                byte_idx + ch.len_utf8()
-            } else {
-                byte_idx
-            };
-        }
-        seen += width;
-    }
-    text.len()
+fn is_cluster_extender(c: char) -> bool {
+    let u = c as u32;
+    matches!(
+        u,
+        0x0300..=0x036F
+            | 0x1AB0..=0x1AFF
+            | 0x1DC0..=0x1DFF
+            | 0x20D0..=0x20FF
+            | 0xFE00..=0xFE0F
+            | 0xFE20..=0xFE2F
+            | 0x1F3FB..=0x1F3FF
+            | 0xE0100..=0xE01EF
+            | 0x200D
+    )
 }
 
-fn sanitize_text(raw: &str, multiline: bool, limit: usize, existing: &str, replacing_chars: usize) -> String {
-    let mut clean: String = raw
+fn is_regional_indicator(c: char) -> bool {
+    matches!(c as u32, 0x1F1E6..=0x1F1FF)
+}
+
+fn cluster_boundaries(text: &str) -> Vec<(usize, usize)> {
+    let mut out = vec![(0, 0)];
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let mut i = 0;
+    let mut u16_pos = 0;
+    while i < chars.len() {
+        let (_, first) = chars[i];
+        u16_pos += first.len_utf16();
+        i += 1;
+        if is_regional_indicator(first) && i < chars.len() && is_regional_indicator(chars[i].1) {
+            u16_pos += chars[i].1.len_utf16();
+            i += 1;
+        }
+        while i < chars.len() {
+            let next = chars[i].1;
+            if next == '\u{200D}' {
+                u16_pos += next.len_utf16();
+                i += 1;
+                if i < chars.len() {
+                    u16_pos += chars[i].1.len_utf16();
+                    i += 1;
+                }
+            } else if is_cluster_extender(next) {
+                u16_pos += next.len_utf16();
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        let byte_end = if i < chars.len() {
+            chars[i].0
+        } else {
+            text.len()
+        };
+        out.push((byte_end, u16_pos));
+    }
+    out
+}
+
+fn snap_cluster_byte(text: &str, target_u16: usize, round_up: bool) -> (usize, usize) {
+    let bounds = cluster_boundaries(text);
+    for window in bounds.windows(2) {
+        let (b0, u0) = window[0];
+        let (b1, u1) = window[1];
+        if target_u16 <= u0 {
+            return (b0, u0);
+        }
+        if target_u16 < u1 {
+            return if round_up { (b1, u1) } else { (b0, u0) };
+        }
+    }
+    *bounds.last().unwrap_or(&(0, 0))
+}
+
+fn sanitize_text(raw: &str, multiline: bool, limit: usize, existing: &str, replacing_clusters: usize) -> String {
+    let clean: String = raw
         .chars()
         .filter(|&c| c != '\r' && (c != '\n' || multiline))
         .collect();
-    if limit > 0 {
-        let current = existing.chars().count();
-        let room = limit.saturating_sub(current.saturating_sub(replacing_chars));
-        if clean.chars().count() > room {
-            clean = clean.chars().take(room).collect();
-        }
+    if limit == 0 {
+        return clean;
     }
-    clean
+    let existing_clusters = cluster_boundaries(existing).len().saturating_sub(1);
+    let room = limit.saturating_sub(existing_clusters.saturating_sub(replacing_clusters));
+    let bounds = cluster_boundaries(&clean);
+    let clean_clusters = bounds.len().saturating_sub(1);
+    if clean_clusters <= room {
+        clean
+    } else {
+        let cut = bounds[room].0;
+        clean[..cut].to_owned()
+    }
 }
 
-fn apply_shadow_commit(shared: &mut ImeShared, raw: &str, cursor: i32) {
-    let (start_u16, end_u16) = if shared.comp_start >= 0 && shared.comp_end >= shared.comp_start {
-        (shared.comp_start as usize, shared.comp_end as usize)
+fn replace_range_shadow(shared: &mut ImeShared, start_u16: usize, end_u16: usize, raw: &str, cursor: i32, composing: bool) {
+    let lo_u16 = start_u16.min(end_u16);
+    let hi_u16 = start_u16.max(end_u16);
+    let (start_b, start_aligned_u16) = snap_cluster_byte(&shared.text, lo_u16, false);
+    let (end_b, _) = if lo_u16 == hi_u16 {
+        (start_b, start_aligned_u16)
     } else {
-        (shared.sel_start.min(shared.sel_end), shared.sel_start.max(shared.sel_end))
+        let (eb, eu) = snap_cluster_byte(&shared.text, hi_u16, true);
+        (eb.max(start_b), eu.max(start_aligned_u16))
     };
-    let start_b = byte_for_utf16(&shared.text, start_u16, false);
-    let end_b = byte_for_utf16(&shared.text, end_u16, true).max(start_b);
-    let replacing_chars = shared.text[start_b..end_b].chars().count();
+    let replacing_clusters = cluster_boundaries(&shared.text[start_b..end_b]).len().saturating_sub(1);
     let multiline = (shared.flags & 1) != 0;
-    let insert = sanitize_text(raw, multiline, shared.limit, &shared.text, replacing_chars);
+    let insert = sanitize_text(raw, multiline, shared.limit, &shared.text, replacing_clusters);
     let insert_u16 = utf16_len(&insert);
-    let start_actual_u16 = utf16_len(&shared.text[..start_b]);
     shared.text.replace_range(start_b..end_b, &insert);
-    shared.comp_start = -1;
-    shared.comp_end = -1;
+    if composing && insert_u16 > 0 {
+        shared.comp_start = start_aligned_u16 as i32;
+        shared.comp_end = (start_aligned_u16 + insert_u16) as i32;
+    } else {
+        shared.comp_start = -1;
+        shared.comp_end = -1;
+    }
     let total_u16 = utf16_len(&shared.text);
-    let end_actual_u16 = start_actual_u16 + insert_u16;
-    let pos = if cursor > 0 {
+    let end_actual_u16 = start_aligned_u16 + insert_u16;
+    let desired = if cursor > 0 {
         end_actual_u16.saturating_add((cursor - 1) as usize).min(total_u16)
     } else {
-        start_actual_u16.saturating_sub((-cursor) as usize)
+        start_aligned_u16.saturating_sub((-cursor) as usize)
     };
-    let aligned_b = byte_for_utf16(&shared.text, pos, cursor > 1);
-    let aligned_u16 = utf16_len(&shared.text[..aligned_b]);
-    shared.sel_start = aligned_u16;
-    shared.sel_end = aligned_u16;
+    let (_, pos_u16) = snap_cluster_byte(&shared.text, desired, cursor > 1);
+    shared.sel_start = pos_u16;
+    shared.sel_end = pos_u16;
+}
+
+fn adjust_composing_for_delete(shared: &mut ImeShared, del_start: usize, del_end: usize) {
+    if shared.comp_start < 0 || shared.comp_end < shared.comp_start {
+        return;
+    }
+    let cs = shared.comp_start as usize;
+    let ce = shared.comp_end as usize;
+    let removed = del_end - del_start;
+    let ns = if cs <= del_start {
+        cs
+    } else if cs < del_end {
+        del_start
+    } else {
+        cs - removed
+    };
+    let ne = if ce <= del_start {
+        ce
+    } else if ce < del_end {
+        del_start
+    } else {
+        ce - removed
+    };
+    if ns < ne {
+        shared.comp_start = ns as i32;
+        shared.comp_end = ne as i32;
+    } else {
+        shared.comp_start = -1;
+        shared.comp_end = -1;
+    }
+}
+
+fn apply_shadow_delete(shared: &mut ImeShared, before: usize, after: usize, code_points: bool) {
+    if before == 0 && after == 0 {
+        return;
+    }
+    let lo = shared.sel_start.min(shared.sel_end);
+    let hi = shared.sel_start.max(shared.sel_end);
+    let (lo_b, lo_u16) = snap_cluster_byte(&shared.text, lo, false);
+    let (hi_b, hi_u16) = snap_cluster_byte(&shared.text, hi, true);
+    let total_u16 = utf16_len(&shared.text);
+
+    let (after_end_b, after_end_u16) = if after == 0 {
+        (hi_b, hi_u16)
+    } else if code_points {
+        let mut remaining = after;
+        let mut idx = hi_b;
+        for ch in shared.text[hi_b..].chars() {
+            if remaining == 0 {
+                break;
+            }
+            idx += ch.len_utf8();
+            remaining -= 1;
+        }
+        snap_cluster_byte(&shared.text, utf16_len(&shared.text[..idx]), true)
+    } else {
+        snap_cluster_byte(&shared.text, hi_u16.saturating_add(after).min(total_u16), true)
+    };
+
+    if after_end_b > hi_b {
+        shared.text.replace_range(hi_b..after_end_b, "");
+        adjust_composing_for_delete(shared, hi_u16, after_end_u16);
+    }
+
+    let (before_start_b, before_start_u16) = if before == 0 {
+        (lo_b, lo_u16)
+    } else if code_points {
+        let mut remaining = before;
+        let mut idx = lo_b;
+        for (bi, _) in shared.text[..lo_b].char_indices().rev() {
+            if remaining == 0 {
+                break;
+            }
+            idx = bi;
+            remaining -= 1;
+        }
+        snap_cluster_byte(&shared.text, utf16_len(&shared.text[..idx]), false)
+    } else {
+        snap_cluster_byte(&shared.text, lo_u16.saturating_sub(before), false)
+    };
+
+    if lo_b > before_start_b {
+        shared.text.replace_range(before_start_b..lo_b, "");
+        let removed_u16 = lo_u16 - before_start_u16;
+        shared.sel_start = shared.sel_start.saturating_sub(removed_u16);
+        shared.sel_end = shared.sel_end.saturating_sub(removed_u16);
+        adjust_composing_for_delete(shared, before_start_u16, lo_u16);
+    }
+    let max_u16 = utf16_len(&shared.text);
+    shared.sel_start = shared.sel_start.min(max_u16);
+    shared.sel_end = shared.sel_end.min(max_u16);
+}
+
+fn enqueue_command(session: jlong, build: impl FnOnce(&mut ImeShared, u64, u64, Instant) -> Option<ImeCommand>) -> bool {
+    let waker = {
+        let mut shared = state().lock().unwrap();
+        let sid = session.max(0) as u64;
+        if sid == 0 || sid != shared.active_session {
+            shared.stale_rejected += 1;
+            return false;
+        }
+        shared.edit_seq += 1;
+        let seq = shared.edit_seq;
+        let now = Instant::now();
+        let Some(cmd) = build(&mut shared, sid, seq, now) else {
+            shared.edit_seq -= 1;
+            return false;
+        };
+        shared.queue.push_back(cmd);
+        shared.waker.clone()
+    };
+    if let Some(waker) = waker {
+        waker.wake();
+    }
+    true
+}
+
+extern "system" fn native_begin_batch<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session: jlong,
+) -> jboolean {
+    let outcome = env.with_env(|_env| -> jni::errors::Result<bool> {
+        Ok(enqueue_command(session, |shared, sid, seq, at| {
+            shared.batch_depth += 1;
+            Some(ImeCommand::Batch {
+                session: sid,
+                begin: true,
+                seq,
+                at,
+            })
+        }))
+    });
+    matches!(outcome.into_outcome(), jni::Outcome::Ok(true))
+}
+
+extern "system" fn native_end_batch<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session: jlong,
+) -> jboolean {
+    let outcome = env.with_env(|_env| -> jni::errors::Result<bool> {
+        Ok(enqueue_command(session, |shared, sid, seq, at| {
+            shared.batch_depth = shared.batch_depth.saturating_sub(1);
+            Some(ImeCommand::Batch {
+                session: sid,
+                begin: false,
+                seq,
+                at,
+            })
+        }))
+    });
+    matches!(outcome.into_outcome(), jni::Outcome::Ok(true))
+}
+
+extern "system" fn native_set_composing_text<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session: jlong,
+    text: JString<'local>,
+    cursor: jint,
+) -> jboolean {
+    let outcome = env.with_env(|_env| -> jni::errors::Result<bool> {
+        let value = text.to_string();
+        Ok(enqueue_command(session, |shared, sid, seq, at| {
+            let (s, e) = if shared.comp_start >= 0 && shared.comp_end >= shared.comp_start {
+                (shared.comp_start as usize, shared.comp_end as usize)
+            } else {
+                (shared.sel_start.min(shared.sel_end), shared.sel_start.max(shared.sel_end))
+            };
+            replace_range_shadow(shared, s, e, &value, cursor, true);
+            Some(ImeCommand::Compose {
+                session: sid,
+                text: value,
+                cursor,
+                seq,
+                at,
+            })
+        }))
+    });
+    matches!(outcome.into_outcome(), jni::Outcome::Ok(true))
 }
 
 extern "system" fn native_commit_text<'local>(
@@ -167,34 +464,173 @@ extern "system" fn native_commit_text<'local>(
 ) -> jboolean {
     let outcome = env.with_env(|_env| -> jni::errors::Result<bool> {
         let value = text.to_string();
-        let waker = {
-            let mut shared = state().lock().unwrap();
-            let sid = session.max(0) as u64;
-            if sid == 0 || sid != shared.active_session {
-                shared.stale_rejected += 1;
-                return Ok(false);
-            }
-            shared.edit_seq += 1;
-            let seq = shared.edit_seq;
-            apply_shadow_commit(&mut shared, &value, cursor);
-            shared.queue.push_back(ImeCommand::Commit {
+        Ok(enqueue_command(session, |shared, sid, seq, at| {
+            let (s, e) = if shared.comp_start >= 0 && shared.comp_end >= shared.comp_start {
+                (shared.comp_start as usize, shared.comp_end as usize)
+            } else {
+                (shared.sel_start.min(shared.sel_end), shared.sel_start.max(shared.sel_end))
+            };
+            replace_range_shadow(shared, s, e, &value, cursor, false);
+            Some(ImeCommand::Commit {
                 session: sid,
                 text: value,
                 cursor,
                 seq,
-                at: Instant::now(),
-            });
-            shared.waker.clone()
-        };
-        if let Some(waker) = waker {
-            waker.wake();
-        }
-        Ok(true)
+                at,
+            })
+        }))
     });
-    match outcome.into_outcome() {
-        jni::Outcome::Ok(true) => true,
-        _ => false,
-    }
+    matches!(outcome.into_outcome(), jni::Outcome::Ok(true))
+}
+
+extern "system" fn native_set_composing_region<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session: jlong,
+    start: jint,
+    end: jint,
+) -> jboolean {
+    let outcome = env.with_env(|_env| -> jni::errors::Result<bool> {
+        Ok(enqueue_command(session, |shared, sid, seq, at| {
+            let total = utf16_len(&shared.text);
+            let a = start.max(0).min(total as i32) as usize;
+            let b = end.max(0).min(total as i32) as usize;
+            let lo = a.min(b);
+            let hi = a.max(b);
+            if lo == hi {
+                shared.comp_start = -1;
+                shared.comp_end = -1;
+            } else {
+                let (_, s) = snap_cluster_byte(&shared.text, lo, false);
+                let (_, e) = snap_cluster_byte(&shared.text, hi, true);
+                shared.comp_start = s as i32;
+                shared.comp_end = e.max(s) as i32;
+            }
+            Some(ImeCommand::ComposeRegion {
+                session: sid,
+                start,
+                end,
+                seq,
+                at,
+            })
+        }))
+    });
+    matches!(outcome.into_outcome(), jni::Outcome::Ok(true))
+}
+
+extern "system" fn native_finish_composing_text<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session: jlong,
+) -> jboolean {
+    let outcome = env.with_env(|_env| -> jni::errors::Result<bool> {
+        Ok(enqueue_command(session, |shared, sid, seq, at| {
+            shared.comp_start = -1;
+            shared.comp_end = -1;
+            Some(ImeCommand::FinishCompose {
+                session: sid,
+                seq,
+                at,
+            })
+        }))
+    });
+    matches!(outcome.into_outcome(), jni::Outcome::Ok(true))
+}
+
+extern "system" fn native_set_selection<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session: jlong,
+    start: jint,
+    end: jint,
+) -> jboolean {
+    let outcome = env.with_env(|_env| -> jni::errors::Result<bool> {
+        Ok(enqueue_command(session, |shared, sid, seq, at| {
+            let total = utf16_len(&shared.text);
+            let a = start.max(0).min(total as i32) as usize;
+            let b = end.max(0).min(total as i32) as usize;
+            if a == b {
+                let (_, p) = snap_cluster_byte(&shared.text, a, false);
+                shared.sel_start = p;
+                shared.sel_end = p;
+            } else if a < b {
+                let (_, s) = snap_cluster_byte(&shared.text, a, false);
+                let (_, e) = snap_cluster_byte(&shared.text, b, true);
+                shared.sel_start = s;
+                shared.sel_end = e.max(s);
+            } else {
+                let (_, s) = snap_cluster_byte(&shared.text, b, false);
+                let (_, e) = snap_cluster_byte(&shared.text, a, true);
+                shared.sel_start = s;
+                shared.sel_end = e.max(s);
+            }
+            Some(ImeCommand::Selection {
+                session: sid,
+                start,
+                end,
+                seq,
+                at,
+            })
+        }))
+    });
+    matches!(outcome.into_outcome(), jni::Outcome::Ok(true))
+}
+
+extern "system" fn native_replace_text<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session: jlong,
+    start: jint,
+    end: jint,
+    text: JString<'local>,
+    cursor: jint,
+) -> jboolean {
+    let outcome = env.with_env(|_env| -> jni::errors::Result<bool> {
+        let value = text.to_string();
+        Ok(enqueue_command(session, |shared, sid, seq, at| {
+            let total = utf16_len(&shared.text);
+            let s = start.max(0).min(total as i32) as usize;
+            let e = end.max(0).min(total as i32) as usize;
+            replace_range_shadow(shared, s, e, &value, cursor, false);
+            Some(ImeCommand::Replace {
+                session: sid,
+                start,
+                end,
+                text: value,
+                cursor,
+                seq,
+                at,
+            })
+        }))
+    });
+    matches!(outcome.into_outcome(), jni::Outcome::Ok(true))
+}
+
+extern "system" fn native_delete_surrounding_text<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session: jlong,
+    before: jint,
+    after: jint,
+    code_points: jboolean,
+) -> jboolean {
+    let outcome = env.with_env(|_env| -> jni::errors::Result<bool> {
+        if before < 0 || after < 0 {
+            return Ok(false);
+        }
+        Ok(enqueue_command(session, |shared, sid, seq, at| {
+            apply_shadow_delete(shared, before as usize, after as usize, code_points);
+            Some(ImeCommand::Delete {
+                session: sid,
+                before,
+                after,
+                code_points,
+                seq,
+                at,
+            })
+        }))
+    });
+    matches!(outcome.into_outcome(), jni::Outcome::Ok(true))
 }
 
 extern "system" fn native_query_text<'local>(
@@ -214,18 +650,19 @@ extern "system" fn native_query_text<'local>(
             } else {
                 let lo = shared.sel_start.min(shared.sel_end);
                 let hi = shared.sel_start.max(shared.sel_end);
-                let lo_b = byte_for_utf16(&shared.text, lo, false);
-                let hi_b = byte_for_utf16(&shared.text, hi, true).max(lo_b);
+                let (lo_b, _) = snap_cluster_byte(&shared.text, lo, false);
+                let (hi_b, _) = snap_cluster_byte(&shared.text, hi, true);
+                let hi_b = hi_b.max(lo_b);
                 let slice = match kind {
                     0 => {
                         let n = arg1.max(0) as usize;
-                        let from = byte_for_utf16(&shared.text, lo.saturating_sub(n), true).min(lo_b);
-                        shared.text[from..lo_b].to_owned()
+                        let (from, _) = snap_cluster_byte(&shared.text, lo.saturating_sub(n), true);
+                        shared.text[from.min(lo_b)..lo_b].to_owned()
                     }
                     1 => {
                         let n = arg1.max(0) as usize;
-                        let to = byte_for_utf16(&shared.text, hi.saturating_add(n), false).max(hi_b);
-                        shared.text[hi_b..to].to_owned()
+                        let (to, _) = snap_cluster_byte(&shared.text, hi.saturating_add(n), false);
+                        shared.text[hi_b..to.max(hi_b)].to_owned()
                     }
                     2 => shared.text[lo_b..hi_b].to_owned(),
                     _ => shared.text.clone(),
@@ -319,9 +756,49 @@ pub fn init(app: &AndroidApp) {
         let methods = unsafe {
             [
                 NativeMethod::from_raw_parts(
+                    jni_str!("nativeBeginBatch"),
+                    jni_str!("(J)Z"),
+                    native_begin_batch as *mut c_void,
+                ),
+                NativeMethod::from_raw_parts(
+                    jni_str!("nativeEndBatch"),
+                    jni_str!("(J)Z"),
+                    native_end_batch as *mut c_void,
+                ),
+                NativeMethod::from_raw_parts(
+                    jni_str!("nativeSetComposingText"),
+                    jni_str!("(JLjava/lang/String;I)Z"),
+                    native_set_composing_text as *mut c_void,
+                ),
+                NativeMethod::from_raw_parts(
                     jni_str!("nativeCommitText"),
                     jni_str!("(JLjava/lang/String;I)Z"),
                     native_commit_text as *mut c_void,
+                ),
+                NativeMethod::from_raw_parts(
+                    jni_str!("nativeSetComposingRegion"),
+                    jni_str!("(JII)Z"),
+                    native_set_composing_region as *mut c_void,
+                ),
+                NativeMethod::from_raw_parts(
+                    jni_str!("nativeFinishComposingText"),
+                    jni_str!("(J)Z"),
+                    native_finish_composing_text as *mut c_void,
+                ),
+                NativeMethod::from_raw_parts(
+                    jni_str!("nativeSetSelection"),
+                    jni_str!("(JII)Z"),
+                    native_set_selection as *mut c_void,
+                ),
+                NativeMethod::from_raw_parts(
+                    jni_str!("nativeReplaceText"),
+                    jni_str!("(JIILjava/lang/String;I)Z"),
+                    native_replace_text as *mut c_void,
+                ),
+                NativeMethod::from_raw_parts(
+                    jni_str!("nativeDeleteSurroundingText"),
+                    jni_str!("(JIIZ)Z"),
+                    native_delete_surrounding_text as *mut c_void,
                 ),
                 NativeMethod::from_raw_parts(
                     jni_str!("nativeQueryText"),
@@ -418,9 +895,10 @@ pub fn loom_android_ime_state(
     let should_push = {
         let mut shared = state().lock().unwrap();
         let session_changed = session != shared.active_session;
-        if session_changed || ack_seq >= shared.edit_seq {
+        if session_changed || (ack_seq >= shared.edit_seq && shared.batch_depth == 0) {
             if session_changed {
                 shared.queue.clear();
+                shared.batch_depth = 0;
                 shared.edit_seq = 0;
             }
             shared.active_session = session;
