@@ -141,6 +141,26 @@ final class GPUIMirror {
 
     func emit(_ item: GPUIItem) { items.append(item) }
 
+    func recolor(from index: Int, _ convert: (UInt32) -> UInt32) {
+        for position in items.indices.dropFirst(index) {
+            switch items[position] {
+            case var .quad(quad):
+                quad.fill = convert(quad.fill)
+                quad.border = convert(quad.border)
+                quad.shadow.color = convert(quad.shadow.color)
+                items[position] = .quad(quad)
+            case var .gradient(gradient):
+                for stop in gradient.stops.indices { gradient.stops[stop].color = convert(gradient.stops[stop].color) }
+                items[position] = .gradient(gradient)
+            case var .path(path):
+                path.color = convert(path.color)
+                items[position] = .path(path)
+            default:
+                break
+            }
+        }
+    }
+
     func withLocalSpace(_ node: GPUIMirrorNode, _ draw: (GPUIMirrorNode) -> Void) {
         let transform = node.space.local
         guard abs(transform.a * transform.d - transform.b * transform.c) > 1e-9 else { return }
