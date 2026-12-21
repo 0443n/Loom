@@ -98,5 +98,39 @@ final class GPUIHostTests: XCTestCase {
         XCTAssertEqual(renderer.count("destroy"), 1)
         XCTAssertNil(root.mask)
     }
+
+    func testARealFrameMatchesCoreAnimationOffscreen() throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["LOOM_GPUI_BUNDLE"] == nil, "needs LOOM_GPUI_BUNDLE")
+        let before = (LoomGPUIHost.enabled, LoomFrameClock.assumeVisible)
+        LoomFrameClock.assumeVisible = true
+        defer { (LoomGPUIHost.enabled, LoomFrameClock.assumeVisible) = before }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 120), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.backgroundColor = .white
+        let content = try XCTUnwrap(window.contentView)
+        content.wantsLayer = true
+        let box = CALayer()
+        box.frame = CGRect(x: 20, y: 10, width: 60, height: 40)
+        box.backgroundColor = CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+        content.layer?.addSublayer(box)
+        window.orderFrontRegardless()
+        content.superview?.wantsLayer = true
+        window.displayIfNeeded()
+        CATransaction.flush()
+        LoomGPUIHost.enabled = false
+        let reference = try XCTUnwrap(LoomHeadless.image(of: window))
+        LoomGPUIHost.enabled = true
+        LoomGPUIHost.attach(window)
+        let surface = try XCTUnwrap(LoomGPUIHost.surface(for: window))
+        surface.pass()
+        XCTAssertTrue(surface.showsFrames)
+        let drawn = try XCTUnwrap(LoomHeadless.image(of: window))
+        let a = Array(try XCTUnwrap(reference.dataProvider?.data) as Data), b = Array(try XCTUnwrap(drawn.dataProvider?.data) as Data)
+        XCTAssertEqual(a.count, b.count)
+        XCTAssertLessThan(zip(a, b).filter { abs(Int($0) - Int($1)) > 8 }.count, 200)
+        XCTAssertGreaterThan(b.indices.filter { $0 % 4 == 2 && b[$0] > 200 && b[$0 - 1] < 60 }.count, 9000)
+        print("PROBE submissions", surface.submissions)
+        window.close()
+    }
 }
 #endif
