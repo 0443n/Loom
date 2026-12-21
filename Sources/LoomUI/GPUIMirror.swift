@@ -26,7 +26,9 @@ final class GPUIMirror {
         CAMetalLayer.self, AVPlayerLayer.self, AVSampleBufferDisplayLayer.self, AVCaptureVideoPreviewLayer.self, CAEmitterLayer.self, NSText.self,
     ] + ["CAOpenGLLayer", "CALayerHost", "WKWebView", "NSTextInsertionIndicator"].compactMap { NSClassFromString($0) }
     static var materialClasses: [AnyClass] = [NSVisualEffectView.self, LoomGlassLayer.self]
-        + ["CABackdropLayer", "NSGlassEffectView"].compactMap { NSClassFromString($0) }
+        + ["NSGlassEffectView"].compactMap { NSClassFromString($0) }
+
+    private static let backdropClass: AnyClass? = NSClassFromString("CABackdropLayer")
 
     let resources = GPUIMirrorResources()
     var hook: GPUIMirrorHook?
@@ -116,7 +118,8 @@ final class GPUIMirror {
         let key = ObjectIdentifier(type)
         if let kind = kinds[key] { return kind }
         let kind: GPUIMirrorKind
-        if Self.nativeClasses.contains(where: { type.isSubclass(of: $0) }) { kind = .native }
+        if let backdrop = Self.backdropClass, type.isSubclass(of: backdrop) { kind = .backdrop }
+        else if Self.nativeClasses.contains(where: { type.isSubclass(of: $0) }) { kind = .native }
         else if Self.materialClasses.contains(where: { type.isSubclass(of: $0) }) { kind = .material }
         else if type.isSubclass(of: CAShapeLayer.self) { kind = .shape }
         else if type.isSubclass(of: CAGradientLayer.self) { kind = .gradient }
@@ -275,12 +278,14 @@ final class GPUIMirror {
         guard !layer.isHidden else { return }
         statistics.visited += 1
         let shown = displayed(layer)
-        let opacity = shown.opacity
+        let kind = kind(of: layer)
+        guard kind != .backdrop else { return }
+        let opacity = shown.opacity * blendOpacity(layer)
         guard opacity > 0.001 else { return }
         let placed = space.child(shown, of: parent)
         guard !placed.facesAway else { return }
         let bounds = shown.bounds
-        var node = GPUIMirrorNode(layer: layer, shown: shown, kind: kind(of: layer), space: placed.space, bounds: bounds)
+        var node = GPUIMirrorNode(layer: layer, shown: shown, kind: kind, space: placed.space, bounds: bounds)
         let rect = node.rect
         guard rect.origin.x.isFinite, rect.origin.y.isFinite, rect.size.width.isFinite, rect.size.height.isFinite else { return }
         if !rect.intersects(space.clip) {
@@ -301,6 +306,28 @@ final class GPUIMirror {
         guard let pushed = node.space.pushed() else { return }
         node.space = pushed.space
         scoped(.pushTransform(pushed.transform), .popTransform) { masked(node, opacity: opacity) }
+    }
+
+    private func blendOpacity(_ layer: CALayer) -> Float {
+        guard let filter = layer.compositingFilter else { return 1 }
+        let name = (filter as? String) ?? (filter as? CIFilter)?.name ?? ""
+        if name == "softLightBlendMode" || name == "CISoftLightBlendMode" { return 1 - backdropLevel(layer) }
+        if name.lowercased().contains("out") {
+            statistics.unsupported += 1
+            return 0
+        }
+        return 1
+    }
+
+    private func backdropLevel(_ layer: CALayer) -> Float {
+        guard let parent = layer.superlayer else { return 0.65 }
+        if let contents = parent.contents, CFGetTypeID(contents as AnyObject) == CGImage.typeID {
+            return resources.level(contents as! CGImage)
+        }
+        let gradient = parent.sublayers?.lazy.compactMap { $0 as? CAGradientLayer }.first
+        let fills = (gradient?.colors ?? []).map { color(($0 as! CGColor)) } + [color(parent.backgroundColor)].filter { $0 != 0 }
+        guard !fills.isEmpty else { return 0.65 }
+        return fills.reduce(0) { $0 + Float(($1 >> 24) + ($1 >> 16 & 0xFF) + ($1 >> 8 & 0xFF)) / 765 } / Float(fills.count)
     }
 
     private func needsPush(_ node: GPUIMirrorNode) -> Bool {

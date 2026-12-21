@@ -186,6 +186,26 @@ final class GPUIMirrorPixelTests: XCTestCase {
         try compare(root, "shadow", allowed: 0.02)
     }
 
+    func testSoftLightPattern() throws {
+        let root = makeRoot()
+        let wallpaper = box(CGRect(x: 0, y: 0, width: 160, height: 120), color(0.55, 0.72, 0.52), in: root)
+        let pattern = box(CGRect(x: 20, y: 20, width: 80, height: 60), color(0, 0, 0), in: wallpaper)
+        pattern.opacity = 0.5
+        pattern.compositingFilter = "softLightBlendMode"
+        try compare(root, "soft-light", tolerance: 12, allowed: 0.01)
+    }
+
+    func testVariableBlurDrawsNothing() throws {
+        guard let blur = LoomVariableBlur(radius: 1) else { throw XCTSkip("no backdrop layer") }
+        blur.update(size: CGSize(width: 160, height: 40), edgeSize: 30, fade: .bottom, scale: 2, curve: nil)
+        let root = CALayer()
+        root.frame = CGRect(origin: .zero, size: size)
+        root.addSublayer(blur.layer)
+        let mirror = GPUIMirror()
+        _ = mirror.frame(root: root, size: size, scale: 2, time: 1)
+        XCTAssertEqual(mirror.items, [])
+    }
+
     func testContentShadow() throws {
         let root = makeRoot()
         let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))

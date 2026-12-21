@@ -2,8 +2,8 @@
 import AppKit
 
 enum GPUIMirrorKind: UInt8 {
-    case plain, shape, gradient, replicator, emitter, transform, material, native
-    var isSpecial: Bool { self != .plain && self != .transform && self != .native }
+    case plain, shape, gradient, replicator, emitter, transform, material, native, backdrop
+    var isSpecial: Bool { self != .plain && self != .transform && self != .native && self != .backdrop }
 }
 
 struct GPUIMirrorNode {
