@@ -1003,7 +1003,7 @@ final class Renderer {
         return (kind[..<slash], Double(rest[..<second]), sideCurveNames.contains(String(curve)) ? curve : nil)
     }
 
-    static let sideCurveNames: Set<String> = ["linear", "easeIn", "easeOut", "easeInOut", "spring"]
+    static let sideCurveNames: Set<String> = ["linear", "easeIn", "easeOut", "easeOutCirc", "easeInOut", "spring"]
 
     static func sideCurve(_ kind: Substring) -> Substring? {
         timed(LoomBlur.transition(kind).kind).curve
@@ -1014,6 +1014,7 @@ final class Renderer {
         case "linear"?: return CAMediaTimingFunction(name: .linear)
         case "easeIn"?: return CAMediaTimingFunction(name: .easeIn)
         case "easeOut"?: return CAMediaTimingFunction(name: .easeOut)
+        case "easeOutCirc"?: return LoomEasing.easeOutCirc
         case "easeInOut"?: return CAMediaTimingFunction(name: .easeInEaseOut)
         default: return nil
         }
