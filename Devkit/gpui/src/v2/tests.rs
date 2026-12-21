@@ -433,7 +433,10 @@ fn studio_layer_2000() {
     assert!(loom_gpui_v2_stage(id, registration.as_slice().into()));
     let mut frame = mixed();
     for changed in [false, true] {
+        use gpui_renderer_metal::FrameEvent;
+        use std::sync::{Arc, Mutex};
         let mut times = Vec::new();
+        let events = Arc::new(Mutex::new(Vec::new()));
         let epoch = Instant::now();
         for seq in 0..330u64 {
             frame[16..24].copy_from_slice(&seq.to_le_bytes());
@@ -444,22 +447,48 @@ fn studio_layer_2000() {
                 let target = std::time::Duration::from_secs_f64(seq as f64 / hz as f64);
                 std::thread::sleep(target.saturating_sub(epoch.elapsed()));
             }
+            let sink = events.clone();
+            let counted = seq >= 30;
+            SURFACES.with_borrow_mut(|surfaces| {
+                surfaces.get_mut(&id).unwrap().renderer.observer =
+                    Some(Arc::new(move |event| {
+                        if counted {
+                            sink.lock().unwrap().push(match event {
+                                FrameEvent::Encoded { waited, encoded } => (0, waited, encoded),
+                                FrameEvent::Completed { started, ended } => (1, ended - started, 0.),
+                                FrameEvent::Presented(at) => (2, at, 0.),
+                            });
+                        }
+                    }))
+            });
             let start = Instant::now();
             objc2::rc::autoreleasepool(|_| assert!(loom_gpui_v2(id, frame.as_slice().into())));
             let elapsed = start.elapsed().as_secs_f64() * 1000.;
             assert!(elapsed < 500., "drawable timeout");
-            if seq >= 30 {
+            if counted {
                 times.push(elapsed);
             }
         }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let events = events.lock().unwrap();
+        let pick = |kind, second: bool| {
+            let mut v: Vec<f64> = events
+                .iter()
+                .filter(|e| e.0 == kind)
+                .map(|e| 1000. * if second { e.2 } else { e.1 })
+                .collect();
+            v.sort_by(f64::total_cmp);
+            v
+        };
+        let pct = |v: &[f64], q: f64| v.get(((v.len() as f64 - 1.) * q) as usize).copied().unwrap_or(f64::NAN);
+        let (waited, encoded, gpu) = (pick(0, false), pick(0, true), pick(1, false));
         times.sort_by(f64::total_cmp);
         println!(
-            "layer hz={hz} changed={changed} ms mean={:.3} p50={:.3} p95={:.3} p99={:.3} max={:.3}",
-            times.iter().sum::<f64>() / 300.,
-            times[149],
-            times[284],
-            times[296],
-            times[299]
+            "layer hz={hz} changed={changed} call ms p50={:.3} p95={:.3} max={:.3} | drawable wait p50={:.3} p95={:.3} | encode p50={:.3} p95={:.3} | gpu p50={:.3} p95={:.3} max={:.3}",
+            times[149], times[284], times[299],
+            pct(&waited, 0.5), pct(&waited, 0.95),
+            pct(&encoded, 0.5), pct(&encoded, 0.95),
+            pct(&gpu, 0.5), pct(&gpu, 0.95), pct(&gpu, 1.),
         );
     }
     assert!(loom_gpui_v2_resize(id, 256, 256, 2.));
