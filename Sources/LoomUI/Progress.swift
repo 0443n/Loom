@@ -401,14 +401,14 @@ enum RadialRaster {
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
         if includeStem, g.stem.length > 0.5 {
-            ctx.move(to: g.stem.from)
-            ctx.addLine(to: g.stem.to)
+            ctx.move(to: g.stem.from.cgPoint)
+            ctx.addLine(to: g.stem.to.cgPoint)
             ctx.strokePath()
         }
-        ctx.move(to: g.first.from)
-        ctx.addLine(to: g.first.to)
-        ctx.move(to: g.second.to)
-        ctx.addLine(to: g.second.from)
+        ctx.move(to: g.first.from.cgPoint)
+        ctx.addLine(to: g.first.to.cgPoint)
+        ctx.move(to: g.second.to.cgPoint)
+        ctx.addLine(to: g.second.from.cgPoint)
         ctx.strokePath()
         ctx.restoreGState()
     }
@@ -422,7 +422,7 @@ enum RadialRaster {
     static func flowPath(diameter: CGFloat, center: CGPoint, radius: CGFloat) -> RadialProgressFlowPath {
         let key = [diameter, center.y, radius]
         if let hit = flowPaths[key] { return hit }
-        let made = RadialProgressFlowPath.make(diameter: diameter, ringCenter: center, ringRadius: radius)
+        let made = RadialProgressFlowPath.make(diameter: diameter, ringCenter: LoomPoint(center), ringRadius: radius)
         if flowPaths.count >= 8 { flowPaths.removeAll() }
         flowPaths[key] = made
         return made
@@ -437,7 +437,9 @@ enum RadialRaster {
         ctx.setLineWidth(path.arrowLineWidth + (p.lineWidth - path.arrowLineWidth) * value)
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
-        ctx.addLines(between: path.segment(from: back, to: back + path.stemLength))
+        let points = path.segment(from: back, to: back + path.stemLength)
+        if let start = points.first { ctx.move(to: start.cgPoint) }
+        for point in points.dropFirst() { ctx.addLine(to: point.cgPoint) }
         ctx.strokePath()
         ctx.restoreGState()
     }
@@ -496,11 +498,11 @@ enum RadialRaster {
                 ctx.setStrokeColor(p.foreground)
                 ctx.setLineWidth(cross.lineWidth)
                 ctx.setLineCap(.round)
-                ctx.move(to: cross.first.from)
-                ctx.addLine(to: cross.first.to)
+                ctx.move(to: cross.first.from.cgPoint)
+                ctx.addLine(to: cross.first.to.cgPoint)
                 ctx.strokePath()
-                ctx.move(to: cross.second.from)
-                ctx.addLine(to: cross.second.to)
+                ctx.move(to: cross.second.from.cgPoint)
+                ctx.addLine(to: cross.second.to.cgPoint)
                 ctx.strokePath()
             }
         case .remote:

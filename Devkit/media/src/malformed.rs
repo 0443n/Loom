@@ -69,3 +69,11 @@ fn limits_and_bad_headers() {
         0
     );
 }
+
+#[test]
+fn bounded_read_distinguishes_exact_fit_from_overflow() {
+    let data = vec![0; 65537];
+    assert!(read_bounded(data.as_slice(), 65536).is_none());
+    assert_eq!(read_bounded(&data[..65536], 65536).unwrap().len(), 65536);
+    assert!(read_bounded(&data[..1], 0).is_none());
+}

@@ -16,8 +16,8 @@ public final class LoomCAGradient: CAGradientLayer {
     public override func action(forKey event: String) -> CAAction? { NSNull() }
 
     public func apply(_ paint: LoomLinearGradient<[CGColor]>) {
-        startPoint = paint.start
-        endPoint = paint.end
+        startPoint = paint.start.cgPoint
+        endPoint = paint.end.cgPoint
         colors = paint.colors
     }
 
@@ -49,16 +49,16 @@ public final class LoomCAGradient: CAGradientLayer {
                 mask = stroke
             }
         }
-        if previous?.bounds != next.bounds { frame = next.bounds }
+        if previous?.bounds != next.bounds { frame = next.bounds.cgRect }
         if previous?.bounds != next.bounds || previous?.replicas != next.replicas {
-            stroke.frame = next.bounds
+            stroke.frame = next.bounds.cgRect
             if let group = mask as? Replicas {
-                group.bounds = next.bounds
+                group.bounds = next.bounds.cgRect
                 group.position = CGPoint(x: next.bounds.midX, y: next.bounds.midY)
             }
         }
         if previous?.stroke.rect != next.stroke.rect {
-            stroke.path = CGPath(ellipseIn: next.stroke.rect, transform: nil)
+            stroke.path = CGPath(ellipseIn: next.stroke.rect.cgRect, transform: nil)
         }
         if previous?.stroke.width != next.stroke.width { stroke.lineWidth = next.stroke.width }
         if previous?.end != next.end {

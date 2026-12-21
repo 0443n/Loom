@@ -44,7 +44,7 @@ final class LoomGPUIOverlay: CALayer {
 
     func apply(_ next: LoomStrokeLayer, paint: LoomLinearGradient<[CGColor]>, scale: CGFloat,
                rotation: LoomScalarTrack, trim: LoomScalarTrack?, animated: Bool, view: LoomView?) {
-        frame = next.bounds
+        frame = next.bounds.cgRect
         contentsScale = scale
         let side = (bounds.width * scale).rounded()
         guard (1...1024).contains(side), bounds.width == bounds.height, next.stroke.rect.size.width > 0,
@@ -54,7 +54,7 @@ final class LoomGPUIOverlay: CALayer {
             return
         }
         let colors = paint.colors.compactMap(Self.rgba)
-        guard paint.start == .zero, paint.end == CGPoint(x: 0, y: 1), paint.colors.count == 2, colors.count == 2 else {
+        guard paint.start == .zero, paint.end == .init(x: 0, y: 1), paint.colors.count == 2, colors.count == 2 else {
             unsupported("expected a vertical two-stop gradient, got \(paint.colors.count) stops")
             return
         }
