@@ -427,6 +427,45 @@ final class GPUIMirrorTests: XCTestCase {
         XCTAssertEqual(natives.last?.minY ?? 1, 0, accuracy: 1e-6)
     }
 
+    func testGlassPaintsOneRoundedFillAndContainersPaintNothing() throws {
+        guard #available(macOS 26.0, *) else { throw XCTSkip("needs Liquid Glass") }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 200), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
+        host.wantsLayer = true
+        window.contentView = host
+        let tier = LoomGlassHostView(frame: host.bounds)
+        tier.wantsLayer = true
+        host.addSubview(tier)
+        let container = NSGlassEffectContainerView(frame: host.bounds)
+        let members = NSView(frame: host.bounds)
+        container.contentView = members
+        tier.addSubview(container)
+        let glass = NSGlassEffectView(frame: CGRect(x: 20, y: 20, width: 100, height: 40))
+        glass.cornerRadius = 20
+        glass.tintColor = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 0.5)
+        let content = NSView(frame: glass.bounds)
+        content.wantsLayer = true
+        content.layer?.backgroundColor = color(green)
+        glass.contentView = content
+        members.addSubview(glass)
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+        CATransaction.flush()
+        final class Fill: GPUIMirrorHook {
+            func paint(_ node: GPUIMirrorNode, in mirror: GPUIMirror) -> GPUIMirrorPainted {
+                mirror.emit(.quad(.init(rect: node.rect, radii: node.radii, fill: 0xFFFFFFFF)))
+                return .paint
+            }
+        }
+        mirror.hook = Fill()
+        mirror.frame(root: try XCTUnwrap(host.layer), size: host.bounds.size, scale: 2, time: 1, sink: sink)
+        let radii = GPUIRadii(topLeft: 20, topRight: 20, bottomRight: 20, bottomLeft: 20)
+        XCTAssertEqual(sink.quads.map(\.fill), [0xFFFFFFFF, 0xFF000080, green])
+        XCTAssertEqual(sink.quads.prefix(2).map(\.radii), [radii, radii])
+        XCTAssertEqual(sink.quads.first?.rect.size, CGSize(width: 100, height: 40))
+    }
+
     func testTextViewsAreNative() {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 100, height: 100), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
