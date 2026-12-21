@@ -1834,7 +1834,7 @@ final class Renderer {
             let l = e.renderObject as! LoomLayer
             let duration = e.style.animation
             let animate = duration > 0 && !tracking && !suppressesLayoutAnimations
-            let recolor = !tracking && !rescaling ? e.style.colorCurve : nil
+            let recolor = !tracking && !suppressesLayoutAnimations ? e.style.colorCurve : nil
             if !animate, recolor == nil, !l.animating, !l.pixelSteps {
                 paintMotion(e, l)
                 _ = l.consumeHostChange()
@@ -2577,7 +2577,7 @@ final class Renderer {
             l.curve = animate ? (s.animationCurve ?? LoomCurve(kind: .timing("default"), duration: min(s.animation, limits.duration), delay: 0)) : (structural && !slide && !additive && !implicit ? structuralCurve : nil)
             l.geometryOnly = structural && !animatesEverything
             LoomLayer.actionShift = animate && moved ? shift : 0
-            let recolor = !created && !tracking && !rescaling ? s.colorCurve : nil
+            let recolor = !created && !tracking && !suppressesLayoutAnimations ? s.colorCurve : nil
             l.colorCurve = recolor
             l.animating = animate || (structural && !slide && !additive && !implicit) || recolor != nil
             let steps = animate && l.modelOpacity == 0 && e.style.opacity > 0 && e.style.animationAppear == "pixelSteps"

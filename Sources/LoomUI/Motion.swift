@@ -186,7 +186,7 @@ extension Renderer {
 
     func applyKeyframes(_ e: Element, _ l: LoomLayer) {
         let frames = e.style.keyframes
-        let skipEntrance = rescaling && frames?.repeatCount.isFinite == true && frames?.since == nil && e.style.scrub == nil
+        let skipEntrance = (rescaling || LoomView.isReplacingAppearance) && frames?.repeatCount.isFinite == true && frames?.since == nil && e.style.scrub == nil
         guard l.keyframes != frames || skipEntrance else {
             if l.sampledTrack != nil { sampled.reapply(l) }
             return

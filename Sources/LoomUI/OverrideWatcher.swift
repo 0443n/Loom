@@ -111,7 +111,10 @@ public final class LoomOverrideWatcher {
 
     init(directory: URL) {
         self.directory = directory
-        userPrelude.deliver = { [weak self] ids in self?.notify(ids) }
+        userPrelude.deliver = { [weak self] ids in
+            guard let self else { return }
+            notify(ids.intersection(subscribedIDs))
+        }
         userPrelude.subscribedIDs = { [weak self] in self?.subscribedIDs ?? [] }
     }
 

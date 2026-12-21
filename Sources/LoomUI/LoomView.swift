@@ -660,7 +660,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let next = requested
         #endif
         themeStats.switches += 1
-        if !force || defersHidden, (joinedWindow && window == nil) || isHiddenOrHasHiddenAncestor {
+        if !force, Self.isReplacingAppearance {
+            if pendingTheme == nil || themeUpdateScheduled { Self.afterAppearanceChange { [weak self] in self?.applyPendingTheme() } }
+            pendingTheme = next
+        } else if !force || defersHidden, (joinedWindow && window == nil) || isHiddenOrHasHiddenAncestor {
             deferTheme(next, force: force)
         } else {
             let forced = force || pendingThemeForced
@@ -1221,7 +1224,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func reload(context: LoomUIContext, document: Document, bindLazyRowResources: ((LoomView) -> Void)? = nil) {
         guard runtime.document != document else {
-            if Self.isReplacingAppearance { update(theme: context); updateNow() }
+            if Self.isReplacingAppearance { update(theme: context); applyPendingTheme(); updateNow() }
             return
         }
         let field = focusedFieldId
@@ -1270,20 +1273,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         var state: [String: Value] = [:]
         let secrets = runtime.secretSlotNames
         for s in runtime.document.state where !secrets.contains(s.name) { if let v = runtime.value(of: s.name) { state[s.name] = v } }
-        for (id, n) in natives {
-            if n.view.superview === self, let e = renderer.controls[id], e.kind == .media {
-                reusableMedia[e.style.image, default: []].append(n)
-            } else {
-                n.view.removeFromSuperview()
-                retire(n)
-            }
-        }
-        natives = [:]
-        clipOwners = [:]
-        nativeStamps = [:]
-        mediaRects = [:]
-        hostSlots = [:]
-        followFast.removeAll()
+        recycleNatives()
         nativeAppearSuppressed = true
         let retired = runtime
         if retired.hasLazyRowResources {
@@ -1336,8 +1326,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         updateNow()
     }
 
-    private func refresh(context: LoomUIContext) {
-        cancelReorder(revert: false)
+    private func recycleNatives() {
         for (id, n) in natives {
             if n.view.superview === self, let e = renderer.controls[id], e.kind == .media {
                 reusableMedia[e.style.image, default: []].append(n)
@@ -1352,6 +1341,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         mediaRects = [:]
         hostSlots = [:]
         followFast.removeAll()
+    }
+
+    private func refresh(context: LoomUIContext) {
+        cancelReorder(revert: false)
+        recycleNatives()
         renderer.nativeKinds = (context.makeNativeControl != nil ? context.nativeControls : []).union(media != nil ? [.media, .searchField, .tokenField] : [.searchField, .tokenField])
         renderer.glassFactory = context.makeGlass
         renderer.glassGroupFactory = context.makeGlassGroup

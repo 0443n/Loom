@@ -173,6 +173,19 @@ final class NativeFollowTests: XCTestCase {
         XCTAssertEqual(native.layer?.opacity, 0.5)
     }
 
+    func testAppearanceReloadDoesNotReplayHostedPaneEntrance() throws {
+        let view = try makeView(#"Media("pane").frame(height: 40).fillWidth()"#, scrolls: false)
+        let next = try LoomCompiler.compile(#"""
+        VStack(spacing: 0) {
+            Media("pane").frame(height: 40).fillWidth()
+        }.fillWidth().keyframes(opacity: [0, 1], duration: 0.4).id("container")
+        """#)
+        LoomView.replaceAppearance { view.reload(context: LoomUIContext(theme: .dark, localize: { $0 }), document: next) }
+        let native = try XCTUnwrap(natives(view).first)
+        XCTAssertTrue(mirrors(native.layer).isEmpty)
+        XCTAssertNil((view.element(id: "container")?.renderObject as? CALayer)?.animation(forKey: "loom.kf.opacity"))
+    }
+
     func testRepeatingOpacityKeyframesOfTheMediaItselfAreMirroredUntilTheyStop() throws {
         let view = try makeView(#"""
         state pulse = false

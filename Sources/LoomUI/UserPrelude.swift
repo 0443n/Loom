@@ -230,30 +230,33 @@ public final class LoomUserPrelude {
         }
     }
 
+    private static func run(_ screens: [Screen], name: String, priority: QualityOfService, concurrency: Int, cancelled: @escaping () -> Bool, process: @escaping (Screen) -> Void) {
+        let work = WorkList(screens)
+        let workers = DispatchGroup()
+        for _ in 0..<min(max(1, concurrency), screens.count) {
+            workers.enter()
+            let worker = Thread {
+                defer { workers.leave() }
+                while !cancelled(), let screen = work.next() {
+                    autoreleasepool { process(screen) }
+                }
+            }
+            worker.name = "loom.user-prelude." + name
+            worker.stackSize = workerStackSize
+            worker.qualityOfService = priority
+            worker.start()
+        }
+        workers.wait()
+    }
+
     private final class WarmPass {
         let open: Set<String>
-        var onFirstCompile: (() -> Void)?
         private let lock = NSLock()
         private var texts: [ObjectIdentifier: String] = [:]
         private var moduleHashes: [String: String] = [:]
 
         init(open: Set<String>) {
             self.open = open
-        }
-
-        func finish() {
-            lock.lock()
-            onFirstCompile = nil
-            texts = [:]
-            lock.unlock()
-        }
-
-        func compiling() {
-            lock.lock()
-            let start = onFirstCompile
-            onFirstCompile = nil
-            lock.unlock()
-            start?()
         }
 
         func text(_ prelude: LoomPreludeText) -> String {
@@ -841,25 +844,9 @@ public final class LoomUserPrelude {
                 for id in wanted.subtracting(screens.map(\.id)) { preparation.skip(id) }
                 let pass = WarmPass(open: [])
                 if let directory = self.resolved(host).cacheDirectory { try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
-                let work = WorkList(screens)
-                let workers = DispatchGroup()
-                for _ in 0..<max(1, min(self.maxPreparing, screens.count)) {
-                    workers.enter()
-                    let worker = Thread {
-                        defer { workers.leave() }
-                        while !cancelled(), let screen = work.next() {
-                            autoreleasepool {
-                                _ = self.process(screen, skin: skin, prelude: text, preludeKey: key, generation: 0, host: host, pass: pass, into: preparation)
-                            }
-                        }
-                    }
-                    worker.name = "loom.user-prelude.prepare"
-                    worker.stackSize = Self.workerStackSize
-                    worker.qualityOfService = priority
-                    worker.start()
+                Self.run(screens, name: "prepare", priority: priority, concurrency: self.maxPreparing, cancelled: cancelled) { screen in
+                    _ = self.process(screen, skin: skin, prelude: text, preludeKey: key, generation: 0, host: host, pass: pass, into: preparation)
                 }
-                workers.wait()
-                pass.finish()
                 let table = preparation.result
                 let merged: Set<String> = self.locked {
                     guard self.preludeKey == key, self.components == skin.source else {
@@ -955,7 +942,6 @@ public final class LoomUserPrelude {
             guard let self else { return }
             self.queue.async {
                 self.warm(list, skin: user.skin, ids: ids, prelude: user.text, preludeKey: key, generation: generation, host: host, started: started)
-                self.finish()
             }
         }
     }
@@ -986,49 +972,40 @@ public final class LoomUserPrelude {
     }
 
     private func warm(_ list: [Screen]?, skin: LoomScreenResolver.Skin?, ids: Set<String>?, prelude: LoomPreludeText, preludeKey: String, generation: Int, host: Host, started: Date) {
-        guard isCurrent(generation) else { return }
+        guard isCurrent(generation) else { return finish() }
         guard let list else {
             locked { sourcesUnavailable = true }
-            return
+            return finish()
         }
         locked { sourcesUnavailable = false }
         let open = subscribedIDs?() ?? []
         let wanted = list.filter { ids?.contains($0.id) ?? true }
-        let ordered = wanted.filter { open.contains($0.id) } + wanted.filter { !open.contains($0.id) }
         let pass = WarmPass(open: open)
-        defer {
-            if let skin {
-                skin.preludeText?.pack()
-                skin.protectedPreludeText?.pack()
-            }
-        }
         if let directory = resolved(host).cacheDirectory { try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
-        let work = WorkList(ordered)
         let tally = Tally()
-        let workers = DispatchGroup()
-        func spawn() {
-            workers.enter()
-            let worker = Thread { [weak self] in
-                defer { workers.leave() }
-                while let screen = work.next() {
-                    guard let self else { return }
-                    autoreleasepool {
-                        tally.add(self.process(screen, skin: skin, prelude: prelude, preludeKey: preludeKey, generation: generation, host: host, pass: pass))
-                    }
-                }
+        func run(_ screens: [Screen], priority: QualityOfService, concurrency: Int) {
+            Self.run(screens, name: "compile", priority: priority, concurrency: concurrency, cancelled: { !self.isCurrent(generation) }) { screen in
+                tally.add(self.process(screen, skin: skin, prelude: prelude, preludeKey: preludeKey, generation: generation, host: host, pass: pass))
             }
-            worker.name = "loom.user-prelude.compile"
-            worker.stackSize = Self.workerStackSize
-            worker.qualityOfService = .utility
-            worker.start()
         }
-        let extra = max(0, min(maxConcurrent, ordered.count) - 1)
-        pass.onFirstCompile = { for _ in 0..<extra { spawn() } }
-        spawn()
-        workers.wait()
-        pass.finish()
-        guard isCurrent(generation) else { return }
-        if ids == nil { prune(host) }
+        func advance(_ remaining: ArraySlice<Screen>) {
+            if !remaining.isEmpty, self.isCurrent(generation) {
+                let batch = remaining.prefix(8)
+                run(Array(batch), priority: .background, concurrency: 1)
+                return self.queue.async { advance(remaining.dropFirst(batch.count)) }
+            }
+            defer { self.finish() }
+            skin?.preludeText?.pack()
+            skin?.protectedPreludeText?.pack()
+            guard self.isCurrent(generation) else { return }
+            self.completeWarm(tally, count: wanted.count, host: host, full: ids == nil, started: started)
+        }
+        run(wanted.filter { open.contains($0.id) }, priority: .utility, concurrency: maxConcurrent)
+        advance(wanted.filter { !open.contains($0.id) }[...])
+    }
+
+    private func completeWarm(_ tally: Tally, count: Int, host: Host, full: Bool, started: Date) {
+        if full { prune(host) }
         storeLaunchIndex(host)
         if !tally.transient.isEmpty {
             let again: Bool = locked {
@@ -1042,7 +1019,7 @@ public final class LoomUserPrelude {
                 queue.asyncAfter(deadline: .now() + retryDelay) { [weak self] in self?.begin(transient, generation: nil) }
             }
         }
-        onWarm?(Summary(screens: ordered.count, compiled: tally.compiled, cached: tally.cached, failed: tally.failed, skipped: tally.skipped, unaffected: tally.unaffected, seconds: Date().timeIntervalSince(started)))
+        onWarm?(Summary(screens: count, compiled: tally.compiled, cached: tally.cached, failed: tally.failed, skipped: tally.skipped, unaffected: tally.unaffected, seconds: Date().timeIntervalSince(started)))
         if tally.compiled + tally.cached + tally.unaffected > 0 { relieveAllocator() }
     }
 
@@ -1083,7 +1060,6 @@ public final class LoomUserPrelude {
             return .cached
         }
         guard preparation != nil || isCurrent(generation) else { return .stale }
-        pass.compiling()
         let recorder = ModuleRecorder()
         let compiled: Compiled
         do {
