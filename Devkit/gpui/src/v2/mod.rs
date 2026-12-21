@@ -69,10 +69,11 @@ impl Surface {
             &self.resources,
             &mut pending,
         )?;
+        // Cache keys name resources by handle and generation, so new or
+        // released resources never alias cached work and need no reset.
         if let Some(resources) = pending {
             self.resources = resources;
             self.last = None;
-            self.cache.begin(true);
         }
         Ok(())
     }
@@ -85,7 +86,7 @@ impl Surface {
         let mut pending = None;
         let items = frame::parse(body, &self.renderer, &self.resources, &mut pending)?;
         self.scene.clear();
-        self.cache.begin(pending.is_some());
+        self.cache.begin(false);
         let mut last = self.last.take().unwrap_or_default();
         paint::paint(
             &mut self.renderer,
@@ -244,7 +245,6 @@ pub(crate) fn render_png(
 
 #[cfg(test)]
 mod tests;
-
 #[cfg(any(test, feature = "demo"))]
 mod demo;
 
@@ -264,8 +264,14 @@ mod live {
         } else {
             demo::single(scene as usize, seconds as f32, width, height)
         };
+        thread_local! {
+            static READY: RefCell<std::collections::HashSet<u64>> = Default::default();
+        }
         let start = std::time::Instant::now();
         let ok = with_surface(id, |surface| {
+            if READY.with_borrow_mut(|ready| ready.insert(id)) {
+                surface.stage(&demo::setup())?;
+            }
             surface.renderer.observer = Some(Arc::new(|event| {
                 use gpui_renderer_metal::FrameEvent;
                 let record = match event {

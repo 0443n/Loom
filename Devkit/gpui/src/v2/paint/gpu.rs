@@ -8,7 +8,7 @@ use objc2_metal::MTLTexture;
 
 pub(in crate::v2) type GpuTexture = Retained<ProtocolObject<dyn MTLTexture>>;
 
-const SHADERS: &str = r#"
+const SOURCE: &str = r#"
 #include <metal_stdlib>
 using namespace metal;
 
@@ -94,6 +94,21 @@ fragment float4 loom_gradient_fragment(LoomOut in [[stage_in]], constant float *
 }
 "#;
 
+/// GPUI hashes a custom pass's source on every draw to find its pipeline, so
+/// passes use a copy without comments and indentation.
+static SHADERS: std::sync::LazyLock<&'static str> = std::sync::LazyLock::new(|| {
+    let mut out = String::new();
+    for line in SOURCE.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with("//") {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.leak()
+});
+
 /// The largest stop count that fits the custom pass uniform limit.
 pub(super) const MAX_GPU_STOPS: usize = (1023 - 13) / 5;
 
@@ -155,7 +170,7 @@ pub(super) fn layer(
         CustomPass {
             bounds: layer.bounds,
             content_mask: state.mask(),
-            source: SHADERS,
+            source: *SHADERS,
             vertex: "loom_layer_vertex",
             fragment: "loom_layer_fragment",
             uniforms: &uniforms,
@@ -217,7 +232,7 @@ pub(super) fn gradient(
         CustomPass {
             bounds,
             content_mask: state.mask(),
-            source: SHADERS,
+            source: *SHADERS,
             vertex: "loom_gradient_vertex",
             fragment: "loom_gradient_fragment",
             uniforms,

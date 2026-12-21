@@ -1,5 +1,37 @@
 use super::*;
 use gpu::GpuTexture;
+use std::hash::{BuildHasherDefault, Hasher};
+
+/// A multiply-rotate hash over 8-byte words. Keys are display list bytes the
+/// app produced, so collision attacks do not apply, and SipHash dominated
+/// frames whose keys span whole subtrees.
+#[derive(Default)]
+pub(super) struct Fast(u64);
+
+impl Hasher for Fast {
+    fn write(&mut self, bytes: &[u8]) {
+        const K: u64 = 0x517c_c1b7_2722_0a95;
+        let mut h = self.0;
+        let (words, tail) = bytes.as_chunks::<8>();
+        for word in words {
+            h = (h.rotate_left(5) ^ u64::from_le_bytes(*word)).wrapping_mul(K);
+        }
+        let mut last = [0; 8];
+        last[..tail.len()].copy_from_slice(tail);
+        h = (h.rotate_left(5) ^ u64::from_le_bytes(last) ^ (bytes.len() as u64) << 56).wrapping_mul(K);
+        self.0 = h;
+    }
+
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0 ^ (self.0 >> 32)
+    }
+}
+
+type Map<K, V> = HashMap<K, V, BuildHasherDefault<Fast>>;
 
 // Offscreen layers are kept while they are drawn every frame, and evicted
 // targets are recycled by size so steady animation allocates no textures.
@@ -46,10 +78,10 @@ pub(in crate::v2) struct Cache {
     pub(super) pages: Vec<Page>,
     spare_scenes: Vec<Scene>,
     // Uncached layers by the frame they first appeared in and their last.
-    layer_seen: HashMap<Vec<u8>, (u64, u64)>,
-    layers: HashMap<Vec<u8>, Layer>,
+    layer_seen: Map<Vec<u8>, (u64, u64)>,
+    layers: Map<Vec<u8>, Layer>,
     layer_bytes: usize,
-    pool: HashMap<(u32, u32), Vec<GpuTexture>>,
+    pool: Map<(u32, u32), Vec<GpuTexture>>,
     pool_bytes: usize,
     // Uncached targets drawn this frame return to the pool when it ends.
     transient: Vec<Layer>,
@@ -57,16 +89,16 @@ pub(in crate::v2) struct Cache {
     gradient_key: Vec<u8>,
     pub(super) uniforms: Vec<f32>,
     // Uncached gradients by the frame they first appeared in and their last.
-    fresh: HashMap<Vec<u8>, (u64, u64)>,
+    fresh: Map<Vec<u8>, (u64, u64)>,
     frame: u64,
     raster_budget: usize,
     /// Offscreen renders since creation, for tests.
     pub(in crate::v2) rasters: usize,
-    tiles: HashMap<Vec<u8>, (Rc<Texture>, bool)>,
+    tiles: Map<Vec<u8>, (Rc<Texture>, bool)>,
     // Built paths by their commands, style, transform and clip. Entries own
     // their commands, so the address in a key cannot be reused while cached.
     #[cfg(has_paths)]
-    paths: HashMap<Vec<u8>, (Rc<[u8]>, Option<gpui::PaintedPath>, bool)>,
+    paths: Map<Vec<u8>, (Rc<[u8]>, Option<gpui::PaintedPath>, bool)>,
     #[cfg(has_paths)]
     path_key: Vec<u8>,
     pub(super) retained: Vec<Rc<Texture>>,
