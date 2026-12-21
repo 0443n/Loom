@@ -8,7 +8,8 @@ public final class LoomLayoutSession {
                 environment: LoomEnvironment? = nil, libraries: LoomLibraries? = nil,
                 trust: LoomTrust = .untrusted, imageSizes: ((String) -> CGSize?)? = nil) {
         runtime = LoomRuntime(document: document, environment: environment, initialState: state,
-                              lazy: false, libraries: libraries ?? .standard, trust: trust, imageSizes: imageSizes)
+                              lazy: false, libraries: libraries ?? .standard, trust: trust,
+                              spanTextLayout: measurer as? LoomSpanTextLayout, imageSizes: imageSizes)
         engine = LayoutEngine(measurer: measurer)
     }
 

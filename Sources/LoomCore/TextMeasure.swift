@@ -1,5 +1,5 @@
 import Foundation
-#if canImport(AppKit)
+#if canImport(AppKit) && canImport(CoreText)
 import AppKit
 import CoreText
 
@@ -7,11 +7,70 @@ public protocol LoomTextFontProvider: AnyObject {
     func loomTextFont(style: String, weight: String?, size: CGFloat?) -> NSFont?
 }
 
+#endif
+
 public protocol LoomSpanTextLayout: AnyObject {
     func loomSpanTextSize(_ spans: Value, style: Style, maxWidth: CGFloat, lineLimit: Int?) -> (size: CGSize, lines: Int)?
 }
 
 public enum LoomTextMeasure {
+    public static func width(_ value: Value?) -> CGFloat {
+        guard let w = value?.asDouble, w.isFinite, w > 0 else { return .greatestFiniteMagnitude }
+        return CGFloat(w)
+    }
+
+    public static func lineLimit(_ value: Value?) -> Int? {
+        guard let n = value?.asInt, n > 0 else { return nil }
+        return n
+    }
+
+    static let measuredFontFields: [(String, PropKey)] = [("style", .font), ("size", .fontSize), ("weight", .fontWeight), ("design", .fontDesign), ("features", .fontFeatures), ("kern", .kerning), ("truncation", .truncation), ("markdown", .markdown)]
+
+    public static func rendererStyle(_ font: Value) -> Style? {
+        var style = Style()
+        switch font {
+        case let .record(r):
+            guard r["name"] == nil else { return nil }
+            for (field, key) in measuredFontFields {
+                if let value = r[field] { style.apply(key, value) }
+            }
+            if r["monospaced"]?.isTruthy == true {
+                style.apply(.monospaced, .bool(true))
+            } else if r["digits"]?.isTruthy == true {
+                style.apply(.monospaced, .string("digits"))
+            }
+        case .int, .double:
+            style.apply(.font, font)
+        default:
+            return nil
+        }
+        return style
+    }
+
+    static func hostMeasurement(_ name: String, _ args: [Value], layout: LoomSpanTextLayout) -> Value? {
+        let spans: Value
+        switch args.first ?? .null {
+        case let .list(items): spans = .list(items)
+        case let .spans(parsed): spans = .spans(parsed)
+        case let .string(text): spans = .spans(LoomParsedSpans(plain: text))
+        default: return nil
+        }
+        let font = args.count > 1 && !args[1].isNull ? args[1] : .int(13)
+        guard let style = rendererStyle(font) else { return nil }
+        if LoomSpans.plainText(spans).isEmpty {
+            return name == "text.drawingSize" ? .list([.double(0), .double(0)]) : .list([.double(0), .double(0), .int(0)])
+        }
+        let maxWidth = width(args.count > 2 ? args[2] : nil)
+        let lines = lineLimit(args.count > 3 ? args[3] : nil)
+        guard let result = layout.loomSpanTextSize(spans, style: style, maxWidth: maxWidth, lineLimit: lines) else { return nil }
+        let w = Double(result.size.width)
+        let h = Double(result.size.height)
+        guard w.isFinite, h.isFinite, w >= 0, h >= 0, result.lines >= 0 else { return nil }
+        if name == "text.drawingSize" { return .list([.double(w), .double(h)]) }
+        return .list([.double(name == "text.measure" ? w.rounded(.up) : w), .double(h), .int(result.lines)])
+    }
+
+    #if canImport(AppKit) && canImport(CoreText)
     public struct FontKey: Hashable {
         public var size: CGFloat
         public var weight: String
@@ -351,16 +410,6 @@ public enum LoomTextMeasure {
         }
     }
 
-    public static func width(_ value: Value?) -> CGFloat {
-        guard let w = value?.asDouble, w.isFinite, w > 0 else { return .greatestFiniteMagnitude }
-        return CGFloat(w)
-    }
-
-    public static func lineLimit(_ value: Value?) -> Int? {
-        guard let n = value?.asInt, n > 0 else { return nil }
-        return n
-    }
-
     public static let glyphCountLimit = 4096
 
     public static func glyphCount(_ text: String) -> Int? {
@@ -640,29 +689,6 @@ public enum LoomTextMeasure {
         return names.isEmpty ? nil : StyleKey(name: names.joined(separator: "|"), size: 0)
     }
 
-    static let measuredFontFields: [(String, PropKey)] = [("style", .font), ("size", .fontSize), ("weight", .fontWeight), ("design", .fontDesign), ("features", .fontFeatures), ("kern", .kerning), ("truncation", .truncation), ("markdown", .markdown)]
-
-    public static func rendererStyle(_ font: Value) -> Style? {
-        var style = Style()
-        switch font {
-        case let .record(r):
-            guard r["name"] == nil else { return nil }
-            for (field, key) in measuredFontFields {
-                if let value = r[field] { style.apply(key, value) }
-            }
-            if r["monospaced"]?.isTruthy == true {
-                style.apply(.monospaced, .bool(true))
-            } else if r["digits"]?.isTruthy == true {
-                style.apply(.monospaced, .string("digits"))
-            }
-        case .int, .double:
-            style.apply(.font, font)
-        default:
-            return nil
-        }
-        return style
-    }
-
     static func rendererMeasure(_ source: Value, font: Value, maxWidth: Value?, lineLimit: Value?, layout: LoomSpanTextLayout?) -> [Double]? {
         guard let layout, case let .record(record) = font, record["rendered"]?.isTruthy == true, case .list = source, !LoomSpans.plainText(source).isEmpty, let style = rendererStyle(font),
               let shaped = layout.loomSpanTextSize(source, style: style, maxWidth: width(maxWidth), lineLimit: self.lineLimit(lineLimit)) else { return nil }
@@ -672,5 +698,5 @@ public enum LoomTextMeasure {
     static func value(_ size: [Double]) -> Value {
         .list([.double(size[0]), .double(size[1]), .int(Int(size[2]))])
     }
+    #endif
 }
-#endif
