@@ -199,10 +199,6 @@ public protocol LoomBackgroundColorView: AnyObject {
 }
 
 public extension NSView {
-    var snapshot: NSImage {
-        snapshot(in: bounds) ?? NSImage()
-    }
-
     func snapshotBitmap(in region: CGRect) -> NSBitmapImageRep? {
         guard let rep = bitmapImageRepForCachingDisplay(in: region) else { return nil }
         cacheDisplay(in: region, to: rep)

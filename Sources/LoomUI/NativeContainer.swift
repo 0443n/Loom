@@ -266,18 +266,27 @@ public protocol LoomEventTransparentView: AnyObject {
 public struct LoomWindowBridge {
     public var inLiveSwiping: (NSWindow) -> Bool = { _ in false }
     public var navigationSwipeBlocked: (NSWindow) -> Bool = { _ in false }
+    public var blocksNavigationSwipe: (NSWindow) -> Bool = { _ in false }
+    public var abortSwiping: (NSWindow) -> Void = { _ in }
     public var ensureSwipeBlocker: (NSWindow, @escaping (NSWindow) -> Bool) -> Void = { _, _ in }
     public var setScrollWheelHandler: (NSWindow, AnyObject, @escaping (NSEvent) -> Bool) -> Void = { _, _, _ in }
     public var trackSwipe: (NSWindow, NSView, @escaping (NSEvent?) -> Void) -> Void = { _, _, _ in }
     public var acceptsFirstMouse: (NSWindow) -> Bool = { _ in true }
+    public var removeAllHandlers: (NSWindow, AnyObject) -> Void = { _, _ in }
+    public var removeObserver: (NSWindow, AnyObject) -> Void = { _, _ in }
+    public var removeKeyHandler: (NSWindow, AnyObject, UInt16) -> Void = { _, _, _ in }
+    public var setKeyHandler: (NSWindow, AnyObject, UInt16, HandlerPriority, NSEvent.ModifierFlags?, @escaping (NSEvent) -> KeyHandlerResult) -> Void = { _, _, _, _, _, _ in }
+    public var setResponder: (NSWindow, AnyObject, HandlerPriority, @escaping () -> NSResponder?) -> Void = { _, _, _, _ in }
+    public var applyResponderIfNeeded: (NSWindow) -> Void = { _ in }
 
     public init() {}
 }
 
 public extension LoomView {
     static var accessibilityTreeEnabled: () -> Bool = { true }
-    static var readingOrder: ([Any], Any?) -> [Any] = { items, _ in items }
+    static var readingOrder: ([Any], (items: [Any], frame: CGRect)?) -> [Any] = { items, header in (header?.items ?? []) + items }
     static var defaultBackgroundColor: () -> CGColor = { NSColor.clear.cgColor }
+    static var defaultListBackgroundColor: () -> CGColor = { NSColor.clear.cgColor }
     static var windowBridge = LoomWindowBridge()
     static var isWindowLiveSwiping: (NSWindow) -> Bool { { windowBridge.inLiveSwiping($0) } }
 }
