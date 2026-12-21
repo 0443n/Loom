@@ -22,7 +22,7 @@ struct Hooks {
 struct Input {
     mouse: extern "C" fn(u32, f32, f32, u32, u32, u32),
     scroll: extern "C" fn(f32, f32, f32, f32, bool),
-    key: extern "C" fn(char_p::Raw, char_p::Raw, u32),
+    key: extern "C" fn(u32, u32, u32),
 }
 
 #[derive(Default)]
@@ -113,9 +113,24 @@ struct Screen {
     focus: FocusHandle,
 }
 
-fn send_key(key: &str, text: &str, modifiers: Modifiers) {
-    let (Ok(key), Ok(text)) = (char_p::Box::try_from(key.to_owned()), char_p::Box::try_from(text.to_owned())) else { return };
-    input(|h| (h.key)(key.as_ref().into(), text.as_ref().into(), mask(modifiers)));
+const NAMED: [&str; 17] = [
+    "enter", "backspace", "delete", "left", "right", "up", "down", "home", "end", "tab", "escape", "pageup", "pagedown", "a",
+    "c", "x", "z",
+];
+
+fn send_text(text: &str, modifiers: Modifiers) {
+    for c in text.chars() {
+        input(|h| (h.key)(1, c as u32, mask(modifiers)));
+    }
+}
+
+fn send_key(key: &str, text: Option<&str>, modifiers: Modifiers) {
+    let command = secondary(modifiers);
+    if let Some(at) = NAMED.iter().position(|n| *n == key).filter(|at| command || *at < 13) {
+        input(|h| (h.key)(0, at as u32, mask(modifiers)));
+    } else if !command {
+        send_text(text.unwrap_or_default(), modifiers);
+    }
 }
 
 impl Render for Screen {
@@ -127,10 +142,9 @@ impl Render for Screen {
                 let stroke = &event.keystroke;
                 if secondary(stroke.modifiers) && stroke.key == "v" {
                     let pasted = cx.read_from_clipboard().and_then(|item| item.text()).unwrap_or_default();
-                    send_key("paste", &pasted, stroke.modifiers);
+                    send_text(&pasted, stroke.modifiers);
                 } else {
-                    let text = if secondary(stroke.modifiers) { None } else { stroke.key_char.as_deref() };
-                    send_key(&stroke.key, text.unwrap_or_default(), stroke.modifiers);
+                    send_key(&stroke.key, stroke.key_char.as_deref(), stroke.modifiers);
                 }
                 settle(window, cx);
             }))
@@ -226,7 +240,7 @@ pub fn loom_host_run(
     frame: extern "C" fn(f32, f32, f32, f64),
     mouse: extern "C" fn(u32, f32, f32, u32, u32, u32),
     scroll: extern "C" fn(f32, f32, f32, f32, bool),
-    key: extern "C" fn(char_p::Raw, char_p::Raw, u32),
+    key: extern "C" fn(u32, u32, u32),
 ) -> bool {
     HOOKS.set(Some(Hooks { frame, input: Some(Input { mouse, scroll, key }) }));
     let title = title.to_str().to_owned();
