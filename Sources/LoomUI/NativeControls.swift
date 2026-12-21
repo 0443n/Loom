@@ -110,6 +110,14 @@ public extension LoomNativeSlot {
 }
 
 public final class LoomViewSlot: LoomNativeSlot {
+    public var hitPolicy: LoomNativeHitPolicy = .view
+    public var onUpdate: ((Element) -> Void)?
+
+    public func update(_ element: Element, theme: LoomTheme, animated: Bool) {
+        applySlot(element)
+        onUpdate?(element)
+    }
+
     public let view: NSView
 
     public let owner: AnyObject?

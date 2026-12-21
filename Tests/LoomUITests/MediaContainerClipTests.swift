@@ -13,6 +13,21 @@ private final class ClipRow: LoomNativeControl {
 final class MediaContainerClipTests: XCTestCase {
     private var windows: [NSWindow] = []
 
+    func testPassiveSlotReceivesMediaUpdates() throws {
+        let slot = LoomViewSlot(ClipRow().view)
+        slot.hitPolicy = .none
+        var sources: [String] = []
+        slot.onUpdate = { sources.append($0.style.image) }
+        let doc = try LoomCompiler.compile(#"state icon = "idle"\#nMedia(icon).frame(width: 18, height: 18)"#)
+        let view = LoomView(document: try Document(data: doc.encoded()), frame: CGRect(x: 0, y: 0, width: 18, height: 18), media: { _, _ in slot })
+        view.updateNow()
+        XCTAssertEqual(sources.last, "idle")
+        XCTAssertEqual((slot as LoomNativeControl).hitPolicy, .none)
+        view.runtime.set("icon", .string("active"))
+        view.updateNow()
+        XCTAssertEqual(sources.last, "active")
+    }
+
     override func tearDown() {
         windows.forEach { $0.close() }
         windows = []
