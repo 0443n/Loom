@@ -352,14 +352,15 @@ public final class LoomMenuPanel: LoomPresentationSlot {
         transforms.reserveCapacity(count)
         opacities.reserveCapacity(count)
         radii.reserveCapacity(count)
+        let local = LoomMenuPanel.appearanceOrigin(anchor: anchor, bounds: bounds, anchorPoint: selfLayer.anchorPoint, flipped: view.superview?.isFlipped ?? selfLayer.isGeometryFlipped)
         for index in 0 ..< count {
             let fraction = Double(index) / Double(count - 1)
             let openness = openness[index]
             let scale = fromScale + (1 - fromScale) * openness
             var transform = CATransform3DIdentity
-            transform = CATransform3DTranslate(transform, anchor.x, anchor.y, 0)
+            transform = CATransform3DTranslate(transform, local.x, local.y, 0)
             transform = CATransform3DScale(transform, scale, scale, 1)
-            transform = CATransform3DTranslate(transform, -anchor.x, -anchor.y, 0)
+            transform = CATransform3DTranslate(transform, -local.x, -local.y, 0)
             keyTimes.append(NSNumber(value: fraction))
             transforms.append(NSValue(caTransform3D: transform))
             opacities.append(NSNumber(value: Double(loomMenuSmoothstep(0, 0.35, openness))))
@@ -379,6 +380,12 @@ public final class LoomMenuPanel: LoomPresentationSlot {
                 }
             }
         }
+    }
+
+    static func appearanceOrigin(anchor: NSPoint, bounds: CGRect, anchorPoint: CGPoint, flipped: Bool) -> NSPoint {
+        let x = min(max(anchor.x, 0), bounds.width)
+        let y = min(max(flipped ? bounds.height - anchor.y : anchor.y, 0), bounds.height)
+        return NSPoint(x: x - bounds.width * anchorPoint.x, y: y - bounds.height * anchorPoint.y)
     }
 
     public func animateUnfold(anchor: NSPoint, duration: Double) {
@@ -820,6 +827,7 @@ public final class LoomMenuPresenter {
     public var maxHeight: CGFloat
     public var betterInside = false
     public var bottomAnchor = false
+    public var anchorRect: NSRect?
     public var blocksParentInput = false
     public var usesWindowKeyboardRouting = false
     public var onPick: (([Int]) -> Void)?
@@ -963,11 +971,11 @@ public final class LoomMenuPresenter {
         default:
             cursor = trigger
         }
+        let buttonFrame = appearMode == .hover ? view.superview.map { window.convertToScreen($0.convert(view.frame, to: nil)) } : nil
         var rect: NSRect
         switch appearMode {
         case .hover:
-            if let superview = view.superview {
-                let frame = window.convertToScreen(superview.convert(view.frame, to: nil))
+            if let frame = buttonFrame {
                 rect = NSRect(origin: NSPoint(x: frame.minX, y: frame.minY - 5), size: size)
             } else {
                 rect = NSRect(origin: trigger, size: size)
@@ -977,7 +985,7 @@ public final class LoomMenuPresenter {
         }
         rect.origin = NSPoint(x: rect.origin.x - 18, y: rect.origin.y - rect.height + 20)
         if LoomView.interfaceRightToLeft {
-            let edge = appearMode == .hover ? (view.superview.map { window.convertToScreen($0.convert(view.frame, to: nil)).maxX } ?? trigger.x) : trigger.x
+            let edge = buttonFrame?.maxX ?? trigger.x
             rect.origin.x = edge + 18 - rect.width
         }
         if bottomAnchor { rect.origin.y += rect.height - 40 }
@@ -986,7 +994,7 @@ public final class LoomMenuPresenter {
         level.frame = rect
         fitHost()
         level.window.show(asMain: level.surface.panel.backdrop == .glass, currentMain: NSApp.mainWindow)
-        let anchor = NSPoint(x: cursor.x - rect.minX - LoomMenuSurface.inset, y: cursor.y - rect.minY - LoomMenuSurface.inset)
+        let anchor = Self.menuAnchor(rect: rect, cursor: cursor, buttonFrame: anchorRect ?? buttonFrame)
         switch appearMode {
         case .click:
             level.surface.panel.animateShow(anchor: anchor)
@@ -1005,12 +1013,12 @@ public final class LoomMenuPresenter {
         } else {
             NSAccessibility.post(element: level.content, notification: .layoutChanged)
         }
-        if let topPanel { presentTopPanel(topPanel, menu: rect, over: level, cursor: cursor, anchorX: anchor.x) }
+        if let topPanel { presentTopPanel(topPanel, menu: rect, over: level, cursor: cursor) }
         install()
         onShow?()
     }
 
-    private func presentTopPanel(_ panel: TopPanel, menu rect: NSRect, over level: Level, cursor: NSPoint, anchorX: CGFloat) {
+    private func presentTopPanel(_ panel: TopPanel, menu rect: NSRect, over level: Level, cursor: NSPoint) {
         let frame = placedTopPanelFrame(menu: rect, panel: panel)
         let window = level.window
         let container = NSView(frame: window.convertFromScreen(frame))
@@ -1042,7 +1050,8 @@ public final class LoomMenuPresenter {
             spring.duration = spring.settlingDuration
             spring.timingFunction = CAMediaTimingFunction(name: .linear)
             spring.speed = Float(spring.duration / 0.28)
-            let anchor = NSPoint(x: anchorX, y: frame.height / 2)
+            let rawAnchor = NSPoint(x: min(max(cursor.x - frame.minX, 0), frame.width), y: frame.minY >= rect.maxY - 40 ? 0 : frame.height)
+            let anchor = LoomMenuPanel.appearanceOrigin(anchor: rawAnchor, bounds: container.bounds, anchorPoint: layer.anchorPoint, flipped: container.superview?.isFlipped ?? false)
             func scaled(_ scale: CGFloat) -> NSValue {
                 var t = CATransform3DTranslate(CATransform3DIdentity, anchor.x, anchor.y, 0)
                 t = CATransform3DScale(t, scale, scale, 1)
@@ -1687,11 +1696,20 @@ public final class LoomMenuPresenter {
         NSAccessibility.post(element: child.content, notification: .layoutChanged)
     }
 
-    private func adjust(_ rect: NSRect, parent: Level?) -> NSRect {
-        guard let owner = parentWindow, let screen = owner.screen else { return rect }
+    static func menuAnchor(rect: NSRect, cursor: NSPoint, buttonFrame: NSRect? = nil) -> NSPoint {
+        let inset = LoomMenuSurface.inset
+        let panel = rect.insetBy(dx: inset, dy: inset)
+        let source: NSPoint
+        if let buttonFrame {
+            source = NSPoint(x: buttonFrame.midX, y: panel.midY <= buttonFrame.midY ? buttonFrame.minY : buttonFrame.maxY)
+        } else {
+            source = cursor
+        }
+        return NSPoint(x: min(max(source.x - panel.minX, 0), panel.width), y: min(max(source.y - panel.minY, 0), panel.height))
+    }
+
+    static func adjustedRect(_ rect: NSRect, visible: NSRect, fullScreen: Bool, parent: NSRect?, betterInside: Bool, rtl: Bool) -> NSRect {
         var rect = rect
-        let fullScreen = owner.styleMask.contains(.fullScreen)
-        let visible = (parent != nil || !betterInside) && !fullScreen ? screen.visibleFrame : owner.frame
         if rect.minY < visible.minY {
             rect.origin.y = visible.minY
         } else if rect.maxY > visible.maxY, !fullScreen {
@@ -1699,20 +1717,27 @@ public final class LoomMenuPresenter {
         }
         if rect.minX < visible.minX {
             if let parent {
-                rect.origin.x = parent.frame.maxX - 40
-            } else if LoomView.interfaceRightToLeft {
+                rect.origin.x = parent.maxX - 40
+            } else if rtl {
                 rect.origin.x = rect.minX + rect.width - 40
             } else {
                 rect.origin.x = visible.minX + 40
             }
         } else if rect.maxX > visible.maxX {
             if let parent {
-                rect.origin.x = parent.frame.minX - rect.width + 40 + 5
+                rect.origin.x = parent.minX - rect.width + 40 + 5
             } else {
                 rect.origin.x = rect.minX - rect.width + 40
             }
         }
         return rect
+    }
+
+    private func adjust(_ rect: NSRect, parent: Level?) -> NSRect {
+        guard let owner = parentWindow, let screen = owner.screen else { return rect }
+        let fullScreen = owner.styleMask.contains(.fullScreen)
+        let visible = (parent != nil || !betterInside) && !fullScreen ? screen.visibleFrame : owner.frame
+        return Self.adjustedRect(rect, visible: visible, fullScreen: fullScreen, parent: parent?.frame, betterInside: betterInside, rtl: LoomView.interfaceRightToLeft)
     }
 
     private func checkHover() {

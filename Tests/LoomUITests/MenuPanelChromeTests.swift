@@ -201,4 +201,153 @@ final class MenuPanelChromeTests: XCTestCase {
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
         XCTAssertTrue(presenter.isClosed)
     }
+
+    private func captureView(_ view: NSView) throws -> NSBitmapImageRep {
+        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep
+    }
+
+    private func saveShot(_ rep: NSBitmapImageRep, named name: String) {
+        guard let dir = ProcessInfo.processInfo.environment["LOOM_MENU_SHOT_DIR"] else { return }
+        let url = URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let data = rep.representation(using: .png, properties: [:]) {
+            try? data.write(to: url)
+        }
+    }
+
+    func testAppearAndUnfoldGrowFromPointerCornerAcrossAllPlacementsAndButtonAnchor() throws {
+        let previousMotion = LoomMenuPanel.motion
+        defer { LoomMenuPanel.motion = previousMotion }
+        let visible = NSRect(x: 0, y: 0, width: 800, height: 600)
+        let menuSize = NSSize(width: 200, height: 100)
+        let inset = LoomMenuSurface.inset
+        let surfaceSize = NSSize(width: menuSize.width + inset * 2, height: menuSize.height + inset * 2)
+        struct Placement {
+            let name: String
+            let cursor: NSPoint
+            let button: NSRect?
+            let trailing: Bool
+            let bottomAnchor: Bool
+            let expectTop: Bool
+            let expectLeft: Bool
+        }
+        let cases: [Placement] = [
+            Placement(name: "normal", cursor: NSPoint(x: 200, y: 400), button: nil, trailing: false, bottomAnchor: false, expectTop: true, expectLeft: true),
+            Placement(name: "flip-x", cursor: NSPoint(x: 780, y: 400), button: nil, trailing: false, bottomAnchor: false, expectTop: true, expectLeft: false),
+            Placement(name: "flip-y", cursor: NSPoint(x: 200, y: 30), button: nil, trailing: false, bottomAnchor: false, expectTop: false, expectLeft: true),
+            Placement(name: "flip-both", cursor: NSPoint(x: 780, y: 30), button: nil, trailing: false, bottomAnchor: false, expectTop: false, expectLeft: false),
+            Placement(name: "button-below", cursor: NSPoint(x: 10, y: 10), button: NSRect(x: 200, y: 400, width: 40, height: 30), trailing: false, bottomAnchor: false, expectTop: true, expectLeft: true),
+            Placement(name: "button-above", cursor: NSPoint(x: 10, y: 10), button: NSRect(x: 200, y: 30, width: 40, height: 30), trailing: false, bottomAnchor: true, expectTop: false, expectLeft: true),
+            Placement(name: "button-trailing", cursor: NSPoint(x: 10, y: 10), button: NSRect(x: 350, y: 400, width: 38, height: 30), trailing: true, bottomAnchor: false, expectTop: true, expectLeft: false),
+        ]
+        let samplePoints: [(Bool, Bool, Int, Int)] = [
+            (true, true, Int(inset + 20), Int(inset + 15)),
+            (true, false, Int(inset + menuSize.width - 20), Int(inset + 15)),
+            (false, true, Int(inset + 20), Int(inset + menuSize.height - 15)),
+            (false, false, Int(inset + menuSize.width - 20), Int(inset + menuSize.height - 15)),
+        ]
+        let solidFill = CGColor(red: 0.1, green: 0.5, blue: 0.9, alpha: 1)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: NSSize(width: 300, height: 200)), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let root = NSView(frame: NSRect(origin: .zero, size: NSSize(width: 300, height: 200)))
+        root.wantsLayer = true
+        window.contentView = root
+
+        for item in cases {
+            var origin: NSPoint
+            if let button = item.button {
+                if item.trailing {
+                    origin = NSPoint(x: button.maxX - menuSize.width - inset, y: button.minY - surfaceSize.height + inset)
+                } else if item.bottomAnchor {
+                    origin = NSPoint(x: button.minX - 18, y: button.maxY - inset)
+                } else {
+                    origin = NSPoint(x: button.minX - 18, y: button.minY - 5 - surfaceSize.height + 20)
+                }
+            } else {
+                origin = NSPoint(x: item.cursor.x - 18, y: item.cursor.y - surfaceSize.height + 20)
+                if item.bottomAnchor { origin.y += surfaceSize.height - 40 }
+            }
+            let placed = LoomMenuPresenter.adjustedRect(NSRect(origin: origin, size: surfaceSize), visible: visible, fullScreen: false, parent: nil, betterInside: false, rtl: false)
+            let anchor = LoomMenuPresenter.menuAnchor(rect: placed, cursor: item.cursor, buttonFrame: item.button)
+
+            LoomMenuPanel.motion = nil
+            let bubblePanel = LoomMenuPanel(content: NSView(frame: .zero), backdrop: .veil, dark: false, fill: solidFill, scale: 1, cornerRadius: 12, rim: false, shadow: nil, rasterizesVeil: false)
+            let bubbleSurface = LoomMenuSurface(panel: bubblePanel)
+            bubbleSurface.frame = NSRect(origin: .zero, size: surfaceSize)
+            root.addSubview(bubbleSurface.slot.view)
+            window.displayIfNeeded()
+            bubblePanel.animateShow(anchor: anchor, fromScale: 0.42)
+            let bubbleAnim = try XCTUnwrap(bubblePanel.layer?.animation(forKey: "bubbleScale") as? CAKeyframeAnimation)
+            let firstTransform = try XCTUnwrap((bubbleAnim.values?.first as? NSValue)?.caTransform3DValue)
+            bubblePanel.layer?.removeAllAnimations()
+            bubblePanel.layer?.transform = firstTransform
+            let bubbleRep = try captureView(bubbleSurface.slot.view)
+            saveShot(bubbleRep, named: "builtin-\(item.name)")
+            for (isTop, isLeft, x, y) in samplePoints {
+                let alpha = bubbleRep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.alphaComponent ?? 0
+                if isTop == item.expectTop && isLeft == item.expectLeft {
+                    XCTAssertGreaterThan(alpha, 0.5, "builtin \(item.name) should start at expected corner")
+                } else {
+                    XCTAssertLessThan(alpha, 0.1, "builtin \(item.name) should not cover opposite corner (\(isTop),\(isLeft))")
+                }
+            }
+            bubbleSurface.slot.view.removeFromSuperview()
+
+            LoomMenuPanel.motion = LoomMenuMotion(show: 0.2, hide: 0.15, reveal: .record([
+                "band": .double(0.2),
+                "frames": .list([
+                    .list([.double(0.5), .double(0.3), .double(0.2), .double(0)]),
+                    .list([.double(1), .double(1), .double(1), .double(1)])
+                ])
+            ]))
+            let unfoldPanel = LoomMenuPanel(content: NSView(frame: .zero), backdrop: .veil, dark: false, fill: solidFill, scale: 1, cornerRadius: 9, rim: true, shadow: nil, rasterizesVeil: false)
+            let unfoldSurface = LoomMenuSurface(panel: unfoldPanel)
+            unfoldSurface.frame = NSRect(origin: .zero, size: surfaceSize)
+            root.addSubview(unfoldSurface.slot.view)
+            window.displayIfNeeded()
+            unfoldPanel.animateShow(anchor: anchor)
+            let fillLayer = try XCTUnwrap(unfoldPanel.view.subviews.first?.layer)
+            let mask = try XCTUnwrap(fillLayer.mask as? CAShapeLayer)
+            let maskAnim = try XCTUnwrap(mask.animation(forKey: "unfold") as? CAKeyframeAnimation)
+            let firstPath = try XCTUnwrap(maskAnim.values?.first)
+            mask.removeAllAnimations()
+            mask.path = (firstPath as! CGPath)
+            for sub in unfoldPanel.layer?.sublayers ?? [] {
+                if let m = sub.mask as? CAShapeLayer, let anim = m.animation(forKey: "unfold") as? CAKeyframeAnimation, let p = anim.values?.first {
+                    m.removeAllAnimations()
+                    m.path = (p as! CGPath)
+                }
+                sub.removeAllAnimations()
+            }
+            unfoldPanel.layer?.removeAllAnimations()
+            let unfoldRep = try captureView(unfoldSurface.slot.view)
+            saveShot(unfoldRep, named: "tdesktop-\(item.name)")
+            for (isTop, isLeft, x, y) in samplePoints {
+                let alpha = unfoldRep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.alphaComponent ?? 0
+                if isTop == item.expectTop && isLeft == item.expectLeft {
+                    XCTAssertGreaterThan(alpha, 0.5, "tdesktop \(item.name) should unfold from expected corner")
+                } else {
+                    XCTAssertLessThan(alpha, 0.1, "tdesktop \(item.name) should not cover opposite corner (\(isTop),\(isLeft))")
+                }
+            }
+            unfoldSurface.slot.view.removeFromSuperview()
+        }
+
+        LoomMenuPanel.motion = nil
+        let standalone = LoomMenuPanel(content: NSView(frame: .zero), backdrop: .veil, dark: false, fill: solidFill, scale: 1, cornerRadius: 12, rim: false, shadow: nil, rasterizesVeil: false)
+        standalone.frame = NSRect(x: inset, y: inset, width: menuSize.width, height: menuSize.height)
+        root.addSubview(standalone.view)
+        window.displayIfNeeded()
+        standalone.animateAppearance(anchor: NSPoint(x: 0, y: menuSize.height), fromScale: 0.42)
+        let anim = try XCTUnwrap(standalone.layer?.animation(forKey: "bubbleScale") as? CAKeyframeAnimation)
+        standalone.layer?.removeAllAnimations()
+        standalone.layer?.transform = try XCTUnwrap((anim.values?.first as? NSValue)?.caTransform3DValue)
+        let standaloneRep = try captureView(root)
+        let topLeftAlpha = standaloneRep.colorAt(x: Int(inset + 20), y: Int(root.bounds.height - inset - menuSize.height + 15))?.usingColorSpace(.sRGB)?.alphaComponent ?? 0
+        let bottomLeftAlpha = standaloneRep.colorAt(x: Int(inset + 20), y: Int(root.bounds.height - inset - 15))?.usingColorSpace(.sRGB)?.alphaComponent ?? 0
+        XCTAssertGreaterThan(topLeftAlpha, 0.5)
+        XCTAssertLessThan(bottomLeftAlpha, 0.1)
+    }
 }
