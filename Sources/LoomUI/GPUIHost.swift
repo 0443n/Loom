@@ -73,6 +73,7 @@ final class LoomGPUIWindowSurface {
     private var quiet = 0
     private var failed = false
     private(set) var submissions = 0
+    var showsFrames: Bool { handle != nil && !failed }
 
     init(window: NSWindow) {
         self.window = window
