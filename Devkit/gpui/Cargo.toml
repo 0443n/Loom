@@ -1,0 +1,24 @@
+[package]
+name = "loom-gpui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+desktop = ["dep:futures", "dep:gpui_platform", "dep:icu_segmenter", "dep:loom_media"]
+capture = ["desktop", "dep:image", "gpui/test-support", "gpui_platform/headless-renderer", "gpui_platform/test-support", "gpui_platform/text-system"]
+
+[dependencies]
+futures = { version = "0.3", optional = true }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e", default-features = false }
+gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e", default-features = false, features = ["font-kit", "wayland", "x11"], optional = true }
+icu_segmenter = { version = "2.3", default-features = false, features = ["compiled_data"], optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+loom_media = { path = "../media", optional = true }
+safer-ffi = { version = "0.1", default-features = false, features = ["std"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui_renderer_metal = { git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e", features = ["headless-renderer"] }
+
+[lib]
+crate-type = ["staticlib"]

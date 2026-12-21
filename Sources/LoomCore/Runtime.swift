@@ -1040,6 +1040,7 @@ public final class LoomRuntime {
     private var slotSizes: [Int] = []
     private var remainingStateBytes = LoomRuntimeLimits.stateBytes
     public private(set) var lastActionError: String?
+    private let spanTextLayout: LoomSpanTextLayout?
     private var hostEnvironment: HostEnvironment? {
         didSet { hostEnvironment?.imageSizes = imageSizes }
     }
@@ -1301,6 +1302,14 @@ public final class LoomRuntime {
         for (index, name) in document.functions.enumerated() where bindings.pure[index] != nil {
             guard let query = LoomStandardLibrary.environmentQueries[name] else { continue }
             bindings.pure[index] = { [weak self] args in query(args, self?.environment) }
+        }
+        if let spanTextLayout {
+            for (index, name) in document.functions.enumerated() where name == "text.measure" || name == "text.size" || name == "text.drawingSize" {
+                guard let fallback = bindings.pure[index] else { continue }
+                bindings.pure[index] = { args in
+                    LoomTextMeasure.hostMeasurement(name, args, layout: spanTextLayout) ?? fallback(args)
+                }
+            }
         }
         #if DEBUG || LOOM_DIAGNOSTICS
         var resolved = bindings
@@ -2173,15 +2182,15 @@ public final class LoomRuntime {
 
     private let maximumElements: Int
 
-    public convenience init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil, imageSizes: ((String) -> CGSize?)? = nil) {
-        self.init(document: document, environment: environment, initialState: initialState, lazy: lazy, libraries: libraries, trust: trust, sharesStaticStyles: true, projectionBatch: nil, maximumElements: maximumElements, profiler: profiler, imageSizes: imageSizes)
+    public convenience init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil, spanTextLayout: LoomSpanTextLayout? = nil, imageSizes: ((String) -> CGSize?)? = nil) {
+        self.init(document: document, environment: environment, initialState: initialState, lazy: lazy, libraries: libraries, trust: trust, sharesStaticStyles: true, projectionBatch: nil, maximumElements: maximumElements, profiler: profiler, spanTextLayout: spanTextLayout, imageSizes: imageSizes)
     }
 
     convenience init(document: Document, trust: LoomTrust, sharesStaticStyles: Bool) {
         self.init(document: document, trust: trust, sharesStaticStyles: sharesStaticStyles, projectionBatch: nil)
     }
 
-    private init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, sharesStaticStyles: Bool, projectionBatch: TextProjectionBatch?, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil, imageSizes: ((String) -> CGSize?)? = nil) {
+    private init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, sharesStaticStyles: Bool, projectionBatch: TextProjectionBatch?, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil, spanTextLayout: LoomSpanTextLayout? = nil, imageSizes: ((String) -> CGSize?)? = nil) {
         let prepared = projectionBatch == nil ? LoomDocumentCache.prepared(document) : nil
         self.prepared = prepared
         sharedKernels = prepared?.speculativeKernels() ?? []
@@ -2216,6 +2225,7 @@ public final class LoomRuntime {
         self.hasAdjustables = scan.hasAdjustables
         self.environment = environment
         self.imageSizes = imageSizes
+        self.spanTextLayout = spanTextLayout
         self.slots = projectionBatch?.slots ?? document.state.map { initialState[$0.name] ?? $0.initial }
         if trust < .app { resetSlotLimits(reusing: projectionBatch) }
         resolveHost()

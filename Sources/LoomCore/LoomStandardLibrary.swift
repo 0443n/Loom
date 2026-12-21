@@ -217,7 +217,7 @@ public enum LoomStandardLibrary {
     public static var scopedPluginQueries: [String: ([Value], AnyObject?) -> Value] = [:]
     public static var environmentQueries: [String: ([Value], LoomEnvironment?) -> Value] = {
         var queries: [String: ([Value], LoomEnvironment?) -> Value] = [:]
-        #if canImport(AppKit)
+        #if canImport(AppKit) && canImport(CoreText)
         queries["text.drawingSize"] = { args, env in
             LoomTextMeasure.drawingSize(args.first?.text ?? "", font: args.count > 1 ? args[1] : .null, fonts: env as? LoomTextFontProvider)
         }
@@ -790,77 +790,77 @@ public enum LoomStandardLibrary {
             .string(withoutEmoji(args.first?.text ?? ""))
         }
         l.implement("text.drawingSize") { args in
-            #if canImport(AppKit)
+            #if canImport(AppKit) && canImport(CoreText)
             return LoomTextMeasure.drawingSize(args.first?.text ?? "", font: args.count > 1 ? args[1] : .null)
             #else
             return .null
             #endif
         }
         l.implement("text.measure") { args in
-            #if canImport(AppKit)
+            #if canImport(AppKit) && canImport(CoreText)
             return LoomTextMeasure.value(LoomTextMeasure.measure(args.first ?? .null, font: args.count > 1 ? args[1] : .null, maxWidth: args.count > 2 ? args[2] : nil, lineLimit: args.count > 3 ? args[3] : nil))
             #else
             return .null
             #endif
         }
         l.implement("text.frames") { args in
-            #if canImport(AppKit)
+            #if canImport(AppKit) && canImport(CoreText)
             return LoomTextMeasure.frameValues(args.first ?? .null, font: args.count > 1 ? args[1] : .null, maxWidth: args.count > 2 ? args[2] : nil, lineLimit: args.count > 3 ? args[3] : nil)
             #else
             return .null
             #endif
         }
         l.implement("text.containerSize") { args in
-            #if canImport(AppKit)
+            #if canImport(AppKit) && canImport(CoreText)
             return LoomTextMeasure.containerValue(args.first?.text ?? "", font: args.count > 1 ? args[1] : .null, maxWidth: args.count > 2 ? args[2] : nil)
             #else
             return .null
             #endif
         }
         l.implement("text.size") { args in
-            #if canImport(AppKit)
+            #if canImport(AppKit) && canImport(CoreText)
             return LoomTextMeasure.value(LoomTextMeasure.measure(args.first ?? .null, font: args.count > 1 ? args[1] : .null, maxWidth: args.count > 2 ? args[2] : nil, lineLimit: args.count > 3 ? args[3] : nil, exact: true))
             #else
             return .null
             #endif
         }
         l.implement("text.clusters") { args in
-            #if canImport(AppKit)
+            #if canImport(AppKit) && canImport(CoreText)
             return LoomTextMeasure.clusterValues(args.first ?? .null, font: args.count > 1 ? args[1] : .null, maxWidth: args.count > 2 ? args[2] : nil, lineLimit: args.count > 3 ? args[3] : nil)
             #else
             return .null
             #endif
         }
         l.implement("text.lines") { args in
-            #if canImport(AppKit)
+            #if canImport(AppKit) && canImport(CoreText)
             return LoomTextMeasure.lineValues(args.first ?? .null, font: args.count > 1 ? args[1] : .null, maxWidth: args.count > 2 ? args[2] : nil)
             #else
             return .null
             #endif
         }
         l.implement("text.glyphCount") { args in
-            #if canImport(AppKit)
+            #if canImport(AppKit) && canImport(CoreText)
             return LoomTextMeasure.glyphCount(args.first?.text ?? "").map(Value.int) ?? .null
             #else
             return .null
             #endif
         }
         l.implement("text.rightToLeft") { args in
-            #if canImport(AppKit)
+            #if canImport(AppKit) && canImport(CoreText)
             return .bool(LoomTextMeasure.rightToLeft(args.first?.text ?? ""))
             #else
             return .bool(false)
             #endif
         }
         l.implement("text.font") { args in
-            #if canImport(AppKit)
+            #if canImport(AppKit) && canImport(CoreText)
             return LoomTextMeasure.fontMetrics(args.first ?? .null)
             #else
             return .null
             #endif
         }
         l.implement("text.ink") { args in
-            #if canImport(AppKit)
+            #if canImport(AppKit) && canImport(CoreText)
             return LoomTextMeasure.ink(args.first?.text ?? "", font: args.count > 1 ? args[1] : .null, scale: args.count > 2 ? args[2] : .null)
             #else
             return .null

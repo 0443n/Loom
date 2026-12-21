@@ -1828,61 +1828,7 @@ public final class TextSystem: TextMeasurer {
     }
 
     static func spanText(_ spans: Value, markdown: String, boldInk: ColorRef?, linkWeight: String = "") -> LoomRichText {
-        let parsed = LoomSpans.parse(spans)
-        guard !markdown.isEmpty else { return parsed }
-        let rich = markdown == LoomRichMarkdown.mode
-        let bold = markdown != LoomMarkdown.linksOnly
-        let ns = parsed.string as NSString
-        guard parsed.runs.contains(where: { r in
-            let t = ns.substring(with: r.range)
-            return rich ? t.contains("*") || t.contains("[") || t.contains("`") || t.contains("~~") || t.contains("||") || t.contains("\\") : LoomMarkdown.needsParsing(t, bold: bold)
-        }) else { return parsed }
-        var string = ""
-        var runs: [LoomRun] = []
-        var location = 0
-        func append(_ text: String, _ base: LoomRun, _ inner: LoomRun?) {
-            let n = text.utf16.count
-            guard n > 0 else { return }
-            var run = base
-            run.location = location
-            run.length = n
-            if let inner = inner {
-                if let w = inner.weight { run.weight = w }
-                if inner.italic { run.italic = true }
-                if inner.strike { run.strike = true }
-                if inner.spoiler { run.spoiler = true }
-                if inner.code { run.code = true; run.mono = true; run.background = run.background ?? inner.background }
-                if let l = inner.link { run.link = l }
-                if inner.weight != nil, run.link == nil, let ink = boldInk { run.color = ink }
-            }
-            string += text
-            location += n
-            runs.append(run)
-        }
-        for base in parsed.runs {
-            let t = ns.substring(with: base.range)
-            if rich {
-                let md = LoomRichMarkdown.parse(t)
-                let inner = md.string as NSString
-                for r in md.runs where NSMaxRange(r.range) <= inner.length { append(inner.substring(with: r.range), base, r) }
-            } else if LoomMarkdown.needsParsing(t, bold: bold) {
-                let md = LoomMarkdown.parse(t, bold: bold)
-                let inner = md.string as NSString
-                var marks = [LoomRun?](repeating: nil, count: inner.length)
-                for r in md.bold { for i in r.location..<min(NSMaxRange(r), inner.length) { var m = marks[i] ?? LoomRun(location: 0, length: 0); m.weight = markdown; marks[i] = m } }
-                for l in md.links { for i in l.range.location..<min(NSMaxRange(l.range), inner.length) { var m = marks[i] ?? LoomRun(location: 0, length: 0); m.link = l.target; if !linkWeight.isEmpty { m.weight = linkWeight }; marks[i] = m } }
-                var i = 0
-                while i < inner.length {
-                    var j = i + 1
-                    while j < inner.length, marks[j] == marks[i] { j += 1 }
-                    append(inner.substring(with: NSRange(location: i, length: j - i)), base, marks[i])
-                    i = j
-                }
-            } else {
-                append(t, base, nil)
-            }
-        }
-        return LoomRichText(string: string, runs: runs)
+        LoomSpans.parse(spans, markdown: markdown, boldInk: boldInk, linkWeight: linkWeight)
     }
 
     public static func key(text: String, like e: Element) -> TextKey {

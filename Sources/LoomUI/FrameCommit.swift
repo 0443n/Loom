@@ -1,6 +1,9 @@
 import AppKit
+import LoomCoreAnimation
+import LoomCoreAnimationCA
 
 enum LoomFrameCommit {
+    static var transaction = LoomAnimationTransaction()
     private static var deliveries: [() -> Void] = []
     private static var hostWork: [() -> Void] = []
     private static var refreshesShaders = false
@@ -86,10 +89,10 @@ enum LoomFrameCommit {
             return
         }
         if joinsRunLoop { joinRunLoopCommit() }
-        CATransaction.begin()
-        drain()
-        step()
-        CATransaction.commit()
+        transaction.commit {
+            drain()
+            step()
+        }
     }
 
     static func joinRunLoopCommit() {
@@ -107,9 +110,7 @@ enum LoomFrameCommit {
 
     private static func drainOwnTransaction() {
         guard hasPending else { return }
-        CATransaction.begin()
-        drain()
-        CATransaction.commit()
+        transaction.commit(drain)
     }
 
     private static func drain() {

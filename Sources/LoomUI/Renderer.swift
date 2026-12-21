@@ -650,7 +650,12 @@ final class Renderer {
         case ObjectIdentifier(InfiniteProgressLayer.self): l = InfiniteProgressLayer(); infiniteProgressLayers.add(l)
         case ObjectIdentifier(VoiceBlobLayer.self): l = VoiceBlobLayer()
         case ObjectIdentifier(WaveformLayer.self): l = WaveformLayer()
-        case ObjectIdentifier(StoryRingLayer.self): l = StoryRingLayer()
+        case ObjectIdentifier(StoryRingLayer.self):
+            let ring = StoryRingLayer()
+            #if DEBUG && os(macOS)
+            ring.gpuiView = hostView as? LoomView
+            #endif
+            l = ring
         case ObjectIdentifier(GlassWaveLayer.self):
             let wave = GlassWaveLayer()
             adopt(wave)
