@@ -10,7 +10,7 @@ extension VectorContent {
     }
 
     func steps(_ n: VectorNode, _ visit: (VectorVerb, [(x: Double, y: Double)]) -> Void) {
-        var p = Int(n.pointStart) * 2
+        var p = Int(n.pointStart)
         for i in Int(n.verbStart)..<Int(n.verbStart + n.verbCount) {
             guard verbs.indices.contains(i), let verb = VectorVerb(rawValue: verbs[i]), p + verb.pointCount * 2 <= points.count else { return }
             visit(verb, (0..<verb.pointCount).map { (Double(points[p + $0 * 2]), Double(points[p + $0 * 2 + 1])) })
@@ -78,6 +78,10 @@ extension Canvas {
             func draw(_ canvas: Canvas) {
                 if n.group { canvas.nodes(c, i + 1, Int(n.end), current, tint) } else { canvas.shape(c, n, current, tint) }
             }
+            if n.clip >= 0, inner.cutout(c, c.clips[Int(n.clip)], n, i, current, tint) {
+                i = n.group ? Int(n.end) : i + 1
+                continue
+            }
             if n.clip >= 0, let area = inner.clipBox(c, c.clips[Int(n.clip)]) {
                 loom_clip_push(Float(area.minX), Float(area.minY), Float(area.width), Float(area.height))
                 draw(inner)
@@ -87,6 +91,36 @@ extension Canvas {
             }
             i = n.group ? Int(n.end) : i + 1
         }
+    }
+
+    private func cutout(_ c: VectorContent, _ clip: VectorClip, _ n: VectorNode, _ index: Int, _ current: Ink, _ tint: Ink?) -> Bool {
+        guard clip.userSpace, let area = clipBox(c, clip) else { return false }
+        let outlines = (Int(clip.start)..<Int(clip.end)).filter { c.clipNodes.indices.contains($0) && !c.clipNodes[$0].group }
+        guard outlines.count == 1, let outline = outlines.first.map({ c.clipNodes[$0] }), outline.verbCount > 5 else { return false }
+        var path = Affine(), opacity = 1.0, painted: VectorNode?
+        var stack: [(end: Int, at: Affine)] = []
+        for i in index..<(n.group ? Int(n.end) : index + 1) {
+            let node = c.nodes[i]
+            while let last = stack.last, last.end <= i { stack.removeLast() }
+            let at = i == index ? t : c.affine(node.transform).then(stack.last?.at ?? t)
+            if node.group {
+                stack.append((Int(node.end), at))
+                if i != index { opacity *= Double(node.opacity) }
+                continue
+            }
+            guard painted == nil, node.stroke.isNone, !node.fill.isNone, let box = c.box(node), at.bounds(box).insetBy(dx: -1, dy: -1).contains(area) else { return false }
+            painted = node
+            path = at
+        }
+        guard var painted else { return false }
+        if case .gradient = painted.fill, tint == nil { return false }
+        (painted.verbStart, painted.verbCount, painted.pointStart, painted.evenOdd) = (outline.verbStart, outline.verbCount, outline.pointStart, outline.evenOdd)
+        path = c.affine(outline.transform).then(c.affine(clip.transform)).then(t)
+        var inner = self
+        inner.t = path
+        inner.alpha *= opacity
+        inner.shape(c, painted, current, tint)
+        return true
     }
 
     private func clipBox(_ c: VectorContent, _ clip: VectorClip) -> CGRect? {
