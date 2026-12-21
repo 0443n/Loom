@@ -3862,3 +3862,52 @@ public enum LoomScrollIndicator {
 
     public static var style: Style?
 }
+
+open class SimpleLayer: CALayer {
+    public var didEnterHierarchy: (() -> Void)?
+    public var didExitHierarchy: (() -> Void)?
+    public var isInHierarchy: Bool = false {
+        didSet {
+            if isInHierarchy {
+                didEnterHierarchy?()
+            } else {
+                didExitHierarchy?()
+            }
+        }
+    }
+
+    public var onDraw: ((CALayer, CGContext) -> Void)?
+
+    override open func action(forKey event: String) -> CAAction? {
+        if event == kCAOnOrderIn {
+            isInHierarchy = true
+        } else if event == kCAOnOrderOut {
+            isInHierarchy = false
+        }
+        return NSNull()
+    }
+
+    override public init() {
+        super.init()
+        contentsScale = System.backingScale
+    }
+
+    public init(frame frameRect: NSRect) {
+        super.init()
+        contentsScale = System.backingScale
+        frame = frameRect
+    }
+
+    override public init(layer: Any) {
+        super.init(layer: layer)
+    }
+
+    required public convenience init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    open override func draw(in ctx: CGContext) {
+        super.draw(in: ctx)
+        onDraw?(self, ctx)
+    }
+}

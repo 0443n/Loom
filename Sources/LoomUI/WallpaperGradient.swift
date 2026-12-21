@@ -449,3 +449,109 @@ enum LoomWallpaperBackground {
         }
     }
 }
+
+public enum TableBackgroundMode: Equatable {
+    case plain
+    case color(color: NSColor)
+    case gradient(colors: [NSColor], rotation: Int32?)
+    case background(image: NSImage, intensity: Int32?, colors: [NSColor]?, rotation: Int32?)
+    case tiled(image: NSImage)
+    public var hasWallpaper: Bool {
+        switch self {
+        case .plain, .color: return false
+        default: return true
+        }
+    }
+}
+
+public func drawBg(_ backgroundMode: TableBackgroundMode, isDark: Bool, bubbled: Bool, rect: NSRect, in ctx: CGContext) {
+    func focus(_ size: NSSize) -> NSRect {
+        NSRect(x: floor((rect.width - size.width) / 2), y: floor((rect.height - size.height) / 2), width: size.width, height: size.height)
+    }
+    func aspectFilled(_ source: NSSize, _ bounds: NSSize) -> NSSize {
+        guard source.width > 0, source.height > 0 else { return bounds }
+        let scale = max(bounds.width / source.width, bounds.height / source.height)
+        return NSSize(width: floor(source.width * scale), height: floor(source.height * scale))
+    }
+    func fitted(_ source: NSSize, _ bounds: NSSize) -> NSSize {
+        guard source.width > 0, source.height > 0 else { return .zero }
+        let scale = min(bounds.width / source.width, bounds.height / source.height)
+        return NSSize(width: floor(source.width * scale), height: floor(source.height * scale))
+    }
+    switch backgroundMode {
+    case let .background(image, intensity, colors, rotation):
+        let imageSize = aspectFilled(image.size, rect.size)
+        ctx.saveGState()
+        if let colors = colors, !colors.isEmpty {
+            if isDark {
+                ctx.setBlendMode(.normal)
+                ctx.clear(focus(imageSize))
+                ctx.setFillColor(NSColor.black.cgColor)
+                ctx.fill(focus(imageSize))
+                ctx.clip(to: focus(imageSize), mask: image._cgImage!)
+            }
+            if colors.count > 2 {
+                let preview = LoomWallpaperGradient.preview(size: fitted(NSMakeSize(200, 100), NSMakeSize(32, 32)), colors: colors)
+                ctx.saveGState()
+                ctx.translateBy(x: rect.width / 2.0, y: rect.height / 2.0)
+                ctx.scaleBy(x: 1, y: -1.0)
+                ctx.translateBy(x: -rect.width / 2.0, y: -rect.height / 2.0)
+                ctx.draw(preview, in: focus(NSMakeSize(500, 500)))
+                ctx.restoreGState()
+            } else if colors.count > 1 {
+                let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors.map(\.cgColor) as CFArray, locations: nil)!
+                ctx.saveGState()
+                ctx.translateBy(x: rect.width / 2.0, y: rect.height / 2.0)
+                ctx.rotate(by: CGFloat(rotation ?? 0) * CGFloat.pi / -180.0)
+                ctx.translateBy(x: -rect.width / 2.0, y: -rect.height / 2.0)
+                ctx.drawLinearGradient(gradient, start: CGPoint(x: 0.0, y: 0.0), end: CGPoint(x: 0.0, y: rect.height), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                ctx.restoreGState()
+            } else if let color = colors.first {
+                ctx.setFillColor(color.cgColor)
+                ctx.fill(rect)
+            }
+        }
+        if let colors = colors, !colors.isEmpty {
+            if let image = image._cgImage {
+                if !isDark {
+                    ctx.setBlendMode(.softLight)
+                    ctx.setAlpha(CGFloat(abs(intensity ?? 50)) / 100.0)
+                }
+                ctx.draw(image, in: focus(imageSize))
+            }
+        } else if let image = image._cgImage {
+            ctx.saveGState()
+            ctx.translateBy(x: rect.width / 2.0, y: rect.height / 2.0)
+            ctx.scaleBy(x: 1, y: -1.0)
+            ctx.translateBy(x: -rect.width / 2.0, y: -rect.height / 2.0)
+            ctx.draw(image, in: focus(imageSize))
+            ctx.restoreGState()
+        }
+        ctx.restoreGState()
+    case let .color(color):
+        ctx.setFillColor(color.cgColor)
+        ctx.fill(rect)
+    case let .gradient(colors, rotation):
+        if bubbled {
+            if colors.count > 2 {
+                let preview = LoomWallpaperGradient.preview(size: fitted(rect.size, NSMakeSize(32, 32)), colors: colors)
+                ctx.saveGState()
+                ctx.translateBy(x: rect.width / 2.0, y: rect.height / 2.0)
+                ctx.scaleBy(x: 1, y: -1.0)
+                ctx.translateBy(x: -rect.width / 2.0, y: -rect.height / 2.0)
+                ctx.draw(preview, in: NSRect(origin: .zero, size: rect.size))
+                ctx.restoreGState()
+            } else {
+                let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors.reversed().map(\.cgColor) as CFArray, locations: nil)!
+                ctx.saveGState()
+                ctx.translateBy(x: rect.width / 2.0, y: rect.height / 2.0)
+                ctx.rotate(by: CGFloat(rotation ?? 0) * CGFloat.pi / -180.0)
+                ctx.translateBy(x: -rect.width / 2.0, y: -rect.height / 2.0)
+                ctx.drawLinearGradient(gradient, start: CGPoint(x: 0.0, y: 0.0), end: CGPoint(x: 0.0, y: rect.height), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                ctx.restoreGState()
+            }
+        }
+    default:
+        break
+    }
+}

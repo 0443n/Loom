@@ -573,3 +573,146 @@ public enum LoomImageTransform {
                        shouldInterpolate: true, intent: .defaultIntent)
     }
 }
+
+public func addAvatarBubblePath(context: CGContext, rect: CGRect) {
+    if let path = LoomEffects.vectorPath("M60,30.274903 C60,46.843446 46.568544,60.274904 30,60.274904 C13.431458,60.274904 0,46.843446 0,30.274903 C0,23.634797 2.158635,17.499547 5.810547,12.529785 L6.036133,12.226074 C6.921364,10.896042 7.367402,8.104698 5.548828,5.316895 C3.606939,2.340088 1.186019,0.979668 2.399414,0.470215 C3.148032,0.156204 7.572027,0.000065 10.764648,1.790527 C12.148517,2.56662 13.2296,3.342422 14.09224,4.039734 C14.42622,4.309704 14.892063,4.349773 15.265962,4.138523 C19.618079,1.679604 24.644722,0.274902 30,0.274902 C46.568544,0.274902 60,13.70636 60,30.274903 Z ") {
+        let sx = rect.width / 60.0
+        let sy = rect.height / 60.0
+        var transform = CGAffineTransform(a: sx, b: 0.0, c: 0.0, d: -sy, tx: rect.minX, ty: rect.minY + rect.height)
+        if let transformedPath = path.copy(using: &transform) {
+            context.addPath(transformedPath)
+        }
+    }
+}
+
+public enum EmptyAvatartType {
+    case peer(colors: (top: NSColor, bottom: NSColor), letter: [String], font: NSFont, cornerRadius: CGFloat?)
+    case icon(colors: (top: NSColor, bottom: NSColor), icon: CGImage, iconSize: NSSize, cornerRadius: CGFloat?)
+}
+
+public func renderEmptyPhoto(_ dimensions: NSSize, type: EmptyAvatartType, bubble: Bool, scale: CGFloat = System.backingScale) -> CGImage? {
+    let scale = max(1, scale)
+    let context = CGContext.bitmap(size: dimensions, scale: scale, clear: true)
+    let size = context.size
+    let bounds = CGRect(origin: .zero, size: size)
+    switch type {
+    case let .peer(colors, _, _, radius), let .icon(colors, _, _, radius):
+        if bubble {
+            context.withFlippedContext(vertical: true) { addAvatarBubblePath(context: $0, rect: bounds) }
+        } else {
+            context.addPath(LoomImageOptions(radius: radius ?? size.height / 2).cornerPath(in: bounds))
+        }
+        context.clip()
+        let stops = [colors.top.cgColor, colors.bottom.cgColor] as CFArray
+        if let gradient = CGGradient(colorsSpace: deviceColorSpace, colors: stops, locations: [1, 0.2]) {
+            context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
+        }
+    }
+    switch type {
+    case let .peer(_, letters, font, _):
+        let line = LoomCoreTextBackend.line(letters.prefix(2).joined(), font: font, color: .white)
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        context.textPosition = CGPoint(x: floorToScreenPixels(scale, bounds.midX - ink.midX), y: floorToScreenPixels(scale, bounds.midY - ink.midY))
+        CTLineDraw(line, context)
+    case let .icon(_, image, box, _):
+        let origin = CGPoint(x: floorToScreenPixels(scale, (dimensions.width - box.width) / 2), y: floorToScreenPixels(scale, (dimensions.height - box.height) / 2))
+        context.draw(image, in: CGRect(origin: origin, size: box))
+    }
+    return context.displayImage(content: true)
+}
+
+public enum TransformImageResizeMode: Hashable {
+    case fill(NSColor)
+    case blurBackground
+    case none
+    case fillTransparent
+    case imageColor(NSColor)
+}
+
+public enum TransformImageEmptyColor: Equatable, Hashable {
+    case color(NSColor)
+    case fill(NSColor)
+    case gradient(colors: [NSColor], intensity: CGFloat, rotation: Int32?)
+}
+
+public struct TransformImageArguments: Hashable {
+    public let corners: LoomImageOptions
+    public let imageSize: NSSize
+    public let boundingSize: NSSize
+    public let resizeMode: TransformImageResizeMode
+    public let emptyColor: TransformImageEmptyColor?
+    public let scale: CGFloat
+    public let mirror: Bool
+    public let someObject: Int
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(imageSize.width)
+        hasher.combine(imageSize.height)
+        hasher.combine(boundingSize.height)
+        hasher.combine(boundingSize.width)
+        hasher.combine(scale)
+        hasher.combine(mirror)
+        hasher.combine(someObject)
+        hasher.combine(emptyColor)
+        hasher.combine(resizeMode)
+        hasher.combine(corners)
+    }
+
+    public var drawingSize: CGSize {
+        CGSize(width: max(boundingSize.width, 1), height: max(boundingSize.height, 1))
+    }
+
+    public var drawingRect: CGRect {
+        CGRect(origin: .zero, size: boundingSize)
+    }
+
+    public init(corners: LoomImageOptions, imageSize: NSSize, boundingSize: NSSize, resizeMode: TransformImageResizeMode = .none, emptyColor: TransformImageEmptyColor? = nil, scale: CGFloat = System.backingScale, someObject: Int = 0, mirror: Bool = false) {
+        self.corners = corners
+        let minSide = corners.topLeft + corners.topRight
+        self.imageSize = NSMakeSize(max(imageSize.width, minSide), max(imageSize.height, minSide))
+        self.boundingSize = NSMakeSize(max(boundingSize.width, minSide), max(boundingSize.height, minSide))
+        self.resizeMode = resizeMode
+        self.emptyColor = emptyColor
+        self.scale = scale
+        self.someObject = someObject
+        self.mirror = mirror
+    }
+}
+
+public final class ImageDataTransformation {
+    public let data: ImageRenderData
+    public let prepare: ((TransformImageArguments, ImageRenderData, @escaping () -> Void) -> Void)?
+    public let execute: (TransformImageArguments, ImageRenderData) -> CGContext?
+
+    public init(data: ImageRenderData = ImageRenderData(nil, nil, false), prepare: ((TransformImageArguments, ImageRenderData, @escaping () -> Void) -> Void)? = nil, execute: @escaping (TransformImageArguments, ImageRenderData) -> CGContext? = { _, _ in nil }) {
+        self.data = data
+        self.prepare = prepare
+        self.execute = execute
+    }
+}
+
+public final class ImageRenderData {
+    public let thumbnailData: Data?
+    public let fullSizeData: Data?
+    public let fullSizeComplete: Bool
+    public let thumbnailIdentity: String?
+    public let fullSizeIdentity: String?
+
+    public init(_ thumbnailData: Data?, _ fullSizeData: Data?, _ fullSizeComplete: Bool, thumbnailIdentity: String? = nil, fullSizeIdentity: String? = nil) {
+        self.thumbnailData = thumbnailData
+        self.fullSizeData = fullSizeData
+        self.fullSizeComplete = fullSizeComplete
+        self.thumbnailIdentity = thumbnailData == nil ? nil : thumbnailIdentity
+        self.fullSizeIdentity = fullSizeData == nil || !fullSizeComplete ? nil : fullSizeIdentity
+    }
+}
+
+public struct TransformImageResult {
+    public let image: CGImage?
+    public let highQuality: Bool
+
+    public init(_ image: CGImage?, _ highQuality: Bool) {
+        self.image = image
+        self.highQuality = highQuality
+    }
+}

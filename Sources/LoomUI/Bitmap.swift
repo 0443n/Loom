@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 
@@ -139,5 +140,180 @@ public final class LoomBitmap {
         LoomBitmap.liveLock.unlock()
         #endif
         return image
+    }
+}
+
+public let deviceColorSpace: CGColorSpace = {
+    let defaults = UserDefaults.standard
+    let usesSRGB = defaults.object(forKey: "TGWindowsUseSRGB") == nil ? true : defaults.bool(forKey: "TGWindowsUseSRGB")
+    return usesSRGB ? LoomRasterSpace.sRGB : CGColorSpaceCreateDeviceRGB()
+}()
+
+public enum DisplayColorTarget {
+    case window
+    case viewer
+}
+
+private let displayColorSpaceLock = NSLock()
+private var storedWindowColorSpace: CGColorSpace?
+private var storedViewerColorSpace: CGColorSpace?
+
+public func currentDisplayColorSpace(_ target: DisplayColorTarget = .window) -> CGColorSpace? {
+    displayColorSpaceLock.lock()
+    defer { displayColorSpaceLock.unlock() }
+    return target == .window ? storedWindowColorSpace : storedViewerColorSpace
+}
+
+public func setDisplayColorSpace(_ colorSpace: CGColorSpace?, target: DisplayColorTarget = .window) {
+    let value: CGColorSpace?
+    if let colorSpace, colorSpace.model == .rgb, !CFEqual(colorSpace, deviceColorSpace) {
+        value = colorSpace
+    } else {
+        value = nil
+    }
+    displayColorSpaceLock.lock()
+    if target == .window { storedWindowColorSpace = value } else { storedViewerColorSpace = value }
+    displayColorSpaceLock.unlock()
+}
+
+private func convertedBitmap(_ image: CGImage, to space: CGColorSpace) -> CGContext? {
+    guard let bitmap = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.bytesPerRow, space: space, bitmapInfo: image.bitmapInfo.rawValue) else { return nil }
+    bitmap.setBlendMode(.copy)
+    bitmap.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    return bitmap
+}
+
+public func convertPixelsToDisplayColorSpace(source: [UInt8], destination: inout [UInt8], width: Int, height: Int, bytesPerRow: Int, target: DisplayColorTarget = .window) -> CGColorSpace? {
+    guard let space = currentDisplayColorSpace(target),
+          let image = LoomBitmap.image(source, width: width, height: height, bytesPerRow: bytesPerRow, space: deviceColorSpace),
+          let bitmap = convertedBitmap(image, to: space),
+          let data = bitmap.makeImage()?.dataProvider?.data, destination.count >= CFDataGetLength(data) else { return nil }
+    CFDataGetBytes(data, CFRange(location: 0, length: CFDataGetLength(data)), &destination)
+    return space
+}
+
+private let deviceRGBColorSpace = CGColorSpaceCreateDeviceRGB()
+
+public func makeDisplayImage(_ image: CGImage) -> CGImage {
+    guard let space = currentDisplayColorSpace() else {
+        let defaults = UserDefaults.standard
+        let usesSRGB = defaults.object(forKey: "TGWindowsUseSRGB") == nil ? true : defaults.bool(forKey: "TGWindowsUseSRGB")
+        guard usesSRGB, let colorSpace = image.colorSpace, CFEqual(colorSpace, deviceRGBColorSpace) else { return image }
+        return image.copy(colorSpace: LoomRasterSpace.sRGB) ?? image
+    }
+    guard let colorSpace = image.colorSpace, CFEqual(colorSpace, deviceColorSpace), image.bitsPerComponent == 8, image.bitsPerPixel == 32, image.bitmapInfo == CGBitmapInfo(rawValue: LoomBitmap.bgra), image.decode == nil else { return image }
+    return convertedBitmap(image, to: space)?.makeImage() ?? image
+}
+
+private var previewKey: UInt8 = 0
+
+public extension CGContext {
+    static var applyContentFilter: ((CGContext) -> Void)?
+
+    static func bitmap(size: CGSize, scale: CGFloat, clear: Bool = false) -> CGContext {
+        let scale = scale.isZero ? System.backingScale : scale
+        let width = max(1, Int(max(1, size.width) * scale))
+        let height = max(1, Int(max(1, size.height) * scale))
+        let context = LoomRasterSpace.context(width: width, height: height, space: deviceColorSpace)!
+        if clear { context.clear(CGRect(x: 0, y: 0, width: width, height: height)) }
+        context.scaleBy(x: scale, y: scale)
+        return context
+    }
+
+    var scale: CGFloat { abs(ctm.a) }
+    var size: CGSize { CGSize(width: CGFloat(width) / scale, height: CGFloat(height) / scale) }
+    var isHighQuality: Bool { objc_getAssociatedObject(self, &previewKey) == nil }
+
+    func withContext(isHighQuality: Bool = true, _ draw: (CGContext) -> Void) {
+        if self.isHighQuality != isHighQuality {
+            objc_setAssociatedObject(self, &previewKey, isHighQuality ? nil : true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+        draw(self)
+    }
+
+    func withFlippedContext(isHighQuality: Bool = true, horizontal: Bool = false, vertical: Bool = false, _ draw: (CGContext) -> Void) {
+        saveGState()
+        translateBy(x: horizontal ? size.width : 0, y: vertical ? size.height : 0)
+        scaleBy(x: horizontal ? -1 : 1, y: vertical ? -1 : 1)
+        withContext(isHighQuality: isHighQuality, draw)
+        restoreGState()
+    }
+
+    func displayImage(target: DisplayColorTarget = .window, content: Bool = false) -> CGImage? {
+        if content { Self.applyContentFilter?(self) }
+        guard let space = currentDisplayColorSpace(target), let image = makeImage() else { return makeImage() }
+        return convertedBitmap(image, to: space)?.makeImage() ?? image
+    }
+}
+
+public extension CGImage {
+    var backingSize: NSSize { systemSize }
+    var size: NSSize { NSMakeSize(CGFloat(width), CGFloat(height)) }
+    var systemSize: NSSize { NSMakeSize(CGFloat(width) / scale, CGFloat(height) / scale) }
+    var scale: CGFloat { System.backingScale }
+    var _NSImage: NSImage { NSImage(cgImage: self, size: backingSize) }
+}
+
+private struct IconTintKey: Hashable {
+    let source: ObjectIdentifier
+    let color: CGColor
+    let width: CGFloat
+    let height: CGFloat
+    let scale: CGFloat
+    let flipX: Bool
+    let flipY: Bool
+}
+
+private let iconTintsLock = NSLock()
+private let iconTintsCache = LoomImageCache<IconTintKey>(byteLimit: 1024 * 1024, countLimit: 64)
+
+public typealias UIImage = NSImage
+
+public extension NSImage {
+    var _cgImage: CGImage? {
+        cgImage(forProposedRect: nil, context: nil, hints: nil)
+    }
+
+    convenience init(cgImage: CGImage, scale: CGFloat, orientation: CGImagePropertyOrientation) {
+        self.init(cgImage: cgImage, size: cgImage.systemSize)
+    }
+
+    func precomposed(_ color: NSColor? = nil, flipVertical: Bool = false, flipHorizontal: Bool = false, scale: CGFloat = System.backingScale, zoom: CGFloat = 1) -> CGImage {
+        var rect = CGRect(x: 0, y: 0, width: size.width * zoom, height: size.height * zoom)
+        let scale = scale.isZero ? System.backingScale : scale
+        guard let image = cgImage(forProposedRect: &rect, context: nil, hints: nil) else {
+            return CGContext.bitmap(size: rect.size, scale: scale, clear: true).makeImage()!
+        }
+        let key = color.flatMap { color -> IconTintKey? in
+            guard zoom == 1, color.type == .componentBased, size.width <= 64, size.height <= 64 else { return nil }
+            return IconTintKey(source: ObjectIdentifier(image), color: color.cgColor, width: size.width, height: size.height, scale: scale, flipX: flipHorizontal, flipY: flipVertical)
+        }
+        if let key {
+            iconTintsLock.lock()
+            let cached = iconTintsCache.get(key, owner: image) ?? nil
+            iconTintsLock.unlock()
+            if let cached { return cached }
+        }
+        let result: CGImage
+        if let color, !flipVertical, !flipHorizontal, zoom == 1, CGFloat(image.width) == size.width * scale, CGFloat(image.height) == size.height * scale {
+            result = LoomImageTransform.tinted(image, color: color, space: deviceColorSpace)
+        } else {
+            let context = CGContext.bitmap(size: rect.size, scale: scale, clear: true)
+            context.withFlippedContext(horizontal: flipHorizontal, vertical: flipVertical) { ctx in
+                ctx.interpolationQuality = .high
+                guard let color else { ctx.draw(image, in: rect); return }
+                let mask = CGRect(x: 0, y: 0, width: ctx.size.width * zoom, height: ctx.size.height * zoom)
+                ctx.clip(to: mask, mask: image)
+                ctx.setFillColor(color.cgColor)
+                ctx.fill(mask)
+            }
+            result = context.makeImage()!
+        }
+        if let key, result.bytesPerRow * result.height <= 64 * 1024 {
+            iconTintsLock.lock()
+            iconTintsCache.set(key, result, owner: image)
+            iconTintsLock.unlock()
+        }
+        return result
     }
 }
