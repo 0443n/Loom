@@ -242,12 +242,14 @@ final class MenuPanelChromeTests: XCTestCase {
             Placement(name: "button-above", cursor: NSPoint(x: 10, y: 10), button: NSRect(x: 200, y: 30, width: 40, height: 30), trailing: false, bottomAnchor: true, expectTop: false, expectLeft: true),
             Placement(name: "button-trailing", cursor: NSPoint(x: 10, y: 10), button: NSRect(x: 350, y: 400, width: 38, height: 30), trailing: true, bottomAnchor: false, expectTop: true, expectLeft: false),
         ]
-        let samplePoints: [(Bool, Bool, Int, Int)] = [
-            (true, true, Int(inset + 20), Int(inset + 15)),
-            (true, false, Int(inset + menuSize.width - 20), Int(inset + 15)),
-            (false, true, Int(inset + 20), Int(inset + menuSize.height - 15)),
-            (false, false, Int(inset + menuSize.width - 20), Int(inset + menuSize.height - 15)),
-        ]
+        func alpha(_ image: NSBitmapImageRep, x: CGFloat, y: CGFloat) -> CGFloat {
+            let column = Int(x * CGFloat(image.pixelsWide) / image.size.width)
+            let row = Int(y * CGFloat(image.pixelsHigh) / image.size.height)
+            return image.colorAt(x: column, y: row)?.usingColorSpace(.sRGB)?.alphaComponent ?? 0
+        }
+        let x = inset + 20, y = inset + 15
+        let right = surfaceSize.width - x, bottom = surfaceSize.height - y
+        let samplePoints = [(true, true, x, y), (true, false, right, y), (false, true, x, bottom), (false, false, right, bottom)]
         let solidFill = CGColor(red: 0.1, green: 0.5, blue: 0.9, alpha: 1)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: NSSize(width: 300, height: 200)), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -286,7 +288,7 @@ final class MenuPanelChromeTests: XCTestCase {
             let bubbleRep = try captureView(bubbleSurface.slot.view)
             saveShot(bubbleRep, named: "builtin-\(item.name)")
             for (isTop, isLeft, x, y) in samplePoints {
-                let alpha = bubbleRep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.alphaComponent ?? 0
+                let alpha = alpha(bubbleRep, x: x, y: y)
                 if isTop == item.expectTop && isLeft == item.expectLeft {
                     XCTAssertGreaterThan(alpha, 0.5, "builtin \(item.name) should start at expected corner")
                 } else {
@@ -325,7 +327,7 @@ final class MenuPanelChromeTests: XCTestCase {
             let unfoldRep = try captureView(unfoldSurface.slot.view)
             saveShot(unfoldRep, named: "tdesktop-\(item.name)")
             for (isTop, isLeft, x, y) in samplePoints {
-                let alpha = unfoldRep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.alphaComponent ?? 0
+                let alpha = alpha(unfoldRep, x: x, y: y)
                 if isTop == item.expectTop && isLeft == item.expectLeft {
                     XCTAssertGreaterThan(alpha, 0.5, "tdesktop \(item.name) should unfold from expected corner")
                 } else {
@@ -345,8 +347,8 @@ final class MenuPanelChromeTests: XCTestCase {
         standalone.layer?.removeAllAnimations()
         standalone.layer?.transform = try XCTUnwrap((anim.values?.first as? NSValue)?.caTransform3DValue)
         let standaloneRep = try captureView(root)
-        let topLeftAlpha = standaloneRep.colorAt(x: Int(inset + 20), y: Int(root.bounds.height - inset - menuSize.height + 15))?.usingColorSpace(.sRGB)?.alphaComponent ?? 0
-        let bottomLeftAlpha = standaloneRep.colorAt(x: Int(inset + 20), y: Int(root.bounds.height - inset - 15))?.usingColorSpace(.sRGB)?.alphaComponent ?? 0
+        let topLeftAlpha = alpha(standaloneRep, x: x, y: root.bounds.height - inset - menuSize.height + 15)
+        let bottomLeftAlpha = alpha(standaloneRep, x: x, y: root.bounds.height - y)
         XCTAssertGreaterThan(topLeftAlpha, 0.5)
         XCTAssertLessThan(bottomLeftAlpha, 0.1)
     }
