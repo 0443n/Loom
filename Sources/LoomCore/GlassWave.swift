@@ -30,6 +30,7 @@ public struct LoomGlassWaveSpec: Equatable {
     public var flat = false
     public var animated = true
     public var seed: Int?
+    public var disc: CGFloat?
 
     public init(_ value: Value = .null) {
         guard case let .record(r) = value else { return }
@@ -46,6 +47,7 @@ public struct LoomGlassWaveSpec: Equatable {
         flat = r["flat"]?.isTruthy ?? false
         animated = r["animated"].map { $0 == .null || $0.isTruthy } ?? true
         seed = r["seed"]?.asInt
+        if let v = r["disc"]?.asDouble, v.isFinite, v > 0 { disc = min(1024, CGFloat(v)) }
     }
 
     public var overflow: CGFloat {
@@ -55,7 +57,7 @@ public struct LoomGlassWaveSpec: Equatable {
         return ceil(deepest + CGFloat(Self.shadowDrop + 3 * Self.shadowBlur + Self.rimWidth * 0.5))
     }
 
-    public var height: CGFloat { rest + overflow }
+    public var height: CGFloat { disc.map(LoomGlassDiscModel.side) ?? rest + overflow }
 
     public func edgeInset(width: CGFloat) -> CGFloat {
         width > 0 ? min(min(rest, width) / 2 / width, 0.25) : 0

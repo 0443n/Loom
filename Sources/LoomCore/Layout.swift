@@ -856,7 +856,8 @@ public final class LayoutEngine {
         case .storyRing:
             return CGSize(width: 40, height: 40)
         case .glassWave:
-            return CGSize(width: inner.width.isFinite ? inner.width : 200, height: LoomGlassWaveSpec(e.storedStyle.glassWave).height)
+            let wave = LoomGlassWaveSpec(e.storedStyle.glassWave)
+            return CGSize(width: wave.disc != nil ? wave.height : inner.width.isFinite ? inner.width : 200, height: wave.height)
         case .fireTimer:
             return CGSize(width: 50, height: 50)
         case .pieChart:

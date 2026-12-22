@@ -1,7 +1,7 @@
 import LoomCore
 
 extension Codegen {
-    static let glassWaveLabels: Set<String> = ["level", "max", "crests", "amplitude", "travel", "rest", "colors", "flat", "animated", "seed"]
+    static let glassWaveLabels: Set<String> = ["level", "max", "crests", "amplitude", "travel", "rest", "colors", "flat", "animated", "seed", "disc"]
 
     func glassWaveFields(_ args: [Arg], _ loc: Location) throws -> [(String, ExprAST)] {
         var fields: [(String, ExprAST)] = []

@@ -412,6 +412,71 @@ kernel void loom_glasswave_crests(constant LoomGlassWaveCrests &p [[buffer(0)]],
     }
 }
 
+struct LoomGlassWaveRing {
+    float2 from[8];
+    float2 to[8];
+    float progress;
+    float scale;
+};
+
+struct LoomGlassWaveRings {
+    LoomGlassWaveRing rings[3];
+    float size;
+    float smoothness;
+};
+
+constant static int loom_glasswave_ring_samples = 256;
+
+static LoomGlassWaveSegment loom_glasswave_arc(constant float2 *points, int index, float smoothness) {
+    float2 previous = points[(index + 7) % 8], start = points[index], end = points[(index + 1) % 8], after = points[(index + 2) % 8];
+    float handle = smoothness * distance(start, end);
+    LoomGlassWaveSegment s;
+    s.start = start;
+    s.control1 = start + normalize(end - previous) * handle;
+    s.control2 = end - normalize(after - start) * handle;
+    s.end = end;
+    return s;
+}
+
+static float loom_glasswave_turn(float angle, float origin) {
+    float delta = angle - origin;
+    return delta - 6.28318531 * floor((delta + 3.14159265) / 6.28318531);
+}
+
+kernel void loom_glasswave_radii(constant LoomGlassWaveRings &p [[buffer(0)]], device float *radii [[buffer(1)]],
+                                 uint thread_index [[thread_position_in_threadgroup]], uint thread_count [[threads_per_threadgroup]], uint ring [[threadgroup_position_in_grid]]) {
+    if (ring >= 3) return;
+    constant LoomGlassWaveRing &c = p.rings[ring];
+    LoomGlassWaveSegment arcs[8];
+    float knots[8];
+    float mean = 0.0;
+    for (int i = 0; i < 8; i++) {
+        LoomGlassWaveSegment a = loom_glasswave_arc(c.from, i, p.smoothness), b = loom_glasswave_arc(c.to, i, p.smoothness);
+        arcs[i].start = mix(a.start, b.start, c.progress);
+        arcs[i].control1 = mix(a.control1, b.control1, c.progress);
+        arcs[i].control2 = mix(a.control2, b.control2, c.progress);
+        arcs[i].end = mix(a.end, b.end, c.progress);
+        knots[i] = atan2(arcs[i].start.y, arcs[i].start.x);
+        mean += length(arcs[i].start) / 8.0;
+    }
+    for (uint k = thread_index; k < uint(loom_glasswave_ring_samples); k += thread_count) {
+        float angle = 6.28318531 * float(k) / float(loom_glasswave_ring_samples), radius = mean;
+        for (int i = 0; i < 8; i++) {
+            float span = loom_glasswave_turn(knots[(i + 1) % 8], knots[i]), offset = loom_glasswave_turn(angle, knots[i]);
+            if (span == 0.0 || offset * span < 0.0 || abs(offset) > abs(span)) continue;
+            float lower = 0.0, upper = 1.0;
+            for (int step = 0; step < 20; step++) {
+                float middle = 0.5 * (lower + upper);
+                float2 at = loom_glasswave_at(arcs[i], middle);
+                if (loom_glasswave_turn(atan2(at.y, at.x), knots[i]) / span < offset / span) lower = middle; else upper = middle;
+            }
+            radius = length(loom_glasswave_at(arcs[i], 0.5 * (lower + upper)));
+            break;
+        }
+        radii[ring * loom_glasswave_ring_samples + k] = radius * p.size * c.scale;
+    }
+}
+
 struct LoomGlassWaveUniforms {
     float4 colors[2];
     float4 style[3];
@@ -431,7 +496,8 @@ struct LoomGlassWaveUniforms {
     float mode;
     float first;
     float2 origin;
-    float2 reserved;
+    float disc;
+    float reserved;
 };
 
 struct LoomGlassWaveEdge {
@@ -439,7 +505,25 @@ struct LoomGlassWaveEdge {
     float2 normal;
 };
 
-static LoomGlassWaveEdge loom_glasswave_edge(constant float *heights, int crest, float2 point, float spacing) {
+static LoomGlassWaveEdge loom_glasswave_ring(constant float *radii, int ring, float2 offset) {
+    constant float *r = radii + ring * loom_glasswave_ring_samples;
+    float reach = max(length(offset), 0.001), angle = atan2(offset.y, offset.x);
+    if (angle < 0.0) angle += 6.28318531;
+    float step = 6.28318531 / float(loom_glasswave_ring_samples), position = angle / step;
+    int index = min(int(position), loom_glasswave_ring_samples - 1);
+    float r0 = r[index], r1 = r[(index + 1) % loom_glasswave_ring_samples];
+    float slope = (r1 - r0) / step / reach;
+    float n = rsqrt(1.0 + slope * slope);
+    float2 radial = offset / reach;
+    LoomGlassWaveEdge e;
+    e.distance = (mix(r0, r1, position - float(index)) - reach) * n;
+    e.normal = (slope * float2(-radial.y, radial.x) - radial) * n;
+    return e;
+}
+
+static LoomGlassWaveEdge loom_glasswave_edge(constant float *heights, int crest, float2 point, constant LoomGlassWaveUniforms &u) {
+    if (u.disc > 0.0) return loom_glasswave_ring(heights, crest, point - u.size * 0.5);
+    float spacing = u.spacing;
     constant float *h = heights + crest * loom_glasswave_samples;
     float position = clamp(point.x / spacing, 0.0, float(loom_glasswave_samples - 1));
     int index = min(int(position), loom_glasswave_samples - 2);
@@ -482,7 +566,7 @@ static LoomGlassWaveMix loom_glasswave_mix(float2 position, constant LoomGlassWa
     LoomGlassWaveEdge edges[3];
     float coverage[3] = { 0.0, 0.0, 0.0 };
     for (int i = 0; i < 3; i++) {
-        edges[i] = loom_glasswave_edge(heights, i, point, u.spacing);
+        edges[i] = loom_glasswave_edge(heights, i, point, u);
         coverage[i] = i < first ? 0.0 : loom_glasswave_coverage(edges[i].distance, scale);
     }
     if (u.mode == 2.0) {
@@ -534,7 +618,7 @@ fragment half4 loom_glasswave_mask(LoomVertexOut in [[stage_in]], constant LoomG
     float coverage = 0.0;
     for (int i = 0; i < 3; i++) {
         if (i < int(u.first)) continue;
-        coverage = max(coverage, loom_glasswave_coverage(loom_glasswave_edge(heights, i, point, u.spacing).distance, u.pixels.y / u.size.y));
+        coverage = max(coverage, loom_glasswave_coverage(loom_glasswave_edge(heights, i, point, u).distance, u.pixels.y / u.size.y));
     }
     return half4(half(coverage));
 }
@@ -544,7 +628,7 @@ fragment half4 loom_glasswave_displacement(LoomVertexOut in [[stage_in]], consta
     float2 shift = float2(0.0);
     for (int i = 0; i < 3; i++) {
         if (i < int(u.first) || u.rim[i].y == 0.0) continue;
-        LoomGlassWaveEdge e = loom_glasswave_edge(heights, i, point, u.spacing);
+        LoomGlassWaveEdge e = loom_glasswave_edge(heights, i, point, u);
         float falloff = 1.0 - saturate(max(e.distance, 0.0) / u.band);
         shift += e.normal * (u.shift * falloff * falloff * loom_glasswave_coverage(e.distance, u.pixels.y / u.size.y));
     }

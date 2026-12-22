@@ -209,9 +209,10 @@ public final class LoomShaders {
     private(set) lazy var glassWave: LoomGlassWavePipelines? = {
         guard let device, let library = LoomShaders.builtinBundle().flatMap({ try? device.makeDefaultLibrary(bundle: $0) }),
               let kernel = library.makeFunction(name: "loom_glasswave_crests").flatMap({ try? device.makeComputePipelineState(function: $0) }),
+              let radii = library.makeFunction(name: "loom_glasswave_radii").flatMap({ try? device.makeComputePipelineState(function: $0) }),
               let content = builtinPipeline("loom_glasswave_content"), let multiply = builtinPipeline("loom_glasswave_multiply"),
               let mask = builtinPipeline("loom_glasswave_mask"), let displacement = builtinPipeline("loom_glasswave_displacement") else { return nil }
-        return LoomGlassWavePipelines(crests: kernel, content: content, multiply: multiply, mask: mask, displacement: displacement)
+        return LoomGlassWavePipelines(crests: kernel, radii: radii, content: content, multiply: multiply, mask: mask, displacement: displacement)
     }()
 
     private func builtinPipeline(_ function: String) -> MTLRenderPipelineState? {

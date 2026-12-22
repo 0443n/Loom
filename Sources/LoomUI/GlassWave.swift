@@ -9,6 +9,7 @@ public enum LoomGlassWaves {
 
 struct LoomGlassWavePipelines {
     let crests: MTLComputePipelineState
+    let radii: MTLComputePipelineState
     let content: MTLRenderPipelineState
     let multiply: MTLRenderPipelineState
     let mask: MTLRenderPipelineState
@@ -24,6 +25,7 @@ enum LoomGlassWaveDrawing {
     static let displacementAmount: Float = 32
     static let style: [Float] = [0.35, 0.5, 0, 0, 0.55, 0.5, 0, 0, 1, 0, 1, 0.3]
     static let rim: [Float] = [0.3, 1, 0.35, 0, 0.3, 1, 0.55, 0, 0.3, 1, 1, 0]
+    static let discRim: [Float] = [0.3, 1, 0.15, 0, 0.3, 1, 0.3, 0, 0.3, 1, 1, 0]
 
     struct Slot {
         let x: Int
@@ -32,23 +34,24 @@ enum LoomGlassWaveDrawing {
         let height: Int
     }
 
-    static func uniforms(colors: [Float], size: CGSize, slot: Slot, mode: LoomGlassWaveMode, dark: Bool, crests: Int) -> [Float] {
-        colors + style + rim + [
+    static func uniforms(colors: [Float], size: CGSize, slot: Slot, mode: LoomGlassWaveMode, dark: Bool, crests: Int, disc: Bool = false) -> [Float] {
+        colors + (disc ? style.dropLast() + [dark ? 0.82 : 0.685] : style) + (disc ? discRim : rim) + [
             Float(size.width), Float(size.height), Float(slot.width), Float(slot.height),
-            Float(size.width * 2), Float(size.width / CGFloat(sampleCount - 1)), 0.07, Float(LoomGlassWaveSpec.shadowBlur),
+            Float(size.width * 2), Float(size.width / CGFloat(sampleCount - 1)), disc && mode != .glass ? 0 : 0.07, Float(LoomGlassWaveSpec.shadowBlur),
             Float(LoomGlassWaveSpec.shadowDrop), dark ? 0.45 : 1, Float(LoomGlassWaveSpec.rimWidth), 20,
             10, displacementAmount, mode.rawValue, Float(3 - crests),
-            Float(slot.x), Float(slot.y), 0, 0,
+            Float(slot.x), Float(slot.y), disc ? 1 : 0, 0,
         ]
     }
 
-    static func encode(_ buffer: MTLCommandBuffer, pipelines: LoomGlassWavePipelines, heights: MTLBuffer, parameters: [Float], texture: MTLTexture, fresh: Bool,
+    static func encode(_ buffer: MTLCommandBuffer, pipelines: LoomGlassWavePipelines, heights: MTLBuffer, parameters: [Float], disc: Bool = false, texture: MTLTexture, fresh: Bool,
                        draws: [(pipeline: MTLRenderPipelineState, slot: Slot)], uniforms: (Slot) -> [Float]) -> Bool {
         guard let kernel = buffer.makeComputeCommandEncoder() else { return false }
-        kernel.setComputePipelineState(pipelines.crests)
+        let shape = disc ? pipelines.radii : pipelines.crests
+        kernel.setComputePipelineState(shape)
         kernel.setBytes(parameters, length: parameters.count * MemoryLayout<Float>.size, index: 0)
         kernel.setBuffer(heights, offset: 0, index: 1)
-        let threads = min(sampleCount, pipelines.crests.maxTotalThreadsPerThreadgroup)
+        let threads = min(disc ? LoomGlassDiscModel.sampleCount : sampleCount, shape.maxTotalThreadsPerThreadgroup)
         kernel.dispatchThreadgroups(MTLSize(width: 3, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: threads, height: 1, depth: 1))
         kernel.endEncoding()
         let pass = MTLRenderPassDescriptor()
@@ -216,6 +219,7 @@ final class GlassWaveLayer: LoomLayer {
     weak var frameDriver: LoomFrameDriver?
     private(set) var spec = LoomGlassWaveSpec()
     private(set) var model: LoomGlassWaveModel?
+    private(set) var disc: LoomGlassDiscModel?
     private(set) var backdrop: LoomGlassWaveBackdrop?
     private(set) var multiply: LoomShaderSource?
     let content = LoomShaderSource()
@@ -257,6 +261,7 @@ final class GlassWaveLayer: LoomLayer {
         visible = false
         releaseSurfaces()
         model = nil
+        disc = nil
         spec = LoomGlassWaveSpec()
         rawLevel = .nan
         palette = []
@@ -269,27 +274,33 @@ final class GlassWaveLayer: LoomLayer {
     }
 
     private var mode: LoomGlassWaveMode { spec.flat ? .flat : backdrop != nil ? .glass : .plain }
-    private var animates: Bool { spec.animated && !spec.flat && Self.isActive() && !Self.reducesMotion() }
+    private var animates: Bool {
+        guard !spec.flat, !Self.reducesMotion() else { return false }
+        return disc.map { !$0.settled } ?? (spec.animated && Self.isActive())
+    }
 
     override func configure(_ e: Element, theme: LoomTheme) {
         let next = LoomGlassWaveSpec(e.style.glassWave)
         let fresh = model == nil || next.seed != spec.seed || next.crests != spec.crests
         let changed = fresh || next != spec || theme.isDark != dark
         if fresh { model = LoomGlassWaveModel(crests: next.crests, seed: next.seed) }
+        if next.disc == nil { disc = nil } else if disc == nil || fresh { disc = LoomGlassDiscModel(seed: next.seed) }
+        disc?.setActive(next.animated)
         if stack.superlayer == nil {
             let mask = LoomGlassWaveMask()
             shape = mask
-            stack.mask = mask.layer
             stack.addSublayer(content)
             addSublayer(stack)
         }
-        let resized = next.rest != spec.rest
+        let resized = next.rest != spec.rest || next.disc != spec.disc
+        stack.mask = next.disc == nil ? shape?.layer : nil
         spec = next
         dark = theme.isDark
         let level = e.style.value
         if fresh || level != rawLevel {
             rawLevel = level
             model?.setLevel(CGFloat(level) / next.maxLevel)
+            disc?.setLevel(CGFloat(level) / next.maxLevel)
         }
         installGlass(LoomGlassWaveBackdrop.available && LoomGlassWaves.enabled() && !next.flat)
         if resized || changed { place() }
@@ -379,7 +390,10 @@ final class GlassWaveLayer: LoomLayer {
 
     func step(_ seconds: Double) {
         let seconds = seconds > 0 ? min(0.05, seconds) : 1 / 60
-        if animates { model?.advance(by: CGFloat(seconds)) }
+        if animates {
+            if disc != nil { disc?.advance(by: CGFloat(seconds)) } else { model?.advance(by: CGFloat(seconds)) }
+            if disc?.settled == true { refreshFrames() }
+        }
         if let current = fade {
             let elapsed = current.elapsed + seconds
             fade = elapsed >= Self.colorDuration ? nil : (current.from, elapsed)
@@ -405,9 +419,9 @@ final class GlassWaveLayer: LoomLayer {
         let size = bounds.size, scale = contentsScale
         guard visible, let model, palette.count == 2, size.width > 0, size.height > 0, scale > 0,
               let pipelines = LoomShaders.shared.glassWave, let device = LoomShaders.shared.device, let queue = LoomShaders.shared.queue else { return }
-        let width = Int(ceil(size.width * scale)), height = Int(ceil(size.height * scale)), narrow = Int(ceil(size.width))
+        let width = Int(ceil(size.width * scale)), height = Int(ceil(size.height * scale)), narrow = spec.disc == nil ? Int(ceil(size.width)) : width
         guard width <= 8192, height <= 8192 else { return }
-        if heights == nil { heights = device.makeBuffer(length: 3 * LoomGlassWaveDrawing.sampleCount * MemoryLayout<Float>.size, options: .storageModePrivate) }
+        if heights == nil { heights = device.makeBuffer(length: 3 * LoomGlassDiscModel.sampleCount * MemoryLayout<Float>.size, options: .storageModePrivate) }
         guard let heights, let buffer = queue.makeCommandBuffer() else { return }
         let space = rasterSpace
         var passes: [(layer: CALayer, pipeline: MTLRenderPipelineState, width: Int)] = [(content, pipelines.content, width)]
@@ -418,9 +432,10 @@ final class GlassWaveLayer: LoomLayer {
         let slots = atlas.next()
         shown = colors(in: space)
         let colors = shown, mode = mode, dark = dark, crests = spec.crests
-        guard LoomGlassWaveDrawing.encode(buffer, pipelines: pipelines, heights: heights, parameters: model.parameters(width: size.width, spec: spec), texture: atlas.texture, fresh: atlas.fresh,
+        let parameters = disc.flatMap { model in spec.disc.map { model.parameters(disc: $0, flat: spec.flat) } } ?? model.parameters(width: size.width, spec: spec), round = spec.disc != nil
+        guard LoomGlassWaveDrawing.encode(buffer, pipelines: pipelines, heights: heights, parameters: parameters, disc: round, texture: atlas.texture, fresh: atlas.fresh,
                                           draws: zip(passes, slots).map { ($0.pipeline, $1) }, uniforms: {
-            LoomGlassWaveDrawing.uniforms(colors: colors, size: size, slot: $0, mode: mode, dark: dark, crests: crests)
+            LoomGlassWaveDrawing.uniforms(colors: colors, size: size, slot: $0, mode: mode, dark: dark, crests: crests, disc: round)
         }) else { return }
         buffer.commit()
         buffer.waitUntilScheduled()
