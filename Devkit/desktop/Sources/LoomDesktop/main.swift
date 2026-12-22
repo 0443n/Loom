@@ -5,6 +5,9 @@ import LoomCore
 import PlatformServices
 import WindowsClipboard
 #endif
+#if os(Linux) && LOOM_PLATFORM_SERVICES
+import LinuxPortal
+#endif
 
 enum Desktop {
     static var screen: Screen?
@@ -111,6 +114,9 @@ if CommandLine.arguments.contains("--help") {
 do {
     let options = try Options(Array(CommandLine.arguments.dropFirst()))
     Log.verbose = options.verbose
+    #if os(Linux) && LOOM_PLATFORM_SERVICES
+    LinuxPlatform.install()
+    #endif
     #if os(Windows) && LOOM_PLATFORM_SERVICES
     WindowsPlatform.install()
     Screen.copy = WindowsPlatform.copy

@@ -2968,6 +2968,7 @@ dependencies = [
  "safer-ffi",
  "tiny-skia",
  "tiny-skia-path",
+ "zbus 5.19.0",
 ]
 
 [[package]]

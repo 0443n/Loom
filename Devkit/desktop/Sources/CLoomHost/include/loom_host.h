@@ -90,6 +90,16 @@ static inline bool loom_write_bytes(uint32_t kind, const uint8_t *_Nonnull data,
     return loom_clipboard_write(kind, (LoomClipboardBytes){data, length});
 }
 #endif
+#if defined(__linux__) && !defined(__ANDROID__)
+bool loom_portal_connect(void (*_Nonnull event)(uint32_t kind, uint32_t id, uint32_t code, const char *_Nonnull text));
+void loom_portal_text(const char *_Nonnull name, const char *_Nonnull text);
+void loom_portal_flag(const char *_Nonnull name, bool on);
+void loom_portal_path(const char *_Nonnull name, const char *_Nonnull path);
+void loom_portal_filter(const char *_Nonnull name);
+void loom_portal_rule(uint32_t kind, const char *_Nonnull pattern);
+void loom_portal_send(uint32_t id, const char *_Nonnull member, const char *_Nonnull parent, const char *_Nonnull title);
+void loom_portal_close(const char *_Nonnull handle);
+#endif
 void loom_host_on_paste(void (*_Nonnull paste)(void));
 void loom_host_copy(const char *_Nonnull text);
 void loom_host_open_url(const char *_Nonnull url);
