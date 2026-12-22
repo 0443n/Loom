@@ -224,6 +224,13 @@ The host window must be non-opaque with a clear background (a borderless transpa
 ### glass
 
 `glass(radius: 20, tint: "accent@0.3", appearance: "dark", shadow: true, border: true, interactive: true, clip: true)` puts liquid glass behind the view's children.
+On macOS the host chooses who draws it, once, at setup. The markup and the look stay the same.
+- By default it is the system's glass, where the system has one.
+- `LoomGlassSetup.use(.metal)` draws Loom's own glass with Metal. The environment variable `TG_LOOM_GLASS_BACKEND=metal` (or `TG_LOOM_METAL_GLASS=1`) does the same.
+- `LoomGlassSetup.use(.gpui)` draws Loom's own glass with GPUI, as `TG_LOOM_GLASS_BACKEND=gpui` does. It needs `LoomGPUI.bundle` in the app's `PlugIns` folder, or pass one: `use(.gpui, gpui: bundle)`. Build it with `bash Devkit/gpui/build.sh release`.
+- `LoomGlassSetup.activeBackend` tells which one draws. Without the bundle that is `.metal`, and the log says so.
+
+"The Metal glass" below means Loom's own glass, with either backend.
 - `radius: 999` is a capsule. `tint` replaces the default tint; `appearance` forces `"light"`, `"dark"` or `"chrome"`.
 - `interactive: true` springs and stretches the glass toward the pointer while pressed; `ancestorPress: true` lets a larger tappable parent drive it. With the Metal glass (`TG_LOOM_METAL_GLASS=1`) it presses as on macOS instead: the glass scales by about 2.5 pt with a spring and a glow follows the pointer, with no stretch.
 - A glass view never clips its children; `clip: true` clips the glass itself.
