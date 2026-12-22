@@ -370,7 +370,7 @@ final class LoomDeveloperSession {
 
     init(_ document: Document, context: LoomUIContext, registry: LoomLibraries, scenario: LoomScenario,
          diagnostics: LoomDiagnostics?, recordCalls: Bool, trust: LoomTrust = .app, frame overrideFrame: CGRect? = nil,
-         profiler: LoomProfiler? = nil, trace: LoomRecording? = nil) throws {
+         profiler: LoomProfiler? = nil, trace: LoomRecording? = nil, willOpen: () -> Void = {}) throws {
         let start = CACurrentMediaTime()
         self.scenario = scenario
         mocks = LoomMockSession(recordCalls: recordCalls)
@@ -391,6 +391,7 @@ final class LoomDeveloperSession {
             LoomView(document: document, context: context, initialState: scenario.state, frame: frame,
                      trust: trust, startsSources: false, rendersInitially: false)
         }
+        willOpen()
         view = diagnostics.map { $0.withRecording(make) } ?? make()
         view.userInterfaceLayoutDirection = scenario.direction == "rtl" ? .rightToLeft : .leftToRight
         view.shapesOffMain = false
