@@ -90,9 +90,14 @@ extension LoomDeveloperTools {
     #if DEBUG || LOOM_BENCH
     private func measure(_ document: Document, _ scenario: LoomScenario, on stage: ScreenBenchStage) throws -> LoomScreenBenchReport.Run {
         var run = LoomScreenBenchReport.Run()
-        let memory = LoomBenchCounters.footprintKB(), blocks = stage.heapBlocks()
-        let start = LoomBenchCounters.process(), began = CACurrentMediaTime()
-        let session = try LoomDeveloperSession(document, context: context(for: scenario), registry: registry, scenario: scenario, diagnostics: nil, recordCalls: false, trust: trust)
+        var memory = 0.0, blocks = 0.0, began = 0.0
+        var start = LoomBenchCounters.process()
+        let session = try LoomDeveloperSession(document, context: context(for: scenario), registry: registry, scenario: scenario, diagnostics: nil, recordCalls: false, trust: trust) {
+            memory = LoomBenchCounters.footprintKB()
+            blocks = stage.heapBlocks()
+            start = LoomBenchCounters.process()
+            began = CACurrentMediaTime()
+        }
         run.openMs = (CACurrentMediaTime() - began) * 1000
         stage.show(session.view)
         defer { stage.clear() }
