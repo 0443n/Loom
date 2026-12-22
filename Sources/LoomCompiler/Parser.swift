@@ -75,7 +75,18 @@ struct Parser {
                 let key = try ident()
                 try expect("=")
                 guard !f.meta.contains(where: { $0.key == key }) else { throw error("duplicate meta \(key)") }
+                guard !Codegen.headerMeta.contains(key) else { throw error("meta \(key) is written by the compiler from `requires` and `import`") }
                 f.meta.append((key, try expr(), l))
+            } else if isIdent("requires"), case .ident = tokens[min(p + 1, tokens.count - 1)].kind {
+                repeat {
+                    next()
+                    let l = loc
+                    let name = try ident()
+                    guard !f.requirements.contains(where: { $0.name == name }) else {
+                        throw CompileError(message: "\(name) is required twice", line: l.line, column: l.column)
+                    }
+                    f.requirements.append((name, l))
+                } while isSymbol(",")
             } else if (isIdent("type") || isIdent("enum")), case .ident = tokens[min(p + 1, tokens.count - 1)].kind {
                 let isEnum = isIdent("enum")
                 next()
@@ -219,6 +230,7 @@ struct Parser {
             }
             next()
         }
+        guard name != Document.openingMetaHandler else { throw error("on \(name) is written by the compiler for `meta` values that read state") }
         guard names.insert(name).inserted else { throw error("duplicate handler \(name)") }
         f.handlers.append((name, params, try actionBlock(), exclusive, l))
     }

@@ -548,13 +548,20 @@ struct Codegen {
         }
         var meta = LoomRecord()
         if !file.shaders.isEmpty { meta["shaders"] = try shaderTable() }
+        var opening: [ActionOp] = []
         for m in file.meta {
-            guard let v = try constant(m.value, global) else {
-                throw error(foldExceeded ? Codegen.foldBudgetMessage("meta \(m.key)") : "meta \(m.key) needs a constant value", m.loc)
-            }
-            meta[m.key] = v
+            if let v = try constant(m.value, global) { meta[m.key] = v; continue }
+            if foldExceeded { throw error(Codegen.foldBudgetMessage("meta \(m.key)"), m.loc) }
+            let index = try exprRef(m.value, global)
+            meta[m.key] = VM.eval(exprs[Int(index)], slots: state.map(\.initial), locals: [], env: nil, program: exprs)
+            opening.append(.emit(name: m.key, args: [index]))
         }
+        try writeHeader(into: &meta)
         var handlers: [Handler] = []
+        if !opening.isEmpty {
+            handlers.append(Handler(name: Document.openingMetaHandler, parameters: 0, action: Int32(actions.count)))
+            actions.append(Action(ops: opening))
+        }
         for h in file.handlers {
             guard h.params.count <= 16 else { throw error("handler \(h.name) takes at most 16 parameters", h.loc) }
             if let limit = Codegen.engineHandlerParameters[h.name], h.params.count > limit.count {
@@ -581,6 +588,17 @@ struct Codegen {
         if nodes.contains(where: { $0.props.contains { $0.key == .pixelSnap } }) { meta["pixelSnap"] = .bool(true) }
         if focusSlot != nil { state.append(StateSlot(name: Codegen.focusedFieldSlotName, initial: Codegen.noFocusedField)) }
         return Document(title: file.title, state: state, exprs: exprs, actions: actions, nodes: nodes, root: root, functions: functions, handlers: handlers, sources: sources, meta: meta, vectors: vectors)
+    }
+
+    static let headerMeta: Set<String> = ["requires", "libraries"]
+
+    func writeHeader(into meta: inout LoomRecord) throws {
+        for requirement in file.requirements where requirement.name != "account" && slots[requirement.name] == nil {
+            throw error("requires \(requirement.name) needs `state \(requirement.name) = …`: a document requires `account` or its own state slots", requirement.loc)
+        }
+        if !file.requirements.isEmpty { meta["requires"] = .list(file.requirements.map { .string($0.name) }) }
+        let bound = file.imports.filter { libraries.libraries[$0]?.binding != nil }.sorted()
+        if !bound.isEmpty { meta["libraries"] = .list(bound.map(Value.string)) }
     }
 
     mutating func compileFunctions() throws {

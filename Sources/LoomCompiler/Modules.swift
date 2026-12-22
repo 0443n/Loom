@@ -310,7 +310,7 @@ extension FileAST {
     }
 
     var isModule: Bool {
-        roots.isEmpty && handlers.isEmpty && sources.isEmpty && meta.isEmpty && shaders.isEmpty && voxels.isEmpty && gameAssets.isEmpty && title.isEmpty
+        roots.isEmpty && handlers.isEmpty && sources.isEmpty && meta.isEmpty && requirements.isEmpty && shaders.isEmpty && voxels.isEmpty && gameAssets.isEmpty && title.isEmpty
             && state.allSatisfy { constantNames.contains($0.0) }
             && (!components.isEmpty || !functions.isEmpty || !state.isEmpty || !types.isEmpty || !moduleImports.isEmpty)
     }

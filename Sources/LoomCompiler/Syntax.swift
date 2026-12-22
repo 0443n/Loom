@@ -621,6 +621,7 @@ struct FileAST {
     var handlers: [(name: String, params: [String], body: [StmtAST], exclusive: Bool, loc: Location)] = []
     var sources: [(slot: String, call: String, args: [ExprAST], loc: Location)] = []
     var meta: [(key: String, value: ExprAST, loc: Location)] = []
+    var requirements: [(name: String, loc: Location)] = []
     var shaders: [(name: String, source: String, loc: Location)] = []
     var title = ""
     var state: [(String, ExprAST, Location)] = []
