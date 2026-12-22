@@ -404,10 +404,10 @@ extension Codegen {
                     let inner = Scope(parent: scope)
                     inner.bindLocal(name, mutable: mutable)
                     scope = inner
-                    guard case let .timer(timerKind, keyRef, delayRef, _, inner) = try timerOperation(kind, key: key, delay: delay, binding: .discard, body: body, scope: &scope, loc: loc) else { continue }
+                    guard case let .timer(timerKind, keyRef, delayRef, _, inner) = try timerOperation(kind, key: key, delay: delay, binding: .discard, body: body, scope: &scope, inAsyncAction: true, loc: loc) else { continue }
                     ops.append(.timer(kind: timerKind, key: keyRef, delay: delayRef, target: .local(slotIdx), ops: inner))
                 } else {
-                    ops.append(try timerOperation(kind, key: key, delay: delay, binding: binding, body: body, scope: &scope, loc: loc))
+                    ops.append(try timerOperation(kind, key: key, delay: delay, binding: binding, body: body, scope: &scope, inAsyncAction: true, loc: loc))
                 }
 
             case let .cancelTimer(name, loc):
