@@ -35,9 +35,9 @@ public enum LoomModalMorphContext {
     private static weak var owner: NSView?
     private static var ownerTime: CFAbsoluteTime = 0
 
-    public static func withSource<Result>(_ source: (() -> NSView?)?, perform action: () throws -> Result) rethrows -> Result {
+    public static func withSource<Result>(_ source: (() -> AnyObject?)?, perform action: () throws -> Result) rethrows -> Result {
         let previous = current
-        current = source
+        current = source.map { source in { source() as? NSView } }
         defer { current = previous }
         return try action()
     }

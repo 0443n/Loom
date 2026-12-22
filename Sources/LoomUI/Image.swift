@@ -1,6 +1,10 @@
 import AppKit
 import LoomCore
 
+public enum LoomAssets {
+    public static func data(_ name: String) -> Data? { NSDataAsset(name: name)?.data }
+}
+
 public struct LoomImage: Hashable {
     private let native: NSImage
 
