@@ -230,6 +230,7 @@ struct Parser {
             }
             next()
         }
+        guard name != Document.openingMetaHandler else { throw error("on \(name) is written by the compiler for `meta` values that read state") }
         guard names.insert(name).inserted else { throw error("duplicate handler \(name)") }
         f.handlers.append((name, params, try actionBlock(), exclusive, l))
     }

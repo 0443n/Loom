@@ -50,3 +50,19 @@ public struct LoomScreenHeader: Codable, Equatable {
         try JSONDecoder().decode([LoomScreenHeader].self, from: manifest)
     }
 }
+
+public extension Document {
+    static var openingMetaHandler: String { "openingMeta" }
+
+    func openingMeta(state: [String: Value], environment: @autoclosure () -> LoomEnvironment? = nil) -> [String: Value] {
+        guard let handler = handlers.first(where: { $0.name == Self.openingMetaHandler }), actions.indices.contains(Int(handler.action)) else { return [:] }
+        let slots = self.state.map { state[$0.name] ?? $0.initial }
+        let environment = environment()
+        var meta: [String: Value] = [:]
+        for case let .emit(key, arguments) in actions[Int(handler.action)].ops {
+            guard let index = arguments.first, exprs.indices.contains(Int(index)) else { continue }
+            meta[key] = VM.eval(exprs[Int(index)], slots: slots, locals: [], env: environment, program: exprs)
+        }
+        return meta
+    }
+}
