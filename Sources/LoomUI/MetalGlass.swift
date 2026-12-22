@@ -250,6 +250,7 @@ final class LoomMetalGlassGroup {
         var sdfGroup: [(path: CGPath, rect: CGRect, rounded: MetalGlassElement?)] = []
         var sdfSmoothness = 0.0
         var sdfClamp = 0.0
+        var sdfDark = false
         var lensed: (layer: CALayer, rect: CGRect, local: CGPoint, frame: CGRect)?
 
         var shader: MetalGlassScene {
@@ -278,7 +279,7 @@ final class LoomMetalGlassGroup {
             if grouped, l.bounds.width > 0, l.bounds.height > 0 {
                 let r = max(0, min(g.look.radius * CGFloat(g.pressState?.scale ?? 1), min(l.bounds.width, l.bounds.height) / 2))
                 let outline = g.path ?? CGPath(roundedRect: l.bounds, cornerWidth: r, cornerHeight: r, transform: nil)
-                if let mapped = LoomMetalGlassGroup.pathShape(outline, bounds: l.bounds, frame: f) {
+                if let mapped = LoomMetalGlassGroup.pathShape(outline, bounds: l.bounds, frame: f, dark: first.look.dark) {
                     let radius = Double(min(g.look.radius * CGFloat(g.pressState?.scale ?? 1), min(f.width, f.height) / 2))
                     let rounded = g.path == nil ? MetalGlassElement(frame: [Double(f.minX), Double(f.minY), Double(f.width), Double(f.height)], cornerRadius: max(0, radius)) : nil
                     members.append((mapped.path, rounded))
@@ -288,7 +289,7 @@ final class LoomMetalGlassGroup {
                 }
             }
             if glasses.count == 1, let path = g.path, l.bounds.width > 0, l.bounds.height > 0,
-               let mapped = LoomMetalGlassGroup.pathShape(path, bounds: l.bounds, frame: f) {
+               let mapped = LoomMetalGlassGroup.pathShape(path, bounds: l.bounds, frame: f, dark: first.look.dark) {
                 shape = mapped
                 let b = mapped.path.boundingBoxOfPath
                 frames.append(([Double(b.minX), Double(b.minY), Double(b.width), Double(b.height)], 0))
@@ -332,7 +333,7 @@ final class LoomMetalGlassGroup {
             var shift = CGAffineTransform(translationX: -plan.canvas.minX, y: -plan.canvas.minY)
             let group = members.compactMap { p -> (path: CGPath, rect: CGRect, rounded: MetalGlassElement?)? in
                 let b = p.path.boundingBoxOfPath
-                let r = MetalGlassPathSDF.groupImageRect(box: [Double(b.minX), Double(b.minY), Double(b.width), Double(b.height)], m: m, spacing: smoothness)
+                let r = MetalGlassPathSDF.groupImageRect(box: [Double(b.minX), Double(b.minY), Double(b.width), Double(b.height)], m: m, spacing: smoothness, dark: first.look.dark)
                 guard let moved = p.path.copy(using: &shift) else { return nil }
                 var rounded = p.rounded
                 rounded?.frame[0] -= Double(plan.canvas.minX)
@@ -345,13 +346,15 @@ final class LoomMetalGlassGroup {
                 plan.sdfGroup = group
                 plan.sdfRect = rect
                 plan.sdfSmoothness = smoothness
-                plan.sdfClamp = MetalGlassPathSDF.groupClamp(m: m, spacing: smoothness)
+                plan.sdfClamp = MetalGlassPathSDF.groupClamp(m: m, spacing: smoothness, dark: first.look.dark)
+                plan.sdfDark = first.look.dark
             }
         }
         if let shape, shape.rect.width * scale <= 4096, shape.rect.height * scale <= 4096, shape.rect.width * scale > 2, shape.rect.height * scale > 2 {
             var shift = CGAffineTransform(translationX: -plan.canvas.minX, y: -plan.canvas.minY)
             plan.sdfPath = shape.path.copy(using: &shift)
             plan.sdfRect = shape.rect.offsetBy(dx: -plan.canvas.minX, dy: -plan.canvas.minY)
+            plan.sdfDark = first.look.dark
         }
         return plan
     }
@@ -378,13 +381,13 @@ final class LoomMetalGlassGroup {
         return active
     }
 
-    static func pathShape(_ path: CGPath, bounds: CGRect, frame f: CGRect) -> (path: CGPath, rect: CGRect)? {
+    static func pathShape(_ path: CGPath, bounds: CGRect, frame f: CGRect, dark: Bool = false) -> (path: CGPath, rect: CGRect)? {
         let box = path.boundingBoxOfPath
         guard box.width >= 1, box.height >= 1, MetalGlassPathSDF.usable([Double(box.minX), Double(box.minY), Double(box.maxX), Double(box.maxY)]) else { return nil }
         let sx = f.width / bounds.width, sy = f.height / bounds.height
         var toRoot = CGAffineTransform(translationX: f.minX, y: f.minY).scaledBy(x: sx, y: sy).translatedBy(x: -bounds.minX, y: -bounds.minY)
         guard let mapped = path.copy(using: &toRoot) else { return nil }
-        let r = MetalGlassPathSDF.imageRect(box: [Double(box.minX), Double(box.minY), Double(box.width), Double(box.height)])
+        let r = MetalGlassPathSDF.imageRect(box: [Double(box.minX), Double(box.minY), Double(box.width), Double(box.height)], dark: dark)
         let rect = CGRect(x: r[0], y: r[1], width: r[2], height: r[3]).applying(toRoot)
         return (mapped, rect)
     }
@@ -1214,11 +1217,11 @@ final class LoomMetalGlassPipelines {
         return fieldPass(cb, "sdf_gen_field", into: dist, textures: [src, mask], floats: [thr, 0, Float(1 / scale), 0])
     }
 
-    func field(_ path: CGPath, rect: CGRect, scale: Double, distances: (zero: Double, one: Double)? = nil, commandBuffer cb: MTLCommandBuffer) -> MTLTexture? {
+    func field(_ path: CGPath, rect: CGRect, scale: Double, distances: (zero: Double, one: Double)? = nil, dark: Bool = false, commandBuffer cb: MTLCommandBuffer) -> MTLTexture? {
         guard let (w, h) = MetalGlassPathSDF.pixelSize(width: Double(rect.width), height: Double(rect.height), scale: scale) else { return nil }
         let box = path.boundingBoxOfPath
         let m = Double(min(box.width, box.height))
-        let distances = distances ?? (MetalGlassPathSDF.margin(m: m), -m / 2)
+        let distances = distances ?? (MetalGlassPathSDF.margin(m: m, dark: dark), -m / 2)
         let key = "\(box.minX)/\(box.minY)/\(box.width)/\(box.height)/\(rect.minX)/\(rect.minY)/\(w)x\(h)/\(scale)/\(distances)"
         if let t = fields[key]?.first(where: { $0.path == path })?.texture { return t }
         let od = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: w, height: h, mipmapped: false)
@@ -1466,7 +1469,7 @@ final class LoomMetalGlassPipelines {
         let u = MetalGlassPacker.pack(scene: plan.shader, capture: plan.pyramid.geometry)
         var sdf = noField
         var q: [Float] = [0, 0, 1, 1]
-        if let path = plan.sdfPath, let t = field(path, rect: plan.sdfRect, scale: scene.scale, commandBuffer: cb) {
+        if let path = plan.sdfPath, let t = field(path, rect: plan.sdfRect, scale: scene.scale, dark: plan.sdfDark, commandBuffer: cb) {
             sdf = t
             q = plan.rootRect(plan.sdfRect)
         } else if !plan.sdfGroup.isEmpty,

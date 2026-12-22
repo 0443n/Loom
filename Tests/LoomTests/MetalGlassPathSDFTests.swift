@@ -15,6 +15,15 @@ final class MetalGlassPathSDFTests: XCTestCase {
         XCTAssertLessThan(mid, 26.2473000454228)
     }
 
+    func testTheDarkImageMarginIsNativesAndTheLightOneIsUnchanged() {
+        for (m, margin) in [(64, 8.890357668551713), (79, 8.890357668551713), (80, 9.108050347595269), (95, 14.62043122145985), (100, 16.51394288682274), (114, 21.94648645627689), (130, 28.35906798674353), (150, 36.24367288349053), (160, 39.83030308810147), (200, 39.83030308810147)] {
+            XCTAssertEqual(MetalGlassPathSDF.margin(m: Double(m), dark: true), margin, accuracy: 0.03, "\(m)")
+        }
+        XCTAssertEqual(MetalGlassPathSDF.margin(m: 150), 33.9567669781506, accuracy: 1e-12)
+        XCTAssertEqual(MetalGlassPathSDF.groupClamp(m: 114, spacing: 0, dark: true), 25.94648645627689, accuracy: 0.01)
+        XCTAssertEqual(MetalGlassPathSDF.imageRect(box: [0, 0, 200, 180], dark: true), [-40, -40, 280, 260])
+    }
+
     func testImageRectIsTheGrownBoxRoundedOutToWholePoints() {
         XCTAssertEqual(MetalGlassPathSDF.imageRect(box: [0.11088876850449481, 0, 199.77822246299098, 190]), [-38, -38, 276, 266])
         XCTAssertEqual(MetalGlassPathSDF.imageRect(box: [5.8708399882238345, 0, 188.25832002355233, 170]), [-33, -38, 266, 246])

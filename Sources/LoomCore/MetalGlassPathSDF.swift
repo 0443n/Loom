@@ -10,26 +10,41 @@ public enum MetalGlassPathSDF {
         (86.0 / 96, 33.9567669781506), (1, 37.90279930729474),
     ]
 
-    public static func margin(m: Double) -> Double {
-        let t = min(max((m - 64) / 96, 0), 1)
-        for k in 1..<marginTable.count where t <= marginTable[k].t {
-            let a = marginTable[k - 1], b = marginTable[k]
-            return a.margin + (b.margin - a.margin) * (t - a.t) / (b.t - a.t)
-        }
-        return marginTable[marginTable.count - 1].margin
+    public static let darkMarginTable: [(m: Double, margin: Double)] = [
+        (79.397, 8.890357668551713), (80, 9.108050347595269), (84, 10.55233872163963),
+        (86, 11.28155120366447), (90, 12.75407376036804), (95, 14.62043122145985),
+        (100, 16.51394288682274), (104, 18.04720109831908), (108, 19.5959636229923),
+        (112, 21.15945097432702), (118, 23.53071199123908), (122, 25.12794171889977),
+        (126, 26.73757728463126), (130, 28.35906798674353), (134, 29.99190449532945),
+        (138, 31.6356164888688), (142, 33.28976861216415), (146, 34.8158951514297),
+        (150, 36.24367288349053), (154, 37.67537878239997), (157, 38.75173620680967),
+        (160, 39.83030308810147),
+    ]
+
+    public static func margin(m: Double, dark: Bool = false) -> Double {
+        dark ? margin(at: m, darkMarginTable.map { ($0.m, $0.margin) }) : margin(at: min(max((m - 64) / 96, 0), 1), marginTable.map { ($0.t, $0.margin) })
     }
 
-    public static func imageRect(box: [Double]) -> [Double] {
-        let M = margin(m: min(box[2], box[3]))
+    private static func margin(at x: Double, _ table: [(x: Double, margin: Double)]) -> Double {
+        if x <= table[0].x { return table[0].margin }
+        for k in 1..<table.count where x <= table[k].x {
+            let a = table[k - 1], b = table[k]
+            return a.margin + (b.margin - a.margin) * (x - a.x) / (b.x - a.x)
+        }
+        return table[table.count - 1].margin
+    }
+
+    public static func imageRect(box: [Double], dark: Bool = false) -> [Double] {
+        let M = margin(m: min(box[2], box[3]), dark: dark)
         let x0 = (box[0] - M).rounded(.down), y0 = (box[1] - M).rounded(.down)
         let x1 = (box[0] + box[2] + M).rounded(.up), y1 = (box[1] + box[3] + M).rounded(.up)
         return [x0, y0, x1 - x0, y1 - y0]
     }
 
-    public static func groupClamp(m: Double, spacing s: Double) -> Double { max(margin(m: m), s) + 4 }
+    public static func groupClamp(m: Double, spacing s: Double, dark: Bool = false) -> Double { max(margin(m: m, dark: dark), s) + 4 }
 
-    public static func groupImageRect(box: [Double], m: Double, spacing s: Double) -> [Double] {
-        let g = groupClamp(m: m, spacing: s) - 4
+    public static func groupImageRect(box: [Double], m: Double, spacing s: Double, dark: Bool = false) -> [Double] {
+        let g = groupClamp(m: m, spacing: s, dark: dark) - 4
         let x0 = (box[0] - g).rounded(.down), y0 = (box[1] - g).rounded(.down)
         let x1 = (box[0] + box[2] + g).rounded(.up), y1 = (box[1] + box[3] + g).rounded(.up)
         return [x0, y0, x1 - x0, y1 - y0]
