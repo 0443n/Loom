@@ -99,6 +99,20 @@ final class SVGTests: XCTestCase {
         XCTAssertEqual(c.clips.count, 2)
     }
 
+    func testInheritedCurrentColorFollowsTheShapeColor() throws {
+        let (c, _) = try vector("""
+        <svg viewBox="0 0 48 48">
+          <g color="#ff0000" fill="currentColor" stroke="currentColor">
+            <rect width="8" height="8" color="#0000ff"/>
+            <rect width="8" height="8"/>
+          </g>
+          <g fill="currentColor"><rect width="8" height="8" color="#00ff00"/></g>
+        </svg>
+        """)
+        XCTAssertEqual(c.nodes.map(\.fill), [.color(0x0000_ffff), .color(0xff00_00ff), .color(0x00ff_00ff)])
+        XCTAssertEqual(c.nodes.prefix(2).map(\.stroke), [.color(0x0000_ffff), .color(0xff00_00ff)])
+    }
+
     func testInheritKeepsTheParentVisibilityAndFillRules() throws {
         let (c, _) = try vector("""
         <svg viewBox="0 0 48 48">
