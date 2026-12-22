@@ -61,6 +61,51 @@ public enum MetalGlassPathSDF {
     public static let segmentLimit = 2048
     public static let coordinateLimit = 1e6
     public static let workLimit = 200_000_000
+    public static let elementLimit = 1 << 15
+    public static let analysisSegmentLimit = 1 << 14
+    public static let intersectionLimit = 1000
+    public static let pairLimit = 1_000_000
+
+    public static func fillable(_ steps: [Step], scale: Double) -> Bool {
+        guard let s = segments(steps, tolerance: 0.5 / scale, limit: analysisSegmentLimit) else { return false }
+        return intersections(s, stoppingAt: intersectionLimit) != nil
+    }
+
+    public static func intersections(_ s: [Float], stoppingAt limit: Int) -> Int? {
+        let n = s.count / 4
+        func range(_ axis: Int) -> (low: [Float], high: [Float], overlap: Float) {
+            let low = (0..<n).map { min(s[$0 * 4 + axis], s[$0 * 4 + axis + 2]) }, high = (0..<n).map { max(s[$0 * 4 + axis], s[$0 * 4 + axis + 2]) }
+            let extent = (high.max() ?? 0) - (low.min() ?? 0)
+            return (low, high, extent > 0 ? zip(low, high).reduce(0) { $0 + $1.1 - $1.0 } / extent : .infinity)
+        }
+        let across = range(0), down = range(1)
+        let (sweep, other) = across.overlap < down.overlap ? (across, down) : (down, across)
+        let low = sweep.low, high = sweep.high, left = other.low, right = other.high
+        let order = (0..<n).sorted { low[$0] < low[$1] }
+        var found = 0, pairs = 0
+        for k in 0..<n {
+            let i = order[k]
+            var m = k + 1
+            while m < n, low[order[m]] <= high[i] {
+                let j = order[m]
+                m += 1
+                pairs += 1
+                if pairs > pairLimit { return nil }
+                if left[j] > right[i] || right[j] < left[i] { continue }
+                let rx = s[i * 4 + 2] - s[i * 4], ry = s[i * 4 + 3] - s[i * 4 + 1]
+                let sx = s[j * 4 + 2] - s[j * 4], sy = s[j * 4 + 3] - s[j * 4 + 1]
+                let d = rx * sy - ry * sx
+                if d == 0 { continue }
+                let qx = s[j * 4] - s[i * 4], qy = s[j * 4 + 1] - s[i * 4 + 1]
+                let t = (qx * sy - qy * sx) / d, u = (qx * ry - qy * rx) / d
+                if t > 1e-4, t < 1 - 1e-4, u > 1e-4, u < 1 - 1e-4 {
+                    found += 1
+                    if found > limit { return nil }
+                }
+            }
+        }
+        return found
+    }
 
     public static func usable(_ values: [Double]) -> Bool { values.allSatisfy { abs($0) <= coordinateLimit } }
 
@@ -72,11 +117,11 @@ public enum MetalGlassPathSDF {
 
     public static func affordable(width: Int, height: Int, segments: Int) -> Bool { width * height * segments <= workLimit }
 
-    public static func segments(_ steps: [Step], tolerance: Double = 0.02) -> [Float]? {
+    public static func segments(_ steps: [Step], tolerance: Double = 0.02, limit: Int = segmentLimit) -> [Float]? {
         var out: [Float] = []
         var start = [0.0, 0.0], at: [Double]?
         func line(to p: [Double]) -> Bool {
-            guard usable(p), out.count < segmentLimit * 4 else { return false }
+            guard usable(p), out.count < limit * 4 else { return false }
             if let from = at, p != from { out += [Float(from[0]), Float(from[1]), Float(p[0]), Float(p[1])] }
             at = p
             return true
@@ -84,7 +129,7 @@ public enum MetalGlassPathSDF {
         func bend(_ a: [Double], _ b: [Double], _ c: [Double]) -> Double { hypot(a[0] - 2 * b[0] + c[0], a[1] - 2 * b[1] + c[1]) }
         func curve(_ deviation: Double, _ point: (Double) -> [Double]) -> Bool {
             let count = (deviation / tolerance).squareRoot().rounded(.up)
-            guard count <= Double(segmentLimit) else { return false }
+            guard count <= Double(limit) else { return false }
             let n = max(1, Int(count))
             return (1...n).allSatisfy { line(to: point(Double($0) / Double(n))) }
         }

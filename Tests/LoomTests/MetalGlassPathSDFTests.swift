@@ -112,4 +112,41 @@ final class MetalGlassPathSDFTests: XCTestCase {
         XCTAssertEqual(f.aberrationAmount, -5)
         XCTAssertEqual(f.aberrationAngle, Double.pi / 2)
     }
+
+    func testIntersectionsAreCountedUpToTheLimit() {
+        func steps(_ points: [[Double]]) -> [MetalGlassPathSDF.Step] { [.move(points[0])] + points.dropFirst().map { .line($0) } + [.close] }
+        let square = steps([[0, 0], [10, 0], [10, 10], [0, 10]])
+        XCTAssertEqual(MetalGlassPathSDF.intersections(MetalGlassPathSDF.segments(square) ?? [], stoppingAt: 0), 0)
+        let bow = steps([[0, 0], [10, 10], [10, 0], [0, 10]])
+        XCTAssertEqual(MetalGlassPathSDF.intersections(MetalGlassPathSDF.segments(bow) ?? [], stoppingAt: 1), 1)
+        XCTAssertNil(MetalGlassPathSDF.intersections(MetalGlassPathSDF.segments(bow) ?? [], stoppingAt: 0))
+        var bars: [MetalGlassPathSDF.Step] = []
+        for i in 0..<300 {
+            let x = Double(i) * 2
+            bars += [.move([x, 0]), .line([x + 1, 0]), .line([x + 1, 100]), .line([x, 100]), .close]
+        }
+        XCTAssertTrue(MetalGlassPathSDF.fillable(bars, scale: 2))
+        var points: [[Double]] = []
+        for i in 0..<400 {
+            let x: Double = i % 2 == 0 ? 0 : 100
+            let y = Double((i * 37) % 101) / 50
+            points.append([x, y])
+        }
+        XCTAssertFalse(MetalGlassPathSDF.fillable(steps(points), scale: 2))
+    }
+
+    func testManySeparateBarsAreFillableInEitherDirection() {
+        for flipped in [false, true] {
+            var bars: [Float] = []
+            for i in 0..<1000 {
+                let x = Float(i) * 2
+                let corners: [(Float, Float)] = [(x, 0), (x + 1, 0), (x + 1, 100), (x, 100)]
+                for k in 0..<4 {
+                    let a = corners[k], b = corners[(k + 1) % 4]
+                    bars += flipped ? [a.1, a.0, b.1, b.0] : [a.0, a.1, b.0, b.1]
+                }
+            }
+            XCTAssertEqual(MetalGlassPathSDF.intersections(bars, stoppingAt: MetalGlassPathSDF.intersectionLimit), 0)
+        }
+    }
 }
