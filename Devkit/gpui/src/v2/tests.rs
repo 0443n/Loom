@@ -2041,6 +2041,31 @@ fn a_moving_shadow_is_blurred_once() {
 }
 
 #[test]
+fn a_growing_shadow_reuses_its_blur() {
+    let frame = |matrix: f32, k: f32| {
+        let mut list = List::new();
+        list.quad([0., 0., 300., 300.], WHITE);
+        list.push(11, &[F(matrix), 0, 0, F(matrix), F(60.), F(50.)]);
+        begin_shadow(&mut list, 0., 4. * k, 6. * k, 0x00000080);
+        list.quad([0., 0., 60. * k, 40. * k], WHITE);
+        list.quad([40. * k, 20. * k, 60. * k, 60. * k], WHITE);
+        list.push(71, &[]);
+        list.push(12, &[]);
+        list.finish()
+    };
+    let mut growing = surface(300, 300);
+    for step in 0..=15 {
+        let scale = 0.85 + step as f32 * 0.01;
+        let pixels = growing.read(&frame(scale, 1.)).unwrap();
+        if step % 5 == 0 {
+            let exact = surface(300, 300).read(&frame(1., scale)).unwrap();
+            assert!(close(&pixels, &exact, 2), "scale {scale}");
+        }
+    }
+    assert_eq!(growing.cache.blurs, 1);
+}
+
+#[test]
 fn a_panel_keeps_its_shadow_while_its_content_changes() {
     let frame = |inner: f32| {
         let mut list = List::new();
