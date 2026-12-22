@@ -495,6 +495,8 @@ final class SegmentsLayer: LoomLayer {
         var moved = false
     }
     private var tracking: Tracking?
+    weak var renderer: Renderer?
+    private(set) var native: LoomGlassSegmentedControl?
 
     override func commonInit() {
         super.commonInit()
@@ -515,7 +517,55 @@ final class SegmentsLayer: LoomLayer {
     var selectionLayer: CALayer { selection }
     var isTracking: Bool { tracking != nil }
 
+    private func dropNative() {
+        guard let native else { return }
+        native.unmount()
+        renderer?.metalGlass.drop(control: self)
+        self.native = nil
+        viewport.isHidden = false
+    }
+
+    private func configureNative(_ e: Element, theme: LoomTheme) -> Bool {
+        let s = e.style
+        guard !s.glassSize.isEmpty, LoomMetalGlass.usable, let size = MetalGlassSegmentSize(name: s.glassSize) else {
+            dropNative()
+            return false
+        }
+        let titles = LoomSegmentOption.read(s.steps).map(\.title)
+        let index: Int? = s.value.isNaN || titles.isEmpty ? nil : min(titles.count - 1, max(0, Int(s.value)))
+        let dark: Bool
+        switch LoomSurfaceValues.field(s.backdrop, "appearance")?.text {
+        case "dark": dark = true
+        case "light": dark = false
+        default: dark = theme.isDark
+        }
+        let key = LoomMetalGlass.stills ? LoomMetalGlass.stillKey : (renderer?.hostView?.window?.isKeyWindow ?? true)
+        let control: LoomGlassSegmentedControl
+        if let n = native {
+            control = n
+            control.configure(labels: titles, size: size, selected: index, dark: dark, key: key)
+        } else {
+            control = LoomGlassSegmentedControl(labels: titles, size: size, selected: index ?? 0)
+            control.configure(labels: titles, size: size, selected: index, dark: dark, key: key)
+            native = control
+            tracking = nil
+            lens.reset()
+        }
+        viewport.isHidden = true
+        if index != nil { selectedIndex = index }
+        control.mount(on: self)
+        if let renderer {
+            renderer.metalGlass.register(control: control, owner: self)
+            control.redraw = { [weak renderer, weak control] in renderer?.drawMetalControl(control) }
+            renderer.scheduleMetalGlass()
+        }
+        let disabledOpacity = s.disabled ? Float(0.45 * s.opacity) : Float(s.opacity)
+        if opacity != disabledOpacity { opacity = disabledOpacity }
+        return true
+    }
+
     func reset() {
+        dropNative()
         tracking = nil
         lifted = false
         lens.reset()
@@ -540,6 +590,7 @@ final class SegmentsLayer: LoomLayer {
     }
 
     override func configure(_ e: Element, theme: LoomTheme) {
+        if configureNative(e, theme: theme) { return }
         let s = e.style
         if s.disabled { cancelTracking() }
         let box = e.textLayout as? SegmentsBox
@@ -733,6 +784,11 @@ final class SegmentsLayer: LoomLayer {
     }
 
     override func layoutContent() {
+        if let native {
+            native.dirty = true
+            renderer?.scheduleMetalGlass()
+            return
+        }
         updateLayout(.immediate)
     }
 
@@ -933,6 +989,10 @@ final class SegmentsLayer: LoomLayer {
     }
 
     func press(at p: CGPoint) {
+        if let native {
+            native.press(at: native.localPoint(p, hostBounds: bounds))
+            return
+        }
         let slots = slotFrames
         guard !slots.isEmpty else { return }
         let pressedIndex: Int
@@ -955,6 +1015,10 @@ final class SegmentsLayer: LoomLayer {
     }
 
     func drag(to p: CGPoint) {
+        if let native {
+            native.drag(to: native.localPoint(p, hostBounds: bounds))
+            return
+        }
         guard var t = tracking else { return }
         let outside = compactStyle != nil && !bounds.insetBy(dx: -24, dy: -24).contains(p)
         t.moved = t.moved || abs(p.x - t.start.x) > 2 || outside
@@ -978,6 +1042,12 @@ final class SegmentsLayer: LoomLayer {
     }
 
     func release(at p: CGPoint) -> (index: Int, changed: Bool)? {
+        if let native {
+            let before = selectedIndex
+            guard let index = native.release(at: native.localPoint(p, hostBounds: bounds)) else { return nil }
+            selectedIndex = index
+            return (index, index != before)
+        }
         guard let t = tracking else { return nil }
         tracking = nil
         if t.canScroll && t.moved { return nil }
@@ -1008,6 +1078,10 @@ final class SegmentsLayer: LoomLayer {
     }
 
     func cancelTracking() {
+        if let native {
+            if native.model.pressing { native.cancel() }
+            return
+        }
         guard tracking != nil else { return }
         tracking = nil
         lifted = false

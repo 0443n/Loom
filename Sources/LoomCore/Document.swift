@@ -198,6 +198,8 @@ public enum PropKey: UInt16, CaseIterable {
 
     case fit
 
+    case glassSize
+
     case alignsOverflow
 
     case onTextAction

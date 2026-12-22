@@ -791,7 +791,7 @@ public enum MetalGlassPacker {
 }
 
 public enum MetalGlassTintPacker {
-    public static func pack(_ t: MetalGlassTint, gamma: Double = 1) -> [Float] {
+    public static func pack(_ t: MetalGlassTint, gamma: Double = 1, offscreen8: Bool = false) -> [Float] {
         var v = [Float](repeating: 0, count: 36)
         for k in 0..<min(20, t.matrix.count) { v[k] = Float(t.matrix[k]) }
         v[20] = Float(t.clamp > 0 ? pow(t.clamp, 1 / gamma) : 0)
@@ -801,6 +801,8 @@ public enum MetalGlassTintPacker {
         }
         v[28] = Float(t.fillOffset)
         for k in 0..<4 { v[29 + k] = Float(t.bezier[k]) }
+        v[33] = offscreen8 ? 1 : 0
+        if offscreen8 { for k in 0...20 { v[k] = MetalGlassHalf.round(v[k]) } }
         return v
     }
 }

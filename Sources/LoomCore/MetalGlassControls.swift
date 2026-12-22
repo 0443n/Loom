@@ -1,0 +1,612 @@
+import Foundation
+
+public struct MetalGlassSpring: Hashable, Sendable {
+    public var response: Double
+    public var dampingFraction: Double
+
+    public init(response: Double, dampingFraction: Double) {
+        self.response = response
+        self.dampingFraction = dampingFraction
+    }
+
+    public static let lift = MetalGlassSpring(response: 0.2377, dampingFraction: 1.050)
+    public static let drop = MetalGlassSpring(response: 0.2378, dampingFraction: 1.049)
+    public static let move = MetalGlassSpring(response: 0.3397, dampingFraction: 1.030)
+    public static let flexPress = MetalGlassSpring(response: 0.235, dampingFraction: 0.644)
+    public static let platterPress = MetalGlassSpring(response: 0.13, dampingFraction: 0.56)
+    public static let platterRelease = MetalGlassSpring(response: 0.2365, dampingFraction: 0.575)
+    public static let glowRelease = MetalGlassSpring(response: 0.50, dampingFraction: 0.98)
+
+    public var omega0: Double { 2 * .pi / response }
+    public var stiffness: Double { omega0 * omega0 }
+    public var damping: Double { 2 * dampingFraction * omega0 }
+
+    public func evaluate(d0: Double, v0: Double, tau: Double) -> (d: Double, v: Double) {
+        let t = max(0, tau)
+        let w0 = omega0, z = dampingFraction
+        if z < 1 - 1e-9 {
+            let wd = w0 * (1 - z * z).squareRoot()
+            let b = (v0 + z * w0 * d0) / wd
+            let e = exp(-z * w0 * t), c = cos(wd * t), s = sin(wd * t)
+            let d = e * (d0 * c + b * s)
+            let v = e * ((-z * w0) * (d0 * c + b * s) + (-d0 * wd * s + b * wd * c))
+            return (d, v)
+        }
+        if abs(z - 1) <= 1e-9 {
+            let e = exp(-w0 * t)
+            let b = v0 + w0 * d0
+            return (e * (d0 + b * t), e * (b - w0 * (d0 + b * t)))
+        }
+        let s = (z * z - 1).squareRoot()
+        let r1 = -w0 * (z - s), r2 = -w0 * (z + s)
+        let c2 = (v0 - r1 * d0) / (r2 - r1)
+        let c1 = d0 - c2
+        let e1 = exp(r1 * t), e2 = exp(r2 * t)
+        return (c1 * e1 + c2 * e2, c1 * r1 * e1 + c2 * r2 * e2)
+    }
+}
+
+public struct MetalGlassSpringValue: Hashable, Sendable {
+    public private(set) var target: Double
+    public private(set) var spring: MetalGlassSpring
+    public internal(set) var startTime: Double
+    var startValue: Double
+    var startVelocity: Double
+    var direct = false
+
+    public init(_ value: Double, spring: MetalGlassSpring = .drop) {
+        target = value
+        self.spring = spring
+        startTime = 0
+        startValue = value
+        startVelocity = 0
+    }
+
+    public func value(at t: Double) -> Double {
+        if direct || t <= startTime { return direct ? target : startValue }
+        return target + spring.evaluate(d0: startValue - target, v0: startVelocity, tau: t - startTime).d
+    }
+
+    public func velocity(at t: Double) -> Double {
+        if direct || t <= startTime { return startVelocity }
+        return spring.evaluate(d0: startValue - target, v0: startVelocity, tau: t - startTime).v
+    }
+
+    public mutating func retarget(_ newTarget: Double, spring s: MetalGlassSpring, at t: Double) {
+        let x = value(at: t), v = velocity(at: t)
+        target = newTarget
+        spring = s
+        startTime = t
+        startValue = x
+        startVelocity = v
+        direct = false
+    }
+
+    public mutating func set(_ x: Double, velocity v: Double = 0, at t: Double) {
+        target = x
+        startValue = x
+        startTime = t
+        startVelocity = v
+        direct = true
+    }
+
+    public func isSettled(at t: Double, eps: Double = 1e-3) -> Bool {
+        if direct { return true }
+        return abs(value(at: t) - target) < eps && abs(velocity(at: t)) < eps * 10
+    }
+}
+
+public struct MetalGlassPress: Sendable {
+    public var pressedScale: Double
+    public var glowLevel: Double
+    public var bigGlowLevel: Double
+    public var glowBaseSize: Double = 90
+    public var pressSpring: MetalGlassSpring
+    public var releaseSpring: MetalGlassSpring
+    public var pressBackdate: Double = 0.025
+    public var showDelay: Double = 0.008
+    static let glowRise = MetalGlassSpring(response: 0.09, dampingFraction: 1.0)
+    static let dragGlowSpring = MetalGlassSpring(response: 0.48, dampingFraction: 1.0)
+
+    public private(set) var scale = MetalGlassSpringValue(1)
+    public private(set) var pressed = false
+    var pressTime = -Double.infinity
+    var releaseTime = -Double.infinity
+    public private(set) var pointer = CGPoint.zero
+    var pressPoint = CGPoint.zero
+    var glowScale = MetalGlassSpringValue(1)
+    var glowOp = MetalGlassSpringValue(1)
+    var glowRiseValue = MetalGlassSpringValue(0)
+    var dragGlow = false
+    public var dragGlowDistance: Double = 26
+
+    public init(pressedScale: Double, glowLevel: Double, bigGlowLevel: Double = 0,
+                pressSpring: MetalGlassSpring = .flexPress, releaseSpring: MetalGlassSpring = .flexPress) {
+        self.pressedScale = pressedScale
+        self.glowLevel = glowLevel
+        self.bigGlowLevel = bigGlowLevel
+        self.pressSpring = pressSpring
+        self.releaseSpring = releaseSpring
+    }
+
+    public init(width: Double, height: Double) {
+        let g = MetalGlassPress.glowLevels(width: width)
+        self.init(pressedScale: MetalGlassPress.pressedScale(width: width, height: height), glowLevel: g.little, bigGlowLevel: g.big)
+    }
+
+    public static func pressedScale(width w: Double, height h: Double) -> Double {
+        if w <= 100 { return 1 + 2.5 / w }
+        if h > 100 { return 1 + 2.04 / w }
+        return 1 + 2.25 / w
+    }
+
+    public static func glowLevels(width w: Double) -> (little: Double, big: Double) {
+        let little = min(0.2625, max(0.0375, 0.1132 + 0.00891 * (151.5 - w)))
+        let big = min(0.75, max(0, 0.0797 + 0.009375 * (151.5 - w)))
+        return (little, big)
+    }
+
+    public static let littleGlowMatrix: [Double] = [2.3229, -0.5962, -0.0600, 0, 0, -0.1772, 1.9040, -0.0602, 0, 0,
+                                                    -0.1773, -0.5958, 2.4399, 0, 0, 0, 0, 0, 1, 0]
+    public static let bigGlowMatrix: [Double] = [1.1575, -0.1431, -0.0144, 0, 0.05, -0.0425, 1.057, -0.0145, 0, 0.05,
+                                                 -0.0426, -0.143, 1.1856, 0, 0.05, 0, 0, 0, 1, 0]
+
+    public mutating func press(at p: CGPoint, time t: Double) {
+        pressed = true
+        pressTime = t
+        pointer = p
+        pressPoint = p
+        dragGlow = false
+        let t0 = t - pressBackdate
+        scale.retarget(pressedScale, spring: pressSpring, at: max(t0, scale.startTime))
+        glowScale = MetalGlassSpringValue(1)
+        glowOp = MetalGlassSpringValue(1)
+        glowRiseValue = MetalGlassSpringValue(0)
+        glowRiseValue.retarget(1, spring: Self.glowRise, at: t0)
+        releaseTime = -Double.infinity
+    }
+
+    public mutating func drag(to p: CGPoint, time t: Double) {
+        pointer = p
+        if pressed && !dragGlow && hypot(p.x - pressPoint.x, p.y - pressPoint.y) >= dragGlowDistance {
+            dragGlow = true
+            glowScale.retarget(2, spring: Self.dragGlowSpring, at: t)
+            glowOp.retarget(0.5, spring: Self.dragGlowSpring, at: t)
+        }
+    }
+
+    public mutating func endPress(at p: CGPoint, time t: Double) {
+        guard pressed else { return }
+        pressed = false
+        pointer = p
+        releaseTime = t
+        scale.retarget(1, spring: releaseSpring, at: t)
+        glowScale.retarget(3.95, spring: .glowRelease, at: t)
+        glowOp.retarget(0, spring: .glowRelease, at: t)
+    }
+
+    public struct State: Equatable, Sendable {
+        public var scale: Double
+        public var glowCenter: CGPoint
+        public var glowSize: Double
+        public var glowOpacity: Double
+        public var bigGlowOpacity: Double
+        public var active: Bool
+
+        public static let rest = State(scale: 1, glowCenter: .zero, glowSize: 90, glowOpacity: 0, bigGlowOpacity: 0, active: false)
+    }
+
+    public func state(at t: Double) -> State {
+        var op = 0.0, sz = glowBaseSize, big = 0.0
+        if pressed || releaseTime.isFinite {
+            let shown = t >= pressTime + showDelay
+            let f = max(0, glowOp.value(at: t)) * min(1, max(0, glowRiseValue.value(at: t)))
+            op = shown ? glowLevel * f : 0
+            sz = glowBaseSize * glowScale.value(at: t)
+            big = shown ? bigGlowLevel * (pressed ? 1 : min(1, max(0, f))) : 0
+        }
+        let s = (pressed && t < pressTime + showDelay) ? 1 : scale.value(at: t)
+        let active = pressed || abs(s - 1) > 1e-5 || op > 1e-4
+        return State(scale: s, glowCenter: pointer, glowSize: sz, glowOpacity: op, bigGlowOpacity: big, active: active)
+    }
+}
+
+public enum MetalGlassSegmentSize: String, CaseIterable, Sendable {
+    case extraLarge = "xl", large, regular
+
+    public init?(name: String) {
+        switch name.lowercased() {
+        case "xl", "extralarge", "x-large", "unified": self = .extraLarge
+        case "l", "large", "expanded": self = .large
+        case "r", "regular", "compact", "unifiedcompact": self = .regular
+        default: return nil
+        }
+    }
+
+    public var height: Double { switch self { case .extraLarge: 36; case .large: 28; case .regular: 24 } }
+    public var pillInset: Double { switch self { case .extraLarge: 4; case .large: 2; case .regular: 2 } }
+    public var labelPadding: Double { switch self { case .extraLarge: 7; case .large: 6; case .regular: 5 } }
+    public var pillGap: Double { 5 }
+    public var pillHeight: Double { height - 2 * pillInset }
+    public var liftOutsetX: Double { switch self { case .extraLarge: 10; case .large: 8; case .regular: 7 } }
+    public var liftOutsetY: Double { (pillHeight * 1.5 + 2 - pillHeight) / 2 }
+    public var displacementHeight: Double { 0.75 * height }
+}
+
+public struct MetalGlassSegmentedLayout: Equatable, Sendable {
+    public var size: MetalGlassSegmentSize
+    public var labels: [String]
+    public var textWidths: [Double]
+    public var advances: [Double]
+    public var pillFrames: [CGRect]
+    public var controlSize: CGSize
+
+    public static let fontSize = 13.0
+
+    public init(labels: [String], advances: [Double], size: MetalGlassSegmentSize) {
+        self.size = size
+        self.labels = labels
+        self.advances = advances
+        textWidths = advances.map { ($0 * 2).rounded(.up) / 2 + 2 }
+        var x = size.pillInset
+        var frames: [CGRect] = []
+        for w in textWidths {
+            let pw = max(size.pillHeight, w + 2 * size.labelPadding)
+            frames.append(CGRect(x: x, y: size.pillInset, width: pw, height: size.pillHeight))
+            x += pw + size.pillGap
+        }
+        pillFrames = frames
+        controlSize = CGSize(width: frames.isEmpty ? 2 * size.pillInset : x - size.pillGap + size.pillInset, height: size.height)
+    }
+
+    public var count: Int { labels.count }
+
+    public func pressedFrame(_ i: Int, selected: Int) -> CGRect {
+        var r = pillFrames[i]
+        guard i != selected else { return r }
+        var l = r.minX, rr = r.maxX
+        if i == 0 { l -= 1 } else if selected == 0 { l += 1 }
+        if i == count - 1 { rr += 2 } else if selected == count - 1 { rr -= 2 }
+        r.origin.x = l
+        r.size.width = rr - l
+        return r
+    }
+
+    public func lifted(_ r: CGRect) -> CGRect {
+        r.insetBy(dx: -size.liftOutsetX, dy: -size.liftOutsetY)
+    }
+
+    public func segment(atX x: Double) -> Int {
+        var best = 0, bd = Double.infinity
+        for (i, f) in pillFrames.enumerated() {
+            let d = x < f.minX ? f.minX - x : (x > f.maxX ? x - f.maxX : 0)
+            if d < bd {
+                bd = d
+                best = i
+            }
+        }
+        return best
+    }
+
+    public func labelTextBox(_ i: Int) -> CGRect {
+        let f = pillFrames[i]
+        let w = textWidths[i]
+        let x = f.minX + ((f.width - w) / 2 * 2).rounded() / 2
+        let top = ((size.height - 13) / 2).rounded(.up)
+        return CGRect(x: x, y: top, width: w, height: 13)
+    }
+}
+
+public final class MetalGlassSegmentedLens {
+    public struct Latency: Sendable {
+        public var press = 0.0184
+        public var releaseInFlight = 0.0061
+        public var releaseSettled = 0.0182
+        public var releaseSettledOther = 0.0245
+        public var releaseAfterDrag = 0.024
+        public var drag = 0.006
+        public var animatedSelection = 0.014
+        public var selectionJump = 0.0095
+        public var settleAge = 0.36
+        public init() {}
+    }
+
+    public struct State: Sendable {
+        public var rect: CGRect
+        public var p: Double
+        public var lifted: Bool
+        public var labelScale: Double { 1 + 0.1 * p }
+        public var selected: Int
+        public var platter: MetalGlassPress.State
+        public var animating: Bool
+
+        public init(rect: CGRect, p: Double, lifted: Bool, selected: Int, platter: MetalGlassPress.State, animating: Bool) {
+            self.rect = rect
+            self.p = p
+            self.lifted = lifted
+            self.selected = selected
+            self.platter = platter
+            self.animating = animating
+        }
+    }
+
+    public private(set) var layout: MetalGlassSegmentedLayout
+    public private(set) var selected: Int
+    public var latency = Latency()
+    public var onSelectionChange: ((Int) -> Void)?
+
+    var x: MetalGlassSpringValue, w: MetalGlassSpringValue, h: MetalGlassSpringValue, p: MetalGlassSpringValue
+    var cy: Double
+    var platter: MetalGlassPress
+    var pending: [(t: Double, seq: Int, apply: (MetalGlassSegmentedLens, Double) -> Void)] = []
+    var seq = 0
+    public private(set) var pressing = false
+    public private(set) var releasedSelection: Int?
+    var pressSeg = 0
+    var pressX = 0.0
+    var pressTxTime = -Double.infinity
+    var dragging = false
+    var dragOffset = 0.0
+    var morphed = false
+    var trackWidth = 0.0
+    var lastDrag: (t: Double, c: Double)?
+
+    public init(layout: MetalGlassSegmentedLayout, selected: Int = 0) {
+        self.layout = layout
+        let s = max(0, min(selected, layout.count - 1))
+        self.selected = s
+        let r = layout.pillFrames.isEmpty ? .zero : layout.pillFrames[s]
+        x = MetalGlassSpringValue(r.minX)
+        w = MetalGlassSpringValue(r.width)
+        h = MetalGlassSpringValue(r.height)
+        p = MetalGlassSpringValue(0)
+        cy = r.midY
+        platter = MetalGlassSegmentedLens.makePlatter(layout)
+    }
+
+    static func makePlatter(_ l: MetalGlassSegmentedLayout) -> MetalGlassPress {
+        let gw = MetalGlassPress.glowLevels(width: l.controlSize.width)
+        var platter = MetalGlassPress(pressedScale: MetalGlassPress.pressedScale(width: l.controlSize.width, height: l.size.height),
+                                      glowLevel: gw.little, bigGlowLevel: gw.big, pressSpring: .platterPress, releaseSpring: .platterRelease)
+        platter.glowBaseSize = min(90, 1.5 * l.size.height)
+        platter.pressBackdate = 0.038
+        return platter
+    }
+
+    func schedule(_ t: Double, _ f: @escaping (MetalGlassSegmentedLens, Double) -> Void) {
+        seq += 1
+        pending.append((t, seq, f))
+        pending.sort { $0.t != $1.t ? $0.t < $1.t : $0.seq < $1.seq }
+    }
+
+    func advance(to t: Double) {
+        while let first = pending.first, first.t <= t {
+            pending.removeFirst()
+            first.apply(self, first.t)
+        }
+    }
+
+    func retargetRect(_ r: CGRect, spring s: MetalGlassSpring, at t: Double) {
+        x.retarget(r.minX, spring: s, at: t)
+        w.retarget(r.width, spring: s, at: t)
+        h.retarget(r.height, spring: s, at: t)
+    }
+
+    public func mouseDown(x px: Double, y py: Double = 0, time t: Double) {
+        advance(to: t)
+        guard layout.count > 0 else { return }
+        let seg = layout.segment(atX: px)
+        pressing = true
+        pressSeg = seg
+        pressX = px
+        dragging = false
+        morphed = false
+        lastDrag = nil
+        platter.press(at: CGPoint(x: px, y: py), time: t)
+        let sel = selected
+        let target = layout.lifted(layout.pressedFrame(seg, selected: sel))
+        let spring: MetalGlassSpring = seg == sel ? .lift : .move
+        trackWidth = target.width
+        schedule(t + latency.press) { m, ts in
+            m.retargetRect(target, spring: spring, at: ts)
+            m.p.retarget(1, spring: spring, at: ts)
+            m.pressTxTime = ts
+        }
+    }
+
+    public func mouseDragged(x px: Double, y py: Double = 0, time t: Double) {
+        advance(to: t)
+        guard pressing else { return }
+        platter.drag(to: CGPoint(x: px, y: py), time: t)
+        let cw = layout.controlSize.width
+        if !dragging {
+            dragging = true
+            let lens = layout.lifted(layout.pressedFrame(pressSeg, selected: selected))
+            dragOffset = lens.midX - pressX
+        }
+        let ts = t + latency.drag
+        let tw = trackWidth
+        if px > cw + 10 || px < -10 {
+            if !morphed {
+                morphed = true
+                let end = px > cw ? layout.count - 1 : 0
+                let target = layout.lifted(layout.pressedFrame(end, selected: selected))
+                schedule(ts) { m, tt in m.retargetRect(target, spring: .move, at: tt) }
+            }
+            return
+        }
+        let wasMorphed = morphed
+        morphed = false
+        var c = px + dragOffset
+        let cmin = -8 + tw / 2, cmax = cw + 8 - tw / 2
+        if c > cmax { c = cmax + 1.6 * (1 - exp(-(c - cmax) / 15)) }
+        if c < cmin { c = cmin - 1.6 * (1 - exp(-(cmin - c) / 15)) }
+        let v: Double
+        if let ld = lastDrag, t > ld.t { v = (c - ld.c) / (t - ld.t) } else { v = 0 }
+        lastDrag = (t, c)
+        let cc = c
+        schedule(ts) { m, tt in
+            if wasMorphed { m.w.retarget(tw, spring: .move, at: tt) }
+            let wn = m.w.value(at: tt)
+            m.x.set(cc - wn / 2, velocity: v, at: tt)
+        }
+    }
+
+    public func mouseUp(x px: Double, y py: Double = 0, time t: Double) {
+        advance(to: t)
+        guard pressing else { return }
+        pressing = false
+        platter.endPress(at: CGPoint(x: px, y: py), time: t)
+        let newSel: Int
+        let spring: MetalGlassSpring
+        let lat: Double
+        if dragging {
+            let c = x.value(at: t) + w.value(at: t) / 2
+            newSel = morphed ? (px > layout.controlSize.width ? layout.count - 1 : 0) : layout.segment(atX: c)
+            spring = .move
+            lat = latency.releaseAfterDrag
+        } else {
+            newSel = pressSeg
+            spring = .drop
+            let txTime = pending.isEmpty ? pressTxTime : t + latency.press
+            let inFlight = (t - txTime) < latency.settleAge
+            lat = inFlight ? latency.releaseInFlight : (pressSeg == selected ? latency.releaseSettled : latency.releaseSettledOther)
+        }
+        let target = layout.pillFrames[newSel]
+        releasedSelection = newSel
+        schedule(t + lat) { m, ts in
+            m.pending.removeAll()
+            if m.x.direct {
+                let xv = m.x.value(at: ts), vv = m.x.velocity(at: ts)
+                m.x = MetalGlassSpringValue(xv)
+                m.x.set(xv, velocity: vv, at: ts)
+                m.x.direct = false
+            }
+            m.retargetRect(target, spring: spring, at: ts)
+            m.p.retarget(0, spring: spring, at: ts)
+            if m.selected != newSel {
+                m.selected = newSel
+                m.onSelectionChange?(newSel)
+            }
+        }
+        dragging = false
+        morphed = false
+    }
+
+    public func cancel(time t: Double) {
+        advance(to: t)
+        guard pressing else { return }
+        pressing = false
+        dragging = false
+        morphed = false
+        platter.endPress(at: platter.pointer, time: t)
+        let target = layout.pillFrames[selected]
+        schedule(t + latency.releaseInFlight) { m, ts in
+            m.pending.removeAll()
+            m.x.direct = false
+            m.retargetRect(target, spring: .drop, at: ts)
+            m.p.retarget(0, spring: .drop, at: ts)
+        }
+    }
+
+    public func setSelected(_ i: Int, animated: Bool, time t: Double) {
+        advance(to: t)
+        guard i >= 0, i < layout.count else { return }
+        selected = i
+        let r = layout.pillFrames[i]
+        if animated {
+            schedule(t + latency.animatedSelection) { m, ts in m.retargetRect(r, spring: .move, at: ts) }
+        } else {
+            schedule(t + latency.selectionJump) { m, _ in
+                m.x = MetalGlassSpringValue(r.minX)
+                m.w = MetalGlassSpringValue(r.width)
+                m.h = MetalGlassSpringValue(r.height)
+            }
+        }
+    }
+
+    public func setLayout(_ l: MetalGlassSegmentedLayout, selected s: Int? = nil) {
+        layout = l
+        selected = max(0, min(s ?? selected, l.count - 1))
+        let r = l.pillFrames.isEmpty ? .zero : l.pillFrames[selected]
+        x = MetalGlassSpringValue(r.minX)
+        w = MetalGlassSpringValue(r.width)
+        h = MetalGlassSpringValue(r.height)
+        p = MetalGlassSpringValue(0)
+        cy = r.midY
+        pending.removeAll()
+        pressing = false
+        dragging = false
+        morphed = false
+        platter = MetalGlassSegmentedLens.makePlatter(l)
+    }
+
+    public func state(at t: Double) -> State {
+        advance(to: t)
+        var xv = x.value(at: t), wv = w.value(at: t), hv = h.value(at: t)
+        let pRaw = p.value(at: t)
+        let pv = min(1, max(0, pRaw))
+        let dropping = p.target == 0
+        if dropping && pRaw < 0.052 && !pressing {
+            let dx = abs(xv - x.target), dw = abs(wv - w.target), dh = abs(hv - h.target)
+            if max(dx, dw, dh) < 0.62 {
+                xv = x.target
+                wv = w.target
+                hv = h.target
+            }
+        }
+        let lifted = pressing || !pending.isEmpty || !dropping || pRaw >= 6e-4
+        let rect = CGRect(x: xv, y: cy - hv / 2, width: wv, height: hv)
+        let pl = platter.state(at: t)
+        let moving = !pending.isEmpty || pressing || !(x.isSettled(at: t) && w.isSettled(at: t) && h.isSettled(at: t)) || pRaw >= 6e-4 || pl.active
+        return State(rect: rect, p: lifted ? pv : 0, lifted: lifted, selected: selected, platter: pl, animating: moving)
+    }
+}
+
+public enum MetalGlassTintRule {
+    public static let lumaWeights: [Double] = [0.2126, 0.7152, 0.0722]
+    public static let nonKeyMatrix: [Double] = [0.763779998, 0.214508116, 0.021711912,
+                                                0.063790202, 0.914557517, 0.021652289,
+                                                0.06374377, 0.214596272, 0.721660018]
+    public static let achromaticChroma = 3.5e-4
+
+    public static func matrix(color: [Double], dark: Bool, clear: Bool, keyWindow: Bool = true) -> [Double] {
+        let c = Array(color.prefix(3)), alpha = color.count > 3 ? color[3] : 1
+        var m = [Double](repeating: 0, count: 20)
+        m[18] = alpha
+        guard c.count == 3 else { return m }
+        if !keyWindow && !clear {
+            for i in 0..<3 {
+                for j in 0..<3 { m[i * 5 + j] = nonKeyMatrix[i * 3 + j] }
+                m[i * 5 + 4] = dark ? 0.1 : -0.1
+            }
+            return m
+        }
+        let mx = c.max() ?? 0, mn = c.min() ?? 0, l = (mx + mn) / 2
+        if mx - mn < achromaticChroma {
+            let s = 0.3125 / (1 + 0.05 * l * (1 - l))
+            for i in 0..<3 {
+                m[i * 5 + i] = s
+                m[i * 5 + 4] = s * (3.8 * l - 0.8)
+            }
+            return m
+        }
+        let d = min(l, 1 - l), sat = d > 0 ? (mx - mn) / (2 * d) : 0
+        let u = c.map { ($0 - l) * 2 / (mx - mn) }
+        func hsl(_ lv: Double, _ sv: Double) -> [Double] { u.map { min(1, max(0, lv + sv * min(lv, 1 - lv) * $0)) } }
+        let (ya, a, yb, b): (Double, [Double], Double, [Double]) = (dark && !clear)
+            ? (0.15, c, 0.75, hsl(1.1 * l, 0.95 * sat))
+            : (0.15, hsl(0.6 * l, 1.2 * sat), 1, c)
+        for i in 0..<3 {
+            let k = (b[i] - a[i]) / (yb - ya)
+            for j in 0..<3 { m[i * 5 + j] = k * lumaWeights[j] }
+            m[i * 5 + 4] = a[i] - ya * k
+        }
+        return m
+    }
+
+    public static func tint(color: [Double], dark: Bool, clear: Bool = false, keyWindow: Bool = true) -> MetalGlassTint {
+        MetalGlassTint(matrix: matrix(color: color, dark: dark, clear: clear, keyWindow: keyWindow),
+                       clamp: 1.2, distances: [-1, 0, 10], alphas: [1, 1, 0], fillOffset: dark ? 0 : -0.5)
+    }
+}

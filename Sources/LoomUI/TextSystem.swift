@@ -1312,6 +1312,11 @@ public final class TextSystem: TextMeasurer {
             _ = stepSliderBox(element)
             return measureNativeControl?(element, maxWidth)
         }
+        if element.kind == .segments, !element.style.glassSize.isEmpty, let size = MetalGlassSegmentSize(name: element.style.glassSize) {
+            let titles = segmentsBox(element).key.titles
+            let c = LoomGlassSegmentedText.layout(titles, size: size).controlSize
+            return CGSize(width: ceil(c.width * 2) / 2, height: c.height)
+        }
         if element.kind == .segments {
             let segments = segmentsBox(element)
             if element.style.overlapping {

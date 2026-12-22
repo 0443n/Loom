@@ -1,0 +1,91 @@
+import Foundation
+import LoomCore
+import XCTest
+
+final class MetalGlassControlsTests: XCTestCase {
+    func testSpringSettlesAndRetargetsFromVelocity() {
+        var v = MetalGlassSpringValue(0)
+        v.retarget(1, spring: .move, at: 0)
+        XCTAssertEqual(v.value(at: 0), 0)
+        XCTAssertGreaterThan(v.velocity(at: 0.05), 0)
+        XCTAssertEqual(v.value(at: 2), 1, accuracy: 1e-6)
+        let mid = v.value(at: 0.1), vel = v.velocity(at: 0.1)
+        v.retarget(0, spring: .drop, at: 0.1)
+        XCTAssertEqual(v.value(at: 0.1), mid, accuracy: 1e-12)
+        XCTAssertEqual(v.velocity(at: 0.1), vel, accuracy: 1e-9)
+        var u = MetalGlassSpringValue(1)
+        u.retarget(0, spring: .flexPress, at: 0)
+        XCTAssertLessThan((0..<200).map { u.value(at: Double($0) / 400) }.min() ?? 0, 0)
+    }
+
+    func testLayoutFollowsTheNativeRules() {
+        let l = MetalGlassSegmentedLayout(labels: ["A", "Medium", "Much Longer Label"], advances: [8.6, 49.4, 117.2], size: .extraLarge)
+        XCTAssertEqual(l.pillFrames[0].width, 28)
+        XCTAssertEqual(l.textWidths[1], 51.5)
+        XCTAssertEqual(l.pillFrames[1].minX, 4 + 28 + 5)
+        XCTAssertEqual(l.controlSize.height, 36)
+        XCTAssertEqual(l.pressedFrame(0, selected: 1).minX, l.pillFrames[0].minX - 1)
+        XCTAssertEqual(l.pressedFrame(2, selected: 1).maxX, l.pillFrames[2].maxX + 2)
+        XCTAssertEqual(l.lifted(l.pillFrames[1]).height, 28 * 1.5 + 2, accuracy: 1e-12)
+        XCTAssertEqual(MetalGlassSegmentSize(name: "large"), .large)
+        XCTAssertNil(MetalGlassSegmentSize(name: "huge"))
+    }
+
+    func testClickLiftsMovesAndSelectsOnRelease() {
+        let l = MetalGlassSegmentedLayout(labels: ["One", "Two", "Three"], advances: [24, 25, 36], size: .extraLarge)
+        let m = MetalGlassSegmentedLens(layout: l, selected: 0)
+        var picked: [Int] = []
+        m.onSelectionChange = { picked.append($0) }
+        m.mouseDown(x: Double(l.pillFrames[2].midX), time: 10)
+        XCTAssertEqual(m.state(at: 10.01).p, 0)
+        XCTAssertGreaterThan(m.state(at: 10.2).p, 0.5)
+        XCTAssertTrue(m.state(at: 10.2).lifted)
+        m.mouseUp(x: Double(l.pillFrames[2].midX), time: 10.3)
+        XCTAssertEqual(m.releasedSelection, 2)
+        XCTAssertEqual(m.state(at: 10.303).selected, 0)
+        let end = m.state(at: 12)
+        XCTAssertEqual(end.selected, 2)
+        XCTAssertEqual(picked, [2])
+        XCTAssertEqual(end.p, 0)
+        XCTAssertFalse(end.lifted)
+        XCTAssertFalse(end.animating)
+        XCTAssertEqual(end.rect, l.pillFrames[2])
+    }
+
+    func testDragTracksThePointerAndPicksTheSegmentUnderTheLens() {
+        let l = MetalGlassSegmentedLayout(labels: ["One", "Two", "Three"], advances: [24, 25, 36], size: .extraLarge)
+        let m = MetalGlassSegmentedLens(layout: l, selected: 0)
+        let x0 = Double(l.pillFrames[0].midX), x2 = Double(l.pillFrames[2].midX)
+        m.mouseDown(x: x0, time: 0)
+        for i in 1...20 { m.mouseDragged(x: x0 + (x2 - x0) * Double(i) / 20, time: 0.3 + Double(i) * 0.01) }
+        XCTAssertEqual(m.state(at: 0.52).rect.midX, l.lifted(l.pillFrames[0]).midX + x2 - x0, accuracy: 1)
+        m.mouseUp(x: x2, time: 0.55)
+        XCTAssertEqual(m.state(at: 3).selected, 2)
+    }
+
+    func testPressGlowLevelsAndScale() {
+        XCTAssertEqual(MetalGlassPress.pressedScale(width: 44, height: 44), 1 + 2.5 / 44, accuracy: 1e-12)
+        XCTAssertEqual(MetalGlassPress.glowLevels(width: 151.5).little, 0.1132, accuracy: 1e-12)
+        var p = MetalGlassPress(width: 200, height: 60)
+        p.press(at: CGPoint(x: 100, y: 30), time: 1)
+        XCTAssertEqual(p.state(at: 1.001).scale, 1)
+        XCTAssertGreaterThan(p.state(at: 1.2).scale, 1.005)
+        XCTAssertGreaterThan(p.state(at: 1.2).glowOpacity, 0)
+        p.endPress(at: CGPoint(x: 100, y: 30), time: 1.3)
+        XCTAssertFalse(p.state(at: 4).active)
+    }
+
+    func testTintRuleMatchesTheClosedForm() {
+        let m = MetalGlassTintRule.matrix(color: [1, 0.219608, 0.235294, 1], dark: false, clear: false)
+        XCTAssertEqual(m[18], 1)
+        XCTAssertEqual(m[0] / m[1], 0.2126 / 0.7152, accuracy: 1e-9)
+        let gray = MetalGlassTintRule.matrix(color: [0.5, 0.5, 0.5, 1], dark: false, clear: false)
+        XCTAssertEqual(gray[1], 0)
+        XCTAssertEqual(gray[0], gray[6])
+        let nonKey = MetalGlassTintRule.matrix(color: [0.2, 0.78, 0.35, 1], dark: true, clear: false, keyWindow: false)
+        XCTAssertEqual(nonKey[4], 0.1)
+        XCTAssertEqual(MetalGlassControlScenes.names.count, 13)
+        XCTAssertEqual(MetalGlassControlScenes.scene("xl_light_key")?.elements.first?.frame[3], 36)
+        XCTAssertNotNil(MetalGlassControlScenes.scene("lens")?.foreground)
+    }
+}

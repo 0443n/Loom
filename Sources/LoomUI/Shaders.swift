@@ -52,7 +52,7 @@ public final class LoomShaders {
                                                  "loom_glasswave_content", "loom_glasswave_multiply", "loom_glasswave_mask", "loom_glasswave_displacement",
                                                  "glasswave_content", "glasswave_multiply", "glasswave_mask", "glasswave_displacement",
                                                  "canvas_vert", "quad_vert", "capture_frag", "downsample_frag", "box_downsample_frag", "glass_frag",
-                                                 "tint_frag", "rim_frag", "foreground_frag", "tint_overlay_frag", "rim_overlay_frag",
+                                                 "tint_frag", "rim_frag", "foreground_frag", "gc_vert", "gc_vibrant_frag", "gc_displace_frag", "gc_mix_frag", "loom_glass_diff_frag",
                                                  "lg_capture", "lg_copy_tex", "lg_copy_base", "lg_copy_blur", "lg_downsample"]
     let states = LoomShaderSet()
 

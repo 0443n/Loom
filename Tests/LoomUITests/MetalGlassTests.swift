@@ -304,8 +304,44 @@ final class MetalGlassPipelineTests: XCTestCase {
                 }
             }
             XCTAssertGreaterThan(covered, w * h / 4)
-            XCTAssertLessThanOrEqual(worst, 80, "dark \(dark)")
-            XCTAssertLessThan(Double(over1) / Double(w * h * 3), 0.002, "dark \(dark)")
+            XCTAssertLessThanOrEqual(worst, 1, "dark \(dark)")
+            XCTAssertEqual(over1, 0, "dark \(dark)")
         }
+    }
+}
+
+extension MetalGlassTests {
+    func testNativeSegmentsDrawTheToolbarControlAndSelectOnRelease() throws {
+        try requireGPU()
+        let source = """
+        state tab = 0
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#FFFFFF").frame(width: 420, height: 160)
+            Segments(titles: ["One", "Two", "Three"], binding: $tab, glassSize: "xl").offset(x: 100, y: 40).id("seg")
+        }.frame(width: 420, height: 160)
+        """
+        let doc = try Document(data: LoomCompiler.compile(source).encoded())
+        let view = LoomView(document: doc, theme: LoomTheme.light, frame: NSRect(x: 0, y: 0, width: 420, height: 160))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        view.updateNow()
+        let seg = try XCTUnwrap(layer(view, id: "seg") as? SegmentsLayer)
+        let native = try XCTUnwrap(seg.native)
+        XCTAssertEqual(seg.bounds.height, 36)
+        XCTAssertEqual(seg.bounds.width, native.layout.controlSize.width, accuracy: 0.5)
+        let shot = LoomView.withSoftwareSnapshot { view.snapshotImage(scale: 2) }
+        let image = try XCTUnwrap(shot)
+        let px = (data: try XCTUnwrap(image.dataProvider?.data as Data?), row: image.bytesPerRow)
+        let pill = native.layout.pillFrames[0]
+        let x = Int((100 + pill.midX) * 2), y = Int((40 + 18) * 2)
+        XCTAssertLessThan(Int(px.data[y * px.row + x * 4]), 250)
+        let target = native.layout.pillFrames[2]
+        seg.press(at: CGPoint(x: target.midX, y: 18))
+        let pick = try XCTUnwrap(seg.release(at: CGPoint(x: target.midX, y: 18)))
+        XCTAssertEqual(pick.index, 2)
+        XCTAssertTrue(pick.changed)
+        XCTAssertEqual(native.model.releasedSelection, 2)
+        window.close()
     }
 }

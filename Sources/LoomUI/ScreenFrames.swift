@@ -50,6 +50,7 @@ public final class LoomScreenFrames: NSObject {
     private var delivering = false
     private var needsRefresh = false
     public private(set) var deliveredFrames = 0
+    public private(set) var frameTime: CFTimeInterval = 0
 
     public var isForeground = true {
         didSet { if isForeground != oldValue { refresh() } }
@@ -166,6 +167,7 @@ public final class LoomScreenFrames: NSObject {
 
     func deliver(now: CFTimeInterval, period: CFTimeInterval) {
         deliveredFrames += 1
+        frameTime = now
         delivering = true
         let due = active.filter { link in
             !(link.last > 0 && link.interval > 0 && now - link.last < link.interval * 0.9)

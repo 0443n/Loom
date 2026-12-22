@@ -994,6 +994,10 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
         get { text?.v.fit ?? false }
         set { mutateText { $0.fit = newValue } }
     }
+    var glassSize: String {
+        get { text?.v.glassSize ?? "" }
+        set { mutateText { $0.glassSize = newValue } }
+    }
     var compact: Bool {
         get { text?.v.compact ?? false }
         set { mutateText { $0.compact = newValue } }
@@ -1456,6 +1460,7 @@ private func mutateStyleBox<Box: StyleValueBox>(_ box: inout Box?, _ body: (inou
     @usableFromInline var compact: Bool = false
     @usableFromInline var overlapping: Bool = false
     @usableFromInline var fit: Bool = false
+    @usableFromInline var glassSize: String = ""
     @usableFromInline var spans: Value = .null
     @usableFromInline var contentMode: String = ""
     @usableFromInline var crossfade: Double = 0
@@ -2492,6 +2497,10 @@ public struct Style: Hashable {
         get { rare?.v.text?.v.fit ?? false }
         set { mutateRare { $0.fit = newValue } }
     }
+    public var glassSize: String {
+        get { rare?.v.text?.v.glassSize ?? "" }
+        set { mutateRare { $0.glassSize = newValue } }
+    }
     public var compact: Bool {
         get { rare?.v.text?.v.compact ?? false }
         set { mutateRare { $0.compact = newValue } }
@@ -3056,6 +3065,7 @@ public struct Style: Hashable {
         case .compact: compact = v.isTruthy
         case .overlapping: overlapping = v.isTruthy
         case .fit: fit = v.isTruthy
+        case .glassSize: glassSize = v.asString ?? ""
         case .progress:
             if case let .record(options) = v, let value = options["value"]?.asDouble {
                 progress = value
