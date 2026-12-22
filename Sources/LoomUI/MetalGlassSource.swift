@@ -1120,6 +1120,25 @@ fragment half4 sdf_gen_gradients(SdfGenOut in [[stage_in]], texture2d<half> fiel
     return half4(half(u.x * float(D) + u.y), nn.x, nn.y, 1.0h);
 }
 
+fragment half4 sdf_group_union(SdfGenOut in [[stage_in]], texture2d<half> acc [[texture(0)]], texture2d<half> el [[texture(1)]],
+                               constant float4& u [[buffer(0)]]) {
+    int2 pos = int2(in.position.xy);
+    half4 a = acc.read(uint2(pos));
+    int2 q = pos - int2(u.xy);
+    if (q.x < 0 || q.y < 0 || q.x >= int(el.get_width()) || q.y >= int(el.get_height())) return a;
+    half4 e = el.read(uint2(q));
+    float db = min(float(e.x), u.w);
+    float2 nb = float2(e.yz);
+    if (a.w <= 0.0h) return half4(half(db), half(nb.x), half(nb.y), 1.0h);
+    float da = float(a.x);
+    float2 na = float2(a.yz);
+    float k = u.z * clamp(0.5 - 0.5 * dot(na, nb), 0.0, 1.0);
+    float h = k > 0.0 ? clamp(0.5 + 0.5 * (db - da) / k, 0.0, 1.0) : (da <= db ? 1.0 : 0.0);
+    float d = mix(db, da, h) - k * h * (1.0 - h);
+    float2 n = mix(nb, na, h);
+    return half4(half(d), half(n.x), half(n.y), 1.0h);
+}
+
 """#
 
     static let pyramid = #"""

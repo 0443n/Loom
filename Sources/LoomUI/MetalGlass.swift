@@ -151,6 +151,7 @@ final class LoomMetalGlassGroup {
     private(set) var usesField = false
     private(set) var onTop = false
     private var fieldPath: CGPath?
+    private var fieldGroup: [CGPath] = []
 
     init(spacing: CGFloat) {
         self.spacing = spacing
@@ -213,6 +214,9 @@ final class LoomMetalGlassGroup {
         var height: Int
         var sdfPath: CGPath?
         var sdfRect = CGRect.zero
+        var sdfGroup: [(path: CGPath, rect: CGRect)] = []
+        var sdfSmoothness = 0.0
+        var sdfClamp = 0.0
         var lensed: (layer: CALayer, rect: CGRect, local: CGPoint, frame: CGRect)?
     }
 
@@ -222,10 +226,22 @@ final class LoomMetalGlassGroup {
         guard let first = glasses.first else { return nil }
         var frames: [(frame: [Double], cornerRadius: Double)] = []
         var shape: (path: CGPath, rect: CGRect)?
+        let grouped = glasses.count > 1 && glasses.contains { $0.path != nil }
+        var members: [CGPath] = []
         for g in glasses.prefix(MetalGlassUniforms.maxElements) {
             guard let l = g.layer else { continue }
             let f = LoomMetalGlassGroup.rootFrame(l, in: root, live: live)
             guard f.width >= 1, f.height >= 1 else { continue }
+            if grouped, l.bounds.width > 0, l.bounds.height > 0 {
+                let r = max(0, min(g.look.radius * CGFloat(g.pressState?.scale ?? 1), min(l.bounds.width, l.bounds.height) / 2))
+                let outline = g.path ?? CGPath(roundedRect: l.bounds, cornerWidth: r, cornerHeight: r, transform: nil)
+                if let mapped = LoomMetalGlassGroup.pathShape(outline, bounds: l.bounds, frame: f) {
+                    members.append(mapped.path)
+                    let b = mapped.path.boundingBoxOfPath
+                    frames.append(([Double(b.minX), Double(b.minY), Double(b.width), Double(b.height)], 0))
+                    continue
+                }
+            }
             if glasses.count == 1, let path = g.path, l.bounds.width > 0, l.bounds.height > 0,
                let mapped = LoomMetalGlassGroup.pathShape(path, bounds: l.bounds, frame: f) {
                 shape = mapped
@@ -236,11 +252,18 @@ final class LoomMetalGlassGroup {
             let r = Double(max(0, min(g.look.radius * CGFloat(g.pressState?.scale ?? 1), min(f.width, f.height) / 2)))
             frames.append(([Double(f.minX), Double(f.minY), Double(f.width), Double(f.height)], r))
         }
+        var innerMin: Double?
+        if members.count == frames.count, members.count > 1 {
+            let u = members.dropFirst().reduce(members[0].boundingBoxOfPath) { $0.union($1.boundingBoxOfPath) }
+            innerMin = members.map { Double(min($0.boundingBoxOfPath.width, $0.boundingBoxOfPath.height)) }.min()
+            frames = [([Double(u.minX), Double(u.minY), Double(u.width), Double(u.height)], 0)]
+        }
         let size = root.bounds.size
         guard !frames.isEmpty, owner.superlayer != nil, size.width >= 1, size.height >= 1 else { return nil }
         let smoothness = spacing >= 0 ? Double(spacing) : 8
         var scene = first.look.recipe(smoothness: smoothness).scene(canvas: [Double(size.width), Double(size.height)], scale: Double(scale), elements: frames)
         scene.renderOptions.targetGamma = gamma
+        if let m = innerMin, scene.inputs.numbers["InnerRefractionAmount"] != nil { scene.inputs.numbers["InnerRefractionAmount"] = -min(60, m / 2) }
         let lensing = glasses.count == 1 && first.look.contentLensing
         if lensing { scene.foreground = .contentLensing }
         guard var plan = LoomMetalGlassGroup.plan(scene, pad: 8) else { return nil }
@@ -253,6 +276,24 @@ final class LoomMetalGlassGroup {
             let sx = l.bounds.width / max(f.width, 1), sy = l.bounds.height / max(f.height, 1)
             let local = CGPoint(x: l.bounds.minX + (rect.minX - (f.minX - plan.canvas.minX)) * sx, y: l.bounds.minY + (rect.minY - (f.minY - plan.canvas.minY)) * sy)
             plan.lensed = (l, rect, local, f.offsetBy(dx: -plan.canvas.minX, dy: -plan.canvas.minY))
+        }
+        if members.count > 1, frames.count == 1 {
+            let union = members.dropFirst().reduce(members[0].boundingBoxOfPath) { $0.union($1.boundingBoxOfPath) }
+            let m = Double(min(union.width, union.height))
+            var shift = CGAffineTransform(translationX: -plan.canvas.minX, y: -plan.canvas.minY)
+            let group = members.compactMap { p -> (path: CGPath, rect: CGRect)? in
+                let b = p.boundingBoxOfPath
+                let r = MetalGlassPathSDF.groupImageRect(box: [Double(b.minX), Double(b.minY), Double(b.width), Double(b.height)], m: m, spacing: smoothness)
+                guard let moved = p.copy(using: &shift) else { return nil }
+                return (moved, CGRect(x: r[0], y: r[1], width: r[2], height: r[3]).offsetBy(dx: -plan.canvas.minX, dy: -plan.canvas.minY))
+            }
+            let rect = group.dropFirst().reduce(group.first?.rect ?? .zero) { $0.union($1.rect) }
+            if group.count == members.count, rect.width * scale <= 4096, rect.height * scale <= 4096 {
+                plan.sdfGroup = group
+                plan.sdfRect = rect
+                plan.sdfSmoothness = smoothness
+                plan.sdfClamp = MetalGlassPathSDF.groupClamp(m: m, spacing: smoothness)
+            }
         }
         if let shape, shape.rect.width * scale <= 4096, shape.rect.height * scale <= 4096, shape.rect.width * scale > 2, shape.rect.height * scale > 2 {
             var shift = CGAffineTransform(translationX: -plan.canvas.minX, y: -plan.canvas.minY)
@@ -376,10 +417,15 @@ final class LoomMetalGlassGroup {
             output.contents = nil
             return false
         }
-        usesField = plan.sdfPath != nil
+        usesField = plan.sdfPath != nil || !plan.sdfGroup.isEmpty
         onTop = plan.lensed != nil
         if plan.sdfPath != fieldPath {
             fieldPath = plan.sdfPath
+            dirty = true
+        }
+        let groupPaths = plan.sdfGroup.map(\.path)
+        if groupPaths != fieldGroup {
+            fieldGroup = groupPaths
             dirty = true
         }
         var h = Hasher()
@@ -749,6 +795,29 @@ final class LoomMetalGlassPipelines {
         return out
     }
 
+    func groupField(_ group: [(path: CGPath, rect: CGRect)], rect: CGRect, smoothness: Double, clamp: Double, scale: Double,
+                    commandBuffer cb: MTLCommandBuffer) -> MTLTexture? {
+        let w = Int((Double(rect.width) * scale).rounded()), h = Int((Double(rect.height) * scale).rounded())
+        guard w > 2, h > 2, w <= 4096, h <= 4096, var src = cached("group.a", w, h, .rgba16Float), var dst = cached("group.b", w, h, .rgba16Float) else { return nil }
+        var parts: [(field: MTLTexture, x: Int, y: Int)] = []
+        for e in group {
+            guard let f = field(e.path, rect: e.rect, scale: scale, commandBuffer: cb) else { return nil }
+            parts.append((f, Int((Double(e.rect.minX - rect.minX) * scale).rounded()), Int((Double(rect.maxY - e.rect.maxY) * scale).rounded())))
+        }
+        let rp = MTLRenderPassDescriptor()
+        rp.colorAttachments[0].texture = src
+        rp.colorAttachments[0].loadAction = .clear
+        rp.colorAttachments[0].clearColor = MTLClearColor(red: clamp, green: 0, blue: 0, alpha: 0)
+        rp.colorAttachments[0].storeAction = .store
+        guard let clear = cb.makeRenderCommandEncoder(descriptor: rp) else { return nil }
+        clear.endEncoding()
+        for p in parts {
+            guard fieldPass(cb, "sdf_group_union", into: dst, textures: [src, p.field], floats: [Float(p.x), Float(p.y), Float(smoothness), Float(clamp)]) else { return nil }
+            swap(&src, &dst)
+        }
+        return src
+    }
+
     private func fieldPass(_ cb: MTLCommandBuffer, _ fragment: String, into t: MTLTexture, textures: [MTLTexture], bytes: [UInt8]? = nil, floats: [Float]? = nil) -> Bool {
         guard let state = pipeline("sdf_gen_vert", fragment, t.pixelFormat, blend: false) else { return false }
         let rp = MTLRenderPassDescriptor()
@@ -903,6 +972,10 @@ final class LoomMetalGlassPipelines {
         var sdf = noField
         var q: [Float] = [0, 0, 1, 1]
         if let path = plan.sdfPath, let t = field(path, rect: plan.sdfRect, scale: scene.scale, commandBuffer: cb) {
+            sdf = t
+            q = [Float(plan.sdfRect.minX), Float(plan.sdfRect.minY), Float(plan.sdfRect.width), Float(plan.sdfRect.height)]
+        } else if !plan.sdfGroup.isEmpty,
+                  let t = groupField(plan.sdfGroup, rect: plan.sdfRect, smoothness: plan.sdfSmoothness, clamp: plan.sdfClamp, scale: scene.scale, commandBuffer: cb) {
             sdf = t
             q = [Float(plan.sdfRect.minX), Float(plan.sdfRect.minY), Float(plan.sdfRect.width), Float(plan.sdfRect.height)]
         }

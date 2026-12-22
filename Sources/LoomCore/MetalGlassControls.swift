@@ -154,6 +154,10 @@ public struct MetalGlassPress: Sendable {
     var glowRiseValue = MetalGlassSpringValue(0)
     var dragGlow = false
     public var dragGlowDistance: Double = 26
+    public var releaseCutoff: Double?
+    public private(set) var droppedOnRelease = false
+
+    public static func releaseCutoff(width w: Double) -> Double? { w > 225 ? 0.41 : nil }
 
     public init(pressedScale: Double, glowLevel: Double, bigGlowLevel: Double = 0,
                 pressSpring: MetalGlassSpring = .flexPress, releaseSpring: MetalGlassSpring = .flexPress) {
@@ -231,6 +235,14 @@ public struct MetalGlassPress: Sendable {
         guard pressed else { return }
         pressed = false
         pointer = p
+        droppedOnRelease = false
+        if let c = releaseCutoff, t - pressTime >= c {
+            droppedOnRelease = true
+            scale = MetalGlassSpringValue(1)
+            glowOp = MetalGlassSpringValue(0)
+            releaseTime = -Double.infinity
+            return
+        }
         releaseTime = t
         scale.retarget(1, spring: releaseSpring, at: t)
         glowScale.retarget(3.95, spring: .glowRelease, at: t)
@@ -422,6 +434,7 @@ public final class MetalGlassSegmentedLens {
     var trackWidth = 0.0
     var lastDrag: (t: Double, c: Double)?
     var pillDoubled = false
+    public var pillStaysAfterFlexDrop = true
     var clonesGrouped = false
     var stretch = MetalGlassLensStretch()
     public var stretchEnabled = true
@@ -456,6 +469,7 @@ public final class MetalGlassSegmentedLens {
                                       glowLevel: gw.little, bigGlowLevel: gw.big, pressSpring: .platterPress, releaseSpring: .platterRelease)
         platter.glowBaseSize = min(90, 1.5 * l.size.height)
         platter.pressBackdate = 0.038
+        platter.releaseCutoff = MetalGlassPress.releaseCutoff(width: l.controlSize.width)
         return platter
     }
 
@@ -559,6 +573,7 @@ public final class MetalGlassSegmentedLens {
         guard pressing else { return }
         pressing = false
         platter.endPress(at: CGPoint(x: px, y: py), time: t)
+        let flexDropped = platter.droppedOnRelease && pillStaysAfterFlexDrop
         let newSel: Int
         let spring: MetalGlassSpring
         let lat: Double
@@ -584,8 +599,8 @@ public final class MetalGlassSegmentedLens {
                 m.x.set(xv, velocity: 0, at: ts)
                 m.x.direct = false
             }
-            m.pillDoubled = m.pillDropDoubleUntil > ts - t + 1e-9
-            if m.pillDoubled { m.schedule(t + m.pillDropDoubleUntil) { m, _ in if !m.pressing { m.pillDoubled = false } } }
+            m.pillDoubled = m.pillDropDoubleUntil > ts - t + 1e-9 || flexDropped
+            if m.pillDoubled && !flexDropped { m.schedule(t + m.pillDropDoubleUntil) { m, _ in if !m.pressing { m.pillDoubled = false } } }
             m.stretch.release(at: ts, spring: .move, quantum: m.clockQuantum)
             m.retargetRect(target, spring: spring, at: ts)
             m.p.retarget(0, spring: spring, at: ts, quantum: m.clockQuantum)

@@ -5,7 +5,8 @@ public enum MetalGlassPathSDF {
     public static let threshold: Float = 0.5
 
     public static let marginTable: [(t: Double, margin: Double)] = [
-        (0, 8.890357668551713), (1.0 / 6, 8.890357668551713), (0.375, 15.20403615531149), (0.6875, 26.2473000454228),
+        (0, 8.890357668551713), (1.0 / 6, 8.890357668551713), (31.0 / 96, 13.50482282025848), (0.375, 15.20403615531149),
+        (50.0 / 96, 20.28562952656624), (53.39189147949219 / 96, 21.53216791375664), (0.6875, 26.2473000454228),
         (86.0 / 96, 33.9567669781506), (1, 37.90279930729474),
     ]
 
@@ -22,6 +23,15 @@ public enum MetalGlassPathSDF {
         let M = margin(m: min(box[2], box[3]))
         let x0 = (box[0] - M).rounded(.down), y0 = (box[1] - M).rounded(.down)
         let x1 = (box[0] + box[2] + M).rounded(.up), y1 = (box[1] + box[3] + M).rounded(.up)
+        return [x0, y0, x1 - x0, y1 - y0]
+    }
+
+    public static func groupClamp(m: Double, spacing s: Double) -> Double { max(margin(m: m), s) + 4 }
+
+    public static func groupImageRect(box: [Double], m: Double, spacing s: Double) -> [Double] {
+        let g = groupClamp(m: m, spacing: s) - 4
+        let x0 = (box[0] - g).rounded(.down), y0 = (box[1] - g).rounded(.down)
+        let x1 = (box[0] + box[2] + g).rounded(.up), y1 = (box[1] + box[3] + g).rounded(.up)
         return [x0, y0, x1 - x0, y1 - y0]
     }
 

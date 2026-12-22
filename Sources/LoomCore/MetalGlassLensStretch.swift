@@ -1,19 +1,30 @@
 import Foundation
 
 public struct MetalGlassLensStretchLaw: Sendable {
-    public var gain = 0.30924
-    public var response = 0.44784
-    public var dampingFraction = 0.51662
-    public var window = 0.03281
-    public var delay = 0.0219
-    public var speedSaturation = 274.15
-    public var tau = 0.02088
+    public var maxForce = 1086.07
+    public var forceScale = 2788.84
+    public var followerResponse = 0.0818773
+    public var followerDamping = 1.13568
+    public var delay = 0.0115131
+    public var lag = 0.0177726
+    public var response = 0.43501
+    public var dampingFraction = 0.574406
     public var anchorInset = 7.5
     public var anchorSideWidth = 15.0
-    public var ratioSlope = 1.2352, ratioIntercept = -18.167
+    public var ratioLines: [(h: Double, slope: Double, intercept: Double)] = [(32, 1.40095, -18.962), (38, 1.48600, -23.369), (44, 1.2352, -18.167)]
     public init() {}
 
-    public func ratio(width w: Double, height h: Double) -> Double { max(0, (ratioSlope * w + ratioIntercept) / max(h, 1)) }
+    public func ratio(width w: Double, height h: Double) -> Double {
+        let L = ratioLines
+        guard let first = L.first, let last = L.last else { return 0 }
+        func rh(_ l: (h: Double, slope: Double, intercept: Double)) -> Double { l.slope * w + l.intercept }
+        var v = h <= first.h ? rh(first) : rh(last)
+        if h > first.h && h < last.h, let j = L.firstIndex(where: { $0.h >= h }) {
+            let a = L[j - 1], b = L[j], f = (h - a.h) / (b.h - a.h)
+            v = rh(a) + (rh(b) - rh(a)) * f
+        }
+        return max(0, v / max(h, 1))
+    }
 }
 
 struct MetalGlassLensStretch {
@@ -21,7 +32,9 @@ struct MetalGlassLensStretch {
     private(set) var active = false
     private var t = 0.0
     private var hist: [(t: Double, u: Double)] = []
-    private var e = 0.0, q = 0.0, qd = 0.0
+    private var e = 0.0
+    private var fp = 0.0, fv = 0.0
+    private var x = 0.0, xd = 0.0
     private var uStart = 0.0
     private(set) var dir = 1.0
     private var released: MetalGlassSpringValue?
@@ -31,9 +44,11 @@ struct MetalGlassLensStretch {
         active = true
         t = t0
         hist = [(t0 - 1, u), (t0, u)]
-        e = 0
-        q = 0
-        qd = 0
+        e = u
+        fp = u
+        fv = 0
+        x = 0
+        xd = 0
         released = nil
         uStart = u
         dir = 1
@@ -52,7 +67,8 @@ struct MetalGlassLensStretch {
             let m = (lo + hi) / 2
             if hist[m].t <= s { lo = m } else { hi = m }
         }
-        return hist[lo].u
+        let a = hist[lo], b = hist[hi]
+        return a.u + (b.u - a.u) * (s - a.t) / max(b.t - a.t, 1e-12)
     }
 
     mutating func step(to t1: Double, centre: (Double) -> Double) {
@@ -61,29 +77,31 @@ struct MetalGlassLensStretch {
             t = t1
             return
         }
-        let L = law, w0 = 2 * Double.pi / L.response, z = L.dampingFraction
+        let L = law
+        let w0 = 2 * Double.pi / L.response, z = L.dampingFraction
+        let wp = 2 * Double.pi / L.followerResponse, zp = L.followerDamping
         while t < t1 - 1e-12 {
             let h = min(Self.dt, t1 - t)
             t += h
             hist.append((t, centre(t)))
-            let a = u(at: t - L.delay), b = u(at: t - L.delay - L.window)
+            let a = u(at: t - L.delay)
             if abs(a - uStart) > 0.01 { dir = tanh((a - uStart) / L.anchorSideWidth) }
-            let v = (a - b) / L.window
-            let d = L.speedSaturation * tanh(abs(v) / L.speedSaturation)
-            e += h * (d - e) / L.tau
-            qd += h * (e - 2 * z * w0 * qd - w0 * w0 * q)
-            q += h * qd
+            e += L.lag > 1e-6 ? h * (a - e) / L.lag : a - e
+            let acc = wp * wp * (e - fp) - 2 * zp * wp * fv
+            let f = L.maxForce * tanh(acc * (fv >= 0 ? 1 : -1) / L.forceScale)
+            fv += h * acc
+            fp += h * fv
+            xd += h * (f - 2 * z * w0 * xd - w0 * w0 * x)
+            x += h * xd
         }
-        let keep = t - L.delay - L.window - 0.01
+        let keep = t - L.delay - 0.01
         if let i = hist.firstIndex(where: { $0.t >= keep }), i > 1 { hist.removeFirst(i - 1) }
     }
 
     mutating func release(at ts: Double, spring: MetalGlassSpring, quantum: Double = 0) {
         guard active, released == nil else { return }
-        var s = MetalGlassSpringValue(law.gain * qd)
-        let w0 = 2 * Double.pi / law.response
-        let rate = law.gain * (e - 2 * law.dampingFraction * w0 * qd - w0 * w0 * q)
-        s.set(law.gain * qd, velocity: rate, at: ts)
+        var s = MetalGlassSpringValue(x)
+        s.set(x, velocity: xd, at: ts)
         s.retarget(0, spring: spring, at: ts, quantum: quantum)
         released = s
     }
@@ -91,6 +109,6 @@ struct MetalGlassLensStretch {
     func deltaW(at ts: Double) -> Double {
         guard active else { return 0 }
         if let r = released { return r.value(at: ts) }
-        return law.gain * qd
+        return x
     }
 }
