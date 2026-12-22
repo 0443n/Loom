@@ -155,6 +155,7 @@ final class LoomMetalGlassGroup {
     private(set) var lastCopiedLayers = 0
     private(set) var usesField = false
     private(set) var onTop = false
+    private var fieldPath: CGPath?
 
     init(spacing: CGFloat) {
         self.spacing = spacing
@@ -217,7 +218,7 @@ final class LoomMetalGlassGroup {
         var height: Int
         var sdfPath: CGPath?
         var sdfRect = CGRect.zero
-        var lensed: (layer: CALayer, rect: CGRect, local: CGPoint)?
+        var lensed: (layer: CALayer, rect: CGRect, local: CGPoint, frame: CGRect)?
     }
 
     func plan(root: CALayer, scale: CGFloat, live: Bool, gamma: Double) -> Plan? {
@@ -256,7 +257,7 @@ final class LoomMetalGlassGroup {
             let rect = CGRect(x: Double(o[0]) / k, y: Double(o[1]) / k, width: Double(o[2]) / k, height: Double(o[3]) / k)
             let sx = l.bounds.width / max(f.width, 1), sy = l.bounds.height / max(f.height, 1)
             let local = CGPoint(x: l.bounds.minX + (rect.minX - (f.minX - plan.canvas.minX)) * sx, y: l.bounds.minY + (rect.minY - (f.minY - plan.canvas.minY)) * sy)
-            plan.lensed = (l, rect, local)
+            plan.lensed = (l, rect, local, f.offsetBy(dx: -plan.canvas.minX, dy: -plan.canvas.minY))
         }
         if let shape, shape.rect.width * scale <= 4096, shape.rect.height * scale <= 4096, shape.rect.width * scale > 2, shape.rect.height * scale > 2 {
             var shift = CGAffineTransform(translationX: -plan.canvas.minX, y: -plan.canvas.minY)
@@ -382,6 +383,10 @@ final class LoomMetalGlassGroup {
         }
         usesField = plan.sdfPath != nil
         onTop = plan.lensed != nil
+        if plan.sdfPath != fieldPath {
+            fieldPath = plan.sdfPath
+            dirty = true
+        }
         var h = Hasher()
         var active = hash(root: root, plan: plan, skipped: skipped, into: &h)
         if let lensed = plan.lensed {
@@ -436,7 +441,7 @@ final class LoomMetalGlassGroup {
         if still {
             guard let composite = pipelines.render(plan, backdrop: backdrop, overlay: target, keepComposite: true, content: content, lensed: lensedContent) else { return false }
             lastGPUSeconds = CACurrentMediaTime() - gpu
-            let image = LoomShaders.readBack(composite)
+            let image = LoomShaders.readBack(plan.lensed != nil ? target : composite)
             output.contents = space.name == LoomMetalGlassSpace.sRGB.name ? image : image?.copy(colorSpace: space.cgSpace)
             draws += 1
             place(plan, owner: owner, root: root, scale: scale, live: false)
@@ -591,7 +596,7 @@ final class LoomMetalGlassPipelines {
     private var textures: [String: MTLTexture] = [:]
     private var renderer: CARenderer?
     private var rendererSpace: CGColorSpace?
-    private var fields: [String: MTLTexture] = [:]
+    private var fields: [String: [(path: CGPath, texture: MTLTexture)]] = [:]
     static let fetchFree: Set<String> = ["gc_vibrant_frag", "gc_displace_frag", "gc_mix_frag"]
     static var forceFetchFree = false
     private(set) lazy var deviceFetches = LoomMetalGlassPipelines.fetches(device)
@@ -712,10 +717,9 @@ final class LoomMetalGlassPipelines {
     func field(_ path: CGPath, rect: CGRect, scale: Double, commandBuffer cb: MTLCommandBuffer) -> MTLTexture? {
         let w = Int((Double(rect.width) * scale).rounded()), h = Int((Double(rect.height) * scale).rounded())
         guard w > 2, h > 2, w <= 4096, h <= 4096 else { return nil }
-        var hasher = Hasher()
-        hasher.combine(path)
-        let key = "\(hasher.finalize())/\(rect.minX)/\(rect.minY)/\(w)x\(h)/\(scale)"
-        if let t = fields[key] { return t }
+        let box = path.boundingBoxOfPath
+        let key = "\(box.minX)/\(box.minY)/\(box.width)/\(box.height)/\(rect.minX)/\(rect.minY)/\(w)x\(h)/\(scale)"
+        if let t = fields[key]?.first(where: { $0.path == path })?.texture { return t }
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
                                   bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return nil }
         ctx.setShouldAntialias(true)
@@ -746,7 +750,7 @@ final class LoomMetalGlassPipelines {
               fieldPass(cb, "sdf_gen_blur", into: blurred, textures: [tmp], floats: [0, 1, sigma]),
               fieldPass(cb, "sdf_gen_gradients", into: out, textures: [dist, blurred], floats: [1, 0, 1, 0]) else { return nil }
         if fields.count > 16 { fields.removeAll() }
-        fields[key] = out
+        fields[key, default: []].append((path, out))
         return out
     }
 
@@ -835,11 +839,13 @@ final class LoomMetalGlassPipelines {
         guard let out = target ?? (keepComposite ? device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(W, H)) : cached("composite.\(ObjectIdentifier(backdrop).hashValue)", W, H, .bgra8Unorm)),
               copy(cb, from: backdrop, to: out), encode(plan, source: backdrop, out: out, commandBuffer: cb, content: lensed, beforeRim: content.map { c in { c($0, out) } }) else { return nil }
         if let overlay {
-            if lensed != nil {
-                guard copy(cb, from: out, to: overlay) else { return nil }
-            } else if !diff(cb, composite: out, backdrop: backdrop, into: overlay) {
-                return nil
+            var keep: [Float]?
+            if let l = plan.lensed {
+                let k = Float(plan.scene.scale)
+                let f = l.frame
+                keep = [Float(f.minX) * k, Float(f.minY) * k, Float(f.maxX) * k, Float(f.maxY) * k]
             }
+            if !diff(cb, composite: out, backdrop: backdrop, into: overlay, keep: keep) { return nil }
         }
         if let completion {
             cb.addCompletedHandler { done in
@@ -868,8 +874,10 @@ final class LoomMetalGlassPipelines {
         return t
     }
 
-    func diff(_ cb: MTLCommandBuffer, composite: MTLTexture, backdrop: MTLTexture, into overlay: MTLTexture) -> Bool {
-        guard let state = pipeline("gc_vert", "loom_glass_diff_frag", overlay.pixelFormat, blend: false), let enc = pass(cb, target: overlay, load: false) else { return false }
+    func diff(_ cb: MTLCommandBuffer, composite: MTLTexture, backdrop: MTLTexture, into overlay: MTLTexture, keep: [Float]? = nil) -> Bool {
+        guard let state = pipeline("gc_vert", keep == nil ? "loom_glass_diff_frag" : "loom_glass_diff_keep_frag", overlay.pixelFormat, blend: false),
+              let enc = pass(cb, target: overlay, load: false) else { return false }
+        if let keep { enc.setFragmentBytes(keep, length: 16, index: 0) }
         let c: [Float] = [Float(overlay.width), Float(overlay.height)]
         enc.setRenderPipelineState(state)
         enc.setVertexBytes(c, length: 8, index: 1)

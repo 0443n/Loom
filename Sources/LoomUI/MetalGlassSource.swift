@@ -1002,6 +1002,16 @@ fragment float4 loom_glass_diff_frag(GCOut in [[stage_in]], texture2d<float> com
     return all(c == b) ? float4(0.0) : c;
 }
 
+fragment float4 loom_glass_diff_keep_frag(GCOut in [[stage_in]], texture2d<float> composite [[texture(0)]],
+                                          texture2d<float> backdrop [[texture(1)]], constant float4& keep [[buffer(0)]]) {
+    uint2 p = uint2(in.position.xy);
+    float4 c = composite.read(p);
+    float4 b = backdrop.read(p);
+    float2 q = in.position.xy;
+    bool inside = q.x >= keep.x && q.y >= keep.y && q.x < keep.z && q.y < keep.w;
+    return (inside || any(c != b)) ? c : float4(0.0);
+}
+
 #include <metal_stdlib>
 using namespace metal;
 
