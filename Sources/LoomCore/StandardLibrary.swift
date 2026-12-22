@@ -403,6 +403,12 @@ extension VM {
         let isIndependentASCII: (UInt8) -> Bool = { $0 < 128 && $0 != UInt8(ascii: "\r") }
         let bytes = text.utf8
         let pattern = part.utf8
+        if start == 0, LoomText.hasOneSpelling(pattern) {
+            guard let at = LoomText.find(bytes, pattern) else { return -1 }
+            if LoomText.wholeMatch(in: text, at: at, length: pattern.count) {
+                return text.distance(from: text.startIndex, to: at)
+            }
+        }
         if pattern.allSatisfy(isIndependentASCII), bytes.allSatisfy(isIndependentASCII) {
             guard start <= bytes.count else { return -1 }
             return patternIndex(of: Array(pattern), in: bytes.dropFirst(start), from: start)

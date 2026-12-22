@@ -39,6 +39,27 @@ final class StringIndexTests: XCTestCase {
         """), [.int(1), .int(2), .int(-1), .int(3), .int(-1), .int(-1), .int(2), .int(2), .int(-1), .int(0)])
     }
 
+    func testSearchUsesWholeCharactersAndPreservesCanonicalMatches() {
+        let cases = [
+            ("e\u{301}e", "e", 1), ("\u{600}a a", "a", 2), ("и\u{306}й", "й", 0),
+            ("👩🏽‍💻 привет", "при", 2), ("👍🏽e\u{301}", "e", -1), ("警報\r\nok", "ok", 3),
+            ("xKK", "K", 1), ("🇯🇵\u{37E};", ";", 1), ("東京", "station", -1)
+        ]
+        for (text, query, expected) in cases {
+            XCTAssertEqual(VM.characterIndex(of: query, in: text, from: 0), expected, "\(text) / \(query)")
+            XCTAssertEqual(LoomText.contains(text, query), text.contains(query), "\(text) / \(query)")
+        }
+    }
+
+    func testSearchAfterManyOverlappingPrefixes() {
+        let text = "🎉" + String(repeating: "a", count: 2048) + "b"
+        let query = String(repeating: "a", count: 128) + "b"
+        XCTAssertEqual(VM.characterIndex(of: query, in: text, from: 0), 1921)
+        XCTAssertEqual(VM.characterIndex(of: query, in: text, from: 1922), -1)
+        XCTAssertTrue(LoomText.contains(text, query))
+        XCTAssertFalse(LoomText.contains(text, query + "c"))
+    }
+
     func testContainsOfAnEmptyStringIsTrue() throws {
         XCTAssertEqual(try values("[contains(\"abc\", \"\"), contains(\"\", \"\"), contains(\"abc\", \"bc\"), contains(\"abc\", \"x\"), contains([1], 2)]"),
                        .list([.bool(true), .bool(true), .bool(true), .bool(false), .bool(false)]))

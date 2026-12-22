@@ -143,30 +143,36 @@ public enum LoomText {
             let bytes = text.utf8.span
             #endif
             if isPlain(needle), isPlain(bytes) { return search(bytes, needle) }
-            if hasOneSpelling(needle) {
+            if hasOneSpelling(part.utf8) {
                 guard let at = find(bytes, needle) else { return false }
                 if isBoundary(bytes, before: at), isBoundary(bytes, after: at + needle.count) { return true }
             }
-        } else if isPlain(part.utf8), isPlain(text.utf8) {
-            return search(text.utf8, part.utf8)
+        } else {
+            let bytes = text.utf8
+            let needle = part.utf8
+            if isPlain(needle), isPlain(bytes) { return search(bytes, needle) }
+            if hasOneSpelling(needle) {
+                guard let at = find(bytes, needle) else { return false }
+                if wholeMatch(in: text, at: at, length: needle.count) { return true }
+            }
         }
         return text.contains(part)
     }
 
-    @available(macOS 26, *)
-    static func hasOneSpelling(_ bytes: Span<UInt8>) -> Bool {
-        var i = 0
-        while i < bytes.count {
-            let lead = bytes[i]
+    static func wholeMatch(in text: String, at index: String.Index, length: Int) -> Bool {
+        let end = text.utf8.index(index, offsetBy: length)
+        return String.Index(index, within: text) != nil && String.Index(end, within: text) != nil
+    }
+
+    static func hasOneSpelling(_ bytes: String.UTF8View) -> Bool {
+        var iterator = bytes.makeIterator()
+        while let lead = iterator.next() {
             if lead < 0x80 {
                 if lead == 10 || lead == 13 || lead == 59 || lead == 75 || lead == 96 { return false }
-                i += 1
                 continue
             }
-            guard lead == 0xD0 || lead == 0xD1, i + 1 < bytes.count else { return false }
-            let next = bytes[i + 1]
+            guard lead == 0xD0 || lead == 0xD1, let next = iterator.next() else { return false }
             if lead == 0xD0 ? next < 0x90 || next == 0x99 || next == 0xB9 : next > 0x8F { return false }
-            i += 2
         }
         return true
     }
@@ -238,9 +244,13 @@ public enum LoomText {
     }
 
     static func search(_ text: String.UTF8View, _ part: String.UTF8View) -> Bool {
+        find(text, part) != nil
+    }
+
+    static func find(_ text: String.UTF8View, _ part: String.UTF8View) -> String.Index? {
         let length = part.count
         let total = text.count
-        guard length <= total, let first = part.first else { return length == 0 }
+        guard length <= total, let first = part.first else { return length == 0 ? text.startIndex : nil }
         let rest = part.index(after: part.startIndex)
         var left = total - length
         var i = text.startIndex
@@ -255,13 +265,16 @@ public enum LoomText {
                     b = part.index(after: b)
                     matched += 1
                 }
-                if b == part.endIndex { return true }
+                if b == part.endIndex { return i }
                 remaining -= matched
                 if remaining < 0 {
-                    return left > 0 && VM.patternIndex(of: Array(part), in: text[text.index(after: i)...], from: 0) >= 0
+                    guard left > 0 else { return nil }
+                    let next = text.index(after: i)
+                    let offset = VM.patternIndex(of: Array(part), in: text[next...], from: 0)
+                    return offset < 0 ? nil : text.index(next, offsetBy: offset)
                 }
             }
-            if left == 0 { return false }
+            if left == 0 { return nil }
             left -= 1
             i = text.index(after: i)
         }
