@@ -22,7 +22,7 @@ public final class WindowsPlatform: PlatformServicing {
         base = Platform.current
         pasteboard = WindowsPasteboard(Clipboard(owner))
         #if os(Windows)
-        screens = WindowsScreens(base: base.screens)
+        screens = WindowsScreens()
         #else
         screens = base.screens
         #endif
@@ -38,7 +38,9 @@ public final class WindowsPlatform: PlatformServicing {
 
     #if os(Windows)
     public static func install() {
-        Platform.install(WindowsPlatform(NativeOwner()))
+        let platform = WindowsPlatform(NativeOwner())
+        Platform.install(platform)
+        (platform.screens as? WindowsScreens)?.follow()
     }
     #endif
 }

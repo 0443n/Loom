@@ -288,6 +288,8 @@ pub fn loom_host_run(
     std::panic::catch_unwind(|| {
         gpui_platform::application().run(move |cx: &mut App| {
             load_fonts(cx);
+            #[cfg(target_os = "windows")]
+            super::displays::watch(cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, extent, cx))),
                 titlebar: Some(TitlebarOptions { title: Some(title.into()), ..Default::default() }),

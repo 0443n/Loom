@@ -14,6 +14,9 @@ enum Desktop {
     static var steps: [Options.Step] = []
     static var ahead = 0.0
     static var home: Screen?
+    #if os(Windows) && LOOM_PLATFORM_SERVICES
+    static var displays: PlatformObservation?
+    #endif
 
     static func start(_ options: Options) throws -> Screen {
         let base = options.screen.deletingLastPathComponent().deletingLastPathComponent()
@@ -119,6 +122,13 @@ do {
     #endif
     #if os(Windows) && LOOM_PLATFORM_SERVICES
     WindowsPlatform.install()
+    if options.verbose {
+        func describe() -> String {
+            Platform.current.screens.all.map { "\($0.displayID ?? 0) \(Int($0.frame.minX)),\(Int($0.frame.minY)) \(Int($0.frame.width))x\(Int($0.frame.height))" }.joined(separator: " | ")
+        }
+        Log.warn("displays: " + describe())
+        Desktop.displays = Platform.current.screens.observeParameters { Log.warn("displays changed: " + describe()) }
+    }
     Screen.copy = WindowsPlatform.copy
     loom_host_on_paste {
         guard let screen = Desktop.screen, screen.editing,

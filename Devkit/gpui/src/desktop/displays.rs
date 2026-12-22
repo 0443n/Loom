@@ -1,6 +1,15 @@
 use display_info::DisplayInfo;
+use gpui::App;
 use safer_ffi::prelude::*;
+use std::{cell::Cell, time::Duration};
 use winsafe::{DEVMODE, EnumDisplayDevices, EnumDisplaySettings, GmidxEnum, HDC, HMONITOR, HWND, MONITORINFOEX, RECT, co, prelude::*};
+
+const SETTLE: Duration = Duration::from_millis(100);
+
+thread_local! {
+    static CHANGED: Cell<Option<extern "C" fn()>> = const { Cell::new(None) };
+    static BURST: Cell<u64> = const { Cell::new(0) };
+}
 
 #[derive_ReprC]
 #[repr(C)]
@@ -75,6 +84,28 @@ fn displays() -> Vec<(String, LoomDisplay)> {
         .iter()
         .filter_map(|monitor| monitor.GetMonitorInfo().ok().map(|info| describe(&info, active.as_ref() == Some(monitor))))
         .collect()
+}
+
+pub fn watch(cx: &mut App) {
+    cx.observe_displays(|_, cx| {
+        let burst = BURST.get() + 1;
+        BURST.set(burst);
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(SETTLE).await;
+            if BURST.get() == burst
+                && let Some(changed) = CHANGED.get()
+            {
+                changed();
+            }
+        })
+        .detach();
+    })
+    .detach();
+}
+
+#[ffi_export]
+pub fn loom_displays_observe(changed: extern "C" fn()) {
+    CHANGED.set(Some(changed));
 }
 
 #[ffi_export]

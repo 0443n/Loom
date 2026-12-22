@@ -5,25 +5,56 @@ import PlatformServices
 import PlatformWindows
 
 final class WindowsScreens: PlatformScreens {
-    private static let lock = NSLock()
-    private static var listed: [(monitor: WindowsMonitor, isActive: Bool)] = []
+    typealias Listed = (monitor: WindowsMonitor, isActive: Bool)
 
-    private let base: PlatformScreens
+    private static let listing = NSLock()
+    private static var listed: [Listed] = []
+    private static weak var followed: WindowsScreens?
 
-    init(base: PlatformScreens) { self.base = base }
+    private let list: () -> [Listed]
+    private let lock = NSLock()
+    private var last: [PlatformScreen] = []
+    private var lastID = 0
+    private var handlers: [Int: () -> Void] = [:]
 
-    var all: [PlatformScreen] { WindowsDisplayLayout(Self.monitors().map(\.monitor)).screens }
+    init(list: @escaping () -> [Listed] = WindowsScreens.monitors) { self.list = list }
+
+    var all: [PlatformScreen] { WindowsDisplayLayout(list().map(\.monitor)).screens }
 
     var main: PlatformScreen? {
-        let monitors = Self.monitors()
+        let monitors = list()
         let layout = WindowsDisplayLayout(monitors.map(\.monitor))
         return monitors.first(where: \.isActive).flatMap { layout.screen(for: $0.monitor.bounds) } ?? layout.screens.first
     }
 
-    func observeParameters(_ handler: @escaping () -> Void) -> PlatformObservation { base.observeParameters(handler) }
+    func observeParameters(_ handler: @escaping () -> Void) -> PlatformObservation {
+        let screens = all
+        let id = lock.withLock {
+            if handlers.isEmpty { last = screens }
+            lastID += 1
+            handlers[lastID] = handler
+            return lastID
+        }
+        return PlatformBlockObservation { [weak self] in self?.lock.withLock { self?.handlers[id] = nil } }
+    }
 
-    private static func monitors() -> [(monitor: WindowsMonitor, isActive: Bool)] {
-        lock.withLock {
+    func follow() {
+        Self.followed = self
+        loom_displays_observe { WindowsScreens.followed?.changed() }
+    }
+
+    func changed() {
+        let screens = all
+        let ids = lock.withLock { () -> [Int] in
+            guard screens != last else { return [] }
+            last = screens
+            return handlers.keys.sorted()
+        }
+        for id in ids { lock.withLock { handlers[id] }?() }
+    }
+
+    static func monitors() -> [Listed] {
+        listing.withLock {
             listed = []
             loom_displays_list { path, display in
                 let bounds = WindowsRect(left: Int(display.left), top: Int(display.top), right: Int(display.right), bottom: Int(display.bottom))
