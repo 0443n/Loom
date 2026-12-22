@@ -110,7 +110,7 @@ class Suite:
         return dict(reversed(line.split(None, 3)[1::2]) for line in self.git("ls-files", "-s", "--", *self.config["fixed"]).splitlines())
 
     def desktop(self, name, runs):
-        program = os.environ.get("LOOM_DESKTOP") or str(self.root / "Devkit/desktop/dist/LoomDesktop/LoomDesktop")
+        program = os.environ.get("LOOM_DESKTOP") or str(self.root / "Devkit/desktop/dist/LoomDesktop" / ("LoomDesktop.exe" if sys.platform == "win32" else "LoomDesktop"))
         if not pathlib.Path(program).exists():
             fail(f"no {program}; run Devkit/desktop/package.sh or set LOOM_DESKTOP")
         reports = []
@@ -230,6 +230,8 @@ def screen_tracks(report, members, backend):
         "instructions": track(total(lambda r: r["megaInstructions"])),
         "memory": track(total(lambda r: r["megabytes"])),
     }
+    if backend == "ca" and report.get("maxCommitsInFrame"):
+        tracks["commits"] = track([max(report["maxCommitsInFrame"].values())])
     phases = {name: round(median(total(lambda r: r[name])), 3) for name in ("openMs", "firstFrameMs", "settleMs", "updateMs", "scrollMs")}
     parts = {name: round(median([r["megaInstructions"] for r in runs]), 3) for name, runs in screens.items()} if len(screens) > 1 else {}
     heap = sum(median([r["heapBlocks"] for r in runs]) for runs in screens.values())
@@ -458,7 +460,7 @@ def markdown(result):
     shown = [r for r in result["rows"] if not r["other"] or r["result"] == "worse"]
     for r in shown:
         unit = (METRICS.get(r["track"]) or TARGETS[r["track"]])[0]
-        lines.append(f"| `{r['bench']}` | {r['track']} | {number(r['before']['median'])} {unit} | {number(r['after']['median'])} {unit} | {-100 * r['gain']:+.1f}% | "
+        lines.append(f"| `{r['bench']}` | {r['track']} | {number(r['before']['median'])} {unit} | {number(r['after']['median'])} {unit} | {0.0 - round(100 * r['gain'], 1):+.1f}% | "
                      f"{'±%.1f%%' % (100 * r['noise']) if 'noise' in r else 'exact'} | {number(r['before']['p95'])} → {number(r['after']['p95'])} | {mark[r['result']]} |")
     others = [r for r in result["rows"] if r["other"]]
     if others:
