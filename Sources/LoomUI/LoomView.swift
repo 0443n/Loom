@@ -141,6 +141,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
     public var onSegmentPick: ((Element, Int) -> Void)?
+    @_spi(LoomTools) public var onFieldSubmit: ((Element) -> Void)?
     public weak var segmentAccessibilityParent: NSView?
     public var hostedAccessibilityList: LoomHostedAccessibilityList?
     public var structuralAnimation: Double = 0
@@ -2851,6 +2852,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                     return
                 }
                 guard let a = e.style.onTap else { return }
+                self.onFieldSubmit?(e)
                 self.runtime.perform(action: a, on: e, arguments: [.string(text)])
             }
             attachSecretField(e, n)
@@ -3369,6 +3371,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return true
         }
         if let a = e.style.onTap {
+            onFieldSubmit?(e)
             refreshingEditor(id, e, control, textView) {
                 runtime.perform(action: a, on: e, arguments: [.string((control as? NSTextField)?.stringValue ?? "")],
                                 directInput: routesShortcutKeys && event.map { !$0.isARepeat } == true)
