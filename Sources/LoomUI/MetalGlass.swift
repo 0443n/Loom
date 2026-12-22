@@ -15,6 +15,7 @@ struct LoomMetalGlassLook: Equatable {
     var interacting = false
     var tint: [Double]?
     var radius: CGFloat = 16
+    var clip = false
 
     func recipe(smoothness: Double) -> MetalGlassRecipe {
         MetalGlassRecipe(dark: dark, style: clear ? .clear : .regular, keyWindow: keyWindow, interacting: interacting,
@@ -327,7 +328,11 @@ final class LoomMetalGlassGroup {
         if output.frame != frame { output.frame = frame }
         if output.contentsScale != scale { output.contentsScale = scale }
         if output.superlayer !== owner || owner.sublayers?.first !== output { owner.insertSublayer(output, at: 0) }
-        let masked = current.count == 1 ? current.first?.path : nil
+        var masked = current.count == 1 ? current.first?.path : nil
+        if masked == nil, current.count == 1, let g = current.first, g.look.clip, let l = g.layer {
+            let r = min(g.look.radius * CGFloat(g.pressState?.scale ?? 1), min(l.bounds.width, l.bounds.height) / 2)
+            masked = CGPath(roundedRect: l.bounds, cornerWidth: r, cornerHeight: r, transform: nil)
+        }
         if let path = masked, let l = current.first?.layer {
             let mask = output.mask as? LoomGlassOutlineMask ?? LoomGlassOutlineMask()
             let at = owner.convert(CGPoint.zero, from: l)
@@ -761,6 +766,7 @@ extension Renderer {
             look.tint = c.count >= 4 ? Array(c.prefix(4)) : (c.count == 2 ? [c[0], c[0], c[0], c[1]] : nil)
         }
         look.radius = LoomSurfaceValues.number(v, "radius", "cornerRadius", default: e.style.cornerRadius > 0 ? e.style.cornerRadius : 16)
+        look.clip = LoomSurfaceValues.field(v, "clip")?.isTruthy ?? false
         return look
     }
 

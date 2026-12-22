@@ -389,3 +389,23 @@ extension MetalGlassTests {
         XCTAssertTrue(CATransform3DEqualToTransform(l.transform, CATransform3DIdentity) || l.transform.m11 == 1)
     }
 }
+
+extension MetalGlassTests {
+    func testClipTrueMasksTheMetalOutputToTheShape() throws {
+        try requireGPU()
+        let source = """
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#808080").frame(width: 400, height: 300)
+            ZStack {}.frame(width: 200, height: 100).glass(radius: 20, clip: true).offset(x: 100, y: 100).id("clipped")
+            ZStack {}.frame(width: 100, height: 60).glass(radius: 20).offset(x: 20, y: 20).id("free")
+        }.frame(width: 400, height: 300)
+        """
+        let (view, window) = try self.view(source)
+        defer { window.close() }
+        _ = LoomView.withSoftwareSnapshot { view.snapshotImage(scale: 2) }
+        let clipped = try XCTUnwrap(layer(view, id: "clipped")?.surface?.metalGlass?.group?.output)
+        let free = try XCTUnwrap(layer(view, id: "free")?.surface?.metalGlass?.group?.output)
+        XCTAssertNotNil(clipped.mask)
+        XCTAssertNil(free.mask)
+    }
+}
