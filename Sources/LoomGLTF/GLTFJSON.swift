@@ -63,7 +63,11 @@ enum J {
     static func string(_ v: Any?) -> String? { v as? String }
 
     static func isBool(_ n: NSNumber) -> Bool {
-        CFGetTypeID(n) == CFBooleanGetTypeID()
+        #if canImport(Darwin)
+        return CFGetTypeID(n) == CFBooleanGetTypeID()
+        #else
+        return type(of: n) == type(of: NSNumber(value: true))
+        #endif
     }
 
     static func number(_ v: Any?) -> Double? {

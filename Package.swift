@@ -114,7 +114,7 @@ if portableOnly {
     #else
     let assetTargets: Set<String> = []
     #endif
-    let portableTargets = assetTargets.union(["LoomPortableSIMD", "LoomSIMD", "LoomGeometry", "LoomCoreAnimation", "LoomGame", "LoomWireBytes", "LoomAudioPayload", "LoomModelPayload", "LoomTiledImport", "LoomCore", "LoomCompiler", "LoomBenchScenes"])
+    let portableTargets = assetTargets.union(["LoomPortableSIMD", "LoomSIMD", "LoomGeometry", "LoomCoreAnimation", "LoomGame", "LoomWireBytes", "LoomAudioPayload", "LoomModelPayload", "LoomGLTF", "LoomTiledImport", "LoomCore", "LoomCompiler", "LoomBenchScenes"])
     package.targets = package.targets.filter { portableTargets.contains($0.name) }
     package.targets.append(.testTarget(name: "LoomTests", dependencies: ["LoomCoreAnimation", "LoomCore", "LoomCompiler", "LoomGeometry", "LoomGame", "LoomModelPayload", "LoomPortableSIMD", "LoomSIMD"]))
     package.products = package.products.filter { portableTargets.contains($0.name) }

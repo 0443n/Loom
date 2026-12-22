@@ -110,7 +110,7 @@ Every decode rejects:
 
 ## glTF 2.0 (`LoomGLTF`)
 
-`GLTFImporter.payload(from:options:)` turns a `.glb` or `.gltf` into a `ModelPreviewPayload`, so everything after import (validation, `Model3DAsset`, GPU skinning, instancing, culling, attachments, events) is the same as for other formats. It depends only on `LoomModelPayload`, `LoomWireBytes` and ImageIO.
+`GLTFImporter.payload(from:options:)` turns a `.glb` or `.gltf` into a `ModelPreviewPayload`, so everything after import (validation, `Model3DAsset`, GPU skinning, instancing, culling, attachments, events) is the same as for other formats. It depends only on `LoomModelPayload` and `LoomWireBytes`. On Apple platforms textures go through ImageIO; without a decoder the material keeps its colour.
 
 | glTF | Payload and engine |
 |---|---|
@@ -137,7 +137,7 @@ Instance attributes must have the same count. `TRANSLATION` and `SCALE` use floa
 - File size (`maxFileSize`), JSON size (at most 16 MiB) and JSON nesting (48, checked by a byte scan before parsing); GLB magic, version 2, total length equal to the file, chunk lengths inside the file, the JSON chunk first.
 - Counts of nodes, accessors, buffer views, buffers (64), images, animations, channels and morph targets; node depth (256); total buffer bytes (twice the file size); a read budget on accessor components so an accessor without a buffer view cannot expand into gigabytes.
 - Every index is range-checked; each node has at most one parent and the hierarchy may not cycle; accessor ranges must fit their views with overflow-checked arithmetic; `byteStride` is 4…252 and a multiple of 4; sparse indices strictly increase; vertex and joint indices are in range; key times are non-negative and non-decreasing; every float is finite.
-- External URIs go only through the caller's resolver, only as plain relative paths (no scheme, absolute path or `.`/`..` segment, also after percent-decoding). Images are sniffed (PNG/JPEG/WebP magic), checked again by ImageIO, refused above 16384 px a side or 64 Mpx before decoding, and decoded as thumbnails.
+- External URIs go only through the caller's resolver, only as plain relative paths (no scheme, absolute path or `.`/`..` segment, also after percent-decoding). Images are sniffed (PNG/JPEG/WebP magic), checked again by ImageIO on Apple platforms, refused above 16384 px a side or 64 Mpx before decoding, and decoded as thumbnails. Without a decoder the image is dropped and the material keeps its colour.
 - Names are sanitised (`/`, `\` and control characters replaced, length capped, duplicate clip names suffixed).
 - Errors are `GLTFError.notGLTF`, `.malformed`, `.limitExceeded` and `.unsupported`.
 
