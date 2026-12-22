@@ -29,7 +29,7 @@ let package = Package(
         .target(name: "CLoomHost"),
         .target(name: "WindowsClipboard", dependencies: ["CLoomHost"]),
         .testTarget(name: "WindowsClipboardTests", dependencies: ["WindowsClipboard"], linkerSettings: hostLink),
-        .testTarget(name: "SurfaceLifecycleTests", dependencies: ["CLoomHost"], linkerSettings: hostLink),
+        .testTarget(name: "SurfaceLifecycleTests", dependencies: ["CLoomHost"]),
         .executableTarget(
             name: "LoomDesktop",
             dependencies: ["CLoomHost", .product(name: "LoomCore", package: "Loom"), .product(name: "LoomCompiler", package: "Loom"), .product(name: "LoomBenchScenes", package: "Loom")],
