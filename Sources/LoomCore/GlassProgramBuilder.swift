@@ -196,6 +196,15 @@ public final class GlassProgramBuilder {
 
     var whole: GlassProgramBox { GlassProgramBox(x: 0, y: 0, width: frame.size[0], height: frame.size[1]) }
 
+    private func drawn(_ r: CGRect, scale: Double, plan: MetalGlassPlan) -> GlassProgramBox? {
+        guard let b = box(r, scale: scale) else { return nil }
+        let x = plan.originPixels[0] - frame.originPixels[0], y = plan.originPixels[1] - frame.originPixels[1]
+        let left = max(b.x, x), top = max(b.y, y)
+        let right = min(b.x + b.width, x + plan.width), bottom = min(b.y + b.height, y + plan.height)
+        guard right > left, bottom > top else { return nil }
+        return GlassProgramBox(x: left, y: top, width: right - left, height: bottom - top)
+    }
+
     func cover(_ b: GlassProgramBox) {
         bounds = bounds.map { $0.union(b) } ?? b
     }
@@ -479,7 +488,7 @@ public final class GlassProgramBuilder {
             body = body.union(fieldBounds)
             edge = edge.union(fieldBounds)
         }
-        guard let bodyArea = box(body, scale: scale), let shapeArea = box(edge, scale: scale) else { return extra() }
+        guard let bodyArea = drawn(body, scale: scale, plan: plan), let shapeArea = drawn(edge, scale: scale, plan: plan) else { return extra() }
         var analytic = false
         if case .analytic = g.shape { analytic = true }
         if let o = g.opacity, o < 1, g.content == nil, analytic {
