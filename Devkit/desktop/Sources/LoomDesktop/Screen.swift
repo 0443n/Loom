@@ -927,7 +927,7 @@ final class Screen: LoomRuntimeDelegate {
     private func save(_ field: Field) {
         let before = field.element.map { painter.texts.text($0).count } ?? 0
         guard let e = field.element, let text = field.unsaved() else { return }
-        if e.kind == .codeField || !e.style.secretField.isEmpty { return keep(e, text, deleting: text.count < before) }
+        if e.kind == .codeField || !e.style.secretField.isEmpty { return keep(e, text, kind: text.count < before ? "delete" : "type") }
         if let key = FieldTexts.key(e) {
             painter.texts[key] = text
             typed?(key, text, field.edit.caret)
@@ -942,15 +942,14 @@ final class Screen: LoomRuntimeDelegate {
         }
     }
 
-    private func keep(_ e: Element, _ text: String, deleting: Bool) {
-        let kind = Value.string(deleting ? "delete" : "type")
+    private func keep(_ e: Element, _ text: String, kind: String) {
         if let key = FieldTexts.key(e) { painter.texts[key] = text }
         if let slot = e.style.binding { runtime.set(slot: Int(slot), .string(text)) }
         if let action = e.style.onChange {
-            let change: [String: Value] = e.style.secretField.isEmpty ? ["code": .string(text), "kind": kind] : ["kind": kind, "length": .int(text.utf16.count)]
+            let change: [String: Value] = e.style.secretField.isEmpty ? ["code": .string(text), "kind": .string(kind)] : ["kind": .string(kind), "length": .int(text.utf16.count)]
             runtime.perform(action: action, on: e, arguments: [.record(LoomRecord(change))])
         }
-        if e.kind == .codeField, !deleting, text.count >= Field.limit(e) { submit(e, text) }
+        if e.kind == .codeField, kind != "delete", text.count >= Field.limit(e) { submit(e, text) }
     }
 
     private func submit(_ e: Element, _ text: String) {
@@ -1129,12 +1128,13 @@ final class Screen: LoomRuntimeDelegate {
     func edit(_ kind: UInt32, session: UInt32, range: Range<Int>?, text: String, selected: Range<Int>?) {
         if let owner = owner(session), owner !== self { return owner.edit(kind, session: session, range: range, text: text, selected: selected) }
         guard let field = painter.field, field.session == session, let e = field.element else { return }
-        guard !Field.secret(e) || kind == 0 else { return }
+        guard !Field.secret(e) || kind == 0 || kind == 4 else { return }
         tooltips.dismiss()
         painter.menu = nil
+        if kind == 4, e.kind == .codeField { return pasteCode(text, into: field, element: e) }
         edited(field) { edit in
             switch kind {
-            case 0:
+            case 0, 4:
                 if text.isEmpty, range == nil { edit.cancel() } else { edit.replace(range, with: text) }
             case 1: edit.mark(range, with: text, selected: selected)
             case 2: edit.unmark()
@@ -1163,7 +1163,26 @@ final class Screen: LoomRuntimeDelegate {
     func type(_ text: String) {
         hideTooltips()
         if painter.field == nil, let child = nested.values.first(where: \.editing) { return child.type(text) }
-        if let field = painter.field { edited(field) { $0.replace(with: text) } }
+        guard let field = painter.field else { return }
+        if let e = field.element, e.kind == .codeField { return pasteCode(text, into: field, element: e) }
+        edited(field) { $0.replace(with: text) }
+    }
+
+    private func pasteCode(_ text: String, into field: Field, element e: Element) {
+        guard !e.style.disabled, !isBusy(e) else { return }
+        let count = Field.limit(e)
+        var code = ""
+        for character in text {
+            guard let digit = character.wholeNumberValue else { continue }
+            guard (0...9).contains(digit), code.utf8.count < count else { return }
+            code += String(digit)
+        }
+        guard code.utf8.count == count else { return }
+        field.edit.replace(0..<field.edit.length, with: code)
+        _ = field.unsaved()
+        keep(e, code, kind: "paste")
+        refresh(field)
+        onFieldSync?(field, false)
     }
 
     static var copy: (String) -> Bool = { text in
