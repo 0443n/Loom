@@ -50,7 +50,6 @@ fragment float4 loom_layer_fragment(LoomOut in [[stage_in]], constant float *u [
     return c;
 }
 
-// The viewport is the gradient bounds, so a full-viewport quad covers it.
 vertex LoomOut loom_gradient_vertex(uint id [[vertex_id]], constant float *u [[buffer(4)]]) {
     float2 corner = float2((id == 1 || id == 4 || id == 5) ? 1. : 0., (id == 2 || id == 3 || id == 5) ? 1. : 0.);
     LoomOut o;

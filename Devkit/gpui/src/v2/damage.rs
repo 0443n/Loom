@@ -272,6 +272,51 @@ pub(super) fn diff(
     }
 }
 
+pub(super) fn include_logical_rects(
+    damage: Damage,
+    rects: &[[f32; 4]],
+    width: i32,
+    height: i32,
+) -> Damage {
+    if damage == Damage::Full || rects.is_empty() {
+        return damage;
+    }
+    let mut device = match damage {
+        Damage::Rect(rect) => Some(rect),
+        Damage::None | Damage::Full => None,
+    };
+    for &rect in rects {
+        let Some(next) = to_device_rect(rect, width, height) else {
+            continue;
+        };
+        device = Some(match device {
+            Some(prev) => {
+                let left = prev.origin.x.0.min(next.origin.x.0);
+                let top = prev.origin.y.0.min(next.origin.y.0);
+                let right =
+                    (prev.origin.x.0 + prev.size.width.0).max(next.origin.x.0 + next.size.width.0);
+                let bottom = (prev.origin.y.0 + prev.size.height.0)
+                    .max(next.origin.y.0 + next.size.height.0);
+                Bounds {
+                    origin: point(DevicePixels(left), DevicePixels(top)),
+                    size: size(DevicePixels(right - left), DevicePixels(bottom - top)),
+                }
+            }
+            None => next,
+        });
+    }
+    let Some(rect) = device else {
+        return Damage::None;
+    };
+    let area = rect.size.width.0 as u64 * rect.size.height.0 as u64;
+    let vp_area = width as u64 * height as u64;
+    if area * 2 >= vp_area {
+        Damage::Full
+    } else {
+        Damage::Rect(rect)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

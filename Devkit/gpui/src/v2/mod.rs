@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail, ensure};
 use frame::{Resources, Texture};
 use gpui::{DevicePixels, Scene, Size, size};
 use gpui_renderer_metal::MetalRenderer;
+use objc2_metal::MTLCommandBuffer;
 use objc2_quartz_core::CAMetalLayer;
 use safer_ffi::{layout::Opaque, prelude::*};
 use std::{
@@ -37,6 +38,7 @@ struct Surface {
     last: Option<Vec<u8>>,
     last_damage: damage::Damage,
     needs_draw: bool,
+    headless_frame: Option<Vec<u8>>,
 }
 
 impl Surface {
@@ -52,6 +54,7 @@ impl Surface {
             last: None,
             last_damage: damage::Damage::Full,
             needs_draw: true,
+            headless_frame: None,
         };
         surface.resize(w, h, scale)?;
         Ok(surface)
@@ -68,6 +71,7 @@ impl Surface {
         self.last = None;
         self.last_damage = damage::Damage::Full;
         self.needs_draw = true;
+        self.headless_frame = None;
         Ok(())
     }
 
@@ -86,6 +90,7 @@ impl Surface {
             self.last = None;
             self.last_damage = damage::Damage::Full;
             self.needs_draw = true;
+            self.headless_frame = None;
         }
         Ok(())
     }
@@ -96,6 +101,8 @@ impl Surface {
             self.last_damage = damage::Damage::None;
             return Ok(());
         }
+        #[cfg(has_effects)]
+        self.cache.clear_promoted();
         let computed_damage = match self.last.as_deref() {
             Some(prev) => damage::diff(
                 prev,
@@ -126,7 +133,16 @@ impl Surface {
             self.needs_draw = true;
         } else {
             self.last_damage = computed_damage;
-            if computed_damage != damage::Damage::None {
+            #[cfg(has_effects)]
+            {
+                self.last_damage = damage::include_logical_rects(
+                    self.last_damage,
+                    self.cache.promoted(),
+                    self.viewport.width.0,
+                    self.viewport.height.0,
+                );
+            }
+            if self.last_damage != damage::Damage::None {
                 self.needs_draw = true;
             }
             last.clear();
@@ -152,16 +168,55 @@ impl Surface {
                 observer(event);
             }
         }));
-        self.renderer.draw(&self.scene);
+        self.renderer
+            .draw_damaged(&self.scene, self.present_damage());
         self.needs_draw = !encoded.load(Ordering::Acquire);
+    }
+
+    fn present_damage(&self) -> Option<gpui::Bounds<DevicePixels>> {
+        match self.last_damage {
+            damage::Damage::Rect(rect) => Some(rect),
+            damage::Damage::None | damage::Damage::Full => None,
+        }
     }
 
     fn read(&mut self, bytes: &[u8]) -> Result<Vec<u8>> {
         self.prepare(bytes)?;
-        Ok(self
-            .renderer
-            .render_scene_to_image(&self.scene, self.viewport)?
-            .into_bytes())
+        let body = frame::body(bytes)?;
+        let mut kind = match self.headless_frame.as_deref() {
+            Some(prev) if prev == body => damage::Damage::None,
+            Some(prev) => damage::diff(
+                prev,
+                body,
+                self.viewport.width.0,
+                self.viewport.height.0,
+                self.scale,
+            ),
+            None => damage::Damage::Full,
+        };
+        #[cfg(has_effects)]
+        {
+            kind = damage::include_logical_rects(
+                kind,
+                self.cache.promoted(),
+                self.viewport.width.0,
+                self.viewport.height.0,
+            );
+        }
+        if kind == damage::Damage::None {
+            return Ok(self.renderer.read_headless_image()?.into_bytes());
+        }
+        let damage = match kind {
+            damage::Damage::Rect(rect) => Some(rect),
+            damage::Damage::None | damage::Damage::Full => None,
+        };
+        let command_buffer =
+            self.renderer
+                .render_scene_damaged(&self.scene, self.viewport, damage)?;
+        command_buffer.waitUntilCompleted();
+        let pixels = self.renderer.read_headless_image()?.into_bytes();
+        self.headless_frame = Some(body.to_vec());
+        Ok(pixels)
     }
 }
 
@@ -331,7 +386,9 @@ mod live {
                 EVENTS.lock().unwrap().extend(record);
             }));
             surface.prepare(&frame)?;
-            surface.renderer.draw(&surface.scene);
+            surface
+                .renderer
+                .draw_damaged(&surface.scene, surface.present_damage());
             Ok(())
         });
         if ok {

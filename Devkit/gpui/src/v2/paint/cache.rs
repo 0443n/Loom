@@ -92,6 +92,8 @@ pub(in crate::v2) struct Cache {
     pub(super) uniforms: Vec<f32>,
     // Uncached gradients by the frame they first appeared in and their last.
     fresh: Map<Vec<u8>, (u64, u64)>,
+    #[cfg(has_effects)]
+    promoted: Vec<[f32; 4]>,
     frame: u64,
     raster_budget: usize,
     /// Offscreen renders since creation, for tests.
@@ -157,6 +159,18 @@ impl Cache {
         }
         self.frame += 1;
         self.raster_budget = RASTER_BUDGET;
+        #[cfg(has_effects)]
+        self.promoted.clear();
+    }
+
+    #[cfg(has_effects)]
+    pub(in crate::v2) fn promoted(&self) -> &[[f32; 4]] {
+        &self.promoted
+    }
+
+    #[cfg(has_effects)]
+    pub(in crate::v2) fn clear_promoted(&mut self) {
+        self.promoted.clear();
     }
 
     pub(super) fn finish(&mut self) {
@@ -389,6 +403,7 @@ impl Cache {
         w: u32,
         h: u32,
         force: bool,
+        bounds: [f32; 4],
     ) -> Result<Option<AtlasTile>> {
         // Only the output resolution and normalized gradient affect the bitmap.
         // Bounds and corner radii are applied by the sprite shader.
@@ -419,6 +434,9 @@ impl Cache {
         }
         self.raster_budget = self.raster_budget.saturating_sub(pixels);
         self.fresh.remove(key.as_slice());
+        if stable {
+            self.promoted.push(bounds);
+        }
         let data = crate::effects::gradient(item.op, item.p, w, h).context("gradient failed")?;
         let tex = Texture::bgra(renderer, w, h, w as usize * 4, &data)?;
         let tile = tex.tile;
