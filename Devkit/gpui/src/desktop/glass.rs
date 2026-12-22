@@ -311,6 +311,6 @@ mod capture_tests {
             (18..=24).contains(&mask.x) && (55..=72).contains(&mask.y),
             "{mask:?}"
         );
-        assert!(pixels.iter().any(|&coverage| coverage == 255));
+        assert!(pixels.contains(&255));
     }
 }
