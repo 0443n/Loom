@@ -6012,7 +6012,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 guard let i = row.locals.last?.asInt, i >= 0, i < rows.count, rows[i] === row else { continue }
                 if row === pinned || i == retainedIndex || kept.contains(ObjectIdentifier(row)) { continue }
                 let y = offsets[i]
-                let h = LayoutEngine.measured(heights[i]) ? heights[i] : max(fe.estimatedRowHeight, 44)
+                let h = LayoutEngine.measured(heights[i]) ? heights[i] : max(fe.rowHeightEstimate, 44)
                 if y + h < needLo || y > needHi {
                     runtime.unrealize(fe, row: i)
                     removed.append(row)
