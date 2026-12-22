@@ -34,6 +34,14 @@ final class FixtureLibraryIsolationTests: XCTestCase {
         XCTAssertNil(registry.libraries["fixture"])
     }
 
+    func testALibraryManifestKeepsItsBinding() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("loom-binding-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let library = LoomLibrary(name: "bound", summary: "A bound library", binding: "Feature.Session", functions: [])
+        try LoomLibraryManifest.data(library).write(to: file)
+        XCTAssertEqual(try LoomLibraryManifest.load(file), library)
+    }
+
     private func writeFixture(_ screen: String, method: String, label: String, in folder: URL) throws {
         let name = "fixture.\(method)"
         let library = LoomLibrary(name: "fixture", summary: "Fixture sources", functions: [

@@ -24,6 +24,7 @@ public struct LoomLibraryManifest: Codable {
 
     let name: String
     let summary: String
+    let binding: String?
     let functions: [Function]
 
     public static func load(_ file: URL) throws -> LoomLibrary {
@@ -66,7 +67,7 @@ public struct LoomLibraryManifest: Codable {
                                 kind: kind, access: access, returnType: function.returnType, permission: function.permission,
                                 example: function.examples?.first, sensitive: sensitive, summary: function.summary)
         }
-        return LoomLibrary(name: manifest.name, summary: manifest.summary, functions: functions)
+        return LoomLibrary(name: manifest.name, summary: manifest.summary, binding: manifest.binding, functions: functions)
     }
 
     public static func data(_ library: LoomLibrary) throws -> Data {
@@ -89,6 +90,6 @@ public struct LoomLibraryManifest: Codable {
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(LoomLibraryManifest(name: library.name, summary: library.summary, functions: functions))
+        return try encoder.encode(LoomLibraryManifest(name: library.name, summary: library.summary, binding: library.binding, functions: functions))
     }
 }
