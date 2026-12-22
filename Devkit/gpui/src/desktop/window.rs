@@ -1,4 +1,4 @@
-use super::{media, stage, text};
+use super::{field, media, stage, text};
 use gpui::{
     App, AppContext, Bounds, ClipboardItem, Context, FocusHandle, InteractiveElement, IntoElement,
     KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
@@ -41,7 +41,13 @@ thread_local! {
     static START: Instant = Instant::now();
     static GENERATION: Cell<u64> = const { Cell::new(0) };
     #[cfg(feature = "capture")]
-    static QUEUE: RefCell<Vec<gpui::PlatformInput>> = RefCell::default();
+    static QUEUE: RefCell<Vec<Step>> = RefCell::default();
+}
+
+#[cfg(feature = "capture")]
+enum Step {
+    Input(gpui::PlatformInput),
+    Text(u32, String, Option<std::ops::Range<usize>>),
 }
 
 fn now() -> f64 {
@@ -77,7 +83,8 @@ fn button(b: MouseButton) -> u32 {
     }
 }
 
-fn settle(window: &mut Window, cx: &mut App) {
+pub fn settle(window: &mut Window, cx: &mut App) {
+    field::attend(window, cx);
     let pending = PENDING.take();
     if let Some(text) = pending.copy {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -121,21 +128,6 @@ const NAMED: [&str; 17] = [
     "c", "x", "z",
 ];
 
-fn send_text(text: &str, modifiers: Modifiers) {
-    for c in text.chars() {
-        input(|h| (h.key)(1, c as u32, mask(modifiers)));
-    }
-}
-
-fn send_key(key: &str, text: Option<&str>, modifiers: Modifiers) {
-    let command = secondary(modifiers);
-    if let Some(at) = NAMED.iter().position(|n| *n == key).filter(|at| command || *at < 13) {
-        input(|h| (h.key)(0, at as u32, mask(modifiers)));
-    } else if !command {
-        send_text(text.unwrap_or_default(), modifiers);
-    }
-}
-
 impl Render for Screen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
@@ -143,18 +135,26 @@ impl Render for Screen {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|_, event: &KeyDownEvent, window, cx| {
                 let stroke = &event.keystroke;
-                if secondary(stroke.modifiers) && stroke.key == "v" {
+                let command = secondary(stroke.modifiers);
+                if event.prefer_character_input {
+                    return;
+                }
+                if command && stroke.key == "v" {
                     if let Some(paste) = PASTE.get() {
                         paste();
-                    } else if let Some(pasted) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                        send_text(&pasted, stroke.modifiers);
+                    } else {
+                        field::paste(&cx.read_from_clipboard().and_then(|item| item.text()).unwrap_or_default());
                     }
+                } else if let Some(at) = NAMED.iter().position(|n| *n == stroke.key).filter(|at| command || *at < 13) {
+                    input(|h| (h.key)(0, at as u32, mask(stroke.modifiers)));
                 } else {
-                    send_key(&stroke.key, stroke.key_char.as_deref(), stroke.modifiers);
+                    return;
                 }
+                cx.stop_propagation();
                 settle(window, cx);
             }))
             .child(
+                field::track(div().size_full()).child(
                 canvas(
                     |bounds, window, cx| {
                         media::sweep(cx, window);
@@ -167,10 +167,12 @@ impl Render for Screen {
                     |_, scene, window, cx| {
                         scene.paint(window);
                         listen(window);
-                        settle(window, cx);
+                        field::install(window, cx);
+                        window.defer(cx, settle);
                     },
                 )
                 .size_full(),
+                ),
             )
     }
 }
@@ -188,6 +190,7 @@ fn listen(window: &mut Window) {
             let clicks = e.click_count as u32;
             input(|h| (h.mouse)(1, e.position.x.into(), e.position.y.into(), button(e.button), clicks, mask(e.modifiers)));
             settle(window, cx);
+            window.prevent_default();
         }
     });
     window.on_mouse_event(|e: &MouseUpEvent, phase, window, cx| {
@@ -237,6 +240,7 @@ fn load_fonts(_: &mut App) {}
 fn screen(window: &mut Window, cx: &mut App) -> gpui::Entity<Screen> {
     let view = cx.new(|cx| Screen { focus: cx.focus_handle() });
     let focus = view.read(cx).focus.clone();
+    field::start(&focus);
     window.focus(&focus, cx);
     view
 }
@@ -252,6 +256,8 @@ pub fn loom_host_run(
     key: extern "C" fn(u32, u32, u32),
 ) -> bool {
     HOOKS.set(Some(Hooks { frame, input: Some(Input { mouse, scroll, key }) }));
+    #[cfg(target_os = "windows")]
+    super::trace::install();
     let title = title.to_str().to_owned();
     let extent = size(px(width.clamp(100., 8192.)), px(height.clamp(100., 8192.)));
     std::panic::catch_unwind(|| {
@@ -320,8 +326,16 @@ pub fn loom_host_capture(
             if !step(index) {
                 break;
             }
-            for event in QUEUE.take() {
-                cx.update_window(window, |_, window, cx| window.dispatch_event(event, cx))?;
+            for step in QUEUE.take() {
+                cx.update_window(window, |_, window, cx| match step {
+                    Step::Input(gpui::PlatformInput::KeyDown(event)) => {
+                        window.dispatch_keystroke(event.keystroke, cx);
+                    }
+                    Step::Input(event) => {
+                        window.dispatch_event(event, cx);
+                    }
+                    Step::Text(kind, text, selected) => field::replay(kind, &text, selected, window, cx),
+                })?;
                 draw(&mut cx)?;
             }
             draw(&mut cx)?;
@@ -352,7 +366,14 @@ pub fn loom_host_send_mouse(kind: u32, x: f32, y: f32, secondary: bool) {
         1 => gpui::PlatformInput::MouseDown(MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false }),
         _ => gpui::PlatformInput::MouseUp(MouseUpEvent { button, position, modifiers, click_count: 1 }),
     };
-    QUEUE.with_borrow_mut(|q| q.push(event));
+    QUEUE.with_borrow_mut(|q| q.push(Step::Input(event)));
+}
+
+#[cfg(feature = "capture")]
+#[ffi_export]
+pub fn loom_host_send_text(kind: u32, text: char_p::Ref<'_>, start: u32, end: u32) {
+    let step = Step::Text(kind, text.to_str().to_owned(), field::range(start, end));
+    QUEUE.with_borrow_mut(|q| q.push(step));
 }
 
 #[cfg(feature = "capture")]
@@ -363,7 +384,7 @@ pub fn loom_host_send_scroll(x: f32, y: f32, dx: f32, dy: f32) {
         delta: ScrollDelta::Pixels(gpui::point(px(dx), px(dy))),
         ..Default::default()
     };
-    QUEUE.with_borrow_mut(|q| q.push(gpui::PlatformInput::Scroll(event)));
+    QUEUE.with_borrow_mut(|q| q.push(Step::Input(gpui::PlatformInput::Scroll(event))));
 }
 
 #[cfg(all(feature = "capture", target_os = "macos"))]
@@ -384,7 +405,7 @@ pub fn loom_host_send_key(text: char_p::Ref<'_>, typed: bool) -> bool {
     };
     let Ok(keystroke) = keystroke else { return false };
     let event = KeyDownEvent { keystroke, is_held: false, prefer_character_input: false };
-    QUEUE.with_borrow_mut(|q| q.push(gpui::PlatformInput::KeyDown(event)));
+    QUEUE.with_borrow_mut(|q| q.push(Step::Input(gpui::PlatformInput::KeyDown(event))));
     true
 }
 

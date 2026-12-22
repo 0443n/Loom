@@ -1882,7 +1882,7 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -1949,7 +1949,7 @@ dependencies = [
 [[package]]
 name = "gpui-macros"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -1960,7 +1960,7 @@ dependencies = [
 [[package]]
 name = "gpui_bench_metrics"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "anyhow",
  "criterion",
@@ -1972,7 +1972,7 @@ dependencies = [
 [[package]]
 name = "gpui_derive_refineable"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1982,7 +1982,7 @@ dependencies = [
 [[package]]
 name = "gpui_http_client"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2000,7 +2000,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -2016,7 +2016,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_apple"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "anyhow",
  "async-task",
@@ -2048,7 +2048,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_ios"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -2070,7 +2070,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_linux"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -2112,7 +2112,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_macos"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -2151,7 +2151,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_web"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -2180,7 +2180,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_windows"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -2209,7 +2209,7 @@ dependencies = [
 [[package]]
 name = "gpui_refineable"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "gpui_derive_refineable",
 ]
@@ -2217,7 +2217,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_d3d11"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "anyhow",
  "etagere",
@@ -2233,7 +2233,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_metal"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -2255,7 +2255,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_wgpu"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2282,7 +2282,7 @@ dependencies = [
 [[package]]
 name = "gpui_scheduler"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "async-task",
  "backtrace",
@@ -2296,7 +2296,7 @@ dependencies = [
 [[package]]
 name = "gpui_shared_string"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "schemars",
  "serde",
@@ -2306,7 +2306,7 @@ dependencies = [
 [[package]]
 name = "gpui_sum_tree"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "heapless",
  "rayon",
@@ -2315,7 +2315,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=bcd47f4253b8bb897263736e7e013ee50762fd98#bcd47f4253b8bb897263736e7e013ee50762fd98"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
 dependencies = [
  "anyhow",
  "log",
@@ -2959,6 +2959,7 @@ dependencies = [
  "gpui_renderer_metal",
  "icu_segmenter",
  "image",
+ "log",
  "loom_media",
  "objc2 0.6.5",
  "objc2-metal 0.3.2",

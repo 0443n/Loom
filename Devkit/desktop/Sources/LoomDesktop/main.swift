@@ -14,7 +14,7 @@ enum Desktop {
 
     static func start(_ options: Options) throws -> Screen {
         let base = options.screen.deletingLastPathComponent().deletingLastPathComponent()
-        var screens: [(title: String, file: URL)] = [("Welcome", base.appendingPathComponent("demo/welcome.loom"))]
+        var screens: [(title: String, file: URL)] = [("Welcome", base.appendingPathComponent("demo/welcome.loom")), ("Text input", base.appendingPathComponent("demo/input.loom"))]
         if FileManager.default.fileExists(atPath: base.appendingPathComponent("assets/prelude/prelude.loom").path) {
             let known = try Options.defaults(base.appendingPathComponent("fixtures/desktop.json"))
             screens = known.map { ($0.value.title ?? $0.key, base.appendingPathComponent("fixtures/\($0.key).loom")) }.sorted { $0.title < $1.title } + screens
@@ -68,9 +68,20 @@ func key(_ kind: UInt32, _ code: UInt32, _ modifiers: UInt32) {
         let name = Screen.keys[Int(code)]
         if name == "escape", Desktop.screen?.editing != true, Desktop.back() { return }
         Desktop.screen?.key(name, modifiers: modifiers)
-    } else if kind == 1, let scalar = Unicode.Scalar(code) {
-        Desktop.screen?.type(String(Character(scalar)))
     }
+}
+
+func span(_ start: UInt32, _ end: UInt32) -> Range<Int>? { start == .max || end < start ? nil : Int(start)..<Int(end) }
+
+func listen() {
+    loom_host_text_input({ kind, session, start, end, text, from, to in
+        Desktop.screen?.edit(kind, session: session, range: span(start, end), text: String(cString: text), selected: span(from, to))
+    }, { session, start, end in
+        let rect = span(start, end).flatMap { Desktop.screen?.caret(session, $0) }
+        return LoomHostRect(x: Float(rect?.minX ?? 0), y: Float(rect?.minY ?? 0), w: Float(rect?.width ?? 0), h: Float(rect?.height ?? 0), found: rect != nil)
+    }, { session, x, y in
+        Desktop.screen?.index(session, CGPoint(x: Double(x), y: Double(y))).map(UInt32.init) ?? .max
+    })
 }
 
 #if LOOM_CAPTURE
@@ -84,6 +95,8 @@ func perform(_ step: Options.Step) {
     case let .hover(x, y): loom_host_send_mouse(0, Float(x), Float(y), false)
     case let .scroll(x, y, dx, dy): loom_host_send_scroll(Float(x), Float(y), Float(dx), Float(dy))
     case let .type(text): for character in text { _ = loom_host_send_key(String(character), true) }
+    case let .preedit(text, start, end): loom_host_send_text(1, text, start, end)
+    case let .commit(text): loom_host_send_text(0, text, .max, .max)
     case let .key(name): if !loom_host_send_key(name, false) { Log.warn("unknown key \(name)") }
     case let .wait(seconds): Desktop.ahead += seconds
     }
@@ -112,6 +125,7 @@ do {
     Desktop.steps = options.steps
     let width = Float(screen.initialSize.width), height = Float(screen.initialSize.height)
     let finished: Bool
+    listen()
     if let shot = options.shot {
         #if LOOM_CAPTURE
         finished = loom_host_capture(shot, width, height, Float(options.scale), { frame($0, $1, $2, $3) }, { mouse($0, $1, $2, $3, $4, $5) },

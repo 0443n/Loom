@@ -521,11 +521,8 @@ final class Painter {
         }
     }
 
-    static func fieldInset(_ e: Element, _ images: Images) -> CGFloat { e.kind == .searchField ? 30 : max(8, e.style.padding.leading) }
-
     private func input(_ e: Element, _ c: Canvas, _ bounds: CGRect) {
         let active = field?.element === e ? field : nil
-        let inset = Self.fieldInset(e, images)
         if e.kind == .searchField {
             let ink = palette.ink(.token("secondary"), "secondary")
             c.arc(CGPoint(x: 15, y: bounds.midY - 1), 4.5, 0, 2 * .pi, width: 1.5, ink)
@@ -534,35 +531,20 @@ final class Painter {
             c.line(21.3, Double(bounds.midY) + 5.3)
             loom_path_stroke(ink.faded(c.alpha).packed, Float(1.5 * c.t.magnitude), 1, 1)
         }
-        let area = CGRect(x: inset, y: 0, width: max(0, bounds.width - inset - 8), height: bounds.height)
-        let block = Field.block(e, type, width: area.width + 16, active: active)
-        let multiline = e.kind == .textField && e.style.lineLimit > 1
-        let top = Double(multiline ? 5 : (area.height - block.size.height) / 2)
-        c.clipping(area, Radii()) { inner in
-            let shift = active?.shift ?? 0
-            let left = Double(area.minX) - shift
-            if let active, !active.selection.isEmpty {
-                let from = active.bytes(active.selection.lowerBound, secure: e.style.secure), to = active.bytes(active.selection.upperBound, secure: e.style.secure)
-                for rect in block.rects(from, to) {
-                    inner.fill(rect.offsetBy(dx: CGFloat(left), dy: CGFloat(top)), palette.ink(.token("accent"), "accent").faded(0.3))
-                }
+        let layout = FieldLayout(e, type, field: active)
+        c.clipping(layout.area, Radii()) { inner in
+            if let edit = active?.edit {
+                for rect in layout.rects(edit.selection) { inner.fill(rect, palette.ink(.token("accent"), "accent").faded(0.3)) }
             }
-            if let active, let marked = active.marked, !marked.isEmpty {
-                let from = active.bytes(marked.lowerBound, secure: e.style.secure), to = active.bytes(marked.upperBound, secure: e.style.secure)
-                let underline = palette.ink(e.effectiveForeground, "text").faded(0.75)
-                for rect in block.rects(from, to) {
-                    inner.fill(CGRect(x: CGFloat(left) + rect.minX, y: CGFloat(top) + rect.maxY - 1.5, width: rect.width, height: 1.5), underline)
-                }
+            inner.text(layout.block, x: layout.left, y: layout.top, width: Double(layout.area.width), align: layout.align)
+            guard let active else { return }
+            let edit = active.edit, phase = max(0, time - active.since)
+            for rect in layout.rects(edit.marked ?? 0..<0) {
+                inner.fill(CGRect(x: rect.minX, y: rect.maxY - 1, width: rect.width, height: 1), palette.ink(e.effectiveForeground, "text"))
             }
-            inner.text(block, x: left, y: top, width: Double(area.width), align: multiline ? e.style.textAlign : .start)
-            guard let active, active.selection.isEmpty else { return }
-            if time.truncatingRemainder(dividingBy: 1) < 0.5 {
-                let byte = active.text.isEmpty ? 0 : active.bytes(active.caret, secure: e.style.secure)
-                let line = (0..<block.lines).last { block.start($0) <= byte } ?? 0
-                let rect = CGRect(x: left + block.x(line, byte), y: top + (block.baselines.indices.contains(line) ? block.baselines[line] : 0) - block.ascent, width: 1, height: block.ascent + block.descent)
-                inner.fill(rect, palette.ink(e.style.caretColor, "accent"))
-            }
-            again(0.5 - time.truncatingRemainder(dividingBy: 0.5) + 0.01)
+            guard edit.selection.isEmpty else { return }
+            if phase.truncatingRemainder(dividingBy: 1) < 0.5 { inner.fill(layout.caret(edit.caret), palette.ink(e.style.caretColor, "accent")) }
+            again(0.5 - phase.truncatingRemainder(dividingBy: 0.5) + 0.01)
         }
     }
 

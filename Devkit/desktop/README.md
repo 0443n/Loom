@@ -40,6 +40,24 @@ The result is `dist/LoomDesktop`, with a `.tar.gz` beside it on macOS and Linux.
 ./LoomDesktop demo/welcome.loom --click 60,220 --click 200,220 --type Loom --scroll 200,500,0,-200 --shot out.png
 ```
 
+`--preedit text@start,end` sets marked text the way an input method does and `--commit text` commits it. The range is the selection inside the marked text in UTF-16 units.
+
+## Input methods
+
+Text fields take composition from the system: `zwp_text_input_v3` on Wayland, IMM32 on Windows, NSTextInputClient on macOS. Every offset that crosses `loom_host.h` counts UTF-16 units and never splits a character's surrogates. Each focus starts a new session number and edits from an older session are dropped. Blur keeps the marked text, Escape removes it, and one composition is one undo step. A secure field turns the input method off and never passes its text to the system.
+
+`Tests/ime` replays one scenario through a real input method and compares the results:
+
+```sh
+python3 Tests/ime/check.py replay dist/LoomDesktop
+python3 Tests/ime/linux.py dist/LoomDesktop 1.5 out/linux
+powershell -ExecutionPolicy Bypass -File Tests\ime\windows.ps1 -App dist\LoomDesktop -Out out\windows -Dpi 144
+python3 Tests/ime/check.py compare out/linux/trace.log out/windows/trace.log
+python3 Tests/ime/check.py caret out/linux/trace.log out/linux/caret.png 1.5 caret
+```
+
+The first line needs no window or input method. The Linux run starts its own headless sway with fcitx5 and mozc, so install `sway grim fcitx5 fcitx5-mozc fonts-noto-cjk`. The Windows run needs the Japanese language with MS-IME and an unlocked desktop at the given DPI. It sends real keys and clicks, so leave the desktop alone until it ends. Both write a trace, screenshots and the peak memory. `caret` fails when the rectangle given to the system is more than one logical pixel from the painted caret.
+
 ## Windows clipboard
 
 With the portable PlatformServices package beside Loom in a Telegram checkout, LoomDesktop installs the Windows general pasteboard at startup. For separate checkouts set `LOOM_PLATFORM_SERVICES` to the absolute path of that package. The package must build on Windows. The standalone demo without this dependency retains GPUI's text clipboard. The provider delegates named boards and other services to the installed platform.

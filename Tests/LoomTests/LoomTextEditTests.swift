@@ -210,4 +210,35 @@ final class LoomTextEditTests: XCTestCase {
             }
         }
     }
+
+    func testDeletionAroundTheSelectionTrimsMarkedText() {
+        var edit = LoomTextEdit("ab")
+        edit.mark(with: "にほん")
+        edit.place(3)
+        edit.delete([1..<3, 3..<4])
+        XCTAssertEqual(edit.text, "aん")
+        XCTAssertEqual(edit.marked, 1..<2)
+        XCTAssertEqual(edit.selection, 1..<1)
+        edit.delete([0..<2])
+        XCTAssertNil(edit.marked)
+        XCTAssertEqual(edit.undoDepth, 1)
+        edit.revert()
+        XCTAssertEqual(edit.text, "ab")
+    }
+
+    func testFieldEditorSharesUndoAndKeepsCombiningMarksApart() {
+        var field = LoomFieldEditor(text: "xb", sessionID: 1)
+        _ = field.setSelection(utf16Start: 1, utf16End: 1, session: 1)
+        _ = field.commitText("e", newCursorPosition: 1, session: 1)
+        _ = field.commitText("\u{301}", newCursorPosition: 1, session: 1)
+        XCTAssertEqual(field.text, "xe\u{301}b")
+        XCTAssertEqual(field.utf16Selection, LoomUTF16Range(start: 3, end: 3))
+        _ = field.setComposingText("に", newCursorPosition: 1, session: 1)
+        _ = field.setComposingText("にほん", newCursorPosition: 1, session: 1)
+        _ = field.commitText("日本", newCursorPosition: 1, session: 1)
+        XCTAssertEqual(field.text, "xe\u{301}日本b")
+        XCTAssertTrue(field.revert().committed)
+        XCTAssertEqual(field.text, "xe\u{301}b")
+        XCTAssertEqual(field.utf16Selection, LoomUTF16Range(start: 3, end: 3))
+    }
 }

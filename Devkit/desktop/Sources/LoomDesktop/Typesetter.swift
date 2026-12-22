@@ -76,12 +76,22 @@ final class TextBlock {
     func start(_ line: Int) -> Int { Int(loom_text_line_start(id, UInt32(line))) }
     func end(_ line: Int) -> Int { Int(loom_text_line_end(id, UInt32(line))) }
 
-    func rects(_ from: Int, _ to: Int) -> [CGRect] {
+    func lead(_ line: Int, width: Double, align: Align) -> Double {
+        guard widths.indices.contains(line) else { return 0 }
+        switch align {
+        case .center: return max(0, ((width - widths[line]) / 2).rounded())
+        case .end: return max(0, width - widths[line])
+        default: return 0
+        }
+    }
+
+    func rects(_ from: Int, _ to: Int, origin: (Int) -> CGPoint = { _ in .zero }) -> [CGRect] {
         (0..<lines).compactMap { line in
             let a = max(from, start(line)), b = min(to, end(line))
             guard a < b else { return nil }
             let left = x(line, a), right = b == end(line) ? widths[line] : x(line, b)
-            return CGRect(x: min(left, right), y: baselines[line] - ascent, width: abs(right - left), height: ascent + descent)
+            let at = origin(line)
+            return CGRect(x: Double(at.x) + min(left, right), y: Double(at.y) + baselines[line] - ascent, width: abs(right - left), height: ascent + descent)
         }
     }
 }
@@ -233,7 +243,7 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
             guard needed > standard || s.fit else { return nil }
             return CGSize(width: maxWidth.isFinite ? min(CGFloat(needed), maxWidth) : CGFloat(needed), height: height)
         case .textField where s.lineLimit != 1 && s.lineLimit != 0:
-            let field = Field.block(element, self, width: maxWidth.isFinite ? maxWidth : 200)
+            let field = Field.block(element, self, width: (maxWidth.isFinite ? maxWidth : 200) - Field.inset(element) - 8)
             return CGSize(width: maxWidth.isFinite ? maxWidth : 200, height: max(28, field.size.height + 10))
         default:
             return nil

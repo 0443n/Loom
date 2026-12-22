@@ -11,6 +11,11 @@ uint32_t loom_android_ime_text_len(void);
 uint8_t loom_android_ime_text_byte(uint32_t index);
 #endif
 
+typedef struct {
+    float x, y, w, h;
+    bool found;
+} LoomHostRect;
+
 void loom_text_begin(void);
 void loom_text_span(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, uint32_t color, uint32_t background, float kern);
 void loom_text_attachment(const char *_Nonnull text, float size, float width);
@@ -61,6 +66,11 @@ bool loom_host_capture(const char *_Nonnull path, float width, float height, flo
                        void (*_Nonnull scroll)(float x, float y, float dx, float dy, bool precise),
                        void (*_Nonnull key)(uint32_t kind, uint32_t code, uint32_t modifiers),
                        bool (*_Nonnull step)(uint32_t index));
+void loom_host_text_input(void (*_Nonnull edit)(uint32_t kind, uint32_t session, uint32_t start, uint32_t end, const char *_Nonnull text, uint32_t selected_start, uint32_t selected_end),
+                          LoomHostRect (*_Nonnull rect)(uint32_t session, uint32_t start, uint32_t end),
+                          uint32_t (*_Nonnull index)(uint32_t session, float x, float y));
+void loom_host_field(uint32_t session, const char *_Nonnull text, bool secure, uint32_t anchor, uint32_t caret, uint32_t marked_start, uint32_t marked_end, float x, float y, float w, float h);
+void loom_host_send_text(uint32_t kind, const char *_Nonnull text, uint32_t start, uint32_t end);
 void loom_host_send_mouse(uint32_t kind, float x, float y, bool secondary);
 void loom_host_send_scroll(float x, float y, float dx, float dy);
 bool loom_host_send_key(const char *_Nonnull text, bool typed);

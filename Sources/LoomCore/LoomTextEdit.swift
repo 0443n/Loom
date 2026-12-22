@@ -1,5 +1,5 @@
-public struct LoomTextEdit {
-    private struct Snapshot {
+public struct LoomTextEdit: Equatable, Sendable {
+    private struct Snapshot: Equatable {
         let text: String
         let anchor: Int
         let caret: Int
@@ -115,7 +115,7 @@ public struct LoomTextEdit {
         anchor = snapped(anchor)
     }
 
-    private func clean(_ insert: String) -> String {
+    func clean(_ insert: String) -> String {
         var made = String.UnicodeScalarView()
         var returned = false
         for scalar in insert.unicodeScalars {
@@ -130,7 +130,7 @@ public struct LoomTextEdit {
         return String(made)
     }
 
-    private func fitted(_ insert: String, _ range: Range<Int>) -> String {
+    func fitted(_ insert: String, _ range: Range<Int>) -> String {
         guard limit > 0 else { return insert }
         let head = text[..<index(range.lowerBound)], tail = text[index(range.upperBound)...]
         let kept = (String(head) + tail).count
@@ -222,6 +222,20 @@ public struct LoomTextEdit {
         guard marked != nil else { return }
         mark(with: "")
     }
+
+    public mutating func delete(_ ranges: [Range<Int>]) {
+        let old = snapshot
+        for range in ranges.map(snapped).sorted(by: { $0.lowerBound > $1.lowerBound }) where !range.isEmpty {
+            func moved(_ offset: Int) -> Int { offset >= range.upperBound ? offset - range.count : min(offset, range.lowerBound) }
+            splice(range, "")
+            anchor = snapped(moved(anchor))
+            caret = snapped(moved(caret))
+            marked = marked.map { moved($0.lowerBound)..<moved($0.upperBound) }
+        }
+        if origin == nil { record(old) } else if marked?.isEmpty != false { finish() }
+    }
+
+    public var revertible: Bool { origin != nil || !undo.isEmpty }
 
     public mutating func revert() {
         guard let old = origin ?? undo.popLast() else { return }

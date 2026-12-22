@@ -3,72 +3,94 @@ import LoomCore
 
 final class Field {
     weak var element: Element?
-    let id: String
     var editor: LoomFieldEditor
-    private var syncedText: String
+    private var synced: String
     var shift = 0.0
+    var since: Double
 
-    convenience init(_ element: Element) {
-        self.init(element, sessionID: 0)
-    }
-
-    init(_ element: Element, sessionID: UInt64) {
+    init(_ element: Element, session: UInt32, since: Double) {
         self.element = element
-        id = element.style.id
-        let initial = Self.text(element)
-        syncedText = initial
-        editor = LoomFieldEditor(
-            text: initial,
-            multiline: element.kind == .textField && element.style.lineLimit > 1,
-            limit: element.style.limit,
-            sessionID: sessionID
-        )
+        self.since = since
+        synced = element.style.text
+        editor = LoomFieldEditor(text: synced, multiline: Self.multiline(element), limit: element.style.limit, sessionID: UInt64(session))
     }
 
     static func takes(_ e: Element) -> Bool { e.kind == .textField || e.kind == .searchField || e.kind == .tokenField }
-    static func text(_ e: Element) -> String { e.style.text }
+    static func multiline(_ e: Element) -> Bool { e.kind == .textField && e.style.lineLimit > 1 }
+    static func inset(_ e: Element) -> CGFloat { e.kind == .searchField ? 30 : max(8, e.style.padding.leading) }
 
-    static func block(_ e: Element, _ type: Typesetter, width: CGFloat, active: Field? = nil) -> TextBlock {
+    static func block(_ e: Element, _ type: Typesetter, width: CGFloat, text: String? = nil) -> TextBlock {
         let s = e.style
-        let inset = CGFloat(8)
-        var shown = active?.text ?? text(e)
+        var shown = text ?? s.text
         if s.secure { shown = String(repeating: "•", count: shown.count) }
         let ink = shown.isEmpty ? type.palette.ink(s.tint, "secondary") : type.palette.ink(e.effectiveForeground, "text")
         let label = shown.isEmpty ? s.placeholder : shown
-        let multiline = e.kind == .textField && s.lineLimit > 1
         return type.block(Typesetter.Key(spans: [Span(text: label.isEmpty ? "\u{200b}" : label, face: type.palette.face(e.effectiveFont), ink: ink)],
-                                         width: multiline ? Double(max(1, width - inset * 2)) : .infinity, limit: multiline ? s.lineLimit : 1, truncation: multiline ? 0 : 3))
+                                         width: multiline(e) ? Double(max(1, width)) : .infinity, limit: multiline(e) ? s.lineLimit : 1, truncation: multiline(e) ? 0 : 3))
     }
 
-    var text: String { editor.text }
-    var caret: Int { editor.caret }
-    var anchor: Int { editor.anchor }
-    var selection: Range<Int> { editor.selection }
-    var marked: Range<Int>? { editor.marked }
-    var selected: String { editor.selectedText }
-    var sessionID: UInt64 { editor.sessionID }
+    var edit: LoomTextEdit {
+        get { editor.edit }
+        set { editor.edit = newValue }
+    }
+    var session: UInt32 { UInt32(truncatingIfNeeded: editor.sessionID) }
 
-    func bytes(_ index: Int, secure: Bool) -> Int { editor.utf8Offset(forCharacter: index, secure: secure) }
-    func index(byte: Int, secure: Bool) -> Int { editor.characterIndex(forUTF8: byte, secure: secure) }
-
-    @discardableResult
     func sync() -> Bool {
         guard let element else { return false }
-        editor.multiline = element.kind == .textField && element.style.lineLimit > 1
-        editor.limit = max(0, element.style.limit)
-        let current = Self.text(element)
-        guard current != syncedText else { return false }
-        syncedText = current
-        return editor.reset(text: current).anyChange
+        edit.limit = max(0, element.style.limit)
+        edit.multiline = Self.multiline(element)
+        guard element.style.text != synced else { return false }
+        synced = element.style.text
+        return editor.reset(text: synced).anyChange
     }
 
-    func markSynced() {
-        syncedText = editor.text
+    func unsaved() -> String? {
+        guard edit.text != synced else { return nil }
+        synced = edit.text
+        return synced
+    }
+}
+
+struct FieldLayout {
+    let block: TextBlock
+    let area: CGRect
+    let left: Double
+    let top: Double
+    let align: Align
+    private let edit: LoomTextEdit
+    private let secure: Bool
+
+    init(_ e: Element, _ type: Typesetter, field: Field?) {
+        let inset = Field.inset(e), multiline = Field.multiline(e)
+        area = CGRect(x: inset, y: 0, width: max(0, e.frame.width - inset - 8), height: e.frame.height)
+        edit = field?.edit ?? LoomTextEdit(e.style.text)
+        block = Field.block(e, type, width: area.width, text: edit.text)
+        top = Double(multiline ? 5 : (area.height - block.size.height) / 2)
+        left = Double(inset) - (field?.shift ?? 0)
+        align = multiline ? e.style.textAlign : .start
+        secure = e.style.secure
     }
 
-    func place(_ index: Int, extending: Bool) { editor.place(index, extending: extending) }
-    func selectAll() { editor.selectAll() }
-    func replace(_ range: Range<Int>, _ insert: String) { _ = editor.replace(characterRange: range, with: insert) }
-    func revert() { _ = editor.revert() }
-    func word(_ direction: Int) -> Int { editor.wordBoundary(direction: direction) }
+    private func byte(_ offset: Int) -> Int { secure ? edit.characters(before: offset) * 3 : edit.bytes(before: offset) }
+
+    private func lead(_ line: Int) -> Double { left + block.lead(line, width: Double(area.width), align: align) }
+
+    func caret(_ offset: Int) -> CGRect {
+        let byte = edit.text.isEmpty ? 0 : byte(offset)
+        let line = (0..<block.lines).last { block.start($0) <= byte } ?? 0
+        let baseline = block.baselines.indices.contains(line) ? block.baselines[line] : 0
+        return CGRect(x: lead(line) + block.x(line, byte), y: top + baseline - block.ascent, width: 1, height: block.ascent + block.descent)
+    }
+
+    func rects(_ range: Range<Int>) -> [CGRect] {
+        guard !range.isEmpty, !edit.text.isEmpty else { return [] }
+        return block.rects(byte(range.lowerBound), byte(range.upperBound)) { CGPoint(x: lead($0), y: top) }
+    }
+
+    func offset(_ p: CGPoint) -> Int {
+        guard !edit.text.isEmpty else { return 0 }
+        let line = max(0, min(block.lines - 1, Int((Double(p.y) - top) / max(1, block.height))))
+        let byte = block.byte(line, Double(p.x) - lead(line))
+        return secure ? edit.offset(character: byte / 3) : edit.character(at: edit.offset(byte: byte))
+    }
 }

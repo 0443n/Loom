@@ -180,13 +180,7 @@ struct Canvas {
 
     func text(_ block: TextBlock, x: Double, y: Double, width: Double, align: Align, tint: Ink? = nil) {
         for line in 0..<block.lines {
-            let lead: Double
-            switch align {
-            case .center: lead = ((width - block.widths[line]) / 2).rounded()
-            case .end: lead = width - block.widths[line]
-            default: lead = 0
-            }
-            let p = t.apply(x + max(0, lead), y + block.baselines[line])
+            let p = t.apply(x + block.lead(line, width: width, align: align), y + block.baselines[line])
             loom_text_paint(block.id, UInt32(line), Float(p.x), Float(p.y), Float(t.magnitude), Float(alpha), tint != nil, (tint ?? .clear).packed)
         }
     }

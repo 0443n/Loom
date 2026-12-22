@@ -24,8 +24,9 @@ final class Screen: LoomRuntimeDelegate {
     private var pressStart = CGPoint.zero
     private var drag: Element?
     private var selecting = false
+    private var traced = ""
     private var longPress: (() -> Void)?
-    private var nextFocusSession: UInt64 = 1
+    private var sessions: UInt32 = 0
     var emitted: ((String, [Value]) -> Bool)?
     var onFieldSync: ((Field?, Bool) -> Void)?
     let title: String
@@ -101,7 +102,7 @@ final class Screen: LoomRuntimeDelegate {
             root = session.layout(in: size)
         }
         if let field = painter.field {
-            if field.element?.parent == nil {
+            if field.element?.parent == nil || field.element?.style.disabled == true {
                 focus(nil)
             } else if field.sync() {
                 onFieldSync?(field, false)
@@ -110,6 +111,7 @@ final class Screen: LoomRuntimeDelegate {
         painter.time = time
         let wake = painter.paint(root, size: size, background: background)
         cursor()
+        publish()
         let due = clock.next.map { max(0, $0 - time) }
         if let next = [wake, due].compactMap({ $0 }).min() { loom_host_wake(next) }
     }
@@ -260,7 +262,7 @@ final class Screen: LoomRuntimeDelegate {
 
     func move(_ p: CGPoint, held: Bool) {
         if held, let e = drag { slide(e, p) }
-        if held, selecting, let field = painter.field, let e = field.element { field.place(index(e, field, p), extending: true) }
+        if held, selecting, let field = painter.field, let e = field.element { field.edit.place(index(e, field, p), extending: true) }
         if held, hypot(p.x - pressStart.x, p.y - pressStart.y) > 4 { cancelLongPress() }
         hover(p)
     }
@@ -285,16 +287,19 @@ final class Screen: LoomRuntimeDelegate {
         if Field.takes(e) {
             focus(e, notify: false)
             if let field = painter.field {
+                settle(field)
+                let at = index(e, field, p)
                 if clicks == 2 {
-                    field.place(index(e, field, p), extending: false)
-                    field.place(field.word(-1), extending: false)
-                    field.place(field.word(1), extending: true)
+                    let start = field.edit.word(from: at, forward: false)
+                    field.edit.select(start..<max(start, field.edit.word(from: start, forward: true)))
                 } else if clicks > 2 {
-                    field.selectAll()
+                    field.edit.select(0..<field.edit.length)
                 } else {
-                    field.place(index(e, field, p), extending: modifiers & 1 != 0)
+                    field.edit.place(at, extending: modifiers & 1 != 0)
+                    field.since = clock.now
                     selecting = true
                 }
+                publish()
                 onFieldSync?(field, true)
             }
             return
@@ -364,17 +369,7 @@ final class Screen: LoomRuntimeDelegate {
 
     private func slide(_ e: Element, _ p: CGPoint) {
         guard !e.style.disabled else { return }
-        var chain: [Element] = [], parent: Element? = e
-        while let x = parent {
-            if !x.kind.isTransparent { chain.append(x) }
-            parent = x.parent
-        }
-        var local = p
-        for x in chain.reversed() {
-            guard let back = Painter.pose(x).inverse else { return }
-            local = back.apply(local)
-            if x !== e, x.kind.isScroll { local = CGPoint(x: local.x + x.scrollOffset.x, y: local.y + x.scrollOffset.y) }
-        }
+        guard let local = window(e).inverse?.apply(p) else { return }
         let s = e.style
         let raw = s.vertical ? 1 - Double(local.y / max(1, e.frame.height)) : Double((local.x - s.padding.leading - 8) / max(1, e.frame.width - s.padding.horizontal - 16))
         let f = max(0, min(1, raw))
@@ -422,24 +417,30 @@ final class Screen: LoomRuntimeDelegate {
         }
     }
 
+    private func window(_ e: Element) -> Affine {
+        var pose = Painter.pose(e), parent = e.parent
+        while let x = parent {
+            if x.kind.isScroll { pose = pose.then(.translation(-Double(x.scrollOffset.x), -Double(x.scrollOffset.y))) }
+            if !x.kind.isTransparent { pose = pose.then(Painter.pose(x)) }
+            parent = x.parent
+        }
+        return pose
+    }
+
     private func focus(_ e: Element?, notify: Bool = true) {
         guard painter.field?.element !== e else { return }
         if let old = painter.field {
-            if old.editor.endSession().committed { edited(old) }
+            if old.editor.endSession().committed { save(old) }
             if let element = old.element, let action = element.style.onFocus {
                 runtime.perform(action: action, on: element, arguments: [.bool(false), .bool(false), .bool(true)])
             }
         }
-        if let e {
-            let session = nextFocusSession
-            nextFocusSession += 1
-            painter.field = Field(e, sessionID: session)
-            if let action = e.style.onFocus {
-                runtime.perform(action: action, on: e, arguments: [.bool(true), .bool(true), .bool(true)])
-            }
-        } else {
-            painter.field = nil
+        painter.field = e.map {
+            sessions = sessions == .max ? 1 : sessions + 1
+            return Field($0, session: sessions, since: clock.now)
         }
+        if let e, let action = e.style.onFocus { runtime.perform(action: action, on: e, arguments: [.bool(true), .bool(true), .bool(true)]) }
+        publish()
         if notify { onFieldSync?(painter.field, true) }
         loom_host_redraw()
     }
@@ -453,44 +454,43 @@ final class Screen: LoomRuntimeDelegate {
     }
 
     private func index(_ e: Element, _ field: Field, _ p: CGPoint) -> Int {
-        guard !field.text.isEmpty else { return 0 }
-        var chain: [Element] = [], parent: Element? = e
-        while let x = parent {
-            if !x.kind.isTransparent { chain.append(x) }
-            parent = x.parent
-        }
-        var local = p
-        for x in chain.reversed() {
-            guard let back = Painter.pose(x).inverse else { return 0 }
-            local = back.apply(local)
-            if x !== e, x.kind.isScroll { local = CGPoint(x: local.x + x.scrollOffset.x, y: local.y + x.scrollOffset.y) }
-        }
-        let inset = Painter.fieldInset(e, images)
-        let block = Field.block(e, type, width: max(0, e.frame.width - inset - 8) + 16, active: field)
-        let multiline = e.kind == .textField && e.style.lineLimit > 1
-        let line = multiline ? max(0, min(block.lines - 1, Int((Double(local.y) - 5) / max(1, block.height)))) : 0
-        return field.index(byte: block.byte(line, Double(local.x - inset) + field.shift), secure: e.style.secure)
+        window(e).inverse.map { FieldLayout(e, type, field: field).offset($0.apply(p)) } ?? 0
     }
 
-    private func edited(_ field: Field) {
-        guard let e = field.element else { return }
-        field.markSynced()
-        let value = Value.string(field.text)
-        if e.style.binding != nil { runtime.writeBinding(e, value) } else { e.style.onChange.map { runtime.perform(action: $0, on: e, arguments: [value], directInput: true) } }
-        if e.style.binding != nil, let action = e.style.onChange { runtime.perform(action: action, on: e, arguments: [value], directInput: true) }
+    private func edited(_ field: Field, _ change: (inout LoomTextEdit) -> Void) {
+        change(&field.edit)
+        save(field)
+        refresh(field)
+        onFieldSync?(field, false)
+    }
+
+    private func refresh(_ field: Field) {
+        field.since = clock.now
+        reveal(field)
+        publish()
+        loom_host_redraw()
+    }
+
+    private func save(_ field: Field) {
+        guard let e = field.element, let text = field.unsaved() else { return }
+        if e.style.binding != nil { runtime.writeBinding(e, .string(text)) }
+        if let action = e.style.onChange { runtime.perform(action: action, on: e, arguments: [.string(text)], directInput: true) }
+    }
+
+    private func settle(_ field: Field) {
+        if field.edit.marked != nil { edited(field) { $0.unmark() } }
     }
 
     private func finishImeEdit(_ field: Field, _ result: LoomFieldEditResult) -> Bool {
         guard !result.rejected else { return false }
-        if result.committed { edited(field) }
-        reveal(field)
+        if result.committed { save(field) }
+        refresh(field)
         if field.editor.batchDepth == 0 { onFieldSync?(field, false) }
-        loom_host_redraw()
         return true
     }
 
     func imeBatch(begin: Bool, session: UInt64) -> Bool {
-        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
+        guard let field = painter.field, field.element != nil, field.editor.sessionID == session else { return false }
         if begin {
             return field.editor.beginBatchEdit(session: session)
         }
@@ -498,37 +498,37 @@ final class Screen: LoomRuntimeDelegate {
     }
 
     func imeSetComposingText(_ text: String, cursor: Int, session: UInt64) -> Bool {
-        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
+        guard let field = painter.field, field.element != nil, field.editor.sessionID == session else { return false }
         return finishImeEdit(field, field.editor.setComposingText(text, newCursorPosition: cursor, session: session))
     }
 
     func imeCommitText(_ text: String, cursor: Int, session: UInt64) -> Bool {
-        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
+        guard let field = painter.field, field.element != nil, field.editor.sessionID == session else { return false }
         return finishImeEdit(field, field.editor.commitText(text, newCursorPosition: cursor, session: session))
     }
 
     func imeSetComposingRegion(start: Int, end: Int, session: UInt64) -> Bool {
-        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
+        guard let field = painter.field, field.element != nil, field.editor.sessionID == session else { return false }
         return finishImeEdit(field, field.editor.setComposingRegion(utf16Start: start, utf16End: end, session: session))
     }
 
     func imeFinishComposingText(session: UInt64) -> Bool {
-        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
+        guard let field = painter.field, field.element != nil, field.editor.sessionID == session else { return false }
         return finishImeEdit(field, field.editor.finishComposingText(session: session))
     }
 
     func imeSetSelection(start: Int, end: Int, session: UInt64) -> Bool {
-        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
+        guard let field = painter.field, field.element != nil, field.editor.sessionID == session else { return false }
         return finishImeEdit(field, field.editor.setSelection(utf16Start: start, utf16End: end, session: session))
     }
 
     func imeReplaceText(start: Int, end: Int, text: String, cursor: Int, session: UInt64) -> Bool {
-        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
+        guard let field = painter.field, field.element != nil, field.editor.sessionID == session else { return false }
         return finishImeEdit(field, field.editor.replaceText(utf16Start: start, utf16End: end, text: text, newCursorPosition: cursor, session: session))
     }
 
     func imeDeleteSurrounding(before: Int, after: Int, codePoints: Bool, session: UInt64) -> Bool {
-        guard let field = painter.field, field.element != nil, field.sessionID == session else { return false }
+        guard let field = painter.field, field.element != nil, field.editor.sessionID == session else { return false }
         let result = codePoints
             ? field.editor.deleteSurroundingTextInCodePoints(beforeCodePoints: before, afterCodePoints: after, session: session)
             : field.editor.deleteSurroundingText(beforeUTF16: before, afterUTF16: after, session: session)
@@ -536,107 +536,95 @@ final class Screen: LoomRuntimeDelegate {
     }
 
     func imePerformAction(_ action: UInt32, session: UInt64) -> Bool {
-        guard let field = painter.field, let e = field.element, field.sessionID == session else { return false }
+        guard let field = painter.field, let e = field.element, field.editor.sessionID == session else { return false }
+        let edit = field.edit, selection = edit.selection
+        func move(_ offset: Int) -> Bool {
+            field.edit.place(offset)
+            return finishImeEdit(field, LoomFieldEditResult(selectionChanged: true))
+        }
+        func erase(_ before: Int, _ after: Int) -> Bool {
+            finishImeEdit(field, selection.isEmpty ? field.editor.deleteSurroundingText(beforeUTF16: before, afterUTF16: after, session: session)
+                : field.editor.commitText("", newCursorPosition: 1, session: session))
+        }
         switch action {
-        case 2, 3, 4:
-            if field.editor.finishComposingText(session: session).committed { edited(field) }
+        case 2, 3, 4, 6, 100:
+            if field.editor.finishComposingText(session: session).committed { save(field) }
             if let tap = e.style.onTap {
-                runtime.perform(action: tap, on: e, arguments: [.string(field.text)], directInput: true)
-            }
-            onFieldSync?(field, false)
-            loom_host_redraw()
-            return true
-        case 5, 107:
-            tab(back: false, selectAll: false)
-            return true
-        case 7, 108:
-            tab(back: true, selectAll: false)
-            return true
-        case 6:
-            if field.editor.finishComposingText(session: session).committed { edited(field) }
-            if let tap = e.style.onTap {
-                runtime.perform(action: tap, on: e, arguments: [.string(field.text)], directInput: true)
-            }
-            focus(nil)
-            return true
-        case 100:
-            if field.editor.finishComposingText(session: session).committed { edited(field) }
-            if let tap = e.style.onTap {
-                runtime.perform(action: tap, on: e, arguments: [.string(field.text)], directInput: true)
-                onFieldSync?(field, false)
-                loom_host_redraw()
-                return true
-            }
-            if e.kind == .textField && e.style.lineLimit > 1 {
+                runtime.perform(action: tap, on: e, arguments: [.string(field.edit.text)], directInput: true)
+            } else if action == 100, Field.multiline(e) {
                 return finishImeEdit(field, field.editor.commitText("\n", newCursorPosition: 1, session: session))
             }
-            onFieldSync?(field, false)
-            loom_host_redraw()
-            return true
-        case 101:
-            if !field.selection.isEmpty {
-                return finishImeEdit(field, field.editor.commitText("", newCursorPosition: 1, session: session))
-            }
-            return finishImeEdit(field, field.editor.deleteSurroundingText(beforeUTF16: 1, afterUTF16: 0, session: session))
-        case 102:
-            if !field.selection.isEmpty {
-                return finishImeEdit(field, field.editor.commitText("", newCursorPosition: 1, session: session))
-            }
-            return finishImeEdit(field, field.editor.deleteSurroundingText(beforeUTF16: 0, afterUTF16: 1, session: session))
-        case 103:
-            field.place(field.selection.isEmpty ? max(0, field.caret - 1) : field.selection.lowerBound, extending: false)
-            reveal(field)
-            onFieldSync?(field, false)
-            loom_host_redraw()
-            return true
-        case 104:
-            field.place(field.selection.isEmpty ? min(field.text.count, field.caret + 1) : field.selection.upperBound, extending: false)
-            reveal(field)
-            onFieldSync?(field, false)
-            loom_host_redraw()
-            return true
-        case 105:
-            field.place(0, extending: false)
-            reveal(field)
-            onFieldSync?(field, false)
-            loom_host_redraw()
-            return true
-        case 106:
-            field.place(field.text.count, extending: false)
-            reveal(field)
-            onFieldSync?(field, false)
-            loom_host_redraw()
-            return true
-        case 109:
-            focus(nil)
-            return true
-        default:
-            return false
+            if action == 6 { focus(nil) } else { return finishImeEdit(field, LoomFieldEditResult()) }
+        case 5, 107: tab(back: false, selectAll: false)
+        case 7, 108: tab(back: true, selectAll: false)
+        case 101: return erase(1, 0)
+        case 102: return erase(0, 1)
+        case 103: return move(selection.isEmpty ? edit.before(edit.caret) : selection.lowerBound)
+        case 104: return move(selection.isEmpty ? edit.after(edit.caret) : selection.upperBound)
+        case 105: return move(0)
+        case 106: return move(edit.length)
+        case 109: focus(nil)
+        default: return false
         }
+        return true
     }
 
     func imeDismissed(session: UInt64) {
-        guard let field = painter.field, field.sessionID == session else { return }
+        guard let field = painter.field, field.editor.sessionID == session else { return }
         focus(nil)
     }
 
     private func reveal(_ field: Field) {
-        guard let e = field.element, e.style.lineLimit <= 1 || e.kind != .textField else { return }
-        let width = Double(e.frame.width - Painter.fieldInset(e, images) - 8)
-        let sample = type.line(e.style.secure ? String(repeating: "•", count: field.text.count) : field.text, type.palette.face(e.effectiveFont), Ink(0, 0, 0))
-        let x = sample.x(0, field.bytes(field.caret, secure: e.style.secure))
-        field.shift = max(0, min(max(0, Double(sample.size.width) + 2 - width), x < field.shift ? x : max(field.shift, x + 2 - width)))
+        guard let e = field.element, !Field.multiline(e) else { return }
+        let layout = FieldLayout(e, type, field: field)
+        let width = Double(layout.area.width), x = Double(layout.caret(field.edit.caret).minX) - layout.left
+        field.shift = max(0, min(max(0, Double(layout.block.size.width) + 2 - width), x < field.shift ? x : max(field.shift, x + 2 - width)))
+    }
+
+    private func publish() {
+        let e = painter.field?.element, edit = painter.field?.edit, secure = e?.style.secure ?? false
+        let marked = edit?.marked, none = UInt32.max
+        let caret = painter.field.flatMap { self.caret($0.session, $0.edit.selection) } ?? CGRect.zero
+        loom_host_field(painter.field?.session ?? 0, secure ? "" : edit?.text ?? "", secure, UInt32(edit?.anchor ?? 0), UInt32(edit?.caret ?? 0),
+                        marked.map { UInt32($0.lowerBound) } ?? none, marked.map { UInt32($0.upperBound) } ?? none,
+                        Float(caret.minX), Float(caret.minY), Float(caret.width), Float(caret.height))
+        guard let field = painter.field, let edit else { return }
+        guard Log.verbose else { return }
+        let line = "field \(field.session) \(secure ? "secure" : edit.text.debugDescription) selection \(edit.anchor)..\(edit.caret) marked \(marked.map { "\($0.lowerBound)..\($0.upperBound)" } ?? "none") undo \(edit.undoDepth) caret \(caret.minX) \(caret.minY) \(caret.width) \(caret.height)"
+        if line != traced { Log.warn(line) }
+        traced = line
+    }
+
+    func edit(_ kind: UInt32, session: UInt32, range: Range<Int>?, text: String, selected: Range<Int>?) {
+        guard let field = painter.field, field.session == session, let e = field.element else { return }
+        guard !e.style.secure || kind == 0 else { return }
+        edited(field) { edit in
+            switch kind {
+            case 0:
+                if text.isEmpty, range == nil { edit.cancel() } else { edit.replace(range, with: text) }
+            case 1: edit.mark(range, with: text, selected: selected)
+            case 2: edit.unmark()
+            default: if let range { edit.select(range) }
+            }
+        }
+    }
+
+    func caret(_ session: UInt32, _ range: Range<Int>) -> CGRect? {
+        guard let field = painter.field, field.session == session, let e = field.element else { return nil }
+        let layout = FieldLayout(e, type, field: field), area = layout.area
+        var rect = layout.caret(range.lowerBound)
+        if !range.isEmpty, let first = layout.rects(range).first { rect = first }
+        let left = min(max(rect.minX, area.minX), area.maxX), top = min(max(rect.minY, area.minY), area.maxY)
+        return window(e).bounds(CGRect(x: left, y: top, width: max(0, min(rect.maxX, area.maxX) - left), height: max(0, min(rect.maxY, area.maxY) - top)))
+    }
+
+    func index(_ session: UInt32, _ p: CGPoint) -> Int? {
+        guard let field = painter.field, field.session == session, let e = field.element else { return nil }
+        return index(e, field, p)
     }
 
     func type(_ text: String) {
-        guard let field = painter.field, let e = field.element else { return }
-        var clean = text.filter { $0 != "\r" && ($0 != "\n" || e.style.lineLimit > 1) }
-        if e.style.limit > 0 { clean = String(clean.prefix(max(0, e.style.limit - (field.text.count - field.selection.count)))) }
-        guard !clean.isEmpty else { return }
-        field.replace(field.selection, clean)
-        edited(field)
-        reveal(field)
-        loom_host_redraw()
+        if let field = painter.field { edited(field) { $0.replace(with: text) } }
     }
 
     static var copy: (String) -> Bool = { loom_host_copy($0); return true }
@@ -653,29 +641,33 @@ final class Screen: LoomRuntimeDelegate {
         if name == "tab" { return tab(back: extending) }
         guard let field = painter.field, let e = field.element else { return page(name) }
         let far = command && modifiers & 8 != 0
-        func left() -> Int { far ? 0 : word ? field.word(-1) : max(0, field.caret - 1) }
-        func right() -> Int { far ? field.text.count : word ? field.word(1) : min(field.text.count, field.caret + 1) }
-        let before = field.text
+        if field.edit.marked != nil, name != "z" {
+            edited(field) { if ["backspace", "escape"].contains(name) { $0.cancel() } else { $0.unmark() } }
+            if ["backspace", "escape"].contains(name) { return }
+        }
+        let edit = field.edit, selection = edit.selection
+        func left() -> Int { far ? 0 : word ? edit.word(from: edit.caret, forward: false) : edit.before(edit.caret) }
+        func right() -> Int { far ? edit.length : word ? edit.word(from: edit.caret, forward: true) : edit.after(edit.caret) }
+        func move(_ offset: Int) { edited(field) { $0.place(offset, extending: extending) } }
+        let steps = selection.isEmpty || extending || word || far
         switch name {
         case "enter":
-            if let action = e.style.onTap { return runtime.perform(action: action, on: e, arguments: [.string(field.text)], directInput: true) }
-            if e.style.lineLimit > 1 { type("\n") }
-        case "backspace": field.replace(field.selection.isEmpty ? left()..<field.caret : field.selection, "")
-        case "delete": field.replace(field.selection.isEmpty ? field.caret..<right() : field.selection, "")
-        case "left": field.place(field.selection.isEmpty || extending || word || far ? left() : field.selection.lowerBound, extending: extending)
-        case "right": field.place(field.selection.isEmpty || extending || word || far ? right() : field.selection.upperBound, extending: extending)
-        case "home", "up", "pageup": field.place(0, extending: extending)
-        case "end", "down", "pagedown": field.place(field.text.count, extending: extending)
+            if let action = e.style.onTap { return runtime.perform(action: action, on: e, arguments: [.string(edit.text)], directInput: true) }
+            if e.style.lineLimit > 1 { edited(field) { $0.replace(with: "\n") } }
+        case "backspace": edited(field) { $0.replace(selection.isEmpty ? left()..<edit.caret : selection, with: "") }
+        case "delete": edited(field) { $0.replace(selection.isEmpty ? edit.caret..<right() : selection, with: "") }
+        case "left": move(steps ? left() : selection.lowerBound)
+        case "right": move(steps ? right() : selection.upperBound)
+        case "home", "up", "pageup": move(0)
+        case "end", "down", "pagedown": move(edit.length)
         case "escape": focus(nil)
-        case "a": field.selectAll()
+        case "a": edited(field) { $0.select(0..<edit.length) }
         case "c", "x":
-            guard !e.style.secure, !field.selection.isEmpty, Self.copy(field.selected) else { return }
-            if name == "x" { field.replace(field.selection, "") }
-        case "z": field.revert()
+            guard !e.style.secure, !selection.isEmpty, Self.copy(edit.selected) else { return }
+            if name == "x" { edited(field) { $0.replace(selection, with: "") } }
+        case "z": edited(field) { $0.revert() }
         default: break
         }
-        if field.text != before { edited(field) }
-        reveal(field)
     }
 
     private func tab(back: Bool, selectAll: Bool = true) {
@@ -684,10 +676,7 @@ final class Screen: LoomRuntimeDelegate {
         guard !fields.isEmpty else { return }
         let at = fields.firstIndex { $0 === painter.field?.element }
         focus(fields[((at ?? (back ? 0 : -1)) + (back ? -1 : 1) + fields.count) % fields.count])
-        if selectAll, let field = painter.field {
-            field.selectAll()
-            onFieldSync?(field, false)
-        }
+        if selectAll, let field = painter.field { edited(field) { $0.select(0..<$0.length) } }
     }
 
     private func page(_ name: String) {

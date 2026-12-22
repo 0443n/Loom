@@ -5,13 +5,13 @@ edition = "2024"
 publish = false
 
 [features]
-desktop = ["dep:clipboard-win", "dep:futures", "dep:gpui_platform", "dep:icu_segmenter", "dep:loom_media"]
+desktop = ["dep:clipboard-win", "dep:futures", "dep:gpui_platform", "dep:icu_segmenter", "dep:log", "dep:loom_media"]
 capture = ["desktop", "dep:image", "gpui/test-support", "gpui_platform/headless-renderer", "gpui_platform/test-support", "gpui_platform/text-system"]
 
 [dependencies]
 futures = { version = "0.3", optional = true }
-gpui = { git = "https://github.com/TelegramMessenger/gpui", rev = "bcd47f4253b8bb897263736e7e013ee50762fd98", default-features = false }
-gpui_platform = { git = "https://github.com/TelegramMessenger/gpui", rev = "bcd47f4253b8bb897263736e7e013ee50762fd98", default-features = false, features = ["font-kit", "wayland", "x11"], optional = true }
+gpui = { git = "https://github.com/TelegramMessenger/gpui", rev = "b73cded3d63e1a636ec18f562b75c3f32c990c13", default-features = false }
+gpui_platform = { git = "https://github.com/TelegramMessenger/gpui", rev = "b73cded3d63e1a636ec18f562b75c3f32c990c13", default-features = false, features = ["font-kit", "wayland", "x11"], optional = true }
 icu_segmenter = { version = "2.3", default-features = false, features = ["compiled_data"], optional = true }
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 loom_media = { path = "../media", optional = true }
@@ -19,10 +19,11 @@ safer-ffi = { version = "0.1", default-features = false, features = ["std"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 clipboard-win = { version = "5.5", optional = true }
+log = { version = "0.4", features = ["std"], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 anyhow = "1"
-gpui_renderer_metal = { git = "https://github.com/TelegramMessenger/gpui", rev = "bcd47f4253b8bb897263736e7e013ee50762fd98", features = ["headless-renderer"] }
+gpui_renderer_metal = { git = "https://github.com/TelegramMessenger/gpui", rev = "b73cded3d63e1a636ec18f562b75c3f32c990c13", features = ["headless-renderer"] }
 objc2 = "0.6"
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CAMetalLayer"] }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }

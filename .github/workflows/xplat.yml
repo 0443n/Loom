@@ -153,6 +153,10 @@ jobs:
           mkdir -p shots
           LoomDesktop/LoomDesktop --shot shots/home.png
           LoomDesktop/LoomDesktop LoomDesktop/demo/welcome.loom --click 60,220 --click 200,220 --type Loom --scroll 200,500,0,-200 --shot shots/welcome.png
+      - name: Replay input method edits at four scales
+        shell: bash
+        working-directory: Devkit/desktop
+        run: python3 Tests/ime/check.py replay dist/LoomDesktop
       - name: Open a window and press the button on Linux
         if: runner.os == 'Linux'
         working-directory: Devkit/desktop/dist

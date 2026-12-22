@@ -1,0 +1,168 @@
+import pathlib
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+
+FIELD = re.compile(r'LoomDesktop: field (\d+) (secure|".*") selection (\d+)\.\.(\d+) marked (none|\d+\.\.\d+) undo (\d+) caret (\S+) (\S+) (\S+) (\S+)$')
+STEP = re.compile(r"LoomDesktop: step (.+)$")
+WAYLAND = re.compile(r"set_cursor_rectangle\((-?\d+), (-?\d+), (-?\d+), (-?\d+)\)")
+WINDOWS = re.compile(r"LoomDesktop: native caret (-?\d+) (-?\d+) (-?\d+) (-?\d+)$")
+
+
+REPLAYS = {
+    "commit": (["--type", "ab", "--key", "left", "--preedit", "に@1,1", "--preedit", "日本@0,2", "--commit", "日本"], '"a日本b"', 3, 3, 3),
+    "cancel": (["--type", "ab", "--key", "left", "--preedit", "にほん", "--preedit", ""], '"ab"', 1, 1, 2),
+    "escape": (["--type", "ab", "--preedit", "にほん", "--key", "escape"], '"ab"', 2, 2, 2),
+    "undo": (["--type", "a", "--preedit", "にほん", "--commit", "日本", "--key", "UNDO"], '"a"', 1, 1, 1),
+    "undo-preedit": (["--type", "a", "--preedit", "にほん", "--key", "UNDO"], '"a"', 1, 1, 1),
+    "combining": (["--type", "e", "--commit", "\u0301", "--commit", "x"], '"e\u0301x"', 3, 3, 3),
+    "emoji": (["--commit", "👨‍👩‍👧", "--commit", "😀", "--key", "backspace", "--key", "left", "--key", "right"], '"👨‍👩‍👧"', 8, 8, 3),
+    "selection": (["--commit", "abc", "--key", "shift-left", "--preedit", "に", "--commit", "二"], '"ab二"', 3, 3, 2),
+    "preedit-caret": (["--commit", "東京", "--preedit", "にほん@1,1"], '"東京にほん"', 3, 3, 1),
+}
+
+
+def replay(app):
+    failed = False
+    folder = pathlib.Path(app)
+    program = next(p for p in (folder / "LoomDesktop.exe", folder / "LoomDesktop") if p.exists())
+    undo = "cmd-z" if sys.platform == "darwin" else "ctrl-z"
+    with tempfile.TemporaryDirectory() as work:
+        trace, image = pathlib.Path(work, "trace.log"), pathlib.Path(work, "shot.png")
+
+        def draw(steps, scale):
+            command = [program, folder / "demo/input.loom", "--verbose", "--size", "420x560", "--scale", str(scale), *steps, "--shot", image]
+            done = subprocess.run(command, stderr=subprocess.PIPE, timeout=120, check=True)
+            trace.write_bytes(done.stderr)
+            return [match for match in map(FIELD.search, lines(trace)) if match]
+
+        for name, (steps, text, start, end, depth) in REPLAYS.items():
+            last = draw(["--click", "200,133", *[undo if step == "UNDO" else step for step in steps]], 1)[-1]
+            found = (last[2], int(last[3]), int(last[4]), int(last[6]))
+            failed |= found != (text, start, end, depth)
+            print("same" if found == (text, start, end, depth) else "DIFFERENT", name, *found)
+        last = draw(["--click", "200,133", "--preedit", "かな", "--key", "tab", "--key", "tab", "--preedit", "か", "--commit", "ab"], 1)
+        blurred = [match[2] for match in last if match[1] == "1"][-1] == '"かな"' and last[-1].group(2, 4) == ("secure", "2")
+        failed |= not blurred
+        print("same" if blurred else "DIFFERENT", "blur and secure field")
+        for scale in (1, 1.25, 1.5, 2):
+            for steps in (["--click", "200,133", "--commit", "東京", "--preedit", "にほん@1,1"],
+                          ["--click", "200,175", "--commit", "one", "--key", "enter", "--preedit", "に"]):
+                draw(steps, scale)
+                failed |= caret(trace, image, scale)
+    return failed
+
+
+def lines(path):
+    with open(path, encoding="utf-8", errors="replace") as file:
+        return [line.rstrip("\r\n") for line in file]
+
+
+def steps(path):
+    found, name = {}, "start"
+    for line in lines(path):
+        if match := STEP.search(line):
+            name = match[1]
+        elif (match := FIELD.search(line)) and match[5] == "none":
+            state = match.group(1, 2, 3, 4, 6)
+            kept = found.setdefault(name, [])
+            if not kept or kept[-1] != state:
+                kept.append(state)
+    return found
+
+
+def compare(first, second):
+    a, b = steps(first), steps(second)
+    failed = False
+    for name in dict.fromkeys([*a, *b]):
+        left, right = a.get(name, [None])[-1], b.get(name, [None])[-1]
+        failed |= left != right
+        print("same" if left == right else "DIFFERENT", name, left, "" if left == right else right)
+    return failed
+
+
+def pixels(path):
+    with open(path, "rb") as file:
+        data = file.read()
+    at, packed = 8, b""
+    while at < len(data):
+        size, kind = struct.unpack(">I4s", data[at:at + 8])
+        body = data[at + 8:at + 8 + size]
+        if kind == b"IHDR":
+            width, height, depth, color, _, _, interlaced = struct.unpack(">IIBBBBB", body)
+            if depth != 8 or color not in (2, 6) or interlaced:
+                raise SystemExit(f"{path}: unsupported PNG")
+        elif kind == b"IDAT":
+            packed += body
+        at += size + 12
+    step = 4 if color == 6 else 3
+    raw, stride, above, rows = zlib.decompress(packed), width * step, bytearray(width * step), []
+    for y in range(height):
+        start = y * (stride + 1)
+        kind, row = raw[start], bytearray(raw[start + 1:start + 1 + stride])
+        for i in range(stride):
+            left, up, corner = row[i - step] if i >= step else 0, above[i], above[i - step] if i >= step else 0
+            if kind == 1:
+                row[i] = (row[i] + left) & 255
+            elif kind == 2:
+                row[i] = (row[i] + up) & 255
+            elif kind == 3:
+                row[i] = (row[i] + (left + up) // 2) & 255
+            elif kind == 4:
+                guess = left + up - corner
+                near = min((abs(guess - left), 0, left), (abs(guess - up), 1, up), (abs(guess - corner), 2, corner))
+                row[i] = (row[i] + near[2]) & 255
+        rows.append(row)
+        above = row
+    return rows, step
+
+
+def painted(path, scale, near):
+    rows, step = pixels(path)
+    x, y, w, h = near
+    top, bottom = max(0, int((y - 12) * scale)), min(len(rows), int((y + h + 12) * scale))
+    best = {}
+    for column in range(max(0, int((x - 24) * scale)), min(len(rows[0]) // step, int((x + 24) * scale))):
+        blue = [row for row in range(top, bottom) if rows[row][column * step + 2] - rows[row][column * step] > 24]
+        if len(blue) >= h * scale * 0.8:
+            best[column] = blue
+    if not best:
+        raise SystemExit(f"{path}: no painted caret")
+    blue = min(best.values(), key=min)
+    return min(best) / scale, min(blue) / scale, (max(best) + 1) / scale, (max(blue) + 1) / scale
+
+
+def caret(trace, image, scale, step=None):
+    field, native, name = None, None, "start"
+    for line in lines(trace):
+        if match := STEP.search(line):
+            if name == step:
+                break
+            name = match[1]
+        elif match := FIELD.search(line):
+            field = tuple(float(match[i]) for i in range(7, 11))
+        elif match := WAYLAND.search(line):
+            native = tuple(float(v) for v in match.groups())
+        elif match := WINDOWS.search(line):
+            left, top, right, bottom = (float(v) / scale for v in match.groups())
+            native = (left, top, right - left, bottom - top)
+    x, y, w, h = native or field
+    left, top, right, bottom = painted(image, scale, field)
+    errors = [abs(x - left), abs(y - top), abs(y + h - bottom)]
+    print(f"painted {left:.2f} {top:.2f}..{bottom:.2f} {'native' if native else 'host'} {x:.2f} {y:.2f}..{y + h:.2f} error {max(errors):.2f}")
+    return max(errors) > 1
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    command, *rest = sys.argv[1:] or [""]
+    if command == "replay" and len(rest) == 1:
+        sys.exit(replay(*rest))
+    if command == "compare" and len(rest) == 2:
+        sys.exit(compare(*rest))
+    if command == "caret" and len(rest) in (3, 4):
+        sys.exit(caret(rest[0], rest[1], float(rest[2]), *rest[3:]))
+    sys.exit("usage: check.py replay LoomDesktop-folder | compare first.log second.log | caret trace.log image.png scale [step]")

@@ -23,7 +23,7 @@ private func syncField(_ field: Field?, restart: Bool) {
         return
     }
     var flags: UInt32 = 0
-    if element.kind == .textField && element.style.lineLimit > 1 { flags |= 1 }
+    if Field.multiline(element) { flags |= 1 }
     if element.kind == .searchField { flags |= 2 }
     if element.style.secure { flags |= 4 }
     if element.style.onTap != nil || element.kind == .searchField { flags |= 8 }
@@ -31,10 +31,10 @@ private func syncField(_ field: Field?, restart: Bool) {
     let sel = field.editor.utf16Selection
     let marked = field.editor.utf16Marked
     loom_android_ime_state(
-        field.sessionID,
+        UInt64(field.session),
         flags,
-        Int32(field.editor.limit),
-        field.text,
+        Int32(field.edit.limit),
+        field.edit.text,
         Int32(sel.start),
         Int32(sel.end),
         Int32(marked?.start ?? -1),
