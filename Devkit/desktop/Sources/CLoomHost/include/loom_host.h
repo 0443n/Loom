@@ -77,6 +77,8 @@ void loom_host_send_files(float x, float y, const char *_Nonnull paths, bool rel
 bool loom_host_send_key(const char *_Nonnull text, bool typed);
 void loom_host_redraw(void);
 void loom_host_wake(double seconds);
+void loom_host_attend(void (*_Nonnull work)(void));
+void loom_host_signal(void);
 #ifdef _WIN32
 #include <stddef.h>
 typedef struct { uint8_t *_Nonnull data; size_t length; } LoomClipboardBuffer;

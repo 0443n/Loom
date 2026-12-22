@@ -5,10 +5,11 @@ use gpui::{
     Render, ScrollDelta, ScrollEvent, Styled, Subscription, TaskExt, TitlebarOptions, Window, WindowBounds, WindowOptions,
     Pixels, canvas, div, px, size,
 };
-use futures::StreamExt;
+use futures::{StreamExt, channel::mpsc::UnboundedSender};
 use safer_ffi::prelude::*;
 use std::{
     cell::{Cell, RefCell},
+    sync::Mutex,
     time::{Duration, Instant},
 };
 
@@ -34,7 +35,16 @@ struct Pending {
     url: Option<String>,
 }
 
+#[derive(Default)]
+struct Signals {
+    waiting: bool,
+    send: Option<UnboundedSender<()>>,
+}
+
+static SIGNALS: Mutex<Signals> = Mutex::new(Signals { waiting: false, send: None });
+
 thread_local! {
+    static ATTEND: Cell<Option<extern "C" fn()>> = const { Cell::new(None) };
     static PASTE: Cell<Option<extern "C" fn()>> = const { Cell::new(None) };
     static HOOKS: Cell<Option<Hooks>> = const { Cell::new(None) };
     static PENDING: RefCell<Pending> = RefCell::default();
@@ -318,6 +328,41 @@ pub fn screen_view(window: &mut Window, cx: &mut Context<Screen>) -> Screen {
     Screen { focus, _visibility: visibility }
 }
 
+fn signals() -> futures::channel::mpsc::UnboundedReceiver<()> {
+    let (send, receive) = futures::channel::mpsc::unbounded();
+    if let Ok(mut signals) = SIGNALS.lock() {
+        if signals.waiting {
+            let _ = send.unbounded_send(());
+        }
+        signals.send = Some(send);
+    }
+    receive
+}
+
+fn attend() {
+    if let Ok(mut signals) = SIGNALS.lock() {
+        signals.waiting = false;
+    }
+    if let Some(work) = ATTEND.get() {
+        work();
+    }
+}
+
+#[ffi_export]
+pub fn loom_host_attend(work: extern "C" fn()) {
+    ATTEND.set(Some(work));
+}
+
+#[ffi_export]
+pub fn loom_host_signal() {
+    let Ok(mut signals) = SIGNALS.lock() else { return };
+    if !std::mem::replace(&mut signals.waiting, true) {
+        if let Some(send) = &signals.send {
+            let _ = send.unbounded_send(());
+        }
+    }
+}
+
 pub fn screen(window: &mut Window, cx: &mut App) -> gpui::Entity<Screen> {
     cx.new(|cx| screen_view(window, cx))
 }
@@ -348,12 +393,15 @@ pub fn loom_host_run(
                 ..Default::default()
             };
             let window = cx.open_window(options, screen);
-            let mut ready = media::notify();
+            let mut ready = futures::stream::select(media::notify().map(|_| false), signals().map(|_| true));
             cx.spawn(async move |cx| {
                 let window = window.await?;
-                while ready.next().await.is_some() {
-                    window.update(cx, |_, window, _| {
-                        if surface::request_redraw() {
+                while let Some(signalled) = ready.next().await {
+                    window.update(cx, |_, window, cx| {
+                        if signalled {
+                            attend();
+                            settle(window, cx);
+                        } else if surface::request_redraw() {
                             request_frame(window);
                         }
                     })?;

@@ -117,8 +117,8 @@ def mapping(root):
     return icons
 
 
-def closure(root):
-    found, queue = {}, [root / folder / f"{name}.loom" for name, folder in SCREENS.items()]
+def closure(root, screens):
+    found, queue = {}, [root / folder / f"{name}.loom" for name, folder in screens.items()]
     while queue:
         file = queue.pop()
         if file.name in found:
@@ -126,7 +126,7 @@ def closure(root):
         text = file.read_text()
         found[file.name] = text
         queue += [file.parent / part for part in re.findall(r'^import .*?"\./([\w.-]+)"', text, re.M)]
-    for name, folder in SCREENS.items():
+    for name, folder in screens.items():
         mock = root / folder / f"{name}.mock.json"
         if mock.exists():
             found[mock.name] = mock.read_text()
@@ -136,7 +136,8 @@ def closure(root):
 def themes(root):
     base = json.loads((root / THEME).read_text())
     source = (root / CONTEXT).read_text()
-    source = source[source.index("static func telegramColors"):source.index("private static func systemColor")]
+    source = source[source.index("static func telegramColors"):]
+    source = source[:source.index("\n    }\n")]
     for name, file in THEMES.items():
         palette = json.loads((root / PALETTES / f"{file}.json").read_text())["colors"]
 
@@ -157,7 +158,7 @@ def themes(root):
         for key, body in re.findall(r'"(\w+)": (.*?)(?=, "|,?\n)', source):
             body = body.split(" : ")[-1] if body.startswith("colors.hasSubtle") or body.startswith("colors.parent") else body
             found = re.fullmatch(r"colors\.(\w+)(?:\.withAlphaComponent\(([\d.]+)\))?", body)
-            fixed = re.fullmatch(r"NSColor\(0x(\w{6})\)", body)
+            fixed = re.fullmatch(r"(?:NS|Platform)Color\(0x(\w{6})\)", body)
             if found and found[1] in fields:
                 colors.setdefault(key, fields[found[1]] if not found[2] else fields[found[1]][:7] + format(round(float(found[2]) * 255), "02x"))
             elif fixed:
@@ -222,15 +223,16 @@ def fresh(folder):
 
 
 def main():
-    if len(sys.argv) != 2:
-        sys.exit("usage: sync-fixtures.py <telegram repository>")
+    if len(sys.argv) < 2:
+        sys.exit("usage: sync-fixtures.py <telegram repository> [output folder [screen=folder ...]]")
     root = pathlib.Path(sys.argv[1]).resolve()
-    screens = closure(root)
-    fixtures = HERE / "fixtures"
-    fixtures.mkdir(exist_ok=True)
+    output = pathlib.Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else HERE
+    screens = closure(root, dict(item.split("=", 1) for item in sys.argv[3:]) or SCREENS)
+    fixtures = output / "fixtures"
+    fixtures.mkdir(parents=True, exist_ok=True)
     for name, text in screens.items():
         (fixtures / name).write_text(text)
-    assets = HERE / "assets"
+    assets = output / "assets"
     prelude = fresh(assets / "prelude")
     resources = root / RESOURCES
     for file in [*resources.glob("*.loom"), *resources.glob("*.json"), *resources.glob("families/*.loom"), *resources.glob("modules/*.loom")]:
