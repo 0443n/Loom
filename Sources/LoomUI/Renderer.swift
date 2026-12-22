@@ -1898,6 +1898,7 @@ final class Renderer {
             CATransaction.commit()
         }
         if outer { CATransaction.commit() }
+        if !metalGlass.isEmpty { scheduleMetalGlass() }
         return true
     }
 

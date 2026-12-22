@@ -592,6 +592,32 @@ extension MetalGlassTests {
         XCTAssertEqual(group.draws, before + 1)
     }
 
+    func testContentMovedByStateRedrawsTheIdleGlass() throws {
+        try requireGPU()
+        let savedStills = LoomMetalGlass.stills
+        LoomMetalGlass.stills = true
+        defer { LoomMetalGlass.stills = savedStills }
+        let source = """
+        state x = 0
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#FF0000").frame(width: 100, height: 300).offset(x: x)
+            ZStack {}.frame(width: 200, height: 150).glass(radius: 12).offset(x: 100, y: 75).id("glass")
+        }.frame(width: 400, height: 300)
+        """
+        let (view, window) = try self.view(source)
+        defer { window.close() }
+        func spin() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15)) }
+        spin()
+        let group = try XCTUnwrap(layer(view, id: "glass")?.surface?.metalGlass?.group)
+        let before = group.draws, motions = view.renderer.motionRenders
+        XCTAssertGreaterThan(before, 0)
+        view.runtime.set("x", .int(150))
+        view.updateNow()
+        spin()
+        XCTAssertGreaterThan(view.renderer.motionRenders, motions)
+        XCTAssertEqual(group.draws, before + 1)
+    }
+
     func testClipTrueMasksTheMetalOutputToTheShape() throws {
         try requireGPU()
         let source = """
