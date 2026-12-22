@@ -407,7 +407,7 @@ final class Screen: LoomRuntimeDelegate {
                 release(at: p)
             }
         }
-        if held, hypot(p.x - pressStart.x, p.y - pressStart.y) > 4 { cancelLongPress() }
+        if held, abs(p.x - pressStart.x) > 2 || abs(p.y - pressStart.y) > 2 { cancelLongPress() }
         if held { pull(to: p, modifiers: modifiers) }
         hover(p)
     }
@@ -488,6 +488,7 @@ final class Screen: LoomRuntimeDelegate {
         #if os(macOS)
         if modifiers & 2 != 0 { return menu(p) }
         #endif
+        cancelLongPress()
         release(at: pressedPoint)
         pressedPoint = p
         pressStart = p
@@ -536,7 +537,7 @@ final class Screen: LoomRuntimeDelegate {
             press(e, true, at: p)
         }
         if let action = e.style.onLongPress {
-            longPress = clock.schedule(e.style.longPressDelay ?? 0.5) { [weak self, weak e] in
+            longPress = clock.schedule(e.style.longPressDelay ?? 0.35) { [weak self, weak e] in
                 guard let self, let e, self.painter.pressed === e else { return }
                 self.painter.pressed = nil
                 if e.style.longPressDelay != nil, self.painter.below(self.gesture?.element, e) { self.gesture?.active = true }
