@@ -5119,7 +5119,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         prefetchScheduled = true
         let pass: () -> Void = { [weak self] in self?.prefetchPass() }
         if LoomFrameCommit.deferWork(pass) { return }
-        RunLoop.main.perform(inModes: [.common], block: pass)
+        RunLoop.main.perform(inModes: [.common]) {
+            if LoomFrameCommit.deferWork(pass) { return }
+            pass()
+        }
     }
 
     private func prefetchPass() {
