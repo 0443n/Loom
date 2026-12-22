@@ -3841,6 +3841,17 @@ extension Renderer {
         return nil
     }
 
+    static func contentsAreFlipped(_ l: CALayer) -> Bool {
+        var flipped = false
+        var current: CALayer? = l
+        while let layer = current {
+            if let view = layer.delegate as? NSView { return view.isFlipped != flipped }
+            if layer.isGeometryFlipped { flipped.toggle() }
+            current = layer.superlayer
+        }
+        return flipped
+    }
+
     static func viewportContentsRect(layerRect r: CGRect, attached g: CGRect, contentsFlipped: Bool) -> CGRect {
         let x = (r.minX - g.minX) / g.width, w = r.width / g.width
         let top = (r.minY - g.minY) / g.height, h = r.height / g.height
@@ -3966,7 +3977,7 @@ extension Renderer {
             guard l.superlayer != nil, l.bounds.width > 0, l.bounds.height > 0,
                   let placed = viewportPlacement(of: l) else { continue }
             let g = entry.rect
-            let flipped = l.contentsAreFlipped()
+            let flipped = Renderer.contentsAreFlipped(l)
             let rect = Renderer.viewportContentsRect(layerRect: placed.rect, attached: g, contentsFlipped: flipped)
             if l.contentsRect != rect { l.contentsRect = rect }
             let stop: CALayer = placed.hosted?.host?.layer ?? placed.scroll

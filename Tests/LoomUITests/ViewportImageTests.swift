@@ -105,6 +105,21 @@ final class ViewportImageTests: XCTestCase {
         XCTAssertEqual(visualTop, (moved.minY - attached.minY) / attached.height, accuracy: 1e-6)
     }
 
+    func testAnImageInAViewTakenOutOfItsWindowKeepsItsSlice() throws {
+        let (view, _) = try view(mode: "viewport 0 -30 200 460"), (parent, _) = try self.view(mode: "stretch")
+        let image = try layers(view).image, slice = image.contentsRect
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView?.addSubview(parent)
+        parent.addSubview(view)
+        window.displayIfNeeded()
+        XCTAssertEqual(Renderer.contentsAreFlipped(image), image.contentsAreFlipped())
+        view.removeFromSuperview()
+        view.renderer.placeViewportImages()
+        XCTAssertEqual(image.contentsRect, slice)
+    }
+
     func testOrdinaryImagesAreNotTrackedAndARemovedImageLeavesTheRegistry() throws {
         let (plain, _) = try view(mode: "stretch")
         XCTAssertTrue(plain.renderer.viewportImages.isEmpty)
