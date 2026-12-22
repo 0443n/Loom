@@ -122,11 +122,11 @@ enum LoomFrameCommit {
         steppedSinceTick = true
         depth += 1
         defer { depth -= 1 }
+        joinRunLoopCommit()
         guard bracket || hasPending else {
             step()
             return
         }
-        joinRunLoopCommit()
         transaction.commit {
             drain()
             step()

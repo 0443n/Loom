@@ -109,6 +109,19 @@ final class ScrollFrameCommitTests: XCTestCase {
         XCTAssertEqual(probe.committedMarks, 1)
     }
 
+    func testUnbracketedFrameCommitsWithTheRunLoop() {
+        let probe = CommitProbe()
+        CATransaction.flush()
+        LoomFrameCommit.frame {
+            CATransaction.begin()
+            probe.mark()
+            CATransaction.commit()
+        }
+        XCTAssertEqual(probe.pendingMarks, 1, "a frame with nothing to drain committed its transaction on its own")
+        CATransaction.flush()
+        XCTAssertEqual(probe.committedMarks, 1)
+    }
+
     func testJoiningFrameRunsDeferredWorkInTheRunLoopCommit() {
         let probe = CommitProbe()
         LoomFrameCommit.beginFrames()
