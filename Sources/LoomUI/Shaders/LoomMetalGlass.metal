@@ -898,32 +898,47 @@ fragment float4 gc_vibrant_frag(GCOut in [[stage_in]], float4 dst [[color(0)]], 
     constexpr sampler sm(coord::normalized, address::clamp_to_zero, filter::linear);
     float s = P[22];
     float2 n;
+    bool off = P[69] > 0.5;
     float cov = P[21];
+    float clipc = 1.0;
     if (P[29] > 0.5) cov *= gc_cov(gc_rrect(in.pt, float4(P[24], P[25], P[26], P[27]), P[28], n), s);
     if (P[36] > 0.5) {
         float2 uv = (in.pt - float2(P[32], P[33])) / float2(P[34], P[35]);
         cov *= mask.sample(sm, uv).r;
     }
-    if (P[45] > 0.5) cov *= gc_cov(gc_rrect(in.pt, float4(P[40], P[41], P[42], P[43]), P[44], n), s);
+    if (P[45] > 0.5) clipc = gc_cov(gc_rrect(in.pt, float4(P[40], P[41], P[42], P[43]), P[44], n), s);
+    if (!off) cov *= clipc;
     if (P[53] > 0.5) cov *= 1.0 - gc_cov(gc_rrect(in.pt, float4(P[48], P[49], P[50], P[51]), P[52], n), s);
-    if (P[56] > 0.5) cov *= P[61] * gc_box_shadow(in.pt, float2(P[57], P[58]), P[59], P[60]);
-    if (cov <= 0.0) return dst;
-    if (P[62] > 0.5) {
-        float4 c = vibrant_src(cov, dst, P, P[20], 0.0);
-        c = rint(saturate(c) * 255.0) / 255.0;
-        return dst * (1.0 - c.a) + c;
+    if (P[56] > 0.5) {
+        float sh = P[61] * gc_box_shadow(in.pt, float2(P[57], P[58]), P[59], P[60]);
+        if (off) sh = rint(sh * 255.0) / 255.0;
+        cov *= sh;
     }
-    float4 o = vibrant_sover(cov, dst, P, P[20], 0.0);
+    if (cov <= 0.0 || clipc <= 0.0) return dst;
+    float dn = 0.0;
+    bool dith = false;
     if (P[63] > 0.5) {
         float2 px = floor(in.pt * s);
         float yu = P[68] - 1.0 - px.y;
         if (px.x >= P[64] && px.x < P[66] && yu >= P[65] && yu < P[67]) {
             uint ix = uint(px.x - P[64]) & 31u, iy = uint(yu - P[65]) & 31u;
-            float n = float(gc_noise_a[iy * 32u + ix]) / 255.0 - 0.5;
-            o.rgb += n / 255.0;
+            dn = float(gc_noise_a[iy * 32u + ix]) / 255.0 - 0.5;
+            dith = true;
         }
     }
-    return o;
+    if (off) {
+        float a = cov;
+        if (dith && a > 0.0 && a < 1.0) a = saturate(a + dn * P[71]);
+        if (P[69] > 1.5) return mix(dst, vibrant_sover(a, dst, P, P[20], 0.0), clipc);
+        float4 c = rint(saturate(vibrant_src(a, dst, P, P[20], 0.0)) * 255.0) / 255.0;
+        return dst * (1.0 - clipc * c.a) + clipc * c;
+    }
+    if (P[62] > 0.5) {
+        float4 c = vibrant_src(cov, dst, P, P[20], 0.0);
+        c = rint(saturate(c) * 255.0) / 255.0;
+        return dst * (1.0 - c.a) + c;
+    }
+    return vibrant_sover(cov, dst, P, P[20], 0.0);
 }
 
 fragment float4 gc_displace_frag(GCOut in [[stage_in]], float4 dst [[color(0)]], constant float* D [[buffer(2)]],
@@ -961,32 +976,47 @@ fragment float4 gc_vibrant_frag_tex(GCOut in [[stage_in]], texture2d<float> fbIn
     constexpr sampler sm(coord::normalized, address::clamp_to_zero, filter::linear);
     float s = P[22];
     float2 n;
+    bool off = P[69] > 0.5;
     float cov = P[21];
+    float clipc = 1.0;
     if (P[29] > 0.5) cov *= gc_cov(gc_rrect(in.pt, float4(P[24], P[25], P[26], P[27]), P[28], n), s);
     if (P[36] > 0.5) {
         float2 uv = (in.pt - float2(P[32], P[33])) / float2(P[34], P[35]);
         cov *= mask.sample(sm, uv).r;
     }
-    if (P[45] > 0.5) cov *= gc_cov(gc_rrect(in.pt, float4(P[40], P[41], P[42], P[43]), P[44], n), s);
+    if (P[45] > 0.5) clipc = gc_cov(gc_rrect(in.pt, float4(P[40], P[41], P[42], P[43]), P[44], n), s);
+    if (!off) cov *= clipc;
     if (P[53] > 0.5) cov *= 1.0 - gc_cov(gc_rrect(in.pt, float4(P[48], P[49], P[50], P[51]), P[52], n), s);
-    if (P[56] > 0.5) cov *= P[61] * gc_box_shadow(in.pt, float2(P[57], P[58]), P[59], P[60]);
-    if (cov <= 0.0) return dst;
-    if (P[62] > 0.5) {
-        float4 c = vibrant_src(cov, dst, P, P[20], 0.0);
-        c = rint(saturate(c) * 255.0) / 255.0;
-        return dst * (1.0 - c.a) + c;
+    if (P[56] > 0.5) {
+        float sh = P[61] * gc_box_shadow(in.pt, float2(P[57], P[58]), P[59], P[60]);
+        if (off) sh = rint(sh * 255.0) / 255.0;
+        cov *= sh;
     }
-    float4 o = vibrant_sover(cov, dst, P, P[20], 0.0);
+    if (cov <= 0.0 || clipc <= 0.0) return dst;
+    float dn = 0.0;
+    bool dith = false;
     if (P[63] > 0.5) {
         float2 px = floor(in.pt * s);
         float yu = P[68] - 1.0 - px.y;
         if (px.x >= P[64] && px.x < P[66] && yu >= P[65] && yu < P[67]) {
             uint ix = uint(px.x - P[64]) & 31u, iy = uint(yu - P[65]) & 31u;
-            float n = float(gc_noise_a[iy * 32u + ix]) / 255.0 - 0.5;
-            o.rgb += n / 255.0;
+            dn = float(gc_noise_a[iy * 32u + ix]) / 255.0 - 0.5;
+            dith = true;
         }
     }
-    return o;
+    if (off) {
+        float a = cov;
+        if (dith && a > 0.0 && a < 1.0) a = saturate(a + dn * P[71]);
+        if (P[69] > 1.5) return mix(dst, vibrant_sover(a, dst, P, P[20], 0.0), clipc);
+        float4 c = rint(saturate(vibrant_src(a, dst, P, P[20], 0.0)) * 255.0) / 255.0;
+        return dst * (1.0 - clipc * c.a) + clipc * c;
+    }
+    if (P[62] > 0.5) {
+        float4 c = vibrant_src(cov, dst, P, P[20], 0.0);
+        c = rint(saturate(c) * 255.0) / 255.0;
+        return dst * (1.0 - c.a) + c;
+    }
+    return vibrant_sover(cov, dst, P, P[20], 0.0);
 }
 
 fragment float4 gc_displace_frag_tex(GCOut in [[stage_in]], texture2d<float> fbIn [[texture(6)]], constant float* D [[buffer(2)]],

@@ -28,6 +28,8 @@ struct LoomGlassVibrant {
     var knock: (CGRect, Double)?
     var boxShadow: (CGPoint, Double)?
     var offscreen8 = false
+    var glow = false
+    var direct = false
 
     static let cloneClipInset = (1 - 0.5.squareRoot()) * 1.52866
 
@@ -86,13 +88,17 @@ extension LoomMetalGlassPipelines {
         return true
     }
 
-    static let glowShadowExtent = 0.5 + 3 * 0.9404 / 2
+    static let glowShadowExtent = 1.8972
+    static let glowShadowExtentBias = 0.635
+    static let glowDitherScale = 2.0 / 255
+
+    static func layerOpacity(_ o: Double) -> Double { Double(Float16(Float((o * 255).rounded() / 255))) }
 
     func vibrant(_ cb: MTLCommandBuffer, _ out: MTLTexture, _ v: LoomGlassVibrant, canvas: CGSize, scale: Double, gamma: Double) -> Bool {
         var p = [Float](repeating: 0, count: 72)
         for k in 0..<20 { p[k] = Float(v.matrix[k]) }
         p[20] = Float(v.clamp > 0 ? pow(v.clamp, 1 / gamma) : 0)
-        p[21] = Float(v.opacity)
+        p[21] = Float(v.glow ? Self.layerOpacity(v.opacity) : v.opacity)
         p[22] = Float(scale)
         func put(_ i: Int, _ r: CGRect) {
             p[i] = Float(r.minX)
@@ -129,9 +135,19 @@ extension LoomMetalGlassPipelines {
             p[61] = Float(g.amplitude)
         }
         if v.offscreen8 { p[62] = 1 }
-        if let (c, side) = v.boxShadow, let (clip, _) = v.clip {
+        if v.glow {
+            p[69] = v.direct ? 2 : 1
+            p[71] = Float(Self.glowDitherScale)
+        }
+        if v.glow, v.direct, v.boxShadow != nil {
             let hpx = (canvas.height * scale).rounded()
-            let e = Self.glowShadowExtent * side
+            p[63] = 1
+            p[66] = Float((canvas.width * scale).rounded())
+            p[67] = Float(hpx)
+            p[68] = Float(hpx)
+        } else if v.glow, let (c, side) = v.boxShadow, let (clip, _) = v.clip {
+            let hpx = (canvas.height * scale).rounded()
+            let e = Self.glowShadowExtent * side + Self.glowShadowExtentBias
             let x0 = max((clip.minX * scale).rounded(.down) - 1, ((c.x - e) * scale).rounded(.down))
             let x1 = min((clip.maxX * scale).rounded(.up) + 1, ((c.x + e) * scale).rounded(.up))
             let yd0 = max((clip.minY * scale).rounded(.down) - 1, ((c.y - e) * scale).rounded(.down))
@@ -303,7 +319,7 @@ final class LoomGlassSegmentedRenderer {
                                   Float(l.size.displacementHeight * fs), Float(9 * st.p), Float(s), Float(canvas.width), Float(canvas.height)] + lensXform
                 guard pipelines.controlPass(cb, out, "gc_displace_frag", canvas: canvas, params: d, texture: snap, texture1: pc) else { return false }
             }
-            let pillOp = st.lifted ? 1 - st.p : 1
+            let pillOp = st.lifted ? LoomMetalGlassPipelines.layerOpacity(1 - st.p) : 1
             if pillOp > 0 {
                 for _ in 0..<max(1, st.pillLayers) {
                     if !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: LoomGlassVibrant.offset(f.pillOffset), opacity: pillOp, shape: (lens, lensR),
@@ -339,7 +355,7 @@ final class LoomGlassSegmentedRenderer {
             lensScene.renderOptions.targetGamma = gamma
             let lensPlan = LoomMetalGlassGroup.plan(lensScene, sharing: plan)
             let z = MetalGlassPress.lensSourceSize(lens: lens, scale: s)
-            guard pipelines.encode(lensPlan, source: out, out: out, commandBuffer: cb, foregroundAspect: Double(z.width / z.height), layerOpacity: st.p) else { return false }
+            guard pipelines.encode(lensPlan, source: out, out: out, commandBuffer: cb, foregroundAspect: Double(z.width / z.height), layerOpacity: LoomMetalGlassPipelines.layerOpacity(st.p)) else { return false }
         }
         return true
     }
@@ -347,13 +363,16 @@ final class LoomGlassSegmentedRenderer {
     static func glows(_ g: MetalGlassPress.State, shape pr: CGRect, map: (CGPoint) -> CGPoint, scale fs: Double, pipelines: LoomMetalGlassPipelines,
                       cb: MTLCommandBuffer, out: MTLTexture, canvas: CGSize, s: Double, gamma: Double, radius: Double? = nil, dark: Bool = false) -> Bool {
         let r = radius ?? Double(pr.height) / 2
+        let platter = radius == nil
         if g.bigGlowOpacity > 1e-4,
-           !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: MetalGlassPress.bigGlowMatrix, clamp: MetalGlassPress.glowClamp, opacity: g.bigGlowOpacity, shape: (pr, r)),
+           !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: MetalGlassPress.bigGlowMatrix, clamp: MetalGlassPress.glowClamp, opacity: g.bigGlowOpacity,
+                                                        shape: platter ? nil : (pr, r), clip: platter ? (pr, r) : nil, glow: true),
                               canvas: canvas, scale: s, gamma: gamma) { return false }
         if g.glowOpacity > 1e-4 {
             let gc = map(g.glowCenter)
             let side = g.glowSize * fs
-            if !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: MetalGlassPress.littleGlowMatrix(dark: dark), clamp: MetalGlassPress.glowClamp, opacity: g.glowOpacity, clip: (pr, r), boxShadow: (gc, side)),
+            if !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: MetalGlassPress.littleGlowMatrix(dark: dark), clamp: MetalGlassPress.glowClamp, opacity: g.glowOpacity, clip: (pr, r), boxShadow: (gc, side),
+                                                            glow: true, direct: fs == 1),
                                   canvas: canvas, scale: s, gamma: gamma) { return false }
         }
         return true
