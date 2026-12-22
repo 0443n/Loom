@@ -274,11 +274,15 @@ public struct MetalGlassRecipe: Equatable {
         self.smoothness = smoothness
     }
 
-    static func lerp(_ m: Double, _ v60: Double, _ v100: Double, _ v150: Double) -> Double {
-        if m <= 60 { return v60 }
-        if m <= 100 { return v60 + (v100 - v60) * (m - 60) / 40 }
-        if m <= 150 { return v100 + (v150 - v100) * (m - 100) / 50 }
-        return v150
+    static func rimSpread(_ m: Double) -> Double { (80 + 10 * min(1, max(0, (m - 96) / 96))) * Double.pi / 180 }
+
+    static func edgeHighlight(scale: Double) -> Double { (scale > 2 ? 1.6 : 1) / scale }
+
+    static func backdropScale(interiorBlur r: Double, dark: Bool, clear: Bool, scale: Double) -> Double {
+        let q = dark ? 0.9661 : 0.9181
+        if clear || r < 2 * q { return 0.5 }
+        if r >= 4 * q { return 0.25 }
+        return scale >= 3 && r >= 3 * q ? 1.0 / 3 : 0.5
     }
 
     public static func systemBlueTint(dark: Bool, alpha: Double = 1) -> MetalGlassTint {
@@ -294,7 +298,7 @@ public struct MetalGlassRecipe: Equatable {
                                        0, 0, 0, 1, 0], clamp: 1.2, fillOffset: -0.5)
     }
 
-    public func inputs(m: Double) -> MetalGlassInputs {
+    public func inputs(m: Double, scale: Double = 2) -> MetalGlassInputs {
         var n: [String: Double] = [
             "BleedDistance0": 1, "BleedDistance1": 0, "BlurDistance1": -1, "BlurDistance2": 0, "BlurDistance3": 0,
             "BlurOpacity2": 0.5, "BlurOpacity3": 1, "BlurRadius": 5, "BlurFillBlurRadius": 8, "BlurFillNormalOpacity": 0.5,
@@ -343,7 +347,7 @@ public struct MetalGlassRecipe: Equatable {
             n["KeyFillHighlightSpread"] = 1.67552; n["KeyFillHighlightSpreadSDR"] = 1.85005
             n["ShadowOpacity"] = 0.04 + 0.36 * t
         }
-        n["BleedBlurRadius"] = (n["BleedOpacity"] ?? 0) > 0 ? 0.35 * m : 0
+        n["BleedBlurRadius"] = (n["BleedOpacity"] ?? 0) > 0 ? min(160, 0.35 * m) : 0
 
         if style == .clear {
             for k in ["BleedAmount", "BleedHeight", "BleedBlurRadius", "BleedOpacity", "BlurFillBlurRadius",
@@ -358,32 +362,45 @@ public struct MetalGlassRecipe: Equatable {
             n["FaceColorMatrixMaxLuma"] = 1; n["FaceColorMatrixMaxLumaSDR"] = 1
             colors["FaceColorMatrixFillColor"] = [1, 1, 1, 0]
             n["KeyFillHighlightSpread"] = 1.309; n["KeyFillHighlightSpreadSDR"] = 1.309
-            n["OuterRefractionAmount"] = 30; n["OuterRefractionHeight"] = 18.75
-            n["ShadowAmount"] = 75; n["ShadowHeight"] = 60; n["ShadowColorMatrixSaturation"] = 1.2
+            n["InnerRefractionAmount"] = -min(60, 0.65 * m); n["InnerRefractionHeight"] = min(20, 0.36 * m)
+            n["OuterRefractionAmount"] = m / 5; n["OuterRefractionHeight"] = m / 8
+            n["ShadowAmount"] = min(75, 0.625 * m); n["ShadowHeight"] = 0.4 * m; n["ShadowColorMatrixSaturation"] = 1.2
             colors["ShadowColorMatrixFillColor"] = [0, 0, 0, 0.1]
         }
         if !keyWindow || subdued {
             for k in ["BleedBlurRadius", "BleedOpacity", "BlurDistance0", "BlurDistance1", "OuterRefractionAmount",
                       "OuterRefractionHeight", "RefractionOpacity", "RingShadowOpacity", "ShadowOpacity", "ShadowRadius"] { n[k] = 0 }
-            n["BlurOpacity0"] = 0.758333; n["BlurOpacity1"] = 0.758333; n["BlurOpacity2"] = 1
-            n["KeyFillHighlightAmount"] = 0.5; n["KeyFillHighlightColorBias"] = -0.1875
-            n["KeyFillHighlightSpread"] = 2.0944; n["KeyFillHighlightSpreadSDR"] = 2.0944
             n["SDRGradientDistance0"] = 1; n["SDRGradientDistance1"] = 1
-            if dark { n["FaceColorMatrixBlack"] = 0.08 } else { n["FaceColorMatrixWhite"] = 0.96; n["Clamp"] = 1 }
+            if style == .clear {
+                n["BlurOpacity1"] = 1; n["BlurOpacity2"] = 1
+                n["BlurRadius"] = 5 + 5 * min(1, max(0, (m - 48) / 72))
+                n["Clamp"] = 1
+                n["FaceColorMatrixBlack"] = dark ? 0.05 : 0.2; n["FaceColorMatrixSaturation"] = 1
+                n["FaceColorMatrixWhite"] = dark ? 0.8 : 0.95
+                colors["FaceColorMatrixFillColor"] = [1, 1, 1, dark ? 0.05 : 0.1]
+            } else {
+                n["BlurOpacity0"] = 0.4 + 0.4 * t; n["BlurOpacity1"] = 0.4 + 0.4 * t; n["BlurOpacity2"] = 1
+                n["KeyFillHighlightAmount"] = 0.5; n["KeyFillHighlightColorBias"] = -0.1875
+                n["KeyFillHighlightSpread"] = 2.0944; n["KeyFillHighlightSpreadSDR"] = 2.0944
+                if dark { n["FaceColorMatrixBlack"] = 0.08 } else { n["FaceColorMatrixWhite"] = 0.96; n["Clamp"] = 1 }
+            }
         }
+        let edge = Self.edgeHighlight(scale: scale)
+        n["KeyFillHighlightHeight"] = edge; n["KeyFillHighlightEffectOffset"] = -edge
+        if scale > 2 { n["KeyFillHighlightColorBias"] = (n["KeyFillHighlightColorBias"] ?? 0) * 1.2 }
         return MetalGlassInputs(numbers: n, colors: colors, shadowOffset: [0, 8])
     }
 
     public func scene(name: String = "recipe", canvas: [Double] = [400, 300], scale: Double = 2,
                       elements frames: [(frame: [Double], cornerRadius: Double)], layerScale: Double = 1) -> MetalGlassScene {
         let m = (frames.map { min($0.frame[2], $0.frame[3]) }.min() ?? 100 * layerScale) / layerScale
-        let i = inputs(m: m)
+        let i = inputs(m: m, scale: scale)
         let flat = style == .clear || !keyWindow || subdued
-        let ov = (flat || m < 100) ? 0 : 0.5
+        let ov = (flat || m <= 64) ? 0 : 0.5
         let elements = frames.map { MetalGlassElement(frame: $0.frame, cornerRadius: $0.cornerRadius, continuous: true, gradientOvalization: ov) }
-        let margin: Double = subdued ? 16 : flat ? 0.5 : (i.num("BleedOpacity") > 0 ? i.num("BleedAmount") : max(16, m / 4))
+        let margin: Double = (subdued && style == .regular) ? 16 : flat ? Self.edgeHighlight(scale: scale) : (i.num("BleedOpacity") > 0 ? i.num("BleedAmount") : max(16, m / 4))
         var rim = MetalGlassRim()
-        rim.keySpread = Self.lerp(m, 1.3962634015954636, 1.4035356068121065, 1.4944381720201447)
+        rim.keySpread = Self.rimSpread(m)
         rim.fillSpread = rim.keySpread
         if style == .clear {
             rim.matrix = [1.3192, -0.0478, -0.0047, 0, 0.2, -0.0142, 1.286, -0.0048, 0, 0.2, -0.0142, -0.0476, 1.329, 0, 0.2, 0, 0, 0, 1, 0]
@@ -393,7 +410,7 @@ public struct MetalGlassRecipe: Equatable {
         let fill = MetalGlassTint(matrix: [0.3125, 0, 0, 0, fillBias, 0, 0.3125, 0, 0, fillBias, 0, 0, 0.3125, 0, fillBias,
                                            0, 0, 0, interacting ? 0.1 : 0, 0], clamp: 0, distances: [-1, 0, 10], alphas: [1, 1, 1], fillOffset: 0)
         var s = MetalGlassScene(name: name, canvas: canvas, scale: scale,
-                                backdropScale: ((!keyWindow || subdued) && !dark) ? 0.25 : 0.5, marginWidth: margin,
+                                backdropScale: Self.backdropScale(interiorBlur: i.num("BlurOpacity0") * i.num("BlurRadius"), dark: dark, clear: style == .clear, scale: scale), marginWidth: margin,
                                 smoothness: smoothness, elements: elements, inputs: i, rim: rim, tint: tint)
         s.contentFill = interacting ? fill : nil
         return s
@@ -938,7 +955,7 @@ public struct MetalGlassPyramidPlan: Equatable {
     public var pyramidBounds: [Int] { extent.map { Int(ceil($0 / Double(grid) - 1e-6)) * grid } }
     public static func lossyBounds(_ b: [Int]) -> Bool { b[0] % 16 == 0 && b[1] % 4 == 0 }
     public var captureLossyByRule: Bool { !captureHalf && MetalGlassPyramidPlan.lossyBounds(capSize) }
-    public var pyramidLossyByRule: Bool { MetalGlassPyramidPlan.lossyBounds(pyramidBounds) }
+    public var pyramidLossyByRule: Bool { MetalGlassPyramidPlan.lossyBounds(noBaseMip ? pyramidBounds.map { $0 / 2 } : pyramidBounds) }
 
     public var texCoordBase: [Int] { [l0Origin[0] - capOrigin[0], l0Origin[1] - capOrigin[1]] }
     public var capOriginCanvas: [Int] { yUp ? [capOrigin[0], windowTexels[1] - capOrigin[1] - capSize[1]] : capOrigin }
@@ -992,7 +1009,7 @@ public struct MetalGlassPyramidPlan: Equatable {
         switch opts.pyramidCaptureFormat {
         case "8": captureHalf = false
         case "16f": captureHalf = true
-        default: captureHalf = downsampleCapture && !noBaseMip
+        default: captureHalf = downsampleCapture && !noBaseMip && i.num("MaxHeadroom") < 9999
         }
         let radiusL0 = 1.6 * c * MetalGlassPyramidPlan.maxBlurRadiusPoints(i)
         self.radiusL0 = radiusL0

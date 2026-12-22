@@ -653,15 +653,11 @@ static half4 scene_sdf_h(float2 pt, bool rounded, constant float* U, texture2d<h
     return scene_sdf_h(pt, rounded, U);
 }
 
-#ifndef LG_HALF_UV
-#define LG_HALF_UV 0
-#endif
-static float2 displaced_uv(half off, half2 N, float2 uv) {
-#if LG_HALF_UV
-    return float2(half2(off) * N + half2(uv));
-#else
-    return float2(half2(off) * N) + uv;
-#endif
+static float2 displaced_uv(half off, half2 N, float2 uv) { return float2(half2(off) * N) + uv; }
+
+static float2 displaced_uv_half(half off, half2 N, float2 uv) {
+    half2 q = half2(fma(float2(float(off)), float2(float(N.x), -float(N.y)), float2(uv.x, 1.0 - uv.y)));
+    return float2(float(q.x), 1.0 - float(q.y));
 }
 
 static half lod_for_radius_h(half r) {
@@ -836,14 +832,14 @@ fragment half4 glass_frag(VOut in [[stage_in]], texture2d<half> tex [[texture(0)
         float3 iD = 1.0 / (D1 - D0);
         float3 bD = -D0 / (D1 - D0);
         half r;
-        float2 uvI = LG_HALF_UV ? float2(half2(uv)) : uv;
+        float2 uvI = uv;
         if (R) {
             half offI = bevel_h(half(F(U_inner_refraction_amount)), half(F(U_inner_refraction_inv_height)), negd);
             half dI = offI + d;
             half3 seg = half3(saturate(fma(float3(float(dI)), iD, bD)));
             half3 sk = Ak * seg;
             r = half(F(U_blur_radius) * float(alpha0 - ((sk.x + sk.y) + sk.z)));
-            uvI = displaced_uv(offI, N, uv);
+            uvI = E ? displaced_uv_half(offI, N, uv) : displaced_uv(offI, N, uv);
         } else {
             r = alpha0 * half(F(U_blur_radius));
         }
@@ -867,8 +863,8 @@ fragment half4 glass_frag(VOut in [[stage_in]], texture2d<half> tex [[texture(0)
         if (C && F(U_blur_fill_enabled) > 0.5) {
             half l = lod_for_radius_h(HF(U_blur_fill_blur_radius));
             half2 o = (R && E) ? half2(l) * texel4 : half2(l * 0.25h) / sizeH;
-            half4 f0 = tex.sample(sLinear, float2(o) + uv, level(float(l)));
-            half4 f1 = tex.sample(sLinear, float2(float(-o.x), float(-o.y)) + uv, level(float(l)));
+            half4 f0 = tex.sample(sLinear, float2(float(o.x), float(-o.y)) + uv, level(float(l)));
+            half4 f1 = tex.sample(sLinear, float2(float(-o.x), float(o.y)) + uv, level(float(l)));
             half4 f = (f1 + f0) * 0.5h;
             half3 Fb = unpremul_flush_h(f);
             half dk = HF(U_blur_fill_darken_opacity), lt = HF(U_blur_fill_lighten_opacity);
@@ -1061,14 +1057,14 @@ fragment half4 glass_frag_sdf(VOut in [[stage_in]], texture2d<half> tex [[textur
         float3 iD = 1.0 / (D1 - D0);
         float3 bD = -D0 / (D1 - D0);
         half r;
-        float2 uvI = LG_HALF_UV ? float2(half2(uv)) : uv;
+        float2 uvI = uv;
         if (R) {
             half offI = bevel_h(half(F(U_inner_refraction_amount)), half(F(U_inner_refraction_inv_height)), negd);
             half dI = offI + d;
             half3 seg = half3(saturate(fma(float3(float(dI)), iD, bD)));
             half3 sk = Ak * seg;
             r = half(F(U_blur_radius) * float(alpha0 - ((sk.x + sk.y) + sk.z)));
-            uvI = displaced_uv(offI, N, uv);
+            uvI = E ? displaced_uv_half(offI, N, uv) : displaced_uv(offI, N, uv);
         } else {
             r = alpha0 * half(F(U_blur_radius));
         }
@@ -1092,8 +1088,8 @@ fragment half4 glass_frag_sdf(VOut in [[stage_in]], texture2d<half> tex [[textur
         if (C && F(U_blur_fill_enabled) > 0.5) {
             half l = lod_for_radius_h(HF(U_blur_fill_blur_radius));
             half2 o = (R && E) ? half2(l) * texel4 : half2(l * 0.25h) / sizeH;
-            half4 f0 = tex.sample(sLinear, float2(o) + uv, level(float(l)));
-            half4 f1 = tex.sample(sLinear, float2(float(-o.x), float(-o.y)) + uv, level(float(l)));
+            half4 f0 = tex.sample(sLinear, float2(float(o.x), float(-o.y)) + uv, level(float(l)));
+            half4 f1 = tex.sample(sLinear, float2(float(-o.x), float(o.y)) + uv, level(float(l)));
             half4 f = (f1 + f0) * 0.5h;
             half3 Fb = unpremul_flush_h(f);
             half dk = HF(U_blur_fill_darken_opacity), lt = HF(U_blur_fill_lighten_opacity);

@@ -35,6 +35,72 @@ final class MetalGlassModelTests: XCTestCase {
         XCTAssertEqual(MetalGlassRecipe(keyWindow: false).scene(elements: [([0, 0, 60, 60], 30)]).marginWidth, 0.5)
     }
 
+    func testBackdropScaleSwitchesWhereTheInteriorBlurAllowsIt() {
+        func scale(_ m: Double, wide: Double? = nil, dark: Bool = false, key: Bool = true, clear: Bool = false, at display: Double = 2) -> Double {
+            MetalGlassRecipe(dark: dark, style: clear ? .clear : .regular, keyWindow: key)
+                .scene(canvas: [2000, 2000], scale: display, elements: [([0, 0, wide ?? m, m], 12)]).backdropScale
+        }
+        for (dark, key, last, first) in [(false, true, 152.125, 152.141), (true, true, 156.734, 156.75),
+                                         (false, false, 144.265, 144.282), (true, false, 153.484, 153.5)] {
+            XCTAssertEqual(scale(last, dark: dark, key: key), 0.5)
+            XCTAssertEqual(scale(first, dark: dark, key: key), 0.25)
+            XCTAssertEqual(scale(last, dark: dark, key: key, at: 1), 0.5)
+            XCTAssertEqual(scale(last, dark: dark, key: key, at: 3), 1.0 / 3)
+            XCTAssertEqual(scale(first, dark: dark, key: key, at: 3), 0.25)
+        }
+        XCTAssertEqual(scale(140, wide: 1200), 0.5)
+        XCTAssertEqual(scale(300, wide: 1200), 0.25)
+        XCTAssertEqual(scale(800, clear: true), 0.5)
+        XCTAssertEqual(scale(130, at: 3), 0.5)
+        XCTAssertEqual(scale(131, at: 3), 1.0 / 3)
+    }
+
+    func testRecipeInputsFollowTheSizeInEveryStyle() {
+        let big = MetalGlassRecipe().inputs(m: 800)
+        XCTAssertEqual(big.num("BleedAmount"), 280, accuracy: 1e-9)
+        XCTAssertEqual(big.num("BleedBlurRadius"), 160)
+        XCTAssertEqual(big.num("OuterRefractionAmount"), 200)
+        let clear = MetalGlassRecipe(style: .clear).inputs(m: 40)
+        XCTAssertEqual(clear.num("InnerRefractionAmount"), -26, accuracy: 1e-9)
+        XCTAssertEqual(clear.num("OuterRefractionAmount"), 8)
+        XCTAssertEqual(clear.num("ShadowHeight"), 16, accuracy: 1e-9)
+        let resting = MetalGlassRecipe(keyWindow: false).inputs(m: 44)
+        XCTAssertEqual(resting.num("BlurOpacity0"), 0.4)
+        XCTAssertEqual(MetalGlassRecipe(keyWindow: false).inputs(m: 300).num("BlurOpacity1"), 0.8, accuracy: 1e-9)
+        let quietClear = MetalGlassRecipe(dark: true, style: .clear, keyWindow: false).inputs(m: 120)
+        XCTAssertEqual(quietClear.num("BlurRadius"), 10)
+        XCTAssertEqual(quietClear.num("BlurOpacity2"), 1)
+        XCTAssertEqual(quietClear.num("FaceColorMatrixWhite"), 0.8)
+        XCTAssertEqual(quietClear.color("FaceColorMatrixFillColor"), [1, 1, 1, 0.05])
+        let spread = MetalGlassRecipe().scene(elements: [([0, 0, 220, 220], 12)]).rim?.keySpread ?? 0
+        XCTAssertEqual(spread, Double.pi / 2, accuracy: 1e-12)
+        XCTAssertEqual(MetalGlassRecipe().scene(elements: [([0, 0, 70, 70], 12)]).elements[0].gradientOvalization, 0.5)
+    }
+
+    func testEdgeHighlightIsOnePixelAndBrighterAboveTwoX() {
+        XCTAssertEqual(MetalGlassRecipe().inputs(m: 100, scale: 1).num("KeyFillHighlightHeight"), 1)
+        XCTAssertEqual(MetalGlassRecipe().inputs(m: 100).num("KeyFillHighlightEffectOffset"), -0.5)
+        let dense = MetalGlassRecipe().inputs(m: 100, scale: 3)
+        XCTAssertEqual(dense.num("KeyFillHighlightHeight"), 1.6 / 3, accuracy: 1e-12)
+        XCTAssertEqual(dense.num("KeyFillHighlightColorBias"), -0.3, accuracy: 1e-12)
+        XCTAssertEqual(MetalGlassRecipe(style: .clear).scene(scale: 1, elements: [([0, 0, 60, 60], 12)]).marginWidth, 1)
+    }
+
+    func testPyramidCompressionFollowsTheStoredBounds() {
+        func plan(_ m: Double, _ canvas: Double) -> MetalGlassPyramidPlan {
+            let o = (canvas - m) / 2
+            return MetalGlassPyramidPlan(scene: MetalGlassRecipe(dark: true, keyWindow: false).scene(canvas: [canvas, canvas], elements: [([o, o, m, m], 24)]))
+        }
+        XCTAssertTrue(plan(153, 340).noBaseMip)
+        XCTAssertEqual(plan(153, 340).pyramidBounds, [208, 208])
+        XCTAssertFalse(plan(153, 340).pyramidLossyByRule)
+        let large = MetalGlassPyramidPlan(scene: MetalGlassRecipe().scene(canvas: [1080, 1080], elements: [([240, 240, 600, 600], 24)]))
+        XCTAssertEqual(large.c, 0.5)
+        XCTAssertEqual(large.storedSize, [768, 768])
+        XCTAssertEqual(large.mips, 7)
+        XCTAssertFalse(large.captureHalf)
+    }
+
     func testPackerFlagsAndHalfFields() {
         let scene = MetalGlassRecipe().scene(elements: [([100, 75, 200, 150], 12)])
         let flags = MetalGlassPacker.flags(scene.inputs)
