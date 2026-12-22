@@ -154,17 +154,25 @@ enum ChartTextCache {
         if !currencyIcon.isEmpty {
             drawCurrencyIcon(currencyIcon, in: ctx, origin: CGPoint(x: 0.5, y: (ptH - 8) * 0.5), color: color)
         }
-        ctx.saveGState()
-        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        ctx.textPosition = CGPoint(x: iconLead + 0.5, y: ceil(ascent) + 0.5)
-        CTLineDraw(line, ctx)
-        ctx.restoreGState()
+        draw(line, in: ctx, at: CGPoint(x: iconLead + 0.5, y: ceil(ascent) + 0.5))
 
         guard let img = bitmap.makeImage() else { return nil }
         let out = (img, CGSize(width: ptW, height: ptH))
         if images.count > 1024 { images.removeAll(keepingCapacity: true) }
         images[key] = out
         return out
+    }
+
+    static func draw(_ text: String, font: LoomFont, color: CGColor, in ctx: CGContext, at baseline: CGPoint) {
+        draw(LoomCoreTextBackend.line(text, font: font, ink: color), in: ctx, at: baseline)
+    }
+
+    private static func draw(_ line: CTLine, in ctx: CGContext, at baseline: CGPoint) {
+        ctx.saveGState()
+        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        ctx.textPosition = baseline
+        CTLineDraw(line, ctx)
+        ctx.restoreGState()
     }
 
     static func drawCurrencyIcon(_ currency: String, in ctx: CGContext, origin: CGPoint, color: CGColor) {

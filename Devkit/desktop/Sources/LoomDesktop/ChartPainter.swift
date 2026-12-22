@@ -170,69 +170,42 @@ extension Painter {
         }
     }
 
-    private struct Row {
-        var share = ""
-        let label: String
-        let value: String
-        let ink: Ink
-        var currency = ""
-    }
-
-    private func rows(_ plot: ChartPlot, _ state: ChartState, _ index: Int) -> [Row] {
-        let options = state.options, series = state.data.series, text = palette.ink(nil, "text")
-        if plot.plane.type == .pie {
-            let slice = plot.slices[index], one = series[slice.seriesIndex]
-            return [Row(label: one.name, value: ChartMath.formatDetailNumber(slice.sum), ink: ink(one, slice.seriesIndex))]
-        }
-        if !options.currency.isEmpty, let first = series.first {
-            let strings = options.strings, value = first.values[index]
-            let rows = [Row(label: options.currency == "TON" ? strings.revenueTon : strings.revenueXtr, value: ChartMath.formatCurrencyDetail(value, currency: options.currency), ink: ink(first, 0), currency: options.currency)]
-            return options.rate > 0 ? rows + [Row(label: strings.revenueUsd, value: ChartMath.formatUsd(value, currency: options.currency, rate: options.rate), ink: text)] : rows
-        }
-        let shown = series.indices.filter { state.mask[$0] }, sum = shown.reduce(0) { $0 + max(0, series[$1].values[index]) }
-        let rows = shown.map { i in
-            let value = series[i].values[index]
-            return Row(share: plot.plane.type == .percent && sum > 0 ? "\(Int((max(0, value) / sum * 100).rounded()))%" : "", label: series[i].name, value: ChartMath.formatDetailNumber(value), ink: ink(series[i], i))
-        }
-        return plot.plane.type == .stackedBars && shown.count > 1 ? rows + [Row(label: options.strings.total, value: ChartMath.formatDetailNumber(sum), ink: text)] : rows
-    }
-
     private func tooltip(_ plot: ChartPlot, _ state: ChartState, _ index: Int, at anchor: CGFloat, _ c: Canvas, _ bounds: CGRect) {
-        let options = state.options, glass = options.style.isGlass, kind = plot.plane.type, rows = rows(plot, state, index)
-        guard !rows.isEmpty else { return }
+        let options = state.options, glass = options.style.isGlass, kind = plot.plane.type, series = state.data.series
+        let content = kind == .pie
+            ? ChartTooltip(data: state.data, options: options, zoomed: state.isZoomed, pieSeries: plot.slices[index].seriesIndex, sum: plot.slices[index].sum)
+            : ChartTooltip(data: state.data, type: kind, options: options, visible: state.mask, zoomed: state.isZoomed, index: index)
+        guard let content else { return }
         let text = palette.ink(nil, "text"), gray = palette.ink(nil, "secondary"), soft = glass ? text.faded(0.75) : gray
-        var title = ""
-        if kind != .pie {
-            let x = state.data.x[index]
-            title = kind == .step && !options.dualAxis ? Int(exactly: x.rounded(.towardZero)).map { "\($0):00" } ?? "" : ChartMath.formatDetailDate(x, zoomed: state.isZoomed)
+        let inks = content.rows.map { row in
+            switch row.tone {
+            case let .series(i): ink(series[i], i)
+            case .text: text
+            }
         }
-        let opens = !state.isZoomed && (options.zoomable || (kind == .percent && options.zoomToPie))
         func bold(_ text: String, _ ink: Ink) -> TextBlock { label(text, 12, "bold", ink, tabular: glass) }
-        let head = title.isEmpty ? nil : bold(title, glass ? text : gray), names = rows.map { label($0.label, 12, "regular", soft) }, values = rows.map { bold($0.value, $0.ink) }
-        let side: CGFloat = glass ? 16 : 12, top: CGFloat = glass ? 10 : 8, share: CGFloat = kind == .percent ? 45 : 0, line: CGFloat = 18
-        let valueColumn = zip(rows, values).map { $1.size.width + ($0.currency.isEmpty ? 0 : 11) }.max() ?? 0
-        let width = (2 * side + share + max(60, names.map(\.size.width).max() ?? 0, head?.size.width ?? 0) + valueColumn).rounded(.up)
-        let height = top * 2 + line * CGFloat(rows.count + (head != nil || opens ? 1 : 0))
-        let x = anchor < width + 8 ? min(anchor + 8, bounds.width - width) : anchor - width - 8
-        let box = CGRect(x: max(0, x).rounded(.down), y: plot.area.minY + 5, width: width, height: height)
-        let radius = glass ? 14.0 : 5
+        let head = content.title.isEmpty ? nil : bold(content.title, glass ? text : gray)
+        let names = content.rows.map { label($0.label, 12, "regular", soft) }, values = zip(content.rows, inks).map { bold($0.value, $1) }
+        let layout = ChartTooltipLayout(content, glass: glass, titleWidth: head?.size.width ?? 0, labelWidths: names.map(\.size.width), valueWidths: values.map(\.size.width))
+        let x = ChartTooltipLayout.originX(anchor: anchor, width: layout.size.width, containerWidth: bounds.width)
+        let box = CGRect(origin: CGPoint(x: x.rounded(.down), y: plot.area.minY + 5), size: layout.size)
+        let radius = Double(layout.cornerRadius)
         c.shadow(box, radius: radius, dx: 0, dy: 2, blur: 8, Ink(0, 0, 0, palette.isDark ? 0.35 : 0.14))
         c.fill(box, Radii(radius), palette.ink(nil, "card").faded(palette.isDark ? 0.94 : 0.96), border: 1, borderInk: pick(0, 0.08, 0xffffff, 0.14))
-        var y = box.minY + top
-        func write(_ block: TextBlock, _ x: CGFloat) { put(block, c, x: x, y: y + 13 - CGFloat(block.baselines.first ?? 0)) }
-        if let head { write(head, box.minX + side) }
-        if opens { write(bold("›", gray), box.maxX - side - 4) }
-        if head != nil || opens { y += line }
-        for (i, row) in rows.enumerated() {
+        func write(_ block: TextBlock, _ x: CGFloat, _ y: CGFloat) {
+            put(block, c, x: box.minX + x, y: box.minY + y + ChartTooltipLayout.baseline - CGFloat(block.baselines.first ?? 0))
+        }
+        if let head { write(head, layout.titleX, layout.titleY) }
+        if content.showsArrow { write(bold("›", gray), layout.arrowX, layout.titleY) }
+        for (i, row) in content.rows.enumerated() {
+            let y = layout.rowY(i), x = layout.valueTrailing - values[i].size.width
             if !row.share.isEmpty {
-                let block = bold(row.share, soft)
-                write(block, box.minX + side + 31 - block.size.width)
+                let share = bold(row.share, soft)
+                write(share, layout.shareTrailing - share.size.width, y)
             }
-            write(names[i], box.minX + side + share)
-            let x = box.maxX - side - values[i].size.width
-            if !row.currency.isEmpty { coin(row.currency, c, x: x - 11, y: y + 4, row.ink) }
-            write(values[i], x)
-            y += line
+            write(names[i], layout.labelX, y)
+            if !row.currency.isEmpty { coin(row.currency, c, x: box.minX + x - ChartTooltipLayout.currencyAdvance, y: box.minY + y + 4, inks[i]) }
+            write(values[i], x, y)
         }
     }
 
