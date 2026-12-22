@@ -224,15 +224,22 @@ final class MetalLensTests: XCTestCase {
         let slot = segments.slotFrames[1]
         segments.lens.render(selection: slot, lifted: true, animation: .immediate)
         let metal = try XCTUnwrap(layers.metal)
-        metal.draw()
+        func settle() {
+            metal.draw()
+            let deadline = Date().addingTimeInterval(2)
+            while metal.inFlight > 0, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.001)) }
+        }
+        settle()
         XCTAssertTrue(layers.hasSurface)
         XCTAssertGreaterThan(metal.draws, 0)
         XCTAssertNotNil(metal.output.contents)
         XCTAssertEqual(metal.output.opacity, 1)
+        XCTAssertEqual(metal.progress, 1)
         XCTAssertGreaterThan(metal.output.frame.width, slot.width)
         segments.lens.render(selection: slot, lifted: false, animation: .immediate)
-        metal.draw()
-        XCTAssertEqual(metal.output.opacity, 0)
+        settle()
+        XCTAssertEqual(metal.progress, 0)
+        XCTAssertNotNil(metal.output.contents)
         XCTAssertFalse(layers.hasSurface)
         if let dir = ProcessInfo.processInfo.environment["LOOM_METAL_GLASS_DEMO"] {
             let image: CGImage? = LoomView.withSoftwareSnapshot {

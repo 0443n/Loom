@@ -281,6 +281,16 @@ final class LoomSelectionLens {
             selection.opacity = opacity
         }
         guard layers != nil else { return }
+        if LoomMetalGlass.usable {
+            let lift = lifted && liftsOnPress
+            liftStartedAt = lift ? (liftStartedAt ?? now()) : nil
+            travel?.cancel()
+            travel = nil
+            drop?.cancel()
+            drop = nil
+            render(selection: frame, lifted: lift, animation: .spring(duration: 0.34))
+            return
+        }
         if lifted && liftsOnPress {
             drop?.cancel()
             drop = nil
