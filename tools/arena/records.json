@@ -1,9 +1,13 @@
 {
  "schema": 1,
  "rules": {"base": 50, "growth": 1.25, "cap": 300, "bonus": 1.5, "bonusGain": 0.15, "pullRequestCap": 450, "gain": 0.03, "loudest": 0.5},
- "machines": {"linux-x11": {"commit": "320879dd05", "date": "2026-12-22", "model": "aarch64", "system": "Linux-6.8.0-147-generic-aarch64-with-glibc2.39"}, "macos-ca": {"commit": "c790c98c0e", "date": "2026-12-22", "model": "Apple M5 Ultra", "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O"}, "macos-gpui": {"commit": "c790c98c0e", "date": "2026-12-22", "model": "Apple M5 Ultra", "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O"}},
+ "machines": {"linux-wayland": {"commit": "320879dd05", "date": "2026-12-22", "model": "aarch64", "system": "Linux-6.8.0-147-generic-aarch64-with-glibc2.39"}, "linux-x11": {"commit": "320879dd05", "date": "2026-12-22", "model": "aarch64", "system": "Linux-6.8.0-147-generic-aarch64-with-glibc2.39"}, "macos-ca": {"commit": "c790c98c0e", "date": "2026-12-22", "model": "Apple M5 Ultra", "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O"}, "macos-gpui": {"commit": "c790c98c0e", "date": "2026-12-22", "model": "Apple M5 Ultra", "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O"}},
  "benches": {
   "chat-albums-loading": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 272.3, "p95": 272.3, "noise": 0.0},
+    "time": {"round": 1, "median": 32.5775, "p95": 12.8184, "noise": 0.0058}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 269.2, "p95": 269.8, "noise": 0.0017},
     "time": {"round": 1, "median": 28.3465, "p95": 14.229, "noise": 0.0326}
@@ -29,6 +33,10 @@
    }
   },
   "chat-context-menu": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 452.5, "p95": 452.7, "noise": 0.002},
+    "time": {"round": 1, "median": 55.6991, "p95": 30.8293, "noise": 0.0547}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 449.3, "p95": 449.3, "noise": 0.0},
     "time": {"round": 1, "median": 51.9281, "p95": 31.3856, "noise": 0.0172}
@@ -53,6 +61,10 @@
    }
   },
   "chat-emoji-wall": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 259.0, "p95": 259.1, "noise": 0.0},
+    "time": {"round": 1, "median": 35.2653, "p95": 9.0547, "noise": 0.1251}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 253.7, "p95": 253.7, "noise": 0.0},
     "time": {"round": 1, "median": 19.9427, "p95": 5.7436, "noise": 0.0016}
@@ -77,6 +89,10 @@
    }
   },
   "chat-fling-live": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 691.5, "p95": 691.6, "noise": 0.0007},
+    "time": {"round": 1, "median": 124.1249, "p95": 154.0513, "noise": 0.002}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 687.6, "p95": 687.7, "noise": 0.0},
     "time": {"round": 1, "median": 126.3673, "p95": 168.4661, "noise": 0.0835}
@@ -102,6 +118,10 @@
    }
   },
   "chat-glass-chrome": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 454.8, "p95": 454.9, "noise": 0.001},
+    "time": {"round": 1, "median": 71.6138, "p95": 70.8296, "noise": 0.0146}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 451.8, "p95": 451.9, "noise": 0.001},
     "time": {"round": 1, "median": 67.4754, "p95": 69.2146, "noise": 0.0039}
@@ -126,6 +146,10 @@
    }
   },
   "chat-history-prepend": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 420.9, "p95": 421.1, "noise": 0.0022},
+    "time": {"round": 1, "median": 73.0786, "p95": 85.3525, "noise": 0.0026}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 417.4, "p95": 417.4, "noise": 0.0},
     "time": {"round": 1, "median": 66.1779, "p95": 81.3072, "noise": 0.0031}
@@ -151,6 +175,10 @@
    }
   },
   "chat-rich-text": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 311.7, "p95": 311.9, "noise": 0.0015},
+    "time": {"round": 1, "median": 31.944, "p95": 10.6808, "noise": 0.0567}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 307.0, "p95": 310.0, "noise": 0.0015},
     "time": {"round": 1, "median": 23.0021, "p95": 7.7432, "noise": 0.0011}
@@ -176,6 +204,10 @@
    }
   },
   "chat-selection": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 270.5, "p95": 270.6, "noise": 0.0017},
+    "time": {"round": 1, "median": 34.7319, "p95": 11.1338, "noise": 0.0129}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 267.1, "p95": 267.2, "noise": 0.0},
     "time": {"round": 1, "median": 24.2898, "p95": 8.8712, "noise": 0.0082}
@@ -200,6 +232,10 @@
    }
   },
   "chat-stream-burst": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 398.3, "p95": 398.3, "noise": 0.0},
+    "time": {"round": 1, "median": 204.3926, "p95": 653.3101, "noise": 0.0016}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 394.6, "p95": 394.6, "noise": 0.0},
     "time": {"round": 1, "median": 197.9899, "p95": 647.4758, "noise": 0.0185}
@@ -224,6 +260,10 @@
    }
   },
   "chatlist-animated-rows": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 225.1, "p95": 225.3, "noise": 0.002},
+    "time": {"round": 1, "median": 27.8223, "p95": 10.5966, "noise": 0.0096}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 218.5, "p95": 218.6, "noise": 0.0021},
     "time": {"round": 1, "median": 13.5109, "p95": 5.3109, "noise": 0.0387}
@@ -248,6 +288,10 @@
    }
   },
   "chatlist-folders": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 254.8, "p95": 254.9, "noise": 0.0018},
+    "time": {"round": 1, "median": 21.5583, "p95": 11.8663, "noise": 0.0455}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 246.5, "p95": 246.7, "noise": 0.0},
     "time": {"round": 1, "median": 11.5848, "p95": 8.1484, "noise": 0.0183}
@@ -273,6 +317,10 @@
    }
   },
   "chatlist-hover-sweep": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 224.2, "p95": 224.7, "noise": 0.0},
+    "time": {"round": 1, "median": 25.2605, "p95": 11.8903, "noise": 0.0769}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 217.8, "p95": 218.0, "noise": 0.0042},
     "time": {"round": 1, "median": 13.2158, "p95": 5.9704, "noise": 0.0481}
@@ -298,6 +346,10 @@
    }
   },
   "chatlist-live": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 305.5, "p95": 305.9, "noise": 0.0015},
+    "time": {"round": 1, "median": 28.7412, "p95": 28.8527, "noise": 0.0088}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 298, "p95": 298.3, "noise": 0.0031},
     "time": {"round": 1, "median": 25.1364, "p95": 26.8882, "noise": 0.0778}
@@ -322,6 +374,10 @@
    }
   },
   "chatlist-reorder": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 228.5, "p95": 229.0, "noise": 0.002},
+    "time": {"round": 1, "median": 22.5703, "p95": 10.4649, "noise": 0.1276}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 221.2, "p95": 221.7, "noise": 0.0},
     "time": {"round": 1, "median": 10.8013, "p95": 4.9101, "noise": 0.0033}
@@ -347,6 +403,10 @@
    }
   },
   "emoji-picker-fling": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 222.5, "p95": 222.5, "noise": 0.0},
+    "time": {"round": 1, "median": 23.1923, "p95": 11.4296, "noise": 0.034}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 216.5, "p95": 216.7, "noise": 0.0042},
     "time": {"round": 1, "median": 12.5033, "p95": 6.9901, "noise": 0.022}
@@ -371,6 +431,10 @@
    }
   },
   "emoji-search-morph": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 213.4, "p95": 213.4, "noise": 0.0},
+    "time": {"round": 1, "median": 20.9118, "p95": 5.3189, "noise": 0.3026}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 202.5, "p95": 202.5, "noise": 0.0}
    },
@@ -395,6 +459,10 @@
    }
   },
   "everything-window": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 489.7, "p95": 489.7, "noise": 0.0},
+    "time": {"round": 1, "median": 76.7912, "p95": 75.4131, "noise": 0.0299}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 478.7, "p95": 478.8, "noise": 0.001},
     "time": {"round": 1, "median": 66.2683, "p95": 73.2046, "noise": 0.0148}
@@ -419,6 +487,10 @@
    }
   },
   "gift-grid-live": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 226.0, "p95": 226.9, "noise": 0.004},
+    "time": {"round": 1, "median": 41.1767, "p95": 3.5365, "noise": 0.3459}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 225.3, "p95": 225.5, "noise": 0.002},
     "time": {"round": 1, "median": 32.9559, "p95": 2.076, "noise": 0.0088}
@@ -443,6 +515,10 @@
    }
   },
   "media-grid-fling": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 346.7, "p95": 346.7, "noise": 0.0},
+    "time": {"round": 1, "median": 89.2095, "p95": 92.7145, "noise": 0.0463}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 339.0, "p95": 339.0, "noise": 0.0},
     "time": {"round": 1, "median": 50.9731, "p95": 47.3249, "noise": 0.0199}
@@ -468,6 +544,10 @@
    }
   },
   "media-grid-zoom": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 210.2, "p95": 210.6, "noise": 0.0},
+    "time": {"round": 1, "median": 42.89, "p95": 7.6272, "noise": 0.1548}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 202.3, "p95": 202.4, "noise": 0.0},
     "time": {"round": 1, "median": 23.912, "p95": 4.4892, "noise": 0.0248}
@@ -493,6 +573,10 @@
    }
   },
   "media-viewer-morph": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 220.2, "p95": 220.4, "noise": 0.0021},
+    "time": {"round": 1, "median": 50.3339, "p95": 4.3038, "noise": 0.016}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 210.4, "p95": 210.5, "noise": 0.0022},
     "time": {"round": 1, "median": 22.8566, "p95": 2.081, "noise": 0.0106}
@@ -518,6 +602,10 @@
    }
   },
   "modal-over-list": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 244.6, "p95": 244.8, "noise": 0.0037},
+    "time": {"round": 1, "median": 26.6538, "p95": 11.6533, "noise": 0.0357}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 237.6, "p95": 237.6, "noise": 0.0},
     "time": {"round": 1, "median": 23.7333, "p95": 12.8472, "noise": 0.0259}
@@ -543,6 +631,10 @@
    }
   },
   "nested-cards": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 327.0, "p95": 327.1, "noise": 0.0014},
+    "time": {"round": 1, "median": 33.5311, "p95": 22.6913, "noise": 0.0226}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 321.2, "p95": 321.4, "noise": 0.0028},
     "time": {"round": 1, "median": 35.1625, "p95": 31.7204, "noise": 0.0617}
@@ -568,6 +660,10 @@
    }
   },
   "player-morph-glass": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 224.5, "p95": 224.7, "noise": 0.0041},
+    "time": {"round": 1, "median": 30.4404, "p95": 9.1633, "noise": 0.0353}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 218.0, "p95": 218.1, "noise": 0.0021},
     "time": {"round": 1, "median": 16.8411, "p95": 5.5007, "noise": 0.0592}
@@ -593,6 +689,10 @@
    }
   },
   "profile-parallax": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 198.8, "p95": 199.0, "noise": 0.0023},
+    "time": {"round": 1, "median": 29.5062, "p95": 6.8269, "noise": 0.0351}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 187.3, "p95": 187.5, "noise": 0.0049},
     "time": {"round": 1, "median": 18.1063, "p95": 4.0117, "noise": 0.01}
@@ -618,6 +718,10 @@
    }
   },
   "push-while-streaming": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 312.1, "p95": 312.2, "noise": 0.0},
+    "time": {"round": 1, "median": 38.9382, "p95": 44.21, "noise": 0.0}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 305.2, "p95": 305.5, "noise": 0.0015},
     "time": {"round": 1, "median": 32.9231, "p95": 46.243, "noise": 0.07}
@@ -643,6 +747,10 @@
    }
   },
   "search-results-fling": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 238.5, "p95": 238.5, "noise": 0.0},
+    "time": {"round": 1, "median": 27.9996, "p95": 11.4626, "noise": 0.0026}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 232.1, "p95": 232.2, "noise": 0.0},
     "time": {"round": 1, "median": 15.1896, "p95": 7.1358, "noise": 0.0096}
@@ -667,6 +775,10 @@
    }
   },
   "search-typing": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 387.0, "p95": 387.3, "noise": 0.0},
+    "time": {"round": 1, "median": 69.7378, "p95": 539.4431, "noise": 0.0042}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 380.5, "p95": 380.9, "noise": 0.0036},
     "time": {"round": 1, "median": 65.6544, "p95": 550.0304, "noise": 0.028}
@@ -692,6 +804,10 @@
    }
   },
   "sidebar-drag-reflow": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 278.1, "p95": 278.1, "noise": 0.0},
+    "time": {"round": 1, "median": 34.7957, "p95": 9.2424, "noise": 0.0161}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 270.6, "p95": 270.9, "noise": 0.0017},
     "time": {"round": 1, "median": 22.7179, "p95": 7.0646, "noise": 0.0753}
@@ -717,6 +833,10 @@
    }
   },
   "sticker-grid-fling": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 197.4, "p95": 197.5, "noise": 0.0023},
+    "time": {"round": 1, "median": 21.6254, "p95": 8.0477, "noise": 0.0391}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 186.4, "p95": 186.9, "noise": 0.0},
     "time": {"round": 1, "median": 14.2853, "p95": 4.8171, "noise": 0.0399}
@@ -741,6 +861,10 @@
    }
   },
   "stories-collapse": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 226.5, "p95": 226.7, "noise": 0.0},
+    "time": {"round": 1, "median": 24.474, "p95": 9.6851, "noise": 0.0257}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 219.9, "p95": 219.9, "noise": 0.0},
     "time": {"round": 1, "median": 14.1633, "p95": 5.7077, "noise": 0.0182}
@@ -766,6 +890,10 @@
    }
   },
   "theme-switch": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 266.1, "p95": 266.3, "noise": 0.0},
+    "time": {"round": 1, "median": 32.8016, "p95": 9.0545, "noise": 0.0703}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 260.1, "p95": 260.4, "noise": 0.0052},
     "time": {"round": 1, "median": 21.4211, "p95": 7.1008, "noise": 0.0822}
@@ -791,6 +919,10 @@
    }
   },
   "voice-playback": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 245.7, "p95": 246.0, "noise": 0.0019},
+    "time": {"round": 1, "median": 37.7091, "p95": 8.6709, "noise": 0.0213}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 242.5, "p95": 242.6, "noise": 0.0019},
     "time": {"round": 1, "median": 21.223, "p95": 6.4178, "noise": 0.0078}
@@ -816,6 +948,10 @@
    }
   },
   "window-resize": {
+   "linux-wayland": {
+    "memory": {"round": 1, "median": 402.6, "p95": 402.6, "noise": 0.0},
+    "time": {"round": 1, "median": 57.456, "p95": 191.3888, "noise": 0.0005}
+   },
    "linux-x11": {
     "memory": {"round": 1, "median": 396.0, "p95": 396.5, "noise": 0.0023},
     "time": {"round": 1, "median": 51.9804, "p95": 201.3885, "noise": 0.0315}
