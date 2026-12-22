@@ -94,10 +94,12 @@ extension LoomMetalGlassPipelines {
     static let glowShadowExtentBias = 0.635
     static let glowDitherScale = 2.0 / 255
 
+    static let shadowImageSides: [Double] = [54, 42, 36, 66, 90, 160]
+
     static func layerOpacity(_ o: Double) -> Double { Double(Float16(Float((o * 255).rounded() / 255))) }
 
     func vibrant(_ cb: MTLCommandBuffer, _ out: MTLTexture, _ v: LoomGlassVibrant, canvas: CGSize, scale: Double, gamma: Double) -> Bool {
-        var p = [Float](repeating: 0, count: 72)
+        var p = [Float](repeating: 0, count: 76)
         for k in 0..<20 { p[k] = Float(v.matrix[k]) }
         p[20] = Float(v.clamp > 0 ? pow(v.clamp, 1 / gamma) : 0)
         p[21] = Float(v.glow ? Self.layerOpacity(v.opacity) : v.opacity)
@@ -138,6 +140,7 @@ extension LoomMetalGlassPipelines {
             if let base = v.shadowBaseSide, base > 0 {
                 let pitch = pow(2, (log2(base / 2 / 8)).rounded(.up))
                 p[70] = Float(pitch * side / base)
+                if let k = Self.shadowImageSides.firstIndex(where: { abs($0 - base) < 1e-6 }) { p[73] = Float(k + 1) }
             }
         }
         if v.offscreen8 { p[62] = 1 }
