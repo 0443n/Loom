@@ -5,6 +5,7 @@ import PlatformServices
 public final class LinuxPlatform: PlatformServicing {
     private let base: PlatformServicing
     public let filePanels: PlatformFilePanels
+    public let notifications: PlatformNotifications
     public var workspace: PlatformWorkspace { base.workspace }
     public var accessibility: PlatformAccessibility { base.accessibility }
     public var pasteboard: PlatformPasteboard { base.pasteboard }
@@ -12,22 +13,24 @@ public final class LinuxPlatform: PlatformServicing {
     public var cursor: PlatformCursor { base.cursor }
     public var haptics: PlatformHaptics { base.haptics }
     public var sounds: PlatformSounds { base.sounds }
-    public var notifications: PlatformNotifications { base.notifications }
     public var sharing: PlatformSharing { base.sharing }
     public var application: PlatformApplication { base.application }
     public var input: PlatformInput { base.input }
     public var glass: PlatformGlassFactory { base.glass }
 
-    init(_ bus: PortalBus) {
+    init(portal: PortalBus?, notifications: DesktopNotificationBus?) {
         base = Platform.current
-        filePanels = PortalFilePanels(bus: bus)
+        filePanels = portal.map { PortalFilePanels(bus: $0) } ?? base.filePanels
+        self.notifications = notifications.map { DesktopNotificationCenter(bus: $0) } ?? base.notifications
     }
 
     public func pasteboard(named name: String) -> PlatformPasteboard { base.pasteboard(named: name) }
 
     @discardableResult public static func install() -> Bool {
-        guard let bus = HostPortalBus.connect() else { return false }
-        Platform.install(LinuxPlatform(bus))
+        let portal = HostPortalBus.connect()
+        let notifications = HostNotificationBus.connect()
+        guard portal != nil || notifications != nil else { return false }
+        Platform.install(LinuxPlatform(portal: portal, notifications: notifications))
         return true
     }
 }
