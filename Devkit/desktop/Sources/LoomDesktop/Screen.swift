@@ -695,9 +695,7 @@ final class Screen: LoomRuntimeDelegate {
             let index = Int((f * Double(max(0, s.stepCount - 1))).rounded())
             if Double(index) != currentValue(s).rounded(.towardZero) { change(e, .int(index)) }
         } else {
-            var value = s.minValue + f * (s.maxValue - s.minValue)
-            if let step = s.step, step > 0 { value = s.minValue + ((value - s.minValue) / step).rounded() * step }
-            if value != currentValue(s) { change(e, .double(value)) }
+            step(e, to: s.minValue + f * (s.maxValue - s.minValue))
         }
     }
 
