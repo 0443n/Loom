@@ -961,6 +961,32 @@ fragment float4 gc_displace_frag(GCOut in [[stage_in]], float4 dst [[color(0)]],
     return mix(dst, c, mask);
 }
 
+fragment float4 gc_displace_native_frag(GCOut in [[stage_in]], float4 dst [[color(0)]], constant float* D [[buffer(2)]],
+                                        constant float* U [[buffer(3)]], texture2d<float> snap [[texture(0)]],
+                                        texture2d<float> clip [[texture(1)]]) {
+    float2 px = in.position.xy;
+    half4 s = scene_sdf_h(in.pt / D[6], false, U);
+    float e = float(-s.x);
+    float fw = max(fwidth(e), 0.0001);
+    bool inside = px.x >= D[0] && px.x < D[2] && px.y >= D[1] && px.y < D[3];
+    if (!inside) return dst;
+    float cov = saturate(e / fw + 0.5) * float(s.w);
+    if (e < -5.0) cov = 0.0;
+    float H = D[4];
+    float h = saturate(e / H);
+    float m = sqrt(1.0 - (1.0 - h) * (1.0 - h));
+    half2 v = half(1.0 - m) * s.yz;
+    v = v * half(saturate((H - e) / fw + 0.5));
+    half z = half(cov);
+    if (float(z) < 0.003921569) return dst;
+    v = half2(float2(v) * shape_disp_scale(U));
+    constexpr sampler sl(coord::normalized, address::clamp_to_edge, filter::linear);
+    half4 c = half4(snap.sample(sl, (px + D[5] * float2(v)) / float2(snap.get_width(), snap.get_height()))) * z;
+    float4 c8 = rint(saturate(float4(c)) * 255.0) / 255.0;
+    float k = clip.read(uint2(px)).a;
+    return dst * (1.0 - k * c8.a) + k * c8;
+}
+
 fragment float4 gc_clip_frag(VOut in [[stage_in]], texture2d<float> src [[texture(0)]], constant float* U [[buffer(1)]]) {
     float4 s = scene_sdf(in.pt, false, U);
     float cov = saturate(0.5 - s.x / max(fwidth(s.x), 0.0001));
@@ -1038,6 +1064,33 @@ fragment float4 gc_displace_frag_tex(GCOut in [[stage_in]], texture2d<float> fbI
     float2 uv = (in.pt + D[6] * v) / float2(D[8], D[9]);
     float4 c = snap.sample(sm, uv);
     return mix(dst, c, mask);
+}
+
+fragment float4 gc_displace_native_frag_tex(GCOut in [[stage_in]], texture2d<float> fbIn [[texture(6)]], constant float* D [[buffer(2)]],
+                                        constant float* U [[buffer(3)]], texture2d<float> snap [[texture(0)]],
+                                        texture2d<float> clip [[texture(1)]]) {
+    float4 dst = fbIn.read(uint2(in.position.xy));
+    float2 px = in.position.xy;
+    half4 s = scene_sdf_h(in.pt / D[6], false, U);
+    float e = float(-s.x);
+    float fw = max(fwidth(e), 0.0001);
+    bool inside = px.x >= D[0] && px.x < D[2] && px.y >= D[1] && px.y < D[3];
+    if (!inside) return dst;
+    float cov = saturate(e / fw + 0.5) * float(s.w);
+    if (e < -5.0) cov = 0.0;
+    float H = D[4];
+    float h = saturate(e / H);
+    float m = sqrt(1.0 - (1.0 - h) * (1.0 - h));
+    half2 v = half(1.0 - m) * s.yz;
+    v = v * half(saturate((H - e) / fw + 0.5));
+    half z = half(cov);
+    if (float(z) < 0.003921569) return dst;
+    v = half2(float2(v) * shape_disp_scale(U));
+    constexpr sampler sl(coord::normalized, address::clamp_to_edge, filter::linear);
+    half4 c = half4(snap.sample(sl, (px + D[5] * float2(v)) / float2(snap.get_width(), snap.get_height()))) * z;
+    float4 c8 = rint(saturate(float4(c)) * 255.0) / 255.0;
+    float k = clip.read(uint2(px)).a;
+    return dst * (1.0 - k * c8.a) + k * c8;
 }
 
 fragment float4 gc_mix_frag_tex(GCOut in [[stage_in]], texture2d<float> fbIn [[texture(6)]], texture2d<float> before [[texture(0)]],

@@ -647,7 +647,7 @@ final class LoomMetalGlassPipelines {
     private var renderer: CARenderer?
     private var rendererSpace: CGColorSpace?
     private var fields: [String: [(path: CGPath, texture: MTLTexture)]] = [:]
-    static let fetchFree: Set<String> = ["gc_vibrant_frag", "gc_displace_frag", "gc_mix_frag"]
+    static let fetchFree: Set<String> = ["gc_vibrant_frag", "gc_displace_frag", "gc_displace_native_frag", "gc_mix_frag"]
     static var forceFetchFree = false
     private(set) lazy var deviceFetches = LoomMetalGlassPipelines.fetches(device)
 
