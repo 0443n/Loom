@@ -99,6 +99,24 @@ final class GPUIHostTests: XCTestCase {
         XCTAssertNil(root.mask)
     }
 
+    func testDestroyedSurfacesReleaseTheirMetalLayersBeforeTheNextCreateReturns() throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["LOOM_GPUI_BUNDLE"] == nil, "needs LOOM_GPUI_BUNDLE")
+        try XCTSkipIf(MTLCreateSystemDefaultDevice() == nil, "needs Metal")
+        let renderer = try XCTUnwrap(LoomGPUIRenderer.shared)
+        let retired = NSHashTable<CAMetalLayer>.weakObjects()
+        for _ in 0..<5 {
+            try autoreleasepool {
+                let layer = CAMetalLayer()
+                let handle = try XCTUnwrap(renderer.transformedValue(["create", layer, 64, 64, 1]) as? NSNumber)
+                XCTAssertNotEqual(handle.uint64Value, 0)
+                XCTAssertTrue(retired.allObjects.isEmpty)
+                retired.add(layer)
+                XCTAssertEqual(renderer.transformedValue(["destroy", handle]) as? Bool, true)
+                CATransaction.flush()
+            }
+        }
+    }
+
     func testEmptyLayersShowTheWindowBackgroundOffscreen() throws {
         try XCTSkipIf(MTLCreateSystemDefaultDevice() == nil, "needs Metal")
         let before = LoomGPUIHost.enabled
