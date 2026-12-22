@@ -27,6 +27,15 @@ struct LoomGlassVibrant {
     var clip: (CGRect, Double)?
     var knock: (CGRect, Double)?
     var boxShadow: (CGPoint, Double)?
+    var offscreen8 = false
+
+    static let cloneClipInset = (1 - 0.5.squareRoot()) * 1.52866
+
+    static func cloneNeedsOffscreen(_ box: CGRect, lens: CGRect, radius: Double) -> Bool {
+        guard box.intersects(lens) else { return false }
+        let inset = CGFloat(cloneClipInset * radius)
+        return !lens.insetBy(dx: inset, dy: inset).contains(box)
+    }
 
     static func offset(_ o: Double) -> [Double] { [1, 0, 0, 0, o, 0, 1, 0, 0, o, 0, 0, 1, 0, o, 0, 0, 0, 1, 0] }
 }
@@ -110,6 +119,7 @@ extension LoomMetalGlassPipelines {
             p[60] = Float(g.sigma)
             p[61] = Float(g.amplitude)
         }
+        if v.offscreen8 { p[62] = 1 }
         return controlPass(cb, out, "gc_vibrant_frag", canvas: canvas, params: p, texture: v.mask?.0)
     }
 }
@@ -285,8 +295,12 @@ final class LoomGlassSegmentedRenderer {
         guard platterDone else { return false }
         guard st.lifted else { return true }
         for i in 0..<l.count {
-            if let m = cloneMask(i, k: st.labelScale),
-               !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: labelM, mask: m, clip: (lens, lensR)), canvas: canvas, scale: s, gamma: gamma) { return false }
+            guard let m = cloneMask(i, k: st.labelScale) else { continue }
+            let k = st.labelScale, c = pt(l.cloneAnchor(i)), tb = rect(l.labelTextBox(i))
+            let box = CGRect(x: c.x + k * (tb.minX - c.x), y: c.y + k * (tb.minY - c.y), width: tb.width * k, height: tb.height * k)
+            var v = LoomGlassVibrant(matrix: labelM, mask: m, clip: (lens, lensR))
+            v.offscreen8 = st.clonesGrouped || LoomGlassVibrant.cloneNeedsOffscreen(box, lens: lens, radius: lensR)
+            if !pipelines.vibrant(cb, out, v, canvas: canvas, scale: s, gamma: gamma) { return false }
         }
         if st.p > 0, let ls = LoomGlassSegmentedScenes.lens(frame: lens.offsetBy(dx: plan.canvas.minX, dy: plan.canvas.minY), canvas: plan.root.canvas, scale: s) {
             var lensScene = ls

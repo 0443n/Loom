@@ -63,6 +63,56 @@ final class MetalGlassControlsTests: XCTestCase {
         XCTAssertEqual(m.state(at: 3).selected, 2)
     }
 
+    func testSteppedSpringClockReadsTheMiddleOfEach300HzStep() {
+        var v = MetalGlassSpringValue(0, spring: .move)
+        v.retarget(10, spring: .move, at: 1, quantum: 1.0 / 300)
+        var c = MetalGlassSpringValue(0, spring: .move)
+        c.retarget(10, spring: .move, at: 1)
+        XCTAssertEqual(v.value(at: 1.001), c.value(at: 1 + 0.5 / 300), accuracy: 1e-12)
+        XCTAssertEqual(v.value(at: 1.003), c.value(at: 1 + 0.5 / 300), accuracy: 1e-12)
+        XCTAssertEqual(v.value(at: 1.004), c.value(at: 1 + 1.5 / 300), accuracy: 1e-12)
+        let mid = v.value(at: 1.05)
+        v.retarget(0, spring: .move, at: 1.05, quantum: 1.0 / 300)
+        XCTAssertEqual(v.value(at: 1.05), c.value(at: 1.05), accuracy: 1e-12)
+        XCTAssertNotEqual(mid, c.value(at: 1.05))
+    }
+
+    func testDragStretchesTheLensAboutItsLeadingSideAndReleasesFromRest() {
+        let l = MetalGlassSegmentedLayout(labels: ["One", "Two", "Three"], advances: [24, 25, 36], size: .extraLarge)
+        let m = MetalGlassSegmentedLens(layout: l, selected: 0)
+        m.mouseDown(x: 30, time: 0)
+        XCTAssertFalse(m.state(at: 0.3).clonesGrouped)
+        var widest = 1.0
+        var t = 0.3
+        while t < 0.5 {
+            m.mouseDragged(x: 30 + (t - 0.3) * 600, time: t)
+            let st = m.state(at: t + 0.004)
+            widest = max(widest, Double(st.lensScale.width))
+            XCTAssertTrue(st.clonesGrouped)
+            t += 1.0 / 120
+        }
+        XCTAssertGreaterThan(widest, 1.05)
+        let st = m.state(at: 0.5)
+        XCTAssertLessThan(Double(st.lensScale.height), 1)
+        m.mouseUp(x: 150, time: 0.5)
+        let rest = m.state(at: 2)
+        XCTAssertEqual(Double(rest.lensScale.width), 1)
+        XCTAssertFalse(rest.lifted)
+        XCTAssertFalse(rest.clonesGrouped)
+        XCTAssertEqual(rest.selected, 2)
+    }
+
+    func testDragCentreSnapsToHalfPointsAndClampsHardToTheEndSegments() {
+        let l = MetalGlassSegmentedLayout(labels: ["One", "Two", "Three"], advances: [24, 25, 36], size: .extraLarge)
+        let m = MetalGlassSegmentedLens(layout: l, selected: 0)
+        m.stretchEnabled = false
+        m.mouseDown(x: 30, time: 0)
+        m.mouseDragged(x: l.controlSize.width + 9, time: 0.4)
+        let st = m.state(at: 0.41)
+        let hi = l.lifted(l.pressedFrame(l.count - 1, selected: 0)).maxX
+        XCTAssertEqual(Double(st.rect.maxX), Double(hi), accuracy: 0.05)
+    }
+
     func testPressGlowLevelsAndScale() {
         XCTAssertEqual(MetalGlassPress.pressedScale(width: 44, height: 44), 1 + 2.5 / 44, accuracy: 1e-12)
         XCTAssertEqual(MetalGlassPress.glowLevels(width: 151.5).little, 0.1132, accuracy: 1e-12)

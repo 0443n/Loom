@@ -91,6 +91,7 @@ final class LoomMetalGlassGroup {
     private(set) var lastActive = false
     private(set) var inFlight = 0
     private(set) var lastCopiedLayers = 0
+    private(set) var usesField = false
 
     init(spacing: CGFloat) {
         self.spacing = spacing
@@ -173,7 +174,7 @@ final class LoomMetalGlassGroup {
         var scene = first.look.recipe(smoothness: smoothness).scene(canvas: [Double(size.width), Double(size.height)], scale: Double(scale), elements: frames)
         scene.renderOptions.targetGamma = gamma
         guard var plan = LoomMetalGlassGroup.plan(scene, pad: 8) else { return nil }
-        if let shape {
+        if let shape, shape.rect.width * scale <= 4096, shape.rect.height * scale <= 4096, shape.rect.width * scale > 2, shape.rect.height * scale > 2 {
             var shift = CGAffineTransform(translationX: -plan.canvas.minX, y: -plan.canvas.minY)
             plan.sdfPath = shape.path.copy(using: &shift)
             plan.sdfRect = shape.rect.offsetBy(dx: -plan.canvas.minX, dy: -plan.canvas.minY)
@@ -273,6 +274,7 @@ final class LoomMetalGlassGroup {
             output.contents = nil
             return false
         }
+        usesField = plan.sdfPath != nil
         var h = Hasher()
         let active = hash(root: root, plan: plan, skipped: skipped, into: &h)
         lastActive = active || inFlight > 0
@@ -360,7 +362,7 @@ final class LoomMetalGlassGroup {
         if output.frame != frame { output.frame = frame }
         if output.contentsScale != scale { output.contentsScale = scale }
         if output.superlayer !== owner || owner.sublayers?.first !== output { owner.insertSublayer(output, at: 0) }
-        var masked = current.count == 1 && current.first?.look.clip == true ? current.first?.path : nil
+        var masked = current.count == 1 && (current.first?.look.clip == true || !usesField) ? current.first?.path : nil
         if masked == nil, current.count == 1, let g = current.first, g.look.clip, let l = g.layer {
             let r = min(g.look.radius * CGFloat(g.pressState?.scale ?? 1), min(l.bounds.width, l.bounds.height) / 2)
             masked = CGPath(roundedRect: l.bounds, cornerWidth: r, cornerHeight: r, transform: nil)

@@ -53,6 +53,13 @@ public struct MetalGlassSpringValue: Hashable, Sendable {
     var startValue: Double
     var startVelocity: Double
     var direct = false
+    public internal(set) var quantum: Double = 0
+
+    func elapsed(_ t: Double) -> Double {
+        let tau = t - startTime
+        guard quantum > 0 else { return tau }
+        return ((tau / quantum).rounded(.down) + 0.5) * quantum
+    }
 
     public init(_ value: Double, spring: MetalGlassSpring = .drop) {
         target = value
@@ -64,22 +71,28 @@ public struct MetalGlassSpringValue: Hashable, Sendable {
 
     public func value(at t: Double) -> Double {
         if direct || t <= startTime { return direct ? target : startValue }
-        return target + spring.evaluate(d0: startValue - target, v0: startVelocity, tau: t - startTime).d
+        return target + spring.evaluate(d0: startValue - target, v0: startVelocity, tau: elapsed(t)).d
     }
 
     public func velocity(at t: Double) -> Double {
         if direct || t <= startTime { return startVelocity }
-        return spring.evaluate(d0: startValue - target, v0: startVelocity, tau: t - startTime).v
+        return spring.evaluate(d0: startValue - target, v0: startVelocity, tau: elapsed(t)).v
     }
 
-    public mutating func retarget(_ newTarget: Double, spring s: MetalGlassSpring, at t: Double) {
-        let x = value(at: t), v = velocity(at: t)
+    public mutating func retarget(_ newTarget: Double, spring s: MetalGlassSpring, at t: Double, quantum q: Double = 0) {
+        var x = value(at: t), v = velocity(at: t)
+        if quantum > 0, !direct, t > startTime {
+            let e = spring.evaluate(d0: startValue - target, v0: startVelocity, tau: t - startTime)
+            x = target + e.d
+            v = e.v
+        }
         target = newTarget
         spring = s
         startTime = t
         startValue = x
         startVelocity = v
         direct = false
+        quantum = q
     }
 
     public mutating func set(_ x: Double, velocity v: Double = 0, at t: Double) {
@@ -319,13 +332,13 @@ public struct MetalGlassSegmentedLayout: Equatable, Sendable {
 
 public final class MetalGlassSegmentedLens {
     public struct Latency: Sendable {
-        public var press = 0.0184
+        public var press = 0.01819
         public var releaseInFlight = 0.0061
         public var releaseSettled = 0.0182
         public var releaseSettledOther = 0.0245
         public var releaseAfterDrag = 0.024
-        public var drag = 0.006
-        public var animatedSelection = 0.014
+        public var drag = 0.0011
+        public var animatedSelection = 0.0143
         public var selectionJump = 0.0095
         public var settleAge = 0.36
         public init() {}
@@ -340,6 +353,8 @@ public final class MetalGlassSegmentedLens {
         public var platter: MetalGlassPress.State
         public var animating: Bool
         public var pillLayers = 1
+        public var clonesGrouped = false
+        public var lensScale = CGSize(width: 1, height: 1)
 
         public init(rect: CGRect, p: Double, lifted: Bool, selected: Int, platter: MetalGlassPress.State, animating: Bool) {
             self.rect = rect
@@ -354,6 +369,7 @@ public final class MetalGlassSegmentedLens {
     public private(set) var layout: MetalGlassSegmentedLayout
     public private(set) var selected: Int
     public var latency = Latency()
+    public var clockQuantum = 1.0 / 300
     public var onSelectionChange: ((Int) -> Void)?
 
     var x: MetalGlassSpringValue, w: MetalGlassSpringValue, h: MetalGlassSpringValue, p: MetalGlassSpringValue
@@ -372,7 +388,18 @@ public final class MetalGlassSegmentedLens {
     var trackWidth = 0.0
     var lastDrag: (t: Double, c: Double)?
     var pillDoubled = false
+    var clonesGrouped = false
+    var stretch = MetalGlassLensStretch()
+    public var stretchEnabled = true
+    public var stretchLaw: MetalGlassLensStretchLaw {
+        get { stretch.law }
+        set { stretch.law = newValue }
+    }
     public var pillDoubleDelay = 0.008
+
+    func stepStretch(to t: Double) {
+        stretch.step(to: t) { s in self.x.value(at: s) + self.w.value(at: s) / 2 }
+    }
 
     public init(layout: MetalGlassSegmentedLayout, selected: Int = 0) {
         self.layout = layout
@@ -405,14 +432,15 @@ public final class MetalGlassSegmentedLens {
     func advance(to t: Double) {
         while let first = pending.first, first.t <= t {
             pending.removeFirst()
+            stepStretch(to: first.t)
             first.apply(self, first.t)
         }
     }
 
     func retargetRect(_ r: CGRect, spring s: MetalGlassSpring, at t: Double) {
-        x.retarget(r.minX, spring: s, at: t)
-        w.retarget(r.width, spring: s, at: t)
-        h.retarget(r.height, spring: s, at: t)
+        x.retarget(r.minX, spring: s, at: t, quantum: clockQuantum)
+        w.retarget(r.width, spring: s, at: t, quantum: clockQuantum)
+        h.retarget(r.height, spring: s, at: t, quantum: clockQuantum)
     }
 
     public func mouseDown(x px: Double, y py: Double = 0, time t: Double) {
@@ -425,6 +453,8 @@ public final class MetalGlassSegmentedLens {
         dragging = false
         morphed = false
         lastDrag = nil
+        clonesGrouped = false
+        stretch.stop()
         platter.press(at: CGPoint(x: px, y: py), time: t)
         let sel = selected
         let target = layout.lifted(layout.pressedFrame(seg, selected: sel))
@@ -433,7 +463,7 @@ public final class MetalGlassSegmentedLens {
         if seg == sel { schedule(t + pillDoubleDelay) { m, _ in m.pillDoubled = true } }
         schedule(t + latency.press) { m, ts in
             m.retargetRect(target, spring: spring, at: ts)
-            m.p.retarget(1, spring: spring, at: ts)
+            m.p.retarget(1, spring: spring, at: ts, quantum: m.clockQuantum)
             m.pressTxTime = ts
         }
     }
@@ -450,28 +480,34 @@ public final class MetalGlassSegmentedLens {
         }
         let ts = t + latency.drag
         let tw = trackWidth
+        schedule(ts) { m, _ in m.clonesGrouped = true }
         if px > cw + 10 || px < -10 {
             if !morphed {
                 morphed = true
                 let end = px > cw ? layout.count - 1 : 0
                 let target = layout.lifted(layout.pressedFrame(end, selected: selected))
-                schedule(ts) { m, tt in m.retargetRect(target, spring: .move, at: tt) }
+                schedule(ts) { m, tt in
+                    if m.stretchEnabled && !m.stretch.active { m.stretch.start(at: tt, centre: m.x.value(at: tt) + m.w.value(at: tt) / 2) }
+                    m.retargetRect(target, spring: .move, at: tt)
+                }
             }
             return
         }
         let wasMorphed = morphed
         morphed = false
-        var c = px + dragOffset
-        let cmin = -8 + tw / 2, cmax = cw + 8 - tw / 2
-        if c > cmax { c = cmax + 1.6 * (1 - exp(-(c - cmax) / 15)) }
-        if c < cmin { c = cmin - 1.6 * (1 - exp(-(cmin - c) / 15)) }
+        var c = (px * 2).rounded() / 2 + dragOffset
+        let lo = layout.lifted(layout.pressedFrame(0, selected: selected)).minX
+        let hi = layout.lifted(layout.pressedFrame(layout.count - 1, selected: selected)).maxX
+        let cmin = lo + tw / 2, cmax = max(cmin, hi - tw / 2)
+        c = min(max(c, cmin), cmax)
         let v: Double
         if let ld = lastDrag, t > ld.t { v = (c - ld.c) / (t - ld.t) } else { v = 0 }
         lastDrag = (t, c)
         let cc = c
         schedule(ts) { m, tt in
-            if wasMorphed { m.w.retarget(tw, spring: .move, at: tt) }
+            if wasMorphed { m.w.retarget(tw, spring: .move, at: tt, quantum: m.clockQuantum) }
             let wn = m.w.value(at: tt)
+            if m.stretchEnabled && !m.stretch.active { m.stretch.start(at: tt, centre: m.x.value(at: tt) + wn / 2) }
             m.x.set(cc - wn / 2, velocity: v, at: tt)
         }
     }
@@ -501,14 +537,15 @@ public final class MetalGlassSegmentedLens {
         schedule(t + lat) { m, ts in
             m.pending.removeAll()
             if m.x.direct {
-                let xv = m.x.value(at: ts), vv = m.x.velocity(at: ts)
+                let xv = m.x.value(at: ts)
                 m.x = MetalGlassSpringValue(xv)
-                m.x.set(xv, velocity: vv, at: ts)
+                m.x.set(xv, velocity: 0, at: ts)
                 m.x.direct = false
             }
             m.pillDoubled = false
+            m.stretch.release(at: ts, spring: .move)
             m.retargetRect(target, spring: spring, at: ts)
-            m.p.retarget(0, spring: spring, at: ts)
+            m.p.retarget(0, spring: spring, at: ts, quantum: m.clockQuantum)
             if m.selected != newSel {
                 m.selected = newSel
                 m.onSelectionChange?(newSel)
@@ -565,11 +602,13 @@ public final class MetalGlassSegmentedLens {
         dragging = false
         morphed = false
         pillDoubled = false
+        stretch.stop()
         platter = MetalGlassSegmentedLens.makePlatter(l)
     }
 
     public func state(at t: Double) -> State {
         advance(to: t)
+        stepStretch(to: t)
         var xv = x.value(at: t), wv = w.value(at: t), hv = h.value(at: t)
         let pRaw = p.value(at: t)
         let pv = min(1, max(0, pRaw))
@@ -583,11 +622,23 @@ public final class MetalGlassSegmentedLens {
             }
         }
         let lifted = pressing || !pending.isEmpty || !dropping || pRaw >= 6e-4
-        let rect = CGRect(x: xv, y: cy - hv / 2, width: wv, height: hv)
+        var rect = CGRect(x: xv, y: cy - hv / 2, width: wv, height: hv)
+        var lensScale = CGSize(width: 1, height: 1)
+        let dW = lifted && stretch.active ? stretch.deltaW(at: t) : 0
+        if !lifted { stretch.stop() }
+        if dW != 0, wv > 1 {
+            let sx = 1 + dW / wv, sy = 1 - stretch.law.ratio(width: wv, height: hv) * (sx - 1)
+            let ax = xv + wv / 2 + stretch.dir * (wv / 2 - stretch.law.anchorInset)
+            rect = CGRect(x: ax + (xv - ax) * sx, y: cy - hv * sy / 2, width: wv * sx, height: hv * sy)
+            lensScale = CGSize(width: sx, height: sy)
+        }
         let pl = platter.state(at: t)
-        let moving = !pending.isEmpty || pressing || !(x.isSettled(at: t) && w.isSettled(at: t) && h.isSettled(at: t)) || pRaw >= 6e-4 || pl.active
+        let moving = !pending.isEmpty || pressing || dW != 0 || !(x.isSettled(at: t) && w.isSettled(at: t) && h.isSettled(at: t)) || pRaw >= 6e-4 || pl.active
         var st = State(rect: rect, p: lifted ? pv : 0, lifted: lifted, selected: selected, platter: pl, animating: moving)
         st.pillLayers = pillDoubled ? 2 : 1
+        if !lifted { clonesGrouped = false }
+        st.clonesGrouped = lifted && clonesGrouped
+        st.lensScale = lensScale
         return st
     }
 }
