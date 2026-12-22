@@ -2611,6 +2611,20 @@ struct Codegen {
     }
 
     mutating func exprRef(_ e: ExprAST, _ scope: Scope) throws -> Int32 {
+        let code = try expressionCode(e, scope)
+        return internExpr(code)
+    }
+
+    mutating func fieldIndexRef(_ index: ExprAST?, _ scope: Scope) throws -> Int32 {
+        guard let index else { return internExpr([.push(.null)]) }
+        let code = try expressionCode(index, scope)
+        if code.count == 1, case .push(.null) = code[0] {
+            return internExpr([.push(.string(""))])
+        }
+        return internExpr(code)
+    }
+
+    private mutating func expressionCode(_ e: ExprAST, _ scope: Scope) throws -> [Instr] {
         var code: [Instr] = []
         try emit(e, scope, &code)
         if code.count > 4096 && inlineEnabled {
@@ -2620,7 +2634,7 @@ struct Codegen {
             try emit(e, scope, &code)
         }
         guard code.count <= 4096 else { throw error("expression too long", nil) }
-        return internExpr(code)
+        return code
     }
 
     private struct IndexedExpression: Hashable {
@@ -3333,7 +3347,7 @@ struct Codegen {
             case let .setIndex(name, i, e, l):
                 ops.append(.setIndex(slot: try changedSlot(name, l, scope: scope), index: try exprRef(i, scope), expr: try exprRef(e, scope)))
             case let .setField(name, i, f, e, l):
-                ops.append(.setField(slot: try changedSlot(name, l, scope: scope), index: try exprRef(i, scope), field: f, expr: try exprRef(e, scope)))
+                ops.append(.setField(slot: try changedSlot(name, l, scope: scope), index: try fieldIndexRef(i, scope), field: f, expr: try exprRef(e, scope)))
             case let .emit(name, args): ops.append(.emit(name: name, args: try args.map { try exprRef($0, scope) }))
             case let .timer(kind, key, delay, binding, body, loc):
                 ops.append(try timerOperation(kind, key: key, delay: delay, binding: binding, body: body, scope: &scope, loc: loc))

@@ -550,7 +550,7 @@ indirect enum StmtAST {
     case toggle(String, Location)
     case append(String, ExprAST, Location)
     case remove(String, ExprAST, Location)
-    case setField(String, ExprAST, String, ExprAST, Location)
+    case setField(String, ExprAST?, String, ExprAST, Location)
     case setIndex(String, ExprAST, ExprAST, Location)
     case emit(String, [ExprAST])
     case animate(Double, [StmtAST])

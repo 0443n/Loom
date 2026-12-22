@@ -26,8 +26,10 @@ extension Codegen {
             return true
         case let .local(_, e, _, _, _), let .assign(_, e, _), let .compound(_, _, e, _), let .append(_, e, _), let .remove(_, e, _):
             return containsAwait(e)
-        case let .setIndex(_, i, e, _), let .setField(_, i, _, e, _):
+        case let .setIndex(_, i, e, _):
             return containsAwait(i) || containsAwait(e)
+        case let .setField(_, i, _, e, _):
+            return i.map(containsAwait) == true || containsAwait(e)
         case let .emit(_, args), let .host(_, args, _):
             return args.contains(where: containsAwait)
         case let .animate(_, inner):
@@ -468,12 +470,14 @@ extension Codegen {
                 ops.append(.setIndex(slot: try changedSlot(name, loc, scope: scope), index: try exprRef(i, scope), expr: try exprRef(e, scope)))
 
             case let .setField(name, i, f, e, loc):
-                if containsAwait(i) || containsAwait(e) {
-                    let (pre, values) = try lowerOperands([i, e])
-                    ops += try compileLowered(pre + [.setField(name, values[0], f, values[1], loc)], scope, tail, ctx, mutationChecked: true)
+                if i.map(containsAwait) == true || containsAwait(e) {
+                    let (pre, values) = try lowerOperands(i.map { [$0, e] } ?? [e])
+                    let loweredIndex = i.map { _ in values[0] }
+                    let loweredValue = values[values.count - 1]
+                    ops += try compileLowered(pre + [.setField(name, loweredIndex, f, loweredValue, loc)], scope, tail, ctx, mutationChecked: true)
                     return ops
                 }
-                ops.append(.setField(slot: try changedSlot(name, loc, scope: scope), index: try exprRef(i, scope), field: f, expr: try exprRef(e, scope)))
+                ops.append(.setField(slot: try changedSlot(name, loc, scope: scope), index: try fieldIndexRef(i, scope), field: f, expr: try exprRef(e, scope)))
 
             case let .emit(name, args):
                 if args.contains(where: containsAwait) {

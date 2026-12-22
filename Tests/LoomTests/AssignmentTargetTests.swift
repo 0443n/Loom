@@ -12,11 +12,11 @@ final class AssignmentTargetTests: XCTestCase {
         }
     }
 
-    private func run(_ source: String, trust: LoomTrust = .app, handler: String = "go") throws -> LoomRuntime {
-        let document = try LoomCompiler.compile(source, trust: trust)
+    private func run(_ source: String, trust: LoomTrust = .app, handler: String = "go", libraries: LoomLibraries? = nil) throws -> LoomRuntime {
+        let document = try LoomCompiler.compile(source, libraries: libraries, trust: trust)
         let bytes = document.encoded()
         XCTAssertEqual(try Document(data: bytes).encoded(), bytes)
-        let runtime = LoomRuntime(document: try Document(data: bytes), trust: trust)
+        let runtime = LoomRuntime(document: try Document(data: bytes), libraries: libraries, trust: trust)
         XCTAssertTrue(runtime.handle(handler))
         return runtime
     }
@@ -108,6 +108,64 @@ final class AssignmentTargetTests: XCTestCase {
         XCTAssertEqual(rows?["a"]?.fields?["n"], .int(1))
         XCTAssertEqual(rows?["b"]?.fields?["on"], .bool(false))
         XCTAssertEqual(rows?["b"]?.fields?["n"], .int(7))
+    }
+
+    func testNullIndexDoesNotWriteToTheRootRecord() throws {
+        let runtime = try run("""
+        state rows = ["a": ["on": false]]
+        state key = null
+        state list = [["on": false]]
+        state rec = ["on": false]
+        on go() {
+            rows[key].on = true
+            rows[null].on = true
+            list[key].on = true
+            list[null].on = true
+            rec.on = true
+        }
+        Text("x")
+        """)
+        XCTAssertEqual(runtime.value(of: "rows"), .record(["a": .record(["on": .bool(false)])]))
+        XCTAssertEqual(runtime.value(of: "list"), .list([.record(["on": .bool(false)])]))
+        XCTAssertEqual(runtime.value(of: "rec"), .record(["on": .bool(true)]))
+    }
+
+    func testNullIndexReadsAndWritesTheEmptyRecordKey() throws {
+        let runtime = try run("""
+        state rows = ["": ["n": 1], "a": ["n": 7]]
+        state key = null
+        state read = 0
+        on go() {
+            read = rows[key].n
+            rows[key].n += 2
+            rows[null].n += 4
+            rows[""].n += 8
+        }
+        Text("x")
+        """)
+        XCTAssertEqual(runtime.value(of: "read"), .int(1))
+        XCTAssertEqual(runtime.value(of: "rows"), .record([
+            "": .record(["n": .int(15)]), "a": .record(["n": .int(7)]),
+        ]))
+    }
+
+    func testAwaitedValuesPreserveDirectAndNullIndexedFieldTargets() throws {
+        let runtime = try run("""
+        import time
+        state rows = ["": ["on": false], "ready": false]
+        on go() {
+            rows[null].on = await time.sleep(0)
+            rows.ready = await time.sleep(0)
+        }
+        Text("x")
+        """, libraries: .standard)
+        let deadline = Date().addingTimeInterval(1)
+        while runtime.pendingAwaitCount > 0 && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+        }
+        XCTAssertEqual(runtime.value(of: "rows"), .record([
+            "": .record(["on": .bool(true)]), "ready": .bool(true),
+        ]))
     }
 
     func testExistingTargetsKeepTheirOperations() throws {

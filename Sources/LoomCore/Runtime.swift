@@ -3871,7 +3871,9 @@ public final class LoomRuntime {
                     return true
                 }
             case var .record(r):
-                if index == .null {
+                let indexExpr = Int(i)
+                guard exprs.indices.contains(indexExpr) else { break }
+                if index.isNull, exprs[indexExpr].code == [.push(.null)] {
                     r[f] = newValue
                 } else {
                     let key = index.text
