@@ -71,6 +71,8 @@ public struct MetalGlassSpringValue: Hashable, Sendable {
     public internal(set) var quantum: Double = 0
     public internal(set) var endAge: Double = .infinity
 
+    func settled(_ t: Double) -> Bool { endAge.isFinite && elapsed(t) >= endAge }
+
     func elapsed(_ t: Double) -> Double {
         let tau = t - startTime
         guard quantum > 0 else { return tau }
@@ -87,7 +89,7 @@ public struct MetalGlassSpringValue: Hashable, Sendable {
 
     public func value(at t: Double) -> Double {
         if direct || t <= startTime { return direct ? target : startValue }
-        if t - startTime >= endAge { return target }
+        if settled(t) { return target }
         return target + spring.evaluate(d0: startValue - target, v0: startVelocity, tau: elapsed(t)).d
     }
 
@@ -96,17 +98,17 @@ public struct MetalGlassSpringValue: Hashable, Sendable {
         return target + spring.evaluate(d0: startValue - target, v0: startVelocity, tau: elapsed(t)).d
     }
 
-    public func ended(at t: Double) -> Bool { !direct && t - startTime >= endAge }
+    public func ended(at t: Double) -> Bool { !direct && settled(t) }
 
     public func velocity(at t: Double) -> Double {
         if direct || t <= startTime { return startVelocity }
-        if t - startTime >= endAge { return 0 }
+        if settled(t) { return 0 }
         return spring.evaluate(d0: startValue - target, v0: startVelocity, tau: elapsed(t)).v
     }
 
     public mutating func retarget(_ newTarget: Double, spring s: MetalGlassSpring, at t: Double, quantum q: Double = 0) {
         var x = value(at: t), v = velocity(at: t)
-        if quantum > 0, !direct, t > startTime, t - startTime < endAge {
+        if quantum > 0, !direct, t > startTime, !settled(t) {
             let e = spring.evaluate(d0: startValue - target, v0: startVelocity, tau: t - startTime)
             x = target + e.d
             v = e.v
@@ -598,6 +600,8 @@ public final class MetalGlassSegmentedLens {
     var stallTargets: [Double] = []
     public var pillDropDoubleUntil = 0.0
     public var settleEpsilon = 0.265
+    public var sizeSettleEpsilon: Double?
+    public var liftSettleEpsilon = 0.28
 
     func stepStretch(to t: Double) {
         stretch.step(to: t) { s in self.x.value(at: s) + self.w.value(at: s) / 2 }
@@ -653,8 +657,9 @@ public final class MetalGlassSegmentedLens {
         h.retarget(r.height, spring: s, at: t, quantum: clockQuantum)
         guard settleEpsilon > 0 else { return }
         let xs = x, ws = w, hs = h
-        x.end(after: s.settleTime(eps: settleEpsilon) { abs(xs.displacement(tau: $0)) })
-        let size = s.settleTime(eps: 2 * settleEpsilon) { max(abs(ws.displacement(tau: $0)), abs(hs.displacement(tau: $0))) }
+        let ex = s != .move ? liftSettleEpsilon : settleEpsilon
+        x.end(after: s.settleTime(eps: ex) { abs(xs.displacement(tau: $0)) })
+        let size = s.settleTime(eps: sizeSettleEpsilon ?? 2 * ex) { max(abs(ws.displacement(tau: $0)), abs(hs.displacement(tau: $0))) }
         w.end(after: size)
         h.end(after: size)
     }
