@@ -197,6 +197,37 @@ public func setDisplayColorSpace(_ colorSpace: CGColorSpace?, target: DisplayCol
     displayColorSpaceLock.unlock()
 }
 
+private var storedIconColorSpace: CGColorSpace?
+
+public func setIconColorSpace(_ colorSpace: CGColorSpace?) {
+    let value = colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
+    displayColorSpaceLock.lock()
+    storedIconColorSpace = value
+    displayColorSpaceLock.unlock()
+}
+
+public func displayIconImage(_ image: CGImage) -> CGImage {
+    displayColorSpaceLock.lock()
+    let stored = storedIconColorSpace
+    displayColorSpaceLock.unlock()
+    guard let target = stored, let source = image.colorSpace, source.model == .rgb, !CFEqual(source, target),
+          image.bitsPerComponent == 8, image.width > 0, image.height > 0 else { return image }
+    if CFEqual(source, deviceRGBColorSpace), target.name == CGColorSpace.sRGB {
+        return image.copy(colorSpace: target) ?? image
+    }
+    let alpha: CGImageAlphaInfo
+    switch image.alphaInfo {
+    case .none, .noneSkipFirst, .noneSkipLast: alpha = .noneSkipFirst
+    default: alpha = .premultipliedFirst
+    }
+    guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: LoomBitmap.rowBytes(image.width),
+                                  space: target, bitmapInfo: alpha.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return image }
+    context.setBlendMode(.copy)
+    context.interpolationQuality = .none
+    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    return context.makeImage() ?? image
+}
+
 private func convertedBitmap(_ image: CGImage, to space: CGColorSpace) -> CGContext? {
     guard let bitmap = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.bytesPerRow, space: space, bitmapInfo: image.bitmapInfo.rawValue) else { return nil }
     bitmap.setBlendMode(.copy)

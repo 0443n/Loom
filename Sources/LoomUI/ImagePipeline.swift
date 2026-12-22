@@ -372,6 +372,31 @@ public enum LoomImageTransform {
         return context.makeImage()
     }
 
+    public static func mappingPixels(_ image: CGImage, _ body: (inout [UInt8], Int, Int, Int) -> Void) -> CGImage {
+        let width = image.width, height = image.height
+        let space = LoomRasterSpace.canonical(image.colorSpace)
+        guard let drawn = LoomBitmap.draw(width: width, height: height, space: space, { $0.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height)) }),
+              let data = drawn.dataProvider?.data else { return image }
+        var pixels = [UInt8](data as Data)
+        body(&pixels, width, height, drawn.bytesPerRow)
+        return LoomBitmap.image(pixels, width: width, height: height, bytesPerRow: drawn.bytesPerRow, space: space) ?? image
+    }
+
+    public static func copied(_ image: CGImage, flippingRows: Bool = false) -> CGImage? {
+        guard let data = image.dataProvider?.data as Data?, let space = image.colorSpace else { return nil }
+        let row = image.bytesPerRow, height = image.height
+        guard row > 0, data.count / row >= height else { return nil }
+        var bytes = Data(capacity: row * height)
+        for y in 0 ..< height {
+            let start = data.startIndex + (flippingRows ? height - 1 - y : y) * row
+            bytes.append(data[start ..< start + row])
+        }
+        guard let provider = CGDataProvider(data: bytes as CFData) else { return nil }
+        return CGImage(width: image.width, height: height, bitsPerComponent: image.bitsPerComponent, bitsPerPixel: image.bitsPerPixel,
+                       bytesPerRow: row, space: space, bitmapInfo: image.bitmapInfo, provider: provider, decode: nil,
+                       shouldInterpolate: image.shouldInterpolate, intent: image.renderingIntent)
+    }
+
     public static func tinted(_ image: CGImage, color: CGColor, space: CGColorSpace) -> CGImage {
         ImageLayer.tinted(image, color, space: space) ?? image
     }
