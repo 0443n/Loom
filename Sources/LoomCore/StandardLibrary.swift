@@ -62,10 +62,26 @@ extension VM {
                 let bytes = text.utf8
                 var parts: [Value] = []
                 var start = bytes.startIndex
-                for index in bytes.indices where bytes[index] == delimiter {
-                    guard parts.count < collectionLimit - 1 else { return .null }
-                    parts.append(.string(String(decoding: bytes[start..<index], as: UTF8.self)))
-                    start = bytes.index(after: index)
+                if #available(macOS 26, *) {
+                    let span = bytes.span
+                    var count = 0
+                    for i in span.indices where span[i] == delimiter {
+                        count += 1
+                        if count >= collectionLimit { return .null }
+                    }
+                    if count == 0 { return .list([first]) }
+                    parts.reserveCapacity(count + 1)
+                    for offset in span.indices where span[offset] == delimiter {
+                        let index = bytes.index(bytes.startIndex, offsetBy: offset)
+                        parts.append(.string(start == index ? "" : String(decoding: bytes[start..<index], as: UTF8.self)))
+                        start = bytes.index(after: index)
+                    }
+                } else {
+                    for index in bytes.indices where bytes[index] == delimiter {
+                        guard parts.count < collectionLimit - 1 else { return .null }
+                        parts.append(.string(String(decoding: bytes[start..<index], as: UTF8.self)))
+                        start = bytes.index(after: index)
+                    }
                 }
                 if start == bytes.startIndex { return .list([first]) }
                 parts.append(.string(String(decoding: bytes[start...], as: UTF8.self)))
