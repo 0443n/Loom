@@ -21,8 +21,8 @@ impl State {
         if len == 0. {
             return Ok(());
         }
-        let angle = (dy / h).atan2(dx / w).to_degrees() + 90.;
-        let extent = if dx.abs() > dy.abs() { w } else { h };
+        let angle = dy.atan2(dx).to_degrees() + 90.;
+        let extent = (dx.abs() * w + dy.abs() * h) / len;
         let start = ((x - 0.5) * w * dx + (y - 0.5) * h * dy) / len;
         let pos = |t: f32| 0.5 + (start + t * len) / extent;
         let stops = &p[52..];

@@ -1,6 +1,6 @@
 use super::*;
 use gpui::{AtlasKey, AtlasTile, ImageFrame, PlatformAtlas, RenderImage, RenderImageParams};
-use std::{borrow::Cow, rc::Rc, sync::Arc};
+use std::{borrow::Cow, rc::Rc};
 
 pub(super) fn word(bytes: &[u8], i: usize) -> u32 {
     u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap())
@@ -31,7 +31,7 @@ fn check_floats(bytes: &[u8]) -> Result<()> {
 }
 
 pub(super) struct Texture {
-    atlas: Arc<dyn PlatformAtlas>,
+    atlas: Rc<dyn PlatformAtlas>,
     key: AtlasKey,
     pub tile: AtlasTile,
 }

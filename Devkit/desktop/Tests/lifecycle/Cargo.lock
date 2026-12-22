@@ -1104,6 +1104,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "cursor-icon"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
+
+[[package]]
 name = "data-url"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1179,6 +1185,26 @@ dependencies = [
  "bitflags",
  "block2 0.6.2",
  "objc2 0.6.5",
+]
+
+[[package]]
+name = "display-info"
+version = "0.5.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a69fa7908855a7f1d1a242aac1c5d60f2f3e15fc1ad69dbec067e39206d4f5d"
+dependencies = [
+ "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation 0.3.2",
+ "scopeguard",
+ "smithay-client-toolkit",
+ "thiserror 2.0.21",
+ "widestring",
+ "windows",
+ "xcb",
 ]
 
 [[package]]
@@ -1882,7 +1908,7 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -1890,6 +1916,7 @@ dependencies = [
  "async-task",
  "backtrace",
  "bitflags",
+ "blocking",
  "derive_more",
  "env_logger",
  "etagere",
@@ -1904,6 +1931,7 @@ dependencies = [
  "gpui_shared_string",
  "gpui_sum_tree",
  "gpui_util",
+ "hashlink",
  "heapless",
  "icu_segmenter",
  "inventory",
@@ -1916,7 +1944,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-video",
  "parking",
- "parking_lot",
+ "parking_lot 0.13.0",
  "pin-project",
  "pollster 1.0.3",
  "postage",
@@ -1949,7 +1977,7 @@ dependencies = [
 [[package]]
 name = "gpui-macros"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -1960,7 +1988,7 @@ dependencies = [
 [[package]]
 name = "gpui_bench_metrics"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "anyhow",
  "criterion",
@@ -1972,7 +2000,7 @@ dependencies = [
 [[package]]
 name = "gpui_derive_refineable"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1982,7 +2010,7 @@ dependencies = [
 [[package]]
 name = "gpui_http_client"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1990,17 +2018,16 @@ dependencies = [
  "http",
  "http-body",
  "log",
- "parking_lot",
+ "parking_lot 0.13.0",
  "serde",
  "serde_json",
- "serde_urlencoded",
  "url",
 ]
 
 [[package]]
 name = "gpui_platform"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -2016,7 +2043,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_apple"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "anyhow",
  "async-task",
@@ -2038,7 +2065,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-security",
- "parking_lot",
+ "parking_lot 0.13.0",
  "pathfinder_geometry",
  "smallvec",
  "thiserror 2.0.21",
@@ -2048,7 +2075,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_ios"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -2062,15 +2089,16 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-ui-kit",
- "parking_lot",
+ "parking_lot 0.13.0",
  "raw-window-handle",
+ "unicode-bidi",
  "uuid",
 ]
 
 [[package]]
 name = "gpui_platform_linux"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -2093,7 +2121,7 @@ dependencies = [
  "notify-rust",
  "oo7",
  "open",
- "parking_lot",
+ "parking_lot 0.13.0",
  "raw-window-handle",
  "smallvec",
  "url",
@@ -2112,7 +2140,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_macos"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -2130,16 +2158,17 @@ dependencies = [
  "gpui_renderer_metal",
  "gpui_scheduler",
  "gpui_util",
- "itertools 0.14.0",
  "log",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-core-graphics",
  "objc2-core-video",
  "objc2-foundation 0.3.2",
+ "objc2-metal 0.3.2",
+ "objc2-quartz-core 0.3.2",
  "objc2-uniform-type-identifiers",
  "objc2-user-notifications",
- "parking_lot",
+ "parking_lot 0.13.0",
  "raw-window-handle",
  "semver",
  "serde_json",
@@ -2151,7 +2180,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_web"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -2164,7 +2193,7 @@ dependencies = [
  "gpui_util",
  "js-sys",
  "log",
- "parking_lot",
+ "parking_lot 0.13.0",
  "raw-window-handle",
  "smallvec",
  "unicode-properties",
@@ -2180,7 +2209,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_windows"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -2194,9 +2223,10 @@ dependencies = [
  "gpui_util",
  "itertools 0.14.0",
  "log",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rand 0.9.5",
  "raw-window-handle",
+ "serde_json",
  "smallvec",
  "unicode-bidi",
  "uuid",
@@ -2209,7 +2239,7 @@ dependencies = [
 [[package]]
 name = "gpui_refineable"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "gpui_derive_refineable",
 ]
@@ -2217,7 +2247,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_d3d11"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "anyhow",
  "etagere",
@@ -2226,14 +2256,13 @@ dependencies = [
  "gpui_util",
  "itertools 0.14.0",
  "log",
- "parking_lot",
  "windows",
 ]
 
 [[package]]
 name = "gpui_renderer_metal"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -2249,13 +2278,13 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
- "parking_lot",
+ "parking_lot 0.13.0",
 ]
 
 [[package]]
 name = "gpui_renderer_wgpu"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2266,7 +2295,7 @@ dependencies = [
  "itertools 0.14.0",
  "js-sys",
  "log",
- "parking_lot",
+ "parking_lot 0.13.0",
  "profiling",
  "raw-window-handle",
  "smallvec",
@@ -2282,13 +2311,14 @@ dependencies = [
 [[package]]
 name = "gpui_scheduler"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "async-task",
  "backtrace",
+ "blocking",
  "flume",
  "futures",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rand 0.9.5",
  "web-time",
 ]
@@ -2296,7 +2326,7 @@ dependencies = [
 [[package]]
 name = "gpui_shared_string"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "schemars",
  "serde",
@@ -2306,7 +2336,7 @@ dependencies = [
 [[package]]
 name = "gpui_sum_tree"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "heapless",
  "rayon",
@@ -2315,7 +2345,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.3.0"
-source = "git+https://github.com/TelegramMessenger/gpui?rev=b73cded3d63e1a636ec18f562b75c3f32c990c13#b73cded3d63e1a636ec18f562b75c3f32c990c13"
+source = "git+https://github.com/TelegramMessenger/gpui?rev=f70e01d8c1c01f47501ead2e8b14031ca56647f7#f70e01d8c1c01f47501ead2e8b14031ca56647f7"
 dependencies = [
  "anyhow",
  "log",
@@ -2394,6 +2424,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 dependencies = [
  "foldhash",
+]
+
+[[package]]
+name = "hashlink"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
+dependencies = [
+ "hashbrown 0.17.2",
 ]
 
 [[package]]
@@ -2939,6 +2978,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lock_api"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65d91b22da179613dcf4d6ec8349563f52a363f6849e03b00dd0a185ec4a59af"
+dependencies = [
+ "scopeguard",
+]
+
+[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2960,6 +3008,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clipboard-win",
+ "display-info",
  "futures",
  "gpui",
  "gpui_platform",
@@ -2972,8 +3021,10 @@ dependencies = [
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
  "safer-ffi",
+ "serde",
  "tiny-skia",
  "tiny-skia-path",
+ "winsafe",
  "zbus 5.19.0",
 ]
 
@@ -3345,8 +3396,8 @@ dependencies = [
  "block2 0.5.1",
  "libc",
  "objc2 0.5.3",
- "objc2-core-data",
- "objc2-core-image",
+ "objc2-core-data 0.2.2",
+ "objc2-core-image 0.2.2",
  "objc2-foundation 0.2.2",
  "objc2-quartz-core 0.2.2",
 ]
@@ -3359,11 +3410,29 @@ checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
 dependencies = [
  "bitflags",
  "block2 0.6.2",
+ "libc",
  "objc2 0.6.5",
+ "objc2-cloud-kit",
+ "objc2-core-data 0.3.2",
  "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-image 0.3.2",
+ "objc2-core-text",
+ "objc2-core-video",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-uniform-type-identifiers",
+]
+
+[[package]]
+name = "objc2-cloud-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73ad74d880bb43877038da939b7427bba67e9dd42004a18b809ba7d87cee241c"
+dependencies = [
+ "bitflags",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]
@@ -3376,6 +3445,17 @@ dependencies = [
  "block2 0.5.1",
  "objc2 0.5.3",
  "objc2-foundation 0.2.2",
+]
+
+[[package]]
+name = "objc2-core-data"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b402a653efbb5e82ce4df10683b6b28027616a2715e90009947d50b8dd298fa"
+dependencies = [
+ "bitflags",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]
@@ -3398,10 +3478,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e022c9d066895efa1345f8e33e584b9f958da2fd4cd116792e15e07e4720a807"
 dependencies = [
  "bitflags",
+ "block2 0.6.2",
  "dispatch2",
+ "libc",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-io-surface",
+ "objc2-metal 0.3.2",
 ]
 
 [[package]]
@@ -3417,13 +3500,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-core-image"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e5d563b38d2b97209f8e861173de434bd0214cf020e3423a52624cd1d989f006"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "objc2-core-text"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0cde0dfb48d25d2b4862161a4d5fcc0e3c24367869ad306b0c9ec0073bfed92d"
 dependencies = [
  "bitflags",
+ "objc2 0.6.5",
  "objc2-core-foundation",
+ "objc2-core-graphics",
 ]
 
 [[package]]
@@ -3696,8 +3791,18 @@ version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
 dependencies = [
- "lock_api",
- "parking_lot_core",
+ "lock_api 0.4.14",
+ "parking_lot_core 0.9.12",
+]
+
+[[package]]
+name = "parking_lot"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9cf937ca4e1d0b7578784559063422fc39ae7c5a00f02471f2614d5486fd226"
+dependencies = [
+ "lock_api 0.5.0",
+ "parking_lot_core 0.10.0",
 ]
 
 [[package]]
@@ -3708,7 +3813,19 @@ checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
 dependencies = [
  "cfg-if",
  "libc",
- "redox_syscall",
+ "redox_syscall 0.5.18",
+ "smallvec",
+ "windows-link 0.2.1",
+]
+
+[[package]]
+name = "parking_lot_core"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9cfff060068cc18aa7815010fcaf80c68c7fb9e85fc7f5c0f9bf142c21d19826"
+dependencies = [
+ "libc",
+ "redox_syscall 0.9.5",
  "smallvec",
  "windows-link 0.2.1",
 ]
@@ -3986,7 +4103,7 @@ checksum = "af3fb618632874fb76937c2361a7f22afd393c982a2165595407edc75b06d3c1"
 dependencies = [
  "atomic",
  "crossbeam-queue",
- "parking_lot",
+ "parking_lot 0.12.5",
  "pin-project",
  "pollster 0.2.5",
  "static_assertions",
@@ -4322,6 +4439,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "redox_syscall"
+version = "0.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd"
+dependencies = [
+ "bitflags",
+]
+
+[[package]]
 name = "redox_users"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4476,12 +4602,6 @@ dependencies = [
  "tempfile",
  "wait-timeout",
 ]
-
-[[package]]
-name = "ryu"
-version = "1.0.23"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "safer-ffi"
@@ -4670,18 +4790,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "serde_urlencoded"
-version = "0.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d3491c14715ca2294c4d6a88f15e84739788c1d030eed8c110436aafdaa2f3fd"
-dependencies = [
- "form_urlencoded",
- "itoa",
- "ryu",
- "serde",
-]
-
-[[package]]
 name = "sha1_smol"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4792,6 +4900,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 
 [[package]]
+name = "smithay-client-toolkit"
+version = "0.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0512da38f5e2b31201a93524adb8d3136276fa4fe4aafab4e1f727a82b534cc0"
+dependencies = [
+ "bitflags",
+ "cursor-icon",
+ "libc",
+ "log",
+ "memmap2",
+ "rustix",
+ "thiserror 2.0.21",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-csd-frame",
+ "wayland-cursor",
+ "wayland-protocols",
+ "wayland-protocols-experimental",
+ "wayland-protocols-misc",
+ "wayland-protocols-wlr",
+ "wayland-scanner",
+ "xkeysym",
+]
+
+[[package]]
 name = "smol_str"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4816,7 +4949,7 @@ version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
 dependencies = [
- "lock_api",
+ "lock_api 0.4.14",
 ]
 
 [[package]]
@@ -4825,7 +4958,7 @@ version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "023a211cb3138dbc438680b32560ad89f699977624c9f8dbb95a47d5b4c07dd3"
 dependencies = [
- "lock_api",
+ "lock_api 0.4.14",
 ]
 
 [[package]]
@@ -5603,6 +5736,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "wayland-csd-frame"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "625c5029dbd43d25e6aa9615e88b829a5cad13b2819c4ae129fdbb7c31ab4c7e"
+dependencies = [
+ "bitflags",
+ "cursor-icon",
+ "wayland-backend",
+]
+
+[[package]]
 name = "wayland-cursor"
 version = "0.31.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5622,6 +5766,32 @@ dependencies = [
  "bitflags",
  "wayland-backend",
  "wayland-client",
+ "wayland-scanner",
+]
+
+[[package]]
+name = "wayland-protocols-experimental"
+version = "20250721.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40a1f863128dcaaec790d7b4b396cc9b9a7a079e878e18c47e6c2d2c5a8dcbb1"
+dependencies = [
+ "bitflags",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-scanner",
+]
+
+[[package]]
+name = "wayland-protocols-misc"
+version = "0.3.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e9567599ef23e09b8dad6e429e5738d4509dfc46b3b21f32841a304d16b29c8"
+dependencies = [
+ "bitflags",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
  "wayland-scanner",
 ]
 
@@ -5882,9 +6052,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d69b34b28350a5c6690d7023ebf72be32c9d1abed381045a0b6bdc067f20ba8"
 dependencies = [
  "cfg-if",
- "lock_api",
+ "lock_api 0.4.14",
  "once_cell",
- "parking_lot",
+ "parking_lot 0.12.5",
  "portable-atomic",
  "portable-atomic-util",
 ]
@@ -5914,6 +6084,12 @@ checksum = "02dcfab1bfc27ac683a5d3575510a6790986484b7ff56ccfc0aece0ec490f7db"
 dependencies = [
  "libc",
 ]
+
+[[package]]
+name = "widestring"
+version = "1.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72069c3113ab32ab29e5584db3c6ec55d416895e60715417b5b883a357c3e471"
 
 [[package]]
 name = "winapi"
@@ -6126,6 +6302,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "winsafe"
+version = "0.0.29"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ef0ffc427f045c0cc9ebffd6f4f91153dcd2a1547b5c3c29ee3f541e16e95c6"
+
+[[package]]
 name = "wio"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6185,6 +6367,17 @@ name = "x11rb-protocol"
 version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
+
+[[package]]
+name = "xcb"
+version = "1.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6c2ad15e0e922856ee89afe862b8992334bbe7953adad56cd1199358cb30566"
+dependencies = [
+ "bitflags",
+ "libc",
+ "quick-xml",
+]
 
 [[package]]
 name = "xcursor"
