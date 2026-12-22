@@ -51,6 +51,7 @@ public final class LoomScreenFrames: NSObject {
     private var needsRefresh = false
     public private(set) var deliveredFrames = 0
     public private(set) var frameTime: CFTimeInterval = 0
+    public private(set) var vsyncPeriod: CFTimeInterval = 0
 
     public var isForeground = true {
         didSet { if isForeground != oldValue { refresh() } }
@@ -158,6 +159,7 @@ public final class LoomScreenFrames: NSObject {
 
     @available(macOS 14.0, *)
     @objc private func step(_ link: CADisplayLink) {
+        vsyncPeriod = link.targetTimestamp - link.timestamp
         deliver(now: link.targetTimestamp, period: min(max(link.targetTimestamp - link.timestamp, 1.0 / 480), 0.1))
     }
 

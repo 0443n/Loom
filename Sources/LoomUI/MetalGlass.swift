@@ -35,6 +35,11 @@ public enum LoomMetalGlassSettings {
         set { LoomMetalGlass.clock = newValue }
     }
 
+    @_spi(LoomTools) public static var frameGrid: MetalGlassSegmentedLens.FrameGrid? {
+        get { LoomMetalGlass.frameGrid }
+        set { LoomMetalGlass.frameGrid = newValue }
+    }
+
     @_spi(LoomTools) public static var stillKeyWindow: Bool {
         get { LoomMetalGlass.stillKey }
         set { LoomMetalGlass.stillKey = newValue }
@@ -93,6 +98,7 @@ final class LoomMetalGlass {
     static var stills = false
     static var stillKey = true
     static var clock: (() -> Double)?
+    static var frameGrid: MetalGlassSegmentedLens.FrameGrid?
     static var workingSpace: CGColorSpace?
     static var usable: Bool {
         guard enabled, !reduceTransparency() else { return false }

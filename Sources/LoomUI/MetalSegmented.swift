@@ -86,8 +86,10 @@ extension LoomMetalGlassPipelines {
         return true
     }
 
+    static let glowShadowExtent = 0.5 + 3 * 0.9404 / 2
+
     func vibrant(_ cb: MTLCommandBuffer, _ out: MTLTexture, _ v: LoomGlassVibrant, canvas: CGSize, scale: Double, gamma: Double) -> Bool {
-        var p = [Float](repeating: 0, count: 64)
+        var p = [Float](repeating: 0, count: 72)
         for k in 0..<20 { p[k] = Float(v.matrix[k]) }
         p[20] = Float(v.clamp > 0 ? pow(v.clamp, 1 / gamma) : 0)
         p[21] = Float(v.opacity)
@@ -127,6 +129,20 @@ extension LoomMetalGlassPipelines {
             p[61] = Float(g.amplitude)
         }
         if v.offscreen8 { p[62] = 1 }
+        if let (c, side) = v.boxShadow, let (clip, _) = v.clip {
+            let hpx = (canvas.height * scale).rounded()
+            let e = Self.glowShadowExtent * side
+            let x0 = max((clip.minX * scale).rounded(.down) - 1, ((c.x - e) * scale).rounded(.down))
+            let x1 = min((clip.maxX * scale).rounded(.up) + 1, ((c.x + e) * scale).rounded(.up))
+            let yd0 = max((clip.minY * scale).rounded(.down) - 1, ((c.y - e) * scale).rounded(.down))
+            let yd1 = min((clip.maxY * scale).rounded(.up) + 1, ((c.y + e) * scale).rounded(.up))
+            p[63] = 1
+            p[64] = Float(x0)
+            p[65] = Float(hpx - yd1)
+            p[66] = Float(x1)
+            p[67] = Float(hpx - yd0)
+            p[68] = Float(hpx)
+        }
         return controlPass(cb, out, "gc_vibrant_frag", canvas: canvas, params: p, texture: v.mask?.0)
     }
 }
@@ -429,19 +445,33 @@ final class LoomGlassSegmentedControl {
         return NSApp.currentEvent.map { $0.timestamp > 0 ? $0.timestamp : CACurrentMediaTime() } ?? CACurrentMediaTime()
     }
 
+    func frameTime() -> Double {
+        if let c = LoomMetalGlass.clock {
+            model.frameGrid = LoomMetalGlass.frameGrid
+            return c()
+        }
+        let frames = LoomScreenFrames.shared
+        guard frames.vsyncPeriod > 0, frames.frameTime > 0 else {
+            model.frameGrid = nil
+            return LoomGlassSegmentedControl.eventTime()
+        }
+        model.frameGrid = MetalGlassSegmentedLens.FrameGrid(origin: frames.frameTime, period: frames.vsyncPeriod)
+        return CACurrentMediaTime()
+    }
+
     func press(at p: CGPoint) {
-        model.mouseDown(x: Double(p.x), y: Double(p.y), time: LoomGlassSegmentedControl.eventTime())
+        model.mouseDown(x: Double(p.x), y: Double(p.y), time: frameTime())
         animate()
     }
 
     func drag(to p: CGPoint) {
-        model.mouseDragged(x: Double(p.x), y: Double(p.y), time: LoomGlassSegmentedControl.eventTime())
+        model.mouseDragged(x: Double(p.x), y: Double(p.y), time: frameTime())
         animate()
     }
 
     func release(at p: CGPoint) -> Int? {
         guard model.pressing else { return nil }
-        let t = LoomGlassSegmentedControl.eventTime()
+        let t = frameTime()
         model.mouseUp(x: Double(p.x), y: Double(p.y), time: t)
         let index = model.releasedSelection ?? model.selected
         releasedSelection = index
