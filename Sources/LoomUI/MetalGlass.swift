@@ -45,11 +45,6 @@ public enum LoomMetalGlassSettings {
         set { LoomMetalGlass.platterPressLead = newValue }
     }
 
-    @_spi(LoomTools) public static var segmentsPillDoubleLead: Double? {
-        get { LoomMetalGlass.pillDoubleLead }
-        set { LoomMetalGlass.pillDoubleLead = newValue }
-    }
-
     @_spi(LoomTools) public static var segmentsStallRepeat: Bool? {
         get { LoomMetalGlass.hidStallRepeat }
         set { LoomMetalGlass.hidStallRepeat = newValue }
@@ -116,7 +111,6 @@ final class LoomMetalGlass {
     static var clock: (() -> Double)?
     static var frameGrid: MetalGlassSegmentedLens.FrameGrid?
     static var platterPressLead: Double?
-    static var pillDoubleLead: Double?
     static var hidStallRepeat: Bool?
     static var workingSpace: CGColorSpace?
     static var usable: Bool {

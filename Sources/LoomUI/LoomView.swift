@@ -511,6 +511,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private weak var hoveredNativeChart: Element?
     private var firedOnPress = false
     private(set) weak var hovered: Element?
+    private weak var hoveredSegments: SegmentsLayer?
     private weak var hoverHandler: Element?
     private var lastHoverPoint: CGPoint = .zero
     private weak var scrubHover: Element?
@@ -3737,11 +3738,21 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if runtime.hoverHandlers { updateHoverHandler(p) }
         if runtime.scrubHandlers { updateScrubHover(p) }
         updateStateHover(p)
+        updateSegmentsHover(p)
         guard let p = p, ((Self.buttonFeedback && Self.buttonHoverFallback) || pointerCensus.contains(.hoverColor)), let (e, _) = hit(runtime.root, p, { !$0.style.disabled && ($0.style.hoverColor != nil || $0.defaultHoverFeedback) }) else {
             setHovered(nil)
             return
         }
         setHovered(e)
+    }
+
+    private func updateSegmentsHover(_ p: CGPoint?) {
+        guard hoveredSegments != nil || !renderer.metalGlass.controls.isEmpty else { return }
+        let found = p.flatMap { hit(runtime.root, $0, { ($0.renderObject as? SegmentsLayer)?.native != nil && !$0.style.disabled }) }
+        let layer = found?.0.renderObject as? SegmentsLayer
+        if let old = hoveredSegments, old !== layer { old.hover(at: nil) }
+        hoveredSegments = layer
+        if let layer, let p { layer.hover(at: layer.convert(p, from: content)) }
     }
 
     private func refreshStripHover(_ strip: Element) {

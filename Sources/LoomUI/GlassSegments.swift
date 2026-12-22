@@ -1001,6 +1001,11 @@ final class SegmentsLayer: LoomLayer {
         return a
     }
 
+    func hover(at p: CGPoint?) {
+        guard let native else { return }
+        native.hover(at: p.map { native.localPoint($0, hostBounds: bounds) })
+    }
+
     func press(at p: CGPoint) {
         if let native {
             native.press(at: native.localPoint(p, hostBounds: bounds))

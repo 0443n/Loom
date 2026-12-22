@@ -52,6 +52,30 @@ final class MetalGlassControlsTests: XCTestCase {
         XCTAssertEqual(end.rect, l.pillFrames[2])
     }
 
+    func testHoverOverTheSelectedSegmentDoublesThePill() {
+        let l = MetalGlassSegmentedLayout(labels: ["One", "Two", "Three"], advances: [24, 25, 36], size: .extraLarge)
+        let m = MetalGlassSegmentedLens(layout: l, selected: 0)
+        let x0 = Double(l.pillFrames[0].midX), x2 = Double(l.pillFrames[2].midX)
+        XCTAssertEqual(m.state(at: 0.9).pillLayers, 1)
+        XCTAssertTrue(m.pointerMoved(x: x0, time: 1))
+        XCTAssertFalse(m.pointerMoved(x: x0 + 1, time: 1.01))
+        XCTAssertEqual(m.state(at: 1.1).pillLayers, 2)
+        XCTAssertFalse(m.state(at: 1.1).lifted)
+        XCTAssertFalse(m.state(at: 1.1).animating)
+        XCTAssertTrue(m.pointerMoved(x: x2, time: 1.2))
+        XCTAssertEqual(m.state(at: 1.3).pillLayers, 1)
+        m.mouseDown(x: x2, time: 2)
+        XCTAssertEqual(m.state(at: 2.5).pillLayers, 1)
+        m.mouseUp(x: x2, time: 3)
+        XCTAssertEqual(m.state(at: 4).pillLayers, 2)
+        XCTAssertTrue(m.pointerExited(time: 4.1))
+        XCTAssertEqual(m.state(at: 4.2).pillLayers, 1)
+        m.mouseDown(x: x2, time: 5)
+        XCTAssertEqual(m.state(at: 5.5).pillLayers, 2)
+        m.mouseUp(x: x2, time: 6)
+        XCTAssertEqual(m.state(at: 7).pillLayers, 1)
+    }
+
     func testDragTracksThePointerAndPicksTheSegmentUnderTheLens() {
         let l = MetalGlassSegmentedLayout(labels: ["One", "Two", "Three"], advances: [24, 25, 36], size: .extraLarge)
         let m = MetalGlassSegmentedLens(layout: l, selected: 0)

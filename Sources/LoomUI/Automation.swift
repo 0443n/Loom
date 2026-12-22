@@ -115,6 +115,8 @@ extension LoomView {
         switch phase {
         case 0: l.press(at: p)
         case 1: l.drag(to: p)
+        case 3: l.hover(at: p)
+        case 4: l.hover(at: nil)
         default: return l.release(at: p)?.index
         }
         return nil

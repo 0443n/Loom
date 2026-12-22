@@ -393,6 +393,16 @@ extension MetalGlassTests {
         let pill = native.layout.pillFrames[0]
         let x = Int((100 + pill.midX) * 2), y = Int((40 + 18) * 2)
         XCTAssertLessThan(Int(px.data[y * px.row + x * 4]), 250)
+        func move(_ p: CGPoint) throws -> Int {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: view.convert(p, to: nil), modifierFlags: [], timestamp: CACurrentMediaTime(),
+                                                         windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+            view.mouseMoved(with: event)
+            return native.model.state(at: CACurrentMediaTime() + 1).pillLayers
+        }
+        XCTAssertEqual(try move(CGPoint(x: 100 + pill.midX, y: 58)), 2)
+        XCTAssertEqual(try move(CGPoint(x: 100 + native.layout.pillFrames[1].midX, y: 58)), 1)
+        XCTAssertEqual(try move(CGPoint(x: 100 + pill.midX, y: 58)), 2)
+        XCTAssertEqual(try move(CGPoint(x: 20, y: 140)), 1)
         let target = native.layout.pillFrames[2]
         seg.press(at: CGPoint(x: target.midX, y: 18))
         let pick = try XCTUnwrap(seg.release(at: CGPoint(x: target.midX, y: 18)))

@@ -514,7 +514,6 @@ final class LoomGlassSegmentedControl {
         if let c = LoomMetalGlass.clock {
             model.frameGrid = LoomMetalGlass.frameGrid
             if let v = LoomMetalGlass.platterPressLead { model.platterPressLead = v }
-            if let v = LoomMetalGlass.pillDoubleLead { model.pillDoubleLead = v }
             if let v = LoomMetalGlass.hidStallRepeat { model.hidStallRepeat = v }
             return c()
         }
@@ -545,6 +544,11 @@ final class LoomGlassSegmentedControl {
         releasedSelection = index
         animate()
         return index
+    }
+
+    func hover(at p: CGPoint?) {
+        let t = frameTime()
+        if let p { if model.pointerMoved(x: Double(p.x), time: t) { animate() } } else if model.pointerExited(time: t) { animate() }
     }
 
     func select(_ index: Int, animated: Bool) {
@@ -607,6 +611,7 @@ final class LoomGlassSegmentedControl {
         h.combine(layout.size)
         h.combine(dark)
         h.combine(key)
+        h.combine(state.pillLayers)
         h.combine(state.p)
         h.combine(state.rect.minX)
         h.combine(state.rect.width)

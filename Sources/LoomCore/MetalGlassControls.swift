@@ -634,7 +634,13 @@ public final class MetalGlassSegmentedLens {
     var morphed = false
     var trackWidth = 0.0
     var lastDrag: (t: Double, c: Double)?
-    var pillDoubled = false
+    var pillDoubled: Bool { pressDoubled || pillStuck || (hoverSeg != nil && hoverSeg == selected) }
+    var pressDoubled = false
+    var pillStuck = false
+    var hoverSeg: Int?
+    var hoverTarget: Int?
+    var hoverChanges: [(t: Double, seg: Int?)] = []
+    public var hoverFrames = 1
     public var pillStaysAfterFlexDrop = true
     var clonesGrouped = false
     var stretch = MetalGlassLensStretch()
@@ -643,10 +649,8 @@ public final class MetalGlassSegmentedLens {
         get { stretch.law }
         set { stretch.law = newValue }
     }
-    public var pillDoubleLead = 0.0
     public var hidStallRepeat = true
     var stallTargets: [Double] = []
-    public var pillDropDoubleUntil = 0.0
     public var settleEpsilon = 0.265
     public var sizeSettleEpsilon: Double?
     public var liftSettleEpsilon = 0.28
@@ -691,7 +695,31 @@ public final class MetalGlassSegmentedLens {
         pending.sort { $0.t != $1.t ? $0.t < $1.t : $0.seq < $1.seq }
     }
 
+    @discardableResult
+    public func pointerMoved(x px: Double, time t: Double) -> Bool {
+        advance(to: t)
+        return setHover(layout.count > 0 && px >= 0 && px <= layout.controlSize.width ? layout.segment(atX: px) : nil, time: t)
+    }
+
+    @discardableResult
+    public func pointerExited(time t: Double) -> Bool {
+        advance(to: t)
+        return setHover(nil, time: t)
+    }
+
+    func setHover(_ seg: Int?, time t: Double) -> Bool {
+        guard seg != hoverTarget else { return false }
+        hoverTarget = seg
+        let at = frameGrid.map { $0.target(after: t, frames: hoverFrames) - $0.period - 1e-4 } ?? (t + Double(hoverFrames) / 160)
+        hoverChanges.append((max(at, t), seg))
+        return true
+    }
+
     func advance(to t: Double) {
+        while let first = hoverChanges.first, first.t <= t {
+            hoverChanges.removeFirst()
+            hoverSeg = first.seg
+        }
         while let first = pending.first, first.t <= t {
             pending.removeFirst()
             stepStretch(to: first.t)
@@ -732,7 +760,7 @@ public final class MetalGlassSegmentedLens {
         trackWidth = target.width
         if seg == sel {
             let tr = frameGrid.map { $0.target(after: t, frames: 0) - $0.period } ?? (t - 0.0006)
-            schedule(tr - pillDoubleLead - 1e-4) { m, _ in m.pillDoubled = true }
+            schedule(tr - 1e-4) { m, _ in m.pressDoubled = true }
         }
         pressSpring = spring
         schedule(transactionTime(t, frames: latency.pressFrames, fallback: latency.press)) { m, ts in
@@ -745,6 +773,7 @@ public final class MetalGlassSegmentedLens {
     public func mouseDragged(x px: Double, y py: Double = 0, time t: Double) {
         advance(to: t)
         guard pressing else { return }
+        if hoverTarget != nil { pointerMoved(x: px, time: t) }
         platter.drag(to: CGPoint(x: px, y: py), time: t)
         let cw = layout.controlSize.width
         if !dragging {
@@ -789,10 +818,11 @@ public final class MetalGlassSegmentedLens {
     public func mouseUp(x px: Double, y py: Double = 0, time t: Double) {
         advance(to: t)
         guard pressing else { return }
+        if hoverTarget != nil { pointerMoved(x: px, time: t) }
         pressing = false
         platter.frameGrid = frameGrid
         platter.endPress(at: CGPoint(x: px, y: py), time: t)
-        let flexDropped = platter.droppedOnRelease && pillStaysAfterFlexDrop
+        let flexDropped = platter.droppedOnRelease && pillStaysAfterFlexDrop && hoverTarget != nil
         let newSel: Int
         let spring: MetalGlassSpring
         let txAt: Double
@@ -835,8 +865,8 @@ public final class MetalGlassSegmentedLens {
                 m.x.set(xv, velocity: 0, at: ts)
                 m.x.direct = false
             }
-            m.pillDoubled = m.pillDropDoubleUntil > ts - t + 1e-9 || flexDropped
-            if m.pillDoubled && !flexDropped { m.schedule(t + m.pillDropDoubleUntil) { m, _ in if !m.pressing { m.pillDoubled = false } } }
+            m.pressDoubled = false
+            m.pillStuck = flexDropped
             m.stretch.release(at: ts, spring: .move, quantum: m.clockQuantum)
             m.retargetRect(target, spring: spring, at: ts)
             m.p.retarget(0, spring: spring, at: ts, quantum: m.clockQuantum)
@@ -859,7 +889,7 @@ public final class MetalGlassSegmentedLens {
         let target = layout.pillFrames[selected]
         schedule(t + latency.releaseInFlight) { m, ts in
             m.pending.removeAll()
-            m.pillDoubled = false
+            m.pressDoubled = false
             m.x.direct = false
             m.retargetRect(target, spring: .drop, at: ts)
             m.p.retarget(0, spring: .drop, at: ts)
@@ -895,7 +925,11 @@ public final class MetalGlassSegmentedLens {
         pressing = false
         dragging = false
         morphed = false
-        pillDoubled = false
+        pressDoubled = false
+        pillStuck = false
+        hoverSeg = nil
+        hoverTarget = nil
+        hoverChanges.removeAll()
         stretch.stop()
         let lead = platter.pressLead
         platter = MetalGlassSegmentedLens.makePlatter(l)
@@ -928,7 +962,7 @@ public final class MetalGlassSegmentedLens {
             }
         }
         let lifted = pressing || !pending.isEmpty || !dropping || pRaw >= 6e-4
-        let yh = settleEpsilon > 0 && !x.ended(at: t, steps: n(x)) && !h.direct ? h.rawValue(at: t, steps: n(h)) : hv
+        let yh = settleEpsilon > 0 && !h.direct ? (x.ended(at: t, steps: n(x)) ? h.target : h.rawValue(at: t, steps: n(h))) : hv
         var rect = CGRect(x: xv, y: cy - yh / 2, width: wv, height: hv)
         var lensScale = CGSize(width: 1, height: 1)
         let dW = lifted && stretch.active ? stretch.deltaW(at: t) : 0
@@ -940,7 +974,7 @@ public final class MetalGlassSegmentedLens {
             lensScale = CGSize(width: sx, height: sy)
         }
         let pl = platter.state(at: t + platterPresentationLead)
-        let moving = !pending.isEmpty || pressing || dW != 0 || !(x.isSettled(at: t) && w.isSettled(at: t) && h.isSettled(at: t)) || pRaw >= 6e-4 || pl.active
+        let moving = !pending.isEmpty || !hoverChanges.isEmpty || pressing || dW != 0 || !(x.isSettled(at: t) && w.isSettled(at: t) && h.isSettled(at: t)) || pRaw >= 6e-4 || pl.active
         var st = State(rect: rect, p: lifted ? pv : 0, lifted: lifted, selected: selected, platter: pl, animating: moving)
         st.pillLayers = pillDoubled ? 2 : 1
         if !lifted { clonesGrouped = false }
