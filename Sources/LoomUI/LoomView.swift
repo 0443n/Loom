@@ -845,6 +845,16 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         update(force: true)
     }
 
+    func forceFullRender() {
+        guard !runtime.isPreparingLazyRowResource, !retiringLazyRuntime else { return }
+        themeStats.switches += 1
+        let next = theme
+        pendingTheme = nil
+        pendingThemeForced = false
+        pendingThemeRebuilds = false
+        applyTheme(next, force: true, rebuilds: true)
+    }
+
     private func recolor() -> Bool {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
