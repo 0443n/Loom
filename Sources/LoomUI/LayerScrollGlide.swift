@@ -242,7 +242,7 @@ struct LoomGlideTrack {
 }
 
 extension ScrollLayer {
-    func issueGlide(_ track: LoomGlideTrack) {
+    func issueGlide(_ track: LoomGlideTrack, screenRate: Int) {
         guard let first = track.times.first, let last = track.times.last else { return }
         let span = max(last - first, 0) + LoomGlidePlan.hold
         let a = CAKeyframeAnimation(keyPath: "position")
@@ -254,7 +254,7 @@ extension ScrollLayer {
         a.isAdditive = true
         a.fillMode = .both
         a.isRemovedOnCompletion = false
-        if #available(macOS 12.0, *), let range = LoomFrameClock.fastRange(screenRate: Float(NSScreen.main?.loomMaximumFramesPerSecond ?? 60), lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled) { a.preferredFrameRateRange = range }
+        if #available(macOS 12.0, *), let range = LoomFrameClock.fastRange(screenRate: Float(screenRate), lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled) { a.preferredFrameRateRange = range }
         dropTrackingBlend()
         let key = LoomLayerScrolling.glideKey
         content.add(a, forKey: key)
@@ -502,7 +502,7 @@ extension LoomLayerScrollMotion {
         }
         glide.base = e.scrollOffset.y - layer.glideLead
         glide.based = true
-        layer.issueGlide(LoomGlideTrack(times: times, offsets: offsets, position: layer.content.position.y))
+        layer.issueGlide(LoomGlideTrack(times: times, offsets: offsets, position: layer.content.position.y), screenRate: view?.window?.screen?.loomMaximumFramesPerSecond ?? 60)
         if LoomGlideTrace.enabled, let view {
             LoomGlideTrace.log("issue reason=\(glide.reason) oldEnd=\(glide.issuedEnd.map { LoomGlideTrace.f($0) } ?? "-") newEnd=\(LoomGlideTrace.f(plan.rest)) shown=\(LoomGlideTrace.f(view.glideShown(e).shown)) model=\(LoomGlideTrace.f(e.scrollOffset.y)) position=\(LoomGlideTrace.f(layer.content.position.y)) samples=\(times.count) span=\(String(format: "%.3f", (times.last ?? 0) - (times.first ?? 0)))")
         }

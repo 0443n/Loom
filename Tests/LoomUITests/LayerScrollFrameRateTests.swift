@@ -60,6 +60,18 @@ final class LayerScrollFrameRateTests: XCTestCase {
         XCTAssertNil(LoomFrameClock.fastRange(screenRate: 120, lowPower: true))
     }
 
+    func testAGlideTakesItsRateFromTheRateItIsGiven() throws {
+        guard #available(macOS 12.0, *) else { return }
+        let (_, e) = try makeView(visible: true)
+        let layer = try XCTUnwrap(e.renderObject as? ScrollLayer)
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        let track = LoomGlideTrack(times: [0, 0.5], offsets: [0, 100], position: layer.content.position.y)
+        layer.issueGlide(track, screenRate: 120)
+        XCTAssertEqual(layer.content.animation(forKey: LoomLayerScrolling.glideKey)?.preferredFrameRateRange, LoomFrameClock.fastRange(screenRate: 120, lowPower: lowPower) ?? .default)
+        layer.issueGlide(track, screenRate: 60)
+        XCTAssertEqual(layer.content.animation(forKey: LoomLayerScrolling.glideKey)?.preferredFrameRateRange, .default)
+    }
+
     func testScrollSubscriberRequestsFastRangeAndStopsWhenIdle() throws {
         guard #available(macOS 14.0, *) else { return }
         let (view, e) = try makeView(visible: true)
