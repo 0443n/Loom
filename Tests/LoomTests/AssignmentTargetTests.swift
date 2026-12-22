@@ -150,6 +150,17 @@ final class AssignmentTargetTests: XCTestCase {
         """)
         XCTAssertEqual(runtime.value(of: "items"), .list([.string("a"), .string("c")]))
     }
+
+    func testCompoundAssignmentToLetReportsLetError() {
+        XCTAssertThrowsError(try LoomCompiler.compile("""
+        Button("Go") {
+            let x = 1
+            x += 2
+        }
+        """)) { error in
+            XCTAssertTrue("\(error)".contains("x is a let; declare it with var to change it"), "\(error)")
+        }
+    }
 }
 
 private extension Value {
