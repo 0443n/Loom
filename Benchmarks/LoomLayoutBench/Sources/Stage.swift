@@ -36,6 +36,7 @@ public final class Stage {
         view = LoomView(document: document, theme: .light, initialState: scenario.state(&data), frame: bounds, images: images,
                         layers: { stickers.layer(for: $0) }, trust: .app, rendersInitially: false)
         stickers.attach(to: view)
+        images.stickers = stickers
         window = NSWindow(contentRect: bounds.offsetBy(dx: -12000, dy: -12000), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.acceptsMouseMovedEvents = true
@@ -59,6 +60,13 @@ public final class Stage {
         now = time
         driver.advance(to: time)
         view.updateNow()
+    }
+
+    var playsAtRest: Bool {
+        func animates(_ layer: CALayer) -> Bool {
+            layer.animationKeys()?.contains { (layer.animation(forKey: $0)?.repeatCount ?? 0) > 0 } == true || layer.sublayers?.contains(where: animates) == true
+        }
+        return stickers.isPlaying || view.layer.map(animates) == true
     }
 
     var loadsImages: Bool { images.pending > 0 }

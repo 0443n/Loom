@@ -12,12 +12,15 @@ enum DarwinCounters {
         return (words[0], words[1])
     }
 
-    static func processInstructions() -> UInt64 {
-        var usage = rusage_info_v4()
-        let result = withUnsafeMutablePointer(to: &usage) {
-            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
+    static func process() -> LoomProcessCounters? {
+        var words = [rusage_info_t?](repeating: nil, count: MemoryLayout<rusage_info_v6>.size / MemoryLayout<rusage_info_t?>.stride)
+        guard proc_pid_rusage(getpid(), RUSAGE_INFO_V6, &words) == 0 else { return nil }
+        func value(_ field: KeyPath<rusage_info_v6, UInt64>) -> UInt64 {
+            guard let offset = MemoryLayout<rusage_info_v6>.offset(of: field) else { return 0 }
+            return UInt64(UInt(bitPattern: words[offset / MemoryLayout<rusage_info_t?>.stride]))
         }
-        return result == 0 ? usage.ri_instructions : 0
+        return LoomProcessCounters(instructions: value(\.ri_instructions), cycles: value(\.ri_cycles), nanojoules: value(\.ri_energy_nj),
+                                   peakFootprint: value(\.ri_lifetime_max_phys_footprint))
     }
 }
 #endif

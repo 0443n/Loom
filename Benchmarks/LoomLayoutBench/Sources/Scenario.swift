@@ -24,5 +24,5 @@ public struct Scenario {
         return scenario
     }
 
-    public static var all: [Scenario] { chats + chatLists + searches + pickers + media + transitions }
+    public static var all: [Scenario] { chats + chatLists + searches + pickers + media + transitions + hard }
 }

@@ -1,6 +1,6 @@
 # Loom layout bench
 
-28 dense messenger screens, each driven by a script for 240 frames at 120 Hz. Data is seeded and input is replayed, so two runs do the same work to within a few percent. The windows are as tall as a 5K display allows (1,360 points), the lists as long as a heavy account's, and the flings as hard as a trackpad gives.
+34 dense messenger screens, each driven by a script for 240 frames at 120 Hz. Data is seeded and input is replayed, so two runs do the same work to within a few percent. The windows are as tall as a 5K display allows (1,360 points), the lists as long as a heavy account's, and the flings as hard as a trackpad gives.
 
 ```sh
 swift run LoomLayoutBench                                              # all scenarios, Core Animation
@@ -18,8 +18,9 @@ A plain `swift run` is a Debug build, so the tool rebuilds itself in Release wit
 | `--compare base.json` | Print the change against another report |
 | `--check base.json` | Exit with an error when a result is over twice the base plus a margin |
 | `--runs 5 --frames 240` | Measured runs and frames; one warm-up run comes first, and does the counting |
-| `--snapshots folder` | Save a settled picture every 60 frames, from an extra run that is not measured |
+| `--snapshots folder` | Save a settled day and night picture every 60 frames, from two extra runs that are not measured |
 | `--loop seconds` | Repeat without a report, for a profiler |
+| `--unpaced` | Measured runs without waiting for 120 Hz: instructions only, a few seconds a scenario |
 | `--work-only` | One quick unpaced pass, for counters; works in Debug |
 
 ## Compare a change
@@ -49,6 +50,8 @@ Take both reports on the same machine, one after the other. `Baselines/` holds o
 - Commits and heap growth are counted in the warm-up run only, so the probes that count them never touch a timed frame.
 - **`commitsPerFrame`**, **`layers`**, **`effectLayers`**: transactions that reached the render server, layers in the window, and those with a mask, filter, blend, group opacity or a shadow without a path.
 - **`heapBlocksPerFrame`**, **`heapKilobytesPerFrame`**: growth of live allocations during the update, not a count of calls to `malloc`.
+- **`submissionsPerFrame`**, **`maxSubmissionsInFrame`**, **`idleSubmissionsPerFrame`**: GPUI frames handed over per scripted frame, and per frame once the script has stopped and the screen has settled. The last one is left out for a screen where something keeps playing, and should be zero everywhere else.
+- **`perRun`**: per run and frame, the whole process: mean and p95 frame time, instructions, cycles, energy in millijoules, GPU time of this process, peak and steady memory. The [arena](../../tools/arena/README.md) scores these.
 - **`peakMegabytes`**: physical footprint. Every scenario has its own process.
 
 Each frame index takes its median over the runs, and the percentiles are over those medians. That drops noise that hits one run and keeps a spike that comes back at the same frame.

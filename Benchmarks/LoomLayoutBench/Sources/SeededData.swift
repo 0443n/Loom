@@ -81,6 +81,13 @@ struct SeededData {
         ])
     }
 
+    mutating func emojiMessage(_ id: Int) -> Value {
+        let spans = (0..<random.int(12..<70)).map { _ -> Value in
+            random.chance(0.5) ? .record(["text": .string(random.pick(Self.emoji)), "emoji": .string("emoji:\(random.int(0..<48))")]) : .record(["text": .string(sentence(1..<6) + " ")])
+        }
+        return .record(["id": .int(id), "sender": .string(random.pick(Self.names)), "hue": .int(random.int(0..<360)), "time": time(), "spans": .list(spans), "reactions": .list([])])
+    }
+
     mutating func chat(_ id: Int) -> Value {
         let group = random.chance(0.4)
         return .record([

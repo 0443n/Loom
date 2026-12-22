@@ -1,6 +1,19 @@
 import Darwin
+import Foundation
+
+public struct LoomProcessCounters {
+    public let instructions: UInt64
+    public let cycles: UInt64
+    public let nanojoules: UInt64
+    public let peakFootprint: UInt64
+}
 
 public enum LoomBenchCounters {
+    public static func holdFullSpeed() -> NSObjectProtocol {
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
+        return ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical, .idleDisplaySleepDisabled], reason: "benchmark")
+    }
+
     private struct TaskInfo {
         let words: ArraySlice<integer_t>
 
@@ -45,11 +58,13 @@ public enum LoomBenchCounters {
         #endif
     }()
 
-    package static func processInstructions() -> UInt64 {
+    package static func processInstructions() -> UInt64 { process()?.instructions ?? 0 }
+
+    public static func process() -> LoomProcessCounters? {
         #if DEBUG || LOOM_BENCH
-        return DarwinCounters.processInstructions()
+        return DarwinCounters.process()
         #else
-        return 0
+        return nil
         #endif
     }
 

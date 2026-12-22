@@ -14,13 +14,14 @@ public struct BenchCommand {
             options.warmsUp = false
             options.paced = false
         }
+        if arguments.contains("--unpaced") { options.paced = false }
         options.snapshots = value("--snapshots").map { URL(fileURLWithPath: $0) }
     }
 
     private static let usage = """
     swift run LoomLayoutBench [--backend ca|gpui] [--scenario name[,name]] [--json out.json] [--compare base.json]
                               [--runs 5] [--frames 240] [--check base.json] [--snapshots folder]
-                              [--loop seconds] [--work-only] [--list]
+                              [--loop seconds] [--work-only] [--unpaced] [--list]
     """
 
     private func value(_ name: String) -> String? {
@@ -95,7 +96,7 @@ public struct BenchCommand {
         defer { try? FileManager.default.removeItem(at: folder) }
         var report = Self.report(backend: backend, options)
         var failures: Int32 = 0
-        let kept = ["--runs", "--frames", "--snapshots", "--loop"].flatMap { name in value(name).map { [name, $0] } ?? [] } + (arguments.contains("--work-only") ? ["--work-only"] : [])
+        let kept = ["--runs", "--frames", "--snapshots", "--loop"].flatMap { name in value(name).map { [name, $0] } ?? [] } + ["--work-only", "--unpaced"].filter(arguments.contains)
         print("\(backend), \(options.runs) runs of \(options.frames) frames at \(Stage.framesPerSecond) Hz, load \(String(format: "%.1f", report.machine.load))")
         print(BenchReport.header)
         for scenario in scenarios {

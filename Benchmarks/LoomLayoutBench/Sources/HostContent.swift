@@ -10,7 +10,11 @@ final class HostImages: LoomImageSource {
 
     static func prepare() { _ = originals.count }
 
+    weak var stickers: StickerPlayer?
+
     func handles(_ name: String) -> Bool { name.hasPrefix("photo:") }
+
+    func inlineMedia(_ id: String, size: CGSize, tint: CGColor) -> LoomInlineMedia? { stickers?.sticker(named: id) }
 
     func loadImage(_ name: String, size: CGSize, scale: CGFloat, update: @escaping (CGImage?, Bool) -> Void) -> LoomImageRequest? {
         let number = Int(name.dropFirst(6)) ?? 0
@@ -71,16 +75,19 @@ final class StickerPlayer {
 
     func attach(to view: LoomView) { self.view = view }
 
-    func layer(for element: Element) -> LoomHostedLayer? {
-        let name = element.style.image
+    func layer(for element: Element) -> LoomHostedLayer? { sticker(named: element.style.image) }
+
+    func sticker(named name: String) -> AnimatedSticker? {
         guard name.hasPrefix("sticker:") || name.hasPrefix("emoji:"), let number = Int(name.split(separator: ":").last ?? "") else { return nil }
         let sticker = AnimatedSticker(frames: Self.sets[number % Self.sets.count], offset: number % Self.frameCount, player: self)
         stickers.add(sticker)
         return sticker
     }
 
+    var isPlaying: Bool { stickers.allObjects.contains { $0.playing } }
+
     func playbackChanged() {
-        let playing = stickers.allObjects.contains { $0.playing }
+        let playing = isPlaying
         if playing, stop == nil {
             stop = view?.loomFrames(maxFps: 60) { [weak self] in self?.tick($0) }
         } else if !playing {
@@ -114,7 +121,7 @@ final class StickerPlayer {
     }
 }
 
-final class AnimatedSticker: LoomHostedLayer {
+final class AnimatedSticker: LoomHostedLayer, LoomInlineMedia {
     let layer = CALayer()
     private let frames: [CGImage]
     private let offset: Int
@@ -130,6 +137,8 @@ final class AnimatedSticker: LoomHostedLayer {
     }
 
     var playsMedia: Bool { true }
+
+    func hosted(in view: NSView?) {}
 
     func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
 

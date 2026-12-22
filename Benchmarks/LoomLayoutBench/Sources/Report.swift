@@ -45,6 +45,10 @@ public struct ScenarioResult: Codable {
     public let grownMegabytes: Double
     public let gpuMsPerFrame: Double
     public let submissions: Double
+    public let submissionsPerFrame: Double?
+    public let maxSubmissionsInFrame: Double?
+    public let idleSubmissionsPerFrame: Double?
+    public let perRun: [RunSummary]?
 
     init(_ runs: [RunRecord], counted: RunRecord) {
         let frames = FrameSample.medians(runs.map(\.frames))
@@ -78,6 +82,10 @@ public struct ScenarioResult: Codable {
         grownMegabytes = Spread.rounded(counters.grownMegabytes)
         gpuMsPerFrame = Spread.rounded(counters.gpu)
         submissions = counters.submissions
+        submissionsPerFrame = Spread.rounded(counted.counters.submissions / Double(max(1, counted.frames.count)))
+        maxSubmissionsInFrame = counted.counters.maxSubmissions
+        idleSubmissionsPerFrame = counted.counters.idleSubmissions < 0 ? nil : Spread.rounded(counted.counters.idleSubmissions)
+        perRun = runs.map(RunSummary.init)
     }
 }
 

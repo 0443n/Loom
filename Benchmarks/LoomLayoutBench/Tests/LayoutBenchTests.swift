@@ -9,7 +9,7 @@ final class LayoutBenchTests: XCTestCase {
 
     func testScenariosAreUniqueAndCompile() throws {
         XCTAssertEqual(Set(Scenario.all.map(\.name)).count, Scenario.all.count)
-        XCTAssertTrue((20...30).contains(Scenario.all.count))
+        XCTAssertTrue((20...60).contains(Scenario.all.count))
         for scenario in Scenario.all { XCTAssertNoThrow(try LayoutBench.document(scenario.name), scenario.name) }
     }
 
