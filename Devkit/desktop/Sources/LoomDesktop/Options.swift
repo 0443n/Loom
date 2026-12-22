@@ -22,7 +22,7 @@ struct Options {
                        [--bench scenario --json out.json] [--frames 240]
     """
 
-    var screen: URL
+    let screen: URL?
     var mock: URL?
     var prelude: URL?
     var scenario: String?
@@ -143,15 +143,17 @@ struct Options {
             default: throw Failure("unknown option \(argument)\n" + Self.usage)
             }
         }
-        home = screen == nil
+        home = screen == nil && bench == nil
         if let screen {
             self.screen = URL(fileURLWithPath: screen)
-        } else if let page = Self.start() {
-            self.screen = page
+        } else if bench != nil {
+            self.screen = nil
+            return
         } else {
-            throw Failure(Self.usage)
+            self.screen = Self.start()
         }
-        let folder = self.screen.deletingLastPathComponent()
+        guard let file = self.screen else { throw Failure(Self.usage) }
+        let folder = file.deletingLastPathComponent()
         func find(_ name: String) -> URL? {
             var base = folder
             for _ in 0..<4 {
@@ -160,9 +162,9 @@ struct Options {
             }
             return nil
         }
-        let beside = self.screen.deletingPathExtension().appendingPathExtension("mock.json")
+        let beside = file.deletingPathExtension().appendingPathExtension("mock.json")
         let shared = folder.appendingPathComponent("desktop.json")
-        if let own = try Self.defaults(shared)[self.screen.deletingPathExtension().lastPathComponent] {
+        if let own = try Self.defaults(shared)[file.deletingPathExtension().lastPathComponent] {
             title = own.title
             if mock == nil {
                 if let name = own.mock, scenario == nil { mock = folder.appendingPathComponent(name) }

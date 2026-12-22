@@ -73,6 +73,14 @@ final class OptionsTests: XCTestCase {
         }
     }
 
+    func testBenchDoesNotNeedTheDemoScreen() throws {
+        let options = try Options(["--bench", "chat-selection", "--json", "out.json"])
+        XCTAssertEqual(options.bench, "chat-selection")
+        XCTAssertEqual(options.report?.lastPathComponent, "out.json")
+        XCTAssertFalse(options.home)
+        XCTAssertNil(options.screen)
+    }
+
     func testBenchFrameCountDefaultsOnlyWhenOmitted() throws {
         let args = ["demo.loom", "--bench", "chat-fling-live", "--json", "out.json"]
         XCTAssertEqual(try Options(args).frames, 240)
