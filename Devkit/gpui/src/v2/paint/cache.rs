@@ -389,16 +389,7 @@ impl Cache {
         };
         let texture = match texture {
             Some(texture) => texture,
-            None => {
-                // Rendering an empty scene allocates a private render target.
-                let previous = renderer.take_scene_texture();
-                renderer.set_scene_texture(None);
-                let result = renderer.render_scene(&Scene::default(), dimensions(PAGE, height)?);
-                let texture = renderer.take_scene_texture();
-                renderer.set_scene_texture(previous);
-                result?;
-                texture.context("missing scratch page")?
-            }
+            None => renderer.new_scene_texture(dimensions(PAGE, height)?)?,
         };
         let mut page = Page {
             level,

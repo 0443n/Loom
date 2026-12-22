@@ -151,9 +151,8 @@ fn panel(items: &[Record], range: Range<usize>) -> Option<Vec<u8>> {
 }
 
 impl Painter<'_, '_> {
-    /// Renders children into a private texture on the GPU. The command buffer
-    /// is committed to the queue that later draws the frame, so the frame sees
-    /// the finished texture without the CPU waiting for it.
+    /// Renders children into a private texture on the GPU, in the command
+    /// buffer of the frame that samples it.
     /// The children are clipped to the area inset by the gutter.
     fn raster(&mut self, range: Range<usize>, area: Rect, m: Transform) -> Result<GpuTexture> {
         let (w, h) = extent(area);
@@ -172,13 +171,12 @@ impl Painter<'_, '_> {
         drawn?;
         scene.finish();
         self.cache.rasters += 1;
-        let previous = self.renderer.take_scene_texture();
-        self.renderer.set_scene_texture(self.cache.take((w, h)));
-        let result = self.renderer.render_scene(&scene, size);
-        let texture = self.renderer.take_scene_texture();
-        self.renderer.set_scene_texture(previous);
-        result?;
-        texture.context("missing offscreen target")
+        let texture = match self.cache.take((w, h)) {
+            Some(texture) => texture,
+            None => self.renderer.new_scene_texture(size)?,
+        };
+        self.renderer.encode_offscreen(&scene, &texture)?;
+        Ok(texture)
     }
 
     fn isolate(&mut self, scene: &mut Scene, state: State, i: usize) -> Result<()> {
@@ -445,14 +443,8 @@ impl Painter<'_, '_> {
     pub(super) fn flush(&mut self) -> Result<()> {
         self.cache.pages.sort_by_key(|page| std::cmp::Reverse(page.level));
         for page in &mut self.cache.pages {
-            let size = dimensions(PAGE, page.height)?;
             page.scene.finish();
-            let previous = self.renderer.take_scene_texture();
-            self.renderer.set_scene_texture(Some(page.texture.clone()));
-            let result = self.renderer.render_scene(&page.scene, size);
-            self.renderer.take_scene_texture();
-            self.renderer.set_scene_texture(previous);
-            result?;
+            self.renderer.encode_offscreen(&page.scene, &page.texture)?;
         }
         Ok(())
     }
