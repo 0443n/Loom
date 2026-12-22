@@ -162,9 +162,8 @@ impl Cache {
         self.pool.get(&(PAGE, height)).map_or(0, Vec::len)
     }
 
-    #[cfg(test)]
-    pub(in crate::v2) fn pool_bytes(&self) -> usize {
-        self.pool_bytes
+    pub(in crate::v2) fn target_bytes(&self) -> (usize, usize) {
+        (self.layer_bytes, self.pool_bytes)
     }
 
     pub(in crate::v2) fn begin(&mut self, reset: bool) {

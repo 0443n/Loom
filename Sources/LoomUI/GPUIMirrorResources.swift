@@ -2,7 +2,24 @@
 import AppKit
 import IOSurface
 
+struct GPUIPictureWork: Equatable {
+    var count = 0
+    var bytes = 0
+    var seconds = 0.0
+
+    mutating func add(_ size: Int, since started: Double) {
+        count += 1
+        bytes += size
+        seconds += CACurrentMediaTime() - started
+    }
+}
+
 final class GPUIMirrorResources {
+    struct Work: Equatable {
+        var readbacks = GPUIPictureWork()
+        var conversions = GPUIPictureWork()
+    }
+
     struct Shown {
         var resource: GPUIResource
         var size: CGSize
@@ -69,6 +86,7 @@ final class GPUIMirrorResources {
 
     var asynchronousPixels = 2_000_000
     private(set) var uploads = 0
+    private(set) var work = Work()
     private var frame: UInt64 = 0
     private var epoch = 0
     private var images: [Key: Entry] = [:]
@@ -230,6 +248,7 @@ final class GPUIMirrorResources {
             known.lastFrame = frame
             return shown(known)
         }
+        let started = CACurrentMediaTime()
         let scale = max(1, layer.contentsScale)
         let points = (object as? NSImage)?.size ?? layer.bounds.size
         let pixels = surface.map { CGSize(width: $0.width, height: $0.height) } ?? CGSize(width: points.width * scale, height: points.height * scale)
@@ -243,6 +262,7 @@ final class GPUIMirrorResources {
         guard let context = Self.context(width, height) else { return nil }
         canvas.render(in: context)
         guard let data = context.makeImage()?.dataProvider?.data as Data? else { return nil }
+        work.readbacks.add(data.count, since: started)
         let size = CGSize(width: width, height: height)
         if let known, redrawsInPlace, known.size == size, known.pixels == data {
             known.lastFrame = frame
@@ -308,11 +328,16 @@ final class GPUIMirrorResources {
 
     func register(in sink: GPUIDisplaySink) {
         let jobs = conversions
+        let started = CACurrentMediaTime()
         conversions.removeAll(keepingCapacity: true)
         if jobs.count > 1 {
             DispatchQueue.concurrentPerform(iterations: jobs.count) { jobs[$0].run() }
         } else {
             jobs.first?.run()
+        }
+        if !jobs.isEmpty {
+            work.conversions.count += jobs.count - 1
+            work.conversions.add(jobs.reduce(0) { $0 + ($1.upload?.bgra.count ?? 0) }, since: started)
         }
         for job in jobs {
             if let upload = job.upload { ready.append((job.entry, upload)) }

@@ -94,3 +94,9 @@ static inline bool loom_gpui_v2_readback(uint32_t widthPx, uint32_t heightPx, fl
                                          const uint8_t *bytes, size_t length, uint8_t *bgra, size_t capacity) {
     return loom_gpui_v2_render(widthPx, heightPx, scale, (LoomBytes){bytes, length}, (LoomOutput){bgra, capacity});
 }
+
+typedef struct { double *data; size_t length; } LoomNumbers;
+bool loom_gpui_v2_statistics(LoomSurface surface, LoomNumbers values);
+static inline bool loom_gpui_v2_statistics_read(LoomSurface surface, double *values, size_t count) {
+    return loom_gpui_v2_statistics(surface, (LoomNumbers){values, count});
+}

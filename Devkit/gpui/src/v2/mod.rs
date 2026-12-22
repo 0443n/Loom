@@ -39,6 +39,34 @@ struct Surface {
     last_damage: damage::Damage,
     needs_draw: bool,
     headless_frame: Option<Vec<u8>>,
+    meter: Arc<Meter>,
+}
+
+#[derive(Default)]
+pub(super) struct Meter([AtomicU64; 6]);
+
+#[derive(Clone, Copy)]
+pub(super) enum Track {
+    Frames,
+    Parse,
+    Paint,
+    Draw,
+    Wait,
+    Gpu,
+}
+
+impl Meter {
+    fn add(&self, track: Track, amount: u64) {
+        self.0[track as usize].fetch_add(amount, Ordering::Relaxed);
+    }
+
+    fn seconds(&self, track: Track, seconds: f64) {
+        self.add(track, (seconds * 1e9) as u64);
+    }
+
+    fn since(&self, track: Track, start: std::time::Instant) {
+        self.add(track, start.elapsed().as_nanos() as u64);
+    }
 }
 
 impl Surface {
@@ -55,6 +83,7 @@ impl Surface {
             last_damage: damage::Damage::Full,
             needs_draw: true,
             headless_frame: None,
+            meter: Default::default(),
         };
         surface.resize(w, h, scale)?;
         Ok(surface)
@@ -114,7 +143,10 @@ impl Surface {
             None => damage::Damage::Full,
         };
         let mut pending = None;
+        let start = std::time::Instant::now();
         let items = frame::parse(body, &self.renderer, &self.resources, &mut pending)?;
+        self.meter.since(Track::Parse, start);
+        let start = std::time::Instant::now();
         self.scene.clear();
         self.cache.begin(false);
         let mut last = self.last.take().unwrap_or_default();
@@ -127,6 +159,7 @@ impl Surface {
             &items,
         )?;
         self.scene.finish();
+        self.meter.since(Track::Paint, start);
         if let Some(resources) = pending {
             self.resources = resources;
             self.last_damage = damage::Damage::Full;
@@ -160,9 +193,20 @@ impl Surface {
         let encoded = Arc::new(AtomicBool::new(false));
         let previous = self.renderer.observer.take();
         let encoded_flag = encoded.clone();
+        let meter = self.meter.clone();
         self.renderer.observer = Some(Arc::new(move |event| {
-            if matches!(event, gpui_renderer_metal::FrameEvent::Encoded { .. }) {
-                encoded_flag.store(true, Ordering::Release);
+            use gpui_renderer_metal::FrameEvent;
+            match &event {
+                FrameEvent::Encoded { waited, encoded } => {
+                    encoded_flag.store(true, Ordering::Release);
+                    meter.add(Track::Frames, 1);
+                    meter.seconds(Track::Wait, *waited);
+                    meter.seconds(Track::Draw, *encoded);
+                }
+                FrameEvent::Completed { started, ended } => {
+                    meter.seconds(Track::Gpu, ended - started)
+                }
+                FrameEvent::Presented(_) => {}
             }
             if let Some(observer) = &previous {
                 observer(event);
@@ -279,6 +323,23 @@ pub fn loom_gpui_v2(id: u64, frame: c_slice::Ref<'_, u8>) -> bool {
     with_surface(id, |surface| {
         surface.prepare(&frame)?;
         surface.draw_if_needed();
+        Ok(())
+    })
+}
+
+#[ffi_export]
+pub fn loom_gpui_v2_statistics(id: u64, mut out: c_slice::Mut<'_, f64>) -> bool {
+    with_surface(id, |surface| {
+        let meter = &surface.meter.0;
+        let mut values = vec![meter[0].load(Ordering::Relaxed) as f64];
+        values.extend(meter[1..].iter().map(|v| v.load(Ordering::Relaxed) as f64 / 1e6));
+        let (uploads, bytes) = surface.resources.uploaded();
+        values.extend([uploads as f64, bytes as f64]);
+        let (layers, spare) = surface.cache.target_bytes();
+        let atlas = surface.resources.atlas_bytes(&surface.renderer);
+        values.extend([atlas, layers, spare].map(|bytes| bytes as f64 / 1048576.));
+        ensure!(out.len() == values.len(), "invalid statistics buffer");
+        out.copy_from_slice(&values);
         Ok(())
     })
 }

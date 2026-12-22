@@ -124,6 +124,24 @@ impl Texture {
 pub(super) struct Resources {
     pub images: HashMap<u64, (u64, Rc<Texture>)>,
     paths: HashMap<u64, (u64, Rc<[u8]>)>,
+    uploads: usize,
+    uploaded_bytes: usize,
+}
+
+impl Resources {
+    pub fn uploaded(&self) -> (usize, usize) {
+        (self.uploads, self.uploaded_bytes)
+    }
+
+    pub fn atlas_bytes(&self, renderer: &MetalRenderer) -> usize {
+        let textures: std::collections::HashSet<_> = self
+            .images
+            .values()
+            .map(|(_, image)| image.tile.texture_id)
+            .collect();
+        let atlas = renderer.sprite_atlas();
+        textures.into_iter().map(|id| atlas.texture_bytes(id)).sum()
+    }
 }
 
 pub(super) struct Record<'a> {
@@ -259,8 +277,10 @@ pub(super) fn parse<'a>(
                 parent.end = n;
             }
             (13, 28..) => {
-                let map = &mut pending.get_or_insert_with(|| resources.clone()).images;
-                replace(map, p, || {
+                let resources = pending.get_or_insert_with(|| resources.clone());
+                resources.uploads += 1;
+                resources.uploaded_bytes += p.len() - 28;
+                replace(&mut resources.images, p, || {
                     Texture::bgra(
                         renderer,
                         word(p, 16),

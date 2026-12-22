@@ -19,7 +19,6 @@ final class GPUIMirror {
         var uploadSeconds = 0.0
     }
 
-    private static let logs = ProcessInfo.processInfo.environment["LOOM_GPUI_STATS"] == "1"
     static var makeHook: () -> GPUIMirrorHook? = {
         (NSClassFromString("LoomGPUIMirrorShapes") as? NSObject.Type)?.init() as? GPUIMirrorHook
     }
@@ -80,11 +79,6 @@ final class GPUIMirror {
         sink.end()
         statistics.walkSeconds = walked - started
         statistics.uploadSeconds = CACurrentMediaTime() - walked
-        if Self.logs, sequence == 1 || sequence % 60 == 0 {
-            NSLog("Loom GPUI mirror frame %llu: visited %d drawn %d skipped %d unsupported %d items %d images %d walk %.3f ms encode %.3f ms", sequence,
-                  statistics.visited, statistics.drawn, statistics.skipped, statistics.unsupported, items.count, resources.imageCount,
-                  statistics.walkSeconds * 1000, statistics.uploadSeconds * 1000)
-        }
         return (natives, animates || resources.hasPendingWork)
     }
 

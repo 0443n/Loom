@@ -80,6 +80,7 @@ final class LoomGPUIWindowSurface {
     private var ticked = false
     private var quiet = 0
     private var failed = false
+    private var log = GPUIFrameLog()
     private(set) var submissions = 0
     var showsFrames: Bool { handle != nil && !failed }
 
@@ -159,6 +160,7 @@ final class LoomGPUIWindowSurface {
             submissions += 1
             last = frame.hasPixels ? nil : frame.data
         }
+        if GPUIFrameLog.enabled { log.add(mirror.statistics, mirror.resources, submit: submitSeconds, bytes: frame.data.count, surface: handle) }
         mask.apply(frame.natives, to: root)
         guard driven == nil else { return }
         quiet = changed || frame.animates ? 0 : quiet + 1

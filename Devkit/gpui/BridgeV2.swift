@@ -155,6 +155,12 @@ extension BridgeV2 {
         if operation == "ready", input.count == 2, let id = input[1] as? NSNumber {
             return worker.isReady(id.uint64Value)
         }
+        if operation == "statistics", input.count == 2, let id = input[1] as? NSNumber {
+            return worker.sync {
+                var values = [Double](repeating: 0, count: 11)
+                return loom_gpui_v2_statistics_read(id.uint64Value, &values, values.count) ? values : nil
+            } as [Double]?
+        }
         if operation == "destroy", input.count == 2, let id = input[1] as? NSNumber {
             worker.destroy(id.uint64Value)
             return true

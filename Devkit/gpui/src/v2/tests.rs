@@ -1009,7 +1009,7 @@ fn nested_changing_groups_share_leveled_scratch_pages() {
         check(&pixels, 96, 48, 48, [64, 255, 64, 255]);
         assert_eq!(warm.cache.layer_count(), 0);
         assert_eq!(warm.cache.pooled_pages(256), 2);
-        assert_eq!(warm.cache.pool_bytes(), 4 * 1024 * 1024);
+        assert_eq!(warm.cache.target_bytes().1, 4 * 1024 * 1024);
     }
 }
 
@@ -1044,7 +1044,7 @@ fn tall_group_after_short_group_keeps_its_bottom_edge() {
         }
     }
     assert_eq!(surface.cache.pooled_pages(2048), 2);
-    assert_eq!(surface.cache.pool_bytes(), 32 * 1024 * 1024);
+    assert_eq!(surface.cache.target_bytes().1, 32 * 1024 * 1024);
 }
 
 #[test]
@@ -1067,14 +1067,14 @@ fn idle_nested_mask_spares_are_evicted_after_outer_group_caches() {
     let _ = s.read(&frame(0)).unwrap();
     let _ = s.read(&frame(1)).unwrap();
     assert_eq!(s.cache.layer_count(), 1);
-    assert!(s.cache.pool_bytes() > 0);
+    assert!(s.cache.target_bytes().1 > 0);
     let rasters_after_cache = s.cache.rasters;
     for step in 2..6 {
         let pixels = s.read(&frame(step)).unwrap();
         check(&pixels, 128, 64, 64, [0, 0, 255, 255]);
     }
     assert_eq!(s.cache.rasters, rasters_after_cache);
-    assert_eq!(s.cache.pool_bytes(), 0);
+    assert_eq!(s.cache.target_bytes().1, 0);
     assert_eq!(s.cache.layer_count(), 1);
 }
 
