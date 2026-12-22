@@ -1,4 +1,4 @@
-#if DEBUG && os(macOS)
+#if (DEBUG || LOOM_BENCH) && os(macOS)
 import AppKit
 
 struct GPUIResource: Hashable {

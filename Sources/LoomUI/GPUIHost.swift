@@ -1,4 +1,4 @@
-#if DEBUG && os(macOS)
+#if (DEBUG || LOOM_BENCH) && os(macOS)
 import AppKit
 import QuartzCore
 
@@ -96,12 +96,16 @@ final class LoomGPUIWindowSurface {
         mirror.reset()
     }
 
-    func pass() {
+    private(set) var submitSeconds = 0.0
+    var statistics: GPUIMirror.Statistics { mirror.statistics }
+
+    func pass(at driven: Double? = nil) {
+        submitSeconds = 0
         guard !failed, let window, window.isVisible, !window.isMiniaturized, LoomFrameClock.assumeVisible || window.occlusionState.contains(.visible),
               let content = window.contentView, let root = content.layer else { return }
         if root.superlayer == nil { content.superview?.wantsLayer = true }
         guard let frameLayer = root.superlayer else { return }
-        if stopClock != nil, !ticked { return }
+        if driven == nil, stopClock != nil, !ticked { return }
         ticked = false
         if self.root !== root {
             mask.remove()
@@ -114,21 +118,25 @@ final class LoomGPUIWindowSurface {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         guard place(root: root, in: frameLayer, scale: window.backingScaleFactor) else { return }
-        let time = stopClock == nil ? CACurrentMediaTime() : clock?.frameTarget ?? CACurrentMediaTime()
+        let time = driven ?? (stopClock == nil ? CACurrentMediaTime() : clock?.frameTarget ?? CACurrentMediaTime())
         let frame = mirror.frame(root: root, size: root.bounds.size, scale: scale, time: time)
         let changed = last?.dropFirst(Self.beginBytes) != frame.data.dropFirst(Self.beginBytes)
         if changed, let handle {
-            guard LoomGPUIRenderer.succeeds(["submit", handle, frame.data]) else {
+            let started = CACurrentMediaTime()
+            let accepted = LoomGPUIRenderer.succeeds(["submit", handle, frame.data])
+            submitSeconds = CACurrentMediaTime() - started
+            guard accepted else {
                 NSLog("Loom GPUI: the renderer refused a frame of %d bytes", frame.data.count)
                 last = nil
                 mirror.reset()
-                keepRunning()
+                if driven == nil { keepRunning() }
                 return
             }
             submissions += 1
             last = frame.data
         }
         mask.apply(frame.natives, to: root)
+        guard driven == nil else { return }
         quiet = changed || frame.animates ? 0 : quiet + 1
         if quiet < Self.quietFrames { keepRunning() } else { stopClock?(); stopClock = nil }
     }
@@ -188,7 +196,10 @@ enum LoomGPUIHost {
 
     static func surface(for window: NSWindow) -> LoomGPUIWindowSurface? { surfaces[ObjectIdentifier(window)] }
 
+    static var driven = false
+
     static func pass() {
+        guard !driven else { return }
         for (id, surface) in surfaces {
             if surface.window == nil {
                 surface.release()

@@ -213,7 +213,7 @@ private final class StoryRingDrawLayer: CALayer {
 
 final class StoryRingLayer: LoomLayer {
     private let ring = StoryRingDrawLayer()
-    #if DEBUG && os(macOS)
+    #if (DEBUG || LOOM_BENCH) && os(macOS)
     weak var gpuiView: LoomView?
     private var colorLayer: CALayer?
     #else
@@ -290,7 +290,7 @@ final class StoryRingLayer: LoomLayer {
         let stroke = LoomEllipseStroke(rect: frame.insetBy(dx: inset, dy: inset), width: m.progressWidth)
         let loading = m.upload == nil
         let mask = LoomStrokeLayer(bounds: frame, stroke: stroke, end: m.progressValue.map(Double.init) ?? Self.dashLength, replicas: loading ? Self.copies : nil)
-        #if DEBUG && os(macOS)
+        #if (DEBUG || LOOM_BENCH) && os(macOS)
         if LoomGPUIOverlay.enabled {
             let overlay = colorLayer as? LoomGPUIOverlay ?? LoomGPUIOverlay()
             if colorLayer == nil {

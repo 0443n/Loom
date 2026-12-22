@@ -51,6 +51,16 @@ final class LoomFrameClock: NSObject {
         for subscriber in subscribers.values { subscriber.last = frameTarget }
     }
 
+    private(set) var driven = false
+
+    func drive(period: TimeInterval, from start: TimeInterval) {
+        useManualTime(period: period)
+        driven = true
+        frameTarget = start
+        for subscriber in subscribers.values { subscriber.last = start }
+        syncBatching()
+    }
+
     func advanceManual(to timestamp: TimeInterval) {
         deliver(timestamp)
         manualShaders?.all.forEach { if $0.animated { $0.tick() } }
@@ -68,7 +78,12 @@ final class LoomFrameClock: NSObject {
 
     static var benchRate: Int?
 
-    var isRunning: Bool { link != nil || timer != nil }
+    var isRunning: Bool {
+        #if DEBUG || LOOM_TEST_CLOCK
+        if driven { return !subscribers.isEmpty }
+        #endif
+        return link != nil || timer != nil
+    }
     var subscriberCount: Int { subscribers.count }
 
     func add(maxFps: Double, fast: Bool = false, _ tick: @escaping (Double) -> Void) -> () -> Void {
@@ -107,7 +122,10 @@ final class LoomFrameClock: NSObject {
 
     func refresh() {
         #if DEBUG || LOOM_TEST_CLOCK
-        if manual { return }
+        if manual {
+            if driven { syncBatching() }
+            return
+        }
         #endif
         observe(changesWindow || (subscribers.isEmpty && animationLayer == nil) ? nil : view?.window)
         if subscribers.isEmpty && animationLayer == nil {

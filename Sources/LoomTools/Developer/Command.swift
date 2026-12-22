@@ -14,7 +14,7 @@ public struct LoomDeveloperCommand {
         }
     }
 
-    public static let commands: Set<String> = ["task", "contract-test", "previews", "ast", "record", "graph", "budget", "validate", "query", "diff", "new", "check", "test", "shot", "tree", "profile", "run", "find", "docs", "help", "--help", "-h"]
+    public static let commands: Set<String> = ["task", "contract-test", "previews", "ast", "record", "graph", "budget", "bench", "validate", "query", "diff", "new", "check", "test", "shot", "tree", "profile", "run", "find", "docs", "help", "--help", "-h"]
     public static func usage(_ program: String = "loomc") -> String {
         """
     \(program) new <screen|component|plugin> [name]
@@ -29,6 +29,7 @@ public struct LoomDeveloperCommand {
     \(program) record <screen> [--scenario name] [--width points] [--step n] [--element id] [--anonymize true]
     \(program) graph <screen|component|lib.fn> [--offset n] [--limit n]
     \(program) budget <screen> [--scenario name]
+    \(program) bench <screen[@scenario]|dir>... [--runs n] [--fixture file.mock.json] [--snapshots dir] [--output report.json]   opens, settles, updates and scrolls each screen; needs LOOM_BENCH=1
     \(program) validate <screen> [--width n] [--inset n]
     \(program) query <screen> "kind=text and truncated" [--tokens n]
     \(program) diff <before.json> <after.json> [--points n] [--color n]
@@ -67,7 +68,7 @@ public struct LoomDeveloperCommand {
             return Result(ok: true, message: usage, payload: ["usage": usage])
         }
         let optionsByCommand: [String: Set<String>] = [
-            "task": ["--tokens", "--element", "--variants"], "contract-test": [], "previews": [], "ast": ["--output", "--profile", "--library"], "record": ["--step", "--scenario", "--width", "--element", "--anonymize"], "graph": ["--limit", "--offset"], "budget": ["--scenario", "--profile", "--library"], "validate": ["--inset", "--scenario", "--width", "--profile", "--library"], "query": ["--tokens", "--scenario", "--width", "--profile", "--library"], "diff": ["--points", "--color"], "new": [], "check": ["--library", "--profile", "--trust"], "test": ["--filter", "--scenario", "--library", "--profile", "--trust"],
+            "task": ["--tokens", "--element", "--variants"], "contract-test": [], "previews": [], "ast": ["--output", "--profile", "--library"], "record": ["--step", "--scenario", "--width", "--element", "--anonymize"], "graph": ["--limit", "--offset"], "budget": ["--scenario", "--profile", "--library"], "bench": ["--runs", "--fixture", "--snapshots", "--output", "--library", "--profile", "--trust"], "validate": ["--inset", "--scenario", "--width", "--profile", "--library"], "query": ["--tokens", "--scenario", "--width", "--profile", "--library"], "diff": ["--points", "--color"], "new": [], "check": ["--library", "--profile", "--trust"], "test": ["--filter", "--scenario", "--library", "--profile", "--trust"],
             "shot": ["--scenario", "--all", "--library", "--profile", "--trust"], "tree": ["--element", "--question", "--tokens", "--width", "--scenario", "--library", "--profile", "--trust"], "profile": ["--scenario", "--library", "--profile", "--trust", "--top"],
             "run": ["--scenario", "--journal", "--library", "--profile", "--trust"], "find": [], "docs": []
         ]
@@ -221,6 +222,22 @@ public struct LoomDeveloperCommand {
             try require(1...1)
             let report = try tools.budget(screen(positionals[0]), scenario: scenario)
             return result(String(decoding: try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]), as: UTF8.self), report, ok: report["passed"] as? Bool == true)
+        case "bench":
+            guard !positionals.isEmpty, let runs = Int(values["--runs"] ?? "5"), runs > 0 else { throw LoomToolError("bench takes screens or folders and a positive --runs") }
+            let screens = try positionals.flatMap { name -> [(file: URL, scenario: String?)] in
+                let parts = name.split(separator: "@", maxSplits: 1).map(String.init)
+                let file = try screen(parts[0])
+                let folder = try file.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+                return folder ? LoomDeveloperTools.benchScreens(in: file).map { ($0, nil) } : [(file, parts.count > 1 ? parts[1] : nil)]
+            }
+            let report = try tools.bench(screens, fixture: values["--fixture"].map(local), runs: runs, snapshots: values["--snapshots"].map(local))
+            if let output = values["--output"] {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                try encoder.encode(report).write(to: local(output), options: .atomic)
+            }
+            let failures = report.failed.keys.sorted().map { "\($0): \(report.failed[$0] ?? "")" }
+            return result((["\(report.screens.count) screens, \(report.failed.count) failed"] + failures).joined(separator: "\n"), values["--output"] == nil ? try object(report) : ["screens": report.screens.count, "failed": report.failed])
         case "validate":
             try require(1...1)
             let issues = try tools.validateLayout(screen(positionals[0]), scenario: scenario, width: values["--width"].flatMap(Double.init), inset: values["--inset"].flatMap(Double.init) ?? 0)
