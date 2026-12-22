@@ -238,6 +238,22 @@ final class GlassWaveTests: XCTestCase {
         }
     }
 
+    func testASnapshotOfTheGlassIsThePlainWave() throws {
+        for shape in ["", ", disc: 60"] {
+            let pictures = try [true, false].map { glass -> Pixels in
+                LoomGlassWaves.enabled = { glass }
+                let (view, _, wave) = try stage(shape)
+                XCTAssertEqual(wave.backdrop != nil, glass && LoomGlassWaveBackdrop.available)
+                set(view, "l", .double(1))
+                for _ in 0 ..< 60 { wave.step(1.0 / 60) }
+                let image = try XCTUnwrap(view.snapshot(id: "wave"))
+                return Pixels(bytes: [UInt8](try XCTUnwrap(image.dataProvider?.data as Data?)))
+            }
+            XCTAssertGreaterThan(Set(pictures[1].bytes).count, 8, "the wave is drawn")
+            XCTAssertEqual(pictures[0].worst(pictures[1]), 0, "shape \(shape)")
+        }
+    }
+
     func testTheDiscRestsWhenItStopsAndIgnoresAppFocus() throws {
         active = false
         let (view, _, wave) = try stage(", disc: 60, animated: l > 0")

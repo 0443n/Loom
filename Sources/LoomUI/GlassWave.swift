@@ -135,8 +135,12 @@ final class LoomGlassWaveAtlas {
 
     func show(_ slot: LoomGlassWaveDrawing.Slot, in layer: CALayer) {
         if layer.contents as AnyObject? !== surface { layer.contents = surface }
+        layer.contentsRect = rect(slot)
+    }
+
+    func rect(_ slot: LoomGlassWaveDrawing.Slot) -> CGRect {
         let width = CGFloat(texture.width), height = CGFloat(texture.height)
-        layer.contentsRect = CGRect(x: CGFloat(slot.x) / width, y: CGFloat(slot.y) / height, width: CGFloat(slot.width) / width, height: CGFloat(slot.height) / height)
+        return CGRect(x: CGFloat(slot.x) / width, y: CGFloat(slot.y) / height, width: CGFloat(slot.width) / width, height: CGFloat(slot.height) / height)
     }
 }
 
@@ -431,12 +435,7 @@ final class GlassWaveLayer: LoomLayer {
         guard let atlas else { return }
         let slots = atlas.next()
         shown = colors(in: space)
-        let colors = shown, mode = mode, dark = dark, crests = spec.crests
-        let parameters = disc.flatMap { model in spec.disc.map { model.parameters(disc: $0, flat: spec.flat) } } ?? model.parameters(width: size.width, spec: spec), round = spec.disc != nil
-        guard LoomGlassWaveDrawing.encode(buffer, pipelines: pipelines, heights: heights, parameters: parameters, disc: round, texture: atlas.texture, fresh: atlas.fresh,
-                                          draws: zip(passes, slots).map { ($0.pipeline, $1) }, uniforms: {
-            LoomGlassWaveDrawing.uniforms(colors: colors, size: size, slot: $0, mode: mode, dark: dark, crests: crests, disc: round)
-        }) else { return }
+        guard encode(buffer, pipelines: pipelines, heights: heights, model: model, atlas: atlas, mode: mode, draws: zip(passes, slots).map { ($0.pipeline, $1) }) else { return }
         buffer.commit()
         buffer.waitUntilScheduled()
         CATransaction.begin()
@@ -445,6 +444,40 @@ final class GlassWaveLayer: LoomLayer {
         CATransaction.commit()
         atlas.advance()
         draws += 1
+    }
+
+    private func encode(_ buffer: MTLCommandBuffer, pipelines: LoomGlassWavePipelines, heights: MTLBuffer, model: LoomGlassWaveModel, atlas: LoomGlassWaveAtlas, mode: LoomGlassWaveMode,
+                        draws: [(MTLRenderPipelineState, LoomGlassWaveDrawing.Slot)]) -> Bool {
+        let size = bounds.size, colors = shown, dark = dark, crests = spec.crests
+        let parameters = disc.flatMap { model in spec.disc.map { model.parameters(disc: $0, flat: spec.flat) } } ?? model.parameters(width: size.width, spec: spec), round = spec.disc != nil
+        return LoomGlassWaveDrawing.encode(buffer, pipelines: pipelines, heights: heights, parameters: parameters, disc: round, texture: atlas.texture, fresh: atlas.fresh, draws: draws, uniforms: {
+            LoomGlassWaveDrawing.uniforms(colors: colors, size: size, slot: $0, mode: mode, dark: dark, crests: crests, disc: round)
+        })
+    }
+
+    override func render(in context: CGContext) {
+        guard let backdrop, let multiply, let plain = plainPicture() else { return super.render(in: context) }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let shown = (contents: content.contents, rect: content.contentsRect, filter: content.compositingFilter)
+        for layer in [backdrop.container, multiply] { layer.isHidden = true }
+        content.compositingFilter = nil
+        content.contents = plain.image
+        content.contentsRect = plain.rect
+        super.render(in: context)
+        for layer in [backdrop.container, multiply] { layer.isHidden = false }
+        (content.contents, content.contentsRect, content.compositingFilter) = shown
+        CATransaction.commit()
+    }
+
+    private func plainPicture() -> (image: CGImage, rect: CGRect)? {
+        let size = [(width: Int(ceil(bounds.width * contentsScale)), height: Int(ceil(bounds.height * contentsScale)))]
+        guard !shown.isEmpty, let model, let heights, let pipelines = LoomShaders.shared.glassWave, let buffer = LoomShaders.shared.queue?.makeCommandBuffer(),
+              let picture = LoomGlassWaveAtlas(size, space: rasterSpace) else { return nil }
+        let slot = picture.next()[0]
+        guard encode(buffer, pipelines: pipelines, heights: heights, model: model, atlas: picture, mode: .plain, draws: [(pipelines.content, slot)]) else { return nil }
+        buffer.commit()
+        return LoomShaders.readBack(picture.texture)?.copy(colorSpace: rasterSpace).map { ($0, picture.rect(slot)) }
     }
 }
 
