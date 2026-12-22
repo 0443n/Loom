@@ -148,6 +148,10 @@ public struct MetalGlassPress: Sendable {
 
     public static let littleGlowMatrix: [Double] = [2.3229, -0.5962, -0.0600, 0, 0, -0.1772, 1.9040, -0.0602, 0, 0,
                                                     -0.1773, -0.5958, 2.4399, 0, 0, 0, 0, 0, 1, 0]
+    public static let glowClamp: Double = 0
+
+    public static func littleGlowShadow(side: Double) -> (sigma: Double, amplitude: Double) { (0.9404 * side / 2, 0.7823) }
+
     public static let bigGlowMatrix: [Double] = [1.1575, -0.1431, -0.0144, 0, 0.05, -0.0425, 1.057, -0.0145, 0, 0.05,
                                                  -0.0426, -0.143, 1.1856, 0, 0.05, 0, 0, 0, 1, 0]
 
@@ -286,6 +290,12 @@ public struct MetalGlassSegmentedLayout: Equatable, Sendable {
             }
         }
         return best
+    }
+
+    public func cloneAnchor(_ i: Int) -> CGPoint {
+        let x0 = i == 0 ? 0 : pillFrames[i - 1].maxX + 2
+        let x1 = i == count - 1 ? controlSize.width : pillFrames[i].maxX + 2
+        return CGPoint(x: (x0 + x1) / 2, y: size.height / 2)
     }
 
     public func labelTextBox(_ i: Int) -> CGRect {

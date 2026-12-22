@@ -112,6 +112,10 @@ final class LoomGlassTouch {
             if !tracking { view?.followGlassPress(e, press: nil, spring: nil) }
             return true
         }
+        if LoomMetalGlass.usable, Self.isInteractive(e), let view, l.surface?.metalGlass != nil {
+            view.renderer.metalPress(l, local: l.convert(p, from: view.content), tracking: tracking)
+            return true
+        }
         let stretch = tracking ? CGPoint(x: p.x - start.x, y: p.y - start.y) : .zero
         let press = tracking && Self.isInteractive(e) ? Self.transform(size: l.bounds.size, tracking: true, stretch: stretch) : nil
         let spring: LoomSpring? = animated ? (tracking ? .liftOn : .liftOff) : nil

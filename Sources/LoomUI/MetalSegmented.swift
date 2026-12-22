@@ -26,6 +26,7 @@ struct LoomGlassVibrant {
     var mask: (MTLTexture, CGRect)?
     var clip: (CGRect, Double)?
     var knock: (CGRect, Double)?
+    var boxShadow: (CGPoint, Double)?
 
     static func offset(_ o: Double) -> [Double] { [1, 0, 0, 0, o, 0, 1, 0, 0, o, 0, 0, 1, 0, o, 0, 0, 0, 1, 0] }
 }
@@ -79,6 +80,15 @@ extension LoomMetalGlassPipelines {
             put(48, r)
             p[52] = Float(rad)
             p[53] = 1
+        }
+        if let (c, side) = v.boxShadow {
+            let g = MetalGlassPress.littleGlowShadow(side: side)
+            p[56] = 1
+            p[57] = Float(c.x)
+            p[58] = Float(c.y)
+            p[59] = Float(side / 2)
+            p[60] = Float(g.sigma)
+            p[61] = Float(g.amplitude)
         }
         return controlPass(cb, out, "gc_vibrant_frag", canvas: canvas, params: p, texture: v.mask?.0)
     }
@@ -224,7 +234,12 @@ final class LoomGlassSegmentedRenderer {
             guard let (t, r) = labels.mask(l.labels[i], origin: at, scale: s, k: k, light: f.dark, device: device) else { return nil }
             return (t, rect(CGRect(x: r.minX - o.x, y: r.minY - o.y, width: r.width, height: r.height)))
         }
-        return pipelines.encode(plan, source: source, out: out, commandBuffer: cb) { cb in
+        func cloneMask(_ i: Int, k: Double) -> (MTLTexture, CGRect)? {
+            guard let (t, r) = labelMask(i, k: 1) else { return nil }
+            let c = pt(l.cloneAnchor(i))
+            return (t, CGRect(x: c.x + k * (r.minX - c.x), y: c.y + k * (r.minY - c.y), width: r.width * k, height: r.height * k))
+        }
+        let platterDone = pipelines.encode(plan, source: source, out: out, commandBuffer: cb) { cb in
             if st.lifted && st.p > 0 {
                 guard let snap = pipelines.snapshot(cb, out, role: "control.snap") else { return false }
                 let d: [Float] = [Float(lens.minX), Float(lens.minY), Float(lens.width), Float(lens.height), Float(lensR),
@@ -234,42 +249,41 @@ final class LoomGlassSegmentedRenderer {
             let pillOp = st.lifted ? 1 - st.p : 1
             if pillOp > 0, !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: LoomGlassVibrant.offset(f.pillOffset), opacity: pillOp, shape: (lens, lensR)),
                                               canvas: canvas, scale: s, gamma: gamma) { return false }
-            if !st.lifted {
-                if l.count > st.selected, let m = labelMask(st.selected, k: 1),
-                   !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: labelM, mask: m), canvas: canvas, scale: s, gamma: gamma) { return false }
-            } else {
-                for i in 0..<l.count {
-                    if let m = labelMask(i, k: st.labelScale),
-                       !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: labelM, mask: m, clip: (lens, lensR)), canvas: canvas, scale: s, gamma: gamma) { return false }
-                }
-                if st.p > 0, let ls = LoomGlassSegmentedScenes.lens(frame: lens.offsetBy(dx: plan.canvas.minX, dy: plan.canvas.minY), canvas: plan.root.canvas, scale: s) {
-                    var lensScene = ls
-                    lensScene.renderOptions.targetGamma = gamma
-                    let lensPlan = LoomMetalGlassGroup.plan(lensScene, sharing: plan)
-                    guard let before = pipelines.snapshot(cb, out, role: "control.before"),
-                          pipelines.encode(lensPlan, source: out, out: out, commandBuffer: cb),
-                          pipelines.controlPass(cb, out, "gc_mix_frag", canvas: canvas, params: [Float(st.p)], texture: before) else { return false }
-                }
-            }
+            if !st.lifted, l.count > st.selected, let m = labelMask(st.selected, k: 1),
+               !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: labelM, mask: m), canvas: canvas, scale: s, gamma: gamma) { return false }
             for i in 0..<l.count {
                 if let m = labelMask(i, k: 1),
                    !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: labelM, mask: m, knock: (lens, lensR)), canvas: canvas, scale: s, gamma: gamma) { return false }
             }
             return LoomGlassSegmentedRenderer.glows(st.platter, shape: pr, map: pt, scale: fs, pipelines: pipelines, cb: cb, out: out, canvas: canvas, s: s, gamma: gamma)
         }
+        guard platterDone else { return false }
+        guard st.lifted else { return true }
+        for i in 0..<l.count {
+            if let m = cloneMask(i, k: st.labelScale),
+               !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: labelM, mask: m, clip: (lens, lensR)), canvas: canvas, scale: s, gamma: gamma) { return false }
+        }
+        if st.p > 0, let ls = LoomGlassSegmentedScenes.lens(frame: lens.offsetBy(dx: plan.canvas.minX, dy: plan.canvas.minY), canvas: plan.root.canvas, scale: s) {
+            var lensScene = ls
+            lensScene.renderOptions.targetGamma = gamma
+            let lensPlan = LoomMetalGlassGroup.plan(lensScene, sharing: plan)
+            guard let before = pipelines.snapshot(cb, out, role: "control.before"),
+                  pipelines.encode(lensPlan, source: out, out: out, commandBuffer: cb),
+                  pipelines.controlPass(cb, out, "gc_mix_frag", canvas: canvas, params: [Float(st.p)], texture: before) else { return false }
+        }
+        return true
     }
 
     static func glows(_ g: MetalGlassPress.State, shape pr: CGRect, map: (CGPoint) -> CGPoint, scale fs: Double, pipelines: LoomMetalGlassPipelines,
                       cb: MTLCommandBuffer, out: MTLTexture, canvas: CGSize, s: Double, gamma: Double, radius: Double? = nil) -> Bool {
         let r = radius ?? Double(pr.height) / 2
         if g.bigGlowOpacity > 1e-4,
-           !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: MetalGlassPress.bigGlowMatrix, clamp: 1, opacity: g.bigGlowOpacity, shape: (pr, r)),
+           !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: MetalGlassPress.bigGlowMatrix, clamp: MetalGlassPress.glowClamp, opacity: g.bigGlowOpacity, shape: (pr, r)),
                               canvas: canvas, scale: s, gamma: gamma) { return false }
         if g.glowOpacity > 1e-4 {
             let gc = map(g.glowCenter)
             let side = g.glowSize * fs
-            let gr = CGRect(x: gc.x - side / 2, y: gc.y - side / 2, width: side, height: side)
-            if !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: MetalGlassPress.littleGlowMatrix, clamp: 1, opacity: g.glowOpacity, shape: (gr, 0), clip: (pr, r)),
+            if !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: MetalGlassPress.littleGlowMatrix, clamp: MetalGlassPress.glowClamp, opacity: g.glowOpacity, clip: (pr, r), boxShadow: (gc, side)),
                                   canvas: canvas, scale: s, gamma: gamma) { return false }
         }
         return true

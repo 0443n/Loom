@@ -62,6 +62,12 @@ final class LoomMetalGlass {
     var path: CGPath?
     weak var group: LoomMetalGlassGroup?
     private(set) lazy var own = LoomMetalGlassGroup(spacing: -1)
+    var press: MetalGlassPress?
+    var pressState: MetalGlassPress.State?
+    var pressLink: LoomFrameLink?
+    var restTransform: CATransform3D?
+
+    deinit { pressLink?.invalidate() }
 
     init(layer: LoomLayer) {
         self.layer = layer
@@ -145,7 +151,7 @@ final class LoomMetalGlassGroup {
             guard let l = g.layer else { continue }
             let f = LoomMetalGlassGroup.rootFrame(l, in: root, live: live)
             guard f.width >= 1, f.height >= 1 else { continue }
-            let r = Double(max(0, min(g.look.radius, min(f.width, f.height) / 2)))
+            let r = Double(max(0, min(g.look.radius * CGFloat(g.pressState?.scale ?? 1), min(f.width, f.height) / 2)))
             frames.append(([Double(f.minX), Double(f.minY), Double(f.width), Double(f.height)], r))
         }
         let size = root.bounds.size
@@ -253,7 +259,17 @@ final class LoomMetalGlassGroup {
         }
         guard surfaces.count == 2, let target = pipelines.device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(plan.width, plan.height), iosurface: surfaces[next], plane: 0) else { return false }
         let gpu = CACurrentMediaTime()
-        guard let composite = pipelines.render(plan, backdrop: backdrop, overlay: target, keepComposite: still) else { return false }
+        let pressed = glasses(pressedIn: root, plan: plan, live: !still)
+        let content: ((MTLCommandBuffer, MTLTexture) -> Bool)? = pressed.isEmpty ? nil : { cb, out in
+            let canvas = plan.canvas.size, s = plan.scene.scale, gamma = plan.scene.renderOptions.targetGamma
+            for (st, frame, radius) in pressed {
+                let map: (CGPoint) -> CGPoint = { CGPoint(x: frame.minX + $0.x * CGFloat(st.scale), y: frame.minY + $0.y * CGFloat(st.scale)) }
+                if !LoomGlassSegmentedRenderer.glows(st, shape: frame, map: map, scale: st.scale, pipelines: pipelines, cb: cb, out: out, canvas: canvas,
+                                                     s: s, gamma: gamma, radius: radius) { return false }
+            }
+            return true
+        }
+        guard let composite = pipelines.render(plan, backdrop: backdrop, overlay: target, keepComposite: still, content: content) else { return false }
         lastGPUSeconds = CACurrentMediaTime() - gpu
         if still {
             let image = LoomShaders.readBack(composite)
@@ -267,6 +283,14 @@ final class LoomMetalGlassGroup {
         draws += 1
         place(plan, owner: owner, root: root, scale: scale, live: !still)
         return true
+    }
+
+    func glasses(pressedIn root: CALayer, plan: Plan, live: Bool) -> [(MetalGlassPress.State, CGRect, Double)] {
+        current.compactMap { g in
+            guard let st = g.pressState, st.glowOpacity > 1e-4 || st.bigGlowOpacity > 1e-4, let l = g.layer else { return nil }
+            let f = LoomMetalGlassGroup.rootFrame(l, in: root, live: live).offsetBy(dx: -plan.canvas.minX, dy: -plan.canvas.minY)
+            return (st, f, Double(min(g.look.radius * CGFloat(st.scale), min(f.width, f.height) / 2)))
+        }
     }
 
     private func place(_ plan: Plan, owner: CALayer, root: CALayer, scale: CGFloat, live: Bool) {
@@ -769,6 +793,54 @@ extension Renderer {
         group.unmount()
         metalGlass.drop(owner: l)
         l.surface?.metalGlassGroup = nil
+    }
+
+    func metalPress(_ l: LoomLayer, local p: CGPoint, tracking: Bool) {
+        guard let m = l.surface?.metalGlass else { return }
+        let t = LoomMetalGlass.clock?() ?? NSApp.currentEvent.map { $0.timestamp > 0 ? $0.timestamp : CACurrentMediaTime() } ?? CACurrentMediaTime()
+        if tracking {
+            if var pr = m.press, pr.pressed {
+                pr.drag(to: p, time: t)
+                m.press = pr
+            } else {
+                var pr = m.press ?? MetalGlassPress(width: Double(l.bounds.width), height: Double(l.bounds.height))
+                pr.press(at: p, time: t)
+                m.press = pr
+            }
+        } else if var pr = m.press {
+            pr.endPress(at: pr.pointer, time: t)
+            m.press = pr
+        }
+        if m.restTransform == nil { m.restTransform = l.transform }
+        tickMetalPress(m, layer: l)
+        guard m.pressLink == nil, !LoomMetalGlass.stills else { return }
+        m.pressLink = LoomScreenFrames.shared.link(maxFps: 0) { [weak self, weak m, weak l] _ in
+            guard let self, let m, let l else { return }
+            self.tickMetalPress(m, layer: l)
+        }
+    }
+
+    func tickMetalPress(_ m: LoomMetalGlass, layer l: LoomLayer) {
+        let now = LoomMetalGlass.clock?() ?? (LoomScreenFrames.shared.frameTime > 0 ? max(LoomScreenFrames.shared.frameTime, CACurrentMediaTime() - 0.05) : CACurrentMediaTime())
+        let st = m.press?.state(at: now) ?? .rest
+        let s = CGFloat(st.scale)
+        let off = CGPoint(x: (0.5 - l.anchorPoint.x) * l.bounds.width, y: (0.5 - l.anchorPoint.y) * l.bounds.height)
+        let about = CATransform3DConcat(CATransform3DConcat(CATransform3DMakeTranslation(-off.x, -off.y, 0), CATransform3DMakeScale(s, s, 1)),
+                                        CATransform3DMakeTranslation(off.x, off.y, 0))
+        let base = m.restTransform ?? l.transform
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        l.transform = st.active ? CATransform3DConcat(about, base) : base
+        CATransaction.commit()
+        m.pressState = st.active ? st : nil
+        m.group?.dirty = true
+        if !st.active {
+            m.pressLink?.invalidate()
+            m.pressLink = nil
+            m.press = nil
+            m.restTransform = nil
+        }
+        drawMetalGlass(still: LoomMetalGlass.stills)
     }
 
     func scheduleMetalGlass() {

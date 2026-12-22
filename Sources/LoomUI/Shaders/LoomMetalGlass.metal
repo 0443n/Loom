@@ -835,6 +835,22 @@ static float gc_rrect(float2 p, float4 r, float rad, thread float2& n) {
 
 static float gc_cov(float d, float scale) { return saturate(0.5 - d * scale); }
 
+static float gc_erf(float x) {
+    float s = x < 0.0 ? -1.0 : 1.0;
+    float a = abs(x);
+    float t = 1.0 / (1.0 + 0.3275911 * a);
+    float y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-a * a);
+    return s * y;
+}
+
+static float gc_box_shadow(float2 p, float2 c, float h, float sg) {
+    float k = 1.0 / (sg * 1.41421356);
+    float2 u = p - c;
+    float fx = 0.5 * (gc_erf((u.x + h) * k) - gc_erf((u.x - h) * k));
+    float fy = 0.5 * (gc_erf((u.y + h) * k) - gc_erf((u.y - h) * k));
+    return fx * fy;
+}
+
 fragment float4 gc_vibrant_frag(GCOut in [[stage_in]], float4 dst [[color(0)]], constant float* P [[buffer(2)]],
                                 texture2d<float> mask [[texture(0)]]) {
     constexpr sampler sm(coord::normalized, address::clamp_to_zero, filter::linear);
@@ -848,6 +864,7 @@ fragment float4 gc_vibrant_frag(GCOut in [[stage_in]], float4 dst [[color(0)]], 
     }
     if (P[45] > 0.5) cov *= gc_cov(gc_rrect(in.pt, float4(P[40], P[41], P[42], P[43]), P[44], n), s);
     if (P[53] > 0.5) cov *= 1.0 - gc_cov(gc_rrect(in.pt, float4(P[48], P[49], P[50], P[51]), P[52], n), s);
+    if (P[56] > 0.5) cov *= P[61] * gc_box_shadow(in.pt, float2(P[57], P[58]), P[59], P[60]);
     if (cov <= 0.0) return dst;
     return vibrant_sover(cov, dst, P, P[20], 0.0);
 }

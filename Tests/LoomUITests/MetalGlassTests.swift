@@ -345,3 +345,37 @@ extension MetalGlassTests {
         window.close()
     }
 }
+
+extension MetalGlassTests {
+    func testInteractivePressScalesTheGlassAndDrawsTheGlowInsteadOfStretching() throws {
+        try requireGPU()
+        let source = """
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#808080").frame(width: 400, height: 300)
+            ZStack {}.frame(width: 200, height: 60).glass(radius: 30, interactive: true).onTap {}.offset(x: 100, y: 120).id("press")
+        }.frame(width: 400, height: 300)
+        """
+        let (view, window) = try self.view(source)
+        defer { window.close() }
+        let l = try XCTUnwrap(layer(view, id: "press"))
+        let m = try XCTUnwrap(l.surface?.metalGlass)
+        var clock = 100.0
+        LoomMetalGlass.clock = { clock }
+        defer { LoomMetalGlass.clock = nil }
+        view.renderer.metalPress(l, local: CGPoint(x: 100, y: 30), tracking: true)
+        view.renderer.metalPress(l, local: CGPoint(x: 160, y: 30), tracking: true)
+        clock = 100.3
+        view.renderer.tickMetalPress(m, layer: l)
+        XCTAssertEqual(l.transform.m11, 1 + 2.25 / 200, accuracy: 2e-3)
+        XCTAssertEqual(l.transform.m11, l.transform.m22, accuracy: 1e-9)
+        XCTAssertEqual(l.pressTransform == nil, true)
+        let st = try XCTUnwrap(m.pressState)
+        XCTAssertGreaterThan(st.glowOpacity, 0)
+        XCTAssertEqual(st.glowCenter.x, 160)
+        view.renderer.metalPress(l, local: CGPoint(x: 160, y: 30), tracking: false)
+        clock = 103
+        view.renderer.tickMetalPress(m, layer: l)
+        XCTAssertNil(m.pressState)
+        XCTAssertTrue(CATransform3DEqualToTransform(l.transform, CATransform3DIdentity) || l.transform.m11 == 1)
+    }
+}
