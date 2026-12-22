@@ -24,7 +24,8 @@ static float loom_rrect(float2 p, float4 r, float4 radii) {
     float rad = q.x < 0. ? (q.y < 0. ? radii.x : radii.w) : (q.y < 0. ? radii.y : radii.z);
     float2 d = abs(q) - h + rad;
     float dist = length(max(d, 0.)) + min(max(d.x, d.y), 0.) - rad;
-    return saturate(0.5 - dist);
+    float2 n = rad > 0. && d.x > 0. && d.y > 0. ? normalize(d) : float2(1., 0.);
+    return saturate(0.5 - dist / (n.x + n.y));
 }
 
 // Six vertices of [ndc.x, ndc.y, u, v, device.x, device.y].
