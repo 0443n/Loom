@@ -220,10 +220,17 @@ final class DocumentCacheTests: XCTestCase {
         _ = LoomRuntime(document: docs[0], trust: .app).flush()
         let one = LoomDocumentCache.statistics.bytes
         XCTAssertGreaterThan(one, 0)
-        LoomDocumentCache.byteLimit = one * 2 - 1
-        for doc in docs.dropFirst() { _ = LoomRuntime(document: doc, trust: .app).flush() }
+        LoomDocumentCache.byteLimit = one
+        XCTAssertEqual(LoomDocumentCache.statistics.documents, 1)
+        LoomDocumentCache.byteLimit = one - 1
+        XCTAssertEqual(LoomDocumentCache.statistics.documents, 0)
+        XCTAssertEqual(LoomDocumentCache.statistics.bytes, 0)
+
+        let limit = one + one / 2
+        LoomDocumentCache.byteLimit = limit
+        for doc in docs { _ = LoomRuntime(document: doc, trust: .app).flush() }
         let stats = LoomDocumentCache.statistics
-        XCTAssertLessThanOrEqual(stats.bytes, one * 2 - 1)
+        XCTAssertLessThanOrEqual(stats.bytes, limit)
         XCTAssertEqual(stats.documents, 1)
         LoomDocumentCache.purge()
         XCTAssertEqual(LoomDocumentCache.statistics.documents, 0)
