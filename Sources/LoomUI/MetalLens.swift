@@ -162,7 +162,11 @@ final class LoomMetalLens {
         let local = CGRect(x: rect.minX - plan.canvas.minX, y: rect.minY - plan.canvas.minY, width: rect.width, height: rect.height)
         let pillOffset = dark ? 0.08 : -0.08
         let s = Double(scale)
+        let isDark = dark
         let content: (MTLCommandBuffer, MTLTexture) -> Bool = { cb, out in
+            if pipelines.drawsGPUI(plan, over: out, commandBuffer: cb, build: {
+                $0.lens(rect: rect, canvas: canvas, scale: s, progress: Double(progress), dark: isDark, plan: plan.core)
+            }) { return true }
             let saved = pipelines.gcOrigin
             pipelines.gcOrigin = [Float(plan.originPixels[0]), Float(plan.originPixels[1]), Float(s)]
             defer { pipelines.gcOrigin = saved }

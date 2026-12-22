@@ -87,10 +87,18 @@ final class LoomGlassBackends {
 final class LoomGlassGPUI {
     private let renderer: ValueTransformer
     private(set) var draws = 0
+    private(set) var misses = 0
+    private var reported = Set<String>()
 
     init?(_ renderer: ValueTransformer) {
         guard (renderer.transformedValue(["glass"]) as? NSNumber)?.boolValue == true else { return nil }
         self.renderer = renderer
+    }
+
+    func missed(_ reason: String) -> Bool {
+        misses += 1
+        if reported.insert(reason).inserted { NSLog("Loom glass: Metal draws a frame because %@", reason) }
+        return false
     }
 
     func encode(_ program: Data, over texture: MTLTexture, commandBuffer: MTLCommandBuffer) -> Bool {

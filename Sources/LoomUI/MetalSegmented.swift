@@ -127,8 +127,43 @@ extension LoomMetalGlassPipelines {
 
 final class LoomGlassLabelRaster {
     private var cache: [String: MTLTexture] = [:]
+    private var coverages: [String: GlassProgramMask] = [:]
+
+    func coverage(_ text: String, origin: CGPoint, scale s: Double, light: Bool) -> GlassProgramMask? {
+        guard let r = raster(text, origin: origin, scale: s, k: 1, light: light) else { return nil }
+        if var kept = coverages[r.key] {
+            kept.rect = r.rect
+            return kept
+        }
+        guard let coverage = r.draw()?.loomCoverage else { return nil }
+        let mask = GlassProgramMask(coverage: coverage, width: r.width, height: r.height, rect: r.rect)
+        if coverages.count > 256 { coverages.removeAll() }
+        coverages[r.key] = mask
+        return mask
+    }
+
+    private struct Raster {
+        let key: String
+        let width: Int
+        let height: Int
+        let rect: CGRect
+        let draw: () -> CGContext?
+    }
 
     func mask(_ text: String, origin: CGPoint, scale s: Double, k: Double, light: Bool, device: MTLDevice) -> (MTLTexture, CGRect)? {
+        guard let r = raster(text, origin: origin, scale: s, k: k, light: light) else { return nil }
+        if let t = cache[r.key] { return (t, r.rect) }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: r.width, height: r.height, mipmapped: false)
+        d.usage = [.shaderRead]
+        d.storageMode = .shared
+        guard let ctx = r.draw(), let data = ctx.data, let tex = device.makeTexture(descriptor: d) else { return nil }
+        tex.replace(region: MTLRegionMake2D(0, 0, r.width, r.height), mipmapLevel: 0, withBytes: data, bytesPerRow: ctx.bytesPerRow)
+        if cache.count > 256 { cache.removeAll() }
+        cache[r.key] = tex
+        return (tex, r.rect)
+    }
+
+    private func raster(_ text: String, origin: CGPoint, scale s: Double, k: Double, light: Bool) -> Raster? {
         let color = light ? CGColor(gray: 1, alpha: 1) : CGColor(gray: 0, alpha: 1)
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: LoomGlassSegmentedText.font, .foregroundColor: color]))
         let adv = CTLineGetTypographicBounds(line, nil, nil, nil)
@@ -138,30 +173,24 @@ final class LoomGlassLabelRaster {
         let gx = origin.x * s - px0, gyTop = origin.y * s - py0
         let key = "\(light)|\(text)|\(w)x\(h)|\(Int((gx * 64).rounded()))|\(Int((gyTop * 64).rounded()))|\(Int((k * 1e4).rounded()))|\(s)"
         let rect = CGRect(x: px0 / s, y: py0 / s, width: Double(w) / s, height: Double(h) / s)
-        if let t = cache[key] { return (t, rect) }
-        guard w > 0, h > 0, w < 8192, h < 8192,
-              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(),
-                                  bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return nil }
-        ctx.setAllowsAntialiasing(true)
-        ctx.setShouldAntialias(true)
-        ctx.setAllowsFontSmoothing(true)
-        ctx.setShouldSmoothFonts(true)
-        ctx.setAllowsFontSubpixelPositioning(true)
-        ctx.setShouldSubpixelPositionFonts(true)
-        ctx.setAllowsFontSubpixelQuantization(true)
-        ctx.setShouldSubpixelQuantizeFonts(true)
-        ctx.translateBy(x: gx, y: Double(h) - gyTop)
-        ctx.scaleBy(x: k * s, y: k * s)
-        ctx.textPosition = .zero
-        CTLineDraw(line, ctx)
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: w, height: h, mipmapped: false)
-        d.usage = [.shaderRead]
-        d.storageMode = .shared
-        guard let data = ctx.data, let tex = device.makeTexture(descriptor: d) else { return nil }
-        tex.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: data, bytesPerRow: ctx.bytesPerRow)
-        if cache.count > 256 { cache.removeAll() }
-        cache[key] = tex
-        return (tex, rect)
+        guard w > 0, h > 0, w < 8192, h < 8192 else { return nil }
+        return Raster(key: key, width: w, height: h, rect: rect) {
+            guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return nil }
+            ctx.setAllowsAntialiasing(true)
+            ctx.setShouldAntialias(true)
+            ctx.setAllowsFontSmoothing(true)
+            ctx.setShouldSmoothFonts(true)
+            ctx.setAllowsFontSubpixelPositioning(true)
+            ctx.setShouldSubpixelPositionFonts(true)
+            ctx.setAllowsFontSubpixelQuantization(true)
+            ctx.setShouldSubpixelQuantizeFonts(true)
+            ctx.translateBy(x: gx, y: Double(h) - gyTop)
+            ctx.scaleBy(x: k * s, y: k * s)
+            ctx.textPosition = .zero
+            CTLineDraw(line, ctx)
+            return ctx
+        }
     }
 }
 
@@ -308,6 +337,14 @@ final class LoomGlassSegmentedRenderer {
             guard pipelines.encode(lensPlan, source: out, out: out, commandBuffer: cb, foregroundAspect: Double(z.width / z.height), layerOpacity: LoomMetalGlassPipelines.layerOpacity(st.p)) else { return false }
         }
         return true
+    }
+
+    func program(_ builder: GlassProgramBuilder, frame f: LoomGlassSegmentedFrame, plan: LoomMetalGlassGroup.Plan) -> Bool {
+        let masks = f.layout.labels.indices.map { i -> GlassProgramMask? in
+            let at = GlassProgramSegmented.labelBaseline(f.layout, index: i)
+            return labels.coverage(f.layout.labels[i], origin: CGPoint(x: at.x + f.origin.x, y: at.y + f.origin.y), scale: plan.scene.scale, light: f.dark)
+        }
+        return builder.segmented(f.core, plan: plan.core, labels: masks)
     }
 
     static let visibleGlow = 1e-4
@@ -545,7 +582,8 @@ final class LoomGlassSegmentedControl {
               let target = pipelines.device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(plan.width, plan.height), iosurface: surfaces[next], plane: 0) else { return false }
         let renderer = LoomGlassSegmentedRenderer.shared
         let content: (MTLCommandBuffer, MTLTexture) -> Bool = { cb, out in
-            renderer.encode(f, plan: plan, pipelines: pipelines, source: backdrop, out: out, commandBuffer: cb)
+            pipelines.drawsGPUI(plan, over: out, commandBuffer: cb) { renderer.program($0, frame: f, plan: plan) }
+                || renderer.encode(f, plan: plan, pipelines: pipelines, source: backdrop, out: out, commandBuffer: cb)
         }
         signature = sig
         dirty = false
