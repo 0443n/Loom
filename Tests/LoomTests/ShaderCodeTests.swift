@@ -1,4 +1,5 @@
 import Foundation
+import LoomCompiler
 import XCTest
 import LoomCompiler
 @testable import LoomCore
@@ -60,6 +61,21 @@ final class ShaderCodeTests: XCTestCase {
         XCTAssertEqual(capped?.colorArgs, [9])
     }
 
+    func testLargestArgumentIndexIsCappedInsteadOfOverflowing() throws {
+        for read in ["u.args[\(Int.max)].x", "loom_arg(u, \(Int.max), 1.0)"] {
+            let metal = "LOOM_COLOR_EFFECT(tint) { return color * half(\(read)); }"
+            XCTAssertEqual(LoomShaderCode.analyze(name: "tint", source: metal, line: 1)?.argCount, 8, read)
+            let source = """
+            shader tint \"\"\"
+            \(metal)
+            \"\"\"
+            Text("a").colorEffect("tint", 1)
+            """
+            XCTAssertNoThrow(try LoomCompiler.compile(source), read)
+            XCTAssertThrowsError(try LoomCompiler.compile(source, trust: .untrusted), read)
+        }
+    }
+
     func testShadersInMetaAndValueRoundTrip() {
         let a = LoomShaderInfo(name: "alpha", kind: "fill", argCount: 2, colorArgs: [0, 1], source: "LOOM_FILL(alpha) {}", line: 4)
         let b = LoomShaderInfo(name: "beta", kind: "color", argCount: 1, colorArgs: [], source: "LOOM_COLOR_EFFECT(beta) {}", line: 9)
@@ -98,6 +114,19 @@ final class ShaderCodeTests: XCTestCase {
         """
         let doc = try LoomCompiler.compile(source, trust: .untrusted)
         XCTAssertEqual(LoomShaderCode.shaders(in: doc.meta), [LoomShaderInfo(name: "glow", kind: "fill", argCount: 0, colorArgs: [], source: "", line: 1)])
+    }
+
+    func testShaderMetadataWithUnrepresentableNumbersFallsBackToDefaults() throws {
+        for number in ["99999999999999999999.0", "\"-1e300\"", "\"inf\"", "\"nan\""] {
+            let source = """
+            meta shaders = ["tint": ["source": "s", "kind": "fill", "args": \(number), "colors": [\(number), 2], "line": \(number)]]
+            Text("a")
+            """
+            let compiled = try LoomCompiler.compile(source, trust: .untrusted)
+            let document = try Document(data: compiled.encoded())
+            let expected = LoomShaderInfo(name: "tint", kind: "fill", argCount: 0, colorArgs: [0, 2], source: "s", line: 1)
+            XCTAssertEqual(LoomShaderCode.shaders(in: document.meta), [expected], number)
+        }
     }
 
     func testProgramFormatsHeaderAndLineDirectives() {
