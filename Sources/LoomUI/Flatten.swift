@@ -84,7 +84,7 @@ final class FlatLayer: LoomLayer {
     }
 
     #if (DEBUG || LOOM_BENCH) && os(macOS)
-    private var scene: GPUIFlatScene?
+    private var scene: GPUIFlatScene? { didSet { if scene !== oldValue { GPUIMirrorChanges.shared.touch(self, .contents) } } }
     override var gpuiDrawing: GPUIDrawing? { scene }
     override var shownContents: AnyObject? { contents as AnyObject? ?? scene }
     var isPainted: Bool { scene != nil || paintedContents != nil }
