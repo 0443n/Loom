@@ -25,6 +25,7 @@ final class Screen: LoomRuntimeDelegate {
     var files: [String] = []
     private var dropTargets: [Element] = []
     private var pressStart = CGPoint.zero
+    private var buttonPressCancelled = false
     private weak var pinched: Element?
     private weak var pinchedChild: Screen?
     private(set) var pressedAt = CGPoint.zero
@@ -176,6 +177,11 @@ final class Screen: LoomRuntimeDelegate {
             root = session.layout(in: size)
         }
         if let e = drag, e.kind == .colorPicker, (e.parent == nil && e !== root) || e.style.disabled || isBusy(e) { drag = nil }
+        if let pressed = painter.pressed, pressed.kind == .button, pressed.style.disabled {
+            cancelLongPress()
+            painter.pressed = nil
+            buttonPressCancelled = true
+        }
         if let pointer, session.rowGeneration != rowGeneration { hover(pointer) }
         if let selection = painter.selection {
             let e = selection.element
@@ -500,6 +506,7 @@ final class Screen: LoomRuntimeDelegate {
         if modifiers & 2 != 0 { return menu(p) }
         #endif
         cancelLongPress()
+        buttonPressCancelled = false
         release(at: pressedPoint)
         pressedPoint = p
         pressStart = p
@@ -603,7 +610,7 @@ final class Screen: LoomRuntimeDelegate {
         let pressed = painter.pressed
         painter.pressed = nil
         release(at: p)
-        if drop(at: p, modifiers: modifiers) { return }
+        if drop(at: p, modifiers: modifiers) || buttonPressCancelled { return }
         if hypot(p.x - pressStart.x, p.y - pressStart.y) < 4,
            let (e, local) = hit(p, Self.enabledText), let target = link(e, at: local) {
             return open(e, target)
