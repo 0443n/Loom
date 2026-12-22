@@ -53,7 +53,7 @@ fn blur_cs(@builtin(global_invocation_id) id: vec3u) {
     var weights = 0.0;
     for (var k = -radius; k <= radius; k++) {
         let weight = exp(-0.5 * f32(k * k) / (sigma * sigma));
-        sum += weight * load(in_a, vec2i(id.xy) + dir * k);
+        sum += weight * half(load(in_a, vec2i(id.xy) + dir * k));
         weights += weight;
     }
     textureStore(scalar_out, id.xy, vec4f(half(sum / weights), 0.0, 0.0, 1.0));
@@ -65,7 +65,7 @@ fn gradients_cs(@builtin(global_invocation_id) id: vec3u) {
     let at = vec2i(id.xy);
     let n = unit(vec2f(
         load(in_b, at + vec2i(1, 0)) - load(in_b, at - vec2i(1, 0)),
-        load(in_b, at + vec2i(0, 1)) - load(in_b, at - vec2i(0, 1)),
+        load(in_b, at - vec2i(0, 1)) - load(in_b, at + vec2i(0, 1)),
     ));
     let zero = P[0].x;
     let one = P[0].y;

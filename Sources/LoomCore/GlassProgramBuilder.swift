@@ -196,6 +196,14 @@ public final class GlassProgramBuilder {
 
     var whole: GlassProgramBox { GlassProgramBox(x: 0, y: 0, width: frame.size[0], height: frame.size[1]) }
 
+    private func cropped(_ plan: MetalGlassPlan) -> GlassProgramBox? {
+        let x = plan.originPixels[0] - frame.originPixels[0], y = plan.originPixels[1] - frame.originPixels[1]
+        let left = max(x, 0) & ~1, top = max(y, 0) & ~1
+        let right = min(x + plan.width, frame.size[0]), bottom = min(y + plan.height, frame.size[1])
+        guard right > left, bottom > top else { return nil }
+        return GlassProgramBox(x: left, y: top, width: right - left, height: bottom - top)
+    }
+
     private func drawn(_ r: CGRect, scale: Double, plan: MetalGlassPlan) -> GlassProgramBox? {
         guard let b = box(r, scale: scale) else { return nil }
         let x = plan.originPixels[0] - frame.originPixels[0], y = plan.originPixels[1] - frame.originPixels[1]
@@ -480,15 +488,8 @@ public final class GlassProgramBuilder {
             let r = plan.rootRect(rect)
             fieldBounds = CGRect(x: r[0], y: r[1], width: r[2], height: r[3])
         }
-        let reach = scene.marginWidth + 8
-        let margin = max(4, scene.smoothness / 4 + 2)
-        var body = bounds.insetBy(dx: -reach, dy: -reach)
-        var edge = bounds.insetBy(dx: -margin, dy: -margin)
-        if let fieldBounds {
-            body = body.union(fieldBounds)
-            edge = edge.union(fieldBounds)
-        }
-        guard let bodyArea = drawn(body, scale: scale, plan: plan), let shapeArea = drawn(edge, scale: scale, plan: plan) else { return extra() }
+        guard let area = cropped(plan) else { return extra() }
+        let bodyArea = area, shapeArea = area
         var analytic = false
         if case .analytic = g.shape { analytic = true }
         if let o = g.opacity, o < 1, g.content == nil, analytic {
