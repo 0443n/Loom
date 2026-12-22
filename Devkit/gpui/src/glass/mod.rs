@@ -1,5 +1,7 @@
 mod cache;
 mod decode;
+#[cfg(target_os = "macos")]
+mod encode;
 mod table;
 #[cfg(test)]
 mod tests;
