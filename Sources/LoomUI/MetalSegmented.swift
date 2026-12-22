@@ -251,6 +251,10 @@ final class LoomGlassSegmentedRenderer {
         let pr = rect(CGRect(origin: .zero, size: size))
         let lens = rect(st.rect)
         let lensR = Double(lens.height) / 2
+        let ss = st.lensScale
+        let stretched = abs(ss.width - 1) > 1e-5 || abs(ss.height - 1) > 1e-5
+        let lensLocal = stretched ? CGRect(x: lens.minX, y: lens.minY, width: lens.width / ss.width, height: lens.height / ss.height) : lens
+        let lensXform: [Float] = stretched ? [Float(lens.minX), Float(lens.minY), Float(ss.width), Float(ss.height)] : [0, 0, 0, 0]
         let labelM = LoomGlassVibrant.offset(f.labelOffset)
         let device = pipelines.device
         func labelMask(_ i: Int, k: Double) -> (MTLTexture, CGRect)? {
@@ -272,8 +276,8 @@ final class LoomGlassSegmentedRenderer {
         let platterDone = pipelines.encode(plan, source: source, out: out, commandBuffer: cb) { cb in
             if st.lifted && st.p > 0 {
                 guard let pc = pipelines.clipped(cb, out, plan: plan), let snap = pipelines.snapshot(cb, out, role: "control.snap") else { return false }
-                let d: [Float] = [Float(lens.minX), Float(lens.minY), Float(lens.width), Float(lens.height), Float(lensR),
-                                  Float(l.size.displacementHeight * fs), Float(9 * st.p), Float(s), Float(canvas.width), Float(canvas.height)]
+                let d: [Float] = [Float(lensLocal.minX), Float(lensLocal.minY), Float(lensLocal.width), Float(lensLocal.height), Float(lensLocal.height / 2),
+                                  Float(l.size.displacementHeight * fs), Float(9 * st.p), Float(s), Float(canvas.width), Float(canvas.height)] + lensXform
                 guard pipelines.controlPass(cb, out, "gc_displace_frag", canvas: canvas, params: d, texture: snap, texture1: pc) else { return false }
             }
             let pillOp = st.lifted ? 1 - st.p : 1
@@ -302,8 +306,11 @@ final class LoomGlassSegmentedRenderer {
             v.offscreen8 = st.clonesGrouped || LoomGlassVibrant.cloneNeedsOffscreen(box, lens: lens, radius: lensR)
             if !pipelines.vibrant(cb, out, v, canvas: canvas, scale: s, gamma: gamma) { return false }
         }
-        if st.p > 0, let ls = LoomGlassSegmentedScenes.lens(frame: lens.offsetBy(dx: plan.canvas.minX, dy: plan.canvas.minY), canvas: plan.root.canvas, scale: s) {
+        if st.p > 0, let ls = LoomGlassSegmentedScenes.lens(frame: lensLocal.offsetBy(dx: plan.canvas.minX, dy: plan.canvas.minY), canvas: plan.root.canvas, scale: s) {
             var lensScene = ls
+            if stretched {
+                lensScene.shapeTransform = [Double(lens.minX + plan.canvas.minX), Double(lens.minY + plan.canvas.minY), Double(ss.width), Double(ss.height)]
+            }
             lensScene.renderOptions.targetGamma = gamma
             let lensPlan = LoomMetalGlassGroup.plan(lensScene, sharing: plan)
             let z = MetalGlassPress.lensSourceSize(lens: lens, scale: s)

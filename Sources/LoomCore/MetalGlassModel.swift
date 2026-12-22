@@ -185,6 +185,7 @@ public struct MetalGlassScene: Hashable {
     public var foreground: MetalGlassForeground?
     public var contentFill: MetalGlassTint?
     public var renderOptions: MetalGlassOptions
+    public var shapeTransform: [Double]?
 
     public init(name: String, canvas: [Double] = [400, 300], scale: Double = 2, backdropScale: Double = 0.5,
                 marginWidth: Double, smoothness: Double = 8, elements: [MetalGlassElement], inputs: MetalGlassInputs,
@@ -219,6 +220,7 @@ public struct MetalGlassScene: Hashable {
             m.frame = [e.frame[0] - dx, e.frame[1] - dy, e.frame[2], e.frame[3]]
             return m
         }
+        if let X = shapeTransform, X.count == 4 { s.shapeTransform = [X[0] - dx, X[1] - dy, X[2], X[3]] }
         return s
     }
 }
@@ -450,7 +452,8 @@ public enum MetalGlassUniforms {
     public static let elements = 136
     public static let elementStride = 12
     public static let maxElements = 16
-    public static let count = elements + elementStride * maxElements
+    public static let shape_xform = elements + elementStride * maxElements
+    public static let count = shape_xform + 4
 
     public static let fields: [(String, Int)] = [
             ("displacement_mat", displacement_mat), ("inner_refraction_amount", inner_refraction_amount),
@@ -486,7 +489,7 @@ public enum MetalGlassUniforms {
             ("flag_e", flag_e), ("edr_scale", edr_scale), ("shape_center", shape_center), ("capture_origin", capture_origin),
             ("points_to_texels", points_to_texels), ("device_scale", device_scale), ("element_count", element_count),
             ("smoothness", smoothness), ("canvas_size", canvas_size), ("elements", elements),
-            ("element_stride", elementStride),
+            ("element_stride", elementStride), ("shape_xform", shape_xform),
         ]
 
     public static var metalDefines: String {
@@ -769,6 +772,9 @@ public enum MetalGlassPacker {
         set(GU.points_to_texels, S)
         set(GU.device_scale, scene.scale)
         let n = min(GU.maxElements, scene.elements.count)
+        if let X = scene.shapeTransform, X.count == 4, X[2] > 0, X[3] > 0, X[2] != 1 || X[3] != 1 {
+            for k in 0..<4 { set(GU.shape_xform + k, X[k]) }
+        }
         set(GU.element_count, Double(n))
         set(GU.smoothness, scene.smoothness)
         for (i, e) in scene.elements.prefix(n).enumerated() {

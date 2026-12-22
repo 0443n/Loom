@@ -77,6 +77,7 @@ enum LoomMetalGlassSource {
 #define U_canvas_size 132
 #define U_elements 136
 #define U_element_stride 12
+#define U_shape_xform 328
 
 #include <metal_stdlib>
 using namespace metal;
@@ -260,6 +261,15 @@ static float4 sdf_union(float4 a, float4 b, float k0) {
     return float4(d, mix(b.yz, a.yz, t), 1.0);
 }
 
+static float2 shape_local(float2 pt, constant float* U) {
+    float4 X = F4(U_shape_xform);
+    return X.z > 0.0 ? X.xy + (pt - X.xy) / X.zw : pt;
+}
+static float2 shape_disp_scale(constant float* U) {
+    float4 X = F4(U_shape_xform);
+    return X.z > 0.0 ? X.zw : float2(1.0);
+}
+
 constexpr sampler sdfTexSampler(coord::normalized, address::clamp_to_zero, filter::linear);
 
 static bool sdf_tex_covers(float2 pt, constant float* Q) {
@@ -272,6 +282,7 @@ static half4 sdf_tex_sample(float2 pt, texture2d<half> sdfTex, constant float* Q
 }
 
 static float4 scene_sdf(float2 pt, bool rounded, constant float* U) {
+    pt = shape_local(pt, U);
     int n = int(F(U_element_count));
     float4 a = element_sdf(pt, 0, rounded, U);
     for (int i = 1; i < n; ++i) a = sdf_union(a, element_sdf(pt, i, rounded, U), F(U_smoothness));
@@ -407,9 +418,9 @@ fragment float4 foreground_frag(VOut in [[stage_in]], texture2d<float> content [
     float2 rd = float2(Fp[16], Fp[17]), ad = float2(Fp[10], Fp[11]);
     float2 r1r = float2(dot(m.xy, rd), rd.x * m.y - rd.y * m.x), r2r = float2(dot(m.zw, rd), rd.x * m.w - rd.y * m.z);
     float2 r1a = float2(dot(m.xy, ad), ad.x * m.y - ad.y * m.x), r2a = float2(dot(m.zw, ad), ad.x * m.w - ad.y * m.z);
-    float2 Vr = float2(dot(r1r, n), dot(r2r, n));
-    float2 Va = float2(dot(r2a, n), dot(r1a, n));
-    float2 uv = in.pt / F2(U_canvas_size);
+    float2 Vr = float2(dot(r1r, n), dot(r2r, n)) * shape_disp_scale(U);
+    float2 Va = float2(dot(r2a, n), dot(r1a, n)) * shape_disp_scale(U);
+    float2 uv = Fp[20] > 0.0 ? (in.pt - float2(Fp[18], Fp[19])) / float2(Fp[20], Fp[21]) : in.pt / F2(U_canvas_size);
     float2 p = uv + bevel(Fp[4], Fp[5], -d - Fp[6]) * Vr;
     float2 o = bevel(Fp[7], Fp[8], -d - Fp[9]) * Va;
     float4 acc = 0.0;
@@ -513,6 +524,7 @@ static half4 element_sdf_h(float2 pt, int i, bool rounded, constant float* U) {
 }
 
 static half4 scene_sdf_h(float2 pt, bool rounded, constant float* U) {
+    pt = shape_local(pt, U);
     int n = int(F(U_element_count));
     half4 a = element_sdf_h(pt, 0, rounded, U);
     if (n < 2) return a;
@@ -637,6 +649,7 @@ fragment half4 glass_frag(VOut in [[stage_in]], texture2d<half> tex [[texture(0)
 
     float4 dm = F4(U_displacement_mat);
     half2 N = half2(half(dot(n, dm.xy)), half(dot(n, dm.zw)));
+    if (F(U_shape_xform + 2) > 0.0) N = half2(float2(N) * shape_disp_scale(U));
     half2 sizeH = half2(half(tex.get_width(0)), half(tex.get_height(0)));
     half2 texel4 = half2(0.25h) / sizeH;
     const bool stroke = F(U_stroke_mode) > 0.5;
@@ -726,7 +739,7 @@ fragment half4 glass_frag(VOut in [[stage_in]], texture2d<half> tex [[texture(0)
             float2 a = float2(H2(U_aberration_dir));
             float2 r1 = float2(dot(dm.xy, a), a.x * dm.y - a.y * dm.x);
             float2 r2 = float2(dot(dm.zw, a), a.x * dm.w - a.y * dm.z);
-            float2 V = float2(dot(r2, n), dot(r1, n));
+            float2 V = float2(dot(r2, n), dot(r1, n)) * shape_disp_scale(U);
             half xa = half(float(negd) - F(U_aberration_offset));
             half offA = bevel_h(aberr, half(F(U_inv_aberration_height)), xa);
             c = aberrate_texture_h(tex, uvI, float(offA) * V, r, texel4);
@@ -907,13 +920,15 @@ fragment float4 gc_displace_frag(GCOut in [[stage_in]], float4 dst [[color(0)]],
                                  texture2d<float> snap [[texture(0)]], texture2d<float> clip [[texture(1)]]) {
     constexpr sampler sm(coord::normalized, address::clamp_to_edge, filter::linear);
     float2 n;
-    float d = gc_rrect(in.pt, float4(D[0], D[1], D[2], D[3]), D[4], n);
+    float2 sc = D[12] > 0.0 ? float2(D[12], D[13]) : float2(1.0);
+    float2 lp = D[12] > 0.0 ? float2(D[10], D[11]) + (in.pt - float2(D[10], D[11])) / sc : in.pt;
+    float d = gc_rrect(lp, float4(D[0], D[1], D[2], D[3]), D[4], n);
     float mask = gc_cov(d, D[7]);
     mask *= clip.read(uint2(in.position.xy)).a;
     if (mask <= 0.0) return dst;
     float h = saturate(-d / D[5]);
     float m = sqrt(saturate(1.0 - (1.0 - h) * (1.0 - h)));
-    float2 v = n * (1.0 - m);
+    float2 v = n * (1.0 - m) * sc;
     float2 uv = (in.pt + D[6] * v) / float2(D[8], D[9]);
     float4 c = snap.sample(sm, uv);
     return mix(dst, c, mask);
