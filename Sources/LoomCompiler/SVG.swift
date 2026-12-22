@@ -246,6 +246,10 @@ struct NumberScanner {
 
     mutating func number() -> Double? {
         skipSeparators()
+        return numberHere()
+    }
+
+    mutating func numberHere() -> Double? {
         let start = i
         var k = i
         if k < b.count, b[k] == UInt8(ascii: "+") || b[k] == UInt8(ascii: "-") { k += 1 }
@@ -454,7 +458,7 @@ struct SVGBuilder {
                 s.dash = []
             } else {
                 var parsed: [Float] = []
-                var valid = true
+                var valid = !SVGBuilder.hasEmptyCommaComponent(v)
                 var hasNonZero = false
                 for token in v.split(whereSeparator: { $0 == "," || $0 == " " || $0 == "\t" || $0 == "\n" || $0 == "\r" || $0 == "\r\n" }) {
                     guard let len = length(String(token), axis: 2), len >= 0 else {
@@ -464,15 +468,18 @@ struct SVGBuilder {
                     if len != 0 { hasNonZero = true }
                     parsed.append(Float(len))
                 }
-                if !valid || !hasNonZero {
-                    s.dash = []
-                } else {
-                    if parsed.count % 2 == 1 { parsed += parsed }
-                    if parsed.count > limits.maxDash {
-                        warn("stroke-dasharray longer than \(limits.maxDash) is cut")
-                        parsed = Array(parsed.prefix(limits.maxDash - limits.maxDash % 2))
+                if parsed.isEmpty { valid = false }
+                if valid {
+                    if !hasNonZero {
+                        s.dash = []
+                    } else {
+                        if parsed.count % 2 == 1 { parsed += parsed }
+                        if parsed.count > limits.maxDash {
+                            warn("stroke-dasharray longer than \(limits.maxDash) is cut")
+                            parsed = Array(parsed.prefix(limits.maxDash - limits.maxDash % 2))
+                        }
+                        s.dash = parsed
                     }
-                    s.dash = parsed
                 }
             }
         }
@@ -515,7 +522,7 @@ struct SVGBuilder {
     func length(_ raw: String, axis: Int) -> Double? {
         let v = raw.trimmingCharacters(in: .whitespaces)
         if v.hasSuffix("%") {
-            guard let n = Double(v.dropLast()) else { return nil }
+            guard let n = Double(v.dropLast()), n.isFinite else { return nil }
             let base: Double
             switch axis {
             case 0: base = Double(viewport.width)
@@ -546,9 +553,27 @@ struct SVGBuilder {
         raw.trimmingCharacters(in: .whitespaces).lowercased() == "inherit"
     }
 
+    static func hasEmptyCommaComponent(_ raw: String) -> Bool {
+        var sawComma = false
+        var hasValue = false
+        for character in raw {
+            if character == "," {
+                guard hasValue else { return true }
+                hasValue = false
+                sawComma = true
+            } else if !(character == " " || character == "\t" || character == "\n" || character == "\r" || character == "\u{000C}") {
+                hasValue = true
+            }
+        }
+        return sawComma && !hasValue
+    }
+
     static func fraction(_ raw: String) -> Float? {
         let v = raw.trimmingCharacters(in: .whitespaces)
-        if v.hasSuffix("%"), let n = Double(v.dropLast()) { return Float(max(0, min(1, n / 100))) }
+        if v.hasSuffix("%") {
+            guard let n = Double(v.dropLast()), n.isFinite else { return nil }
+            return Float(max(0, min(1, n / 100)))
+        }
         guard let n = Double(v), n.isFinite else { return nil }
         return Float(max(0, min(1, n)))
     }
@@ -638,11 +663,56 @@ struct SVGBuilder {
         if let open = lower.firstIndex(of: "("), lower.hasSuffix(")") {
             let fn = lower[..<open]
             let body = lower[lower.index(after: open)..<lower.index(before: lower.endIndex)]
-            let parts = body.unicodeScalars.split(whereSeparator: {
-                $0 == "," || $0 == "/" || $0 == " " || $0 == "\t" || $0 == "\n" || $0 == "\r" || $0 == "\u{000C}"
-            }).map(String.init)
-            guard parts.count == 3 || parts.count == 4 else { return nil }
+            var items: [String] = []
+            var item = ""
+            func flushItem() {
+                guard !item.isEmpty else { return }
+                items.append(item)
+                item.removeAll(keepingCapacity: true)
+            }
+            for scalar in body.unicodeScalars {
+                switch scalar {
+                case ",", "/":
+                    flushItem()
+                    items.append(String(scalar))
+                case " ", "\t", "\n", "\r", "\u{000C}":
+                    flushItem()
+                default:
+                    item.unicodeScalars.append(scalar)
+                }
+            }
+            flushItem()
+            func colorValue(_ item: String) -> String? {
+                item == "," || item == "/" ? nil : item
+            }
+            let parts: [String]
+            if items.contains(",") {
+                guard items.count == 5 || items.count == 7 else { return nil }
+                var separated: [String] = []
+                for (index, item) in items.enumerated() {
+                    if index % 2 == 1 {
+                        guard item == "," else { return nil }
+                    } else {
+                        guard let value = colorValue(item) else { return nil }
+                        separated.append(value)
+                    }
+                }
+                parts = separated
+            } else if let slash = items.firstIndex(of: "/") {
+                guard slash == 3, items.count == 5 else { return nil }
+                var separated: [String] = []
+                for item in items[..<slash] + items[(slash + 1)...] {
+                    guard let value = colorValue(item) else { return nil }
+                    separated.append(value)
+                }
+                parts = separated
+            } else {
+                guard items.count == 3 else { return nil }
+                parts = items
+            }
+            let legacyColor = body.contains(",")
             func channel(_ s: String, _ scale: Double) -> Double? {
+                if !legacyColor && s == "none" { return 0 }
                 if s.hasSuffix("%") {
                     guard let value = Double(s.dropLast()), value.isFinite else { return nil }
                     return value / 100 * scale
@@ -657,7 +727,15 @@ struct SVGBuilder {
             } else {
                 alpha = 1
             }
+            func hslComponent(_ s: String) -> Double? {
+                if !legacyColor && s == "none" { return 0 }
+                if legacyColor, !s.hasSuffix("%") { return nil }
+                let digits = s.hasSuffix("%") ? String(s.dropLast()) : s
+                guard let value = Double(digits), value.isFinite else { return nil }
+                return value / 100
+            }
             func hue(_ s: String) -> Double? {
+                if !legacyColor && s == "none" { return 0 }
                 for (unit, period) in [("deg", 360.0), ("grad", 400.0), ("rad", 2 * Double.pi), ("turn", 1.0)] where s.hasSuffix(unit) {
                     guard let value = Double(s.dropLast(unit.count)), value.isFinite else { return nil }
                     return value.truncatingRemainder(dividingBy: period) * (360 / period)
@@ -667,11 +745,15 @@ struct SVGBuilder {
             }
             switch fn {
             case "rgb", "rgba":
+                if legacyColor {
+                    let percentages = parts[..<3].map { $0.hasSuffix("%") }
+                    guard percentages.allSatisfy({ $0 }) || percentages.allSatisfy({ !$0 }) else { return nil }
+                }
                 guard let r = channel(parts[0], 255), let g = channel(parts[1], 255), let b = channel(parts[2], 255) else { return nil }
                 return rgba(r, g, b, max(0, min(1, alpha)))
             case "hsl", "hsla":
-                guard let h = hue(parts[0]), let s = channel(parts[1], 1), let l = channel(parts[2], 1) else { return nil }
-                let (r, g, b) = hsl(h, max(0, min(1, s)), max(0, min(1, l)))
+                guard let h = hue(parts[0]), let s = hslComponent(parts[1]), let l = hslComponent(parts[2]) else { return nil }
+                let (r, g, b) = hsl(h, s, l)
                 return rgba(r * 255, g * 255, b * 255, max(0, min(1, alpha)))
             default: return nil
             }
@@ -690,6 +772,7 @@ struct SVGBuilder {
 
     static func hsl(_ h: Double, _ s: Double, _ l: Double) -> (Double, Double, Double) {
         let hh = (h.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) / 360
+        let s = max(0, s)
         let q = l < 0.5 ? l * (1 + s) : l + s - l * s
         let p = 2 * l - q
         func f(_ t0: Double) -> Double {
@@ -716,48 +799,92 @@ struct SVGBuilder {
         return out
     }()
 
-    private static func trimTransformName(_ raw: Substring) -> Substring {
-        var start = raw.startIndex
-        var end = raw.endIndex
-        func isSeparator(_ c: Character) -> Bool {
-            c == " " || c == "," || c == "\t" || c == "\n" || c == "\r" || c == "\r\n"
-        }
-        while start < end && isSeparator(raw[start]) { raw.formIndex(after: &start) }
-        while end > start {
-            let prev = raw.index(before: end)
-            if !isSeparator(raw[prev]) { break }
-            end = prev
-        }
-        return raw[start..<end]
-    }
-
     static func transform(_ raw: String?) -> CGAffineTransform {
         guard let raw = raw, !raw.isEmpty else { return .identity }
-        var m = CGAffineTransform.identity
-        var rest = Substring(raw)
-        while let open = rest.firstIndex(of: "("), let close = rest[open...].firstIndex(of: ")") {
-            let name = trimTransformName(rest[..<open])
-            let a = numbers(String(rest[rest.index(after: open)..<close])).map { CGFloat($0) }
-            rest = rest[rest.index(after: close)...]
+        var scanner = NumberScanner(raw)
+        var result = CGAffineTransform.identity
+
+        func spaces() -> Int {
+            let start = scanner.i
+            while scanner.i < scanner.b.count, XMLReader.isSpace(scanner.b[scanner.i]) { scanner.i += 1 }
+            return scanner.i - start
+        }
+
+        func consume(_ byte: UInt8) -> Bool {
+            guard scanner.i < scanner.b.count, scanner.b[scanner.i] == byte else { return false }
+            scanner.i += 1
+            return true
+        }
+
+        func transformName() -> String? {
+            let start = scanner.i
+            while scanner.i < scanner.b.count {
+                let byte = scanner.b[scanner.i]
+                guard (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(byte) || (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(byte) else { break }
+                scanner.i += 1
+            }
+            guard scanner.i > start else { return nil }
+            return String(decoding: scanner.b[start..<scanner.i], as: UTF8.self)
+        }
+
+        func arguments() -> [CGFloat]? {
+            var values: [CGFloat] = []
+            _ = spaces()
+            if consume(UInt8(ascii: ")")) { return values }
+            while true {
+                guard let value = scanner.numberHere() else { return nil }
+                values.append(CGFloat(value))
+                let whitespace = spaces()
+                if consume(UInt8(ascii: ")")) { return values }
+                var separated = whitespace > 0
+                if consume(UInt8(ascii: ",")) {
+                    _ = spaces()
+                    separated = true
+                }
+                guard separated else { return nil }
+            }
+        }
+
+        _ = spaces()
+        while !scanner.atEnd {
+            guard let name = transformName() else { return .identity }
+            _ = spaces()
+            guard consume(UInt8(ascii: "(")), let arguments = arguments() else { return .identity }
+
             var t = CGAffineTransform.identity
             switch name {
-            case "matrix" where a.count == 6: t = CGAffineTransform(a: a[0], b: a[1], c: a[2], d: a[3], tx: a[4], ty: a[5])
-            case "translate" where a.count >= 1: t = CGAffineTransform(translationX: a[0], y: a.count > 1 ? a[1] : 0)
-            case "scale" where a.count >= 1: t = CGAffineTransform(scaleX: a[0], y: a.count > 1 ? a[1] : a[0])
-            case "rotate" where a.count >= 1:
-                let r = a[0] * .pi / 180
-                if a.count >= 3 {
-                    t = CGAffineTransform(translationX: -a[1], y: -a[2]).concatenating(CGAffineTransform(rotationAngle: r)).concatenating(CGAffineTransform(translationX: a[1], y: a[2]))
+            case "matrix" where arguments.count == 6:
+                t = CGAffineTransform(a: arguments[0], b: arguments[1], c: arguments[2], d: arguments[3], tx: arguments[4], ty: arguments[5])
+            case "translate" where arguments.count == 1 || arguments.count == 2:
+                t = CGAffineTransform(translationX: arguments[0], y: arguments.count > 1 ? arguments[1] : 0)
+            case "scale" where arguments.count == 1 || arguments.count == 2:
+                t = CGAffineTransform(scaleX: arguments[0], y: arguments.count > 1 ? arguments[1] : arguments[0])
+            case "rotate" where arguments.count == 1 || arguments.count == 3:
+                let angle = arguments[0] * .pi / 180
+                if arguments.count == 3 {
+                    t = CGAffineTransform(translationX: -arguments[1], y: -arguments[2]).concatenating(CGAffineTransform(rotationAngle: angle)).concatenating(CGAffineTransform(translationX: arguments[1], y: arguments[2]))
                 } else {
-                    t = CGAffineTransform(rotationAngle: r)
+                    t = CGAffineTransform(rotationAngle: angle)
                 }
-            case "skewX" where a.count == 1: t = CGAffineTransform(a: 1, b: 0, c: tan(a[0] * .pi / 180), d: 1, tx: 0, ty: 0)
-            case "skewY" where a.count == 1: t = CGAffineTransform(a: 1, b: tan(a[0] * .pi / 180), c: 0, d: 1, tx: 0, ty: 0)
-            default: return m
+            case "skewX" where arguments.count == 1:
+                t = CGAffineTransform(a: 1, b: 0, c: tan(arguments[0] * .pi / 180), d: 1, tx: 0, ty: 0)
+            case "skewY" where arguments.count == 1:
+                t = CGAffineTransform(a: 1, b: tan(arguments[0] * .pi / 180), c: 0, d: 1, tx: 0, ty: 0)
+            default:
+                return .identity
             }
-            m = t.concatenating(m)
+            result = t.concatenating(result)
+
+            let whitespace = spaces()
+            guard !scanner.atEnd else { break }
+            if consume(UInt8(ascii: ",")) {
+                _ = spaces()
+                guard !scanner.atEnd else { return .identity }
+            } else if whitespace == 0 {
+                return .identity
+            }
         }
-        return m
+        return result
     }
 
     mutating func addTransform(_ t: CGAffineTransform) -> Int32 {

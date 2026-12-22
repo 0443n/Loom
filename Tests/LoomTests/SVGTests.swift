@@ -321,6 +321,27 @@ final class SVGTests: XCTestCase {
         }
     }
 
+    func testInvalidDashArraysKeepTheInheritedDash() throws {
+        let (content, warnings) = try vector("""
+        <svg viewBox="0 0 20 20">
+          <g stroke="black" stroke-dasharray="1 2">
+            <rect width="12" height="8"/>
+            <rect width="12" height="8" stroke-dasharray="3,,4"/>
+            <rect width="12" height="8" stroke-dasharray="bogus"/>
+            <rect width="12" height="8" stroke-dasharray=",3 4"/>
+            <rect width="12" height="8" stroke-dasharray="3 4,"/>
+            <rect width="12" height="8" stroke-dasharray=""/>
+          </g>
+        </svg>
+        """)
+        XCTAssertEqual(warnings, [])
+        XCTAssertEqual(content.nodes.count, 6)
+        XCTAssertEqual(content.nodes.map(\.dashCount), Array(repeating: 2, count: 6))
+        for node in content.nodes {
+            XCTAssertEqual(Array(content.dashes[Int(node.dashStart)..<Int(node.dashStart + node.dashCount)]), [1, 2])
+        }
+    }
+
     func testRemLengthsSizeTheRootAndShapes() throws {
         let (content, _) = try vector("<svg width='2rem' height='1.5rem' viewBox='0 0 64 48'><rect x='0.5rem' width='2rem' height='1rem'/></svg>")
         XCTAssertEqual(content.width, 32)
@@ -651,7 +672,33 @@ final class SVGTests: XCTestCase {
         XCTAssertNil(SVGBuilder.color("rgba(255, 0, 0, 0.5, 1)", current: nil))
         XCTAssertNil(SVGBuilder.color("hsl(120, nan%, 50%)", current: nil))
         XCTAssertEqual(SVGBuilder.color("hsl(120, -100%, 50%)", current: nil), 0x8080_80ff)
-        XCTAssertEqual(SVGBuilder.color("hsl(120, 200%, 50%)", current: nil), 0x00ff_00ff)
+        XCTAssertEqual(SVGBuilder.color("hsl(120, -50%, 50%)", current: nil), SVGBuilder.color("hsl(0, 0%, 50%)", current: nil))
+        XCTAssertEqual(SVGBuilder.color("hsl(120, 200%, 25%)", current: nil), 0x00bf_00ff)
+        XCTAssertEqual(SVGBuilder.color("hsl(120 100 50)", current: nil), 0x00ff_00ff)
+        XCTAssertEqual(SVGBuilder.color("hsl(120 1 50)", current: nil), SVGBuilder.color("hsl(120, 1%, 50%)", current: nil))
+        XCTAssertEqual(SVGBuilder.color("hsl(120 1 50)", current: nil), 0x7e81_7eff)
+        XCTAssertNil(SVGBuilder.color("hsl(120, 100, 50)", current: nil))
+        XCTAssertNil(SVGBuilder.color("rgba(255, 0, 0, bogus)", current: nil))
+        XCTAssertNil(SVGBuilder.color("rgb(255, 0, 0, 0.5, 1)", current: nil))
+        XCTAssertNil(SVGBuilder.color("rgb(infinity, 0, 0)", current: nil))
+        XCTAssertNil(SVGBuilder.color("hsla(120, 100%, 50%, bogus)", current: nil))
+        XCTAssertNil(SVGBuilder.color("hsl(120, 100%, 50%, 0.5, 1)", current: nil))
+        XCTAssertNil(SVGBuilder.color("rgb(255,,0,0)", current: nil))
+        XCTAssertNil(SVGBuilder.color("rgb(,255,0,0)", current: nil))
+        XCTAssertNil(SVGBuilder.color("rgb(255,0,0,)", current: nil))
+        XCTAssertNil(SVGBuilder.color("rgb(255 0 0 /)", current: nil))
+        XCTAssertNil(SVGBuilder.color("rgb(255 0 0 // 0.5)", current: nil))
+        XCTAssertNil(SVGBuilder.color("rgb(255 0 0 0.5)", current: nil))
+        XCTAssertNil(SVGBuilder.color("rgb(255, 0 0)", current: nil))
+        XCTAssertNil(SVGBuilder.color("rgb(100%, 0, 0)", current: nil))
+        XCTAssertNil(SVGBuilder.color("rgb(255, 0%, 0)", current: nil))
+        XCTAssertEqual(SVGBuilder.color("rgb(100% 0 0)", current: nil), 0xff00_00ff)
+        XCTAssertEqual(SVGBuilder.color("rgb(255 none 0)", current: nil), 0xff00_00ff)
+        XCTAssertEqual(SVGBuilder.color("rgb(none none none / none)", current: nil), 0)
+        XCTAssertEqual(SVGBuilder.color("hsl(none 100% 50%)", current: nil), 0xff00_00ff)
+        XCTAssertEqual(SVGBuilder.color("hsl(none none none)", current: nil), 0x0000_00ff)
+        XCTAssertNil(SVGBuilder.color("rgb(255, none, 0)", current: nil))
+        XCTAssertNil(SVGBuilder.color("hsl(none, 100%, 50%)", current: nil))
         XCTAssertEqual(SVGBuilder.color("RebeccaPurple", current: nil), 0x6633_99ff)
         XCTAssertNil(SVGBuilder.color("", current: nil))
         XCTAssertNil(SVGBuilder.color("#12", current: nil))
@@ -659,6 +706,15 @@ final class SVGTests: XCTestCase {
         XCTAssertNil(SVGBuilder.color("#gggggg", current: nil))
         XCTAssertNil(SVGBuilder.color("rgb(1, 2)", current: nil))
         XCTAssertNil(SVGBuilder.color("notacolor", current: nil))
+        XCTAssertNil(SVGBuilder.fraction("nan"))
+        XCTAssertNil(SVGBuilder.fraction("nan%"))
+        XCTAssertNil(SVGBuilder.fraction("infinity"))
+        XCTAssertNil(SVGBuilder.fraction("infinity%"))
+        XCTAssertNil(SVGBuilder.fraction("-infinity%"))
+        var builder = SVGBuilder(limits: .app)
+        XCTAssertNil(builder.length("nan%", axis: 0))
+        XCTAssertNil(builder.length("infinity%", axis: 0))
+        XCTAssertNil(builder.length("-infinity%", axis: 1))
 
         XCTAssertEqual(SVGBuilder.absoluteLength(" 12px ") ?? -1, 12, accuracy: 0.0001)
         XCTAssertEqual(SVGBuilder.absoluteLength("9pt") ?? -1, 12, accuracy: 0.0001)
@@ -686,6 +742,15 @@ final class SVGTests: XCTestCase {
         XCTAssertEqual(SVGBuilder.aspect("xMaxYMax").0, 9)
         XCTAssertEqual(SVGBuilder.aspect("invalid slice").0, 5)
         XCTAssertTrue(SVGBuilder.aspect("invalid slice").1)
+
+        XCTAssertEqual(SVGBuilder.transform("translate(10 0 3)"), .identity)
+        XCTAssertEqual(SVGBuilder.transform("scale(2 2 2)"), .identity)
+        XCTAssertEqual(SVGBuilder.transform("rotate(10 1)"), .identity)
+        XCTAssertEqual(SVGBuilder.transform("rotate(10 1 2 3)"), .identity)
+        XCTAssertEqual(SVGBuilder.transform("translate(10,)"), .identity)
+        XCTAssertEqual(SVGBuilder.transform("translate(10 0) junk scale(2)"), .identity)
+        XCTAssertEqual(SVGBuilder.transform("translate(10 0)scale(2)"), .identity)
+        XCTAssertEqual(SVGBuilder.transform("translate(10-20)"), .identity)
 
         let combined = SVGBuilder.transform(" translate(10, 20), scale(2) rotate(90 5 5) skewX(0) skewY(0) matrix(1 0 0 1 3 4) ")
         let expected = CGAffineTransform(a: 1, b: 0, c: 0, d: 1, tx: 3, ty: 4)
