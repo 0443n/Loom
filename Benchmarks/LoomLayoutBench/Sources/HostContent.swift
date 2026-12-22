@@ -67,7 +67,8 @@ final class HostImages: LoomImageSource {
 final class StickerPlayer {
     static let frameCount = 60
     private static let sets: [[CGImage]] = (0..<12).map { set in (0..<frameCount).compactMap { drawFrame(set, $0) } }
-    private let stickers = NSHashTable<AnimatedSticker>.weakObjects()
+    private struct Playing { weak var sticker: AnimatedSticker? }
+    private var playing: [ObjectIdentifier: Playing] = [:]
     private var stop: (() -> Void)?
     private var elapsed = 0.0
     private weak var view: LoomView?
@@ -80,18 +81,16 @@ final class StickerPlayer {
 
     func sticker(named name: String) -> AnimatedSticker? {
         guard name.hasPrefix("sticker:") || name.hasPrefix("emoji:"), let number = Int(name.split(separator: ":").last ?? "") else { return nil }
-        let sticker = AnimatedSticker(frames: Self.sets[number % Self.sets.count], offset: number % Self.frameCount, player: self)
-        stickers.add(sticker)
-        return sticker
+        return AnimatedSticker(frames: Self.sets[number % Self.sets.count], offset: number % Self.frameCount, player: self)
     }
 
-    var isPlaying: Bool { stickers.allObjects.contains { $0.playing } }
+    var isPlaying: Bool { !playing.isEmpty }
 
-    func playbackChanged() {
-        let playing = isPlaying
-        if playing, stop == nil {
+    func play(_ id: ObjectIdentifier, _ sticker: AnimatedSticker?) {
+        playing[id] = sticker.map(Playing.init)
+        if isPlaying, stop == nil {
             stop = view?.loomFrames(maxFps: 60) { [weak self] in self?.tick($0) }
-        } else if !playing {
+        } else if !isPlaying {
             stop?()
             stop = nil
         }
@@ -102,7 +101,7 @@ final class StickerPlayer {
         let frame = Int(elapsed * 60)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for sticker in stickers.allObjects where sticker.playing { sticker.show(frame) }
+        for entry in playing.values { entry.sticker?.show(frame) }
         CATransaction.commit()
     }
 
@@ -146,8 +145,10 @@ final class AnimatedSticker: LoomHostedLayer, LoomInlineMedia {
     func setPlayable(_ playable: Bool) {
         guard playing != playable else { return }
         playing = playable
-        player?.playbackChanged()
+        player?.play(ObjectIdentifier(self), playable ? self : nil)
     }
+
+    deinit { if playing { player?.play(ObjectIdentifier(self), nil) } }
 
     func show(_ frame: Int) {
         guard !frames.isEmpty else { return }
