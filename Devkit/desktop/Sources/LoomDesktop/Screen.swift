@@ -460,8 +460,8 @@ final class Screen: LoomRuntimeDelegate {
                 settle(field)
                 let spot = spot(e, field, p), at = spot.offset
                 if clicks == 2 {
-                    let start = field.edit.word(from: at, forward: false)
-                    field.edit.select(start..<max(start, field.edit.word(from: start, forward: true)))
+                    let under = window(e).inverse.map { FieldLayout(e, type, field: field, texts: painter.texts).character(under: $0.apply(p)) } ?? 0
+                    field.edit.select(field.edit.word(at: under))
                 } else if clicks > 2 {
                     field.edit.select(0..<field.edit.length)
                 } else {
