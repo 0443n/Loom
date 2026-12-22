@@ -774,13 +774,11 @@ public final class P3World {
             sim.mass = totalMass
             sim.invMass = 1 / totalMass
             if states[body].flags & P3BodyFlags.fixedRotation == 0 {
-                // Inertia grows with the fifth power of size, so test for singularity on a copy of trace 1.
                 let scale = 1 / (inertia[0][0] + inertia[1][1] + inertia[2][2])
                 let unit = inertia * scale
                 let determinant = unit.determinant
                 if determinant.isFinite && determinant > 1e-12 {
                     let inverse = unit.inverse * scale
-                    // A body too small for its inverse to fit in a Float stays without rotation.
                     if (inverse[0][0] + inverse[1][1] + inverse[2][2]).isFinite { sim.invInertiaLocal = inverse }
                 }
             }
