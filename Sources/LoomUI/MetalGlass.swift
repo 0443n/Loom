@@ -143,6 +143,8 @@ final class LoomMetalGlassGroup {
         var rootPixels: [Int]
         var width: Int
         var height: Int
+        var sdfPath: CGPath?
+        var sdfRect = CGRect.zero
     }
 
     func plan(root: CALayer, scale: CGFloat, live: Bool, gamma: Double) -> Plan? {
@@ -150,10 +152,18 @@ final class LoomMetalGlassGroup {
         let glasses = current.filter { $0.layer != nil && $0.layer?.isHidden == false }
         guard let first = glasses.first else { return nil }
         var frames: [(frame: [Double], cornerRadius: Double)] = []
+        var shape: (path: CGPath, rect: CGRect)?
         for g in glasses.prefix(MetalGlassUniforms.maxElements) {
             guard let l = g.layer else { continue }
             let f = LoomMetalGlassGroup.rootFrame(l, in: root, live: live)
             guard f.width >= 1, f.height >= 1 else { continue }
+            if glasses.count == 1, let path = g.path, l.bounds.width > 0, l.bounds.height > 0,
+               let mapped = LoomMetalGlassGroup.pathShape(path, bounds: l.bounds, frame: f) {
+                shape = mapped
+                let b = mapped.path.boundingBoxOfPath
+                frames.append(([Double(b.minX), Double(b.minY), Double(b.width), Double(b.height)], 0))
+                continue
+            }
             let r = Double(max(0, min(g.look.radius * CGFloat(g.pressState?.scale ?? 1), min(f.width, f.height) / 2)))
             frames.append(([Double(f.minX), Double(f.minY), Double(f.width), Double(f.height)], r))
         }
@@ -162,7 +172,24 @@ final class LoomMetalGlassGroup {
         let smoothness = spacing >= 0 ? Double(spacing) : 8
         var scene = first.look.recipe(smoothness: smoothness).scene(canvas: [Double(size.width), Double(size.height)], scale: Double(scale), elements: frames)
         scene.renderOptions.targetGamma = gamma
-        return LoomMetalGlassGroup.plan(scene, pad: 8)
+        guard var plan = LoomMetalGlassGroup.plan(scene, pad: 8) else { return nil }
+        if let shape {
+            var shift = CGAffineTransform(translationX: -plan.canvas.minX, y: -plan.canvas.minY)
+            plan.sdfPath = shape.path.copy(using: &shift)
+            plan.sdfRect = shape.rect.offsetBy(dx: -plan.canvas.minX, dy: -plan.canvas.minY)
+        }
+        return plan
+    }
+
+    static func pathShape(_ path: CGPath, bounds: CGRect, frame f: CGRect) -> (path: CGPath, rect: CGRect)? {
+        let box = path.boundingBoxOfPath
+        guard box.width >= 1, box.height >= 1 else { return nil }
+        let sx = f.width / bounds.width, sy = f.height / bounds.height
+        var toRoot = CGAffineTransform(translationX: f.minX, y: f.minY).scaledBy(x: sx, y: sy).translatedBy(x: -bounds.minX, y: -bounds.minY)
+        guard let mapped = path.copy(using: &toRoot) else { return nil }
+        let r = MetalGlassPathSDF.imageRect(box: [Double(box.minX), Double(box.minY), Double(box.width), Double(box.height)])
+        let rect = CGRect(x: r[0], y: r[1], width: r[2], height: r[3]).applying(toRoot)
+        return (mapped, rect)
     }
 
     static func plan(_ scene: MetalGlassScene, pad: Double) -> Plan? {
@@ -232,6 +259,11 @@ final class LoomMetalGlassGroup {
         visit(root, plan.canvas)
         h.combine(plan.scene)
         h.combine(plan.geometry)
+        h.combine(plan.sdfPath)
+        h.combine(plan.sdfRect.minX)
+        h.combine(plan.sdfRect.minY)
+        h.combine(plan.sdfRect.width)
+        h.combine(plan.sdfRect.height)
         return active
     }
 
@@ -328,7 +360,7 @@ final class LoomMetalGlassGroup {
         if output.frame != frame { output.frame = frame }
         if output.contentsScale != scale { output.contentsScale = scale }
         if output.superlayer !== owner || owner.sublayers?.first !== output { owner.insertSublayer(output, at: 0) }
-        var masked = current.count == 1 ? current.first?.path : nil
+        var masked = current.count == 1 && current.first?.look.clip == true ? current.first?.path : nil
         if masked == nil, current.count == 1, let g = current.first, g.look.clip, let l = g.layer {
             let r = min(g.look.radius * CGFloat(g.pressState?.scale ?? 1), min(l.bounds.width, l.bounds.height) / 2)
             masked = CGPath(roundedRect: l.bounds, cornerWidth: r, cornerHeight: r, transform: nil)
@@ -438,6 +470,14 @@ final class LoomMetalGlassPipelines {
     private var textures: [String: MTLTexture] = [:]
     private var renderer: CARenderer?
     private var rendererSpace: CGColorSpace?
+    private var fields: [String: MTLTexture] = [:]
+    private(set) lazy var noField: MTLTexture? = {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 1, height: 1, mipmapped: false)
+        d.usage = .shaderRead
+        guard let t = device.makeTexture(descriptor: d) else { return nil }
+        t.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: [UInt8](repeating: 0, count: 8), bytesPerRow: 8)
+        return t
+    }()
 
     private init?() {
         guard let device = LoomShaders.shared.device, let queue = LoomShaders.shared.queue else { return nil }
@@ -509,7 +549,65 @@ final class LoomMetalGlassPipelines {
 
     func purge() {
         textures.removeAll()
+        fields.removeAll()
         renderer = nil
+    }
+
+    func field(_ path: CGPath, rect: CGRect, scale: Double, commandBuffer cb: MTLCommandBuffer) -> MTLTexture? {
+        let w = Int((Double(rect.width) * scale).rounded()), h = Int((Double(rect.height) * scale).rounded())
+        guard w > 2, h > 2, w <= 4096, h <= 4096 else { return nil }
+        var hasher = Hasher()
+        hasher.combine(path)
+        let key = "\(hasher.finalize())/\(rect.minX)/\(rect.minY)/\(w)x\(h)/\(scale)"
+        if let t = fields[key] { return t }
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                  bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return nil }
+        ctx.setShouldAntialias(true)
+        ctx.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        ctx.translateBy(x: -rect.minX, y: -rect.minY)
+        ctx.addPath(path)
+        ctx.setFillColor(gray: 1, alpha: 1)
+        ctx.fillPath()
+        let md = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .a8Unorm, width: w, height: h, mipmapped: false)
+        md.usage = .shaderRead
+        let od = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: w, height: h, mipmapped: false)
+        od.usage = [.shaderRead, .renderTarget]
+        od.storageMode = .private
+        guard let data = ctx.data, let mask = device.makeTexture(descriptor: md), let out = device.makeTexture(descriptor: od),
+              var src = cached("field.seedA", w, h, .rg32Uint), var dst = cached("field.seedB", w, h, .rg32Uint),
+              let dist = cached("field.dist", w, h, .r16Float), let tmp = cached("field.tmp", w, h, .r16Float),
+              let blurred = cached("field.blur", w, h, .r16Float) else { return nil }
+        mask.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: data, bytesPerRow: ctx.bytesPerRow)
+        let thr = MetalGlassPathSDF.threshold
+        guard fieldPass(cb, "brim_init", into: src, textures: [mask], bytes: MetalGlassPathSDF.halves([thr])) else { return nil }
+        for jump in MetalGlassPathSDF.jumps(width: w, height: h) {
+            guard fieldPass(cb, "brim_jump", into: dst, textures: [src, mask], bytes: MetalGlassPathSDF.halves([Float(jump), 0, thr])) else { return nil }
+            swap(&src, &dst)
+        }
+        let sigma = Float(MetalGlassPathSDF.normalSigmaPoints * scale)
+        guard fieldPass(cb, "sdf_gen_field", into: dist, textures: [src, mask], floats: [thr, 0, Float(1 / scale), 0]),
+              fieldPass(cb, "sdf_gen_blur", into: tmp, textures: [dist], floats: [1, 0, sigma]),
+              fieldPass(cb, "sdf_gen_blur", into: blurred, textures: [tmp], floats: [0, 1, sigma]),
+              fieldPass(cb, "sdf_gen_gradients", into: out, textures: [dist, blurred], floats: [1, 0, 1, 0]) else { return nil }
+        if fields.count > 16 { fields.removeAll() }
+        fields[key] = out
+        return out
+    }
+
+    private func fieldPass(_ cb: MTLCommandBuffer, _ fragment: String, into t: MTLTexture, textures: [MTLTexture], bytes: [UInt8]? = nil, floats: [Float]? = nil) -> Bool {
+        guard let state = pipeline("sdf_gen_vert", fragment, t.pixelFormat, blend: false) else { return false }
+        let rp = MTLRenderPassDescriptor()
+        rp.colorAttachments[0].texture = t
+        rp.colorAttachments[0].loadAction = .dontCare
+        rp.colorAttachments[0].storeAction = .store
+        guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { return false }
+        enc.setRenderPipelineState(state)
+        for (i, x) in textures.enumerated() { enc.setFragmentTexture(x, index: i) }
+        if let bytes { enc.setFragmentBytes(bytes, length: bytes.count, index: 0) }
+        if let floats { enc.setFragmentBytes(floats, length: floats.count * 4, index: 0) }
+        enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        enc.endEncoding()
+        return true
     }
 
     func capture(_ copy: LoomLayerCopy, origin: CGPoint, width: Int, height: Int, scale: CGFloat, background: CGColor, space: CGColorSpace, owner: AnyObject? = nil) -> MTLTexture? {
@@ -637,11 +735,20 @@ final class LoomMetalGlassPipelines {
         }
         guard let pyr = buildPyramid(plan, source: source, commandBuffer: cb), open() else { return false }
         let u = MetalGlassPacker.pack(scene: scene, capture: plan.geometry)
+        var sdf = noField
+        var q: [Float] = [0, 0, 1, 1]
+        if let path = plan.sdfPath, let t = field(path, rect: plan.sdfRect, scale: scene.scale, commandBuffer: cb) {
+            sdf = t
+            q = [Float(plan.sdfRect.minX), Float(plan.sdfRect.minY), Float(plan.sdfRect.width), Float(plan.sdfRect.height)]
+        }
+        guard let sdf else { return false }
         guard let glass = pipeline("canvas_vert", "glass_frag", out.pixelFormat, blend: true), let enc = pass(cb, target: out, load: true) else { return false }
         enc.setRenderPipelineState(glass)
         enc.setVertexBytes(u, length: u.count * 4, index: 1)
         enc.setFragmentBytes(u, length: u.count * 4, index: 1)
         enc.setFragmentTexture(pyr, index: 0)
+        enc.setFragmentTexture(sdf, index: 7)
+        enc.setFragmentBytes(q, length: q.count * 4, index: 7)
         enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         enc.endEncoding()
         guard close() else { return false }
@@ -653,6 +760,8 @@ final class LoomMetalGlassPipelines {
             enc.setFragmentBytes(u, length: u.count * 4, index: 1)
             enc.setFragmentBytes(params, length: params.count * 4, index: 2)
             enc.setFragmentTexture(copy, index: 0)
+            enc.setFragmentTexture(sdf, index: 7)
+            enc.setFragmentBytes(q, length: q.count * 4, index: 7)
             enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
             enc.endEncoding()
             return true

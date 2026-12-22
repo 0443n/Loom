@@ -391,6 +391,76 @@ extension MetalGlassTests {
 }
 
 extension MetalGlassTests {
+    private static func half(_ b: UInt16) -> Double {
+        let e = Int((b >> 10) & 0x1f), m = Double(b & 0x3ff)
+        let v = e == 0 ? m / 1024 * pow(2, -14) : (1 + m / 1024) * pow(2, Double(e - 15))
+        return b & 0x8000 != 0 ? -v : v
+    }
+
+    func testJumpFloodFieldOfACircleIsItsSignedDistanceAndRadialNormal() throws {
+        try requireGPU()
+        let pipelines = try XCTUnwrap(LoomMetalGlassPipelines.shared)
+        let path = CGPath(ellipseIn: CGRect(x: 30, y: 30, width: 100, height: 100), transform: nil)
+        let rect = CGRect(x: 0, y: 0, width: 160, height: 160)
+        let cb = try XCTUnwrap(pipelines.queue.makeCommandBuffer())
+        let field = try XCTUnwrap(pipelines.field(path, rect: rect, scale: 2, commandBuffer: cb))
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: field.width, height: field.height, mipmapped: false)
+        d.storageMode = .shared
+        let copy = try XCTUnwrap(pipelines.device.makeTexture(descriptor: d))
+        XCTAssertTrue(pipelines.copy(cb, from: field, to: copy))
+        cb.commit()
+        cb.waitUntilCompleted()
+        XCTAssertEqual(field.width, 320)
+        var raw = [UInt16](repeating: 0, count: 320 * 320 * 4)
+        copy.getBytes(&raw, bytesPerRow: 320 * 8, from: MTLRegionMake2D(0, 0, 320, 320), mipmapLevel: 0)
+        func sample(_ x: Double, _ y: Double) -> (d: Double, nx: Double, ny: Double) {
+            let col = Int(x * 2), row = 319 - Int(y * 2)
+            let i = (row * 320 + col) * 4
+            return (Self.half(raw[i]), Self.half(raw[i + 1]), Self.half(raw[i + 2]))
+        }
+        for (x, y) in [(80.25, 80.25), (80.25, 40.25), (140.25, 80.25), (80.25, 150.25), (110.25, 110.25)] {
+            let s = sample(x, y)
+            let dx = x - 80, dy = y - 80, r = (dx * dx + dy * dy).squareRoot()
+            XCTAssertEqual(s.d, r - 50, accuracy: 0.35, "\(x),\(y)")
+            if r > 5 {
+                XCTAssertEqual(s.nx, dx / r, accuracy: 0.05, "\(x),\(y)")
+                XCTAssertEqual(s.ny, dy / r, accuracy: 0.05, "\(x),\(y)")
+            }
+        }
+    }
+
+    func testPathGlassDrawsTheTextureSDFGlassWithItsShadowInsteadOfMaskingTheOutline() throws {
+        try requireGPU()
+        let star = "M100 0 L124.687 66.021 L195.106 69.098 L139.944 112.979 L158.779 180.902 L100 142 L41.221 180.902 L60.056 112.979 L4.894 69.098 L75.313 66.021 Z"
+        let source = """
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#808080").frame(width: 400, height: 300)
+            Rect("\(star)").frame(width: 200, height: 190).glass().offset(x: 100, y: 55).id("star")
+        }.frame(width: 400, height: 300)
+        """
+        let (view, window) = try self.view(source)
+        defer { window.close() }
+        let image = try XCTUnwrap(LoomView.withSoftwareSnapshot { view.snapshotImage(scale: 2) })
+        let group = try XCTUnwrap(layer(view, id: "star")?.surface?.metalGlass?.group)
+        XCTAssertNil(group.output.mask)
+        let root = view.renderer.root
+        let plan = try XCTUnwrap(group.plan(root: root, scale: 2, live: false, gamma: 2.2))
+        XCTAssertNotNil(plan.sdfPath)
+        XCTAssertEqual(plan.sdfRect.width, 276)
+        XCTAssertEqual(plan.sdfRect.height, 266)
+        XCTAssertEqual(plan.scene.elements.count, 1)
+        let w = image.width, h = image.height
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: LoomRasterSpace.sRGB,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let px = try XCTUnwrap(ctx.makeImage()?.dataProvider?.data as Data?)
+        func red(_ x: Double, _ y: Double) -> Int { Int(px[(Int(y * 2) * w + Int(x * 2)) * 4]) }
+        XCTAssertGreaterThan(red(200, 150), 160)
+        XCTAssertEqual(red(20, 20), 128)
+        XCTAssertEqual(red(105, 60), red(20, 20), accuracy: 2)
+        XCTAssertLessThan(red(200, 236 + 10), 128)
+    }
+
     func testClipTrueMasksTheMetalOutputToTheShape() throws {
         try requireGPU()
         let source = """

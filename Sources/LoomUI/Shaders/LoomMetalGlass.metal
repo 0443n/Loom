@@ -258,11 +258,26 @@ static float4 sdf_union(float4 a, float4 b, float k0) {
     return float4(d, mix(b.yz, a.yz, t), 1.0);
 }
 
+constexpr sampler sdfTexSampler(coord::normalized, address::clamp_to_zero, filter::linear);
+
+static bool sdf_tex_covers(float2 pt, constant float* Q) {
+    return pt.x >= Q[0] && pt.y >= Q[1] && pt.x < Q[0] + Q[2] && pt.y < Q[1] + Q[3];
+}
+
+static half4 sdf_tex_sample(float2 pt, texture2d<half> sdfTex, constant float* Q) {
+    float2 uv = float2((pt.x - Q[0]) / Q[2], 1.0 - (pt.y - Q[1]) / Q[3]);
+    return sdfTex.sample(sdfTexSampler, uv);
+}
+
 static float4 scene_sdf(float2 pt, bool rounded, constant float* U) {
     int n = int(F(U_element_count));
     float4 a = element_sdf(pt, 0, rounded, U);
     for (int i = 1; i < n; ++i) a = sdf_union(a, element_sdf(pt, i, rounded, U), F(U_smoothness));
     return a;
+}
+static float4 scene_sdf(float2 pt, bool rounded, constant float* U, texture2d<half> sdfTex, constant float* Q) {
+    if (sdfTex.get_width() > 1) return float4(sdf_tex_sample(pt, sdfTex, Q));
+    return scene_sdf(pt, rounded, U);
 }
 
 static float bezier_y(float x, float4 b) {
@@ -305,8 +320,10 @@ static float4 vibrant_sover(float srcA, float4 dst, constant float* M, float cla
 }
 
 fragment float4 tint_frag(VOut in [[stage_in]], texture2d<float> dst [[texture(0)]],
-                          constant float* U [[buffer(1)]], constant float* V [[buffer(2)]]) {
-    float4 s = scene_sdf(in.pt, false, U);
+                          constant float* U [[buffer(1)]], constant float* V [[buffer(2)]],
+                         texture2d<half> sdfTex [[texture(7)]], constant float* Q [[buffer(7)]]) {
+    if (sdfTex.get_width() > 1 && !sdf_tex_covers(in.pt, Q)) discard_fragment();
+    float4 s = scene_sdf(in.pt, false, U, sdfTex, Q);
     float d = s.x;
     float fw = max(fwidth(d), 0.0001);
     float g;
@@ -335,8 +352,10 @@ fragment float4 tint_frag(VOut in [[stage_in]], texture2d<float> dst [[texture(0
 }
 
 fragment float4 rim_frag(VOut in [[stage_in]], texture2d<float> dst [[texture(0)]],
-                         constant float* U [[buffer(1)]], constant float* R [[buffer(2)]]) {
-    float4 S = scene_sdf(in.pt, false, U);
+                         constant float* U [[buffer(1)]], constant float* R [[buffer(2)]],
+                         texture2d<half> sdfTex [[texture(7)]], constant float* Q [[buffer(7)]]) {
+    if (sdfTex.get_width() > 1 && !sdf_tex_covers(in.pt, Q)) discard_fragment();
+    float4 S = scene_sdf(in.pt, false, U, sdfTex, Q);
     float4 P0 = float4(R[22], R[23], R[24], R[25]), P1 = float4(R[26], R[27], R[28], R[29]);
     float4 P2 = float4(R[30], R[31], R[32], R[33]), P3 = float4(R[34], R[35], R[36], R[37]);
     float4 P4 = float4(R[38], R[39], R[40], R[41]);
@@ -374,8 +393,10 @@ static float bevel(float amount, float inv_height, float x) {
 }
 
 fragment float4 foreground_frag(VOut in [[stage_in]], texture2d<float> content [[texture(0)]],
-                                constant float* U [[buffer(1)]], constant float* Fp [[buffer(2)]]) {
-    float4 s = scene_sdf(in.pt, false, U);
+                                constant float* U [[buffer(1)]], constant float* Fp [[buffer(2)]],
+                         texture2d<half> sdfTex [[texture(7)]], constant float* Q [[buffer(7)]]) {
+    if (sdfTex.get_width() > 1 && !sdf_tex_covers(in.pt, Q)) discard_fragment();
+    float4 s = scene_sdf(in.pt, false, U, sdfTex, Q);
     if (s.w < 0.001) return 0.0;
     float d = s.x;
     float2 n = s.yz;
@@ -497,6 +518,10 @@ static half4 scene_sdf_h(float2 pt, bool rounded, constant float* U) {
     for (int i = 1; i < n; ++i) f = sdf_union(f, float4(element_sdf_h(pt, i, rounded, U)), F(U_smoothness));
     return half4(f);
 }
+static half4 scene_sdf_h(float2 pt, bool rounded, constant float* U, texture2d<half> sdfTex, constant float* Q) {
+    if (sdfTex.get_width() > 1) return sdf_tex_sample(pt, sdfTex, Q);
+    return scene_sdf_h(pt, rounded, U);
+}
 
 #ifndef LG_HALF_UV
 #define LG_HALF_UV 0
@@ -583,7 +608,9 @@ static half4 aberrate_texture_h(texture2d<half> t, float2 uv, float2 off, half r
     return half4(rgb.r * a, rgb.g * a, rgb.b, a * a);
 }
 
-fragment half4 glass_frag(VOut in [[stage_in]], texture2d<half> tex [[texture(0)]], constant float* U [[buffer(1)]]) {
+fragment half4 glass_frag(VOut in [[stage_in]], texture2d<half> tex [[texture(0)]], constant float* U [[buffer(1)]],
+                         texture2d<half> sdfTex [[texture(7)]], constant float* Q [[buffer(7)]]) {
+    if (sdfTex.get_width() > 1 && !sdf_tex_covers(in.pt, Q)) discard_fragment();
     const bool C = F(U_flag_c) > 0.5, R = F(U_flag_r) > 0.5, E = F(U_flag_e) > 0.5;
     float2 pt = in.pt;
     float2 uv = (pt - F2(U_capture_origin)) * F(U_points_to_texels) / float2(tex.get_width(0), tex.get_height(0));
@@ -592,18 +619,18 @@ fragment half4 glass_frag(VOut in [[stage_in]], texture2d<half> tex [[texture(0)
     half alpha = 0.0h, d = 0.0h, fw = EPS_H;
     float2 n = 0.0;
     if (mode > -1) {
-        half4 s = scene_sdf_h(pt, false, U);
+        half4 s = scene_sdf_h(pt, false, U, sdfTex, Q);
         d = s.x;
         n = float2(s.yz);
         fw = max(fwidth(d), EPS_H);
         alpha = s.w * half(saturate(float(-d / fw) + 0.5));
     }
     half2 shSdf = 0.0h, ringSdf = 0.0h;
-    if (alpha < 1.0h) shSdf = scene_sdf_h(pt + F2(U_shadow_offset), true, U).xw;
+    if (alpha < 1.0h) shSdf = scene_sdf_h(pt + F2(U_shadow_offset), true, U, sdfTex, Q).xw;
     half ringOp = C ? HF(U_ring_shadow_opacity) : 0.0h;
     half ringMask = HF(U_ring_shadow_mask);
     if (ringOp > 0.0h && (alpha > 0.0h || ringMask < 1.0h))
-        ringSdf = scene_sdf_h(pt + float2(H2(U_ring_shadow_offset)), true, U).xw;
+        ringSdf = scene_sdf_h(pt + float2(H2(U_ring_shadow_offset)), true, U, sdfTex, Q).xw;
     half hasShape = mode > -1 ? 1.0h : 0.0h;
 
     float4 dm = F4(U_displacement_mat);
@@ -868,7 +895,7 @@ fragment float4 gc_vibrant_frag(GCOut in [[stage_in]], float4 dst [[color(0)]], 
     if (cov <= 0.0) return dst;
     if (P[62] > 0.5) {
         float4 c = vibrant_src(cov, dst, P, P[20], 0.0);
-        c.rgb = max(c.rgb, float3(0.0));
+        c = rint(saturate(c) * 255.0) / 255.0;
         return dst * (1.0 - c.a) + c;
     }
     return vibrant_sover(cov, dst, P, P[20], 0.0);
@@ -907,4 +934,112 @@ fragment float4 loom_glass_diff_frag(GCOut in [[stage_in]], texture2d<float> com
     float4 c = composite.read(p);
     float4 b = backdrop.read(p);
     return all(c == b) ? float4(0.0) : c;
+}
+
+#include <metal_stdlib>
+using namespace metal;
+
+struct SdfGenOut {
+    float4 position [[position]];
+    float2 uv;
+};
+
+vertex SdfGenOut sdf_gen_vert(uint vid [[vertex_id]]) {
+    float2 c = float2((vid & 1) ? 1.0 : 0.0, (vid & 2) ? 1.0 : 0.0);
+    SdfGenOut o;
+    o.position = float4(c.x * 2.0 - 1.0, 1.0 - c.y * 2.0, 0.0, 1.0);
+    o.uv = c;
+    return o;
+}
+
+constexpr sampler sdfGenZero(coord::normalized, address::clamp_to_zero, filter::nearest);
+
+static half sdf_gen_alpha(texture2d<half> mask, int2 p) {
+    if (p.x < 0 || p.y < 0 || p.x >= int(mask.get_width()) || p.y >= int(mask.get_height())) return 0.0h;
+    return mask.read(uint2(p)).a;
+}
+
+static uint2 sdf_gen_seed(texture2d<uint> seeds, int2 p) {
+    if (p.x < 0 || p.y < 0 || p.x >= int(seeds.get_width()) || p.y >= int(seeds.get_height())) return uint2(0);
+    return seeds.read(uint2(p)).xy;
+}
+
+fragment uint4 brim_init(SdfGenOut in [[stage_in]], texture2d<half> mask [[texture(0)]], constant half* u [[buffer(0)]]) {
+    half c = mask.sample(sdfGenZero, in.uv).a;
+    half l = mask.sample(sdfGenZero, in.uv, int2(-1, 0)).a;
+    half r = mask.sample(sdfGenZero, in.uv, int2(1, 0)).a;
+    half t = mask.sample(sdfGenZero, in.uv, int2(0, -1)).a;
+    half b = mask.sample(sdfGenZero, in.uv, int2(0, 1)).a;
+    half thr = u[0];
+    bool edge = min(min(l, r), min(t, b)) <= thr && c > thr;
+    return edge ? uint4(uint2(floor(in.position.xy)), 0, 0) : uint4(0);
+}
+
+fragment uint4 brim_jump(SdfGenOut in [[stage_in]], texture2d<uint> seeds [[texture(0)]], texture2d<half> mask [[texture(1)]],
+                         constant half* u [[buffer(0)]]) {
+    uint2 pos = uint2(floor(in.position.xy));
+    int jump = int(uint(u[0]));
+    int off = int(uint(u[1]));
+    half thr = u[2];
+    bool inside = mask.sample(sdfGenZero, in.uv).a > thr;
+    half best = INFINITY;
+    uint2 seed = pos;
+    for (int i = -1; i < 2; ++i) {
+        for (int j = -1; j < 2; ++j) {
+            uint2 s = sdf_gen_seed(seeds, int2(pos) + int2(i, j) * jump);
+            if (s.x == 0) continue;
+            float2 dv = float2(pos) - float2(s);
+            float L = sqrt(dot(dv, dv));
+            float a = float(sdf_gen_alpha(mask, int2(s) - int2(off)));
+            float cand = (inside ? a : 1.0 - a) + L;
+            if (cand < float(best)) {
+                seed = s;
+                best = half(cand);
+            }
+        }
+    }
+    return isinf(best) ? uint4(0) : uint4(seed, 0, 0);
+}
+
+fragment half4 sdf_gen_field(SdfGenOut in [[stage_in]], texture2d<uint> seeds [[texture(0)]], texture2d<half> mask [[texture(1)]],
+                             constant float4& u [[buffer(0)]]) {
+    int2 pos = int2(in.position.xy);
+    int off = int(u.y);
+    uint2 s = sdf_gen_seed(seeds, pos);
+    bool inside = u.x < float(sdf_gen_alpha(mask, pos - int2(off)));
+    float2 dv = float2(pos) - float2(s);
+    float L = sqrt(dot(dv, dv));
+    float a = float(sdf_gen_alpha(mask, int2(s) - int2(off)));
+    float d = ((inside ? -L : L) + 0.5 - a) * u.z + u.w;
+    return half4(half(d), 0.0h, 0.0h, 1.0h);
+}
+
+fragment half4 sdf_gen_blur(SdfGenOut in [[stage_in]], texture2d<half> field [[texture(0)]], constant float* u [[buffer(0)]]) {
+    int2 pos = int2(in.position.xy);
+    int2 dir = int2(int(u[0]), int(u[1]));
+    float sigma = u[2];
+    int r = int(ceil(sigma * 3.0));
+    int2 hi = int2(field.get_width(), field.get_height()) - 1;
+    float acc = 0.0, wsum = 0.0;
+    for (int k = -r; k <= r; ++k) {
+        float w = exp(-0.5 * float(k * k) / (sigma * sigma));
+        acc += w * float(field.read(uint2(clamp(pos + dir * k, int2(0), hi))).x);
+        wsum += w;
+    }
+    return half4(half(acc / wsum), 0.0h, 0.0h, 1.0h);
+}
+
+fragment half4 sdf_gen_gradients(SdfGenOut in [[stage_in]], texture2d<half> field [[texture(0)]], texture2d<half> nfield [[texture(1)]],
+                                 constant float4& u [[buffer(0)]]) {
+    int2 pos = int2(in.position.xy);
+    int2 hi = int2(nfield.get_width(), nfield.get_height()) - 1;
+    half D = field.read(uint2(pos)).x;
+    float l = float(nfield.read(uint2(clamp(pos + int2(-1, 0), int2(0), hi))).x);
+    float r = float(nfield.read(uint2(clamp(pos + int2(1, 0), int2(0), hi))).x);
+    float t = float(nfield.read(uint2(clamp(pos + int2(0, -1), int2(0), hi))).x);
+    float b = float(nfield.read(uint2(clamp(pos + int2(0, 1), int2(0), hi))).x);
+    float2 g = float2(r - l, t - b);
+    float2 n = g * rsqrt(dot(g, g));
+    half2 nn = half(u.z) * half2(n) + half(u.w);
+    return half4(half(u.x * float(D) + u.y), nn.x, nn.y, 1.0h);
 }
