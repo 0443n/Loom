@@ -47,7 +47,7 @@ Use it for a backdrop under native video or host-added subviews, which an ordina
 `hitThrough()` (or `hitThrough(cond)`) makes the view and everything under it event-less for the click routing of raised and pass-through views: a click over its painted parts reaches the native views below an `aboveNatives()` subtree, and a `passesThroughUnpainted` view lets it through (for example an edge fade drawn over a native list).
 Taps, hover and menus of Loom elements are not affected: give the view no handlers.
 It does not change hosted natives: a native view keeps taking the clicks over it.
-The host makes a native click-transparent per control with `LoomNativeControl.hitPolicy`.
+The host makes a native click-transparent per control with `LoomNativeControl.hitPolicy`. `LoomHostedControl(view)` wraps an existing view; `keepsSize:` keeps its size.
 `.view` (default) lets the whole view take clicks. `.none` makes it click-transparent: `ZStack { Media("video") }.onTap { … }` then delivers the click, hover, menu and wheel to the document under the video, whatever the native view's own `hitTest` does, inside scrolled containers and raised planes too.
 A native or Loom view under a `.none` native still takes the click. `.subviews` lets only the view's subviews take clicks, so a control that spans a whole card but draws one opaque part takes clicks on that part and the rest reaches the card's `onTap`.
 
@@ -139,6 +139,7 @@ A host can hand media bytes to a document at run time instead of naming a bundle
 - **Host switches for hosted views (opt-in).** `LoomView.nativesFollowPaintOrder` keeps the screen's own hosted views stacked in the document's paint order (keyed siblings that swap places swap their views too, without re-creating them; a new view goes under a later sibling). Views inside a `LoomPresentationHost` always follow it.
   `LoomView.nativeMovesFollowCurve` moves a hosted `Media` view on the curve of its `"in|out"` owner: a spring `animation(mass:stiffness:damping:springDuration:duration:)` becomes Core Animation spring animations on the view's position and bounds; a zero duration and drag-tracking updates move it at once.
   A host that starts a flush with `LoomRuntime.animateNextFlush(_ duration:, curve:)` makes every structural move of that flush (siblings sliding to their new place, hosted `Media` views) use the given `LoomCurve` instead of the default easeOut, stretched to the longest duration requested for that flush.
+- **Artwork layers.** Subclass `LoomHostedArtwork` for a layer in a `Media` element and override `arrange`, `hostChanged` or `playbackChanged`.
 - **Playback in a window that is not key.** A `LoomNativePlaybackControl` or a playing `LoomHostedLayer` is paused while its window is not the key window (or is occluded).
   One that returns true from `playsInBackgroundWindow` (default false) keeps `setPlayable(true)` while its window is on screen and not occluded even when another window is key (a screen-share picker's live previews while the user clicks the window to share); the viewport scan is unchanged, and the other playback of the view still pauses.
 - **Content slots.** A `LoomNativeSlot` wraps one hosted child. Its wrapper follows the Media frame and continuous corners, leaving child sizing to the host.

@@ -392,7 +392,7 @@ public struct LoomHostTextDecoration {
     let selectionGeometry: SelectionGeometry?
     let drawsLiveWithConcealedSpoilers: Bool
     let clipsGlyphsToSelection: Bool
-    let draw: (CGContext, Pass, () -> Void) -> Void
+    public let draw: (CGContext, Pass, () -> Void) -> Void
 
     public init(bounds: CGRect, cost: Int = 1024, selectionGeometry: SelectionGeometry? = nil,
                 drawsLiveWithConcealedSpoilers: Bool = false, draw: @escaping (CGContext, Pass, () -> Void) -> Void) {

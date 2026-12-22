@@ -42,6 +42,10 @@ public enum LoomModalMorphContext {
         return try action()
     }
 
+    public static func withSource<Result>(host: AnyObject?, perform action: () throws -> Result) rethrows -> Result {
+        try withSource((host as? NSView).map { view in { [weak view] in view } } ?? current, perform: action)
+    }
+
     public static func register(image: CGImage, screenRect: CGRect) {
         pending = Snapshot(image: image, screenRect: screenRect)
         pendingTime = CFAbsoluteTimeGetCurrent()
@@ -215,6 +219,9 @@ public protocol InteractionContentViewProtocol: AnyObject {
 }
 
 public extension InteractionContentViewProtocol {
+    func contentInteractionView(for stableId: AnyHashable, animateIn: Bool) -> NSView? { nil }
+    func addAccesoryOnCopiedView(for stableId: AnyHashable, view: NSView) {}
+
     func contentInteractionAnchor(for stableId: AnyHashable, animateIn: Bool) -> InteractionContentAnchor? {
         contentInteractionView(for: stableId, animateIn: animateIn).map(InteractionContentAnchor.init(view:))
     }

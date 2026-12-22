@@ -366,6 +366,20 @@ private final class ScrollClipView: NSClipView {
 
 open class ScrollView: NSScrollView {
     public var applyExternalScroll: ((NSEvent) -> Bool)? = nil
+    public var onScroll: (() -> Void)?
+    public var offset: CGPoint {
+        get { contentView.bounds.origin }
+        set {
+            contentView.scroll(to: newValue)
+            reflectScrolledClipView(contentView)
+        }
+    }
+    public var clips = true {
+        didSet {
+            layer?.masksToBounds = clips
+            contentView.layer?.masksToBounds = clips
+        }
+    }
     public var hitTestRedirect: ((NSView, NSPoint) -> NSView?)?
 
     override public static var isCompatibleWithResponsiveScrolling: Bool { true }
@@ -397,6 +411,11 @@ open class ScrollView: NSScrollView {
     open override func hitTest(_ point: NSPoint) -> NSView? {
         guard let target = super.hitTest(point) else { return nil }
         return hitTestRedirect?(target, point) ?? target
+    }
+
+    open override func reflectScrolledClipView(_ clip: NSClipView) {
+        super.reflectScrolledClipView(clip)
+        onScroll?()
     }
 
     open override func scrollWheel(with event: NSEvent) {
