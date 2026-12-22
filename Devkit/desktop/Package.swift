@@ -18,7 +18,13 @@ let rpaths: [LinkerSetting] = [
 ]
 #endif
 
-let hostLink: [LinkerSetting] = [.unsafeFlags(["-L", library]), .linkedLibrary("loom_gpui")] + rpaths
+let hostLibrary: [LinkerSetting] = [.unsafeFlags(["-L", library]), .linkedLibrary("loom_gpui")]
+let hostLink = hostLibrary + rpaths
+#if os(Windows)
+let secondTestLink = hostLibrary
+#else
+let secondTestLink = hostLink
+#endif
 
 let package = Package(
     name: "LoomDesktop",
@@ -29,7 +35,7 @@ let package = Package(
         .target(name: "CLoomHost"),
         .target(name: "WindowsClipboard", dependencies: ["CLoomHost"]),
         .testTarget(name: "WindowsClipboardTests", dependencies: ["WindowsClipboard"], linkerSettings: hostLink),
-        .testTarget(name: "SurfaceLifecycleTests", dependencies: ["CLoomHost"]),
+        .testTarget(name: "SurfaceLifecycleTests", dependencies: ["CLoomHost"], linkerSettings: secondTestLink),
         .executableTarget(
             name: "LoomDesktop",
             dependencies: ["CLoomHost", .product(name: "LoomCore", package: "Loom"), .product(name: "LoomCompiler", package: "Loom"), .product(name: "LoomBenchScenes", package: "Loom")],
