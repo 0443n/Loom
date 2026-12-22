@@ -547,6 +547,47 @@ extension MetalGlassTests {
         XCTAssertEqual(rgb(b, 200, 30), rgb(a, 200, 30))
     }
 
+    func testContentChangesOutsideARenderPassRedrawTheIdleGlass() throws {
+        try requireGPU()
+        let savedStills = LoomMetalGlass.stills
+        LoomMetalGlass.stills = true
+        defer { LoomMetalGlass.stills = savedStills }
+        let source = """
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#808080").frame(width: 400, height: 300).id("back")
+            ZStack {}.frame(width: 200, height: 150).glass(radius: 12).offset(x: 100, y: 75).id("glass")
+        }.frame(width: 400, height: 300)
+        """
+        let (view, window) = try self.view(source)
+        defer { window.close() }
+        func spin() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15)) }
+        spin()
+        let group = try XCTUnwrap(layer(view, id: "glass")?.surface?.metalGlass?.group)
+        let back = try XCTUnwrap(layer(view, id: "back"))
+        let before = group.draws
+        XCTAssertGreaterThan(before, 0)
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32, space: LoomRasterSpace.sRGB,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        back.contents = ctx.makeImage()
+        CATransaction.commit()
+        spin()
+        XCTAssertEqual(group.draws, before)
+        LoomMetalGlass.contentsChanged()
+        spin()
+        XCTAssertEqual(group.draws, before + 1)
+        let media = CAMetalLayer()
+        media.frame = CGRect(x: 120, y: 90, width: 40, height: 40)
+        back.addSublayer(media)
+        var h = Hasher()
+        let plan = try XCTUnwrap(group.plan(root: view.renderer.root, scale: 2, live: false, gamma: 2.2))
+        XCTAssertTrue(group.hash(root: view.renderer.root, plan: plan, skipped: [], into: &h))
+        media.removeFromSuperlayer()
+    }
+
     func testClipTrueMasksTheMetalOutputToTheShape() throws {
         try requireGPU()
         let source = """

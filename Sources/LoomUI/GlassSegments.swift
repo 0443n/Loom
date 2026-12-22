@@ -566,6 +566,7 @@ final class SegmentsLayer: LoomLayer {
         control.mount(on: self)
         if let renderer {
             renderer.metalGlass.register(control: control, owner: self)
+            LoomMetalGlass.track(renderer)
             control.redraw = { [weak renderer, weak control] in
                 DispatchQueue.main.async { renderer?.drawMetalControl(control) }
             }

@@ -67,6 +67,7 @@ public enum LoomImageNames {
             }
             if layers[name]?.isEmpty == true { layers[name] = nil }
         }
+        LoomMetalGlass.contentsChanged()
     }
 
     public static func forget(_ names: Set<String>) {
