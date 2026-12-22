@@ -48,6 +48,7 @@ Use it for a backdrop under native video or host-added subviews, which an ordina
 Taps, hover and menus of Loom elements are not affected: give the view no handlers.
 It does not change hosted natives: a native view keeps taking the clicks over it.
 The host makes a native click-transparent per control with `LoomNativeControl.hitPolicy`. `LoomHostedControl(view)` wraps an existing view; `keepsSize:` keeps its size.
+Without AppKit, adopt `LoomHostProvider` (`nativeHost`) or `LoomLayerProvider` (`nativeContent`).
 `.view` (default) lets the whole view take clicks. `.none` makes it click-transparent: `ZStack { Media("video") }.onTap { … }` then delivers the click, hover, menu and wheel to the document under the video, whatever the native view's own `hitTest` does, inside scrolled containers and raised planes too.
 A native or Loom view under a `.none` native still takes the click. `.subviews` lets only the view's subviews take clicks, so a control that spans a whole card but draws one opaque part takes clicks on that part and the rest reaches the card's `onTap`.
 

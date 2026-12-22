@@ -236,6 +236,8 @@ public struct InteractionContentAnchor {
             self.view = view
             self.rect = rect
         }
+
+        public init(host: LoomHost, rect: CGRect) { self.init(view: host as! NSView, rect: rect) }
     }
 
     public struct Resolved {
@@ -271,6 +273,12 @@ public struct InteractionContentAnchor {
 
     public init(view: NSView) {
         source = { [weak view] in view.map { ($0, nil) } }
+    }
+
+    public init(host: LoomHost) { self.init(view: host as! NSView) }
+
+    public func child(_ index: Int) -> InteractionContentAnchor? {
+        source().flatMap { $0.view.subviews.indices.contains(index) ? InteractionContentAnchor(view: $0.view.subviews[index]) : nil }
     }
 
     public init(region: @escaping () -> Region?) {

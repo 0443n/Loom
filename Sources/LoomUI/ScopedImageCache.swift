@@ -731,9 +731,9 @@ extension LoomScopedImageCache {
         return liveCaches.reduce(0) { $0 + $1.removeUnused() }
     }
 
-    public static func noteDisplayed(_ image: CGImage, in view: NSView) {
+    public static func noteDisplayed(_ image: CGImage, in host: LoomHost) {
         let holders = liveCaches.filter { $0.contains(image) }
-        guard !holders.isEmpty, let scope = displayScope(for: view) else {
+        guard !holders.isEmpty, let view = host as? NSView, let scope = displayScope(for: view) else {
             return
         }
         for cache in holders {

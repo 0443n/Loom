@@ -50,8 +50,8 @@ open class LoomHostedControl: LoomNativeControl {
     private let keepsSize: Bool
     private let apply: ((Element) -> Void)?
 
-    public init(_ view: NSView, opacity: Bool = false, motion: Bool = false, transforms: Bool = false, keepsSize: Bool = false, apply: ((Element) -> Void)? = nil) {
-        (self.view, followsAncestorOpacity, followsAncestorMotion, followsAncestorTransforms) = (view, opacity, motion, transforms)
+    public init(_ view: LoomHost, opacity: Bool = false, motion: Bool = false, transforms: Bool = false, keepsSize: Bool = false, apply: ((Element) -> Void)? = nil) {
+        (self.view, followsAncestorOpacity, followsAncestorMotion, followsAncestorTransforms) = (view as! NSView, opacity, motion, transforms)
         (self.keepsSize, self.apply) = (keepsSize, apply)
     }
 

@@ -45,6 +45,7 @@ extension LoomView: WindowTextEditor {
 public extension NSWindow {
     var bounds: NSRect { NSRect(origin: .zero, size: frame.size) }
     var hasEditableTextResponder: Bool { (firstResponder as? WindowTextEditor)?.isEditable == true }
+    var hasTextResponder: Bool { firstResponder is NSText || firstResponder is NSTextField }
 }
 
 public protocol LoomAppearanceView: AnyObject {
@@ -300,7 +301,7 @@ open class LoomController: NSObject {
         }
         if canBecomeResponder, let observedWindow {
             LoomView.windowBridge.setResponder(observedWindow, self, responderPriority) { [weak self] in
-                self?.firstResponder()
+                self?.firstResponder() as? NSResponder
             }
             if let become = becomeFirstResponder(), become {
                 LoomView.windowBridge.applyResponderIfNeeded(observedWindow)
@@ -329,7 +330,7 @@ open class LoomController: NSObject {
     open func viewDidDisappear(_ animated: Bool) { ViewControllerLifecycleHooks.didDisappear?(self) }
     open func becomeFirstResponder() -> Bool? { false }
     open var hostWindow: NSWindow? { storedWindow ?? _view?.window }
-    open func firstResponder() -> NSResponder? { nil }
+    open func firstResponder() -> LoomFocusTarget? { nil }
     open func nextResponder() -> NSResponder? { nil }
     open var hasNextResponder: Bool { false }
     open var responderPriority: HandlerPriority { .low }

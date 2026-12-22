@@ -50,6 +50,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
     public var onSnapshot: ((Snapshot) -> Void)?
     public var onScroll: ((NSEvent) -> Void)?
     public var onCommand: ((Selector) -> Bool)?
+    public var onEditCommand: ((LoomFieldCommand) -> Bool)?
     public var onCancel: (() -> Void)?
     private var selectionAnchor: Int?
     public var onWindowDeparture: (() -> Void)?
@@ -827,6 +828,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
         if let onCommand, onCommand(commandSelector) {
             return true
         }
+        if let onEditCommand, let command = LoomFieldCommand(commandSelector), onEditCommand(command) { return true }
         if #available(macOS 27.0, *), moveVisually(textView, command: commandSelector) { return true }
         if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
             setString("")

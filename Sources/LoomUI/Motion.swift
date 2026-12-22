@@ -970,6 +970,16 @@ public enum ContainedViewLayoutTransition {
         if case let .animated(_, curve) = self { return curve }
         return .linear
     }
+
+    public static func named(_ curve: String, duration: Double?) -> ContainedViewLayoutTransition {
+        guard let duration else { return .immediate }
+        switch curve {
+        case "easeInOut": return .animated(duration: duration, curve: .easeInEaseOut)
+        case "linear": return .animated(duration: duration, curve: .linear)
+        case "spring": return .animated(duration: duration, curve: .spring)
+        default: return .animated(duration: duration, curve: .easeOut)
+        }
+    }
 }
 
 public extension ContainedViewLayoutTransition {

@@ -21,6 +21,17 @@ final class SearchTests: XCTestCase {
         return (window, view)
     }
 
+    func testFieldCommandsAreNamed() {
+        let (window, field) = make()
+        defer { window.close() }
+        var commands: [LoomFieldCommand] = []
+        field.onEditCommand = { commands.append($0); return true }
+        for selector in [#selector(NSResponder.cancelOperation(_:)), #selector(NSResponder.deleteBackward(_:)), #selector(NSResponder.insertNewline(_:))] {
+            XCTAssertTrue(field.textView(field.textInput, doCommandBy: selector))
+        }
+        XCTAssertEqual(commands, [.cancel, .deleteBackward, .submit])
+    }
+
     func testVisualSearchSelectionAndComposedCharacters() throws {
         guard #available(macOS 27.0, *) else { throw XCTSkip() }
         let (window, field) = make()

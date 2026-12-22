@@ -19,7 +19,7 @@ public protocol LoomDocumentModalContent: AnyObject {
     var modalCornerRadius: CGFloat { get }
     var modalBackgroundColor: CGColor? { get }
     func modalChrome(bounds: NSSize) -> LoomDocumentModal.Chrome
-    func modalAttach(_ modal: LoomDocumentModal?, window: NSWindow)
+    func modalAttach(_ modal: LoomDocumentModal?, window: LoomHostWindow)
     func modalLoad()
     func modalWhenReady(_ ready: @escaping () -> Void) -> () -> Void
     func modalWillAppear()
@@ -30,7 +30,7 @@ public protocol LoomDocumentModalContent: AnyObject {
     func modalLayout(_ frame: NSRect, duration: Double?, curve: String)
     func modalDidResize(_ size: NSSize, animated: Bool)
     func modalPerform(_ action: String, _ arguments: [Value], in modal: LoomDocumentModal) -> LoomDocumentModal.KeyResult?
-    func modalFirstResponder() -> NSResponder?
+    func modalFirstResponder() -> LoomFocusTarget?
 }
 
 public final class LoomDocumentModal: NSObject {
@@ -283,7 +283,7 @@ public final class LoomDocumentModal: NSObject {
         }
         var keys = Bindings(any: handler("any", .rejected), escape: handler("escape"), enter: handler("enter"), pointer: handler("pointer", .rejected))
         if bindings["responder"] == .bool(true) {
-            keys.responder = { [weak content] in content?.modalFirstResponder() }
+            keys.responder = { [weak content] in content?.modalFirstResponder() as? NSResponder }
         }
         Self.host.bind(window, self, keys, content)
         Self.registry.append(Weak(modal: self))
