@@ -2683,6 +2683,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 let alignment: NSTextAlignment = !e.rightToLeft ? .natural : (e.style.textAlign == .center ? .center : (e.style.textAlign == .start ? .left : .right))
                 if field.alignment != alignment { field.alignment = alignment }
                 if e.style.secretField.isEmpty { showBoundText(boundText(e), in: field, id: id) }
+                LoomTextContentType.apply(e.style.contentType, to: field)
                 applyCaretColor(e, field)
             }
             let r: CGRect
