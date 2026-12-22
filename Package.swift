@@ -103,7 +103,7 @@ let portableOnly = true
 #endif
 
 if portableOnly {
-    let portableTargets: Set<String> = ["LoomSIMD", "LoomGeometry", "LoomCoreAnimation", "LoomGame", "LoomWireBytes", "LoomTiledImport", "LoomCore", "LoomCompiler"]
+    let portableTargets: Set<String> = ["LoomSIMD", "LoomGeometry", "LoomCoreAnimation", "LoomGame", "LoomWireBytes", "LoomAudioPayload", "LoomTiledImport", "LoomCore", "LoomCompiler"]
     package.targets = package.targets.filter { portableTargets.contains($0.name) }
     package.targets.append(.testTarget(name: "LoomTests", dependencies: ["LoomCoreAnimation", "LoomCore", "LoomCompiler", "LoomGeometry", "LoomGame"]))
     package.products = package.products.filter { portableTargets.contains($0.name) }
