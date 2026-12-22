@@ -34,7 +34,7 @@ let package = Package(
     targets: [
         .target(name: "CLoomHost"),
         .target(name: "WindowsClipboard", dependencies: ["CLoomHost"]),
-        .testTarget(name: "WindowsClipboardTests", dependencies: ["WindowsClipboard"], linkerSettings: hostLink),
+        .testTarget(name: "WindowsClipboardTests", dependencies: ["WindowsClipboard"], linkerSettings: secondTestLink),
         .testTarget(name: "SurfaceLifecycleTests", dependencies: ["CLoomHost"], linkerSettings: secondTestLink),
         .testTarget(name: "LoomDesktopTests", dependencies: ["LoomDesktop"], linkerSettings: secondTestLink),
         .executableTarget(
