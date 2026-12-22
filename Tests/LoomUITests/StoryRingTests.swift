@@ -352,6 +352,25 @@ final class StoryRingTests: XCTestCase {
         XCTAssertEqual(layer.draws, draws + 1, Self.behaviors[9])
     }
 
+    func testFadedProgressLeavesInsideTheNextFrameWhileFramesRun() throws {
+        let (view, layer) = try makeView()
+        view.runtime.set("ring", .record(["count": .int(2), "unseen": .int(1), "loading": .bool(true)]))
+        view.updateNow()
+        CATransaction.flush()
+        let shown = layer.sublayers?.count ?? 0
+        LoomFrameCommit.beginFrames()
+        defer { LoomFrameCommit.endFrames() }
+        view.runtime.set("ring", .record(["count": .int(2), "unseen": .int(1), "loading": .bool(false)]))
+        view.updateNow()
+        CATransaction.flush()
+        XCTAssertFalse(layer.showsProgress)
+        XCTAssertEqual(layer.sublayers?.count ?? 0, shown, "the fading progress left before its fade ended")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(layer.sublayers?.count ?? 0, shown, "the faded progress left outside a frame")
+        LoomFrameCommit.frame(bracket: true) {}
+        XCTAssertEqual(layer.sublayers?.count ?? 0, shown - 1)
+    }
+
     func testOpenAnimationSourceIsTheAvatar() throws {
         let doc = try LoomCompiler.compile("""
         ZStack(alignment: .topLeading) {

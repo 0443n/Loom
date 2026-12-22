@@ -370,6 +370,7 @@ final class LoomFrameClock: NSObject {
         #else
         for (id, s) in snapshot { notify(id, s) }
         #endif
+        LoomFrameCommit.runDueWork()
         if shared { CATransaction.commit() }
         if traced, CACurrentMediaTime() - began > 0.005 {
             LoomGlideTrace.log("frame.work total=\(String(format: "%.2f", (CACurrentMediaTime() - began) * 1000))ms subscribers=\(spent.joined(separator: ","))")

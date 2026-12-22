@@ -8,6 +8,7 @@ enum LoomFrameCommit {
     private static var hostWork: [() -> Void] = []
     private static var refreshesShaders = false
     private static var frameWork: [() -> Void] = []
+    private static var timedWork: [(due: CFTimeInterval, work: () -> Void)] = []
     private static var retiredLayers: [CALayer] = []
     private static var frames = 0
     private static var drainScheduled = false
@@ -24,7 +25,10 @@ enum LoomFrameCommit {
 
     static func endFrames() {
         frames -= 1
-        if frames == 0 { LoomRetiredContents.releaseLater() }
+        if frames == 0 {
+            LoomRetiredContents.releaseLater()
+            scheduleTimedWork()
+        }
         guard frames == 0, hasPending, !drainScheduled else { return }
         drainScheduled = true
         DispatchQueue.main.async {
@@ -73,6 +77,40 @@ enum LoomFrameCommit {
         return true
     }
 
+    static func afterAnimations(on layer: CALayer, keys: [String], _ work: @escaping () -> Void) -> Bool {
+        guard frames > 0 else { return false }
+        let now = CACurrentMediaTime()
+        var due = now
+        for key in keys {
+            guard let animation = layer.animation(forKey: key) else { continue }
+            guard animation.repeatCount == 0, animation.repeatDuration == 0, !animation.autoreverses, animation.speed > 0 else { return false }
+            let start = animation.beginTime == 0 ? now : layer.convertTime(animation.beginTime, to: nil)
+            due = max(due, start + animation.duration / Double(animation.speed))
+        }
+        timedWork.append((due, work))
+        return true
+    }
+
+    static func runDueWork() {
+        guard !timedWork.isEmpty else { return }
+        let now = CACurrentMediaTime()
+        var due: [() -> Void] = []
+        timedWork.removeAll { item in
+            guard item.due <= now else { return false }
+            due.append(item.work)
+            return true
+        }
+        for work in due { work() }
+    }
+
+    private static func scheduleTimedWork() {
+        let pending = timedWork
+        timedWork = []
+        for item in pending {
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, item.due - CACurrentMediaTime()), execute: item.work)
+        }
+    }
+
     static func frame(bracket: Bool = false, joinsRunLoop: Bool = false, drains: Bool = true, _ step: () -> Void) {
         guard depth == 0, drains else {
             depth += 1
@@ -114,6 +152,7 @@ enum LoomFrameCommit {
     }
 
     private static func drain() {
+        runDueWork()
         if !frameWork.isEmpty {
             var work: [() -> Void] = []
             swap(&work, &frameWork)

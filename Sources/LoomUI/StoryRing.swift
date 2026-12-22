@@ -360,24 +360,27 @@ final class StoryRingLayer: LoomLayer {
         } else if let colorLayer {
             self.colorLayer = nil
             if animated {
-                animateOpacity(colorLayer, to: 0, animated: true) { [weak colorLayer] in
-                    colorLayer?.removeFromSuperlayer()
-                }
+                animateOpacity(colorLayer, to: 0, animated: true, removing: true)
             } else {
                 colorLayer.removeFromSuperlayer()
             }
         }
     }
 
-    private func animateOpacity(_ layer: CALayer, to value: Float, animated: Bool, completion: (() -> Void)? = nil) {
+    private func animateOpacity(_ layer: CALayer, to value: Float, animated: Bool, removing: Bool = false) {
         let from = layer.presentation()?.opacity ?? layer.opacity
         layer.opacity = value
         guard animated, from != value else {
-            completion?()
+            if removing { layer.removeFromSuperlayer() }
             return
         }
         let transaction = LoomFrameCommit.transaction
         let track = LoomScalarTrack(.opacity, .tween(Double(from), Double(value)), duration: 0.2, curve: .easeOut)
-        transaction.animate(track, on: layer, key: Self.fadeKey, completion: completion)
+        let remove: () -> Void = { [weak layer] in layer?.removeFromSuperlayer() }
+        guard removing, LoomFrameCommit.defers else {
+            return transaction.animate(track, on: layer, key: Self.fadeKey, completion: removing ? remove : nil)
+        }
+        transaction.animate(track, on: layer, key: Self.fadeKey)
+        if !LoomFrameCommit.afterAnimations(on: layer, keys: [Self.fadeKey], remove) { remove() }
     }
 }

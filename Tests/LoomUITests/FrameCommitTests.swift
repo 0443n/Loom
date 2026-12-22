@@ -209,4 +209,75 @@ final class FrameCommitTests: XCTestCase {
         XCTAssertEqual(progress.opacity, 0.5)
         XCTAssertEqual(scroll.opacity, 0.5)
     }
+
+    private func fade(_ layer: CALayer, duration: CFTimeInterval, repeats: Bool = false) {
+        let animation = CABasicAnimation(keyPath: "opacity")
+        animation.fromValue = 1
+        animation.toValue = 0
+        animation.duration = duration
+        if repeats { animation.repeatCount = .infinity }
+        layer.add(animation, forKey: "fade")
+    }
+
+    func testWorkAfterAnimationsIsLeftToCoreAnimationWithoutFrames() {
+        let layer = CALayer()
+        fade(layer, duration: 0.05)
+        XCTAssertFalse(LoomFrameCommit.afterAnimations(on: layer, keys: ["fade"]) {})
+    }
+
+    func testWorkAfterAnimationsIsLeftToCoreAnimationWhenTheyRepeat() {
+        let layer = CALayer()
+        LoomFrameCommit.beginFrames()
+        defer { LoomFrameCommit.endFrames() }
+        fade(layer, duration: 0.05, repeats: true)
+        XCTAssertFalse(LoomFrameCommit.afterAnimations(on: layer, keys: ["fade"]) {})
+    }
+
+    func testWorkAfterAnimationsRunsInTheFirstFrameAfterTheyEnd() {
+        let layer = CALayer()
+        LoomFrameCommit.beginFrames()
+        defer { LoomFrameCommit.endFrames() }
+        fade(layer, duration: 0.05)
+        var ran = false
+        XCTAssertTrue(LoomFrameCommit.afterAnimations(on: layer, keys: ["fade", "missing"]) { ran = true })
+        LoomFrameCommit.frame(bracket: true) {}
+        XCTAssertFalse(ran, "the work ran before the animation ended")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+        XCTAssertFalse(ran, "the work ran outside a frame")
+        var ranBeforeStep = false
+        LoomFrameCommit.frame(bracket: true) { ranBeforeStep = ran }
+        XCTAssertTrue(ranBeforeStep)
+    }
+
+    func testWorkAfterAnimationsStillRunsWhenFramesStop() {
+        let layer = CALayer()
+        LoomFrameCommit.beginFrames()
+        fade(layer, duration: 0.05)
+        var ran = false
+        XCTAssertTrue(LoomFrameCommit.afterAnimations(on: layer, keys: ["fade"]) { ran = true })
+        LoomFrameCommit.endFrames()
+        let deadline = Date().addingTimeInterval(2)
+        while !ran && Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        XCTAssertTrue(ran)
+    }
+
+    func testFrameClockRunsWorkAfterAnimationsInItsFrame() {
+        let clock = LoomFrameClock(view: NSView(frame: NSRect(x: 0, y: 0, width: 10, height: 10)))
+        let layer = CALayer()
+        var ran = false
+        let cancel = clock.add(maxFps: 0, fast: true) { _ in }
+        defer { cancel() }
+        LoomFrameCommit.beginFrames()
+        defer { LoomFrameCommit.endFrames() }
+        fade(layer, duration: 0.05)
+        XCTAssertTrue(LoomFrameCommit.afterAnimations(on: layer, keys: ["fade"]) { ran = true })
+        clock.deliver(CACurrentMediaTime())
+        XCTAssertFalse(ran)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+        XCTAssertFalse(ran, "the work ran outside a frame")
+        clock.deliver(CACurrentMediaTime())
+        XCTAssertTrue(ran)
+    }
 }
