@@ -30,6 +30,26 @@ public extension LoomTransform3D {
     @_disfavoredOverload
     init(affine m: CGAffineTransform) { self.init(affine: LoomTransform(m)) }
 }
+
+public extension SpinnerDrawing {
+    static func draw(in context: CGContext, size: CGSize, color: (Int) -> CGColor) {
+        let geometry = geometry(for: LoomSize(size))
+        context.translateBy(x: geometry.center.x, y: geometry.center.y)
+        let path = CGMutablePath()
+        path.move(to: geometry.finStart.cgPoint)
+        path.addLine(to: geometry.finEnd.cgPoint)
+        context.setLineWidth(geometry.lineWidth)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        for fin in 0..<finCount {
+            context.setStrokeColor(color(fin))
+            context.addPath(path)
+            context.closePath()
+            context.strokePath()
+            context.rotate(by: stepAngle)
+        }
+    }
+}
 #else
 import Foundation
 

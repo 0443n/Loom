@@ -146,6 +146,13 @@ enum LoomLinkScanner {
         return zones.contains(zone) || zonesInAnyCase.contains(zone.lowercased()) || (labels.count > 2 && labels[0].lowercased() == "www")
     }
 
+    static func hasCompleteLinkTail(_ units: [UInt16], in range: Range<Int>) -> Bool {
+        guard !units[range].contains(where: isBreak) else { return false }
+        var limit = range.upperBound
+        while limit < units.count, openingBracket(for: units[limit]) != nil { limit += 1 }
+        return tailEnd(units, from: range.lowerBound, before: limit) == range.upperBound
+    }
+
     private static func tailEnd(_ units: [UInt16], from start: Int, before limit: Int) -> Int {
         var open: [UInt16] = []
         var end = start

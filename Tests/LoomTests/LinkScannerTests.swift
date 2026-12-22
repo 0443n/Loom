@@ -98,6 +98,38 @@ final class LinkScannerTests: XCTestCase {
         XCTAssertEqual(found.map(\.range), links.map { (text as NSString).range(of: $0) })
     }
 
+    func testTONConnectLinksTakePriorityOverDomainsInsideTheirQueries() {
+        let links = ["before.ton", "tc://?domain=Alice.ton&endpoint=localhost:8080", "tG://?domain=Bob.ToN&v=2", "after.ton"]
+        let text = "🌍 " + links.joined(separator: " ")
+        let found = detectedTextLinks(in: text).sorted { $0.range.location < $1.range.location }
+        XCTAssertEqual(found.map(\.text), links)
+        XCTAssertEqual(found.map(\.range), links.map { (text as NSString).range(of: $0) })
+    }
+
+    func testTONConnectLinksKeepTheirExistingQueryAndStandaloneDomainOrder() {
+        let cases: [(String, [String])] = [
+            ("tc://?id=a)b", ["tc://?id=a)b"]),
+            ("tc://?id=abc after.ton", ["after.ton", "tc://?id=abc"]),
+        ]
+        for (text, links) in cases {
+            let found = detectedTextLinks(in: text)
+            XCTAssertEqual(found.map(\.text), links, text)
+            XCTAssertEqual(found.map(\.range), links.map { (text as NSString).range(of: $0) }, text)
+        }
+    }
+
+    func testTONConnectLinksKeepSeparateDomainsAcrossLinkBreaks() {
+        for separator in ["，", "。", "<", "\"", "«", ")(", "]["] {
+            let text = "🌍 tc://?domain=Alice.ton\(separator)other.ton"
+            let source = text as NSString
+            let separatorRange = source.range(of: separator)
+            let domain = source.range(of: "other.ton")
+            let found = detectedTextLinks(in: text)
+            XCTAssertTrue(found.contains { $0.range == domain && $0.text == "other.ton" }, text)
+            XCTAssertFalse(found.contains { $0.range.location < separatorRange.location && $0.range.upperBound > separatorRange.upperBound }, text)
+        }
+    }
+
     func testMailAddressesAreLinked() {
         let cases: [(String, [String])] = [
             ("write to first.last+tag@mail.example.com.", ["first.last+tag@mail.example.com"]),

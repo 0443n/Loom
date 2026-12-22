@@ -455,12 +455,25 @@ private enum LoomLinkDetector {
         #else
         results.append(contentsOf: LoomLinkScanner.ranges(in: utf16))
         #endif
+        let connectRanges = tonConnectRegex?.matches(in: text, options: [], range: full).map(\.range) ?? []
+        var connectCoverage = IndexSet()
+        if !connectRanges.isEmpty {
+            let detectedCoverage = results.reduce(into: IndexSet()) { coverage, range in
+                coverage.insert(integersIn: range.location ..< range.upperBound)
+            }
+            for range in connectRanges {
+                let span = range.location ..< range.upperBound
+                if !detectedCoverage.intersects(integersIn: span), LoomLinkScanner.hasCompleteLinkTail(utf16, in: span) {
+                    connectCoverage.insert(integersIn: span)
+                }
+            }
+        }
         tonRegex?.enumerateMatches(in: text, options: [], range: full) { match, _, _ in
-            if let match { results.append(match.range) }
+            if let range = match?.range, !connectCoverage.contains(integersIn: range.location ..< range.upperBound) {
+                results.append(range)
+            }
         }
-        tonConnectRegex?.enumerateMatches(in: text, options: [], range: full) { match, _, _ in
-            if let match { results.append(match.range) }
-        }
+        results.append(contentsOf: connectRanges)
         if mentions || hashtags || commands {
             var mentionStart = -1
             var hashtagStart = -1
