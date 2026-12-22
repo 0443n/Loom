@@ -111,7 +111,7 @@ enum LoomFrameCommit {
         }
     }
 
-    static func frame(bracket: Bool = false, joinsRunLoop: Bool = false, drains: Bool = true, _ step: () -> Void) {
+    static func frame(bracket: Bool = false, drains: Bool = true, _ step: () -> Void) {
         guard depth == 0, drains else {
             depth += 1
             step()
@@ -126,7 +126,7 @@ enum LoomFrameCommit {
             step()
             return
         }
-        if joinsRunLoop { joinRunLoopCommit() }
+        joinRunLoopCommit()
         transaction.commit {
             drain()
             step()
@@ -215,7 +215,7 @@ extension LoomView {
     public static func replaceAppearance(_ changes: () -> Void) {
         precondition(Thread.isMainThread)
         guard !isReplacingAppearance else { return changes() }
-        LoomFrameCommit.frame(bracket: true, joinsRunLoop: true) {
+        LoomFrameCommit.frame(bracket: true) {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             appearanceCompletions = []

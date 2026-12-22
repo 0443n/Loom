@@ -103,7 +103,7 @@ final class ScrollFrameCommitTests: XCTestCase {
     func testJoiningFrameCommitsWithTheRunLoop() {
         let probe = CommitProbe()
         CATransaction.flush()
-        LoomFrameCommit.frame(bracket: true, joinsRunLoop: true) { probe.mark() }
+        LoomFrameCommit.frame(bracket: true) { probe.mark() }
         XCTAssertEqual(probe.pendingMarks, 1, "a bracketed frame committed on its own instead of with the run loop")
         CATransaction.flush()
         XCTAssertEqual(probe.committedMarks, 1)
@@ -114,7 +114,7 @@ final class ScrollFrameCommitTests: XCTestCase {
         LoomFrameCommit.beginFrames()
         XCTAssertTrue(LoomFrameCommit.deferWork { probe.mark() })
         CATransaction.flush()
-        LoomFrameCommit.frame(joinsRunLoop: true) { probe.mark() }
+        LoomFrameCommit.frame { probe.mark() }
         LoomFrameCommit.endFrames()
         XCTAssertEqual(probe.pendingMarks, 2, "deferred frame work committed on its own instead of with the run loop")
         CATransaction.flush()
@@ -159,6 +159,38 @@ final class ScrollFrameCommitTests: XCTestCase {
             XCTAssertEqual(probe.pendingMarks, 0)
         }
         XCTAssertEqual(probe.committedMarks, 6)
+    }
+
+    func testScrollFrameDrainingDeliveriesCommitsWithTheRunLoop() throws {
+        let probe = CommitProbe()
+        let doc = try LoomCompiler.compile("""
+        state rows = []
+        ScrollView {
+            List(spacing: 0) {
+                for r in rows key r { Text("Row \\(r)").frame(height: 50).fillWidth().id("t\\(r)") }
+            }
+        }
+        """)
+        let view = LoomView(document: try Document(data: doc.encoded()), frame: NSRect(x: 0, y: 0, width: 300, height: 400))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 400), styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        windows.append(window)
+        view.runtime.set("rows", .list((1 ... 40).map { .int($0) }))
+        view.updateNow()
+        let scroll = try XCTUnwrap(view.firstScroll())
+        XCTAssertEqual(nativeCount(view), 0)
+        LoomView.beginFrameBatching()
+        defer { LoomView.endFrameBatching() }
+        for step in 1 ... 3 {
+            CATransaction.flush()
+            LoomFrameCommit.deliver { probe.mark() }
+            view.scroll(scroll, by: 37)
+            XCTAssertEqual(probe.pendingMarks, 1, "scroll step \(step) drained its deliveries in a commit of its own")
+            CATransaction.flush()
+            XCTAssertEqual(probe.pendingMarks, 0)
+        }
+        XCTAssertEqual(probe.committedMarks, 3)
     }
 
     func testUpdateWithHostedViewsCommitsOnceWithTheRunLoop() throws {
