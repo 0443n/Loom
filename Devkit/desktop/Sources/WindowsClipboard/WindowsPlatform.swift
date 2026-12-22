@@ -1,5 +1,8 @@
 #if LOOM_PLATFORM_SERVICES
 import Foundation
+#if os(Windows)
+import IsolatedProcess
+#endif
 import PlatformServices
 
 public final class WindowsPlatform: PlatformServicing {
@@ -29,6 +32,7 @@ public final class WindowsPlatform: PlatformServicing {
     }
 
     public func pasteboard(named name: String) -> PlatformPasteboard { base.pasteboard(named: name) }
+    public func isolatedService(_ helper: IsolatedHelper) -> IsolatedService { base.isolatedService(helper) }
 
     public static func copy(_ text: String) -> Bool {
         let board = Platform.current.pasteboard
@@ -38,6 +42,7 @@ public final class WindowsPlatform: PlatformServicing {
 
     #if os(Windows)
     public static func install() {
+        ProcessIsolatedBackend.install()
         let platform = WindowsPlatform(NativeOwner())
         Platform.install(platform)
         (platform.screens as? WindowsScreens)?.follow()

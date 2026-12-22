@@ -57,6 +57,10 @@ if let rust = Context.environment["LOOM_ANDROID"] {
     ]
 } else if Context.environment["LOOM_PLATFORM_SERVICES"] != nil || FileManager.default.fileExists(atPath: services + "/Package.swift") {
     package.dependencies.append(.package(name: "PlatformServices", path: services))
+    #if os(Windows)
+    package.dependencies.append(.package(name: "PlatformIsolation", path: services + "/../PlatformIsolation"))
+    package.targets.first { $0.name == "WindowsClipboard" }?.dependencies.append(.product(name: "IsolatedProcess", package: "PlatformIsolation"))
+    #endif
     for target in package.targets where target.name != "CLoomHost" {
         target.swiftSettings = (target.swiftSettings ?? []) + [.define("LOOM_PLATFORM_SERVICES")]
         target.dependencies.append(.product(name: "PlatformServices", package: "PlatformServices"))

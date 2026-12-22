@@ -13,6 +13,8 @@ final class PlatformTests: XCTestCase {
         let host = Platform.current
         let general = host.pasteboard
         XCTAssertTrue(host.workspace === saved.workspace)
+        let helper = IsolatedHelper(name: "helper", operations: [.echo])
+        XCTAssertTrue(host.isolatedService(helper) === host.isolatedService(helper))
         XCTAssertTrue(general.copy("system 👋"))
         XCTAssertFalse(WindowsPlatform.copy("bad\0value"))
         XCTAssertEqual(general.string(forType: .string), "system 👋")
