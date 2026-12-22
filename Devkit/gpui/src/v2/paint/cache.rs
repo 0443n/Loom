@@ -133,6 +133,7 @@ pub(in crate::v2) struct Cache {
     #[cfg(has_paths)]
     path_key: Vec<u8>,
     pub(super) retained: Vec<Rc<Texture>>,
+    pub(super) retained_texts: Vec<Rc<[Glyph]>>,
 }
 
 // Pixels of new gradient bitmaps per frame, and the largest one cached.
@@ -168,6 +169,7 @@ impl Cache {
 
     pub(in crate::v2) fn begin(&mut self, reset: bool) {
         self.retained.clear();
+        self.retained_texts.clear();
         if reset {
             self.tiles.clear();
             self.fresh.clear();

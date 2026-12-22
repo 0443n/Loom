@@ -45,7 +45,6 @@ final class GPUIMirror {
     private var glassContainers: [ObjectIdentifier: Bool] = [:]
     private var colors: [ObjectIdentifier: (CGColor, UInt32)] = [:]
     private let encoder = GPUIDisplayEncoder()
-    private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
     init() { hook = Self.makeHook() }
 
@@ -178,13 +177,7 @@ final class GPUIMirror {
         guard let color else { return 0 }
         let key = ObjectIdentifier(color)
         if let known = colors[key] { return known.1 }
-        var packed: UInt32 = 0
-        if color.pattern == nil, let channels = color.converted(to: Self.sRGB, intent: .defaultIntent, options: nil)?.components, channels.count == 4 {
-            for channel in channels {
-                packed = packed << 8 | UInt32((max(0, min(1, channel.isFinite ? channel : 0)) * 255).rounded())
-            }
-        }
-        if packed & 0xFF == 0 { packed = 0 }
+        let packed = GPUIColor.packed(color)
         colors[key] = (color, packed)
         return packed
     }
@@ -303,6 +296,10 @@ final class GPUIMirror {
         case var .image(image):
             image.opacity *= opacity
             return .image(image)
+        case var .text(run):
+            guard !run.layered else { return nil }
+            run.opacity *= opacity
+            return .text(run)
         case var .path(path):
             path.color = GPUIColor.faded(path.color, opacity)
             return .path(path)
@@ -529,6 +526,7 @@ final class GPUIMirror {
         var inner = node
         if masks { inner.space.clip = node.space.clip.intersection(rect) }
         let contents = visible || (!masks && contentsOverflow(node)) ? contents(of: node) : nil
+        let text = Self.text(of: node.layer)
         if node.kind.isSpecial {
             let draw = {
                 switch self.hook?.paint(inner, in: self) ?? .unsupported {
@@ -543,6 +541,7 @@ final class GPUIMirror {
         let hasChildren = walks && !sublayers.isEmpty
         let draw = {
             if let contents { self.image(contents, in: inner, rounded: false) }
+            if let text { self.text(text, in: inner) }
             if hasChildren { self.children(of: inner, sublayers: sublayers) }
         }
         if clips, !inner.space.clip.isEmpty {
@@ -600,7 +599,7 @@ final class GPUIMirror {
     private func silhouette(_ node: GPUIMirrorNode, color: UInt32) -> Bool {
         let shown = node.shown
         let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
-        guard let contents = node.layer.contents, CFGetTypeID(contents as AnyObject) == CGImage.typeID,
+        guard let contents = node.layer.contents ?? Self.text(of: node.layer)?.picture, CFGetTypeID(contents as AnyObject) == CGImage.typeID,
               shown.contentsRect == unit, shown.contentsCenter == unit else { return false }
         let image = contents as! CGImage
         let density = max(0.01, shown.contentsScale)
@@ -624,14 +623,24 @@ final class GPUIMirror {
     }
 
     private static func overflow(of layer: CALayer, shown: CALayer, bounds: CGRect) -> CGRect? {
-        guard let contents = layer.contents else { return nil }
         let gravity = shown.contentsGravity.rawValue
+        guard let contents = layer.contents else { return text(of: layer).map { placed($0.natural(shown), gravity, in: bounds) } }
         guard gravity != "resize", CFGetTypeID(contents as AnyObject) == CGImage.typeID else { return nil }
         let image = contents as! CGImage
         let part = shown.contentsRect, density = max(0.01, shown.contentsScale)
         let natural = CGSize(width: CGFloat(image.width) * part.width / density, height: CGFloat(image.height) * part.height / density)
         guard natural.width > 0, natural.height > 0 else { return nil }
         return placed(natural, gravity, in: bounds)
+    }
+
+    private static func text(of layer: CALayer) -> GPUIText? {
+        type(of: layer) == TextLayer.self ? (layer as? TextLayer)?.gpuiText : nil
+    }
+
+    private func text(_ text: GPUIText, in node: GPUIMirrorNode) {
+        let target = node.space.rect(Self.placed(text.natural(node.shown), node.shown.contentsGravity.rawValue, in: node.bounds))
+        guard !text.spots.isEmpty, target.width > 0, target.height > 0, target.intersects(node.space.clip) else { return }
+        items.append(.text(GPUITextRun(resource: resources.text(text), rect: target, size: CGSize(width: text.width, height: text.height), layered: text.layered)))
     }
 
     private func contents(of node: GPUIMirrorNode) -> GPUIMirrorResources.Shown? {

@@ -77,7 +77,7 @@ fn measure(items: &[Record], range: Range<usize>, m: Transform) -> Rect {
                 m,
             )),
             _ => {
-                let [x, y, w, h] = floats(p, if item.op == 5 { 16 } else { 0 });
+                let [x, y, w, h] = floats(p, if matches!(item.op, 5 | 21) { 16 } else { 0 });
                 let mut r = rect(x, y, w, h);
                 if item.op == 3 && word(p, 60) & 255 != 0 {
                     let [dx, dy, blur, spread] = floats(p, 44);

@@ -1,5 +1,8 @@
 use super::*;
-use gpui::{AtlasKey, AtlasTile, ImageFrame, PlatformAtlas, RenderImage, RenderImageParams};
+use gpui::{
+    AtlasKey, AtlasTile, FontId, GlyphId, Hsla, ImageFrame, Pixels, PlatformAtlas, RenderGlyphParams,
+    RenderImage, RenderImageParams, rgba,
+};
 use std::{borrow::Cow, rc::Rc};
 
 pub(super) fn word(bytes: &[u8], i: usize) -> u32 {
@@ -118,12 +121,44 @@ impl Texture {
         unpremultiply(&mut data);
         Self::upload(renderer, w, h, data)
     }
+
+    fn coverage(renderer: &MetalRenderer, id: u64, w: u32, h: u32, mask: &[u8]) -> Result<Rc<Self>> {
+        let size = dimensions(w, h)?;
+        let len = w as usize * h as usize;
+        ensure!(mask.len() == len.next_multiple_of(4), "invalid glyph size");
+        let key = AtlasKey::Glyph(RenderGlyphParams {
+            font_id: FontId((id >> 32) as usize),
+            glyph_id: GlyphId(id as u32),
+            font_size: Pixels::ZERO,
+            subpixel_variant: Default::default(),
+            scale_factor: 1.,
+            is_emoji: false,
+            subpixel_rendering: false,
+            dilation: 0,
+        });
+        let atlas = renderer.sprite_atlas().clone();
+        let tile = atlas
+            .get_or_insert_with(key.clone(), &mut || {
+                Ok(Some((size, Cow::Borrowed(&mask[..len]))))
+            })?
+            .context("no atlas tile")?;
+        Ok(Rc::new(Self { atlas, key, tile }))
+    }
+}
+
+pub(super) struct Glyph {
+    pub mask: Rc<Texture>,
+    pub x: f32,
+    pub y: f32,
+    pub color: Hsla,
 }
 
 #[derive(Clone, Default)]
 pub(super) struct Resources {
     pub images: HashMap<u64, (u64, Rc<Texture>)>,
     paths: HashMap<u64, (u64, Rc<[u8]>)>,
+    glyphs: HashMap<u64, (u64, Rc<Texture>)>,
+    texts: HashMap<u64, (u64, Rc<[Glyph]>)>,
     uploads: usize,
     uploaded_bytes: usize,
 }
@@ -137,6 +172,7 @@ impl Resources {
         let textures: std::collections::HashSet<_> = self
             .images
             .values()
+            .chain(self.glyphs.values())
             .map(|(_, image)| image.tile.texture_id)
             .collect();
         let atlas = renderer.sprite_atlas();
@@ -151,6 +187,7 @@ pub(super) struct Record<'a> {
     pub split: usize,
     pub image: Option<Rc<Texture>>,
     pub path: Option<Rc<[u8]>>,
+    pub text: Option<Rc<[Glyph]>>,
 }
 
 pub(super) fn body(frame: &[u8]) -> Result<&[u8]> {
@@ -225,6 +262,7 @@ pub(super) fn parse<'a>(
             split: 0,
             image: None,
             path: None,
+            text: None,
         };
         match (op, p.len()) {
             (3, 64) => {
@@ -249,6 +287,10 @@ pub(super) fn parse<'a>(
             }
             (6, len) if len >= 60 && len == 60 + 4 * word(p, 56) as usize => {
                 item.path = Some(lookup(&pending.as_ref().unwrap_or(resources).paths, p)?);
+            }
+            (21, 44) => {
+                check_floats(&p[16..])?;
+                item.text = Some(lookup(&pending.as_ref().unwrap_or(resources).texts, p)?);
             }
             (7, 32) | (9, 4) | (11, 24) | (66, 0) => {
                 check_floats(p)?;
@@ -305,6 +347,54 @@ pub(super) fn parse<'a>(
                     release(&mut res.images, p)
                 } else {
                     release(&mut res.paths, p)
+                }
+                continue;
+            }
+            (17 | 22, 24..) => {
+                let resources = pending.get_or_insert_with(|| resources.clone());
+                resources.uploads += 1;
+                resources.uploaded_bytes += p.len() - 24;
+                replace(&mut resources.glyphs, p, || {
+                    let (w, h) = (word(p, 16), word(p, 20));
+                    if op == 22 {
+                        Texture::bgra(renderer, w, h, w as usize * 4, &p[24..])
+                    } else {
+                        Texture::coverage(renderer, wide(p, 0), w, h, &p[24..])
+                    }
+                })?;
+                continue;
+            }
+            (19, len)
+                if (20..=20 + 20 * 100_000).contains(&len)
+                    && len == 20 + 20 * word(p, 16) as usize =>
+            {
+                let Resources { glyphs, texts, .. } =
+                    pending.get_or_insert_with(|| resources.clone());
+                replace(texts, p, || {
+                    p[20..]
+                        .as_chunks::<20>()
+                        .0
+                        .iter()
+                        .map(|spot| {
+                            check_floats(&spot[8..16])?;
+                            let (_, mask) = glyphs.get(&wide(spot, 0)).context("missing glyph")?;
+                            Ok(Glyph {
+                                mask: mask.clone(),
+                                x: scalar(spot, 8),
+                                y: scalar(spot, 12),
+                                color: rgba(word(spot, 16)).into(),
+                            })
+                        })
+                        .collect()
+                })?;
+                continue;
+            }
+            (18 | 20, 16) => {
+                let res = pending.get_or_insert_with(|| resources.clone());
+                if op == 18 {
+                    release(&mut res.glyphs, p)
+                } else {
+                    release(&mut res.texts, p)
                 }
                 continue;
             }

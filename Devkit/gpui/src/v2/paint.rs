@@ -1,8 +1,8 @@
 use super::*;
 use frame::*;
 use gpui::{
-    AtlasTile, Background, Bounds, ContentMask, Corners, Edges, PolychromeSprite, Quad,
-    ScaledPixels as Px, Shadow, linear_color_stop, linear_gradient, point, rgba,
+    AtlasTextureKind, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, MonochromeSprite, PolychromeSprite, Quad,
+    ScaledPixels as Px, Shadow, SpriteAnimationId, linear_color_stop, linear_gradient, point, rgba,
 };
 use std::ops::Range;
 use tiny_skia::Transform;
@@ -107,6 +107,48 @@ impl State {
         tile.bounds.size = size(DevicePixels(width), DevicePixels(height));
         self.sprite(scene, tile, bounds, radii, opacity);
         retained.push(image.clone());
+    }
+
+    fn text(self, scene: &mut Scene, item: &Record, retained: &mut Vec<Rc<[Glyph]>>) {
+        let p = item.p;
+        let m = self.matrix;
+        let [x, y, w, h, wide, tall, opacity] = floats(p, 16);
+        let alpha = opacity.clamp(0., 1.) * self.alpha;
+        if w <= 0. || h <= 0. || wide <= 0. || tall <= 0. || alpha <= 0. {
+            return;
+        }
+        let (left, top) = (m.sx * x + m.tx, m.sy * y + m.ty);
+        let (sx, sy) = (m.sx * w / wide, m.sy * h / tall);
+        let content_mask = self.mask();
+        let glyphs = item.text.as_ref().unwrap();
+        scene.push_layer();
+        for glyph in glyphs.iter() {
+            let tile = glyph.mask.tile;
+            let bounds = rect(
+                left + glyph.x * sx,
+                top + glyph.y * sy,
+                tile.bounds.size.width.0 as f32 * sx,
+                tile.bounds.size.height.0 as f32 * sy,
+            );
+            if !bounds.intersects(&self.clip) {
+                continue;
+            }
+            if tile.texture_id.kind == AtlasTextureKind::Polychrome {
+                self.sprite(scene, tile, bounds, Default::default(), glyph.color.a * opacity);
+            } else {
+                scene.insert_primitive(MonochromeSprite {
+                    order: 0,
+                    animation: SpriteAnimationId::NONE,
+                    tile,
+                    bounds,
+                    content_mask,
+                    color: glyph.color.opacity(alpha),
+                    transformation: Default::default(),
+                });
+            }
+        }
+        scene.pop_layer();
+        retained.push(glyphs.clone());
     }
 
     fn paint_drop_shadows(self, scene: &mut Scene, bounds: Rect, radii: Radii, p: &[u8]) {
@@ -214,6 +256,7 @@ impl Painter<'_, '_> {
                         scene.insert_primitive(path);
                     }
                 }
+                21 => state.text(scene, item, &mut self.cache.retained_texts),
                 64 | 65 => self.gradient(scene, state, item)?,
                 _ => self.group(scene, state, i)?,
             }

@@ -45,6 +45,9 @@ struct GPUIFrameLog {
         let memory = zip(["atlas", "layers", "spare"], drawn[8...]).map { String(format: "%@ %.1f", $0, $1) }
         NSLog("Loom GPUI ms per frame: %@ | %@ | MB: %@", phases.map { String(format: "%@ %.3f", $0.0, $0.1) }.joined(separator: ", "),
               counts.map { "\($0.0) \($0.1)" }.joined(separator: ", "), memory.joined(separator: ", "))
+        let pictures = resources.fallbacks.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }
+        let refusals = GPUIText.refused.sorted { $0.value > $1.value }.map { "\($0.key.rawValue) \($0.value)" }
+        NSLog("Loom GPUI pictures since start: %@ | texts as glyphs %d, refused: %@", pictures.joined(separator: ", "), GPUIText.made, refusals.joined(separator: ", "))
     }
 }
 #endif

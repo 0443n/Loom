@@ -35,7 +35,7 @@ fn spans<'a>(mut body: &'a [u8]) -> Option<Vec<Span<'a>>> {
 }
 
 fn is_resource_op(op: u32) -> bool {
-    matches!(op, 13 | 14 | 15 | 16)
+    matches!(op, 13..=20 | 22)
 }
 
 fn transform_rect(r: [f32; 4], m: Transform) -> Option<[f32; 4]> {
@@ -86,7 +86,7 @@ fn local_bounds(span: Span<'_>) -> Option<[f32; 4]> {
             Some(r)
         }
         4 | 64 | 65 if p.len() >= 16 => Some(floats::<4>(p, 0)),
-        5 if p.len() >= 32 => Some(floats::<4>(p, 16)),
+        5 | 21 if p.len() >= 32 => Some(floats::<4>(p, 16)),
         _ => None,
     }
 }

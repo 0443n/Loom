@@ -407,7 +407,7 @@ final class LoomShaderTextures {
 
     static func hash(_ layer: CALayer, into h: inout Hasher, active: inout Bool, playing: inout Bool) {
         h.combine(ObjectIdentifier(layer))
-        h.combine(layer.contents.map { ObjectIdentifier($0 as AnyObject) })
+        h.combine(layer.shownContents.map(ObjectIdentifier.init))
         h.combine(layer.backgroundColor)
         h.combine(layer.borderColor)
         h.combine(layer.borderWidth)

@@ -298,6 +298,9 @@ final class TextBox {
     var truncationSource: CTLine?
     var rasterized = false
     weak var liveLayer: TextLayer?
+    #if (DEBUG || LOOM_BENCH) && os(macOS)
+    var gpuiText: GPUITextNote?
+    #endif
     var piece: (from: Int, to: Int)?
     private(set) var pieceSource: UInt64 = 0
 
@@ -903,16 +906,37 @@ final class TextBox {
         return low..<upper
     }
 
+    enum BackgroundFigure {
+        case rounded(CGRect, radius: CGFloat)
+        case pill(CGRect)
+        case block([CGRect])
+
+        func fill(_ color: CGColor, fills: LoomTextFills, in ctx: CGContext) {
+            switch self {
+            case let .rounded(rect, radius):
+                ctx.setFillColor(color)
+                fills.roundedRect(rect, radius: radius, in: ctx)
+            case let .pill(rect):
+                fills.note(rect)
+                TextBox.fillBlock([rect], color: color, in: ctx)
+            case let .block(rects):
+                TextBox.fillBlock(rects, color: color, in: ctx)
+            }
+        }
+    }
+
     func drawBackgrounds(in ctx: CGContext, fills: LoomTextFills = LoomTextFills()) {
-        guard !backgrounds.isEmpty else { return }
+        for (figure, color) in backgroundFigures() { figure.fill(color, fills: fills, in: ctx) }
+    }
+
+    func backgroundFigures() -> [(figure: BackgroundFigure, color: CGColor)] {
+        guard !backgrounds.isEmpty else { return [] }
+        var figures: [(figure: BackgroundFigure, color: CGColor)] = []
         let ends = backgroundLineEnds()
         var blocks: [(range: NSRange, color: CGColor, ascent: CGFloat, descent: CGFloat)] = []
         for bg in backgrounds {
             if bg.pill {
-                for rect in pillRects(bg.range, pad: bg.pad, ends: ends) {
-                    fills.note(rect)
-                    TextBox.fillBlock([rect], color: bg.color, in: ctx)
-                }
+                figures += pillRects(bg.range, pad: bg.pad, ends: ends).map { (.pill($0), bg.color) }
                 continue
             }
             if bg.block {
@@ -925,7 +949,6 @@ final class TextBox {
                 }
                 continue
             }
-            ctx.setFillColor(bg.color)
             for i in backgroundLines(for: bg.range, ends: ends) {
                 let line = lines[i]
                 let r = CTLineGetStringRange(line)
@@ -940,19 +963,19 @@ final class TextBox {
                     let lineHeight = ascent + descent + leading + TextBox.badgeGrow
                     let glyphCenter = o.y - (bg.ascent - bg.descent) / 2
                     let rect = CGRect(x: x0, y: glyphCenter - lineHeight / 2, width: x1 - x0, height: lineHeight)
-                    fills.roundedRect(rect, radius: rect.height / 2, in: ctx)
+                    figures.append((.rounded(rect, radius: rect.height / 2), bg.color))
                     continue
                 }
                 let x0 = o.x + CTLineGetOffsetForStringIndex(line, lo, nil) - (lo == bg.range.location ? bg.pad : 0)
                 let x1 = o.x + CTLineGetOffsetForStringIndex(line, hi, nil)
                 let rect = CGRect(x: max(0, x0), y: o.y - bg.ascent - 1, width: x1 - max(0, x0), height: bg.ascent + bg.descent + 2)
-                fills.roundedRect(rect, radius: min(4, rect.height / 2), in: ctx)
+                figures.append((.rounded(rect, radius: min(4, rect.height / 2)), bg.color))
             }
         }
         for block in blocks {
-            let rects = blockRects(block.range, ascent: block.ascent, descent: block.descent, ends: ends)
-            TextBox.fillBlock(rects, color: block.color, in: ctx)
+            figures.append((.block(blockRects(block.range, ascent: block.ascent, descent: block.descent, ends: ends)), block.color))
         }
+        return figures
     }
 
     static let blockPad: CGFloat = 5

@@ -87,6 +87,7 @@ final class GPUIMirrorResources {
     var asynchronousPixels = 2_000_000
     private(set) var uploads = 0
     private(set) var work = Work()
+    private(set) var fallbacks: [String: Int] = [:]
     private var frame: UInt64 = 0
     private var epoch = 0
     private var images: [Key: Entry] = [:]
@@ -97,6 +98,20 @@ final class GPUIMirrorResources {
     private var levels: [ObjectIdentifier: ImageLevel] = [:]
     private var newPaths: [(GPUIResource, [GPUIPathCommand])] = []
 
+    private struct TextEntry {
+        let text: GPUIText
+        let resource: GPUIResource
+        var lastFrame: UInt64
+    }
+
+    static let spareGlyphs = 2048
+    private var texts: [ObjectIdentifier: TextEntry] = [:]
+    private var glyphs: [ObjectIdentifier: (glyph: GPUIGlyph, uses: Int)] = [:]
+    private var newTexts: [(GPUIText, GPUIResource)] = []
+    private var newGlyphs: [GPUIGlyph] = []
+
+    var textCount: Int { texts.count }
+    var glyphCount: Int { glyphs.count }
     var imageCount: Int { images.count }
     var pathCount: Int { paths.count }
     private(set) var hasPendingWork = false
@@ -115,6 +130,57 @@ final class GPUIMirrorResources {
         conversions.removeAll()
         ready.removeAll()
         newPaths.removeAll()
+        texts.removeAll()
+        glyphs.removeAll()
+        newTexts.removeAll()
+        newGlyphs.removeAll()
+    }
+
+    func text(_ text: GPUIText) -> GPUIResource {
+        let key = ObjectIdentifier(text)
+        if let entry = texts[key] {
+            texts[key]?.lastFrame = frame
+            return entry.resource
+        }
+        let entry = TextEntry(text: text, resource: Self.makeHandle(), lastFrame: frame)
+        texts[key] = entry
+        for spot in text.spots {
+            if (glyphs[ObjectIdentifier(spot.glyph)]?.uses += 1) == nil {
+                glyphs[ObjectIdentifier(spot.glyph)] = (spot.glyph, 1)
+                newGlyphs.append(spot.glyph)
+            }
+        }
+        newTexts.append((text, entry.resource))
+        return entry.resource
+    }
+
+    private func releaseTexts(in sink: GPUIDisplaySink) -> Bool {
+        var waiting = false
+        var released = false
+        for (key, entry) in texts where entry.lastFrame != frame {
+            if frame - entry.lastFrame < Self.retainedFrames {
+                waiting = true
+                continue
+            }
+            texts[key] = nil
+            released = true
+            sink.release(text: entry.resource)
+            for spot in entry.text.spots {
+                let key = ObjectIdentifier(spot.glyph)
+                glyphs[key]?.uses -= 1
+                if !spot.glyph.reusable, glyphs[key]?.uses == 0 {
+                    glyphs[key] = nil
+                    sink.release(glyph: spot.glyph.resource)
+                }
+            }
+        }
+        if released, glyphs.count > Self.spareGlyphs {
+            for (key, entry) in glyphs where entry.uses == 0 {
+                glyphs[key] = nil
+                sink.release(glyph: entry.glyph.resource)
+            }
+        }
+        return waiting
     }
 
     func beginFrame() { frame += 1 }
@@ -130,7 +196,7 @@ final class GPUIMirrorResources {
         if let pending = last.pending, !pending.converting { (last.shown, last.pending) = (pending, nil) }
         let key = Key.object(ObjectIdentifier(image))
         let waits = last.pending != nil && image.width * image.height > asynchronousPixels
-        let entry = images[key] ?? (waits ? nil : added(image, as: key))
+        let entry = images[key] ?? (waits ? nil : added(image, as: key, of: layer))
         if let entry {
             entry.lastFrame = frame
             if entry.converting { last.pending = entry } else { (last.shown, last.pending) = (entry, nil) }
@@ -142,7 +208,13 @@ final class GPUIMirrorResources {
         return last.shown.flatMap(shown)
     }
 
-    private func added(_ image: CGImage, as key: Key) -> Entry? {
+    private func source(_ layer: CALayer) -> String {
+        let name = String(describing: type(of: layer))
+        guard name == "CALayer" || name == "LoomLayer", let parent = layer.superlayer else { return name }
+        return name + "<" + String(describing: type(of: parent))
+    }
+
+    private func added(_ image: CGImage, as key: Key, of layer: CALayer) -> Entry? {
         guard image.width > 0, image.height > 0 else { return nil }
         let opaque: Bool
         switch image.alphaInfo {
@@ -151,6 +223,7 @@ final class GPUIMirrorResources {
         }
         let entry = Entry(owner: image, resource: Self.makeHandle(), size: CGSize(width: image.width, height: image.height), opaque: opaque)
         images[key] = entry
+        if GPUIFrameLog.enabled { fallbacks[source(layer), default: 0] += 1 }
         convertLater(entry, image)
         return entry
     }
@@ -350,10 +423,14 @@ final class GPUIMirrorResources {
         ready.removeAll(keepingCapacity: true)
         for (resource, commands) in newPaths { sink.register(path: resource, commands: commands) }
         newPaths.removeAll(keepingCapacity: true)
+        for glyph in newGlyphs { sink.register(glyph: glyph) }
+        newGlyphs.removeAll(keepingCapacity: true)
+        for (text, resource) in newTexts { sink.register(text: text, as: resource) }
+        newTexts.removeAll(keepingCapacity: true)
     }
 
     func release(in sink: GPUIDisplaySink) {
-        var waiting = false
+        var waiting = releaseTexts(in: sink)
         for (key, last) in latest where last.frame != frame { latest[key] = nil }
         for (key, entry) in images where entry.lastFrame != frame {
             if frame - entry.lastFrame < Self.retainedFrames {

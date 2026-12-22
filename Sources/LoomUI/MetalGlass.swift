@@ -355,7 +355,7 @@ final class LoomMetalGlassGroup {
                 h.combine(c.bounds.width)
                 h.combine(c.bounds.height)
                 h.combine(c.opacity)
-                h.combine(c.contents.map { ObjectIdentifier($0 as AnyObject) })
+                h.combine(c.shownContents.map(ObjectIdentifier.init))
                 h.combine(c.backgroundColor)
                 if !CATransform3DIsIdentity(c.transform) { h.combine(transform: c.transform) }
                 if let live = c as? LiveTextLayer { h.combine(live.version) }
@@ -434,7 +434,7 @@ final class LoomMetalGlassGroup {
                 h.combine(c.bounds.minX)
                 h.combine(c.bounds.minY)
                 h.combine(c.opacity)
-                h.combine(c.contents.map { ObjectIdentifier($0 as AnyObject) })
+                h.combine(c.shownContents.map(ObjectIdentifier.init))
                 h.combine(c.backgroundColor)
                 if !CATransform3DIsIdentity(c.transform) { h.combine(transform: c.transform) }
                 if let live = c as? LiveTextLayer { h.combine(live.version) }

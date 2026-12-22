@@ -23,6 +23,10 @@ enum LoomMotionReach: Equatable {
     case anywhere
 }
 
+extension CALayer {
+    @objc var shownContents: AnyObject? { contents as AnyObject? }
+}
+
 class LoomMotionLayer: CALayer {
     final var motionReach = LoomMotionReach.unknown
     final var motionKey = ""
@@ -791,6 +795,7 @@ final class TextLayer: LoomLayer {
     var image: Any? {
         get { (glyphs ?? self).contents }
         set {
+            dropGPUIText()
             if newValue != nil, rectangularSelectionLayer != nil, glyphs == nil { liftGlyphs(true) }
             if glyphs != nil || !sampledContents { (glyphs ?? self).contents = newValue }
             let next = newValue == nil ? nil : box
@@ -804,6 +809,7 @@ final class TextLayer: LoomLayer {
     private func liftGlyphs(_ requested: Bool) {
         let lift = requested || textTrack != nil || (rectangularSelectionLayer != nil && glyphs != nil)
         guard lift != (glyphs != nil) else { return }
+        if lift { showGPUIPicture() }
         if lift {
             let g = LoomLayer()
             g.anchorPoint = .zero
@@ -853,7 +859,7 @@ final class TextLayer: LoomLayer {
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if contents != nil { liftGlyphs(true) }
+        if contents != nil || shownContents != nil { liftGlyphs(true) }
         let layer = rectangularSelectionLayer ?? CAShapeLayer()
         if selectsOverTiles {
             let frame = path.isEmpty ? CGRect.zero : path.boundingBoxOfPath
@@ -915,6 +921,7 @@ final class TextLayer: LoomLayer {
         CATransaction.setDisableActions(true)
         generation += 1
         lettersSaved = contents
+        dropGPUIText()
         contents = nil
         live?.isHidden = true
         glyphs?.isHidden = true
@@ -977,7 +984,7 @@ final class TextLayer: LoomLayer {
         return true
     }
 
-    var hasGlyphs: Bool { image != nil || live != nil || hasTiles }
+    var hasGlyphs: Bool { image != nil || shownContents != nil || live != nil || hasTiles }
 
     static func sameInk(_ a: CGColor, _ b: CGColor) -> Bool {
         let space = LoomRasterSpace.sRGB
@@ -1023,6 +1030,7 @@ final class TextLayer: LoomLayer {
             }
             live = l
         }
+        dropGPUIText()
         if contents != nil { contents = nil }
         if l.contentsScale != contentsScale { l.contentsScale = contentsScale }
         l.updateSelection(rasterSelection, box: box, bounds: bounds, inset: inset, align: align)
@@ -1051,11 +1059,64 @@ final class TextLayer: LoomLayer {
     }
 
     func speculation() -> (size: CGSize, scale: CGFloat, space: CGColorSpace)? {
-        guard let box, glyphs == nil, live == nil, shader == nil, selection == nil, box.spoilers.isEmpty, box.emojis.isEmpty, emoji.isEmpty, dust.isEmpty, bounds.width > 0, bounds.height > 0 else { return nil }
+        guard let box, glyphs == nil, live == nil, contents != nil || shownContents == nil, shader == nil, selection == nil, box.spoilers.isEmpty, box.emojis.isEmpty, emoji.isEmpty, dust.isEmpty, bounds.width > 0, bounds.height > 0 else { return nil }
         return (bounds.size, contentsScale, rasterSpace)
     }
 
+    #if (DEBUG || LOOM_BENCH) && os(macOS)
+    private(set) var gpuiText: GPUIText?
+
+    override var shownContents: AnyObject? { contents as AnyObject? ?? gpuiText }
+
+    override func render(in context: CGContext) {
+        guard contents == nil, let picture = gpuiText?.picture else { return super.render(in: context) }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        contents = picture
+        super.render(in: context)
+        contents = nil
+        CATransaction.commit()
+    }
+
+    private func dropGPUIText() { gpuiText = nil }
+
+    private func showGPUIPicture() {
+        guard let text = gpuiText else { return }
+        gpuiText = nil
+        contents = text.picture
+    }
+
+    private func showGPUIText(_ box: TextBox, size: CGSize, scale: CGFloat) -> Bool {
+        guard GPUIText.enabled, rasterSelection == nil, rectangularSelectionLayer == nil, glyphs == nil, shader == nil, !textTrackOnSelf, !sampledContents,
+              (size.height + Self.outset.height * 2) * scale <= CGFloat(LoomRuntimeLimits.bitmapSide - 1) else { return false }
+        let plan = TextRasterizer.plan(box, color: color, size: size, scale: scale, inset: inset, align: align, space: rasterSpace, ink: { self.boxInk(box) })
+        if gpuiText != nil, plan.key == renderedKey { return true }
+        guard let text = GPUIText.make(box, color: color, plan: plan, scale: scale) else {
+            if gpuiText != nil { renderedKey = nil }
+            dropGPUIText()
+            return false
+        }
+        applyGravity(plan.mode)
+        dropLive()
+        dropTiles()
+        generation += 1
+        renderedKey = plan.key
+        if contents != nil { contents = nil }
+        gpuiText = text
+        if displayedBox !== box {
+            displayedBox = box
+            (renderer?.hostView as? LoomView)?.invalidateRenderedText()
+        }
+        return true
+    }
+    #else
+    private func dropGPUIText() {}
+    private func showGPUIPicture() {}
+    private func showGPUIText(_ box: TextBox, size: CGSize, scale: CGFloat) -> Bool { false }
+    #endif
+
     private func dropLive() {
+        dropGPUIText()
         guard let l = live else { return }
         l.removeFromSuperlayer()
         live = nil
@@ -1649,6 +1710,7 @@ final class TextLayer: LoomLayer {
             return
         }
         if !dust.isEmpty { removeDust() }
+        if showGPUIText(box, size: size, scale: scale) { return }
         if liveSelection || usesLiveBacking(box) {
             if tileWork != nil || hasTiles { dropTiles() }
             generation += 1

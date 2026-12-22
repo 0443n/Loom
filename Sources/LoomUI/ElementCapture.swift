@@ -88,6 +88,9 @@ final class LoomLayerCopy {
                 contents = image
             }
         }
+        #if (DEBUG || LOOM_BENCH) && os(macOS)
+        if contents == nil, let text = layer as? TextLayer { contents = text.gpuiText?.picture }
+        #endif
         filters = layer.filters.map { $0.map { ($0 as? NSObject)?.copy() ?? $0 } }
         #if (DEBUG || LOOM_BENCH) && os(macOS)
         if LoomHeadless.enabled { blend = layer.compositingFilter }

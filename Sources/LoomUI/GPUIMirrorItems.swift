@@ -57,6 +57,14 @@ struct GPUIImage: Equatable {
     var opacity: Float = 1
 }
 
+struct GPUITextRun: Equatable {
+    var resource: GPUIResource
+    var rect: CGRect
+    var size: CGSize
+    var layered = false
+    var opacity: Float = 1
+}
+
 struct GPUIPathCommand: Equatable {
     enum Verb: UInt32 { case move, line, quadratic, cubic, close }
     var verb: Verb
@@ -88,6 +96,7 @@ enum GPUIItem: Equatable {
     case gradient(GPUIGradient)
     case image(GPUIImage)
     case path(GPUIPath)
+    case text(GPUITextRun)
     case pushClip(CGRect, GPUIRadii)
     case popClip
     case pushOpacity(Float)
@@ -111,13 +120,37 @@ protocol GPUIDisplaySink: AnyObject {
     func begin(sequence: UInt64, time: Double)
     func register(_ image: GPUIImageUpload)
     func register(path: GPUIResource, commands: [GPUIPathCommand])
+    func register(glyph: GPUIGlyph)
+    func register(text: GPUIText, as resource: GPUIResource)
     func draw(_ item: GPUIItem)
     func release(image: GPUIResource)
     func release(path: GPUIResource)
+    func release(glyph: GPUIResource)
+    func release(text: GPUIResource)
     func end()
 }
 
+extension GPUIDisplaySink {
+    func register(glyph: GPUIGlyph) {}
+    func register(text: GPUIText, as resource: GPUIResource) {}
+    func release(glyph: GPUIResource) {}
+    func release(text: GPUIResource) {}
+}
+
 enum GPUIColor {
+    private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+
+    static func packed(_ color: CGColor) -> UInt32 {
+        guard color.pattern == nil, let channels = color.converted(to: sRGB, intent: .defaultIntent, options: nil)?.components, channels.count == 4 else { return 0 }
+        let packed = channels.reduce(UInt32(0)) { $0 << 8 | UInt32((max(0, min(1, $1.isFinite ? $1 : 0)) * 255).rounded()) }
+        return packed & 0xFF == 0 ? 0 : packed
+    }
+
+    static func unpacked(_ color: UInt32) -> CGColor {
+        func channel(_ shift: UInt32) -> CGFloat { CGFloat(color >> shift & 0xFF) / 255 }
+        return CGColor(srgbRed: channel(24), green: channel(16), blue: channel(8), alpha: channel(0))
+    }
+
     static func faded(_ color: UInt32, _ opacity: Float) -> UInt32 {
         guard opacity < 1 else { return color }
         let alpha = (Float(color & 0xFF) * max(0, opacity)).rounded()
@@ -141,9 +174,16 @@ final class GPUIDisplayEncoder: GPUIDisplaySink {
     }
 
     func register(path: GPUIResource, commands: [GPUIPathCommand]) { writer.register(path: path, commands: commands) }
+    func register(glyph: GPUIGlyph) {
+        writer.register(glyph: glyph)
+        pixels.append((writer.count, Data(glyph.pixels)))
+    }
+    func register(text: GPUIText, as resource: GPUIResource) { writer.register(text: text, as: resource) }
     func draw(_ item: GPUIItem) { writer.draw(item) }
     func release(image: GPUIResource) { writer.release(image: image) }
     func release(path: GPUIResource) { writer.release(path: path) }
+    func release(glyph: GPUIResource) { writer.release(glyph: glyph) }
+    func release(text: GPUIResource) { writer.release(text: text) }
     func end() { writer.end() }
 
     static func reusableCapacity(_ count: Int) -> Int {
@@ -171,6 +211,7 @@ private struct GPUIDisplayListWriter {
         case begin = 1, end, quad, linearGradient, image, path
         case pushClip, popClip, pushOpacity, popOpacity, pushTransform, popTransform
         case registerImage, releaseImage, registerPath, releasePath
+        case registerGlyph, releaseGlyph, registerText, releaseText, text, registerColorGlyph
         case radialGradient = 64, sweepGradient, beginMask, maskContent, endMask
     }
 
@@ -255,6 +296,35 @@ private struct GPUIDisplayListWriter {
         resource(path)
     }
 
+    mutating func register(glyph: GPUIGlyph) {
+        record(glyph.colored ? .registerColorGlyph : .registerGlyph, 24 + glyph.pixels.count)
+        resource(glyph.resource)
+        word(UInt32(glyph.width))
+        word(UInt32(glyph.height))
+    }
+
+    mutating func register(text: GPUIText, as resource: GPUIResource) {
+        record(.registerText, 20 + text.spots.count * 20)
+        self.resource(resource)
+        word(UInt32(text.spots.count))
+        for spot in text.spots {
+            wide(spot.glyph.resource.handle)
+            scalar(Float(spot.x))
+            scalar(Float(spot.y))
+            word(spot.color)
+        }
+    }
+
+    mutating func release(glyph: GPUIResource) {
+        record(.releaseGlyph, 16)
+        resource(glyph)
+    }
+
+    mutating func release(text: GPUIResource) {
+        record(.releaseText, 16)
+        resource(text)
+    }
+
     mutating func draw(_ item: GPUIItem) {
         switch item {
         case let .quad(quad):
@@ -303,6 +373,13 @@ private struct GPUIDisplayListWriter {
             scalar(path.dashPhase)
             word(UInt32(path.dashes.count))
             for dash in path.dashes { scalar(dash) }
+        case let .text(run):
+            record(.text, 44)
+            resource(run.resource)
+            rect(run.rect)
+            scalar(run.size.width)
+            scalar(run.size.height)
+            scalar(run.opacity)
         case let .pushClip(clip, corners):
             record(.pushClip, 32)
             rect(clip)

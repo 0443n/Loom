@@ -964,7 +964,7 @@ final class LoomShaderState {
             h.combine(s.opacity)
             h.combine(s.cornerRadius)
             h.combine(s.borderWidth)
-            h.combine(s.contents.map { ObjectIdentifier($0 as AnyObject) })
+            h.combine(s.shownContents.map(ObjectIdentifier.init))
             h.combine(s.backgroundColor.map { $0.components ?? [] } ?? [])
             if !CATransform3DIsIdentity(s.transform) { h.combine(s.transform.m11); h.combine(s.transform.m12); h.combine(s.transform.m21); h.combine(s.transform.m22); h.combine(s.transform.m41); h.combine(s.transform.m42) }
             if let shape = s as? CAShapeLayer { h.combine(shape.path.map { ObjectIdentifier($0) }) }
