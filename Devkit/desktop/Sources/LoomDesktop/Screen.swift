@@ -200,7 +200,7 @@ final class Screen: LoomRuntimeDelegate {
         var found: [(Element, Int32)] = []
         var present: [ObjectIdentifier: Element] = [:]
         root.forEachDescendant { e in
-            guard let action = e.style.onAppear else { return }
+            guard let action = e.style.onAppear, !e.isInactiveAlternative else { return }
             present[ObjectIdentifier(e)] = e
             if self.known[ObjectIdentifier(e)] == nil { found.append((e, action)) }
         }
