@@ -1504,7 +1504,7 @@ struct Codegen {
             guard a.label == nil || a.label == "axis", case let .expr(e) = a.value else { kept.append(a); continue }
             let axis: String
             switch e {
-            case let .enumCase(v): axis = v
+            case let .enumCase(v, _): axis = v
             case let .literal(.string(v)) where a.label == "axis": axis = v
             default:
                 if a.label == "axis" { throw error("List axis must be .horizontal or .vertical", loc) }
@@ -1528,7 +1528,7 @@ struct Codegen {
             guard a.label == nil || a.label == "axis", case let .expr(e) = a.value else { kept.append(a); continue }
             let axis: String
             switch e {
-            case let .enumCase(v): axis = v
+            case let .enumCase(v, _): axis = v
             case let .literal(.string(v)) where a.label == "axis": axis = v
             default:
                 if a.label == "axis" { throw error("ScrollView axis must be .horizontal or .vertical", loc) }
@@ -1880,9 +1880,9 @@ struct Codegen {
         }
         var out = [
             m("font", [("size", .literal(.int(13))), ("weight", .literal(.string("medium")))]),
-            m("color", [(nil, .enumCase("accentText"))]),
+            m("color", [(nil, .enumCase("accentText", loc))]),
             m("padding", [("h", .literal(.int(12))), ("v", .literal(.int(6)))]),
-            m("background", [(nil, .enumCase("accent"))]),
+            m("background", [(nil, .enumCase("accent", loc))]),
             m("cornerRadius", [(nil, .literal(.int(8)))]),
             m("pressScale", [(nil, .literal(.double(0.97)))]),
             m("cursor", [(nil, .literal(.string("pointingHand")))]),
@@ -2064,7 +2064,7 @@ struct Codegen {
                     throw error("symbol takes \(Codegen.symbolLabels.sorted().map { $0 + ":" }.joined(separator: ", "))", m.loc)
                 }
                 guard !fields.contains(where: { $0.0 == label }) else { throw error("symbol repeats \(label)", m.loc) }
-                if label == "weight", case let .enumCase(weight) = e {
+                if label == "weight", case let .enumCase(weight, _) = e {
                     fields.append((label, .literal(.string(weight))))
                 } else {
                     fields.append((label, e))
@@ -2079,7 +2079,7 @@ struct Codegen {
                     throw error("audio takes \(Codegen.audioLabels.sorted().map { $0 + ":" }.joined(separator: ", "))", m.loc)
                 }
                 guard !fields.contains(where: { $0.0 == label }) else { throw error("audio repeats \(label)", m.loc) }
-                if label == "spatial", case let .enumCase(mode) = e {
+                if label == "spatial", case let .enumCase(mode, _) = e {
                     guard Codegen.audioSpatialModes.contains(mode) else {
                         throw error("audio spatial: is one of \(Codegen.audioSpatialModes.sorted().map { "." + $0 }.joined(separator: ", "))", m.loc)
                     }
@@ -2104,7 +2104,7 @@ struct Codegen {
                 guard case let .expr(e) = a.value else { throw error("body takes values, not actions", m.loc) }
                 let label = a.label ?? (i == 0 ? "type" : "")
                 guard Codegen.bodyLabels.contains(label) else { throw error("unknown body argument \(label.isEmpty ? "#\(i + 1)" : label) (\(Codegen.bodyLabels.sorted().joined(separator: ", ")))", m.loc) }
-                if ["type", "shape", "material"].contains(label), case let .enumCase(c) = e {
+                if ["type", "shape", "material"].contains(label), case let .enumCase(c, _) = e {
                     let allowed: Set<String> = label == "type" ? Codegen.bodyTypes : (label == "material" ? Codegen.physicsMaterials : ["box", "circle", "capsule", "rounded"])
                     guard allowed.contains(c) else { throw error("body \(label) is one of \(allowed.sorted().map { "." + $0 }.joined(separator: ", "))", m.loc) }
                 }
@@ -2126,7 +2126,7 @@ struct Codegen {
                 guard case let .expr(e) = a.value else { throw error("joint takes values, not actions", m.loc) }
                 let label = a.label ?? (i == 0 ? "to" : "")
                 guard Codegen.jointLabels.contains(label) else { throw error("unknown joint argument \(label.isEmpty ? "#\(i + 1)" : label) (\(Codegen.jointLabels.sorted().joined(separator: ", ")))", m.loc) }
-                if label == "kind", case let .enumCase(c) = e, !Codegen.jointKinds.contains(c) {
+                if label == "kind", case let .enumCase(c, _) = e, !Codegen.jointKinds.contains(c) {
                     throw error("joint kind is one of \(Codegen.jointKinds.sorted().map { "." + $0 }.joined(separator: ", "))", m.loc)
                 }
                 fields.append((label, e))
@@ -2691,7 +2691,7 @@ struct Codegen {
         case let .literal(value):
             foldExceeded = false
             return value
-        case let .enumCase(name):
+        case let .enumCase(name, _):
             foldExceeded = false
             return .string(name)
         default:
@@ -2720,8 +2720,8 @@ struct Codegen {
     private func checkEnumComparison(_ a: ExprAST, _ b: ExprAST, scope: Scope) throws {
         let left = typeOf(a, scope).unwrapped
         let right = typeOf(b, scope).unwrapped
-        if case .enumeration? = declaration(left), case .enumCase = b { try requireType(b, left, scope: scope, loc: Self.location(of: a)) }
-        if case .enumeration? = declaration(right), case .enumCase = a { try requireType(a, right, scope: scope, loc: Self.location(of: b)) }
+        if case .enumeration? = declaration(left), case let .enumCase(_, loc) = b { try requireType(b, left, scope: scope, loc: loc) }
+        if case .enumeration? = declaration(right), case let .enumCase(_, loc) = a { try requireType(a, right, scope: scope, loc: loc) }
     }
 
     mutating func emit(_ e: ExprAST, _ scope: Scope, _ code: inout [Instr]) throws {
@@ -2736,7 +2736,7 @@ struct Codegen {
         if unrolling > 0, try emitUnrolled(e, scope, &code) { return }
         switch e {
         case let .literal(v): code.append(.push(v))
-        case let .enumCase(name): code.append(.push(.string(name)))
+        case let .enumCase(name, _): code.append(.push(.string(name)))
         case let .ident(name, l): try emitIdentifier(name, l, scope, &code)
         case let .binding(name, l): try emitBinding(name, l, scope, &code)
         case let .interpolation(parts): try emitInterpolation(parts, scope, &code)

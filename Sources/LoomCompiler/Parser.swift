@@ -1071,7 +1071,7 @@ struct Parser {
     private mutating func enumCaseExpression(_ l: Location) throws -> ExprAST {
         next()
         let name = try ident()
-        guard isSymbol("(") else { return .enumCase(name) }
+        guard isSymbol("(") else { return .enumCase(name, l) }
         next()
         var fields: [(String, ExprAST)] = [("case", .literal(.string(name)))]
         var position = 0

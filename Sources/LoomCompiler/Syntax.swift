@@ -530,7 +530,7 @@ indirect enum ExprAST {
     case literal(Value)
     case ident(String, Location)
     case binding(String, Location)
-    case enumCase(String)
+    case enumCase(String, Location)
     case interpolation([ExprAST])
     case list([ExprAST])
     case record([(String, ExprAST)])

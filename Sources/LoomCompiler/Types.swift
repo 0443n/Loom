@@ -259,7 +259,7 @@ extension Codegen {
                     if let missing { throw error("missing field \(missing) on \(expected)", loc) }
                 }
                 return
-            case let (.enumeration(cases), .enumCase(name)):
+            case let (.enumeration(cases), .enumCase(name, _)):
                 guard cases.contains(name) else { throw error("unknown case \(name) on \(expected)", loc) }
                 if case let .named(type) = expected, file.types[type]?.payloads[name] != nil { throw error("\(type).\(name) requires a payload", loc) }
                 return
