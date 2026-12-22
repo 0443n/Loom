@@ -17,7 +17,7 @@ A plain `swift run` is a Debug build, so the tool rebuilds itself in Release wit
 | `--json out.json` | Write the report |
 | `--compare base.json` | Print the change against another report |
 | `--check base.json` | Exit with an error when a result is over twice the base plus a margin |
-| `--runs 5 --frames 240` | Measured runs and frames; one warm-up run comes first |
+| `--runs 5 --frames 240` | Measured runs and frames; one warm-up run comes first, and does the counting |
 | `--snapshots folder` | Save a settled picture every 60 frames, from an extra run that is not measured |
 | `--loop seconds` | Repeat without a report, for a profiler |
 | `--work-only` | One quick unpaced pass, for counters; works in Debug |
@@ -44,8 +44,9 @@ Take both reports on the same machine, one after the other. `Baselines/` holds o
 
 - **`frameMs`**: all the main thread's time for one frame: the script step, Loom's update, the Core Animation commit, the GPUI pass and whatever the run loop does before the next frame. Sleep is excluded; blocking inside a call is not. The budget is 8.33 ms.
 - **`droppedFrames`**: whole budgets a frame overran by. Every scripted frame still runs, so a slow build does not get less work.
-- **`updateMs`**, **`layoutMs`**, **`prepareMs`**, **`commitMs`**, **`runLoopMs`**: evaluating the document, laying it out, updating layers, committing transactions, and the run loop. Prefetch work is counted in the first three and also in `runLoopMs`, so the columns do not add up to `frameMs`.
+- **`updateMs`**, **`layoutMs`**, **`prepareMs`**, **`commitMs`**, **`runLoopMs`**: evaluating the document, laying it out, updating layers, committing explicit transactions, and the run loop, where Core Animation commits what is left. Prefetch work is counted in the first three and also in `runLoopMs`, so the columns do not add up to `frameMs`.
 - **`mirrorMs`**, **`submitMs`**: walking and encoding the layer tree for GPUI, and handing it over.
+- Commits and heap growth are counted in the warm-up run only, so the probes that count them never touch a timed frame.
 - **`commitsPerFrame`**, **`layers`**, **`effectLayers`**: transactions that reached the render server, layers in the window, and those with a mask, filter, blend, group opacity or a shadow without a path.
 - **`heapBlocksPerFrame`**, **`heapKilobytesPerFrame`**: growth of live allocations during the update, not a count of calls to `malloc`.
 - **`peakMegabytes`**: physical footprint. Every scenario has its own process.

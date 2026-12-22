@@ -11,7 +11,7 @@ public struct BenchCommand {
         options.runs = max(1, Int(value("--runs") ?? "") ?? 5)
         options.frames = max(1, Int(value("--frames") ?? "") ?? 240)
         if arguments.contains("--work-only") {
-            options.warmups = 0
+            options.warmsUp = false
             options.paced = false
         }
         options.snapshots = value("--snapshots").map { URL(fileURLWithPath: $0) }

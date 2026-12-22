@@ -7,7 +7,7 @@ import LoomCore
 public final class LayoutBench {
     public struct Options {
         public var runs = 5
-        public var warmups = 1
+        public var warmsUp = true
         public var frames = 240
         public var paced = true
         public var snapshots: URL?
@@ -43,11 +43,10 @@ public final class LayoutBench {
 
     public func measure(_ scenario: Scenario) throws -> ScenarioResult {
         let document = try Self.document(scenario.name)
-        for _ in 0..<options.warmups { _ = autoreleasepool { run(scenario, document) } }
+        let counted = options.warmsUp ? autoreleasepool { run(scenario, document, probes: true) } : nil
         if let folder = options.snapshots { _ = autoreleasepool { run(scenario, document, snapshots: folder) } }
-        return ScenarioResult((0..<max(1, options.runs)).map { _ in
-            autoreleasepool { run(scenario, document) }
-        })
+        let runs = (0..<max(1, options.runs)).map { _ in autoreleasepool { run(scenario, document, probes: !options.warmsUp) } }
+        return ScenarioResult(runs, counted: counted ?? runs[0])
     }
 
     public func loop(_ scenario: Scenario, seconds: Double) throws {
@@ -56,7 +55,8 @@ public final class LayoutBench {
         while CACurrentMediaTime() < end { _ = autoreleasepool { run(scenario, document) } }
     }
 
-    private func run(_ scenario: Scenario, _ document: Document, snapshots: URL? = nil) -> RunRecord {
+    private func run(_ scenario: Scenario, _ document: Document, probes: Bool = false, snapshots: URL? = nil) -> RunRecord {
+        CommitMeter.shared.probes = probes
         LoomCaches.purge()
         var start = CACurrentMediaTime()
         let stage = Stage(document: document, scenario: scenario, start: start)
@@ -96,7 +96,7 @@ public final class LayoutBench {
         recorder.beginFrame()
         let commits = CommitMeter.shared.commits
         let committed = CommitMeter.shared.seconds
-        let heap = Heap.now()
+        let heap = CommitMeter.shared.probes ? Heap.now() : nil
         let cpu = Recorder.threadMilliseconds()
         let counters = LoomBenchCounters.counters()
         let began = CACurrentMediaTime()
@@ -106,9 +106,11 @@ public final class LayoutBench {
             scenario.step(stage, frame)
             stage.advance(to: target)
             let updated = CACurrentMediaTime()
-            let grown = Heap.now()
-            sample.heapBlocks = max(0, grown.blocks - heap.blocks)
-            sample.heapBytes = max(0, grown.bytes - heap.bytes)
+            if let heap {
+                let grown = Heap.now()
+                sample.heapBlocks = max(0, grown.blocks - heap.blocks)
+                sample.heapBytes = max(0, grown.bytes - heap.bytes)
+            }
             CommitMeter.shared.countImplicit()
             let committing = CACurrentMediaTime()
             metered = committing - updated

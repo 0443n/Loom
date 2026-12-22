@@ -8,6 +8,7 @@ final class CommitMeter {
     fileprivate var depth = 0
     private var observer: CFRunLoopObserver?
     private var installed = false
+    var probes = false
 
     func install() {
         guard !installed else { return }
@@ -25,7 +26,7 @@ final class CommitMeter {
     }
 
     func countImplicit() {
-        guard depth == 0 else { return }
+        guard probes, depth == 0 else { return }
         CATransaction.meteredBegin()
         let probe = CommitProbe()
         CATransaction.meteredCommit()
@@ -59,13 +60,12 @@ extension CATransaction {
             meter.depth = max(0, meter.depth - 1)
             return
         }
-        let probe = CommitProbe()
+        let probe = meter.probes ? CommitProbe() : nil
         let start = CACurrentMediaTime()
         meteredCommit()
         let elapsed = CACurrentMediaTime() - start
         meter.depth = 0
-        guard probe.committed else { return }
-        meter.commits += 1
         meter.seconds += elapsed
+        if let probe, probe.committed { meter.commits += 1 }
     }
 }

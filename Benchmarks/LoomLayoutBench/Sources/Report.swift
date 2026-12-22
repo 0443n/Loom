@@ -46,7 +46,7 @@ public struct ScenarioResult: Codable {
     public let gpuMsPerFrame: Double
     public let submissions: Double
 
-    init(_ runs: [RunRecord]) {
+    init(_ runs: [RunRecord], counted: RunRecord) {
         let frames = FrameSample.medians(runs.map(\.frames))
         let counters = RunCounters.medians(runs.map(\.counters))
         let budget = Stage.period * 1000
@@ -62,8 +62,8 @@ public struct ScenarioResult: Codable {
         runLoopMs = Spread(frames.map(\.runLoop))
         mirrorMs = Spread(frames.map(\.mirror))
         submitMs = Spread(frames.map(\.submit))
-        commitsPerFrame = Spread.rounded(Statistics.mean(frames.map(\.commits)))
-        maxCommitsInFrame = frames.map(\.commits).max() ?? 0
+        commitsPerFrame = Spread.rounded(Statistics.mean(counted.frames.map(\.commits)))
+        maxCommitsInFrame = counted.frames.map(\.commits).max() ?? 0
         layers = counters.layers
         effectLayers = counters.effectLayers
         createdLayers = counters.createdLayers
@@ -72,8 +72,8 @@ public struct ScenarioResult: Codable {
         textLayouts = counters.textLayouts
         evaluations = counters.evaluations
         measures = counters.measures
-        heapBlocksPerFrame = Spread(frames.map(\.heapBlocks))
-        heapKilobytesPerFrame = Spread(frames.map { $0.heapBytes / 1024 })
+        heapBlocksPerFrame = Spread(counted.frames.map(\.heapBlocks))
+        heapKilobytesPerFrame = Spread(counted.frames.map { $0.heapBytes / 1024 })
         peakMegabytes = Spread.rounded(counters.peakMegabytes)
         grownMegabytes = Spread.rounded(counters.grownMegabytes)
         gpuMsPerFrame = Spread.rounded(counters.gpu)
