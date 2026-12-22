@@ -43,6 +43,16 @@ public struct LoomLineExtent: Equatable {
     }
 }
 
+public struct LoomLineCluster: Equatable {
+    public let location: Int
+    public let extent: LoomLineExtent
+
+    public init(location: Int, extent: LoomLineExtent) {
+        self.location = location
+        self.extent = extent
+    }
+}
+
 package protocol LoomLineGeometry: AnyObject {
     var characterRange: NSRange { get }
     var metrics: LoomLineMetrics { get }
@@ -53,6 +63,7 @@ package protocol LoomLineGeometry: AnyObject {
     func character(at point: CGPoint) -> Int
     func pen(flush: CGFloat, width: CGFloat) -> CGFloat
     func glyphExtent(of range: NSRange) -> LoomLineExtent?
+    func clusters(in text: NSString) -> [LoomLineCluster]
 }
 
 public protocol LoomLineBreaking {

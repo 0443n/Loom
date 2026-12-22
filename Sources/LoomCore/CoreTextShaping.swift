@@ -72,6 +72,36 @@ extension CTLine: LoomLineGeometry {
     }
 }
 
+extension CTLine {
+    package func clusters(in text: NSString) -> [LoomLineCluster] {
+        var result: [LoomLineCluster] = []
+        for run in runs {
+            let count = CTRunGetGlyphCount(run)
+            guard count > 0 else { continue }
+            let glyphs = CFRange(location: 0, length: 0)
+            var indices = [CFIndex](repeating: 0, count: count)
+            var positions = [CGPoint](repeating: .zero, count: count)
+            var advances = [CGSize](repeating: .zero, count: count)
+            CTRunGetStringIndices(run, glyphs, &indices)
+            CTRunGetPositions(run, glyphs, &positions)
+            CTRunGetAdvances(run, glyphs, &advances)
+            var glyph = 0
+            while glyph < count {
+                let index = indices[glyph]
+                let cluster = index >= 0 && index < text.length ? text.rangeOfComposedCharacterSequence(at: index) : NSRange(location: index, length: 1)
+                var extent = LoomLineExtent(minX: positions[glyph].x, maxX: positions[glyph].x + advances[glyph].width)
+                glyph += 1
+                while glyph < count, NSLocationInRange(indices[glyph], cluster) {
+                    extent = extent.union(LoomLineExtent(minX: positions[glyph].x, maxX: positions[glyph].x + advances[glyph].width))
+                    glyph += 1
+                }
+                result.append(LoomLineCluster(location: cluster.location, extent: extent))
+            }
+        }
+        return result
+    }
+}
+
 extension LoomTypesetter.Breaker: LoomLineBreaking {
     public func truncated(_ line: CTLine, maxWidth: CGFloat, reserve: CGFloat, truncation: CTLineTruncationType,
                           token: () -> CTLine) -> (line: CTLine, truncated: Bool) {

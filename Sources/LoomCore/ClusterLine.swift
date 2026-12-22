@@ -129,6 +129,10 @@ public final class LoomClusterLine: LoomLineGeometry {
             .reduce(nil) { $0?.union($1) ?? $1 }
     }
 
+    public func clusters(in text: NSString) -> [LoomLineCluster] {
+        glyphs.filter { !$0.isToken }.map { LoomLineCluster(location: $0.range.location, extent: LoomLineExtent(minX: $0.x, maxX: $0.x + $0.advance)) }
+    }
+
     func truncated(maxWidth: CGFloat, reserve: CGFloat, truncation: LoomTextTruncation, token: () -> LoomClusterLine) -> (line: LoomClusterLine, truncated: Bool) {
         guard metrics.inkWidth >= maxWidth else { return (self, false) }
         let mark = token().clusters.map { cluster -> Cluster in
