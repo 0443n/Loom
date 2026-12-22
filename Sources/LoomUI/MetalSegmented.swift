@@ -448,7 +448,6 @@ final class LoomGlassSegmentedControl {
     private(set) var lastSeconds = 0.0
     private(set) var lastGPUSeconds = 0.0
     private(set) var lastCopiedLayers = 0
-    var now: () -> Double = { LoomMetalGlass.clock?() ?? LoomScreenFrames.shared.frameTime > 0 && CACurrentMediaTime() - LoomScreenFrames.shared.frameTime < 0.05 ? LoomScreenFrames.shared.frameTime : CACurrentMediaTime() }
 
     init(labels: [String], size: MetalGlassSegmentSize, selected: Int) {
         self.labels = labels
@@ -483,7 +482,7 @@ final class LoomGlassSegmentedControl {
             if selected == releasedSelection {
                 releasedSelection = nil
             } else if !model.pressing {
-                model.setSelected(selected, animated: appliedSelection != nil, time: LoomMetalGlass.clock?() ?? CACurrentMediaTime())
+                model.setSelected(selected, animated: appliedSelection != nil, time: receiptTime(), frames: selectionFrames)
                 animate()
             }
             appliedSelection = selected
@@ -505,40 +504,40 @@ final class LoomGlassSegmentedControl {
         host = nil
     }
 
-    static func eventTime() -> Double {
-        if let c = LoomMetalGlass.clock { return c() }
-        return NSApp.currentEvent.map { $0.timestamp > 0 ? $0.timestamp : CACurrentMediaTime() } ?? CACurrentMediaTime()
-    }
-
-    func frameTime() -> Double {
+    func receiptTime() -> Double {
         if let c = LoomMetalGlass.clock {
             model.frameGrid = LoomMetalGlass.frameGrid
             if let v = LoomMetalGlass.platterPressLead { model.platterPressLead = v }
             if let v = LoomMetalGlass.hidStallRepeat { model.hidStallRepeat = v }
             return c()
         }
-        let frames = LoomScreenFrames.shared
-        guard frames.vsyncPeriod > 0, frames.frameTime > 0 else {
-            model.frameGrid = nil
-            return LoomGlassSegmentedControl.eventTime()
-        }
-        model.frameGrid = MetalGlassSegmentedLens.FrameGrid(origin: frames.frameTime, period: frames.vsyncPeriod)
-        return CACurrentMediaTime()
+        model.frameGrid = LoomScreenFrames.shared.frameGrid
+        return LoomScreenFrames.shared.hostTime()
+    }
+
+    func modelTime() -> Double {
+        if let c = LoomMetalGlass.clock { return c() }
+        model.frameGrid = LoomScreenFrames.shared.frameGrid
+        return LoomScreenFrames.shared.modelTime
+    }
+
+    private var selectionFrames: Int? {
+        LoomMetalGlass.clock == nil ? model.latency.animatedSelectionFrames : nil
     }
 
     func press(at p: CGPoint) {
-        model.mouseDown(x: Double(p.x), y: Double(p.y), time: frameTime())
+        model.mouseDown(x: Double(p.x), y: Double(p.y), time: receiptTime())
         animate()
     }
 
     func drag(to p: CGPoint) {
-        model.mouseDragged(x: Double(p.x), y: Double(p.y), time: frameTime())
+        model.mouseDragged(x: Double(p.x), y: Double(p.y), time: receiptTime())
         animate()
     }
 
     func release(at p: CGPoint) -> Int? {
         guard model.pressing else { return nil }
-        let t = frameTime()
+        let t = receiptTime()
         model.mouseUp(x: Double(p.x), y: Double(p.y), time: t)
         let index = model.releasedSelection ?? model.selected
         releasedSelection = index
@@ -547,18 +546,18 @@ final class LoomGlassSegmentedControl {
     }
 
     func hover(at p: CGPoint?) {
-        let t = frameTime()
+        let t = receiptTime()
         if let p { if model.pointerMoved(x: Double(p.x), time: t) { animate() } } else if model.pointerExited(time: t) { animate() }
     }
 
     func select(_ index: Int, animated: Bool) {
-        model.setSelected(index, animated: animated, time: frameTime())
+        model.setSelected(index, animated: animated, time: receiptTime(), frames: selectionFrames)
         releasedSelection = nil
         animate()
     }
 
     func cancel() {
-        model.cancel(time: CACurrentMediaTime())
+        model.cancel(time: receiptTime())
         animate()
     }
 
@@ -570,7 +569,7 @@ final class LoomGlassSegmentedControl {
             guard let self else { return }
             self.dirty = true
             self.redraw?()
-            if !self.model.state(at: self.now()).animating, self.inFlight == 0 {
+            if !self.model.state(at: self.modelTime()).animating, self.inFlight == 0 {
                 self.link?.invalidate()
                 self.link = nil
                 self.dirty = true
@@ -598,7 +597,7 @@ final class LoomGlassSegmentedControl {
             output.contents = nil
             return false
         }
-        let t = still ? (LoomMetalGlass.clock?() ?? CACurrentMediaTime() + 10) : now()
+        let t = still ? (LoomMetalGlass.clock?() ?? CACurrentMediaTime() + 10) : modelTime()
         let state = model.state(at: t)
         let f = LoomGlassSegmentedFrame(layout: layout, state: state, dark: dark, key: key, origin: frame.origin)
         let canvas = [Double(root.bounds.width), Double(root.bounds.height)]

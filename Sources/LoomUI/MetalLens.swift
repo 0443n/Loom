@@ -20,6 +20,7 @@ final class LoomMetalLens {
     private var x = MetalGlassSpringValue(0), y = MetalGlassSpringValue(0), w = MetalGlassSpringValue(0), h = MetalGlassSpringValue(0)
     private var p = MetalGlassSpringValue(0)
     private var placed = false
+    private var queued: [(receipt: Double, target: [Double], progress: Double)] = []
     private var dark = false
     private(set) var draws = 0
     private(set) var lastSeconds = 0.0
@@ -35,13 +36,53 @@ final class LoomMetalLens {
 
     deinit { link?.invalidate() }
 
-    var progress: CGFloat { CGFloat(min(1, max(0, p.value(at: LoomMetalLens.now())))) }
+    var progress: CGFloat { CGFloat(min(1, max(0, value(p, at: LoomMetalLens.now())))) }
 
-    static func now() -> Double {
-        if let c = LoomMetalGlass.clock { return c() }
-        let f = LoomScreenFrames.shared.frameTime
-        let t = CACurrentMediaTime()
-        return f > 0 && abs(t - f) < 0.05 ? f : t
+    static func now() -> Double { LoomMetalGlass.clock?() ?? LoomScreenFrames.shared.modelTime }
+
+    private static var grid: MetalGlassSegmentedLens.FrameGrid? {
+        LoomMetalGlass.clock == nil ? LoomScreenFrames.shared.frameGrid : LoomMetalGlass.frameGrid
+    }
+
+    private func value(_ v: MetalGlassSpringValue, at t: Double) -> Double {
+        v.value(at: t, steps: v.quantum > 0 ? LoomMetalLens.grid?.linkSteps(from: v.startTime, to: t, rate: 300) : nil)
+    }
+
+    private func startQueued(waiting: Bool) {
+        while let next = queued.first {
+            let start: Double
+            if LoomMetalGlass.clock != nil {
+                start = next.receipt
+            } else if let grid = LoomMetalLens.grid {
+                start = grid.target(after: next.receipt, frames: 0)
+                guard grid.delivered(start) else { return }
+            } else if waiting {
+                return
+            } else {
+                start = LoomMetalLens.now()
+            }
+            queued.removeFirst()
+            retarget(next.target, progress: next.progress, at: start)
+        }
+    }
+
+    private func retarget(_ target: [Double], progress: Double, at t: Double) {
+        let current = x.value(at: t) + w.value(at: t) / 2
+        let moves = abs(current - (target[0] + target[2] / 2)) > 1
+        let spring: MetalGlassSpring
+        if progress > p.target {
+            spring = moves ? .move : .lift
+        } else if progress < p.target {
+            spring = moves ? .move : .drop
+        } else {
+            spring = .move
+        }
+        let q = MetalGlassPress.clockStep
+        x.retarget(target[0], spring: spring, at: t, quantum: q)
+        y.retarget(target[1], spring: spring, at: t, quantum: q)
+        w.retarget(target[2], spring: spring, at: t, quantum: q)
+        h.retarget(target[3], spring: spring, at: t, quantum: q)
+        p.retarget(progress, spring: spring, at: t, quantum: q)
     }
 
     func update(frame: CGRect, progress: CGFloat, scale: CGFloat, restingTint: CGColor?, animation: LoomLensAnimation) {
@@ -49,7 +90,6 @@ final class LoomMetalLens {
         if let c = restingTint?.converted(to: LoomRasterSpace.sRGB, intent: .defaultIntent, options: nil)?.components, c.count >= 3 {
             dark = (c[0] + c[1] + c[2]) / 3 > 0.5
         }
-        let t = LoomMetalLens.now()
         let target = [Double(frame.minX), Double(frame.minY), Double(frame.width), Double(frame.height)]
         if !placed || animation.duration <= 0 || LoomMetalGlass.stills {
             x = MetalGlassSpringValue(target[0])
@@ -58,30 +98,20 @@ final class LoomMetalLens {
             h = MetalGlassSpringValue(target[3])
             p = MetalGlassSpringValue(Double(progress))
             placed = true
+            queued = []
         } else {
-            let current = x.value(at: t) + w.value(at: t) / 2
-            let moves = abs(current - (target[0] + target[2] / 2)) > 1
-            let spring: MetalGlassSpring
-            if Double(progress) > p.target {
-                spring = moves ? .move : .lift
-            } else if Double(progress) < p.target {
-                spring = moves ? .move : .drop
-            } else {
-                spring = .move
-            }
-            x.retarget(target[0], spring: spring, at: t)
-            y.retarget(target[1], spring: spring, at: t)
-            w.retarget(target[2], spring: spring, at: t)
-            h.retarget(target[3], spring: spring, at: t)
-            p.retarget(Double(progress), spring: spring, at: t)
+            let receipt = LoomMetalGlass.clock?() ?? LoomScreenFrames.shared.hostTime()
+            queued.append((receipt, target, Double(progress)))
+            startQueued(waiting: true)
         }
         DispatchQueue.main.async { [weak self] in self?.draw() }
         guard link == nil, !LoomMetalGlass.stills else { return }
         link = LoomScreenFrames.shared.link(maxFps: 0) { [weak self] _ in
             guard let self else { return }
+            self.startQueued(waiting: false)
             DispatchQueue.main.async { [weak self] in self?.draw() }
             let t = LoomMetalLens.now()
-            if [self.x, self.y, self.w, self.h, self.p].allSatisfy({ $0.isSettled(at: t) }), self.inFlight == 0 {
+            if self.queued.isEmpty, [self.x, self.y, self.w, self.h, self.p].allSatisfy({ $0.isSettled(at: t) }), self.inFlight == 0 {
                 self.link?.invalidate()
                 self.link = nil
                 DispatchQueue.main.async { [weak self] in self?.draw() }
@@ -98,14 +128,15 @@ final class LoomMetalLens {
         }
         output.contents = nil
         surfaces = []
+        queued = []
         placed = false
     }
 
     func draw() {
         guard #available(macOS 10.14, *), let host = output.superlayer, let pipelines = LoomMetalGlassPipelines.shared, placed else { return }
         let t = LoomMetalGlass.stills ? (LoomMetalGlass.clock?() ?? CACurrentMediaTime() + 10) : LoomMetalLens.now()
-        let progress = min(1, max(0, p.value(at: t)))
-        let frame = CGRect(x: x.value(at: t), y: y.value(at: t), width: max(0, w.value(at: t)), height: max(0, h.value(at: t)))
+        let progress = min(1, max(0, value(p, at: t)))
+        let frame = CGRect(x: value(x, at: t), y: value(y, at: t), width: max(0, value(w, at: t)), height: max(0, value(h, at: t)))
         guard frame.width >= 2, frame.height >= 2 else {
             output.contents = nil
             return

@@ -51,7 +51,14 @@ public final class LoomScreenFrames: NSObject {
     private var needsRefresh = false
     public private(set) var deliveredFrames = 0
     public private(set) var frameTime: CFTimeInterval = 0
-    public private(set) var vsyncPeriod: CFTimeInterval = 0
+    private(set) var frameGrid: MetalGlassSegmentedLens.FrameGrid?
+    public var vsyncPeriod: CFTimeInterval { frameGrid?.period ?? 0 }
+    var hostTime: () -> CFTimeInterval = CACurrentMediaTime
+
+    var modelTime: CFTimeInterval {
+        let host = hostTime()
+        return frameTime > 0 && abs(host - frameTime) < 0.25 ? frameTime : host
+    }
 
     public var isForeground = true {
         didSet { if isForeground != oldValue { refresh() } }
@@ -159,12 +166,24 @@ public final class LoomScreenFrames: NSObject {
 
     @available(macOS 14.0, *)
     @objc private func step(_ link: CADisplayLink) {
-        vsyncPeriod = link.targetTimestamp - link.timestamp
-        deliver(now: link.targetTimestamp, period: min(max(link.targetTimestamp - link.timestamp, 1.0 / 480), 0.1))
+        deliver(timestamp: link.timestamp, target: link.targetTimestamp, refresh: link.duration)
     }
 
-    private func timerStep() {
-        deliver(now: CACurrentMediaTime(), period: timerRate > 0 ? 1 / timerRate : 1.0 / 60)
+    func deliver(timestamp: CFTimeInterval, target: CFTimeInterval, refresh: CFTimeInterval) {
+        let interval = target - timestamp
+        let period = refresh > 0 ? refresh : interval
+        if period > 0 {
+            var grid = frameGrid ?? MetalGlassSegmentedLens.FrameGrid(origin: target, period: period)
+            frameGrid = nil
+            grid.noteFrame(target: target, timestamp: timestamp, period: period)
+            frameGrid = grid
+        }
+        deliver(now: target, period: min(max(interval, 1.0 / 480), 0.1))
+    }
+
+    func timerStep() {
+        frameGrid = nil
+        deliver(now: hostTime(), period: timerRate > 0 ? 1 / timerRate : 1.0 / 60)
     }
 
     func deliver(now: CFTimeInterval, period: CFTimeInterval) {

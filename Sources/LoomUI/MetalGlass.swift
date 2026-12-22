@@ -1431,10 +1431,8 @@ extension Renderer {
 
     func metalPress(_ l: LoomLayer, local p: CGPoint, tracking: Bool) {
         guard let m = l.surface?.metalGlass else { return }
-        let t = LoomMetalGlass.clock?() ?? NSApp.currentEvent.map { $0.timestamp > 0 ? $0.timestamp : CACurrentMediaTime() } ?? CACurrentMediaTime()
-        let frames = LoomScreenFrames.shared
-        let grid = LoomMetalGlass.frameGrid ?? (frames.frameTime > 0 && frames.vsyncPeriod > 0
-            ? MetalGlassSegmentedLens.FrameGrid(origin: frames.frameTime, period: frames.vsyncPeriod) : nil)
+        let t = LoomMetalGlass.clock?() ?? LoomScreenFrames.shared.hostTime()
+        let grid = LoomMetalGlass.clock == nil ? LoomScreenFrames.shared.frameGrid : LoomMetalGlass.frameGrid
         if tracking {
             if var pr = m.press, pr.pressed {
                 pr.drag(to: p, time: t)
@@ -1462,8 +1460,10 @@ extension Renderer {
     }
 
     func tickMetalPress(_ m: LoomMetalGlass, layer l: LoomLayer) {
-        let now = LoomMetalGlass.clock?() ?? (LoomScreenFrames.shared.frameTime > 0 ? max(LoomScreenFrames.shared.frameTime, CACurrentMediaTime() - 0.05) : CACurrentMediaTime())
-        let period = LoomMetalGlass.frameGrid?.period ?? (LoomScreenFrames.shared.vsyncPeriod > 0 ? LoomScreenFrames.shared.vsyncPeriod : 1.0 / 160)
+        let now = LoomMetalGlass.clock?() ?? LoomScreenFrames.shared.modelTime
+        let grid = LoomMetalGlass.clock == nil ? LoomScreenFrames.shared.frameGrid : LoomMetalGlass.frameGrid
+        if let grid, grid.live { m.press?.follow(grid) }
+        let period = grid?.period ?? 1.0 / 160
         let st = m.press?.state(at: now + period) ?? .rest
         let s = CGFloat(st.scale)
         let off = CGPoint(x: (0.5 - l.anchorPoint.x) * l.bounds.width, y: (0.5 - l.anchorPoint.y) * l.bounds.height)

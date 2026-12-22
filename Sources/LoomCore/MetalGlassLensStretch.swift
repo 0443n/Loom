@@ -106,9 +106,9 @@ struct MetalGlassLensStretch {
         released = s
     }
 
-    func deltaW(at ts: Double) -> Double {
+    func deltaW(at ts: Double, steps: ((MetalGlassSpringValue) -> Int?)? = nil) -> Double {
         guard active else { return 0 }
-        if let r = released { return r.value(at: ts) }
+        if let r = released { return r.value(at: ts, steps: steps?(r)) }
         return x
     }
 }
