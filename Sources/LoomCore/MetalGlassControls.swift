@@ -150,6 +150,16 @@ public struct MetalGlassPress: Sendable {
                                                     -0.1773, -0.5958, 2.4399, 0, 0, 0, 0, 0, 1, 0]
     public static let glowClamp: Double = 0
 
+    public static let littleGlowMatrixDark: [Double] = [5.5748, -1.4308, -0.1440, 0, 0, -0.4252, 4.5696, -0.1444, 0, 0,
+                                                        -0.4256, -1.4300, 5.8556, 0, 0, 0, 0, 0, 1, 0]
+
+    public static func littleGlowMatrix(dark: Bool) -> [Double] { dark ? littleGlowMatrixDark : littleGlowMatrix }
+
+    public static func lensSourceSize(lens: CGRect, scale: Double) -> CGSize {
+        func up64(_ v: Double) -> Double { (v / 64).rounded(.up) * 64 }
+        return CGSize(width: up64(Double(lens.width) * scale + 32), height: up64(Double(lens.height) * scale + 12))
+    }
+
     public static func littleGlowShadow(side: Double) -> (sigma: Double, amplitude: Double) { (0.9404 * side / 2, 0.7823) }
 
     public static let bigGlowMatrix: [Double] = [1.1575, -0.1431, -0.0144, 0, 0.05, -0.0425, 1.057, -0.0145, 0, 0.05,
@@ -329,6 +339,7 @@ public final class MetalGlassSegmentedLens {
         public var selected: Int
         public var platter: MetalGlassPress.State
         public var animating: Bool
+        public var pillLayers = 1
 
         public init(rect: CGRect, p: Double, lifted: Bool, selected: Int, platter: MetalGlassPress.State, animating: Bool) {
             self.rect = rect
@@ -360,6 +371,8 @@ public final class MetalGlassSegmentedLens {
     var morphed = false
     var trackWidth = 0.0
     var lastDrag: (t: Double, c: Double)?
+    var pillDoubled = false
+    public var pillDoubleDelay = 0.008
 
     public init(layout: MetalGlassSegmentedLayout, selected: Int = 0) {
         self.layout = layout
@@ -417,6 +430,7 @@ public final class MetalGlassSegmentedLens {
         let target = layout.lifted(layout.pressedFrame(seg, selected: sel))
         let spring: MetalGlassSpring = seg == sel ? .lift : .move
         trackWidth = target.width
+        if seg == sel { schedule(t + pillDoubleDelay) { m, _ in m.pillDoubled = true } }
         schedule(t + latency.press) { m, ts in
             m.retargetRect(target, spring: spring, at: ts)
             m.p.retarget(1, spring: spring, at: ts)
@@ -492,6 +506,7 @@ public final class MetalGlassSegmentedLens {
                 m.x.set(xv, velocity: vv, at: ts)
                 m.x.direct = false
             }
+            m.pillDoubled = false
             m.retargetRect(target, spring: spring, at: ts)
             m.p.retarget(0, spring: spring, at: ts)
             if m.selected != newSel {
@@ -513,6 +528,7 @@ public final class MetalGlassSegmentedLens {
         let target = layout.pillFrames[selected]
         schedule(t + latency.releaseInFlight) { m, ts in
             m.pending.removeAll()
+            m.pillDoubled = false
             m.x.direct = false
             m.retargetRect(target, spring: .drop, at: ts)
             m.p.retarget(0, spring: .drop, at: ts)
@@ -548,6 +564,7 @@ public final class MetalGlassSegmentedLens {
         pressing = false
         dragging = false
         morphed = false
+        pillDoubled = false
         platter = MetalGlassSegmentedLens.makePlatter(l)
     }
 
@@ -569,7 +586,9 @@ public final class MetalGlassSegmentedLens {
         let rect = CGRect(x: xv, y: cy - hv / 2, width: wv, height: hv)
         let pl = platter.state(at: t)
         let moving = !pending.isEmpty || pressing || !(x.isSettled(at: t) && w.isSettled(at: t) && h.isSettled(at: t)) || pRaw >= 6e-4 || pl.active
-        return State(rect: rect, p: lifted ? pv : 0, lifted: lifted, selected: selected, platter: pl, animating: moving)
+        var st = State(rect: rect, p: lifted ? pv : 0, lifted: lifted, selected: selected, platter: pl, animating: moving)
+        st.pillLayers = pillDoubled ? 2 : 1
+        return st
     }
 }
 

@@ -872,11 +872,12 @@ fragment float4 gc_vibrant_frag(GCOut in [[stage_in]], float4 dst [[color(0)]], 
 }
 
 fragment float4 gc_displace_frag(GCOut in [[stage_in]], float4 dst [[color(0)]], constant float* D [[buffer(2)]],
-                                 texture2d<float> snap [[texture(0)]]) {
+                                 texture2d<float> snap [[texture(0)]], texture2d<float> clip [[texture(1)]]) {
     constexpr sampler sm(coord::normalized, address::clamp_to_edge, filter::linear);
     float2 n;
     float d = gc_rrect(in.pt, float4(D[0], D[1], D[2], D[3]), D[4], n);
     float mask = gc_cov(d, D[7]);
+    mask *= clip.read(uint2(in.position.xy)).a;
     if (mask <= 0.0) return dst;
     float h = saturate(-d / D[5]);
     float m = sqrt(saturate(1.0 - (1.0 - h) * (1.0 - h)));
@@ -884,6 +885,12 @@ fragment float4 gc_displace_frag(GCOut in [[stage_in]], float4 dst [[color(0)]],
     float2 uv = (in.pt + D[6] * v) / float2(D[8], D[9]);
     float4 c = snap.sample(sm, uv);
     return mix(dst, c, mask);
+}
+
+fragment float4 gc_clip_frag(VOut in [[stage_in]], texture2d<float> src [[texture(0)]], constant float* U [[buffer(1)]]) {
+    float4 s = scene_sdf(in.pt, false, U);
+    float cov = saturate(0.5 - s.x / max(fwidth(s.x), 0.0001));
+    return src.read(uint2(in.position.xy)) * cov;
 }
 
 fragment float4 gc_mix_frag(GCOut in [[stage_in]], float4 cur [[color(0)]], texture2d<float> before [[texture(0)]],

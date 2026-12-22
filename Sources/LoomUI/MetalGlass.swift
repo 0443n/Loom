@@ -273,7 +273,7 @@ final class LoomMetalGlassGroup {
             for (st, frame, radius) in pressed {
                 let map: (CGPoint) -> CGPoint = { CGPoint(x: frame.minX + $0.x * CGFloat(st.scale), y: frame.minY + $0.y * CGFloat(st.scale)) }
                 if !LoomGlassSegmentedRenderer.glows(st, shape: frame, map: map, scale: st.scale, pipelines: pipelines, cb: cb, out: out, canvas: canvas,
-                                                     s: s, gamma: gamma, radius: radius) { return false }
+                                                     s: s, gamma: gamma, radius: radius, dark: self.current.first?.look.dark ?? false) { return false }
             }
             return true
         }
@@ -616,7 +616,7 @@ final class LoomMetalGlassPipelines {
     }
 
     func encode(_ plan: LoomMetalGlassGroup.Plan, source: MTLTexture, out: MTLTexture, commandBuffer cb: MTLCommandBuffer,
-                beforeRim: ((MTLCommandBuffer) -> Bool)? = nil) -> Bool {
+                foregroundAspect: Double? = nil, beforeRim: ((MTLCommandBuffer) -> Bool)? = nil) -> Bool {
         let scene = plan.scene
         guard scene.renderOptions.drawGlass, !scene.elements.isEmpty else { return beforeRim?(cb) ?? true }
         let W = out.width, H = out.height
@@ -644,7 +644,14 @@ final class LoomMetalGlassPipelines {
         let gamma = scene.renderOptions.targetGamma
         if let t = scene.tint, !stage("tint_frag", MetalGlassTintPacker.pack(t, gamma: gamma, offscreen8: true)) { return false }
         if let f = scene.contentFill, !stage("tint_frag", MetalGlassTintPacker.pack(f, gamma: gamma)) { return false }
-        if let f = scene.foreground, !stage("foreground_frag", MetalGlassForegroundPacker.pack(f, scale: scene.scale, width: W, height: H), blend: true) { return false }
+        if let f = scene.foreground {
+            var fp = MetalGlassForegroundPacker.pack(f, scale: scene.scale, width: W, height: H)
+            if let a = foregroundAspect, a > 0 {
+                fp[0] = Float(scene.scale / (a * Double(H)))
+                fp[3] = Float(scene.scale * a / Double(W))
+            }
+            if !stage("foreground_frag", fp, blend: true) { return false }
+        }
         if let beforeRim, !beforeRim(cb) { return false }
         if scene.renderOptions.drawRim, let rim = scene.rim, rim.opacity > 0, !stage("rim_frag", MetalGlassRimPacker.pack(rim, gamma: gamma)) { return false }
         return true
