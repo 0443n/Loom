@@ -30,7 +30,7 @@ swift run LoomLayoutBench --scenario chat-fling-live --json /tmp/before.json --s
 swift run LoomLayoutBench --scenario chat-fling-live --json /tmp/after.json --snapshots /tmp/after --compare /tmp/before.json
 ```
 
-Take both reports on the same machine, one after the other. `Baselines/` holds one machine's numbers (named in the file, with its load): use them to see where time goes, not to judge a change made elsewhere. When wall time is noisy, trust `megaInstructions` and `cpuMs`.
+Take both reports on the same machine, one after the other. `Baselines/` holds one machine's numbers (named in the file, with its load): use them to see where time goes, not to judge a change made elsewhere. The same build can differ by half between runs: other processes take cores and the window server's time, and an idle Mac clocks its cores down. When wall time is noisy, trust `megaInstructions`, which repeats within a few percent.
 
 ## Rules for a pull request
 
