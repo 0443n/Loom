@@ -281,6 +281,7 @@ mod capture_tests {
 
     #[test]
     fn a_shot_shows_glass_inside_its_clip_and_below_later_quads() {
+        let _guard = crate::desktop::media::tests::exclusive();
         let path = std::env::temp_dir().join(format!("loom-glass-{}.png", std::process::id()));
         let target = CString::new(path.to_str().unwrap()).unwrap();
         let drawn = crate::desktop::window::loom_host_capture(
