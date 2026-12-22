@@ -97,6 +97,68 @@ private func fixture(_ name: String) throws -> [[String: Any]] {
 private func numbers(_ v: Any?) -> [Double] { (v as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.doubleValue } }
 private func number(_ v: Any?) -> Double { (v as? NSNumber)?.doubleValue ?? .nan }
 
+private func svg(_ data: String) -> [MetalGlassPathSDF.Step] {
+    var spaced = ""
+    for c in data { spaced += c.isLetter ? " \(c) " : c == "," ? " " : String(c) }
+    var tokens = spaced.split(separator: " ").map(String.init)[...]
+    var steps: [MetalGlassPathSDF.Step] = []
+    var command = "M"
+    while let token = tokens.first {
+        if token.first?.isLetter == true {
+            command = token
+            tokens = tokens.dropFirst()
+            if command == "Z" { steps.append(.close) }
+            continue
+        }
+        func at() -> [Double] {
+            let v = tokens.prefix(2).compactMap(Double.init)
+            tokens = tokens.dropFirst(2)
+            return v
+        }
+        switch command {
+        case "L": steps.append(.line(at()))
+        case "Q": steps.append(.quad(at(), at()))
+        case "C": steps.append(.cubic(at(), at(), at()))
+        default:
+            steps.append(.move(at()))
+            command = "L"
+        }
+    }
+    return steps
+}
+
+private func local(_ steps: [MetalGlassPathSDF.Step], _ canvas: [Double]) -> [MetalGlassPathSDF.Step] {
+    func p(_ v: [Double]) -> [Double] { [v[0] - canvas[0], v[1] - canvas[1]] }
+    return steps.map { step in
+        switch step {
+        case let .move(a): .move(p(a))
+        case let .line(a): .line(p(a))
+        case let .quad(a, b): .quad(p(a), p(b))
+        case let .cubic(a, b, c): .cubic(p(a), p(b), p(c))
+        case .close: .close
+        }
+    }
+}
+
+private func pathCase(_ frames: [[Double]], _ paths: [[MetalGlassPathSDF.Step]], scene: ([(frame: [Double], cornerRadius: Double)]) -> MetalGlassScene, spacing: Double, dark: Bool) throws -> GlassProgramGlass {
+    let x = frames.map { $0[0] }.min() ?? 0, y = frames.map { $0[1] }.min() ?? 0
+    let union = [x, y, (frames.map { $0[0] + $0[2] }.max() ?? 0) - x, (frames.map { $0[1] + $0[3] }.max() ?? 0) - y]
+    var scene = scene(frames.count > 1 ? [(union, 0)] : [(frames[0], 0)])
+    if frames.count > 1 {
+        scene.tuneGroup(innerMinimum: frames.map { min($0[2], $0[3]) }.min() ?? 0)
+    }
+    let plan = try XCTUnwrap(MetalGlassPlan(scene: scene, pad: 8))
+    let boxes = frames.map { [$0[0] - plan.canvas[0], $0[1] - plan.canvas[1], $0[2], $0[3]] }
+    let outlines = paths.map { local($0, plan.canvas) }
+    if frames.count == 1 {
+        let outline = GlassProgramOutline(steps: outlines[0], box: boxes[0], rect: MetalGlassPathSDF.imageRect(box: boxes[0]))
+        return GlassProgramGlass(plan: plan, shape: .path(outline, dark: dark))
+    }
+    let layout = MetalGlassGroupLayout(boxes: boxes, spacing: spacing, dark: dark)
+    let members = boxes.indices.map { GlassProgramMember.path(GlassProgramOutline(steps: outlines[$0], box: boxes[$0], rect: layout.rects[$0])) }
+    return GlassProgramGlass(plan: plan, shape: .group(members, rect: layout.rect, smoothness: spacing, clamp: layout.clamp))
+}
+
 private let blob: [MetalGlassPathSDF.Step] = [
     .move([60, 100]), .cubic([60, 40], [160, 40], [170, 90]), .quad([200, 150], [120, 150]), .line([70, 140]), .close,
 ]
@@ -356,6 +418,7 @@ private struct RustStep {
     var area: [Double]?
     var target: String
     var blend: Int?
+    var workgroups: [Int]
 
     init(_ v: Any) {
         let d = v as? [String: Any] ?? [:]
@@ -364,7 +427,10 @@ private struct RustStep {
         area = d["area"].flatMap { $0 is NSNull ? nil : numbers($0) }
         if let pair = d["target"] as? [Any] { target = "texture \(numbers(pair).map { Int($0) })" } else { target = d["target"] as? String ?? "" }
         blend = (d["blend"] as? NSNumber)?.intValue
+        workgroups = numbers(d["workgroups"]).map { Int($0) }
     }
+
+    func image(_ slot: Int) -> [String: Any]? { (bindings[slot] as? [String: Any])?["image"] as? [String: Any] }
 
     func kind(_ slot: Int) -> String {
         if let name = bindings[slot] as? String { return name }
@@ -407,12 +473,55 @@ private func differences(_ mine: [Float], _ theirs: [Float], ignoring: Set<Int> 
     (0..<min(mine.count, theirs.count)).filter { !ignoring.contains($0) && !close(mine[$0], theirs[$0]) }.map { "\($0): \(mine[$0]) \(theirs[$0])" }
 }
 
+private func flattened(_ image: GlassProgramImage, _ program: GlassProgram) -> [GlassProgramStep] {
+    guard case let .steps(_, steps) = image.content else { return [] }
+    return steps.flatMap { step in
+        step.bindings.flatMap { binding -> [GlassProgramStep] in
+            if case let .image(i) = binding { return flattened(program.images[i], program) }
+            return []
+        } + [step]
+    }
+}
+
+private func compareField(_ mine: GlassProgramImage, _ theirs: [String: Any], _ program: GlassProgram, _ label: String) -> [String] {
+    var found: [String] = []
+    let texture = numbers(theirs["texture"])
+    let size = [Double(mine.texture.width), Double(mine.texture.height), Double(mine.texture.format.rawValue), Double(mine.texture.mips)]
+    if size != texture { found.append("\(label) size \(size) \(texture)") }
+    let steps = flattened(mine, program)
+    let rust = (theirs["steps"] as? [Any] ?? []).map(RustStep.init)
+    guard steps.map(\.entry.name) == rust.map(\.entry) else { return found + ["\(label) entries \(steps.map(\.entry.name)) \(rust.map(\.entry))"] }
+    for (index, (step, other)) in zip(steps, rust).enumerated() {
+        let at = "\(label) \(index) \(step.entry.name)"
+        if case let .compute(x, y) = step.action, [x, y] != Array(other.workgroups.prefix(2)) { found.append("\(at) workgroups \([x, y]) \(other.workgroups)") }
+        for (slot, binding) in step.bindings.enumerated() {
+            if case var .uniform(v) = binding, var w = other.values(slot), step.entry != .borderCS {
+                if step.entry == .unionCS, case let .image(part) = step.bindings[3] {
+                    w[1] = Float(mine.texture.height - program.images[part].texture.height - 2) - w[1]
+                }
+                let different = differences(v, w)
+                if v.count != w.count || !different.isEmpty { found.append("\(at) uniform \(v.count) \(w.count) \(different.prefix(8))") }
+            }
+            if case let .storage(v) = binding, let w = other.values(slot, "storage") {
+                if v.count != w.count { found.append("\(at) storage holds \(v.count), not \(w.count)") }
+                let rows = min(v.count, w.count) > 5 ? v[5] + w[5] : 0
+                for (i, (a, b)) in zip(v, w).enumerated() {
+                    let expected: Float = i < 4 || i % 2 == 0 || (a == 0 && b == 0) ? b : rows - b
+                    if abs(a - expected) > 1e-3 {
+                        found.append("\(at) storage \(i): \(a) \(b) in \(rows) rows")
+                        break
+                    }
+                }
+            }
+        }
+    }
+    return found
+}
+
 private let zeroedByRust: Set<Int> = [46, 47, 63, 64, 65, 66, 67, 68, 71, 72, 73, 74, 75]
 
 private func compare(_ program: GlassProgram, _ effect: Any?, plan: MetalGlassPlan, _ label: String) {
     let crop = [Double(plan.originPixels[0]), Double(plan.originPixels[1]), Double(plan.originPixels[0] + plan.width), Double(plan.originPixels[1] + plan.height)]
-    let captures = program.steps.indices.filter { program.steps[$0].entry == .capture }
-    let lensStart = captures.count > 1 ? captures[1] : program.steps.count
     let effect = effect as? [String: Any] ?? [:]
     let theirs = (effect["steps"] as? [Any] ?? []).map(RustStep.init)
     XCTAssertEqual(program.steps.map(\.entry.name), theirs.map(\.entry), label)
@@ -427,7 +536,7 @@ private func compare(_ program: GlassProgram, _ effect: Any?, plan: MetalGlassPl
     }
     for (index, (step, rust)) in zip(program.steps, theirs).enumerated() {
         let at = "\(label) step \(index) \(step.entry.name)"
-        if case let .draw(_, _, _, area?) = step.action, step.target == .frame, let other = rust.area, step.shader != .opacity, index < lensStart {
+        if case let .draw(_, _, _, area?) = step.action, step.target == .frame, let other = rust.area, step.shader != .opacity {
             XCTAssertLessThanOrEqual(Double(area[0]), max(crop[0], other[0].rounded(.down)) + 1, at)
             XCTAssertLessThanOrEqual(Double(area[1]), max(crop[1], other[1].rounded(.down)) + 1, at)
             XCTAssertGreaterThanOrEqual(Double(area[0] + area[2]), min(crop[2], other[2].rounded(.up)) - 1, at)
@@ -454,7 +563,7 @@ private func compare(_ program: GlassProgram, _ effect: Any?, plan: MetalGlassPl
 extension GlassProgramTests {
     func testThePortingCasesMatchTheRustEffects() throws {
         let cases = try fixture("cases")
-        XCTAssertGreaterThanOrEqual(cases.count, 22)
+        XCTAssertEqual(cases.count, 25)
         for c in cases {
             let id = c["id"] as? String ?? ""
             let input = c["input"] as? [String: Any] ?? [:]
@@ -465,12 +574,29 @@ extension GlassProgramTests {
             let tint = color.isEmpty ? nil : MetalGlassTintRule.tint(color: color, dark: dark, clear: clear, keyWindow: key)
             let spacing = input["spacing"] == nil ? 8 : number(input["spacing"])
             let canvas = numbers(input["canvas"]), scale = input["scale"] == nil ? 2 : number(input["scale"])
-            var scene = MetalGlassRecipe(dark: dark, style: clear ? .clear : .regular, keyWindow: key, interacting: false, tint: tint, smoothness: spacing)
-                .scene(canvas: canvas, scale: scale, elements: shapes.map { (numbers($0["frame"]), $0["cornerRadius"] == nil ? 0 : number($0["cornerRadius"])) }, layerScale: 1)
-            scene.renderOptions.targetGamma = input["targetGamma"] == nil ? 2.2 : number(input["targetGamma"])
-            let plan = try XCTUnwrap(MetalGlassPlan(scene: scene, pad: 8), id)
-            let program = try build(GlassProgramGlass(plan: plan), window: true)
-            compare(program, c["effect"], plan: plan, id)
+            func scene(_ frames: [(frame: [Double], cornerRadius: Double)]) -> MetalGlassScene {
+                var scene = MetalGlassRecipe(dark: dark, style: clear ? .clear : .regular, keyWindow: key, interacting: false, tint: tint, smoothness: spacing)
+                    .scene(canvas: canvas, scale: scale, elements: frames, layerScale: 1)
+                scene.renderOptions.targetGamma = input["targetGamma"] == nil ? 2.2 : number(input["targetGamma"])
+                return scene
+            }
+            let paths = shapes.compactMap { $0["path"] as? String }.map(svg)
+            let glass: GlassProgramGlass
+            if paths.isEmpty {
+                glass = GlassProgramGlass(plan: try XCTUnwrap(MetalGlassPlan(scene: scene(shapes.map { (numbers($0["frame"]), $0["cornerRadius"] == nil ? 0 : number($0["cornerRadius"])) }), pad: 8), id))
+            } else {
+                glass = try pathCase(shapes.map { numbers($0["frame"]) }, paths, scene: scene, spacing: spacing, dark: dark)
+            }
+            let program = try build(glass, window: true)
+            compare(program, c["effect"], plan: glass.plan, id)
+            guard !paths.isEmpty else { continue }
+            let field = program.steps.first { $0.shader == .body }.flatMap { step -> GlassProgramImage? in
+                if case let .image(i) = step.bindings[4] { return program.images[i] }
+                return nil
+            }
+            let other = (((c["effect"] as? [String: Any])?["steps"] as? [Any] ?? []).map(RustStep.init).first { $0.entry == "glass_frag" })?.image(4)
+            let found = compareField(try XCTUnwrap(field, id), try XCTUnwrap(other, id), program, id)
+            XCTAssertEqual(found, [], id)
         }
     }
 
