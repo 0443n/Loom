@@ -616,11 +616,21 @@ final class LoomMetalGlassPipelines {
     }
 
     func encode(_ plan: LoomMetalGlassGroup.Plan, source: MTLTexture, out: MTLTexture, commandBuffer cb: MTLCommandBuffer,
-                foregroundAspect: Double? = nil, beforeRim: ((MTLCommandBuffer) -> Bool)? = nil) -> Bool {
+                foregroundAspect: Double? = nil, layerOpacity: Double? = nil, beforeRim: ((MTLCommandBuffer) -> Bool)? = nil) -> Bool {
         let scene = plan.scene
         guard scene.renderOptions.drawGlass, !scene.elements.isEmpty else { return beforeRim?(cb) ?? true }
         let W = out.width, H = out.height
-        guard let pyr = buildPyramid(plan, source: source, commandBuffer: cb) else { return false }
+        var layerBefore: MTLTexture?
+        func open() -> Bool {
+            guard layerOpacity != nil else { return true }
+            layerBefore = snapshot(cb, out, role: "layer.before")
+            return layerBefore != nil
+        }
+        func close() -> Bool {
+            guard let o = layerOpacity, let b = layerBefore else { return true }
+            return controlPass(cb, out, "gc_mix_frag", canvas: CGSize(width: W, height: H), params: [Float(o)], texture: b)
+        }
+        guard let pyr = buildPyramid(plan, source: source, commandBuffer: cb), open() else { return false }
         let u = MetalGlassPacker.pack(scene: scene, capture: plan.geometry)
         guard let glass = pipeline("canvas_vert", "glass_frag", out.pixelFormat, blend: true), let enc = pass(cb, target: out, load: true) else { return false }
         enc.setRenderPipelineState(glass)
@@ -629,6 +639,7 @@ final class LoomMetalGlassPipelines {
         enc.setFragmentTexture(pyr, index: 0)
         enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         enc.endEncoding()
+        guard close() else { return false }
         func stage(_ fragment: String, _ params: [Float], blend: Bool = false) -> Bool {
             guard let copy = snapshot(cb, out, role: "snapshot"), let state = pipeline("canvas_vert", fragment, out.pixelFormat, blend: blend),
                   let enc = pass(cb, target: out, load: true) else { return false }
@@ -650,10 +661,11 @@ final class LoomMetalGlassPipelines {
                 fp[0] = Float(scene.scale / (a * Double(H)))
                 fp[3] = Float(scene.scale * a / Double(W))
             }
-            if !stage("foreground_frag", fp, blend: true) { return false }
+            if !open() || !stage("foreground_frag", fp, blend: true) || !close() { return false }
         }
         if let beforeRim, !beforeRim(cb) { return false }
-        if scene.renderOptions.drawRim, let rim = scene.rim, rim.opacity > 0, !stage("rim_frag", MetalGlassRimPacker.pack(rim, gamma: gamma)) { return false }
+        if scene.renderOptions.drawRim, let rim = scene.rim, rim.opacity > 0,
+           !open() || !stage("rim_frag", MetalGlassRimPacker.pack(rim, gamma: gamma)) || !close() { return false }
         return true
     }
 
@@ -777,7 +789,7 @@ extension Renderer {
         let glass = surface.metalGlass ?? LoomMetalGlass(layer: l)
         surface.metalGlass = glass
         glass.layer = l
-        let key = LoomMetalGlass.stills ? LoomMetalGlass.stillKey : (hostView?.window?.isKeyWindow ?? true)
+        let key = LoomMetalGlass.stills ? LoomMetalGlass.stillKey : metalGlassKeyWindow
         glass.look = Renderer.metalGlassLook(v, e, theme: theme, keyWindow: key, pressed: l.pressTransform != nil)
         glass.path = glassOutline(l, e)
         let target: LoomMetalGlassGroup
@@ -896,7 +908,7 @@ extension Renderer {
     private func watchMetalGlass() {
         if metalGlass.observers.isEmpty {
             let center = NotificationCenter.default
-            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSWindow.didBecomeMainNotification, NSWindow.didResignMainNotification] {
                 metalGlass.observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                     guard let self, let w = note.object as? NSWindow, w === self.hostView?.window else { return }
                     self.refreshMetalGlassKeyState()
@@ -921,8 +933,13 @@ extension Renderer {
         }
     }
 
+    var metalGlassKeyWindow: Bool {
+        guard let w = hostView?.window else { return true }
+        return w.isKeyWindow || w.isMainWindow
+    }
+
     private func refreshMetalGlassKeyState() {
-        let key = hostView?.window?.isKeyWindow ?? true
+        let key = metalGlassKeyWindow
         for c in metalGlass.controls.values where c.key != key {
             c.key = key
             c.dirty = true
@@ -968,6 +985,19 @@ extension Renderer {
         let background = theme.color(nil, default: "background")
         let space = metalGlassSpace(still: still)
         let skipped = metalGlassSkipped()
+        if !still {
+            let key = metalGlassKeyWindow
+            for g in metalGlass.groups.values {
+                for m in g.current where m.look.keyWindow != key {
+                    m.look.keyWindow = key
+                    g.dirty = true
+                }
+            }
+            for c in metalGlass.controls.values where c.key != key {
+                c.key = key
+                c.dirty = true
+            }
+        }
         var order: [ObjectIdentifier: Int] = [:]
         var index = 0
         func number(_ l: CALayer) {

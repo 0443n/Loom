@@ -539,7 +539,7 @@ final class SegmentsLayer: LoomLayer {
         case "light": dark = false
         default: dark = theme.isDark
         }
-        let key = LoomMetalGlass.stills ? LoomMetalGlass.stillKey : (renderer?.hostView?.window?.isKeyWindow ?? true)
+        let key = LoomMetalGlass.stills ? LoomMetalGlass.stillKey : (renderer?.metalGlassKeyWindow ?? true)
         let control: LoomGlassSegmentedControl
         if let n = native {
             control = n

@@ -291,10 +291,8 @@ final class LoomGlassSegmentedRenderer {
             var lensScene = ls
             lensScene.renderOptions.targetGamma = gamma
             let lensPlan = LoomMetalGlassGroup.plan(lensScene, sharing: plan)
-            guard let before = pipelines.snapshot(cb, out, role: "control.before"),
-                  pipelines.encode(lensPlan, source: out, out: out, commandBuffer: cb,
-                                   foregroundAspect: { let z = MetalGlassPress.lensSourceSize(lens: lens, scale: s); return Double(z.width / z.height) }()),
-                  pipelines.controlPass(cb, out, "gc_mix_frag", canvas: canvas, params: [Float(st.p)], texture: before) else { return false }
+            let z = MetalGlassPress.lensSourceSize(lens: lens, scale: s)
+            guard pipelines.encode(lensPlan, source: out, out: out, commandBuffer: cb, foregroundAspect: Double(z.width / z.height), layerOpacity: st.p) else { return false }
         }
         return true
     }

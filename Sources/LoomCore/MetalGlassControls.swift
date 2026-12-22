@@ -156,8 +156,8 @@ public struct MetalGlassPress: Sendable {
     public static func littleGlowMatrix(dark: Bool) -> [Double] { dark ? littleGlowMatrixDark : littleGlowMatrix }
 
     public static func lensSourceSize(lens: CGRect, scale: Double) -> CGSize {
-        func up64(_ v: Double) -> Double { (v / 64).rounded(.up) * 64 }
-        return CGSize(width: up64(Double(lens.width) * scale + 32), height: up64(Double(lens.height) * scale + 12))
+        func up64(_ v: Double) -> Double { max(64, (v / 64).rounded(.up) * 64) }
+        return CGSize(width: up64(Double(lens.width) * scale + 29), height: up64(Double(lens.height) * scale + 11))
     }
 
     public static func littleGlowShadow(side: Double) -> (sigma: Double, amplitude: Double) { (0.9404 * side / 2, 0.7823) }
