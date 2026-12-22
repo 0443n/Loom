@@ -84,6 +84,8 @@ extension LoomView {
         let segmentsLens = LoomSegmentsLens.enabled
         let pieReduceMotion = PieChartLayer.reduceMotion
         let samples = LoomSampledKeyframes.enabled
+        let metalStills = LoomMetalGlass.stills
+        LoomMetalGlass.stills = true
         LoomSampledKeyframes.enabled = false
         LoomGlassTemplates.available = false
         LoomGlassTemplates.cache = [:]
@@ -95,6 +97,7 @@ extension LoomView {
             LoomSegmentsLens.enabled = segmentsLens
             PieChartLayer.reduceMotion = pieReduceMotion
             LoomSampledKeyframes.enabled = samples
+            LoomMetalGlass.stills = metalStills
         }
         return try body()
     }
@@ -103,7 +106,7 @@ extension LoomView {
         snapshotImage(scale: scale, drawsNativeControls: drawsNativeControls).flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
     }
 
-    @_spi(LoomTools) public func snapshotImage(scale: CGFloat, drawsNativeControls: Bool = false) -> CGImage? {
+    @_spi(LoomTools) public func snapshotImage(scale: CGFloat, drawsNativeControls: Bool = false, space: CGColorSpace = LoomRasterSpace.sRGB) -> CGImage? {
         let size = bounds.size
         guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0, scale.isFinite, scale > 0 else { return nil }
         let scale = min(scale, 8192 / size.width, 8192 / size.height, (16_777_216 / (size.width * size.height)).squareRoot())
@@ -111,7 +114,7 @@ extension LoomView {
         let height = (size.height * scale).rounded(.down)
         guard (1...8192).contains(width), (1...8192).contains(height), width * height <= 16_777_216 else { return nil }
         let w = Int(width), h = Int(height)
-        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: LoomRasterSpace.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.setFillColor(theme.color(nil, default: "background"))
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
         ctx.scaleBy(x: scale, y: scale)
@@ -120,6 +123,14 @@ extension LoomView {
             ctx.scaleBy(x: 1, y: -1)
         }
         CATransaction.flush()
+        if !renderer.metalGlass.isEmpty {
+            renderer.drawMetalGlass(still: true)
+            CATransaction.flush()
+        }
+        if LoomMetalGlass.enabled {
+            LoomMetalLens.drawAll()
+            CATransaction.flush()
+        }
         belowView?.content.render(in: ctx)
         let reordered = LoomView.orderSublayersByZPosition(content)
         content.render(in: ctx)

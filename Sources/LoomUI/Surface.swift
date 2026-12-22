@@ -27,6 +27,8 @@ final class LoomSurface {
     var maskHost: LoomMaskHostLayer?
     var glass: LoomGlass?
     var hostedGlass: LoomHostedGlassSlot?
+    var metalGlass: LoomMetalGlass?
+    var metalGlassGroup: LoomMetalGlassGroup?
     var baked: CALayer?
     var glassGroup: LoomHostedGlassGroupSlot?
     var material: LoomMaterial?
@@ -38,7 +40,7 @@ final class LoomSurface {
     var beginTime: CGFloat = 0
     var hostChanged = false
     var childHost: CALayer? { replicator ?? scene }
-    var isEmpty: Bool { replicator == nil && scene == nil && emitter == nil && maskHost == nil && glass == nil && hostedGlass == nil && baked == nil && glassGroup == nil && material == nil && variableBlur == nil && beginTime == 0 && blend.isEmpty && sampling.isEmpty && morphology == nil && pointer == nil }
+    var isEmpty: Bool { replicator == nil && scene == nil && emitter == nil && maskHost == nil && glass == nil && hostedGlass == nil && metalGlass == nil && metalGlassGroup == nil && baked == nil && glassGroup == nil && material == nil && variableBlur == nil && beginTime == 0 && blend.isEmpty && sampling.isEmpty && morphology == nil && pointer == nil }
 }
 
 struct LoomLimits: Equatable {
@@ -528,6 +530,8 @@ extension Renderer {
             s.emitter?.removeFromSuperlayer()
             if let g = s.glass { recycleGlass(g) }
             if let h = s.hostedGlass { recycleHostedGlass(h) }
+            if let m = s.metalGlass { recycleMetalGlass(m, from: l) }
+            if let m = s.metalGlassGroup { recycleMetalGlassGroup(m, from: l) }
             s.baked?.removeFromSuperlayer()
             if let g = s.glassGroup { recycleGlassGroup(g) }
             if let m = s.material { recycleMaterial(m) }

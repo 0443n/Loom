@@ -249,7 +249,7 @@ final class LoomSelectionLens {
 
     @discardableResult
     func updateMode(content: [CALayer], permitsLens: Bool = true) -> Bool {
-        let enabled = permitsLens && LoomLensRuntime.shared != nil && LoomSegmentsLens.enabled()
+        let enabled = permitsLens && LoomLensLayers.available && LoomSegmentsLens.enabled()
         guard requestedMode != enabled else { return false }
         requestedMode = enabled
         settle()
@@ -261,8 +261,7 @@ final class LoomSelectionLens {
             layers.root.removeFromSuperlayer()
             self.layers = nil
         }
-        if enabled, let runtime = LoomLensRuntime.shared {
-            let lens = LoomLensLayers(runtime: runtime)
+        if enabled, let lens = LoomLensLayers.make() {
             layers = lens
             host.addSublayer(lens.root)
             lens.layoutHost(host.bounds)

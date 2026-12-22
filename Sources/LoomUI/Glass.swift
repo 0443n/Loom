@@ -572,6 +572,7 @@ extension Renderer {
         let glass = LoomSurfaceValues.field(v, "material")?.text == "glass"
         guard glass else {
             dropBakedGlass(l)
+            if let m = l.surface?.metalGlass { recycleMetalGlass(m, from: l) }
             if let g = l.surface?.glass {
                 recycleGlass(g)
                 l.surface?.glass = nil
@@ -583,6 +584,7 @@ extension Renderer {
             return
         }
         if Renderer.bakesGlass(v) {
+            if let m = l.surface?.metalGlass { recycleMetalGlass(m, from: l) }
             if let g = l.surface?.glass {
                 recycleGlass(g)
                 l.surface?.glass = nil
@@ -597,6 +599,13 @@ extension Renderer {
             return
         }
         dropBakedGlass(l)
+        if LoomMetalGlass.usable {
+            parkedHostedGlass.removeObject(forKey: l)
+            liveHostedGlass.removeObject(forKey: l)
+            applyMetalGlass(l, e, v)
+            return
+        }
+        if let m = l.surface?.metalGlass { recycleMetalGlass(m, from: l) }
         if let factory = glassFactory {
             if let g = l.surface?.glass {
                 recycleGlass(g)

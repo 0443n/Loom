@@ -2935,8 +2935,7 @@ final class ToggleLayer: LoomLayer {
             self.lens = nil
             lens.reset()
             lens.root.removeFromSuperlayer()
-        } else if enabled, lens == nil, let runtime = LoomLensRuntime.shared {
-            let created = LoomLensLayers(runtime: runtime)
+        } else if enabled, lens == nil, let created = LoomLensLayers.make() {
             lens = created
             lensHost.addSublayer(created.root)
             created.layoutHost(lensHost.bounds)

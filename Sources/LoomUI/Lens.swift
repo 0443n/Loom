@@ -291,8 +291,9 @@ final class LoomLensLayers {
     private let unlensed = LoomLensLayers.plain()
     private let surfaceHost = LoomLensLayers.plain()
     private let contentMask = CAShapeLayer()
-    private let runtime: LoomLensRuntime
+    private let runtime: LoomLensRuntime?
     private var state: State?
+    private(set) var metal: LoomMetalLens?
     private(set) var surface: LoomLensSurface?
     private var restingBackdrop: LoomLensRestingBackdrop?
     private var cleanup: DispatchWorkItem?
@@ -306,7 +307,14 @@ final class LoomLensLayers {
         return l
     }
 
-    init(runtime: LoomLensRuntime) {
+    static var available: Bool { LoomMetalGlass.usable || LoomLensRuntime.shared != nil }
+
+    static func make() -> LoomLensLayers? {
+        if LoomMetalGlass.usable { return LoomLensLayers(runtime: nil) }
+        return LoomLensRuntime.shared.map { LoomLensLayers(runtime: $0) }
+    }
+
+    init(runtime: LoomLensRuntime?) {
         self.runtime = runtime
         for l in [backdropHost, contentClip, unlensed, surfaceHost] { root.addSublayer(l) }
         contentClip.addSublayer(content)
@@ -318,9 +326,10 @@ final class LoomLensLayers {
     deinit {
         cleanup?.cancel()
         surface?.remove()
+        metal?.remove()
     }
 
-    var hasSurface: Bool { surface != nil }
+    var hasSurface: Bool { surface != nil || (metal != nil && (state?.progress ?? 0) > 0) }
     var currentFrame: CGRect? { state?.frame }
     var currentProgress: CGFloat? { state?.progress }
 
@@ -346,6 +355,20 @@ final class LoomLensLayers {
         generation += 1
         cleanup?.cancel()
         cleanup = nil
+        guard let runtime else {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for l in [contentClip, unlensed, content] { l.frame = bounds }
+            let lens = metal ?? LoomMetalLens(in: surfaceHost)
+            if metal == nil {
+                metal = lens
+                surfaceHost.frame = bounds
+                lens.update(frame: previous?.frame ?? next.frame, progress: previous?.progress ?? 0, scale: next.scale, restingTint: restingTint, animation: .immediate)
+            }
+            lens.update(frame: next.frame, progress: next.progress, scale: next.scale, restingTint: restingTint, animation: animation)
+            CATransaction.commit()
+            return
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for l in [contentClip, unlensed] { l.frame = bounds }
@@ -414,6 +437,8 @@ final class LoomLensLayers {
         removeSurface()
         restingBackdrop?.remove()
         restingBackdrop = nil
+        metal?.remove()
+        metal = nil
     }
 
     private func removeSurface() {

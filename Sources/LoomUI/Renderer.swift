@@ -121,6 +121,7 @@ final class Renderer {
     var cubeSettles: [ObjectIdentifier: CGFloat] = [:]
     var glassPool: [LoomGlassKey: [LoomGlass]] = [:]
     var hostedGlassPool: [String: [LoomHostedGlassSlot]] = [:]
+    var metalGlass = LoomMetalGlassBoard()
     var glassVisible: CGRect?
     var hostedGlassChecked: CGRect?
     var hostedGlassTravel: CGFloat = 0
@@ -1637,6 +1638,7 @@ final class Renderer {
         if !viewportImages.isEmpty { placeViewportImages() }
         glassMotionPassStart = nil
         CATransaction.commit()
+        if !metalGlass.isEmpty { scheduleMetalGlass() }
         matched.removeAll()
         if !revealShifts.isEmpty { revealShifts.removeAll() }
         clearImageHandoff()
@@ -1791,6 +1793,7 @@ final class Renderer {
         if !viewportImages.isEmpty { placeViewportImages() }
         glassMotionPassStart = nil
         CATransaction.commit()
+        if !metalGlass.isEmpty { scheduleMetalGlass() }
         matched.removeAll()
         if !revealShifts.isEmpty { revealShifts.removeAll() }
         clearImageHandoff()

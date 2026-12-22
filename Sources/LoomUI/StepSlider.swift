@@ -209,7 +209,7 @@ final class StepSliderLayer: LoomLayer {
     private var textsMirrored = false
     var now: () -> CFTimeInterval = { CACurrentMediaTime() }
     var schedule: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
-    var lensEnabled: () -> Bool = { LoomControlLens.enabled() && LoomLensRuntime.shared != nil }
+    var lensEnabled: () -> Bool = { LoomControlLens.enabled() && LoomLensLayers.available }
 
     override func commonInit() {
         super.commonInit()
@@ -495,8 +495,7 @@ final class StepSliderLayer: LoomLayer {
             return
         }
         let rest = g.thumbRect(at: targetPosition)
-        if lifted, lens == nil, let runtime = LoomLensRuntime.shared {
-            let created = LoomLensLayers(runtime: runtime)
+        if lifted, lens == nil, let created = LoomLensLayers.make() {
             lens = created
             lensHost.addSublayer(created.root)
             created.layoutHost(lensHost.bounds)

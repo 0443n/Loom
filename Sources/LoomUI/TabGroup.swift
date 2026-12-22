@@ -829,7 +829,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
 
     @discardableResult
     func updateLensMode() -> Bool {
-        let enabled = LoomLensRuntime.shared != nil && LoomTabGroup.lensEnabled()
+        let enabled = LoomLensLayers.available && LoomTabGroup.lensEnabled()
         guard requestedLensMode != enabled else { return false }
         requestedLensMode = enabled
         finishGesture()
@@ -841,8 +841,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
             lens.root.removeFromSuperlayer()
             self.lens = nil
         }
-        if enabled, let runtime = LoomLensRuntime.shared {
-            let lens = LoomLensLayers(runtime: runtime)
+        if enabled, let lens = LoomLensLayers.make() {
             self.lens = lens
             host.addSublayer(lens.root)
             lens.layoutHost(host.bounds)
@@ -864,8 +863,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
         pickupItem = e
         layer(e)?.zPosition = 1
         guard let frame = pickupFrame(for: e) else { return }
-        if lens != nil, let runtime = LoomLensRuntime.shared {
-            let glass = LoomLensLayers(runtime: runtime)
+        if lens != nil, let glass = LoomLensLayers.make() {
             pickupLens = glass
             host.addSublayer(glass.root)
             glass.layoutHost(host.bounds)
