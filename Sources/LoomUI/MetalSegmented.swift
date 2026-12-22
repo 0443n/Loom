@@ -298,8 +298,10 @@ final class LoomGlassSegmentedRenderer {
             if !st.lifted, l.count > st.selected, let m = labelMask(st.selected, k: 1),
                !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: labelM, mask: m), canvas: canvas, scale: s, gamma: gamma) { return false }
             for i in 0..<l.count {
-                if let m = labelMask(i, k: 1),
-                   !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: labelM, mask: m, knock: (lens, lensR)), canvas: canvas, scale: s, gamma: gamma) { return false }
+                guard let m = labelMask(i, k: 1) else { continue }
+                var v = LoomGlassVibrant(matrix: labelM, mask: m, knock: (lens, lensR))
+                v.offscreen8 = true
+                if !pipelines.vibrant(cb, out, v, canvas: canvas, scale: s, gamma: gamma) { return false }
             }
             return LoomGlassSegmentedRenderer.glows(st.platter, shape: pr, map: pt, scale: fs, pipelines: pipelines, cb: cb, out: out, canvas: canvas, s: s, gamma: gamma, dark: f.dark)
         }
