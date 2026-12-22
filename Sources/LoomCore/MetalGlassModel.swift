@@ -186,6 +186,8 @@ public struct MetalGlassOptions: Hashable {
     public var pyramidCaptureFormat: String = "auto"
     public var pyramidNoBaseMip: Int = -1
     public var pyramidLossy: Bool = true
+    public var captureLossy: Bool = false
+    public var compressionRule: Bool = true
     public var drawRim: Bool = true
     public var drawGlass: Bool = true
     public var headroom: Double = 1
@@ -930,8 +932,13 @@ public struct MetalGlassPyramidPlan: Equatable {
     public var apron: Double
     public var grid: Int
     public var captureHalf: Bool
+    public var extent: [Double] = [0, 0]
 
     public var skipsPyramid: Bool { radiusL0 <= 0 }
+    public var pyramidBounds: [Int] { extent.map { Int(ceil($0 / Double(grid) - 1e-6)) * grid } }
+    public static func lossyBounds(_ b: [Int]) -> Bool { b[0] % 16 == 0 && b[1] % 4 == 0 }
+    public var captureLossyByRule: Bool { !captureHalf && MetalGlassPyramidPlan.lossyBounds(capSize) }
+    public var pyramidLossyByRule: Bool { MetalGlassPyramidPlan.lossyBounds(pyramidBounds) }
 
     public var texCoordBase: [Int] { [l0Origin[0] - capOrigin[0], l0Origin[1] - capOrigin[1]] }
     public var capOriginCanvas: [Int] { yUp ? [capOrigin[0], windowTexels[1] - capOrigin[1] - capSize[1]] : capOrigin }
@@ -1003,6 +1010,7 @@ public struct MetalGlassPyramidPlan: Equatable {
             let ext = Double(u1[k]) + apron - Double(o[k])
             return max(q, Int(ceil(ext / Double(q) - eps)) * q)
         }
+        extent = [0, 1].map { Double(u1[$0]) + apron - Double(o[$0]) }
     }
 }
 

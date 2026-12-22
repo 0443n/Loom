@@ -805,6 +805,40 @@ final class LoomMetalGlassPipelines {
         return t
     }
 
+    func lossyCaptureRoundTrip(_ cb: MTLCommandBuffer, capture cap: MTLTexture) -> Bool {
+        let w = cap.width, h = cap.height
+        let key = "lossy-capture-pipeline"
+        var state = pipelines[key]
+        if state == nil {
+            let d = MTLRenderPipelineDescriptor()
+            d.vertexFunction = kernels.makeFunction(name: "lg_lossy_vert")
+            d.fragmentFunction = kernels.makeFunction(name: "lg_lossy_cap_frag")
+            d.colorAttachments[0].pixelFormat = .bgra8Unorm
+            guard d.vertexFunction != nil, d.fragmentFunction != nil, let p = try? device.makeRenderPipelineState(descriptor: d) else { return false }
+            pipelines[key] = p
+            state = p
+        }
+        guard let state, let back = compute("lg_lossy_cap_back"), let lossy = lossyTexture((w + 63) / 64 * 64, (h + 63) / 64 * 64, mips: 1) else { return false }
+        let rp = MTLRenderPassDescriptor()
+        rp.colorAttachments[0].texture = lossy
+        rp.colorAttachments[0].loadAction = .dontCare
+        rp.colorAttachments[0].storeAction = .store
+        guard let re = cb.makeRenderCommandEncoder(descriptor: rp) else { return false }
+        let p: [UInt32] = [UInt32(w), UInt32(h)]
+        re.setRenderPipelineState(state)
+        re.setFragmentTexture(cap, index: 0)
+        re.setFragmentBytes(p, length: 8, index: 0)
+        re.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        re.endEncoding()
+        guard let ce = cb.makeComputeCommandEncoder() else { return false }
+        ce.setComputePipelineState(back)
+        ce.setTexture(lossy, index: 0)
+        ce.setTexture(cap, index: 1)
+        dispatch(ce, w, h)
+        ce.endEncoding()
+        return true
+    }
+
     func lossyRoundTrip(_ cb: MTLCommandBuffer, pyramid: MTLTexture, lossy: MTLTexture, level l: Int, flip: Bool) -> Bool {
         let w = max(1, pyramid.width >> l), h = max(1, pyramid.height >> l)
         let key = "lossy-pipeline"
@@ -1217,7 +1251,8 @@ final class LoomMetalGlassPipelines {
         let stored = plan.storedSize
         guard let cap = cached("capture", plan.capSize[0], plan.capSize[1], plan.captureHalf ? .rgba16Float : .rgba8Unorm, writable: true),
               let pyr = cached("pyramid8", stored[0], stored[1], .rgba8Unorm, mips: plan.mips, writable: true),
-              let capture = compute("lg_capture"), let enc = cb.makeComputeCommandEncoder() else { return nil }
+              let capture = compute("lg_capture"), var enc = cb.makeComputeCommandEncoder() else { return nil }
+        let ro = glass.scene.renderOptions
         let co = plan.capOriginCanvas
         let cp: [Float] = [Float(co[0]), Float(co[1]), Float(plan.capSize[0]), Float(plan.capSize[1]),
                            Float(plan.cpx), plan.downsampleCapture ? 1 : 0, Float(glass.rootPixels[0]), Float(glass.rootPixels[1]),
@@ -1227,6 +1262,11 @@ final class LoomMetalGlassPipelines {
         enc.setTexture(cap, index: 1)
         enc.setBytes(cp, length: cp.count * 4, index: 0)
         dispatch(enc, plan.capSize[0], plan.capSize[1])
+        if (ro.captureLossy || (ro.compressionRule && plan.captureLossyByRule)) && !plan.captureHalf && plan.yUp {
+            enc.endEncoding()
+            guard lossyCaptureRoundTrip(cb, capture: cap), let e = cb.makeComputeCommandEncoder() else { return nil }
+            enc = e
+        }
         if plan.skipsPyramid {
             enc.endEncoding()
             return cap
@@ -1261,7 +1301,7 @@ final class LoomMetalGlassPipelines {
             enc.setBytes(p, length: p.count * 4, index: 0)
             dispatch(enc, w, h)
         }
-        let lossy = glass.scene.renderOptions.pyramidLossy ? lossyTexture(stored[0], stored[1], mips: plan.mips) : nil
+        let lossy = ro.pyramidLossy && (!ro.compressionRule || plan.pyramidLossyByRule) ? lossyTexture(stored[0], stored[1], mips: plan.mips) : nil
         var open: MTLComputeCommandEncoder? = enc
         if let lossy {
             enc.endEncoding()
