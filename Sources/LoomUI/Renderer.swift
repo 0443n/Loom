@@ -590,6 +590,8 @@ final class Renderer {
         swap(&all, &scrolls)
     }
 
+    private var reuseStamp: Float = 0
+
     private func takePooled(_ id: ObjectIdentifier) -> LoomLayer? {
         var all: [ObjectIdentifier: [LoomLayer]] = [:]
         swap(&all, &pool)
@@ -606,6 +608,8 @@ final class Renderer {
     private func dequeue(_ type: LoomLayer.Type) -> LoomLayer {
         let id = ObjectIdentifier(type)
         if !pool.isEmpty, let l = takePooled(id) {
+            reuseStamp = reuseStamp < 1_000_000 ? reuseStamp + 1 : 1
+            l.minificationFilterBias = reuseStamp
             if l.contentsScale != scale { l.contentsScale = scale }
             if l.rasterSpace !== space { l.rasterSpace = space }
             switch id {
