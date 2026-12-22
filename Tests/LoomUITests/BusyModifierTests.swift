@@ -154,6 +154,23 @@ final class BusyModifierTests: XCTestCase {
         XCTAssertEqual(spoken, [])
     }
 
+    func testAHeldSpinnerStaysAliveUntilItsTokenIsReleased() {
+        var states: [Bool] = []
+        weak var binding: LoomSpinnerBinding?
+        var release: (() -> Void)?
+        autoreleasepool {
+            let spinner = LoomSpinnerBinding { states.append($0) }
+            binding = spinner
+            release = spinner.holdToken()
+        }
+        XCTAssertNotNil(binding)
+        XCTAssertEqual(states, [true])
+        release?()
+        release?()
+        XCTAssertEqual(states, [true, false])
+        XCTAssertNil(binding)
+    }
+
     func testAModifierThatWasNeverTrueSkipsTheBusyScanUntilItTurnsTrue() throws {
         let view = try makeView(row)
         XCTAssertTrue(view.runtime.hasBusy)

@@ -70,13 +70,13 @@ public final class LoomSpinnerBinding {
         assert(Thread.isMainThread)
         holders += 1
         if holders == 1 { update(true) }
-        var released = false
-        return { [weak self] in
+        var held: LoomSpinnerBinding? = self
+        return {
             let release = {
-                guard let self, !released else { return }
-                released = true
-                self.holders -= 1
-                if self.holders == 0 { self.update(false) }
+                guard let binding = held else { return }
+                held = nil
+                binding.holders -= 1
+                if binding.holders == 0 { binding.update(false) }
             }
             if Thread.isMainThread { release() } else { DispatchQueue.main.async(execute: release) }
         }
