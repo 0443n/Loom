@@ -19,12 +19,13 @@ import time
 
 sys.dont_write_bytecode = True
 
-HOME = pathlib.Path(__file__).resolve().parent
+HOME = pathlib.Path(os.environ.get("ARENA_HOME") or pathlib.Path(__file__).resolve().parent)
 RULES = {"base": 50, "growth": 1.25, "cap": 300, "bonus": 1.5, "bonusGain": 0.15, "pullRequestCap": 450, "gain": 0.03}
 METRICS = {"time": ("ms", 0.03), "energy": ("mJ", 0.03), "instructions": ("M", 0.01), "memory": ("MB", 0.03), "gpu": ("ms", 0.03)}
 TARGETS = {"commits": ("per frame", 1), "submissions": ("per frame", 1), "idle": ("per frame", 0.05), "mirror": ("ms", 1), "dropped": ("frames", 0), "footprint": ("x CA", 1.5)}
 HEAP_SLACK = (0.05, 60)
-BUSY = r"xcodebuild|swift-build|swift-frontend|rustc|cargo|clang|ld|LoomLayoutBench|loomc-telegram|loomc"
+BUSY = r"xcodebuild|swift-build|swift-test|swift-frontend|xctest|rustc|cargo|clang|ld|ffmpeg|LoomLayoutBench|loomc-telegram|loomc"
+QUIET_SHARE = 8
 
 
 def fail(text):
@@ -89,6 +90,9 @@ class Suite:
             fail(f"{build['product']} does not build in {self.root}\n" + (log.stdout + log.stderr)[-6000:])
         path = subprocess.run([*command, "--show-bin-path"], env=environment, capture_output=True, text=True).stdout.strip().splitlines()[-1]
         self.binary = pathlib.Path(path) / build["product"]
+
+    def fixed(self):
+        return dict(reversed(line.split(None, 3)[1::2]) for line in self.git("ls-files", "-s", "--", *self.config["fixed"]).splitlines())
 
     def names(self):
         return sorted(self.config["benches"])
@@ -216,10 +220,11 @@ def machine():
     return {"model": read("machdep.cpu.brand_string") or platform.processor() or platform.machine(), "system": platform.platform(), "cores": os.cpu_count(), "load": round(os.getloadavg()[0], 2)}
 
 
-def heavy():
-    listing = subprocess.run(["ps", "-Ao", "pid=,pcpu=,comm="], capture_output=True, text=True).stdout
-    rows = [line.split(None, 2) for line in listing.splitlines()]
-    return [os.path.basename(r[2]) for r in rows if len(r) == 3 and float(r[1].replace(",", ".")) > 40 and re.fullmatch(BUSY, os.path.basename(r[2]))]
+def heavy(ours=()):
+    listing = subprocess.run(["ps", "-Ao", "pcpu=,comm="], capture_output=True, text=True).stdout
+    rows = [(float(share.replace(",", ".")), os.path.basename(name)) for share, _, name in (line.strip().partition(" ") for line in listing.splitlines()) if name]
+    busy = [(share, name) for share, name in rows if re.fullmatch(BUSY, name) and name not in ours]
+    return {name for share, name in busy if share > 20} if sum(share for share, _ in busy) > QUIET_SHARE * os.cpu_count() else set()
 
 
 def wait_quiet(limit):
@@ -227,7 +232,7 @@ def wait_quiet(limit):
     while calm < 4:
         calm = 0 if heavy() else calm + 1
         if time.time() > deadline:
-            fail(f"the machine was busy for {limit} minutes: {', '.join(sorted(set(heavy())))}")
+            fail(f"the machine was busy for {limit} minutes: {', '.join(sorted(heavy()))}")
         time.sleep(3)
 
 
@@ -239,7 +244,7 @@ class Watch(threading.Thread):
     def run(self):
         while not self.done.wait(3):
             self.seen += 1
-            self.busy += any(name not in ("LoomLayoutBench", "loomc-telegram", "loomc") for name in heavy())
+            self.busy += bool(heavy(("LoomLayoutBench", "loomc-telegram", "loomc")))
 
     def disturbed(self):
         self.done.set()
@@ -323,10 +328,10 @@ def compare_track(track, base, head):
     return row
 
 
-def compare(base, head, others=None, pictures=None, records=None):
+def compare(base, head, others=None, pictures=None, records=None, edited=()):
     if base["platform"] != head["platform"] or base["machine"]["model"] != head["machine"]["model"]:
         fail("the reports come from different platforms or machines")
-    rows, gates = [], []
+    rows, gates = [], [f"changes the bench itself: {name}" for name in edited[:10]]
     for scope, before, after in [("", base["benches"], head["benches"])] + ([("other", *others)] if others else []):
         for name in sorted(before):
             if name not in after:
@@ -399,13 +404,13 @@ def markdown(result):
 
 def duel(options):
     base, head = Suite(options.base), Suite(options.head)
-    names = [n for n in pick(head, options.benches) if n in base.names()]
+    shared = [n for n in head.names() if n in base.names()]
+    names = [n for n in pick(head, options.benches) if n in shared]
     if not names:
         fail("none of these benches exist in the base")
     for suite in (base, head):
         suite.build()
     folder = pathlib.Path(tempfile.mkdtemp(prefix="arena-"))
-    others = [n for n in base.names() if n in head.names() and n not in names and base.bench(n)["kind"] == "layout"]
     try:
         def measure(chosen, first):
             before, after = {}, {}
@@ -420,13 +425,22 @@ def duel(options):
                 merge(total, measured(options, suite, chosen, options.backend, 2, quick=True))
             return before, after
 
+        if options.auto:
+            layout = [n for n in names if head.bench(n)["kind"] == "layout"]
+            moved = {n: compare_track("instructions", one["tracks"]["instructions"], two["tracks"]["instructions"]) for one_all, two_all in [quick(layout) if layout else ({}, {})]
+                     for n, one in one_all.items() if one["tracks"] for two in [two_all[n]] if two["tracks"]}
+            moved = {n: abs(r["gain"]) for n, r in moved.items() if abs(r["gain"]) > max(METRICS["instructions"][1], r["noise"])}
+            names = sorted(sorted(moved, key=moved.get, reverse=True)[:options.auto] + [n for n in names if n not in layout]) or layout[:1]
+        others = [n for n in shared if n not in names and base.bench(n)["kind"] == "layout"]
         before, after = measure(names, True)
         shots = compare_pictures(folder / "base", folder / "again", folder / "head")
         rest = quick(others) if others else None
         records = load(options.records) if pathlib.Path(options.records).exists() else None
+        old, new = base.fixed(), head.fixed()
+        edited = sorted(name for name in old if new.get(name) != old[name])
 
         def verdict():
-            return compare(report_of(base, options.backend, before), report_of(head, options.backend, after), rest, shots, records)
+            return compare(report_of(base, options.backend, before), report_of(head, options.backend, after), rest, shots, records, edited)
 
         result = verdict()
         doubtful = sorted({r["bench"] for r in result["worse"] if not r["other"]})
@@ -575,6 +589,7 @@ def main():
     sub.add_argument("--base", required=True)
     sub.add_argument("--head", default=root)
     sub.add_argument("--records", default=places)
+    sub.add_argument("--auto", type=int, metavar="N", help="first count instructions everywhere, then measure the N benches that moved most")
     sub.add_argument("--keep", help="keep the pictures and both reports here")
     sub = command("compare", lambda o: sys.stdout.write(markdown(compare(load(o.before), load(o.after), records=load(o.records) if pathlib.Path(o.records).exists() else None))), "judge two reports of one machine")
     sub.add_argument("before")
