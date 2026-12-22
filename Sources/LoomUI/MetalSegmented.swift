@@ -479,7 +479,7 @@ final class LoomGlassSegmentedControl {
             if selected == releasedSelection {
                 releasedSelection = nil
             } else if !model.pressing {
-                model.setSelected(selected, animated: appliedSelection != nil, time: frameTime())
+                model.setSelected(selected, animated: appliedSelection != nil, time: LoomMetalGlass.clock?() ?? CACurrentMediaTime())
                 animate()
             }
             appliedSelection = selected
