@@ -39,6 +39,44 @@ final class MagnifyTests: XCTestCase {
         XCTAssertEqual(content.frame.origin.y, start.y)
     }
 
+    private func scrollEvent(_ delta: Int32, units: CGScrollEventUnit = .line, momentum: Int64 = 0, flags: CGEventFlags = .maskCommand) throws -> NSEvent {
+        let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0))
+        cg.flags = flags
+        cg.location = CGPoint(x: 60, y: (NSScreen.screens.first?.frame.height ?? 0) - 50)
+        cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+        return try XCTUnwrap(NSEvent(cgEvent: cg))
+    }
+
+    func testCommandScrollZoomsAroundThePointerAndSnapsBackToTheFittedSize() throws {
+        let (view, content, window) = make()
+        defer { window.close() }
+        view.minMagnify = 0.25
+        let fitted = content.frame
+
+        view.scrollWheel(with: try scrollEvent(3, flags: []))
+        XCTAssertEqual(view.magnify, 1)
+        view.scrollWheel(with: try scrollEvent(30, units: .pixel, momentum: 2))
+        XCTAssertEqual(view.magnify, 1)
+
+        view.scrollWheel(with: try scrollEvent(1, units: .pixel))
+        XCTAssertGreaterThan(view.magnify, 1)
+        view.scrollWheel(with: try scrollEvent(6))
+        let zoomed = content.frame
+        XCTAssertGreaterThan(view.magnify, 2)
+        view.scrollWheel(with: try scrollEvent(1))
+        XCTAssertEqual((60 - content.frame.minX) / content.frame.width, (60 - zoomed.minX) / zoomed.width, accuracy: 0.01)
+        XCTAssertEqual((50 - content.frame.minY) / content.frame.height, (50 - zoomed.minY) / zoomed.height, accuracy: 0.01)
+
+        view.scrollWheel(with: try scrollEvent(-10))
+        XCTAssertEqual(view.magnify, 1)
+        XCTAssertEqual(content.frame, fitted)
+        view.scrollWheel(with: try scrollEvent(100))
+        XCTAssertEqual(view.magnify, 8)
+        view.scrollWheel(with: try scrollEvent(-100))
+        view.scrollWheel(with: try scrollEvent(-100))
+        XCTAssertEqual(view.magnify, 0.25)
+    }
+
     func testLayoutKeepsThePinchAnchorUntilTheViewportResizes() {
         let (view, content, window) = make()
         defer { window.close() }

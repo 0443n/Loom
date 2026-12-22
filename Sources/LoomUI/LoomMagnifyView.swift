@@ -189,7 +189,17 @@ public final class LoomMagnifyView: NSView {
         contentView.setFrameOrigin(point)
     }
 
+    private func zoom(with event: NSEvent) {
+        guard event.momentumPhase.isEmpty else { return }
+        let delta = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaY : event.scrollingDeltaY
+        let next = magnify * exp(delta * (event.hasPreciseScrollingDeltas ? 0.01 : 0.15))
+        let reachesFitted = (magnify - 1) * (next - 1) < 0 || abs(next - 1) < min(0.01, abs(magnify - 1))
+        add(magnify: (reachesFitted ? 1 : next) - magnify, for: convert(event.locationInWindow, from: nil))
+        reportMagnify(after: 0.2)
+    }
+
     public override func scrollWheel(with event: NSEvent) {
+        if event.type == .scrollWheel, event.modifierFlags.contains(.command) { return zoom(with: event) }
         if magnify == minMagnify { super.scrollWheel(with: event) }
         if event.type == .smartMagnify || event.type == .magnify { return }
         let start = contentView.frame.origin
