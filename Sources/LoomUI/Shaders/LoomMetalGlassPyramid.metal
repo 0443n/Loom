@@ -46,6 +46,18 @@ kernel void lg_lossy_back(texture2d<half, access::read> src [[texture(0)]], text
     dst.write(src.read(r, P[1]), gid);
 }
 
+fragment half4 lg_lossy_cap_frag(LGLossyV in [[stage_in]], texture2d<half, access::read> src [[texture(0)]],
+                                 constant uint* P [[buffer(0)]]) {
+    uint2 g = uint2(in.p.xy);
+    if (g.x >= P[0] || g.y >= P[1]) return half4(0.0h);
+    return src.read(uint2(g.x, P[1] - 1 - g.y));
+}
+kernel void lg_lossy_cap_back(texture2d<half, access::read> src [[texture(0)]], texture2d<half, access::write> dst [[texture(1)]],
+                              uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= dst.get_width() || gid.y >= dst.get_height()) return;
+    dst.write(src.read(uint2(gid.x, dst.get_height() - 1 - gid.y)), gid);
+}
+
 kernel void lg_copy_tex(texture2d<float, access::read> src [[texture(0)]],
                         texture2d<float, access::write> dst [[texture(1)]], uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= dst.get_width() || gid.y >= dst.get_height()) return;

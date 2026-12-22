@@ -331,6 +331,36 @@ static float4 vibrant_sover(float srcA, float4 dst, constant float* M, float cla
 }
 
 fragment half4 tint_frag(VOut in [[stage_in]], texture2d<float> dst [[texture(0)]],
+                          constant float* U [[buffer(1)]], constant float* V [[buffer(2)]]) {
+    float4 s = scene_sdf(in.pt, false, U);
+    float d = s.x;
+    float fw = max(fwidth(d), 0.0001);
+    float g;
+    if (d <= V[22]) g = V[25];
+    else if (d <= V[23]) g = mix(V[25], V[26], (d - V[22]) / max(V[23] - V[22], 1e-6));
+    else if (d <= V[24]) g = mix(V[26], V[27], bezier_y((d - V[23]) / max(V[24] - V[23], 1e-6), float4(V[29], V[30], V[31], V[32])));
+    else g = V[27];
+    float fill = saturate(0.5 - (d + V[28]) / fw);
+    float cov = g * fill;
+    float4 b = dst.read(uint2(in.position.xy));
+    if (cov <= 0.0) return half4(b);
+    float4 c;
+    if (V[33] > 0.0) {
+        half3 x = half3(b.rgb / max(b.a, 1e-06));
+        half3 v = half3(x.r * half(V[0]) + x.g * half(V[1]) + x.b * half(V[2]) + half(b.a) * half(V[3]) + half(V[4]),
+                        x.r * half(V[5]) + x.g * half(V[6]) + x.b * half(V[7]) + half(b.a) * half(V[8]) + half(V[9]),
+                        x.r * half(V[10]) + x.g * half(V[11]) + x.b * half(V[12]) + half(b.a) * half(V[13]) + half(V[14]));
+        float a = saturate(float(x.r * half(V[15]) + x.g * half(V[16]) + x.b * half(V[17]) + half(b.a) * half(V[18]) + half(V[19])));
+        float3 u = V[20] > 0.0 ? clamp(float3(v), float3(-0.75), float3(V[20])) : float3(v);
+        c = float4(u * a, a) * cov;
+    } else {
+        c = vibrant_src(cov, b, V, V[20], 0.0);
+    }
+    if (V[33] > 0.0) c = rint(saturate(c) * 255.0) / 255.0;
+    return half4(b * (1.0 - c.a) + c);
+}
+
+fragment half4 tint_frag_sdf(VOut in [[stage_in]], texture2d<float> dst [[texture(0)]],
                           constant float* U [[buffer(1)]], constant float* V [[buffer(2)]],
                          texture2d<half> sdfTex [[texture(7)]], constant float* Q [[buffer(7)]]) {
     if (sdfTex.get_width() > 1 && !sdf_tex_covers(in.pt, Q)) discard_fragment();
@@ -363,6 +393,39 @@ fragment half4 tint_frag(VOut in [[stage_in]], texture2d<float> dst [[texture(0)
 }
 
 fragment half4 rim_frag(VOut in [[stage_in]], texture2d<float> dst [[texture(0)]],
+                         constant float* U [[buffer(1)]], constant float* R [[buffer(2)]]) {
+    float4 S = scene_sdf(in.pt, false, U);
+    float4 P0 = float4(R[22], R[23], R[24], R[25]), P1 = float4(R[26], R[27], R[28], R[29]);
+    float4 P2 = float4(R[30], R[31], R[32], R[33]), P3 = float4(R[34], R[35], R[36], R[37]);
+    float4 P4 = float4(R[38], R[39], R[40], R[41]);
+    float4 C0 = float4(R[42], R[43], R[44], R[45]), C1 = float4(R[46], R[47], R[48], R[49]);
+    float4 b = dst.read(uint2(in.position.xy));
+    float D0 = -(P2.w + S.x);
+    float il = 1.0 / sqrt(dot(S.yz, S.yz));
+    float2 nn = il * S.yz;
+    float D = (P4.z != 0.0 ? il : 1.0) * D0;
+    float dk = dot(float2(P0.w, P1.x), nn);
+    float fwD = max(fwidth(D), 0.0001);
+    float t1 = saturate(D / P0.x);
+    float I1 = saturate(D / fwD + 0.5) * mix(t1 < 1.0 ? 1.0 : 0.0, 1.0 - t1, P2.z) * saturate((P0.x - D) / fwD + 0.5)
+             * saturate((dk - P0.y) / max(1.0 - P0.y, 1e-06));
+    float t2 = saturate(D / P1.y);
+    float I2 = saturate(D / fwD + 0.5) * mix(t2 < 1.0 ? 1.0 : 0.0, 1.0 - t2, P2.z) * saturate((P1.y - D) / fwD + 0.5)
+             * saturate((-dk - P1.z) / max(1.0 - P1.z, 1e-06));
+    float I3 = saturate(D / fwD + 0.5) * (1.0 - saturate(D / P3.x)) * saturate((P3.x - D) / fwD + 0.5)
+             * saturate((dk - P3.y) / max(1.0 - P3.y, 1e-06));
+    float I4 = saturate(D / fwD + 0.5) * (1.0 - saturate(D / P3.w)) * saturate((P3.w - D) / fwD + 0.5)
+             * saturate((-dk - P4.x) / max(1.0 - P4.x, 1e-06));
+    if ((((I2 + I1) + I3) + I4) < 1e-06 || D < -5.0) return half4(b);
+    float J1 = I1 / max(fma(-P0.z, I1, P0.z + 1.0), 1e-06);
+    float J2 = I2 / max(fma(-P1.w, I2, P1.w + 1.0), 1e-06);
+    float J3 = I3 / max(fma(-P3.z, I3, P3.z + 1.0), 1e-06);
+    float J4 = I4 / max(fma(-P4.y, I4, P4.y + 1.0), 1e-06);
+    float4 src = (J3 + J1) * C0 + (J4 + J2) * C1;
+    return half4(vibrant_sover(src.a * R[50], b, R, R[20], R[21]));
+}
+
+fragment half4 rim_frag_sdf(VOut in [[stage_in]], texture2d<float> dst [[texture(0)]],
                          constant float* U [[buffer(1)]], constant float* R [[buffer(2)]],
                          texture2d<half> sdfTex [[texture(7)]], constant float* Q [[buffer(7)]]) {
     if (sdfTex.get_width() > 1 && !sdf_tex_covers(in.pt, Q)) discard_fragment();
@@ -404,6 +467,44 @@ static float bevel(float amount, float inv_height, float x) {
 }
 
 fragment half4 foreground_frag(VOut in [[stage_in]], texture2d<float> content [[texture(0)]],
+                                constant float* U [[buffer(1)]], constant float* Fp [[buffer(2)]]) {
+    float4 s = scene_sdf(in.pt, false, U);
+    if (s.w < 0.001) return half4(0.0);
+    float d = s.x;
+    float2 n = s.yz;
+    float cov = saturate(0.5 - d / max(fwidth(d), 0.0001));
+    float4 m = float4(Fp[0], Fp[1], Fp[2], Fp[3]);
+    float2 rd = float2(Fp[16], Fp[17]), ad = float2(Fp[10], Fp[11]);
+    float2 r1r = float2(dot(m.xy, rd), rd.x * m.y - rd.y * m.x), r2r = float2(dot(m.zw, rd), rd.x * m.w - rd.y * m.z);
+    float2 r1a = float2(dot(m.xy, ad), ad.x * m.y - ad.y * m.x), r2a = float2(dot(m.zw, ad), ad.x * m.w - ad.y * m.z);
+    float2 Vr = float2(dot(r1r, n), dot(r2r, n)) * shape_disp_scale(U);
+    float2 Va = float2(dot(r2a, n), dot(r1a, n)) * shape_disp_scale(U);
+    float2 uv = in.pt / F2(U_canvas_size);
+    float2 p = uv + bevel(Fp[4], Fp[5], -d - Fp[6]) * Vr;
+    float2 o = bevel(Fp[7], Fp[8], -d - Fp[9]) * Va;
+    float4 acc = 0.0;
+    float sumA = 0.0;
+    for (int k = 0; k < 3; ++k) {
+        float w = 1.0 - float(k) * 0.33333334;
+        float4 c = content.sample(sLinear, p + w * o);
+        float ia = 1.0 / max(c.a, 1e-06);
+        acc.r += c.r * ia * w; acc.g += c.g * ia * (1.0 - w); sumA += c.a;
+    }
+    for (int k = 0; k < 4; ++k) {
+        float w = float(k) * 0.33333334;
+        float4 c = content.sample(sLinear, p - w * o);
+        float ia = 1.0 / max(c.a, 1e-06);
+        acc.g += c.g * ia * (1.0 - w); acc.b += c.b * ia * w; sumA += c.a;
+    }
+    float a = ((s.w * 0.14285715) * cov) * sumA;
+    float3 rgb = acc.rgb * float3(0.5, 0.33333334, 0.5);
+    float4 outc = float4(rgb * a * F(U_edr_scale), a);
+    float es = Fp[12], ee = Fp[13];
+    float t = (ee != es) ? saturate((d - es) / (ee - es)) : (d > es ? 1.0 : 0.0);
+    return half4(outc * (1.0 - mix(Fp[14], Fp[15], t)));
+}
+
+fragment half4 foreground_frag_sdf(VOut in [[stage_in]], texture2d<float> content [[texture(0)]],
                                 constant float* U [[buffer(1)]], constant float* Fp [[buffer(2)]],
                          texture2d<half> sdfTex [[texture(7)]], constant float* Q [[buffer(7)]]) {
     if (sdfTex.get_width() > 1 && !sdf_tex_covers(in.pt, Q)) discard_fragment();
@@ -620,7 +721,230 @@ static half4 aberrate_texture_h(texture2d<half> t, float2 uv, float2 off, half r
     return half4(rgb.r * a, rgb.g * a, rgb.b, a * a);
 }
 
-fragment half4 glass_frag(VOut in [[stage_in]], texture2d<half> tex [[texture(0)]], constant float* U [[buffer(1)]],
+fragment half4 glass_frag(VOut in [[stage_in]], texture2d<half> tex [[texture(0)]], constant float* U [[buffer(1)]]) {
+    const bool C = F(U_flag_c) > 0.5, R = F(U_flag_r) > 0.5, E = F(U_flag_e) > 0.5;
+    float2 pt = in.pt;
+    float2 uv = (pt - F2(U_capture_origin)) * F(U_points_to_texels) / float2(tex.get_width(0), tex.get_height(0));
+
+    int mode = int(F(U_sdf_arg + 2));
+    half alpha = 0.0h, d = 0.0h, fw = EPS_H;
+    float2 n = 0.0;
+    if (mode > -1) {
+        half4 s = scene_sdf_h(pt, false, U);
+        d = s.x;
+        n = float2(s.yz);
+        fw = max(fwidth(d), EPS_H);
+        alpha = s.w * half(saturate(float(-d / fw) + 0.5));
+    }
+    half2 shSdf = 0.0h, ringSdf = 0.0h;
+    if (alpha < 1.0h) shSdf = scene_sdf_h(pt + F2(U_shadow_offset), true, U).xw;
+    half ringOp = C ? HF(U_ring_shadow_opacity) : 0.0h;
+    half ringMask = HF(U_ring_shadow_mask);
+    if (ringOp > 0.0h && (alpha > 0.0h || ringMask < 1.0h))
+        ringSdf = scene_sdf_h(pt + float2(H2(U_ring_shadow_offset)), true, U).xw;
+    half hasShape = mode > -1 ? 1.0h : 0.0h;
+
+    float4 dm = F4(U_displacement_mat);
+    half2 N = half2(half(dot(n, dm.xy)), half(dot(n, dm.zw)));
+    if (F(U_shape_xform + 2) > 0.0) N = half2(float2(N) * shape_disp_scale(U));
+    half2 sizeH = half2(half(tex.get_width(0)), half(tex.get_height(0)));
+    half2 texel4 = half2(0.25h) / sizeH;
+    const bool stroke = F(U_stroke_mode) > 0.5;
+
+    half hl = 0.0h;
+    half kh = HF(U_key_fill_highlight_height);
+    if (C && kh > 0.0h) {
+        half eo = HF(U_key_fill_highlight_effect_offset) + d;
+        half neo = -eo;
+        half hw = fw * 0.5h;
+        bool skip = (eo >= hw) || (!stroke ? (kh + hw <= neo) : (alpha >= 1.0h));
+        if (!skip && hasShape != 0.0h) {
+            half ifw = 1.0h / fw;
+            half f = 1.0h, gate;
+            if (!stroke) {
+                half t = 1.0h - saturate(neo / kh);
+                f = mix(t != 0.0h ? 1.0h : 0.0h, t, 0.75h);
+                gate = saturate(fma(eo + kh, ifw, 0.5h));
+            } else {
+                gate = 1.0h - alpha;
+            }
+            half m = ((f * hasShape) * gate) * saturate(fma(neo, ifw, 0.5h));
+            half sp = HF(U_key_fill_highlight_spread);
+            half isp = 1.0h / max(1.0h - sp, EPS_H);
+            half dd = dot(H2(U_key_fill_highlight_dir), half2(n));
+            half2 v = saturate((half2(dd, -dd) - half2(sp)) * half2(isp)) * half2(m);
+            v = v / max(half2(HF(U_key_fill_highlight_amount)) * (1.0h - v) + 1.0h, half2(EPS_H));
+            hl = v.x + v.y;
+        }
+    }
+
+    half ring = 0.0h;
+    if (ringOp > 0.0h && (alpha > 0.0h || ringMask < 1.0h)) {
+        half ir = 1.0h / max(HF(U_ring_shadow_radius), EPS_H);
+        half a = ir * ringSdf.x;
+        half b = a + HF(U_ring_shadow_stroke_width) * ir;
+        half g = saturate(gauss_cdf_h(a, half(0.1767578125)) - gauss_cdf_h(b, half(0.1767578125)));
+        ring = ((ringOp * ringSdf.y) * g) * mix(1.0h, alpha, ringMask);
+    }
+
+    half4 shadowLayer = 0.0h;
+    if (alpha < 1.0h) {
+        half sx = half(F(U_shadow_inv_radius) * float(shSdf.x));
+        half sh = (gauss_cdf_h(sx, 0.25h) * shSdf.y) * HF(U_shadow_opacity);
+        if (alpha == 0.0h && sh < EPS_H && hl < EPS_H && ring < EPS_H) discard_fragment();
+        half4 c0 = HM(U_shadow_cm0), c1 = HM(U_shadow_cm0 + 4), c2 = HM(U_shadow_cm0 + 8);
+        half4 sc;
+        if (E && F(U_shadow_contribution) > EPS_HF) {
+            half off = bevel_h(half(F(U_shadow_amount)), half(F(U_shadow_inv_height)), -(HF(U_shadow_dist_offset) + d));
+            float2 p = displaced_uv(off, N, uv);
+            half lod = lod_for_radius_h(half(F(U_shadow_blur_radius)));
+            half4 c = tex.sample(sLinear, p, level(float(lod)));
+            half3 x = unpremul_flush_h(c);
+            half k = half(F(U_shadow_contribution));
+            sc.rgb = half3(dot(x, c0.xyz), dot(x, c1.xyz), dot(x, c2.xyz)) * k + half3(c0.w, c1.w, c2.w);
+            sc.a = mix(half(F(U_shadow_face_opacity)), 1.0h, k);
+        } else {
+            sc = half4(c0.w, c1.w, c2.w, half(F(U_shadow_face_opacity)));
+        }
+        shadowLayer = sc * sh;
+    }
+
+    half4 body = 0.0h;
+    if (alpha > 0.0h) {
+        half negd = -d;
+        float3 D0 = float3(float(HF(U_blur_dist0)), float(HF(U_blur_dist0 + 1)), float(HF(U_blur_dist0 + 2)));
+        float3 D1 = float3(float(HF(U_blur_dist0 + 1)), float(HF(U_blur_dist0 + 2)), float(HF(U_blur_dist0 + 3)));
+        half3 Ak = half3(HF(U_blur_alpha0 + 1), HF(U_blur_alpha0 + 2), HF(U_blur_alpha0 + 3));
+        half alpha0 = HF(U_blur_alpha0);
+        float3 iD = 1.0 / (D1 - D0);
+        float3 bD = -D0 / (D1 - D0);
+        half r;
+        float2 uvI = LG_HALF_UV ? float2(half2(uv)) : uv;
+        if (R) {
+            half offI = bevel_h(half(F(U_inner_refraction_amount)), half(F(U_inner_refraction_inv_height)), negd);
+            half dI = offI + d;
+            half3 seg = half3(saturate(fma(float3(float(dI)), iD, bD)));
+            half3 sk = Ak * seg;
+            r = half(F(U_blur_radius) * float(alpha0 - ((sk.x + sk.y) + sk.z)));
+            uvI = displaced_uv(offI, N, uv);
+        } else {
+            r = alpha0 * half(F(U_blur_radius));
+        }
+        half4 c;
+        half aberr = HF(U_aberration_amount);
+        if (R && E && aberr != 0.0h) {
+            float2 a = float2(H2(U_aberration_dir));
+            float2 r1 = float2(dot(dm.xy, a), a.x * dm.y - a.y * dm.x);
+            float2 r2 = float2(dot(dm.zw, a), a.x * dm.w - a.y * dm.z);
+            float2 V = float2(dot(r2, n), dot(r1, n)) * shape_disp_scale(U);
+            half xa = half(float(negd) - F(U_aberration_offset));
+            half offA = bevel_h(aberr, half(F(U_inv_aberration_height)), xa);
+            c = aberrate_texture_h(tex, uvI, float(offA) * V, r, texel4);
+        } else {
+            c = tex.sample(sLinear, R ? uvI : uv, level(float(lod_for_radius_h(r))));
+            c = half4(flush_h(c.rgb), c.a);
+        }
+        half3 base = c.rgb / max(c.a, EPS_H);
+        half4 Cc = half4(base, 1.0h);
+
+        if (C && F(U_blur_fill_enabled) > 0.5) {
+            half l = lod_for_radius_h(HF(U_blur_fill_blur_radius));
+            half2 o = (R && E) ? half2(l) * texel4 : half2(l * 0.25h) / sizeH;
+            half4 f0 = tex.sample(sLinear, float2(o) + uv, level(float(l)));
+            half4 f1 = tex.sample(sLinear, float2(float(-o.x), float(-o.y)) + uv, level(float(l)));
+            half4 f = (f1 + f0) * 0.5h;
+            half3 Fb = unpremul_flush_h(f);
+            half dk = HF(U_blur_fill_darken_opacity), lt = HF(U_blur_fill_lighten_opacity);
+            half3 t = (half3(lt) * max(base, Fb) + half3(dk) * min(base, Fb)) + half3(1.0h - (dk + lt)) * base;
+            Cc = half4(mix(t, Fb, half3(HF(U_blur_fill_normal_opacity))), 1.0h);
+        }
+        half refrOp = HF(U_refraction_opacity);
+        if (R && refrOp > 0.0h) {
+            half offO = bevel_h(half(F(U_outer_refraction_amount)), half(F(U_outer_refraction_inv_height)), negd);
+            half3 segO = half3(saturate(fma(float3(float(offO + d)), iD, bD)));
+            half3 sk = segO * Ak;
+            half rO = half(F(U_blur_radius) * float(alpha0 - ((sk.x + sk.y) + sk.z)));
+            float2 pO = displaced_uv(offO, N, uv);
+            half4 R4 = tex.sample(sLinear, pO, level(float(lod_for_radius_h(rO))));
+            R4 = half4(flush_h(R4.rgb), R4.a);
+            float t0 = F(U_refraction_threshold0), t1 = F(U_refraction_threshold1);
+            float tt = saturate(fma(float(d), 1.0 / (t1 - t0), -t0 / (t1 - t0)));
+            Cc = mix(Cc, R4, half4(refrOp * half(tt)));
+        }
+        half faceOp = HF(U_face_opacity);
+        if (faceOp > 0.0h) {
+            Cc.rgb = mix(Cc.rgb, face_matrix_h(Cc.rgb, U), half3(faceOp));
+        }
+        if (E) {
+            half offB = bevel_h(half(F(U_edge_bleed_amount)), half(F(U_edge_bleed_inv_height)), negd);
+            float2 pB = displaced_uv(offB, N, uv);
+            half4 Bs = tex.sample(sLinear, pB, level(float(lod_for_radius_h(half(F(U_edge_bleed_blur_radius))))));
+            half3 B = unpremul_flush_h(Bs);
+            half4 b0 = HM(U_bleed_cm0), b1 = HM(U_bleed_cm0 + 4), b2 = HM(U_bleed_cm0 + 8);
+            half3 Bc = half3(dot(B, b0.xyz), dot(B, b1.xyz), dot(B, b2.xyz)) + half3(b0.w, b1.w, b2.w);
+            float e0 = float(HF(U_edge_bleed_dist0)), e1 = float(HF(U_edge_bleed_dist1));
+            half t = half(saturate(fma(float(d), 1.0 / (e1 - e0), -e0 / (e1 - e0))));
+            half L = saturate(dot(Cc.rgb, half3(0.2125h, 0.7154h, 0.0721h)));
+            half2 bd = H2(U_bleed_darken);
+            half k = bd.x * L + bd.y;
+            k = (k * k) * t;
+            Cc.rgb = mix(Cc.rgb, Bc, half3((k * k) * HF(U_edge_bleed_opacity)));
+        }
+        body = Cc;
+    }
+
+    half4 col = mix(shadowLayer, body, half4(alpha));
+    col = col * (1.0h - ring) + half4(0.0h, 0.0h, 0.0h, ring);
+
+    if (hl > EPS_H) {
+        half a = col.a;
+        float af = float(a);
+        half3 rgb = col.rgb;
+        half4 src = 0.0h;
+        if (a < 1.0h) {
+            half4 s0 = tex.sample(sLinear, uv, level(0.0));
+            half3 s = unpremul_flush_h(s0);
+            src = half4(s, 1.0h);
+            half3 sp = s;
+            half faceOp = HF(U_face_opacity);
+            if (faceOp > 0.0h) {
+                half3 f = face_matrix_h(s, U);
+                if (F(U_wants_highlight_bias_correction) > 0.5)
+                    f = (HF(U_key_fill_highlight_color_bias) < 0.0h) ? min(f, s) : max(f, s);
+                sp = mix(s, f, half3(faceOp * hl));
+            }
+            rgb = sp * (1.0h - a) + rgb;
+        }
+        half bias = HF(U_key_fill_highlight_color_bias) * hl;
+        half3 cc = fma(half3(bias), fma(half3(-2.0h), rgb, half3(3.0h)), half3(1.0h)) * rgb;
+        half ext = half(F(U_highlight_extension)) * hl;
+        half na = half((1.0 - af) * float(ext) + af);
+        col = half4(cc - half3(1.0h - na) * src.rgb, na);
+    }
+    half hold = HF(U_holding_tone_opacity);
+    if (hold > 0.0h) {
+        half t = 1.0h - saturate((d - HF(U_sdr_shadow_dist0)) * HF(U_sdr_shadow_inv));
+        half sa = saturate(col.a);
+        half4 h = half4(((half(F(U_sdr_white_value)) * col.rgb) * sa) / max(col.a, EPS_H), sa);
+        col = mix(col, h, half4(t * hold));
+    }
+    float cl = F(U_clamp_limit);
+    if (cl > 0.0) {
+        half clh = half(cl);
+        half3 v = col.rgb / max(col.a, EPS_H);
+        if (F(U_preserve_hue) > 0.5) {
+            half m = max(max(v.r, v.g), v.b);
+            if (m > clh) v = half3(clh / m) * v;
+        } else {
+            v = clamp(v, half3(-0.75h), half3(clh));
+        }
+        col.rgb = v * col.a;
+    }
+    col.rgb = half(F(U_edr_scale)) * col.rgb;
+    return col;
+}
+
+fragment half4 glass_frag_sdf(VOut in [[stage_in]], texture2d<half> tex [[texture(0)]], constant float* U [[buffer(1)]],
                          texture2d<half> sdfTex [[texture(7)]], constant float* Q [[buffer(7)]]) {
     if (sdfTex.get_width() > 1 && !sdf_tex_covers(in.pt, Q)) discard_fragment();
     const bool C = F(U_flag_c) > 0.5, R = F(U_flag_r) > 0.5, E = F(U_flag_e) > 0.5;

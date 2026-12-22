@@ -1047,7 +1047,9 @@ final class LoomMetalGlassPipelines {
             q = [Float(plan.sdfRect.minX), Float(plan.sdfRect.minY), Float(plan.sdfRect.width), Float(plan.sdfRect.height)]
         }
         guard let sdf else { return false }
-        guard let glass = pipeline("canvas_vert", "glass_frag", out.pixelFormat, blend: true), let enc = pass(cb, target: out, load: true) else { return false }
+        let textured = sdf !== noField
+        func frag(_ name: String) -> String { textured ? name + "_sdf" : name }
+        guard let glass = pipeline("canvas_vert", frag("glass_frag"), out.pixelFormat, blend: true), let enc = pass(cb, target: out, load: true) else { return false }
         enc.setRenderPipelineState(glass)
         enc.setVertexBytes(u, length: u.count * 4, index: 1)
         enc.setFragmentBytes(u, length: u.count * 4, index: 1)
@@ -1072,25 +1074,26 @@ final class LoomMetalGlassPipelines {
             return true
         }
         let gamma = scene.renderOptions.targetGamma
-        if let t = scene.tint, !stage("tint_frag", MetalGlassTintPacker.pack(t, gamma: gamma, offscreen8: true)) { return false }
-        if let f = scene.contentFill, !stage("tint_frag", MetalGlassTintPacker.pack(f, gamma: gamma)) { return false }
+        if let t = scene.tint, !stage(frag("tint_frag"), MetalGlassTintPacker.pack(t, gamma: gamma, offscreen8: true)) { return false }
+        if let f = scene.contentFill, !stage(frag("tint_frag"), MetalGlassTintPacker.pack(f, gamma: gamma)) { return false }
         if let f = scene.foreground, let (tex, rect) = content {
             var fp = MetalGlassForegroundPacker.pack(f, scale: scene.scale, width: tex.width, height: tex.height)
             fp[18] = Float(rect.minX)
             fp[19] = Float(rect.minY)
-            fp += [Float(rect.width), Float(rect.height)]
-            if !stage("foreground_frag", fp, blend: true, source: tex) { return false }
+            fp[20] = Float(rect.width)
+            fp[21] = Float(rect.height)
+            if !stage("foreground_frag_sdf", fp, blend: true, source: tex) { return false }
         } else if let f = scene.foreground {
             var fp = MetalGlassForegroundPacker.pack(f, scale: scene.scale, width: W, height: H)
             if let a = foregroundAspect, a > 0 {
                 fp[0] = Float(scene.scale / (a * Double(H)))
                 fp[3] = Float(scene.scale * a / Double(W))
             }
-            if !open() || !stage("foreground_frag", fp, blend: true) || !close() { return false }
+            if !open() || !stage(frag("foreground_frag"), fp, blend: true) || !close() { return false }
         }
         if let beforeRim, !beforeRim(cb) { return false }
         if scene.renderOptions.drawRim, let rim = scene.rim, rim.opacity > 0,
-           !open() || !stage("rim_frag", MetalGlassRimPacker.pack(rim, gamma: gamma)) || !close() { return false }
+           !open() || !stage(frag("rim_frag"), MetalGlassRimPacker.pack(rim, gamma: gamma)) || !close() { return false }
         return true
     }
 

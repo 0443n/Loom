@@ -839,7 +839,7 @@ public enum MetalGlassTintPacker {
 
 public enum MetalGlassForegroundPacker {
     public static func pack(_ f: MetalGlassForeground, scale: Double, width: Int, height: Int) -> [Float] {
-        var v = [Float](repeating: 0, count: 20)
+        var v = [Float](repeating: 0, count: 22)
         v[0] = Float(scale / Double(width)); v[3] = Float(scale / Double(height))
         v[4] = Float(f.refractionAmount); v[5] = Float(1 / f.refractionHeight); v[6] = Float(f.refractionOffset)
         v[7] = Float(f.aberrationAmount); v[8] = Float(1 / f.aberrationHeight); v[9] = Float(f.aberrationOffset)
