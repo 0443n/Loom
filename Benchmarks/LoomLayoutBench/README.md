@@ -30,7 +30,7 @@ swift run LoomLayoutBench --scenario chat-fling-live --json /tmp/before.json --s
 swift run LoomLayoutBench --scenario chat-fling-live --json /tmp/after.json --snapshots /tmp/after --compare /tmp/before.json
 ```
 
-Take both reports on the same machine, one after the other. `Baselines/` holds one machine's numbers (named in the file, with its load): use them to see where time goes, not to judge a change made elsewhere. When wall time is noisy, trust `megaInstructions` and `cpuMs`.
+Take both reports on the same machine, one after the other. `Baselines/` holds one machine's numbers (named in the file, with its load): use them to see where time goes, not to judge a change made elsewhere. The same build can differ by half between runs: other processes take cores and the window server's time, and an idle Mac clocks its cores down. When wall time is noisy, trust `megaInstructions`, which repeats within a few percent.
 
 ## Rules for a pull request
 
@@ -57,10 +57,10 @@ Not measured: the window server's time to composite Core Animation layers, which
 
 ## Regression test
 
-`LoomLayoutBenchTests` runs in the normal `swift test`. It compiles every scenario and checks its counters (commits, layers, evaluations, measures, texts) against `Baselines/work.json` with a ceiling of twice the baseline plus a margin. Times are checked only in an optimised build:
+`LoomLayoutBenchTests` runs in the normal `swift test`. It compiles every scenario and checks its counters (commits, layers, evaluations, measures, texts) against `Baselines/work.json` with a ceiling of twice the baseline plus a margin. Times are checked on request, because the test then builds the bench in Release and runs for several minutes:
 
 ```sh
-LOOM_BENCH=1 swift test -c release --scratch-path .build/bench --filter LoomLayoutBenchTests
+LOOM_LAYOUT_TIMES=1 swift test --filter LoomLayoutBenchTests
 ```
 
 Record the baselines again only when a scenario changes:
