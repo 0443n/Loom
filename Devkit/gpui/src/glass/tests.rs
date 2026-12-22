@@ -556,6 +556,7 @@ fn slots_cover_what_each_entry_uses() {
     }
 }
 
+#[cfg(feature = "capture")]
 pub(crate) fn shift_program(side: u32, shift: f32) -> Vec<u8> {
     let area = [0., 0., side as f32, side as f32];
     let params = |x: f32| Words::default().words(&[5, 4]).scalars(&[x, 0., 0., 0.]);
