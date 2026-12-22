@@ -20,13 +20,14 @@ import time
 sys.dont_write_bytecode = True
 
 HOME = pathlib.Path(os.environ.get("ARENA_HOME") or pathlib.Path(__file__).resolve().parent)
-RULES = {"base": 50, "growth": 1.25, "cap": 300, "bonus": 1.5, "bonusGain": 0.15, "pullRequestCap": 450, "gain": 0.03}
+RULES = {"base": 50, "growth": 1.25, "cap": 300, "bonus": 1.5, "bonusGain": 0.15, "pullRequestCap": 450, "gain": 0.03, "loudest": 0.5}
 METRICS = {"time": ("ms", 0.03), "energy": ("mJ", 0.03), "instructions": ("M", 0.01), "memory": ("MB", 0.03), "gpu": ("ms", 0.03), "cycles": ("M", 0.03)}
 TARGETS = {"commits": ("per frame", 1), "submissions": ("per frame", 1), "idle": ("per frame", 0.05), "mirror": ("ms", 1), "dropped": ("frames", 0), "footprint": ("x CA", 1.5)}
 HEAP_SLACK = (0.05, 60)
 BUSY = r"xcodebuild|swift-build|swift-test|swift-frontend|xctest|rustc|cargo|clang|ld|ffmpeg|LoomLayoutBench|loomc-telegram|loomc"
 QUIET_SHARE = 15
 TIMED = {"time", "energy", "gpu", "cycles", "mirror", "dropped"}
+SIDE_BY_SIDE = {"time", "energy", "gpu", "cycles", "memory"}
 
 
 def confined(command, root):
@@ -385,6 +386,16 @@ def compare_track(track, base, head):
     return row
 
 
+def challenge(record, row, drift):
+    before, after = row["before"], row["after"]
+    if row["track"] not in SIDE_BY_SIDE:
+        return after if after["median"] < record["median"] else None
+    if after["median"] * max(1, drift) > before["median"] * (1 - RULES["gain"]):
+        return None
+    scaled = {k: round(record[k] * max(1, drift) * after[k] / before[k], 3) if before[k] else after[k] for k in ("median", "p95")}
+    return {**scaled, "noise": after["noise"]}
+
+
 def compare(base, head, others=None, pictures=None, records=None, edited=()):
     if base["platform"] != head["platform"] or base["machine"]["model"] != head["machine"]["model"]:
         fail("the reports come from different platforms or machines")
@@ -425,7 +436,10 @@ def compare(base, head, others=None, pictures=None, records=None, edited=()):
         record = ((records or {}).get("benches", {}).get(row["bench"], {}).get(head["platform"], {}).get(row["track"]))
         row["round"] = record["round"] if record else 1
         row["points"] = points(row["round"], row["gain"])
-        row["record"] = not record or row["after"]["median"] < record["median"]
+        work = (records or {}).get("benches", {}).get(row["bench"], {}).get(head["platform"], {}).get("instructions")
+        now = next((r["before"]["median"] for r in rows if (r["bench"], r["track"]) == (row["bench"], "instructions")), 0)
+        drift = now / work["median"] if work and work["median"] and now else 1
+        row["record"] = challenge(record, row, drift if drift > 1.01 else 1) if record else None if records else row["after"]
     wins = [r for r in wins if r["record"]]
     passed = bool(wins) and not worse and not gates
     return {"schema": 1, "repository": head["repository"], "platform": head["platform"], "base": base["commit"], "head": head["commit"], "machine": head["machine"],
@@ -559,8 +573,11 @@ def record(options):
                     continue
                 if track in tracks and tracks[track].get("won") and not options.force:
                     continue
-                kept = tracks.get(track, {})
-                tracks[track] = {"round": kept.get("round", 1), **summary(track, values), **({"won": kept["won"]} if kept.get("won") else {})}
+                kept, numbers = tracks.get(track, {}), summary(track, values)
+                if numbers["noise"] > RULES["loudest"]:
+                    print(f"left out {bench} {report['platform']} {track}: its noise is {100 * numbers['noise']:.0f}%", file=sys.stderr)
+                    continue
+                tracks[track] = {"round": kept.get("round", 1), **numbers, **({"won": kept["won"]} if kept.get("won") else {})}
     for bench in records["benches"].values():
         apple, gpui = bench.get("macos-ca"), bench.get("macos-gpui")
         if apple and gpui and "memory" in apple and "memory" in gpui and apple["memory"]["median"]:
@@ -580,13 +597,14 @@ def win(options):
             track = records["benches"][row["bench"]][result["platform"]][row["track"]]
             if any(w["pr"] == options.pr for w in track.get("won", [])):
                 fail(f"{options.pr} already won {row['bench']} {row['track']}")
-            if row["after"]["median"] >= track["median"]:
+            if row["round"] != track["round"]:
+                print(f"{row['bench']} {result['platform']} {row['track']}: someone won round {row['round']} first, so measure it again on the new base", file=sys.stderr)
                 continue
             paid = 0 if options.unpaid else min(left, points(track["round"], row["gain"]))
             left, total = left - paid, total + paid
             print(f"{row['bench']} {result['platform']} {row['track']} round {track['round']} (−{100 * row['gain']:.0f}%)", file=sys.stderr)
             track.setdefault("won", []).append({"round": track["round"], "pr": options.pr, "by": options.login, "points": paid, "commit": result["head"][:10], "previous": [track["median"], track["p95"], track["noise"]]})
-            track.update(round=track["round"] + 1, **row["after"])
+            track.update(round=track["round"] + 1, **row["record"])
     save_records(options.records, records)
     print(total)
 

@@ -128,9 +128,41 @@ class Records(unittest.TestCase):
         self.win("a#3", 10, 9, unpaid=True)
         self.assertEqual((self.entry()["won"][0]["points"], self.entry()["median"]), (0, 9))
 
-    def test_a_gain_that_does_not_beat_the_record_is_no_win(self):
-        self.win("a#1", 10, 8)
-        self.assertFalse(arena.compare(report(10), report(9), records=arena.load(self.records))["passed"])
+    def judged(self, before, after, instructions=(100, 100)):
+        one, two = report(before), report(after)
+        for side, value in zip((one, two), instructions):
+            side["benches"]["fling"]["tracks"]["instructions"] = arena.track([value] * 3)
+        return arena.compare(one, two, records=arena.load(self.records))
+
+    def test_instructions_must_beat_the_record_itself(self):
+        self.assertFalse(self.judged(10, 10, (120, 105))["passed"])
+        self.assertEqual([r["track"] for r in self.judged(10, 10, (100, 90))["wins"]], ["instructions"])
+
+    def test_times_are_judged_against_the_base_beside_them(self):
+        result = self.judged(20, 18)
+        self.assertTrue(result["passed"])
+        arena.win(types.SimpleNamespace(records=self.records, results=[self.save("slow.json", result)], pr="a#1", login="someone", unpaid=False))
+        self.assertAlmostEqual(self.entry()["median"], 9)
+
+    def test_undoing_a_regression_wins_no_time(self):
+        self.assertEqual(self.judged(11, 10, (110, 109))["wins"], [])
+
+    def test_a_result_from_before_the_last_win_is_measured_again(self):
+        early = self.save("early.json", self.judged(10, 8))
+        self.win("a#1", 10, 9)
+        arena.win(types.SimpleNamespace(records=self.records, results=[early], pr="a#2", login="someone", unpaid=False))
+        self.assertEqual((self.entry()["round"], len(self.entry()["won"])), (2, 1))
+
+    def test_a_track_that_is_mostly_noise_gets_no_record(self):
+        loud = report(10, tracks={"time": arena.track([10, 10, 10]), "memory": arena.track([1, 2, 5])})
+        path = str(self.folder / "loud.json.records")
+        arena.record(types.SimpleNamespace(records=path, reports=[self.save("loud.json", loud)], force=False))
+        self.assertEqual(list(arena.load(path)["benches"]["fling"]["macos-ca"]), ["time"])
+
+    def test_a_track_without_a_record_has_no_rounds(self):
+        records = arena.load(self.records)
+        del records["benches"]["fling"]["macos-ca"]["time"]
+        self.assertFalse(arena.compare(report(10), report(9), records=records)["passed"])
 
     def test_one_pull_request_wins_a_track_once(self):
         self.win("a#1", 10, 9)
