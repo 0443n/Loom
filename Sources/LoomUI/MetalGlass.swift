@@ -115,11 +115,6 @@ final class LoomMetalGlass {
         for r in renderers.allObjects { r.markMetalGlassDirty() }
     }
 
-    static func playsInPlace(_ l: CALayer) -> Bool {
-        if l is CAMetalLayer { return true }
-        return NSStringFromClass(type(of: l)).hasSuffix("AVPlayerLayer")
-    }
-
     weak var layer: LoomLayer?
     var look = LoomMetalGlassLook()
     var path: CGPath?
@@ -360,7 +355,7 @@ final class LoomMetalGlassGroup {
                 if !CATransform3DIsIdentity(c.transform) { h.combine(NSValue(caTransform3D: c.transform)) }
                 if let live = c as? LiveTextLayer { h.combine(live.version) }
                 if let shape = c as? CAShapeLayer { h.combine(shape.path.map(ObjectIdentifier.init)); h.combine(shape.fillColor) }
-                if c.animationKeys()?.isEmpty == false || LoomMetalGlass.playsInPlace(c) { active = true }
+                if c.animationKeys()?.isEmpty == false { active = true }
                 visit(c, check.clip)
             }
         }

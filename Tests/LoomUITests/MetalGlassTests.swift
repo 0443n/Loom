@@ -364,6 +364,7 @@ extension MetalGlassTests {
         XCTAssertEqual(a.count, b.count)
         var worst = 0
         for i in 0..<min(a.count, b.count) { worst = max(worst, abs(Int(a[i]) - Int(b[i]))) }
+        print("fetch-free worst \(worst)")
         XCTAssertLessThanOrEqual(worst, 1)
     }
 
@@ -579,13 +580,6 @@ extension MetalGlassTests {
         LoomMetalGlass.contentsChanged()
         spin()
         XCTAssertEqual(group.draws, before + 1)
-        let media = CAMetalLayer()
-        media.frame = CGRect(x: 120, y: 90, width: 40, height: 40)
-        back.addSublayer(media)
-        var h = Hasher()
-        let plan = try XCTUnwrap(group.plan(root: view.renderer.root, scale: 2, live: false, gamma: 2.2))
-        XCTAssertTrue(group.hash(root: view.renderer.root, plan: plan, skipped: [], into: &h))
-        media.removeFromSuperlayer()
     }
 
     func testClipTrueMasksTheMetalOutputToTheShape() throws {
