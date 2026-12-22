@@ -249,12 +249,12 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
     func links(_ e: Element) -> [(text: String, target: String, frame: CGRect)] {
         let content = content(e)
         guard content.marks.contains(where: { $0.link != nil }) else { return [] }
-        let padding = e.style.padding, bytes = Array(content.spans.map(\.text).joined().utf8)
-        let block = block(e, content: content, width: e.frame.width - padding.horizontal)
-        let top = padding.top + max(0, ((e.frame.height - padding.top - padding.bottom - block.size.height) / 2).rounded())
+        let layout = placed(e, content: content)
+        let bytes = Array(layout.text.utf8)
         return content.marks.compactMap { mark in
-            guard let target = mark.link, mark.end <= bytes.count, let first = block.rects(mark.start, mark.end).first else { return nil }
-            let frame = block.rects(mark.start, mark.end).reduce(first) { $0.union($1) }.offsetBy(dx: padding.leading, dy: top)
+            guard let target = mark.link, mark.end <= bytes.count else { return nil }
+            let frame = layout.rects(mark.start..<mark.end).reduce(CGRect.null) { $0.union($1) }
+            guard !frame.isNull else { return nil }
             return (String(decoding: bytes[mark.start..<mark.end], as: UTF8.self), target, frame)
         }
     }
