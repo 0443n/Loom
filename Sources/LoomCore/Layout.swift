@@ -686,6 +686,9 @@ public final class LayoutEngine {
             case .zstack:
                 childSize = self.size(c, inner)
             case .hstack, .button, .vstack:
+                if rowBaseline, isFlexible(e, vertical: false) || children.contains(where: { isFlexible($0, vertical: false) }) {
+                    return allocatedRowBaseline(e, children, inner, depth: depth).map { top + $0 }
+                }
                 if !e.baselineAligned {
                     var range = MeasureWidthRange.exact
                     _ = arrange(e, inner, place: false, range: &range)
@@ -707,6 +710,39 @@ public final class LayoutEngine {
         default:
             return nil
         }
+    }
+
+    private struct RowProposal: Hashable {
+        let row: ObjectIdentifier
+        let width: CGFloat
+        let height: CGFloat
+    }
+
+    private var baselineSlots: [RowProposal: [CGSize]]?
+
+    private func allocatedRowBaseline(_ e: Element, _ children: [Element], _ inner: CGSize, depth: Int) -> CGFloat? {
+        let key = RowProposal(row: ObjectIdentifier(e), width: inner.width, height: inner.height)
+        let sizes: [CGSize]
+        if let saved = baselineSlots?[key], saved.count == children.count {
+            sizes = saved
+        } else {
+            var scratch = takeStackScratch(children.count)
+            defer { scratchBuffers.append(scratch) }
+            var range = MeasureWidthRange.exact
+            let spacing = e.storedStyle.spacing ?? (e.kind == .button ? 6 : 8)
+            _ = stack(e, children, inner, vertical: false, spacing: spacing, pass: .childSizes, origin: .zero,
+                      range: &range, sizes: &scratch.sizes, indices: &scratch.indices)
+            sizes = Array(scratch.sizes.prefix(children.count))
+            baselineSlots?[key] = sizes
+        }
+        let first = children.firstIndex { $0.storedStyle.alignSelfValue == nil } ?? 0
+        guard let baseline = firstBaseline(children[first], sizes[first], depth: depth + 1) else { return nil }
+        var ascent = max(0, baseline)
+        for i in children.indices where i != first && children[i].storedStyle.alignSelfValue == nil {
+            let size = sizes[i]
+            ascent = max(ascent, firstBaseline(children[i], size, depth: depth + 1) ?? size.height)
+        }
+        return ascent
     }
 
     private func justifiedStart(_ e: Element, _ free: CGFloat) -> CGFloat {
@@ -1280,21 +1316,35 @@ public final class LayoutEngine {
         return true
     }
 
+    private enum StackPass {
+        case childSizes, measure, place
+    }
+
+    private func takeStackScratch(_ count: Int) -> Scratch {
+        var scratch = takeScratch(count)
+        if scratch.indices.count < count { scratch.indices = Array(repeating: 0, count: count) }
+        return scratch
+    }
+
     @inline(never)
     private func stack(_ e: Element, _ inner: CGSize, vertical: Bool, spacing: CGFloat, place: Bool, origin: CGPoint, range: inout MeasureWidthRange) -> CGSize {
         let children = e.layoutChildren
         guard !children.isEmpty else { return .zero }
-        var scratch = takeScratch(children.count)
+        var scratch = takeStackScratch(children.count)
         defer { scratchBuffers.append(scratch) }
-        if scratch.indices.count < children.count { scratch.indices = Array(repeating: 0, count: children.count) }
+        let startsBaselinePass = !vertical && e.baselineAligned && baselineSlots == nil
+        if startsBaselinePass { baselineSlots = [:] }
+        defer { if startsBaselinePass { baselineSlots = nil } }
+        let pass: StackPass = place ? .place : .measure
         if vertical {
-            return stack(e, children, inner, vertical: true, spacing: spacing, place: place, origin: origin, range: &range, sizes: &scratch.sizes, indices: &scratch.indices)
+            return stack(e, children, inner, vertical: true, spacing: spacing, pass: pass, origin: origin, range: &range, sizes: &scratch.sizes, indices: &scratch.indices)
         }
-        return stack(e, children, inner, vertical: false, spacing: spacing, place: place, origin: origin, range: &range, sizes: &scratch.sizes, indices: &scratch.indices)
+        return stack(e, children, inner, vertical: false, spacing: spacing, pass: pass, origin: origin, range: &range, sizes: &scratch.sizes, indices: &scratch.indices)
     }
 
     @inline(__always)
-    private func stack(_ e: Element, _ children: [Element], _ inner: CGSize, vertical: Bool, spacing: CGFloat, place: Bool, origin: CGPoint, range: inout MeasureWidthRange, sizes: inout [CGSize], indices: inout [Int]) -> CGSize {
+    private func stack(_ e: Element, _ children: [Element], _ inner: CGSize, vertical: Bool, spacing: CGFloat, pass: StackPass, origin: CGPoint, range: inout MeasureWidthRange, sizes: inout [CGSize], indices: inout [Int]) -> CGSize {
+        let place = pass == .place
         let mainAvail = vertical ? inner.height : inner.width
         let crossAvail = vertical ? inner.width : inner.height
         let totalSpacing = spacing * CGFloat(children.count - 1)
@@ -1498,6 +1548,7 @@ public final class LayoutEngine {
             }
         }
 
+        if pass == .childSizes { return .zero }
         var sum: CGFloat = 0
         var cross: CGFloat = 0
         var j = 0
