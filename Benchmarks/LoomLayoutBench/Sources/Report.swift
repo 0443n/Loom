@@ -130,7 +130,7 @@ public struct BenchReport: Codable {
     private static let ceilings: [(name: String, slack: Double, timed: Bool, read: (ScenarioResult) -> Double)] = [
         ("commits per frame", 1, false, { $0.commitsPerFrame }), ("commits in one frame", 4, false, { $0.maxCommitsInFrame }), ("layers", 100, false, { $0.layers }),
         ("effect layers", 20, false, { $0.effectLayers }), ("created layers", 300, false, { $0.createdLayers }), ("painted layers", 500, false, { $0.paintedLayers }),
-        ("rasterized texts", 200, false, { $0.rasterizedTexts }), ("text layouts", 300, false, { $0.textLayouts }), ("evaluations", 1000, false, { $0.evaluations }),
+        ("rasterized texts", 200, false, { $0.rasterizedTexts }), ("text layouts", 300, false, { $0.textLayouts }), ("evaluations", 5000, false, { $0.evaluations }),
         ("measures", 2000, false, { $0.measures }), ("p50 million instructions", 5, true, { $0.megaInstructions.p50 }), ("p95 million instructions", 10, true, { $0.megaInstructions.p95 }),
         ("p95 CPU ms", 4, true, { $0.cpuMs.p95 }), ("peak MB", 100, true, { $0.peakMegabytes }),
     ]

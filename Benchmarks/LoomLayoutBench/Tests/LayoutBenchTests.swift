@@ -25,8 +25,8 @@ final class LayoutBenchTests: XCTestCase {
     }
 
     func testOptimizedCoreAnimationTimesStayUnderTwiceTheBaseline() throws {
-        guard ProcessInfo.processInfo.environment["LOOM_BENCH"] == "1", LayoutBench.isOptimized else {
-            throw XCTSkip("times need LOOM_BENCH=1 swift test -c release")
+        guard ProcessInfo.processInfo.environment["LOOM_LAYOUT_TIMES"] == "1" else {
+            throw XCTSkip("set LOOM_LAYOUT_TIMES=1 to build the bench in Release and check times")
         }
         try check(["--runs", "3"], against: "ca")
     }

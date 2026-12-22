@@ -57,10 +57,10 @@ Not measured: the window server's time to composite Core Animation layers, which
 
 ## Regression test
 
-`LoomLayoutBenchTests` runs in the normal `swift test`. It compiles every scenario and checks its counters (commits, layers, evaluations, measures, texts) against `Baselines/work.json` with a ceiling of twice the baseline plus a margin. Times are checked only in an optimised build:
+`LoomLayoutBenchTests` runs in the normal `swift test`. It compiles every scenario and checks its counters (commits, layers, evaluations, measures, texts) against `Baselines/work.json` with a ceiling of twice the baseline plus a margin. Times are checked on request, because the test then builds the bench in Release and runs for several minutes:
 
 ```sh
-LOOM_BENCH=1 swift test -c release --scratch-path .build/bench --filter LoomLayoutBenchTests
+LOOM_LAYOUT_TIMES=1 swift test --filter LoomLayoutBenchTests
 ```
 
 Record the baselines again only when a scenario changes:
