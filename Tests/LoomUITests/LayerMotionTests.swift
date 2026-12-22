@@ -19,6 +19,46 @@ final class LayerMotionTests: XCTestCase {
         try XCTUnwrap(view.element(id: id)?.renderObject as? CALayer)
     }
 
+    @MainActor func testAReusedLayerMovesFromItsNewPlaceNotFromItsPreviousElement() throws {
+        let (view, window) = try host("""
+        state shown = false
+        state x = 0
+        state length = 0
+        ZStack(alignment: .topLeading) {
+            if !shown {
+                ZStack { Text("a") }.frame(width: 12, height: 14).clip().margin(leading: 60, top: 50).animation(duration: length).id("old")
+            }
+            if shown {
+                ZStack { Text("b") }.frame(width: 40 + x, height: 30).clip().margin(leading: x, top: 4).animation(duration: length).id("new")
+            }
+        }
+        """)
+        defer { window.close() }
+        window.orderFrontRegardless()
+        let old = try layer(view, "old")
+        CATransaction.flush()
+        CATransaction.begin()
+        view.runtime.set("shown", .bool(true))
+        view.updateNow()
+        let reused = try layer(view, "new")
+        XCTAssertTrue(reused === old)
+        view.runtime.set("length", .double(0.2))
+        view.runtime.set("x", .double(10))
+        view.updateNow()
+        let position = try XCTUnwrap(reused.animation(forKey: "position") as? CABasicAnimation)
+        let bounds = try XCTUnwrap(reused.animation(forKey: "bounds") as? CABasicAnimation)
+        let from = try XCTUnwrap(position.fromValue as? NSValue).pointValue, size = try XCTUnwrap(bounds.fromValue as? NSValue).rectValue.size
+        XCTAssertEqual(size, CGSize(width: 40, height: 30))
+        XCTAssertEqual(from.x - size.width / 2, 0)
+        reused.removeAllAnimations()
+        CATransaction.commit()
+        CATransaction.flush()
+        view.runtime.set("x", .double(20))
+        view.updateNow()
+        let next = try XCTUnwrap(reused.animation(forKey: "bounds") as? CABasicAnimation)
+        XCTAssertEqual((next.fromValue as? NSValue)?.rectValue.size, CGSize(width: 50, height: 30))
+    }
+
     private static let shine = ##"""
     state tint = "#FF0000"
     state angle = 0.25
