@@ -26,6 +26,12 @@ class Rounds(unittest.TestCase):
     def test_a_large_gain_pays_half_more(self):
         self.assertEqual(arena.points(1, 0.15), 75)
         self.assertEqual(arena.points(20, 0.5), 450)
+        self.assertEqual(arena.points(1, 0.5, "memory", "macos-gpui"), 150)
+        self.assertEqual(arena.points(1, 0.3, "memory", "macos-gpui"), 100)
+        self.assertEqual(arena.points(1, 0.15, "memory", "macos-gpui"), 75)
+        self.assertEqual(arena.points(1, 0.5, "memory", "macos-ca"), 75)
+        self.assertEqual(arena.points(1, 0.5, "time", "macos-gpui"), 75)
+        self.assertEqual(arena.cap([{"track": "memory", "gain": 0.6}], "macos-gpui"), 1350)
 
 
 class Judging(unittest.TestCase):
