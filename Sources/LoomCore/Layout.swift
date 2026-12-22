@@ -501,20 +501,25 @@ public final class LayoutEngine {
         return e.frame == frame
     }
 
+    @inline(__always)
+    private func markMoved(_ e: Element, to origin: CGPoint) {
+        noteMove(e, to: origin)
+        e.touched = true
+        e.dirty.insert(.moved)
+        var p = e.parent
+        while let x = p, x.kind.isTransparent || !x.touched {
+            x.touched = true
+            p = x.parent
+        }
+    }
+
     public func place(_ e: Element, _ frame: CGRect) {
         var frame = e.storedStyle.margin.map { m in CGRect(x: frame.minX + m.leading, y: frame.minY + m.top, width: max(0, frame.width - m.horizontal), height: max(0, frame.height - m.vertical)) } ?? frame
         if rightToLeft || e.storedDirection != 0 { frame = directed(e, frame) }
         storedPlaceCount &+= 1
         if e.frame != frame {
             if e.frame != .zero, e.layoutParentKind == .list || e.layoutParentKind == .hlist { rowsResized = true }
-            noteMove(e, to: frame.origin)
-            e.touched = true
-            e.dirty.insert(.moved)
-            var p = e.parent
-            while let x = p, x.kind.isTransparent || !x.touched {
-                x.touched = true
-                p = x.parent
-            }
+            markMoved(e, to: frame.origin)
         }
         if !e.subtreeNeedsLayout && !e.needsLayout && e.frame.size == frame.size {
             e.frame = frame
@@ -526,7 +531,8 @@ public final class LayoutEngine {
         let inner = CGSize(width: max(0, frame.width - padding.horizontal), height: max(0, frame.height - padding.vertical))
         if e.kind == .text {
             let width = LayoutEngine.textWidthKey(inner.width)
-            if e.textMeasureWidth != width && !(width < e.textMeasureWidth && width >= (e.measureMemo?.textFloor ?? .nan)) {
+            if e.textMeasureWidth != width,
+               !e.textMeasureWidth.isFinite || !(width >= (e.measureMemo?.textFloor ?? .nan)) {
                 _ = measureText(e, inner.width)
             }
         } else {
@@ -680,7 +686,18 @@ public final class LayoutEngine {
         let origin = CGPoint(x: padding.leading, y: padding.top)
         switch e.kind {
         case .vstack:
-            return stack(e, inner, vertical: true, spacing: e.storedStyle.spacing ?? 8, place: place, origin: origin, range: &range)
+            let spacing = e.storedStyle.spacing ?? 8
+            let children = e.layoutChildren
+            if !bandsStacks, let first = children.first {
+                if !place, inner.height == .infinity {
+                    return measureColumn(e, children, inner, spacing: spacing, range: &range)
+                }
+                if place, !rightToLeft, children.count > 1, first.measured.width == inner.width,
+                   placeNaturalColumn(children, inner, spacing: spacing, origin: origin) {
+                    return inner
+                }
+            }
+            return stack(e, inner, vertical: true, spacing: spacing, place: place, origin: origin, range: &range)
         case .list:
             return list(e, inner, place: place, origin: origin)
         case .hlist:
@@ -729,6 +746,7 @@ public final class LayoutEngine {
             let p = CGSize(width: inner.width, height: .infinity)
             var y: CGFloat = e.contentInsetTop
             var w: CGFloat = 0
+            let priorOffset = e.scrollOffset.y
             let bottom = place && inner.height.isFinite && e.anchorsBottom
             if bottom {
                 var total = e.contentInsetTop + e.contentInsetBottom
@@ -753,7 +771,7 @@ public final class LayoutEngine {
             }
             if place {
                 let oldMax = max(0, e.contentSize.height - e.frame.height)
-                let over = e.elasticOffsets ? (e.scrollOffset.y < 0 ? e.scrollOffset.y : max(0, e.scrollOffset.y - oldMax)) : 0
+                let over = e.elasticOffsets ? (priorOffset < 0 ? priorOffset : max(0, priorOffset - oldMax)) : 0
                 e.contentSize = CGSize(width: w, height: y + e.contentInsetBottom + e.storedStyle.padding.vertical)
                 let maxY = max(0, e.contentSize.height - e.frame.height)
                 if over < 0 {
@@ -1143,6 +1161,52 @@ public final class LayoutEngine {
         var scratch = scratchBuffers.popLast() ?? Scratch()
         if scratch.sizes.count < count { scratch.sizes = Array(repeating: .zero, count: count) }
         return scratch
+    }
+
+    private func measureColumn(_ e: Element, _ children: [Element], _ inner: CGSize,
+                               spacing: CGFloat, range: inout MeasureWidthRange) -> CGSize {
+        var height = CGFloat(children.count - 1) * spacing
+        var width: CGFloat = 0
+        Element.withEach(children) { child in
+            let answer = size(child, inner)
+            width = max(width, answer.width)
+            height += answer.height
+        }
+        if width < inner.width, inner.width.isFinite, LayoutEngine.canNarrowBox(e, children, inner.width) {
+            range = .narrower
+        }
+        return CGSize(width: width, height: height)
+    }
+
+    private func placeNaturalColumn(_ children: [Element], _ inner: CGSize, spacing: CGFloat, origin: CGPoint) -> Bool {
+        let proposal = CGSize(width: inner.width, height: .infinity)
+        var scratch = takeScratch(children.count)
+        defer { scratchBuffers.append(scratch) }
+        var height = CGFloat(children.count - 1) * spacing
+        var i = 0
+        Element.withEach(children) { child in
+            guard i >= 0, child.measuredFor == proposal, child.measured.width == inner.width,
+                  child.storedDirection == 0, child.storedStyle.layoutBox == nil,
+                  !isFlexible(child, vertical: true) else { i = -1; return }
+            scratch.sizes[i] = child.measured
+            height += child.measured.height
+            i += 1
+        }
+        guard i == children.count, height == inner.height else { return false }
+        var y = origin.y
+        i = 0
+        Element.withEach(children) { child in
+            let frame = CGRect(x: origin.x, y: y, width: inner.width, height: scratch.sizes[i].height)
+            if child.needsLayout || child.subtreeNeedsLayout || child.frame.size != frame.size {
+                place(child, frame)
+            } else if child.frame.origin != frame.origin {
+                markMoved(child, to: frame.origin)
+                child.frame = frame
+            }
+            y += frame.height + spacing
+            i += 1
+        }
+        return true
     }
 
     @inline(never)
