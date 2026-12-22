@@ -85,6 +85,18 @@ final class SVGTests: XCTestCase {
         XCTAssertEqual(c.clips.count, 2)
     }
 
+    func testInheritKeepsTheParentVisibilityAndFillRules() throws {
+        let (c, _) = try vector("""
+        <svg viewBox="0 0 48 48">
+          <defs><clipPath id="hole" clip-rule="evenodd"><rect width="24" height="24" clip-rule="inherit"/></clipPath></defs>
+          <g visibility="hidden"><rect width="48" height="48" visibility="inherit"/></g>
+          <g fill-rule="evenodd"><rect width="48" height="48" fill-rule="inherit" clip-path="url(#hole)"/></g>
+        </svg>
+        """)
+        XCTAssertEqual(c.nodes.map(\.evenOdd), [true])
+        XCTAssertEqual(c.clipNodes.map(\.evenOdd), [true])
+    }
+
     func testBoundingBoxClipPercentagesAreFractionsOfTheBox() throws {
         let (c, _) = try vector("""
         <svg viewBox="0 0 48 48">
