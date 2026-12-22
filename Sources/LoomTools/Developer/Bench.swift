@@ -28,6 +28,7 @@ public struct LoomScreenBenchReport: Codable {
     public var screens: [String: [Run]] = [:]
     public var failed: [String: String] = [:]
     public var leakedBlocksPerOpen = 0.0
+    public var maxCommitsInFrame: [String: Int] = [:]
 }
 
 extension LoomDeveloperTools {
@@ -49,6 +50,10 @@ extension LoomDeveloperTools {
                 let beside = fixture.map { $0.deletingPathExtension().deletingPathExtension().appendingPathExtension("loom") } ?? screen
                 let entry = (id: id, document: try compile(screen), scenario: try LoomScenarioFile.load(beside: beside).resolve(name))
                 try autoreleasepool { _ = try measure(entry.document, entry.scenario, on: stage) }
+                stage.countsCommits = true
+                defer { stage.countsCommits = false }
+                try autoreleasepool { _ = try measure(entry.document, entry.scenario, on: stage) }
+                report.maxCommitsInFrame[id] = stage.maxCommitsInFrame
                 ready.append(entry)
             } catch {
                 report.failed[id] = String(describing: error)
@@ -145,8 +150,16 @@ private final class ScreenBenchStage {
     private let activity = LoomBenchCounters.holdFullSpeed()
     private var driver: LoomBenchDriver?
     private var now = CACurrentMediaTime()
+    private(set) var maxCommitsInFrame = 0
+    var countsCommits = false {
+        didSet {
+            CommitMeter.shared.probes = countsCommits
+            if countsCommits { maxCommitsInFrame = 0 }
+        }
+    }
 
     init() {
+        CommitMeter.shared.install()
         NSApplication.shared.setActivationPolicy(.accessory)
         LoomView.framesIgnoreOcclusion = true
         LoomView.frameRateMode = .native
@@ -182,15 +195,17 @@ private final class ScreenBenchStage {
 
     func frame(_ view: LoomView, _ action: () throws -> Void) rethrows -> Double {
         now += 1 / 120.0
-        let start = CACurrentMediaTime()
+        let start = CACurrentMediaTime(), commits = CommitMeter.shared.commits
         try autoreleasepool {
             try action()
             driver?.advance(to: now)
             view.updateNow()
+            CommitMeter.shared.countImplicit()
             CATransaction.flush()
             _ = driver?.presentMirror(at: now)
             pump()
         }
+        maxCommitsInFrame = max(maxCommitsInFrame, CommitMeter.shared.commits - commits)
         return (CACurrentMediaTime() - start) * 1000
     }
 

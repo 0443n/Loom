@@ -1,16 +1,17 @@
+#if (DEBUG || LOOM_BENCH) && os(macOS)
 import AppKit
 import ObjectiveC
 
-final class CommitMeter {
-    static let shared = CommitMeter()
-    fileprivate(set) var commits = 0
-    fileprivate(set) var seconds = 0.0
+public final class CommitMeter {
+    public static let shared = CommitMeter()
+    public fileprivate(set) var commits = 0
+    public fileprivate(set) var seconds = 0.0
     fileprivate var depth = 0
     private var observer: CFRunLoopObserver?
     private var installed = false
-    var probes = false
+    public var probes = false
 
-    func install() {
+    public func install() {
         guard !installed else { return }
         installed = true
         exchange(#selector(CATransaction.begin), #selector(CATransaction.meteredBegin))
@@ -25,7 +26,7 @@ final class CommitMeter {
         method_exchangeImplementations(a, b)
     }
 
-    func countImplicit() {
+    public func countImplicit() {
         guard probes, depth == 0 else { return }
         CATransaction.meteredBegin()
         let probe = CommitProbe()
@@ -69,3 +70,4 @@ extension CATransaction {
         if let probe, probe.committed { meter.commits += 1 }
     }
 }
+#endif

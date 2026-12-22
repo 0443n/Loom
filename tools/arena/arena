@@ -230,6 +230,8 @@ def screen_tracks(report, members, backend):
         "instructions": track(total(lambda r: r["megaInstructions"])),
         "memory": track(total(lambda r: r["megabytes"])),
     }
+    if backend == "ca" and report.get("maxCommitsInFrame"):
+        tracks["commits"] = track([max(report["maxCommitsInFrame"].values())])
     phases = {name: round(median(total(lambda r: r[name])), 3) for name in ("openMs", "firstFrameMs", "settleMs", "updateMs", "scrollMs")}
     parts = {name: round(median([r["megaInstructions"] for r in runs]), 3) for name, runs in screens.items()} if len(screens) > 1 else {}
     heap = sum(median([r["heapBlocks"] for r in runs]) for runs in screens.values())
