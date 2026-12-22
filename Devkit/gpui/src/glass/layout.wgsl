@@ -1,4 +1,3 @@
-// Offsets into the glass uniforms. Checked against gpui_liquid_glass_core by a test.
 const U_displacement_mat: i32 = 0;
 const U_inner_refraction_amount: i32 = 4;
 const U_inner_refraction_inv_height: i32 = 5;

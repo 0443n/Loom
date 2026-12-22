@@ -1,18 +1,10 @@
-// The glass body, tint and rim passes: a port of GlassKit's GlassShaders.swift (glass_frag, tint_frag, rim_frag), plus the
-// SDF-texture variant Loom uses for path shapes. The harness prepends the U_* offsets and the H aliases (f32, or f16 with
-// `enable f16;`). glass_foreground is in controls.wgsl.
-//
-// Differences from the Metal source, all deliberate:
-//  - divisions and normalisations that Metal lets reach 0/0 (then rescues with saturate(NaN) = 0) are written out: ramp(), unit();
-//  - derivatives are taken at the top level, before any non-uniform branch;
-//  - discard_fragment() is a transparent return.
 
-@group(0) @binding(0) var tex: texture_2d<f32>;    // glass: the pyramid; tint / rim: a copy of the target
-@group(0) @binding(1) var smp: sampler;            // trilinear, clamp to edge
+@group(0) @binding(0) var tex: texture_2d<f32>;
+@group(0) @binding(1) var smp: sampler;
 @group(0) @binding(2) var<uniform> U: array<vec4f, 83>;
-@group(0) @binding(3) var<uniform> V: array<vec4f, 13>;  // tint: 36 floats, rim: 52 floats
-@group(0) @binding(4) var sdfTex: texture_2d<f32>; // 1x1 = analytic shapes; else the SDF image with a 1-texel zero border
-@group(0) @binding(5) var<uniform> Q: vec4f;       // SDF image rect in canvas points, border included
+@group(0) @binding(3) var<uniform> V: array<vec4f, 13>;
+@group(0) @binding(4) var sdfTex: texture_2d<f32>;
+@group(0) @binding(5) var<uniform> Q: vec4f;
 
 const EPS: f32 = 0.00010001659393310547;
 
@@ -35,13 +27,11 @@ fn unit(x: vec2f) -> vec2f {
     return select(vec2f(0.0), x * inverseSqrt(max(l, 1e-30)), l > 0.0);
 }
 
-// saturate((x - a) / (b - a)); a zero-width segment contributes nothing (see PORTING.md, "zero-width blur segments")
 fn ramp(x: f32, a: f32, b: f32) -> f32 {
     if (a == b) { return 0.0; }
     return saturate(fma(x, 1.0 / (b - a), -a / (b - a)));
 }
 
-// ---- SDF: x = distance in points (inside < 0), yz = normal (y down), w = coverage --------------------------------------
 
 fn supercircle_sdf(q: vec2f, h: vec2f, r: f32, s: vec2f) -> H3 {
     let ra = abs(r);
@@ -85,7 +75,6 @@ fn element_sdf(pt: vec2f, i: i32, rounded: bool) -> H4 {
         let ax = select(H2(H(0.0), H(1.0)), H2(H(1.0), H(0.0)), e.x > e.y);
         return sdf_finish(max(e.x, e.y), ax * signs(q), q, arg, tr);
     }
-    // mode 4: one radius. The packers never emit mode 5 (four radii).
     let r = supercircle_sdf(abs(q), arg.xy, arg2.z, arg2.xy);
     return sdf_finish(r.x, r.yz * signs(q), q, arg, tr);
 }
@@ -98,13 +87,13 @@ fn sdf_union(a: vec4f, b: vec4f, k0: f32) -> vec4f {
 }
 
 fn textured() -> bool { return textureDimensions(sdfTex).x > 1u; }
-fn covered(pt: vec2f) -> bool {  // inside the SDF image proper (without the zero border)
+fn covered(pt: vec2f) -> bool {
     let px = Q.zw / vec2f(textureDimensions(sdfTex));
     return all(pt >= Q.xy + px) && all(pt < Q.xy + Q.zw - px);
 }
 
 fn scene_sdf(point: vec2f, rounded: bool) -> H4 {
-    if (textured()) { return H4(textureSampleLevel(sdfTex, smp, (point - Q.xy) / Q.zw, 0.0)); }
+    if (textured()) { return H4(textureSampleLevel(sdfTex, smp, vec2f((point.x - Q.x) / Q.z, 1.0 - (point.y - Q.y) / Q.w), 0.0)); }
     var pt = point;
     let X = F4(U_shape_xform);
     if (X.z > 0.0) { pt = X.xy + (pt - X.xy) / X.zw; }
@@ -116,7 +105,6 @@ fn scene_sdf(point: vec2f, rounded: bool) -> H4 {
     return H4(f);
 }
 
-// ---- helpers --------------------------------------------------------------------------------------------------------------
 
 fn lod(r: H) -> f32 {
     let rr = select(r, H(f32(r) * 0.5 + 1.0), r < H(2.0));
@@ -149,7 +137,6 @@ fn face_matrix(x0: H3) -> H3 {
     return rows(U_face_cm0, x) + bias(U_face_cm0);
 }
 
-// blur radius at signed distance x: three linear segments between blur_dist0..3
 fn blur_radius(x: f32) -> H {
     let D = F4(U_blur_dist0);
     let seg = H3(vec3f(ramp(x, D.x, D.y), ramp(x, D.y, D.z), ramp(x, D.z, D.w)));
@@ -157,7 +144,6 @@ fn blur_radius(x: f32) -> H {
     return H(F(U_blur_radius) * f32(HF(U_blur_alpha0) - ((s.x + s.y) + s.z)));
 }
 
-// Chromatic aberration, which only the segmented control's lens has: red from one side, blue from the other.
 fn disp_scale() -> vec2f {
     let X = F4(U_shape_xform);
     return select(vec2f(1.0), X.zw, X.z > 0.0);
@@ -198,7 +184,6 @@ fn aberrate(uv: vec2f, off: vec2f, r: H, texel4: H2) -> H4 {
     return H4(rgb.r * a, rgb.g * a, rgb.b, a * a);
 }
 
-// ---- pass 1: the glass. Blend: one, one-minus-src-alpha (premultiplied) --------------------------------------------------
 
 @fragment fn glass_frag(@builtin(position) pos: vec4f) -> @location(0) H4 {
     let hasC = F(U_flag_c) > 0.5;
@@ -226,7 +211,6 @@ fn aberrate(uv: vec2f, off: vec2f, r: H, texel4: H2) -> H4 {
     if (F(U_shape_xform + 2) > 0.0) { N = H2(vec2f(N) * F2(U_shape_xform + 2)); }
     let stroke = F(U_stroke_mode) > 0.5;
 
-    // key / fill highlight
     var hl = H(0.0);
     let kh = HF(U_key_fill_highlight_height);
     if (hasC && kh > H(0.0)) {
@@ -253,7 +237,6 @@ fn aberrate(uv: vec2f, off: vec2f, r: H, texel4: H2) -> H4 {
         }
     }
 
-    // ring shadow
     var ring = H(0.0);
     if (ringOp > H(0.0) && (alpha > H(0.0) || ringMask < H(1.0))) {
         let rs = scene_sdf(pt + vec2f(H2F(U_ring_shadow_offset)), true);
@@ -264,7 +247,6 @@ fn aberrate(uv: vec2f, off: vec2f, r: H, texel4: H2) -> H4 {
         ring = ((ringOp * rs.w) * g) * mix(H(1.0), alpha, ringMask);
     }
 
-    // drop shadow
     var shadow = H4(H(0.0));
     if (outside) {
         let sh = (gauss_cdf(H(F(U_shadow_inv_radius) * f32(sh2.x)), H(0.25)) * sh2.w) * HF(U_shadow_opacity);
@@ -279,7 +261,6 @@ fn aberrate(uv: vec2f, off: vec2f, r: H, texel4: H2) -> H4 {
         shadow = sc * sh;
     }
 
-    // body
     var body = H4(H(0.0));
     if (alpha > H(0.0)) {
         let negd = -d;
@@ -288,7 +269,6 @@ fn aberrate(uv: vec2f, off: vec2f, r: H, texel4: H2) -> H4 {
         if (hasR) {
             let off = bevel(HF(U_inner_refraction_amount), HF(U_inner_refraction_inv_height), negd);
             r = blur_radius(f32(off + d));
-            // with bleed, Apple rounds this one position to half precision, in its bottom-up texture (v flipped)
             if (hasE) { let q = quantizeToF16(vec2f(f32(off)) * vec2f(f32(N.x), -f32(N.y)) + vec2f(uv.x, 1.0 - uv.y)); uvI = vec2f(q.x, 1.0 - q.y); }
             else { uvI = vec2f(off * N) + uv; }
         }
@@ -310,7 +290,6 @@ fn aberrate(uv: vec2f, off: vec2f, r: H, texel4: H2) -> H4 {
 
         if (hasC && F(U_blur_fill_enabled) > 0.5) {
             let l = lod(HF(U_blur_fill_blur_radius));
-            // two taps on the (+, +) diagonal of the bottom-up texture: (+, -) here
             let o = vec2f(H2(H(l) * H(0.25)) / H2(size)) * vec2f(1.0, -1.0);
             let Fb = unpremul((sample(uv - o, l) + sample(o + uv, l)) * H(0.5));
             let dk = HF(U_blur_fill_darken_opacity);
@@ -386,7 +365,6 @@ fn aberrate(uv: vec2f, off: vec2f, r: H, texel4: H2) -> H4 {
     return H4(HF(U_edr_scale) * col.rgb, col.a);
 }
 
-// ---- passes 2 and 3 recolour what is beneath them: tex is a copy of the target, no blending ------------------------------
 
 fn matrix_row(i: i32, x: H3, a: H) -> H {
     return x.r * H(v(i)) + x.g * H(v(i + 1)) + x.b * H(v(i + 2)) + a * H(v(i + 3)) + H(v(i + 4));
@@ -399,7 +377,7 @@ fn vibrant(srcA: f32, dst: vec4f, clampv: f32, eightBit: bool) -> vec4f {
     let a = saturate(f32(matrix_row(15, x, da)));
     if (clampv > 0.0) { u = clamp(u, vec3f(-0.75), vec3f(clampv)); }
     var c = vec4f(u * a, a) * srcA;
-    if (eightBit) { c = round(saturate(c) * 255.0) / 255.0; }  // the tint group is stored in an 8-bit offscreen
+    if (eightBit) { c = round(saturate(c) * 255.0) / 255.0; }
     return dst * (1.0 - c.a) + c;
 }
 

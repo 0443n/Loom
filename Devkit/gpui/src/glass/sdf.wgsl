@@ -1,17 +1,11 @@
-// Distance textures for glass whose shape is not in the uniforms: PORTING.md section 3, passes b to e, as compute
-// passes in 32-bit floats. Rows run top to bottom. Intermediates have the size of the image, so that the blur clamps to
-// its real edge; `border_cs` adds the ring of zeros that glass.wgsl expects.
 
-// Every binding number is a buffer or a texture in all entry points, which GPUI's Metal renderer relies on.
 @group(0) @binding(0) var<uniform> P: array<vec4f, 4>;
-// Element 0 is (count, points per pixel); the segments follow, in points from the image's top left corner.
 @group(0) @binding(0) var<storage, read> segments: array<vec4f, 2049>;
 @group(0) @binding(1) var scalar_out: texture_storage_2d<r32float, write>;
 @group(0) @binding(1) var field_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(2) var in_a: texture_2d<f32>;
 @group(0) @binding(3) var in_b: texture_2d<f32>;
 
-// The Metal passes keep these values in 16-bit floats, and Apple's distances have that precision too.
 fn half(x: f32) -> f32 { return quantizeToF16(x); }
 
 fn unit(x: vec2f) -> vec2f {
@@ -25,7 +19,6 @@ fn load(t: texture_2d<f32>, at: vec2i) -> f32 {
     return textureLoad(t, clamp(at, vec2i(0), vec2i(textureDimensions(t)) - 1), 0).x;
 }
 
-// The exact signed distance to the flattened outline, non-zero winding.
 @compute @workgroup_size(8, 8)
 fn path_cs(@builtin(global_invocation_id) id: vec3u) {
     if (any(id.xy >= textureDimensions(scalar_out))) { return; }
@@ -50,7 +43,6 @@ fn path_cs(@builtin(global_invocation_id) id: vec3u) {
     textureStore(scalar_out, id.xy, vec4f(select(d, -d, winding != 0), 0.0, 0.0, 1.0));
 }
 
-// P[0] = (direction, sigma in pixels)
 @compute @workgroup_size(8, 8)
 fn blur_cs(@builtin(global_invocation_id) id: vec3u) {
     if (any(id.xy >= textureDimensions(scalar_out))) { return; }
@@ -67,7 +59,6 @@ fn blur_cs(@builtin(global_invocation_id) id: vec3u) {
     textureStore(scalar_out, id.xy, vec4f(half(sum / weights), 0.0, 0.0, 1.0));
 }
 
-// in_a = distance, in_b = blurred distance. P[0] = (distance at coverage zero, at coverage one).
 @compute @workgroup_size(8, 8)
 fn gradients_cs(@builtin(global_invocation_id) id: vec3u) {
     if (any(id.xy >= textureDimensions(field_out))) { return; }
@@ -82,7 +73,6 @@ fn gradients_cs(@builtin(global_invocation_id) id: vec3u) {
     textureStore(field_out, id.xy, vec4f(half(d), half(n.x), half(n.y), 1.0));
 }
 
-// The smooth-cornered rectangle of glass.wgsl. x = distance, yz = gradient.
 fn supercircle_sdf(q: vec2f, h: vec2f, r: f32, s: vec2f) -> vec3f {
     let ra = abs(r);
     let R = ra * 1.528665;
@@ -104,12 +94,10 @@ fn supercircle_sdf(q: vec2f, h: vec2f, r: f32, s: vec2f) -> vec3f {
     return vec3f(min(max(e.x, e.y), 0.0) + R * m, g);
 }
 
-// A rounded rectangle of a group. P[0] = (image origin from the centre, points per pixel), P[1] and P[2] = the
-// element's `sdf_arg` and `sdf_arg2`.
 @compute @workgroup_size(8, 8)
 fn rounded_cs(@builtin(global_invocation_id) id: vec3u) {
     if (any(id.xy >= textureDimensions(field_out))) { return; }
-    let q = P[0].xy + (vec2f(id.xy) + 0.5) * P[0].z;
+    let q = P[0].xy + (vec2f(id.xy) + 0.5) * vec2f(P[0].z, -P[0].z);
     let arg = P[1];
     let r = supercircle_sdf(abs(q), arg.xy, P[2].z, P[2].xy);
     let signs = select(vec2f(-1.0), vec2f(1.0), q >= vec2f(0.0));
@@ -118,14 +106,12 @@ fn rounded_cs(@builtin(global_invocation_id) id: vec3u) {
     textureStore(field_out, id.xy, vec4f(half(r.x), half(n.x), half(n.y), 1.0));
 }
 
-// P[0].x = the distance far from every shape
 @compute @workgroup_size(8, 8)
 fn clear_cs(@builtin(global_invocation_id) id: vec3u) {
     if (any(id.xy >= textureDimensions(field_out))) { return; }
     textureStore(field_out, id.xy, vec4f(P[0].x, 0.0, 0.0, 0.0));
 }
 
-// Adds the shape in in_b to the union so far in in_a. P[0] = (shape's offset in pixels, spacing, clamp).
 @compute @workgroup_size(8, 8)
 fn union_cs(@builtin(global_invocation_id) id: vec3u) {
     if (any(id.xy >= textureDimensions(field_out))) { return; }

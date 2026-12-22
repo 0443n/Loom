@@ -1,8 +1,7 @@
-// Fades a finished effect as a whole: the area is kept before the effect draws and mixed back in afterwards.
 
 @group(0) @binding(0) var frame: texture_2d<f32>;
 @group(0) @binding(1) var kept: texture_2d<f32>;
-@group(0) @binding(2) var<uniform> P: vec4f;  // the area's origin in the frame, opacity
+@group(0) @binding(2) var<uniform> P: vec4f;
 
 @vertex fn area_vert(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     return vec4f(f32(i & 1u) * 4.0 - 1.0, 1.0 - f32(i >> 1u) * 4.0, 0.0, 1.0);

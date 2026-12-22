@@ -1,27 +1,17 @@
-// The controls' passes: a port of Loom's gc_* fragments and foreground_frag (MetalGlassSource.swift). Appended to
-// layout.wgsl and glass.wgsl, whose bindings it reuses:
-//   0 tex   the frame, or the content that foreground_frag refracts
-//   1 smp
-//   2 U     the lens's or platter's uniforms (clip, displacement, foreground)
-//   3 V     foreground_frag's parameters
-//   4, 5    the empty distance texture
-//   6 P     everything else
-//   7 aux   a label mask, the clip texture or an offscreen group
-// Every other pass is a draw over part of the frame, so `tex` is a copy of the frame where Metal reads [[color(0)]].
-//
-// Two images that the Metal source captures from QuartzCore are left out: the noise that dithers the press glows and
-// the six glow shadows. The shadows come from the formula that the same source has.
 
-@group(0) @binding(6) var<uniform> P: array<vec4f, 19>;
+
+@group(0) @binding(6) var<uniform> P: array<vec4f, 21>;
 @group(0) @binding(7) var aux: texture_2d<f32>;
+@group(0) @binding(8) var noise: texture_2d<f32>;
 
 fn p(i: i32) -> f32 { return P[i >> 2][i & 3]; }
 fn p4(i: i32) -> vec4f { return vec4f(p(i), p(i + 1), p(i + 2), p(i + 3)); }
 
-// P[74..75] is where the target lies in the frame, P[72..73] where `aux` does, P[22] the device pixels per point.
-fn target_origin() -> vec2f { return vec2f(p(74), p(75)); }
-fn aux_origin() -> vec2f { return vec2f(p(72), p(73)); }
+fn frame_origin() -> vec2f { return vec2f(p(76), p(77)); }
+fn aux_origin() -> vec2f { return vec2f(p(78), p(79)); }
+fn target_origin() -> vec2f { return vec2f(p(80), p(81)); }
 fn frame_pixel(pos: vec4f) -> vec2f { return pos.xy + target_origin(); }
+fn root_pixel(pos: vec4f) -> vec2f { return frame_pixel(pos) + frame_origin(); }
 fn frame_texel(pos: vec4f) -> vec4f { return textureLoad(tex, vec2i(frame_pixel(pos)), 0); }
 fn aux_texel(pos: vec4f) -> vec4f {
     let at = vec2i(frame_pixel(pos) - aux_origin());
@@ -30,16 +20,27 @@ fn aux_texel(pos: vec4f) -> vec4f {
     return textureLoad(aux, at, 0);
 }
 
-// ---- shapes and shadows ------------------------------------------------------------------------------------------------
+fn continuous_distance(q: vec2f, h: vec2f, r: f32, s: vec2f) -> f32 {
+    let R = r * 1.528665;
+    let e = vec2f(mix(R, r, max(s.x, s.y))) + (q - h);
+    let u = abs(max(vec2f(0.0), ((q - h) + vec2f(R)) / vec2f(R)));
+    let L = sqrt(dot(u, u));
+    let mx = max(u.x, u.y);
+    let t = select(saturate(min(u.x, u.y) / max(mx, 1e-30)), 0.0, mx == 0.0);
+    let poly = (((3.15601 - t * 0.926054) * t + -3.64122) * t + 1.26803) * t + 0.268531;
+    let A = (L + 1.0) + (-1.0 / (1.0 - ((t * t) * saturate(L)) * poly));
+    let w2 = max(vec2f(0.0), u * 1.528665 + -0.528665);
+    let B = sqrt(dot(w2, w2)) * 0.65416557 + 0.34583443;
+    let sg = select(-1.0, 1.0, u.y > u.x);
+    let wb = saturate((0.5 - sg) + sg * t);
+    return min(max(e.x, e.y), 0.0) + R * (mix(mix(A, B, s.x), mix(A, B, s.y), wb) - 1.0);
+}
 
-fn pixel_coverage(d: f32) -> f32 { return saturate(0.5 - d * p(22)); }
-
-// Coverage of the continuous-corner rectangle `r` (x, y, width, height).
 fn squircle_coverage(pt: vec2f, r: vec4f, radius: f32) -> f32 {
     let h = r.zw * 0.5;
     let rr = min(max(0.01, radius), min(h.x, h.y));
     let smoothing = saturate((vec2f(-1.528665) + h / rr) * -1.8915572);
-    return pixel_coverage(f32(supercircle_sdf(abs(pt - (r.xy + h)), h, rr, smoothing).x));
+    return saturate(0.5 - continuous_distance(abs(pt - (r.xy + h)), h, rr, smoothing) * p(22));
 }
 
 fn erf(x: f32) -> f32 {
@@ -58,8 +59,12 @@ fn box_shadow(at: vec2f, centre: vec2f, half_side: f32, sigma: f32) -> f32 {
     return fx * fy;
 }
 
-// The shadow of the little glow as QuartzCore samples it: an 8-bit image of a blurred square with one texel per
-// `pitch` points, sampled bilinearly.
+fn shadow_texel(i: i32, j: i32) -> f32 {
+    let at = vec2i(i + i32(p(82)), i32(p(83)) - j);
+    if (any(at < vec2i(0)) || any(at >= vec2i(textureDimensions(aux)))) { return 0.0; }
+    return round(textureLoad(aux, at, 0).r * 255.0);
+}
+
 fn sampled_shadow(pt: vec2f, centre: vec2f, half_side: f32, pitch: f32) -> f32 {
     let rt = half_side / pitch;
     let sigma = 0.9153 * rt + 0.1518;
@@ -79,16 +84,22 @@ fn sampled_shadow(pt: vec2f, centre: vec2f, half_side: f32, pitch: f32) -> f32 {
         }
     }
     let A = 0.7783 * 255.0;
-    let t00 = round(A * f.x * f.z);
-    let t10 = round(A * f.y * f.z);
-    let t01 = round(A * f.x * f.w);
-    let t11 = round(A * f.y * f.w);
+    var t00 = round(A * f.x * f.z);
+    var t10 = round(A * f.y * f.z);
+    var t01 = round(A * f.x * f.w);
+    var t11 = round(A * f.y * f.w);
+    if (p(73) > 0.5) {
+        let ix = i32(i0.x);
+        let iy = i32(i0.y);
+        t00 = shadow_texel(ix, iy);
+        t10 = shadow_texel(ix + 1, iy);
+        t01 = shadow_texel(ix, iy + 1);
+        t11 = shadow_texel(ix + 1, iy + 1);
+    }
     return mix(mix(t00, t10, fr.x), mix(t01, t11, fr.x), fr.y) / 255.0;
 }
 
-// ---- vibrant colour matrix ---------------------------------------------------------------------------------------------
 
-// P[0..19] is the matrix, P[20] the clamp. The half arithmetic is QuartzCore's.
 fn vibrant_source(coverage: H, dst: H4, clampv: f32) -> H4 {
     let x = dst.rgb / max(dst.a, H(EPS));
     let c0 = H4(H(p(0)), H(p(5)), H(p(10)), H(p(15)));
@@ -108,18 +119,17 @@ fn vibrant_source(coverage: H, dst: H4, clampv: f32) -> H4 {
 fn over(dst: H4, c: H4) -> H4 { return dst * (H(1.0) - c.a) + c; }
 fn quantize(c: H4) -> vec4f { return round(saturate(vec4f(c)) * 255.0) / 255.0; }
 
-// P[21] opacity, P[24..29] shape, P[32..36] mask rect, P[40..45] clip, P[48..53] knocked-out shape, P[56..61] and P[70]
-// box shadow, P[62] drawn through an 8-bit offscreen, P[69] glow: 1 into an offscreen, 2 directly.
 @fragment fn vibrant_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let dst = frame_texel(pos);
-    let pt = frame_pixel(pos) / p(22);
-    let glow = p(69) > 0.5;
+    let root = root_pixel(pos);
+    let pt = root / p(22);
+    let off = p(69) > 0.5;
     var cov = p(21);
     var clipped = 1.0;
     if (p(29) > 0.5) { cov *= squircle_coverage(pt, p4(24), p(28)); }
     if (p(36) > 0.5) { cov *= textureSampleLevel(aux, smp, (pt - p4(32).xy) / p4(32).zw, 0.0).r; }
     if (p(45) > 0.5) { clipped = squircle_coverage(pt, p4(40), p(44)); }
-    if (!glow) { cov *= clipped; }
+    if (!off) { cov *= clipped; }
     if (p(53) > 0.5) { cov *= 1.0 - squircle_coverage(pt, p4(48), p(52)); }
     if (p(56) > 0.5) {
         let centre = vec2f(p(57), p(58));
@@ -127,55 +137,63 @@ fn quantize(c: H4) -> vec4f { return round(saturate(vec4f(c)) * 255.0) / 255.0; 
             cov *= sampled_shadow(pt, centre, p(59), p(70));
         } else {
             var shadow = p(61) * box_shadow(pt, centre, p(59), p(60));
-            if (glow) { shadow = round(shadow * 255.0) / 255.0; }
+            if (off) { shadow = round(shadow * 255.0) / 255.0; }
             cov *= shadow;
         }
     }
-    // a glow drawn into its offscreen leaves it empty outside its coverage
-    let offscreen = glow && p(69) < 1.5;
-    if (cov <= 0.0 || clipped <= 0.0) { return select(dst, vec4f(0.0), offscreen); }
-    let c = vibrant_source(H(cov), H4(dst), p(20));
-    if (glow) {
-        if (!offscreen) { return mix(dst, vec4f(over(H4(dst), c)), clipped); }
-        return vec4f(H4(quantize(c)) * H(clipped));
+    if (cov <= 0.0 || clipped <= 0.0) { return select(dst, vec4f(0.0), p(47) > 1.5); }
+    var dither = false;
+    var amount = 0.0;
+    if (p(63) > 0.5) {
+        let px = floor(root);
+        let up = p(68) - 1.0 - px.y;
+        if (px.x >= p(64) && px.x < p(66) && up >= p(65) && up < p(67)) {
+            let at = vec2i(i32(u32(px.x - p(64)) & 31u), i32(u32(up - p(65)) & 31u));
+            amount = round(textureLoad(noise, at, 0).r * 255.0) / 255.0 - 0.5;
+            dither = true;
+        }
     }
-    if (p(62) > 0.5) { return vec4f(over(H4(dst), H4(quantize(c)))); }
-    return vec4f(over(H4(dst), c));
+    if (off) {
+        var a = cov;
+        if (dither && a > 0.0 && a < 1.0) { a = saturate(a + amount * p(71)); }
+        let source = vibrant_source(H(a), H4(dst), p(20));
+        if (p(69) > 1.5) { return mix(dst, vec4f(over(H4(dst), source)), clipped); }
+        let c = H4(quantize(source)) * H(clipped);
+        if (p(47) > 1.5) { return vec4f(c); }
+        return vec4f(over(H4(dst), c));
+    }
+    let source = vibrant_source(H(cov), H4(dst), p(20));
+    if (p(62) > 0.5) { return vec4f(over(H4(dst), H4(quantize(source)))); }
+    return vec4f(over(H4(dst), source));
 }
 
-// ---- offscreen groups --------------------------------------------------------------------------------------------------
 
-// P[0] is the group's opacity.
 @fragment fn group_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let dst = H4(frame_texel(pos));
     let c = H4(aux_texel(pos)) * H(p(0));
     return vec4f(over(dst, c));
 }
 
-// Blended over the frame by the hardware. A half output, as QuartzCore's, so that the blend rounds as its does.
 @fragment fn over_frag(@builtin(position) pos: vec4f) -> @location(0) H4 {
     return H4(aux_texel(pos)) * H(p(0));
 }
 
-// ---- the lifted lens ---------------------------------------------------------------------------------------------------
 
-// The frame inside the platter's shape. Only its alpha is used, by the displacement.
 @fragment fn clip_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    let pt = frame_pixel(pos) / F(U_device_scale);
+    let pt = (frame_pixel(pos) + F2(U_origin_px)) / F(U_device_scale);
     let d = f32(scene_sdf(pt, false).x);
     let coverage = saturate(0.5 - d / max(fwidth(d), 0.0001));
     return frame_texel(pos) * coverage;
 }
 
-// The backdrop under the lens, pushed inwards along its edge. U is the lens in its own units, P[0..3] its box in pixels,
-// P[4] the height of the displaced band, P[5] the displacement in pixels, P[6] points per unit of the lens.
 @fragment fn displace_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let px = frame_pixel(pos);
-    let s = scene_sdf(px / p(22) / p(6), false);
+    let whole = root_pixel(pos);
+    let s = scene_sdf(whole / p(22) / p(6), false);
     let e = f32(-s.x);
     let fw = max(fwidth(e), 0.0001);
     let dst = frame_texel(pos);
-    if (px.x < p(0) || px.x >= p(2) || px.y < p(1) || px.y >= p(3)) { return dst; }
+    if (whole.x < p(0) || whole.x >= p(2) || whole.y < p(1) || whole.y >= p(3)) { return dst; }
     var cov = saturate(e / fw + 0.5) * f32(s.w);
     if (e < -5.0) { cov = 0.0; }
     let height = p(4);
@@ -192,8 +210,6 @@ fn quantize(c: H4) -> vec4f { return round(saturate(vec4f(c)) * 255.0) / 255.0; 
     return dst * (1.0 - k * c.a) + k * c;
 }
 
-// The lens's content lensing: `tex` seen through the glass, split into colours at the rim. V[0..17] are the foreground
-// packer's, V[18..21] the rectangle of the window that `tex` covers, in points. Premultiplied source over.
 @fragment fn foreground_frag(@builtin(position) pos: vec4f) -> @location(0) H4 {
     let pt = canvas_point(pos);
     let s = scene_sdf(pt, false);
@@ -212,16 +228,23 @@ fn quantize(c: H4) -> vec4f { return round(saturate(vec4f(c)) * 255.0) / 255.0; 
     let Vr = vec2f(dot(r1r, n), dot(r2r, n)) * disp_scale();
     let Va = vec2f(dot(r2a, n), dot(r1a, n)) * disp_scale();
     let rect = vec4f(v(18), v(19), v(20), v(21));
-    let uv = (pt - rect.xy) / rect.zw;
-    let pixels = rect.zw * F(U_device_scale);
     let size = vec2f(textureDimensions(tex));
+    let content = rect.z > 0.0;
+    var uv = pt / F2(U_canvas_size);
+    var pixels = F2(U_canvas_size) * F(U_device_scale);
+    var corner = vec2f(v(22), v(23));
+    if (content) {
+        uv = (pt - rect.xy) / rect.zw;
+        pixels = size;
+        corner = vec2f(0.0);
+    }
     let base = uv + lens_bevel(v(4), v(5), -d - v(6)) * Vr;
     let o = lens_bevel(v(7), v(8), -d - v(9)) * Va;
     var acc = vec3f(0.0);
     var sum = 0.0;
     for (var k = 0; k < 3; k++) {
         let w = 1.0 - f32(k) * 0.33333334;
-        let c = textureSampleLevel(tex, smp, (base + w * o) * pixels / size, 0.0);
+        let c = textureSampleLevel(tex, smp, ((base + w * o) * pixels - corner) / size, 0.0);
         let ia = 1.0 / max(c.a, 1e-06);
         acc.r += c.r * ia * w;
         acc.g += c.g * ia * (1.0 - w);
@@ -229,7 +252,7 @@ fn quantize(c: H4) -> vec4f { return round(saturate(vec4f(c)) * 255.0) / 255.0; 
     }
     for (var k = 0; k < 4; k++) {
         let w = f32(k) * 0.33333334;
-        let c = textureSampleLevel(tex, smp, (base - w * o) * pixels / size, 0.0);
+        let c = textureSampleLevel(tex, smp, ((base - w * o) * pixels - corner) / size, 0.0);
         let ia = 1.0 / max(c.a, 1e-06);
         acc.g += c.g * ia * (1.0 - w);
         acc.b += c.b * ia * w;
