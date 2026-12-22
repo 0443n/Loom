@@ -269,7 +269,10 @@ final class LoomMetalGlassGroup {
         let smoothness = spacing >= 0 ? Double(spacing) : 8
         var scene = first.look.recipe(smoothness: smoothness).scene(canvas: [Double(size.width), Double(size.height)], scale: Double(scale), elements: frames)
         scene.renderOptions.targetGamma = gamma
-        if let m = innerMin, scene.inputs.numbers["InnerRefractionAmount"] != nil { scene.inputs.numbers["InnerRefractionAmount"] = -min(60, m / 2) }
+        if let m = innerMin, scene.inputs.numbers["InnerRefractionAmount"] != nil {
+            scene.inputs.numbers["InnerRefractionAmount"] = -min(60, m / 2)
+            scene.inputs.numbers["InnerRefractionHeight"] = min(20, m / 4)
+        }
         let lensing = glasses.count == 1 && first.look.contentLensing
         if lensing { scene.foreground = .contentLensing }
         guard var plan = LoomMetalGlassGroup.plan(scene, pad: 8) else { return nil }
