@@ -1,4 +1,6 @@
 use super::*;
+use cache::{GUTTER, PAGE};
+use gpu::GpuTexture;
 
 fn transform(p: &[u8]) -> Transform {
     let [a, b, c, d, x, y] = floats(p, 0);
@@ -90,81 +92,39 @@ fn measure(items: &[Record], range: Range<usize>, m: Transform) -> Rect {
     total
 }
 
-fn apply_corners(pixels: &mut [u8], area: Rect, bounds: Rect, r: Radii) {
-    let stride = area.size.width.0 as usize;
-    let x = bounds.left().0 - area.left().0;
-    let y = bounds.top().0 - area.top().0;
-    let right = bounds.right().0 - area.left().0;
-    let bottom = bounds.bottom().0 - area.top().0;
-    for (x, y, sign_x, sign_y, radius) in [
-        (x, y, 1., 1., r.top_left.0),
-        (right, y, -1., 1., r.top_right.0),
-        (right, bottom, -1., -1., r.bottom_right.0),
-        (x, bottom, 1., -1., r.bottom_left.0),
-    ] {
-        if radius <= 0. {
-            continue;
-        }
-        let (cx, cy) = (x + sign_x * radius, y + sign_y * radius);
-        let x0 = x.min(cx).floor() as usize;
-        let y0 = y.min(cy).floor() as usize;
-        let x1 = (x.max(cx).ceil() as usize).min(stride);
-        let y1 = (y.max(cy).ceil() as usize).min(area.size.height.0 as usize);
-        for j in y0..y1 {
-            for i in x0..x1 {
-                let distance = (i as f32 + 0.5 - cx).hypot(j as f32 + 0.5 - cy);
-                let alpha = &mut pixels[(j * stride + i) * 4 + 3];
-                *alpha = (*alpha as f32 * (radius + 0.5 - distance).clamp(0., 1.)).round() as u8;
-            }
-        }
-    }
-}
-
-fn warp(mut bgra: Vec<u8>, source: Rect, dest: Rect, m: Transform) -> Result<Vec<u8>> {
-    let (w, h) = extent(dest);
-    dimensions(w, h)?;
-    for px in bgra.as_chunks_mut::<4>().0 {
-        let a = px[3] as u16;
-        for c in &mut px[..3] {
-            *c = ((*c as u16 * a + 127) / 255) as u8;
-        }
-    }
-    let (sw, sh) = extent(source);
-    let input = tiny_skia::PixmapRef::from_bytes(&bgra, sw, sh).context("invalid intermediate")?;
-    let mut output = tiny_skia::Pixmap::new(w, h).context("invalid warp")?;
-    let paint = tiny_skia::PixmapPaint {
-        quality: tiny_skia::FilterQuality::Bilinear,
-        ..Default::default()
-    };
-    output.draw_pixmap(
-        0,
-        0,
-        input,
-        &paint,
-        m.pre_translate(source.left().0, source.top().0)
-            .post_translate(-dest.left().0, -dest.top().0),
-        None,
-    );
-    Ok(gpui::BgraImage::from_premultiplied_bgra(w, h, output.take())?.into_bytes())
+fn apply(m: Transform, x: f32, y: f32) -> [f32; 2] {
+    [m.sx * x + m.kx * y + m.tx, m.ky * x + m.sy * y + m.ty]
 }
 
 impl Painter<'_, '_> {
-    fn raster(&mut self, range: Range<usize>, area: Rect, m: Transform) -> Result<Vec<u8>> {
+    /// Renders children into a private texture on the GPU. The command buffer
+    /// is committed to the queue that later draws the frame, so the frame sees
+    /// the finished texture without the CPU waiting for it.
+    /// The children are clipped to the area inset by the gutter.
+    fn raster(&mut self, range: Range<usize>, area: Rect, m: Transform) -> Result<GpuTexture> {
         let (w, h) = extent(area);
         let size = dimensions(w, h)?;
+        let g = GUTTER as f32;
         let state = State {
             matrix: m.post_translate(-area.left().0, -area.top().0),
-            clip: rect(0., 0., w as f32, h as f32),
+            clip: rect(g, g, w as f32 - 2. * g, h as f32 - 2. * g),
             alpha: 1.,
             rounded: None,
         };
         let mut scene = Scene::default();
-        let checkpoint = self.cache.retained.len();
-        self.draw(&mut scene, state, range)?;
+        self.immediate += 1;
+        let drawn = self.draw(&mut scene, state, range);
+        self.immediate -= 1;
+        drawn?;
         scene.finish();
-        let pixels = self.renderer.render_scene_to_image(&scene, size)?;
-        self.cache.retained.truncate(checkpoint);
-        Ok(pixels.into_bytes())
+        self.cache.rasters += 1;
+        let previous = self.renderer.take_scene_texture();
+        self.renderer.set_scene_texture(self.cache.take((w, h)));
+        let result = self.renderer.render_scene(&scene, size);
+        let texture = self.renderer.take_scene_texture();
+        self.renderer.set_scene_texture(previous);
+        result?;
+        texture.context("missing offscreen target")
     }
 
     fn isolate(&mut self, scene: &mut Scene, state: State, i: usize) -> Result<()> {
@@ -194,57 +154,153 @@ impl Painter<'_, '_> {
         if source.is_empty() || dest.is_empty() {
             return Ok(());
         }
-        let (w, h) = extent(dest);
-        let radii = if item.op == 7 && state.shape(item.p).0 == dest {
-            state.shape(item.p).1
+        let size = extent(source);
+        // The texture depends on the children, scale, subpixel offset and
+        // source rectangle. Projection, opacity and clip corners are applied
+        // when compositing, so rotating or fading a group reuses its texture.
+        let key = if item.op == 11 {
+            cache::source_key(&self.items[children.clone()], m.sx, source)
         } else {
-            Radii::default()
+            cache::key(
+                &self.items[i..=item.end],
+                &[
+                    m.sx,
+                    m.sy,
+                    m.tx - source.left().0,
+                    m.ty - source.top().0,
+                    source.size.width.0,
+                    source.size.height.0,
+                ],
+            )
         };
-        let key = cache::key(
-            &self.items[i..=item.end],
-            &[
-                m.sx,
-                m.sy,
-                m.tx - source.left().0,
-                m.ty - source.top().0,
-                source.size.width.0,
-                source.size.height.0,
-                projection.sx,
-                projection.ky,
-                projection.kx,
-                projection.sy,
-                projection.tx - dest.left().0 + source.left().0,
-                projection.ty - dest.top().0 + source.top().0,
-                w as f32,
-                h as f32,
-            ],
-        );
-        if let Some(tile) = self.cache.get(&key) {
-            state.sprite(scene, tile, dest, radii, 1.);
-            return Ok(());
-        }
-        let mut pixels = self.raster(children, source, m)?;
-        match item.op {
-            7 if radii == Radii::default() => {
-                let (clip, corners) = state.shape(item.p);
-                apply_corners(&mut pixels, dest, clip, corners);
-            }
-            11 => pixels = warp(pixels, source, dest, projection)?,
-            66 => {
-                let mask = self.raster(i + 1..item.split, source, m)?;
-                for (a, b) in pixels[3..]
-                    .iter_mut()
-                    .step_by(4)
-                    .zip(mask[3..].iter().step_by(4))
-                {
-                    *a = ((*a as u16 * *b as u16 + 127) / 255) as u8;
+        let (sw, sh) = size;
+        // Own textures carry a transparent border like scratch slots, so the
+        // filtered edges of a rotated group match whichever one it uses.
+        let padded = (sw + 2 * GUTTER, sh + 2 * GUTTER);
+        let g = GUTTER as f32;
+        let own_uv = [
+            g / padded.0 as f32,
+            g / padded.1 as f32,
+            (g + sw as f32) / padded.0 as f32,
+            (g + sh as f32) / padded.1 as f32,
+        ];
+        let mut uv = own_uv;
+        let mut mask_offset = [0., 0.];
+        let cached = self
+            .cache
+            .layer(&key)
+            .map(|layer| (layer.content.clone(), layer.mask.clone()));
+        let masked = item.op == 66;
+        let wide = if masked { 2 * sw + 2 * GUTTER } else { sw };
+        let slot = match cached {
+            Some(_) => None,
+            None if self.immediate > 0 || self.cache.layer_stable(&key) => None,
+            // Children that change every frame share a scratch page.
+            None => self.cache.slot(self.renderer, self.level, wide, sh)?,
+        };
+        let (content, mask) = if let Some(layer) = cached {
+            layer
+        } else if let Some((page, x, y)) = slot {
+                self.cache.rasters += 1;
+                let mut target = std::mem::take(&mut self.cache.pages[page].scene);
+                let at = |x: u32| State {
+                    matrix: m.post_translate(x as f32 - source.left().0, y as f32 - source.top().0),
+                    clip: rect(x as f32, y as f32, sw as f32, sh as f32),
+                    alpha: 1.,
+                    rounded: None,
+                };
+                self.level += 1;
+                let mut drawn = self.draw(&mut target, at(x), children);
+                if masked && drawn.is_ok() {
+                    drawn = self.draw(&mut target, at(x + sw + 2 * GUTTER), i + 1..item.split);
                 }
-            }
-            _ => {}
+                self.level -= 1;
+                self.cache.pages[page].scene = target;
+                drawn?;
+                let side = PAGE as f32;
+                uv = [
+                    x as f32 / side,
+                    y as f32 / side,
+                    (x + sw) as f32 / side,
+                    (y + sh) as f32 / side,
+                ];
+                if masked {
+                    mask_offset = [(sw + 2 * GUTTER) as f32 / side, 0.];
+                }
+                let texture = self.cache.pages[page].texture.clone();
+                (texture.clone(), masked.then_some(texture))
+        } else {
+            let area = source.dilate(Px(g));
+            let content = self.raster(children, area, m)?;
+            let mask = if masked {
+                Some(self.raster(i + 1..item.split, area, m)?)
+            } else {
+                None
+            };
+            self.cache
+                .store_layer(key, padded, content.clone(), mask.clone());
+            (content, mask)
+        };
+        self.composite(scene, state, i, source, dest, projection, content, mask, uv, mask_offset)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn composite(
+        &mut self,
+        scene: &mut Scene,
+        state: State,
+        i: usize,
+        source: Rect,
+        dest: Rect,
+        projection: Transform,
+        content: GpuTexture,
+        mask: Option<GpuTexture>,
+        uv: [f32; 4],
+        mask_offset: [f32; 2],
+    ) -> Result<()> {
+        let item = &self.items[i];
+        let (l, t, r, b) = (
+            source.left().0,
+            source.top().0,
+            source.right().0,
+            source.bottom().0,
+        );
+        gpu::layer(
+            self.renderer,
+            scene,
+            state,
+            gpu::Layer {
+                content: &content,
+                mask: mask.as_ref(),
+                corners: [
+                    apply(projection, l, t),
+                    apply(projection, r, t),
+                    apply(projection, r, b),
+                    apply(projection, l, b),
+                ],
+                bounds: dest,
+                uv,
+                mask_offset,
+                opacity: state.alpha,
+                rounded: (item.op == 7).then(|| state.shape(item.p)),
+            },
+        )
+    }
+
+    /// Renders this frame's scratch pages, one pass each, before the frame
+    /// that samples them.
+    pub(super) fn flush(&mut self) -> Result<()> {
+        let size = dimensions(PAGE, PAGE)?;
+        self.cache.pages.sort_by_key(|page| std::cmp::Reverse(page.level));
+        for page in &mut self.cache.pages {
+            page.scene.finish();
+            let previous = self.renderer.take_scene_texture();
+            self.renderer.set_scene_texture(Some(page.texture.clone()));
+            let result = self.renderer.render_scene(&page.scene, size);
+            self.renderer.take_scene_texture();
+            self.renderer.set_scene_texture(previous);
+            result?;
         }
-        let texture = Texture::upload(self.renderer, w, h, pixels)?;
-        state.sprite(scene, texture.tile, dest, radii, 1.);
-        self.cache.insert(key, texture);
         Ok(())
     }
 

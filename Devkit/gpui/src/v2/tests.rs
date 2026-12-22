@@ -433,7 +433,10 @@ fn studio_layer_2000() {
     assert!(loom_gpui_v2_stage(id, registration.as_slice().into()));
     let mut frame = mixed();
     for changed in [false, true] {
+        use gpui_renderer_metal::FrameEvent;
+        use std::sync::{Arc, Mutex};
         let mut times = Vec::new();
+        let events = Arc::new(Mutex::new(Vec::new()));
         let epoch = Instant::now();
         for seq in 0..330u64 {
             frame[16..24].copy_from_slice(&seq.to_le_bytes());
@@ -444,22 +447,48 @@ fn studio_layer_2000() {
                 let target = std::time::Duration::from_secs_f64(seq as f64 / hz as f64);
                 std::thread::sleep(target.saturating_sub(epoch.elapsed()));
             }
+            let sink = events.clone();
+            let counted = seq >= 30;
+            SURFACES.with_borrow_mut(|surfaces| {
+                surfaces.get_mut(&id).unwrap().renderer.observer =
+                    Some(Arc::new(move |event| {
+                        if counted {
+                            sink.lock().unwrap().push(match event {
+                                FrameEvent::Encoded { waited, encoded } => (0, waited, encoded),
+                                FrameEvent::Completed { started, ended } => (1, ended - started, 0.),
+                                FrameEvent::Presented(at) => (2, at, 0.),
+                            });
+                        }
+                    }))
+            });
             let start = Instant::now();
             objc2::rc::autoreleasepool(|_| assert!(loom_gpui_v2(id, frame.as_slice().into())));
             let elapsed = start.elapsed().as_secs_f64() * 1000.;
             assert!(elapsed < 500., "drawable timeout");
-            if seq >= 30 {
+            if counted {
                 times.push(elapsed);
             }
         }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let events = events.lock().unwrap();
+        let pick = |kind, second: bool| {
+            let mut v: Vec<f64> = events
+                .iter()
+                .filter(|e| e.0 == kind)
+                .map(|e| 1000. * if second { e.2 } else { e.1 })
+                .collect();
+            v.sort_by(f64::total_cmp);
+            v
+        };
+        let pct = |v: &[f64], q: f64| v.get(((v.len() as f64 - 1.) * q) as usize).copied().unwrap_or(f64::NAN);
+        let (waited, encoded, gpu) = (pick(0, false), pick(0, true), pick(1, false));
         times.sort_by(f64::total_cmp);
         println!(
-            "layer hz={hz} changed={changed} ms mean={:.3} p50={:.3} p95={:.3} p99={:.3} max={:.3}",
-            times.iter().sum::<f64>() / 300.,
-            times[149],
-            times[284],
-            times[296],
-            times[299]
+            "layer hz={hz} changed={changed} call ms p50={:.3} p95={:.3} max={:.3} | drawable wait p50={:.3} p95={:.3} | encode p50={:.3} p95={:.3} | gpu p50={:.3} p95={:.3} max={:.3}",
+            times[149], times[284], times[299],
+            pct(&waited, 0.5), pct(&waited, 0.95),
+            pct(&encoded, 0.5), pct(&encoded, 0.95),
+            pct(&gpu, 0.5), pct(&gpu, 0.95), pct(&gpu, 1.),
         );
     }
     assert!(loom_gpui_v2_resize(id, 256, 256, 2.));
@@ -483,22 +512,31 @@ fn retained_groups_survive_translation_but_not_resize() {
     let mut s = surface(64, 32);
     let first = frame(0., 0.5);
     s.prepare(&first).unwrap();
-    let tile = s.scene.polychrome_sprites[0].tile;
+    assert_eq!(s.scene.customs.len(), 1);
+    assert_eq!(s.cache.rasters, 1);
     let mut next = first.clone();
     next[16] = 2;
     next[24..32].copy_from_slice(&12f64.to_le_bytes());
     assert_eq!(s.last.as_deref(), Some(frame::body(&next).unwrap()));
     s.prepare(&next).unwrap();
+    // The first frame drew the group in a scratch page. Seen again, it gets a
+    // texture of its own, which whole-pixel moves and new opacities reuse.
+    assert_eq!(s.cache.layer_count(), 0);
     let changed = frame(8., 0.25);
     let pixels = s.read(&changed).unwrap();
-    let moved = s.scene.polychrome_sprites[0].tile;
-    assert_eq!(tile.tile_id, moved.tile_id);
-    assert_eq!(tile.texture_id, moved.texture_id);
+    assert_eq!(s.cache.rasters, 2);
+    assert_eq!(s.cache.layer_count(), 1);
     check(&pixels, 64, 1, 1, [0; 4]);
     check(&pixels, 64, 14, 1, [0, 0, 255, 64]);
+    assert!(pixels == surface(64, 32).read(&changed).unwrap());
+    let moved = frame(16., 0.75);
+    let pixels = s.read(&moved).unwrap();
+    assert_eq!(s.cache.rasters, 2);
+    assert!(pixels == surface(64, 32).read(&moved).unwrap());
     s.resize(64, 32, 2.).unwrap();
     assert!(s.last.is_none());
     let pixels = s.read(&changed).unwrap();
+    assert_eq!(s.cache.rasters, 3);
     check(&pixels, 64, 14, 1, [0; 4]);
     check(&pixels, 64, 28, 1, [0, 0, 255, 64]);
 }
@@ -595,4 +633,310 @@ fn nonuniform_scale_preserves_an_elliptical_clip() {
     check(&pixels, 66, 13, 3, [0; 4]);
     check(&pixels, 66, 33, 3, [255; 4]);
     check(&pixels, 66, 8, 12, [255; 4]);
+}
+
+// Geometry and opacity change every frame. In the second workload a subset
+// of the gradients also changes color, forcing real atlas updates.
+fn swarm(frame: u32, recolor: bool) -> Vec<u8> {
+    let mut list = List::new();
+    let t = frame as f32 * 0.043;
+    for i in 0..192 {
+        let phase = i as f32 * 2.4 + t * (1. + (i % 7) as f32 * 0.1);
+        let (sin, cos) = phase.sin_cos();
+        let x = 8. + (i % 16) as f32 * 64. + sin * 22.;
+        let y = 8. + (i / 16) as f32 * 64. + cos * 22.;
+        let radius = F(12. + 11. * sin);
+        let color = if recolor && i % 8 == 0 {
+            0xff0080ff | ((frame + i) % 256) << 16
+        } else {
+            0xf03c90ff
+        };
+        list.push(9, &[F(0.7 + 0.29 * cos)]);
+        list.push(
+            64 + i % 2,
+            &[
+                F(x),
+                F(y),
+                F(48.),
+                F(48.),
+                radius,
+                radius,
+                radius,
+                radius,
+                F(0.5),
+                F(0.5),
+                F(1.),
+                F(1.),
+                3,
+                0,
+                color,
+                F(0.45),
+                0x3747e8ff,
+                F(1.),
+                0x18edd5a0,
+            ],
+        );
+        list.push(10, &[]);
+    }
+    list.finish()
+}
+
+fn pinwheels(frame: u32) -> Vec<u8> {
+    let mut list = List::new();
+    for i in 0..24 {
+        let (sin, cos) = (frame as f32 * 0.04 + 0.01 + i as f32).sin_cos();
+        let x = 96. + (i % 6) as f32 * 164.;
+        let y = 96. + (i / 6) as f32 * 192.;
+        list.push(11, &[F(cos), F(sin), F(-sin), F(cos), F(x), F(y)]);
+        for j in 0..12 {
+            let (v, u) = (j as f32 * std::f32::consts::TAU / 12.).sin_cos();
+            list.quad(
+                [u * 30. - 12., v * 30. - 12., 24., 24.],
+                0x1030ffa0 + (i << 26) + (j << 20),
+            );
+        }
+        list.quad([-16., -16., 32., 32.], WHITE);
+        list.push(12, &[]);
+    }
+    list.finish()
+}
+
+#[test]
+#[ignore]
+fn animation_swarm() {
+    use objc2_metal::MTLCommandBuffer;
+    use std::time::Instant;
+
+    for mode in ["motion", "recolor", "rotation"] {
+        let mut s = surface(1024, 768);
+        let mut cpu = Vec::new();
+        let mut total = Vec::new();
+        for seq in 0..330 {
+            let frame = if mode == "rotation" {
+                pinwheels(seq)
+            } else {
+                swarm(seq, mode == "recolor")
+            };
+            let start = Instant::now();
+            s.prepare(&frame).unwrap();
+            let command = s.renderer.render_scene(&s.scene, s.viewport).unwrap();
+            let submit = start.elapsed();
+            command.waitUntilCompleted();
+            let complete = start.elapsed();
+            assert!(command.error().is_none());
+            assert_eq!(
+                s.scene.polychrome_sprites.len() + s.scene.customs.len(),
+                if mode == "rotation" { 24 } else { 192 }
+            );
+            if seq >= 30 {
+                cpu.push(submit.as_secs_f64() * 1000.);
+                total.push(complete.as_secs_f64() * 1000.);
+            }
+            if matches!(seq, 30 | 179 | 329) {
+                let pixels = s.read(&frame).unwrap();
+                if let Some(dir) = std::env::var_os("LOOM_GPUI_FRAMES") {
+                    let path = std::path::Path::new(&dir).join(format!("{mode}-{seq}.bgra"));
+                    std::fs::write(path, &pixels).unwrap();
+                }
+                let hash = pixels.iter().fold(0xcbf29ce484222325u64, |h, &b| {
+                    (h ^ b as u64).wrapping_mul(0x100000001b3)
+                });
+                println!("{mode} frame={seq} BGRA={hash:016x}");
+            }
+        }
+        for (stage, mut values) in [("submit", cpu), ("complete", total)] {
+            values.sort_by(f64::total_cmp);
+            let misses = values.iter().filter(|&&v| v > 1000. / 120.).count();
+            println!(
+                "swarm {mode} {stage} ms p50={:.3} p95={:.3} p99={:.3} max={:.3} over120={misses}",
+                values[149], values[284], values[296], values[299]
+            );
+        }
+    }
+}
+
+// Compares readbacks after premultiplying, where nearly transparent pixels
+// cannot amplify rounding differences. A resampled bitmap and an exact shader
+// may disagree along hard edges such as a sweep's seam, so 1% may differ.
+fn close(a: &[u8], b: &[u8], tolerance: u8) -> bool {
+    let premultiplied = |p: &[u8; 4]| {
+        let a = p[3] as u16;
+        [0, 1, 2].map(|i| ((p[i] as u16 * a + 127) / 255) as u8).into_iter().chain([p[3]])
+    };
+    let pixels = a.as_chunks::<4>().0;
+    let differ = pixels
+        .iter()
+        .zip(b.as_chunks::<4>().0)
+        .filter(|(x, y)| {
+            premultiplied(x).zip(premultiplied(y)).any(|(p, q)| p.abs_diff(q) > tolerance)
+        })
+        .count();
+    a.len() == b.len() && differ * 100 <= pixels.len()
+}
+
+#[test]
+fn changing_gradients_use_a_shader_and_stable_ones_a_bitmap() {
+    let mut warm = surface(1024, 768);
+    warm.prepare(&swarm(0, false)).unwrap();
+    // New gradients are drawn by the shader in their first frame.
+    assert_eq!(warm.scene.customs.len(), 192);
+    for seq in 1..4 {
+        let frame = swarm(seq, true);
+        let pixels = warm.read(&frame).unwrap();
+        let cold = surface(1024, 768).read(&frame).unwrap();
+        // Shader and bitmap evaluate the same stops within rounding.
+        assert!(close(&pixels, &cold, 2));
+        // The 24 recolored gradients stay on the shader, the rest are cached.
+        assert_eq!(warm.scene.customs.len(), 24);
+        assert_eq!(warm.scene.polychrome_sprites.len(), 168);
+        assert_eq!(warm.cache.tile_count(), 2);
+        assert_eq!(warm.cache.rasters, 0);
+    }
+}
+
+#[test]
+fn rotation_reuses_one_texture_and_keeps_draw_order() {
+    // A rotated group drawn between two overlapping quads stays between them.
+    let frame = |angle: f32| {
+        let (sin, cos) = angle.sin_cos();
+        let mut list = List::new();
+        list.quad([0., 0., 64., 64.], RED);
+        list.push(11, &[F(cos), F(sin), F(-sin), F(cos), F(32.), F(32.)]);
+        list.quad([-12., -12., 24., 24.], GREEN);
+        list.quad([-6., -6., 12., 12.], BLUE);
+        list.push(12, &[]);
+        list.quad([30., 30., 4., 4.], WHITE);
+        list.finish()
+    };
+    let mut warm = surface(64, 64);
+    for step in 0..6 {
+        let angle = 0.3 + step as f32 * 0.2;
+        let pixels = warm.read(&frame(angle)).unwrap();
+        assert!(pixels == surface(64, 64).read(&frame(angle)).unwrap());
+        check(&pixels, 64, 2, 2, [255, 0, 0, 255]);
+        check(&pixels, 64, 32, 32, [255; 4]);
+        check(&pixels, 64, 32, 27, [0, 0, 255, 255]);
+        check(&pixels, 64, 32, 21, [0, 255, 0, 255]);
+    }
+    // One scratch render, then one texture reused for every later angle.
+    assert_eq!(warm.cache.rasters, 2);
+    assert_eq!(warm.cache.layer_count(), 1);
+}
+
+#[test]
+fn warped_source_tracks_nested_opacity_and_clip() {
+    let mut warm = surface(96, 96);
+    for (offset, opacity) in [(48., 0.5), (50., 0.5), (50., 0.25), (4., 0.25)] {
+        let mut list = List::new();
+        list.push(11, &[0, F(1.), F(-1.), 0, F(offset), F(48.)]);
+        list.push(9, &[F(opacity)]);
+        list.quad([-20., -20., 40., 40.], RED);
+        list.push(10, &[]);
+        list.push(12, &[]);
+        let frame = list.finish();
+        let mut cold = surface(96, 96);
+        assert!(warm.read(&frame).unwrap() == cold.read(&frame).unwrap());
+        // New children start in a scratch page and keep one texture after.
+        assert!(warm.cache.layer_count() <= 1);
+    }
+    warm.prepare(&List::new().finish()).unwrap();
+    assert_eq!(warm.cache.layer_count(), 0);
+}
+
+#[cfg(has_paths)]
+#[test]
+fn cached_paths_follow_new_generations() {
+    let frame = |generation: u32, right: bool| {
+        let mut list = List::new();
+        let x = if right { 32. } else { 0. };
+        let mut path = vec![7, 0, generation, 0, 4];
+        for (op, px, py) in [(0, x, 0.), (1, x + 32., 0.), (1, x + 32., 32.), (4, 0., 0.)] {
+            path.extend([op, F(px), F(py), 0, 0, 0, 0]);
+        }
+        list.push(15, &path);
+        list.push(6, &[7, 0, generation, 0, 0, WHITE, 0, 0, 0, 0, F(10.), 0, F(1.), 0, 0]);
+        list.finish()
+    };
+    let mut s = surface(64, 32);
+    for _ in 0..2 {
+        let pixels = s.read(&frame(1, false)).unwrap();
+        check(&pixels, 64, 28, 4, [255; 4]);
+        check(&pixels, 64, 60, 4, [0; 4]);
+    }
+    let pixels = s.read(&frame(2, true)).unwrap();
+    check(&pixels, 64, 28, 4, [0; 4]);
+    check(&pixels, 64, 60, 4, [255; 4]);
+}
+
+// Every group's children move by a fraction of a pixel each frame, so each
+// opacity group renders offscreen again.
+fn churn(frame: u32) -> Vec<u8> {
+    let mut list = List::new();
+    let t = frame as f32 * 0.37;
+    for i in 0..64 {
+        let x = (i % 8) as f32 * 120. + 10.;
+        let y = (i / 8) as f32 * 90. + 10.;
+        list.push(9, &[F(0.6)]);
+        list.quad([x + t.sin() * 10., y, 60., 40.], RED);
+        list.quad([x + 20., y + 20. + t.cos() * 10., 60., 40.], BLUE);
+        list.push(10, &[]);
+    }
+    list.finish()
+}
+
+#[test]
+#[ignore]
+fn churn_bench() {
+    use objc2_metal::MTLCommandBuffer;
+    use std::time::Instant;
+    let mut s = surface(1024, 768);
+    let (mut cpu, mut total) = (Vec::new(), Vec::new());
+    for seq in 0..330 {
+        let frame = churn(seq);
+        let start = Instant::now();
+        s.prepare(&frame).unwrap();
+        let command = s.renderer.render_scene(&s.scene, s.viewport).unwrap();
+        let submit = start.elapsed().as_secs_f64() * 1000.;
+        command.waitUntilCompleted();
+        if seq >= 30 {
+            cpu.push(submit);
+            total.push(start.elapsed().as_secs_f64() * 1000.);
+        }
+    }
+    for (stage, mut v) in [("submit", cpu), ("complete", total)] {
+        v.sort_by(f64::total_cmp);
+        println!("churn {stage} p50={:.3} p95={:.3} max={:.3} rasters={}", v[149], v[284], v[299], s.cache.rasters);
+    }
+}
+
+#[test]
+fn nested_changing_groups_share_leveled_scratch_pages() {
+    // A mask inside a rotation inside a fading group, all changing each frame.
+    let frame = |step: u32| {
+        let t = step as f32 * 0.25;
+        let (sin, cos) = t.sin_cos();
+        let mut list = List::new();
+        list.quad([0., 0., 96., 96.], WHITE);
+        list.push(9, &[F(0.75)]);
+        list.quad([4. + t, 4., 40., 40.], RED);
+        list.push(11, &[F(cos), F(sin), F(-sin), F(cos), F(48.), F(48.)]);
+        list.push(66, &[]);
+        list.quad([-20., -20., 40., 30. + t], WHITE);
+        list.push(67, &[]);
+        list.quad([-20., -20., 40., 40.], BLUE);
+        list.quad([-6., -6., 12., 12.], GREEN);
+        list.push(68, &[]);
+        list.push(12, &[]);
+        list.push(10, &[]);
+        list.finish()
+    };
+    let mut warm = surface(96, 96);
+    for step in 0..6 {
+        let pixels = warm.read(&frame(step)).unwrap();
+        assert!(pixels == surface(96, 96).read(&frame(step)).unwrap());
+        // The green square at the rotation center shows through the mask,
+        // faded over white.
+        check(&pixels, 96, 48, 48, [64, 255, 64, 255]);
+        assert_eq!(warm.cache.layer_count(), 0);
+    }
 }

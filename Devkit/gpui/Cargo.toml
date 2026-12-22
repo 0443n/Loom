@@ -6,6 +6,7 @@ publish = false
 
 [features]
 desktop = ["dep:clipboard-win", "dep:futures", "dep:gpui_platform", "dep:icu_segmenter", "dep:log", "dep:loom_media"]
+demo = []
 capture = ["desktop", "dep:image", "gpui/test-support", "gpui_platform/headless-renderer", "gpui_platform/test-support", "gpui_platform/text-system"]
 
 [dependencies]
@@ -25,6 +26,7 @@ log = { version = "0.4", features = ["std"], optional = true }
 anyhow = "1"
 gpui_renderer_metal = { git = "https://github.com/TelegramMessenger/gpui", rev = "b73cded3d63e1a636ec18f562b75c3f32c990c13", features = ["headless-renderer"] }
 objc2 = "0.6"
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLAllocation", "MTLCommandBuffer", "MTLResource", "MTLTexture"] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CAMetalLayer"] }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 tiny-skia-path = "0.12"
@@ -34,4 +36,3 @@ crate-type = ["staticlib"]
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 png = "0.18"
-objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLCommandBuffer"] }

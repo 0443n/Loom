@@ -9,6 +9,7 @@ use tiny_skia::Transform;
 
 mod cache;
 pub(super) use cache::Cache;
+mod gpu;
 mod gradient;
 mod groups;
 
@@ -178,6 +179,12 @@ struct Painter<'a, 'b> {
     renderer: &'a mut MetalRenderer,
     cache: &'a mut Cache,
     items: &'a [Record<'b>],
+    // Above zero while drawing into a target that renders immediately, whose
+    // nested groups must not use scratch pages that render after it.
+    immediate: u32,
+    // Nesting depth of scratch pages. Pages render deepest first, so a page
+    // only samples pages that are already rendered.
+    level: u32,
 }
 
 impl Painter<'_, '_> {
@@ -190,53 +197,59 @@ impl Painter<'_, '_> {
             let item = &self.items[i];
             match item.op {
                 3 => state.paint_quad(scene, item.p),
-                4 => state.gradient(scene, item.p)?,
+                4 => {
+                    // Diagonal multi-stop gradients would otherwise need one
+                    // quad per pixel row and stop.
+                    let [x, y, x2, y2] = floats(item.p, 32);
+                    if word(item.p, 48) <= 2 || x == x2 || y == y2 {
+                        state.gradient(scene, item.p)?
+                    } else {
+                        self.gradient(scene, state, item)?
+                    }
+                }
                 5 => state.image(scene, item, &mut self.cache.retained),
                 6 => {
                     #[cfg(has_paths)]
-                    {
-                        let m = state.matrix;
-                        ensure!(
-                            crate::paths::paint(
-                                scene,
-                                item.path.as_ref().unwrap(),
-                                &item.p[16..],
-                                [m.sx, m.ky, m.kx, m.sy, m.tx, m.ty],
-                                state.mask()
-                            ),
-                            "path paint failed"
-                        );
+                    if let Some(path) = self.cache.path(item, state)? {
+                        scene.insert_primitive(path);
                     }
                 }
-                64 | 65 => {
-                    #[cfg(has_effects)]
-                    {
-                        let (bounds, radii) = state.shape(item.p);
-                        if !bounds.is_empty() && bounds.intersects(&state.clip) {
-                            let (w, h) = (
-                                bounds.size.width.0.ceil() as u32,
-                                bounds.size.height.0.ceil() as u32,
-                            );
-                            dimensions(w, h)?;
-                            let key = cache::key(&self.items[i..=i], &[w as f32, h as f32]);
-                            let tile = if let Some(tile) = self.cache.get(&key) {
-                                tile
-                            } else {
-                                let data = crate::effects::gradient(item.op, item.p, w, h)
-                                    .context("gradient failed")?;
-                                let tex =
-                                    Texture::rgba(self.renderer, w, h, w as usize * 4, &data)?;
-                                let tile = tex.tile;
-                                self.cache.insert(key, tex);
-                                tile
-                            };
-                            state.sprite(scene, tile, bounds, radii, 1.);
-                        }
-                    }
-                }
+                64 | 65 => self.gradient(scene, state, item)?,
                 _ => self.group(scene, state, i)?,
             }
             i = item.end + 1;
+        }
+        Ok(())
+    }
+}
+
+impl Painter<'_, '_> {
+    fn gradient(&mut self, scene: &mut Scene, state: State, item: &Record) -> Result<()> {
+        let (bounds, radii) = state.shape(item.p);
+        if bounds.is_empty() || !bounds.intersects(&state.clip) || state.alpha <= 0. {
+            return Ok(());
+        }
+        let (w, h) = (
+            bounds.size.width.0.ceil() as u32,
+            bounds.size.height.0.ceil() as u32,
+        );
+        dimensions(w, h)?;
+        let force = word(item.p, 48) as usize > gpu::MAX_GPU_STOPS;
+        #[cfg(has_effects)]
+        if let Some(tile) = self.cache.gradient(self.renderer, item, w, h, force)? {
+            state.sprite(scene, tile, bounds, radii, 1.);
+            return Ok(());
+        }
+        if !gpu::gradient(
+            self.renderer,
+            scene,
+            state,
+            item.op,
+            item.p,
+            &mut self.cache.uniforms,
+        )? && item.op == 4
+        {
+            state.gradient(scene, item.p)?;
         }
         Ok(())
     }
@@ -256,12 +269,15 @@ pub(super) fn paint(
         alpha: 1.,
         rounded: None,
     };
-    Painter {
+    let mut painter = Painter {
         renderer,
         cache,
         items,
-    }
-    .draw(scene, state, 0..items.len())?;
+        immediate: 0,
+        level: 0,
+    };
+    painter.draw(scene, state, 0..items.len())?;
+    painter.flush()?;
     cache.finish();
     Ok(())
 }

@@ -1,7 +1,6 @@
 use crate::effects::Packet;
 use gpui::{
-    ContentMask, FillOptions, FillRule, PaintedPath, PathStyle, ScaledPixels, Scene, point, px,
-    rgba,
+    ContentMask, FillOptions, FillRule, PaintedPath, PathStyle, ScaledPixels, point, px, rgba,
 };
 use tiny_skia_path::{
     LineCap, LineJoin, Path, PathBuilder, PathSegment, Point, Stroke, StrokeDash, Transform,
@@ -134,12 +133,11 @@ fn trim(path: &Path, from: f32, to: f32) -> Option<Path> {
 }
 
 fn draw(
-    scene: &mut Scene,
     commands: &[u8],
     style: &[u8],
     affine: [f32; 6],
     mask: ContentMask<ScaledPixels>,
-) -> Option<()> {
+) -> Option<Option<PaintedPath>> {
     let mut input = Packet(style);
     let paint = input.word()?;
     let color = input.word()?;
@@ -187,22 +185,22 @@ fn draw(
     };
     let [a, b, c, d, tx, ty] = affine;
     let Some(mut path) = decode(commands)?.finish() else {
-        return Some(());
+        return Some(None);
     };
     let fill_rule = if paint == 1 {
         if width <= 0. || from >= to {
-            return Some(());
+            return Some(None);
         }
         let scale = a.hypot(b).max(c.hypot(d)).clamp(1., 64.);
         if from > 0. || to < 1. {
             let Some(part) = trim(&path, from, to) else {
-                return Some(());
+                return Some(None);
             };
             path = part;
         }
         if let Some(dash) = dash {
             let Some(parts) = path.dash(&dash, scale) else {
-                return Some(());
+                return Some(None);
             };
             path = parts;
         }
@@ -214,7 +212,7 @@ fn draw(
             dash: None,
         };
         let Some(outline) = path.stroke(&stroke, scale) else {
-            return Some(());
+            return Some(None);
         };
         path = outline;
         FillRule::NonZero
@@ -237,23 +235,23 @@ fn draw(
     let clip = ContentMask {
         bounds: mask.bounds.map(|v| px(v.0)),
     };
-    scene.insert_primitive(PaintedPath::new(
+    Some(Some(PaintedPath::new(
         builder.build().ok()?,
         1.,
         clip,
         rgba(color).into(),
-    ));
-    Some(())
+    )))
 }
 
-pub(crate) fn paint(
-    scene: &mut Scene,
+/// Builds the tiles of a path, or None for an invalid one. Nothing to paint
+/// is Some(None).
+pub(crate) fn build(
     commands: &[u8],
     style: &[u8],
     affine: [f32; 6],
     mask: ContentMask<ScaledPixels>,
-) -> bool {
-    draw(scene, commands, style, affine, mask).is_some()
+) -> Option<Option<PaintedPath>> {
+    draw(commands, style, affine, mask)
 }
 
 #[cfg(test)]
