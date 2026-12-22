@@ -30,6 +30,10 @@ public enum LoomMetalGlassSettings {
         set { LoomMetalGlass.enabled = newValue }
     }
 
+    @_spi(LoomTools) public static var gpuiFrames: (drawn: Int, missed: Int) {
+        (LoomGlassBackends.shared.gpui?.draws ?? 0, LoomGlassBackends.shared.gpui?.misses ?? 0)
+    }
+
     @_spi(LoomTools) public static var clock: (() -> Double)? {
         get { LoomMetalGlass.clock }
         set { LoomMetalGlass.clock = newValue }
