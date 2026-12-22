@@ -6350,7 +6350,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private var listWindowEligible: Bool {
-        !plugins.contains(where: \.blocksScrollFastPath) && !renderer.tracksHostedGlass && !renderer.hasPlayableMedia
+        !plugins.contains(where: \.blocksScrollFastPath) && !renderer.tracksHostedGlass
             && renderer.controls.isEmpty && tooltipTags.isEmpty && interactionHidden.isEmpty
     }
 
@@ -6408,6 +6408,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 scrollAppliedWithinListWindow = true
                 if hasTooltips { scrollMotionStep ? deferTooltipSync() : syncTooltips() }
                 if !scrollObservers.isEmpty, !resumingNavigation { notifyScrollObservers(e, runtime: scrollRuntime) }
+                refreshInlinePlayback()
                 return
             }
             listScrollWindow = nil
