@@ -23,13 +23,8 @@ enum Desktop {
 
     static func start(_ options: Options) throws -> Screen {
         let base = options.screen.deletingLastPathComponent().deletingLastPathComponent()
-        var screens: [(title: String, file: URL)] = [("Welcome", base.appendingPathComponent("demo/welcome.loom")), ("Text input", base.appendingPathComponent("demo/input.loom"))]
-        if FileManager.default.fileExists(atPath: base.appendingPathComponent("assets/prelude/prelude.loom").path) {
-            let known = try Options.defaults(base.appendingPathComponent("fixtures/desktop.json"))
-            screens = known.map { ($0.value.title ?? $0.key, base.appendingPathComponent("fixtures/\($0.key).loom")) }.sorted { $0.title < $1.title } + screens
-        }
-        let list = Value.list(screens.enumerated().map { .record(["id": .int($0.offset), "title": .string($0.element.title), "detail": .string($0.element.file.lastPathComponent)]) })
-        let made = try Screen(options, state: ["screens": list])
+        let screens = try DemoScreens.list(base)
+        let made = try Screen(options, state: ["screens": DemoScreens.value(screens)])
         made.emitted = { name, args in
             guard name == "open", let index = args.first?.asInt, screens.indices.contains(index) else { return false }
             do {

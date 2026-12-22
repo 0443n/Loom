@@ -10,7 +10,7 @@ export LOOM_ANDROID="$PWD/target/aarch64-linux-android/release/libloom_android.a
 screen="${LOOM_ANDROID_SCREEN:-demo}"
 ndk="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64"
 sdk="$HOME/Library/org.swift.swiftpm/swift-sdks/swift-6.4.4-RELEASE_android.artifactbundle/swift-android/swift-resources/usr/lib/swift-aarch64/android"
-if [[ "$screen" == "settings" ]]; then
+if [[ "$screen" != "demo" ]]; then
     test -f ../desktop/assets/prelude/prelude.loom || { echo "Unpack telegram-assets.tar.gz in Devkit/desktop first"; exit 1; }
 fi
 cargo ndk -t arm64-v8a --platform 28 build --release --locked -j 4
@@ -28,7 +28,9 @@ done
 javac --release 11 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/classes java/org/telegram/loom/android/LoomActivity.java
 d8 --min-api 28 --lib "$ANDROID_HOME/platforms/android-35/android.jar" --output build/dex build/classes/org/telegram/loom/android/*.class
 cp build/dex/classes.dex build/classes.dex
-if [[ "$screen" == "settings" ]]; then
+if [[ "$screen" == "telegram" ]]; then
+    COPYFILE_DISABLE=1 tar -cf build/assets/settings.tar -C ../desktop demo/home.loom demo/welcome.loom demo/input.loom fixtures assets
+elif [[ "$screen" == "settings" ]]; then
     COPYFILE_DISABLE=1 tar -cf build/assets/settings.tar -C ../desktop fixtures/settings.root.loom fixtures/settings.root.mock.json fixtures/settings.peer-title.shared.loom fixtures/settings.search.text.loom assets/icons assets/prelude assets/theme assets/Localizable.strings
 else
     COPYFILE_DISABLE=1 tar -cf build/assets/demo.tar -C ../desktop demo/android-ime.loom

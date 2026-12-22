@@ -4,6 +4,7 @@ import CLoomHost
 import LoomCore
 
 private var screen: Screen?
+private var home: Screen?
 private var pendingAckSeq: UInt64 = 0
 
 private func readImeText() -> String {
@@ -48,24 +49,43 @@ private func syncField(_ field: Field?, restart: Bool) {
 @_cdecl("loom_android_start")
 public func start() -> Bool {
     do {
-        let path = FileManager.default.fileExists(atPath: "demo/android-ime.loom")
-            ? "demo/android-ime.loom"
-            : "fixtures/settings.root.loom"
-        let loaded = try Screen(Options([path]))
-        loaded.emitted = { name, args in
-            let summary = args.isEmpty ? name : "\(name) \(args.map(\.text).joined(separator: " "))"
-            loom_android_log(summary)
+        if FileManager.default.fileExists(atPath: "demo/android-ime.loom") {
+            screen = try attach(Screen(Options(["demo/android-ime.loom"])))
             return true
         }
-        loaded.onFieldSync = { field, restart in
-            syncField(field, restart: restart)
+        let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let screens = try DemoScreens.list(base)
+        let made = try attach(Screen(Options(["demo/home.loom"]), state: ["screens": DemoScreens.value(screens)]))
+        made.emitted = { name, args in
+            guard name == "open", let index = args.first?.asInt, screens.indices.contains(index) else { return false }
+            do {
+                screen = try attach(Screen(Options([screens[index].file.path])))
+            } catch {
+                loom_android_log(String(describing: error))
+                home?.show(["problem": .string("\(error)")])
+            }
+            loom_host_redraw()
+            return true
         }
-        screen = loaded
+        home = made
+        screen = made
         return true
     } catch {
         loom_android_log(String(describing: error))
         return false
     }
+}
+
+private func attach(_ loaded: Screen) -> Screen {
+    loaded.emitted = { name, args in
+        let summary = args.isEmpty ? name : "\(name) \(args.map(\.text).joined(separator: " "))"
+        loom_android_log(summary)
+        return true
+    }
+    loaded.onFieldSync = { field, restart in
+        syncField(field, restart: restart)
+    }
+    return loaded
 }
 
 @_cdecl("loom_android_frame")
@@ -89,8 +109,16 @@ public func scroll(_ x: Float, _ y: Float, _ dy: Float) {
 
 @_cdecl("loom_android_back")
 public func back(_ release: Bool) -> Bool {
-    guard let screen, screen.editing else { return false }
-    if release { screen.key("escape", modifiers: 0) }
+    guard let current = screen else { return false }
+    if current.editing {
+        if release { current.key("escape", modifiers: 0) }
+        return true
+    }
+    guard let home, current !== home else { return false }
+    if release {
+        screen = home
+        loom_host_redraw()
+    }
     return true
 }
 
