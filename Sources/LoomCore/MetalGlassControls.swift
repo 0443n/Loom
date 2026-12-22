@@ -679,6 +679,7 @@ public final class MetalGlassSegmentedLens {
         didSet {
             guard let g = frameGrid, g.live else { return }
             platter.follow(g)
+            for i in hoverChanges.indices { hoverChanges[i].t = hoverTime(hoverChanges[i].receipt) }
             guard pending.contains(where: { $0.frame != nil }) else { return }
             for i in pending.indices {
                 if let f = pending[i].frame { pending[i].t = g.target(after: f.receipt, frames: f.count) + f.offset }
@@ -755,7 +756,7 @@ public final class MetalGlassSegmentedLens {
     var pillStuck = false
     var hoverSeg: Int?
     var hoverTarget: Int?
-    var hoverChanges: [(t: Double, seg: Int?)] = []
+    var hoverChanges: [(t: Double, receipt: Double, seg: Int?)] = []
     public var hoverFrames = 1
     public var pillStaysAfterFlexDrop = true
     var clonesGrouped = false
@@ -833,9 +834,12 @@ public final class MetalGlassSegmentedLens {
     func setHover(_ seg: Int?, time t: Double) -> Bool {
         guard seg != hoverTarget else { return false }
         hoverTarget = seg
-        let at = frameGrid.map { $0.target(after: t, frames: hoverFrames) - $0.period - 1e-4 } ?? (t + Double(hoverFrames) / 160)
-        hoverChanges.append((max(at, t), seg))
+        hoverChanges.append((hoverTime(t), t, seg))
         return true
+    }
+
+    func hoverTime(_ t: Double) -> Double {
+        max(t, frameGrid.map { $0.target(after: t, frames: hoverFrames) - $0.period - 1e-4 } ?? (t + Double(hoverFrames) / 160))
     }
 
     func advance(to t: Double) {

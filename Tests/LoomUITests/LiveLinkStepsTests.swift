@@ -185,6 +185,25 @@ import XCTest
         XCTAssertEqual(lens.pressTxTime, recording[6].target)
     }
 
+    func testHoverAfterIdleShowsOnTheFirstNewFrame() throws {
+        for phase in 0..<8 {
+            let (c, _, _, window) = try segments()
+            defer { window.close() }
+            log = []
+            let before = synthetic(from: 100, rate: 160, count: 20)
+            before.forEach(deliver)
+            let idle = before[19].timestamp + 1 + Double(phase) * 0.00078125
+            host = idle - 0.003
+            c.hover(at: point(c, 0))
+            let shown = play(c, synthetic(from: idle, rate: 160, count: 6)[...]) { Double($0.pillLayers) }.map { $0.1 }
+            XCTAssertEqual(shown, [2, 2, 2, 2, 2, 2], "phase \(phase)")
+            host = log[log.count - 1].timestamp + 0.0006
+            c.hover(at: nil)
+            let gone = play(c, synthetic(from: idle + 6.0 / 160, rate: 160, count: 3)[...]) { Double($0.pillLayers) }.map { $0.1 }
+            XCTAssertEqual(gone.last, 1)
+        }
+    }
+
     func testADragUpdatesTheStretchOncePerDeliveredFrame() throws {
         func widest(_ list: [Frame]) throws -> [Double] {
             let (c, seg, _, window) = try segments()
