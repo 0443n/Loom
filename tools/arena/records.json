@@ -21,7 +21,6 @@
    },
    "macos-gpui": {
     "dropped": {"round": 1, "median": 0, "p95": 0, "noise": 0},
-    "energy": {"round": 1, "median": 2.224, "p95": 3.07, "noise": 0.5437},
     "footprint": {"round": 1, "median": 5.28, "p95": 5.28, "noise": 0},
     "gpu": {"round": 1, "median": 0.603, "p95": 0.641, "noise": 0.0234},
     "idle": {"round": 1, "median": 0.033, "p95": 0.033, "noise": 0},
@@ -48,7 +47,6 @@
    },
    "macos-ca": {
     "commits": {"round": 1, "median": 3, "p95": 3, "noise": 0},
-    "energy": {"round": 1, "median": 0.183, "p95": 0.228, "noise": 0.655},
     "instructions": {"round": 1, "median": 0.968, "p95": 0.969, "noise": 0.0036},
     "memory": {"round": 1, "median": 90.689, "p95": 112.049, "noise": 0.2016},
     "time": {"round": 1, "median": 0.233, "p95": 1.1, "noise": 0.3934}
@@ -1087,10 +1085,8 @@
    },
    "macos-ca": {
     "commits": {"round": 1, "median": 3, "p95": 3, "noise": 0},
-    "energy": {"round": 1, "median": 0.795, "p95": 0.928, "noise": 0.5898},
     "instructions": {"round": 1, "median": 3.456, "p95": 3.469, "noise": 0.0031},
-    "memory": {"round": 1, "median": 80.549, "p95": 90.018, "noise": 0.2824},
-    "time": {"round": 1, "median": 0.6, "p95": 2.207, "noise": 0.5582}
+    "memory": {"round": 1, "median": 80.549, "p95": 90.018, "noise": 0.2824}
    },
    "macos-gpui": {
     "dropped": {"round": 1, "median": 0, "p95": 0, "noise": 0},
