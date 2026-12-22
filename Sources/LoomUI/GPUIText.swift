@@ -215,13 +215,18 @@ final class GPUIGlyphFace {
     }
 }
 
+protocol GPUIDrawing: AnyObject {
+    var picture: CGImage? { get }
+    func natural(_ shown: CALayer) -> CGSize
+}
+
 struct GPUITextNote {
     let key: TextRasterizer.Key
     weak var text: GPUIText?
     let refused: Bool
 }
 
-final class GPUIText {
+final class GPUIText: GPUIDrawing {
     enum Refusal: String, CaseIterable {
         case piece, spoiler, picture, quote, background, strike, underline, decoration, attribute, matrix, size
     }
@@ -283,7 +288,9 @@ final class GPUIText {
         var spots: [Spot] = []
         let text: GPUIText?
         if let pixels = pixels(plan, scale: scale) {
-            if let refusal = refusal(box) ?? place(box, color: color, plan: plan, width: pixels.width, height: pixels.height, scale: scale, into: &spots) {
+            let at = TextLayer.origin(box, bounds: CGRect(origin: .zero, size: plan.size), inset: plan.inset, align: plan.align)
+            let left = at.x + (plan.mode == 0 ? TextLayer.outset.width : 0), top = at.y + TextLayer.outset.height
+            if let refusal = refusal(box) ?? place(box, color: color, left: left, top: top, width: pixels.width, height: pixels.height, scale: scale, into: &spots) {
                 refused[refusal, default: 0] += 1
                 text = nil
             } else {
@@ -296,6 +303,51 @@ final class GPUIText {
         }
         box.gpuiText = GPUITextNote(key: plan.key, text: text, refused: text == nil)
         return text
+    }
+
+    static func make(_ box: TextBox, color: CGColor, in rect: CGRect, inset: Insets, align: Align, scale: CGFloat) -> (text: GPUIText, rect: CGRect)? {
+        let at = TextLayer.origin(box, bounds: rect, inset: inset, align: align)
+        let x = (rect.minX + at.x) * scale, y = (rect.minY + at.y) * scale
+        guard x.isFinite, y.isFinite, abs(x) < 1e6, abs(y) < 1e6 else { return nil }
+        let left = x.rounded(.down), top = y.rounded(.down)
+        let key = PlacedKey(color: GPUIColor.packed(color), x: x - left, y: y - top, scale: scale)
+        let placed: (text: GPUIText, area: CGRect)
+        if let known = box.gpuiPlaced, known.key == key, let text = known.text {
+            placed = (text, known.area)
+        } else {
+            guard let made = place(box, color: color, key: key) else { return nil }
+            box.gpuiPlaced = Placed(key: key, text: made.text, area: made.area)
+            placed = made
+        }
+        return (placed.text, placed.area.offsetBy(dx: left / scale, dy: top / scale))
+    }
+
+    struct PlacedKey: Equatable {
+        var color: UInt32
+        var x: CGFloat
+        var y: CGFloat
+        var scale: CGFloat
+    }
+
+    struct Placed {
+        let key: PlacedKey
+        weak var text: GPUIText?
+        let area: CGRect
+    }
+
+    private static func place(_ box: TextBox, color: CGColor, key: PlacedKey) -> (text: GPUIText, area: CGRect)? {
+        var spots: [Spot] = []
+        let refusal = box.backgrounds.isEmpty ? refusal(box) : .background
+        if let refusal = refusal ?? place(box, color: color, left: key.x / key.scale, top: key.y / key.scale, width: 0, height: 0, scale: key.scale, into: &spots) {
+            refused[refusal, default: 0] += 1
+            return nil
+        }
+        made += 1
+        guard !spots.isEmpty else { return (GPUIText(width: 0, height: 0, spots: [], layered: false) { nil }, .zero) }
+        let left = spots.reduce(Int.max) { min($0, $1.x) }, top = spots.reduce(Int.max) { min($0, $1.y) }
+        let right = spots.reduce(Int.min) { max($0, $1.x + $1.glyph.width) }, bottom = spots.reduce(Int.min) { max($0, $1.y + $1.glyph.height) }
+        let text = GPUIText(width: right - left, height: bottom - top, spots: spots.map { Spot(glyph: $0.glyph, x: $0.x - left, y: $0.y - top, color: $0.color) }, layered: false) { nil }
+        return (text, CGRect(x: CGFloat(left) / key.scale, y: CGFloat(top) / key.scale, width: CGFloat(right - left) / key.scale, height: CGFloat(bottom - top) / key.scale))
     }
 
     private static func pixels(_ plan: TextRasterizer.Plan, scale: CGFloat) -> (width: Int, height: Int)? {
@@ -356,9 +408,7 @@ final class GPUIText {
         return spots
     }
 
-    private static func place(_ box: TextBox, color: CGColor, plan: TextRasterizer.Plan, width: Int, height: Int, scale: CGFloat, into spots: inout [Spot]) -> Refusal? {
-        let at = TextLayer.origin(box, bounds: CGRect(origin: .zero, size: plan.size), inset: plan.inset, align: plan.align)
-        let left = at.x + (plan.mode == 0 ? TextLayer.outset.width : 0), top = at.y + TextLayer.outset.height
+    private static func place(_ box: TextBox, color: CGColor, left: CGFloat, top: CGFloat, width: Int, height: Int, scale: CGFloat, into spots: inout [Spot]) -> Refusal? {
         let smooth = box.smoothFonts(at: scale)
         let base = GPUIColor.packed(color)
         let fontKey = kCTFontAttributeName as NSString, delegateKey = kCTRunDelegateAttributeName as NSString

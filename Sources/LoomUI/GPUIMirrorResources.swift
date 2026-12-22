@@ -230,6 +230,13 @@ final class GPUIMirrorResources {
         return last.shown.flatMap(shown)
     }
 
+    func picture(_ image: CGImage, in layer: CALayer) -> Shown? {
+        let key = Key.object(ObjectIdentifier(image))
+        guard let entry = known(key, image) ?? added(image, as: key, of: layer) else { return nil }
+        entry.lastFrame = frame
+        return shown(entry)
+    }
+
     private func known(_ key: Key, _ object: AnyObject) -> Entry? {
         guard let entry = images[key] else { return nil }
         if entry.wake(for: object) { return entry }
