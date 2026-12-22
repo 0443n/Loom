@@ -79,12 +79,12 @@ final class LoomMetalLens {
         guard link == nil, !LoomMetalGlass.stills else { return }
         link = LoomScreenFrames.shared.link(maxFps: 0) { [weak self] _ in
             guard let self else { return }
-            self.draw()
+            DispatchQueue.main.async { [weak self] in self?.draw() }
             let t = LoomMetalLens.now()
             if [self.x, self.y, self.w, self.h, self.p].allSatisfy({ $0.isSettled(at: t) }), self.inFlight == 0 {
                 self.link?.invalidate()
                 self.link = nil
-                self.draw()
+                DispatchQueue.main.async { [weak self] in self?.draw() }
             }
         }
     }
@@ -121,7 +121,7 @@ final class LoomMetalLens {
         guard let plan = LoomMetalGlassGroup.plan(lens, pad: 4),
               let copy = LoomLayerCopy(root, presentation: !LoomMetalGlass.stills, limit: LoomLayerCopyLimit(stop: output, skipped: [], clip: plan.canvas)),
               let backdrop = pipelines.capture(copy, origin: plan.canvas.origin, width: plan.width, height: plan.height, scale: scale,
-                                               background: root.backgroundColor ?? CGColor(gray: 1, alpha: 1), space: LoomRasterSpace.sRGB) else { return }
+                                               background: root.backgroundColor ?? CGColor(gray: 1, alpha: 1), space: LoomRasterSpace.sRGB, owner: self) else { return }
         if surfaces.count < 3 || surfaces[0].width != plan.width || surfaces[0].height != plan.height {
             surfaces = (0..<3).compactMap { _ in LoomShaders.shared.makeStillTarget(width: plan.width, height: plan.height)?.0 }
             next = 0

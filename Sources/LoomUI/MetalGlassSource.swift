@@ -868,6 +868,11 @@ fragment float4 gc_vibrant_frag(GCOut in [[stage_in]], float4 dst [[color(0)]], 
     if (P[53] > 0.5) cov *= 1.0 - gc_cov(gc_rrect(in.pt, float4(P[48], P[49], P[50], P[51]), P[52], n), s);
     if (P[56] > 0.5) cov *= P[61] * gc_box_shadow(in.pt, float2(P[57], P[58]), P[59], P[60]);
     if (cov <= 0.0) return dst;
+    if (P[62] > 0.5) {
+        float4 c = vibrant_src(cov, dst, P, P[20], 0.0);
+        c.rgb = max(c.rgb, float3(0.0));
+        return dst * (1.0 - c.a) + c;
+    }
     return vibrant_sover(cov, dst, P, P[20], 0.0);
 }
 

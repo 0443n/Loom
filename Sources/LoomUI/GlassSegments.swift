@@ -566,7 +566,9 @@ final class SegmentsLayer: LoomLayer {
         control.mount(on: self)
         if let renderer {
             renderer.metalGlass.register(control: control, owner: self)
-            control.redraw = { [weak renderer, weak control] in renderer?.drawMetalControl(control) }
+            control.redraw = { [weak renderer, weak control] in
+                DispatchQueue.main.async { renderer?.drawMetalControl(control) }
+            }
             renderer.scheduleMetalGlass()
         }
         let disabledOpacity = s.disabled ? Float(0.45 * s.opacity) : Float(s.opacity)

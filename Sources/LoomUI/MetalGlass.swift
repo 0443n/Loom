@@ -257,7 +257,7 @@ final class LoomMetalGlassGroup {
         let limit = LoomLayerCopyLimit(stop: owner, skipped: skipped, clip: plan.canvas)
         guard let copy = LoomLayerCopy(root, presentation: !still, limit: limit),
               let backdrop = pipelines.capture(copy, origin: plan.canvas.origin, width: plan.width, height: plan.height, scale: scale,
-                                               background: background, space: space.cgSpace) else { return false }
+                                               background: background, space: space.cgSpace, owner: self) else { return false }
         lastCopiedLayers = limit.copied
         lastCaptureSeconds = CACurrentMediaTime() - start
         if surfaces.count < 3 || surfaces[0].width != plan.width || surfaces[0].height != plan.height || surfaceSpace != space.name {
@@ -492,7 +492,7 @@ final class LoomMetalGlassPipelines {
     func cached(_ role: String, _ w: Int, _ h: Int, _ format: MTLPixelFormat, mips: Int = 1, writable: Bool = false) -> MTLTexture? {
         let key = "\(role)/\(w)x\(h)/\(format.rawValue)/\(mips)/\(writable)"
         if let t = textures[key] { return t }
-        if textures.count > 24 { textures.removeAll() }
+        if textures.count > 256 { textures.removeAll() }
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: w, height: h, mipmapped: mips > 1)
         d.mipmapLevelCount = mips
         d.usage = writable ? [.shaderRead, .shaderWrite, .pixelFormatView] : [.shaderRead, .renderTarget, .pixelFormatView]
@@ -507,8 +507,8 @@ final class LoomMetalGlassPipelines {
         renderer = nil
     }
 
-    func capture(_ copy: LoomLayerCopy, origin: CGPoint, width: Int, height: Int, scale: CGFloat, background: CGColor, space: CGColorSpace) -> MTLTexture? {
-        guard let texture = cached("backdrop", width, height, .bgra8Unorm), let clear = queue.makeCommandBuffer() else { return nil }
+    func capture(_ copy: LoomLayerCopy, origin: CGPoint, width: Int, height: Int, scale: CGFloat, background: CGColor, space: CGColorSpace, owner: AnyObject? = nil) -> MTLTexture? {
+        guard let texture = cached("backdrop.\(owner.map { ObjectIdentifier($0).hashValue } ?? 0)", width, height, .bgra8Unorm), let clear = queue.makeCommandBuffer() else { return nil }
         let rgba = background.converted(to: space, intent: .defaultIntent, options: nil)?.components ?? [1, 1, 1, 1]
         let c = rgba.count >= 4 ? rgba : [rgba[0], rgba[0], rgba[0], rgba.count > 1 ? rgba[1] : 1]
         let pass = MTLRenderPassDescriptor()
@@ -573,7 +573,7 @@ final class LoomMetalGlassPipelines {
                 content: ((MTLCommandBuffer, MTLTexture) -> Bool)? = nil, completion: ((Bool, Double) -> Void)? = nil) -> MTLTexture? {
         guard let cb = queue.makeCommandBuffer() else { return nil }
         let W = backdrop.width, H = backdrop.height
-        guard let out = target ?? (keepComposite ? device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(W, H)) : cached("composite", W, H, .bgra8Unorm)),
+        guard let out = target ?? (keepComposite ? device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(W, H)) : cached("composite.\(ObjectIdentifier(backdrop).hashValue)", W, H, .bgra8Unorm)),
               copy(cb, from: backdrop, to: out), encode(plan, source: backdrop, out: out, commandBuffer: cb, beforeRim: content.map { c in { c($0, out) } }) else { return nil }
         if let overlay, !diff(cb, composite: out, backdrop: backdrop, into: overlay) { return nil }
         if let completion {
@@ -861,8 +861,10 @@ extension Renderer {
         tickMetalPress(m, layer: l)
         guard m.pressLink == nil, !LoomMetalGlass.stills else { return }
         m.pressLink = LoomScreenFrames.shared.link(maxFps: 0) { [weak self, weak m, weak l] _ in
-            guard let self, let m, let l else { return }
-            self.tickMetalPress(m, layer: l)
+            DispatchQueue.main.async {
+                guard let self, let m, let l, m.pressLink != nil else { return }
+                self.tickMetalPress(m, layer: l)
+            }
         }
     }
 
@@ -886,7 +888,11 @@ extension Renderer {
             m.press = nil
             m.restTransform = nil
         }
-        drawMetalGlass(still: LoomMetalGlass.stills)
+        if LoomMetalGlass.stills {
+            drawMetalGlass(still: true)
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.drawMetalGlass(still: false) }
+        }
     }
 
     func scheduleMetalGlass() {
@@ -923,7 +929,14 @@ extension Renderer {
                 self.metalGlass.stopFrames = nil
                 return
             }
-            let drawn = self.drawMetalGlass(still: false)
+            DispatchQueue.main.async { [weak self] in self?.watchTick() }
+        }
+    }
+
+    private func watchTick() {
+        do {
+            guard metalGlass.stopFrames != nil else { return }
+            let drawn = drawMetalGlass(still: false)
             self.metalGlass.idleFrames = drawn > 0 || self.metalGlass.busy ? 0 : self.metalGlass.idleFrames + 1
             if self.metalGlass.idleFrames > 30 {
                 self.metalGlass.idleFrames = 0

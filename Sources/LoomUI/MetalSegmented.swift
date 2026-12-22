@@ -269,7 +269,8 @@ final class LoomGlassSegmentedRenderer {
             let pillOp = st.lifted ? 1 - st.p : 1
             if pillOp > 0 {
                 for _ in 0..<max(1, st.pillLayers) {
-                    if !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: LoomGlassVibrant.offset(f.pillOffset), opacity: pillOp, shape: (lens, lensR)),
+                    if !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: LoomGlassVibrant.offset(f.pillOffset), opacity: pillOp, shape: (lens, lensR),
+                                                                    clip: (pr, Double(pr.height) / 2)),
                                           canvas: canvas, scale: s, gamma: gamma) { return false }
                 }
             }
@@ -335,6 +336,7 @@ final class LoomGlassSegmentedControl {
     private(set) var draws = 0
     private(set) var lastSeconds = 0.0
     private(set) var lastGPUSeconds = 0.0
+    private(set) var lastCopiedLayers = 0
     var now: () -> Double = { LoomMetalGlass.clock?() ?? LoomScreenFrames.shared.frameTime > 0 && CACurrentMediaTime() - LoomScreenFrames.shared.frameTime < 0.05 ? LoomScreenFrames.shared.frameTime : CACurrentMediaTime() }
 
     init(labels: [String], size: MetalGlassSegmentSize, selected: Int) {
@@ -491,7 +493,8 @@ final class LoomGlassSegmentedControl {
         let limit = LoomLayerCopyLimit(stop: host, skipped: skipped, clip: plan.canvas)
         guard let copy = LoomLayerCopy(root, presentation: !still, limit: limit),
               let backdrop = pipelines.capture(copy, origin: plan.canvas.origin, width: plan.width, height: plan.height, scale: scale,
-                                               background: background, space: space.cgSpace) else { return false }
+                                               background: background, space: space.cgSpace, owner: self) else { return false }
+        lastCopiedLayers = limit.copied
         if surfaces.count < 3 || surfaces[0].width != plan.width || surfaces[0].height != plan.height || surfaceSpace != space.name {
             surfaces = (0..<3).compactMap { _ in LoomShaders.shared.makeStillTarget(width: plan.width, height: plan.height, space: space.cgSpace.copyPropertyList())?.0 }
             surfaceSpace = space.name
@@ -557,7 +560,7 @@ extension LoomMetalGlassPipelines {
                        content: @escaping (MTLCommandBuffer, MTLTexture) -> Bool, completion: ((Bool, Double) -> Void)? = nil) -> MTLTexture? {
         guard let cb = queue.makeCommandBuffer() else { return nil }
         let w = backdrop.width, h = backdrop.height
-        guard let out = keepComposite ? device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(w, h)) : cached("control.composite", w, h, .bgra8Unorm),
+        guard let out = keepComposite ? device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(w, h)) : cached("control.composite.\(ObjectIdentifier(backdrop).hashValue)", w, h, .bgra8Unorm),
               copy(cb, from: backdrop, to: out), content(cb, out) else { return nil }
         if let overlay, !diff(cb, composite: out, backdrop: backdrop, into: overlay) { return nil }
         if let completion {
