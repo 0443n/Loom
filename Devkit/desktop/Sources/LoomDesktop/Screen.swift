@@ -1384,6 +1384,8 @@ final class Screen: LoomRuntimeDelegate {
                 return
             }
             if e.style.lineLimit > 1 { edited(field) { $0.replace(with: "\n") } }
+        case "backspace" where edit.length == 0 && e.kind == .textField && e.style.onRemove != nil:
+            if let action = e.style.onRemove { runtime.perform(action: action, on: e, arguments: [.null]) }
         case "backspace": edited(field) { $0.replace(selection.isEmpty ? left()..<edit.caret : selection, with: "") }
         case "delete": edited(field) { $0.replace(selection.isEmpty ? edit.caret..<right() : selection, with: "") }
         case "left": move(steps ? left() : selection.lowerBound)

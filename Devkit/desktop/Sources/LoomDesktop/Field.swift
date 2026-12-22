@@ -90,7 +90,10 @@ final class Field {
     func sync(text: String) -> Bool {
         guard !matchesSyncedText(text) else { return false }
         synced = text
-        return editor.reset(text: synced).anyChange
+        let caret = LoomFieldCaret.location(after: text, replacing: edit.text, caret: edit.selection)
+        let changed = editor.reset(text: synced).anyChange
+        if changed { edit.place(caret) }
+        return changed
     }
 
     func unsaved() -> String? {
