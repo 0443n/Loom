@@ -37,6 +37,18 @@ LINES = {
     "page": ("\n".join(["abcd"] * 12), ["pageup"], 34, 34),
 }
 
+if sys.platform == "win32":
+    LINES.update({
+        "paragraph up": (ROWS, ["ctrl-up"], 10, 10),
+        "previous paragraph": (ROWS, ["ctrl-up", "ctrl-up"], 5, 5),
+        "next paragraph": (ROWS, ["START", "ctrl-down"], 5, 5),
+        "extend up": ("раз\nдва\nтри", ["ctrl-shift-up"], 11, 8),
+        "extend down": ("😀a\n\nb", ["START", "ctrl-shift-down"], 0, 4),
+        "empty paragraph": ("a\n\nb", ["START", "ctrl-down", "ctrl-down"], 3, 3),
+        "wrapped paragraph": ("abc\n" + "word " * 40, ["ctrl-up"], 4, 4),
+        "document end": (ROWS, ["START", "ctrl-end"], 14, 14),
+    })
+
 CHOOSE = ["--menu", "54,175", "--key", "down"]
 MENU = {
     "menu undo": ([*CHOOSE, "--key", "enter"], '""', 0, 0),
