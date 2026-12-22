@@ -2,7 +2,7 @@
 
 How a host ships screens, the state contract, run-time overrides, user components, host storage and the `meta` keys the app's screen host reads. To write a screen, read the `start` topic; this page is for screens a host presents.
 
-[Bundled screens and overrides](#bundled-screens-and-overrides) · [Host storage](#host-storage) · [Screen metadata](#screen-metadata) · [Rules for app screens](#rules-for-app-screens)
+[Bundled screens and overrides](#bundled-screens-and-overrides) · [Host storage](#host-storage) · [Opening a screen](#opening-a-screen) · [Screen metadata](#screen-metadata) · [Rules for app screens](#rules-for-app-screens)
 
 ## Bundled screens and overrides
 
@@ -30,6 +30,16 @@ Host-only handlers (`on key` routing in the app, `on fieldKey`, `on paste`, `on 
 
 - **Storage.** A host `store` library gives a document its own key-value data under a namespace the host chooses: `state count = 0 from store.watch("count", 0)` follows a key, `store.set("count", count + 1)`, `store.remove(key)` and `store.clear()` change it, `store.get(key)` and `store.keys(prefix)` read it in actions (they are not reactive).
   A watched slot updates on the next main-thread turn, so an action that reads, changes and writes a value reads it with `store.get` (`let l = store.get("notes") ?? []`), not from the slot. A refused write (quota, too many keys, a bad key or value, too many writes) runs `on storeError(reason, key)`. Without a namespace from the host nothing is stored.
+
+## Opening a screen
+
+A document says how it opens, so the host needs no registration for it. The build writes `screens.json` next to the compiled screens: one record per document, with its `id` and, when they aren't empty, `requires` and `libraries`.
+
+- **`requires account, peerId`** lists what the opener must supply. `account` is a signed-in account. Any other name is one of the document's `state` slots, and the opener must pass a value for it that isn't `nil`. The host refuses to open the screen when something is missing. A name that is neither is a compile error.
+- **Parameters.** The opener's arguments are initial values of the document's `state` slots. Derive everything else from them in the document.
+- **Bound libraries.** A host library can name a native type that serves one open screen, such as a session, an image source or a player (`LoomLibrary.binding`). A document that imports the library gets a new instance each time it opens. The library may declare no functions.
+
+The compiler stores both lists as `meta requires` and `meta libraries`, so a document can't set these keys itself.
 
 ## Screen metadata
 

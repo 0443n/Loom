@@ -554,6 +554,7 @@ struct Codegen {
             }
             meta[m.key] = v
         }
+        try writeHeader(into: &meta)
         var handlers: [Handler] = []
         for h in file.handlers {
             guard h.params.count <= 16 else { throw error("handler \(h.name) takes at most 16 parameters", h.loc) }
@@ -581,6 +582,17 @@ struct Codegen {
         if nodes.contains(where: { $0.props.contains { $0.key == .pixelSnap } }) { meta["pixelSnap"] = .bool(true) }
         if focusSlot != nil { state.append(StateSlot(name: Codegen.focusedFieldSlotName, initial: Codegen.noFocusedField)) }
         return Document(title: file.title, state: state, exprs: exprs, actions: actions, nodes: nodes, root: root, functions: functions, handlers: handlers, sources: sources, meta: meta, vectors: vectors)
+    }
+
+    static let headerMeta: Set<String> = ["requires", "libraries"]
+
+    func writeHeader(into meta: inout LoomRecord) throws {
+        for requirement in file.requirements where requirement.name != "account" && slots[requirement.name] == nil {
+            throw error("requires \(requirement.name) needs `state \(requirement.name) = …`: a document requires `account` or its own state slots", requirement.loc)
+        }
+        if !file.requirements.isEmpty { meta["requires"] = .list(file.requirements.map { .string($0.name) }) }
+        let bound = file.imports.filter { libraries.libraries[$0]?.binding != nil }.sorted()
+        if !bound.isEmpty { meta["libraries"] = .list(bound.map(Value.string)) }
     }
 
     mutating func compileFunctions() throws {

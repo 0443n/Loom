@@ -69,6 +69,43 @@ final class FileModuleCacheTests: XCTestCase {
         XCTAssertEqual(diagnostics, [])
     }
 
+    func testFolderBuildWritesTheScreenManifestFromDocumentHeaders() throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent("loom-manifest-\(UUID().uuidString)")
+        let source = root.appendingPathComponent("Loom"), output = root.appendingPathComponent("Output")
+        try manager.createDirectory(at: source, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        for (name, text) in ["plain": "Text(\"Plain\")", "shared": "let answer = 42",
+                             "gift": "requires account, peerId\nimport giftCards\nimport format\nstate peerId = nil\nText(\"Gift\")"] {
+            try text.write(to: source.appendingPathComponent(name + ".loom"), atomically: true, encoding: .utf8)
+        }
+        let libraries = LoomLibraries.standard.merged(with: LoomLibraries([LoomLibrary(name: "giftCards", summary: "Cards", binding: "Gifts.Cards", functions: [])]))
+        let prelude = try LoomCompiler.PreparedPrelude("")
+        for compiled in [["gift.loom", "plain.loom", "shared.loom"], []] {
+            let result = LoomScreenBuild.buildFolder(source: source, output: output, cache: root.appendingPathComponent("Cache"), identity: "test", prelude: { prelude }, libraries: { libraries }, log: { XCTFail($0) })
+            XCTAssertEqual(result.compiled, compiled)
+            let headers = try LoomScreenHeader.headers(manifest: Data(contentsOf: output.appendingPathComponent(LoomScreenHeader.manifestName)))
+            XCTAssertEqual(headers, [LoomScreenHeader(id: "gift", requires: ["account", "peerId"], libraries: ["giftCards"]), LoomScreenHeader(id: "plain")])
+        }
+    }
+
+    func testRequirementsNameAnAccountOrStateSlots() throws {
+        let document = try LoomCompiler.compile("requires account, peerId\nstate peerId = nil\nText(\"Gift\")")
+        let header = LoomScreenHeader(id: "gift", meta: document.meta)
+        XCTAssertTrue(header.requiresAccount)
+        XCTAssertTrue(header.isSatisfied(hasAccount: true, state: ["peerId": "1"]))
+        XCTAssertFalse(header.isSatisfied(hasAccount: false, state: ["peerId": "1"]))
+        XCTAssertFalse(header.isSatisfied(hasAccount: true, state: ["peerId": .null]))
+        XCTAssertFalse(header.isSatisfied(hasAccount: true, state: [:]))
+        for (source, message) in [
+            ("requires peerId\nText(\"Gift\")", "requires peerId needs `state peerId = …`"),
+            ("requires account, account\nText(\"Gift\")", "account is required twice"),
+            ("meta requires = [\"account\"]\nText(\"Gift\")", "meta requires is written by the compiler"),
+        ] {
+            XCTAssertThrowsError(try LoomCompiler.compile(source), source) { XCTAssertTrue("\($0)".contains(message), "\($0)") }
+        }
+    }
+
     func testCacheInputsKeepDistinctBytesAndConflictingReads() {
         let root = LoomScreenBuild.Input(path: "main.loom", text: "Spacer()")
         let first = LoomScreenBuild.Input(path: "Café.svg", text: "one")

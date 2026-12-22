@@ -120,8 +120,10 @@ public struct LoomLibrary: Equatable {
     public let name: String
     public let summary: String
     public let functions: [LoomFunction]
+    public let binding: String?
 
-    public init(name: String, summary: String, sensitive: LoomSensitivity? = nil, functions: [LoomFunction]) {
+    public init(name: String, summary: String, sensitive: LoomSensitivity? = nil, binding: String? = nil, functions: [LoomFunction]) {
+        self.binding = binding
         self.name = name
         self.summary = summary
         self.functions = functions.map { f in
@@ -550,7 +552,7 @@ public final class LoomLibraries {
         let declarations = libraries.values.compactMap { library -> LoomLibrary? in
             let functions = library.functions.filter { names.contains($0.name) && LoomTrust.user.allows($0.access) }
             guard !functions.isEmpty else { return nil }
-            return LoomLibrary(name: library.name, summary: library.summary, functions: functions)
+            return LoomLibrary(name: library.name, summary: library.summary, binding: library.binding, functions: functions)
         }
         let result = LoomLibraries(declarations.sorted { $0.name < $1.name })
         result.pure = pure.filter { result.function($0.key, kind: .pure) != nil }

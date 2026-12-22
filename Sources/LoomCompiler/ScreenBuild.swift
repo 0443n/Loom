@@ -22,6 +22,7 @@ public enum LoomScreenBuild {
         public let binary: Data?
         public let inputs: [Input]
         public var preludeFamilies: [String] = []
+        public var header: LoomScreenHeader?
     }
 
     public static func moduleFiles(root: URL) -> LoomModuleResolver {
@@ -134,7 +135,8 @@ public enum LoomScreenBuild {
         } catch {
             throw Failure(description: "\(file.path): error: does not decode with the bundled limits (maxDepth \(DecodeLimits.bundled.maxDepth)): \(error)")
         }
-        return Compiled(binary: data, inputs: inputs, preludeFamilies: prelude.families(referencing: texts).map(\.name))
+        return Compiled(binary: data, inputs: inputs, preludeFamilies: prelude.families(referencing: texts).map(\.name),
+                        header: LoomScreenHeader(id: file.deletingPathExtension().lastPathComponent, meta: document.meta))
     }
 
     public static func binary(at url: URL, profile: LoomHostProfile) throws -> Data {
@@ -150,6 +152,7 @@ public enum LoomScreenBuild {
     private struct Record: Codable {
         let inputs: [Input]
         let module: Bool
+        let header: LoomScreenHeader?
     }
 
     static func cacheInputs(_ inputs: [Input]) -> [Input] {
@@ -193,6 +196,7 @@ public enum LoomScreenBuild {
         public var ok = true
         public var compiled: [String] = []
         public var sources = 0
+        public var screens: [LoomScreenHeader] = []
     }
 
     static let preludeInputPrefix = "prelude:"
@@ -261,6 +265,7 @@ public enum LoomScreenBuild {
                 if let binary = try? Data(contentsOf: binaryURL) {
                     do {
                         try binary.write(to: output.appendingPathComponent(id + ".loomb", isDirectory: false))
+                        result.screens += record.header.map { [$0] } ?? []
                         continue
                     } catch {}
                 }
@@ -270,6 +275,7 @@ public enum LoomScreenBuild {
                 guard let prepared else { continue }
                 let compiled = try compile(file: file, prelude: prepared.prelude, libraries: prepared.libraries, moduleParseCache: moduleParseCache)
                 result.compiled.append(name)
+                result.screens += compiled.header.map { [$0] } ?? []
                 if let binary = compiled.binary {
                     try binary.write(to: binaryURL)
                     try binary.write(to: output.appendingPathComponent(id + ".loomb", isDirectory: false))
@@ -278,12 +284,18 @@ public enum LoomScreenBuild {
                 }
                 let used = preludeInputs.isEmpty ? [] : [""] + compiled.preludeFamilies
                 let recorded = cacheInputs(compiled.inputs) + used.compactMap { preludeInputs[preludeInputPrefix + $0] }
-                try JSONEncoder().encode(Record(inputs: recorded, module: compiled.binary == nil)).write(to: recordURL)
+                try JSONEncoder().encode(Record(inputs: recorded, module: compiled.binary == nil, header: compiled.header)).write(to: recordURL)
             } catch {
                 try? manager.removeItem(at: recordURL)
                 log(String(describing: error))
                 result.ok = false
             }
+        }
+        do {
+            try LoomScreenHeader.manifest(result.screens).write(to: output.appendingPathComponent(LoomScreenHeader.manifestName, isDirectory: false))
+        } catch {
+            log("\(output.path): error: \(error.localizedDescription)")
+            result.ok = false
         }
         return result
     }
