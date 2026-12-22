@@ -34,7 +34,7 @@ Maintainers can set records, but they earn no points.
 | `dropped` | dropped frames (GPUI) | reach 0 |
 | `footprint` | GPUI peak memory divided by the Core Animation peak | reach 1.5 |
 
-A target track pays once, when the bench reaches its target. "Worst" means over every run, not the median run.
+A target track pays once, when the bench reaches its target. Commits, submissions and idle submissions are counted in a separate untimed pass of the scene, two passes per side in a duel. "Worst" is the worst frame of any pass, never a median.
 
 ## Try it
 
