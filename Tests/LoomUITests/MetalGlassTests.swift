@@ -461,6 +461,46 @@ extension MetalGlassTests {
         XCTAssertLessThan(red(200, 236 + 10), 128)
     }
 
+    func testContentLensingDrawsTheChildrenRefractedIntoTheGlassAboveThem() throws {
+        try requireGPU()
+        func shot(_ lensing: Bool) throws -> (CGImage, LoomMetalGlassGroup) {
+            let source = """
+            ZStack(alignment: .topLeading) {
+                Rect().fill("#808080").frame(width: 400, height: 300)
+                ZStack(alignment: .topLeading) {
+                    Rect().fill("#FF0000").frame(width: 200, height: 20).offset(x: 0, y: 20)
+                    Rect().fill("#0000FF").frame(width: 200, height: 6).offset(x: 0, y: 3)
+                }.frame(width: 200, height: 150).glass(radius: 12\(lensing ? ", contentLensing: true" : "")).offset(x: 100, y: 75).id("glass")
+            }.frame(width: 400, height: 300)
+            """
+            let (view, window) = try self.view(source)
+            defer { window.close() }
+            let image = try XCTUnwrap(LoomView.withSoftwareSnapshot { view.snapshotImage(scale: 2) })
+            return (image, try XCTUnwrap(layer(view, id: "glass")?.surface?.metalGlass?.group))
+        }
+        let (plain, plainGroup) = try shot(false)
+        let (lensed, lensedGroup) = try shot(true)
+        XCTAssertFalse(plainGroup.onTop)
+        XCTAssertTrue(lensedGroup.onTop)
+        XCTAssertTrue(lensedGroup.output.superlayer?.sublayers?.last === lensedGroup.output)
+        func px(_ image: CGImage) throws -> Data {
+            let ctx = try XCTUnwrap(CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                              space: LoomRasterSpace.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return try XCTUnwrap(ctx.makeImage()?.dataProvider?.data as Data?)
+        }
+        let a = try px(plain), b = try px(lensed)
+        let w = plain.width
+        func rgb(_ d: Data, _ x: Double, _ y: Double) -> [Int] { let i = (Int(y * 2) * w + Int(x * 2)) * 4; return [Int(d[i]), Int(d[i + 1]), Int(d[i + 2])] }
+        XCTAssertEqual(rgb(a, 200, 105)[0], 255)
+        XCTAssertGreaterThan(rgb(b, 200, 105)[0], 200)
+        XCTAssertLessThan(rgb(b, 200, 105)[1], 60)
+        var differs = 0
+        for y in stride(from: 75.0, through: 90.0, by: 0.5) where rgb(a, 200, y) != rgb(b, 200, y) { differs += 1 }
+        XCTAssertGreaterThan(differs, 4)
+        XCTAssertEqual(rgb(b, 200, 30), rgb(a, 200, 30))
+    }
+
     func testClipTrueMasksTheMetalOutputToTheShape() throws {
         try requireGPU()
         let source = """

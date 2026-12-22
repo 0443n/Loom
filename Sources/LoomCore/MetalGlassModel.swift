@@ -140,6 +140,29 @@ public struct MetalGlassForeground: Hashable {
 
     public init() {}
 
+    public static var contentLensing: MetalGlassForeground {
+        var f = MetalGlassForeground()
+        f.refractionAmount = -16
+        f.refractionHeight = 16
+        f.refractionOffset = -3.3
+        f.refractionAngle = 0
+        f.aberrationAmount = -5
+        f.aberrationHeight = 6.6
+        f.aberrationOffset = 0
+        f.aberrationAngle = Double.pi / 2
+        f.edgeStart = 0
+        f.edgeEnd = 0
+        f.edgeOpacityStart = 0
+        f.edgeOpacityEnd = 1
+        return f
+    }
+
+    public static func contentOffscreen(glassPixels r: [Double]) -> [Int] {
+        let x0 = Int(r[0].rounded(.down)) - 23, y0 = Int(r[1].rounded(.down)) - 23
+        let w = Int(r[2].rounded(.up)) + 46, h = Int(r[3].rounded(.up)) + 46
+        return [x0, y0, (w + 63) / 64 * 64, (h + 63) / 64 * 64]
+    }
+
     public static var none: MetalGlassForeground {
         var f = MetalGlassForeground()
         f.refractionAmount = 0

@@ -78,13 +78,13 @@ struct MetalGlassLensStretch {
         if let i = hist.firstIndex(where: { $0.t >= keep }), i > 1 { hist.removeFirst(i - 1) }
     }
 
-    mutating func release(at ts: Double, spring: MetalGlassSpring) {
+    mutating func release(at ts: Double, spring: MetalGlassSpring, quantum: Double = 0) {
         guard active, released == nil else { return }
         var s = MetalGlassSpringValue(law.gain * qd)
         let w0 = 2 * Double.pi / law.response
         let rate = law.gain * (e - 2 * law.dampingFraction * w0 * qd - w0 * w0 * q)
         s.set(law.gain * qd, velocity: rate, at: ts)
-        s.retarget(0, spring: spring, at: ts)
+        s.retarget(0, spring: spring, at: ts, quantum: quantum)
         released = s
     }
 

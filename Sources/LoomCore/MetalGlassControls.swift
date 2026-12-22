@@ -145,7 +145,10 @@ public struct MetalGlassPress: Sendable {
     public init(width: Double, height: Double) {
         let g = MetalGlassPress.glowLevels(width: width)
         self.init(pressedScale: MetalGlassPress.pressedScale(width: width, height: height), glowLevel: g.little, bigGlowLevel: g.big)
+        glowBaseSize = MetalGlassPress.glowSide(width: width, height: height)
     }
+
+    public static func glowSide(width w: Double, height h: Double) -> Double { min(1.5 * min(w, h), 160) }
 
     public static func pressedScale(width w: Double, height h: Double) -> Double {
         if w <= 100 { return 1 + 2.5 / w }
@@ -219,6 +222,15 @@ public struct MetalGlassPress: Sendable {
         public var glowOpacity: Double
         public var bigGlowOpacity: Double
         public var active: Bool
+
+        public init(scale: Double, glowCenter: CGPoint, glowSize: Double, glowOpacity: Double, bigGlowOpacity: Double, active: Bool) {
+            self.scale = scale
+            self.glowCenter = glowCenter
+            self.glowSize = glowSize
+            self.glowOpacity = glowOpacity
+            self.bigGlowOpacity = bigGlowOpacity
+            self.active = active
+        }
 
         public static let rest = State(scale: 1, glowCenter: .zero, glowSize: 90, glowOpacity: 0, bigGlowOpacity: 0, active: false)
     }
@@ -543,7 +555,7 @@ public final class MetalGlassSegmentedLens {
                 m.x.direct = false
             }
             m.pillDoubled = false
-            m.stretch.release(at: ts, spring: .move)
+            m.stretch.release(at: ts, spring: .move, quantum: m.clockQuantum)
             m.retargetRect(target, spring: spring, at: ts)
             m.p.retarget(0, spring: spring, at: ts, quantum: m.clockQuantum)
             if m.selected != newSel {

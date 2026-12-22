@@ -227,7 +227,8 @@ The host window must be non-opaque with a clear background (a borderless transpa
 - `radius: 999` is a capsule. `tint` replaces the default tint; `appearance` forces `"light"`, `"dark"` or `"chrome"`.
 - `interactive: true` springs and stretches the glass toward the pointer while pressed; `ancestorPress: true` lets a larger tappable parent drive it. With the Metal glass (`TG_LOOM_METAL_GLASS=1`) it presses as on macOS instead: the glass scales by about 2.5 pt with a spring and a glow follows the pointer, with no stretch.
 - A glass view never clips its children; `clip: true` clips the glass itself.
-- On a `Path`, the glass takes the path's shape: a bubble with a tail is one glass shape, `.border` strokes its outline and `.shadow` follows it. A changed path animates with the view's `animation(…)`: the shape animates and the glass under it keeps the larger size until the animation ends instead of resizing every frame.
+- `contentLensing: true` (Metal glass) refracts the view's own children at the rim, as `glassForeground` does natively: they are drawn into the glass and clipped to its shape.
+- On a `Path`, the glass takes the path's shape: a bubble with a tail is one glass shape, `.border` strokes its outline and `.shadow` follows it. With the Metal glass the path gets a distance field, so the rim, refraction, highlight and shadow follow it. A changed path animates with the view's `animation(…)`: the shape animates and the glass under it keeps the larger size until the animation ends instead of resizing every frame.
 - `look: "baked"` draws a static bitmap instead of live glass, for many small shapes (pills, badges).
 - The host draws the glass; without one (in tests and shots) it is drawn in software.
 
