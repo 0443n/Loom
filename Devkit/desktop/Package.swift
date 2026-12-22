@@ -32,7 +32,7 @@ let package = Package(
         .testTarget(name: "SurfaceLifecycleTests", dependencies: ["CLoomHost"], linkerSettings: hostLink),
         .executableTarget(
             name: "LoomDesktop",
-            dependencies: ["CLoomHost", .product(name: "LoomCore", package: "Loom"), .product(name: "LoomCompiler", package: "Loom")],
+            dependencies: ["CLoomHost", .product(name: "LoomCore", package: "Loom"), .product(name: "LoomCompiler", package: "Loom"), .product(name: "LoomBenchScenes", package: "Loom")],
             swiftSettings: Context.environment["LOOM_HOST_CAPTURE"] == "0" ? [] : [.define("LOOM_CAPTURE")],
             linkerSettings: hostLink
         ),

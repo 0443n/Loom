@@ -16,6 +16,7 @@ struct Options {
                        [--icons folder] [--strings file.strings] [--media file.json] [--size WxH] [--scale n] [--verbose]
                        [--shot out.png] [--click x,y] [--menu x,y] [--hover x,y] [--scroll x,y,dx,dy] [--type text] [--key name]
                        [--preedit text[@start,end]] [--commit text] [--wait seconds]
+                       [--bench scenario --json out.json] [--frames 240]
     """
 
     var screen: URL
@@ -32,6 +33,9 @@ struct Options {
     var shot: String?
     var steps: [Step] = []
     var verbose = false
+    var bench: String?
+    var report: URL?
+    var frames = 240
     var background: String?
     var title: String?
     let home: Bool
@@ -112,6 +116,9 @@ struct Options {
                 guard let mark = value.lastIndex(of: "@") else { steps.append(.preedit(value, .max, .max)); break }
                 let v = try numbers(String(value[value.index(after: mark)...]), 2, argument).map { UInt32(max(0, min(1_048_576, $0))) }
                 steps.append(.preedit(String(value[..<mark]), v[0], v[1]))
+            case "--bench": bench = value
+            case "--json": report = URL(fileURLWithPath: value)
+            case "--frames": frames = max(1, Int(value) ?? 240)
             case "--wait": steps.append(.wait(try numbers(value, 1, argument)[0]))
             default: throw Failure("unknown option \(argument)\n" + Self.usage)
             }

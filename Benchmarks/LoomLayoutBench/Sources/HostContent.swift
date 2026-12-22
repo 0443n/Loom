@@ -1,4 +1,5 @@
 import AppKit
+import LoomBenchScenes
 import LoomCore
 import LoomUI
 
@@ -10,7 +11,11 @@ final class HostImages: LoomImageSource {
 
     static func prepare() { _ = originals.count }
 
+    weak var stickers: StickerPlayer?
+
     func handles(_ name: String) -> Bool { name.hasPrefix("photo:") }
+
+    func inlineMedia(_ id: String, size: CGSize, tint: CGColor) -> LoomInlineMedia? { stickers?.sticker(named: id) }
 
     func loadImage(_ name: String, size: CGSize, scale: CGFloat, update: @escaping (CGImage?, Bool) -> Void) -> LoomImageRequest? {
         let number = Int(name.dropFirst(6)) ?? 0
@@ -62,7 +67,8 @@ final class HostImages: LoomImageSource {
 final class StickerPlayer {
     static let frameCount = 60
     private static let sets: [[CGImage]] = (0..<12).map { set in (0..<frameCount).compactMap { drawFrame(set, $0) } }
-    private let stickers = NSHashTable<AnimatedSticker>.weakObjects()
+    private struct Playing { weak var sticker: AnimatedSticker? }
+    private var playing: [ObjectIdentifier: Playing] = [:]
     private var stop: (() -> Void)?
     private var elapsed = 0.0
     private weak var view: LoomView?
@@ -71,19 +77,20 @@ final class StickerPlayer {
 
     func attach(to view: LoomView) { self.view = view }
 
-    func layer(for element: Element) -> LoomHostedLayer? {
-        let name = element.style.image
+    func layer(for element: Element) -> LoomHostedLayer? { sticker(named: element.style.image) }
+
+    func sticker(named name: String) -> AnimatedSticker? {
         guard name.hasPrefix("sticker:") || name.hasPrefix("emoji:"), let number = Int(name.split(separator: ":").last ?? "") else { return nil }
-        let sticker = AnimatedSticker(frames: Self.sets[number % Self.sets.count], offset: number % Self.frameCount, player: self)
-        stickers.add(sticker)
-        return sticker
+        return AnimatedSticker(frames: Self.sets[number % Self.sets.count], offset: number % Self.frameCount, player: self)
     }
 
-    func playbackChanged() {
-        let playing = stickers.allObjects.contains { $0.playing }
-        if playing, stop == nil {
+    var isPlaying: Bool { !playing.isEmpty }
+
+    func play(_ id: ObjectIdentifier, _ sticker: AnimatedSticker?) {
+        playing[id] = sticker.map(Playing.init)
+        if isPlaying, stop == nil {
             stop = view?.loomFrames(maxFps: 60) { [weak self] in self?.tick($0) }
-        } else if !playing {
+        } else if !isPlaying {
             stop?()
             stop = nil
         }
@@ -94,7 +101,7 @@ final class StickerPlayer {
         let frame = Int(elapsed * 60)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for sticker in stickers.allObjects where sticker.playing { sticker.show(frame) }
+        for entry in playing.values { entry.sticker?.show(frame) }
         CATransaction.commit()
     }
 
@@ -114,7 +121,7 @@ final class StickerPlayer {
     }
 }
 
-final class AnimatedSticker: LoomHostedLayer {
+final class AnimatedSticker: LoomHostedLayer, LoomInlineMedia {
     let layer = CALayer()
     private let frames: [CGImage]
     private let offset: Int
@@ -131,13 +138,17 @@ final class AnimatedSticker: LoomHostedLayer {
 
     var playsMedia: Bool { true }
 
+    func hosted(in view: NSView?) {}
+
     func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
 
     func setPlayable(_ playable: Bool) {
         guard playing != playable else { return }
         playing = playable
-        player?.playbackChanged()
+        player?.play(ObjectIdentifier(self), playable ? self : nil)
     }
+
+    deinit { if playing { player?.play(ObjectIdentifier(self), nil) } }
 
     func show(_ frame: Int) {
         guard !frames.isEmpty else { return }

@@ -1,10 +1,9 @@
-import CoreGraphics
 import Foundation
 import LoomCore
 
 private let middle = CGPoint(x: 480, y: 680)
 
-private func react(_ stage: Stage, slot: String = "messages", rows: Range<Int>) {
+private func react(_ stage: any SceneStage, slot: String = "messages", rows: Range<Int>) {
     let index = stage.data.random.int(rows)
     guard index >= 0, index < stage.count(slot) else { return }
     let reactions = (0..<stage.data.random.int(1..<6)).map { stage.data.reaction($0) }

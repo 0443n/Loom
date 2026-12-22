@@ -1,6 +1,6 @@
 import AppKit
+import LoomBenchScenes
 import LoomBenchSupport
-import LoomCompiler
 import LoomCore
 @_spi(LoomBench) @_spi(LoomTools) import LoomUI
 
@@ -18,6 +18,7 @@ public final class LayoutBench {
     public static var isOptimized: Bool { !_isDebugAssertConfiguration() }
     public static var usesMirror: Bool { LoomBenchDriver.gpuiAvailable }
     private let options: Options
+    private let activity = LoomBenchCounters.holdFullSpeed()
 
     public init(_ options: Options) {
         self.options = options
@@ -32,34 +33,28 @@ public final class LayoutBench {
         MainLoop.shared.install()
     }
 
-    public static func document(_ name: String) throws -> Document {
-        guard let folder = Bundle.module.resourceURL?.appendingPathComponent("Scenarios") else { throw LayoutBenchError.unavailable("the scenario folder is missing") }
-        let source = try String(contentsOf: folder.appendingPathComponent(name + ".loom"), encoding: .utf8)
-        return try LoomCompiler.compile(source, modules: { path, _ in
-            let file = folder.appendingPathComponent((path as NSString).lastPathComponent)
-            return LoomModuleSource(id: file.path, text: try String(contentsOf: file, encoding: .utf8))
-        }, sourceID: folder.appendingPathComponent(name + ".loom").path)
-    }
-
     public func measure(_ scenario: Scenario) throws -> ScenarioResult {
-        let document = try Self.document(scenario.name)
+        let document = try scenario.document()
         let counted = options.warmsUp ? autoreleasepool { run(scenario, document, probes: true) } : nil
-        if let folder = options.snapshots { _ = autoreleasepool { run(scenario, document, snapshots: folder) } }
+        if let folder = options.snapshots {
+            for dark in [false, true] { _ = autoreleasepool { run(scenario, document, snapshots: folder, dark: dark) } }
+        }
         let runs = (0..<max(1, options.runs)).map { _ in autoreleasepool { run(scenario, document, probes: !options.warmsUp) } }
         return ScenarioResult(runs, counted: counted ?? runs[0])
     }
 
     public func loop(_ scenario: Scenario, seconds: Double) throws {
-        let document = try Self.document(scenario.name)
+        let document = try scenario.document()
         let end = CACurrentMediaTime() + seconds
         while CACurrentMediaTime() < end { _ = autoreleasepool { run(scenario, document) } }
     }
 
-    private func run(_ scenario: Scenario, _ document: Document, probes: Bool = false, snapshots: URL? = nil) -> RunRecord {
+    private func run(_ scenario: Scenario, _ document: Document, probes: Bool = false, snapshots: URL? = nil, dark: Bool = false) -> RunRecord {
         CommitMeter.shared.probes = probes
         LoomCaches.purge()
         var start = CACurrentMediaTime()
         let stage = Stage(document: document, scenario: scenario, start: start)
+        if dark { stage.switchTheme(dark: true) }
         defer {
             stage.close()
             _ = MainLoop.shared.run(until: CACurrentMediaTime() + 0.05)
@@ -74,7 +69,9 @@ public final class LayoutBench {
         stage.view.waitForBackgroundWork()
         _ = MainLoop.shared.run(until: CACurrentMediaTime() + 0.02)
 
+        let gpu = options.paced && !probes ? GPUClock.milliseconds() : nil
         let recorder = Recorder(stage.view)
+        let meter = ProcessMeter()
         var samples: [FrameSample] = []
         samples.reserveCapacity(options.frames)
         var deadline = CACurrentMediaTime()
@@ -84,11 +81,15 @@ public final class LayoutBench {
             samples.append(measureFrame(stage, scenario, frame, target: origin + Double(frame + 1) * Stage.period, deadline: options.paced ? deadline : 0, recorder))
             if let snapshots, (frame + 1) % 60 == 0 {
                 origin += settle(stage, from: origin + Double(frame + 1) * Stage.period)
-                snapshot(stage, "\(scenario.name)-\(frame + 1)", to: snapshots)
+                snapshot(stage, "\(scenario.name)-\(frame + 1)-\(dark ? "night" : "day")", to: snapshots)
             }
             if frame % 30 == 15 { recorder.countLayers(of: stage.window) }
         }
-        return RunRecord(frames: samples, counters: recorder.finish(frames: options.frames))
+        var counters = recorder.finish(frames: options.frames)
+        meter.finish(frames: options.frames, into: &counters)
+        if probes, options.paced { counters.idleSubmissions = idleSubmissions(stage, from: origin + Double(options.frames) * Stage.period) }
+        if let gpu { counters.gpu = max(0, GPUClock.milliseconds() - gpu) / Double(options.frames) }
+        return RunRecord(frames: samples, counters: counters)
     }
 
     private func measureFrame(_ stage: Stage, _ scenario: Scenario, _ frame: Int, target: CFTimeInterval, deadline: CFTimeInterval, _ recorder: Recorder) -> FrameSample {
@@ -119,7 +120,7 @@ public final class LayoutBench {
             if let pass = stage.presentMirror() {
                 sample.mirror = pass.walk + pass.encode
                 sample.submit = pass.submit
-                recorder.submissions = Double(pass.submissions)
+                recorder.submitted(pass.submissions)
             }
         }
         sample.frame = (CACurrentMediaTime() - began - metered) * 1000
@@ -131,6 +132,19 @@ public final class LayoutBench {
         sample.commits = Double(CommitMeter.shared.commits - commits)
         recorder.endFrame(&sample)
         return sample
+    }
+
+    private func idleSubmissions(_ stage: Stage, from time: CFTimeInterval) -> Double {
+        let start = time + settle(stage, from: time)
+        guard !stage.playsAtRest, let before = stage.presentMirror()?.submissions else { return -1 }
+        var after = before
+        for frame in 1...60 {
+            stage.advance(to: start + Double(frame) * Stage.period)
+            CATransaction.flush()
+            after = stage.presentMirror()?.submissions ?? after
+            _ = MainLoop.shared.run(until: 0)
+        }
+        return Double(after - before) / 60
     }
 
     private func settle(_ stage: Stage, from time: CFTimeInterval) -> CFTimeInterval {
@@ -171,14 +185,15 @@ final class Recorder {
     private let base: LoomMetrics
     private let baseCounters: LoomRenderCounters
     private let baseFootprint: Double
-    private let baseGPU: UInt64
     private var idle: LoomMetrics
     private var update = 0.0
     private var layout = 0.0
     private var prepare = 0.0
     private var layerCounts: [(Double, Double)] = []
     private var peak = 0.0
-    var submissions = 0.0
+    private var submissions = 0.0
+    private var maxSubmissions = 0.0
+    private var lastSubmission: Int?
 
     init(_ view: LoomView) {
         self.view = view
@@ -187,7 +202,6 @@ final class Recorder {
         baseCounters = view.renderCounters
         baseFootprint = LoomBenchCounters.footprintKB() / 1024
         peak = baseFootprint
-        baseGPU = LoomBenchCounters.gpuNanoseconds()
         view.onUpdate = { [weak self] metrics in
             guard let self else { return }
             self.update += metrics.lastFlush
@@ -197,6 +211,13 @@ final class Recorder {
     }
 
     static func threadMilliseconds() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e6 }
+
+    func submitted(_ total: Int) {
+        let count = Double(total - (lastSubmission ?? total - 1))
+        lastSubmission = total
+        submissions += count
+        maxSubmissions = max(maxSubmissions, count)
+    }
 
     func beginFrame() {
         update = 0
@@ -241,8 +262,8 @@ final class Recorder {
         result.effectLayers = layerCounts.map(\.1).max() ?? 0
         result.peakMegabytes = peak
         result.grownMegabytes = max(0, peak - baseFootprint)
-        result.gpu = Double(LoomBenchCounters.gpuNanoseconds() - baseGPU) / 1e6 / Double(max(1, frames))
         result.submissions = submissions
+        result.maxSubmissions = maxSubmissions
         return result
     }
 }

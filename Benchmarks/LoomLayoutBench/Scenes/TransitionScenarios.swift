@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 import LoomCore
 
@@ -27,7 +26,7 @@ extension Scenario {
         Scenario("window-resize", "A live window resize sweeps through three breakpoints and reflows bubbles, wraps and grids", size: wide, seed: 63,
                  state: { ["chats": .list($0.chats(300)), "messages": .list($0.messages(500)), "photos": .list($0.tiles(300))] },
                  step: { stage, frame in
-                     if frame == 0 { stage.view.viewWillStartLiveResize() }
+                     if frame == 0 { stage.beginResize() }
                      let phase = Double(frame) / 120 * 2 * .pi
                      stage.resize(to: CGSize(width: (1240 + 520 * cos(phase)).rounded(), height: (1200 + 140 * sin(phase * 1.5)).rounded()))
                  }),

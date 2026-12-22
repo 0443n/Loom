@@ -1,10 +1,10 @@
 import Foundation
 import LoomCore
 
-struct SeededData {
+public struct SeededData {
     var random: SeededRandom
 
-    init(seed: UInt64) { random = SeededRandom(seed) }
+    public init(seed: UInt64) { random = SeededRandom(seed) }
 
     static let names = ["Marta Kowalska", "Deniz", "Olga Petrova", "Liam", "Noor Haddad", "Jonas Weber", "Aiko", "Sofia Marin", "Tariq", "Elena V.", "Pavel", "Chloé Dubois", "Ravi Patel", "Hanna", "Luca Bianchi", "Yusuf", "Ines", "Mateo Cruz", "Zoë", "Anders"]
     static let words = ["the", "meeting", "moved", "to", "Thursday", "so", "please", "check", "your", "calendar", "and", "bring", "photos", "from", "last", "weekend", "because", "everyone", "asked", "about", "that", "bridge", "near", "station", "where", "we", "found", "great", "coffee", "привет", "завтра", "в", "девять", "makemake", "extraordinarily", "long", "words", "wrap", "nicely", "عندما", "نلتقي", "🎉", "👍🏽", "日本語", "テスト", "ok", "yes", "maybe", "later", "tonight"]
@@ -79,6 +79,13 @@ struct SeededData {
             "spans": spans(random.int(20..<60)), "code": .list([.record(["text": .string(code), "mono": .bool(true), "quote": quote])]),
             "reactions": .list((0..<random.int(2..<8)).map { reaction($0) }),
         ])
+    }
+
+    mutating func emojiMessage(_ id: Int) -> Value {
+        let spans = (0..<random.int(12..<70)).map { _ -> Value in
+            random.chance(0.5) ? .record(["text": .string(random.pick(Self.emoji)), "emoji": .string("emoji:\(random.int(0..<48))")]) : .record(["text": .string(sentence(1..<6) + " ")])
+        }
+        return .record(["id": .int(id), "sender": .string(random.pick(Self.names)), "hue": .int(random.int(0..<360)), "time": time(), "spans": .list(spans), "reactions": .list([])])
     }
 
     mutating func chat(_ id: Int) -> Value {
