@@ -458,7 +458,7 @@ def markdown(result):
     shown = [r for r in result["rows"] if not r["other"] or r["result"] == "worse"]
     for r in shown:
         unit = (METRICS.get(r["track"]) or TARGETS[r["track"]])[0]
-        lines.append(f"| `{r['bench']}` | {r['track']} | {number(r['before']['median'])} {unit} | {number(r['after']['median'])} {unit} | {-100 * r['gain']:+.1f}% | "
+        lines.append(f"| `{r['bench']}` | {r['track']} | {number(r['before']['median'])} {unit} | {number(r['after']['median'])} {unit} | {0.0 - round(100 * r['gain'], 1):+.1f}% | "
                      f"{'±%.1f%%' % (100 * r['noise']) if 'noise' in r else 'exact'} | {number(r['before']['p95'])} → {number(r['after']['p95'])} | {mark[r['result']]} |")
     others = [r for r in result["rows"] if r["other"]]
     if others:

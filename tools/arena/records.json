@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "rules": {"base": 50, "growth": 1.25, "cap": 300, "bonus": 1.5, "bonusGain": 0.15, "pullRequestCap": 450, "gain": 0.03, "loudest": 0.5},
- "machines": {"linux-wayland": {"commit": "320879dd05", "date": "2026-12-22", "model": "aarch64", "system": "Linux-6.8.0-147-generic-aarch64-with-glibc2.39"}, "linux-x11": {"commit": "320879dd05", "date": "2026-12-22", "model": "aarch64", "system": "Linux-6.8.0-147-generic-aarch64-with-glibc2.39"}, "macos-ca": {"commit": "c790c98c0e", "date": "2026-12-22", "model": "Apple M5 Ultra", "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O"}, "macos-gpui": {"commit": "c790c98c0e", "date": "2026-12-22", "model": "Apple M5 Ultra", "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O"}},
+ "machines": {"linux-wayland": {"commit": "320879dd05", "date": "2026-12-22", "model": "aarch64", "system": "Linux-6.8.0-147-generic-aarch64-with-glibc2.39"}, "linux-x11": {"commit": "320879dd05", "date": "2026-12-22", "model": "aarch64", "system": "Linux-6.8.0-147-generic-aarch64-with-glibc2.39"}, "macos-ca": {"commit": "c790c98c0e", "date": "2026-12-22", "model": "Apple M5 Ultra", "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O"}, "macos-gpui": {"commit": "c790c98c0e", "date": "2026-12-22", "model": "Apple M5 Ultra", "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O"}, "windows": {"commit": "adb49718", "date": "2026-12-22", "model": "ARMv8 (64-bit) Family 8 Model 0 Revision   0, QEMU", "system": "Windows-11-10.0.26300-SP0"}},
  "benches": {
   "chat-albums-loading": {
    "linux-wayland": {
@@ -30,6 +30,11 @@
     "mirror": {"round": 1, "median": 1.768, "p95": 1.768, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 1.369, "p95": 2.95, "noise": 0.1133}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 11937.72, "p95": 11963.92, "noise": 0.0033},
+    "memory": {"round": 1, "median": 142.5, "p95": 142.8, "noise": 0.0032},
+    "time": {"round": 1, "median": 49.1536, "p95": 31.0, "noise": 0.0362}
    }
   },
   "chat-context-menu": {
@@ -58,6 +63,11 @@
     "mirror": {"round": 1, "median": 0.862, "p95": 0.862, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 0.819, "p95": 1.678, "noise": 0.0086}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 26852.14, "p95": 28030.2, "noise": 0.1997},
+    "memory": {"round": 1, "median": 313.1, "p95": 313.4, "noise": 0.0044},
+    "time": {"round": 1, "median": 112.4349, "p95": 109.0, "noise": 0.0211}
    }
   },
   "chat-emoji-wall": {
@@ -86,6 +96,11 @@
     "mirror": {"round": 1, "median": 5.575, "p95": 5.575, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 3.938, "p95": 7.064, "noise": 0.0036}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 5625.57, "p95": 6579.18, "noise": 0.1868},
+    "memory": {"round": 1, "median": 124.7, "p95": 124.8, "noise": 0.0036},
+    "time": {"round": 1, "median": 24.8698, "p95": 16.0, "noise": 0.1549}
    }
   },
   "chat-fling-live": {
@@ -115,6 +130,11 @@
     "mirror": {"round": 1, "median": 2.047, "p95": 2.047, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 3.484, "p95": 8.144, "noise": 0.0233}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 73316.63, "p95": 76273.96, "noise": 0.1836},
+    "memory": {"round": 1, "median": 548.3, "p95": 552.9, "noise": 0.01},
+    "time": {"round": 1, "median": 305.7943, "p95": 422.0, "noise": 0.1444}
    }
   },
   "chat-glass-chrome": {
@@ -143,6 +163,11 @@
     "mirror": {"round": 1, "median": 1.716, "p95": 1.716, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 1.479, "p95": 3.482, "noise": 0.0167}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 38418.36, "p95": 40039.02, "noise": 0.192},
+    "memory": {"round": 1, "median": 316.3, "p95": 316.5, "noise": 0.0014},
+    "time": {"round": 1, "median": 158.2031, "p95": 187.0, "noise": 0.2716}
    }
   },
   "chat-history-prepend": {
@@ -172,6 +197,11 @@
     "mirror": {"round": 1, "median": 1.937, "p95": 1.937, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 1.967, "p95": 4.652, "noise": 0.0341}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 32514.67, "p95": 34824.34, "noise": 0.3233},
+    "memory": {"round": 1, "median": 287.7, "p95": 287.9, "noise": 0.0},
+    "time": {"round": 1, "median": 138.5417, "p95": 156.0, "noise": 0.1732}
    }
   },
   "chat-rich-text": {
@@ -201,6 +231,11 @@
     "mirror": {"round": 1, "median": 2.523, "p95": 2.523, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 1.395, "p95": 5.151, "noise": 0.0202}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 7089.78, "p95": 7272.39, "noise": 0.1172},
+    "memory": {"round": 1, "median": 172.0, "p95": 172.2, "noise": 0.0053},
+    "time": {"round": 1, "median": 26.5625, "p95": 31.0, "noise": 0.1227}
    }
   },
   "chat-selection": {
@@ -229,6 +264,10 @@
     "mirror": {"round": 1, "median": 0.91, "p95": 0.91, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 1.064, "p95": 2.689, "noise": 0.0199}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 13381.93, "p95": 16787.58, "noise": 0.2629},
+    "memory": {"round": 1, "median": 135.2, "p95": 135.4, "noise": 0.0}
    }
   },
   "chat-stream-burst": {
@@ -257,6 +296,11 @@
     "mirror": {"round": 1, "median": 3.387, "p95": 3.387, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 3.456, "p95": 12.396, "noise": 0.05}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 51437.76, "p95": 51535.61, "noise": 0.0087},
+    "memory": {"round": 1, "median": 248.7, "p95": 248.8, "noise": 0.0018},
+    "time": {"round": 1, "median": 214.7786, "p95": 562.0, "noise": 0.0041}
    }
   },
   "chatlist-animated-rows": {
@@ -285,6 +329,11 @@
     "mirror": {"round": 1, "median": 3.585, "p95": 3.585, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 2.769, "p95": 4.703, "noise": 0.0178}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 3882.06, "p95": 3890.82, "noise": 0.0103},
+    "memory": {"round": 1, "median": 87.5, "p95": 87.5, "noise": 0.0},
+    "time": {"round": 1, "median": 16.862, "p95": 16.0, "noise": 0.123}
    }
   },
   "chatlist-folders": {
@@ -314,6 +363,11 @@
     "mirror": {"round": 1, "median": 1.973, "p95": 1.973, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 1.917, "p95": 4.415, "noise": 0.1655}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 3485.45, "p95": 3510.1, "noise": 0.0322},
+    "memory": {"round": 1, "median": 118.8, "p95": 119.4, "noise": 0.0077},
+    "time": {"round": 1, "median": 15.1693, "p95": 16.0, "noise": 0.2344}
    }
   },
   "chatlist-hover-sweep": {
@@ -343,6 +397,11 @@
     "mirror": {"round": 1, "median": 0.975, "p95": 0.975, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 1.271, "p95": 2.317, "noise": 0.1137}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 4803.91, "p95": 5010.06, "noise": 0.1953},
+    "memory": {"round": 1, "median": 85.3, "p95": 85.4, "noise": 0.0053},
+    "time": {"round": 1, "median": 19.7917, "p95": 16.0, "noise": 0.2845}
    }
   },
   "chatlist-live": {
@@ -371,6 +430,11 @@
     "mirror": {"round": 1, "median": 2.376, "p95": 2.376, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 3.007, "p95": 5.648, "noise": 0.068}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 15829.92, "p95": 16336.46, "noise": 0.1456},
+    "memory": {"round": 1, "median": 167.5, "p95": 167.9, "noise": 0.0},
+    "time": {"round": 1, "median": 66.4062, "p95": 94.0, "noise": 0.1562}
    }
   },
   "chatlist-reorder": {
@@ -400,6 +464,11 @@
     "mirror": {"round": 1, "median": 1.606, "p95": 1.606, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 1.46, "p95": 3.943, "noise": 0.1545}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 4746.38, "p95": 4887.97, "noise": 0.0839},
+    "memory": {"round": 1, "median": 89.5, "p95": 89.8, "noise": 0.0051},
+    "time": {"round": 1, "median": 20.1172, "p95": 16.0, "noise": 0.0295}
    }
   },
   "emoji-picker-fling": {
@@ -428,6 +497,11 @@
     "mirror": {"round": 1, "median": 6.064, "p95": 6.064, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 4.756, "p95": 7.58, "noise": 0.0949}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 5749.73, "p95": 5860.73, "noise": 0.0879},
+    "memory": {"round": 1, "median": 92.0, "p95": 92.1, "noise": 0.0049},
+    "time": {"round": 1, "median": 21.9401, "p95": 31.0, "noise": 0.1351}
    }
   },
   "emoji-search-morph": {
@@ -456,6 +530,11 @@
     "mirror": {"round": 1, "median": 1.169, "p95": 1.169, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 1.447, "p95": 4.668, "noise": 0.0122}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 1745.82, "p95": 1839.56, "noise": 0.0285},
+    "memory": {"round": 1, "median": 71.0, "p95": 71.3, "noise": 0.0},
+    "time": {"round": 1, "median": 7.8125, "p95": 15.0, "noise": 0.0}
    }
   },
   "everything-window": {
@@ -484,6 +563,11 @@
     "mirror": {"round": 1, "median": 5.325, "p95": 5.325, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 3.93, "p95": 7.188, "noise": 0.1238}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 35670.99, "p95": 43438.73, "noise": 0.0322},
+    "memory": {"round": 1, "median": 345.9, "p95": 346.0, "noise": 0.0013},
+    "time": {"round": 1, "median": 151.7578, "p95": 156.0, "noise": 0.1308}
    }
   },
   "gift-grid-live": {
@@ -512,6 +596,11 @@
     "mirror": {"round": 1, "median": 4.207, "p95": 4.207, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 3.678, "p95": 5.856, "noise": 0.0498}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 12879.31, "p95": 16619.95, "noise": 0.0042},
+    "memory": {"round": 1, "median": 88.0, "p95": 88.8, "noise": 0.0362},
+    "time": {"round": 1, "median": 58.0078, "p95": 0, "noise": 0.3576}
    }
   },
   "media-grid-fling": {
@@ -541,6 +630,11 @@
     "mirror": {"round": 1, "median": 4.709, "p95": 4.709, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 2.105, "p95": 4.274, "noise": 0.0285}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 39654.35, "p95": 48918.81, "noise": 0.0015},
+    "memory": {"round": 1, "median": 215.8, "p95": 216.5, "noise": 0.0042},
+    "time": {"round": 1, "median": 166.862, "p95": 172.0, "noise": 0.0213}
    }
   },
   "media-grid-zoom": {
@@ -570,6 +664,11 @@
     "mirror": {"round": 1, "median": 3.952, "p95": 3.952, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 1.266, "p95": 3.476, "noise": 0.0362}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 32130.9, "p95": 33908.51, "noise": 0.2518},
+    "memory": {"round": 1, "median": 82.0, "p95": 82.5, "noise": 0.0278},
+    "time": {"round": 1, "median": 134.8958, "p95": 32.0, "noise": 0.4657}
    }
   },
   "media-viewer-morph": {
@@ -599,6 +698,11 @@
     "mirror": {"round": 1, "median": 5.565, "p95": 5.565, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 1.264, "p95": 4.926, "noise": 0.1423}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 18485.84, "p95": 19382.14, "noise": 0.2207},
+    "memory": {"round": 1, "median": 92.1, "p95": 92.2, "noise": 0.0049},
+    "time": {"round": 1, "median": 77.8646, "p95": 15.0, "noise": 0.0761}
    }
   },
   "modal-over-list": {
@@ -628,6 +732,11 @@
     "mirror": {"round": 1, "median": 1.61, "p95": 1.61, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 1.158, "p95": 2.146, "noise": 0.1066}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 6502.83, "p95": 7105.68, "noise": 0.3612},
+    "memory": {"round": 1, "median": 105.6, "p95": 106.1, "noise": 0.0086},
+    "time": {"round": 1, "median": 26.6927, "p95": 31.0, "noise": 0.1443}
    }
   },
   "nested-cards": {
@@ -657,6 +766,11 @@
     "mirror": {"round": 1, "median": 1.341, "p95": 1.341, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 1.327, "p95": 3.703, "noise": 0.0053}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 12507.79, "p95": 12530.55, "noise": 0.0083},
+    "memory": {"round": 1, "median": 182.5, "p95": 182.7, "noise": 0.005},
+    "time": {"round": 1, "median": 52.5391, "p95": 79.0, "noise": 0.0282}
    }
   },
   "player-morph-glass": {
@@ -686,6 +800,11 @@
     "mirror": {"round": 1, "median": 2.629, "p95": 2.629, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 1.618, "p95": 3.72, "noise": 0.0392}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 5220.32, "p95": 5353.99, "noise": 0.1165},
+    "memory": {"round": 1, "median": 85.3, "p95": 85.4, "noise": 0.0053},
+    "time": {"round": 1, "median": 20.8333, "p95": 16.0, "noise": 0.0711}
    }
   },
   "profile-parallax": {
@@ -715,6 +834,11 @@
     "mirror": {"round": 1, "median": 0.573, "p95": 0.573, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 0.632, "p95": 0.872, "noise": 0.0112}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 5929.3, "p95": 6087.24, "noise": 0.1212},
+    "memory": {"round": 1, "median": 65.6, "p95": 65.8, "noise": 0.0139},
+    "time": {"round": 1, "median": 24.4792, "p95": 16.0, "noise": 0.0484}
    }
   },
   "push-while-streaming": {
@@ -744,6 +868,11 @@
     "mirror": {"round": 1, "median": 1.336, "p95": 1.336, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 1.622, "p95": 4.547, "noise": 0.113}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 11261.38, "p95": 11271.36, "noise": 0.004},
+    "memory": {"round": 1, "median": 173.7, "p95": 174.2, "noise": 0.0131},
+    "time": {"round": 1, "median": 46.1589, "p95": 47.0, "noise": 0.1091}
    }
   },
   "search-results-fling": {
@@ -772,6 +901,11 @@
     "mirror": {"round": 1, "median": 1.385, "p95": 1.385, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 0.862, "p95": 2.349, "noise": 0.0204}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 4179.52, "p95": 4936.92, "noise": 0.3021},
+    "memory": {"round": 1, "median": 93.6, "p95": 93.8, "noise": 0.0},
+    "time": {"round": 1, "median": 18.0339, "p95": 16.0, "noise": 0.2958}
    }
   },
   "search-typing": {
@@ -801,6 +935,11 @@
     "mirror": {"round": 1, "median": 1.344, "p95": 1.344, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 2.371, "p95": 12.563, "noise": 0.0119}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 21155.5, "p95": 32260.32, "noise": 0.1394},
+    "memory": {"round": 1, "median": 266.6, "p95": 267.8, "noise": 0.0137},
+    "time": {"round": 1, "median": 87.0443, "p95": 750, "noise": 0.0681}
    }
   },
   "sidebar-drag-reflow": {
@@ -830,6 +969,11 @@
     "mirror": {"round": 1, "median": 1.131, "p95": 1.131, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 3.534, "p95": 5.464, "noise": 0.0738}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 9174.31, "p95": 9483.78, "noise": 0.1535},
+    "memory": {"round": 1, "median": 141.8, "p95": 142.4, "noise": 0.0032},
+    "time": {"round": 1, "median": 38.9323, "p95": 16.0, "noise": 0.0304}
    }
   },
   "sticker-grid-fling": {
@@ -858,6 +1002,10 @@
     "mirror": {"round": 1, "median": 2.574, "p95": 2.574, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 2.109, "p95": 3.643, "noise": 0.0384}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 3196.19, "p95": 3474.48, "noise": 0.3963},
+    "memory": {"round": 1, "median": 62.1, "p95": 62.3, "noise": 0.0073}
    }
   },
   "stories-collapse": {
@@ -887,6 +1035,11 @@
     "mirror": {"round": 1, "median": 1.367, "p95": 1.367, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 0.921, "p95": 1.27, "noise": 0.0191}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 6761.63, "p95": 7261.24, "noise": 0.1681},
+    "memory": {"round": 1, "median": 88.6, "p95": 88.7, "noise": 0.0051},
+    "time": {"round": 1, "median": 28.776, "p95": 31.0, "noise": 0.2677}
    }
   },
   "theme-switch": {
@@ -916,6 +1069,11 @@
     "mirror": {"round": 1, "median": 2.003, "p95": 2.003, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 1.261, "p95": 2.254, "noise": 0.0979}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 11339.98, "p95": 12098.02, "noise": 0.0205},
+    "memory": {"round": 1, "median": 133.6, "p95": 133.8, "noise": 0.0034},
+    "time": {"round": 1, "median": 47.3958, "p95": 32.0, "noise": 0.3001}
    }
   },
   "voice-playback": {
@@ -945,6 +1103,10 @@
     "mirror": {"round": 1, "median": 0.703, "p95": 0.703, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 1.037, "p95": 2.185, "noise": 0.0102}
+   },
+   "windows": {
+    "memory": {"round": 1, "median": 109.6, "p95": 110.0, "noise": 0.0042},
+    "time": {"round": 1, "median": 64.974, "p95": 31.0, "noise": 0.1551}
    }
   },
   "window-resize": {
@@ -973,6 +1135,11 @@
     "mirror": {"round": 1, "median": 1.269, "p95": 1.269, "noise": 0},
     "submissions": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "time": {"round": 1, "median": 2.237, "p95": 4.967, "noise": 0.0189}
+   },
+   "windows": {
+    "cycles": {"round": 1, "median": 20416.49, "p95": 21166.72, "noise": 0.1673},
+    "memory": {"round": 1, "median": 265.8, "p95": 266, "noise": 0.0034},
+    "time": {"round": 1, "median": 86.6536, "p95": 328.0, "noise": 0.0137}
    }
   }
  }
