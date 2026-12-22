@@ -31,7 +31,8 @@ final class Demo: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let screen = NSScreen.main!
-        let origin = CGPoint(x: screen.frame.minX + 40, y: screen.frame.maxY - size.height - 80)
+        // Bottom-right, away from where other tools open windows.
+        let origin = CGPoint(x: screen.visibleFrame.maxX - size.width - 24, y: screen.visibleFrame.minY + 24)
         window = NSWindow(contentRect: CGRect(origin: origin, size: size), styleMask: [.titled],
                           backing: .buffered, defer: false)
         window.title = "Loom GPUI · 64 animations"

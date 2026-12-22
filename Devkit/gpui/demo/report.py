@@ -149,8 +149,8 @@ summary{{cursor:pointer}} code{{color:#ffd88a}}
 </div>
 
 <h2>Proof · recordings</h2>
-<figure style="margin:0"><video src="result/gpui-live-compare.mp4" controls muted loop playsinline poster="result/gpui-live-after.jpg"></video>
-<figcaption><b>Left: before</b> (baseline renderer, {fps_b:.1f} fps). <b>Right: after</b> ({fps_a:.0f} fps). Both are screen recordings of the same demo window, rendering all 64 animations live through <code>loom_gpui_v2</code> on a CAMetalLayer at 3200×1800 px. macOS <code>screencapture</code> records at most about 60 fps, so the right side shows a 60 fps sample of a {fps_a:.0f} fps render.</figcaption></figure>
+<figure style="margin:0"><video src="result/gpui-before-after.mp4" controls muted loop playsinline poster="result/gpui-before-after.jpg"></video>
+<figcaption>One video, both builds side by side. Each is a screen recording of the same demo window rendering all 64 animations live through <code>loom_gpui_v2</code> on a CAMetalLayer at 3200×1800 px. The fps labels come from the renderer's own frame counts. macOS <code>screencapture</code> records at most about 60 fps, so the right side shows a 60 fps sample of a {fps_a:.0f} fps render.</figcaption></figure>
 <div class=two style="margin-top:14px">
 <figure><video src="result/gpui-live-after.mp4" controls muted loop playsinline poster="result/gpui-live-after.jpg"></video><figcaption>After: live window recording, full size.</figcaption></figure>
 <figure><video src="result/gpui-64-render.mp4" controls muted loop playsinline></video><figcaption>After: exact renderer output, 600 frames at 60 fps (1920×1080 headless readback, encoded with x264).</figcaption></figure>
