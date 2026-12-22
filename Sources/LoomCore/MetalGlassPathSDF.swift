@@ -65,6 +65,8 @@ public enum MetalGlassPathSDF {
     public static let analysisSegmentLimit = 1 << 14
     public static let intersectionLimit = 1000
     public static let pairLimit = 1_000_000
+    public static let cachedFields = 16
+    public static let cachedFieldPixels = 1 << 24
 
     public static func fillable(_ steps: [Step], scale: Double) -> Bool {
         guard let s = segments(steps, tolerance: 0.5 / scale, limit: analysisSegmentLimit) else { return false }

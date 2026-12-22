@@ -982,7 +982,7 @@ final class LoomMetalGlassPipelines {
     private var releaseScheduled = false
     private var renderer: CARenderer?
     private var rendererSpace: CGColorSpace?
-    private var fields: [String: [(path: CGPath, texture: MTLTexture)]] = [:]
+    private(set) var fields: [String: [(path: CGPath, texture: MTLTexture)]] = [:]
     static let fetchFree: Set<String> = ["gc_vibrant_frag", "gc_displace_frag", "gc_displace_native_frag", "gc_mix_frag", "gc_group_frag"]
     static var forceFetchFree = false
     private(set) lazy var deviceFetches = LoomMetalGlassPipelines.fetches(device)
@@ -1295,7 +1295,8 @@ final class LoomMetalGlassPipelines {
         guard fieldPass(cb, "sdf_gen_blur", into: tmp, textures: [dist], floats: [1, 0, sigma]),
               fieldPass(cb, "sdf_gen_blur", into: blurred, textures: [tmp], floats: [0, 1, sigma]),
               fieldPass(cb, "sdf_gen_gradients", into: out, textures: [dist, blurred], floats: [1, 0, 1, 0, Float(distances.zero), Float(distances.one)]) else { return nil }
-        if fields.count > 16 { fields.removeAll() }
+        let held = fields.values.joined().reduce((count: 0, pixels: 0)) { ($0.count + 1, $0.pixels + $1.texture.width * $1.texture.height) }
+        if held.count >= MetalGlassPathSDF.cachedFields || held.pixels + w * h > MetalGlassPathSDF.cachedFieldPixels { fields.removeAll() }
         fields[key, default: []].append((path, out))
         return out
     }

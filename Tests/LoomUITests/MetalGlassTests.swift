@@ -758,6 +758,22 @@ extension MetalGlassTests {
         }
     }
 
+    func testFieldsOfAnAnimatedOutlineStayBounded() throws {
+        try requireGPU()
+        let pipelines = try XCTUnwrap(LoomMetalGlassPipelines.shared)
+        pipelines.purge()
+        defer { pipelines.purge() }
+        let path = CGMutablePath()
+        for i in 0..<60 {
+            path.addEllipse(in: CGRect(x: 0, y: 0, width: 80, height: 80))
+            let cb = try XCTUnwrap(pipelines.queue.makeCommandBuffer())
+            XCTAssertNotNil(pipelines.field(path.copy()!, rect: CGRect(x: 0, y: 0, width: 100, height: 100), scale: 1, commandBuffer: cb))
+            cb.commit()
+            cb.waitUntilCompleted()
+            XCTAssertLessThanOrEqual(pipelines.fields.values.joined().count, MetalGlassPathSDF.cachedFields, "\(i)")
+        }
+    }
+
     func testContentLensingDrawsTheChildrenRefractedIntoTheGlassAboveThem() throws {
         try requireGPU()
         func shot(_ lensing: Bool) throws -> (CGImage, LoomMetalGlassGroup) {
