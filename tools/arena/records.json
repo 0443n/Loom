@@ -1,9 +1,13 @@
 {
  "schema": 1,
- "rules": {"base": 50, "growth": 1.25, "cap": 300, "bonus": 1.5, "bonusGain": 0.15, "pullRequestCap": 450, "gain": 0.03},
- "machines": {"macos-ca": {"commit": "c790c98c0e", "date": "2026-12-22", "model": "Apple M5 Ultra", "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O"}, "macos-gpui": {"commit": "c790c98c0e", "date": "2026-12-22", "model": "Apple M5 Ultra", "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O"}},
+ "rules": {"base": 50, "growth": 1.25, "cap": 300, "bonus": 1.5, "bonusGain": 0.15, "pullRequestCap": 450, "gain": 0.03, "loudest": 0.5},
+ "machines": {"linux-x11": {"commit": "320879dd05", "date": "2026-12-22", "model": "aarch64", "system": "Linux-6.8.0-147-generic-aarch64-with-glibc2.39"}, "macos-ca": {"commit": "c790c98c0e", "date": "2026-12-22", "model": "Apple M5 Ultra", "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O"}, "macos-gpui": {"commit": "c790c98c0e", "date": "2026-12-22", "model": "Apple M5 Ultra", "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O"}},
  "benches": {
   "chat-albums-loading": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 269.2, "p95": 269.8, "noise": 0.0017},
+    "time": {"round": 1, "median": 28.3465, "p95": 14.229, "noise": 0.0326}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 3, "p95": 3, "noise": 0},
     "energy": {"round": 1, "median": 1.217, "p95": 1.325, "noise": 0.2144},
@@ -25,6 +29,10 @@
    }
   },
   "chat-context-menu": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 449.3, "p95": 449.3, "noise": 0.0},
+    "time": {"round": 1, "median": 51.9281, "p95": 31.3856, "noise": 0.0172}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 3, "p95": 3, "noise": 0},
     "energy": {"round": 1, "median": 0.183, "p95": 0.228, "noise": 0.655},
@@ -45,6 +53,10 @@
    }
   },
   "chat-emoji-wall": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 253.7, "p95": 253.7, "noise": 0.0},
+    "time": {"round": 1, "median": 19.9427, "p95": 5.7436, "noise": 0.0016}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 3, "p95": 3, "noise": 0},
     "energy": {"round": 1, "median": 1.06, "p95": 1.567, "noise": 0.1197},
@@ -65,6 +77,10 @@
    }
   },
   "chat-fling-live": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 687.6, "p95": 687.7, "noise": 0.0},
+    "time": {"round": 1, "median": 126.3673, "p95": 168.4661, "noise": 0.0835}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 2, "p95": 2, "noise": 0},
     "energy": {"round": 1, "median": 2.399, "p95": 3.655, "noise": 0.0676},
@@ -86,6 +102,10 @@
    }
   },
   "chat-glass-chrome": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 451.8, "p95": 451.9, "noise": 0.001},
+    "time": {"round": 1, "median": 67.4754, "p95": 69.2146, "noise": 0.0039}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 3, "p95": 3, "noise": 0},
     "energy": {"round": 1, "median": 0.738, "p95": 0.739, "noise": 0.0048},
@@ -106,6 +126,10 @@
    }
   },
   "chat-history-prepend": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 417.4, "p95": 417.4, "noise": 0.0},
+    "time": {"round": 1, "median": 66.1779, "p95": 81.3072, "noise": 0.0031}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 2, "p95": 2, "noise": 0},
     "energy": {"round": 1, "median": 1.387, "p95": 1.547, "noise": 0.1728},
@@ -127,6 +151,10 @@
    }
   },
   "chat-rich-text": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 307.0, "p95": 310.0, "noise": 0.0015},
+    "time": {"round": 1, "median": 23.0021, "p95": 7.7432, "noise": 0.0011}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 2, "p95": 2, "noise": 0},
     "energy": {"round": 1, "median": 0.931, "p95": 1.15, "noise": 0.0379},
@@ -148,6 +176,10 @@
    }
   },
   "chat-selection": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 267.1, "p95": 267.2, "noise": 0.0},
+    "time": {"round": 1, "median": 24.2898, "p95": 8.8712, "noise": 0.0082}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 4, "p95": 4, "noise": 0},
     "energy": {"round": 1, "median": 0.339, "p95": 0.355, "noise": 0.1248},
@@ -168,6 +200,10 @@
    }
   },
   "chat-stream-burst": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 394.6, "p95": 394.6, "noise": 0.0},
+    "time": {"round": 1, "median": 197.9899, "p95": 647.4758, "noise": 0.0185}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 5, "p95": 5, "noise": 0},
     "energy": {"round": 1, "median": 4.608, "p95": 5.316, "noise": 0.1446},
@@ -188,6 +224,10 @@
    }
   },
   "chatlist-animated-rows": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 218.5, "p95": 218.6, "noise": 0.0021},
+    "time": {"round": 1, "median": 13.5109, "p95": 5.3109, "noise": 0.0387}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 5, "p95": 5, "noise": 0},
     "energy": {"round": 1, "median": 0.737, "p95": 1.789, "noise": 0.1818},
@@ -208,6 +248,10 @@
    }
   },
   "chatlist-folders": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 246.5, "p95": 246.7, "noise": 0.0},
+    "time": {"round": 1, "median": 11.5848, "p95": 8.1484, "noise": 0.0183}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 4, "p95": 4, "noise": 0},
     "energy": {"round": 1, "median": 0.576, "p95": 0.691, "noise": 0.0979},
@@ -229,6 +273,10 @@
    }
   },
   "chatlist-hover-sweep": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 217.8, "p95": 218.0, "noise": 0.0042},
+    "time": {"round": 1, "median": 13.2158, "p95": 5.9704, "noise": 0.0481}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 2, "p95": 2, "noise": 0},
     "energy": {"round": 1, "median": 0.363, "p95": 0.517, "noise": 0.4856},
@@ -250,6 +298,10 @@
    }
   },
   "chatlist-live": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 298, "p95": 298.3, "noise": 0.0031},
+    "time": {"round": 1, "median": 25.1364, "p95": 26.8882, "noise": 0.0778}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 4, "p95": 4, "noise": 0},
     "energy": {"round": 1, "median": 1.009, "p95": 1.099, "noise": 0.0245},
@@ -270,6 +322,10 @@
    }
   },
   "chatlist-reorder": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 221.2, "p95": 221.7, "noise": 0.0},
+    "time": {"round": 1, "median": 10.8013, "p95": 4.9101, "noise": 0.0033}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 2, "p95": 2, "noise": 0},
     "energy": {"round": 1, "median": 0.422, "p95": 0.428, "noise": 0.0334},
@@ -291,6 +347,10 @@
    }
   },
   "emoji-picker-fling": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 216.5, "p95": 216.7, "noise": 0.0042},
+    "time": {"round": 1, "median": 12.5033, "p95": 6.9901, "noise": 0.022}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 4, "p95": 4, "noise": 0},
     "energy": {"round": 1, "median": 1.485, "p95": 1.544, "noise": 0.0594},
@@ -311,6 +371,9 @@
    }
   },
   "emoji-search-morph": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 202.5, "p95": 202.5, "noise": 0.0}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 3, "p95": 3, "noise": 0},
     "energy": {"round": 1, "median": 0.417, "p95": 0.421, "noise": 0.0338},
@@ -332,6 +395,10 @@
    }
   },
   "everything-window": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 478.7, "p95": 478.8, "noise": 0.001},
+    "time": {"round": 1, "median": 66.2683, "p95": 73.2046, "noise": 0.0148}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 4, "p95": 4, "noise": 0},
     "energy": {"round": 1, "median": 1.401, "p95": 1.522, "noise": 0.005},
@@ -352,6 +419,10 @@
    }
   },
   "gift-grid-live": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 225.3, "p95": 225.5, "noise": 0.002},
+    "time": {"round": 1, "median": 32.9559, "p95": 2.076, "noise": 0.0088}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 4, "p95": 4, "noise": 0},
     "energy": {"round": 1, "median": 1.68, "p95": 1.699, "noise": 0.0189},
@@ -372,6 +443,10 @@
    }
   },
   "media-grid-fling": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 339.0, "p95": 339.0, "noise": 0.0},
+    "time": {"round": 1, "median": 50.9731, "p95": 47.3249, "noise": 0.0199}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 3, "p95": 3, "noise": 0},
     "energy": {"round": 1, "median": 28.138, "p95": 28.564, "noise": 0.0263},
@@ -393,6 +468,10 @@
    }
   },
   "media-grid-zoom": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 202.3, "p95": 202.4, "noise": 0.0},
+    "time": {"round": 1, "median": 23.912, "p95": 4.4892, "noise": 0.0248}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 30, "p95": 30, "noise": 0},
     "energy": {"round": 1, "median": 25.328, "p95": 25.466, "noise": 0.0159},
@@ -414,6 +493,10 @@
    }
   },
   "media-viewer-morph": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 210.4, "p95": 210.5, "noise": 0.0022},
+    "time": {"round": 1, "median": 22.8566, "p95": 2.081, "noise": 0.0106}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 10, "p95": 10, "noise": 0},
     "energy": {"round": 1, "median": 0.332, "p95": 0.369, "noise": 0.0425},
@@ -435,6 +518,10 @@
    }
   },
   "modal-over-list": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 237.6, "p95": 237.6, "noise": 0.0},
+    "time": {"round": 1, "median": 23.7333, "p95": 12.8472, "noise": 0.0259}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 3, "p95": 3, "noise": 0},
     "energy": {"round": 1, "median": 0.409, "p95": 0.546, "noise": 0.0345},
@@ -456,6 +543,10 @@
    }
   },
   "nested-cards": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 321.2, "p95": 321.4, "noise": 0.0028},
+    "time": {"round": 1, "median": 35.1625, "p95": 31.7204, "noise": 0.0617}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 3, "p95": 3, "noise": 0},
     "energy": {"round": 1, "median": 1.347, "p95": 1.514, "noise": 0.0393},
@@ -477,6 +568,10 @@
    }
   },
   "player-morph-glass": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 218.0, "p95": 218.1, "noise": 0.0021},
+    "time": {"round": 1, "median": 16.8411, "p95": 5.5007, "noise": 0.0592}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 3, "p95": 3, "noise": 0},
     "energy": {"round": 1, "median": 0.351, "p95": 0.447, "noise": 0.1406},
@@ -498,6 +593,10 @@
    }
   },
   "profile-parallax": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 187.3, "p95": 187.5, "noise": 0.0049},
+    "time": {"round": 1, "median": 18.1063, "p95": 4.0117, "noise": 0.01}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 2, "p95": 2, "noise": 0},
     "energy": {"round": 1, "median": 0.299, "p95": 0.325, "noise": 0.0943},
@@ -519,6 +618,10 @@
    }
   },
   "push-while-streaming": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 305.2, "p95": 305.5, "noise": 0.0015},
+    "time": {"round": 1, "median": 32.9231, "p95": 46.243, "noise": 0.07}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 3, "p95": 3, "noise": 0},
     "energy": {"round": 1, "median": 1.238, "p95": 1.43, "noise": 0.0456},
@@ -540,6 +643,10 @@
    }
   },
   "search-results-fling": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 232.1, "p95": 232.2, "noise": 0.0},
+    "time": {"round": 1, "median": 15.1896, "p95": 7.1358, "noise": 0.0096}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 2, "p95": 2, "noise": 0},
     "energy": {"round": 1, "median": 2.707, "p95": 3.16, "noise": 0.4024},
@@ -560,6 +667,10 @@
    }
   },
   "search-typing": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 380.5, "p95": 380.9, "noise": 0.0036},
+    "time": {"round": 1, "median": 65.6544, "p95": 550.0304, "noise": 0.028}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 3, "p95": 3, "noise": 0},
     "energy": {"round": 1, "median": 6.305, "p95": 6.724, "noise": 0.2343},
@@ -581,6 +692,10 @@
    }
   },
   "sidebar-drag-reflow": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 270.6, "p95": 270.9, "noise": 0.0017},
+    "time": {"round": 1, "median": 22.7179, "p95": 7.0646, "noise": 0.0753}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 1, "p95": 1, "noise": 0},
     "energy": {"round": 1, "median": 5.36, "p95": 6.516, "noise": 0.3591},
@@ -602,6 +717,10 @@
    }
   },
   "sticker-grid-fling": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 186.4, "p95": 186.9, "noise": 0.0},
+    "time": {"round": 1, "median": 14.2853, "p95": 4.8171, "noise": 0.0399}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 4, "p95": 4, "noise": 0},
     "energy": {"round": 1, "median": 0.906, "p95": 1.192, "noise": 0.3269},
@@ -622,6 +741,10 @@
    }
   },
   "stories-collapse": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 219.9, "p95": 219.9, "noise": 0.0},
+    "time": {"round": 1, "median": 14.1633, "p95": 5.7077, "noise": 0.0182}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 2, "p95": 2, "noise": 0},
     "energy": {"round": 1, "median": 0.184, "p95": 0.193, "noise": 0.0766},
@@ -643,6 +766,10 @@
    }
   },
   "theme-switch": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 260.1, "p95": 260.4, "noise": 0.0052},
+    "time": {"round": 1, "median": 21.4211, "p95": 7.1008, "noise": 0.0822}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 2, "p95": 2, "noise": 0},
     "energy": {"round": 1, "median": 0.846, "p95": 1.066, "noise": 0.0875},
@@ -664,6 +791,10 @@
    }
   },
   "voice-playback": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 242.5, "p95": 242.6, "noise": 0.0019},
+    "time": {"round": 1, "median": 21.223, "p95": 6.4178, "noise": 0.0078}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 3, "p95": 3, "noise": 0},
     "energy": {"round": 1, "median": 0.795, "p95": 0.928, "noise": 0.5898},
@@ -685,6 +816,10 @@
    }
   },
   "window-resize": {
+   "linux-x11": {
+    "memory": {"round": 1, "median": 396.0, "p95": 396.5, "noise": 0.0023},
+    "time": {"round": 1, "median": 51.9804, "p95": 201.3885, "noise": 0.0315}
+   },
    "macos-ca": {
     "commits": {"round": 1, "median": 5, "p95": 5, "noise": 0},
     "energy": {"round": 1, "median": 1.702, "p95": 1.883, "noise": 0.1056},

@@ -153,6 +153,17 @@ class Records(unittest.TestCase):
         arena.win(types.SimpleNamespace(records=self.records, results=[early], pr="a#2", login="someone", unpaid=False))
         self.assertEqual((self.entry()["round"], len(self.entry()["won"])), (2, 1))
 
+    def test_a_track_that_is_mostly_noise_gets_no_record(self):
+        loud = report(10, tracks={"time": arena.track([10, 10, 10]), "memory": arena.track([1, 2, 5])})
+        path = str(self.folder / "loud.json.records")
+        arena.record(types.SimpleNamespace(records=path, reports=[self.save("loud.json", loud)], force=False))
+        self.assertEqual(list(arena.load(path)["benches"]["fling"]["macos-ca"]), ["time"])
+
+    def test_a_track_without_a_record_has_no_rounds(self):
+        records = arena.load(self.records)
+        del records["benches"]["fling"]["macos-ca"]["time"]
+        self.assertFalse(arena.compare(report(10), report(9), records=records)["passed"])
+
     def test_one_pull_request_wins_a_track_once(self):
         self.win("a#1", 10, 9)
         with self.assertRaises(SystemExit):
