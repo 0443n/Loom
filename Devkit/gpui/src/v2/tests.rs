@@ -272,18 +272,23 @@ fn mask_transform_and_diagonal_gradient() {
 }
 
 #[test]
-fn unpremultiply_matches_gpui() {
-    let pixels: Vec<[u8; 4]> = (0..=255)
-        .flat_map(|a| (0..=255).map(move |c| [c, 255 - c, c / 2, a]))
-        .collect();
-    for (step, count) in [(1, 65536), (257, 65536), (4099, 65533), (4099, 3), (7, 1)] {
-        let mut bytes = (0..count)
-            .flat_map(|i| pixels[i * step % pixels.len()])
-            .collect::<Vec<_>>();
-        let expected =
-            gpui::BgraImage::from_premultiplied_bgra(count as u32, 1, bytes.clone()).unwrap();
-        frame::unpremultiply(&mut bytes);
-        assert_eq!(bytes.as_chunks::<4>().0, expected.pixels());
+fn scaled_translucent_pictures_keep_the_colour_of_their_edges() {
+    let bytes = picture(16, 16, 0, |x, y| {
+        let alpha = [255u8, 0, 32, 128][(x / 2 + y / 2) % 4];
+        [alpha, alpha, alpha, alpha]
+    });
+    for side in [16., 23., 37.] {
+        let mut list = List::new();
+        list.quad([0., 0., 40., 40.], WHITE);
+        upload_picture(&mut list, 16, 16, &bytes);
+        let mut words = vec![1, 0, 1, 0];
+        words.extend([1.4, 1.7, side, side].map(f32::to_bits));
+        words.extend([0f32; 4].map(f32::to_bits));
+        words.extend([0f32, 0., 1., 1., 1.].map(f32::to_bits));
+        list.push(5, &words);
+        let pixels = headless(40, 40, 1., &list.finish()).unwrap();
+        let darkest = pixels.iter().min().unwrap();
+        assert!(*darkest >= 253, "white on white shows {darkest} at {side} points");
     }
 }
 
@@ -1335,7 +1340,11 @@ fn tall_group_after_short_group_keeps_its_bottom_edge() {
         }
     }
     assert_eq!(surface.cache.pooled_pages(1024), 2);
-    assert_eq!(surface.cache.target_bytes().1, 16 * 1024 * 1024);
+    assert_eq!(surface.cache.pooled_pages(256), 1);
+    assert_eq!(
+        surface.cache.target_bytes().1,
+        crate::budget::scratch_page_bytes(256) + crate::budget::scratch_page_bytes(1024) * 2
+    );
 }
 
 #[test]
