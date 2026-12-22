@@ -22,6 +22,16 @@ final class MetalGlassPathSDFTests: XCTestCase {
         XCTAssertEqual(MetalGlassPathSDF.imageRect(box: [0, 0, 200, 150]), [-34, -34, 268, 218])
     }
 
+    func testGroupClampAndImageRectsFollowTheCapturedGlassEffectContainers() {
+        XCTAssertEqual(MetalGlassPathSDF.groupClamp(m: 114, spacing: 20), 24.28562952656624, accuracy: 1e-9)
+        XCTAssertEqual(MetalGlassPathSDF.groupClamp(m: 114, spacing: 40), 44, accuracy: 1e-12)
+        XCTAssertEqual(MetalGlassPathSDF.groupClamp(m: 57, spacing: 0), 12.890357668551713, accuracy: 1e-12)
+        XCTAssertEqual(MetalGlassPathSDF.groupClamp(m: 95, spacing: 0), 17.50482282025848, accuracy: 1e-9)
+        XCTAssertEqual(MetalGlassPathSDF.groupClamp(m: 171, spacing: 20), 41.90279930729474, accuracy: 1e-12)
+        XCTAssertEqual(MetalGlassPathSDF.groupImageRect(box: [80.066535949707031, 93, 119.86692810058594, 114], m: 114, spacing: 20), [59, 72, 162, 156])
+        XCTAssertEqual(MetalGlassPathSDF.groupImageRect(box: [210, 96, 120, 108], m: 114, spacing: 40), [170, 56, 200, 188])
+    }
+
     func testJumpFloodStepsHalveDownToOne() {
         XCTAssertEqual(MetalGlassPathSDF.jumps(width: 552, height: 532), [512, 256, 128, 64, 32, 16, 8, 4, 2, 1])
         XCTAssertEqual(MetalGlassPathSDF.jumps(width: 3, height: 2), [2, 1])
