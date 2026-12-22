@@ -128,7 +128,9 @@ struct Options {
                 steps.append(.files(v[0], v[1], parts[2].split(separator: ",").map(String.init), released: argument == "--drop"))
             case "--bench": bench = value
             case "--json": report = URL(fileURLWithPath: value)
-            case "--frames": frames = max(1, Int(value) ?? 240)
+            case "--frames":
+                guard let count = Int(value), count > 0 else { throw Failure("--frames needs a positive integer") }
+                frames = count
             case "--wait": steps.append(.wait(try numbers(value, 1, argument)[0]))
             default: throw Failure("unknown option \(argument)\n" + Self.usage)
             }
