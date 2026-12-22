@@ -104,7 +104,7 @@ public enum LoomMetalGlassSettings {
 }
 
 final class LoomMetalGlass {
-    static var enabled = ProcessInfo.processInfo.environment["TG_LOOM_METAL_GLASS"] == "1"
+    static var enabled = ProcessInfo.processInfo.environment["TG_LOOM_METAL_GLASS"] == "1" || LoomGlassBackends.shared.isRequestedByEnvironment
     static var reduceTransparency: () -> Bool = { LoomAccessibilityDisplay.reduceTransparency() }
     static var stills = false
     static var sharesCaptures = true
