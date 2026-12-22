@@ -5,6 +5,7 @@ import LoomCore
 
 final class Screen: LoomRuntimeDelegate {
     private lazy var session = open()
+    private lazy var focusedFieldSlot = document.slot(named: "$focusedField")
     private let document: Document
     private let state: [String: Value]
     private let libraries: LoomLibraries
@@ -864,10 +865,11 @@ final class Screen: LoomRuntimeDelegate {
     }
 
     private func focus(_ e: Element?, notify: Bool = true) {
-        guard painter.field?.element !== e else { return }
+        guard e == nil ? painter.field != nil : painter.field?.element !== e else { return }
         painter.menu = nil
         if let old = painter.field {
             if old.editor.endSession().committed { save(old) }
+            if let slot = focusedFieldSlot { runtime.set(slot: slot, .string("")) }
             if let element = old.element, let action = element.style.onFocus {
                 runtime.perform(action: action, on: element, arguments: [.bool(false), .bool(false), .bool(true)])
             }
@@ -875,6 +877,11 @@ final class Screen: LoomRuntimeDelegate {
         painter.field = e.map {
             Self.sessions = Self.sessions == .max ? 1 : Self.sessions + 1
             return Field($0, texts: painter.texts, session: Self.sessions, since: clock.now)
+        }
+        if let e, let slot = focusedFieldSlot {
+            var owner: Element? = e
+            while let field = owner, field.style.id.isEmpty { owner = field.parent }
+            runtime.set(slot: slot, .string(owner?.style.id ?? ""))
         }
         if let e, let action = e.style.onFocus { runtime.perform(action: action, on: e, arguments: [.bool(true), .bool(true), .bool(true)]) }
         publish()

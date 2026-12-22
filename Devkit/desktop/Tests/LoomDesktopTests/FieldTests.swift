@@ -142,4 +142,54 @@ final class FieldTests: XCTestCase {
         window.down(CGPoint(x: 5, y: 5), button: 0, clicks: 1, modifiers: 0)
         XCTAssertFalse(child.editing)
     }
+
+    func testFocusedFieldTracksTheNearestIdAndClearsOnBlur() throws {
+        let document = try LoomCompiler.compile("""
+        state query = ""
+        state locked = false
+        state shown = true
+        on check() { emit("current", focusedField) }
+        VStack {
+            SearchField("Search", text: $query).id("search").disabled(locked)
+                .onFocus { emit("focus", focused, focusedField) }
+            if shown { VStack { TextField("Name") }.id("group") }
+            TextField("Password").secretField("password")
+            Text("[" + focusedField + "]")
+        }
+        """)
+        let size = CGSize(width: 300, height: 200)
+        let screen = try Screen(document: document, title: "", size: size, state: [:])
+        var events: [[String]] = []
+        screen.emitted = { _, args in
+            events.append(args.map(\.text))
+            return true
+        }
+        screen.frame(size, scale: 1, time: 0)
+        XCTAssertTrue(screen.focus(on: "search"))
+        XCTAssertTrue(screen.focus(on: "search"))
+        screen.frame(size, scale: 1, time: 0.1)
+        XCTAssertEqual(screen.accessNodes().last?.label, "[search]")
+        screen.key("tab", modifiers: 0)
+        screen.send("check")
+        screen.key("tab", modifiers: 0)
+        XCTAssertTrue(screen.editing)
+        screen.send("check")
+        screen.key("tab", modifiers: 1)
+        screen.send("check")
+        screen.key("escape", modifiers: 0)
+        screen.send("check")
+        XCTAssertEqual(events, [["true", "search"], ["false", ""], ["group"], [""], ["group"], [""]])
+        events.removeAll()
+        XCTAssertTrue(screen.focus(on: "search"))
+        screen.change(0) { $0.set("locked", .bool(true)) }
+        screen.frame(size, scale: 1, time: 1)
+        screen.key("tab", modifiers: 0)
+        screen.send("check")
+        screen.change(0) { $0.set("shown", .bool(false)) }
+        screen.frame(size, scale: 1, time: 2)
+        screen.frame(size, scale: 1, time: 3)
+        XCTAssertEqual(screen.accessNodes().last?.label, "[]")
+        screen.send("check")
+        XCTAssertEqual(events, [["true", "search"], ["false", ""], ["group"], [""]])
+    }
 }
