@@ -29,7 +29,7 @@ public struct LoomDeveloperCommand {
     \(program) record <screen> [--scenario name] [--width points] [--step n] [--element id] [--anonymize true]
     \(program) graph <screen|component|lib.fn> [--offset n] [--limit n]
     \(program) budget <screen> [--scenario name]
-    \(program) bench <screen|dir>... [--runs n] [--fixture file.mock.json] [--snapshots dir] [--output report.json]   opens, settles, updates and scrolls each screen; needs LOOM_BENCH=1
+    \(program) bench <screen[@scenario]|dir>... [--runs n] [--fixture file.mock.json] [--snapshots dir] [--output report.json]   opens, settles, updates and scrolls each screen; needs LOOM_BENCH=1
     \(program) validate <screen> [--width n] [--inset n]
     \(program) query <screen> "kind=text and truncated" [--tokens n]
     \(program) diff <before.json> <after.json> [--points n] [--color n]
@@ -224,10 +224,11 @@ public struct LoomDeveloperCommand {
             return result(String(decoding: try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]), as: UTF8.self), report, ok: report["passed"] as? Bool == true)
         case "bench":
             guard !positionals.isEmpty, let runs = Int(values["--runs"] ?? "5"), runs > 0 else { throw LoomToolError("bench takes screens or folders and a positive --runs") }
-            let screens = try positionals.flatMap { name -> [URL] in
-                let file = try screen(name)
+            let screens = try positionals.flatMap { name -> [(file: URL, scenario: String?)] in
+                let parts = name.split(separator: "@", maxSplits: 1).map(String.init)
+                let file = try screen(parts[0])
                 let folder = try file.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
-                return folder ? LoomDeveloperTools.benchScreens(in: file) : [file]
+                return folder ? LoomDeveloperTools.benchScreens(in: file).map { ($0, nil) } : [(file, parts.count > 1 ? parts[1] : nil)]
             }
             let report = try tools.bench(screens, fixture: values["--fixture"].map(local), runs: runs, snapshots: values["--snapshots"].map(local))
             if let output = values["--output"] {

@@ -141,7 +141,8 @@ class Suite:
         names = bench["screens"]
         if isinstance(names, str):
             names = (self.root / names).read_text().split()
-        return [str(files[n]) for n in names if n in files]
+        pairs = [n.partition("@") for n in names]
+        return [str(files[n]) + mark + scenario for n, mark, scenario in pairs if n in files]
 
     def fixture(self, name, folder):
         made = subprocess.run(confined([sys.executable, "-B", str(self.root / "tools/arena/fixtures.py"), name], self.root), capture_output=True, text=True)

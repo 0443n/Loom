@@ -139,6 +139,15 @@ class Records(unittest.TestCase):
 
 
 class Files(unittest.TestCase):
+    def test_a_screen_can_name_its_scenario(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = pathlib.Path(root).resolve() / "packages/A/Sources/A/Loom"
+            folder.mkdir(parents=True)
+            for name in ("a.one.loom", "a.two.loom", "a.two.test.loom"):
+                (folder / name).touch()
+            found = arena.Suite(root).screens({"screens": ["a.one@full state", "a.two", "a.gone"]})
+            self.assertEqual(found, [f"{folder}/a.one.loom@full state", f"{folder}/a.two.loom"])
+
     def test_every_recorded_bench_exists(self):
         if (HOME / "records.json").exists():
             self.assertLessEqual(set(arena.load(HOME / "records.json")["benches"]), set(arena.load(HOME / "benches.json")["benches"]))
