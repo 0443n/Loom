@@ -227,8 +227,8 @@ impl Render for Screen {
                 if command && key == "v" {
                     if let Some(paste) = PASTE.get() {
                         paste();
-                    } else {
-                        field::paste(&cx.read_from_clipboard().and_then(|item| item.text()).unwrap_or_default());
+                    } else if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                        field::paste(&text);
                     }
                 } else if let Some(at) = NAMED.iter().position(|n| *n == key).filter(|at| command || *at < 13) {
                     input(|h| (h.key)(0, at as u32, mask(modifiers)));
