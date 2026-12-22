@@ -1,4 +1,4 @@
-import CoreGraphics
+import Foundation
 import LoomCore
 
 private let gallery = CGSize(width: 1800, height: 1360)

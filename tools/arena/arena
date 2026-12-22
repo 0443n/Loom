@@ -21,17 +21,25 @@ sys.dont_write_bytecode = True
 
 HOME = pathlib.Path(os.environ.get("ARENA_HOME") or pathlib.Path(__file__).resolve().parent)
 RULES = {"base": 50, "growth": 1.25, "cap": 300, "bonus": 1.5, "bonusGain": 0.15, "pullRequestCap": 450, "gain": 0.03}
-METRICS = {"time": ("ms", 0.03), "energy": ("mJ", 0.03), "instructions": ("M", 0.01), "memory": ("MB", 0.03), "gpu": ("ms", 0.03)}
+METRICS = {"time": ("ms", 0.03), "energy": ("mJ", 0.03), "instructions": ("M", 0.01), "memory": ("MB", 0.03), "gpu": ("ms", 0.03), "cycles": ("M", 0.03)}
 TARGETS = {"commits": ("per frame", 1), "submissions": ("per frame", 1), "idle": ("per frame", 0.05), "mirror": ("ms", 1), "dropped": ("frames", 0), "footprint": ("x CA", 1.5)}
 HEAP_SLACK = (0.05, 60)
 BUSY = r"xcodebuild|swift-build|swift-test|swift-frontend|xctest|rustc|cargo|clang|ld|ffmpeg|LoomLayoutBench|loomc-telegram|loomc"
 QUIET_SHARE = 15
-TIMED = {"time", "energy", "gpu", "mirror", "dropped"}
+TIMED = {"time", "energy", "gpu", "cycles", "mirror", "dropped"}
 
 
 def confined(command, root):
     profile = os.environ.get("ARENA_SANDBOX")
     return ["/usr/bin/sandbox-exec", "-D", f"ROOT={root}", "-f", profile, "/usr/bin/env", f"HOME={root}/.build/home", *command] if profile else command
+
+
+def platform_of(backend):
+    if backend != "desktop":
+        return "macos-" + backend
+    if sys.platform.startswith("linux"):
+        return "linux-wayland" if os.environ.get("WAYLAND_DISPLAY") else "linux-x11"
+    return "windows" if sys.platform == "win32" else "macos-desktop"
 
 
 def fail(text):
@@ -100,6 +108,25 @@ class Suite:
     def fixed(self):
         return dict(reversed(line.split(None, 3)[1::2]) for line in self.git("ls-files", "-s", "--", *self.config["fixed"]).splitlines())
 
+    def desktop(self, name, runs):
+        program = os.environ.get("LOOM_DESKTOP") or str(self.root / "Devkit/desktop/dist/LoomDesktop/LoomDesktop")
+        if not pathlib.Path(program).exists():
+            fail(f"no {program}; run Devkit/desktop/package.sh or set LOOM_DESKTOP")
+        reports = []
+        with tempfile.TemporaryDirectory() as folder:
+            for _ in range(runs):
+                out = pathlib.Path(folder, "out.json")
+                out.unlink(missing_ok=True)
+                done = subprocess.run(confined([program, "--bench", name, "--json", str(out)], self.root), capture_output=True, text=True, timeout=300)
+                if not out.exists():
+                    return {"tracks": {}, "failed": {name: (done.stderr or "crashed")[-300:]}}
+                reports.append(load(out))
+        tracks = {"time": track([round(r["processMs"] / r["frames"], 4) for r in reports], [round(percentile(r["frameMs"], 0.95), 4) for r in reports]),
+                  "memory": track([round(r["peakMegabytes"], 1) for r in reports])}
+        if all(r.get("megaCycles") for r in reports):
+            tracks["cycles"] = track([round(r["megaCycles"], 2) for r in reports])
+        return {"tracks": tracks, "failed": {}}
+
     def names(self):
         return sorted(self.config["benches"])
 
@@ -133,6 +160,8 @@ class Suite:
         return {**os.environ, "LOOM_BACKEND": "gpui", "LOOM_GPUI_BUNDLE": bundle}
 
     def execute(self, names, backend, runs, snapshots=None, quick=False):
+        if backend == "desktop":
+            return {name: self.desktop(name, runs) for name in names}
         self.build()
         result = {}
         with tempfile.TemporaryDirectory() as folder:
@@ -230,10 +259,12 @@ def summary(track, data):
 
 def machine():
     read = lambda name: subprocess.run(["/usr/sbin/sysctl", "-n", name], capture_output=True, text=True).stdout.strip() if sys.platform == "darwin" else ""
-    return {"model": read("machdep.cpu.brand_string") or platform.processor() or platform.machine(), "system": platform.platform(), "cores": os.cpu_count(), "load": round(os.getloadavg()[0], 2)}
+    return {"model": read("machdep.cpu.brand_string") or platform.processor() or platform.machine(), "system": platform.platform(), "cores": os.cpu_count(), "load": round(os.getloadavg()[0], 2) if hasattr(os, "getloadavg") else 0}
 
 
 def heavy(ours=()):
+    if sys.platform == "win32":
+        return set()
     listing = subprocess.run(["ps", "-Ao", "pcpu=,comm="], capture_output=True, text=True).stdout
     rows = [(float(share.replace(",", ".")), os.path.basename(name)) for share, _, name in (line.strip().partition(" ") for line in listing.splitlines()) if name]
     busy = [(share, name) for share, name in rows if re.fullmatch(BUSY, name) and name not in ours]
@@ -265,7 +296,8 @@ class Watch(threading.Thread):
 
 
 def measured(options, suite, *arguments, **named):
-    suite.build()
+    if options.backend != "desktop":
+        suite.build()
     if named.get("quick"):
         return suite.execute(*arguments, **named)
     options.deadline = getattr(options, "deadline", None) or time.time() + options.wait * 60
@@ -283,7 +315,7 @@ def measured(options, suite, *arguments, **named):
 
 
 def report_of(suite, backend, benches):
-    return {"schema": 1, "repository": suite.config["repository"], "commit": suite.git("rev-parse", "HEAD"), "platform": f"macos-{backend}",
+    return {"schema": 1, "repository": suite.config["repository"], "commit": suite.git("rev-parse", "HEAD"), "platform": platform_of(backend),
             "date": datetime.date.today().isoformat(), "machine": machine(), "benches": benches}
 
 
@@ -318,10 +350,15 @@ def pictures(folder):
     return {str(f.relative_to(folder)): hashlib.sha256(f.read_bytes()).hexdigest() for f in folder.rglob("*.png")}
 
 
-def compare_pictures(base, again, head):
-    base, again, head = pictures(base), pictures(again), pictures(head)
-    steady = {name for name in base if again.get(name) == base[name]}
-    return {"compared": len(steady), "unsteady": len(base) - len(steady), "changed": sorted(name for name in steady if head.get(name) != base[name]), "missing": sorted(set(base) - set(head))}
+def compare_pictures(folder):
+    seen = {side: {} for side in ("base", "head")}
+    shots = {side: sorted(folder.glob(side + "*")) for side in seen}
+    for side, takes in shots.items():
+        for take in takes:
+            for name, digest in pictures(take).items():
+                seen[side].setdefault(name, set()).add(digest)
+    base, head = seen["base"], seen["head"]
+    return {"compared": len(base), "unsteady": sum(len(v) > 1 for v in base.values()), "changed": sorted(n for n in base if n in head and not base[n] & head[n]), "missing": sorted(set(base) - set(head))}
 
 
 def compare_track(track, base, head):
@@ -413,7 +450,7 @@ def markdown(result):
         lines += ["", f"Instructions of {len(others)} other benches: {sum(r['result'] == 'worse' for r in others)} worse beyond noise."]
     if result["pictures"]:
         p = result["pictures"]
-        lines += ["", f"Day and night pictures: {p['compared']} compared, {len(p['changed'])} changed. {p['unsteady']} skipped because they differ between two runs of the base."]
+        lines += ["", f"Day and night pictures: {p['compared']} compared, {len(p['changed'])} changed. {p['unsteady']} differ between runs of the base itself."]
     if result["gates"]:
         lines += ["", "**Failed checks**", *(f"- {g}" for g in result["gates"])]
     if result["passed"]:
@@ -432,14 +469,15 @@ def duel(options):
     if not names:
         fail("none of these benches exist in the base")
     for suite in (base, head):
-        suite.build()
+        if options.backend != "desktop":
+            suite.build()
     folder = pathlib.Path(tempfile.mkdtemp(prefix="arena-"))
     try:
         def measure(chosen, first):
             before, after = {}, {}
             for name in chosen:
-                for suite, total, label in ((base, before, "base"), (head, after, "head"), (head, after, None), (base, before, "again")):
-                    merge(total, measured(options, suite, [name], options.backend, options.runs, folder / label if first and label else None))
+                for suite, total, label in ((base, before, "base"), (head, after, "head"), (head, after, "head-2"), (base, before, "base-2")):
+                    merge(total, measured(options, suite, [name], options.backend, options.runs, folder / label if first else None))
             return before, after
 
         def quick(chosen):
@@ -454,9 +492,15 @@ def duel(options):
                      for n, one in one_all.items() if one["tracks"] for two in [two_all[n]] if two["tracks"]}
             moved = {n: abs(r["gain"]) for n, r in moved.items() if abs(r["gain"]) > max(METRICS["instructions"][1], r["noise"])}
             names = sorted(sorted(moved, key=moved.get, reverse=True)[:options.auto] + [n for n in names if n not in layout]) or layout[:1]
-        others = [n for n in shared if n not in names and base.bench(n)["kind"] == "layout"]
+        others = [n for n in shared if n not in names and base.bench(n)["kind"] == "layout"] if options.backend != "desktop" else []
         before, after = measure(names, True)
-        shots = compare_pictures(folder / "base", folder / "again", folder / "head")
+        shots = compare_pictures(folder) if options.backend != "desktop" else None
+        for take in range(3, 6):
+            again = sorted({n for n in names if shots and any(c.startswith(n) for c in shots["changed"])})
+            for name in again:
+                for suite, label in ((base, "base"), (head, "head")):
+                    suite.execute([name], options.backend, 1, folder / f"{label}-{take}")
+            shots = compare_pictures(folder) if again else shots
         rest = quick(others) if others else None
         records = load(options.records) if pathlib.Path(options.records).exists() else None
         old, new = base.fixed(), head.fixed()
@@ -601,7 +645,7 @@ def main():
 
     def measuring(sub, runs):
         sub.add_argument("benches", nargs="*")
-        sub.add_argument("--backend", choices=["ca", "gpui"], default="ca")
+        sub.add_argument("--backend", choices=["ca", "gpui", "desktop"], default="ca")
         sub.add_argument("--runs", type=int, default=runs)
         sub.add_argument("--json")
         sub.add_argument("--quiet", action="store_true", help="wait until no heavy job runs on this machine")

@@ -1,4 +1,5 @@
 import AppKit
+import LoomBenchScenes
 
 public struct BenchCommand {
     private let executable: String

@@ -84,4 +84,4 @@ sample $(pgrep -f -- '--child.*media-grid-zoom') 10 -mayDie
 
 ## Add a scenario
 
-Write `Sources/Scenarios/<name>.loom` from the parts in `kit.loom`, add a `Scenario` with a seed and a script to one of the `*Scenarios.swift` files, and record the baselines. It must be something a messenger does, pushed to its limit, with no work that only exists to be slow.
+Write `Scenes/Scenarios/<name>.loom` from the parts in `kit.loom`, add a `Scenario` with a seed and a script to one of the `*Scenarios.swift` files, and record the baselines. It must be something a messenger does, pushed to its limit, with no work that only exists to be slow.

@@ -42,6 +42,12 @@ The result is `dist/LoomDesktop`, with a `.tar.gz` beside it on macOS and Linux.
 
 `--preedit text@start,end` sets marked text the way an input method does and `--commit text` commits it. The range is the selection inside the marked text in UTF-16 units.
 
+`--bench` plays one scene of [LoomLayoutBench](../../Benchmarks/LoomLayoutBench/README.md) in a window and saves the time of every frame, the processor time and the peak memory. The [perf arena](../../tools/arena/README.md) uses it on Linux and Windows:
+
+```sh
+./LoomDesktop --bench chat-fling-live --frames 240 --json out.json
+```
+
 Surface lifetime is covered without a desktop session. Resize updates the surface and keeps coverage. A minimized window skips redraws until it is restored at the same size. Losing the surface, closing, and opening again resets text and image counts, and the last close leaves zero live surfaces:
 
 ```sh

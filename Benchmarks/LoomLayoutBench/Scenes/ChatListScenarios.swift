@@ -1,4 +1,4 @@
-import CoreGraphics
+import Foundation
 import LoomCore
 
 private let list = CGSize(width: 420, height: 1360)

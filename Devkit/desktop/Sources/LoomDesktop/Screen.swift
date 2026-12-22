@@ -15,7 +15,7 @@ final class Screen: LoomRuntimeDelegate {
     private let type: Typesetter
     private let images: Images
     private let painter: Painter
-    private let background: Ink
+    private var background: Ink
     private var updates: [String: Value]
     private var known = Set<ObjectIdentifier>()
     private var size: CGSize
@@ -70,6 +70,32 @@ final class Screen: LoomRuntimeDelegate {
         title = options.title ?? (document.title.isEmpty ? options.screen.deletingPathExtension().lastPathComponent : document.title)
         initialSize = options.size ?? CGSize(width: scenario.width ?? 420, height: scenario.height ?? 700)
         size = initialSize
+    }
+
+    init(document: Document, title: String, size: CGSize, state: [String: Value]) throws {
+        let palette = try Palette(file: nil, name: "Day")
+        images = try Images(icons: nil, media: nil)
+        environment = try Environment(nil)
+        clock = Clock()
+        mock = Mock([:], clock: clock)
+        type = Typesetter(palette: palette, images: images)
+        painter = Painter(type: type, images: images)
+        background = palette.ink(.token("background"), "background")
+        (self.document, self.title, self.state, libraries, rightToLeft, updates) = (document, title, state, .standard, false, [:])
+        (self.size, initialSize) = (size, size)
+    }
+
+    func change(_ animation: Double, _ body: (LoomRuntime) -> Void) {
+        if animation > 0 { runtime.animateNextFlush(animation) }
+        body(runtime)
+    }
+
+    func count(_ slot: String) -> Int { runtime.value(of: slot)?.asList?.count ?? 0 }
+
+    func repaint(dark: Bool) {
+        guard let palette = try? Palette(file: nil, name: dark ? "Night" : "Day") else { return }
+        type.palette = palette
+        background = palette.ink(.token("background"), "background")
     }
 
     private func open() -> LoomLayoutSession {

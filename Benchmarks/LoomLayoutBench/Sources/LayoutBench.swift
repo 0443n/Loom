@@ -1,6 +1,6 @@
 import AppKit
+import LoomBenchScenes
 import LoomBenchSupport
-import LoomCompiler
 import LoomCore
 @_spi(LoomBench) @_spi(LoomTools) import LoomUI
 
@@ -33,17 +33,8 @@ public final class LayoutBench {
         MainLoop.shared.install()
     }
 
-    public static func document(_ name: String) throws -> Document {
-        guard let folder = Bundle.module.resourceURL?.appendingPathComponent("Scenarios") else { throw LayoutBenchError.unavailable("the scenario folder is missing") }
-        let source = try String(contentsOf: folder.appendingPathComponent(name + ".loom"), encoding: .utf8)
-        return try LoomCompiler.compile(source, modules: { path, _ in
-            let file = folder.appendingPathComponent((path as NSString).lastPathComponent)
-            return LoomModuleSource(id: file.path, text: try String(contentsOf: file, encoding: .utf8))
-        }, sourceID: folder.appendingPathComponent(name + ".loom").path)
-    }
-
     public func measure(_ scenario: Scenario) throws -> ScenarioResult {
-        let document = try Self.document(scenario.name)
+        let document = try scenario.document()
         let counted = options.warmsUp ? autoreleasepool { run(scenario, document, probes: true) } : nil
         if let folder = options.snapshots {
             for dark in [false, true] { _ = autoreleasepool { run(scenario, document, snapshots: folder, dark: dark) } }
@@ -53,7 +44,7 @@ public final class LayoutBench {
     }
 
     public func loop(_ scenario: Scenario, seconds: Double) throws {
-        let document = try Self.document(scenario.name)
+        let document = try scenario.document()
         let end = CACurrentMediaTime() + seconds
         while CACurrentMediaTime() < end { _ = autoreleasepool { run(scenario, document) } }
     }

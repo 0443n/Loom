@@ -81,6 +81,18 @@ class Judging(unittest.TestCase):
         self.assertFalse(arena.compare(report(10), head)["passed"])
 
 
+class Pictures(unittest.TestCase):
+    def test_a_picture_changed_only_if_it_never_matches(self):
+        with tempfile.TemporaryDirectory() as name:
+            folder = pathlib.Path(name)
+            for take, shots in {"base": "ax", "base-2": "bx", "head": "by", "head-2": "cz"}.items():
+                (folder / take).mkdir()
+                for file, text in zip(("flicker.png", "steady.png"), shots):
+                    (folder / take / file).write_text(text)
+            result = arena.compare_pictures(folder)
+            self.assertEqual((result["changed"], result["missing"], result["unsteady"]), (["steady.png"], [], 1))
+
+
 class Records(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

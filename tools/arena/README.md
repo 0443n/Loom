@@ -25,6 +25,7 @@ Maintainers can set records, but they earn no points.
 | `energy` | energy of the process, from the kernel's counters | −3% |
 | `instructions` | instructions of the process. It is the least noisy track, so it decides when time is unclear | −3% |
 | `memory` | peak footprint | −3% |
+| `cycles` | processor cycles of the process (Windows) | −3% |
 | `gpu` | GPU time of the process (GPUI) | −3% |
 | `commits` | worst number of Core Animation commits in one frame | reach 1 |
 | `submissions` | worst number of GPU submissions in one frame (GPUI) | reach 1 |
@@ -40,6 +41,7 @@ A target track pays once, when the bench reaches its target. "Worst" means over 
 ```sh
 tools/arena/arena run chat-fling-live                        # JSON on stdout
 bash Devkit/gpui/build.sh && tools/arena/arena run chat-fling-live --backend gpui
+Devkit/desktop/package.sh && tools/arena/arena run chat-fling-live --backend desktop
 git worktree add ../loom-base origin/main
 tools/arena/arena duel --base ../loom-base chat-fling-live   # base, yours, yours, base, then the verdict
 ```
@@ -48,7 +50,7 @@ tools/arena/arena duel --base ../loom-base chat-fling-live   # base, yours, your
 
 ## Judging
 
-A maintainer comments `/arena`, or `/arena chat-fling-live search-typing`, on your pull request. The reference machine waits until no other heavy job runs, measures your exact commit against its base, and posts the table. A new push needs a new `/arena`. The round is yours when the pull request is merged.
+A maintainer comments `/arena`, or `/arena chat-fling-live search-typing`, on your pull request. The reference machine waits until no other heavy job runs, measures your exact commit against its base, and posts the table. If it stays busy for an hour, it judges only what other jobs can't disturb: instructions, memory, commits and submissions. Ask again later for time and energy. A new push needs a new `/arena`. The round is yours when the pull request is merged.
 
 ## Platforms
 
@@ -56,10 +58,13 @@ A maintainer comments `/arena`, or `/arena chat-fling-live search-typing`, on yo
 |---|---|---|
 | `macos-ca` (Core Animation) | Mac Studio, M5 Ultra | open |
 | `macos-gpui` | Mac Studio, M5 Ultra | open |
-| Linux X11 and Wayland, Windows, Android | none that is fixed yet | needs a portable runner for these benches |
-| iOS | none | needs a device |
+| `linux-x11`, `linux-wayland` | none that is fixed yet: a shared ARM VM | provisional records |
+| `windows` | none that is fixed yet: a shared ARM VM | provisional records |
+| Android, iOS | none | not open yet |
 
-A win on one platform counts on its own.
+On Linux and Windows the same scenes run in [LoomDesktop](../../Devkit/desktop/README.md) with `--backend desktop`. `time` is the processor time of the whole process per frame there, its p95 is the layout and paint of one frame, and Windows adds `cycles`. A round on a provisional record is judged by hand.
+
+A win on one platform counts on its own, but it may not slow down another.
 
 ## For maintainers
 

@@ -14,6 +14,9 @@ enum Desktop {
     static var steps: [Options.Step] = []
     static var ahead = 0.0
     static var home: Screen?
+    #if LOOM_CAPTURE
+    static var bench: Bench?
+    #endif
     #if os(Windows) && LOOM_PLATFORM_SERVICES
     static var displays: PlatformObservation?
     #endif
@@ -51,6 +54,9 @@ enum Desktop {
 }
 
 func frame(_ width: Float, _ height: Float, _ scale: Float, _ time: Double) {
+    #if LOOM_CAPTURE
+    if let bench = Desktop.bench { return bench.frame(Double(scale)) }
+    #endif
     Desktop.screen?.frame(CGSize(width: Double(width), height: Double(height)), scale: Double(scale), time: time + Desktop.ahead)
 }
 
@@ -136,7 +142,19 @@ do {
         screen.type(text)
     }
     #endif
-    let screen = try options.home ? Desktop.start(options) : Screen(options)
+    let screen: Screen
+    if let name = options.bench {
+        #if LOOM_CAPTURE
+        guard let report = options.report else { throw Failure("--bench needs --json") }
+        let bench = try Bench(name, frames: options.frames, output: report)
+        Desktop.bench = bench
+        screen = bench.screen
+        #else
+        throw Failure("this build cannot measure \(name)")
+        #endif
+    } else {
+        screen = try options.home ? Desktop.start(options) : Screen(options)
+    }
     Desktop.screen = screen
     Desktop.steps = options.steps
     let width = Float(screen.initialSize.width), height = Float(screen.initialSize.height)

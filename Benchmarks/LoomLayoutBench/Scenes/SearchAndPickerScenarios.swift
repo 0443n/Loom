@@ -1,4 +1,4 @@
-import CoreGraphics
+import Foundation
 import LoomCore
 
 private let column = CGSize(width: 520, height: 1360)

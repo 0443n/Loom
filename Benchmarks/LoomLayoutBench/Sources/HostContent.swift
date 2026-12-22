@@ -1,4 +1,5 @@
 import AppKit
+import LoomBenchScenes
 import LoomCore
 import LoomUI
 

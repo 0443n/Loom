@@ -1,10 +1,10 @@
 import Foundation
 import LoomCore
 
-struct SeededData {
+public struct SeededData {
     var random: SeededRandom
 
-    init(seed: UInt64) { random = SeededRandom(seed) }
+    public init(seed: UInt64) { random = SeededRandom(seed) }
 
     static let names = ["Marta Kowalska", "Deniz", "Olga Petrova", "Liam", "Noor Haddad", "Jonas Weber", "Aiko", "Sofia Marin", "Tariq", "Elena V.", "Pavel", "Chloé Dubois", "Ravi Patel", "Hanna", "Luca Bianchi", "Yusuf", "Ines", "Mateo Cruz", "Zoë", "Anders"]
     static let words = ["the", "meeting", "moved", "to", "Thursday", "so", "please", "check", "your", "calendar", "and", "bring", "photos", "from", "last", "weekend", "because", "everyone", "asked", "about", "that", "bridge", "near", "station", "where", "we", "found", "great", "coffee", "привет", "завтра", "в", "девять", "makemake", "extraordinarily", "long", "words", "wrap", "nicely", "عندما", "نلتقي", "🎉", "👍🏽", "日本語", "テスト", "ok", "yes", "maybe", "later", "tonight"]
