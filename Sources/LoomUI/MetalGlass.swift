@@ -88,7 +88,7 @@ final class LoomMetalGlassGroup {
     private(set) var lastCaptureSeconds = 0.0
     private(set) var lastGPUSeconds = 0.0
     private(set) var lastActive = false
-    private var inFlight = 0
+    private(set) var inFlight = 0
     private(set) var lastCopiedLayers = 0
 
     init(spacing: CGFloat) {

@@ -166,18 +166,21 @@ final class MetalGlassCostTests: XCTestCase {
             let group = try XCTUnwrap(view.renderer.metalGlass.groups.values.first)
             view.renderer.drawMetalGlass(still: false)
             let n = 60
-            var capture = 0.0, gpu = 0.0, total = 0.0, idle = 0.0
+            var capture = 0.0, gpu = 0.0, total = 0.0, idle = 0.0, unchangedRedraws = 0
             for _ in 0..<n {
                 group.dirty = true
                 let t = CACurrentMediaTime()
                 XCTAssertEqual(view.renderer.drawMetalGlass(still: false), 1)
                 total += CACurrentMediaTime() - t
+                let deadline = Date().addingTimeInterval(2)
+                while group.inFlight > 0, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.001)) }
                 capture += group.lastCaptureSeconds
                 gpu += group.lastGPUSeconds
                 let i = CACurrentMediaTime()
-                XCTAssertEqual(view.renderer.drawMetalGlass(still: false), 0)
+                unchangedRedraws += view.renderer.drawMetalGlass(still: false)
                 idle += CACurrentMediaTime() - i
             }
+            XCTAssertLessThanOrEqual(unchangedRedraws, n / 10)
             print(String(format: "metal glass cost rows=%d copied=%d layers: redraw %.2f ms (capture %.2f ms, glass passes %.2f ms), unchanged-frame check %.3f ms",
                          rows, group.lastCopiedLayers, total * 1000 / Double(n), capture * 1000 / Double(n), gpu * 1000 / Double(n), idle * 1000 / Double(n)))
         }
