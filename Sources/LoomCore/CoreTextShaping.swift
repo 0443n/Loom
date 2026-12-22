@@ -1,0 +1,81 @@
+#if canImport(AppKit) && canImport(CoreText)
+import CoreText
+import Foundation
+
+extension CTLine: LoomLineGeometry {
+    private var runs: [CTRun] { CTLineGetGlyphRuns(self) as! [CTRun] }
+
+    package var characterRange: NSRange {
+        let range = CTLineGetStringRange(self)
+        return NSRange(location: range.location, length: range.length)
+    }
+
+    package var metrics: LoomLineMetrics {
+        var ascent: CGFloat = 0
+        var descent: CGFloat = 0
+        var leading: CGFloat = 0
+        let width = CTLineGetTypographicBounds(self, &ascent, &descent, &leading)
+        return LoomLineMetrics(width: CGFloat(width), trailingWhitespace: CGFloat(CTLineGetTrailingWhitespaceWidth(self)),
+                               ascent: ascent, descent: descent, leading: leading)
+    }
+
+    package var startsRightToLeft: Bool {
+        runs.first.map { CTRunGetStatus($0).contains(.rightToLeft) } ?? false
+    }
+
+    package var containsRightToLeft: Bool {
+        runs.contains { CTRunGetStatus($0).contains(.rightToLeft) }
+    }
+
+    package var contextColorStart: Int? {
+        for run in runs {
+            let attributes = CTRunGetAttributes(run) as NSDictionary
+            if attributes.object(forKey: kCTForegroundColorFromContextAttributeName) != nil { return CTRunGetStringRange(run).location }
+        }
+        return nil
+    }
+
+    package func caret(at index: Int) -> LoomLineCaret {
+        var secondary: CGFloat = 0
+        let primary = CTLineGetOffsetForStringIndex(self, index, &secondary)
+        return LoomLineCaret(primary: primary, secondary: secondary)
+    }
+
+    package func character(at point: CGPoint) -> Int {
+        CTLineGetStringIndexForPosition(self, point)
+    }
+
+    package func pen(flush: CGFloat, width: CGFloat) -> CGFloat {
+        CGFloat(CTLineGetPenOffsetForFlush(self, flush, Double(width)))
+    }
+
+    package func glyphExtent(of range: NSRange) -> LoomLineExtent? {
+        var extent: LoomLineExtent?
+        for run in runs {
+            let runRange = CTRunGetStringRange(run)
+            let count = CTRunGetGlyphCount(run)
+            guard count > 0, runRange.location < NSMaxRange(range), runRange.location + runRange.length > range.location else { continue }
+            let glyphs = CFRange(location: 0, length: count)
+            var indices = [CFIndex](repeating: 0, count: count)
+            var positions = [CGPoint](repeating: .zero, count: count)
+            var advances = [CGSize](repeating: .zero, count: count)
+            CTRunGetStringIndices(run, glyphs, &indices)
+            CTRunGetPositions(run, glyphs, &positions)
+            CTRunGetAdvances(run, glyphs, &advances)
+            for glyph in 0 ..< count where NSLocationInRange(indices[glyph], range) {
+                let left = positions[glyph].x
+                let part = LoomLineExtent(minX: left, maxX: left + advances[glyph].width)
+                extent = extent.map { $0.union(part) } ?? part
+            }
+        }
+        return extent
+    }
+}
+
+extension LoomTypesetter.Breaker: LoomLineBreaking {
+    public func truncated(_ line: CTLine, maxWidth: CGFloat, reserve: CGFloat, truncation: CTLineTruncationType,
+                          token: () -> CTLine) -> (line: CTLine, truncated: Bool) {
+        LoomTypesetter.truncate(line, maxWidth: maxWidth, reserve: reserve, truncation: truncation, token: token)
+    }
+}
+#endif
