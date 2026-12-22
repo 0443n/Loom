@@ -430,7 +430,7 @@ public final class MetalGlassSegmentedLens {
         set { stretch.law = newValue }
     }
     public var pillDoubleDelay = 0.008
-    public var pillDropDoubleUntil = 0.060
+    public var pillDropDoubleUntil = 0.0
     public var settleEpsilon = 0.265
 
     func stepStretch(to t: Double) {
