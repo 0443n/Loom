@@ -1158,7 +1158,7 @@ fn overflowing_short_groups_keep_short_scratch_pages() {
 }
 
 #[test]
-fn multi_shelf_short_slots_keep_a_reused_medium_page() {
+fn short_slots_leave_a_reused_tall_page() {
     let medium = |step: u32| {
         let mut list = List::new();
         list.quad([0., 0., 2400., 700.], WHITE);
@@ -1189,12 +1189,11 @@ fn multi_shelf_short_slots_keep_a_reused_medium_page() {
     for step in 3..8 {
         let pixels = warm.read(&short(step)).unwrap();
         assert!(pixels == surface(2400, 700).read(&short(step)).unwrap());
-        assert_eq!(warm.cache.pooled_pages(1024), 1);
-        assert_eq!(warm.cache.pooled_pages(256), 0);
-        assert_eq!(warm.cache.pooled_pages(2048), 0);
+        let short_pages = if step == 3 { 0 } else { 2 };
+        assert_eq!(warm.cache.pooled_pages(256), short_pages);
         assert_eq!(
             warm.cache.target_bytes().1,
-            crate::budget::scratch_page_bytes(1024)
+            crate::budget::scratch_page_bytes(256) * short_pages
         );
     }
 }

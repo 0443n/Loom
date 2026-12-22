@@ -417,7 +417,9 @@ impl Painter<'_, '_> {
                 .raster(range, shape, local)?;
                 let texture = self.renderer.blur(&sharp, sigma)?;
                 self.cache.blurs += 1;
-                self.cache.give(extent(shape), sharp);
+                if !std::ptr::eq(&*texture, &*sharp) {
+                    self.cache.give(extent(shape), sharp);
+                }
                 let size = (texture.width() as u32, texture.height() as u32);
                 let has_gradient = self.cache.gradient_damage().len() > damage_start;
                 self.cache.store_layer(key, size, texture.clone(), None, has_gradient);
