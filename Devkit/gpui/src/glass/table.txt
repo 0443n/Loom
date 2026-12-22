@@ -1,0 +1,34 @@
+# shader entry kind vertex fragment_or_kernel files variants dst_format
+# files are concatenated in order after the variant prefix; variants half+full have an f16 source, full only f32
+# full prefix: alias H = f32; alias H2 = vec2<f32>; alias H3 = vec3<f32>; alias H4 = vec4<f32>;
+# half prefix: enable f16; alias H = f16; alias H2 = vec2<f16>; alias H3 = vec3<f16>; alias H4 = vec4<f16>;
+# prefix none means the files are used as they are; dst_format replaces the text DST_FORMAT
+1 1 draw canvas_vert glass_frag layout.wgsl+glass.wgsl half+full -
+2 2 draw canvas_vert tint_frag layout.wgsl+glass.wgsl full -
+2 3 draw canvas_vert rim_frag layout.wgsl+glass.wgsl full -
+3 4 draw canvas_vert vibrant_frag layout.wgsl+glass.wgsl+controls.wgsl half+full -
+3 5 draw canvas_vert group_frag layout.wgsl+glass.wgsl+controls.wgsl half+full -
+3 6 draw canvas_vert over_frag layout.wgsl+glass.wgsl+controls.wgsl half+full -
+3 7 draw canvas_vert clip_frag layout.wgsl+glass.wgsl+controls.wgsl half+full -
+3 8 draw canvas_vert displace_frag layout.wgsl+glass.wgsl+controls.wgsl half+full -
+3 9 draw canvas_vert foreground_frag layout.wgsl+glass.wgsl+controls.wgsl half+full -
+4 10 compute - lg_capture pyramid.wgsl half+full rgba8unorm
+4 11 compute - lg_copy_base pyramid.wgsl half+full rgba8unorm
+4 12 compute - lg_copy_blur pyramid.wgsl half+full rgba8unorm
+4 13 compute - lg_downsample pyramid.wgsl half+full rgba8unorm
+5 10 compute - lg_capture pyramid.wgsl half+full rgba16float
+5 11 compute - lg_copy_base pyramid.wgsl half+full rgba16float
+5 12 compute - lg_copy_blur pyramid.wgsl half+full rgba16float
+5 13 compute - lg_downsample pyramid.wgsl half+full rgba16float
+6 14 compute - path_cs sdf.wgsl none -
+6 15 compute - blur_cs sdf.wgsl none -
+6 16 compute - gradients_cs sdf.wgsl none -
+6 17 compute - rounded_cs sdf.wgsl none -
+6 18 compute - clear_cs sdf.wgsl none -
+6 19 compute - union_cs sdf.wgsl none -
+6 20 compute - border_cs sdf.wgsl none -
+7 21 draw area_vert keep_frag opacity.wgsl none -
+7 22 draw area_vert mix_frag opacity.wgsl none -
+8 23 compute - flood_init_cs flood.wgsl none -
+8 24 compute - flood_jump_cs flood.wgsl none -
+8 25 compute - flood_field_cs flood.wgsl none -
