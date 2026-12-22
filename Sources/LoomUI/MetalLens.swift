@@ -132,9 +132,12 @@ final class LoomMetalLens {
         let pillOffset = dark ? 0.08 : -0.08
         let s = Double(scale)
         let content: (MTLCommandBuffer, MTLTexture) -> Bool = { cb, out in
+            let saved = pipelines.gcOrigin
+            pipelines.gcOrigin = [Float(plan.originPixels[0]), Float(plan.originPixels[1]), Float(s)]
+            defer { pipelines.gcOrigin = saved }
             if progress < 1, !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: LoomGlassVibrant.offset(pillOffset), opacity: 1 - progress,
-                                                                           shape: (local, Double(local.height) / 2)),
-                                                canvas: plan.canvas.size, scale: s, gamma: 2.2) { return false }
+                                                                           shape: (rect, Double(rect.height) / 2)),
+                                                canvas: CGSize(width: canvas[0], height: canvas[1]), scale: s, gamma: 2.2) { return false }
             guard progress > 0.001 else { return true }
             let z = MetalGlassPress.lensSourceSize(lens: local, scale: s)
             return pipelines.encode(plan, source: out, out: out, commandBuffer: cb, foregroundAspect: Double(z.width / z.height), layerOpacity: progress)

@@ -210,6 +210,7 @@ public struct MetalGlassScene: Hashable {
     public var contentFill: MetalGlassTint?
     public var renderOptions: MetalGlassOptions
     public var shapeTransform: [Double]?
+    public var originPx: [Double] = [0, 0]
 
     public init(name: String, canvas: [Double] = [400, 300], scale: Double = 2, backdropScale: Double = 0.5,
                 marginWidth: Double, smoothness: Double = 8, elements: [MetalGlassElement], inputs: MetalGlassInputs,
@@ -473,6 +474,7 @@ public enum MetalGlassUniforms {
     public static let element_count = 130
     public static let smoothness = 131
     public static let canvas_size = 132
+    public static let origin_px = 134
     public static let elements = 136
     public static let elementStride = 12
     public static let maxElements = 16
@@ -512,7 +514,7 @@ public enum MetalGlassUniforms {
             ("sdf_arg", sdf_arg), ("sdf_tr", sdf_tr), ("sdf_arg2", sdf_arg2), ("flag_c", flag_c), ("flag_r", flag_r),
             ("flag_e", flag_e), ("edr_scale", edr_scale), ("shape_center", shape_center), ("capture_origin", capture_origin),
             ("points_to_texels", points_to_texels), ("device_scale", device_scale), ("element_count", element_count),
-            ("smoothness", smoothness), ("canvas_size", canvas_size), ("elements", elements),
+            ("smoothness", smoothness), ("canvas_size", canvas_size), ("origin_px", origin_px), ("elements", elements),
             ("element_stride", elementStride), ("shape_xform", shape_xform),
         ]
 
@@ -813,6 +815,8 @@ public enum MetalGlassPacker {
         }
         set(GU.canvas_size + 0, scene.canvas[0])
         set(GU.canvas_size + 1, scene.canvas[1])
+        set(GU.origin_px + 0, scene.originPx[0])
+        set(GU.origin_px + 1, scene.originPx[1])
         for k in Array(GU.face_cm0..<(GU.shadow_cm0 + 12)) + Array(GU.blur_alpha0..<(GU.aberration_dir + 2)) {
             u[k] = MetalGlassHalf.round(u[k])
         }

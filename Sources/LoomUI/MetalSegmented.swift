@@ -48,7 +48,7 @@ extension LoomMetalGlassPipelines {
     func clipped(_ cb: MTLCommandBuffer, _ out: MTLTexture, plan: LoomMetalGlassGroup.Plan) -> MTLTexture? {
         guard let src = snapshot(cb, out, role: "control.clipsrc"), let dst = cached("control.clipped", out.width, out.height, out.pixelFormat),
               let state = pipeline("canvas_vert", "gc_clip_frag", out.pixelFormat, blend: false) else { return nil }
-        let u = MetalGlassPacker.pack(scene: plan.scene, capture: plan.geometry)
+        let u = MetalGlassPacker.pack(scene: plan.shader, capture: plan.pyramid.geometry)
         let rp = MTLRenderPassDescriptor()
         rp.colorAttachments[0].texture = dst
         rp.colorAttachments[0].loadAction = .dontCare
@@ -78,8 +78,8 @@ extension LoomMetalGlassPipelines {
         rp.colorAttachments[0].storeAction = .store
         guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { return false }
         enc.setRenderPipelineState(state)
-        let c: [Float] = [Float(canvas.width), Float(canvas.height)]
-        enc.setVertexBytes(c, length: 8, index: 1)
+        let c = gcC(CGSize(width: canvas.width, height: canvas.height))
+        enc.setVertexBytes(c, length: c.count * 4, index: 1)
         enc.setFragmentBytes(params, length: params.count * 4, index: 2)
         if let uniforms { enc.setFragmentBytes(uniforms, length: uniforms.count * 4, index: 3) }
         if let texture { enc.setFragmentTexture(texture, index: 0) }
@@ -181,8 +181,8 @@ extension LoomMetalGlassPipelines {
             rp.colorAttachments[0].storeAction = .store
             guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { return false }
             enc.setRenderPipelineState(state)
-            let c: [Float] = [Float(canvas.width), Float(canvas.height)]
-            enc.setVertexBytes(c, length: 8, index: 1)
+            let c = gcC(CGSize(width: canvas.width, height: canvas.height))
+            enc.setVertexBytes(c, length: c.count * 4, index: 1)
             enc.setFragmentBytes(p, length: p.count * 4, index: 2)
             if let m = v.mask?.0 { enc.setFragmentTexture(m, index: 0) }
             enc.setFragmentTexture(snap, index: 1)
@@ -308,8 +308,11 @@ final class LoomGlassSegmentedRenderer {
                 out: MTLTexture, commandBuffer cb: MTLCommandBuffer) -> Bool {
         let l = f.layout, st = f.state, s = plan.scene.scale
         let gamma = plan.scene.renderOptions.targetGamma
-        let o = CGPoint(x: f.origin.x - plan.canvas.minX, y: f.origin.y - plan.canvas.minY)
-        let canvas = plan.canvas.size
+        let o = f.origin
+        let canvas = CGSize(width: plan.root.canvas[0], height: plan.root.canvas[1])
+        let saved = pipelines.gcOrigin
+        pipelines.gcOrigin = [Float(plan.originPixels[0]), Float(plan.originPixels[1]), Float(s)]
+        defer { pipelines.gcOrigin = saved }
         let size = l.controlSize
         let fs = st.platter.scale
         let cc = CGPoint(x: o.x + size.width / 2, y: o.y + size.height / 2)
@@ -328,7 +331,7 @@ final class LoomGlassSegmentedRenderer {
         let device = pipelines.device
         let lk = fs
         let lensK = CGRect(x: lensLocal.minX / lk, y: lensLocal.minY / lk, width: lensLocal.width / lk, height: lensLocal.height / lk)
-        let ax = (f.origin.x.rounded(.down) + f.origin.x + size.width) / 2 - plan.canvas.minX
+        let ax = (f.origin.x.rounded(.down) + f.origin.x + size.width) / 2
         func labelMask(_ i: Int, k: Double, content: Bool = true) -> (MTLTexture, CGRect)? {
             let box = l.labelTextBox(i)
             var g = CGPoint(x: box.minX + 1, y: box.minY + 10.75)
@@ -355,8 +358,9 @@ final class LoomGlassSegmentedRenderer {
                 if stretched { ds.shapeTransform = [Double(lens.minX / lk), Double(lens.minY / lk), Double(ss.width), Double(ss.height)] }
                 let d: [Float] = [Float(lens.minX * s), Float(lens.minY * s), Float(lens.maxX * s), Float(lens.maxY * s),
                                   Float(l.size.displacementHeight), Float(9 * st.p * s * lk), Float(lk)]
+                ds.originPx = [Double(plan.originPixels[0]), Double(plan.originPixels[1])]
                 guard pipelines.controlPass(cb, out, "gc_displace_native_frag", canvas: canvas, params: d, texture: snap, texture1: pc,
-                                            uniforms: MetalGlassPacker.pack(scene: ds, capture: plan.geometry)) else { return false }
+                                            uniforms: MetalGlassPacker.pack(scene: ds, capture: plan.pyramid.geometry)) else { return false }
             }
             let pillOp = st.lifted ? LoomMetalGlassPipelines.layerOpacity(1 - st.p) : 1
             if pillOp > 0 {
@@ -386,11 +390,11 @@ final class LoomGlassSegmentedRenderer {
             v.offscreen8 = st.clonesGrouped || LoomGlassVibrant.cloneNeedsOffscreen(box, lens: lens, radius: lensR)
             if !pipelines.vibrant(cb, out, v, canvas: canvas, scale: s, gamma: gamma) { return false }
         }
-        if st.p > 0, let ls = LoomGlassSegmentedScenes.lens(frame: lensK.offsetBy(dx: plan.canvas.minX / lk, dy: plan.canvas.minY / lk),
+        if st.p > 0, let ls = LoomGlassSegmentedScenes.lens(frame: lensK,
                                                             canvas: plan.root.canvas.map { $0 / lk }, scale: s * lk) {
             var lensScene = ls
             if stretched {
-                lensScene.shapeTransform = [Double((lens.minX + plan.canvas.minX) / lk), Double((lens.minY + plan.canvas.minY) / lk), Double(ss.width), Double(ss.height)]
+                lensScene.shapeTransform = [Double(lens.minX / lk), Double(lens.minY / lk), Double(ss.width), Double(ss.height)]
             }
             lensScene.renderOptions.targetGamma = gamma
             var base = plan

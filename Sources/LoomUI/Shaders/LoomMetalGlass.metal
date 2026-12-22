@@ -73,6 +73,7 @@
 #define U_element_count 130
 #define U_smoothness 131
 #define U_canvas_size 132
+#define U_origin_px 134
 #define U_elements 136
 #define U_element_stride 12
 #define U_shape_xform 328
@@ -87,6 +88,7 @@ using namespace metal;
 
 constexpr sampler sLinear(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
 constexpr sampler sLevel(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::nearest);
+constexpr sampler sPixLinear(coord::pixel, address::clamp_to_edge, filter::linear);
 
 struct VOut {
     float4 position [[position]];
@@ -99,6 +101,15 @@ vertex VOut canvas_vert(uint vid [[vertex_id]], constant float* U [[buffer(1)]])
     o.position = float4(c.x * 2.0 - 1.0, 1.0 - c.y * 2.0, 0.0, 1.0);
     o.pt = c * F2(U_canvas_size);
     return o;
+}
+
+static float2 lg_pt(float4 position, constant float* U) {
+    return (position.xy + F2(U_origin_px)) / F(U_device_scale);
+}
+
+static float2 lg_sub_origin(float2 a, float2 b) {
+#pragma METAL fp contract(off)
+    return a - b;
 }
 
 struct QOut {
@@ -332,7 +343,7 @@ static float4 vibrant_sover(float srcA, float4 dst, constant float* M, float cla
 
 fragment half4 tint_frag(VOut in [[stage_in]], texture2d<float> dst [[texture(0)]],
                           constant float* U [[buffer(1)]], constant float* V [[buffer(2)]]) {
-    float4 s = scene_sdf(in.pt, false, U);
+    float4 s = scene_sdf(lg_pt(in.position, U), false, U);
     float d = s.x;
     float fw = max(fwidth(d), 0.0001);
     float g;
@@ -363,8 +374,8 @@ fragment half4 tint_frag(VOut in [[stage_in]], texture2d<float> dst [[texture(0)
 fragment half4 tint_frag_sdf(VOut in [[stage_in]], texture2d<float> dst [[texture(0)]],
                           constant float* U [[buffer(1)]], constant float* V [[buffer(2)]],
                          texture2d<half> sdfTex [[texture(7)]], constant float* Q [[buffer(7)]]) {
-    if (sdfTex.get_width() > 1 && !sdf_tex_covers(in.pt, Q)) discard_fragment();
-    float4 s = scene_sdf(in.pt, false, U, sdfTex, Q);
+    if (sdfTex.get_width() > 1 && !sdf_tex_covers(lg_pt(in.position, U), Q)) discard_fragment();
+    float4 s = scene_sdf(lg_pt(in.position, U), false, U, sdfTex, Q);
     float d = s.x;
     float fw = max(fwidth(d), 0.0001);
     float g;
@@ -394,7 +405,7 @@ fragment half4 tint_frag_sdf(VOut in [[stage_in]], texture2d<float> dst [[textur
 
 fragment half4 rim_frag(VOut in [[stage_in]], texture2d<float> dst [[texture(0)]],
                          constant float* U [[buffer(1)]], constant float* R [[buffer(2)]]) {
-    float4 S = scene_sdf(in.pt, false, U);
+    float4 S = scene_sdf(lg_pt(in.position, U), false, U);
     float4 P0 = float4(R[22], R[23], R[24], R[25]), P1 = float4(R[26], R[27], R[28], R[29]);
     float4 P2 = float4(R[30], R[31], R[32], R[33]), P3 = float4(R[34], R[35], R[36], R[37]);
     float4 P4 = float4(R[38], R[39], R[40], R[41]);
@@ -428,8 +439,8 @@ fragment half4 rim_frag(VOut in [[stage_in]], texture2d<float> dst [[texture(0)]
 fragment half4 rim_frag_sdf(VOut in [[stage_in]], texture2d<float> dst [[texture(0)]],
                          constant float* U [[buffer(1)]], constant float* R [[buffer(2)]],
                          texture2d<half> sdfTex [[texture(7)]], constant float* Q [[buffer(7)]]) {
-    if (sdfTex.get_width() > 1 && !sdf_tex_covers(in.pt, Q)) discard_fragment();
-    float4 S = scene_sdf(in.pt, false, U, sdfTex, Q);
+    if (sdfTex.get_width() > 1 && !sdf_tex_covers(lg_pt(in.position, U), Q)) discard_fragment();
+    float4 S = scene_sdf(lg_pt(in.position, U), false, U, sdfTex, Q);
     float4 P0 = float4(R[22], R[23], R[24], R[25]), P1 = float4(R[26], R[27], R[28], R[29]);
     float4 P2 = float4(R[30], R[31], R[32], R[33]), P3 = float4(R[34], R[35], R[36], R[37]);
     float4 P4 = float4(R[38], R[39], R[40], R[41]);
@@ -468,7 +479,7 @@ static float bevel(float amount, float inv_height, float x) {
 
 fragment half4 foreground_frag(VOut in [[stage_in]], texture2d<float> content [[texture(0)]],
                                 constant float* U [[buffer(1)]], constant float* Fp [[buffer(2)]]) {
-    float4 s = scene_sdf(in.pt, false, U);
+    float4 s = scene_sdf(lg_pt(in.position, U), false, U);
     if (s.w < 0.001) return half4(0.0);
     float d = s.x;
     float2 n = s.yz;
@@ -479,20 +490,22 @@ fragment half4 foreground_frag(VOut in [[stage_in]], texture2d<float> content [[
     float2 r1a = float2(dot(m.xy, ad), ad.x * m.y - ad.y * m.x), r2a = float2(dot(m.zw, ad), ad.x * m.w - ad.y * m.z);
     float2 Vr = float2(dot(r1r, n), dot(r2r, n)) * shape_disp_scale(U);
     float2 Va = float2(dot(r2a, n), dot(r1a, n)) * shape_disp_scale(U);
-    float2 uv = in.pt / F2(U_canvas_size);
+    float2 uv = lg_pt(in.position, U) / F2(U_canvas_size);
+    float2 cpx = F2(U_canvas_size) * F(U_device_scale);
+    float2 corg = F2(U_origin_px);
     float2 p = uv + bevel(Fp[4], Fp[5], -d - Fp[6]) * Vr;
     float2 o = bevel(Fp[7], Fp[8], -d - Fp[9]) * Va;
     float4 acc = 0.0;
     float sumA = 0.0;
     for (int k = 0; k < 3; ++k) {
         float w = 1.0 - float(k) * 0.33333334;
-        float4 c = content.sample(sLinear, p + w * o);
+        float4 c = content.sample(sPixLinear, lg_sub_origin((p + w * o) * cpx, corg));
         float ia = 1.0 / max(c.a, 1e-06);
         acc.r += c.r * ia * w; acc.g += c.g * ia * (1.0 - w); sumA += c.a;
     }
     for (int k = 0; k < 4; ++k) {
         float w = float(k) * 0.33333334;
-        float4 c = content.sample(sLinear, p - w * o);
+        float4 c = content.sample(sPixLinear, lg_sub_origin((p - w * o) * cpx, corg));
         float ia = 1.0 / max(c.a, 1e-06);
         acc.g += c.g * ia * (1.0 - w); acc.b += c.b * ia * w; sumA += c.a;
     }
@@ -507,8 +520,8 @@ fragment half4 foreground_frag(VOut in [[stage_in]], texture2d<float> content [[
 fragment half4 foreground_frag_sdf(VOut in [[stage_in]], texture2d<float> content [[texture(0)]],
                                 constant float* U [[buffer(1)]], constant float* Fp [[buffer(2)]],
                          texture2d<half> sdfTex [[texture(7)]], constant float* Q [[buffer(7)]]) {
-    if (sdfTex.get_width() > 1 && !sdf_tex_covers(in.pt, Q)) discard_fragment();
-    float4 s = scene_sdf(in.pt, false, U, sdfTex, Q);
+    if (sdfTex.get_width() > 1 && !sdf_tex_covers(lg_pt(in.position, U), Q)) discard_fragment();
+    float4 s = scene_sdf(lg_pt(in.position, U), false, U, sdfTex, Q);
     if (s.w < 0.001) return half4(0.0);
     float d = s.x;
     float2 n = s.yz;
@@ -519,20 +532,22 @@ fragment half4 foreground_frag_sdf(VOut in [[stage_in]], texture2d<float> conten
     float2 r1a = float2(dot(m.xy, ad), ad.x * m.y - ad.y * m.x), r2a = float2(dot(m.zw, ad), ad.x * m.w - ad.y * m.z);
     float2 Vr = float2(dot(r1r, n), dot(r2r, n)) * shape_disp_scale(U);
     float2 Va = float2(dot(r2a, n), dot(r1a, n)) * shape_disp_scale(U);
-    float2 uv = Fp[20] > 0.0 ? (in.pt - float2(Fp[18], Fp[19])) / float2(Fp[20], Fp[21]) : in.pt / F2(U_canvas_size);
+    float2 uv = Fp[20] > 0.0 ? (lg_pt(in.position, U) - float2(Fp[18], Fp[19])) / float2(Fp[20], Fp[21]) : lg_pt(in.position, U) / F2(U_canvas_size);
+    float2 cpx = Fp[20] > 0.0 ? float2(content.get_width(), content.get_height()) : F2(U_canvas_size) * F(U_device_scale);
+    float2 corg = Fp[20] > 0.0 ? float2(0.0) : F2(U_origin_px);
     float2 p = uv + bevel(Fp[4], Fp[5], -d - Fp[6]) * Vr;
     float2 o = bevel(Fp[7], Fp[8], -d - Fp[9]) * Va;
     float4 acc = 0.0;
     float sumA = 0.0;
     for (int k = 0; k < 3; ++k) {
         float w = 1.0 - float(k) * 0.33333334;
-        float4 c = content.sample(sLinear, p + w * o);
+        float4 c = content.sample(sPixLinear, lg_sub_origin((p + w * o) * cpx, corg));
         float ia = 1.0 / max(c.a, 1e-06);
         acc.r += c.r * ia * w; acc.g += c.g * ia * (1.0 - w); sumA += c.a;
     }
     for (int k = 0; k < 4; ++k) {
         float w = float(k) * 0.33333334;
-        float4 c = content.sample(sLinear, p - w * o);
+        float4 c = content.sample(sPixLinear, lg_sub_origin((p - w * o) * cpx, corg));
         float ia = 1.0 / max(c.a, 1e-06);
         acc.g += c.g * ia * (1.0 - w); acc.b += c.b * ia * w; sumA += c.a;
     }
@@ -723,7 +738,7 @@ static half4 aberrate_texture_h(texture2d<half> t, float2 uv, float2 off, half r
 
 fragment half4 glass_frag(VOut in [[stage_in]], texture2d<half> tex [[texture(0)]], constant float* U [[buffer(1)]]) {
     const bool C = F(U_flag_c) > 0.5, R = F(U_flag_r) > 0.5, E = F(U_flag_e) > 0.5;
-    float2 pt = in.pt;
+    float2 pt = lg_pt(in.position, U);
     float2 uv = (pt - F2(U_capture_origin)) * F(U_points_to_texels) / float2(tex.get_width(0), tex.get_height(0));
 
     int mode = int(F(U_sdf_arg + 2));
@@ -946,9 +961,9 @@ fragment half4 glass_frag(VOut in [[stage_in]], texture2d<half> tex [[texture(0)
 
 fragment half4 glass_frag_sdf(VOut in [[stage_in]], texture2d<half> tex [[texture(0)]], constant float* U [[buffer(1)]],
                          texture2d<half> sdfTex [[texture(7)]], constant float* Q [[buffer(7)]]) {
-    if (sdfTex.get_width() > 1 && !sdf_tex_covers(in.pt, Q)) discard_fragment();
+    if (sdfTex.get_width() > 1 && !sdf_tex_covers(lg_pt(in.position, U), Q)) discard_fragment();
     const bool C = F(U_flag_c) > 0.5, R = F(U_flag_r) > 0.5, E = F(U_flag_e) > 0.5;
-    float2 pt = in.pt;
+    float2 pt = lg_pt(in.position, U);
     float2 uv = (pt - F2(U_capture_origin)) * F(U_points_to_texels) / float2(tex.get_width(0), tex.get_height(0));
 
     int mode = int(F(U_sdf_arg + 2));
@@ -1172,6 +1187,7 @@ fragment half4 glass_frag_sdf(VOut in [[stage_in]], texture2d<half> tex [[textur
 struct GCOut {
     float4 position [[position]];
     float2 pt;
+    float4 org [[flat]];
 };
 
 vertex GCOut gc_vert(uint vid [[vertex_id]], constant float* C [[buffer(1)]]) {
@@ -1179,8 +1195,11 @@ vertex GCOut gc_vert(uint vid [[vertex_id]], constant float* C [[buffer(1)]]) {
     GCOut o;
     o.position = float4(c.x * 2.0 - 1.0, 1.0 - c.y * 2.0, 0.0, 1.0);
     o.pt = c * float2(C[0], C[1]);
+    o.org = float4(C[2], C[3], C[4], 0.0);
     return o;
 }
+
+static float2 gc_pt(GCOut in) { return (in.position.xy + in.org.xy) / in.org.z; }
 
 static float gc_rrect(float2 p, float4 r, float rad, thread float2& n) {
     float2 h = 0.5 * r.zw;
@@ -1338,20 +1357,20 @@ static float4 gc_vibrant(GCOut in, float4 dst, constant float* P, texture2d<floa
     float cov = P[21];
     float clipc = 1.0;
     bool cont = P[46] > 0.5;
-    if (P[29] > 0.5) cov *= gc_cov(gc_shape(in.pt, float4(P[24], P[25], P[26], P[27]), P[28], cont, n), s);
+    if (P[29] > 0.5) cov *= gc_cov(gc_shape(gc_pt(in), float4(P[24], P[25], P[26], P[27]), P[28], cont, n), s);
     if (P[36] > 0.5) {
-        float2 uv = (in.pt - float2(P[32], P[33])) / float2(P[34], P[35]);
+        float2 uv = (gc_pt(in) - float2(P[32], P[33])) / float2(P[34], P[35]);
         cov *= mask.sample(sm, uv).r;
     }
-    if (P[45] > 0.5) clipc = gc_cov(gc_shape(in.pt, float4(P[40], P[41], P[42], P[43]), P[44], cont, n), s);
+    if (P[45] > 0.5) clipc = gc_cov(gc_shape(gc_pt(in), float4(P[40], P[41], P[42], P[43]), P[44], cont, n), s);
     if (!off) cov *= clipc;
-    if (P[53] > 0.5) cov *= 1.0 - gc_cov(gc_shape(in.pt, float4(P[48], P[49], P[50], P[51]), P[52], cont, n), s);
+    if (P[53] > 0.5) cov *= 1.0 - gc_cov(gc_shape(gc_pt(in), float4(P[48], P[49], P[50], P[51]), P[52], cont, n), s);
     if (P[56] > 0.5) {
         float sh;
         if (P[70] > 0.0) {
             float pitch = P[70], rt = P[59] / pitch;
             float sg = 0.9153 * rt + 0.1518, k = 1.0 / (sg * 1.41421356), R = 3.05 * sg;
-            float2 uv = float2(in.pt.x - (P[57] - P[59]), in.pt.y - (P[58] - P[59])) / pitch - 0.5;
+            float2 uv = float2(gc_pt(in).x - (P[57] - P[59]), gc_pt(in).y - (P[58] - P[59])) / pitch - 0.5;
             float2 i0 = floor(uv), fr = uv - i0;
             float2 t0 = i0 + 0.5, t1 = t0 + 1.0;
             float4 tt = float4(t0.x, t1.x, t0.y, t1.y);
@@ -1369,7 +1388,7 @@ static float4 gc_vibrant(GCOut in, float4 dst, constant float* P, texture2d<floa
             }
             sh = mix(mix(t00, t10, fr.x), mix(t01, t11, fr.x), fr.y) / 255.0;
         } else {
-            sh = P[61] * gc_box_shadow(in.pt, float2(P[57], P[58]), P[59], P[60]);
+            sh = P[61] * gc_box_shadow(gc_pt(in), float2(P[57], P[58]), P[59], P[60]);
             if (off) sh = rint(sh * 255.0) / 255.0;
         }
         cov *= sh;
@@ -1378,7 +1397,7 @@ static float4 gc_vibrant(GCOut in, float4 dst, constant float* P, texture2d<floa
     float dn = 0.0;
     bool dith = false;
     if (P[63] > 0.5) {
-        float2 px = floor(in.pt * s);
+        float2 px = floor(gc_pt(in) * s);
         float yu = P[68] - 1.0 - px.y;
         if (px.x >= P[64] && px.x < P[66] && yu >= P[65] && yu < P[67]) {
             uint ix = uint(px.x - P[64]) & 31u, iy = uint(yu - P[65]) & 31u;
@@ -1423,7 +1442,7 @@ fragment float4 gc_displace_frag(GCOut in [[stage_in]], float4 dst [[color(0)]],
     constexpr sampler sm(coord::normalized, address::clamp_to_edge, filter::linear);
     float2 n;
     float2 sc = D[12] > 0.0 ? float2(D[12], D[13]) : float2(1.0);
-    float2 lp = D[12] > 0.0 ? float2(D[10], D[11]) + (in.pt - float2(D[10], D[11])) / sc : in.pt;
+    float2 lp = D[12] > 0.0 ? float2(D[10], D[11]) + (gc_pt(in) - float2(D[10], D[11])) / sc : gc_pt(in);
     float d = gc_rrect(lp, float4(D[0], D[1], D[2], D[3]), D[4], n);
     float mask = gc_cov(d, D[7]);
     mask *= clip.read(uint2(in.position.xy)).a;
@@ -1431,16 +1450,16 @@ fragment float4 gc_displace_frag(GCOut in [[stage_in]], float4 dst [[color(0)]],
     float h = saturate(-d / D[5]);
     float m = sqrt(saturate(1.0 - (1.0 - h) * (1.0 - h)));
     float2 v = n * (1.0 - m) * sc;
-    float2 uv = (in.pt + D[6] * v) / float2(D[8], D[9]);
-    float4 c = snap.sample(sm, uv);
+    constexpr sampler sp(coord::pixel, address::clamp_to_edge, filter::linear);
+    float4 c = snap.sample(sp, lg_sub_origin((gc_pt(in) + D[6] * v) * in.org.z, in.org.xy));
     return mix(dst, c, mask);
 }
 
 fragment float4 gc_displace_native_frag(GCOut in [[stage_in]], float4 dst [[color(0)]], constant float* D [[buffer(2)]],
                                         constant float* U [[buffer(3)]], texture2d<float> snap [[texture(0)]],
                                         texture2d<float> clip [[texture(1)]]) {
-    float2 px = in.position.xy;
-    half4 s = scene_sdf_h(in.pt / D[6], false, U);
+    float2 px = in.position.xy + in.org.xy;
+    half4 s = scene_sdf_h(gc_pt(in) / D[6], false, U);
     float e = float(-s.x);
     float fw = max(fwidth(e), 0.0001);
     bool inside = px.x >= D[0] && px.x < D[2] && px.y >= D[1] && px.y < D[3];
@@ -1455,15 +1474,15 @@ fragment float4 gc_displace_native_frag(GCOut in [[stage_in]], float4 dst [[colo
     half z = half(cov);
     if (float(z) < 0.003921569) return dst;
     v = half2(float2(v) * shape_disp_scale(U));
-    constexpr sampler sl(coord::normalized, address::clamp_to_edge, filter::linear);
-    half4 c = half4(snap.sample(sl, (px + D[5] * float2(v)) / float2(snap.get_width(), snap.get_height()))) * z;
+    constexpr sampler sl(coord::pixel, address::clamp_to_edge, filter::linear);
+    half4 c = half4(snap.sample(sl, lg_sub_origin(px + D[5] * float2(v), in.org.xy))) * z;
     float4 c8 = rint(saturate(float4(c)) * 255.0) / 255.0;
-    float k = clip.read(uint2(px)).a;
+    float k = clip.read(uint2(in.position.xy)).a;
     return dst * (1.0 - k * c8.a) + k * c8;
 }
 
 fragment float4 gc_clip_frag(VOut in [[stage_in]], texture2d<float> src [[texture(0)]], constant float* U [[buffer(1)]]) {
-    float4 s = scene_sdf(in.pt, false, U);
+    float4 s = scene_sdf(lg_pt(in.position, U), false, U);
     float cov = saturate(0.5 - s.x / max(fwidth(s.x), 0.0001));
     return src.read(uint2(in.position.xy)) * cov;
 }
@@ -1479,7 +1498,7 @@ fragment float4 gc_displace_frag_tex(GCOut in [[stage_in]], texture2d<float> fbI
     constexpr sampler sm(coord::normalized, address::clamp_to_edge, filter::linear);
     float2 n;
     float2 sc = D[12] > 0.0 ? float2(D[12], D[13]) : float2(1.0);
-    float2 lp = D[12] > 0.0 ? float2(D[10], D[11]) + (in.pt - float2(D[10], D[11])) / sc : in.pt;
+    float2 lp = D[12] > 0.0 ? float2(D[10], D[11]) + (gc_pt(in) - float2(D[10], D[11])) / sc : gc_pt(in);
     float d = gc_rrect(lp, float4(D[0], D[1], D[2], D[3]), D[4], n);
     float mask = gc_cov(d, D[7]);
     mask *= clip.read(uint2(in.position.xy)).a;
@@ -1487,8 +1506,8 @@ fragment float4 gc_displace_frag_tex(GCOut in [[stage_in]], texture2d<float> fbI
     float h = saturate(-d / D[5]);
     float m = sqrt(saturate(1.0 - (1.0 - h) * (1.0 - h)));
     float2 v = n * (1.0 - m) * sc;
-    float2 uv = (in.pt + D[6] * v) / float2(D[8], D[9]);
-    float4 c = snap.sample(sm, uv);
+    constexpr sampler sp(coord::pixel, address::clamp_to_edge, filter::linear);
+    float4 c = snap.sample(sp, lg_sub_origin((gc_pt(in) + D[6] * v) * in.org.z, in.org.xy));
     return mix(dst, c, mask);
 }
 
@@ -1496,8 +1515,8 @@ fragment float4 gc_displace_native_frag_tex(GCOut in [[stage_in]], texture2d<flo
                                         constant float* U [[buffer(3)]], texture2d<float> snap [[texture(0)]],
                                         texture2d<float> clip [[texture(1)]]) {
     float4 dst = fbIn.read(uint2(in.position.xy));
-    float2 px = in.position.xy;
-    half4 s = scene_sdf_h(in.pt / D[6], false, U);
+    float2 px = in.position.xy + in.org.xy;
+    half4 s = scene_sdf_h(gc_pt(in) / D[6], false, U);
     float e = float(-s.x);
     float fw = max(fwidth(e), 0.0001);
     bool inside = px.x >= D[0] && px.x < D[2] && px.y >= D[1] && px.y < D[3];
@@ -1512,10 +1531,10 @@ fragment float4 gc_displace_native_frag_tex(GCOut in [[stage_in]], texture2d<flo
     half z = half(cov);
     if (float(z) < 0.003921569) return dst;
     v = half2(float2(v) * shape_disp_scale(U));
-    constexpr sampler sl(coord::normalized, address::clamp_to_edge, filter::linear);
-    half4 c = half4(snap.sample(sl, (px + D[5] * float2(v)) / float2(snap.get_width(), snap.get_height()))) * z;
+    constexpr sampler sl(coord::pixel, address::clamp_to_edge, filter::linear);
+    half4 c = half4(snap.sample(sl, lg_sub_origin(px + D[5] * float2(v), in.org.xy))) * z;
     float4 c8 = rint(saturate(float4(c)) * 255.0) / 255.0;
-    float k = clip.read(uint2(px)).a;
+    float k = clip.read(uint2(in.position.xy)).a;
     return dst * (1.0 - k * c8.a) + k * c8;
 }
 
