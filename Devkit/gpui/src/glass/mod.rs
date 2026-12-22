@@ -4,7 +4,7 @@ mod decode;
 mod encode;
 mod table;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use gpui::BackdropEffect;
 use std::cell::RefCell;

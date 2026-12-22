@@ -555,3 +555,51 @@ fn slots_cover_what_each_entry_uses() {
         }
     }
 }
+
+pub(crate) fn shift_program(side: u32, shift: f32) -> Vec<u8> {
+    let area = [0., 0., side as f32, side as f32];
+    let params = |x: f32| Words::default().words(&[5, 4]).scalars(&[x, 0., 0., 0.]);
+    let keep = draw(
+        [7, 21],
+        [1, 0, 0],
+        None,
+        &[bind(&[0]), bind(&[1, 1]), params(shift)],
+    );
+    let mix = draw(
+        [7, 22],
+        [0, 0, 0],
+        Some(area),
+        &[bind(&[0]), bind(&[1, 0]), params(0.)],
+    );
+    let header = Words::default()
+        .word(MAGIC)
+        .scalars(&area)
+        .words(&[2, 0, 2]);
+    let texture = [side, side, 0, 1];
+    header
+        .words(&texture)
+        .words(&texture)
+        .add(&keep)
+        .add(&mix)
+        .0
+}
+
+#[test]
+fn programs_from_swift_decode() {
+    let Some(folder) = std::env::var_os("LOOM_GLASS_PROGRAMS") else {
+        return;
+    };
+    let mut cache = Cache::default();
+    let mut seen = 0;
+    for file in std::fs::read_dir(folder).unwrap() {
+        let path = file.unwrap().path();
+        if path.extension().is_some_and(|extension| extension == "bin") {
+            let bytes = std::fs::read(&path).unwrap();
+            for round in 0..2 {
+                assert!(decode(&bytes, &mut cache).is_some(), "{path:?} {round}");
+            }
+            seen += 1;
+        }
+    }
+    assert!(seen > 0);
+}

@@ -2,6 +2,7 @@
 #define LOOM_HOST_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __ANDROID__
@@ -53,6 +54,24 @@ void loom_path_dash(float length);
 void loom_path_fill(uint32_t color, bool even_odd);
 void loom_path_stroke(uint32_t color, float width, uint32_t cap, uint32_t join);
 void loom_cursor(uint32_t kind);
+
+typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomGlassProgram;
+typedef struct { uint8_t *_Nonnull data; size_t length; } LoomMaskBuffer;
+typedef struct {
+    int32_t x, y;
+    uint32_t width, height;
+    float advance;
+} LoomLabelMask;
+bool loom_glass_supported(void);
+bool loom_glass(LoomGlassProgram program);
+LoomLabelMask loom_label_mask(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, float scale, float x, float y, bool light);
+bool loom_label_mask_read(LoomMaskBuffer pixels);
+static inline bool loom_glass_paint(const uint8_t *_Nonnull data, size_t length) {
+    return length >= 32 && loom_glass((LoomGlassProgram){data, length});
+}
+static inline bool loom_label_mask_copy(uint8_t *_Nonnull data, size_t length) {
+    return length > 0 && loom_label_mask_read((LoomMaskBuffer){data, length});
+}
 
 uint32_t loom_image_open(const char *_Nonnull path);
 uint32_t loom_image_state(uint32_t id);

@@ -1,4 +1,4 @@
-use super::{media, text};
+use super::{glass::Glass, media, text};
 use gpui::{
     Background, BorderStyle, Bounds, BoxShadow, ContentMask, Corners, CursorStyle, Edges, FillOptions,
     FillRule, Hsla, LineCap, LineJoin, Path, PathBuilder, PathStyle, Pixels, StrokeOptions, Window,
@@ -40,6 +40,7 @@ enum Shape {
     Path(Outline, Fill),
     Text(u32, u32, f32, f32, f32, f32, Option<Hsla>),
     Image(media::Draw),
+    Glass(Glass),
 }
 
 #[derive(Clone)]
@@ -269,6 +270,7 @@ impl Shape {
                 }
             }
             Shape::Image(draw) => draw.paint(window),
+            Shape::Glass(glass) => window.paint_backdrop_effect(glass.effect.clone()),
         }
     }
 }
@@ -297,6 +299,10 @@ fn stage<T>(f: impl FnOnce(&mut Stage) -> T) -> T {
 
 pub fn image(draw: media::Draw) {
     stage(|s| s.push(Some(draw.bounds), Shape::Image(draw)));
+}
+
+pub fn glass(glass: Glass) {
+    stage(|s| s.push(None, Shape::Glass(glass)));
 }
 
 #[ffi_export]

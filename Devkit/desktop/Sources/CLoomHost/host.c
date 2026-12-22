@@ -3,6 +3,10 @@
 #ifdef __ANDROID__
 void loom_shadow(float x, float y, float w, float h, float radius, float dx, float dy, float blur, float spread, bool inset, uint32_t color) { }
 void loom_cursor(uint32_t kind) { }
+bool loom_glass_supported(void) { return 0; }
+bool loom_glass(LoomGlassProgram program) { return 0; }
+LoomLabelMask loom_label_mask(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, float scale, float x, float y, bool light) { return (LoomLabelMask){0}; }
+bool loom_label_mask_read(LoomMaskBuffer pixels) { return 0; }
 uint32_t loom_image_open(const char *_Nonnull path) { return 0; }
 uint32_t loom_image_state(uint32_t id) { return 0; }
 uint32_t loom_image_width(uint32_t id) { return 0; }

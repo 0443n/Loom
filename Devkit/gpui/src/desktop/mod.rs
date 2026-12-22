@@ -7,6 +7,7 @@ mod dialogs;
 mod displays;
 mod drops;
 mod field;
+mod glass;
 mod glide;
 #[cfg(feature = "capture")]
 mod lifecycle;

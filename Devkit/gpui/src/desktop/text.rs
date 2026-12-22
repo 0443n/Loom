@@ -73,6 +73,10 @@ pub fn install(system: Rc<WindowTextSystem>) {
     STATE.with_borrow_mut(|s| s.system = Some(system));
 }
 
+pub fn system() -> Option<Rc<WindowTextSystem>> {
+    STATE.with_borrow(|s| s.system.clone())
+}
+
 pub fn block(id: u32) -> Option<Rc<Block>> {
     STATE.with_borrow(|s| s.blocks.get(&id).cloned())
 }
