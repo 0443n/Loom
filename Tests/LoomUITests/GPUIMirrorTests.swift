@@ -263,6 +263,11 @@ final class GPUIMirrorTests: XCTestCase {
         XCTAssertEqual(target(.top), rect(10, 30, 20, 10))
         XCTAssertEqual(target(.bottom), rect(10, 0, 20, 10))
         XCTAssertEqual(target(.left), rect(0, 15, 20, 10))
+        XCTAssertEqual(target(.right), rect(20, 15, 20, 10))
+        XCTAssertEqual(target(.topLeft), rect(0, 30, 20, 10))
+        XCTAssertEqual(target(.bottomLeft), rect(0, 0, 20, 10))
+        XCTAssertEqual(target(.bottomRight), rect(20, 0, 20, 10))
+        XCTAssertEqual(target(CALayerContentsGravity(rawValue: "unknown")), rect(10, 15, 20, 10))
         XCTAssertEqual(target(.topRight), rect(20, 30, 20, 10))
         root.isGeometryFlipped = false
         XCTAssertEqual(target(.top), rect(10, 60, 20, 10))

@@ -553,7 +553,7 @@ final class GPUIMirror {
         let density = max(0.01, shown.contentsScale)
         let natural = CGSize(width: CGFloat(image.width) / density, height: CGFloat(image.height) / density)
         let gravity = shown.contentsGravity
-        let placed = gravity == .resize ? node.bounds : Self.placed(natural, gravity, in: node.bounds)
+        let placed = gravity == Self.resize ? node.bounds : Self.placed(natural, gravity, in: node.bounds)
         guard placed.width > 0, placed.height > 0 else { return true }
         let padding = Int((3 * shown.shadowRadius * density).rounded(.up)) + 1
         guard let shadow = resources.shadow(of: image, width: Int((placed.width * density).rounded(.up)), height: Int((placed.height * density).rounded(.up)),
@@ -567,12 +567,14 @@ final class GPUIMirror {
 
     private func contentsOverflow(_ node: GPUIMirrorNode) -> Bool {
         let shown = node.shown
-        guard let contents = node.layer.contents, shown.contentsGravity != .resize, CFGetTypeID(contents as AnyObject) == CGImage.typeID else { return false }
+        guard let contents = node.layer.contents else { return false }
+        let gravity = shown.contentsGravity
+        guard gravity != Self.resize, CFGetTypeID(contents as AnyObject) == CGImage.typeID else { return false }
         let image = contents as! CGImage
         let part = shown.contentsRect, density = max(0.01, shown.contentsScale)
         let natural = CGSize(width: CGFloat(image.width) * part.width / density, height: CGFloat(image.height) * part.height / density)
         guard natural.width > 0, natural.height > 0 else { return false }
-        return node.space.rect(Self.placed(natural, shown.contentsGravity, in: node.bounds)).intersects(node.space.clip)
+        return node.space.rect(Self.placed(natural, gravity, in: node.bounds)).intersects(node.space.clip)
     }
 
     private func contents(of node: GPUIMirrorNode) -> GPUIMirrorResources.Shown? {
@@ -598,27 +600,42 @@ final class GPUIMirror {
         guard natural.width > 0, natural.height > 0 else { return true }
         let center = shown.contentsCenter
         let gravity = shown.contentsGravity
-        if center != unit, gravity == .resize {
+        if center != unit, gravity == Self.resize {
             guard !rounded else { return false }
             slices(contents, source: source, natural: natural, center: upright(center), in: node)
             return true
         }
-        let target = node.space.rect(gravity == .resize ? bounds : Self.placed(natural, gravity, in: bounds))
+        let target = node.space.rect(gravity == Self.resize ? bounds : Self.placed(natural, gravity, in: bounds))
         return emit(contents, source: source, target: target, in: node, rounded: rounded)
     }
 
+    private static let resize = CALayerContentsGravity.resize
+    private static let aspect = CALayerContentsGravity.resizeAspect
+    private static let aspectFill = CALayerContentsGravity.resizeAspectFill
+    private static let center = CALayerContentsGravity.center
+
     static func placed(_ size: CGSize, _ gravity: CALayerContentsGravity, in bounds: CGRect) -> CGRect {
-        var size = size
-        if gravity == .resizeAspect || gravity == .resizeAspectFill {
+        let fit = gravity == aspect
+        if fit || gravity == aspectFill {
             let x = bounds.width / size.width, y = bounds.height / size.height
-            let ratio = gravity == .resizeAspect ? min(x, y) : max(x, y)
-            size = CGSize(width: size.width * ratio, height: size.height * ratio)
+            let ratio = fit ? min(x, y) : max(x, y)
+            let width = size.width * ratio, height = size.height * ratio
+            return CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height)
         }
-        var origin = CGPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2)
-        if gravity == .left || gravity == .topLeft || gravity == .bottomLeft { origin.x = bounds.minX }
-        if gravity == .right || gravity == .topRight || gravity == .bottomRight { origin.x = bounds.maxX - size.width }
-        if gravity == .top || gravity == .topLeft || gravity == .topRight { origin.y = bounds.maxY - size.height }
-        if gravity == .bottom || gravity == .bottomLeft || gravity == .bottomRight { origin.y = bounds.minY }
+        let x = bounds.midX - size.width / 2, y = bounds.midY - size.height / 2
+        let origin: CGPoint
+        switch gravity {
+        case Self.center: origin = CGPoint(x: x, y: y)
+        case .left: origin = CGPoint(x: bounds.minX, y: y)
+        case .right: origin = CGPoint(x: bounds.maxX - size.width, y: y)
+        case .top: origin = CGPoint(x: x, y: bounds.maxY - size.height)
+        case .bottom: origin = CGPoint(x: x, y: bounds.minY)
+        case .topLeft: origin = CGPoint(x: bounds.minX, y: bounds.maxY - size.height)
+        case .topRight: origin = CGPoint(x: bounds.maxX - size.width, y: bounds.maxY - size.height)
+        case .bottomLeft: origin = CGPoint(x: bounds.minX, y: bounds.minY)
+        case .bottomRight: origin = CGPoint(x: bounds.maxX - size.width, y: bounds.minY)
+        default: origin = CGPoint(x: x, y: y)
+        }
         return CGRect(origin: origin, size: size)
     }
 
