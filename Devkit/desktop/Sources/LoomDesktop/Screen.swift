@@ -872,9 +872,10 @@ final class Screen: LoomRuntimeDelegate {
         loom_host_redraw()
     }
 
-    private func fieldIsVisible(_ e: Element?) -> Bool {
+    private func fieldIsVisible(_ e: Element?, forTab: Bool = false) -> Bool {
         guard var child = e else { return false }
         while !child.style.hidden {
+            if forTab && child.style.skipsTab { return false }
             if child === runtime.root { return true }
             guard let parent = child.parent, parent.hostsChosenAlternative(child) else { return false }
             child = parent
@@ -882,9 +883,9 @@ final class Screen: LoomRuntimeDelegate {
         return false
     }
 
-    private func forEachVisibleField(_ body: (Element) -> Void) {
+    private func forEachVisibleField(forTab: Bool = false, _ body: (Element) -> Void) {
         func visit(_ e: Element) {
-            if Field.takes(e), fieldIsVisible(e) { body(e) }
+            if Field.takes(e), fieldIsVisible(e, forTab: forTab) { body(e) }
         }
         visit(runtime.root)
         runtime.root.forEachDescendant(visit)
@@ -892,7 +893,7 @@ final class Screen: LoomRuntimeDelegate {
 
     private var fieldCount: Int {
         var count = 0
-        forEachVisibleField { if !$0.style.disabled { count += 1 } }
+        forEachVisibleField(forTab: true) { if !$0.style.disabled { count += 1 } }
         return count
     }
 
@@ -1305,7 +1306,7 @@ final class Screen: LoomRuntimeDelegate {
     private func tab(back: Bool, selectAll: Bool = true) {
         var fields: [Element] = []
         session.realizeAllRows(containing: Field.kinds)
-        forEachVisibleField { if !$0.style.disabled { fields.append($0) } }
+        forEachVisibleField(forTab: true) { if !$0.style.disabled { fields.append($0) } }
         guard !fields.isEmpty else { return }
         let at = fields.firstIndex { $0 === painter.field?.element }
         focus(fields[((at ?? (back ? 0 : -1)) + (back ? -1 : 1) + fields.count) % fields.count])
