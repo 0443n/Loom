@@ -66,6 +66,10 @@ class Judging(unittest.TestCase):
         self.assertFalse(arena.compare(report(10), report(9, failed={"fling": "crashed"}))["passed"])
         self.assertFalse(arena.compare(report(10), report(9), edited=["tools/arena/arena"])["passed"])
 
+    def test_times_measured_on_a_busy_machine_are_not_judged(self):
+        self.assertFalse(arena.compare(report(10), report(8, busy=True))["passed"])
+        self.assertEqual(arena.compare(report(10), report(12, busy=True))["worse"], [])
+
     def test_reaching_a_target_wins(self):
         head = report(10)
         head["benches"]["fling"]["tracks"]["commits"] = arena.track([1])

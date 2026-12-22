@@ -37,6 +37,12 @@ extension LoomDeveloperTools {
             .filter { ((try? LoomScenarioFile.loadIfPresent(beside: $0)) ?? nil) != nil }.sorted { $0.path < $1.path }
     }
 
+    static func fullest(_ file: LoomScenarioFile) throws -> LoomScenario {
+        let scenario = try file.resolve(nil)
+        guard scenario.state.isEmpty else { return scenario }
+        return try file.names.map { try file.resolve($0) }.max { String(describing: $0.state).count < String(describing: $1.state).count } ?? scenario
+    }
+
     public func bench(_ screens: [URL], fixture: URL? = nil, runs: Int = 5, snapshots: URL? = nil) throws -> LoomScreenBenchReport {
         #if DEBUG || LOOM_BENCH
         let stage = ScreenBenchStage()
@@ -47,7 +53,7 @@ extension LoomDeveloperTools {
             let id = screen.deletingPathExtension().lastPathComponent
             do {
                 let beside = fixture.map { $0.deletingPathExtension().deletingPathExtension().appendingPathExtension("loom") } ?? screen
-                let entry = (id: id, document: try compile(screen), scenario: try LoomScenarioFile.load(beside: beside).resolve(nil))
+                let entry = (id: id, document: try compile(screen), scenario: try Self.fullest(try LoomScenarioFile.load(beside: beside)))
                 try autoreleasepool { _ = try measure(entry.document, entry.scenario, on: stage) }
                 ready.append(entry)
             } catch {

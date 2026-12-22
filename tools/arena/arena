@@ -25,7 +25,13 @@ METRICS = {"time": ("ms", 0.03), "energy": ("mJ", 0.03), "instructions": ("M", 0
 TARGETS = {"commits": ("per frame", 1), "submissions": ("per frame", 1), "idle": ("per frame", 0.05), "mirror": ("ms", 1), "dropped": ("frames", 0), "footprint": ("x CA", 1.5)}
 HEAP_SLACK = (0.05, 60)
 BUSY = r"xcodebuild|swift-build|swift-test|swift-frontend|xctest|rustc|cargo|clang|ld|ffmpeg|LoomLayoutBench|loomc-telegram|loomc"
-QUIET_SHARE = 8
+QUIET_SHARE = 15
+TIMED = {"time", "energy", "gpu", "mirror", "dropped"}
+
+
+def confined(command):
+    profile = os.environ.get("ARENA_SANDBOX")
+    return ["/usr/bin/sandbox-exec", "-f", profile, *command] if profile else command
 
 
 def fail(text):
@@ -83,12 +89,12 @@ class Suite:
         build = self.config["build"]
         environment = {**os.environ, "LOOM_BENCH": "1", **build.get("environment", {})}
         command = ["swift", "build", "-c", "release", "--package-path", str(self.root / build["package"]), "--scratch-path", str(self.root / build["scratch"]), "--product", build["product"], *build.get("flags", [])]
-        if os.environ.get("ARENA_SANDBOXED"):
+        if os.environ.get("ARENA_SANDBOX"):
             command.append("--disable-sandbox")
-        log = subprocess.run(command, env=environment, capture_output=True, text=True)
+        log = subprocess.run(confined(command), env=environment, capture_output=True, text=True)
         if log.returncode:
             fail(f"{build['product']} does not build in {self.root}\n" + (log.stdout + log.stderr)[-6000:])
-        path = subprocess.run([*command, "--show-bin-path"], env=environment, capture_output=True, text=True).stdout.strip().splitlines()[-1]
+        path = subprocess.run(confined([*command, "--show-bin-path"]), env=environment, capture_output=True, text=True).stdout.strip().splitlines()[-1]
         self.binary = pathlib.Path(path) / build["product"]
 
     def fixed(self):
@@ -105,12 +111,18 @@ class Suite:
     def screens(self, bench):
         folders = [f for f in self.root.glob("packages/*/Sources/*/Loom") if "/packages/Loom/" not in str(f)]
         files = {f.name[:-5]: f for folder in folders for f in folder.rglob("*.loom") if not f.name.endswith((".test.loom", ".mock.loom"))}
-        if bench["screens"] != "registered":
-            return [str(self.root / bench["screens"][0])] if "/" in bench["screens"][0] else [str(files[s]) for s in bench["screens"]]
-        pattern = r'(LoomScreenRegistry\s*\.\s*register(Screen)?|LoomScreens\s*\.\s*(open|make))\(\s*"[^"]+"'
-        found = subprocess.run(["git", "-C", str(self.root), "grep", "-hoE", pattern, "--", "packages/*.swift", "Telegram-Mac/*.swift"], capture_output=True, text=True).stdout
-        ids = set(re.findall(r'"([^"]+)"', found))
-        return [str(files[i]) for i in sorted(ids & set(files)) if any(files[i].with_name(i + end).exists() for end in (".mock.json", ".mock.loom"))]
+        names = bench["screens"]
+        if isinstance(names, str):
+            names = (self.root / names).read_text().split()
+        return [str(files[n]) for n in names if n in files]
+
+    def fixture(self, name, folder):
+        made = subprocess.run(confined([sys.executable, "-B", str(self.root / "tools/arena/fixtures.py"), name]), capture_output=True, text=True)
+        if made.returncode:
+            fail(f"no fixture {name}\n" + made.stderr[-2000:])
+        path = pathlib.Path(folder, name + ".mock.json")
+        path.write_text(made.stdout)
+        return str(path)
 
     def environment(self, backend):
         if backend == "ca":
@@ -131,12 +143,12 @@ class Suite:
             for name in names:
                 bench = self.bench(name)
                 if bench["kind"] == "screens":
-                    fixture = ["--fixture", str(self.root / bench["fixture"])] if "fixture" in bench else []
+                    fixture = ["--fixture", self.fixture(bench["fixture"], folder)] if "fixture" in bench else []
                     shots = ["--snapshots", str(pathlib.Path(snapshots) / name)] if snapshots else []
-                    commands.append(([name], [str(self.binary), "bench", *self.screens(bench), "--repo", str(self.root), "--runs", str(runs), "--output", f"{folder}/out.json", *fixture, *shots], screen_tracks))
+                    commands.append(([name], [str(self.binary), "bench", *self.screens(bench), "--runs", str(runs), "--output", f"{folder}/out.json", *fixture, *shots], screen_tracks))
             for members, command, read in commands:
                 pathlib.Path(folder, "out.json").unlink(missing_ok=True)
-                done = subprocess.run(command, env=self.environment(backend), cwd=self.root, capture_output=True, text=True)
+                done = subprocess.run(confined(command), env=self.environment(backend), cwd=self.root, capture_output=True, text=True)
                 if not pathlib.Path(folder, "out.json").exists():
                     fail(f"{', '.join(members)} did not run\n" + (done.stdout + done.stderr)[-3000:])
                 result.update(read(load(f"{folder}/out.json"), members, backend))
@@ -200,6 +212,7 @@ def merge(first, second):
             continue
         mine = first[name]
         mine["failed"] = {**mine["failed"], **bench["failed"]}
+        mine["busy"] = mine.get("busy", False) or bench.get("busy", False)
         for track, data in bench["tracks"].items():
             target = mine["tracks"].setdefault(track, {"batches": []})
             for key in ("batches", "p95"):
@@ -227,13 +240,12 @@ def heavy(ours=()):
     return {name for share, name in busy if share > 20} if sum(share for share, _ in busy) > QUIET_SHARE * os.cpu_count() else set()
 
 
-def wait_quiet(limit):
-    calm, deadline = 0, time.time() + limit * 60
-    while calm < 4:
+def wait_quiet(deadline):
+    calm = 0
+    while calm < 3 and time.time() < deadline:
         calm = 0 if heavy() else calm + 1
-        if time.time() > deadline:
-            fail(f"the machine was busy for {limit} minutes: {', '.join(sorted(heavy()))}")
-        time.sleep(3)
+        time.sleep(2)
+    return calm == 3
 
 
 class Watch(threading.Thread):
@@ -242,27 +254,32 @@ class Watch(threading.Thread):
         self.done, self.seen, self.busy = threading.Event(), 0, 0
 
     def run(self):
-        while not self.done.wait(3):
+        while not self.done.wait(1):
             self.seen += 1
             self.busy += bool(heavy(("LoomLayoutBench", "loomc-telegram", "loomc")))
 
     def disturbed(self):
         self.done.set()
         self.join()
-        return self.busy > 0.2 * max(1, self.seen)
+        return self.busy > 0.25 * max(1, self.seen)
 
 
 def measured(options, suite, *arguments, **named):
     suite.build()
-    for attempt in range(6 if options.quiet else 1):
-        if options.quiet:
-            wait_quiet(options.wait)
+    if named.get("quick"):
+        return suite.execute(*arguments, **named)
+    options.deadline = getattr(options, "deadline", None) or time.time() + options.wait * 60
+    while True:
+        calm = not options.quiet or wait_quiet(options.deadline)
         watch = Watch()
         watch.start()
         result = suite.execute(*arguments, **named)
-        if not watch.disturbed() or not options.quiet:
-            return result
-    fail("builds kept starting during the measurement; try again later")
+        busy = watch.disturbed() or not calm
+        if busy and options.quiet and time.time() < options.deadline:
+            continue
+        for bench in result.values():
+            bench["busy"] = busy and options.quiet
+        return result
 
 
 def report_of(suite, backend, benches):
@@ -290,7 +307,9 @@ def run(options):
     names = pick(suite, options.benches)
     benches = {}
     for group in [names] if options.quick else [[n] for n in names]:
-        benches.update(measured(options, suite, group, options.backend, options.runs, options.snapshots, options.quick))
+        benches.update(measured(options, suite, group, options.backend, options.runs, snapshots=options.snapshots, quick=options.quick))
+        if options.json:
+            write(options.json, report_of(suite, options.backend, benches))
     write(options.json, report_of(suite, options.backend, benches))
 
 
@@ -343,13 +362,17 @@ def compare(base, head, others=None, pictures=None, records=None, edited=()):
                     gates.append(f"{part} fails: {reason[:160]}")
             for track, data in one["tracks"].items():
                 if track in two["tracks"] and (not scope or track == "instructions"):
-                    rows.append({"bench": name, "other": bool(scope), **compare_track(track, data, two["tracks"][track])})
+                    row = {"bench": name, "other": bool(scope), **compare_track(track, data, two["tracks"][track])}
+                    if track in TIMED and (one.get("busy") or two.get("busy")):
+                        row["result"] = "busy"
+                    rows.append(row)
             if scope:
                 continue
             if two.get("heap", 0) > one.get("heap", 0) * (1 + HEAP_SLACK[0]) + HEAP_SLACK[1]:
                 gates.append(f"{name} keeps more allocations: {one['heap']:.0f} to {two['heap']:.0f}")
             if two.get("leak", 0) > one.get("leak", 0) * 1.25 + 50:
                 gates.append(f"{name} leaks more per open: {one['leak']:.0f} to {two['leak']:.0f} blocks")
+            gates += [f"{part} is not measured any more" for part in one.get("parts", {}) if part not in two["parts"] and part not in two["failed"]]
             for part, cost in one.get("parts", {}).items():
                 now = two["parts"].get(part, cost)
                 if now > cost * 1.1 + 0.5:
@@ -379,7 +402,7 @@ def number(value):
 def markdown(result):
     lines = [f"**{result['platform']}** on {result['machine']['model']}, `{result['base'][:8]}` → `{result['head'][:8]}`", "",
              "| Bench | Track | Before | After | Change | Noise | p95 | |", "|---|---|---:|---:|---:|---:|---:|---|"]
-    mark = {"win": "**faster**", "worse": "**worse**", "same": ""}
+    mark = {"win": "**better**", "worse": "**worse**", "same": "", "busy": "not judged, machine busy"}
     shown = [r for r in result["rows"] if not r["other"] or r["result"] == "worse"]
     for r in shown:
         unit = (METRICS.get(r["track"]) or TARGETS[r["track"]])[0]
@@ -487,13 +510,15 @@ def record(options):
                 fail(f"{bench} failed, not recording")
             tracks = records["benches"].setdefault(bench, {}).setdefault(report["platform"], {})
             for track, values in data["tracks"].items():
+                if track in TIMED and data.get("busy"):
+                    continue
                 if track in tracks and tracks[track].get("won") and not options.force:
                     continue
                 kept = tracks.get(track, {})
                 tracks[track] = {"round": kept.get("round", 1), **summary(track, values), **({"won": kept["won"]} if kept.get("won") else {})}
     for bench in records["benches"].values():
         apple, gpui = bench.get("macos-ca"), bench.get("macos-gpui")
-        if apple and gpui and apple["memory"]["median"] and "mirror" in gpui:
+        if apple and gpui and "memory" in apple and "memory" in gpui and apple["memory"]["median"]:
             ratio = round(gpui["memory"]["median"] / apple["memory"]["median"], 2)
             gpui["footprint"] = {**gpui.get("footprint", {"round": 1}), "median": ratio, "p95": ratio, "noise": 0}
     save_records(path, records)
@@ -574,8 +599,8 @@ def main():
         sub.add_argument("--backend", choices=["ca", "gpui"], default="ca")
         sub.add_argument("--runs", type=int, default=runs)
         sub.add_argument("--json")
-        sub.add_argument("--quiet", action="store_true", help="wait until no build runs on this machine")
-        sub.add_argument("--wait", type=int, default=240, help="give up after this many minutes")
+        sub.add_argument("--quiet", action="store_true", help="wait until no heavy job runs on this machine")
+        sub.add_argument("--wait", type=int, default=240, help="after this many minutes measure anyway, without judging times")
 
     root = str(HOME.parent.parent)
     places = str(HOME / "records.json")
