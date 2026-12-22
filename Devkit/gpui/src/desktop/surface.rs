@@ -1,4 +1,4 @@
-use super::{field, media, stage, text};
+use super::{field, media, stage, text, window};
 use std::cell::Cell;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -7,6 +7,7 @@ pub struct Snapshot {
     pub frames: u32,
     pub redraws: u32,
     pub skipped: u32,
+    pub unchanged: u32,
     pub width: f32,
     pub height: f32,
     pub items: u32,
@@ -21,6 +22,7 @@ thread_local! {
     static FRAMES: Cell<u32> = const { Cell::new(0) };
     static REDRAWS: Cell<u32> = const { Cell::new(0) };
     static SKIPPED: Cell<u32> = const { Cell::new(0) };
+    static UNCHANGED: Cell<u32> = const { Cell::new(0) };
     static WIDTH: Cell<f32> = const { Cell::new(0.) };
     static HEIGHT: Cell<f32> = const { Cell::new(0.) };
     static ITEMS: Cell<u32> = const { Cell::new(0) };
@@ -47,6 +49,7 @@ pub fn recycle() {
     FRAMES.set(0);
     REDRAWS.set(0);
     SKIPPED.set(0);
+    UNCHANGED.set(0);
     WIDTH.set(0.);
     HEIGHT.set(0.);
     ITEMS.set(0);
@@ -57,6 +60,7 @@ pub fn recycle() {
     media::reset();
     field::reset();
     stage::reset();
+    window::forget();
 }
 
 pub fn set_visible(visible: bool) {
@@ -100,6 +104,10 @@ pub fn measure(width: f32, height: f32) -> bool {
     VISIBLE.get()
 }
 
+pub fn unchanged() {
+    UNCHANGED.set(UNCHANGED.get() + 1);
+}
+
 pub fn painted(items: u32) {
     FRAMES.set(FRAMES.get() + 1);
     ITEMS.set(items);
@@ -111,6 +119,7 @@ pub fn snapshot() -> Snapshot {
         frames: FRAMES.get(),
         redraws: REDRAWS.get(),
         skipped: SKIPPED.get(),
+        unchanged: UNCHANGED.get(),
         width: WIDTH.get(),
         height: HEIGHT.get(),
         items: ITEMS.get(),

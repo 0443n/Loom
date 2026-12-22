@@ -135,6 +135,12 @@ pub struct Draw {
     data: Arc<RenderImage>,
 }
 
+impl PartialEq for Draw {
+    fn eq(&self, other: &Self) -> bool {
+        self.bounds == other.bounds && self.image == other.image && self.radii == other.radii && Arc::ptr_eq(&self.data, &other.data)
+    }
+}
+
 impl Draw {
     pub fn paint(&self, window: &mut Window) {
         if let Err(e) = window.paint_image(self.bounds, self.image, self.radii, self.data.clone(), 0, false) {

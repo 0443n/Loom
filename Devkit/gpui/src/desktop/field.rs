@@ -126,6 +126,10 @@ pub fn attend(window: &mut Window, cx: &mut App) {
     }
 }
 
+pub fn moved() -> bool {
+    FIELD.with_borrow(|f| NATIVE.with_borrow(|n| f.session != n.seen.session || f.session != 0 && f.rect != n.placed))
+}
+
 pub fn install(window: &mut Window, cx: &mut App) {
     let (session, rect) = FIELD.with_borrow(|f| (f.session, f.rect));
     let Some(focus) = NATIVE.with_borrow(|n| n.focus.clone().filter(|_| session != 0 && n.seen.session == session)) else { return };

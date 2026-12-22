@@ -5,17 +5,23 @@ use gpui::{
     linear_color_stop, linear_gradient, point, px, quad, rgba, size,
 };
 use safer_ffi::prelude::*;
-use std::{cell::RefCell, mem::take, rc::Rc};
+use std::{
+    cell::RefCell,
+    hash::{DefaultHasher, Hash, Hasher},
+    mem::take,
+    rc::Rc,
+};
 use text::finite;
 
 const MAX_ITEMS: usize = 200_000;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 enum Fill {
     Solid(Hsla),
     Gradient(f32, Vec<(f32, Hsla)>),
 }
 
+#[derive(Clone, Copy)]
 enum Step {
     Move(f32, f32),
     Line(f32, f32),
@@ -23,14 +29,27 @@ enum Step {
     Close,
 }
 
+#[derive(PartialEq)]
 enum Shape {
     Quad(Bounds<Pixels>, Corners<Pixels>, Fill, Edges<Pixels>, Hsla),
     Shadow(Bounds<Pixels>, Corners<Pixels>, BoxShadow),
-    Path(Path, Fill),
+    Path(Outline, Fill),
     Text(u32, u32, f32, f32, f32, f32, Option<Hsla>),
     Image(media::Draw),
 }
 
+struct Outline {
+    path: Path,
+    key: u64,
+}
+
+impl PartialEq for Outline {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+    }
+}
+
+#[derive(PartialEq)]
 struct Item {
     clip: Bounds<Pixels>,
     shape: Shape,
@@ -47,7 +66,7 @@ struct Stage {
     cursor: u32,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Scene {
     items: Rc<Vec<Item>>,
     cursor: u32,
@@ -178,7 +197,7 @@ impl Shape {
                     window.paint_drop_shadows(*bounds, radii, std::slice::from_ref(shadow));
                 }
             }
-            Shape::Path(path, fill) => window.paint_path(path.clone(), fill.first()),
+            Shape::Path(outline, fill) => window.paint_path(outline.path.clone(), fill.first()),
             Shape::Text(id, line, x, baseline, scale, opacity, ink) => {
                 if let Some(block) = text::block(*id) {
                     block.paint(*line as usize, *x, *baseline, *scale, *opacity, *ink, window);
@@ -299,7 +318,18 @@ pub fn loom_path_dash(length: f32) {
     });
 }
 
-fn build(s: &Stage, mut path: PathBuilder) -> Option<Path> {
+fn build(s: &Stage, mut path: PathBuilder, style: impl Hash) -> Option<Outline> {
+    let mut key = DefaultHasher::new();
+    style.hash(&mut key);
+    for step in &s.steps {
+        let (kind, values) = match *step {
+            Step::Move(x, y) => (0u8, [x, y, 0., 0., 0., 0.]),
+            Step::Line(x, y) => (1, [x, y, 0., 0., 0., 0.]),
+            Step::Cubic(values) => (2, values),
+            Step::Close => (3, [0.; 6]),
+        };
+        (kind, values.map(f32::to_bits)).hash(&mut key);
+    }
     let at = |x: f32, y: f32| point(px(x), px(y));
     let mut open = false;
     for step in &s.steps {
@@ -314,14 +344,15 @@ fn build(s: &Stage, mut path: PathBuilder) -> Option<Path> {
             Step::Close => path.close(),
         }
     }
-    open.then(|| path.build().ok()).flatten()
+    let path = open.then(|| path.build().ok()).flatten()?;
+    Some(Outline { path, key: key.finish() })
 }
 
 #[ffi_export]
 pub fn loom_path_fill(color: u32, even_odd: bool) {
     stage(|s| {
         let fill_rule = if even_odd { FillRule::EvenOdd } else { FillRule::NonZero };
-        let path = build(s, PathBuilder::fill().with_style(PathStyle::Fill(FillOptions { fill_rule })));
+        let path = build(s, PathBuilder::fill().with_style(PathStyle::Fill(FillOptions { fill_rule })), even_odd);
         let fill = s.fill(color);
         if let Some(path) = path {
             s.push(None, Shape::Path(path, fill));
@@ -342,7 +373,9 @@ pub fn loom_path_stroke(color: u32, width: f32, cap: u32, join: u32) {
         if !s.dash.is_empty() {
             builder = builder.dash_array(&s.dash);
         }
-        let path = if options.line_width > 0. { build(s, builder) } else { None };
+        let dash: Vec<u32> = s.dash.iter().map(|d| f32::from(*d).to_bits()).collect();
+        let style = (options.line_width.to_bits(), cap, join, dash);
+        let path = if options.line_width > 0. { build(s, builder, style) } else { None };
         let fill = s.fill(color);
         if let Some(path) = path {
             s.push(None, Shape::Path(path, fill));

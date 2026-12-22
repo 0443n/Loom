@@ -17,16 +17,19 @@ thread_local! {
     static LAST_WIDTH: Cell<f32> = const { Cell::new(0.) };
     static LAST_HEIGHT: Cell<f32> = const { Cell::new(0.) };
     static FRAMES: Cell<u32> = const { Cell::new(0) };
+    static NUDGE: Cell<f32> = const { Cell::new(0.) };
 }
 
 extern "C" fn frame(width: f32, height: f32, _: f32, _: f64) {
     LAST_WIDTH.set(width);
     LAST_HEIGHT.set(height);
     FRAMES.set(FRAMES.get() + 1);
-    window::paint_probe(width, height);
+    window::paint_probe(width - NUDGE.get(), height);
 }
 
-extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
+extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {
+    window::loom_host_redraw();
+}
 extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
 extern "C" fn key(_: u32, _: u32, _: u32) {}
 
@@ -64,6 +67,7 @@ fn reset_probe() {
     LAST_WIDTH.set(0.);
     LAST_HEIGHT.set(0.);
     FRAMES.set(0);
+    NUDGE.set(0.);
     surface::recycle();
 }
 
@@ -78,6 +82,9 @@ pub fn run() {
     reset_probe();
     install_hooks();
     minimize_skips_redraws();
+    reset_probe();
+    install_hooks();
+    unchanged_frames_are_not_drawn();
     reset_probe();
     install_hooks();
     restore_renders_at_size();
@@ -181,6 +188,42 @@ fn minimize_skips_redraws() {
     assert!(hidden.skipped >= 1);
     assert!(!hidden.visible);
 
+    drop(cx);
+    assert_eq!(surface::live(), 0);
+}
+
+fn unchanged_frames_are_not_drawn() {
+    let mut cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        gpui_platform::current_text_system(),
+    );
+    let handle = cx.open_window(size(px(RESIZED_WIDTH), px(RESIZED_HEIGHT)), window::screen_view);
+    draw_test(&mut cx, handle);
+    let opened = surface::snapshot();
+    let probe = FRAMES.get();
+    let mut visual = gpui::VisualTestContext::from_window(handle.into(), &cx);
+    visual.simulate_mouse_move(gpui::point(px(9.), px(9.)), None, gpui::Modifiers::default());
+    visual.run_until_parked();
+    visual.platform_window().simulate_frame_request(Default::default());
+    visual.run_until_parked();
+    let still = surface::snapshot();
+    assert_eq!(FRAMES.get(), probe + 1);
+    assert_eq!(still.frames, opened.frames);
+    assert_eq!(still.unchanged, opened.unchanged + 1);
+
+    NUDGE.set(40.);
+    visual.simulate_mouse_move(gpui::point(px(12.), px(9.)), None, gpui::Modifiers::default());
+    visual.run_until_parked();
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    visual.platform_window().simulate_frame_request(Default::default());
+    visual.run_until_parked();
+    let changed = surface::snapshot();
+    assert_eq!(FRAMES.get(), probe + 2);
+    assert_eq!(changed.frames, opened.frames + 1);
+    assert_eq!(changed.unchanged, still.unchanged);
+
+    drop(visual);
     drop(cx);
     assert_eq!(surface::live(), 0);
 }
@@ -311,6 +354,14 @@ mod tests {
         reset_probe();
         install_hooks();
         minimize_skips_redraws();
+        reset_probe();
+    }
+
+    #[test]
+    fn a_redraw_that_changes_nothing_is_not_drawn() {
+        reset_probe();
+        install_hooks();
+        unchanged_frames_are_not_drawn();
         reset_probe();
     }
 
