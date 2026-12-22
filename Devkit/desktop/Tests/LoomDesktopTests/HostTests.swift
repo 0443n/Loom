@@ -462,6 +462,23 @@ final class HostTests: XCTestCase {
         XCTAssertEqual(events, ["true", "false"])
     }
 
+    func testOpeningAnEditMenuOverUndoDoesNotUndoTheEdit() throws {
+        let screen = try open("TextField(\"Name\").id(\"input\").frame(width: 240, height: 240)")
+        screen.frame(CGSize(width: 240, height: 240), scale: 1, time: 0)
+        XCTAssertTrue(screen.focus(on: "input"))
+        screen.type("a")
+        let point = CGPoint(x: 120, y: 48)
+        screen.down(point, button: 1, clicks: 1, modifiers: 0)
+        XCTAssertEqual(screen.openMenu?.command(at: point), .undo)
+        screen.up(point, button: 1, clicks: 1, modifiers: 0)
+        XCTAssertEqual(screen.text("input"), "a")
+        XCTAssertNotNil(screen.openMenu)
+        screen.down(point, button: 0, clicks: 1, modifiers: 0)
+        screen.up(point, button: 0, clicks: 1, modifiers: 0)
+        XCTAssertEqual(screen.text("input"), "")
+        XCTAssertNil(screen.openMenu)
+    }
+
     func testAnEditMenuInAnEmbeddedScreenTakesItsOwnPresses() throws {
         let window = try open("VStack { Rect().frame(width: 200, height: 20); Media(\"screen:child\").fillWidth().fillHeight() }")
         let child = try open("state text = \"word\"\nVStack { TextField(\"Name\", binding: $text).frame(width: 180, height: 30) }")
