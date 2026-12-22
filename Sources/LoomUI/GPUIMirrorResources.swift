@@ -14,6 +14,11 @@ final class GPUIMirrorResources {
         case made(AnyHashable)
     }
 
+    private struct ImageLevel {
+        weak var image: CGImage?
+        let value: Float
+    }
+
     private final class Entry {
         let owner: AnyObject?
         var resource: GPUIResource
@@ -70,7 +75,7 @@ final class GPUIMirrorResources {
     private var latest: [ObjectIdentifier: Latest] = [:]
     private var conversions: [Conversion] = []
     private var ready: [(Entry, GPUIImageUpload)] = []
-    private var levels: [ObjectIdentifier: (CGImage, Float)] = [:]
+    private var levels: [ObjectIdentifier: ImageLevel] = [:]
     private var newPaths: [(GPUIResource, [GPUIPathCommand])] = []
 
     var imageCount: Int { images.count }
@@ -147,14 +152,14 @@ final class GPUIMirrorResources {
 
     func level(_ image: CGImage) -> Float {
         let key = ObjectIdentifier(image)
-        if let known = levels[key] { return known.1 }
+        if let known = levels[key], known.image === image { return known.value }
         guard let context = Self.context(1, 1) else { return 0.65 }
         context.interpolationQuality = .medium
         context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         guard let data = context.makeImage()?.dataProvider?.data as Data?, data.count >= 4, data[3] > 0 else { return 0.65 }
         let level = min(1, (Float(data[0]) + Float(data[1]) + Float(data[2])) / (3 * Float(data[3])))
         if levels.count >= 8 { levels.removeAll() }
-        levels[key] = (image, level)
+        levels[key] = ImageLevel(image: image, value: level)
         return level
     }
 
