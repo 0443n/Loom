@@ -151,6 +151,15 @@ final class LoomMetalGlass {
     }
 }
 
+extension Hasher {
+    mutating func combine(transform t: CATransform3D) {
+        combine(t.m11); combine(t.m12); combine(t.m13); combine(t.m14)
+        combine(t.m21); combine(t.m22); combine(t.m23); combine(t.m24)
+        combine(t.m31); combine(t.m32); combine(t.m33); combine(t.m34)
+        combine(t.m41); combine(t.m42); combine(t.m43); combine(t.m44)
+    }
+}
+
 final class LoomMetalGlassGroup {
     let output = LoomMetalGlassLayer()
     weak var owner: CALayer?
@@ -348,7 +357,7 @@ final class LoomMetalGlassGroup {
                 h.combine(c.opacity)
                 h.combine(c.contents.map { ObjectIdentifier($0 as AnyObject) })
                 h.combine(c.backgroundColor)
-                if !CATransform3DIsIdentity(c.transform) { h.combine(NSValue(caTransform3D: c.transform)) }
+                if !CATransform3DIsIdentity(c.transform) { h.combine(transform: c.transform) }
                 if let live = c as? LiveTextLayer { h.combine(live.version) }
                 if c.animationKeys()?.isEmpty == false { active = true }
                 visit(c)
@@ -427,7 +436,7 @@ final class LoomMetalGlassGroup {
                 h.combine(c.opacity)
                 h.combine(c.contents.map { ObjectIdentifier($0 as AnyObject) })
                 h.combine(c.backgroundColor)
-                if !CATransform3DIsIdentity(c.transform) { h.combine(NSValue(caTransform3D: c.transform)) }
+                if !CATransform3DIsIdentity(c.transform) { h.combine(transform: c.transform) }
                 if let live = c as? LiveTextLayer { h.combine(live.version) }
                 if let shape = c as? CAShapeLayer { h.combine(shape.path.map(ObjectIdentifier.init)); h.combine(shape.fillColor) }
                 if c.animationKeys()?.isEmpty == false { active = true }

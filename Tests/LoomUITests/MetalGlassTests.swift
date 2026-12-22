@@ -616,6 +616,10 @@ extension MetalGlassTests {
         spin()
         XCTAssertGreaterThan(view.renderer.motionRenders, motions)
         XCTAssertEqual(group.draws, before + 1)
+        view.runtime.set("x", .int(160))
+        view.updateNow()
+        spin()
+        XCTAssertEqual(group.draws, before + 2)
     }
 
     func testClipTrueMasksTheMetalOutputToTheShape() throws {
