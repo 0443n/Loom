@@ -564,16 +564,21 @@ final class Screen: LoomRuntimeDelegate {
         runtime.perform(action: action, on: e, arguments: [.bool(pressed), .double(Double(local.x)), .double(Double(local.y))], directInput: true)
     }
 
+    private func currentValue(_ style: ElementStyle) -> Double {
+        guard let slot = style.binding, runtime.slots.indices.contains(Int(slot)) else { return style.value }
+        return runtime.slots[Int(slot)].asDouble ?? 0
+    }
+
     private func activate(_ e: Element, _ local: CGPoint, _ p: CGPoint, _ modifiers: UInt32) {
         let s = e.style
         if e.kind == .segments {
             guard let i = Painter.segmentFrames(e, type).firstIndex(where: { e.rightToLeft ? local.x >= $0.minX : local.x < $0.maxX }) else { return }
-            if i != Int(s.value) { change(e, .int(i)) }
+            if Double(i) != currentValue(s).rounded(.towardZero) { change(e, .int(i)) }
             if let action = s.onTap { runtime.perform(action: action, on: e, arguments: [.int(i)], directInput: true) }
             return
         }
         if e.kind == .toggle, !s.disabled {
-            let value = Value.bool(s.value == 0)
+            let value = Value.bool(currentValue(s) == 0)
             if s.binding != nil {
                 runtime.writeBinding(e, value)
             } else if let action = s.onChange {
@@ -630,11 +635,11 @@ final class Screen: LoomRuntimeDelegate {
         let f = max(0, min(1, raw))
         if e.kind == .stepSlider {
             let index = Int((f * Double(max(0, s.stepCount - 1))).rounded())
-            if index != Int(s.value) { change(e, .int(index)) }
+            if Double(index) != currentValue(s).rounded(.towardZero) { change(e, .int(index)) }
         } else {
             var value = s.minValue + f * (s.maxValue - s.minValue)
             if let step = s.step, step > 0 { value = s.minValue + ((value - s.minValue) / step).rounded() * step }
-            if value != s.value { change(e, .double(value)) }
+            if value != currentValue(s) { change(e, .double(value)) }
         }
     }
 
@@ -1223,7 +1228,7 @@ final class Screen: LoomRuntimeDelegate {
         case .increment, .decrement:
             let up = action == .increment
             if let adjust = s.onAccessibilityAdjust { return runtime.perform(action: adjust, on: e, arguments: [.bool(up)], directInput: true) }
-            step(e, to: s.value + (up ? 1 : -1) * (e.kind == .stepSlider ? 1 : s.step.flatMap { $0 > 0 ? $0 : nil } ?? (s.maxValue - s.minValue) / 10))
+            step(e, to: currentValue(s) + (up ? 1 : -1) * (e.kind == .stepSlider ? 1 : s.step.flatMap { $0 > 0 ? $0 : nil } ?? (s.maxValue - s.minValue) / 10))
         case .focus:
             if Field.takes(e) { focus(e) }
         case .edit:
@@ -1242,11 +1247,11 @@ final class Screen: LoomRuntimeDelegate {
         let s = e.style
         if e.kind == .stepSlider {
             let index = Int(max(0, min(Double(s.stepCount - 1), value)).rounded())
-            if index != Int(s.value) { change(e, .int(index)) }
+            if Double(index) != currentValue(s).rounded(.towardZero) { change(e, .int(index)) }
         } else if e.kind == .slider {
             var next = max(s.minValue, min(s.maxValue, value))
             if let step = s.step, step > 0 { next = min(s.maxValue, s.minValue + ((next - s.minValue) / step).rounded() * step) }
-            if next != s.value { change(e, .double(next)) }
+            if next != currentValue(s) { change(e, .double(next)) }
         }
     }
 
