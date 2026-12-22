@@ -82,7 +82,8 @@ public enum LoomMetalGlassSettings {
         let pyramid = MetalGlassPyramidPlan(scene: scene)
         let plan = LoomMetalGlassGroup.Plan(root: scene, scene: scene, pyramid: pyramid, geometry: pyramid.geometry, canvas: CGRect(origin: .zero, size: canvas),
                                             originPixels: [0, 0], rootPixels: [W, H], width: W, height: H)
-        let st = MetalGlassPress.State(scale: ps, glowCenter: glowCenter, glowSize: glowSize, glowOpacity: glowOpacity, bigGlowOpacity: bigGlowOpacity, active: true)
+        var st = MetalGlassPress.State(scale: ps, glowCenter: glowCenter, glowSize: glowSize, glowOpacity: glowOpacity, bigGlowOpacity: bigGlowOpacity, active: true)
+        st.glowBaseSize = MetalGlassPress.glowSide(width: Double(fa.width), height: Double(fa.height))
         let composite = pipelines.render(plan, backdrop: tex, overlay: nil, keepComposite: true, content: { cb, out in
             let map: (CGPoint) -> CGPoint = { CGPoint(x: fr.minX + $0.x * CGFloat(ps), y: fr.minY + $0.y * CGFloat(ps)) }
             return LoomGlassSegmentedRenderer.glows(st, shape: fr, map: map, scale: ps, pipelines: pipelines, cb: cb, out: out, canvas: canvas,
@@ -647,7 +648,7 @@ final class LoomMetalGlassPipelines {
     private var renderer: CARenderer?
     private var rendererSpace: CGColorSpace?
     private var fields: [String: [(path: CGPath, texture: MTLTexture)]] = [:]
-    static let fetchFree: Set<String> = ["gc_vibrant_frag", "gc_displace_frag", "gc_displace_native_frag", "gc_mix_frag"]
+    static let fetchFree: Set<String> = ["gc_vibrant_frag", "gc_displace_frag", "gc_displace_native_frag", "gc_mix_frag", "gc_group_frag"]
     static var forceFetchFree = false
     private(set) lazy var deviceFetches = LoomMetalGlassPipelines.fetches(device)
 
@@ -659,7 +660,7 @@ final class LoomMetalGlassPipelines {
     static func withoutFetch(_ program: String) -> String {
         var out = program
         for name in fetchFree {
-            guard let start = out.range(of: "fragment float4 \(name)(") else { continue }
+            guard let start = out.range(of: "fragment float4 \(name)(") ?? out.range(of: "fragment half4 \(name)(") else { continue }
             var depth = 0
             var opened = false
             var end = start.lowerBound
@@ -976,6 +977,9 @@ final class LoomMetalGlassPipelines {
             guard let o = layerOpacity, let b = layerBefore else { return true }
             return controlPass(cb, out, "gc_mix_frag", canvas: CGSize(width: W, height: H), params: [Float(o)], texture: b)
         }
+        if let o = layerOpacity, o < 1, content == nil, plan.sdfPath == nil, plan.sdfGroup.isEmpty {
+            return encodeGroup(plan, source: source, out: out, commandBuffer: cb, foregroundAspect: foregroundAspect, opacity: o, beforeRim: beforeRim)
+        }
         guard let pyr = buildPyramid(plan, source: source, commandBuffer: cb), open() else { return false }
         let u = MetalGlassPacker.pack(scene: scene, capture: plan.geometry)
         var sdf = noField
@@ -1033,6 +1037,75 @@ final class LoomMetalGlassPipelines {
         if let beforeRim, !beforeRim(cb) { return false }
         if scene.renderOptions.drawRim, let rim = scene.rim, rim.opacity > 0,
            !open() || !stage("rim_frag", MetalGlassRimPacker.pack(rim, gamma: gamma)) || !close() { return false }
+        return true
+    }
+
+    func overPass(_ cb: MTLCommandBuffer, _ out: MTLTexture, _ fragment: String, canvas: CGSize, params: [Float], texture: MTLTexture) -> Bool {
+        guard let state = pipeline("gc_vert", fragment, out.pixelFormat, blend: true) else { return false }
+        let rp = MTLRenderPassDescriptor()
+        rp.colorAttachments[0].texture = out
+        rp.colorAttachments[0].loadAction = .load
+        rp.colorAttachments[0].storeAction = .store
+        guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { return false }
+        enc.setRenderPipelineState(state)
+        let c: [Float] = [Float(canvas.width), Float(canvas.height)]
+        enc.setVertexBytes(c, length: 8, index: 1)
+        let ps = params.isEmpty ? [Float(0)] : params
+        enc.setFragmentBytes(ps, length: ps.count * 4, index: 2)
+        enc.setFragmentTexture(texture, index: 0)
+        enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        enc.endEncoding()
+        return true
+    }
+
+    private func encodeGroup(_ plan: LoomMetalGlassGroup.Plan, source: MTLTexture, out: MTLTexture, commandBuffer cb: MTLCommandBuffer,
+                             foregroundAspect: Double?, opacity o: Double, beforeRim: ((MTLCommandBuffer) -> Bool)?) -> Bool {
+        let scene = plan.scene
+        let W = out.width, H = out.height
+        let canvas = CGSize(width: W, height: H)
+        guard let pyr = buildPyramid(plan, source: source, commandBuffer: cb), let off = cached("layer.group", W, H, out.pixelFormat) else { return false }
+        let u = MetalGlassPacker.pack(scene: scene, capture: plan.geometry)
+        let q: [Float] = [0, 0, 1, 1]
+        guard let sdf = noField else { return false }
+        func into(_ fragment: String, _ params: [Float]?, _ tex: MTLTexture) -> Bool {
+            guard let state = pipeline("canvas_vert", fragment, out.pixelFormat, blend: false), let enc = pass(cb, target: off, load: false) else { return false }
+            enc.setRenderPipelineState(state)
+            enc.setVertexBytes(u, length: u.count * 4, index: 1)
+            enc.setFragmentBytes(u, length: u.count * 4, index: 1)
+            if let params { enc.setFragmentBytes(params, length: params.count * 4, index: 2) }
+            enc.setFragmentTexture(tex, index: 0)
+            enc.setFragmentTexture(sdf, index: 7)
+            enc.setFragmentBytes(q, length: q.count * 4, index: 7)
+            enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            enc.endEncoding()
+            return true
+        }
+        guard into("glass_frag", nil, pyr), controlPass(cb, out, "gc_group_frag", canvas: canvas, params: [Float(o)], texture: off) else { return false }
+        if let f = scene.foreground {
+            var fp = MetalGlassForegroundPacker.pack(f, scale: scene.scale, width: W, height: H)
+            if let a = foregroundAspect, a > 0 {
+                fp[0] = Float(scene.scale / (a * Double(H)))
+                fp[3] = Float(scene.scale * a / Double(W))
+            }
+            guard let snap = snapshot(cb, out, role: "snapshot"), into("foreground_frag", fp, snap),
+                  overPass(cb, out, "gc_over_p_frag", canvas: canvas, params: [Float(o)], texture: off) else { return false }
+        }
+        if let beforeRim, !beforeRim(cb) { return false }
+        if scene.renderOptions.drawRim, var rim = scene.rim, rim.opacity > 0 {
+            rim.opacity *= o
+            guard let snap = snapshot(cb, out, role: "snapshot"), let state = pipeline("canvas_vert", "rim_frag", out.pixelFormat, blend: false),
+                  let enc = pass(cb, target: out, load: true) else { return false }
+            let rp = MetalGlassRimPacker.pack(rim, gamma: scene.renderOptions.targetGamma)
+            enc.setRenderPipelineState(state)
+            enc.setVertexBytes(u, length: u.count * 4, index: 1)
+            enc.setFragmentBytes(u, length: u.count * 4, index: 1)
+            enc.setFragmentBytes(rp, length: rp.count * 4, index: 2)
+            enc.setFragmentTexture(snap, index: 0)
+            enc.setFragmentTexture(sdf, index: 7)
+            enc.setFragmentBytes(q, length: q.count * 4, index: 7)
+            enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            enc.endEncoding()
+        }
         return true
     }
 

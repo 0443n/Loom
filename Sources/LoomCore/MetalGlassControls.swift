@@ -257,6 +257,7 @@ public struct MetalGlassPress: Sendable {
         public var scale: Double
         public var glowCenter: CGPoint
         public var glowSize: Double
+        public var glowBaseSize: Double = 90
         public var glowOpacity: Double
         public var bigGlowOpacity: Double
         public var active: Bool
@@ -285,7 +286,9 @@ public struct MetalGlassPress: Sendable {
         var s = (pressed && t < pressTime + showDelay) ? 1 : scale.value(at: t)
         if !pressed, t < releaseTime, let ps = pressedScaleSpring { s = ps.value(at: t) }
         let active = pressed || abs(s - 1) > 1e-5 || op > 1e-4
-        return State(scale: s, glowCenter: pointer, glowSize: sz, glowOpacity: op, bigGlowOpacity: big, active: active)
+        var st = State(scale: s, glowCenter: pointer, glowSize: sz, glowOpacity: op, bigGlowOpacity: big, active: active)
+        st.glowBaseSize = glowBaseSize
+        return st
     }
 }
 

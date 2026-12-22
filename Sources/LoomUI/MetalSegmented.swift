@@ -27,6 +27,7 @@ struct LoomGlassVibrant {
     var clip: (CGRect, Double)?
     var knock: (CGRect, Double)?
     var boxShadow: (CGPoint, Double)?
+    var shadowBaseSide: Double?
     var offscreen8 = false
     var glow = false
     var direct = false
@@ -134,8 +135,14 @@ extension LoomMetalGlassPipelines {
             p[59] = Float(side / 2)
             p[60] = Float(g.sigma)
             p[61] = Float(g.amplitude)
+            if let base = v.shadowBaseSide, base > 0 {
+                let pitch = pow(2, (log2(base / 2 / 8)).rounded(.up))
+                p[70] = Float(pitch * side / base)
+            }
         }
         if v.offscreen8 { p[62] = 1 }
+        p[46] = 1
+        p[47] = 1
         if v.glow {
             p[69] = v.direct ? 2 : 1
             p[71] = Float(Self.glowDitherScale)
@@ -159,6 +166,26 @@ extension LoomMetalGlassPipelines {
             p[66] = Float(x1)
             p[67] = Float(hpx - yd0)
             p[68] = Float(hpx)
+        }
+        if v.glow && !v.direct {
+            p[47] = 2
+            guard let snap = snapshot(cb, out, role: "control.glowsnap"), let off = cached("control.glowoff", out.width, out.height, out.pixelFormat),
+                  let state = pipeline("gc_vert", "gc_vibrant_off_frag", out.pixelFormat, blend: false) else { return false }
+            let rp = MTLRenderPassDescriptor()
+            rp.colorAttachments[0].texture = off
+            rp.colorAttachments[0].loadAction = .clear
+            rp.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            rp.colorAttachments[0].storeAction = .store
+            guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { return false }
+            enc.setRenderPipelineState(state)
+            let c: [Float] = [Float(canvas.width), Float(canvas.height)]
+            enc.setVertexBytes(c, length: 8, index: 1)
+            enc.setFragmentBytes(p, length: p.count * 4, index: 2)
+            if let m = v.mask?.0 { enc.setFragmentTexture(m, index: 0) }
+            enc.setFragmentTexture(snap, index: 1)
+            enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            enc.endEncoding()
+            return overPass(cb, out, "gc_over_frag", canvas: canvas, params: [], texture: off)
         }
         return controlPass(cb, out, "gc_vibrant_frag", canvas: canvas, params: p, texture: v.mask?.0)
     }
@@ -383,7 +410,7 @@ final class LoomGlassSegmentedRenderer {
         if g.glowOpacity > 1e-4 {
             let gc = map(g.glowCenter)
             let side = g.glowSize * fs
-            if !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: MetalGlassPress.littleGlowMatrix(dark: dark), clamp: MetalGlassPress.glowClamp, opacity: g.glowOpacity, clip: (pr, r), boxShadow: (gc, side),
+            if !pipelines.vibrant(cb, out, LoomGlassVibrant(matrix: MetalGlassPress.littleGlowMatrix(dark: dark), clamp: MetalGlassPress.glowClamp, opacity: g.glowOpacity, clip: (pr, r), boxShadow: (gc, side), shadowBaseSide: g.glowBaseSize,
                                                             glow: true, direct: fs == 1),
                                   canvas: canvas, scale: s, gamma: gamma) { return false }
         }
