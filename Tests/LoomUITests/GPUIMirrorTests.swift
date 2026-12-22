@@ -361,6 +361,76 @@ final class GPUIMirrorTests: XCTestCase {
         XCTAssertEqual(sink.uploads.count, 1)
     }
 
+    func testAnImageThatReturnsReusesItsTexture() throws {
+        let layer = box(0, 0, 40, 40), picture = try image(4, 4)
+        layer.contents = picture
+        record()
+        let first = try XCTUnwrap(sink.uploads.first)
+        for _ in 0 ..< 5 { record() }
+        layer.isHidden = true
+        for _ in 0 ..< 10 {
+            record()
+            XCTAssertEqual(sink.released, [])
+        }
+        XCTAssertFalse(record().animates)
+        layer.isHidden = false
+        record()
+        XCTAssertEqual(sink.uploads.count, 0)
+        XCTAssertEqual(sink.images.map(\.resource), [first.resource])
+    }
+
+    func testSpareTexturesStayWithinTheirBudgetAndDropTheOldestFirst() throws {
+        let side = 512, count = 12
+        let pictures = try (0 ..< count).map { _ in try image(side, side) }
+        let layer = box(0, 0, 40, 40)
+        var uploaded: [GPUIResource] = [], released: [GPUIResource] = []
+        for picture in pictures {
+            layer.contents = picture
+            for _ in 0 ..< 5 {
+                record()
+                uploaded += sink.uploads.map(\.resource)
+                released += sink.released
+            }
+        }
+        layer.isHidden = true
+        for _ in 0 ..< 4 {
+            record()
+            released += sink.released
+        }
+        let kept = GPUIMirrorResources.spareBytes / (side * side * 4)
+        XCTAssertEqual(uploaded.count, count)
+        XCTAssertEqual(mirror.resources.imageCount, kept)
+        XCTAssertEqual(released, Array(uploaded.prefix(count - kept)))
+    }
+
+    func testAnimationFramesAreNotKept() throws {
+        let pictures = try (0 ..< 6).map { _ in try image(4, 4) }
+        let layer = box(0, 0, 40, 40)
+        for picture in pictures + pictures {
+            layer.contents = picture
+            record()
+        }
+        record()
+        XCTAssertEqual(mirror.resources.imageCount, 1)
+    }
+
+    func testASpareTextureIsReleasedWithItsImage() throws {
+        let layer = box(0, 0, 40, 40)
+        var pictures = [try image(4, 4)]
+        layer.contents = pictures[0]
+        record()
+        let first = try XCTUnwrap(sink.uploads.first)
+        for _ in 0 ..< 5 { record() }
+        layer.contents = nil
+        for _ in 0 ..< 4 { record() }
+        XCTAssertEqual(mirror.resources.imageCount, 1)
+        pictures.removeAll()
+        CATransaction.flush()
+        record()
+        XCTAssertEqual(sink.released, [first.resource])
+        XCTAssertEqual(mirror.resources.imageCount, 0)
+    }
+
     func testMatchingDisplayImagesShareOneUpload() throws {
         let images = GPUIDisplayImages()
         func photo(_ corner: CGFloat = 0) throws -> CGImage {
