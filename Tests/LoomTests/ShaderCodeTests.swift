@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import LoomCompiler
 @testable import LoomCore
 
 final class ShaderCodeTests: XCTestCase {
@@ -76,6 +77,27 @@ final class ShaderCodeTests: XCTestCase {
         let minimal = LoomShaderInfo(name: "min", value: .record(["source": .string("s"), "kind": .string("fill")]))
         XCTAssertEqual(minimal, LoomShaderInfo(name: "min", kind: "fill", argCount: 0, colorArgs: [], source: "s", line: 1))
         XCTAssertNil(LoomShaderInfo(name: "bad", value: .string("not a record")))
+    }
+
+    func testShaderMetadataIgnoresNumbersOutsideTheIntegerRange() throws {
+        func info(_ args: Value, _ color: Value, _ line: Value) -> LoomShaderInfo? {
+            LoomShaderInfo(name: "glow", value: .record(["source": .string(""), "kind": .string("fill"), "args": args, "colors": .list([color]), "line": line]))
+        }
+        func expected(_ args: Int, _ color: Int, _ line: Int) -> LoomShaderInfo {
+            LoomShaderInfo(name: "glow", kind: "fill", argCount: args, colorArgs: [color], source: "", line: line)
+        }
+        for value: Value in [.double(1e19), .double(-1e19), .double(.infinity), .double(.nan), .string("nan")] {
+            XCTAssertEqual(info(value, value, value), expected(0, 0, 1), "\(value)")
+        }
+        XCTAssertEqual(info(.int(.max), .int(.max), .int(.max)), expected(.max, .max, .max))
+        XCTAssertEqual(info(.double(2.9), .double(1.9), .double(4.9)), expected(2, 1, 4))
+
+        let source = """
+        meta shaders = ["glow": ["source": "", "kind": "fill", "args": 10000000000000000000.0]]
+        Text("Hello")
+        """
+        let doc = try LoomCompiler.compile(source, trust: .untrusted)
+        XCTAssertEqual(LoomShaderCode.shaders(in: doc.meta), [LoomShaderInfo(name: "glow", kind: "fill", argCount: 0, colorArgs: [], source: "", line: 1)])
     }
 
     func testProgramFormatsHeaderAndLineDirectives() {
