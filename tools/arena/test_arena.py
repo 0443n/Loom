@@ -99,7 +99,7 @@ class Records(unittest.TestCase):
 
     def win(self, number, before, after, unpaid=False):
         result = self.save("result.json", arena.compare(report(before), report(after), records=arena.load(self.records)))
-        arena.win(types.SimpleNamespace(records=self.records, result=result, pr=number, login="someone", unpaid=unpaid))
+        arena.win(types.SimpleNamespace(records=self.records, results=[result], pr=number, login="someone", unpaid=unpaid))
 
     def test_a_win_opens_the_next_round_and_a_revoke_reopens_it(self):
         first = copy.deepcopy(self.entry())

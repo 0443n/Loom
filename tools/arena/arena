@@ -29,9 +29,9 @@ QUIET_SHARE = 15
 TIMED = {"time", "energy", "gpu", "mirror", "dropped"}
 
 
-def confined(command):
+def confined(command, root):
     profile = os.environ.get("ARENA_SANDBOX")
-    return ["/usr/bin/sandbox-exec", "-f", profile, *command] if profile else command
+    return ["/usr/bin/sandbox-exec", "-D", f"ROOT={root}", "-f", profile, "/usr/bin/env", f"HOME={root}/.build/home", *command] if profile else command
 
 
 def fail(text):
@@ -91,10 +91,10 @@ class Suite:
         command = ["swift", "build", "-c", "release", "--package-path", str(self.root / build["package"]), "--scratch-path", str(self.root / build["scratch"]), "--product", build["product"], *build.get("flags", [])]
         if os.environ.get("ARENA_SANDBOX"):
             command.append("--disable-sandbox")
-        log = subprocess.run(confined(command), env=environment, capture_output=True, text=True)
+        log = subprocess.run(confined(command, self.root), env=environment, capture_output=True, text=True)
         if log.returncode:
             fail(f"{build['product']} does not build in {self.root}\n" + (log.stdout + log.stderr)[-6000:])
-        path = subprocess.run(confined([*command, "--show-bin-path"]), env=environment, capture_output=True, text=True).stdout.strip().splitlines()[-1]
+        path = subprocess.run(confined([*command, "--show-bin-path"], self.root), env=environment, capture_output=True, text=True).stdout.strip().splitlines()[-1]
         self.binary = pathlib.Path(path) / build["product"]
 
     def fixed(self):
@@ -117,7 +117,7 @@ class Suite:
         return [str(files[n]) for n in names if n in files]
 
     def fixture(self, name, folder):
-        made = subprocess.run(confined([sys.executable, "-B", str(self.root / "tools/arena/fixtures.py"), name]), capture_output=True, text=True)
+        made = subprocess.run(confined([sys.executable, "-B", str(self.root / "tools/arena/fixtures.py"), name], self.root), capture_output=True, text=True)
         if made.returncode:
             fail(f"no fixture {name}\n" + made.stderr[-2000:])
         path = pathlib.Path(folder, name + ".mock.json")
@@ -148,7 +148,7 @@ class Suite:
                     commands.append(([name], [str(self.binary), "bench", *self.screens(bench), "--runs", str(runs), "--output", f"{folder}/out.json", *fixture, *shots], screen_tracks))
             for members, command, read in commands:
                 pathlib.Path(folder, "out.json").unlink(missing_ok=True)
-                done = subprocess.run(confined(command), env=self.environment(backend), cwd=self.root, capture_output=True, text=True)
+                done = subprocess.run(confined(command, self.root), env=self.environment(backend), cwd=self.root, capture_output=True, text=True)
                 if not pathlib.Path(folder, "out.json").exists():
                     fail(f"{', '.join(members)} did not run\n" + (done.stdout + done.stderr)[-3000:])
                 result.update(read(load(f"{folder}/out.json"), members, backend))
@@ -525,20 +525,25 @@ def record(options):
 
 
 def win(options):
-    records, result = load(options.records), load(options.result)
-    if not result["passed"]:
-        fail("this result won no round")
-    left = result["points"]
-    for row in result["wins"]:
-        track = records["benches"][row["bench"]][result["platform"]][row["track"]]
-        if any(w["pr"] == options.pr for w in track.get("won", [])):
-            fail(f"{options.pr} already won {row['bench']} {row['track']}")
-        paid = 0 if options.unpaid else min(left, points(track["round"], row["gain"]))
-        left -= paid
-        track.setdefault("won", []).append({"round": track["round"], "pr": options.pr, "by": options.login, "points": paid, "commit": result["head"][:10], "previous": [track["median"], track["p95"], track["noise"]]})
-        track.update(round=track["round"] + 1, **row["after"])
+    records, results = load(options.records), [load(r) for r in options.results]
+    left, total = RULES["pullRequestCap"], 0
+    results = [r for r in results if r["passed"]]
+    if not results:
+        fail("no round was won")
+    for result in results:
+        for row in result["wins"]:
+            track = records["benches"][row["bench"]][result["platform"]][row["track"]]
+            if any(w["pr"] == options.pr for w in track.get("won", [])):
+                fail(f"{options.pr} already won {row['bench']} {row['track']}")
+            if row["after"]["median"] >= track["median"]:
+                continue
+            paid = 0 if options.unpaid else min(left, points(track["round"], row["gain"]))
+            left, total = left - paid, total + paid
+            print(f"{row['bench']} {result['platform']} {row['track']} round {track['round']} (−{100 * row['gain']:.0f}%)", file=sys.stderr)
+            track.setdefault("won", []).append({"round": track["round"], "pr": options.pr, "by": options.login, "points": paid, "commit": result["head"][:10], "previous": [track["median"], track["p95"], track["noise"]]})
+            track.update(round=track["round"] + 1, **row["after"])
     save_records(options.records, records)
-    print(0 if options.unpaid else result["points"] - left)
+    print(total)
 
 
 def revoke(options):
@@ -624,8 +629,8 @@ def main():
     sub.add_argument("reports", nargs="+")
     sub.add_argument("--records", default=places)
     sub.add_argument("--force", action="store_true", help="also replace records that were won")
-    sub = command("win", win, "enter a merged pull request's rounds and print its points")
-    sub.add_argument("result")
+    sub = command("win", win, "enter a merged pull request's rounds, one result per platform, and print its points")
+    sub.add_argument("results", nargs="+")
     sub.add_argument("--pr", required=True)
     sub.add_argument("--login", default="")
     sub.add_argument("--unpaid", action="store_true")
