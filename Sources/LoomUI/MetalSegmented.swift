@@ -62,7 +62,13 @@ extension LoomMetalGlassPipelines {
 
     func controlPass(_ cb: MTLCommandBuffer, _ out: MTLTexture, _ fragment: String, canvas: CGSize, params: [Float], texture: MTLTexture?,
                      texture1: MTLTexture? = nil) -> Bool {
-        guard let state = pipeline("gc_vert", fragment, out.pixelFormat, blend: false) else { return false }
+        let fetchFree = !framebufferFetch && LoomMetalGlassPipelines.fetchFree.contains(fragment)
+        var fb: MTLTexture?
+        if fetchFree {
+            fb = snapshot(cb, out, role: "control.fb")
+            if fb == nil { return false }
+        }
+        guard let state = pipeline("gc_vert", fetchFree ? fragment + "_tex" : fragment, out.pixelFormat, blend: false) else { return false }
         let rp = MTLRenderPassDescriptor()
         rp.colorAttachments[0].texture = out
         rp.colorAttachments[0].loadAction = .load
@@ -74,6 +80,7 @@ extension LoomMetalGlassPipelines {
         enc.setFragmentBytes(params, length: params.count * 4, index: 2)
         if let texture { enc.setFragmentTexture(texture, index: 0) }
         if let texture1 { enc.setFragmentTexture(texture1, index: 1) }
+        if let fb { enc.setFragmentTexture(fb, index: 6) }
         enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         enc.endEncoding()
         return true

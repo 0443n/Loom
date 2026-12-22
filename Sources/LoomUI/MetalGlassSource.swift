@@ -945,6 +945,55 @@ fragment float4 gc_mix_frag(GCOut in [[stage_in]], float4 cur [[color(0)]], text
     float4 b = before.read(uint2(in.position.xy));
     return mix(b, cur, X[0]);
 }
+fragment float4 gc_vibrant_frag_tex(GCOut in [[stage_in]], texture2d<float> fbIn [[texture(6)]], constant float* P [[buffer(2)]],
+                                texture2d<float> mask [[texture(0)]]) {
+    float4 dst = fbIn.read(uint2(in.position.xy));
+    constexpr sampler sm(coord::normalized, address::clamp_to_zero, filter::linear);
+    float s = P[22];
+    float2 n;
+    float cov = P[21];
+    if (P[29] > 0.5) cov *= gc_cov(gc_rrect(in.pt, float4(P[24], P[25], P[26], P[27]), P[28], n), s);
+    if (P[36] > 0.5) {
+        float2 uv = (in.pt - float2(P[32], P[33])) / float2(P[34], P[35]);
+        cov *= mask.sample(sm, uv).r;
+    }
+    if (P[45] > 0.5) cov *= gc_cov(gc_rrect(in.pt, float4(P[40], P[41], P[42], P[43]), P[44], n), s);
+    if (P[53] > 0.5) cov *= 1.0 - gc_cov(gc_rrect(in.pt, float4(P[48], P[49], P[50], P[51]), P[52], n), s);
+    if (P[56] > 0.5) cov *= P[61] * gc_box_shadow(in.pt, float2(P[57], P[58]), P[59], P[60]);
+    if (cov <= 0.0) return dst;
+    if (P[62] > 0.5) {
+        float4 c = vibrant_src(cov, dst, P, P[20], 0.0);
+        c = rint(saturate(c) * 255.0) / 255.0;
+        return dst * (1.0 - c.a) + c;
+    }
+    return vibrant_sover(cov, dst, P, P[20], 0.0);
+}
+
+fragment float4 gc_displace_frag_tex(GCOut in [[stage_in]], texture2d<float> fbIn [[texture(6)]], constant float* D [[buffer(2)]],
+                                 texture2d<float> snap [[texture(0)]], texture2d<float> clip [[texture(1)]]) {
+    float4 dst = fbIn.read(uint2(in.position.xy));
+    constexpr sampler sm(coord::normalized, address::clamp_to_edge, filter::linear);
+    float2 n;
+    float2 sc = D[12] > 0.0 ? float2(D[12], D[13]) : float2(1.0);
+    float2 lp = D[12] > 0.0 ? float2(D[10], D[11]) + (in.pt - float2(D[10], D[11])) / sc : in.pt;
+    float d = gc_rrect(lp, float4(D[0], D[1], D[2], D[3]), D[4], n);
+    float mask = gc_cov(d, D[7]);
+    mask *= clip.read(uint2(in.position.xy)).a;
+    if (mask <= 0.0) return dst;
+    float h = saturate(-d / D[5]);
+    float m = sqrt(saturate(1.0 - (1.0 - h) * (1.0 - h)));
+    float2 v = n * (1.0 - m) * sc;
+    float2 uv = (in.pt + D[6] * v) / float2(D[8], D[9]);
+    float4 c = snap.sample(sm, uv);
+    return mix(dst, c, mask);
+}
+
+fragment float4 gc_mix_frag_tex(GCOut in [[stage_in]], texture2d<float> fbIn [[texture(6)]], texture2d<float> before [[texture(0)]],
+                            constant float* X [[buffer(2)]]) {
+    float4 cur = fbIn.read(uint2(in.position.xy));
+    float4 b = before.read(uint2(in.position.xy));
+    return mix(b, cur, X[0]);
+}
 fragment float4 loom_glass_diff_frag(GCOut in [[stage_in]], texture2d<float> composite [[texture(0)]],
                                      texture2d<float> backdrop [[texture(1)]]) {
     uint2 p = uint2(in.position.xy);

@@ -45,6 +45,16 @@ public enum LoomMetalGlassSettings {
         set { LoomMetalGlass.workingSpace = newValue }
     }
 
+    @_spi(LoomTools) public static var forceNoFramebufferFetch: Bool {
+        get {
+            if #available(macOS 10.14, *) { return LoomMetalGlassPipelines.forceFetchFree }
+            return true
+        }
+        set {
+            if #available(macOS 10.14, *) { LoomMetalGlassPipelines.forceFetchFree = newValue }
+        }
+    }
+
     @_spi(LoomTools) public static func pressFrame(backdrop: CGImage, canvas: CGSize, frame fa: CGRect, radius: Double, dark: Bool, key: Bool,
                                                    pressScale ps: Double, glowOpacity: Double, glowSize: Double, glowCenter: CGPoint, bigGlowOpacity: Double) -> CGImage? {
         guard #available(macOS 10.14, *), let pipelines = LoomMetalGlassPipelines.shared else { return nil }
@@ -562,6 +572,40 @@ final class LoomMetalGlassPipelines {
     private var renderer: CARenderer?
     private var rendererSpace: CGColorSpace?
     private var fields: [String: MTLTexture] = [:]
+    static let fetchFree: Set<String> = ["gc_vibrant_frag", "gc_displace_frag", "gc_mix_frag"]
+    static var forceFetchFree = false
+    private(set) lazy var deviceFetches = LoomMetalGlassPipelines.fetches(device)
+
+    static func fetches(_ device: MTLDevice) -> Bool {
+        if #available(macOS 10.15, *) { return device.supportsFamily(.apple1) }
+        return false
+    }
+
+    static func withoutFetch(_ program: String) -> String {
+        var out = program
+        for name in fetchFree {
+            guard let start = out.range(of: "fragment float4 \(name)(") else { continue }
+            var depth = 0
+            var opened = false
+            var end = start.lowerBound
+            for i in out[start.lowerBound...].indices {
+                let c = out[i]
+                if c == "{" {
+                    depth += 1
+                    opened = true
+                } else if c == "}" {
+                    depth -= 1
+                    if opened && depth == 0 {
+                        end = out.index(after: i)
+                        break
+                    }
+                }
+            }
+            if end > start.lowerBound { out.removeSubrange(start.lowerBound..<end) }
+        }
+        return out
+    }
+    var framebufferFetch: Bool { deviceFetches && !LoomMetalGlassPipelines.forceFetchFree }
     private(set) lazy var noField: MTLTexture? = {
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 1, height: 1, mipmapped: false)
         d.usage = .shaderRead
@@ -582,7 +626,8 @@ final class LoomMetalGlassPipelines {
         } else {
             let options = MTLCompileOptions()
             options.fastMathEnabled = true
-            guard let compiled = try? device.makeLibrary(source: LoomMetalGlassSource.program, options: options),
+            let program = LoomMetalGlassPipelines.fetches(device) ? LoomMetalGlassSource.program : LoomMetalGlassPipelines.withoutFetch(LoomMetalGlassSource.program)
+            guard let compiled = try? device.makeLibrary(source: program, options: options),
                   let pyramid = try? device.makeLibrary(source: LoomMetalGlassSource.pyramid, options: options) else { return nil }
             library = compiled
             kernels = pyramid

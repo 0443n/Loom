@@ -321,6 +321,52 @@ final class MetalGlassPipelineTests: XCTestCase {
 }
 
 extension MetalGlassTests {
+    func testSegmentsWithoutFramebufferFetchMatchTheFetchPath() throws {
+        try requireGPU()
+        let pipelines = try XCTUnwrap(LoomMetalGlassPipelines.shared)
+        let stripped = LoomMetalGlassPipelines.withoutFetch(LoomMetalGlassSource.program)
+        XCTAssertFalse(stripped.contains("[[color(0)]]"))
+        let lib = try pipelines.device.makeLibrary(source: stripped, options: nil)
+        XCTAssertNil(lib.makeFunction(name: "gc_vibrant_frag"))
+        XCTAssertNotNil(lib.makeFunction(name: "gc_vibrant_frag_tex"))
+        XCTAssertNotNil(lib.makeFunction(name: "gc_mix_frag_tex"))
+        let savedClock = LoomMetalGlassSettings.clock
+        defer {
+            LoomMetalGlassSettings.forceNoFramebufferFetch = false
+            LoomMetalGlassSettings.clock = savedClock
+        }
+        func shot(fetchFree: Bool) throws -> Data {
+            LoomMetalGlassSettings.forceNoFramebufferFetch = fetchFree
+            var now = 100.0
+            LoomMetalGlassSettings.clock = { now }
+            let source = """
+            state tab = 0
+            ZStack(alignment: .topLeading) {
+                Rect().fill("#FFFFFF").frame(width: 420, height: 160)
+                Segments(titles: ["One", "Two", "Three"], binding: $tab, glassSize: "xl").offset(x: 100, y: 40).id("seg")
+            }.frame(width: 420, height: 160)
+            """
+            let doc = try Document(data: LoomCompiler.compile(source).encoded())
+            let view = LoomView(document: doc, theme: LoomTheme.light, frame: NSRect(x: 0, y: 0, width: 420, height: 160))
+            let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+            defer { window.close() }
+            view.updateNow()
+            let seg = try XCTUnwrap(layer(view, id: "seg") as? SegmentsLayer)
+            let native = try XCTUnwrap(seg.native)
+            seg.press(at: CGPoint(x: native.layout.pillFrames[1].midX, y: 18))
+            now = 100.15
+            let image = try XCTUnwrap(LoomView.withSoftwareSnapshot { view.snapshotImage(scale: 2) })
+            return try XCTUnwrap(image.dataProvider?.data as Data?)
+        }
+        let a = try shot(fetchFree: false), b = try shot(fetchFree: true)
+        XCTAssertEqual(a.count, b.count)
+        var worst = 0
+        for i in 0..<min(a.count, b.count) { worst = max(worst, abs(Int(a[i]) - Int(b[i]))) }
+        XCTAssertLessThanOrEqual(worst, 1)
+    }
+
     func testNativeSegmentsDrawTheToolbarControlAndSelectOnRelease() throws {
         try requireGPU()
         let source = """
