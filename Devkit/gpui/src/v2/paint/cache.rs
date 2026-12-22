@@ -72,6 +72,7 @@ pub(super) struct Layer {
 
 pub(super) const PAGE: u32 = 2048;
 const SHORT_PAGE_HEIGHT: u32 = 256;
+const MEDIUM_PAGE_HEIGHT: u32 = PAGE / 2;
 pub(super) const GUTTER: u32 = 2;
 
 pub(super) struct Page {
@@ -322,8 +323,16 @@ impl Cache {
             (page.height, Some(page.texture.clone()))
         } else if let Some(texture) = self.take((PAGE, PAGE)) {
             (PAGE, Some(texture))
+        } else if padded_height <= MEDIUM_PAGE_HEIGHT
+            && let Some(texture) = self.take((PAGE, MEDIUM_PAGE_HEIGHT))
+        {
+            (MEDIUM_PAGE_HEIGHT, Some(texture))
         } else if last.is_none() && padded_height <= SHORT_PAGE_HEIGHT {
             (SHORT_PAGE_HEIGHT, self.take((PAGE, SHORT_PAGE_HEIGHT)))
+        } else if padded_height <= MEDIUM_PAGE_HEIGHT
+            && last.is_none_or(|index| self.pages[index].height == SHORT_PAGE_HEIGHT)
+        {
+            (MEDIUM_PAGE_HEIGHT, None)
         } else {
             (PAGE, None)
         };

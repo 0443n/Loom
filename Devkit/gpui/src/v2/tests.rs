@@ -1040,11 +1040,28 @@ fn tall_group_after_short_group_keeps_its_bottom_edge() {
         check(&pixels, 128, 88, 582, [255, 255, 255, 255]);
         if step == 0 {
             assert_eq!(surface.cache.pooled_pages(256), 1);
-            assert_eq!(surface.cache.pooled_pages(2048), 2);
+            assert_eq!(surface.cache.pooled_pages(1024), 2);
         }
     }
-    assert_eq!(surface.cache.pooled_pages(2048), 2);
-    assert_eq!(surface.cache.target_bytes().1, 32 * 1024 * 1024);
+    assert_eq!(surface.cache.pooled_pages(1024), 2);
+    assert_eq!(surface.cache.target_bytes().1, 16 * 1024 * 1024);
+}
+
+#[test]
+fn scratch_page_height_includes_both_gutters() {
+    for (height, page) in [(1020, 1024), (1021, 2048)] {
+        let mut surface = surface(64, 1040);
+        let mut list = List::new();
+        list.quad([0., 0., 64., 1040.], WHITE);
+        list.push(9, &[F(0.5)]);
+        list.quad([0., 0., 48., height as f32], BLUE);
+        list.quad([0., 0., 12., 12.], RED);
+        list.push(10, &[]);
+        let pixels = surface.read(&list.finish()).unwrap();
+        check(&pixels, 64, 24, height - 1, [128, 128, 255, 255]);
+        check(&pixels, 64, 24, height, [255, 255, 255, 255]);
+        assert_eq!(surface.cache.pooled_pages(page), 1);
+    }
 }
 
 #[test]
