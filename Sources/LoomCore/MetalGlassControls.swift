@@ -509,9 +509,13 @@ public struct MetalGlassSegmentedLayout: Equatable, Sendable {
     }
 
     public func cloneAnchor(_ i: Int) -> CGPoint {
+        CGPoint(x: slotFrame(i).midX, y: size.height / 2)
+    }
+
+    public func slotFrame(_ i: Int) -> CGRect {
         let x0 = i == 0 ? 0 : pillFrames[i - 1].maxX + 2
         let x1 = i == count - 1 ? controlSize.width : pillFrames[i].maxX + 2
-        return CGPoint(x: (x0 + x1) / 2, y: size.height / 2)
+        return CGRect(x: x0, y: 0, width: x1 - x0, height: size == .regular ? 25 : size.height)
     }
 
     public func labelTextBox(_ i: Int) -> CGRect {
@@ -595,6 +599,28 @@ public final class MetalGlassSegmentedLens {
         }
 
         public private(set) var live = false
+
+        public func frame(after t: Double) -> Double {
+            var lo = 0, hi = known.count
+            while lo < hi {
+                let m = (lo + hi) / 2
+                if known[m] <= t + 1e-6 { lo = m + 1 } else { hi = m }
+            }
+            if lo < known.count, lo > 0 || known[lo] - t < 1.5 * period { return known[lo] }
+            if live { return .infinity }
+            if let last = known.last, lo == known.count, abs(last - t) < 1e-6 { return t + period }
+            return origin + (((t + 1e-6 - origin) / period).rounded(.down) + 1) * period
+        }
+
+        public func frame(before t: Double) -> Double {
+            var lo = 0, hi = known.count
+            while lo < hi {
+                let m = (lo + hi) / 2
+                if known[m] <= t { lo = m + 1 } else { hi = m }
+            }
+            if lo > 0, lo < known.count || t - known[lo - 1] < period { return known[lo - 1] }
+            return origin + ((t - origin) / period).rounded(.down) * period
+        }
 
         public mutating func noteFrame(target: Double, timestamp: Double, period p: Double? = nil, limit: Int = 512) {
             if linkTimes.count != known.count {
@@ -745,8 +771,15 @@ public final class MetalGlassSegmentedLens {
     public var sizeSettleEpsilon: Double?
     public var liftSettleEpsilon = 0.28
 
+    var pressSlot = CGRect(x: 0, y: 0, width: 1, height: 1)
+
     func stepStretch(to t: Double) {
-        stretch.step(to: t) { s in self.x.value(at: s) + self.w.value(at: s) / 2 }
+        stretch.step(to: t, grid: frameGrid) { s in self.x.direct ? self.x.value(at: s) : nil }
+    }
+
+    func startStretch(at t: Double) {
+        guard stretchEnabled, !stretch.active else { return }
+        stretch.start(at: t, position: x.value(at: t), slot: pressSlot, grid: frameGrid)
     }
 
     public init(layout: MetalGlassSegmentedLayout, selected: Int = 0) {
@@ -848,6 +881,7 @@ public final class MetalGlassSegmentedLens {
         let target = layout.lifted(layout.pressedFrame(seg, selected: sel))
         let spring: MetalGlassSpring = seg == sel ? .lift : .move
         trackWidth = target.width
+        pressSlot = layout.slotFrame(seg).offsetBy(dx: -target.minX, dy: 0)
         if seg == sel {
             let tr = frameGrid.map { $0.target(after: t, frames: 0) - $0.period } ?? (t - 0.0006)
             let offset = -(frameGrid?.period ?? 0) - 1e-4
@@ -881,7 +915,7 @@ public final class MetalGlassSegmentedLens {
                 let end = px > cw ? layout.count - 1 : 0
                 let target = layout.lifted(layout.pressedFrame(end, selected: selected))
                 schedule(ts) { m, tt in
-                    if m.stretchEnabled && !m.stretch.active { m.stretch.start(at: tt, centre: m.x.value(at: tt) + m.w.value(at: tt) / 2) }
+                    m.startStretch(at: tt)
                     m.retargetRect(target, spring: .move, at: m.dragStart(tt))
                 }
             }
@@ -901,7 +935,7 @@ public final class MetalGlassSegmentedLens {
         schedule(ts) { m, tt in
             if wasMorphed { m.w.retarget(tw, spring: .move, at: m.dragStart(tt), quantum: m.clockQuantum) }
             let wn = m.w.value(at: tt)
-            if m.stretchEnabled && !m.stretch.active { m.stretch.start(at: tt, centre: m.x.value(at: tt) + wn / 2) }
+            m.startStretch(at: tt)
             m.x.set(cc - wn / 2, velocity: v, at: tt)
         }
     }
@@ -963,7 +997,7 @@ public final class MetalGlassSegmentedLens {
             }
             m.pressDoubled = false
             m.pillStuck = flexDropped
-            m.stretch.release(at: ts, spring: .move, quantum: m.clockQuantum)
+            m.stretch.release(at: ts, spring: .move, quantum: m.clockQuantum, grid: m.frameGrid)
             m.retargetRect(target, spring: spring, at: ts)
             m.p.retarget(0, spring: spring, at: ts, quantum: m.clockQuantum)
             if m.selected != newSel {
@@ -1065,16 +1099,16 @@ public final class MetalGlassSegmentedLens {
         let yh = settleEpsilon > 0 && !h.direct ? (x.ended(at: t, steps: n(x)) ? h.target : h.rawValue(at: t, steps: n(h))) : hv
         var rect = CGRect(x: xv, y: cy - yh / 2, width: wv, height: hv)
         var lensScale = CGSize(width: 1, height: 1)
-        let dW = lifted && stretch.active ? stretch.deltaW(at: t, steps: frameGrid?.live == true ? n : nil) : 0
+        let now = lifted && stretch.active ? stretch.values(at: t, grid: frameGrid, steps: frameGrid?.live == true ? n : nil) : (delta: 0, offset: 0)
         if !lifted { stretch.stop() }
-        if dW != 0, wv > 1 {
-            let sx = 1 + dW / wv, sy = 1 - stretch.law.ratio(width: wv, height: hv) * (sx - 1)
-            let ax = xv + wv / 2 + stretch.dir * (wv / 2 - stretch.law.anchorInset)
-            rect = CGRect(x: ax + (xv - ax) * sx, y: cy - hv * sy / 2, width: wv * sx, height: hv * sy)
+        let stretched = now.delta != 0 || now.offset != 0
+        if stretched, wv > 1 {
+            let sx = 1 + now.delta / stretch.slot.width, sy = 1 - now.delta / stretch.slot.height
+            rect = CGRect(x: xv - now.offset, y: cy - hv * sy / 2, width: wv * sx, height: hv * sy)
             lensScale = CGSize(width: sx, height: sy)
         }
         let pl = platter.state(at: t + platterPresentationLead)
-        let moving = !pending.isEmpty || !hoverChanges.isEmpty || pressing || dW != 0 || !(x.isSettled(at: t) && w.isSettled(at: t) && h.isSettled(at: t)) || pRaw >= 6e-4 || pl.active
+        let moving = !pending.isEmpty || !hoverChanges.isEmpty || pressing || stretched || !(x.isSettled(at: t) && w.isSettled(at: t) && h.isSettled(at: t)) || pRaw >= 6e-4 || pl.active
         var st = State(rect: rect, p: lifted ? pv : 0, lifted: lifted, selected: selected, platter: pl, animating: moving)
         st.pillLayers = pillDoubled ? 2 : 1
         if !lifted { clonesGrouped = false }

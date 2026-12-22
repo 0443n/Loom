@@ -185,6 +185,31 @@ import XCTest
         XCTAssertEqual(lens.pressTxTime, recording[6].target)
     }
 
+    func testADragUpdatesTheStretchOncePerDeliveredFrame() throws {
+        func widest(_ list: [Frame]) throws -> [Double] {
+            let (c, seg, _, window) = try segments()
+            defer { window.close() }
+            log = []
+            list[0..<10].forEach(deliver)
+            seg.press(at: point(c, 0))
+            list[10..<80].forEach(deliver)
+            var out: [Double] = []
+            for (i, f) in list[80...].enumerated() {
+                if i < 20 { seg.drag(to: CGPoint(x: 24.5 + (f.timestamp - list[80].timestamp) * 600, y: 18)) }
+                deliver(f)
+                out.append(Double(c.model.state(at: c.modelTime()).lensScale.width))
+            }
+            return out
+        }
+        let all = synthetic(from: 200, rate: 160, count: 120)
+        let full = try widest(all)
+        XCTAssertGreaterThan(try XCTUnwrap(full.max()), 1.03)
+        XCTAssertLessThan(try XCTUnwrap(full.min()), 0.98)
+        var thinned = all
+        thinned.remove(at: 90)
+        XCTAssertNotEqual(try widest(thinned).last, full.last)
+    }
+
     func testPressUnderAThrottledLinkUsesTheDisplaysPeriod() throws {
         let recording = try recorded()
         let (c, seg, _, window) = try segments()

@@ -126,6 +126,29 @@ final class MetalGlassControlsTests: XCTestCase {
         XCTAssertEqual(rest.selected, 2)
     }
 
+    func testDragStretchScalesThePressedSlotByOneAmount() {
+        for (size, height) in [(MetalGlassSegmentSize.extraLarge, 36.0), (.large, 28), (.regular, 25)] {
+            let l = MetalGlassSegmentedLayout(labels: ["One", "Two", "Three"], advances: [24, 25, 36], size: size)
+            let m = MetalGlassSegmentedLens(layout: l, selected: 1)
+            let x = Double(l.pillFrames[1].midX), slot = l.slotFrame(1), rest = l.lifted(l.pillFrames[1])
+            m.mouseDown(x: x, time: 0)
+            _ = m.state(at: 0.5)
+            var widest = 0.0
+            for i in 1...10 {
+                let t = 0.5 + Double(i) * 0.00625
+                m.mouseDragged(x: x + Double(i) * 2, time: t)
+                let st = m.state(at: t + 0.002)
+                let dx = Double(st.lensScale.width - 1) * Double(slot.width), dy = Double(1 - st.lensScale.height) * height
+                XCTAssertEqual(dx, dy, accuracy: 1e-9)
+                widest = max(widest, dx)
+                let right = Double(st.rect.minX) + Double(slot.maxX - rest.minX) * Double(st.lensScale.width)
+                XCTAssertEqual(right, Double(slot.maxX) + Double(i) * 2, accuracy: 0.3)
+            }
+            XCTAssertGreaterThan(widest, 0.5)
+            XCTAssertLessThan(widest, 4.3)
+        }
+    }
+
     func testDragCentreSnapsToHalfPointsAndClampsHardToTheEndSegments() {
         let l = MetalGlassSegmentedLayout(labels: ["One", "Two", "Three"], advances: [24, 25, 36], size: .extraLarge)
         let m = MetalGlassSegmentedLens(layout: l, selected: 0)

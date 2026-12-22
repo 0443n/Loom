@@ -1,57 +1,52 @@
 import Foundation
 
 public struct MetalGlassLensStretchLaw: Sendable {
-    public var maxForce = 1086.07
-    public var forceScale = 2788.84
-    public var followerResponse = 0.0818773
-    public var followerDamping = 1.13568
-    public var delay = 0.0115131
-    public var lag = 0.0177726
-    public var response = 0.43501
-    public var dampingFraction = 0.574406
-    public var anchorInset = 7.5
-    public var anchorSideWidth = 15.0
-    public var ratioLines: [(h: Double, slope: Double, intercept: Double)] = [(32, 1.40095, -18.962), (38, 1.48600, -23.369), (44, 1.2352, -18.167)]
+    public var maxStretch = 4.232306
+    public var accelerationScale = 3130.0
+    public var velocitySmoothing1 = 0.4372402
+    public var velocitySmoothing2 = 0.2328377
+    public var accelerationSmoothing = 0.3302751
+    public var referenceFrame = 1.0 / 160
+    public var stiffness = 200.0
+    public var dampingFraction = 0.56
+    public var quantum = 1.0 / 300
     public init() {}
-
-    public func ratio(width w: Double, height h: Double) -> Double {
-        let L = ratioLines
-        guard let first = L.first, let last = L.last else { return 0 }
-        func rh(_ l: (h: Double, slope: Double, intercept: Double)) -> Double { l.slope * w + l.intercept }
-        var v = h <= first.h ? rh(first) : rh(last)
-        if h > first.h && h < last.h, let j = L.firstIndex(where: { $0.h >= h }) {
-            let a = L[j - 1], b = L[j], f = (h - a.h) / (b.h - a.h)
-            v = rh(a) + (rh(b) - rh(a)) * f
-        }
-        return max(0, v / max(h, 1))
-    }
 }
 
 struct MetalGlassLensStretch {
     var law = MetalGlassLensStretchLaw()
     private(set) var active = false
-    private var t = 0.0
-    private var hist: [(t: Double, u: Double)] = []
-    private var e = 0.0
-    private var fp = 0.0, fv = 0.0
-    private var x = 0.0, xd = 0.0
-    private var uStart = 0.0
-    private(set) var dir = 1.0
-    private var released: MetalGlassSpringValue?
-    static let dt = 0.0005
+    private(set) var slot = CGSize(width: 1, height: 1)
+    private var left = 0.0, right = 1.0
+    private var frame = 0.0
+    private var u1 = 0.0, u2 = 0.0
+    private var v1 = 0.0, v2 = 0.0, a = 0.0
+    private var target = 0.0, fraction = 1.0
+    private var clockStart: Double?
+    private var done = 0
+    private var d = 0.0, dv = 0.0, o = 0.0, ov = 0.0
+    private var released: (d: MetalGlassSpringValue, o: MetalGlassSpringValue)?
 
-    mutating func start(at t0: Double, centre u: Double) {
+    mutating func start(at t0: Double, position u: Double, slot s: CGRect, grid: MetalGlassSegmentedLens.FrameGrid?) {
         active = true
-        t = t0
-        hist = [(t0 - 1, u), (t0, u)]
-        e = u
-        fp = u
-        fv = 0
-        x = 0
-        xd = 0
         released = nil
-        uStart = u
-        dir = 1
+        slot = s.size
+        left = s.minX
+        right = s.maxX
+        frame = grid?.frame(before: t0) ?? t0
+        u1 = u
+        u2 = u
+        v1 = 0
+        v2 = 0
+        a = 0
+        target = 0
+        fraction = right / max(s.width, 1)
+        clockStart = nil
+        done = 0
+        d = 0
+        dv = 0
+        o = 0
+        ov = 0
     }
 
     mutating func stop() {
@@ -59,56 +54,59 @@ struct MetalGlassLensStretch {
         released = nil
     }
 
-    private func u(at s: Double) -> Double {
-        var lo = 0, hi = hist.count - 1
-        if s >= hist[hi].t { return hist[hi].u }
-        if s <= hist[0].t { return hist[0].u }
-        while hi - lo > 1 {
-            let m = (lo + hi) / 2
-            if hist[m].t <= s { lo = m } else { hi = m }
-        }
-        let a = hist[lo], b = hist[hi]
-        return a.u + (b.u - a.u) * (s - a.t) / max(b.t - a.t, 1e-12)
+    private func steps(to t: Double, grid: MetalGlassSegmentedLens.FrameGrid?) -> Int {
+        guard let s = clockStart, t > s else { return 0 }
+        return grid?.linkSteps(from: s, to: t, rate: (1 / law.quantum).rounded()) ?? Int(((t - s) / law.quantum).rounded(.down))
     }
 
-    mutating func step(to t1: Double, centre: (Double) -> Double) {
-        guard active, t1 > t else { return }
-        if released != nil {
-            t = t1
-            return
+    private mutating func integrate(_ n: Int) {
+        guard n > 0 else { return }
+        let h = law.quantum, k = law.stiffness, c = 2 * law.dampingFraction * law.stiffness.squareRoot(), g = target * fraction
+        for _ in 0..<n {
+            dv += h * (k * (target - d) - c * dv)
+            d += h * dv
+            ov += h * (k * (g - o) - c * ov)
+            o += h * ov
         }
-        let L = law
-        let w0 = 2 * Double.pi / L.response, z = L.dampingFraction
-        let wp = 2 * Double.pi / L.followerResponse, zp = L.followerDamping
-        while t < t1 - 1e-12 {
-            let h = min(Self.dt, t1 - t)
-            t += h
-            hist.append((t, centre(t)))
-            let a = u(at: t - L.delay)
-            if abs(a - uStart) > 0.01 { dir = tanh((a - uStart) / L.anchorSideWidth) }
-            e += L.lag > 1e-6 ? h * (a - e) / L.lag : a - e
-            let acc = wp * wp * (e - fp) - 2 * zp * wp * fv
-            let f = L.maxForce * tanh(acc * (fv >= 0 ? 1 : -1) / L.forceScale)
-            fv += h * acc
-            fp += h * fv
-            xd += h * (f - 2 * z * w0 * xd - w0 * w0 * x)
-            x += h * xd
-        }
-        let keep = t - L.delay - 0.01
-        if let i = hist.firstIndex(where: { $0.t >= keep }), i > 1 { hist.removeFirst(i - 1) }
+        done += n
     }
 
-    mutating func release(at ts: Double, spring: MetalGlassSpring, quantum: Double = 0) {
+    mutating func step(to t: Double, grid: MetalGlassSegmentedLens.FrameGrid?, position: (Double) -> Double?) {
         guard active, released == nil else { return }
-        var s = MetalGlassSpringValue(x)
-        s.set(x, velocity: xd, at: ts)
-        s.retarget(0, spring: spring, at: ts, quantum: quantum)
-        released = s
+        while true {
+            let f = grid?.frame(after: frame) ?? frame + law.referenceFrame
+            guard f <= t + 1e-9, f > frame else { return }
+            integrate(steps(to: f, grid: grid) - done)
+            let dt = f - frame
+            v1 += ((u1 - u2) / dt - v1) * (1 - pow(1 - law.velocitySmoothing1, dt / law.referenceFrame))
+            let before = abs(v2)
+            v2 += (v1 - v2) * law.velocitySmoothing2
+            a += ((abs(v2) - before) / dt - a) * law.accelerationSmoothing
+            target = law.maxStretch * tanh(a / law.accelerationScale)
+            if abs(v2) > 1e-9 { fraction = (v2 > 0 ? right : left) / max(slot.width, 1) }
+            if clockStart == nil, target != 0 { clockStart = f }
+            u2 = u1
+            u1 = position(f) ?? u1
+            frame = f
+        }
     }
 
-    func deltaW(at ts: Double, steps: ((MetalGlassSpringValue) -> Int?)? = nil) -> Double {
-        guard active else { return 0 }
-        if let r = released { return r.value(at: ts, steps: steps?(r)) }
-        return x
+    mutating func release(at ts: Double, spring: MetalGlassSpring, quantum: Double = 0, grid: MetalGlassSegmentedLens.FrameGrid?) {
+        guard active, released == nil else { return }
+        integrate(steps(to: ts, grid: grid) - done)
+        var x = MetalGlassSpringValue(d), y = MetalGlassSpringValue(o)
+        x.set(d, velocity: dv, at: ts)
+        x.retarget(0, spring: spring, at: ts, quantum: quantum)
+        y.set(o, velocity: ov, at: ts)
+        y.retarget(0, spring: spring, at: ts, quantum: quantum)
+        released = (x, y)
+    }
+
+    func values(at t: Double, grid: MetalGlassSegmentedLens.FrameGrid?, steps n: ((MetalGlassSpringValue) -> Int?)? = nil) -> (delta: Double, offset: Double) {
+        guard active else { return (0, 0) }
+        if let r = released { return (r.d.value(at: t, steps: n?(r.d)), r.o.value(at: t, steps: n?(r.o))) }
+        var c = self
+        c.integrate(steps(to: t, grid: grid) - done)
+        return (c.d, c.o)
     }
 }
