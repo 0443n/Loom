@@ -1,5 +1,6 @@
-// Shows the 64 GPUI demo animations in a window, driven by the display link,
-// and writes frame timing to JSON. Usage:
+// Shows the 64 GPUI demo animations in a window and writes frame timing to
+// JSON. A render thread owns the surface and is paced by the layer's
+// drawable queue, so waiting for a drawable never delays the main thread. Usage:
 //   LoomGPUIDemo [seconds] [stats.json] [recording.mov] [scene index or -1]
 import AppKit
 import QuartzCore
@@ -20,7 +21,6 @@ final class Demo: NSObject, NSApplicationDelegate {
     var window: NSWindow!
     var view: MetalView!
     var surface: UInt64 = 0
-    var link: CADisplayLink?
     var start: CFTimeInterval = 0
     var last: CFTimeInterval = 0
     var intervals = [Double]()
@@ -46,15 +46,21 @@ final class Demo: NSObject, NSApplicationDelegate {
         layer.contentsScale = scale
         let pixels = CGSize(width: size.width * scale, height: size.height * scale)
         layer.drawableSize = pixels
-        surface = loom_gpui_v2_attach(OpaquePointer(Unmanaged.passUnretained(layer).toOpaque()),
-                                      UInt32(pixels.width), UInt32(pixels.height), Float(scale))
-        guard surface != 0 else { fatalError("attach failed") }
-
-        let link = view.displayLink(target: self, selector: #selector(tick(_:)))
-        let maximum = Float(screen.maximumFramesPerSecond)
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: maximum, preferred: maximum)
-        link.add(to: .main, forMode: .common)
-        self.link = link
+        layer.maximumDrawableCount = 3
+        let address = UInt(bitPattern: Unmanaged.passUnretained(layer).toOpaque())
+        let thread = Thread { [self] in
+            surface = loom_gpui_v2_attach(OpaquePointer(bitPattern: address),
+                                          UInt32(pixels.width), UInt32(pixels.height), Float(scale))
+            guard surface != 0 else { fatalError("attach failed") }
+            start = CACurrentMediaTime()
+            while CACurrentMediaTime() - start < duration {
+                autoreleasepool { tick() }
+            }
+            DispatchQueue.main.async { self.finish() }
+        }
+        thread.qualityOfService = .userInteractive
+        thread.name = "LoomGPUI render"
+        thread.start()
 
         if let recordingPath {
             // screencapture takes a rectangle in points from the top-left of the main display.
@@ -72,16 +78,22 @@ final class Demo: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc func tick(_ link: CADisplayLink) {
-        if start == 0 { start = link.timestamp }
-        let now = link.timestamp
+    var lastPresent: Double = 0
+    let refresh = 1 / Double(NSScreen.main!.maximumFramesPerSecond)
+
+    func tick() {
+        let now = CACurrentMediaTime()
         if last != 0 { intervals.append((now - last) * 1000) }
         last = now
-        let seconds = link.targetTimestamp - start
-        let ms = loom_gpui_v2_demo(surface, seconds, Float(size.width), Float(size.height), sceneIndex)
+        // Animate to the refresh this frame should appear on, so the time a
+        // frame shows does not depend on how long it waits for a drawable.
+        var target = now + refresh
+        if lastPresent > 0 {
+            target = lastPresent + refresh * max(1, ((now - lastPresent) / refresh).rounded(.up) + 1)
+        }
+        let ms = loom_gpui_v2_demo(surface, target - start, Float(size.width), Float(size.height), sceneIndex)
         if ms < 0 { failures += 1 } else { calls.append(ms) }
         drain()
-        if now - start > duration { finish() }
     }
 
     func drain() {
@@ -89,20 +101,25 @@ final class Demo: NSObject, NSApplicationDelegate {
         let count = buffer.withUnsafeMutableBufferPointer {
             loom_gpui_v2_demo_events(LoomDoubles(data: $0.baseAddress, length: $0.count))
         }
+        var i = 0
+        while i + 2 < Int(count) {
+            if buffer[i] == 2 && buffer[i + 1] > 0 { lastPresent = buffer[i + 1] }
+            i += 3
+        }
         events.append(contentsOf: buffer[..<Int(count)])
     }
 
     func finish() {
-        link?.invalidate()
         recorder?.waitUntilExit()
         drain()
+        var dropped = 0
         var waits = [Double](), encodes = [Double](), gpu = [Double](), presented = [Double]()
         var i = 0
         while i + 2 < events.count {
             switch events[i] {
             case 0: waits.append(events[i + 1] * 1000); encodes.append(events[i + 2] * 1000)
             case 1: gpu.append(events[i + 1] * 1000)
-            default: presented.append(events[i + 1])
+            default: if events[i + 1] > 0 { presented.append(events[i + 1]) } else { dropped += 1 }
             }
             i += 3
         }
@@ -120,15 +137,15 @@ final class Demo: NSObject, NSApplicationDelegate {
             "seconds": duration, "refresh_hz": NSScreen.main!.maximumFramesPerSecond,
             "pixels": [Int(size.width * window.backingScaleFactor), Int(size.height * window.backingScaleFactor)],
             "frames": calls.count, "failures": failures,
-            "call_ms": summary(calls), "display_link_interval_ms": summary(intervals),
+            "call_ms": summary(calls), "loop_interval_ms": summary(intervals),
             "drawable_wait_ms": summary(waits), "encode_ms": summary(encodes), "gpu_ms": summary(gpu),
             "present_interval_ms": summary(presentIntervals), "late_presents": late,
+            "presented": presented.count, "dropped_drawables": dropped,
             "scene": Int(sceneIndex),
         ]
         let data = try! JSONSerialization.data(withJSONObject: stats, options: [.prettyPrinted, .sortedKeys])
         try! data.write(to: URL(fileURLWithPath: statsPath))
         print(String(data: data, encoding: .utf8)!)
-        loom_gpui_v2_destroy(surface)
         NSApp.terminate(nil)
     }
 }
