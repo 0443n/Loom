@@ -580,7 +580,7 @@
    "macos-ca": {
     "commits": {"round": 1, "median": 4, "p95": 4, "noise": 0},
     "energy": {"round": 1, "median": 1.68, "p95": 1.699, "noise": 0.0189},
-    "instructions": {"round": 1, "median": 7.384, "p95": 7.405, "noise": 0.0005},
+    "instructions": {"round": 2, "median": 7.0275, "p95": 7.041, "noise": 0.0009, "won": [{"round": 1, "pr": "TelegramMessenger/Loom#574", "by": "fondton", "points": 50, "commit": "83381abd4f", "previous": [7.384, 7.405, 0.0005]}]},
     "memory": {"round": 1, "median": 81.721, "p95": 85.69, "noise": 0.1294},
     "time": {"round": 1, "median": 0.739, "p95": 1.589, "noise": 0.0954}
    },
