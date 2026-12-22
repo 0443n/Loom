@@ -93,6 +93,23 @@ public struct MetalGlassSpringValue: Hashable, Sendable {
         return target + spring.evaluate(d0: startValue - target, v0: startVelocity, tau: elapsed(t)).d
     }
 
+    public func value(at t: Double, steps n: Int?) -> Double {
+        guard let n, quantum > 0, !direct, t > startTime else { return value(at: t) }
+        let e = (Double(n) + 0.5) * quantum
+        if endAge.isFinite && e >= endAge { return target }
+        return target + spring.evaluate(d0: startValue - target, v0: startVelocity, tau: e).d
+    }
+
+    public func rawValue(at t: Double, steps n: Int?) -> Double {
+        guard let n, quantum > 0, !direct, t > startTime else { return rawValue(at: t) }
+        return target + spring.evaluate(d0: startValue - target, v0: startVelocity, tau: (Double(n) + 0.5) * quantum).d
+    }
+
+    public func ended(at t: Double, steps n: Int?) -> Bool {
+        guard let n, quantum > 0, !direct, t > startTime else { return ended(at: t) }
+        return endAge.isFinite && (Double(n) + 0.5) * quantum >= endAge
+    }
+
     public func rawValue(at t: Double) -> Double {
         if direct || t <= startTime { return direct ? target : startValue }
         return target + spring.evaluate(d0: startValue - target, v0: startVelocity, tau: elapsed(t)).d
@@ -521,6 +538,37 @@ public final class MetalGlassSegmentedLens {
             known = ts
         }
 
+        public var linkTimes: [Double] = []
+
+        func knownIndex(_ x: Double) -> Int? {
+            let tol = min(5e-4, period / 4)
+            var lo = 0, hi = known.count
+            while lo < hi {
+                let m = (lo + hi) / 2
+                if known[m] < x - tol { lo = m + 1 } else { hi = m }
+            }
+            return lo < known.count && abs(known[lo] - x) < tol ? lo : nil
+        }
+
+        public func linkSteps(from a: Double, to b: Double, rate: Double) -> Int? {
+            guard linkTimes.count == known.count, let ia = knownIndex(a), let ib = knownIndex(b) else { return nil }
+            return Int(((linkTimes[ib] - linkTimes[ia]) * rate).rounded(.down))
+        }
+
+        public mutating func noteFrame(target: Double, timestamp: Double, limit: Int = 600) {
+            if linkTimes.count != known.count {
+                known = []
+                linkTimes = []
+            }
+            if let last = known.last, target <= last + 1e-6 { return }
+            known.append(target)
+            linkTimes.append(timestamp)
+            if known.count > limit {
+                known.removeFirst(known.count - limit)
+                linkTimes.removeFirst(linkTimes.count - limit)
+            }
+        }
+
         public func target(after t: Double, frames n: Int) -> Double {
             let j = ((t - callbackWindow - origin) / period).rounded(.up) + 1
             var t0 = origin + (j + Double(n)) * period
@@ -865,8 +913,10 @@ public final class MetalGlassSegmentedLens {
     func liveState(at t: Double) -> State {
         advance(to: t)
         stepStretch(to: t)
-        var xv = x.value(at: t), wv = w.value(at: t), hv = h.value(at: t)
-        let pRaw = p.value(at: t)
+        let rate = clockQuantum > 0 ? (1 / clockQuantum).rounded() : 0
+        let n = { (s: MetalGlassSpringValue) -> Int? in rate > 0 ? self.frameGrid?.linkSteps(from: s.startTime, to: t, rate: rate) : nil }
+        var xv = x.value(at: t, steps: n(x)), wv = w.value(at: t, steps: n(w)), hv = h.value(at: t, steps: n(h))
+        let pRaw = p.value(at: t, steps: n(p))
         let pv = min(1, max(0, pRaw))
         let dropping = p.target == 0
         if settleEpsilon == 0 && dropping && pRaw < 0.052 && !pressing {
@@ -878,7 +928,7 @@ public final class MetalGlassSegmentedLens {
             }
         }
         let lifted = pressing || !pending.isEmpty || !dropping || pRaw >= 6e-4
-        let yh = settleEpsilon > 0 && !x.ended(at: t) && !h.direct ? h.rawValue(at: t) : hv
+        let yh = settleEpsilon > 0 && !x.ended(at: t, steps: n(x)) && !h.direct ? h.rawValue(at: t, steps: n(h)) : hv
         var rect = CGRect(x: xv, y: cy - yh / 2, width: wv, height: hv)
         var lensScale = CGSize(width: 1, height: 1)
         let dW = lifted && stretch.active ? stretch.deltaW(at: t) : 0
