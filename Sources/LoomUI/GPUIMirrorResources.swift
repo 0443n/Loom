@@ -27,6 +27,7 @@ final class GPUIMirrorResources {
         var lastFrame: UInt64 = 0
         var registered = false
         var converting = false
+        var pixels: Data?
 
         init(owner: AnyObject?, resource: GPUIResource, size: CGSize, opaque: Bool) {
             self.owner = owner
@@ -222,8 +223,9 @@ final class GPUIMirrorResources {
     private func raster(_ object: AnyObject, of layer: CALayer) -> Shown? {
         let key = Key.object(ObjectIdentifier(object))
         let surface = object as? IOSurface
-        let generation = surface.map { UInt64($0.seed) + 1 } ?? 1
+        let redrawsInPlace = surface == nil && !(object is NSImage)
         let known = images[key]
+        let generation = surface.map { UInt64($0.seed) + 1 } ?? (redrawsInPlace ? (known?.resource.generation ?? 0) + 1 : 1)
         if let known, known.resource.generation == generation {
             known.lastFrame = frame
             return shown(known)
@@ -241,8 +243,15 @@ final class GPUIMirrorResources {
         guard let context = Self.context(width, height) else { return nil }
         canvas.render(in: context)
         guard let data = context.makeImage()?.dataProvider?.data as Data? else { return nil }
-        let entry = known ?? Entry(owner: object, resource: Self.makeHandle(), size: CGSize(width: width, height: height), opaque: false)
+        let size = CGSize(width: width, height: height)
+        if let known, redrawsInPlace, known.size == size, known.pixels == data {
+            known.lastFrame = frame
+            return shown(known)
+        }
+        let entry = known ?? Entry(owner: object, resource: Self.makeHandle(), size: size, opaque: false)
         entry.resource.generation = generation
+        entry.size = size
+        entry.pixels = redrawsInPlace ? data : nil
         entry.lastFrame = frame
         images[key] = entry
         ready.append((entry, GPUIImageUpload(resource: entry.resource, width: width, height: height, bytesPerRow: width * 4, bgra: data)))

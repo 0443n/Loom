@@ -1,6 +1,7 @@
 #if DEBUG && os(macOS)
 import AppKit
 import AVFoundation
+import LoomCore
 import XCTest
 @testable import LoomUI
 
@@ -459,6 +460,57 @@ final class GPUIMirrorTests: XCTestCase {
         layer.displayIfNeeded()
         record()
         XCTAssertEqual(sink.uploads.first.map { Array($0.bgra.prefix(4)) }, [255, 0, 0, 255])
+    }
+
+    func testTypedTextIsNotStretchedWhenItsLayerGrows() throws {
+        final class RetinaWindow: NSWindow {
+            override var backingScaleFactor: CGFloat { 2 }
+        }
+        let window = RetinaWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 100), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = try XCTUnwrap(window.contentView)
+        host.wantsLayer = true
+        let view = LoomView(document: Document(nodes: [Node(kind: .spacer)]), trust: .app, usesContextInk: true)
+        view.frame = CGRect(x: 10, y: 20, width: 300, height: 40)
+        view.wantsLayer = true
+        host.addSubview(view)
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.red]
+        let editor = LoomTextKitEditor(attributes: attributes)
+        editor.caretBlinkInterval = 0
+        editor.attach(to: view)
+        window.displayIfNeeded()
+        let root = try XCTUnwrap(host.layer), layer = try XCTUnwrap(view.layer)
+        var pictures: [GPUIResource: GPUIImageUpload] = [:]
+        func display(_ layer: CALayer) {
+            layer.displayIfNeeded()
+            layer.sublayers?.forEach(display)
+        }
+        func ink() throws -> CGRect {
+            mirror.frame(root: root, size: host.bounds.size, scale: 2, time: 1, sink: sink)
+            for upload in sink.uploads { pictures[upload.resource] = upload }
+            var ink = CGRect.null
+            for image in sink.images {
+                let picture = try XCTUnwrap(pictures[image.resource])
+                let x = image.rect.width / CGFloat(picture.width), y = image.rect.height / CGFloat(picture.height)
+                for row in 0 ..< picture.height {
+                    for column in 0 ..< picture.width where picture.bgra[picture.bgra.startIndex + row * picture.bytesPerRow + column * 4 + 3] > 40 {
+                        ink = ink.union(CGRect(x: image.rect.minX + CGFloat(column) * x, y: image.rect.minY + CGFloat(row) * y, width: x, height: y))
+                    }
+                }
+            }
+            return ink
+        }
+        for text in ["ког", "когда", "когда придёт", "ког"] {
+            editor.setAttributedText(NSAttributedString(string: text, attributes: attributes))
+            layer.setNeedsDisplay()
+            display(layer)
+            let ink = try ink(), size = (text as NSString).size(withAttributes: attributes)
+            XCTAssertEqual(ink.minX, 11, accuracy: 2, text)
+            XCTAssertEqual(ink.width, size.width, accuracy: 4, text)
+            XCTAssertLessThanOrEqual(ink.height, size.height + 1, text)
+        }
+        _ = try ink()
+        XCTAssertEqual(sink.uploads.count, 0)
     }
 
     func testMaskRecordsAndPlainMaskClip() throws {
