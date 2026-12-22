@@ -622,6 +622,50 @@ extension MetalGlassTests {
         XCTAssertEqual(group.draws, before + 2)
     }
 
+    func testAReleasedSegmentedControlStopsDrawing() throws {
+        try requireGPU()
+        let frames = LoomScreenFrames.shared
+        let saved = (LoomMetalGlass.stills, frames.hostTime)
+        var host = CACurrentMediaTime() + 1000
+        LoomMetalGlass.stills = false
+        frames.hostTime = { host }
+        defer { (LoomMetalGlass.stills, frames.hostTime) = saved }
+        let source = "ZStack { Segments(titles: [\"One\", \"Two\"], selected: 0, glassSize: \"xl\").id(\"seg\") }.frame(width: 300, height: 60)"
+        let doc = try Document(data: LoomCompiler.compile(source).encoded())
+        let view = LoomView(document: doc, theme: LoomTheme.light, frame: NSRect(x: 0, y: 0, width: 300, height: 60))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.close() }
+        view.updateNow()
+        var found: Element?
+        view.runtime.root.forEachDescendant { if $0.style.id == "seg" { found = $0 } }
+        let control = try XCTUnwrap((found?.renderObject as? SegmentsLayer)?.native)
+        func draw(at t: Double) -> Int {
+            host = t
+            let before = control.draws
+            view.renderer.drawMetalControl(control)
+            for _ in 0..<200 where control.inFlightDraws > 0 { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.005)) }
+            return control.draws - before
+        }
+        func settle(at t: Double) {
+            for _ in 0..<4 {
+                _ = draw(at: t)
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            }
+        }
+        let t = host, p = CGPoint(x: control.layout.pillFrames[0].midX, y: 18)
+        settle(at: t)
+        control.press(at: p)
+        XCTAssertGreaterThan(draw(at: t + 0.1), 0)
+        settle(at: t + 6)
+        XCTAssertEqual(draw(at: t + 6.1), 0)
+        _ = control.release(at: p)
+        XCTAssertGreaterThan(draw(at: t + 6.2), 0)
+        settle(at: t + 9)
+        XCTAssertEqual(draw(at: t + 9.1), 0)
+    }
+
     func testClipTrueMasksTheMetalOutputToTheShape() throws {
         try requireGPU()
         let source = """
