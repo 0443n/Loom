@@ -1611,14 +1611,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         let space = LoomRasterSpace.of(window)
-        if let window, prepareScale((scaleController ?? .shared).metrics(for: window)) {
-            renderer.space = space
-            update(force: true)
-            notifyThemeListeners()
-        } else if space !== renderer.space {
-            renderer.space = space
-            renderer.respace(runtime.root)
-        }
+        let respaces = space !== renderer.space
+        renderer.space = space
+        let rescales = window.map { prepareScale((scaleController ?? .shared).metrics(for: $0)) } ?? false
+        if rescales { update(force: true) }
+        if respaces { renderer.respace(runtime.root) }
+        if rescales { notifyThemeListeners() }
         if let window { onWindowChange?(.backingProperties(window)) }
     }
 

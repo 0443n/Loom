@@ -1,7 +1,8 @@
 import AppKit
 import XCTest
+import LoomCompiler
 import LoomCore
-@testable import LoomUI
+@_spi(LoomTools) @testable import LoomUI
 
 final class RasterSpaceAndColorHelpersTests: XCTestCase {
     private func rgba(_ color: CGColor) -> [CGFloat] {
@@ -37,6 +38,29 @@ final class RasterSpaceAndColorHelpersTests: XCTestCase {
         ctx.fill(CGRect(x: 0, y: 0, width: 12, height: 8))
         let redImage = try XCTUnwrap(ctx.makeImage())
         XCTAssertTrue(LoomRasterSpace.isChromatic(redImage))
+    }
+
+    func testChangingScaleAndColourSpaceTogetherRerastersText() throws {
+        TextLayer.drawsIntoStores = false
+        defer { TextLayer.drawsIntoStores = true }
+        let document = try LoomCompiler.compile("VStack { Text(\"Grey text\").color(.secondary).id(\"text\") }")
+        let view = LoomView(document: document, theme: .light, frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.colorSpace = .sRGB
+        window.contentView = view
+        view.updateNow()
+        let text = try XCTUnwrap(view.element(id: "text"))
+        view.setDeveloperRasterScale(window.backingScaleFactor + 1)
+        XCTAssertTrue((text.renderObject as? TextLayer)?.rasterSpace === LoomRasterSpace.sRGB)
+
+        window.colorSpace = .displayP3
+        view.viewDidChangeBackingProperties()
+        let layer = try XCTUnwrap(text.renderObject as? TextLayer)
+        XCTAssertEqual(layer.contentsScale, window.backingScaleFactor)
+        XCTAssertEqual(layer.rasterSpace.name, CGColorSpace.displayP3)
+        XCTAssertEqual(layer.contents.map { ($0 as! CGImage).colorSpace?.name } ?? nil, CGColorSpace.displayP3)
     }
 
     func testThemeRGBMaskGradientsAndColorHelpers() throws {
