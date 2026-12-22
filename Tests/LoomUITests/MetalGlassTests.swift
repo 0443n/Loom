@@ -610,3 +610,58 @@ extension MetalGlassTests {
         XCTAssertNil(free.mask)
     }
 }
+
+extension MetalGlassTests {
+    private func mouse(_ type: NSEvent.EventType, _ view: LoomView, _ window: NSWindow, _ p: CGPoint) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(p, to: nil), modifierFlags: [], timestamp: CACurrentMediaTime(),
+                                         windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+    }
+
+    func testDisablingPressedNativeSegmentsLeavesTheSelection() throws {
+        try requireGPU()
+        let (view, window) = try self.view("""
+        state locked = false
+        state tab = 0
+        ZStack(alignment: .topLeading) {
+            Segments(titles: ["One", "Two", "Three"], binding: $tab, glassSize: "xl").disabled(locked).offset(x: 100, y: 40).id("seg")
+        }.frame(width: 400, height: 300)
+        """)
+        defer { window.close() }
+        let native = try XCTUnwrap((layer(view, id: "seg") as? SegmentsLayer)?.native)
+        let p = CGPoint(x: 100 + native.layout.pillFrames[2].midX, y: 58)
+        view.mouseDown(with: try mouse(.leftMouseDown, view, window, p))
+        XCTAssertTrue(native.model.pressing)
+        view.runtime.set("locked", .bool(true))
+        view.updateNow()
+        XCTAssertFalse(native.model.pressing)
+        view.mouseUp(with: try mouse(.leftMouseUp, view, window, p))
+        view.updateNow()
+        XCTAssertEqual(view.runtime.value(of: "tab"), .int(0))
+        XCTAssertEqual(native.model.selected, 0)
+    }
+
+    func testThemeSwitchesReachTheGlassAndTheNativeSegments() throws {
+        try requireGPU()
+        let (view, window) = try self.view("""
+        state tab = 0
+        ZStack(alignment: .topLeading) {
+            Segments(titles: ["One", "Two"], binding: $tab, glassSize: "xl").offset(x: 100, y: 40).id("seg")
+            ZStack {}.frame(width: 200, height: 60).glass(radius: 30).offset(x: 100, y: 120).id("glass")
+        }.frame(width: 400, height: 300)
+        """)
+        defer { window.close() }
+        func dark() throws -> [Bool] {
+            [try XCTUnwrap(layer(view, id: "glass")?.surface?.metalGlass).look.dark, try XCTUnwrap((layer(view, id: "seg") as? SegmentsLayer)?.native).dark]
+        }
+        XCTAssertEqual(try dark(), [false, false])
+        view.theme = .dark
+        view.updateNow()
+        XCTAssertEqual(try dark(), [true, true])
+        view.replaceTheme(.light)
+        view.updateNow()
+        XCTAssertEqual(try dark(), [false, false])
+        view.update(context: LoomUIContext(theme: .dark, localize: { $0 }))
+        view.updateNow()
+        XCTAssertEqual(try dark(), [true, true])
+    }
+}

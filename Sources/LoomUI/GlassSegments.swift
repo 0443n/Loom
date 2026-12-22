@@ -603,9 +603,9 @@ final class SegmentsLayer: LoomLayer {
     }
 
     override func configure(_ e: Element, theme: LoomTheme) {
-        if configureNative(e, theme: theme) { return }
         let s = e.style
         if s.disabled { cancelTracking() }
+        if configureNative(e, theme: theme) { return }
         let box = e.textLayout as? SegmentsBox
         let options = box == nil ? LoomSegmentOption.read(s.steps) : []
         let nextTitles = box?.key.titles ?? options.map(\.title)
