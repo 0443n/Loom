@@ -123,7 +123,7 @@ A host has inputs of its own that never reach the engine's parsers: its own JSON
 The test suites in this table and the list-stability fuzzer (`ListStabilityFuzzTests`) pass under AddressSanitizer without diagnostics. `loomc fuzz` runs on a Release build; a ten-minute run generates about 3.8 million cases across the ten targets.
 
 ```sh
-swift test --sanitize=address --scratch-path .build-asan --filter 'FuzzTests|VMSafetyTests|LoomAssetTests|LoomGLTFTests|AudioPayloadTests'
+swift test --sanitize=address --scratch-path .build-asan --filter 'FuzzTests|VMSafetyTests|LoomAssetTests|LoomGLTFTests|ModelWireTests|AudioPayloadTests'
 loomc fuzz --seconds 600 --seed 12345 --out /tmp/loom-fuzz
 ```
 

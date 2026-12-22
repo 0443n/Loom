@@ -1,0 +1,35 @@
+import Foundation
+
+extension simd_quatf {
+    public init(_ matrix: simd_float3x3) {
+        let (a, b, c) = matrix.columns
+        let trace = a.x + b.y + c.z
+        if trace >= 0 {
+            let r = 2 * (1 + trace).squareRoot()
+            self.init(ix: (b.z - c.y) / r, iy: (c.x - a.z) / r, iz: (a.y - b.x) / r, r: r / 4)
+        } else if a.x >= b.y, a.x >= c.z {
+            let r = 2 * (1 - b.y - c.z + a.x).squareRoot()
+            self.init(ix: r / 4, iy: (a.y + b.x) / r, iz: (a.z + c.x) / r, r: (b.z - c.y) / r)
+        } else if b.y >= c.z {
+            let r = 2 * (1 - a.x - c.z + b.y).squareRoot()
+            self.init(ix: (a.y + b.x) / r, iy: r / 4, iz: (b.z + c.y) / r, r: (c.x - a.z) / r)
+        } else {
+            let r = 2 * (1 - a.x - b.y + c.z).squareRoot()
+            self.init(ix: (a.z + c.x) / r, iy: (b.z + c.y) / r, iz: r / 4, r: (a.y - b.x) / r)
+        }
+    }
+}
+
+public func simd_slerp(_ start: simd_quatf, _ end: simd_quatf, _ t: Float) -> simd_quatf {
+    let from = start.vector
+    let to = simd_dot(from, end.vector) >= 0 ? end.vector : -end.vector
+    let angle = 2 * Foundation.atan2f(simd_length(from - to), simd_length(from + to))
+    let scale = 1 / sinc(angle)
+    let fromWeight = sinc((1 - t) * angle) * scale * (1 - t)
+    let toWeight = sinc(t * angle) * scale * t
+    return simd_quatf(vector: simd_normalize(fromWeight * from + toWeight * to))
+}
+
+private func sinc(_ x: Float) -> Float {
+    x == 0 ? 1 : Foundation.sinf(x) / x
+}

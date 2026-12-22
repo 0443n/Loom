@@ -1,7 +1,7 @@
 import Foundation
 import LoomModelPayload
+import LoomSIMD
 import XCTest
-import simd
 
 final class ModelWireTests: XCTestCase {
     private func payload(skinned: Bool) -> ModelPreviewPayload {
