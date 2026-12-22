@@ -5,13 +5,13 @@ import XCTest
 @testable import LoomUI
 
 final class GlyphMaskTests: XCTestCase {
-    static func referenceFont() -> NSFont {
+    static func referenceFont() -> LoomFont {
         let base = NSFont.systemFont(ofSize: 34, weight: .bold)
         guard let rounded = base.fontDescriptor.withDesign(.rounded) else { return base }
         return NSFont(descriptor: rounded, size: 34) ?? base
     }
 
-    static func reference(_ text: String, font: NSFont, scale: CGFloat) -> (bytes: [UInt8], width: Int, height: Int, rect: CGRect)? {
+    static func reference(_ text: String, font: LoomFont, scale: CGFloat) -> (bytes: [UInt8], width: Int, height: Int, rect: CGRect)? {
         let width = (text as NSString).size(withAttributes: [.font: font]).width
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
         let path = CGMutablePath()

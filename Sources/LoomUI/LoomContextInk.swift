@@ -119,8 +119,8 @@ public final class LoomContextInk {
     }
 
     private indirect enum Paint {
-        case fill(Shape, NSColor)
-        case stroke(CGRect, CGPath, NSColor, CGFloat, Bool)
+        case fill(Shape, CGColor)
+        case stroke(CGRect, CGPath, CGColor, CGFloat, Bool)
         case cutout(Shape, Bool, CGFloat)
         case vector(Vector)
         case text(LoomCoreTextBackend.Label, CGRect)
@@ -152,7 +152,7 @@ public final class LoomContextInk {
                 if ellipse { context.fillEllipse(in: shape.bounds) } else { shape.fill(in: context) }
                 context.restoreGState()
             case let .fill(shape, color):
-                if shape.circular { context.setFillColor(color.cgColor) } else { color.setFill() }
+                context.setFillColor(color)
                 shape.fill(in: context)
             case let .stroke(_, path, color, width, drawn):
                 context.saveGState()
@@ -162,7 +162,7 @@ public final class LoomContextInk {
                 context.setLineCap(.butt)
                 context.setMiterLimit(10)
                 context.setLineDash(phase: 0, lengths: [])
-                color.setStroke()
+                context.setStrokeColor(color)
                 context.beginPath()
                 context.addPath(path)
                 context.strokePath()
@@ -324,18 +324,18 @@ public final class LoomContextInk {
     }
 
     private struct TextSources {
-        let font: (FontSpec) -> NSFont?
+        let font: (FontSpec) -> LoomFont?
         let labels: [String: LoomCoreTextBackend.Label]
     }
 
     final class DisplayList {
         private var operations: [Paint]?
 
-        func prepare(root: Element, theme: LoomTheme, fonts: [String: NSFont] = [:]) {
+        func prepare(root: Element, theme: LoomTheme, fonts: [String: LoomFont] = [:]) {
             prepare(root: root, theme: theme, font: { spec in spec.style.flatMap { fonts[$0] } })
         }
 
-        func prepare(root: Element, theme: LoomTheme, labels: [String: LoomCoreTextBackend.Label] = [:], font: @escaping (FontSpec) -> NSFont?) {
+        func prepare(root: Element, theme: LoomTheme, labels: [String: LoomCoreTextBackend.Label] = [:], font: @escaping (FontSpec) -> LoomFont?) {
             operations = LoomContextInk.paint(root, origin: .zero, theme: theme, fonts: TextSources(font: font, labels: labels))
         }
 
@@ -383,7 +383,7 @@ public final class LoomContextInk {
         return true
     }
 
-    private static func label(_ style: ElementStyle, font: NSFont, color: NSColor? = nil) -> LoomCoreTextBackend.Label {
+    private static func label(_ style: ElementStyle, font: LoomFont, color: CGColor? = nil) -> LoomCoreTextBackend.Label {
         LoomCoreTextBackend.Label(style.text, font: font, color: color, kern: style.kerning != 0 ? style.kerning : nil)
     }
 
@@ -431,7 +431,7 @@ public final class LoomContextInk {
         prepare(state: state, size: size, theme: resolved, fonts: [:], labels: labels)
     }
 
-    public func prepare(state: [String: Value], size: CGSize, theme: LoomTheme, fonts: [String: NSFont], labels: [String: LoomCoreTextBackend.Label] = [:]) {
+    public func prepare(state: [String: Value], size: CGSize, theme: LoomTheme, fonts: [String: LoomFont], labels: [String: LoomCoreTextBackend.Label] = [:]) {
         for (name, value) in state { runtime.set(name, value) }
         _ = runtime.flush()
         var resolved = theme
@@ -449,13 +449,13 @@ public final class LoomContextInk {
 
     public var size: CGSize { runtime.root.frame.size }
 
-    public func attachmentImage() -> NSImage? {
+    public func attachmentImage() -> LoomImage? {
         guard let operations = displayList.snapshot(), size.width > 0, size.height > 0,
               size.width.isFinite, size.height.isFinite else { return nil }
-        return NSImage(size: size, flipped: true) { rect in
+        return LoomImage(NSImage(size: size, flipped: true) { rect in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             return operations.draw(in: context, dirtyRect: rect)
-        }
+        })
     }
 
     public struct Geometry {
@@ -579,7 +579,7 @@ public final class LoomContextInk {
 
     private static func mask(_ element: Element, frame bounds: CGRect, theme: LoomTheme, fonts: TextSources) -> Mask? {
         let mask = element.style.mask
-        let black = NSColor.black
+        let black = CGColor.black
         let shape: String
         switch mask {
         case .string("content"):
@@ -603,7 +603,7 @@ public final class LoomContextInk {
                 let join = LoomSurfaceValues.lineJoin(r["join"]?.asString ?? "")
                 let lineCap: CGLineCap = cap == .round ? .round : cap == .square ? .square : .butt
                 let lineJoin: CGLineJoin = join == .round ? .round : join == .bevel ? .bevel : .miter
-                return .alpha([.vector(Vector(bounds: bounds, path: path, fill: width > 0 ? nil : black.cgColor, stroke: width > 0 ? black.cgColor : nil,
+                return .alpha([.vector(Vector(bounds: bounds, path: path, fill: width > 0 ? nil : black, stroke: width > 0 ? black : nil,
                                        width: width, lineCap: lineCap, lineJoin: lineJoin,
                                        fillRule: r["fillRule"]?.asString == "evenOdd" ? .evenOdd : .winding))])
             }
@@ -637,8 +637,8 @@ public final class LoomContextInk {
         }
         if element.kind == .text {
             guard style.gradient == .null, element.children.isEmpty, !style.clip, style.background == nil, style.borderWidth == 0,
-                  let font = fonts.font(element.effectiveFont),
-                  let color = NSColor(cgColor: theme.color(style.foreground, default: "text")) else { return nil }
+                  let font = fonts.font(element.effectiveFont) else { return nil }
+            let color = theme.color(style.foreground, default: "text")
             if !style.id.isEmpty, let source = fonts.labels[style.id] {
                 let label = source.replacingForeground(color)
                 return [.text(label, CGRect(origin: frame.origin, size: label.size))]
@@ -668,9 +668,8 @@ public final class LoomContextInk {
         if style.gradient != .null {
             guard let gradient = gradient(style.gradient, shape: shape, theme: theme) else { return nil }
             operations.append(.gradient(gradient))
-        } else if let color = theme.colorOrNil(style.background ?? (element.kind == .rect || ellipse ? style.foreground : nil)),
-                  let resolved = NSColor(cgColor: color) {
-            operations.append(.fill(shape, resolved))
+        } else if let color = theme.colorOrNil(style.background ?? (element.kind == .rect || ellipse ? style.foreground : nil)) {
+            operations.append(.fill(shape, color))
         }
         if !content.isEmpty {
             if style.clip {
@@ -720,7 +719,7 @@ public final class LoomContextInk {
               !mode.hasPrefix("slice"), !mode.hasPrefix("nine"), !mode.hasPrefix("viewport") else { return nil }
         let shape = Shape(frame, radius: style.cornerRadius, ellipse: false, corners: style.corners)
         var operations: [Paint] = []
-        if let color = theme.colorOrNil(style.background), let resolved = NSColor(cgColor: color) { operations.append(.fill(shape, resolved)) }
+        if let color = theme.colorOrNil(style.background) { operations.append(.fill(shape, color)) }
         guard !style.image.isEmpty, frame.width > 0, frame.height > 0 else { return operations }
         let clips = style.cornerRadius > 0 || style.clip || ImageLayer.clips(mode)
         let size = frame.size
@@ -757,7 +756,7 @@ public final class LoomContextInk {
         let width = style.borderWidth
         let inset = width / 2
         let strokeFrame = frame.insetBy(dx: inset, dy: inset)
-        guard let color = NSColor(cgColor: theme.color(style.borderColor, default: "separator")) else { return nil }
+        let color = theme.color(style.borderColor, default: "separator")
         let path: CGPath
         let radii = LoomCornerRadii(style.corners, fallback: style.cornerRadius)
         if let corners = radii, !corners.drawn || !corners.equal {

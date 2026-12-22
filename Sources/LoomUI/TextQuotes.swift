@@ -144,8 +144,7 @@ extension TextSystem {
         let font = theme.font(spec)
         return quotes.map { entry in
             guard let title = entry.quote.header, !title.isEmpty else { return nil }
-            let ink = NSColor(cgColor: theme.color(entry.quote.color, default: "accent")) ?? NSColor.linkColor
-            let line = LoomCoreTextBackend.line(title, font: font, color: ink)
+            let line = LoomCoreTextBackend.line(title, font: font, ink: theme.color(entry.quote.color, default: "accent"))
             let ascent = CTFontGetAscent(font), descent = CTFontGetDescent(font)
             return (line, ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))), ascent, ceil(ascent + descent))
         }
@@ -268,11 +267,11 @@ public extension LoomHostTextLayout {
 }
 
 public struct LoomQuoteColors: Equatable, Hashable {
-    public let main: NSColor
-    public let secondary: NSColor?
-    public let tertiary: NSColor?
+    public let main: CGColor
+    public let secondary: CGColor?
+    public let tertiary: CGColor?
 
-    public init(main: NSColor, secondary: NSColor? = nil, tertiary: NSColor? = nil) {
+    public init(main: CGColor, secondary: CGColor? = nil, tertiary: CGColor? = nil) {
         self.main = main
         self.secondary = secondary
         self.tertiary = tertiary

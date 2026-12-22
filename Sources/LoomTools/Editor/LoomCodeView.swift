@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 import LoomCompiler
 @_spi(LoomTools) import LoomUI
 
@@ -401,7 +402,7 @@ final class LoomCodeTextView: NSTextView {
     var isDarkAppearance: Bool { effectiveAppearance.loomIsDark }
 
     static func codeFont() -> NSFont {
-        NSFont.loomMonospaced(ofSize: 12.5, weight: .regular)
+        (LoomFont.loomMonospaced(ofSize: 12.5, weight: .regular) as NSFont)
     }
 
     static func codeParagraphStyle() -> NSParagraphStyle {

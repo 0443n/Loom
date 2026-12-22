@@ -11,11 +11,11 @@ extension LoomCoreTextBackend.Label {
             self.length = self.spans.reduce(0) { $0 + $1.text.utf16.count }
         }
 
-        public init(_ text: String, font: NSFont?, color: NSColor?) {
+        public init(_ text: String, font: LoomFont?, color: CGColor?) {
             self.init([Span(text, font: font, color: color)])
         }
 
-        public init(markdownLinks text: String, body: (font: NSFont, color: NSColor), link: (font: NSFont, color: NSColor),
+        public init(markdownLinks text: String, body: (font: LoomFont, color: CGColor), link: (font: LoomFont, color: CGColor),
                     alignment: NSTextAlignment? = nil, substitute: (String) -> String = { $0 }, linkValue: (String) -> Any? = { _ in nil }) {
             var spans: [Span] = []
             LoomMarkdown.forEachLinkRun(text, keepUnmatchedBrackets: false) { run, target in
@@ -33,7 +33,7 @@ extension LoomCoreTextBackend.Label {
         public var label: LoomCoreTextBackend.Label { LoomCoreTextBackend.Label(spans: spans, color: nil) }
 
         @discardableResult
-        public mutating func append(_ text: String, font: NSFont?, color: NSColor?) -> NSRange {
+        public mutating func append(_ text: String, font: LoomFont?, color: CGColor?) -> NSRange {
             let range = NSRange(location: length, length: text.utf16.count)
             append(SpanText(text, font: font, color: color))
             return range

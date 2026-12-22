@@ -158,7 +158,7 @@ private final class CompletionCell: NSTableCellView {
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
         self.identifier = identifier
-        label.font = NSFont.loomMonospaced(ofSize: 11.5, weight: .regular)
+        label.font = (LoomFont.loomMonospaced(ofSize: 11.5, weight: .regular) as NSFont)
         label.lineBreakMode = .byTruncatingTail
         label.usesSingleLineMode = true
         label.maximumNumberOfLines = 1
@@ -215,12 +215,12 @@ private final class CompletionCell: NSTableCellView {
         let signature = displaySig as NSString
         let length = min(item.label.utf16.count, signature.length)
         let matched = item.label.lowercased().hasPrefix(currentPartial.lowercased()) ? min(currentPartial.utf16.count, length) : 0
-        let font = NSFont.loomMonospaced(ofSize: 11.5, weight: .regular)
-        LoomCoreTextBackend.Label(spans: [
-            .init(signature.substring(to: matched), font: .loomMonospaced(ofSize: 11.5, weight: .bold)),
-            .init(signature.substring(with: NSRange(location: matched, length: length - matched)), font: font),
-            .init(signature.substring(from: length), font: font, color: secondaryColor)
-        ], color: primaryColor).apply(to: label)
+        let font = (LoomFont.loomMonospaced(ofSize: 11.5, weight: .regular) as NSFont)
+        let bold = LoomFont.loomMonospaced(ofSize: 11.5, weight: .bold) as NSFont
+        let text = NSMutableAttributedString(run: signature.substring(to: matched), font: bold, color: primaryColor)
+        text.append(NSAttributedString(run: signature.substring(with: NSRange(location: matched, length: length - matched)), font: font, color: primaryColor))
+        text.append(NSAttributedString(run: signature.substring(from: length), font: font, color: secondaryColor))
+        LoomCoreTextBackend.Label(input: text).apply(to: label)
         summary.textColor = secondaryColor
 
         if let perm = item.permission, !perm.isEmpty {

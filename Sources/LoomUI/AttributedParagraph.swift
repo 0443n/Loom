@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 import CoreText
 
 extension TextSystem {
@@ -23,10 +24,10 @@ extension TextSystem {
         public var rules = Rules.paragraph
         public var lineLimit: Int?
         public var lineSpacing: CGFloat?
-        public var defaultFont: NSFont?
+        public var defaultFont: LoomFont?
         public var cutouts = Cutouts()
         public var truncation = CTLineTruncationType.end
-        public var truncationColor: NSColor?
+        public var truncationColor: CGColor?
         public var penFlush: CGFloat = 0
         public var baselineOffset: CGFloat = 0
         public var glyphOffset: CGFloat = 0

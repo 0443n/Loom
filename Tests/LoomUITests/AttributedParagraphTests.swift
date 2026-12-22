@@ -24,8 +24,8 @@ final class AttributedParagraphTests: XCTestCase {
         Block(range: NSRange(location: location, length: length), padding: 4, trailingInset: 20, headerSize: header, id: id)
     }
 
-    private func tokenColor(_ line: CTLine, key: String) -> NSColor? {
-        (CTLineGetGlyphRuns(line) as! [CTRun]).last.flatMap { (CTRunGetAttributes($0) as NSDictionary)[key] as? NSColor }
+    private func tokenColor(_ line: CTLine) -> CGColor? {
+        (CTLineGetGlyphRuns(line) as! [CTRun]).last.flatMap(LoomCoreTextBackend.glyphColor)
     }
 
     func testExistingEntryPointKeepsAdjacentQuotesOfStarsTransactions() {
@@ -51,7 +51,7 @@ final class AttributedParagraphTests: XCTestCase {
         XCTAssertEqual(shape.lines.map(\.range), [NSRange(location: 0, length: 27), NSRange(location: 27, length: 40)])
         XCTAssertEqual(shape.lines.map(\.frame), [CGRect(x: 0, y: 12, width: 146, height: 13), CGRect(x: 0, y: 26, width: 143, height: 13)])
         XCTAssertEqual(shape.blocks.map(\.frame), [CGRect(x: 0, y: -1, width: 174, height: 21)])
-        XCTAssertNotNil(tokenColor(shape.lines[1].line, key: NSAttributedString.Key.foregroundColor.rawValue))
+        XCTAssertNotNil(tokenColor(shape.lines[1].line))
     }
 
     func testExistingEntryPointIgnoresInfiniteWidthAndQuotesOpenedByTheLastLine() {
@@ -100,9 +100,8 @@ final class AttributedParagraphTests: XCTestCase {
         func line(_ change: (inout Options) -> Void) -> Shape.Line {
             Paragraph(content).shape(width: 90, options: options { $0.lineLimit = 1; change(&$0) }).lines[0]
         }
-        let key = kCTForegroundColorAttributeName as String
-        XCTAssertEqual(tokenColor(line { _ in }.line, key: key), .red)
-        XCTAssertEqual(tokenColor(line { $0.truncationColor = .green }.line, key: key), .green)
+        XCTAssertEqual(tokenColor(line { _ in }.line), .red)
+        XCTAssertEqual(tokenColor(line { $0.truncationColor = .green }.line), .green)
         let start = line { $0.truncation = .start }
         XCTAssertEqual(CTLineGetStringIndexForPosition(start.line, CGPoint(x: start.frame.width - 1, y: 0)), content.length)
     }
@@ -221,11 +220,10 @@ final class AttributedParagraphTests: XCTestCase {
         content.addAttribute(.foregroundColor, value: NSColor.red, range: NSRange(location: 0, length: 10))
         content.addAttribute(.foregroundColor, value: NSColor.clear, range: NSRange(location: 10, length: 18))
         content.addAttribute(.foregroundColor, value: NSColor.blue, range: NSRange(location: 28, length: content.length - 28))
-        let key = kCTForegroundColorAttributeName as String
-        func color(_ content: NSAttributedString, width: CGFloat, embedded: [NSRange] = []) -> NSColor? {
+        func color(_ content: NSAttributedString, width: CGFloat, embedded: [NSRange] = []) -> CGColor? {
             let shape = Paragraph(content, embeddedRanges: embedded).shape(width: width, options: options { $0.lineLimit = 1 })
             XCTAssertTrue(shape.truncated)
-            return tokenColor(shape.lines[0].line, key: key)
+            return tokenColor(shape.lines[0].line)
         }
         XCTAssertEqual(color(content, width: 40), .red)
         XCTAssertEqual(color(content, width: 110), .red)

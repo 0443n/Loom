@@ -18,7 +18,7 @@ struct AttributedParagraphShaper {
     private let breaker: LoomTypesetter.Breaker
     private let options: TextSystem.AttributedParagraphOptions
     private let width: CGFloat
-    private let font: NSFont
+    private let font: LoomFont
     private let height: CGFloat
     private let spacing: CGFloat
     private let lift: CGFloat
@@ -30,7 +30,7 @@ struct AttributedParagraphShaper {
     private var decorations = AttributedParagraphDecorations()
     private var result: Shape
 
-    init(paragraph: TextSystem.AttributedParagraph, width: CGFloat, font: NSFont, options: TextSystem.AttributedParagraphOptions) {
+    init(paragraph: TextSystem.AttributedParagraph, width: CGFloat, font: LoomFont, options: TextSystem.AttributedParagraphOptions) {
         self.paragraph = paragraph
         breaker = LoomTypesetter.Breaker(paragraph.shaped.typesetter, length: paragraph.shaped.length, offset: 100)
         self.options = options
@@ -123,7 +123,7 @@ struct AttributedParagraphShaper {
     private mutating func lastLine(in slot: Slot) -> CTLine {
         let tail = breaker.rest(at: cursor, offset: 0)
         let fitted = LoomTypesetter.truncate(tail, maxWidth: width, reserve: options.cutouts.bottomTrailing?.width ?? 0, truncation: options.truncation) {
-            LoomCoreTextBackend.ellipsis(font: font, color: options.truncationColor ?? visibleColor(near: truncationIndex(in: slot)), coreTextKey: matchesTextView)
+            LoomCoreTextBackend.ellipsis(font: font, color: options.truncationColor ?? visibleColor(near: truncationIndex(in: slot)))
         }
         if fitted.truncated { result.truncated = true }
         return fitted.line
@@ -139,11 +139,11 @@ struct AttributedParagraphShaper {
         return breaker.clusterEnd(at: cursor, width: slot.breakWidth)
     }
 
-    private func visibleColor(near index: Int) -> NSColor {
+    private func visibleColor(near index: Int) -> CGColor {
         let text = paragraph.label
-        func visibleColor(_ location: Int, range: inout NSRange) -> NSColor? {
+        func visibleColor(_ location: Int, range: inout NSRange) -> CGColor? {
             let value = text.foregroundColor(at: location, effectiveRange: &range) ?? .black
-            return value.alphaComponent > 0 ? value : nil
+            return value.alpha > 0 ? value : nil
         }
         let start = min(max(index, 0), text.length - 1)
         var location = start

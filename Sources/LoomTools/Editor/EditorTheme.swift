@@ -261,8 +261,8 @@ struct EditorDesign {
             searchImage: renderedSymbolCGImage("magnifyingglass", pointSize: 12.5, weight: .medium, color: iconTint, canvasSize: NSSize(width: 16, height: 16)),
             clearImage: renderedSymbolCGImage("xmark.circle.fill", pointSize: 13, weight: .medium, color: iconTint, canvasSize: NSSize(width: 16, height: 16)),
             placeholder: "Search",
-            textColor: text(dark: dark),
-            placeholderColor: muted(dark: dark),
+            textColor: text(dark: dark).cgColor,
+            placeholderColor: muted(dark: dark).cgColor,
             font: .systemFont(ofSize: 13, weight: .regular),
             cornerRadius: 15
         )

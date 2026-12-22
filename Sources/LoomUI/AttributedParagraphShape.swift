@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 import CoreText
 
 extension TextSystem {
@@ -48,7 +49,7 @@ extension TextSystem {
             public let kind: Kind
             public let line: Int
             public let range: NSRange
-            public let color: NSColor?
+            public let color: CGColor?
             public let frame: CGRect
         }
 
@@ -68,14 +69,14 @@ extension TextSystem {
 
     public static func shapeAttributedParagraph(_ text: LoomCoreTextBackend.Label, width: CGFloat, lineLimit: Int? = nil,
                                                 truncationReserve: CGFloat = 0, blocks: [AttributedParagraphBlock] = [],
-                                                defaultFont: NSFont? = nil) -> AttributedParagraphShape {
+                                                defaultFont: LoomFont? = nil) -> AttributedParagraphShape {
         shapeAttributedParagraph(text, width: width, lineLimit: lineLimit, truncationReserve: truncationReserve,
                                  blocks: blocks, defaultFont: defaultFont, topLeadingCutout: nil)
     }
 
     public static func shapeAttributedParagraph(_ text: LoomCoreTextBackend.Label, width: CGFloat, lineLimit: Int? = nil,
                                                 truncationReserve: CGFloat = 0, blocks: [AttributedParagraphBlock] = [],
-                                                defaultFont: NSFont? = nil, topLeadingCutout: CGSize?) -> AttributedParagraphShape {
+                                                defaultFont: LoomFont? = nil, topLeadingCutout: CGSize?) -> AttributedParagraphShape {
         var options = AttributedParagraphOptions()
         options.lineLimit = lineLimit
         options.defaultFont = defaultFont

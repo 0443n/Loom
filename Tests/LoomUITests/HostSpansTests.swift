@@ -84,7 +84,7 @@ final class HostSpansTests: XCTestCase {
 
     func testHostFontsResolveSizedSpecsAndStyledSpecsStayWithTheTheme() throws {
         let family = try XCTUnwrap(NSFont(name: "Menlo-Regular", size: 13))
-        var requests: [(CGFloat, NSFont.Weight)] = []
+        var requests: [(CGFloat, LoomFontWeight)] = []
         LoomTextMetrics.setHostFonts { size, weight in
             requests.append((size, weight))
             return NSFont(name: "Menlo-Regular", size: size) ?? .systemFont(ofSize: size)
@@ -145,7 +145,7 @@ final class HostSpansTests: XCTestCase {
         XCTAssertEqual(LoomTextMetrics.width("Family", font: FontSpec(size: 14, design: app)),
                        NSAttributedString(string: "Family", attributes: [.font: try XCTUnwrap(NSFont(name: "Menlo-Regular", size: 14))]).size().width)
         LoomTextMetrics.setHostFonts(nil)
-        XCTAssertEqual(LoomTheme.light.font(FontSpec(size: 14, design: app)), NSFont.systemFont(ofSize: 14))
+        XCTAssertEqual(LoomTheme.light.font(FontSpec(size: 14, design: app)), LoomFont.systemFont(ofSize: 14))
     }
 
     func testAppDesignTextLaysOutWithTheHostFamily() throws {

@@ -1024,8 +1024,8 @@ public final class TextSystem: TextMeasurer {
     static func prepareGlyphDrawing(emphasized: Bool) {
         guard let context = LoomRasterSpace.context(width: 16, height: 16) else { return }
         context.setAllowsFontSmoothing(false)
-        func draw(_ weight: NSFont.Weight) {
-            let font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: weight)
+        func draw(_ weight: LoomFontWeight) {
+            let font = LoomFont.systemFont(ofSize: LoomFont.systemFontSize, weight: weight)
             context.textPosition = CGPoint(x: 0, y: 3)
             CTLineDraw(LoomCoreTextBackend.line("…", font: font), context)
         }
@@ -1176,8 +1176,8 @@ public final class TextSystem: TextMeasurer {
     private var boxCache = BoxCache()
     private let lock = NSLock()
     private var warmedCount = 0
-    private var fonts: [FontSpec: (NSFont, LoomCoreTextBackend.Style, CGFloat, CGFloat)] = [:]
-    private var plainEllipsis: (font: NSFont, line: CTLine)?
+    private var fonts: [FontSpec: (LoomFont, LoomCoreTextBackend.Style, CGFloat, CGFloat)] = [:]
+    private var plainEllipsis: (font: LoomFont, line: CTLine)?
     private var cacheCount = 0
     var cacheLimit = 4000
     private var cacheUnits = 0
@@ -1223,7 +1223,7 @@ public final class TextSystem: TextMeasurer {
         self.hostTextRegistry = nil
     }
 
-    private func truncationToken(font: NSFont, attributes: LoomCoreTextBackend.Style) -> CTLine {
+    private func truncationToken(font: LoomFont, attributes: LoomCoreTextBackend.Style) -> CTLine {
         let plain = attributes.plain
         if plain {
             lock.lock()
@@ -1560,7 +1560,7 @@ public final class TextSystem: TextMeasurer {
         return k
     }
 
-    func cachedFont(_ spec: FontSpec) -> NSFont {
+    func cachedFont(_ spec: FontSpec) -> LoomFont {
         lock.lock()
         let known = fonts[spec]?.0
         lock.unlock()
@@ -1956,7 +1956,7 @@ public final class TextSystem: TextMeasurer {
         lock.unlock()
         let usesNativeFont = theme.nativeFont(k.font) != nil
         let nativeTruncationInk = usesNativeFont && !k.spans.isNull ? k.font.style.flatMap(theme.nativeRichTruncationInk) : nil
-        let base: (NSFont, LoomCoreTextBackend.Style, CGFloat, CGFloat)
+        let base: (LoomFont, LoomCoreTextBackend.Style, CGFloat, CGFloat)
         if let f = known {
             base = f
         } else {
@@ -2183,7 +2183,7 @@ public final class TextSystem: TextMeasurer {
                                 let index = min(length - 1, breaker.clusterEnd(at: start, width: lineWidth))
                                 ink = string.truncationInk(near: index)
                             }
-                            tokenAttributes.setInk(ink, color: NSColor(cgColor: theme.color(inks[ink].ref, default: inks[ink].fallback)))
+                            tokenAttributes.setInk(ink, color: theme.color(inks[ink].ref, default: inks[ink].fallback))
                         }
                         return truncationToken(font: base.0, attributes: tokenAttributes)
                     }, unfitted: { _ in breaker.line(at: start, count: count) }).line
@@ -2281,7 +2281,7 @@ public final class TextSystem: TextMeasurer {
     private static let fieldMetricsLock = NSLock()
     private static var fieldMetricsCache: [String: (height: CGFloat, baseline: CGFloat)] = [:]
 
-    static func fieldMetrics(_ font: NSFont) -> (height: CGFloat, baseline: CGFloat)? {
+    static func fieldMetrics(_ font: LoomFont) -> (height: CGFloat, baseline: CGFloat)? {
         let key = font.fontName + "|" + String(Double(font.pointSize))
         fieldMetricsLock.lock()
         let cached = fieldMetricsCache[key]
@@ -2530,7 +2530,7 @@ final class LoomSharedTextBoxes {
     }
 
     private static let paletteLock = NSLock()
-    private static var lastPalette: (colors: [String: CGColor], fonts: [String: (CGFloat, String)], nativeFonts: [String: NSFont], family: LoomFontFamily?, dark: Bool, key: Int)?
+    private static var lastPalette: (colors: [String: CGColor], fonts: [String: (CGFloat, String)], nativeFonts: [String: LoomFont], family: LoomFontFamily?, dark: Bool, key: Int)?
 
     static func palette(_ theme: LoomTheme) -> Int {
         paletteLock.lock()

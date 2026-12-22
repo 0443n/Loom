@@ -3,10 +3,10 @@ import CoreText
 import LoomCore
 
 public enum LoomTextMetrics {
-    public typealias HostFonts = (_ size: CGFloat, _ weight: NSFont.Weight) -> NSFont
+    public typealias HostFonts = (_ size: CGFloat, _ weight: LoomFontWeight) -> LoomFont
 
     private static let lock = NSLock()
-    private static var fonts: [FontSpec: NSFont] = [:]
+    private static var fonts: [FontSpec: LoomFont] = [:]
     private static var hostFonts: HostFonts?
     private static var hostDigitFonts: HostFonts?
     private static var revision = 0
@@ -30,7 +30,7 @@ public enum LoomTextMetrics {
         LoomTextMeasure.setHostFont(provider, digits: digits)
     }
 
-    static func hostFont(size: CGFloat, weight: NSFont.Weight) -> NSFont? {
+    static func hostFont(size: CGFloat, weight: LoomFontWeight) -> LoomFont? {
         lock.lock()
         let provider = hostFonts
         lock.unlock()
@@ -43,7 +43,7 @@ public enum LoomTextMetrics {
         return revision
     }
 
-    static func font(_ spec: FontSpec, theme: LoomTheme? = nil) -> NSFont {
+    static func font(_ spec: FontSpec, theme: LoomTheme? = nil) -> LoomFont {
         if let theme, theme.fontFamily != nil, spec.designName != "app" {
             return theme.font(spec)
         }

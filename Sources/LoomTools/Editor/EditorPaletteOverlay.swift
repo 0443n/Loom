@@ -73,7 +73,7 @@ final class EditorPalettePanel: NSObject, NSTextFieldDelegate {
         searchField.delegate = self
         searchField.setAccessibilityIdentifier("palette.search")
 
-        hintBadge.font = NSFont.loomMonospaced(ofSize: 9.5, weight: .semibold)
+        hintBadge.font = (LoomFont.loomMonospaced(ofSize: 9.5, weight: .semibold) as NSFont)
         hintBadge.textColor = .tertiaryLabelColor
 
         divider.wantsLayer = true

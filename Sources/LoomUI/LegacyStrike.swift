@@ -7,7 +7,7 @@ struct LoomLegacyStrike: Equatable {
     let ink: Int?
     let color: CGColor?
 
-    static func cap(_ font: NSFont) -> NSNumber {
+    static func cap(_ font: LoomFont) -> NSNumber {
         NSNumber(value: Double(CTFontGetCapHeight(font as CTFont)))
     }
 }

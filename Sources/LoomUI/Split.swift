@@ -319,9 +319,9 @@ public final class LoomSplit {
         }
     }
 
-    public var backgroundColor: NSColor = .clear {
+    public var backgroundColor: CGColor = .clear {
         didSet {
-            view.layer?.backgroundColor = backgroundColor.cgColor
+            view.layer?.backgroundColor = backgroundColor
         }
     }
 

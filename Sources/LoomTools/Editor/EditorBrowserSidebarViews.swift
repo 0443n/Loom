@@ -211,7 +211,7 @@ final class SidebarSectionHeaderCell: NSTableCellView {
         let current = titleLabel.stringValue
         if !current.isEmpty {
             LoomCoreTextBackend.Label(current, font: .systemFont(ofSize: 11, weight: .medium),
-                                      color: color, kern: 0.4).apply(to: titleLabel)
+                                      color: color.cgColor, kern: 0.4).apply(to: titleLabel)
         }
         countLabel.textColor = EditorDesign.muted(dark: dark)
         if #available(macOS 10.14, *) { chevron.contentTintColor = EditorDesign.muted(dark: dark) }

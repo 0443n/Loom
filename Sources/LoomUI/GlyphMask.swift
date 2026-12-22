@@ -12,7 +12,7 @@ public struct LoomGlyphMask: Equatable {
 
     struct Key: Hashable {
         let text: String
-        let font: NSFont
+        let font: LoomFont
         let scale: CGFloat
     }
 
@@ -24,7 +24,7 @@ public struct LoomGlyphMask: Equatable {
         make(text, font: LoomTextMeasure.font(font), scale: scale)
     }
 
-    public static func make(_ text: String, font: NSFont, scale: CGFloat) -> LoomGlyphMask? {
+    public static func make(_ text: String, font: LoomFont, scale: CGFloat) -> LoomGlyphMask? {
         guard !text.isEmpty, scale > 0, scale.isFinite else { return nil }
         let key = Key(text: text, font: font, scale: scale)
         lock.lock()
@@ -39,11 +39,11 @@ public struct LoomGlyphMask: Equatable {
         return made
     }
 
-    public static func outline(_ text: String, font: NSFont, scale: CGFloat) -> (path: CGPath, rect: CGRect)? {
+    public static func outline(_ text: String, font: LoomFont, scale: CGFloat) -> (path: CGPath, rect: CGRect)? {
         LoomTextMeasure.outline(text, font: font, scale: scale)
     }
 
-    static func render(_ text: String, font: NSFont, scale: CGFloat) -> LoomGlyphMask? {
+    static func render(_ text: String, font: LoomFont, scale: CGFloat) -> LoomGlyphMask? {
         guard let (path, rect) = outline(text, font: font, scale: scale) else { return nil }
         let width = max(1, Int((rect.width * scale).rounded()))
         let height = max(1, Int((rect.height * scale).rounded()))

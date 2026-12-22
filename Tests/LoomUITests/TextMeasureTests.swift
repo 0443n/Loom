@@ -30,7 +30,7 @@ final class TextMeasureTests: XCTestCase {
     func testFontRecordMatchesThemeFonts() {
         let rounded = LoomTextMeasure.font(.record(["size": .int(12), "weight": .string("semibold"), "design": .string("rounded")]))
         XCTAssertEqual(rounded.fontName, LoomTheme.light.font(FontSpec(size: 12, weight: "semibold", design: FontSpec.designCode(.string("rounded")))).fontName)
-        XCTAssertEqual(LoomTextMeasure.font(.int(13)), NSFont.systemFont(ofSize: 13))
+        XCTAssertEqual(LoomTextMeasure.font(.int(13)), LoomFont.systemFont(ofSize: 13))
     }
 
     func testDocumentReadsMeasureInARenderedView() throws {
@@ -164,7 +164,7 @@ final class TextMeasureTests: XCTestCase {
         let measured = LoomTextMeasure.measure("UQAR EBVW", font: .record(["size": .double(11.5), "name": .string("Menlo-Regular")]), maxWidth: nil, lineLimit: nil)
         let legacy = TextSystem.shapeAttributedText(NSAttributedString(string: "UQAR EBVW", attributes: [.font: NSFont(name: "Menlo-Regular", size: 11.5)!]), maxWidth: .greatestFiniteMagnitude, alignment: .leading)!
         XCTAssertEqual(measured[0], Double(legacy.size.width), accuracy: 0.01)
-        XCTAssertEqual(LoomTextMeasure.font(.record(["size": .int(13), "name": .string("NoSuchFont-Regular")])), NSFont.systemFont(ofSize: 13))
+        XCTAssertEqual(LoomTextMeasure.font(.record(["size": .int(13), "name": .string("NoSuchFont-Regular")])), LoomFont.systemFont(ofSize: 13))
     }
 
     func testClustersMatchTheGlyphsARenderedTextDraws() throws {

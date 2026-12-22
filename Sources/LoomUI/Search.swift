@@ -12,13 +12,13 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
         public var searchImage: CGImage
         public var clearImage: CGImage
         public var placeholder: String
-        public var textColor: NSColor
-        public var placeholderColor: NSColor
-        public var font: NSFont
+        public var textColor: CGColor
+        public var placeholderColor: CGColor
+        public var font: LoomFont
         public var cornerRadius: CGFloat
         public var imageScale: CGFloat
 
-        public init(background: CGColor, searchImage: CGImage, clearImage: CGImage, placeholder: String, textColor: NSColor, placeholderColor: NSColor, font: NSFont = .systemFont(ofSize: 13), cornerRadius: CGFloat = 15, imageScale: CGFloat = 2) {
+        public init(background: CGColor, searchImage: CGImage, clearImage: CGImage, placeholder: String, textColor: CGColor, placeholderColor: CGColor, font: LoomFont = .systemFont(ofSize: 13), cornerRadius: CGFloat = 15, imageScale: CGFloat = 2) {
             self.background = background
             self.searchImage = searchImage
             self.clearImage = clearImage
@@ -220,7 +220,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
             "iconH": .double(CGFloat(style.searchImage.height) / max(1, style.imageScale)),
             "clear": .string(loomImages?.clear ?? ""), "clearW": .double(clearSize.width), "clearH": .double(clearSize.height),
             "background": .string(LoomSearchImages.color(style.background)), "radius": .double(style.cornerRadius),
-            "spinnerColor": .string(LoomSearchImages.color(style.textColor.usingColorSpace(.sRGB)?.cgColor ?? style.textColor.cgColor)),
+            "spinnerColor": .string(LoomSearchImages.color(style.textColor.native.usingColorSpace(.sRGB)?.cgColor ?? style.textColor)),
         ])
         guard value != loomFacts else { return }
         loomFacts = value
@@ -386,8 +386,8 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
             let imageScale = max(1, style.imageScale)
             clearSize = NSSize(width: CGFloat(style.clearImage.width) / imageScale, height: CGFloat(style.clearImage.height) / imageScale)
             loomImages.update(search: style.searchImage, clear: style.clearImage, placeholder: image.image)
-            input?.textColor = style.textColor
-            input?.insertionPointColor = style.textColor
+            input?.textColor = style.textColor.native
+            input?.insertionPointColor = style.textColor.native
             input?.setAccessibilityLabel(style.placeholder)
             input?.setAccessibilityPlaceholderValue(style.placeholder)
             publishLoomChrome(animated: false)
@@ -404,8 +404,8 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
         clear.contentsScale = scale
         let imageScale = max(1, style.imageScale)
         clearSize = NSSize(width: CGFloat(style.clearImage.width) / imageScale, height: CGFloat(style.clearImage.height) / imageScale)
-        input?.textColor = style.textColor
-        input?.insertionPointColor = style.textColor
+        input?.textColor = style.textColor.native
+        input?.insertionPointColor = style.textColor.native
         input?.setAccessibilityLabel(style.placeholder)
         input?.setAccessibilityPlaceholderValue(style.placeholder)
         spinnerKey = nil
@@ -435,7 +435,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
             spinnerKey = nil
             return
         }
-        let color = style.textColor.usingColorSpace(.sRGB)?.cgColor ?? style.textColor.cgColor
+        let color = style.textColor.native.usingColorSpace(.sRGB)?.cgColor ?? style.textColor
         let key = SpinnerLayer.SpinnerKey(color: ImageLayer.colorKey(color), width: spinnerSize.width, height: spinnerSize.height, scale: scale)
         if key == spinnerKey, spinner.animation(forKey: "spin") != nil { return }
         spinnerKey = key
@@ -463,8 +463,8 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
         onSnapshot?(next)
     }
 
-    static func placeholderImage(_ string: String, font: NSFont, color: NSColor, scale: CGFloat) -> (image: CGImage?, size: NSSize) {
-        let line = LoomCoreTextBackend.line(string, font: font, color: color)
+    static func placeholderImage(_ string: String, font: LoomFont, color: CGColor, scale: CGFloat) -> (image: CGImage?, size: NSSize) {
+        let line = LoomCoreTextBackend.line(string, font: font, ink: color)
         let ctFont = font as CTFont
         let lineHeight = floor(CTFontGetAscent(ctFont) + CTFontGetDescent(ctFont))
         let spacing = floor(lineHeight * 0.12)
@@ -609,8 +609,8 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
     func makeInput() -> NSTextView {
         if let input { return input }
         let made = LoomSearchField.makeField(frame: editorOnly ? .zero : hostRect(inputFrame), font: style.font)
-        made.input.textColor = style.textColor
-        made.input.insertionPointColor = style.textColor
+        made.input.textColor = style.textColor.native
+        made.input.insertionPointColor = style.textColor.native
         made.input.delegate = self
         editor.onBecome = { [weak self] in
             guard let self, !self.isResponder else { return }
@@ -649,7 +649,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
         return made.input
     }
 
-    private static func makeField(frame: NSRect, font: NSFont) -> (scroll: NSClipView, input: NSTextView) {
+    private static func makeField(frame: NSRect, font: LoomFont) -> (scroll: NSClipView, input: NSTextView) {
         let scroll = NSClipView(frame: frame)
         scroll.drawsBackground = false
         let input = LoomSingleLineEditor.make()

@@ -61,11 +61,11 @@ final class ThemeStyleTests: XCTestCase {
         XCTAssertEqual(family.font(13, weight: .heavy).fontName, "Courier-Bold")
         XCTAssertEqual(family.digits(12, weight: .regular).familyName, "Courier")
         for design in [LoomFontFamily.rounded, .serif, .monospaced] {
-            XCTAssertTrue(design.font(13, weight: .semibold, italic: true).fontDescriptor.symbolicTraits.contains(.italic))
+            XCTAssertTrue((design.font(13, weight: .semibold, italic: true) as NSFont).fontDescriptor.symbolicTraits.contains(.italic))
         }
-        XCTAssertEqual(LoomFontFamily.system.digits(15, weight: .medium), NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .medium))
+        XCTAssertEqual(LoomFontFamily.system.digits(15, weight: .medium), LoomFont.monospacedDigitSystemFont(ofSize: 15, weight: .medium))
         let missing = LoomFontFamily(id: "missing", postScriptName: "LoomMissingFont", styles: [])
-        XCTAssertEqual(missing.font(12, weight: .light), NSFont.systemFont(ofSize: 12, weight: .light))
+        XCTAssertEqual(missing.font(12, weight: .light), LoomFont.systemFont(ofSize: 12, weight: .light))
     }
 
     func testAFontFamilyResolvesStyledTextAndDigitsAndChangesTheIdentity() {

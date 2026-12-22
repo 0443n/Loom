@@ -1,6 +1,8 @@
 import AppKit
 import LoomCore
 
+public enum LoomScrollElasticity { case automatic, none }
+
 public enum LoomLayerScrolling {
     static let unboundedEdge: CGFloat = 1e8
     static let lineScroll: CGFloat = 24

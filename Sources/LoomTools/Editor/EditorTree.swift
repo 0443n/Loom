@@ -161,7 +161,7 @@ final class EditorTree: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate
         } else {
             field = NSTextField(labelWithString: "")
             field.identifier = identifier
-            field.font = NSFont.loomMonospaced(ofSize: 11, weight: identifier.rawValue == "element" ? .medium : .regular)
+            field.font = (LoomFont.loomMonospaced(ofSize: 11, weight: identifier.rawValue == "element" ? .medium : .regular) as NSFont)
             field.lineBreakMode = .byTruncatingTail
         }
         field.stringValue = text

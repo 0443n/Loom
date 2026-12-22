@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 
 final class DemoToolPane: NSView {
     private let headerBar = NSView()
@@ -96,7 +97,7 @@ final class DemoToolPane: NSView {
             let para = NSMutableParagraphStyle()
             para.lineSpacing = 2.5
             output.textStorage?.setAttributedString(NSAttributedString(string: newValue, attributes: [
-                .font: NSFont.loomMonospaced(ofSize: 11.5, weight: .regular),
+                .font: (LoomFont.loomMonospaced(ofSize: 11.5, weight: .regular) as NSFont),
                 .foregroundColor: EditorDesign.text(dark: isDark),
                 .paragraphStyle: para,
             ]))
@@ -135,7 +136,7 @@ final class DemoToolPane: NSView {
         input.placeholderString = hint
         input.toolTip = hint
         input.setAccessibilityLabel(hint)
-        input.font = .loomMonospaced(ofSize: 11, weight: .regular)
+        input.font = LoomFont.loomMonospaced(ofSize: 11, weight: .regular) as NSFont
         input.controlSize = .small
         input.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         controls.addArrangedSubview(input)

@@ -42,7 +42,7 @@ struct LoomSymbolStyle: Hashable {
         let known = naturalSizes[key]
         lock.unlock()
         if let known { return known }
-        let config = NSImage.SymbolConfiguration(pointSize: key.size, weight: LoomTheme.weight(key.weight))
+        let config = NSImage.SymbolConfiguration(pointSize: key.size, weight: LoomTheme.weight(key.weight).native)
         guard let size = NSImage(systemSymbolName: key.name, accessibilityDescription: nil)?.withSymbolConfiguration(config)?.size, size.width > 0, size.height > 0 else { return nil }
         lock.lock()
         if naturalSizes.count >= 256 { naturalSizes.removeAll() }

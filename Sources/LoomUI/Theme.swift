@@ -63,37 +63,37 @@ public extension FontSize {
     static let huge: CGFloat = 18.0
 }
 
-public extension NSFont {
-    static func themed(_ size: FontSize, weight: NSFont.Weight, italic: Bool = false) -> NSFont { LoomFontFamily.current.font(size, weight: weight, italic: italic) }
-    static func normal(_ size: FontSize) -> NSFont { LoomFontFamily.current.normal(size) }
-    static func normalMonospaced(_ size: FontSize) -> NSFont { LoomFontFamily.monospaced.font(size, weight: .regular) }
-    static func light(_ size: FontSize) -> NSFont { LoomFontFamily.current.font(size, weight: .light) }
-    static func italic(_ size: FontSize) -> NSFont { LoomFontFamily.current.font(size, weight: .regular, italic: true) }
-    static func boldItalic(_ size: FontSize) -> NSFont { LoomFontFamily.current.font(size, weight: .medium, italic: true) }
-    static func italicMonospace(_ size: FontSize) -> NSFont { LoomFontFamily.monospaced.font(size, weight: .regular, italic: true) }
-    static func semiboldItalicMonospace(_ size: FontSize) -> NSFont { LoomFontFamily.monospaced.font(size, weight: .semibold, italic: true) }
-    static func semiboldMonospace(_ size: FontSize) -> NSFont { LoomFontFamily.monospaced.font(size, weight: .semibold) }
-    static func avatar(_ size: FontSize) -> NSFont {
+public extension LoomFont {
+    static func themed(_ size: FontSize, weight: LoomFontWeight, italic: Bool = false) -> LoomFont { LoomFontFamily.current.font(size, weight: weight, italic: italic) }
+    static func normal(_ size: FontSize) -> LoomFont { LoomFontFamily.current.normal(size) }
+    static func normalMonospaced(_ size: FontSize) -> LoomFont { LoomFontFamily.monospaced.font(size, weight: .regular) }
+    static func light(_ size: FontSize) -> LoomFont { LoomFontFamily.current.font(size, weight: .light) }
+    static func italic(_ size: FontSize) -> LoomFont { LoomFontFamily.current.font(size, weight: .regular, italic: true) }
+    static func boldItalic(_ size: FontSize) -> LoomFont { LoomFontFamily.current.font(size, weight: .medium, italic: true) }
+    static func italicMonospace(_ size: FontSize) -> LoomFont { LoomFontFamily.monospaced.font(size, weight: .regular, italic: true) }
+    static func semiboldItalicMonospace(_ size: FontSize) -> LoomFont { LoomFontFamily.monospaced.font(size, weight: .semibold, italic: true) }
+    static func semiboldMonospace(_ size: FontSize) -> LoomFont { LoomFontFamily.monospaced.font(size, weight: .semibold) }
+    static func avatar(_ size: FontSize) -> LoomFont {
         if #available(macOS 10.15, *) { return LoomFontFamily.rounded.font(size, weight: .bold) }
-        return NSFont(name: ".SFCompactRounded-Semibold", size: size) ?? .systemFont(ofSize: size, weight: .heavy)
+        return LoomFont.named(".SFCompactRounded-Semibold", size: size) ?? .systemFont(ofSize: size, weight: .heavy)
     }
-    static func digits(_ size: FontSize, weight: NSFont.Weight = .regular) -> NSFont { LoomFontFamily.current.digits(size, weight: weight) }
-    static func serif(_ size: FontSize, weight: NSFont.Weight = .regular, italic: Bool = false) -> NSFont {
+    static func digits(_ size: FontSize, weight: LoomFontWeight = .regular) -> LoomFont { LoomFontFamily.current.digits(size, weight: weight) }
+    static func serif(_ size: FontSize, weight: LoomFontWeight = .regular, italic: Bool = false) -> LoomFont {
         LoomFontFamily.serif.font(size, weight: weight, italic: italic)
     }
-    static func medium(_ size: FontSize) -> NSFont { LoomFontFamily.current.medium(size) }
-    static func semibold(_ size: FontSize) -> NSFont { LoomFontFamily.current.bold(size) }
-    static func bold(_ size: FontSize) -> NSFont { LoomFontFamily.current.bold(size) }
-    static func code(_ size: FontSize) -> NSFont { LoomFontFamily.monospaced.font(size, weight: .medium) }
+    static func medium(_ size: FontSize) -> LoomFont { LoomFontFamily.current.medium(size) }
+    static func semibold(_ size: FontSize) -> LoomFont { LoomFontFamily.current.bold(size) }
+    static func bold(_ size: FontSize) -> LoomFont { LoomFontFamily.current.bold(size) }
+    static func code(_ size: FontSize) -> LoomFont { LoomFontFamily.monospaced.font(size, weight: .medium) }
 }
 
 public struct LoomFontFamily: Hashable {
     public let id: String
-    private let text: (CGFloat, NSFont.Weight, Bool) -> NSFont
-    private let tabular: ((CGFloat, NSFont.Weight) -> NSFont)?
+    private let text: (CGFloat, LoomFontWeight, Bool) -> LoomFont
+    private let tabular: ((CGFloat, LoomFontWeight) -> LoomFont)?
 
-    public init(id: String, font: @escaping (_ size: CGFloat, _ weight: NSFont.Weight, _ italic: Bool) -> NSFont,
-                digits: ((_ size: CGFloat, _ weight: NSFont.Weight) -> NSFont)? = nil) {
+    public init(id: String, font: @escaping (_ size: CGFloat, _ weight: LoomFontWeight, _ italic: Bool) -> LoomFont,
+                digits: ((_ size: CGFloat, _ weight: LoomFontWeight) -> LoomFont)? = nil) {
         self.id = id
         self.text = font
         self.tabular = digits
@@ -109,40 +109,33 @@ public struct LoomFontFamily: Hashable {
 
     private static func designed(_ design: String) -> Self {
         Self(id: design, font: { size, weight, italic in
-            let base = NSFont.systemFont(ofSize: size, weight: weight)
-            if design == "monospaced" {
-                if #available(macOS 10.15, *) {
-                    return styled(.monospacedSystemFont(ofSize: size, weight: weight), italic: italic)
-                }
-                return styled(NSFont(name: weight >= .semibold ? "Menlo-Bold" : "Menlo-Regular", size: size) ?? base, italic: italic)
-            }
-            let face = styled(LoomTheme.font(base, design: design, size: size), italic: italic)
-            return italic && !face.fontDescriptor.symbolicTraits.contains(.italic) ? styled(base, italic: true) : face
+            let base = LoomFont.systemFont(ofSize: size, weight: weight)
+            if design == "monospaced" { return styled(.loomMonospaced(ofSize: size, weight: weight), italic: italic) }
+            let face = styled(base.designed(design, size: size), italic: italic)
+            return italic && !face.native.fontDescriptor.symbolicTraits.contains(.italic) ? styled(base, italic: true) : face
         })
     }
 
-    private static func styled(_ font: NSFont, italic: Bool) -> NSFont {
-        guard italic else { return font }
-        let descriptor = font.fontDescriptor
-        return NSFont(descriptor: descriptor.withSymbolicTraits(descriptor.symbolicTraits.union(.italic)), size: font.pointSize) ?? font
+    private static func styled(_ font: LoomFont, italic: Bool) -> LoomFont {
+        italic ? font.italicized() : font
     }
 
-    public init(id: String, postScriptName: String, styles: [(NSFont.Weight, String)]) {
+    public init(id: String, postScriptName: String, styles: [(LoomFontWeight, String)]) {
         self.init(id: id, font: { size, weight, italic in
             let face = styles.last(where: { $0.0 <= weight })?.1 ?? "Regular"
             let suffix = italic ? (face == "Regular" ? "" : face) + "Italic" : face
             let name = suffix.isEmpty ? postScriptName : postScriptName + "-" + suffix
-            return NSFont(name: name, size: size) ?? Self.system.font(size, weight: weight, italic: italic)
+            return LoomFont.named(name, size: size) ?? Self.system.font(size, weight: weight, italic: italic)
         })
     }
 
-    public func font(_ size: CGFloat, weight: NSFont.Weight, italic: Bool = false) -> NSFont {
+    public func font(_ size: CGFloat, weight: LoomFontWeight, italic: Bool = false) -> LoomFont {
         text(size, weight, italic)
     }
 
-    public func normal(_ size: CGFloat) -> NSFont { font(size, weight: .regular) }
-    public func medium(_ size: CGFloat) -> NSFont { font(size, weight: .medium) }
-    public func bold(_ size: CGFloat) -> NSFont { font(size, weight: .semibold) }
+    public func normal(_ size: CGFloat) -> LoomFont { font(size, weight: .regular) }
+    public func medium(_ size: CGFloat) -> LoomFont { font(size, weight: .medium) }
+    public func bold(_ size: CGFloat) -> LoomFont { font(size, weight: .semibold) }
 
     private static let currentLock = NSLock()
     private static var storedCurrent = LoomFontFamily.system
@@ -160,8 +153,8 @@ public struct LoomFontFamily: Hashable {
         }
     }
 
-    public func digits(_ size: CGFloat, weight: NSFont.Weight) -> NSFont {
-        tabular?(size, weight) ?? LoomTheme.font(text(size, weight, false), features: "tnum", size: size)
+    public func digits(_ size: CGFloat, weight: LoomFontWeight) -> LoomFont {
+        tabular?(size, weight) ?? text(size, weight, false).featured("tnum", size: size)
     }
 
     public static func == (lhs: LoomFontFamily, rhs: LoomFontFamily) -> Bool { lhs.id == rhs.id }
@@ -176,7 +169,7 @@ public struct LoomTheme {
     public var fontSizes: [String: (CGFloat, String)] {
         didSet { refreshIdentity() }
     }
-    public var nativeFonts: [String: NSFont] = [:] {
+    public var nativeFonts: [String: LoomFont] = [:] {
         didSet { refreshIdentity() }
     }
     public var fontFamily: LoomFontFamily? {
@@ -218,7 +211,7 @@ public struct LoomTheme {
         identity = LoomTheme.identity(colors, fontSizes, nativeFonts, isDark, colorFilter, fontFamily)
     }
 
-    mutating func restyle(colors: [String: CGColor], fontSizes: [String: (CGFloat, String)], nativeFonts: [String: NSFont], identity: Int) {
+    mutating func restyle(colors: [String: CGColor], fontSizes: [String: (CGFloat, String)], nativeFonts: [String: LoomFont], identity: Int) {
         holdsIdentity = true
         self.colors = colors
         self.fontSizes = fontSizes
@@ -227,7 +220,7 @@ public struct LoomTheme {
         self.identity = identity
     }
 
-    static func identity(_ colors: [String: CGColor], _ fonts: [String: (CGFloat, String)], _ nativeFonts: [String: NSFont], _ dark: Bool, _ filter: LoomColorFilter?, _ family: LoomFontFamily?) -> Int {
+    static func identity(_ colors: [String: CGColor], _ fonts: [String: (CGFloat, String)], _ nativeFonts: [String: LoomFont], _ dark: Bool, _ filter: LoomColorFilter?, _ family: LoomFontFamily?) -> Int {
         var colorHash = 0
         for (k, c) in colors {
             var h = Hasher()
@@ -461,7 +454,7 @@ public struct LoomTheme {
         return NSColor(hue: hue, saturation: saturation, brightness: brightness * amount, alpha: alpha).cgColor
     }
 
-    static func weight(_ name: String) -> NSFont.Weight {
+    static func weight(_ name: String) -> LoomFontWeight {
         switch name {
         case "ultraLight": return .ultraLight
         case "thin": return .thin
@@ -488,7 +481,7 @@ public struct LoomTheme {
         "nativeRichTruncation." + style
     }
 
-    func nativeFont(_ spec: FontSpec) -> NSFont? {
+    func nativeFont(_ spec: FontSpec) -> LoomFont? {
         guard let style = spec.style, spec.digits != true, spec.monospaced != true, spec.designName == nil, spec.featureSet == 0 else { return nil }
         let variant = spec.weight.flatMap { nativeFonts["\(style).\($0)"] }
         if let variant, spec.size.map({ $0 == variant.pointSize }) ?? true { return variant }
@@ -496,44 +489,24 @@ public struct LoomTheme {
         return font
     }
 
-    public func font(_ spec: FontSpec) -> NSFont {
+    public func font(_ spec: FontSpec) -> LoomFont {
         if let nativeFont = nativeFont(spec) { return nativeFont }
         let base = fontSizes[spec.style ?? "body"] ?? fontSizes["body"]!
         let size = max(1, min(200, spec.size ?? base.0))
         let weight = LoomTheme.weight(spec.weight ?? base.1)
-        let font: NSFont
+        let font: LoomFont
         if spec.digits == true {
-            font = fontFamily?.digits(size, weight: weight) ?? NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+            font = fontFamily?.digits(size, weight: weight) ?? LoomFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
         } else if spec.monospaced == true {
-            if #available(macOS 10.15, *) { font = NSFont.monospacedSystemFont(ofSize: size, weight: weight) } else { font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight) }
+            font = LoomFont.monospacedSystemFont(ofSize: size, weight: weight)
         } else if spec.designName == "app" {
-            font = LoomTextMetrics.hostFont(size: size, weight: weight) ?? NSFont.systemFont(ofSize: size, weight: weight)
+            font = LoomTextMetrics.hostFont(size: size, weight: weight) ?? LoomFont.systemFont(ofSize: size, weight: weight)
         } else {
-            font = fontFamily?.font(size, weight: weight) ?? NSFont.systemFont(ofSize: size, weight: weight)
+            font = fontFamily?.font(size, weight: weight) ?? LoomFont.systemFont(ofSize: size, weight: weight)
         }
-        let designed = spec.designName.flatMap { $0 == "app" ? nil : LoomTheme.font(font, design: $0, size: size) } ?? font
+        let designed = spec.designName.flatMap { $0 == "app" ? nil : font.designed($0, size: size) } ?? font
         guard let features = spec.features else { return designed }
-        return LoomTheme.font(designed, features: features, size: size)
-    }
-
-    static func font(_ font: NSFont, features: String, size: CGFloat) -> NSFont {
-        let settings: [[NSFontDescriptor.FeatureKey: Any]] = features.split(separator: ",").map {
-            [NSFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureTag as String): String($0), NSFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureValue as String): 1]
-        }
-        let descriptor = font.fontDescriptor.addingAttributes([.featureSettings: settings])
-        return NSFont(descriptor: descriptor, size: size) ?? font
-    }
-
-    static func font(_ font: NSFont, design: String, size: CGFloat) -> NSFont {
-        guard #available(macOS 10.15, *) else { return font }
-        let system: NSFontDescriptor.SystemDesign
-        switch design {
-        case "rounded": system = .rounded
-        case "serif": system = .serif
-        default: system = .monospaced
-        }
-        guard let descriptor = font.fontDescriptor.withDesign(system), let designed = NSFont(descriptor: descriptor, size: size) else { return font }
-        return designed
+        return designed.featured(features, size: size)
     }
 }
 
@@ -608,7 +581,7 @@ final class ContextEnvironment: LoomEnvironment, LoomTextFontProvider, LoomSpanT
     }
     func localized(_ key: String) -> String { localize(key) }
     func formatted(_ key: String, _ args: [Value]) -> String? { format?(key, args) }
-    func loomTextFont(style: String, weight: String?, size: CGFloat?) -> NSFont? {
+    func loomTextFont(style: String, weight: String?, size: CGFloat?) -> LoomFont? {
         theme.font(FontSpec(style: style, size: size, weight: weight))
     }
     func loomSpanTextSize(_ spans: Value, style: Style, maxWidth: CGFloat, lineLimit: Int?) -> (size: CGSize, lines: Int)? {
@@ -627,13 +600,13 @@ public final class LoomThemeStyle {
         let baseIdentity: Int
         let baseColors: [String: CGColor]
         let baseFontSizes: [String: (CGFloat, String)]
-        let baseNativeFonts: [String: NSFont]
+        let baseNativeFonts: [String: LoomFont]
         let isDark: Bool
         let colorFilter: LoomColorFilter?
         let fontFamily: LoomFontFamily?
         let colors: [String: CGColor]
         let fontSizes: [String: (CGFloat, String)]
-        let nativeFonts: [String: NSFont]
+        let nativeFonts: [String: LoomFont]
         let identity: Int
 
         func matches(_ theme: LoomTheme) -> Bool {

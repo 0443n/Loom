@@ -170,7 +170,7 @@ final class DocDetailView: NSView {
         view.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.055).cgColor
         view.layer?.borderWidth = 0.5
         view.layer?.borderColor = NSColor.loomSeparator.withAlphaComponent(0.6).cgColor
-        label.font = NSFont.loomMonospaced(ofSize: 11, weight: .regular)
+        label.font = (LoomFont.loomMonospaced(ofSize: 11, weight: .regular) as NSFont)
         label.textColor = .labelColor
         label.isSelectable = true
         label.maximumNumberOfLines = 0
@@ -190,7 +190,7 @@ final class DocDetailView: NSView {
     }
 
     private func build() {
-        titleLabel.font = NSFont.loomMonospaced(ofSize: 12.5, weight: .semibold)
+        titleLabel.font = (LoomFont.loomMonospaced(ofSize: 12.5, weight: .semibold) as NSFont)
         titleLabel.textColor = .labelColor
         titleLabel.lineBreakMode = .byTruncatingMiddle
 
@@ -208,7 +208,7 @@ final class DocDetailView: NSView {
         trustBadge.heightAnchor.constraint(equalToConstant: 16).isActive = true
 
         styleCard(signatureCard, label: signatureLabel)
-        signatureLabel.font = NSFont.loomMonospaced(ofSize: 11, weight: .medium)
+        signatureLabel.font = (LoomFont.loomMonospaced(ofSize: 11, weight: .medium) as NSFont)
 
         bodyLabel.font = NSFont.systemFont(ofSize: 11.5)
         bodyLabel.textColor = .labelColor
@@ -232,7 +232,7 @@ final class DocDetailView: NSView {
 
         styleSectionHeader(snippetHeader)
         styleCard(snippetCard, label: snippetLabel)
-        snippetLabel.font = NSFont.loomMonospaced(ofSize: 10.5, weight: .regular)
+        snippetLabel.font = (LoomFont.loomMonospaced(ofSize: 10.5, weight: .regular) as NSFont)
 
         footerLabel.font = NSFont.systemFont(ofSize: 10)
         footerLabel.textColor = .tertiaryLabelColor
@@ -248,9 +248,9 @@ final class DocDetailView: NSView {
         previewSwatch.layer?.borderWidth = 0.75
         previewSwatch.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.22).cgColor
         previewImageView.imageScaling = .scaleProportionallyUpOrDown
-        previewTitle.font = NSFont.loomMonospaced(ofSize: 11.5, weight: .semibold)
+        previewTitle.font = (LoomFont.loomMonospaced(ofSize: 11.5, weight: .semibold) as NSFont)
         previewTitle.textColor = .labelColor
-        previewSubtitle.font = NSFont.loomMonospaced(ofSize: 10.5, weight: .regular)
+        previewSubtitle.font = (LoomFont.loomMonospaced(ofSize: 10.5, weight: .regular) as NSFont)
         previewSubtitle.textColor = .secondaryLabelColor
         for v in [previewSwatch, previewImageView, previewTitle, previewSubtitle] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
@@ -377,34 +377,34 @@ final class DocDetailView: NSView {
         } else {
             paramsHeader.isHidden = false
             paramsLabel.isHidden = false
-            var spans: [LoomCoreTextBackend.Label.Span] = []
-            let mono = NSFont.loomMonospaced(ofSize: 11, weight: .medium)
+            let text = NSMutableAttributedString()
+            let mono = (LoomFont.loomMonospaced(ofSize: 11, weight: .medium) as NSFont)
             let regular = NSFont.systemFont(ofSize: 11)
             for (idx, param) in doc.parameters.enumerated() {
-                if idx > 0 { spans.append(.init("\n", font: regular)) }
-                spans.append(.init("• ", font: regular, color: .tertiaryLabelColor))
-                spans.append(.init(param.displayLabel, font: mono, color: .labelColor))
+                if idx > 0 { text.append(NSAttributedString(run: "\n", font: regular)) }
+                text.append(NSAttributedString(run: "• ", font: regular, color: .tertiaryLabelColor))
+                text.append(NSAttributedString(run: param.displayLabel, font: mono, color: .labelColor))
                 if let ps = param.summary, !ps.isEmpty {
-                    spans.append(.init(" — \(ps)", font: regular, color: .secondaryLabelColor))
+                    text.append(NSAttributedString(run: " — \(ps)", font: regular, color: .secondaryLabelColor))
                 }
             }
-            LoomCoreTextBackend.Label(spans: spans).apply(to: paramsLabel)
+            LoomCoreTextBackend.Label(input: text).apply(to: paramsLabel)
         }
 
         if doc.returnType != nil || doc.returnShape != nil {
             returnsHeader.isHidden = false
             returnsLabel.isHidden = false
-            var spans: [LoomCoreTextBackend.Label.Span] = []
-            let mono = NSFont.loomMonospaced(ofSize: 11, weight: .medium)
+            let text = NSMutableAttributedString()
+            let mono = (LoomFont.loomMonospaced(ofSize: 11, weight: .medium) as NSFont)
             let regular = NSFont.systemFont(ofSize: 11)
             if let ret = doc.returnType, !ret.isEmpty {
-                spans.append(.init(ret, font: mono, color: .labelColor))
+                text.append(NSAttributedString(run: ret, font: mono, color: .labelColor))
             }
             if let shape = doc.returnShape, !shape.isEmpty {
-                if !spans.isEmpty { spans.append(.init("\n", font: regular)) }
-                spans.append(.init(shape, font: regular, color: .secondaryLabelColor))
+                if text.length > 0 { text.append(NSAttributedString(run: "\n", font: regular)) }
+                text.append(NSAttributedString(run: shape, font: regular, color: .secondaryLabelColor))
             }
-            LoomCoreTextBackend.Label(spans: spans).apply(to: returnsLabel)
+            LoomCoreTextBackend.Label(input: text).apply(to: returnsLabel)
         } else {
             returnsHeader.isHidden = true
             returnsLabel.isHidden = true
@@ -561,27 +561,27 @@ final class SignatureHelpPopover {
     }
 
     static func signatureLabel(_ help: LoomSignatureHelp, fontSize: CGFloat = 11.5) -> LoomCoreTextBackend.Label {
-        let regular = NSFont.loomMonospaced(ofSize: fontSize, weight: .regular)
-        let bold = NSFont.loomMonospaced(ofSize: fontSize, weight: .bold)
-        var spans: [LoomCoreTextBackend.Label.Span] = []
+        let regular = (LoomFont.loomMonospaced(ofSize: fontSize, weight: .regular) as NSFont)
+        let bold = (LoomFont.loomMonospaced(ofSize: fontSize, weight: .bold) as NSFont)
+        let text = NSMutableAttributedString()
         guard !help.parameters.isEmpty else {
-            spans.append(.init(help.signature, font: regular, color: .labelColor))
-            return LoomCoreTextBackend.Label(spans: spans)
+            text.append(NSAttributedString(run: help.signature, font: regular, color: .labelColor))
+            return LoomCoreTextBackend.Label(input: text)
         }
-        spans.append(.init(help.name + "(", font: regular, color: .secondaryLabelColor))
+        text.append(NSAttributedString(run: help.name + "(", font: regular, color: .secondaryLabelColor))
         for (idx, param) in help.parameters.enumerated() {
             if idx > 0 {
-                spans.append(.init(", ", font: regular, color: .tertiaryLabelColor))
+                text.append(NSAttributedString(run: ", ", font: regular, color: .tertiaryLabelColor))
             }
             let active = idx == help.activeParameter
-            spans.append(.init(param.displayLabel, font: active ? bold : regular,
+            text.append(NSAttributedString(run: param.displayLabel, font: active ? bold : regular,
                                color: active ? .loomAccent : .labelColor, underline: active))
         }
-        spans.append(.init(")", font: regular, color: .secondaryLabelColor))
+        text.append(NSAttributedString(run: ")", font: regular, color: .secondaryLabelColor))
         if let ret = help.doc?.returnType, !ret.isEmpty {
-            spans.append(.init(" -> \(ret)", font: regular, color: .tertiaryLabelColor))
+            text.append(NSAttributedString(run: " -> \(ret)", font: regular, color: .tertiaryLabelColor))
         }
-        return LoomCoreTextBackend.Label(spans: spans)
+        return LoomCoreTextBackend.Label(input: text)
     }
 
     func show(_ help: LoomSignatureHelp, anchor: NSRect, parent: NSWindow) {
@@ -619,5 +619,13 @@ final class SignatureHelpPopover {
         guard panel.isVisible || panel.parent != nil else { return }
         panel.parent?.removeChildWindow(panel)
         panel.orderOut(nil)
+    }
+}
+
+extension NSAttributedString {
+    convenience init(run text: String, font: NSFont, color: NSColor = .labelColor, underline: Bool = false) {
+        var attributes: [Key: Any] = [.font: font, .foregroundColor: color]
+        if underline { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+        self.init(string: text, attributes: attributes)
     }
 }

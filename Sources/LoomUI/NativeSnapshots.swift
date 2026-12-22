@@ -195,7 +195,7 @@ extension LoomView {
 }
 
 public protocol LoomBackgroundColorView: AnyObject {
-    var backgroundColor: NSColor { get set }
+    var backgroundColor: CGColor { get set }
 }
 
 public extension NSView {
@@ -232,21 +232,18 @@ public extension NSView {
         window == nil ? System.backingScale : convertToBacking(CGSize(width: 1, height: 1)).width
     }
 
-    var background: NSColor {
+    var background: CGColor {
         get {
             if let view = self as? LoomBackgroundColorView {
                 return view.backgroundColor
             }
-            if let backgroundColor = layer?.backgroundColor {
-                return NSColor(cgColor: backgroundColor) ?? .white
-            }
-            return .white
+            return layer?.backgroundColor ?? .white
         }
         set {
             if let view = self as? LoomBackgroundColorView {
                 view.backgroundColor = newValue
             } else {
-                layer?.backgroundColor = newValue.cgColor
+                layer?.backgroundColor = newValue
             }
         }
     }

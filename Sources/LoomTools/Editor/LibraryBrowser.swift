@@ -444,7 +444,7 @@ private final class BrowserEntryCell: NSTableCellView {
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
         self.identifier = identifier
-        nameLabel.font = NSFont.loomMonospaced(ofSize: 11.5, weight: .medium)
+        nameLabel.font = (LoomFont.loomMonospaced(ofSize: 11.5, weight: .medium) as NSFont)
         nameLabel.lineBreakMode = .byTruncatingTail
         nameLabel.usesSingleLineMode = true
         nameLabel.maximumNumberOfLines = 1

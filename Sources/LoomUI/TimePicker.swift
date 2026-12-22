@@ -173,7 +173,7 @@ final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer {
         var units: [String]
     }
 
-    static let font = NSFont.systemFont(ofSize: 13)
+    static let font = LoomFont.systemFont(ofSize: 13)
 
     weak var view: LoomView?
     private var input: LoomKeyFieldResponder?
@@ -500,7 +500,7 @@ final class LoomTimeTextLayer: CALayer {
     var radius: CGFloat = 0
     var inset: CGSize = .zero
     var centered = false
-    var font: NSFont = TimePickerLayer.font
+    var font: LoomFont = TimePickerLayer.font
 
     override init() {
         super.init()

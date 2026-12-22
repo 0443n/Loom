@@ -107,7 +107,7 @@ final class LoomSearchFieldControl: LoomNativeTextInput, LoomHostFramedControl {
         let searchImage = key.tint.map { tint in themeImage.flatMap { recolor($0, tint) } ?? glyph(clear: false, color: tint, scale: imageScale) } ?? themeImage ?? glyph(clear: false, color: iconColor, scale: imageScale)
         let clearImage = theme.images?("icon.searchClear") ?? glyph(clear: true, color: iconColor, scale: imageScale)
         return LoomSearchField.Style(background: key.background, searchImage: searchImage, clearImage: clearImage, placeholder: key.title,
-                                    textColor: NSColor(cgColor: key.text) ?? .textColor, placeholderColor: NSColor(cgColor: key.tint ?? key.placeholder) ?? .secondaryLabelColor, imageScale: imageScale)
+                                    textColor: key.text, placeholderColor: key.tint ?? key.placeholder, imageScale: imageScale)
     }
 
     private static func recolor(_ image: CGImage, _ color: CGColor) -> CGImage? {

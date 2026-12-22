@@ -1424,7 +1424,7 @@ final class ChartLayer: LoomLayer {
         let showChevron = key.zoomable && !key.zoomed
         let isGlass = options.style.isGlass
         let rowFont = ChartTextCache.font(size: 12, weight: .regular)
-        let valueFont = isGlass ? NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold) : ChartTextCache.font(size: 12, weight: .bold)
+        let valueFont = isGlass ? LoomFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold) : ChartTextCache.font(size: 12, weight: .bold)
         let rowColor = isGlass ? palette.text.copy(alpha: 0.75) ?? palette.text : palette.secondary
         let titleColor = isGlass ? palette.text : palette.secondary
         let padH: CGFloat = isGlass ? 14 : 10
@@ -1460,8 +1460,8 @@ final class ChartLayer: LoomLayer {
         ctx.addPath(bgPath)
         ctx.strokePath()
 
-        func drawText(_ s: String, font: NSFont, color: CGColor, x: CGFloat, y: CGFloat) {
-            let line = LoomCoreTextBackend.line(s, font: font, color: NSColor(cgColor: color) ?? .labelColor)
+        func drawText(_ s: String, font: LoomFont, color: CGColor, x: CGFloat, y: CGFloat) {
+            let line = LoomCoreTextBackend.line(s, font: font, ink: color)
             ctx.saveGState()
             ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
             ctx.textPosition = CGPoint(x: x, y: y)

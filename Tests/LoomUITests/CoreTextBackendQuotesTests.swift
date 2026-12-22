@@ -52,7 +52,7 @@ final class CoreTextBackendQuotesTests: XCTestCase {
         let shaped = paragraph.label.bridged
         XCTAssertEqual(shaped.string, string)
         XCTAssertEqual(shaped.attribute(.font, at: preRange.location, effectiveRange: nil) as? NSFont, mono)
-        XCTAssertEqual(shaped.attribute(.foregroundColor, at: preRange.location, effectiveRange: nil) as? NSColor, .systemGreen)
+        XCTAssertEqual((shaped.attribute(.foregroundColor, at: preRange.location, effectiveRange: nil) as? NSColor)?.cgColor, .systemGreen)
         XCTAssertEqual(shaped.attribute(.font, at: quoteRange.location + 7, effectiveRange: nil) as? NSFont, faces.bold)
 
         let reference = NSMutableAttributedString(string: string, attributes: [.font: base, .foregroundColor: NSColor.black])

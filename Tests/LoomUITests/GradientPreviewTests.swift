@@ -3,8 +3,8 @@ import AppKit
 import LoomUI
 
 final class GradientPreviewTests: XCTestCase {
-    private func rgb(_ hex: UInt32) -> NSColor {
-        NSColor(deviceRed: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255, blue: CGFloat(hex & 0xff) / 255, alpha: 1)
+    private func rgb(_ hex: UInt32) -> CGColor {
+        NSColor(deviceRed: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255, blue: CGFloat(hex & 0xff) / 255, alpha: 1).cgColor
     }
 
     private func digest(_ image: CGImage) -> String {
@@ -29,7 +29,7 @@ final class GradientPreviewTests: XCTestCase {
     }
 
     func testFlippedPreviewReversesRowsAndCachesBothOrientations() throws {
-        let colors: [NSColor] = [.red, .green, .blue, .yellow]
+        let colors: [CGColor] = [.red, .green, .blue, .yellow]
         let size = CGSize(width: 7, height: 13)
         let original = LoomWallpaperGradient.preview(size: size, colors: colors)
         let flipped = LoomWallpaperGradient.preview(size: size, colors: colors, flipVertical: true)

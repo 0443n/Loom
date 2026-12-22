@@ -13,21 +13,21 @@ public struct LoomInputToken: Equatable {
 
 public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
     public struct Style {
-        public var background: NSColor
-        public var grayBackground: NSColor
-        public var textColor: NSColor
-        public var grayTextColor: NSColor
-        public var underSelectColor: NSColor
-        public var accentColor: NSColor
-        public var accentSelectColor: NSColor
-        public var redColor: NSColor
+        public var background: CGColor
+        public var grayBackground: CGColor
+        public var textColor: CGColor
+        public var grayTextColor: CGColor
+        public var underSelectColor: CGColor
+        public var accentColor: CGColor
+        public var accentSelectColor: CGColor
+        public var redColor: CGColor
         public var clearImage: CGImage
         public var placeholder: String
-        public var font: NSFont
-        public var inputFont: NSFont
+        public var font: LoomFont
+        public var inputFont: LoomFont
         public var imageScale: CGFloat
 
-        public init(background: NSColor, grayBackground: NSColor, textColor: NSColor, grayTextColor: NSColor, underSelectColor: NSColor, accentColor: NSColor, accentSelectColor: NSColor, redColor: NSColor, clearImage: CGImage, placeholder: String, font: NSFont = .systemFont(ofSize: 14), inputFont: NSFont = .systemFont(ofSize: 13), imageScale: CGFloat = 2) {
+        public init(background: CGColor, grayBackground: CGColor, textColor: CGColor, grayTextColor: CGColor, underSelectColor: CGColor, accentColor: CGColor, accentSelectColor: CGColor, redColor: CGColor, clearImage: CGImage, placeholder: String, font: LoomFont = .systemFont(ofSize: 14), inputFont: LoomFont = .systemFont(ofSize: 13), imageScale: CGFloat = 2) {
             self.background = background
             self.grayBackground = grayBackground
             self.textColor = textColor
@@ -260,20 +260,20 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         titleCache.removeAll()
-        layer.backgroundColor = isBare ? nil : style.background.cgColor
+        layer.backgroundColor = isBare ? nil : style.background
         layer.cornerRadius = isBare ? 0 : 10
-        container.backgroundColor = isBare ? nil : style.grayBackground.cgColor
+        container.backgroundColor = isBare ? nil : style.grayBackground
         container.cornerRadius = isBare ? 0 : 10
         input.font = style.inputFont
-        input.textColor = style.textColor
-        input.insertionPointColor = style.textColor
+        input.textColor = style.textColor.native
+        input.insertionPointColor = style.textColor.native
         input.setAccessibilityLabel(style.placeholder)
         input.setAccessibilityPlaceholderValue(style.placeholder)
         let image = LoomTokenizedView.lineImage(style.placeholder, font: style.font, color: style.grayTextColor, maxWidth: .greatestFiniteMagnitude, scale: scale)
         placeholderText.contents = image.image
         placeholderText.contentsScale = scale
         placeholderText.frame = LoomTokenizedView.padded(NSRect(origin: .zero, size: image.size))
-        placeholder.backgroundColor = isBare ? nil : style.grayBackground.cgColor
+        placeholder.backgroundColor = isBare ? nil : style.grayBackground
         placeholder.bounds = NSRect(origin: .zero, size: image.size)
         let imageScale = max(1, style.imageScale)
         clearSize = NSSize(width: CGFloat(style.clearImage.width) / imageScale, height: CGFloat(style.clearImage.height) / imageScale)
@@ -289,12 +289,12 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
         NSRect(x: frame.minX - pad.left, y: frame.minY - pad.top, width: frame.width + pad.left + pad.right, height: frame.height + pad.top + pad.bottom)
     }
 
-    static func line(_ string: String, font: NSFont, color: NSColor?, maxWidth: CGFloat) -> (line: CTLine, width: CGFloat, fullWidth: CGFloat) {
-        var line = LoomCoreTextBackend.line(string, font: font, color: color)
+    static func line(_ string: String, font: LoomFont, color: CGColor?, maxWidth: CGFloat) -> (line: CTLine, width: CGFloat, fullWidth: CGFloat) {
+        var line = LoomCoreTextBackend.line(string, font: font, ink: color)
         let fullWidth = LoomTypesetter.lineWidth(line)
         var width = fullWidth
         if width > maxWidth {
-            let token = LoomCoreTextBackend.line("\u{2026}", font: font, color: color)
+            let token = LoomCoreTextBackend.line("\u{2026}", font: font, ink: color)
             if let cut = CTLineCreateTruncatedLine(line, Double(maxWidth), .end, token) {
                 line = cut
                 width = min(maxWidth, LoomTypesetter.lineWidth(line))
@@ -303,14 +303,14 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
         return (line, ceil(width), fullWidth)
     }
 
-    static func lineHeight(_ font: NSFont) -> (height: CGFloat, baseline: CGFloat) {
+    static func lineHeight(_ font: LoomFont) -> (height: CGFloat, baseline: CGFloat) {
         let ctFont = font as CTFont
         let lineHeight = floor(CTFontGetAscent(ctFont) + CTFontGetDescent(ctFont))
         let spacing = floor(lineHeight * 0.12)
         return (lineHeight + spacing, floor(lineHeight - spacing * 2) + LoomTextBaseline.lift(font, lineHeight: lineHeight, spacing: spacing))
     }
 
-    static func lineImage(_ string: String, font: NSFont, color: NSColor, maxWidth: CGFloat, scale: CGFloat) -> TitleRaster {
+    static func lineImage(_ string: String, font: LoomFont, color: CGColor, maxWidth: CGFloat, scale: CGFloat) -> TitleRaster {
         let (line, width, fullWidth) = LoomTokenizedView.line(string, font: font, color: color, maxWidth: maxWidth)
         let metrics = lineHeight(font)
         let baseline = metrics.baseline
@@ -363,12 +363,12 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
         if t.isSelected {
             if t.isFailed {
                 var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-                (style.redColor.usingColorSpace(.sRGB) ?? style.redColor).getRed(&r, green: &g, blue: &b, alpha: &a)
+                (style.redColor.native.usingColorSpace(.sRGB) ?? style.redColor.native).getRed(&r, green: &g, blue: &b, alpha: &a)
                 return NSColor(red: min(r + 0.1, 1), green: min(g + 0.1, 1), blue: min(b + 0.1, 1), alpha: a).cgColor
             }
-            return style.accentSelectColor.cgColor
+            return style.accentSelectColor
         }
-        return t.isFailed ? style.redColor.cgColor : style.accentColor.cgColor
+        return t.isFailed ? style.redColor : style.accentColor
     }
 
     private func paintTokens() {
@@ -593,7 +593,7 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
         return (origins, point, max(point.y + tokenHeight + between.y, 30))
     }
 
-    public static func height(titles: [String], width: CGFloat, font: NSFont = .systemFont(ofSize: 14)) -> CGFloat {
+    public static func height(titles: [String], width: CGFloat, font: LoomFont = .systemFont(ofSize: 14)) -> CGFloat {
         let widths = titles.lazy.map { line($0, font: font, color: nil, maxWidth: width - 40).width + tokenChrome }
         return min(layout(widths: widths, width: width, heightOnly: true).contentHeight, maxHeight)
     }

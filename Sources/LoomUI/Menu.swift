@@ -191,7 +191,7 @@ public final class LoomMenuPanel: LoomPresentationSlot {
         }
     }
 
-    public init(content: NSView, backdrop: Backdrop, dark: Bool, fill color: CGColor, glassTint: NSColor? = nil, scale: CGFloat = 2, cornerRadius: CGFloat = LoomMenuPanel.cornerRadius, rim: Bool = true, shadow: Shadow? = .menu, glassHostsContent: Bool = true, rasterizesVeil: Bool = true) {
+    public init(content: NSView, backdrop: Backdrop, dark: Bool, fill color: CGColor, glassTint: CGColor? = nil, scale: CGFloat = 2, cornerRadius: CGFloat = LoomMenuPanel.cornerRadius, rim: Bool = true, shadow: Shadow? = .menu, glassHostsContent: Bool = true, rasterizesVeil: Bool = true) {
         self.content = content
         self.radius = cornerRadius
         self.hasRim = rim
@@ -201,7 +201,7 @@ public final class LoomMenuPanel: LoomPresentationSlot {
         if backdrop == .glass {
             glass = LoomMenuPanel.makeGlass(cornerRadius: cornerRadius)
             if glass == nil { backdrop = .blur }
-            if let glassTint { glass?.setValue(glassTint, forKey: "tintColor") }
+            if let glassTint { glass?.setValue(glassTint.native, forKey: "tintColor") }
         }
         self.backdrop = backdrop
         let appearance = NSAppearance.loom(dark: dark)
@@ -1807,6 +1807,8 @@ public protocol ContextMenuSource: AnyObject {
 open class ContextMenuItem: NSObject {
     public static var disposeContextObject: ((Any) -> Void)?
 
+    public enum State { case on, off }
+
     public private(set) var entry: LoomMenuEntry
     public var title: String {
         get { entry.title }
@@ -1824,8 +1826,8 @@ open class ContextMenuItem: NSObject {
         return item
     }
     public var isHidden = false { didSet { redraw() } }
-    public var image: NSImage? { didSet { redraw() } }
-    public var state: NSControl.StateValue { didSet { redraw() } }
+    public var image: LoomImage? { didSet { redraw() } }
+    public var state: State { didSet { redraw() } }
     public var keyEquivalent = "" { didSet { redraw() } }
     public var keyEquivalentModifierMask: NSEvent.ModifierFlags = .command { didSet { redraw() } }
     public var childMenu: ContextMenuSource?
@@ -1859,15 +1861,15 @@ open class ContextMenuItem: NSObject {
 
     public var customImage: LoomViewSlot?
     public var itemImage: String? { didSet { redraw() } }
-    public var templateImage: NSImage? { didSet { redraw() } }
+    public var templateImage: LoomImage? { didSet { redraw() } }
 
     public var destructive: Bool { didSet { redraw() } }
 
     public func redraw() { owningMenu?.refresh() }
 
-    public var stateOnImage: NSImage? { didSet { redraw() } }
+    public var stateOnImage: LoomImage? { didSet { redraw() } }
 
-    public var lockImage: NSImage? { didSet { redraw() } }
+    public var lockImage: LoomImage? { didSet { redraw() } }
 
     public let keyEquivalentValue: KeyEquiavalent
     public let titleSpans: Value?
@@ -1875,7 +1877,7 @@ open class ContextMenuItem: NSObject {
     public let removeTail: Bool
     public let locked: Bool
 
-    public init(_ title: String, handler: (() -> Void)? = nil, hover: (() -> Void)? = nil, image: NSImage? = nil, state: NSControl.StateValue? = nil, destructive: Bool = false, itemImage: String? = nil, keyEquivalent: KeyEquiavalent = .none, removeTail: Bool = true, overrideWidth: CGFloat? = nil, titleSpans: Value? = nil, locked: Bool = false) {
+    public init(_ title: String, handler: (() -> Void)? = nil, hover: (() -> Void)? = nil, image: LoomImage? = nil, state: State? = nil, destructive: Bool = false, itemImage: String? = nil, keyEquivalent: KeyEquiavalent = .none, removeTail: Bool = true, overrideWidth: CGFloat? = nil, titleSpans: Value? = nil, locked: Bool = false) {
         self.handler = handler
         self.hover = hover
         self.destructive = destructive

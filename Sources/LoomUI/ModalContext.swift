@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 
 public enum LoomModalMorphContext {
     public struct Snapshot {
@@ -249,13 +250,13 @@ public struct InteractionContentAnchor {
             return snapshot
         }
 
-        public func transitionImage() -> NSImage? {
+        public func transitionImage() -> LoomImage? {
             if let region {
-                return LoomModalMorph.controlImage(view, rect: region).map { NSImage(cgImage: $0, size: region.size) }
+                return LoomModalMorph.controlImage(view, rect: region).map { LoomImage($0, size: region.size) }
             }
             guard let snapshot = snapshotView(), let contents = snapshot.layer?.contents,
                   CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return nil }
-            return NSImage(cgImage: contents as! CGImage, size: snapshot.frame.size)
+            return LoomImage(contents as! CGImage, size: snapshot.frame.size)
         }
     }
 

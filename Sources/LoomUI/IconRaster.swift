@@ -163,7 +163,7 @@ public final class LoomIconDrawing {
     }
 }
 
-public final class LoomIconImageRep: NSImageRep {
+final class LoomIconImageRep: NSImageRep {
     public let drawing: LoomIconDrawing
 
     public init(_ drawing: LoomIconDrawing) {
@@ -262,7 +262,7 @@ final class LoomIconImageState: @unchecked Sendable {
     var masks: [LoomIconMaskRep] = []
 }
 
-public final class LoomIconImage: NSImage, @unchecked Sendable {
+final class LoomIconImage: NSImage, @unchecked Sendable {
     private let state = LoomIconImageState()
 
     public var vector: LoomVector? { state.vector }
@@ -337,11 +337,5 @@ public final class LoomIconImage: NSImage, @unchecked Sendable {
         }
         let fit = size.width > 0 && size.height > 0 && rect.width > 0 && rect.height > 0 ? max(rect.width / size.width, rect.height / size.height) : 1
         return device * fit
-    }
-}
-
-extension LoomIconRaster {
-    public func nsImage(_ vector: LoomVector, scaling: LoomVectorTable.Scaling = .vector) -> NSImage? {
-        LoomIconImage.make(vector, scaling: scaling, raster: self)
     }
 }

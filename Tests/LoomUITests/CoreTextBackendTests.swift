@@ -343,9 +343,9 @@ final class CoreTextBackendTests: XCTestCase {
         XCTAssertNil(native.selectionText?.attribute(.strikethroughStyle, at: 0, effectiveRange: nil))
         let drawn = try XCTUnwrap(backend.coreLayout(LoomTextRequest(text: strikes, font: font, maxWidth: 400), theme: .light, nativeFont: base, nativeInk: .black))
         XCTAssertNotNil(drawn.selectionText?.attribute(.strikethroughStyle, at: 0, effectiveRange: nil))
-        XCTAssertEqual(text.attribute(.foregroundColor, at: 10, effectiveRange: nil) as? NSColor, .systemRed)
+        XCTAssertEqual((text.attribute(.foregroundColor, at: 10, effectiveRange: nil) as? NSColor)?.cgColor, .systemRed)
         XCTAssertEqual(text.attribute(.font, at: 15, effectiveRange: nil) as? NSFont, faces.mono)
-        XCTAssertEqual(text.attribute(.foregroundColor, at: 15, effectiveRange: nil) as? NSColor, .systemGreen)
+        XCTAssertEqual((text.attribute(.foregroundColor, at: 15, effectiveRange: nil) as? NSColor)?.cgColor, .systemGreen)
         XCTAssertEqual(text.attribute(.foregroundColor, at: 4, effectiveRange: nil) as? NSColor, .black)
         XCTAssertEqual(layout.host.links.map(\.target), ["l0"])
         let filled = layout.host.withFills([(CGRect(x: 0, y: 0, width: 4, height: 1), NSColor.black.cgColor)],

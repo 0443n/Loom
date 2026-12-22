@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 
 public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     enum EditKind {
@@ -133,7 +134,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     var wheelGesture: WheelGesture?
     var bounceTimer: Timer?
 
-    public init(attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: NSColor.textColor], textContainer: NSTextContainer? = nil) {
+    public init(attributes: [NSAttributedString.Key: Any] = [.font: LoomFont.systemFont(ofSize: LoomFont.systemFontSize), .foregroundColor: NSColor.textColor], textContainer: NSTextContainer? = nil) {
         self.textContainer = textContainer ?? NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         defaultAttributes = attributes
         typingAttributes = attributes
@@ -891,7 +892,7 @@ public final class LoomTextKitEditor: NSObject, LoomDocumentTextInput {
     }
 
     func lineHeight(for attributes: [NSAttributedString.Key: Any]) -> CGFloat {
-        let font = attributes[.font] as? NSFont ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let font = LoomFont.attribute(attributes[.font]) ?? LoomFont.systemFont(ofSize: LoomFont.systemFontSize)
         return layoutManager.defaultLineHeight(for: font)
     }
 

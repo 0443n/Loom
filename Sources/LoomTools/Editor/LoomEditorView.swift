@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 import LoomCompiler
 @_spi(LoomTools) import LoomUI
 @_spi(LoomTools) import LoomCore
@@ -490,7 +491,7 @@ public final class LoomEditorView: NSView, NSTextViewDelegate, NSTableViewDataSo
         }
 
         if config.demoTools != nil {
-            performanceLabel.font = .loomMonospaced(ofSize: 10, weight: .medium)
+            performanceLabel.font = LoomFont.loomMonospaced(ofSize: 10, weight: .medium) as NSFont
             performanceLabel.textColor = .white
             performanceLabel.backgroundColor = NSColor(srgbRed: 0.1, green: 0.12, blue: 0.16, alpha: 0.88)
             performanceLabel.drawsBackground = true
@@ -629,7 +630,7 @@ public final class LoomEditorView: NSView, NSTextViewDelegate, NSTableViewDataSo
         let stateHost = overlayEmptyHost(content: stateScroll, empty: stateEmpty)
 
         eventsView.isEditable = false
-        eventsView.font = NSFont.loomMonospaced(ofSize: 11.5, weight: .regular)
+        eventsView.font = (LoomFont.loomMonospaced(ofSize: 11.5, weight: .regular) as NSFont)
         eventsView.textContainerInset = NSSize(width: 10, height: 8)
         eventsView.isVerticallyResizable = true
         eventsView.autoresizingMask = [.width]
@@ -2115,7 +2116,7 @@ public final class LoomEditorView: NSView, NSTextViewDelegate, NSTableViewDataSo
     }
 
     private func diagnosticScroll(_ text: NSTextView) -> NSScrollView {
-        text.font = NSFont.loomMonospaced(ofSize: 11.5, weight: .regular)
+        text.font = (LoomFont.loomMonospaced(ofSize: 11.5, weight: .regular) as NSFont)
         text.textContainerInset = NSSize(width: 10, height: 8)
         text.isEditable = false
         text.isVerticallyResizable = true
@@ -2419,7 +2420,7 @@ public final class LoomEditorView: NSView, NSTextViewDelegate, NSTableViewDataSo
         let redactor = preview?.runtime.redactor()
         let line = "\(eventClock.string(from: Date()))  \(name)(\(args.map { (redactor?.value($0) ?? $0).literal }.joined(separator: ", ")))\n"
         let storage = eventsView.textStorage!
-        storage.append(NSAttributedString(string: line, attributes: [.font: NSFont.loomMonospaced(ofSize: 11.5, weight: .regular), .foregroundColor: EditorDesign.text(dark: isDark)]))
+        storage.append(NSAttributedString(string: line, attributes: [.font: (LoomFont.loomMonospaced(ofSize: 11.5, weight: .regular) as NSFont), .foregroundColor: EditorDesign.text(dark: isDark)]))
         if storage.length > 40_000 { storage.deleteCharacters(in: NSRange(location: 0, length: storage.length - 30_000)) }
         eventsEmpty.isHidden = true
         eventsView.scrollToEndOfDocument(nil)
@@ -2734,13 +2735,13 @@ public final class LoomEditorView: NSView, NSTextViewDelegate, NSTableViewDataSo
         let value = preview?.runtime.value(of: slot.name) ?? slot.initial
         guard tableColumn?.identifier.rawValue == "value" else {
             let name = NSTextField(labelWithString: slot.name)
-            name.font = NSFont.loomMonospaced(ofSize: 11.5, weight: .medium)
+            name.font = (LoomFont.loomMonospaced(ofSize: 11.5, weight: .medium) as NSFont)
             return name
         }
         if let preview = preview, preview.runtime.secretSlotNames.contains(slot.name) {
             canReuseStateCells = false
             let masked = NSTextField(labelWithString: preview.runtime.redactor().slot(slot.name, value).literal)
-            masked.font = NSFont.loomMonospaced(ofSize: 11.5, weight: .regular)
+            masked.font = (LoomFont.loomMonospaced(ofSize: 11.5, weight: .regular) as NSFont)
             masked.textColor = .secondaryLabelColor
             return masked
         }
@@ -2748,13 +2749,13 @@ public final class LoomEditorView: NSView, NSTextViewDelegate, NSTableViewDataSo
             let box = NSButton(checkboxWithTitle: on ? "true" : "false", target: self, action: #selector(toggleState(_:)))
             box.state = on ? .on : .off
             box.tag = row
-            box.font = NSFont.loomMonospaced(ofSize: 11.5, weight: .regular)
+            box.font = (LoomFont.loomMonospaced(ofSize: 11.5, weight: .regular) as NSFont)
             return box
         }
         let field = NSTextField(string: value.literal)
         field.isBordered = false
         field.drawsBackground = false
-        field.font = NSFont.loomMonospaced(ofSize: 11.5, weight: .regular)
+        field.font = (LoomFont.loomMonospaced(ofSize: 11.5, weight: .regular) as NSFont)
         field.isEditable = true
         field.lineBreakMode = .byTruncatingTail
         field.tag = row

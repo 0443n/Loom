@@ -72,9 +72,9 @@ final class LoomWallpaperLayer: CALayer {
 }
 
 public enum LoomWallpaperGradient {
-    public static func preview(size: CGSize, colors: [NSColor], flipVertical: Bool = false) -> CGImage {
+    public static func preview(size: CGSize, colors: [CGColor], flipVertical: Bool = false) -> CGImage {
         let values = colors.prefix(4).map { color -> [Float] in
-            let c = color.colorSpace.colorSpaceModel == .rgb ? color : color.usingColorSpace(.sRGB) ?? .black
+            let native = color.native, c = native.colorSpace.colorSpaceModel == .rgb ? native : native.usingColorSpace(.sRGB) ?? .black
             return [c.redComponent, c.greenComponent, c.blueComponent].map { min(1, max(0, Float($0))) }
         }
         return still(size: size, colors: values, phase: 0, flipVertical: flipVertical)
@@ -452,10 +452,10 @@ enum LoomWallpaperBackground {
 
 public enum TableBackgroundMode: Equatable {
     case plain
-    case color(color: NSColor)
-    case gradient(colors: [NSColor], rotation: Int32?)
-    case background(image: NSImage, intensity: Int32?, colors: [NSColor]?, rotation: Int32?)
-    case tiled(image: NSImage)
+    case color(color: CGColor)
+    case gradient(colors: [CGColor], rotation: Int32?)
+    case background(image: LoomImage, intensity: Int32?, colors: [CGColor]?, rotation: Int32?)
+    case tiled(image: LoomImage)
     public var hasWallpaper: Bool {
         switch self {
         case .plain, .color: return false
@@ -486,9 +486,9 @@ public func drawBg(_ backgroundMode: TableBackgroundMode, isDark: Bool, bubbled:
             if isDark {
                 ctx.setBlendMode(.normal)
                 ctx.clear(focus(imageSize))
-                ctx.setFillColor(NSColor.black.cgColor)
+                ctx.setFillColor(CGColor.black)
                 ctx.fill(focus(imageSize))
-                ctx.clip(to: focus(imageSize), mask: image._cgImage!)
+                ctx.clip(to: focus(imageSize), mask: image.cgImage!)
             }
             if colors.count > 2 {
                 let preview = LoomWallpaperGradient.preview(size: fitted(NSMakeSize(200, 100), NSMakeSize(32, 32)), colors: colors)
@@ -499,7 +499,7 @@ public func drawBg(_ backgroundMode: TableBackgroundMode, isDark: Bool, bubbled:
                 ctx.draw(preview, in: focus(NSMakeSize(500, 500)))
                 ctx.restoreGState()
             } else if colors.count > 1 {
-                let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors.map(\.cgColor) as CFArray, locations: nil)!
+                let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: nil)!
                 ctx.saveGState()
                 ctx.translateBy(x: rect.width / 2.0, y: rect.height / 2.0)
                 ctx.rotate(by: CGFloat(rotation ?? 0) * CGFloat.pi / -180.0)
@@ -507,19 +507,19 @@ public func drawBg(_ backgroundMode: TableBackgroundMode, isDark: Bool, bubbled:
                 ctx.drawLinearGradient(gradient, start: CGPoint(x: 0.0, y: 0.0), end: CGPoint(x: 0.0, y: rect.height), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
                 ctx.restoreGState()
             } else if let color = colors.first {
-                ctx.setFillColor(color.cgColor)
+                ctx.setFillColor(color)
                 ctx.fill(rect)
             }
         }
         if let colors = colors, !colors.isEmpty {
-            if let image = image._cgImage {
+            if let image = image.cgImage {
                 if !isDark {
                     ctx.setBlendMode(.softLight)
                     ctx.setAlpha(CGFloat(abs(intensity ?? 50)) / 100.0)
                 }
                 ctx.draw(image, in: focus(imageSize))
             }
-        } else if let image = image._cgImage {
+        } else if let image = image.cgImage {
             ctx.saveGState()
             ctx.translateBy(x: rect.width / 2.0, y: rect.height / 2.0)
             ctx.scaleBy(x: 1, y: -1.0)
@@ -529,7 +529,7 @@ public func drawBg(_ backgroundMode: TableBackgroundMode, isDark: Bool, bubbled:
         }
         ctx.restoreGState()
     case let .color(color):
-        ctx.setFillColor(color.cgColor)
+        ctx.setFillColor(color)
         ctx.fill(rect)
     case let .gradient(colors, rotation):
         if bubbled {
@@ -542,7 +542,7 @@ public func drawBg(_ backgroundMode: TableBackgroundMode, isDark: Bool, bubbled:
                 ctx.draw(preview, in: NSRect(origin: .zero, size: rect.size))
                 ctx.restoreGState()
             } else {
-                let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors.reversed().map(\.cgColor) as CFArray, locations: nil)!
+                let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: Array(colors.reversed()) as CFArray, locations: nil)!
                 ctx.saveGState()
                 ctx.translateBy(x: rect.width / 2.0, y: rect.height / 2.0)
                 ctx.rotate(by: CGFloat(rotation ?? 0) * CGFloat.pi / -180.0)

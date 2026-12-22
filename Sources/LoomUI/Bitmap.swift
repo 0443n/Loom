@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 import CoreGraphics
 import Foundation
 
@@ -271,7 +272,6 @@ public extension CGImage {
     var size: NSSize { NSMakeSize(CGFloat(width), CGFloat(height)) }
     var systemSize: NSSize { NSMakeSize(CGFloat(width) / scale, CGFloat(height) / scale) }
     var scale: CGFloat { System.backingScale }
-    var _NSImage: NSImage { NSImage(cgImage: self, size: backingSize) }
 }
 
 private struct IconTintKey: Hashable {
@@ -297,16 +297,18 @@ public extension NSImage {
     convenience init(cgImage: CGImage, scale: CGFloat, orientation: CGImagePropertyOrientation) {
         self.init(cgImage: cgImage, size: cgImage.systemSize)
     }
+}
 
-    func precomposed(_ color: NSColor? = nil, flipVertical: Bool = false, flipHorizontal: Bool = false, scale: CGFloat = System.backingScale, zoom: CGFloat = 1) -> CGImage {
+extension NSImage {
+    func precomposed(_ color: CGColor? = nil, flipVertical: Bool = false, flipHorizontal: Bool = false, scale: CGFloat = System.backingScale, zoom: CGFloat = 1) -> CGImage {
         var rect = CGRect(x: 0, y: 0, width: size.width * zoom, height: size.height * zoom)
         let scale = scale.isZero ? System.backingScale : scale
         guard let image = cgImage(forProposedRect: &rect, context: nil, hints: nil) else {
             return CGContext.bitmap(size: rect.size, scale: scale, clear: true).makeImage()!
         }
         let key = color.flatMap { color -> IconTintKey? in
-            guard zoom == 1, color.type == .componentBased, size.width <= 64, size.height <= 64 else { return nil }
-            return IconTintKey(source: ObjectIdentifier(image), color: color.cgColor, width: size.width, height: size.height, scale: scale, flipX: flipHorizontal, flipY: flipVertical)
+            guard zoom == 1, size.width <= 64, size.height <= 64 else { return nil }
+            return IconTintKey(source: ObjectIdentifier(image), color: color, width: size.width, height: size.height, scale: scale, flipX: flipHorizontal, flipY: flipVertical)
         }
         if let key {
             iconTintsLock.lock()
@@ -324,7 +326,7 @@ public extension NSImage {
                 guard let color else { ctx.draw(image, in: rect); return }
                 let mask = CGRect(origin: .zero, size: ctx.size)
                 ctx.clip(to: mask, mask: image)
-                ctx.setFillColor(color.cgColor)
+                ctx.setFillColor(color)
                 ctx.fill(mask)
             }
             result = context.makeImage()!
@@ -339,11 +341,11 @@ public extension NSImage {
 }
 
 public extension CGContext {
-    func colorAt(_ point: CGPoint) -> NSColor {
+    func colorAt(_ point: CGPoint) -> CGColor {
         let x = Int(point.x * scale), y = Int(point.y * scale)
         guard x >= 0, x < width, y >= 0, y < height, let data = makeImage()?.dataProvider?.data else { return .clear }
         var pixel = [UInt8](repeating: 0, count: 4)
         CFDataGetBytes(data, CFRange(location: y * bytesPerRow + x * 4, length: 4), &pixel)
-        return NSColor(deviceRed: CGFloat(pixel[2]) / 255, green: CGFloat(pixel[1]) / 255, blue: CGFloat(pixel[0]) / 255, alpha: 1)
+        return CGColor(colorSpace: deviceRGBColorSpace, components: [CGFloat(pixel[2]) / 255, CGFloat(pixel[1]) / 255, CGFloat(pixel[0]) / 255, 1]) ?? .clear
     }
 }

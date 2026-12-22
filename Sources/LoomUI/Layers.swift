@@ -2599,14 +2599,14 @@ final class ImageLayer: LoomLayer {
         guard let (pw, ph) = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale, rounding: .towardZero),
               !symbolsOnly || pw * ph <= 512 * 512 else { return (nil, true) }
         let scheme = name.utf8.contains(58)
-        var image: NSImage? = symbolsOnly || scheme ? nil : icons?.image(named: name)
+        var image: NSImage? = symbolsOnly || scheme ? nil : icons?.image(named: name)?.nsImage
         if image == nil, #available(macOS 11.0, *), !scheme, isSymbolName(name) {
-            let config = NSImage.SymbolConfiguration(pointSize: symbolSize > 0 ? symbolSize : min(size.width, size.height) * 0.8, weight: LoomTheme.weight(weight ?? "regular"))
+            let config = NSImage.SymbolConfiguration(pointSize: symbolSize > 0 ? symbolSize : min(size.width, size.height) * 0.8, weight: LoomTheme.weight(weight ?? "regular").native)
             image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
         }
         if symbolsOnly && image == nil { return (nil, true) }
         let symbol = image != nil
-        if image == nil, !scheme, LoomRuntimeLimits.isPlainImageName(name) { image = LoomImageNames.named(name) }
+        if image == nil, !scheme, LoomRuntimeLimits.isPlainImageName(name) { image = LoomImageNames.named(name)?.nsImage }
         if image == nil, hidesMissingSymbol { return (nil, false) }
         guard let bitmap = LoomBitmap(width: pw, height: ph, space: LoomRasterSpace.sRGB) else { return (nil, true) }
         let ctx = bitmap.context

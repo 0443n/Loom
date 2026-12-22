@@ -77,7 +77,7 @@ final class FontDesignTests: XCTestCase {
         XCTAssertNil(FontSpec().features)
         XCTAssertEqual(FontSpec(features: "cv09").featureSet, t[0].effectiveFont.featureSet)
         let font = LoomTheme.light.font(t[0].effectiveFont)
-        let settings = font.fontDescriptor.object(forKey: .featureSettings) as? [[NSFontDescriptor.FeatureKey: Any]]
+        let settings = (font as NSFont).fontDescriptor.object(forKey: .featureSettings) as? [[NSFontDescriptor.FeatureKey: Any]]
         XCTAssertEqual(settings?.first?[NSFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureTag as String)] as? String, "cv09")
         XCTAssertEqual(font.pointSize, 24)
     }

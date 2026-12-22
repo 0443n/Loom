@@ -358,7 +358,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             syncFields()
         }
     }
-    public var scrollElasticity: NSScrollView.Elasticity = .automatic
+    public var scrollElasticity: LoomScrollElasticity = .automatic
     public var scrollerInsets = NSEdgeInsets() {
         didSet {
             renderer.scrollerInsets = scrollerInsets
@@ -874,7 +874,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         for (id, field) in fields {
             guard let e = renderer.controls[id] else { continue }
             let font = appliedTheme.font(e.effectiveFont)
-            LoomCoreTextBackend.Label(e.style.placeholder, font: font, color: NSColor(cgColor: appliedTheme.color(nil, default: "secondary")) ?? .gray).applyPlaceholder(to: field)
+            LoomCoreTextBackend.Label(e.style.placeholder, font: font, color: appliedTheme.color(nil, default: "secondary")).applyPlaceholder(to: field)
             field.textColor = NSColor(cgColor: appliedTheme.color(e.effectiveForeground, default: "text"))
             themeStats.natives += 1
         }
@@ -1643,7 +1643,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func adoptBacking(of window: NSWindow?) {
-        guard !committed, let window else { return }
+        guard !committed, let window = window ?? NSApp?.keyWindow ?? NSApp?.mainWindow else { return }
         _ = prepareScale(LoomWindowScale.shared.metrics(for: window))
         renderer.space = LoomRasterSpace.of(window)
     }
@@ -2618,7 +2618,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 }
                 field.identifier = NSUserInterfaceItemIdentifier(String(UInt(bitPattern: id.hashValue)))
                 let font = appliedTheme.font(e.effectiveFont)
-                LoomCoreTextBackend.Label(e.style.placeholder, font: font, color: NSColor(cgColor: appliedTheme.color(nil, default: "secondary")) ?? .gray).applyPlaceholder(to: field)
+                LoomCoreTextBackend.Label(e.style.placeholder, font: font, color: appliedTheme.color(nil, default: "secondary")).applyPlaceholder(to: field)
                 field.font = font
                 field.textColor = NSColor(cgColor: appliedTheme.color(e.effectiveForeground, default: "text"))
                 let alignment: NSTextAlignment = !e.rightToLeft ? .natural : (e.style.textAlign == .center ? .center : (e.style.textAlign == .start ? .left : .right))

@@ -9,7 +9,7 @@ public enum LoomTypesetter {
         public let width: CGFloat
         public let lineHeight: CGFloat
         public let spacing: CGFloat
-        public let font: NSFont
+        public let font: LoomFont
         public let truncated: Bool
     }
 
@@ -52,11 +52,11 @@ public enum LoomTypesetter {
 
     public struct Run: Equatable {
         public var text: String
-        public var font: NSFont?
+        public var font: LoomFont?
         public var kern: CGFloat
         public var token: Bool
 
-        public init(_ text: String, font: NSFont? = nil, kern: CGFloat = 0, token: Bool = false) {
+        public init(_ text: String, font: LoomFont? = nil, kern: CGFloat = 0, token: Bool = false) {
             self.text = text
             self.font = font
             self.kern = kern
@@ -81,7 +81,7 @@ public enum LoomTypesetter {
             bridged = storage
         }
 
-        public init(_ string: String, font: NSFont? = nil, kern: CGFloat = 0) {
+        public init(_ string: String, font: LoomFont? = nil, kern: CGFloat = 0) {
             self.init([Run(string, font: font, kern: kern)])
         }
 
@@ -93,7 +93,7 @@ public enum LoomTypesetter {
 
         public var length: Int { bridged.length }
         public var string: String { bridged.string }
-        public var font: NSFont? { runs.first?.font }
+        public var font: LoomFont? { runs.first?.font }
         public var size: CGSize { bridged.size() }
         public var line: CTLine { CTLineCreateWithAttributedString(bridged) }
         public var typesetter: CTTypesetter { CTTypesetterCreateWithAttributedString(bridged) }
@@ -125,7 +125,7 @@ public enum LoomTypesetter {
         }
     }
 
-    public static func line(_ string: String, font: NSFont? = nil, kern: CGFloat = 0) -> CTLine {
+    public static func line(_ string: String, font: LoomFont? = nil, kern: CGFloat = 0) -> CTLine {
         Text(string, font: font, kern: kern).line
     }
 
@@ -162,7 +162,7 @@ public enum LoomTypesetter {
         CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
     }
 
-    public static func lineHeight(_ font: NSFont) -> (height: CGFloat, spacing: CGFloat) {
+    public static func lineHeight(_ font: LoomFont) -> (height: CGFloat, spacing: CGFloat) {
         let height = floor(CTFontGetAscent(font) + CTFontGetDescent(font))
         return (height, floor(height * 0.12))
     }
@@ -171,7 +171,7 @@ public enum LoomTypesetter {
                              mode: LoomTextLineMode = .standard, wrapsBeforeTruncating: Bool = false, exact: Bool = false,
                              token: (TokenSite) -> CTLine) -> Lines? {
         guard text.length > 0, maxWidth.isFinite, maxWidth > 0,
-              let font = text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont else { return nil }
+              let font = LoomFont.attribute(text.attribute(.font, at: 0, effectiveRange: nil)) else { return nil }
         let breaker = Breaker(CTTypesetterCreateWithAttributedString(text), length: text.length, offset: 100)
         let metrics = lineHeight(font)
         let string = text.string as NSString

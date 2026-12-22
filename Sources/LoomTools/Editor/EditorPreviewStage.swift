@@ -85,7 +85,7 @@ final class PreviewCanvas: NSView {
         stageContainer.addSubview(chromeHeader)
         stageContainer.addSubview(zoomLayerHost)
 
-        hudLabel.font = NSFont.loomMonospaced(ofSize: 10.5, weight: .semibold)
+        hudLabel.font = (LoomFont.loomMonospaced(ofSize: 10.5, weight: .semibold) as NSFont)
         hudLabel.textColor = .white
         hudLabel.drawsBackground = true
         hudLabel.backgroundColor = NSColor(srgbRed: 0.11, green: 0.13, blue: 0.17, alpha: 0.92)
@@ -253,7 +253,7 @@ private final class PreviewDeviceChromeView: NSView {
             }
         }
         let title = LoomCoreTextBackend.Label(titleText, font: .systemFont(ofSize: 11, weight: .semibold),
-                                               color: EditorDesign.secondary(dark: dark), alignment: .center, lineBreak: .byTruncatingMiddle)
+                                               color: EditorDesign.secondary(dark: dark).cgColor, alignment: .center, lineBreak: .byTruncatingMiddle)
         let insetX: CGFloat = style == .floatingPanel ? 58 : 12
         title.draw(in: NSRect(x: insetX, y: bounds.midY - 7, width: max(20, bounds.width - insetX * 2), height: 15))
     }

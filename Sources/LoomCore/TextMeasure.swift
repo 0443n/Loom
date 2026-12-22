@@ -4,7 +4,7 @@ import AppKit
 import CoreText
 
 public protocol LoomTextFontProvider: AnyObject {
-    func loomTextFont(style: String, weight: String?, size: CGFloat?) -> NSFont?
+    func loomTextFont(style: String, weight: String?, size: CGFloat?) -> LoomFont?
 }
 
 #endif
@@ -109,14 +109,14 @@ public enum LoomTextMeasure {
         public let width: CGFloat
         public let lineHeight: CGFloat
         public let spacing: CGFloat
-        public let font: NSFont
+        public let font: LoomFont
 
         public var height: CGFloat { CGFloat(lines.count) * (lineHeight + spacing) }
     }
 
-    public typealias HostFont = (_ size: CGFloat, _ weight: NSFont.Weight) -> NSFont
+    public typealias HostFont = (_ size: CGFloat, _ weight: LoomFontWeight) -> LoomFont
     static let lock = NSLock()
-    static var fonts: [FontKey: NSFont] = [:]
+    static var fonts: [FontKey: LoomFont] = [:]
     static var frames: [MeasureKey: Value] = [:]
     static var containers: [MeasureKey: Value] = [:]
     package struct MeasureCache<Key: Hashable, Measurement> {
@@ -185,9 +185,9 @@ public enum LoomTextMeasure {
         return key
     }
 
-    public static func font(_ value: Value) -> NSFont { font(fontKey(value)) }
+    public static func font(_ value: Value) -> LoomFont { font(fontKey(value)) }
 
-    public static func font(_ key: FontKey, fonts: LoomTextFontProvider?) -> NSFont {
+    public static func font(_ key: FontKey, fonts: LoomTextFontProvider?) -> LoomFont {
         guard !key.style.isEmpty, let fonts,
               let styled = fonts.loomTextFont(style: key.style, weight: key.explicitWeight ? key.weight : nil, size: key.explicitSize ? key.size : nil) else { return font(key) }
         return styled
@@ -207,7 +207,7 @@ public enum LoomTextMeasure {
         }
     }
 
-    public static func font(_ key: FontKey) -> NSFont {
+    public static func font(_ key: FontKey) -> LoomFont {
         lock.lock()
         let known = fonts[key]
         let provider = hostFont
@@ -216,31 +216,18 @@ public enum LoomTextMeasure {
         lock.unlock()
         if let known { return known }
         let weight = fontWeight(key.weight)
-        var made: NSFont
+        var made: LoomFont
         if key.digits {
-            made = digitsProvider?(key.size, weight) ?? NSFont.monospacedDigitSystemFont(ofSize: key.size, weight: weight)
+            made = digitsProvider?(key.size, weight) ?? LoomFont.monospacedDigitSystemFont(ofSize: key.size, weight: weight)
         } else if key.monospaced {
-            if #available(macOS 10.15, *) { made = NSFont.monospacedSystemFont(ofSize: key.size, weight: weight) } else { made = NSFont.monospacedDigitSystemFont(ofSize: key.size, weight: weight) }
-        } else if !key.name.isEmpty, let named = NSFont(name: key.name, size: key.size) {
+            made = LoomFont.monospacedSystemFont(ofSize: key.size, weight: weight)
+        } else if !key.name.isEmpty, let named = LoomFont.named(key.name, size: key.size) {
             made = named
         } else {
-            made = provider?(key.size, weight) ?? NSFont.systemFont(ofSize: key.size, weight: weight)
+            made = provider?(key.size, weight) ?? LoomFont.systemFont(ofSize: key.size, weight: weight)
         }
-        if !key.design.isEmpty, #available(macOS 10.15, *) {
-            let system: NSFontDescriptor.SystemDesign
-            switch key.design {
-            case "rounded": system = .rounded
-            case "serif": system = .serif
-            default: system = .monospaced
-            }
-            if let descriptor = made.fontDescriptor.withDesign(system), let designed = NSFont(descriptor: descriptor, size: key.size) { made = designed }
-        }
-        if !key.features.isEmpty {
-            let settings: [[NSFontDescriptor.FeatureKey: Any]] = key.features.split(separator: ",").map {
-                [NSFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureTag as String): String($0), NSFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureValue as String): 1]
-            }
-            made = NSFont(descriptor: made.fontDescriptor.addingAttributes([.featureSettings: settings]), size: key.size) ?? made
-        }
+        if !key.design.isEmpty { made = made.designed(key.design, size: key.size) }
+        if !key.features.isEmpty { made = made.featured(key.features, size: key.size) }
         lock.lock()
         if revision == resolvedRevision {
             if fonts.count > 64 { fonts.removeAll() }
@@ -250,7 +237,7 @@ public enum LoomTextMeasure {
         return made
     }
 
-    public static func outline(_ text: String, font: NSFont, scale: CGFloat) -> (path: CGPath, rect: CGRect)? {
+    public static func outline(_ text: String, font: LoomFont, scale: CGFloat) -> (path: CGPath, rect: CGRect)? {
         guard scale > 0 else { return nil }
         let advance = (text as NSString).size(withAttributes: [.font: font]).width
         let line = LoomTypesetter.line(text, font: font)
@@ -276,7 +263,7 @@ public enum LoomTextMeasure {
 
     static let linesLimit = 16_384
 
-    public static func containerSize(_ text: String, font: NSFont, width: CGFloat) -> CGSize {
+    public static func containerSize(_ text: String, font: LoomFont, width: CGFloat) -> CGSize {
         LoomTypesetter.Text(text, font: font).containerSize(width: width)
     }
 
@@ -396,7 +383,7 @@ public enum LoomTextMeasure {
         ])
     }
 
-    public static func fontWeight(_ name: String) -> NSFont.Weight {
+    public static func fontWeight(_ name: String) -> LoomFontWeight {
         switch name {
         case "ultraLight": return .ultraLight
         case "thin": return .thin
@@ -442,7 +429,7 @@ public enum LoomTextMeasure {
         return spans
     }
 
-    public static func shape(_ text: String, font: NSFont, kern: CGFloat = 0, maxWidth: CGFloat, lineLimit: Int?, exact: Bool = false, truncation: CTLineTruncationType = .end) -> Shaped? {
+    public static func shape(_ text: String, font: LoomFont, kern: CGFloat = 0, maxWidth: CGFloat, lineLimit: Int?, exact: Bool = false, truncation: CTLineTruncationType = .end) -> Shaped? {
         shape(LoomTypesetter.Text(text, font: font, kern: kern), maxWidth: maxWidth, lineLimit: lineLimit, exact: exact, truncation: truncation)
     }
 
@@ -580,7 +567,7 @@ public enum LoomTextMeasure {
         public var lineDescent: CGFloat = 0
     }
 
-    public static func clusters(_ text: String, font: NSFont, kern: CGFloat = 0, maxWidth: CGFloat, lineLimit: Int?) -> [Cluster] {
+    public static func clusters(_ text: String, font: LoomFont, kern: CGFloat = 0, maxWidth: CGFloat, lineLimit: Int?) -> [Cluster] {
         clusters(LoomTypesetter.Text(text, font: font, kern: kern), maxWidth: maxWidth, lineLimit: lineLimit)
     }
 

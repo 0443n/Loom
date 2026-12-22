@@ -37,6 +37,14 @@ final class LoomKeyframeMirror {
     }
 }
 
+public extension CALayer {
+    var loomPosition: CGPoint { CGPoint(x: position.x + transform.m41, y: position.y + transform.m42) }
+
+    func stopLoomMotion() {
+        for key in animationKeys() ?? [] where key.hasPrefix(LoomKeyframeMirroring.keyPrefix) { removeAnimation(forKey: key) }
+    }
+}
+
 enum LoomKeyframeMirroring {
     static let keyPrefix = "loom.mirror."
     static let maskName = "loom.mirror.mask"

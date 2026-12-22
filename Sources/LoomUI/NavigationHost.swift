@@ -69,10 +69,10 @@ open class LoomHostView: NSView, LoomAppearanceView, LoomBackgroundColorView, Lo
         viewDidChangedEffectiveAppearance?()
     }
 
-    open var backgroundColor: NSColor = .clear {
+    open var backgroundColor: CGColor = .clear {
         didSet {
             if oldValue != backgroundColor {
-                layer?.backgroundColor = backgroundColor.cgColor
+                layer?.backgroundColor = backgroundColor
             }
         }
     }
@@ -109,7 +109,7 @@ open class LoomHostView: NSView, LoomAppearanceView, LoomBackgroundColorView, Lo
         layer?.masksToBounds = true
         autoresizesSubviews = false
         layer?.disableActions()
-        layer?.backgroundColor = backgroundColor.cgColor
+        layer?.backgroundColor = backgroundColor
         layer?.isOpaque = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         if #available(macOS 10.15, *) {
@@ -630,7 +630,7 @@ open class LoomScreenHost: LoomController {
         switch mode {
         case .background, .gradient: backgroundColor = .clear
         case let .color(color): backgroundColor = color
-        default: backgroundColor = NSColor(cgColor: LoomView.defaultBackgroundColor()) ?? .clear
+        default: backgroundColor = LoomView.defaultBackgroundColor()
         }
         (navigationController?.existingContainerOf(self)?.backdrop as? any NavigationBackdropSurface)?.backgroundMode = mode
     }
@@ -641,7 +641,7 @@ open class LoomScreenHost: LoomController {
     }
 
     open var containerCornerRadius: CGFloat { ContainerLayout.metric("corner") }
-    open var backdorColor: NSColor { NSColor(cgColor: LoomView.defaultListBackgroundColor()) ?? .clear }
+    open var backdorColor: CGColor { LoomView.defaultListBackgroundColor() }
     open var isOpaque: Bool { true }
     open var barIsReal: Bool { false }
     open var defaultBarTitle: String { localizedString(className) }
@@ -662,7 +662,7 @@ open class LoomScreenHost: LoomController {
     open var fullSlideAnimation: Bool { false }
     open var removeAfterDisapper: Bool { false }
     open var isAutoclosePopover: Bool { true }
-    open var popoverBackgroundColor: NSColor { NSColor(cgColor: LoomView.defaultBackgroundColor()) ?? .clear }
+    open var popoverBackgroundColor: CGColor { LoomView.defaultBackgroundColor() }
     open func loadBarSlots() -> NavigationBarSlots { NavigationBarSlots() }
     open func performNavigationBarAction(_ id: String) {}
     open var navigationBackTitle: String? { nil }
@@ -691,7 +691,7 @@ public extension LoomScreenHost {
         if isLoaded() { transition.updateFrame(view: view, frame: frame) }
     }
 
-    var backgroundColor: NSColor {
+    var backgroundColor: CGColor {
         get { view.background }
         set { view.background = newValue }
     }
@@ -810,7 +810,7 @@ open class LoomNavigationHost: LoomScreenHost {
         controller === self ? super.agentScreen : controller.agentScreen
     }
 
-    open override var backdorColor: NSColor { .clear }
+    open override var backdorColor: CGColor { .clear }
     public enum HeaderSlot: CaseIterable { case call, audio, additional }
     public var headerOwners: [HeaderSlot: AnyObject] = [:]
     private var headers: [HeaderSlot: LoomNavigationStage.Header] = [:]

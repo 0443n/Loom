@@ -42,16 +42,8 @@ public extension NSAppearance {
     }
 }
 
-public extension NSFont {
-    static func loomMonospaced(ofSize size: CGFloat, weight: NSFont.Weight) -> NSFont {
-        if #available(macOS 10.15, *) { return monospacedSystemFont(ofSize: size, weight: weight) }
-        return NSFont(name: weight.rawValue >= NSFont.Weight.semibold.rawValue ? "Menlo-Bold" : "Menlo-Regular", size: size) ?? userFixedPitchFont(ofSize: size) ?? systemFont(ofSize: size, weight: weight)
-    }
-
-    func loomRounded(size: CGFloat) -> NSFont? {
-        if #available(macOS 10.15, *), let descriptor = fontDescriptor.withDesign(.rounded) { return NSFont(descriptor: descriptor, size: size) }
-        return nil
-    }
+extension CGColor {
+    var native: NSColor { NSColor(cgColor: self) ?? .clear }
 }
 
 public extension NSColor {

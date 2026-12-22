@@ -5,7 +5,7 @@ import XCTest
 @testable import LoomUI
 
 final class IconSetTests: XCTestCase {
-    private var named: ((String) -> NSImage?)!
+    private var named: ((String) -> LoomImage?)!
 
     override func setUp() {
         super.setUp()
@@ -29,12 +29,12 @@ final class IconSetTests: XCTestCase {
         return try LoomIconSet(bytes: try XCTUnwrap(result.table))
     }
 
-    private func dot() -> NSImage {
-        NSImage(size: NSSize(width: 20, height: 20), flipped: false) { _ in
+    private func dot() -> LoomImage {
+        LoomImage(NSImage(size: NSSize(width: 20, height: 20), flipped: false) { _ in
             NSColor.black.setFill()
             NSRect(x: 8, y: 8, width: 4, height: 4).fill()
             return true
-        }
+        })
     }
 
     func testCompileKeepsValidIconsAndReportsEachBrokenOne() throws {
@@ -76,7 +76,7 @@ final class IconSetTests: XCTestCase {
         let second = try set(["search": square])
         XCTAssertNotEqual(first.identity, second.identity)
         let image = try XCTUnwrap(first.image(named: "search"))
-        XCTAssertTrue(first.image(named: "search") === image)
+        XCTAssertTrue(first.image(named: "search") == image)
         XCTAssertNil(first.image(named: "gear"))
         XCTAssertEqual(first.cachedImages, 1)
         XCTAssertEqual(image.size, NSSize(width: 20, height: 20))

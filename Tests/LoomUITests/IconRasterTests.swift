@@ -140,7 +140,7 @@ final class IconRasterTests: XCTestCase {
 
 final class ImageNamesHookTests: XCTestCase {
     override func tearDown() {
-        LoomImageNames.named = { NSImage(named: $0) }
+        LoomImageNames.named = { LoomImage(named: $0) }
         super.tearDown()
     }
 
@@ -154,11 +154,11 @@ final class ImageNamesHookTests: XCTestCase {
         LoomImageNames.named = { name in
             asked.append(name)
             guard name == "Hook_Square" else { return nil }
-            return NSImage(size: NSSize(width: 10, height: 10), flipped: false) { rect in
+            return LoomImage(NSImage(size: NSSize(width: 10, height: 10), flipped: false) { rect in
                 NSColor.black.setFill()
                 rect.fill()
                 return true
-            }
+            })
         }
         let color = CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
         let hooked = ImageLayer.render("Hook_Square", size: CGSize(width: 10, height: 10), color: color, scale: 2, weight: nil)
@@ -213,7 +213,7 @@ final class IconImageTests: XCTestCase {
     func testVectorScaledImagesRasterOnDemandAndRedrawAboveTwice() throws {
         let raster = LoomIconRaster(byteLimit: 1 << 20, countLimit: 16)
         let v = try vector()
-        let image = try XCTUnwrap(raster.nsImage(v) as? LoomIconImage)
+        let image = try XCTUnwrap(LoomIconImage.make(v, scaling: .vector, raster: raster))
         XCTAssertEqual(image.representations.count, 1)
         XCTAssertTrue(image.representations.first is LoomIconImageRep)
         XCTAssertEqual(image.rasteredScales, [])
@@ -228,7 +228,7 @@ final class IconImageTests: XCTestCase {
         let thrice = try XCTUnwrap(raster.image(v, scale: 3))
         let padded = [UInt8](try XCTUnwrap(thrice.dataProvider?.data as Data?))
         let expected = (0..<thrice.height).flatMap { row in padded[row * thrice.bytesPerRow..<row * thrice.bytesPerRow + thrice.width * 4] }
-        let fresh = try XCTUnwrap(raster.nsImage(v))
+        let fresh = try XCTUnwrap(LoomIconImage.make(v, scaling: .vector, raster: raster))
         let redrawn = drawn(fresh, density: 3)
         XCTAssertEqual(redrawn.count, expected.count)
         XCTAssertLessThanOrEqual(zip(redrawn, expected).map { abs(Int($0) - Int($1)) }.max() ?? 255, 2)
@@ -241,13 +241,13 @@ final class IconImageTests: XCTestCase {
     func testDrawingRastersOnlyTheScaleItNeeds() throws {
         let raster = LoomIconRaster(byteLimit: 1 << 20, countLimit: 16)
         let v = try vector()
-        let retina = try XCTUnwrap(raster.nsImage(v) as? LoomIconImage)
+        let retina = try XCTUnwrap(LoomIconImage.make(v, scaling: .vector, raster: raster))
         _ = drawn(retina, density: 2)
         XCTAssertEqual(retina.rasteredScales, [2])
-        let half = try XCTUnwrap(raster.nsImage(v) as? LoomIconImage)
+        let half = try XCTUnwrap(LoomIconImage.make(v, scaling: .vector, raster: raster))
         _ = drawn(half, density: 1.5)
         XCTAssertEqual(half.rasteredScales, [2])
-        let plain = try XCTUnwrap(raster.nsImage(v) as? LoomIconImage)
+        let plain = try XCTUnwrap(LoomIconImage.make(v, scaling: .vector, raster: raster))
         _ = drawn(plain, density: 1)
         XCTAssertEqual(plain.rasteredScales, [1])
     }
@@ -256,7 +256,7 @@ final class IconImageTests: XCTestCase {
         let raster = LoomIconRaster(byteLimit: 1 << 20, countLimit: 16)
         let v = try vector()
         for scaling in [LoomVectorTable.Scaling.vector, .raster] {
-            let image = try XCTUnwrap(raster.nsImage(v, scaling: scaling) as? LoomIconImage)
+            let image = try XCTUnwrap(LoomIconImage.make(v, scaling: scaling, raster: raster))
             let eager = NSImage(size: v.size)
             if scaling == .vector { eager.addRepresentation(LoomIconImageRep(LoomIconDrawing(v))) }
             for scale in [1, 2] {
@@ -276,7 +276,7 @@ final class IconImageTests: XCTestCase {
     func testColouredRastersLiveOnlyWhileACallerHoldsThem() throws {
         let raster = LoomIconRaster(byteLimit: 1 << 20, countLimit: 16)
         let v = try vector()
-        let image = try XCTUnwrap(raster.nsImage(v, scaling: .raster) as? LoomIconImage)
+        let image = try XCTUnwrap(LoomIconImage.make(v, scaling: .raster, raster: raster))
         autoreleasepool {
             _ = cgImage(image, scale: 2)
             _ = drawn(image, density: 1.5)
@@ -290,7 +290,7 @@ final class IconImageTests: XCTestCase {
 
     func testRasterScaledImagesResampleTheirLargestRaster() throws {
         let raster = LoomIconRaster(byteLimit: 1 << 20, countLimit: 16)
-        let image = try XCTUnwrap(raster.nsImage(try vector(), scaling: .raster) as? LoomIconImage)
+        let image = try XCTUnwrap(LoomIconImage.make(try vector(), scaling: .raster, raster: raster))
         XCTAssertEqual(image.representations.count, 0)
         _ = drawn(image, density: 3)
         XCTAssertEqual(image.rasteredScales, [2])

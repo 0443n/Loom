@@ -372,8 +372,8 @@ public enum LoomImageTransform {
         return context.makeImage()
     }
 
-    public static func tinted(_ image: CGImage, color: NSColor, space: CGColorSpace) -> CGImage {
-        ImageLayer.tinted(image, color.cgColor, space: space) ?? image
+    public static func tinted(_ image: CGImage, color: CGColor, space: CGColorSpace) -> CGImage {
+        ImageLayer.tinted(image, color, space: space) ?? image
     }
 
     public static func apply(_ image: CGImage, size: CGSize, scale: CGFloat, options: LoomImageOptions) -> CGImage? {
@@ -579,8 +579,8 @@ public func addAvatarBubblePath(context: CGContext, rect: CGRect) {
 }
 
 public enum EmptyAvatartType {
-    case peer(colors: (top: NSColor, bottom: NSColor), letter: [String], font: NSFont, cornerRadius: CGFloat?)
-    case icon(colors: (top: NSColor, bottom: NSColor), icon: CGImage, iconSize: NSSize, cornerRadius: CGFloat?)
+    case peer(colors: (top: CGColor, bottom: CGColor), letter: [String], font: LoomFont, cornerRadius: CGFloat?)
+    case icon(colors: (top: CGColor, bottom: CGColor), icon: CGImage, iconSize: NSSize, cornerRadius: CGFloat?)
 }
 
 public func renderEmptyPhoto(_ dimensions: NSSize, type: EmptyAvatartType, bubble: Bool, scale: CGFloat = System.backingScale) -> CGImage? {
@@ -596,14 +596,14 @@ public func renderEmptyPhoto(_ dimensions: NSSize, type: EmptyAvatartType, bubbl
             context.addPath(LoomImageOptions(radius: radius ?? size.height / 2).cornerPath(in: bounds))
         }
         context.clip()
-        let stops = [colors.top.cgColor, colors.bottom.cgColor] as CFArray
+        let stops = [colors.top, colors.bottom] as CFArray
         if let gradient = CGGradient(colorsSpace: deviceColorSpace, colors: stops, locations: [1, 0.2]) {
             context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
         }
     }
     switch type {
     case let .peer(_, letters, font, _):
-        let line = LoomCoreTextBackend.line(letters.prefix(2).joined(), font: font, color: .white)
+        let line = LoomCoreTextBackend.line(letters.prefix(2).joined(), font: font, ink: .white)
         let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
         context.textPosition = CGPoint(x: floorToScreenPixels(scale, bounds.midX - ink.midX), y: floorToScreenPixels(scale, bounds.midY - ink.midY))
         CTLineDraw(line, context)
@@ -615,17 +615,17 @@ public func renderEmptyPhoto(_ dimensions: NSSize, type: EmptyAvatartType, bubbl
 }
 
 public enum TransformImageResizeMode: Hashable {
-    case fill(NSColor)
+    case fill(CGColor)
     case blurBackground
     case none
     case fillTransparent
-    case imageColor(NSColor)
+    case imageColor(CGColor)
 }
 
 public enum TransformImageEmptyColor: Equatable, Hashable {
-    case color(NSColor)
-    case fill(NSColor)
-    case gradient(colors: [NSColor], intensity: CGFloat, rotation: Int32?)
+    case color(CGColor)
+    case fill(CGColor)
+    case gradient(colors: [CGColor], intensity: CGFloat, rotation: Int32?)
 }
 
 public struct TransformImageArguments: Hashable {

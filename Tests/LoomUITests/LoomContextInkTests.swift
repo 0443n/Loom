@@ -65,7 +65,7 @@ final class LoomContextInkTests: XCTestCase {
         label.mutableString.setString("changed")
         ink.prepare(state: [:], size: size, theme: theme)
         for scale: CGFloat in [1, 2] {
-            let a = try pixels(scale: scale) { _ in snapshot.draw(at: .zero, from: .zero, operation: .sourceOver, fraction: 1) }
+            let a = try pixels(scale: scale) { _ in snapshot.nsImage.draw(at: .zero, from: .zero, operation: .sourceOver, fraction: 1) }
             let b = try pixels(scale: scale) { _ in expected.draw(at: .zero, from: .zero, operation: .sourceOver, fraction: 1) }
             XCTAssertEqual(a, b)
         }
@@ -647,7 +647,7 @@ final class LoomContextInkTests: XCTestCase {
 
         let paint = LoomContextPaint.group([
             .fill(.rect(CGRect(x: 4, y: 6, width: 20, height: 10)), .appKit(accent)),
-            .text(LoomContextText(.init("Hi", font: font, color: accent), at: CGPoint(x: 30, y: 6))),
+            .text(LoomContextText(.init("Hi", font: font, color: accent.cgColor), at: CGPoint(x: 30, y: 6))),
             .prepared(ink),
         ])
         let paintExpected = try pixels(scale: 2) { context in XCTAssertTrue(paint.draw(in: context, dirtyRect: dirty)) }

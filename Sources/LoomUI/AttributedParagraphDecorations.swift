@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 import CoreText
 
 struct AttributedParagraphDecorations {
@@ -8,7 +9,7 @@ struct AttributedParagraphDecorations {
     private(set) var items: [Shape.Decoration] = []
 
     mutating func append(_ line: Shape.Line, at index: Int, start: Int, isTruncated: Bool,
-                         paragraph: TextSystem.AttributedParagraph, font: NSFont) {
+                         paragraph: TextSystem.AttributedParagraph, font: LoomFont) {
         if isTruncated, Self.takesColorFromContext(line.line, before: start) { return }
         paragraph.label.forEachDecorationRun(in: line.range) { range, run in
             let isEmbedded = appendEmbeddedItems(paragraph.embeddedRanges, in: range, line: line.line, at: index)
@@ -34,7 +35,7 @@ struct AttributedParagraphDecorations {
     }
 
     private mutating func appendRule(_ kind: Shape.Decoration.Kind, range: NSRange, height: CGFloat,
-                                     color: NSColor?, line: Shape.Line, at index: Int) {
+                                     color: CGColor?, line: Shape.Line, at index: Int) {
         let lower = floor(CTLineGetOffsetForStringIndex(line.line, range.location, nil))
         var upper = ceil(CTLineGetOffsetForStringIndex(line.line, NSMaxRange(range), nil))
         if line.isLastAllowedLine {

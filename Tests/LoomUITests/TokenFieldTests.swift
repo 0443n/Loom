@@ -48,7 +48,7 @@ final class TokenFieldTests: XCTestCase {
         theme.nativeFonts["tokenTitle"] = font
         let (_, view, field) = try make(TokenFieldTests.source, theme: theme)
         let expectedHeight = LoomTokenizedView.height(titles: field.tokens.map(\.title), width: 340, font: font)
-        XCTAssertEqual(field.style.font, font)
+        XCTAssertEqual(field.style.font as NSFont, font)
         XCTAssertEqual(field.frame.height, expectedHeight)
         XCTAssertEqual(view.element(id: "t")?.frame.height, expectedHeight)
     }

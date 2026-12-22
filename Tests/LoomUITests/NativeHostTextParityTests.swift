@@ -36,7 +36,7 @@ final class NativeHostTextParityTests: XCTestCase {
     }
 
     private func compare(_ text: String, size: CGFloat, weight: String, width: CGFloat, lines: Int, center: Bool) throws {
-        let font = NSFont.systemFont(ofSize: size, weight: LoomTheme.weight(weight))
+        let font = NSFont.systemFont(ofSize: size, weight: LoomTheme.weight(weight).native)
         let string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.black])
         guard let host = TextSystem.shapeAttributedText(string, maxWidth: width, alignment: center ? .center : .natural, lineLimit: lines) else {
             return XCTFail("no host layout for \(text)")

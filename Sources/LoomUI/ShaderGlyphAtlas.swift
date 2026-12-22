@@ -49,7 +49,7 @@ struct LoomGlyphOutlineCell {
     let width: Int
     let height: Int
 
-    init?(glyph: String, font: NSFont, scale: CGFloat) {
+    init?(glyph: String, font: LoomFont, scale: CGFloat) {
         let label = LoomCoreTextBackend.Label(glyph, font: font)
         let advance = label.size.width
         let line = label.line
@@ -92,7 +92,7 @@ struct LoomGlyphAtlasLayout {
     var pixelWidth: Int { columns * cellPixels.width }
     var pixelHeight: Int { rows * cellPixels.height }
 
-    init?(outlines glyphs: [String], font: NSFont, scale rawScale: CGFloat) {
+    init?(outlines glyphs: [String], font: LoomFont, scale rawScale: CGFloat) {
         guard !glyphs.isEmpty, rawScale.isFinite else { return nil }
         let scale = max(1, min(4, rawScale))
         let cells = glyphs.compactMap { LoomGlyphOutlineCell(glyph: $0, font: font, scale: scale) }
@@ -112,14 +112,14 @@ struct LoomGlyphAtlasLayout {
         self.scale = scale
     }
 
-    init?(glyphs: [String], font: NSFont, scale rawScale: CGFloat) {
+    init?(glyphs: [String], font: LoomFont, scale rawScale: CGFloat) {
         guard !glyphs.isEmpty, rawScale.isFinite else { return nil }
         let scale = max(1, min(4, rawScale))
         var minX: CGFloat = 0, maxX: CGFloat = 0, minY: CGFloat = 0, maxY: CGFloat = 0
         var lines: [CTLine] = []
         lines.reserveCapacity(glyphs.count)
         for glyph in glyphs {
-            let line = LoomCoreTextBackend.line(glyph, font: font, color: .white)
+            let line = LoomCoreTextBackend.line(glyph, font: font, ink: .white)
             var ascent: CGFloat = 0, descent: CGFloat = 0
             let advance = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
             let ink = CTLineGetImageBounds(line, nil)

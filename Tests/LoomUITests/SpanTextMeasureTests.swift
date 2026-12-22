@@ -196,7 +196,7 @@ final class SpanTextMeasureTests: XCTestCase {
 private final class ContextEnvironmentFonts: LoomTextFontProvider {
     let theme: LoomTheme
     init(theme: LoomTheme) { self.theme = theme }
-    func loomTextFont(style: String, weight: String?, size: CGFloat?) -> NSFont? {
+    func loomTextFont(style: String, weight: String?, size: CGFloat?) -> LoomFont? {
         theme.font(FontSpec(style: style, size: size, weight: weight))
     }
 }
