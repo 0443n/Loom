@@ -652,7 +652,7 @@ final class Renderer {
         case ObjectIdentifier(WaveformLayer.self): l = WaveformLayer()
         case ObjectIdentifier(StoryRingLayer.self):
             let ring = StoryRingLayer()
-            #if DEBUG && os(macOS)
+            #if (DEBUG || LOOM_BENCH) && os(macOS)
             ring.gpuiView = hostView as? LoomView
             #endif
             l = ring

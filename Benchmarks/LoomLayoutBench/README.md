@@ -1,0 +1,83 @@
+# Loom layout bench
+
+28 dense messenger screens, each driven by a script for 240 frames at 120 Hz. Data is seeded and input is replayed, so two runs do the same work to within a few percent. The windows are as tall as a 5K display allows (1,360 points), the lists as long as a heavy account's, and the flings as hard as a trackpad gives.
+
+```sh
+swift run LoomLayoutBench                                              # all scenarios, Core Animation
+swift run LoomLayoutBench --backend gpui --scenario chat-glass-chrome  # one scenario, GPUI
+swift run LoomLayoutBench --list
+```
+
+A plain `swift run` is a Debug build, so the tool rebuilds itself in Release with `LOOM_BENCH=1` into `.build/bench` and measures that. GPUI needs `bash Devkit/gpui/build.sh` first (`cargo` on the path), or `LOOM_GPUI_BUNDLE` set to a bundle.
+
+| Option | Meaning |
+| --- | --- |
+| `--backend ca\|gpui` | Core Animation (default), or the GPUI mirror drawing the same tree |
+| `--scenario a,b` | Only these |
+| `--json out.json` | Write the report |
+| `--compare base.json` | Print the change against another report |
+| `--check base.json` | Exit with an error when a result is over twice the base plus a margin |
+| `--runs 5 --frames 240` | Measured runs and frames; one warm-up run comes first |
+| `--snapshots folder` | Save a settled picture every 60 frames, from an extra run that is not measured |
+| `--loop seconds` | Repeat without a report, for a profiler |
+| `--work-only` | One quick unpaced pass, for counters; works in Debug |
+
+## Compare a change
+
+```sh
+swift run LoomLayoutBench --scenario chat-fling-live --json /tmp/before.json --snapshots /tmp/before
+# make the change
+swift run LoomLayoutBench --scenario chat-fling-live --json /tmp/after.json --snapshots /tmp/after --compare /tmp/before.json
+```
+
+Take both reports on the same machine, one after the other. `Baselines/` holds one machine's numbers (named in the file, with its load): use them to see where time goes, not to judge a change made elsewhere. When wall time is noisy, trust `megaInstructions` and `cpuMs`.
+
+## Rules for a pull request
+
+- Attach the before and after JSON, for both backends when the change touches shared code.
+- Snapshots do not change: `--snapshots` before and after, and Loom's own. The pictures repeat pixel for pixel, except where something is still playing: a sticker, the voice blobs in `voice-playback` and `everything-window`, a spinner or a fading search row.
+- Loom's tests are green: `swift test`.
+- No unsafe code, as [docs/unsafe.md](../../docs/unsafe.md) says.
+- Do not edit a scenario, its script or a baseline in the same pull request as an optimisation.
+
+## What is measured
+
+- **`frameMs`**: all the main thread's time for one frame: the script step, Loom's update, the Core Animation commit, the GPUI pass and whatever the run loop does before the next frame. Sleep is excluded; blocking inside a call is not. The budget is 8.33 ms.
+- **`droppedFrames`**: whole budgets a frame overran by. Every scripted frame still runs, so a slow build does not get less work.
+- **`updateMs`**, **`layoutMs`**, **`prepareMs`**, **`commitMs`**, **`runLoopMs`**: evaluating the document, laying it out, updating layers, committing transactions, and the run loop. Prefetch work is counted in the first three and also in `runLoopMs`, so the columns do not add up to `frameMs`.
+- **`mirrorMs`**, **`submitMs`**: walking and encoding the layer tree for GPUI, and handing it over.
+- **`commitsPerFrame`**, **`layers`**, **`effectLayers`**: transactions that reached the render server, layers in the window, and those with a mask, filter, blend, group opacity or a shadow without a path.
+- **`heapBlocksPerFrame`**, **`heapKilobytesPerFrame`**: growth of live allocations during the update, not a count of calls to `malloc`.
+- **`peakMegabytes`**: physical footprint. Every scenario has its own process.
+
+Each frame index takes its median over the runs, and the percentiles are over those medians. That drops noise that hits one run and keeps a spike that comes back at the same frame.
+
+Not measured: the window server's time to composite Core Animation layers, which belongs to another process. `effectLayers` is the hint; use Instruments' Animation Hitches for the rest.
+
+## Regression test
+
+`LoomLayoutBenchTests` runs in the normal `swift test`. It compiles every scenario and checks its counters (commits, layers, evaluations, measures, texts) against `Baselines/work.json` with a ceiling of twice the baseline plus a margin. Times are checked only in an optimised build:
+
+```sh
+LOOM_BENCH=1 swift test -c release --scratch-path .build/bench --filter LoomLayoutBenchTests
+```
+
+Record the baselines again only when a scenario changes:
+
+```sh
+swift build --product LoomLayoutBench
+$(swift build --show-bin-path)/LoomLayoutBench --work-only --runs 1 --frames 120 --json Benchmarks/LoomLayoutBench/Baselines/work.json
+swift run LoomLayoutBench --json Benchmarks/LoomLayoutBench/Baselines/ca.json
+swift run LoomLayoutBench --backend gpui --json Benchmarks/LoomLayoutBench/Baselines/gpui.json
+```
+
+## Profile a scenario
+
+```sh
+swift run LoomLayoutBench --scenario media-grid-zoom --loop 20 &
+sample $(pgrep -f -- '--child.*media-grid-zoom') 10 -mayDie
+```
+
+## Add a scenario
+
+Write `Sources/Scenarios/<name>.loom` from the parts in `kit.loom`, add a `Scenario` with a seed and a script to one of the `*Scenarios.swift` files, and record the baselines. It must be something a messenger does, pushed to its limit, with no work that only exists to be slow.

@@ -89,7 +89,7 @@ Resolve support once per device, scale, appearance and accessibility configurati
 
 ## Test both renderers on a Mac
 
-Every migrated primitive needs a Mac comparison before replacing its old implementation. Use the same Debug app, document, theme, scale, viewport, animation time and input trace for both backends. Select once at launch. With `LOOM_BACKEND` unset or set to `ca`, the app uses Core Animation. `LOOM_BACKEND=gpui` selects GPUI for the migrated overlay across all windows. The switch and loader compile only under `DEBUG && os(macOS)`. Release ignores both variables. iOS uses CA.
+Every migrated primitive needs a Mac comparison before replacing its old implementation. Use the same Debug app, document, theme, scale, viewport, animation time and input trace for both backends. Select once at launch. With `LOOM_BACKEND` unset or set to `ca`, the app uses Core Animation. `LOOM_BACKEND=gpui` selects GPUI for the migrated overlay across all windows. The switch and loader compile only on macOS in Debug builds and in benchmark builds (`LOOM_BENCH=1`), which the [layout bench](../../Benchmarks/LoomLayoutBench/README.md) uses to time both. Any other Release build ignores both variables. iOS uses CA.
 
 From the Loom root, with rustup and Xcode's Metal toolchain installed, build the optional development bundle and run both tests.
 

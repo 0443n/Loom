@@ -6654,7 +6654,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if let window { LoomWindowScale.shared.attach(self, to: window) }
-        #if DEBUG && os(macOS)
+        #if (DEBUG || LOOM_BENCH) && os(macOS)
         if let window { LoomGPUIHost.attach(window) }
         #endif
         if window == nil, pinchRoutingMonitor != nil { updatePinchRouting() }

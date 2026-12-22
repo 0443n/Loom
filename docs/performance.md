@@ -166,6 +166,8 @@ A `Text` that shows a new string on every update fills the text caches up to the
 - Measure Release builds, prefer instruction counts to wall time, and alternate runs of the base and the changed binary.
 - A bench or test that calls `LoomView.handle` in a loop without a run loop lets work the app would run on the next main-queue turn pile up (bitmap deliveries, Core Animation's releases of old backing stores). That is not a leak; drain the main queue between updates (`CFRunLoopRunInMode(.defaultMode, 0, true)`). Background rasterisation uses `DispatchQueue.concurrentPerform`, whose per-thread continuation caches look like growth for the first few thousand updates and then stay flat.
 
+The [layout bench](../Benchmarks/LoomLayoutBench/README.md) replays 28 dense messenger screens on Core Animation and GPUI and compares two builds.
+
 ## Replaying display frames in a test
 
 Debug and instrumented Release builds (`-Xswiftc -DLOOM_TEST_CLOCK`) expose `LoomTestAnimationClock(view:framesPerSecond:)`. Create the view with `rendersInitially: false`, attach the clock before its first render, apply the scripted inputs and call `advance()` for each recorded frame. Each view has its own integer frame index. The clock drives its Core Animation layer timeline, frame subscribers and animated shaders together. Shader time starts at the frame where the shader is mounted. Production Release builds omit the hook.

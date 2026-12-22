@@ -22,7 +22,7 @@ final class LoomLayerCopy {
     private var values: [(String, Any)] = []
     private var contents: Any?
     private var filters: [Any]?
-    #if DEBUG && os(macOS)
+    #if (DEBUG || LOOM_BENCH) && os(macOS)
     private var blend: Any?
     #endif
     private var mask: LoomLayerCopy?
@@ -57,7 +57,7 @@ final class LoomLayerCopy {
             }
         }
         filters = layer.filters.map { $0.map { ($0 as? NSObject)?.copy() ?? $0 } }
-        #if DEBUG && os(macOS)
+        #if (DEBUG || LOOM_BENCH) && os(macOS)
         if LoomHeadless.enabled { blend = layer.compositingFilter }
         #endif
         mask = layer.mask.flatMap { LoomLayerCopy($0, presentation: presentation) }
@@ -85,7 +85,7 @@ final class LoomLayerCopy {
         for (key, value) in values { layer.setValue(value, forKey: key) }
         layer.contents = contents
         layer.filters = filters
-        #if DEBUG && os(macOS)
+        #if (DEBUG || LOOM_BENCH) && os(macOS)
         if let blend { layer.compositingFilter = blend }
         #endif
         layer.mask = mask?.make()
