@@ -28,6 +28,11 @@ public enum LoomMetalGlassSettings {
         set { LoomMetalGlass.enabled = newValue }
     }
 
+    @_spi(LoomTools) public static var clock: (() -> Double)? {
+        get { LoomMetalGlass.clock }
+        set { LoomMetalGlass.clock = newValue }
+    }
+
     @_spi(LoomTools) public static var stillKeyWindow: Bool {
         get { LoomMetalGlass.stillKey }
         set { LoomMetalGlass.stillKey = newValue }
@@ -44,6 +49,7 @@ final class LoomMetalGlass {
     static var reduceTransparency: () -> Bool = { LoomAccessibilityDisplay.reduceTransparency() }
     static var stills = false
     static var stillKey = true
+    static var clock: (() -> Double)?
     static var workingSpace: CGColorSpace?
     static var usable: Bool {
         guard enabled, !reduceTransparency() else { return false }

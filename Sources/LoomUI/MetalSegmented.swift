@@ -297,7 +297,7 @@ final class LoomGlassSegmentedControl {
     private var releasedSelection: Int?
     private(set) var draws = 0
     private(set) var lastSeconds = 0.0
-    var now: () -> Double = { LoomScreenFrames.shared.frameTime > 0 && CACurrentMediaTime() - LoomScreenFrames.shared.frameTime < 0.05 ? LoomScreenFrames.shared.frameTime : CACurrentMediaTime() }
+    var now: () -> Double = { LoomMetalGlass.clock?() ?? LoomScreenFrames.shared.frameTime > 0 && CACurrentMediaTime() - LoomScreenFrames.shared.frameTime < 0.05 ? LoomScreenFrames.shared.frameTime : CACurrentMediaTime() }
 
     init(labels: [String], size: MetalGlassSegmentSize, selected: Int) {
         self.labels = labels
@@ -354,7 +354,8 @@ final class LoomGlassSegmentedControl {
     }
 
     static func eventTime() -> Double {
-        NSApp.currentEvent.map { $0.timestamp > 0 ? $0.timestamp : CACurrentMediaTime() } ?? CACurrentMediaTime()
+        if let c = LoomMetalGlass.clock { return c() }
+        return NSApp.currentEvent.map { $0.timestamp > 0 ? $0.timestamp : CACurrentMediaTime() } ?? CACurrentMediaTime()
     }
 
     func press(at p: CGPoint) {
@@ -418,7 +419,7 @@ final class LoomGlassSegmentedControl {
             output.contents = nil
             return false
         }
-        let t = still ? CACurrentMediaTime() + 10 : now()
+        let t = still ? (LoomMetalGlass.clock?() ?? CACurrentMediaTime() + 10) : now()
         let state = model.state(at: t)
         let f = LoomGlassSegmentedFrame(layout: layout, state: state, dark: dark, key: key, origin: frame.origin)
         let canvas = [Double(root.bounds.width), Double(root.bounds.height)]

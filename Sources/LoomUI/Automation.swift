@@ -106,6 +106,20 @@ extension LoomView {
         snapshotImage(scale: scale, drawsNativeControls: drawsNativeControls).flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
     }
 
+    @_spi(LoomTools) @discardableResult public func glassSegmentsPointer(id: String, phase: Int, x: CGFloat, y: CGFloat) -> Int? {
+        var found: Element?
+        runtime.root.forEachDescendant { if found == nil, $0.style.id == id { found = $0 } }
+        guard let l = found?.renderObject as? SegmentsLayer, let native = l.native else { return nil }
+        let cs = native.layout.controlSize
+        let p = CGPoint(x: x + ((l.bounds.width - cs.width) / 2).rounded(), y: y + ((l.bounds.height - cs.height) / 2).rounded())
+        switch phase {
+        case 0: l.press(at: p)
+        case 1: l.drag(to: p)
+        default: return l.release(at: p)?.index
+        }
+        return nil
+    }
+
     @_spi(LoomTools) public func snapshotImage(scale: CGFloat, drawsNativeControls: Bool = false, space: CGColorSpace = LoomRasterSpace.sRGB) -> CGImage? {
         let size = bounds.size
         guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0, scale.isFinite, scale > 0 else { return nil }
