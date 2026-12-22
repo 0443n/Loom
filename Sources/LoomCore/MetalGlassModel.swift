@@ -185,6 +185,7 @@ public struct MetalGlassOptions: Hashable {
     public var pyramidYUp: Bool = true
     public var pyramidCaptureFormat: String = "auto"
     public var pyramidNoBaseMip: Int = -1
+    public var pyramidLossy: Bool = true
     public var drawRim: Bool = true
     public var drawGlass: Bool = true
     public var headroom: Double = 1
@@ -371,8 +372,8 @@ public struct MetalGlassRecipe: Equatable {
     }
 
     public func scene(name: String = "recipe", canvas: [Double] = [400, 300], scale: Double = 2,
-                      elements frames: [(frame: [Double], cornerRadius: Double)]) -> MetalGlassScene {
-        let m = frames.map { min($0.frame[2], $0.frame[3]) }.min() ?? 100
+                      elements frames: [(frame: [Double], cornerRadius: Double)], layerScale: Double = 1) -> MetalGlassScene {
+        let m = (frames.map { min($0.frame[2], $0.frame[3]) }.min() ?? 100 * layerScale) / layerScale
         let i = inputs(m: m)
         let flat = style == .clear || !keyWindow || subdued
         let ov = (flat || m < 100) ? 0 : 0.5

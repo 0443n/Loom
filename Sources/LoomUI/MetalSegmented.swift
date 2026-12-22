@@ -479,7 +479,7 @@ final class LoomGlassSegmentedControl {
             if selected == releasedSelection {
                 releasedSelection = nil
             } else if !model.pressing {
-                model.setSelected(selected, animated: appliedSelection != nil, time: CACurrentMediaTime())
+                model.setSelected(selected, animated: appliedSelection != nil, time: frameTime())
                 animate()
             }
             appliedSelection = selected
@@ -538,6 +538,12 @@ final class LoomGlassSegmentedControl {
         releasedSelection = index
         animate()
         return index
+    }
+
+    func select(_ index: Int, animated: Bool) {
+        model.setSelected(index, animated: animated, time: frameTime())
+        releasedSelection = nil
+        animate()
     }
 
     func cancel() {

@@ -120,6 +120,14 @@ extension LoomView {
         return nil
     }
 
+    @_spi(LoomTools) @discardableResult public func glassSegmentsSelect(id: String, index: Int, animated: Bool) -> Bool {
+        var found: Element?
+        runtime.root.forEachDescendant { if found == nil, $0.style.id == id { found = $0 } }
+        guard let l = found?.renderObject as? SegmentsLayer, let native = l.native else { return false }
+        native.select(index, animated: animated)
+        return true
+    }
+
     @_spi(LoomTools) public func metalGlassFrame(force: Bool = true) -> (seconds: Double, drawn: Int) {
         if force {
             for g in renderer.metalGlass.groups.values { g.dirty = true }

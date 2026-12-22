@@ -1383,6 +1383,22 @@ kernel void lg_capture(texture2d<half, access::sample> src [[texture(0)]],
     dst.write(v, gid);
 }
 
+struct LGLossyV { float4 p [[position]]; };
+vertex LGLossyV lg_lossy_vert(uint i [[vertex_id]]) {
+    LGLossyV o; float2 t = float2((i << 1) & 2, i & 2); o.p = float4(t * 2.0 - 1.0, 0.0, 1.0); return o;
+}
+fragment half4 lg_lossy_frag(LGLossyV in [[stage_in]], texture2d<half, access::read> src [[texture(0)]],
+                             constant uint& flip [[buffer(0)]]) {
+    uint2 g = uint2(in.p.xy);
+    return src.read(flip != 0 ? uint2(g.x, src.get_height() - 1 - g.y) : g);
+}
+kernel void lg_lossy_back(texture2d<half, access::read> src [[texture(0)]], texture2d<half, access::write> dst [[texture(1)]],
+                          constant uint* P [[buffer(0)]], uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= dst.get_width() || gid.y >= dst.get_height()) return;
+    uint2 r = P[0] != 0 ? uint2(gid.x, dst.get_height() - 1 - gid.y) : gid;
+    dst.write(src.read(r, P[1]), gid);
+}
+
 kernel void lg_copy_tex(texture2d<float, access::read> src [[texture(0)]],
                         texture2d<float, access::write> dst [[texture(1)]], uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= dst.get_width() || gid.y >= dst.get_height()) return;

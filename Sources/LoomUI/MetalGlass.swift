@@ -77,7 +77,7 @@ public enum LoomMetalGlassSettings {
         look.dark = dark
         look.keyWindow = key
         var scene = look.recipe(smoothness: 8).scene(canvas: [Double(canvas.width), Double(canvas.height)], scale: k,
-                                                     elements: [([Double(fr.minX), Double(fr.minY), Double(fr.width), Double(fr.height)], radius * ps)])
+                                                     elements: [([Double(fr.minX), Double(fr.minY), Double(fr.width), Double(fr.height)], radius * ps)], layerScale: ps)
         scene.renderOptions.targetGamma = 2.2
         let pyramid = MetalGlassPyramidPlan(scene: scene)
         let plan = LoomMetalGlassGroup.Plan(root: scene, scene: scene, pyramid: pyramid, geometry: pyramid.geometry, canvas: CGRect(origin: .zero, size: canvas),
@@ -268,7 +268,8 @@ final class LoomMetalGlassGroup {
         let size = root.bounds.size
         guard !frames.isEmpty, owner.superlayer != nil, size.width >= 1, size.height >= 1 else { return nil }
         let smoothness = spacing >= 0 ? Double(spacing) : 8
-        var scene = first.look.recipe(smoothness: smoothness).scene(canvas: [Double(size.width), Double(size.height)], scale: Double(scale), elements: frames)
+        let layerScale = glasses.count == 1 && innerMin == nil ? first.pressState?.scale ?? 1 : 1
+        var scene = first.look.recipe(smoothness: smoothness).scene(canvas: [Double(size.width), Double(size.height)], scale: Double(scale), elements: frames, layerScale: layerScale)
         scene.renderOptions.targetGamma = gamma
         if let m = innerMin, scene.inputs.numbers["InnerRefractionAmount"] != nil {
             scene.inputs.numbers["InnerRefractionAmount"] = -min(60, m / 2)
@@ -351,7 +352,7 @@ final class LoomMetalGlassGroup {
         let pyramid = MetalGlassPyramidPlan(scene: scene)
         let u = scene.unionFrame
         let m = scene.marginWidth + pad
-        let x0 = Int(((u[0] - m) * k).rounded(.down)), y0 = Int(((u[1] - m) * k).rounded(.down))
+        let x0 = Int(((u[0] - m) * k).rounded(.down)) & ~1, y0 = Int(((u[1] - m) * k).rounded(.down)) & ~1
         let x1 = Int(((u[0] + u[2] + m) * k).rounded(.up)), y1 = Int(((u[1] + u[3] + m) * k).rounded(.up))
         let width = x1 - x0, height = y1 - y0
         guard width > 0, height > 0, width <= 8192, height <= 8192, width * height <= 16_777_216 else { return nil }
@@ -759,6 +760,59 @@ final class LoomMetalGlassPipelines {
         return t
     }
 
+    func lossyTexture(_ w: Int, _ h: Int, mips: Int) -> MTLTexture? {
+        let key = "lossy/\(w)x\(h)/\(mips)"
+        if let t = textures[key] { return t }
+        if textures.count > 256 { textures.removeAll() }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: mips > 1)
+        d.mipmapLevelCount = mips
+        d.usage = [.shaderRead, .renderTarget]
+        d.storageMode = .private
+        if #available(macOS 12.5, *) { d.compressionType = .lossy }
+        guard let t = device.makeTexture(descriptor: d) else { return nil }
+        textures[key] = t
+        return t
+    }
+
+    func lossyRoundTrip(_ cb: MTLCommandBuffer, pyramid: MTLTexture, lossy: MTLTexture, level l: Int, flip: Bool) -> Bool {
+        let w = max(1, pyramid.width >> l), h = max(1, pyramid.height >> l)
+        let key = "lossy-pipeline"
+        var state = pipelines[key]
+        if state == nil {
+            let d = MTLRenderPipelineDescriptor()
+            d.vertexFunction = kernels.makeFunction(name: "lg_lossy_vert")
+            d.fragmentFunction = kernels.makeFunction(name: "lg_lossy_frag")
+            d.colorAttachments[0].pixelFormat = .bgra8Unorm
+            guard d.vertexFunction != nil, d.fragmentFunction != nil, let p = try? device.makeRenderPipelineState(descriptor: d) else { return false }
+            pipelines[key] = p
+            state = p
+        }
+        guard let state, let back = compute("lg_lossy_back"),
+              let view = pyramid.makeTextureView(pixelFormat: pyramid.pixelFormat, textureType: .type2D, levels: l..<(l + 1), slices: 0..<1) else { return false }
+        let rp = MTLRenderPassDescriptor()
+        rp.colorAttachments[0].texture = lossy
+        rp.colorAttachments[0].level = l
+        rp.colorAttachments[0].loadAction = .dontCare
+        rp.colorAttachments[0].storeAction = .store
+        guard let re = cb.makeRenderCommandEncoder(descriptor: rp) else { return false }
+        var f: UInt32 = flip ? 1 : 0
+        re.setRenderPipelineState(state)
+        re.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(w), height: Double(h), znear: 0, zfar: 1))
+        re.setFragmentTexture(view, index: 0)
+        re.setFragmentBytes(&f, length: 4, index: 0)
+        re.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        re.endEncoding()
+        guard let ce = cb.makeComputeCommandEncoder() else { return false }
+        let p: [UInt32] = [f, UInt32(l)]
+        ce.setComputePipelineState(back)
+        ce.setTexture(lossy, index: 0)
+        ce.setTexture(view, index: 1)
+        ce.setBytes(p, length: 8, index: 0)
+        dispatch(ce, w, h)
+        ce.endEncoding()
+        return true
+    }
+
     func purge() {
         textures.removeAll()
         fields.removeAll()
@@ -1163,20 +1217,33 @@ final class LoomMetalGlassPipelines {
             enc.setBytes(p, length: p.count * 4, index: 0)
             dispatch(enc, w, h)
         }
+        let lossy = glass.scene.renderOptions.pyramidLossy ? lossyTexture(stored[0], stored[1], mips: plan.mips) : nil
+        var open: MTLComputeCommandEncoder? = enc
+        if let lossy {
+            enc.endEncoding()
+            open = nil
+            for l in 0...min(l1Level, plan.mips - 1) where !lossyRoundTrip(cb, pyramid: pyr, lossy: lossy, level: l, flip: plan.yUp) { return nil }
+        }
         if l1Level + 1 < plan.mips {
-            guard let down = compute("lg_downsample") else { enc.endEncoding(); return nil }
-            enc.setComputePipelineState(down)
+            guard let down = compute("lg_downsample") else { open?.endEncoding(); return nil }
             for l in (l1Level + 1)..<plan.mips {
-                guard let src = level(l - 1), let dst = level(l) else { enc.endEncoding(); return nil }
+                if open == nil { open = cb.makeComputeCommandEncoder() }
+                guard let e = open, let src = level(l - 1), let dst = level(l) else { open?.endEncoding(); return nil }
                 let w = max(1, stored[0] >> l), h = max(1, stored[1] >> l)
                 let p: [Float] = [Float(w), Float(h), 1 / Float(w), 1 / Float(h), plan.yUp ? 1 : 0]
-                enc.setTexture(src, index: 0)
-                enc.setTexture(dst, index: 1)
-                enc.setBytes(p, length: p.count * 4, index: 0)
-                dispatch(enc, w, h)
+                e.setComputePipelineState(down)
+                e.setTexture(src, index: 0)
+                e.setTexture(dst, index: 1)
+                e.setBytes(p, length: p.count * 4, index: 0)
+                dispatch(e, w, h)
+                if let lossy {
+                    e.endEncoding()
+                    open = nil
+                    if !lossyRoundTrip(cb, pyramid: pyr, lossy: lossy, level: l, flip: plan.yUp) { return nil }
+                }
             }
         }
-        enc.endEncoding()
+        open?.endEncoding()
         return pyr
     }
 }
