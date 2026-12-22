@@ -156,7 +156,7 @@ Use `text.containerSize(title, 13, maxWidth)` for the native text container's us
 
 `import text`, then `text.measure(string, font, maxWidth, lineLimit)` returns `[width, height, lineCount]` of the string shaped by CoreText exactly as hosts shape an attributed string (`TextSystem.shapeAttributedText`).
 
-Lines wrap at `maxWidth` (default unlimited) and the last of `lineLimit` lines ends in an ellipsis; `width` is the widest line rounded up and `height` is `lines × (floor(ascent + descent) + floor(12 %))`.
+Lines wrap at `maxWidth` (default unlimited) and the last of `lineLimit` lines ends in an ellipsis; a line break in the last of them takes no width and adds no ellipsis, so the width leaves room for the whole text, while a `Text` ends that line at the break with an ellipsis; `width` is the widest line rounded up and `height` is `lines × (floor(ascent + descent) + floor(12 %))`.
 
     let size = text.measure(name, ["size": 26, "weight": "medium"], 300)
     Text(name).frame(width: size[0], height: size[1])
