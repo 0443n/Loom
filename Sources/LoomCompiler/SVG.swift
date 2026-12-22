@@ -556,9 +556,11 @@ struct SVGBuilder {
 
     static func aspect(_ raw: String?) -> (UInt8, Bool) {
         guard let raw = raw else { return (5, false) }
-        var alignPart: Substring?
-        var secondPart: Substring?
-        for token in raw.split(separator: " ") where token != "defer" {
+        var alignPart: String?
+        var secondPart: String?
+        for bytes in raw.utf8.split(whereSeparator: XMLReader.isSpace) {
+            let token = String(decoding: bytes, as: UTF8.self)
+            guard token != "defer" else { continue }
             if alignPart == nil {
                 alignPart = token
             } else {
