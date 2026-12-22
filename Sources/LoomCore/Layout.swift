@@ -1512,7 +1512,7 @@ public final class LayoutEngine {
             var pos: CGFloat = 0
             var gap = spacing
             let overflow = e.storedStyle.alignsOverflow
-            if flexCount == 0 && band == nil {
+            if flexCount == 0 && !anyDeferred {
                 pos = justifiedStart(e, free)
                 if free > 0.5, e.storedStyle.justify == "spaceBetween", children.count > 1 { gap += free / CGFloat(children.count - 1) }
             }
