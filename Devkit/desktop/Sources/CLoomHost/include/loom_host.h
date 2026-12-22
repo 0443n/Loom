@@ -80,6 +80,13 @@ void loom_host_wake(double seconds);
 #include <stddef.h>
 typedef struct { uint8_t *_Nonnull data; size_t length; } LoomClipboardBuffer;
 typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomClipboardBytes;
+typedef struct {
+    int32_t left, top, right, bottom;
+    int32_t work_left, work_top, work_right, work_bottom;
+    uint32_t dpi, refresh;
+    bool primary, active;
+} LoomDisplay;
+void loom_displays_list(void (*_Nonnull display)(const char *_Nonnull path, LoomDisplay display));
 size_t loom_clipboard_size(uint32_t kind);
 bool loom_clipboard_read(uint32_t kind, LoomClipboardBuffer bytes);
 bool loom_clipboard_write(uint32_t kind, LoomClipboardBytes bytes);

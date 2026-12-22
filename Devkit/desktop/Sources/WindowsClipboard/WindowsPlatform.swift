@@ -5,9 +5,9 @@ import PlatformServices
 public final class WindowsPlatform: PlatformServicing {
     private let base: PlatformServicing
     public let pasteboard: PlatformPasteboard
+    public let screens: PlatformScreens
     public var workspace: PlatformWorkspace { base.workspace }
     public var accessibility: PlatformAccessibility { base.accessibility }
-    public var screens: PlatformScreens { base.screens }
     public var cursor: PlatformCursor { base.cursor }
     public var haptics: PlatformHaptics { base.haptics }
     public var sounds: PlatformSounds { base.sounds }
@@ -21,6 +21,11 @@ public final class WindowsPlatform: PlatformServicing {
     init(_ owner: ClipboardOwner) {
         base = Platform.current
         pasteboard = WindowsPasteboard(Clipboard(owner))
+        #if os(Windows)
+        screens = WindowsScreens(base: base.screens)
+        #else
+        screens = base.screens
+        #endif
     }
 
     public func pasteboard(named name: String) -> PlatformPasteboard { base.pasteboard(named: name) }

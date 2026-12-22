@@ -61,6 +61,9 @@ if let rust = Context.environment["LOOM_ANDROID"] {
         target.swiftSettings = (target.swiftSettings ?? []) + [.define("LOOM_PLATFORM_SERVICES")]
         target.dependencies.append(.product(name: "PlatformServices", package: "PlatformServices"))
         if target.name == "LoomDesktop" { target.dependencies.append("WindowsClipboard") }
+        #if os(Windows)
+        target.dependencies.append(.product(name: "PlatformWindows", package: "PlatformServices"))
+        #endif
     }
     #if os(Linux)
     let linux: [Target.Dependency] = ["CLoomHost", .product(name: "PlatformServices", package: "PlatformServices"), .product(name: "PlatformLinux", package: "PlatformServices")]
