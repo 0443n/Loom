@@ -560,7 +560,7 @@ final class LoomMetalGlassGroup {
             place(plan, owner: owner, root: root, scale: scale, live: false)
             return true
         }
-        let surface = surfaces[next]
+        let surface = surfaces[next], before = (latest: latest, next: next)
         next = (next + 1) % 3
         inFlight += 1
         latest = (target, plan.originPixels)
@@ -576,6 +576,9 @@ final class LoomMetalGlassGroup {
             CATransaction.commit()
         }) != nil else {
             inFlight -= 1
+            (latest, next) = before
+            signature = nil
+            dirty = true
             return false
         }
         draws += 1
