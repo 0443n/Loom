@@ -1,5 +1,5 @@
 import Foundation
-import LoomAssetServer
+import LoomAssetCore
 import LoomAssetWire
 import XCTest
 
@@ -27,6 +27,13 @@ final class AssetValueTests: XCTestCase {
         let sliced = (Data([4, 5, 6]) + reply + Data([7])).dropFirst(3).dropLast()
         XCTAssertEqual(try LoomAssetValuePayload.decode(sliced, limits: .widgetState), expected)
         XCTAssertEqual(try LoomAssetValuePayload.encode(expected, limits: .widgetState), reply)
+    }
+
+    func testWholeNumbersBecomeIntegersOnEveryPlatform() throws {
+        let input = Data("[1.0,-0.0,1e2,1e15,1e16,2.5,9223372036854775807,-9223372036854775808,18446744073709551615]".utf8)
+        XCTAssertEqual(try LoomAssetJSONParser.parse(input, limits: .json, requiresRecord: false), .list([
+            .int(1), .int(0), .int(100), .int(1_000_000_000_000_000), .double(1e16), .double(2.5), .int(.max), .int(.min), .double(18_446_744_073_709_551_616)
+        ]))
     }
 
     func testReaderRejectsAliasExpansionAndTrailingBytes() throws {

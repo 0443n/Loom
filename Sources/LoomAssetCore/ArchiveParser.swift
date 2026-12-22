@@ -1,8 +1,14 @@
+#if canImport(Compression)
 import Compression
+#endif
 import Foundation
 import LoomAssetWire
 import LoomWireBytes
+#if canImport(zlib)
 import zlib
+#elseif canImport(LoomZlib)
+import LoomZlib
+#endif
 
 public enum LoomAssetArchiveParser {
     public static func files(_ input: Data) throws -> [String: Data] {
@@ -92,13 +98,19 @@ private enum ArchiveCompression {
         guard !input.isEmpty, input.count <= LoomAssetArchivePayload.maximumInputBytes,
               (0...LoomAssetArchivePayload.maximumInputBytes).contains(length) else { return nil }
         var output = [UInt8](repeating: 0, count: length + 1)
-        let decoded = compression_decode_buffer(&output, length + 1, Array(input), input.count, nil, COMPRESSION_ZLIB)
-        guard decoded == length else { return nil }
-
-        let sum = adler32(1, output, UInt32(length))
         var wrapped: [UInt8] = [0x78, 0x01]
         wrapped.reserveCapacity(input.count + 6)
         wrapped.append(contentsOf: input)
+        #if canImport(Compression)
+        let decoded = compression_decode_buffer(&output, length + 1, Array(input), input.count, nil, COMPRESSION_ZLIB)
+        #else
+        var unverifiedCount = uLong(wrapped.count)
+        var decoded = uLongf(output.count)
+        _ = uncompress2(&output, &decoded, wrapped, &unverifiedCount)
+        #endif
+        guard decoded == length else { return nil }
+
+        let sum = adler32(1, output, UInt32(length))
         for shift in [24, 16, 8, 0] { wrapped.append(UInt8(truncatingIfNeeded: sum >> shift)) }
         var consumed = uLong(wrapped.count)
         var written = uLongf(output.count)

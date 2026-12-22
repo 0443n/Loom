@@ -1,8 +1,10 @@
 import Foundation
 
+#if canImport(ObjectiveC)
 @objc public protocol LoomAssetServiceProtocol {
     func prepare(_ input: Data, operation: Int32, reply: @escaping (Int32, Data?, NSDictionary?) -> Void)
 }
+#endif
 
 public enum LoomAssetServiceInterface {
     public static let bundleName = "LoomAssetService.xpc"
@@ -60,10 +62,12 @@ public enum LoomAssetServiceInterface {
         case busy
     }
 
+    #if canImport(ObjectiveC)
     public static func make() -> NSXPCInterface {
         let interface = NSXPCInterface(with: LoomAssetServiceProtocol.self)
         let classes = NSSet(objects: NSDictionary.self, NSString.self, NSData.self) as! Set<AnyHashable>
         interface.setClasses(classes, for: #selector(LoomAssetServiceProtocol.prepare(_:operation:reply:)), argumentIndex: 2, ofReply: true)
         return interface
     }
+    #endif
 }

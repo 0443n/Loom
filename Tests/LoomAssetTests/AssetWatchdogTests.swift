@@ -1,5 +1,5 @@
 import Foundation
-@testable import LoomAssetServer
+@testable import LoomAssetCore
 import XCTest
 
 final class AssetWatchdogTests: XCTestCase {

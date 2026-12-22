@@ -1,6 +1,8 @@
 import Foundation
+#if canImport(ObjectiveC)
 import LoomAssetClient
-import LoomAssetServer
+#endif
+import LoomAssetCore
 import LoomAssetWire
 import XCTest
 
@@ -105,6 +107,7 @@ final class AssetArchiveTests: XCTestCase {
         XCTAssertGreaterThan(refused, 0)
     }
 
+    #if canImport(ObjectiveC)
     func testAnonymousConnectionCarriesTypedReplyAndRefusesMalformedArchive() {
         let fixture = archive
         let expected = files
@@ -182,6 +185,7 @@ final class AssetArchiveTests: XCTestCase {
         }
         wait(for: [finished], timeout: 5)
     }
+    #endif
 
     private func mutate(_ bytes: Data, iteration: Int, seed: inout UInt64) -> Data {
         seed ^= seed << 13
@@ -201,6 +205,7 @@ final class AssetArchiveTests: XCTestCase {
     }
 }
 
+#if canImport(ObjectiveC)
 private final class ArchiveEndpoint: NSObject, NSXPCListenerDelegate, LoomAssetServiceProtocol {
     private let overrideFiles: NSDictionary?
 
@@ -224,3 +229,4 @@ private final class ArchiveEndpoint: NSObject, NSXPCListenerDelegate, LoomAssetS
         reply(LoomAssetServiceInterface.Status.success.rawValue, nil, overrideFiles ?? files as NSDictionary)
     }
 }
+#endif

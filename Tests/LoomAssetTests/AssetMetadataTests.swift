@@ -1,5 +1,5 @@
 import Foundation
-import LoomAssetServer
+import LoomAssetCore
 import LoomAssetWire
 import XCTest
 
@@ -38,14 +38,14 @@ final class AssetMetadataTests: XCTestCase {
         let strings = ["title": "Café", "action": "Open"]
         let text = "\u{feff}\"title\" = \"Café\";\n\"action\" = \"Open\";"
         let input = try XCTUnwrap(text.data(using: .utf16BigEndian))
-        let reply = try LoomAssetService.localization(input)
+        let reply = try LoomAssetProcessor.localization(input)
         let values = try LoomAssetValuePayload.decode(reply, limits: .storeRegistry)
         XCTAssertEqual(try LoomAssetMetadataDecoder.decode([String: String].self, from: values), strings)
 
         let nested = try PropertyListSerialization.data(fromPropertyList: ["title": ["Café"]], format: .binary, options: 0)
-        XCTAssertThrowsError(try LoomAssetService.localization(nested))
+        XCTAssertThrowsError(try LoomAssetProcessor.localization(nested))
         for size in 0..<input.count {
-            _ = try? LoomAssetService.localization(input.prefix(size))
+            _ = try? LoomAssetProcessor.localization(input.prefix(size))
         }
     }
 

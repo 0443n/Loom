@@ -27,6 +27,7 @@ let package = Package(
         .library(name: "LoomAssetWire", targets: ["LoomAssetWire"]),
         .library(name: "LoomPayloadTransport", targets: ["LoomPayloadTransport"]),
         .library(name: "LoomAssetClient", targets: ["LoomAssetClient"]),
+        .library(name: "LoomAssetCore", targets: ["LoomAssetCore"]),
         .library(name: "LoomAssetServer", targets: ["LoomAssetServer"]),
         .library(name: "LoomCMSVerifierServer", targets: ["LoomCMSVerifierServer"]),
         .library(name: "Loom3D", targets: ["Loom3D"]),
@@ -63,7 +64,8 @@ let package = Package(
         .target(name: "LoomPayloadTransport", dependencies: ["LoomWireBytes"]),
         .target(name: "LoomAssetClient", dependencies: ["LoomAssetWire", "LoomCore"]),
         .target(name: "LoomServiceSandbox", linkerSettings: [.linkedFramework("Security")]),
-        .target(name: "LoomAssetServer", dependencies: ["LoomAssetWire", "LoomWireBytes", "LoomServiceSandbox"], linkerSettings: [.linkedLibrary("z", .when(platforms: [.macOS]))]),
+        .target(name: "LoomAssetCore", dependencies: ["LoomAssetWire", "LoomWireBytes"], linkerSettings: [.linkedLibrary("z", .when(platforms: [.macOS]))]),
+        .target(name: "LoomAssetServer", dependencies: ["LoomAssetCore", "LoomAssetWire", "LoomServiceSandbox"]),
         .target(name: "LoomCMSVerifierServer", dependencies: ["LoomAssetWire", "LoomServiceSandbox"], linkerSettings: [.linkedFramework("Security")]),
         .target(name: "LoomModelPayload", dependencies: ["LoomSIMD", "LoomWireBytes"]),
         .target(name: "Loom3D", dependencies: ["LoomWireBytes", "LoomSIMD", "LoomCore", "LoomUI", "Loom3DPhysics", "LoomModelPayload", "LoomDeformables", "LoomGame"]),
@@ -89,7 +91,7 @@ let package = Package(
         .executableTarget(name: "loomaudiobench", dependencies: ["LoomAudio", "LoomAudioPayload", "LoomUI"]),
         .testTarget(name: "LoomAudioTests", dependencies: ["LoomAudio", "LoomAudioPayload", "LoomCore", "LoomCompiler", "LoomUI"]),
         .testTarget(name: "Loom3DPhysicsTests", dependencies: ["Loom3DPhysics"]),
-        .testTarget(name: "LoomAssetTests", dependencies: ["LoomAssetServer", "LoomAssetClient", "LoomAssetWire", "LoomPayloadTransport", "LoomCMSVerifierServer"]),
+        .testTarget(name: "LoomAssetTests", dependencies: ["LoomAssetCore", "LoomAssetServer", "LoomAssetClient", "LoomAssetWire", "LoomPayloadTransport", "LoomCMSVerifierServer"]),
         .testTarget(name: "LoomGameTests", dependencies: ["LoomGame", "LoomBenchSupport", "LoomTiledImport"]),
         .testTarget(name: "LoomTests", dependencies: ["LoomCoreAnimation", "LoomCore", "LoomCompiler", "LoomGeometry", "LoomTools"]),
         .testTarget(name: "LoomUITests", dependencies: ["LoomCoreAnimation", "LoomCoreAnimationCA", "LoomCore", "LoomCompiler", "LoomUI", "LoomNavigation", "LoomTools", "LoomFuzz"]),
@@ -103,8 +105,19 @@ let portableOnly = true
 #endif
 
 if portableOnly {
-    let portableTargets: Set<String> = ["LoomSIMD", "LoomGeometry", "LoomCoreAnimation", "LoomGame", "LoomWireBytes", "LoomAudioPayload", "LoomTiledImport", "LoomCore", "LoomCompiler"]
+    #if os(Linux)
+    let assetTargets: Set<String> = ["LoomAssetWire", "LoomAssetCore"]
+    #else
+    let assetTargets: Set<String> = []
+    #endif
+    let portableTargets = assetTargets.union(["LoomSIMD", "LoomGeometry", "LoomCoreAnimation", "LoomGame", "LoomWireBytes", "LoomAudioPayload", "LoomTiledImport", "LoomCore", "LoomCompiler"])
     package.targets = package.targets.filter { portableTargets.contains($0.name) }
     package.targets.append(.testTarget(name: "LoomTests", dependencies: ["LoomCoreAnimation", "LoomCore", "LoomCompiler", "LoomGeometry", "LoomGame"]))
     package.products = package.products.filter { portableTargets.contains($0.name) }
+    #if os(Linux)
+    package.targets.first { $0.name == "LoomAssetCore" }?.dependencies.append("LoomZlib")
+    package.targets.append(.systemLibrary(name: "LoomZlib"))
+    package.targets.append(.testTarget(name: "LoomAssetTests", dependencies: ["LoomAssetCore", "LoomAssetWire"],
+                                       exclude: ["AssetPagingTests.swift", "AssetServiceTests.swift", "CMSSignerRecordTests.swift"]))
+    #endif
 }

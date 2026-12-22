@@ -1,0 +1,5 @@
+module LoomZlib [system] {
+    header "/usr/include/zlib.h"
+    link "z"
+    export *
+}
