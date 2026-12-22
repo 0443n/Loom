@@ -204,15 +204,6 @@ public final class GlassProgramBuilder {
         return GlassProgramBox(x: left, y: top, width: right - left, height: bottom - top)
     }
 
-    private func drawn(_ r: CGRect, scale: Double, plan: MetalGlassPlan) -> GlassProgramBox? {
-        guard let b = box(r, scale: scale) else { return nil }
-        let x = plan.originPixels[0] - frame.originPixels[0], y = plan.originPixels[1] - frame.originPixels[1]
-        let left = max(b.x, x), top = max(b.y, y)
-        let right = min(b.x + b.width, x + plan.width), bottom = min(b.y + b.height, y + plan.height)
-        guard right > left, bottom > top else { return nil }
-        return GlassProgramBox(x: left, y: top, width: right - left, height: bottom - top)
-    }
-
     func cover(_ b: GlassProgramBox) {
         bounds = bounds.map { $0.union(b) } ?? b
     }
@@ -452,16 +443,6 @@ public final class GlassProgramBuilder {
         return field(plan, rect: rect, size: [w, h], own: own, inner: inner)
     }
 
-    static func shapeBounds(_ s: MetalGlassScene) -> CGRect {
-        let u = s.unionFrame
-        var r = CGRect(x: u[0], y: u[1], width: u[2], height: u[3])
-        if let X = s.shapeTransform, X.count == 4, X[2] > 0, X[3] > 0 {
-            let x0 = X[0] + (u[0] - X[0]) * X[2], y0 = X[1] + (u[1] - X[1]) * X[3]
-            r = r.union(CGRect(x: x0, y: y0, width: u[2] * X[2], height: u[3] * X[3]))
-        }
-        return r
-    }
-
     @discardableResult
     public func glass(_ g: GlassProgramGlass, beforeRim: ((GlassProgramBuilder) -> Bool)? = nil) -> Bool {
         let plan = g.plan
@@ -477,23 +458,11 @@ public final class GlassProgramBuilder {
             return beforeRim?(self) ?? true
         }
         guard scene.renderOptions.drawGlass, !scene.elements.isEmpty else { return extra() }
-        let bounds = GlassProgramBuilder.shapeBounds(scene)
-        var fieldBounds: CGRect?
-        switch g.shape {
-        case .analytic: break
-        case let .path(o, _):
-            let r = plan.rootRect(o.rect)
-            fieldBounds = CGRect(x: r[0], y: r[1], width: r[2], height: r[3])
-        case let .group(_, rect, _, _):
-            let r = plan.rootRect(rect)
-            fieldBounds = CGRect(x: r[0], y: r[1], width: r[2], height: r[3])
-        }
         guard let area = cropped(plan) else { return extra() }
-        let bodyArea = area, shapeArea = area
         var analytic = false
         if case .analytic = g.shape { analytic = true }
         if let o = g.opacity, o < 1, g.content == nil, analytic {
-            return group(g, bodyArea: bodyArea, shapeArea: shapeArea, opacity: o, extra: extra)
+            return group(g, area: area, opacity: o, extra: extra)
         }
         let source = pyramid(plan)
         let u = uniforms(plan)
@@ -507,14 +476,14 @@ public final class GlassProgramBuilder {
             sdf = groupField(members, rect: rect, smoothness: smoothness, clamp: clamp, plan: plan)
             if sdf == nil { return fail() }
         }
-        mixed(bodyArea, opacity: g.opacity) {
-            draw(.body, .glassFrag, glassBindings(source, u, [], sdf), .frame, blend: .sourceOver, area: bodyArea)
+        mixed(area, opacity: g.opacity) {
+            draw(.body, .glassFrag, glassBindings(source, u, [], sdf), .frame, blend: .sourceOver, area: area)
         }
         if let t = scene.tint {
-            draw(.overlay, .tintFrag, glassBindings(.frame, u, MetalGlassTintPacker.pack(t, gamma: gamma, offscreen8: true), sdf), .frame, area: shapeArea)
+            draw(.overlay, .tintFrag, glassBindings(.frame, u, MetalGlassTintPacker.pack(t, gamma: gamma, offscreen8: true), sdf), .frame, area: area)
         }
         if let f = scene.contentFill {
-            draw(.overlay, .tintFrag, glassBindings(.frame, u, MetalGlassTintPacker.pack(f, gamma: gamma), sdf), .frame, area: shapeArea)
+            draw(.overlay, .tintFrag, glassBindings(.frame, u, MetalGlassTintPacker.pack(f, gamma: gamma), sdf), .frame, area: area)
         }
         if let f = scene.foreground, let content = g.content {
             guard content.rgba.count == content.width * content.height * 4, content.width > 0, content.height > 0 else { return fail() }
@@ -526,18 +495,18 @@ public final class GlassProgramBuilder {
             v[21] = Float(r[3])
             let picture = pixels(content.width, content.height, .rgba8Unorm, content.rgba)
             draw(.controls, .foregroundFrag, controlBindings(.image(picture), uniforms: u, values: v, params: controlParameters(), field: sdf), .frame,
-                 blend: .sourceOver, area: shapeArea)
+                 blend: .sourceOver, area: area)
         } else if let f = scene.foreground {
             let v = foregroundValues(f, plan: plan, aspect: g.foregroundAspect)
-            mixed(shapeArea, opacity: g.opacity) {
+            mixed(area, opacity: g.opacity) {
                 draw(.controls, .foregroundFrag, controlBindings(.frame, uniforms: u, values: v, params: controlParameters(), field: sdf), .frame,
-                     blend: .sourceOver, area: shapeArea)
+                     blend: .sourceOver, area: area)
             }
         }
         guard extra() else { return fail() }
         if scene.renderOptions.drawRim, let rim = scene.rim, rim.opacity > 0 {
-            mixed(shapeArea, opacity: g.opacity) {
-                draw(.overlay, .rimFrag, glassBindings(.frame, u, MetalGlassRimPacker.pack(rim, gamma: gamma), sdf), .frame, area: shapeArea)
+            mixed(area, opacity: g.opacity) {
+                draw(.overlay, .rimFrag, glassBindings(.frame, u, MetalGlassRimPacker.pack(rim, gamma: gamma), sdf), .frame, area: area)
             }
         }
         return true
@@ -555,24 +524,24 @@ public final class GlassProgramBuilder {
         return v
     }
 
-    private func group(_ g: GlassProgramGlass, bodyArea: GlassProgramBox, shapeArea: GlassProgramBox, opacity o: Double, extra: () -> Bool) -> Bool {
+    private func group(_ g: GlassProgramGlass, area: GlassProgramBox, opacity o: Double, extra: () -> Bool) -> Bool {
         let plan = g.plan
         let scene = plan.root
         let source = pyramid(plan)
-        let off = texture(bodyArea.width, bodyArea.height, .rgba8Unorm)
-        let shifted = uniforms(plan, offset: [bodyArea.x, bodyArea.y])
+        let off = texture(area.width, area.height, .rgba8Unorm)
+        let shifted = uniforms(plan, offset: [area.x, area.y])
         draw(.body, .glassFrag, glassBindings(source, shifted, [], nil), .texture(off, mip: 0), area: nil)
-        composite(off, bodyArea, opacity: o, hardware: false)
+        composite(off, area, opacity: o, hardware: false)
         if let f = scene.foreground {
             let v = foregroundValues(f, plan: plan, aspect: g.foregroundAspect)
             draw(.controls, .foregroundFrag, controlBindings(.frame, uniforms: shifted, values: v, params: controlParameters()), .texture(off, mip: 0), area: nil)
-            composite(off, bodyArea, opacity: o, hardware: true)
+            composite(off, area, opacity: o, hardware: true)
         }
         guard extra() else { return fail() }
         if scene.renderOptions.drawRim, var rim = scene.rim, rim.opacity > 0 {
             rim.opacity *= o
             let values = MetalGlassRimPacker.pack(rim, gamma: scene.renderOptions.targetGamma)
-            draw(.overlay, .rimFrag, glassBindings(.frame, uniforms(plan), values, nil), .frame, area: shapeArea)
+            draw(.overlay, .rimFrag, glassBindings(.frame, uniforms(plan), values, nil), .frame, area: area)
         }
         return true
     }
