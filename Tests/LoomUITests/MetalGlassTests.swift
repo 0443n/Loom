@@ -428,7 +428,7 @@ extension MetalGlassTests {
         XCTAssertEqual(l.pressTransform == nil, true)
         let st = try XCTUnwrap(m.pressState)
         XCTAssertGreaterThan(st.glowOpacity, 0)
-        XCTAssertEqual(st.glowCenter.x, 160)
+        XCTAssertEqual(st.glowCenter.x, 160, accuracy: 0.05)
         view.renderer.metalPress(l, local: CGPoint(x: 160, y: 30), tracking: false)
         clock = 103
         view.renderer.tickMetalPress(m, layer: l)

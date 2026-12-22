@@ -509,6 +509,9 @@ final class LoomGlassSegmentedControl {
     func frameTime() -> Double {
         if let c = LoomMetalGlass.clock {
             model.frameGrid = LoomMetalGlass.frameGrid
+            if let v = LoomMetalGlass.platterPressLead { model.platterPressLead = v }
+            if let v = LoomMetalGlass.pillDoubleLead { model.pillDoubleLead = v }
+            if let v = LoomMetalGlass.hidStallRepeat { model.hidStallRepeat = v }
             return c()
         }
         let frames = LoomScreenFrames.shared

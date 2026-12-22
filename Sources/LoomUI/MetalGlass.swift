@@ -40,6 +40,21 @@ public enum LoomMetalGlassSettings {
         set { LoomMetalGlass.frameGrid = newValue }
     }
 
+    @_spi(LoomTools) public static var segmentsPlatterPressLead: Double? {
+        get { LoomMetalGlass.platterPressLead }
+        set { LoomMetalGlass.platterPressLead = newValue }
+    }
+
+    @_spi(LoomTools) public static var segmentsPillDoubleLead: Double? {
+        get { LoomMetalGlass.pillDoubleLead }
+        set { LoomMetalGlass.pillDoubleLead = newValue }
+    }
+
+    @_spi(LoomTools) public static var segmentsStallRepeat: Bool? {
+        get { LoomMetalGlass.hidStallRepeat }
+        set { LoomMetalGlass.hidStallRepeat = newValue }
+    }
+
     @_spi(LoomTools) public static var stillKeyWindow: Bool {
         get { LoomMetalGlass.stillKey }
         set { LoomMetalGlass.stillKey = newValue }
@@ -100,6 +115,9 @@ final class LoomMetalGlass {
     static var stillKey = true
     static var clock: (() -> Double)?
     static var frameGrid: MetalGlassSegmentedLens.FrameGrid?
+    static var platterPressLead: Double?
+    static var pillDoubleLead: Double?
+    static var hidStallRepeat: Bool?
     static var workingSpace: CGColorSpace?
     static var usable: Bool {
         guard enabled, !reduceTransparency() else { return false }
@@ -1357,16 +1375,21 @@ extension Renderer {
     func metalPress(_ l: LoomLayer, local p: CGPoint, tracking: Bool) {
         guard let m = l.surface?.metalGlass else { return }
         let t = LoomMetalGlass.clock?() ?? NSApp.currentEvent.map { $0.timestamp > 0 ? $0.timestamp : CACurrentMediaTime() } ?? CACurrentMediaTime()
+        let frames = LoomScreenFrames.shared
+        let grid = LoomMetalGlass.frameGrid ?? (frames.frameTime > 0 && frames.vsyncPeriod > 0
+            ? MetalGlassSegmentedLens.FrameGrid(origin: frames.frameTime, period: frames.vsyncPeriod) : nil)
         if tracking {
             if var pr = m.press, pr.pressed {
                 pr.drag(to: p, time: t)
                 m.press = pr
             } else {
                 var pr = m.press ?? MetalGlassPress(width: Double(l.bounds.width), height: Double(l.bounds.height))
+                pr.frameGrid = grid
                 pr.press(at: p, time: t)
                 m.press = pr
             }
         } else if var pr = m.press {
+            pr.frameGrid = grid
             pr.endPress(at: pr.pointer, time: t)
             m.press = pr
         }
@@ -1383,7 +1406,8 @@ extension Renderer {
 
     func tickMetalPress(_ m: LoomMetalGlass, layer l: LoomLayer) {
         let now = LoomMetalGlass.clock?() ?? (LoomScreenFrames.shared.frameTime > 0 ? max(LoomScreenFrames.shared.frameTime, CACurrentMediaTime() - 0.05) : CACurrentMediaTime())
-        let st = m.press?.state(at: now) ?? .rest
+        let period = LoomMetalGlass.frameGrid?.period ?? (LoomScreenFrames.shared.vsyncPeriod > 0 ? LoomScreenFrames.shared.vsyncPeriod : 1.0 / 160)
+        let st = m.press?.state(at: now + period) ?? .rest
         let s = CGFloat(st.scale)
         let off = CGPoint(x: (0.5 - l.anchorPoint.x) * l.bounds.width, y: (0.5 - l.anchorPoint.y) * l.bounds.height)
         let about = CATransform3DConcat(CATransform3DConcat(CATransform3DMakeTranslation(-off.x, -off.y, 0), CATransform3DMakeScale(s, s, 1)),
