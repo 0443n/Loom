@@ -10,6 +10,7 @@ let package = Package(
     products: [
         .library(name: "LoomBenchSupport", targets: ["LoomBenchSupport"]),
         .library(name: "LoomCore", targets: ["LoomCore"]),
+        .library(name: "LoomCoreShared", targets: ["LoomCore"]),
         .library(name: "LoomCompiler", targets: ["LoomCompiler"]),
         .library(name: "LoomGlassHosting", targets: ["LoomGlassHosting"]),
         .library(name: "LoomUI", targets: ["LoomUI"]),

@@ -108,9 +108,14 @@ extension LoomLayer {
 
     static var actionShift: CGFloat = 0
 
+    private var displayed: CALayer {
+        guard !animatesFromModel, let shown = presentation(), shown.minificationFilterBias == minificationFilterBias else { return self }
+        return shown
+    }
+
     func curvedAction(forKey event: String, curve: LoomCurve) -> CAAction? {
         guard LoomLayer.animatableKeys.contains(event) else { return NSNull() }
-        var from = (animatesFromModel ? self : presentation() ?? self).value(forKey: event)
+        var from = displayed.value(forKey: event)
         if event == "position", LoomLayer.actionShift != 0, let p = (from as? NSValue)?.pointValue {
             from = NSValue(point: CGPoint(x: p.x, y: p.y + LoomLayer.actionShift))
         }
