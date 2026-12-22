@@ -311,6 +311,7 @@ final class LoomGlassSegmentedControl {
     private var releasedSelection: Int?
     private(set) var draws = 0
     private(set) var lastSeconds = 0.0
+    private(set) var lastGPUSeconds = 0.0
     var now: () -> Double = { LoomMetalGlass.clock?() ?? LoomScreenFrames.shared.frameTime > 0 && CACurrentMediaTime() - LoomScreenFrames.shared.frameTime < 0.05 ? LoomScreenFrames.shared.frameTime : CACurrentMediaTime() }
 
     init(labels: [String], size: MetalGlassSegmentSize, selected: Int) {
@@ -326,6 +327,7 @@ final class LoomGlassSegmentedControl {
     deinit { link?.invalidate() }
 
     var layout: MetalGlassSegmentedLayout { model.layout }
+    var isBusy: Bool { link != nil || inFlight > 0 }
 
     func configure(labels: [String], size: MetalGlassSegmentSize, selected: Int?, dark: Bool, key: Bool) {
         if labels != self.labels || size != self.size {
@@ -491,9 +493,10 @@ final class LoomGlassSegmentedControl {
                 guard let self else { return }
                 self.place(plan, root: root, scale: scale, live: true)
             }
-            guard pipelines.renderControl(plan, backdrop: backdrop, overlay: target, keepComposite: false, content: content, completion: { [weak self] ok in
+            guard pipelines.renderControl(plan, backdrop: backdrop, overlay: target, keepComposite: false, content: content, completion: { [weak self] ok, seconds in
                 guard let self else { return }
                 self.inFlight -= 1
+                self.lastGPUSeconds = seconds
                 guard ok, self.host != nil else { return }
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
@@ -528,7 +531,7 @@ final class LoomGlassSegmentedControl {
 @available(macOS 10.14, *)
 extension LoomMetalGlassPipelines {
     func renderControl(_ plan: LoomMetalGlassGroup.Plan, backdrop: MTLTexture, overlay: MTLTexture?, keepComposite: Bool,
-                       content: @escaping (MTLCommandBuffer, MTLTexture) -> Bool, completion: ((Bool) -> Void)? = nil) -> MTLTexture? {
+                       content: @escaping (MTLCommandBuffer, MTLTexture) -> Bool, completion: ((Bool, Double) -> Void)? = nil) -> MTLTexture? {
         guard let cb = queue.makeCommandBuffer() else { return nil }
         let w = backdrop.width, h = backdrop.height
         guard let out = keepComposite ? device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(w, h)) : cached("control.composite", w, h, .bgra8Unorm),
@@ -537,7 +540,8 @@ extension LoomMetalGlassPipelines {
         if let completion {
             cb.addCompletedHandler { done in
                 let ok = done.error == nil
-                DispatchQueue.main.async { completion(ok) }
+                let seconds = done.gpuEndTime - done.gpuStartTime
+                DispatchQueue.main.async { completion(ok, seconds) }
             }
             cb.commit()
             return out

@@ -120,6 +120,29 @@ extension LoomView {
         return nil
     }
 
+    @_spi(LoomTools) public func metalGlassFrame(force: Bool = true) -> (seconds: Double, drawn: Int) {
+        if force {
+            for g in renderer.metalGlass.groups.values { g.dirty = true }
+            for c in renderer.metalGlass.controls.values { c.dirty = true }
+        }
+        let t = CACurrentMediaTime()
+        let drawn = renderer.drawMetalGlass(still: false)
+        return (CACurrentMediaTime() - t, drawn)
+    }
+
+    @_spi(LoomTools) public var metalGlassStats: [String: Double] {
+        let b = renderer.metalGlass
+        var capture = 0.0, gpu = 0.0, copied = 0.0
+        for g in b.groups.values {
+            capture += g.lastCaptureSeconds
+            gpu += g.lastGPUSeconds
+            copied += Double(g.lastCopiedLayers)
+        }
+        for c in b.controls.values { gpu += c.lastGPUSeconds }
+        return ["groups": Double(b.groups.count), "controls": Double(b.controls.count), "captureSeconds": capture, "gpuSeconds": gpu,
+                "copiedLayers": copied, "passes": Double(b.passes), "watching": b.stopFrames == nil ? 0 : 1, "busy": b.busy ? 1 : 0, "idleFrames": Double(b.idleFrames)]
+    }
+
     @_spi(LoomTools) public func snapshotImage(scale: CGFloat, drawsNativeControls: Bool = false, space: CGColorSpace = LoomRasterSpace.sRGB) -> CGImage? {
         let size = bounds.size
         guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0, scale.isFinite, scale > 0 else { return nil }

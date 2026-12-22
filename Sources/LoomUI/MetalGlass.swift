@@ -87,6 +87,8 @@ final class LoomMetalGlassGroup {
     private(set) var draws = 0
     private(set) var lastCaptureSeconds = 0.0
     private(set) var lastGPUSeconds = 0.0
+    private(set) var lastActive = false
+    private var inFlight = 0
     private(set) var lastCopiedLayers = 0
 
     init(spacing: CGFloat) {
@@ -240,10 +242,15 @@ final class LoomMetalGlassGroup {
         }
         var h = Hasher()
         let active = hash(root: root, plan: plan, skipped: skipped, into: &h)
+        lastActive = active || inFlight > 0
         h.combine(space.name)
         let key = h.finalize()
         if !dirty, !active, signature == key, output.contents != nil, !still || !(output.contents is IOSurface) {
             place(plan, owner: owner, root: root, scale: scale, live: !still)
+            return false
+        }
+        if !still, inFlight >= 2 {
+            dirty = true
             return false
         }
         let start = CACurrentMediaTime()
@@ -253,11 +260,12 @@ final class LoomMetalGlassGroup {
                                                background: background, space: space.cgSpace) else { return false }
         lastCopiedLayers = limit.copied
         lastCaptureSeconds = CACurrentMediaTime() - start
-        if surfaces.count < 2 || surfaces[0].width != plan.width || surfaces[0].height != plan.height || surfaceSpace != space.name {
-            surfaces = (0..<2).compactMap { _ in LoomShaders.shared.makeStillTarget(width: plan.width, height: plan.height, space: space.cgSpace.copyPropertyList())?.0 }
+        if surfaces.count < 3 || surfaces[0].width != plan.width || surfaces[0].height != plan.height || surfaceSpace != space.name {
+            surfaces = (0..<3).compactMap { _ in LoomShaders.shared.makeStillTarget(width: plan.width, height: plan.height, space: space.cgSpace.copyPropertyList())?.0 }
             surfaceSpace = space.name
+            next = 0
         }
-        guard surfaces.count == 2, let target = pipelines.device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(plan.width, plan.height), iosurface: surfaces[next], plane: 0) else { return false }
+        guard surfaces.count == 3, let target = pipelines.device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(plan.width, plan.height), iosurface: surfaces[next], plane: 0) else { return false }
         let gpu = CACurrentMediaTime()
         let pressed = glasses(pressedIn: root, plan: plan, live: !still)
         let content: ((MTLCommandBuffer, MTLTexture) -> Bool)? = pressed.isEmpty ? nil : { cb, out in
@@ -269,19 +277,35 @@ final class LoomMetalGlassGroup {
             }
             return true
         }
-        guard let composite = pipelines.render(plan, backdrop: backdrop, overlay: target, keepComposite: still, content: content) else { return false }
-        lastGPUSeconds = CACurrentMediaTime() - gpu
-        if still {
-            let image = LoomShaders.readBack(composite)
-            output.contents = space.name == LoomMetalGlassSpace.sRGB.name ? image : image?.copy(colorSpace: space.cgSpace)
-        } else {
-            output.contents = surfaces[next]
-            next = 1 - next
-        }
         signature = key
         dirty = false
+        if still {
+            guard let composite = pipelines.render(plan, backdrop: backdrop, overlay: target, keepComposite: true, content: content) else { return false }
+            lastGPUSeconds = CACurrentMediaTime() - gpu
+            let image = LoomShaders.readBack(composite)
+            output.contents = space.name == LoomMetalGlassSpace.sRGB.name ? image : image?.copy(colorSpace: space.cgSpace)
+            draws += 1
+            place(plan, owner: owner, root: root, scale: scale, live: false)
+            return true
+        }
+        let surface = surfaces[next]
+        next = (next + 1) % 3
+        inFlight += 1
+        guard pipelines.render(plan, backdrop: backdrop, overlay: target, keepComposite: false, content: content, completion: { [weak self, weak owner, weak root] ok, seconds in
+            guard let self else { return }
+            self.inFlight -= 1
+            self.lastGPUSeconds = seconds
+            guard ok, let owner, let root, self.owner === owner else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.output.contents = surface
+            self.place(plan, owner: owner, root: root, scale: scale, live: true)
+            CATransaction.commit()
+        }) != nil else {
+            inFlight -= 1
+            return false
+        }
         draws += 1
-        place(plan, owner: owner, root: root, scale: scale, live: !still)
         return true
     }
 
@@ -353,6 +377,8 @@ final class LoomMetalGlassBoard {
     var controls: [ObjectIdentifier: LoomGlassSegmentedControl] = [:]
     var scheduled = false
     var stopFrames: (() -> Void)?
+    var idleFrames = 0
+    var busy = false
     var observers: [NSObjectProtocol] = []
     private(set) var passes = 0
     private(set) var lastPassSeconds = 0.0
@@ -544,7 +570,7 @@ final class LoomMetalGlassPipelines {
     }
 
     func render(_ plan: LoomMetalGlassGroup.Plan, backdrop: MTLTexture, overlay: MTLTexture?, keepComposite: Bool, into target: MTLTexture? = nil,
-                completion: ((MTLTexture?) -> Void)? = nil, content: ((MTLCommandBuffer, MTLTexture) -> Bool)? = nil) -> MTLTexture? {
+                content: ((MTLCommandBuffer, MTLTexture) -> Bool)? = nil, completion: ((Bool, Double) -> Void)? = nil) -> MTLTexture? {
         guard let cb = queue.makeCommandBuffer() else { return nil }
         let W = backdrop.width, H = backdrop.height
         guard let out = target ?? (keepComposite ? device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(W, H)) : cached("composite", W, H, .bgra8Unorm)),
@@ -553,7 +579,8 @@ final class LoomMetalGlassPipelines {
         if let completion {
             cb.addCompletedHandler { done in
                 let ok = done.error == nil
-                DispatchQueue.main.async { completion(ok ? out : nil) }
+                let seconds = done.gpuEndTime - done.gpuStartTime
+                DispatchQueue.main.async { completion(ok, seconds) }
             }
             cb.commit()
             return out
@@ -877,7 +904,13 @@ extension Renderer {
                 self.metalGlass.stopFrames = nil
                 return
             }
-            self.drawMetalGlass(still: false)
+            let drawn = self.drawMetalGlass(still: false)
+            self.metalGlass.idleFrames = drawn > 0 || self.metalGlass.busy ? 0 : self.metalGlass.idleFrames + 1
+            if self.metalGlass.idleFrames > 30 {
+                self.metalGlass.idleFrames = 0
+                self.metalGlass.stopFrames?()
+                self.metalGlass.stopFrames = nil
+            }
         }
     }
 
@@ -937,6 +970,7 @@ extension Renderer {
         }
         if metalGlass.groups.count > 1 { number(root) }
         var drawn = 0
+        var busy = false
         let groups = metalGlass.groups.sorted { (order[$0.key] ?? Int.max) < (order[$1.key] ?? Int.max) }
         for (id, g) in groups {
             guard g.owner != nil, !g.current.isEmpty else {
@@ -945,6 +979,7 @@ extension Renderer {
                 continue
             }
             if g.draw(root: root, scale: scale, background: background, space: space, skipped: skipped, still: still) { drawn += 1 }
+            busy = busy || g.lastActive || g.current.contains { $0.pressLink != nil }
         }
         for (id, c) in metalGlass.controls {
             guard c.host?.superlayer != nil else {
@@ -953,7 +988,9 @@ extension Renderer {
                 continue
             }
             if c.draw(root: root, scale: scale, background: background, space: space, skipped: skipped, still: still) { drawn += 1 }
+            busy = busy || c.isBusy
         }
+        metalGlass.busy = busy
         if drawn > 0 { metalGlass.record(pass: CACurrentMediaTime() - start) } else { metalGlass.record(hash: CACurrentMediaTime() - start) }
         return drawn
     }
