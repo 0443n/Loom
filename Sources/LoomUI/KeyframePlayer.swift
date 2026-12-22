@@ -1,21 +1,9 @@
 import AppKit
 import LoomCore
+import LoomCoreAnimation
 
 public final class LoomKeyframePlayer {
-    public struct Target {
-        let carrier: String
-        let layer: CALayer?
-        let flippedParent: Bool
-        let holdsLastFrame: Bool
-
-        public static func play(_ carrier: String, on layer: CALayer?, flippedParent: Bool = true) -> Target {
-            Target(carrier: carrier, layer: layer, flippedParent: flippedParent, holdsLastFrame: false)
-        }
-
-        public static func hold(_ carrier: String, on layer: CALayer?, flippedParent: Bool = true) -> Target {
-            Target(carrier: carrier, layer: layer, flippedParent: flippedParent, holdsLastFrame: true)
-        }
-    }
+    public typealias Target = LoomKeyframePlaybackTarget<CALayer>
 
     private let view: LoomView?
 
@@ -30,21 +18,18 @@ public final class LoomKeyframePlayer {
 
     @discardableResult
     public func play(_ event: String, _ arguments: [Value] = [], _ targets: [Target], completion: (() -> Void)? = nil) -> Bool {
-        guard let view, view.handle(event, arguments) else {
+        guard let view else {
             completion?()
             return false
         }
-        var pending = completion
-        var played = false
-        for target in targets {
-            guard let layer = target.layer else { continue }
-            if view.mirrorKeyframes(of: target.carrier, onto: layer, flipped: target.flippedParent, holdsLastFrame: target.holdsLastFrame, completion: pending) {
-                played = true
-                pending = nil
-            }
-        }
-        view.forgetKeyframeMirrors()
-        pending?()
-        return played
+        return LoomKeyframePlaybackPlan.play(
+            targets: targets,
+            completion: completion,
+            handleEvent: { view.handle(event, arguments) },
+            mirror: { target, layer, pending in
+                view.mirrorKeyframes(of: target.carrier, onto: layer, flipped: target.flippedParent, holdsLastFrame: target.holdsLastFrame, completion: pending)
+            },
+            forgetMirrors: { view.forgetKeyframeMirrors() }
+        )
     }
 }

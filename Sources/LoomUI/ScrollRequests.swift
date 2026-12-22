@@ -1,5 +1,6 @@
-import AppKit
+import Foundation
 import LoomCore
+import LoomGeometry
 
 extension LoomView {
     static let installScrollLibrary: Void = {
