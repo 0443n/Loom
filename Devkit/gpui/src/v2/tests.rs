@@ -972,3 +972,76 @@ fn idle_nested_mask_spares_are_evicted_after_outer_group_caches() {
     assert_eq!(s.cache.pool_bytes(), 0);
     assert_eq!(s.cache.layer_count(), 1);
 }
+
+#[test]
+fn unchanged_frame_skips_redraw_until_resize_or_change() {
+    let mut list = List::new();
+    list.quad([10., 10., 40., 40.], BLUE);
+    let frame = list.finish();
+
+    let mut moved = List::new();
+    moved.quad([14., 10., 40., 40.], BLUE);
+    let frame_moved = moved.finish();
+
+    let mut s = surface(128, 128);
+    s.prepare(&frame).unwrap();
+    assert_eq!(s.last_damage, damage::Damage::Full);
+
+    s.prepare(&frame).unwrap();
+    assert_eq!(s.last_damage, damage::Damage::None);
+
+    s.prepare(&frame_moved).unwrap();
+    assert!(matches!(s.last_damage, damage::Damage::Rect(_)));
+
+    s.prepare(&frame_moved).unwrap();
+    assert_eq!(s.last_damage, damage::Damage::None);
+
+    s.resize(128, 128, 1.).unwrap();
+    assert_eq!(s.last_damage, damage::Damage::Full);
+    s.prepare(&frame_moved).unwrap();
+    assert_eq!(s.last_damage, damage::Damage::Full);
+}
+
+#[test]
+fn failed_draw_is_retried_on_next_identical_frame() {
+    use gpui_renderer_metal::FrameEvent;
+    use objc2_quartz_core::CAMetalLayer;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let layer = CAMetalLayer::new();
+    let renderer = MetalRenderer::from_layer(Default::default(), &layer, true).unwrap();
+    let device = layer.device().unwrap();
+    let mut s = Surface::new(renderer, 128, 128, 1.).unwrap();
+
+    let mut a = List::new();
+    a.quad([0., 0., 128., 128.], WHITE);
+    let frame_a = a.finish();
+
+    let mut b = List::new();
+    b.quad([10., 10., 40., 40.], BLUE);
+    let frame_b = b.finish();
+
+    let submit = |s: &mut Surface, frame: &[u8]| -> usize {
+        let count = Arc::new(AtomicUsize::new(0));
+        let flag = count.clone();
+        s.renderer.observer = Some(Arc::new(move |event| {
+            if matches!(event, FrameEvent::Encoded { .. }) {
+                flag.fetch_add(1, Ordering::Relaxed);
+            }
+        }));
+        s.prepare(frame).unwrap();
+        s.draw_if_needed();
+        count.load(Ordering::Relaxed)
+    };
+
+    assert_eq!(submit(&mut s, &frame_a), 1);
+    assert_eq!(submit(&mut s, &frame_a), 0);
+
+    layer.setDevice(None);
+    assert_eq!(submit(&mut s, &frame_b), 0);
+
+    layer.setDevice(Some(&device));
+    assert_eq!(submit(&mut s, &frame_b), 1);
+    assert_eq!(submit(&mut s, &frame_b), 0);
+}
