@@ -1289,7 +1289,10 @@ final class Screen: LoomRuntimeDelegate {
         guard e.parent != nil || e === runtime.root, !s.hidden, !isBusy(e) else { return }
         loom_host_redraw()
         if action == .reveal { return reveal(e) }
-        if let link = node.link, action == .press { return open(e, link) }
+        if let link = node.link, action == .press {
+            guard node.enabled, !s.disabled else { return }
+            return open(e, link)
+        }
         guard !s.disabled || (action == .press && s.onTap != nil) else { return }
         switch action {
         case .press:

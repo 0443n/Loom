@@ -79,6 +79,31 @@ final class AccessTests: XCTestCase {
         XCTAssertEqual(events, ["changed 1", "changed 2", "changed 1"])
     }
 
+    func testDisabledTextLinkRejectsAccessibilityPresses() throws {
+        let screen = try open("""
+        state off = false
+        VStack {
+            Text("[Rules](https://example.com/rules)").markdown().disabled(off)
+        }.onLink { emit("open", url) }
+        """)
+        let link = try XCTUnwrap(screen.accessNodes().first { $0.role == .link })
+        XCTAssertTrue(link.allowed.contains(.press))
+        screen.change(0) { $0.set("off", .bool(true)) }
+        screen.frame(size, scale: 1, time: 1)
+        let disabled = try XCTUnwrap(screen.accessNodes().first { $0.role == .link })
+        XCTAssertFalse(disabled.enabled)
+        XCTAssertFalse(disabled.allowed.contains(.press))
+        screen.perform(link, .press, value: .nan, text: "")
+        screen.perform(disabled, .press, value: .nan, text: "")
+        XCTAssertEqual(events, [])
+
+        screen.change(0) { $0.set("off", .bool(false)) }
+        screen.frame(size, scale: 1, time: 2)
+        screen.perform(disabled, .press, value: .nan, text: "")
+        try perform(screen, "Rules", .press)
+        XCTAssertEqual(events, ["open https://example.com/rules"])
+    }
+
     func testDisabledAndRemovedViewsRefuseActions() throws {
         let screen = try open("""
         state shown = true

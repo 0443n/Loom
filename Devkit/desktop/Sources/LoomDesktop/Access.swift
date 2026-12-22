@@ -108,7 +108,7 @@ struct Access {
             node.allowed.formUnion(allowed(e))
             if s.onAccessibilityAction != nil, !s.disabled { node.names = Self.names(e) }
             if e.kind == .text { node.link = single(e) }
-            if node.link != nil { node.allowed.insert(.press) }
+            if node.link != nil, !s.disabled { node.allowed.insert(.press) }
             found.append(node)
             if e.kind == .text, node.link == nil { found.append(contentsOf: links(e)) }
             guard s.accessibilityRole.hasSuffix("WithChildren") else { return }
@@ -259,7 +259,8 @@ struct Access {
     private func links(_ e: Element) -> [Node] {
         let pose = place(e)
         return type.links(e).enumerated().map { index, link in
-            Node(element: e, screen: screen, part: UInt32(index + 1), role: .link, frame: pose.bounds(link.frame), label: link.text, allowed: [.press, .reveal], link: link.target)
+            Node(element: e, screen: screen, part: UInt32(index + 1), role: .link, frame: pose.bounds(link.frame), label: link.text,
+                 enabled: !e.style.disabled, allowed: e.style.disabled ? [.reveal] : [.press, .reveal], link: link.target)
         }
     }
 
