@@ -50,7 +50,10 @@ public final class LoomShaders {
     }()
     static let internalFunctions: Set<String> = ["loom_pass_blur", "loom_pass_copy", "pass_blur", "pass_copy",
                                                  "loom_glasswave_content", "loom_glasswave_multiply", "loom_glasswave_mask", "loom_glasswave_displacement",
-                                                 "glasswave_content", "glasswave_multiply", "glasswave_mask", "glasswave_displacement"]
+                                                 "glasswave_content", "glasswave_multiply", "glasswave_mask", "glasswave_displacement",
+                                                 "canvas_vert", "quad_vert", "capture_frag", "downsample_frag", "box_downsample_frag", "glass_frag",
+                                                 "tint_frag", "rim_frag", "foreground_frag", "tint_overlay_frag", "rim_overlay_frag",
+                                                 "lg_capture", "lg_copy_tex", "lg_copy_base", "lg_copy_blur", "lg_downsample"]
     let states = LoomShaderSet()
 
     private init() {

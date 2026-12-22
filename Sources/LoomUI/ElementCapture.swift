@@ -31,7 +31,8 @@ final class LoomLayerCopyLimit {
         guard let clip else { return (false, nil) }
         let local = child.convert(clip, from: parent)
         if ancestors.contains(ObjectIdentifier(child)) { return (false, local) }
-        return (!child.bounds.insetBy(dx: -LoomLayerCopyLimit.reach, dy: -LoomLayerCopyLimit.reach).intersects(local), local)
+        let outside = !child.bounds.insetBy(dx: -LoomLayerCopyLimit.reach, dy: -LoomLayerCopyLimit.reach).intersects(local)
+        return (outside && (child.masksToBounds || child.sublayers?.isEmpty != false), local)
     }
 }
 

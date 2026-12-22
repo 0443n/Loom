@@ -808,8 +808,17 @@ extension Renderer {
             }
             visit(view.runtime.root)
         }
+        var order: [ObjectIdentifier: Int] = [:]
+        var index = 0
+        func number(_ l: CALayer) {
+            order[ObjectIdentifier(l)] = index
+            index += 1
+            for c in l.sublayers ?? [] { number(c) }
+        }
+        if metalGlass.groups.count > 1 { number(root) }
         var drawn = 0
-        for (id, g) in metalGlass.groups {
+        let groups = metalGlass.groups.sorted { (order[$0.key] ?? Int.max) < (order[$1.key] ?? Int.max) }
+        for (id, g) in groups {
             guard g.owner != nil, !g.current.isEmpty else {
                 g.unmount()
                 metalGlass.groups[id] = nil

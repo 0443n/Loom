@@ -241,3 +241,71 @@ final class MetalLensTests: XCTestCase {
         }
     }
 }
+
+final class MetalGlassPipelineTests: XCTestCase {
+    private static func entryPoints(_ source: String) -> [String] {
+        let pattern = try? NSRegularExpression(pattern: "^(?:fragment|vertex|kernel)\\s+\\w+\\s+(\\w+)\\(", options: [.anchorsMatchLines])
+        let range = NSRange(source.startIndex..., in: source)
+        return (pattern?.matches(in: source, range: range) ?? []).compactMap { Range($0.range(at: 1), in: source).map { String(source[$0]) } }
+    }
+
+    func testEveryGlassEntryPointIsInternal() {
+        let names = Self.entryPoints(LoomMetalGlassSource.program) + Self.entryPoints(LoomMetalGlassSource.pyramid)
+        XCTAssertGreaterThanOrEqual(names.count, 16)
+        for name in names {
+            XCTAssertTrue(LoomShaders.internalFunctions.contains(name), name)
+            XCTAssertNil(LoomShaders.shared.pipeline(name), name)
+        }
+    }
+
+    private static func bytes(_ image: CGImage?) -> (data: Data, row: Int)? {
+        guard let image, let data = image.dataProvider?.data as Data? else { return nil }
+        return (data, image.bytesPerRow)
+    }
+
+    func testOverlayOverBackdropEqualsTheComposite() throws {
+        guard LoomShaders.isAvailable, #available(macOS 10.14, *), let pipelines = LoomMetalGlassPipelines.shared else { throw XCTSkip("Metal glass pipelines unavailable") }
+        for dark in [false, true] {
+            var scene = MetalGlassRecipe(dark: dark, tint: dark ? MetalGlassRecipe.systemBlueTint(dark: true) : nil)
+                .scene(canvas: [400, 300], scale: 2, elements: [([100, 75, 200, 150], 12)])
+            scene.renderOptions.targetGamma = 2.2
+            let plan = try XCTUnwrap(LoomMetalGlassGroup.plan(scene, pad: 8))
+            let w = plan.width, h = plan.height
+            var pixels = [UInt8](repeating: 255, count: w * h * 4)
+            for y in 0..<h {
+                for x in 0..<w where ((x + plan.originPixels[0]) / 20) % 2 == 0 {
+                    let i = (y * w + x) * 4
+                    pixels[i] = UInt8((x * 7) % 256)
+                    pixels[i + 1] = UInt8((y * 3) % 256)
+                    pixels[i + 2] = 40
+                }
+            }
+            let d = LoomMetalGlassPipelines.surfaceDescriptor(w, h)
+            d.storageMode = .managed
+            let backdrop = try XCTUnwrap(pipelines.device.makeTexture(descriptor: d))
+            backdrop.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: pixels, bytesPerRow: w * 4)
+            let (surface, overlay) = try XCTUnwrap(LoomShaders.shared.makeStillTarget(width: w, height: h))
+            XCTAssertEqual(surface.width, w)
+            let composite = try XCTUnwrap(pipelines.render(plan, backdrop: backdrop, overlay: overlay, keepComposite: true))
+            let o = try XCTUnwrap(Self.bytes(LoomShaders.readBack(overlay)))
+            let c = try XCTUnwrap(Self.bytes(LoomShaders.readBack(composite)))
+            var worst = 0, over1 = 0, covered = 0
+            for y in 0..<h {
+                for x in 0..<w {
+                    let oa = Int(o.data[y * o.row + x * 4 + 3])
+                    if oa > 0 { covered += 1 }
+                    for k in 0..<3 {
+                        let b = Int(pixels[(y * w + x) * 4 + k])
+                        let expected = min(255, Int(o.data[y * o.row + x * 4 + k]) + (b * (255 - oa) + 127) / 255)
+                        let e = abs(expected - Int(c.data[y * c.row + x * 4 + k]))
+                        worst = max(worst, e)
+                        if e > 1 { over1 += 1 }
+                    }
+                }
+            }
+            XCTAssertGreaterThan(covered, w * h / 4)
+            XCTAssertLessThanOrEqual(worst, 80, "dark \(dark)")
+            XCTAssertLessThan(Double(over1) / Double(w * h * 3), 0.002, "dark \(dark)")
+        }
+    }
+}
