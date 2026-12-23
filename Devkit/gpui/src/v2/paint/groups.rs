@@ -399,7 +399,10 @@ impl Painter<'_, '_> {
                 if masked {
                     mask_offset = [(sw + 2 * GUTTER) as f32 / width, 0.];
                 }
-                let texture = self.cache.pages[page].texture.clone();
+                let texture = self.cache.pages[page]
+                    .texture
+                    .clone()
+                    .context("missing scratch texture")?;
                 (texture.clone(), masked.then_some(texture), uv)
         } else {
             let owned_key = (self.immediate == 0).then(|| self.cache.lookup_key.clone());
@@ -650,8 +653,11 @@ impl Painter<'_, '_> {
     pub(super) fn flush(&mut self) -> Result<()> {
         self.cache.pages.sort_by_key(|page| std::cmp::Reverse(page.level));
         for page in &mut self.cache.pages {
-            page.scene.finish();
-            self.renderer.encode_offscreen(&page.scene, &page.texture)?;
+            if page.written {
+                let texture = page.texture.as_ref().context("missing scratch target")?;
+                page.scene.finish();
+                self.renderer.encode_offscreen(&page.scene, texture)?;
+            }
         }
         Ok(())
     }
