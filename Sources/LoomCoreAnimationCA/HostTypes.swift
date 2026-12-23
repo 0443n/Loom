@@ -267,6 +267,13 @@ public enum LoomColorPickerPalette {
         NSColor(white: brightness, alpha: 1).cgColor
     }
 
+    package static func darkened(_ color: CGColor, by factor: CGFloat) -> CGColor {
+        let color = (NSColor(cgColor: color) ?? .black).usingColorSpace(.deviceRGB) ?? .black
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        color.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        return NSColor(hue: h, saturation: s, brightness: max(0, min(1, b * factor)), alpha: a).cgColor
+    }
+
     public static var white: CGColor { NSColor.white.cgColor }
     public static var black: CGColor { NSColor.black.cgColor }
     public static var clear: CGColor { NSColor.clear.cgColor }
@@ -315,6 +322,10 @@ public extension LoomHost {
 
 public extension LoomInputEvent {
     var appKitEvent: NSEvent? { self as? NSEvent }
+}
+
+package extension LoomAccessibilityAction {
+    var appKitAction: NSAccessibilityCustomAction { NSAccessibilityCustomAction(name: name, handler: handler) }
 }
 
 package extension NSView {

@@ -1,5 +1,4 @@
 import Foundation
-import LoomGeometry
 
 extension LoomTransform3D {
     package static func scale(_ factor: CGFloat, about pivot: CGPoint) -> LoomTransform3D {

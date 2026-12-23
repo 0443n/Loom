@@ -184,6 +184,12 @@ public extension LoomHostWindow {
 package extension LoomHost {
     var hostLayer: CALayer? { appKitView?.layer }
     var hostScale: CGFloat? { appKitView?.window?.loomRasterScale }
+    var isPlaced: Bool { appKitView?.superview != nil }
+
+    func place(at origin: CGPoint) {
+        if frame.origin != origin { appKitView?.setFrameOrigin(origin) }
+    }
+
     var hostIsFlipped: Bool { appKitView?.isFlipped ?? false }
 
     func displayedImage() -> CGImage? {

@@ -36,6 +36,13 @@ public struct LoomImage: Hashable {
         return nsImage.cgImage(forProposedRect: &rect, context: nil, hints: [.ctm: AffineTransform(scale: scale)])
     }
 
+    package func draw(in rect: CGRect, of context: CGContext) {
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        nsImage.draw(in: rect)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
     public var identity: AnyObject { nsImage }
     public var pattern: CGColor { NSColor(patternImage: nsImage).cgColor }
 
