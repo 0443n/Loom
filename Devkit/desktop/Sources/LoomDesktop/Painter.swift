@@ -18,6 +18,7 @@ final class Painter {
     private var window = CGRect.zero
     var hovered: Element?
     var pressed: Element?
+    var presses = PressScales()
     var field: Field?
     var selection: TextSelection?
     let texts = FieldTexts()
@@ -28,6 +29,8 @@ final class Painter {
     var embed: ((String, Canvas, CGRect, Radii) -> Bool)?
     private var wake: Double?
     private var stands: [String: Stand] = [:]
+    var voiceBlobs: UInt64 = 0
+    var reducesMotion = false
 
     init(type: Typesetter, images: Images) {
         self.type = type
@@ -38,6 +41,7 @@ final class Painter {
 
     func paint(_ root: Element, size: CGSize, background: Ink, on canvas: Canvas = Canvas()) -> Double? {
         wake = nil
+        presses.removeSettled(at: time)
         let bounds = CGRect(origin: .zero, size: size)
         window = canvas.t.bounds(bounds)
         canvas.fill(bounds, background)
@@ -111,10 +115,15 @@ final class Painter {
         if e.kind.isTransparent { return drawChildren(e, canvas, visible) }
         var c = canvas
         c.alpha *= look.opacity
-        if pressed === e, e.style.pressOpacity < 1 { c.alpha *= Double(e.style.pressOpacity) }
+        if pressed === e, e.style.pressOpacity < 1, !PressScales.replacesDimming(e) { c.alpha *= Double(e.style.pressOpacity) }
         guard c.alpha > 0.001 else { return }
         let frame = e.frame
         c.t = look.moves(e) ? Self.pose(e).then(canvas.t) : canvas.t.moved(frame.origin.x.native, frame.origin.y.native)
+        if let press = presses.current(e, at: time) {
+            let x = Double(frame.width) / 2, y = Double(frame.height) / 2
+            c.t = Affine.translation(-x, -y).then(.scale(press.scale, press.scale)).then(.translation(x, y)).then(c.t)
+            if press.isMoving { again(1.0 / 60) }
+        }
         let bounds = CGRect(origin: .zero, size: frame.size)
         let area = c.t.area(bounds), leaf = e.children.isEmpty
         if (look.clips || leaf) && !area.touches(visible, within: 60) { return }
@@ -124,7 +133,7 @@ final class Painter {
         case let .plain(ink, border, line): c.fill(bounds, radii, ink, border: border, borderInk: line)
         case .custom: box(e, c, bounds, radii)
         }
-        if look.draws { content(e, look, c, bounds, radii) }
+        if look.draws { content(e, look, c, bounds, radii, visible) }
         guard !leaf else { return }
         guard look.clips else { return drawChildren(e, c, visible) }
         let scrolls = e.kind.isScroll
@@ -281,7 +290,7 @@ final class Painter {
         loom_path_stroke(palette.ink(s.borderColor, "separator").faded(c.alpha).packed, Float(Double(s.borderWidth) * c.t.magnitude), UInt32(caps[s.lineCap] ?? 0), UInt32(joins[s.lineJoin] ?? 0))
     }
 
-    private func content(_ e: Element, _ look: Look, _ c: Canvas, _ bounds: CGRect, _ radii: Radii) {
+    private func content(_ e: Element, _ look: Look, _ c: Canvas, _ bounds: CGRect, _ radii: Radii, _ visible: Area) {
         let s = e.style, padding = look.padding
         let inner = CGRect(x: padding.leading, y: padding.top, width: max(0, bounds.width - padding.horizontal), height: max(0, bounds.height - padding.top - padding.bottom))
         switch e.kind {
@@ -306,7 +315,8 @@ final class Painter {
         case .chart: chart(e, c, bounds)
         case .chartPreview: chartPreview(e, c, bounds)
         case .chartLegend: chartLegend(e, c, bounds)
-        case .timePicker, .keyEntry, .voiceBlob, .glassWave, .scene3D, .particles:
+        case .voiceBlob: voiceBlob(e, c, bounds, visible)
+        case .timePicker, .glassWave, .scene3D, .particles:
             Log.note("no drawing for \(e.kind)")
         default: break
         }
