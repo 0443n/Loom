@@ -8,6 +8,7 @@ protocol LoomManualTicks: AnyObject {
 
 final class LoomFrameClock {
     weak var view: LoomFrameHost?
+    private weak var playback: LoomFramePlayback?
     private let registry = LoomFrameClockRegistry()
     private var link: LoomDisplayLink?
     private var timer: DispatchSourceTimer?
@@ -59,6 +60,7 @@ final class LoomFrameClock {
 
     init(view: LoomFrameHost) {
         self.view = view
+        playback = view as? LoomFramePlayback
     }
 
     deinit {
@@ -95,7 +97,7 @@ final class LoomFrameClock {
     static var assumeVisible = false
 
     var isVisible: Bool {
-        if (view as? LoomFramePlayback)?.playbackActive == false { return false }
+        if playback?.playbackActive == false { return false }
         return visibilityOverride ?? view?.showsFrames(ignoringOcclusion: LoomFrameClock.assumeVisible) ?? false
     }
 
