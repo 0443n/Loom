@@ -322,8 +322,8 @@ extension Codegen {
         scope.module == 0 ? type : type.map { canonical($0, module: scope.module) }
     }
 
-    private func compatible(_ actual: LoomType, with expected: LoomType) -> Bool {
-        if actual == expected || canonical(actual) == canonical(expected) || actual == .unknown || [.named("value"), .named("any")].contains(expected) { return true }
+    func compatible(_ actual: LoomType, with expected: LoomType) -> Bool {
+        if actual == expected || canonical(actual) == canonical(expected) || actual == .unknown || expected == .unknown || [.named("value"), .named("any")].contains(expected) { return true }
         switch (canonical(actual), canonical(expected)) {
         case (.named("int"), .named("double")), (.named("int"), .named("number")), (.named("double"), .named("number")): return true
         case let (.list(a), .list(b)), let (.optional(a), .optional(b)): return compatible(a, with: b)
@@ -394,7 +394,13 @@ extension Codegen {
             if pureDeclaration(symbol) != nil { return .unknown }
             switch name {
             case "mergeRecord":
-                return arguments.first.map(infer) ?? .named("record")
+                guard let base = arguments.first.map(infer) else { return .named("record") }
+                guard case let .record(fields)? = declaration(base) else { return base }
+                let keepsFields = arguments.dropFirst().allSatisfy { patch in
+                    if case let .record(values) = patch { return values.allSatisfy { fields[$0.0] != nil } }
+                    return canonical(infer(patch)) == canonical(base)
+                }
+                return keepsFields ? base : .unknown
             case "jsonDecode":
                 if arguments.count == 2, let name = jsonDecodeTypeName(arguments[1], scope: scope) { return .optional(.named(name)) }
                 return .unknown
@@ -458,6 +464,11 @@ extension Codegen {
             return .dictionary(key, value)
         default: return nil
         }
+    }
+
+    func inferredLocalType(_ value: ExprAST, mutable: Bool, _ scope: Scope) -> LoomType {
+        let type = typeOf(value, scope)
+        return mutable && type == .null ? .unknown : type
     }
 
     func genericBindings(_ types: FunctionTypes, parameters: [String], arguments: [ExprAST], scope: Scope, loc: Location?, depth: Int = 0) throws -> [String: LoomType] {

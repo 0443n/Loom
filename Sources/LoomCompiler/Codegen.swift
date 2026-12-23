@@ -1318,7 +1318,7 @@ struct Codegen {
                 }
                 let value = values.first?.1
                 switch m.name {
-                case "bold": fields.append(("weight", .literal(.string("bold"))))
+                case "bold": fields.append(("weight", Codegen.boldWeight(value)))
                 case "italic": fields.append(("italic", value ?? .literal(.bool(true))))
                 case "monospaced", "mono": fields.append(("mono", value ?? .literal(.bool(true))))
                 case "rounded": fields.append(("rounded", value ?? .literal(.bool(true))))
@@ -1379,6 +1379,11 @@ struct Codegen {
         }
         guard items.count <= LoomSpans.maxSpans else { throw error("a Text with more than \(LoomSpans.maxSpans) spans", nil) }
         return .list(items)
+    }
+
+    static func boldWeight(_ condition: ExprAST?) -> ExprAST {
+        let bold = ExprAST.literal(.string("bold"))
+        return condition.map { .ternary($0, bold, .literal(.null)) } ?? bold
     }
 
     static func dedupe(_ props: [Prop]) -> [Prop] {
@@ -2003,7 +2008,8 @@ struct Codegen {
         case "game":
             throw error("unknown modifier .game; use Tilemap(\"name\") or Sprite(\"sheet\")", m.loc)
         case "bold":
-            props.append(Prop(.fontWeight, .constant("bold")))
+            guard case let .expr(condition)? = m.args.first?.value else { return props.append(Prop(.fontWeight, .constant("bold"))) }
+            props.append(Prop(.fontWeight, try propValue(Codegen.boldWeight(condition), scope)))
         case "italic":
             return
         case "onSwipeDrag":
@@ -2011,7 +2017,7 @@ struct Codegen {
             for a in m.args {
                 switch a.value {
                 case let .action(stmts):
-                    let prelude: [StmtAST] = Codegen.swipeDragFields.map { .local($0, .field(.ident("action", m.loc), $0, m.loc), mutable: false, m.loc) }
+                    let prelude: [StmtAST] = Codegen.swipeDragFields.map { .local($0, .field(.ident("action", m.loc), $0, m.loc), mutable: false, Location(line: 0, column: 0)) }
                     args.append(Arg(label: nil, value: .action(prelude + stmts)))
                 case .expr:
                     guard let label = a.label, Codegen.swipeDragLabels.contains(label) else { throw error("onSwipeDrag takes leading:, trailing:, edge: and an action block", m.loc) }
@@ -3295,6 +3301,21 @@ struct Codegen {
             let index = try slot(name, loc, scope: scope)
             return file.stateTypes[file.state[Int(index)].0]
         }
+        func indexedType(_ type: LoomType, _ index: ExprAST, _ loc: Location) throws -> LoomType? {
+            if let element = type.element { return element }
+            guard case let .record(fields)? = declaration(type) else { return nil }
+            guard case let .literal(.string(field)) = index, let expected = fields[field] else {
+                throw error("use a declared field to update \(type)", loc)
+            }
+            return expected
+        }
+        func fieldType(_ type: LoomType, _ field: String, _ loc: Location) throws -> LoomType? {
+            if case let .dictionary(_, element) = type.unwrapped { return element }
+            let holder = type.element ?? type
+            guard case let .record(fields)? = declaration(holder) else { return nil }
+            guard let expected = fields[field] else { throw error("unknown field \(field) on \(holder)", loc) }
+            return expected
+        }
         switch statement {
         case let .assign(name, value, loc):
             if scope.lookupMutable(name) == nil, let type = try targetType(name, loc) { try requireType(value, type, scope: scope, loc: loc) }
@@ -3305,21 +3326,13 @@ struct Codegen {
         case let .append(name, value, loc):
             if let element = try targetType(name, loc)?.element { try requireType(value, element, scope: scope, loc: loc) }
         case let .setIndex(name, index, value, loc):
-            if let type = try targetType(name, loc) {
-                if let element = type.element {
-                    try requireType(value, element, scope: scope, loc: loc)
-                } else if case let .record(fields)? = declaration(type) {
-                    guard case let .literal(.string(field)) = index, let expected = fields[field] else {
-                        throw error("use a declared field to update \(type)", loc)
-                    }
-                    try requireType(value, expected, scope: scope, loc: loc)
-                }
+            if let type = try targetType(name, loc), let expected = try indexedType(type, index, loc) {
+                try requireType(value, expected, scope: scope, loc: loc)
             }
-        case let .setField(name, _, field, value, loc):
-            if let type = try targetType(name, loc), case let .record(fields)? = declaration(type.element ?? type) {
-                guard let expected = fields[field] else {
-                    throw error("unknown field \(field) on \(type.element ?? type)", loc)
-                }
+        case let .setField(name, index, field, value, loc):
+            if let type = try targetType(name, loc),
+               let holder = try index.map({ try indexedType(type, $0, loc) }) ?? type,
+               let expected = try fieldType(holder, field, loc) {
                 try requireType(value, expected, scope: scope, loc: loc)
             }
         default:
@@ -3350,9 +3363,9 @@ struct Codegen {
                 guard scope.localCount < Self.maxLocals else { throw error("more than \(Self.maxLocals) locals in scope", l) }
                 ops.append(.bind(expr: try exprRef(e, scope)))
                 let inner = Scope(parent: scope)
-                inner.bindLocal(name, mutable: mutable, isLet: !mutable)
+                inner.bindLocal(name, mutable: mutable, isLet: !mutable && l.line > 0)
                 if let declaredType { inner.localTypes[name] = declaredType }
-                else if checksTypes { inner.localTypes[name] = typeOf(e, scope) }
+                else if checksTypes { inner.localTypes[name] = inferredLocalType(e, mutable: mutable, scope) }
                 scope = inner
             case let .assign(name, e, l):
                 if let local = scope.lookupMutable(name) {

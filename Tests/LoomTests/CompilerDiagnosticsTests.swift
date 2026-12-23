@@ -87,6 +87,19 @@ final class CompilerDiagnosticsTests: XCTestCase {
         XCTAssertEqual(runtime.value(of: "count"), .int(8))
     }
 
+    func testEventNamesAndTitlesWithInterpolationsAreErrors() throws {
+        for word in ["emit", "send"] {
+            let error = compileError("state id = 1\nButton(\"Open\") { \(word)(\"open-\\(id)\", id) }")
+            XCTAssertEqual(error?.line, 2, word)
+            XCTAssertEqual(error?.column, 23, word)
+            XCTAssertTrue(error?.message.contains("needs an event name as a string literal") == true, "\(String(describing: error))")
+        }
+        let title = compileError("state unread = 3\ntitle \"Chats \\(unread)\"\nText(\"\")")
+        XCTAssertEqual(title?.line, 2)
+        XCTAssertEqual(title?.message, "title is plain text and cannot hold \\(…)")
+        XCTAssertNil(compileError("title \"Chats\"\nButton(\"Open\") { emit(\"open\", \"id-\\(1)\") }"))
+    }
+
     func testTypedRecordPresenceKeepsDeterministicDiagnostics() throws {
         let declaration = "type Reading { zeta: int, b: int?, alpha: int, kept: int }\n"
         func source(_ fields: String) -> String {
@@ -575,6 +588,19 @@ final class CompilerDiagnosticsTests: XCTestCase {
         XCTAssertEqual(document.encoded(), try LoomCompiler.compile(source).encoded())
     }
 
+    func testATintedOrThemedButtonFillIsNoInvisibleTitleWarning() throws {
+        let source = """
+        VStack {
+            Button("Tinted") {}.color(.accent).background(.accent, opacity: 0.12)
+            Button("Themed") {}.color(.white).background(light: .white, dark: .accent)
+            Button("Hidden") {}.color(.accent)
+        }
+        """
+        var found: [CompileError] = []
+        _ = try LoomCompiler.compile(source, warnings: { found.append($0) })
+        XCTAssertEqual(found.map(\.line), [4])
+    }
+
     func testModifierWarningOrderAndOutputWithAndWithoutSourceMaps() throws {
         let source = """
         state on = true
@@ -671,6 +697,24 @@ final class CompilerDiagnosticsTests: XCTestCase {
             let document = try LoomCompiler.compile(caption + source)
             XCTAssertEqual(LoomRuntime(document: document).root.children.map(\.style.text), ["none"], source)
         }
+    }
+
+    func testAVarThatStartsAsNilCanHoldATypedValueLater() throws {
+        for loop in ["if found { name = \"Ada\" }", "for item in [\"Bo\", \"Ada\"] { name = item }"] {
+            let runtime = LoomRuntime(document: try LoomCompiler.compile("""
+            state title: string = ""
+            state found = true
+            on go() {
+                var name = nil
+                \(loop)
+                title = name
+            }
+            Text(title)
+            """))
+            XCTAssertTrue(runtime.handle("go"))
+            XCTAssertEqual(runtime.value(of: "title"), .string("Ada"), loop)
+        }
+        XCTAssertEqual(compileError("state title: string = \"\"\nButton(\"Go\") {\n    let name = nil\n    title = name\n}")?.message, "expected string, got nil")
     }
 
     func testNullDefaultIsRejectedForNonOptionalType() {
