@@ -515,6 +515,6 @@ private extension Element {
             i += 1
         }
         guard !sorted else { return }
-        storedChildren.sort { ($0.locals.last?.asInt ?? 0) < ($1.locals.last?.asInt ?? 0) }
+        storedChildren = storedChildren.sorted { ($0.locals.last?.asInt ?? 0) < ($1.locals.last?.asInt ?? 0) }
     }
 }
