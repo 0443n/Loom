@@ -212,6 +212,7 @@ final class TabGroupStretchTests: XCTestCase {
             XCTAssertEqual(glow.glowBaseSize, side)
             XCTAssertEqual(glow.glowLimit, MetalGlassPress.glowClamp)
             XCTAssertTrue(glow.glowIsWhite)
+            XCTAssertEqual(glow.dragGlowDistance, 50)
         }
     }
 

@@ -32,6 +32,7 @@ extension LoomGlassTouchPlan {
         var glow = MetalGlassPress(pressedScale: 1, glowLevel: 0.3 - 0.1 * p, bigGlowLevel: 1 - p)
         glow.glowBaseSize = 1.5 * height
         glow.glowIsWhite = true
+        glow.dragGlowDistance = 50
         return glow
     }
 
