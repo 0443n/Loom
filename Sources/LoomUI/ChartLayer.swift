@@ -420,23 +420,13 @@ final class ChartLayer: LoomLayer {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
 
-        if !options.error.isEmpty {
-            showErrorState()
-            return
+        let stage = ChartStage(error: options.error, loading: options.loading, skeletonSeries: options.skeletonSeries, header: options.header)
+        show(stage)
+        switch stage {
+        case .error: return showErrorState()
+        case let .skeleton(series): return showSkeletonState(series: series)
+        case .plot: break
         }
-        errorLayer?.isHidden = true
-
-        if options.loading {
-            showSkeletonState()
-            return
-        }
-        skeletonLayer?.stop()
-        skeletonLayer?.isHidden = true
-
-        headerLayer.isHidden = !options.header
-        axesLayer.isHidden = false
-        plotLayer.isHidden = false
-        overlayLayer?.isHidden = false
 
         let pr = plotRect()
         if ChartPresentationLayout.needsAxisResync(axisScaleHeight: axisScaleHeight, plotHeight: pr.height) { syncTargets(animate: false) }
@@ -454,16 +444,20 @@ final class ChartLayer: LoomLayer {
         hasRenderedOnce = true
     }
 
-    private func showErrorState() {
+    private func show(_ stage: ChartStage) {
+        headerLayer.isHidden = !stage.showsHeader
+        axesLayer.isHidden = !stage.showsPlot
+        plotLayer.isHidden = !stage.showsPlot
+        overlayLayer?.isHidden = !stage.showsPlot
+        errorLayer?.isHidden = !stage.showsError
+        skeletonLayer?.isHidden = !stage.showsSkeleton
+        if !stage.showsSkeleton { skeletonLayer?.stop() }
+        guard !stage.showsPlot else { return }
         plot.forget()
-        headerLayer.isHidden = true
-        axesLayer.isHidden = true
-        plotLayer.isHidden = true
-        overlayLayer?.isHidden = true
         tooltipLayer?.isHidden = true
-        skeletonLayer?.stop()
-        skeletonLayer?.isHidden = true
+    }
 
+    private func showErrorState() {
         let layer = errorLayer ?? {
             let l = CALayer()
             l.delegate = LoomActionlessDelegate.shared
@@ -471,33 +465,24 @@ final class ChartLayer: LoomLayer {
             errorLayer = l
             return l
         }()
-        layer.isHidden = false
         let scale = max(1, contentsScale)
-        if let rendered = ChartTextCache.label(options.error, size: 13, weight: .regular, color: palette.secondary, scale: scale, space: rasterSpace, maxWidth: bounds.width - 32) {
+        if let rendered = ChartTextCache.label(options.error, size: 13, weight: .regular, color: palette.secondary, scale: scale, space: rasterSpace, maxWidth: ChartPresentationLayout.errorLabelWidth(bounds: bounds)) {
             layer.contents = rendered.image
             layer.contentsScale = scale
             layer.frame = ChartPresentationLayout.errorLabelFrame(bounds: bounds, labelSize: rendered.size)
         }
     }
 
-    private func showSkeletonState() {
-        plot.forget()
-        headerLayer.isHidden = true
-        axesLayer.isHidden = true
-        plotLayer.isHidden = true
-        overlayLayer?.isHidden = true
-        tooltipLayer?.isHidden = true
-
+    private func showSkeletonState(series: Int) {
         let skel = skeletonLayer ?? {
             let s = ChartSkeletonLayer()
             addSublayer(s)
             skeletonLayer = s
             return s
         }()
-        skel.isHidden = false
         skel.frame = bounds
         skel.contentsScale = max(1, contentsScale)
-        skel.configure(seriesCount: ChartPresentationLayout.skeletonSeriesCount(options.skeletonSeries), palette: palette,
+        skel.configure(seriesCount: series, palette: palette,
                        animated: ChartPresentationLayout.skeletonAnimated(optionsAnimated: options.animated, reduceMotion: ChartLayer.reduceMotion()))
     }
 
