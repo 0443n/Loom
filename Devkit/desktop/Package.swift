@@ -53,6 +53,11 @@ let package = Package(
 )
 
 let services = Context.environment["LOOM_PLATFORM_SERVICES"] ?? Context.packageDirectory + "/../../../PlatformServices"
+#if os(macOS)
+let findsServices = false
+#else
+let findsServices = true
+#endif
 if let rust = Context.environment["LOOM_ANDROID"] {
     package.products = [.library(name: "LoomAndroid", type: .dynamic, targets: ["LoomAndroid"])]
     package.targets = [
@@ -68,7 +73,7 @@ if let rust = Context.environment["LOOM_ANDROID"] {
             ]
         )
     ]
-} else if Context.environment["LOOM_PLATFORM_SERVICES"] != nil || FileManager.default.fileExists(atPath: services + "/Package.swift") {
+} else if Context.environment["LOOM_PLATFORM_SERVICES"] != nil || findsServices && FileManager.default.fileExists(atPath: services + "/Package.swift") {
     package.dependencies.append(.package(name: "PlatformServices", path: services))
     #if os(Windows)
     package.dependencies.append(.package(name: "PlatformIsolation", path: services + "/../PlatformIsolation"))

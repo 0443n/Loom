@@ -112,7 +112,7 @@ mod tests {
     fn bytes(image: &EffectImage) -> &[u8] {
         match &image.contents {
             EffectContents::Pixels(bytes) => bytes,
-            EffectContents::Steps { .. } => unreachable!(),
+            _ => unreachable!(),
         }
     }
 

@@ -406,7 +406,7 @@ fn prepare(pixels: &mut Pixmap, tint: u32, opacity: u8) -> Option<Arc<RenderImag
         let faded = |&[b, g, r, a]: &[u8; 4]| {
             let alpha = u16::from(a);
             let scale = |channel: u16| (channel * u16::from(opacity) / 255) as u8;
-            let premultiplied = |channel| (u16::from(channel) * alpha).div_ceil(255);
+            let premultiplied = |channel| (u16::from(channel) * alpha + 127) / 255;
             [scale(premultiplied(b)), scale(premultiplied(g)), scale(premultiplied(r)), scale(alpha)]
         };
         source.as_chunks::<4>().0.iter().map(faded).collect::<Vec<_>>().into_flattened()
@@ -796,7 +796,7 @@ pub mod tests {
             assert!(Arc::ptr_eq(original, painted));
             assert_eq!(painted.as_bytes(0).unwrap(), [16, 48, 96, 255]);
             assert_eq!(media.prepared.len(), 1);
-            assert_eq!(prepare(pixels, 0, 128).unwrap().as_bytes(0).unwrap(), [15, 47, 95, 128]);
+            assert_eq!(prepare(pixels, 0, 128).unwrap().as_bytes(0).unwrap(), [16, 48, 96, 128]);
             assert_eq!(prepare(pixels, 0x123456ff, 255).unwrap().as_bytes(0).unwrap(), [86, 52, 18, 255]);
         });
         assert_eq!(cpu_bytes(), 4);
@@ -824,7 +824,7 @@ pub mod tests {
         let mut pixels = Pixmap::from_rgba(2, 1, bytes);
         let neutral = prepare(&mut pixels, 0, 255).unwrap();
         assert_eq!(neutral.as_bytes(0).unwrap().as_ptr(), buffer);
-        assert_eq!(neutral.as_bytes(0).unwrap(), [27, 63, 126, 101, 0, 0, 0, 0]);
+        assert_eq!(neutral.as_bytes(0).unwrap(), [28, 63, 126, 101, 0, 0, 0, 0]);
         STORE.with_borrow_mut(|s| {
             s.items.push(Media {
                 pixels: Some(pixels),
@@ -867,8 +867,8 @@ pub mod tests {
         let mut pixels = Pixmap::from_rgba(1, 1, vec![50, 25, 11, 101]);
         let neutral = prepare(&mut pixels, 0, 255).unwrap();
         let faded = prepare(&mut pixels, 0, 17).unwrap();
-        assert_eq!(neutral.as_bytes(0).unwrap(), [27, 63, 126, 101]);
-        assert_eq!(faded.as_bytes(0).unwrap(), [0, 42, 127, 6]);
+        assert_eq!(neutral.as_bytes(0).unwrap(), [28, 63, 126, 101]);
+        assert_eq!(faded.as_bytes(0).unwrap(), [0, 43, 128, 6]);
     }
 
     #[test]

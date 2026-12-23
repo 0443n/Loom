@@ -69,6 +69,10 @@ void loom_text_paint(uint32_t id, uint32_t line, float x, float baseline, float 
 
 void loom_clip_push(float x, float y, float w, float h);
 void loom_clip_pop(void);
+void loom_smooth_corners(bool on);
+bool loom_group_begin(float x, float y, float w, float h, bool clears);
+void loom_group_next(void);
+void loom_group_end(uint32_t kind, float opacity);
 void loom_gradient(float angle);
 void loom_gradient_stop(float at, uint32_t color);
 #ifndef __ANDROID__
