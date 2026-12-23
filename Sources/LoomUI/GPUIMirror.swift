@@ -255,6 +255,7 @@ final class GPUIMirror {
             guard !state.isStale, !state.isAnimated else { continue }
             let fresh = GPUILayerState(state.layer, colors: colors)
             fresh.isRoot = state.isRoot
+            fresh.parent = state.parent
             fresh.read(in: self)
             if !fresh.matches(state) || !state.hasCurrentTree {
                 missedChanges += 1
@@ -731,6 +732,9 @@ final class GPUIMirror {
             case var .text(run) where depth == 0:
                 run.rect = run.rect.offsetBy(dx: shift.x, dy: shift.y)
                 items.append(.text(run))
+            case var .ring(ring) where depth == 0:
+                ring.rect = ring.rect.offsetBy(dx: shift.x, dy: shift.y)
+                items.append(.ring(ring))
             case var .gradient(gradient) where depth == 0:
                 gradient.rect = gradient.rect.offsetBy(dx: shift.x, dy: shift.y)
                 items.append(.gradient(gradient))
@@ -997,6 +1001,7 @@ final class GPUIMirror {
         include(cover.union(shaded))
         guard cover.union(shaded).intersects(node.space.clip) else {
             statistics.skipped += 1
+            markClean(sublayers)
             return
         }
         var inner = node
@@ -1026,6 +1031,13 @@ final class GPUIMirror {
         for index in native ..< natives.count {
             let area = natives[index].intersection(visible)
             natives[index] = area.isNull ? .zero : area
+        }
+    }
+
+    private func markClean(_ states: [GPUILayerState]) {
+        for state in states {
+            state.isDirty = false
+            markClean(state.children)
         }
     }
 

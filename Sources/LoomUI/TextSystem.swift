@@ -329,7 +329,7 @@ public final class TextSystem: TextMeasurer {
         if cached(key, width: width)?.wrapped == true { learn(node, width) }
     }
 
-    private func learn(_ node: Int32, _ width: CGFloat) {
+    func learn(_ node: Int32, _ width: CGFloat) {
         var widths = learned[node] ?? []
         guard !widths.contains(width) else { return }
         widths.append(width)
@@ -981,6 +981,15 @@ public final class TextSystem: TextMeasurer {
         return k
     }
 
+    static func key(spans: Value, from template: TextKey, ink: ColorRef) -> TextKey {
+        var k = template
+        k.text = ""
+        k.spans = spans
+        k.ink = ink
+        if case let .spans(parsed) = spans, parsed.isPlain, k.markdown.isEmpty { k.ink = nil }
+        return k
+    }
+
     public func warm(_ keys: [TextKey]) {
         warm(keys.map { ($0, []) }, generation: currentGeneration)
     }
@@ -1000,6 +1009,14 @@ public final class TextSystem: TextMeasurer {
                 insert(b, generation: g)
                 lock.lock(); warmedCount += 1; lock.unlock()
             }
+        }
+    }
+
+    func warmWrapped(_ jobs: [(key: TextKey, width: CGFloat)], generation g: Int) {
+        for job in jobs where cached(job.key, width: job.width, generation: g) == nil {
+            guard let b = layout(job.key, width: job.width, generation: g) else { return }
+            insert(b, generation: g)
+            lock.lock(); warmedCount += 1; lock.unlock()
         }
     }
 

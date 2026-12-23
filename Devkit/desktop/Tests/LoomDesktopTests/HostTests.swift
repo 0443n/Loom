@@ -544,6 +544,23 @@ final class HostTests: XCTestCase {
         XCTAssertEqual(edits, [["7", "7", "type"], ["", "", "delete"]])
     }
 
+    func testTheSoftKeyboardTypesOnlyDigitsIntoACode() throws {
+        let screen = try open("""
+        state code = ""
+        VStack { CodeField(count: 4, code: $code).id("input").onChange { emit("changed", newValue.code) } }
+        """)
+        var edits: [String] = []
+        screen.emitted = { _, args in edits.append(args.map(\.text).joined()); return true }
+        let session = try focus(screen)
+        XCTAssertTrue(screen.imeCommitText("a", cursor: 1, session: session))
+        XCTAssertTrue(screen.imeCommitText("7", cursor: 1, session: session))
+        XCTAssertEqual(edits, ["7"])
+        XCTAssertTrue(screen.imeBatch(begin: true, session: session))
+        XCTAssertTrue(screen.imeCommitText("8b", cursor: 1, session: session))
+        XCTAssertTrue(screen.imeBatch(begin: false, session: session))
+        XCTAssertEqual(edits, ["7", "78"])
+    }
+
     func testTheKeyboardActionSubmitsOnlyACompleteCodeOnce() throws {
         let screen = try open("""
         state code = ""
@@ -779,6 +796,46 @@ final class HostTests: XCTestCase {
         screen.move(start, held: true)
         screen.up(start, button: 0, clicks: 1, modifiers: 0)
         XCTAssertEqual(edits, [["1", "1"], ["3", "3"], ["0", "0"]])
+    }
+
+    func testReleasingTheSecondButtonKeepsTheSliderDrag() throws {
+        let screen = try open("""
+        state volume = 0
+        Slider(value: $volume, min: 0, max: 4, step: 1).frame(width: 200, height: 100)
+            .onChange { emit("changed", newValue) }
+        """)
+        var changes: [String] = []
+        screen.emitted = { _, args in changes.append(contentsOf: args.map(\.text)); return true }
+        screen.frame(size, scale: 1, time: 0)
+        let start = CGPoint(x: 8, y: 50), end = CGPoint(x: 150, y: 50)
+        screen.down(start, button: 0, clicks: 1, modifiers: 0)
+        screen.down(start, button: 1, clicks: 1, modifiers: 0)
+        screen.up(start, button: 1, clicks: 1, modifiers: 0)
+        screen.move(end, held: true)
+        screen.up(end, button: 0, clicks: 1, modifiers: 0)
+        XCTAssertEqual(changes, ["3"])
+    }
+
+    func testTheSecondButtonKeepsASliderDragInAnEmbeddedScreen() throws {
+        for second in [CGPoint(x: 100, y: 20), CGPoint(x: 100, y: 70)] {
+            let window = try open("VStack(spacing: 0) { Rect().frame(width: 200, height: 40); Media(\"screen:child\").frame(width: 200, height: 60) }")
+            let child = try open("""
+            state volume = 0
+            Slider(value: $volume, min: 0, max: 4, step: 1).frame(width: 200, height: 60)
+                .onChange { emit("changed", newValue) }
+            """)
+            var changes: [String] = []
+            child.emitted = { _, args in changes.append(contentsOf: args.map(\.text)); return true }
+            window.embedded = { $0 == "screen:child" ? child : nil }
+            window.frame(size, scale: 1, time: 0)
+            let end = CGPoint(x: 150, y: 70)
+            window.down(CGPoint(x: 8, y: 70), button: 0, clicks: 1, modifiers: 0)
+            window.down(second, button: 1, clicks: 1, modifiers: 0)
+            window.up(second, button: 1, clicks: 1, modifiers: 0)
+            window.move(end, held: true)
+            window.up(end, button: 0, clicks: 1, modifiers: 0)
+            XCTAssertEqual(changes, ["3"])
+        }
     }
 
     func testPaddedVerticalSliderUsesTheKnobCentersAsItsLimits() throws {

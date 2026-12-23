@@ -1221,6 +1221,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             guard scroll !== first, !scroll.style.id.isEmpty, scroll.scrollOffset != .zero else { return nil }
             return (scroll.style.id, scroll.scrollOffset)
         }
+        var strips: [(String, CGFloat)] = []
+        runtime.root.forEachDescendant { strip in
+            guard strip.kind == .hscroll, !strip.isPager, !strip.style.id.isEmpty, !strip.isInactiveAlternative else { return }
+            let offset = strip.leadingScrollOffset(strip.scrollOffset.x)
+            if offset != 0 { strips.append((strip.style.id, offset)) }
+        }
         if let position { setScrollPosition(position, updateImmediately: false) }
         update(context: context, document: document, bindLazyRowResources: bindLazyRowResources)
         updateNow()
@@ -1234,6 +1240,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             guard let scroll = scrollElement(id: id) else { continue }
             self.scroll(scroll, byX: offset.x - scroll.scrollOffset.x)
             self.scroll(scroll, by: offset.y - scroll.scrollOffset.y)
+        }
+        for (id, offset) in strips {
+            guard let strip = element(id: id), strip.kind == .hscroll else { continue }
+            self.scroll(strip, byX: strip.leadingScrollOffset(offset) - strip.scrollOffset.x)
         }
         if let field, focusField(id: field), let selection, let editor = window?.firstResponder as? NSText,
            NSMaxRange(selection) <= editor.string.utf16.count { editor.selectedRange = selection }
@@ -4628,7 +4638,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if let old = scrubHover, old !== target?.0 {
             scrubHover = nil
             scrubHoverValue = nil
-            scrub(old, "hover", nil)
+            if let action = old.style.onScrub { runtime.perform(action: action, on: old, arguments: [.string("hover"), .null]) }
         }
         guard let p, let (e, local) = target else { return }
         let v = scrubValue(e, sliderLocal(e, p) ?? local)
@@ -4730,7 +4740,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let name = LoomPlugins.keyName(event)
         if down {
             if focusTakesKey(name) { keyDown(with: event) }
-            else { _ = handle("key", [.string(name), LoomView.keyModifiers(event.modifierFlags)]) }
+            else { _ = handle("key", [.string(name), LoomView.keyModifiers(event.modifierFlags), .bool(event.isARepeat)]) }
         } else {
             _ = handle("keyUp", [.string(name)])
         }
@@ -4854,7 +4864,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         case .began:
             swipeDeltaX = 0
             let vertical = abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX)
-            swipeTarget = vertical ? nil : hit(runtime.root, p, { $0.style.onSwipe != nil })?.0
+            swipeTarget = vertical ? nil : hit(runtime.root, p, { $0.style.onSwipe != nil && !$0.style.disabled })?.0
             return swipeTarget != nil && event.scrollingDeltaY == 0
         case .changed:
             guard swipeTarget != nil else { return false }
@@ -4882,12 +4892,22 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private let warmQueue = DispatchQueue(label: "loom.text.warm", qos: .userInitiated)
+    private struct WarmTemplate {
+        let expr: Expr
+        let key: TextKey
+        let widths: [CGFloat]
+        let spansInk: ColorRef?
+    }
     private struct WarmState {
         var upTo: [ObjectIdentifier: Int] = [:]
         var downTo: [ObjectIdentifier: Int] = [:]
         var widths: [ObjectIdentifier: [CGFloat]] = [:]
         var inputs: [ObjectIdentifier: (row: ObjectIdentifier, version: Int)] = [:]
-        var templates: [ObjectIdentifier: [(Expr, TextKey, [CGFloat])]] = [:]
+        var templates: [ObjectIdentifier: [WarmTemplate]] = [:]
+
+        func viewportsAhead(_ id: ObjectIdentifier) -> Int {
+            templates[id]?.contains { $0.spansInk != nil } == true ? 3 : 4
+        }
     }
     private var warm = WarmState()
 
@@ -4913,26 +4933,37 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         defer { swap(&w, &warm) }
         let slack = viewportRows / 2
         let sameInputs = w.inputs[id].map { $0.row == ObjectIdentifier(row) && $0.version == textSystem.learnedVersion } ?? false
-        if sameInputs, let up = w.upTo[id], let down = w.downTo[id], up >= index + viewportRows * 4 - slack, down <= max(0, index - viewportRows * 3 + slack) { return }
-        let templates: [(Expr, TextKey, [CGFloat])]
+        if sameInputs, let up = w.upTo[id], let down = w.downTo[id], up >= index + viewportRows * w.viewportsAhead(id) - slack, down <= max(0, index - viewportRows * 3 + slack) { return }
+        let templates: [WarmTemplate]
         if sameInputs, let cached = w.templates[id] {
             templates = cached
         } else {
-            w.inputs[id] = (ObjectIdentifier(row), textSystem.learnedVersion)
-            var found: [(Expr, TextKey, [CGFloat])] = []
+            var found: [WarmTemplate] = []
             row.forEachDescendant { d in
-                guard d.locals.count == row.locals.count, let x = runtime.textExpr(of: d) else { return }
+                guard d.locals.count == row.locals.count else { return }
+                if let x = runtime.spansExpr(of: d) {
+                    if let box = d.textLayout as? TextBox, box.wrapped, box.key.host == nil, box.width < .greatestFiniteMagnitude {
+                        textSystem.learn(d.node, box.width)
+                    }
+                    let widths = textSystem.learnedWidths(d.node)
+                    guard widths.count == 1, d.style.counter.isEmpty, d.style.secretText.isEmpty else { return }
+                    let ink: ColorRef = d.effectiveForeground ?? .token("text")
+                    found.append(WarmTemplate(expr: x, key: TextSystem.key(text: "", like: d), widths: widths, spansInk: ink))
+                    return
+                }
+                guard let x = runtime.textExpr(of: d) else { return }
                 let key = TextSystem.key(text: "", like: d)
                 guard canShapeInBackground(key) else { return }
-                found.append((x, key, textSystem.learnedWidths(d.node)))
+                found.append(WarmTemplate(expr: x, key: key, widths: textSystem.learnedWidths(d.node), spansInk: nil))
             }
+            w.inputs[id] = (ObjectIdentifier(row), textSystem.learnedVersion)
             w.templates[id] = found
             templates = found
         }
         guard !templates.isEmpty else { return }
         var signature: [CGFloat] = []
         for t in templates {
-            signature += t.2
+            signature += t.widths
             signature.append(-1)
         }
         if w.widths[id] != signature {
@@ -4940,7 +4971,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             w.upTo[id] = nil
             w.downTo[id] = nil
         }
-        let ahead = index + viewportRows * 4
+        let ahead = index + viewportRows * w.viewportsAhead(id)
         let behind = max(0, index - viewportRows * 3)
         let up = w.upTo[id] ?? index
         let down = w.downTo[id] ?? index
@@ -4958,16 +4989,25 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let generation = text.currentGeneration
         warmQueue.async {
             var keys: [(key: TextKey, widths: [CGFloat])] = []
+            var wrapped: [(key: TextKey, width: CGFloat)] = []
             for (slots, rows) in jobs {
                 for locals in rows {
-                    for (x, k, widths) in templates {
-                        var key = k
-                        key.text = VM.eval(x, slots: slots, locals: locals, env: env, program: program).text
-                        keys.append((key, widths))
+                    for t in templates {
+                        let value = VM.eval(t.expr, slots: slots, locals: locals, env: env, program: program)
+                        guard let ink = t.spansInk else {
+                            var key = t.key
+                            key.text = value.text
+                            keys.append((key, t.widths))
+                            continue
+                        }
+                        guard !value.isNull, LoomHostText.id(value) == nil, LoomSpans.parse(value).images.isEmpty else { continue }
+                        let key = TextSystem.key(spans: value, from: t.key, ink: ink)
+                        for width in t.widths { wrapped.append((key, width)) }
                     }
                 }
             }
             text.warm(keys, generation: generation)
+            text.warmWrapped(wrapped, generation: generation)
         }
     }
 
@@ -5255,11 +5295,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     @inline(__always) func heldBlocksFastPath(_ scroll: Element) -> Bool {
-        heldPosition != nil || (!heldScrolls.isEmpty && heldScrolls[ObjectIdentifier(scroll)] != nil)
+        (heldPosition != nil && scroll === firstScroll()) || (!heldScrolls.isEmpty && heldScrolls[ObjectIdentifier(scroll)] != nil)
     }
 
     func releaseHeldPositionForNavigation(_ scroll: Element? = nil) {
-        releaseHeldPosition()
+        if heldPosition != nil, scroll == nil || scroll === firstScroll() { releaseHeldPosition() }
         guard !heldScrolls.isEmpty else { return }
         if let scroll { heldScrolls[ObjectIdentifier(scroll)] = nil } else { heldScrolls.removeAll() }
     }
@@ -6335,14 +6375,17 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         } else if missingScrolls.contains(id) {
             return nil
         }
+        var followsLayout = false
         func visit(_ element: Element) -> Element? {
             if element.kind == .scroll, element.style.id == id { return element }
+            if element.kind == .fits { followsLayout = true }
             for child in element.children where element.hostsChosenAlternative(child) {
                 if let scroll = visit(child) { return scroll }
             }
             return nil
         }
         let scroll = visit(runtime.root)
+        if followsLayout { return scroll }
         if let scroll {
             scrollsByID[id] = CachedScroll(element: scroll)
         } else if committed {
@@ -6360,16 +6403,18 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func firstScroll() -> Element? {
         if firstScrollGeneration == runtime.scrollTargetGeneration { return cachedFirstScroll }
+        var followsLayout = false
         func visit(_ element: Element) -> Element? {
             if element.kind == .scroll { return element }
-            for child in element.children {
+            if element.kind == .fits { followsLayout = true }
+            for child in element.children where element.hostsChosenAlternative(child) {
                 if let scroll = visit(child) { return scroll }
             }
             return nil
         }
         let scroll = visit(runtime.root)
         cachedFirstScroll = scroll
-        firstScrollGeneration = runtime.scrollTargetGeneration
+        firstScrollGeneration = followsLayout ? -1 : runtime.scrollTargetGeneration
         return scroll
     }
 
