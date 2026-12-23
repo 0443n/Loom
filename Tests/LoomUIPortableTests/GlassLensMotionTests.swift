@@ -28,6 +28,46 @@ final class GlassLensMotionTests: XCTestCase {
         XCTAssertEqual(GlassLensMotion.spring(centerDelta: 0, from: 0.5, to: 0.5), .move)
     }
 
+    private func flexed(lifted: Bool, until end: Double = 0.4) -> (flex: GlassLensFlex, widths: [Double], heights: [Double]) {
+        var flex = GlassLensFlex(), widths: [Double] = [], heights: [Double] = []
+        let travel = MetalGlassSpring(response: 0.4, dampingFraction: 0.85)
+        var center = MetalGlassSpringValue(0)
+        center.retarget(136, spring: travel, at: 0, quantum: 0)
+        for frame in 0...Int(end * 60) {
+            let time = Double(frame) / 60
+            flex.advance(to: time, center: center.value(at: time), lifted: lifted)
+            let shape = flex.apply(to: CGRect(x: -50, y: -50, width: 100, height: 100))
+            XCTAssertEqual(Double(shape.midX), 0, accuracy: 1e-9)
+            XCTAssertEqual(Double(shape.midY), 0, accuracy: 1e-9)
+            widths.append(Double(shape.width) / 100)
+            heights.append(Double(shape.height) / 100)
+        }
+        return (flex, widths, heights)
+    }
+
+    func testALiftedLensWidensAsItSpeedsUpAndGrowsTallAsItBrakes() throws {
+        let (_, widths, heights) = flexed(lifted: true)
+        XCTAssertEqual(try XCTUnwrap(widths.max()), 1.12, accuracy: 0.05)
+        XCTAssertEqual(try XCTUnwrap(heights.min()), 0.84, accuracy: 0.06)
+        let widest = try XCTUnwrap(widths.indices.max { widths[$0] < widths[$1] }), tallest = try XCTUnwrap(heights.indices.max { heights[$0] < heights[$1] })
+        XCTAssertLessThan(widest, tallest)
+        XCTAssertGreaterThan(heights[tallest], 1.03)
+    }
+
+    func testALensMovedByCodeKeepsItsShape() {
+        let (flex, widths, heights) = flexed(lifted: false)
+        XCTAssertTrue((widths + heights).allSatisfy { $0 == 1 })
+        XCTAssertTrue(flex.isSettled)
+    }
+
+    func testTheSquashDiesOutAndAGapStartsAfresh() {
+        XCTAssertTrue(flexed(lifted: true, until: 3).flex.isSettled)
+        var moving = flexed(lifted: true, until: 0.15).flex
+        XCTAssertFalse(moving.isSettled)
+        moving.advance(to: 5, center: 900, lifted: true)
+        XCTAssertTrue(moving.isSettled)
+    }
+
     private typealias Grid = MetalGlassSegmentedLens.FrameGrid
 
     private let rest = CGRect(x: 10, y: 4, width: 40, height: 20), lifted = CGRect(x: 2, y: -4, width: 56, height: 36)

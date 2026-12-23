@@ -31,6 +31,69 @@ enum GlassLensMotion {
     }
 }
 
+struct GlassLensFlex {
+    private struct Axis {
+        let gain: Double
+        let memory: Double
+        let stiffness: Double
+        let damping: Double
+        let range: ClosedRange<Double>
+        var average = 0.0
+        var offset = 0.0
+        var velocity = 0.0
+
+        init(gain: Double, memory: Double, response: Double, dampingFraction: Double, range: ClosedRange<Double>) {
+            let omega = 2 * Double.pi / response
+            self.gain = gain
+            self.memory = memory
+            self.range = range
+            stiffness = omega * omega
+            damping = 2 * dampingFraction * omega
+        }
+
+        var scale: Double { min(range.upperBound, max(range.lowerBound, 1 + offset)) }
+        var isSettled: Bool { abs(offset) < 0.0005 && abs(velocity) < 0.005 && average * abs(gain) < 0.0005 }
+
+        mutating func step(speed: Double, by dt: Double) {
+            average += (speed - average) * (1 - exp(-dt / memory))
+            velocity += (stiffness * (gain * (speed - average) - offset) - damping * velocity) * dt
+            offset += velocity * dt
+        }
+    }
+
+    private static let resetGap = 0.1
+    private static let stepLength = 1.0 / 480
+
+    private var x = Axis(gain: 3.1e-4, memory: 0.15, response: 0.63, dampingFraction: 0.53, range: 0.83...1.18)
+    private var y = Axis(gain: -3.8e-4, memory: 0.2, response: 0.61, dampingFraction: 0.54, range: 0.73...1.18)
+    private var last: (time: Double, center: Double)?
+
+    var isSettled: Bool { x.isSettled && y.isSettled }
+
+    mutating func reset() { self = GlassLensFlex() }
+
+    mutating func advance(to time: Double, center: Double, lifted: Bool) {
+        guard let last, time - last.time < Self.resetGap else {
+            reset()
+            self.last = (time, center)
+            return
+        }
+        let elapsed = time - last.time
+        guard elapsed > 0 else { return }
+        let speed = lifted ? abs(center - last.center) / elapsed : 0, steps = max(1, Int((elapsed / Self.stepLength).rounded(.up)))
+        for _ in 0..<steps {
+            x.step(speed: speed, by: elapsed / Double(steps))
+            y.step(speed: speed, by: elapsed / Double(steps))
+        }
+        self.last = (time, center)
+    }
+
+    func apply(to frame: CGRect) -> CGRect {
+        let width = Double(frame.width) * x.scale, height = Double(frame.height) * y.scale
+        return CGRect(x: Double(frame.midX) - width / 2, y: Double(frame.midY) - height / 2, width: width, height: height)
+    }
+}
+
 struct LoomGlassLensSprings {
     private var x = MetalGlassSpringValue(0)
     private var y = MetalGlassSpringValue(0)

@@ -18,6 +18,7 @@ final class LoomMetalLens {
     private var surfaces = LoomSurfaceRing<LoomGlassSurface>()
     private(set) var inFlight = 0
     private var springs = LoomGlassLensSprings()
+    private var flex = GlassLensFlex()
     private var dark = false
     private(set) var draws = 0
     private(set) var lastSeconds = 0.0
@@ -68,6 +69,7 @@ final class LoomMetalLens {
         pill.backgroundColor = restingTint
         if !springs.isPlaced || animation.duration <= 0 || LoomMetalGlass.stills {
             springs.place(frame, progress: Double(progress))
+            flex.reset()
         } else {
             springs.move(to: frame, progress: Double(progress), receipt: LoomMetalGlass.clock?() ?? LoomScreenFrames.shared.hostTime())
             startQueued(waiting: true)
@@ -78,7 +80,7 @@ final class LoomMetalLens {
             guard let self else { return }
             self.startQueued(waiting: false)
             DispatchQueue.main.async { [weak self] in self?.draw() }
-            if self.springs.isSettled(at: LoomMetalLens.now()), self.inFlight == 0, !self.raises || self.progress <= 0.001 {
+            if self.springs.isSettled(at: LoomMetalLens.now()), self.flex.isSettled, self.inFlight == 0, !self.raises || self.progress <= 0.001 {
                 self.link?.invalidate()
                 self.link = nil
                 DispatchQueue.main.async { [weak self] in self?.draw() }
@@ -154,7 +156,27 @@ final class LoomMetalLens {
         inside.masksToBounds = true
         for layer in magnified { inside.addSublayer(layer) }
         out.addSublayer(inside)
+        out.addSublayer(innerShadow(lens, radius: radius, opacity: progress))
         return out
+    }
+
+    private func innerShadow(_ lens: CGRect, radius: CGFloat, opacity: CGFloat) -> CALayer {
+        let clip = LoomLensLayers.plain(), ring = CAShapeLayer(), path = CGMutablePath()
+        clip.frame = lens
+        clip.cornerRadius = radius
+        clip.masksToBounds = true
+        path.addRect(clip.bounds.insetBy(dx: -32, dy: -32))
+        path.addRoundedRect(in: clip.bounds.insetBy(dx: -1, dy: -1), cornerWidth: radius + 1, cornerHeight: radius + 1)
+        ring.frame = clip.bounds
+        ring.path = path
+        ring.fillRule = .evenOdd
+        ring.fillColor = CGColor(gray: 0, alpha: 1)
+        ring.shadowColor = CGColor(gray: 0, alpha: 1)
+        ring.shadowOffset = CGSize(width: 0, height: 7)
+        ring.shadowRadius = 3
+        ring.shadowOpacity = Float(0.06 * opacity)
+        clip.addSublayer(ring)
+        return clip
     }
 
     func draw() {
@@ -163,7 +185,11 @@ final class LoomMetalLens {
         let grid = LoomMetalLens.grid
         let progress = springs.optics(at: t, grid: grid)
         let lift = springs.progress(at: t, grid: grid)
-        let frame = springs.frame(at: t, grid: grid)
+        var frame = springs.frame(at: t, grid: grid)
+        if springs.followsTabs, !LoomMetalGlass.stills {
+            flex.advance(to: t, center: Double(frame.midX), lifted: lift > 0.001)
+            frame = flex.apply(to: frame)
+        }
         guard frame.width >= 2, frame.height >= 2 else {
             output.contents = nil
             raised.contents = nil
