@@ -8,6 +8,7 @@ final class Painter {
     let images: Images
     let animations: Animations
     var palette: Palette { type.palette }
+    var scale: CGFloat = 1
     var time = 0.0 {
         didSet {
             active = loom_host_active()

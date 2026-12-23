@@ -198,6 +198,7 @@ final class Screen: LoomRuntimeDelegate {
         type.spoilers.time = time
         type.sweep()
         session.engine.scale = CGFloat(scale)
+        painter.scale = CGFloat(scale)
         for (name, value) in updates { runtime.set(name, value) }
         updates = [:]
         session.keptElements = keptElements

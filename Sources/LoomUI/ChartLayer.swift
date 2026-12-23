@@ -748,8 +748,8 @@ final class ChartLayer: LoomLayer {
 
     private func updateYAxis(_ axis: YAxisKey) {
         let pr = axis.plotRect
-        let usesBarGrid = ChartAxisLayout.usesBarGrid(type: axis.type, dualAxis: axis.dualAxis)
-        let gridColor = usesBarGrid ? palette.barGridLine : palette.gridLine
+        let paint = ChartAxisPaint(type: axis.type, dualAxis: axis.dualAxis, seriesCount: seriesColors.count)
+        let gridColor = palette[paint.grid]
         let active = ChartAxisLayout.activeGridTicks(
             leftTicks: axis.leftTicks,
             leftRange: axis.left,
@@ -773,11 +773,11 @@ final class ChartLayer: LoomLayer {
         }
         for i in grid.lines.count..<gridLayers.count { gridLayers[i].isHidden = true }
         baselineLayer.isHidden = false
-        baselineLayer.backgroundColor = usesBarGrid ? palette.barGridLine : palette.baseLine
+        baselineLayer.backgroundColor = palette[paint.baseline]
         baselineLayer.frame = grid.baseline
 
-        let leftColor = axis.dualAxis ? seriesColors.first ?? palette.secondary : palette.secondary
-        let rightColor = axis.dualAxis && seriesColors.count >= 2 ? seriesColors[1] : palette.secondary
+        let leftColor = paint.leftSeries.map { seriesColors[$0] } ?? palette.secondary
+        let rightColor = paint.rightSeries.map { seriesColors[$0] } ?? palette.secondary
         updateVerticalTickLayers(&leftTickLayers, ticks: axis.leftTicks, range: axis.left, color: leftColor, currency: axis.currency, plotRect: pr, scale: axis.scale, rightAligned: false)
         updateVerticalTickLayers(&rightTickLayers, ticks: axis.rightTicks, range: axis.right ?? axis.left, color: rightColor, currency: "", plotRect: pr, scale: axis.scale, rightAligned: true)
     }
