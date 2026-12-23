@@ -162,7 +162,7 @@ fn placed(group: Group, bounds: Bounds<Pixels>) -> Item {
 }
 
 impl Stage {
-    fn depth(&self) -> usize {
+    pub(super) fn depth(&self) -> usize {
         self.layering.fades.len() + self.layering.rounds.len() + self.groups.len()
     }
 
@@ -198,19 +198,23 @@ impl Stage {
         true
     }
 
-    fn plain(&self, start: usize, area: &Bounds<Pixels>) -> Option<Hsla> {
+    fn plain(&mut self, start: usize, area: &Bounds<Pixels>) -> Option<Hsla> {
         let (behind, faded) = self.frame.items.split_at(start);
         if faded.iter().any(|item| matches!(item.shape, Shape::Group(Group::Erase | Group::Outside, _))) {
             return None;
         }
         let first = self.layering.fades.last().copied().max(self.layers.start()).unwrap_or(0);
-        let nearest = behind.get(first..)?.iter().rev().take(MAX_BEHIND).find(|item| touches(item, area))?;
-        plain_color(nearest, area)
+        let at = first + behind.get(first..)?.iter().enumerate().rev().take(MAX_BEHIND).find(|(_, item)| touches(item, area))?.0;
+        let color = plain_color(&behind[at], area)?;
+        self.replay.look_behind(at);
+        Some(color)
     }
 
-    fn region(&self, bounds: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
+    fn region(&mut self, bounds: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
         let margin = px(1. / self.scale.max(1.));
-        let region = on_pixels(bounds.dilate(margin), self.scale.max(1.)).intersect(self.clips.last()?);
+        let (clip, whole) = (self.clips.last()?, on_pixels(bounds.dilate(margin), self.scale.max(1.)));
+        self.replay.cut(&whole, clip);
+        let region = whole.intersect(clip);
         (!region.is_empty()).then_some(region)
     }
 }
