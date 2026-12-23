@@ -1942,10 +1942,10 @@ final class LoomGlassLabelTextures {
 
 @available(macOS 10.14, *)
 extension LoomMetalGlassPipelines {
-    func clipped(_ cb: MTLCommandBuffer, _ out: MTLTexture, plan: LoomMetalGlassGroup.Plan) -> MTLTexture? {
+    func clipped(_ cb: MTLCommandBuffer, _ out: MTLTexture, plan: LoomMetalGlassGroup.Plan, scene: MetalGlassScene? = nil) -> MTLTexture? {
         guard let src = snapshot(cb, out, role: "control.clipsrc"), let dst = cached("control.clipped", out.width, out.height, out.pixelFormat),
               let state = pipeline("canvas_vert", "gc_clip_frag", out.pixelFormat, blend: false) else { return nil }
-        let u = MetalGlassPacker.pack(scene: plan.shader, capture: plan.pyramid.geometry)
+        let u = MetalGlassPacker.pack(scene: scene ?? plan.shader, capture: plan.pyramid.geometry)
         let rp = MTLRenderPassDescriptor()
         rp.colorAttachments[0].texture = dst
         rp.colorAttachments[0].loadAction = .dontCare
@@ -2140,11 +2140,29 @@ extension LoomGlassSegmentedControl {
 
 @available(macOS 10.14, *)
 extension LoomMetalGlassPipelines {
-    func lensContent(_ plan: LoomMetalGlassGroup.Plan, rect: CGRect, canvas: [Double], scale: Double, progress: Double, dark: Bool, items: MTLTexture? = nil) -> (MTLCommandBuffer, MTLTexture) -> Bool {
+    private func warp(_ cb: MTLCommandBuffer, _ out: MTLTexture, plan: LoomMetalGlassGroup.Plan, lens: CGRect, platter: CGRect, canvas: [Double], scale: Double, progress: Double) -> Bool {
+        guard let warp = GlassSegmentedPasses.Displacement(lens: lens, canvas: canvas, scale: scale, progress: progress),
+              var base = MetalGlassControlScenes.lens(frame: platter, canvas: canvas, scale: scale) else { return true }
+        var scene = warp.scene
+        let origin = [Double(plan.originPixels[0]), Double(plan.originPixels[1])]
+        base.originPx = origin
+        scene.originPx = origin
+        guard let clip = clipped(cb, out, plan: plan, scene: base), let snap = snapshot(cb, out, role: "control.snap") else { return false }
+        let saved = gcOrigin
+        gcOrigin = [Float(plan.originPixels[0]), Float(plan.originPixels[1]), Float(scale)]
+        defer { gcOrigin = saved }
+        return controlPass(cb, out, "gc_displace_native_frag", canvas: CGSize(width: canvas[0], height: canvas[1]), params: warp.parameters(scale: scale), texture: snap,
+                           texture1: clip, uniforms: MetalGlassPacker.pack(scene: scene, capture: plan.pyramid.geometry))
+    }
+
+    func lensContent(_ plan: LoomMetalGlassGroup.Plan, rect: CGRect, canvas: [Double], scale: Double, progress: Double, dark: Bool, items: (texture: MTLTexture, platter: CGRect)? = nil) -> (MTLCommandBuffer, MTLTexture) -> Bool {
         let local = CGRect(x: rect.minX - plan.canvas.minX, y: rect.minY - plan.canvas.minY, width: rect.width, height: rect.height)
         let pillOffset = dark ? 0.08 : -0.08
         return { cb, out in
-            if let items, !self.over(cb, [(items, MetalGlassPlacement(x: 0, y: 0, clip: nil))], onto: out) { return false }
+            if let items {
+                guard self.warp(cb, out, plan: plan, lens: rect, platter: items.platter, canvas: canvas, scale: scale, progress: progress),
+                      self.over(cb, [(items.texture, MetalGlassPlacement(x: 0, y: 0, clip: nil))], onto: out) else { return false }
+            }
             if self.drawsGPUI(plan, over: out, commandBuffer: cb, build: {
                 $0.lens(rect: rect, canvas: canvas, scale: scale, progress: progress, dark: dark, drawsPill: items == nil, plan: plan.core)
             }) { return true }

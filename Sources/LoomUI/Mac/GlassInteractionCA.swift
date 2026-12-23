@@ -164,6 +164,8 @@ extension LoomSpring {
 
     static let liftOn = LoomSpring(LoomGlassPressSpringParameters.liftOn)
     static let liftOff = LoomSpring(LoomGlassPressSpringParameters.liftOff)
+    static let barLiftOn = LoomSpring(LoomGlassPressSpringParameters.barLiftOn)
+    static let barLiftOff = LoomSpring(LoomGlassPressSpringParameters.barLiftOff)
 
     static let pressScale: LoomSpring = {
         let spring = LoomView.pressSpring(keyPath: "transform", on: true)
@@ -198,8 +200,8 @@ final class LoomGlassTouch {
         LoomGlassTouchPlan.ancestorPressed(e)
     }
 
-    static func transform(size: CGSize, tracking: Bool, stretch: CGPoint) -> CATransform3D {
-        let s = LoomGlassTouchPlan.stretch(size: size, tracking: tracking, delta: stretch)
+    static func transform(size: CGSize, tracking: Bool, stretch: CGPoint, lift: Double = 4) -> CATransform3D {
+        let s = LoomGlassTouchPlan.stretch(size: size, tracking: tracking, delta: stretch, lift: lift)
         return transform(s)
     }
 

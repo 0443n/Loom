@@ -110,4 +110,21 @@ final class GlassLensMotionTests: XCTestCase {
         XCTAssertEqual(springs.frame(at: 3, grid: nil).minX, rest.minX, accuracy: 0.5)
         XCTAssertTrue(springs.isSettled(at: 20))
     }
+
+    func testATabTapStaysLiftedAndDropsTheSizeBeforeTheOptics() {
+        var springs = LoomGlassLensSprings()
+        springs.followsTabs = true
+        let rest = CGRect(x: 0, y: 4, width: 70, height: 40), next = rest.offsetBy(dx: 140, dy: 0)
+        springs.place(rest, progress: 0)
+        func start() { springs.startQueued(replaying: true, grid: nil, timerTime: nil) }
+        springs.move(to: next.insetBy(dx: -8, dy: -8), progress: 1, receipt: 10)
+        start()
+        springs.move(to: next, progress: 0, receipt: 10.06)
+        start()
+        XCTAssertGreaterThan(springs.progress(at: 10.21, grid: nil), 0.9)
+        XCTAssertEqual(springs.optics(at: 10.4, grid: nil), 0.4, accuracy: 0.4)
+        XCTAssertGreaterThan(springs.optics(at: 10.4, grid: nil), springs.progress(at: 10.4, grid: nil) + 0.05)
+        XCTAssertEqual(springs.frame(at: 12, grid: nil).midX, next.midX, accuracy: 0.01)
+        XCTAssertTrue(springs.isSettled(at: 13))
+    }
 }

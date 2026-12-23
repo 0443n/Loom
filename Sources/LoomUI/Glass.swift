@@ -406,8 +406,9 @@ extension Renderer {
         let nativeSegments = e.kind == .segments && !e.style.glassSize.isEmpty && LoomMetalGlass.usable
         let wrapsSegments = e.kind == .segments && !nativeSegments && (e.textLayout as? SegmentsBox)?.key.compactStyle == nil
         let v = nativeSegments ? Value.null : wrapsSegments ? LoomSegmentsGeometry.glass(e.style.backdrop) : e.style.backdrop
+        let blursOnly = glassFactory != nil && LoomSurfaceValues.field(v, "forceBlur")?.isTruthy == true
         let mode = GlassSurfaceMode(glass: LoomSurfaceValues.field(v, "material")?.text == "glass",
-                                    baked: Renderer.bakesGlass(v), metal: LoomMetalGlass.usable, hosted: glassFactory != nil)
+                                    baked: Renderer.bakesGlass(v), metal: LoomMetalGlass.usable && !blursOnly, hosted: glassFactory != nil)
         mode.clearUnused { part in
             switch part {
             case .baked: dropBakedGlass(l)

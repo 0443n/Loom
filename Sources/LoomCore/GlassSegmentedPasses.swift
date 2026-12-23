@@ -42,6 +42,16 @@ public struct GlassSegmentedPasses {
         public let amount: Float
         public let flex: Float
 
+        init(scene: MetalGlassScene, lens: CGRect, height: Double, amount: Float, flex: Float) {
+            (self.scene, self.lens, self.height, self.amount, self.flex) = (scene, lens, height, amount, flex)
+        }
+
+        public init?(lens: CGRect, canvas: [Double], scale: Double, progress: Double) {
+            guard progress > 0, var scene = MetalGlassControlScenes.lens(frame: lens, canvas: canvas, scale: scale) else { return nil }
+            scene.elements[0].gradientOvalization = 0.5
+            self.init(scene: scene, lens: lens, height: Double(lens.height) * 36 / 70, amount: Float(9 * progress * scale), flex: 1)
+        }
+
         public func parameters(scale: Double) -> [Float] {
             [Float(lens.minX * scale), Float(lens.minY * scale), Float(lens.maxX * scale), Float(lens.maxY * scale), Float(height), amount, flex]
         }

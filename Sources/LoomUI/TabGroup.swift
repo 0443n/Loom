@@ -323,13 +323,13 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
         if gesture != nil, state.stretches, !reduceMotion, let group, let layer = group.renderObject as? LoomLayer {
             elasticElement = group
             elasticLayer = layer
-            updateElasticSelection(stretch: .zero, spring: .liftOn)
+            updateElasticSelection(stretch: .zero, spring: lens?.metal == nil ? .liftOn : .barLiftOn)
         }
     }
 
     private func updateElasticSelection(stretch: CGPoint, spring: LoomSpring? = nil) {
         guard let element = elasticElement, let layer = elasticLayer, layer.owner === element, element.renderObject === layer else { return }
-        let press = LoomGlassTouch.transform(size: size, tracking: true, stretch: stretch)
+        let press = LoomGlassTouch.transform(size: size, tracking: true, stretch: stretch, lift: lens?.metal == nil ? 4 : LoomGlassTouchPlan.barLift(height: Double(size.height)))
         LoomGlassTouch.apply(layer, press, spring: spring)
         view?.followGlassPress(element, press: press, spring: spring)
     }
@@ -341,7 +341,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
             elasticLayer = nil
             return
         }
-        let spring: LoomSpring? = animated && layer.pressTransform != nil ? .liftOff : nil
+        let spring: LoomSpring? = animated && layer.pressTransform != nil ? (lens?.metal == nil ? .liftOff : .barLiftOff) : nil
         LoomGlassTouch.apply(layer, nil, spring: spring)
         view?.followGlassPress(element, press: nil, spring: spring)
         if !animated {
@@ -504,7 +504,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
         let look = state.pill(in: layout, nativeLens: lens != nil, reduceMotion: reduceMotion, origin: hostOrigin(), press: press) { index in
             (restFrame(items[index]), poses[ObjectIdentifier(items[index])].offset)
         }
-        let frame = look.frame
+        let frame = look.isLifted ? fitted(look.frame) : look.frame
         if let lens {
             let sources: [LoomLensSource] = state.reorderGesture != nil || pickupItem != nil ? [] : items.compactMap { e in
                 guard let l = layer(e), l.animation(forKey: "loom.tabGroup.transform") == nil else { return nil }
@@ -590,8 +590,10 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
 
     private func pickupFrame(for e: Element) -> CGRect? {
         guard let l = layer(e) else { return nil }
-        return LoomTabGroupLayout.lifted(l.convert(l.bounds, to: host), nativeLens: lens != nil)
+        return fitted(LoomTabGroupLayout.lifted(l.convert(l.bounds, to: host), nativeLens: lens != nil))
     }
+
+    private func fitted(_ frame: CGRect) -> CGRect { lens?.metal == nil ? frame : frame.insetBy(dx: 2, dy: 0) }
 
     private func startPickup(for e: Element) {
         guard !reduceMotion else { return }

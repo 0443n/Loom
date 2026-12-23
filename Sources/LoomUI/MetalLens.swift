@@ -36,6 +36,7 @@ final class LoomMetalLens {
 
     func raise(over items: CALayer) {
         self.items = items
+        springs.followsTabs = true
         guard let parent = items.superlayer else { return raised.removeFromSuperlayer() }
         let layers = parent.sublayers ?? []
         guard let index = layers.firstIndex(of: items) else { return }
@@ -44,7 +45,7 @@ final class LoomMetalLens {
 
     private var raises: Bool { items != nil && raised.superlayer != nil && !sources.isEmpty }
 
-    var progress: CGFloat { CGFloat(springs.progress(at: LoomMetalLens.now(), grid: LoomMetalLens.grid)) }
+    var progress: CGFloat { CGFloat(springs.optics(at: LoomMetalLens.now(), grid: LoomMetalLens.grid)) }
 
     static func now() -> Double { LoomMetalGlass.clock?() ?? LoomScreenFrames.shared.modelTime }
 
@@ -106,11 +107,11 @@ final class LoomMetalLens {
         }
     }
 
-    private func itemsLayer(_ items: CALayer, lens frame: CGRect, progress: CGFloat) -> CALayer? {
+    private func itemsLayer(_ items: CALayer, lens frame: CGRect, progress: CGFloat, lift: CGFloat) -> CALayer? {
         let live = !LoomMetalGlass.stills
         guard let host = output.superlayer, let whole = LoomLayerCopy(items, presentation: live) else { return nil }
         let lens = items.convert(frame, from: host), radius = min(lens.width, lens.height) / 2
-        let magnification = LoomLensPortalPlacement(source: .zero, center: .zero, lens: .zero, progress: progress).magnification
+        let magnification = 1 + 0.16 * lift
         let magnified = sources.compactMap { source -> CALayer? in
             let frame = items.convert(source.layer.bounds, from: source.layer)
             guard frame.intersects(lens), let copy = LoomLayerCopy(source.layer, presentation: live) else { return nil }
@@ -157,7 +158,8 @@ final class LoomMetalLens {
         guard #available(macOS 10.14, *), let host = output.superlayer, let pipelines = LoomMetalGlassPipelines.shared, springs.isPlaced else { return }
         let t = LoomMetalGlass.stills ? (LoomMetalGlass.clock?() ?? LoomHostClock.now + 10) : LoomMetalLens.now()
         let grid = LoomMetalLens.grid
-        let progress = springs.progress(at: t, grid: grid)
+        let progress = springs.optics(at: t, grid: grid)
+        let lift = springs.progress(at: t, grid: grid)
         let frame = springs.frame(at: t, grid: grid)
         guard frame.width >= 2, frame.height >= 2 else {
             output.contents = nil
@@ -183,7 +185,7 @@ final class LoomMetalLens {
               let target = pipelines.device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(plan.width, plan.height), iosurface: surface, plane: 0) else { return }
         var icons: MTLTexture?
         if raises, let items {
-            guard let made = itemsLayer(items, lens: frame, progress: CGFloat(progress)) else { return }
+            guard let made = itemsLayer(items, lens: frame, progress: CGFloat(progress), lift: CGFloat(lift)) else { return }
             icons = pipelines.capture(origin: items.convert(plan.canvas.origin, from: root), width: plan.width, height: plan.height, scale: scale,
                                       background: CGColor(gray: 0, alpha: 0), space: LoomRasterSpace.sRGB, owner: raised) { made }
             guard icons != nil else { return }
@@ -191,7 +193,7 @@ final class LoomMetalLens {
         let inset = min(rect.width, rect.height) / 2 * (1 - 0.5.squareRoot())
         let inner = rect.insetBy(dx: inset, dy: inset).offsetBy(dx: -plan.canvas.minX, dy: -plan.canvas.minY)
         let keep = icons == nil ? nil : [inner.minX, inner.minY, inner.maxX, inner.maxY].map { Float($0 * scale) }
-        let content = pipelines.lensContent(plan, rect: rect, canvas: canvas, scale: Double(scale), progress: progress, dark: dark, items: icons)
+        let content = pipelines.lensContent(plan, rect: rect, canvas: canvas, scale: Double(scale), progress: progress, dark: dark, items: items.flatMap { items in icons.map { ($0, items.convert(items.bounds, to: root)) } })
         surfaces.advance()
         let place = { [weak self] in
             guard let self, let parent = shown.superlayer else { return }

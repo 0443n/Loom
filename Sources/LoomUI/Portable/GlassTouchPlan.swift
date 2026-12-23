@@ -11,11 +11,13 @@ struct LoomGlassStretch: Equatable {
 }
 
 extension LoomGlassTouchPlan {
-    static func stretch(size: CGSize, tracking: Bool, delta: CGPoint) -> LoomGlassStretch {
+    static func barLift(height: Double) -> Double { 16 - 12 * min(1, max(0, (height - 44) / 116)) }
+
+    static func stretch(size: CGSize, tracking: Bool, delta: CGPoint, lift: Double = 4) -> LoomGlassStretch {
         let width = max(1, Double(size.width)), height = max(1, Double(size.height))
         let aspect = width / height
         guard tracking else { return .identity }
-        let base = 1 + 4 / (width < height ? height : width)
+        let base = 1 + lift / (width < height ? height : width)
         let x = Double(delta.x) / aspect
         let y = Double(delta.y)
         let length = (x * x + y * y).squareRoot()
