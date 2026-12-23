@@ -62,6 +62,8 @@ mod scroll;
 mod secrets;
 mod shade;
 mod shader;
+#[cfg(target_os = "windows")]
+mod share;
 mod shield;
 mod silhouette;
 #[cfg(target_os = "linux")]

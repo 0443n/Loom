@@ -3143,6 +3143,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "windows 0.62.2",
+ "windows-collections",
  "windows-future",
  "windows-registry",
  "winsafe",

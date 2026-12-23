@@ -364,6 +364,8 @@ bool loom_dialog_show(uint32_t id, bool save, uint64_t owner, uint32_t options, 
                       const char *_Nonnull folder, const char *_Nonnull name, const char *_Nonnull extension, const char *_Nonnull filters,
                       void (*_Nonnull event)(uint32_t id, uint32_t kind, const char *_Nonnull text));
 void loom_dialog_cancel(uint32_t id);
+bool loom_share_show(uint32_t id, uint64_t window, const char *_Nonnull title, const char *_Nonnull text, const char *_Nonnull link, const char *_Nonnull files,
+                     void (*_Nonnull reply)(uint32_t id, bool shared));
 void loom_transport_observe(void (*_Nonnull event)(uint32_t kind, int64_t value));
 bool loom_transport_show(LoomTransport state, uint32_t changes, const char *_Nonnull title, const char *_Nonnull artist);
 void loom_transport_clear(void);
