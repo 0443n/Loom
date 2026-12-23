@@ -79,17 +79,23 @@ package extension NSView {
 package enum LoomNativeWindowChanges {
     package static var occlusion: Notification.Name { NSWindow.didChangeOcclusionStateNotification }
 
-    package static func names<Change>(key: Change, main: Change, application: Change, occlusion: Change) -> [Notification.Name: Change] {
+    package static func names<Change>(key: Change, main: Change, application: Change, display: Change, occlusion: Change) -> [Notification.Name: Change] {
         [
             NSWindow.didBecomeKeyNotification: key,
             NSWindow.didResignKeyNotification: key,
             NSWindow.didBecomeMainNotification: main,
             NSWindow.didResignMainNotification: main,
+            NSWindow.didChangeScreenNotification: display,
+            NSWindow.didChangeScreenProfileNotification: display,
             NSApplication.didBecomeActiveNotification: application,
             NSApplication.didResignActiveNotification: application,
             Self.occlusion: occlusion
         ]
     }
+}
+
+package extension NSWindow {
+    var shownColorSpace: CGColorSpace? { (screen?.colorSpace ?? colorSpace)?.cgColorSpace }
 }
 
 package typealias LoomNativeView = NSView

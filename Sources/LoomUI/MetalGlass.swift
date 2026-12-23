@@ -855,6 +855,16 @@ struct LoomMetalGlassSpace {
         return LoomMetalGlassSpace(name: name, cgSpace: space, gamma: estimatedGamma(space) ?? 2.2)
     }
 
+    private static var recent: (space: CGColorSpace, made: LoomMetalGlassSpace)?
+
+    static func shown(_ display: CGColorSpace?) -> LoomMetalGlassSpace {
+        guard let space = LoomMetalGlass.workingSpace ?? display else { return .sRGB }
+        if let recent, CFEqual(recent.space, space) { return recent.made }
+        let made = LoomMetalGlassSpace.of(space)
+        recent = (space, made)
+        return made
+    }
+
     static func estimatedGamma(_ space: CGColorSpace) -> Double? {
         guard space.copyICCData() != nil, let linear = CGColorSpace(name: CGColorSpace.extendedLinearSRGB) else { return nil }
         func g(_ v: CGFloat) -> Double? {
@@ -1857,7 +1867,7 @@ extension Renderer {
     }
 
     func metalGlassSpace(still: Bool) -> LoomMetalGlassSpace {
-        LoomMetalGlassSpace.of(LoomMetalGlass.workingSpace ?? (still ? nil : windowColorSpace))
+        still ? .of(LoomMetalGlass.workingSpace) : .shown(windowColorSpace)
     }
 
     func drawMetalControl(_ c: LoomGlassSegmentedControl?) {

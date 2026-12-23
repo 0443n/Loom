@@ -110,6 +110,19 @@ final class MetalTabBarTests: XCTestCase {
         XCTAssertNotEqual(blank.data, expected.data)
     }
 
+    func testGlassWorksInTheDisplaysSpaceWhateverTheWindowIsTagged() throws {
+        let view = try view(MetalTabBarTests.glass)
+        show(view)
+        let window = try XCTUnwrap(view.window), screen = try XCTUnwrap(window.screen?.colorSpace?.cgColorSpace)
+        let expected = LoomMetalGlassSpace.of(screen)
+        for tag in [NSColorSpace.sRGB, NSColorSpace.displayP3] {
+            window.colorSpace = tag
+            XCTAssertEqual(LoomMetalGlassSpace.shown(window.shownColorSpace).name, expected.name)
+            XCTAssertEqual(LoomMetalGlassSpace.shown(under: try XCTUnwrap(element(view, id: "glass")?.renderObject as? CALayer)).name, expected.name)
+        }
+        XCTAssertEqual(LoomMetalGlassSpace.shown(nil).name, LoomMetalGlassSpace.sRGB.name)
+    }
+
     func testUntintedGlassTakesTheHostsBaseTint() throws {
         defer { LoomGlassSetup.baseTint = nil }
         LoomGlassSetup.baseTint = { _, appearance in CGColor(srgbRed: appearance == "dark" ? 0 : 1, green: 0, blue: 0, alpha: 1) }

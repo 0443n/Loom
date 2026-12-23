@@ -3,9 +3,9 @@ import LoomCore
 
 final class LoomWindowActivityObserver<Window: AnyObject, View: AnyObject> {
     enum Change {
-        case key, main, application, occlusion
+        case key, main, display, application, occlusion
 
-        var affectsGlass: Bool { self == .key || self == .main }
+        var affectsGlass: Bool { self == .key || self == .main || self == .display }
     }
 
     private let registry: LoomWindowViewRegistry<Window, View>

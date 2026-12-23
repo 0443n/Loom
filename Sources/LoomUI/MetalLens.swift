@@ -178,19 +178,25 @@ final class LoomMetalLens {
         let rect = host.convert(frame, to: root)
         let canvas = [Double(root.bounds.width), Double(root.bounds.height)]
         guard var lens = MetalGlassControlScenes.lens(frame: rect, canvas: canvas, scale: Double(scale)) else { return }
-        lens.renderOptions.targetGamma = 2.2
+        let space = LoomMetalGlass.stills ? LoomMetalGlassSpace.sRGB : .shown(under: root)
+        lens.renderOptions.targetGamma = space.gamma
         guard let plan = LoomMetalGlassGroup.plan(lens, pad: 4),
               let copy = LoomLayerCopy(root, presentation: !LoomMetalGlass.stills, limit: LoomLayerCopyLimit(stop: output, skipped: [], clip: plan.canvas)),
               let backdrop = pipelines.capture(copy, origin: plan.canvas.origin, width: plan.width, height: plan.height, scale: scale,
-                                               background: root.backgroundColor ?? CGColor(gray: 1, alpha: 1), space: LoomRasterSpace.sRGB, owner: self) else { return }
-        guard let surface = surfaces.current(fits: { $0.width == plan.width && $0.height == plan.height },
-                                             make: { LoomShaders.shared.makeStillTarget(width: plan.width, height: plan.height)?.0 }),
+                                               background: root.backgroundColor ?? CGColor(gray: 1, alpha: 1), space: space.cgSpace, owner: self) else { return }
+        guard let surface = surfaces.current(space: space.name, fits: { $0.width == plan.width && $0.height == plan.height },
+                                             make: { LoomShaders.shared.makeStillTarget(width: plan.width, height: plan.height, space: space.cgSpace.copyPropertyList())?.0 }),
               let target = pipelines.device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(plan.width, plan.height), iosurface: surface, plane: 0) else { return }
         var icons: MTLTexture?
         if raises, let items {
             guard let made = itemsLayer(items, lens: frame, progress: CGFloat(progress), lift: CGFloat(lift)) else { return }
-            icons = pipelines.capture(origin: items.convert(plan.canvas.origin, from: root), width: plan.width, height: plan.height, scale: scale,
-                                      background: CGColor(gray: 0, alpha: 0), space: LoomRasterSpace.sRGB, owner: raised) { made }
+            let grown = items.convert(items.bounds, to: root), origin = items.convert(plan.canvas.origin, from: root)
+            let growth = CGSize(width: grown.width / max(1, items.bounds.width), height: grown.height / max(1, items.bounds.height))
+            let sheet = LoomLensLayers.plain()
+            made.setAffineTransform(CGAffineTransform(scaleX: growth.width, y: growth.height))
+            sheet.addSublayer(made)
+            icons = pipelines.capture(origin: CGPoint(x: origin.x * growth.width, y: origin.y * growth.height), width: plan.width, height: plan.height, scale: scale,
+                                      background: CGColor(gray: 0, alpha: 0), space: space.cgSpace, owner: raised) { sheet }
             guard icons != nil else { return }
         }
         let inset = min(rect.width, rect.height) / 2 * (1 - 0.5.squareRoot())

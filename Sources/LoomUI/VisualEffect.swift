@@ -417,7 +417,7 @@ extension Renderer {
         return window.isKeyWindow || window.isMainWindow
     }
 
-    var windowColorSpace: CGColorSpace? { hostView?.appKitView?.window?.colorSpace?.cgColorSpace }
+    var windowColorSpace: CGColorSpace? { hostView?.appKitView?.window?.shownColorSpace }
 
     func setWindowInactive(_ inactive: Bool) {
         guard inactive != windowInactive else { return }
@@ -437,6 +437,14 @@ extension Renderer {
     }
 }
 
+extension LoomMetalGlassSpace {
+    static func shown(under layer: CALayer) -> LoomMetalGlassSpace {
+        var next: CALayer? = layer
+        while let current = next, !(current.delegate is LoomView) { next = current.superlayer }
+        return shown((next?.delegate as? LoomView)?.window?.shownColorSpace)
+    }
+}
+
 extension LoomView {
     func syncWindowMaterials() {
         renderer.setWindowInactive(loomWindowState(LoomMaterialTemplates.isInactiveWindow) ?? false)
@@ -452,7 +460,7 @@ enum LoomWindowActivity {
 
     static let shared = LoomWindowActivityObserver<AnyObject, LoomView>(
         windowOfView: { $0.loomHostWindow },
-        changes: LoomNativeWindowChanges.names(key: .key, main: .main, application: .application, occlusion: .occlusion)
+        changes: LoomNativeWindowChanges.names(key: .key, main: .main, application: .application, display: .display, occlusion: .occlusion)
     ) { view, change in
         if change.affectsGlass { view.renderer.refreshMetalGlassKeyState() }
         switch change {
@@ -460,6 +468,8 @@ enum LoomWindowActivity {
             view.windowKeyChanged()
         case .main, .application:
             view.syncWindowMaterials()
+        case .display:
+            break
         case .occlusion:
             view.renderer.dustFrozen = view.freezesWindowParticles
             guard LoomView.nativeEmojiPlayback || view.renderer.playsInBackgroundWindow else {
