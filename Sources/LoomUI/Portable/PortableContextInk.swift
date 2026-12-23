@@ -1,7 +1,19 @@
-#if LOOM_PORTABLE
+#if LOOM_PORTABLE && !canImport(CoreText)
 import Foundation
 import LoomCore
 import LoomGeometry
+
+public struct LoomInkScene {
+    public let root: Element
+    public let frame: CGRect
+    public let theme: LoomTheme
+    public let labels: [String: LoomCoreTextBackend.Label]
+}
+
+public protocol LoomInkBackend: LoomPictureBackend {
+    func image(of scene: LoomInkScene, width: Int, height: Int, space: LoomColorSpace?, over previous: LoomPixelImage?) -> LoomPixelImage?
+    func draw(_ scene: LoomInkScene, in context: LoomDrawingContext, dirtyRect: CGRect) -> Bool
+}
 
 public final class LoomContextInk {
     private final class Measurer: TextMeasurer {
@@ -79,6 +91,8 @@ public final class LoomContextInk {
     public var size: CGSize { runtime.root.frame.size }
     public func geometry(of id: String) -> Geometry? { Geometry(of: id, in: runtime.root) }
 
+    private var inkBackend: LoomInkBackend? { LoomPictureBackends.current as? LoomInkBackend }
+
     private var scene: LoomInkScene {
         LoomInkScene(root: runtime.root, frame: CGRect(origin: .zero, size: size), theme: measurer.theme, labels: labels)
     }
@@ -97,12 +111,12 @@ public final class LoomContextInk {
     }
 
     private func image(width: Int, height: Int, space: LoomColorSpace?, over previous: LoomPixelImage?) -> LoomPixelImage? {
-        LoomPictureBackends.current?.image(of: scene, width: width, height: height, space: space, over: previous)
+        inkBackend?.image(of: scene, width: width, height: height, space: space, over: previous)
     }
 
     @discardableResult
     public func draw(in context: LoomDrawingContext, dirtyRect: CGRect, flipped: Bool = true) -> Bool {
-        LoomPictureBackends.current?.draw(scene, in: context, dirtyRect: dirtyRect) ?? false
+        inkBackend?.draw(scene, in: context, dirtyRect: dirtyRect) ?? false
     }
 }
 #endif

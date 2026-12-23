@@ -64,6 +64,7 @@ final class PortableTextTests: XCTestCase {
         XCTAssertEqual(clusters.filter(\.rightToLeft).count, 4)
     }
 
+    #if !canImport(CoreGraphics)
     private func ink(_ source: String, theme: LoomTheme = .light, labels: [String: LoomCoreTextBackend.Label] = [:]) throws -> LoomContextInk {
         let ink = LoomContextInk(document: try LoomCompiler.compile(source))
         ink.prepare(state: [:], size: CGSize(width: 200, height: 100), theme: theme, images: [:], labels: labels)
@@ -83,14 +84,14 @@ final class PortableTextTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(ink.size.height, 30)
     }
 
-    #if !canImport(CoreGraphics)
-    private final class Backend: LoomPictureBackend {
+    private final class Backend: LoomInkBackend {
         var scenes: [LoomInkScene] = []
         func image(of picture: LoomVectorPicture) -> LoomPixelImage? { nil }
         func image(of scene: LoomInkScene, width: Int, height: Int, space: LoomColorSpace?, over previous: LoomPixelImage?) -> LoomPixelImage? {
             scenes.append(scene)
             return LoomPixelImage(width: width, height: height, bytesPerRow: width * 4, pixels: [UInt8](repeating: 0, count: width * height * 4))
         }
+        func draw(_ scene: LoomInkScene, in context: LoomDrawingContext, dirtyRect: CGRect) -> Bool { false }
     }
 
     func testInkAsksTheHostForPixels() throws {

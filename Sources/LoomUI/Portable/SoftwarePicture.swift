@@ -12,12 +12,6 @@ struct LoomPixelGrid {
         (self.width, self.height, self.bytesPerRow, self.pixels) = (width, height, bytesPerRow, pixels)
     }
 
-    #if !canImport(CoreGraphics)
-    init(_ image: LoomPixelImage) {
-        self.init(width: image.width, height: image.height, bytesPerRow: image.bytesPerRow, pixels: image.pixels)
-    }
-    #endif
-
     func pixel(_ x: Int, _ y: Int) -> SIMD4<Float> {
         let start = max(0, min(height - 1, y)) * bytesPerRow + max(0, min(width - 1, x)) * 4
         return SIMD4(Float(pixels[start]), Float(pixels[start + 1]), Float(pixels[start + 2]), Float(pixels[start + 3])) / 255

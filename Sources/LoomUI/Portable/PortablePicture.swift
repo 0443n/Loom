@@ -23,7 +23,7 @@ public final class LoomPicture {
     }
 
     public func makeImage() -> LoomPixelImage? {
-        LoomPixelImage(width: pixels.width, height: pixels.height, bytesPerRow: pixels.bytesPerRow, pixels: pixels.pixels)
+        LoomPixelGrid(width: pixels.width, height: pixels.height, bytesPerRow: pixels.bytesPerRow, pixels: pixels.pixels).image
     }
 
     public func displayImage(target: DisplayColorTarget = .window, content: Bool = false) -> LoomPixelImage? { makeImage() }
@@ -31,7 +31,7 @@ public final class LoomPicture {
     public func colorAt(_ point: CGPoint) -> LoomColor {
         guard let offset = LoomBitmapPlan.offset(of: point, scale: scale, width: pixels.width, height: pixels.height, bytesPerRow: pixels.bytesPerRow) else { return .clear }
         func channel(_ index: Int) -> CGFloat { CGFloat(pixels.pixels[offset + index]) / 255 }
-        return LoomColor(red: channel(2), green: channel(1), blue: channel(0))
+        return LoomColor(red: channel(2), green: channel(1), blue: channel(0), alpha: 1)
     }
 }
 
@@ -43,14 +43,14 @@ public extension LoomPictureDrawing {
     func image() -> LoomPixelImage? { render()?.makeImage() }
 
     func image(adjusting pixels: (_ pixels: inout [UInt8], _ width: Int, _ height: Int, _ bytesPerRow: Int) -> Void) -> LoomPixelImage? {
-        guard let image = image() else { return nil }
-        var bytes = image.pixels
-        pixels(&bytes, image.width, image.height, image.bytesPerRow)
-        return LoomPixelImage(width: image.width, height: image.height, bytesPerRow: image.bytesPerRow, pixels: bytes)
+        guard let grid = image().flatMap({ LoomPixelGrid($0) }) else { return nil }
+        var bytes = grid.pixels
+        pixels(&bytes, grid.width, grid.height, grid.bytesPerRow)
+        return LoomPixelGrid(width: grid.width, height: grid.height, bytesPerRow: grid.bytesPerRow, pixels: bytes).image
     }
 
     internal func pixelsOrBlank() -> LoomPixelImage {
-        image() ?? LoomPixelImage(width: 1, height: 1, bytesPerRow: 4, pixels: [0, 0, 0, 0])!
+        image() ?? LoomPixelGrid(width: 1, height: 1, bytesPerRow: 4, pixels: [0, 0, 0, 0]).image!
     }
 }
 
@@ -65,12 +65,12 @@ public extension LoomImageTransform {
 
 public extension LoomWallpaperGradient {
     static func preview(size: CGSize, colors: [LoomColor], flipVertical: Bool = false) -> LoomPixelImage {
-        let values = colors.prefix(4).map { [Float($0.red), Float($0.green), Float($0.blue)] }
+        let values = colors.prefix(4).map { (LoomTheme.srgbComponents($0) ?? [0, 0, 0]).prefix(3).map { Float($0) } }
         func mesh(_ size: CGSize) -> LoomPixelImage? {
             guard let (width, height) = LoomRuntimeLimits.bitmap(width: max(1, size.width), height: max(1, size.height), scale: 1, rounding: .towardZero) else { return nil }
             let rowBytes = LoomBitmapPlan.rowBytes(width)
-            return LoomPixelImage(width: width, height: height, bytesPerRow: rowBytes,
-                                  pixels: pixels(width: width, height: height, rowBytes: rowBytes, colors: values, positions: positions(0), flipVertical: flipVertical))
+            return LoomPixelGrid(width: width, height: height, bytesPerRow: rowBytes,
+                                 pixels: pixels(width: width, height: height, rowBytes: rowBytes, colors: values, positions: positions(0), flipVertical: flipVertical)).image
         }
         return mesh(size) ?? mesh(CGSize(width: 1, height: 1))!
     }
