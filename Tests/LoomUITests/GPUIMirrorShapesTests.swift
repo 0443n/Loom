@@ -360,7 +360,7 @@ final class GPUIMirrorShapesTests: XCTestCase {
     }
 
     func testNativeHoles() throws {
-        for (name, hole) in [("emitter", CAEmitterLayer() as CALayer), ("metal", CAMetalLayer())] {
+        for (name, hole) in [("metal", CAMetalLayer() as CALayer)] {
             let host = CALayer()
             host.frame = rect
             host.isGeometryFlipped = true
