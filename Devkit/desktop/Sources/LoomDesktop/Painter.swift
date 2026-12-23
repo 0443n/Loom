@@ -443,6 +443,12 @@ final class Painter {
                 for shade in shades.reversed() where shade.finish(e, in: self) { again(1.0 / 60) }
             }
         }
+        if let mask = shown?.revealMask {
+            mask.draw(c, visible: visible) { clipped, region in
+                paint(e, look, shown, clipped, bounds, radii, resting: resting, region)
+            }
+            return
+        }
         let hasMask = usesMask && look.hasMask
         if hasMask, let strips = maskStrips(e, c, bounds) {
             if c.t.area(bounds).touches(visible) { again(1.0 / 60) }
