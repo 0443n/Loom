@@ -14,6 +14,7 @@ use std::{
     time::Duration,
 };
 
+mod hosted;
 mod pattern;
 mod pixels;
 mod soft;
@@ -193,9 +194,16 @@ struct Media {
     texture: Option<pattern::Texture>,
 }
 
+impl Media {
+    fn needs(&self, tick: i64) -> bool {
+        self.handle != hosted::HANDLE && self.wanted.is_none() && !self.failed && (self.pixels.is_none() || self.tick != tick)
+    }
+}
+
 #[derive(Default)]
 struct Store {
     generation: u64,
+    vacant: Vec<u32>,
     items: Vec<Media>,
     paths: HashMap<String, u32>,
     retired: Vec<Arc<RenderImage>>,
@@ -267,10 +275,11 @@ pub fn reset() {
     STORE.with_borrow_mut(|s| {
         s.generation = next;
         for media in s.items.drain(..) {
-            if media.handle != 0 {
+            if !matches!(media.handle, 0 | hosted::HANDLE) {
                 loom_media_close(media.handle);
             }
         }
+        s.vacant.clear();
         s.paths.clear();
         s.retired.clear();
     });
@@ -518,7 +527,7 @@ pub fn loom_image_paint(
             return None;
         }
         let tick = playback_tick(time, media.duration);
-        if media.wanted.is_none() && !media.failed && (media.pixels.is_none() || media.tick != tick) {
+        if media.needs(tick) {
             media.wanted = Some(tick);
             submit(Job::Frame(s.generation, index, media.handle, tick, media.softens));
         }

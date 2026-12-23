@@ -163,6 +163,13 @@ void loom_shader_argument(float x, float y, float z, float w);
 bool loom_shader_paint(uint32_t kind, float time, float x, float y, float w, float h, float ix, float iy, float iw, float ih, float tl, float tr, float br, float bl, float opacity);
 
 uint32_t loom_image_open(const char *_Nonnull path);
+typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomImageBytes;
+uint32_t loom_image_create(void);
+bool loom_image_push(uint32_t id, uint32_t width, uint32_t height, LoomImageBytes rgba);
+static inline bool loom_image_show(uint32_t id, uint32_t width, uint32_t height, const uint8_t *_Nonnull rgba, size_t length) {
+    return loom_image_push(id, width, height, (LoomImageBytes){rgba, length});
+}
+void loom_image_close(uint32_t id);
 uint32_t loom_image_state(uint32_t id);
 uint32_t loom_image_width(uint32_t id);
 uint32_t loom_image_height(uint32_t id);
