@@ -31,6 +31,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
     let stateName: String
     private weak var elasticElement: Element?
     private weak var elasticLayer: LoomLayer?
+    private var barLiftEnd: TimeInterval = 0
     private(set) weak var group: Element?
     private weak var itemsContainer: Element?
     private(set) var items: [Element] = []
@@ -328,14 +329,16 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
         if gesture != nil, state.stretches, !reduceMotion, let group, let layer = group.renderObject as? LoomLayer {
             elasticElement = group
             elasticLayer = layer
-            updateElasticSelection(stretch: .zero, spring: lens?.metal == nil ? .liftOn : .barLiftOn)
+            updateElasticSelection(at: point, stretch: .zero, spring: lens?.metal == nil ? .liftOn : .barLiftOn)
+            barLiftEnd = timestamp + LoomGlassTouchPlan.barLiftDuration
             glow(at: point, tracking: true)
         }
     }
 
-    private func updateElasticSelection(stretch: CGPoint, spring: LoomSpring? = nil) {
+    private func updateElasticSelection(at point: CGPoint, stretch: CGPoint, spring: LoomSpring? = nil) {
         guard let element = elasticElement, let layer = elasticLayer, layer.owner === element, element.renderObject === layer else { return }
-        let press = LoomGlassTouch.transform(size: size, tracking: true, stretch: stretch, lift: lens?.metal == nil ? 4 : LoomGlassTouchPlan.barLift(height: Double(size.height)))
+        let press = lens?.metal == nil ? LoomGlassTouch.transform(size: size, tracking: true, stretch: stretch)
+            : LoomGlassTouch.transform(LoomGlassTouchPlan.barStretch(size: size, start: CGPoint(x: point.x - stretch.x, y: point.y - stretch.y), point: point))
         LoomGlassTouch.apply(layer, press, spring: spring)
         view?.renderer.markMetalGlassDirty()
         view?.followGlassPress(element, press: press, spring: spring)
@@ -369,7 +372,9 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
         guard gesture != nil else { return }
         if let stretch = state.stretch(at: point) {
             if reduceMotion { resetElasticSelection() } else {
-                updateElasticSelection(stretch: stretch)
+                if lens?.metal == nil { updateElasticSelection(at: point, stretch: stretch) } else if timestamp >= barLiftEnd {
+                    updateElasticSelection(at: point, stretch: stretch, spring: .barLiftOn)
+                }
                 glow(at: point, tracking: true)
             }
         }

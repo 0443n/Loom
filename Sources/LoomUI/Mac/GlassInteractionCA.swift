@@ -205,7 +205,7 @@ final class LoomGlassTouch {
         return transform(s)
     }
 
-    private static func transform(_ s: LoomGlassStretch) -> CATransform3D {
+    static func transform(_ s: LoomGlassStretch) -> CATransform3D {
         var m = CATransform3DIdentity
         m.m11 = CGFloat(s.scaleX)
         m.m22 = CGFloat(s.scaleY)

@@ -80,7 +80,7 @@ final class LoomMetalLens {
             guard let self else { return }
             self.startQueued(waiting: false)
             DispatchQueue.main.async { [weak self] in self?.draw() }
-            if self.springs.isSettled(at: LoomMetalLens.now()), self.flex.isSettled, self.inFlight == 0, !self.raises || self.progress <= 0.001 {
+            if self.springs.isSettled(at: LoomMetalLens.now()), self.flex.isSettled(at: LoomMetalLens.now()), self.inFlight == 0, !self.raises || self.progress <= 0.001 {
                 self.link?.invalidate()
                 self.link = nil
                 DispatchQueue.main.async { [weak self] in self?.draw() }
@@ -179,6 +179,12 @@ final class LoomMetalLens {
         return clip
     }
 
+    private func shownCenter(_ frame: CGRect, in host: CALayer) -> Double {
+        let root = LoomMetalGlassLayer.captureRoot(for: host), point = CGPoint(x: frame.midX, y: frame.midY)
+        guard let shown = host.presentation(), let top = root.presentation() else { return Double(host.convert(point, to: root).x) }
+        return Double(shown.convert(point, to: top).x)
+    }
+
     func draw() {
         guard #available(macOS 10.14, *), let host = output.superlayer, let pipelines = LoomMetalGlassPipelines.shared, springs.isPlaced else { return }
         let t = LoomMetalGlass.stills ? (LoomMetalGlass.clock?() ?? LoomHostClock.now + 10) : LoomMetalLens.now()
@@ -187,8 +193,9 @@ final class LoomMetalLens {
         let lift = springs.progress(at: t, grid: grid)
         var frame = springs.frame(at: t, grid: grid)
         if springs.followsTabs, !LoomMetalGlass.stills {
-            flex.advance(to: t, center: Double(frame.midX), lifted: lift > 0.001)
-            frame = flex.apply(to: frame)
+            let goal = springs.goal
+            frame = flex.apply(to: frame, at: t)
+            flex.follow(shownCenter(frame, in: host), from: shownCenter(goal, in: host), size: goal.size, lifted: lift > 0.001, at: t, period: grid?.period ?? 1.0 / 60)
         }
         guard frame.width >= 2, frame.height >= 2 else {
             output.contents = nil

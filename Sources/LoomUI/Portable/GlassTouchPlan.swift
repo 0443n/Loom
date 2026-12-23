@@ -11,7 +11,21 @@ struct LoomGlassStretch: Equatable {
 }
 
 extension LoomGlassTouchPlan {
+    static let barLiftDuration = 0.45
+
     static func barLift(height: Double) -> Double { 16 - 12 * min(1, max(0, (height - 44) / 116)) }
+
+    static func barStretch(size: CGSize, start: CGPoint, point: CGPoint) -> LoomGlassStretch {
+        let width = max(1, Double(size.width)), height = max(1, Double(size.height))
+        let limit = 6000 + 18000 * min(1, max(0, (min(width, height) - 44) / 116))
+        let lift = 1 + barLift(height: height) / max(width, height)
+        func pull(_ start: Double, _ point: Double, _ side: Double) -> Double {
+            let inside = abs(min(side, max(0, point)) - start)
+            return (inside / 4 + abs(point - start) - inside) / limit
+        }
+        let x = pull(Double(start.x), Double(point.x), width), y = pull(Double(start.y), Double(point.y), height)
+        return LoomGlassStretch(scaleX: lift + x - y, scaleY: lift - x + y, tx: (point.x < start.x ? -x : x) * width, ty: (point.y < start.y ? -y : y) * height)
+    }
 
     static func barGlow(height: Double) -> MetalGlassPress {
         let p = min(1, max(0, (height - 44) / 116))
