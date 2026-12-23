@@ -10,6 +10,13 @@ struct TerrainBaseVertices {
     let offset: UInt32
 }
 
+extension ModelTexture3D {
+    var gpu: MTLTexture? {
+        get { gpuStorage as? MTLTexture }
+        set { gpuStorage = newValue }
+    }
+}
+
 final class GPUMesh {
     let vertices: MTLBuffer
     let indices: MTLBuffer
