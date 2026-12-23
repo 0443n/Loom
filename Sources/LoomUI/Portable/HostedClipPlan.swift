@@ -56,9 +56,13 @@ struct HostedClipPlan {
         rect.insetBy(dx: radius, dy: 0).contains(frame) || rect.insetBy(dx: 0, dy: radius).contains(frame)
     }
 
+    var frameRadius: CGFloat? {
+        guard count == 1, !overflows, let rounded, abs(rounded.rect.minX) < 0.5, abs(rounded.rect.minY) < 0.5,
+              abs(rounded.rect.width - frame.width) < 0.5, abs(rounded.rect.height - frame.height) < 0.5 else { return nil }
+        return rounded.radius
+    }
+
     func isDrawn(byCornerRadius cornerRadius: CGFloat) -> Bool {
-        guard count == 1, !overflows, let rounded else { return false }
-        return abs(cornerRadius - rounded.radius) < 0.5 && abs(rounded.rect.minX) < 0.5 && abs(rounded.rect.minY) < 0.5
-            && abs(rounded.rect.width - frame.width) < 0.5 && abs(rounded.rect.height - frame.height) < 0.5
+        frameRadius.map { abs(cornerRadius - $0) < 0.5 } ?? false
     }
 }

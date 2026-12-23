@@ -100,6 +100,30 @@ final class SceneProjectionTests: XCTestCase {
         }
     }
 
+    func testAProjectedControlKeepsTheRoundedClipOfItsTile() throws {
+        let inner = try Document(data: LoomCompiler.compile(##"Rect().fill("#ff0000").frame(width: 40, height: 40)"##).encoded())
+        let doc = try LoomCompiler.compile("""
+        state radius = 10
+        ScrollView { VStack { ZStack { Media("tile").frame(width: 40, height: 40) }.frame(width: 40, height: 40).cornerRadius(radius).clip() } }
+        """)
+        let view = LoomView(document: try Document(data: doc.encoded()), frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        view.mediaFollowsScroll = true
+        view.hostedViewsFollowScroll = true
+        let row = ProjectedRow(inner)
+        view.media = { _, _ in row }
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        windows.append(window)
+        view.updateNow()
+        let plane = try XCTUnwrap(view.sceneProjection(of: row.projectedView))
+        XCTAssertTrue(plane.masksToBounds && plane.cornerRadius == 10 && plane.mask == nil)
+        XCTAssertNil(row.view.layer?.mask)
+        view.runtime.set("radius", .int(6))
+        view.updateNow()
+        XCTAssertEqual(plane.cornerRadius, 6)
+    }
+
     func testControlsOutsideAFollowedScrollKeepTheirOwnLayers() throws {
         let (view, rows) = try makeView(follow: false)
         XCTAssertFalse(rows.isEmpty)

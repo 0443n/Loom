@@ -25,6 +25,10 @@ extension LoomView {
         plane.removeFromSuperlayer()
     }
 
+    func scenePlane(of control: LoomNativeControl) -> CALayer? {
+        (control as? LoomSceneProjectedControl).flatMap { sceneProjections[ObjectIdentifier($0.projectedView)] }
+    }
+
     func sceneProjection(of view: LoomView) -> CALayer? { sceneProjections[ObjectIdentifier(view)] }
 
     private static func projectionPlane() -> CALayer {
