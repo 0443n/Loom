@@ -37,6 +37,7 @@ mod monitors;
 mod network;
 #[cfg(target_os = "linux")]
 mod parent;
+mod passes;
 mod pinch;
 mod pointer;
 #[cfg(target_os = "linux")]

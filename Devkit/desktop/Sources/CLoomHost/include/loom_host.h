@@ -245,6 +245,7 @@ static inline bool loom_bend_finish(float height, float fade, float above, const
     return loom_bend_end(height, fade, above, (LoomBendValues){geometry, count}, (LoomBendValues){alphas, stops});
 }
 void loom_effect_begin(float x, float y, float w, float h, float reach);
+void loom_effect_pass(float across, float down, uint32_t flags, float x, float y, float w, float h);
 bool loom_effect_end(uint32_t kind, float time, float x, float y, float w, float h, float across, float down, LoomBendValues starts, uint32_t columns);
 static inline bool loom_effect_finish(uint32_t kind, float time, float x, float y, float w, float h, float across, float down, const float *_Nonnull starts, size_t count, uint32_t columns) {
     return loom_effect_end(kind, time, x, y, w, h, across, down, (LoomBendValues){starts, count}, columns);
@@ -259,6 +260,8 @@ bool loom_host_run(const char *_Nonnull title, float width, float height,
                    void (*_Nonnull mouse)(uint32_t kind, float x, float y, uint32_t button, uint32_t clicks, uint32_t modifiers),
                    void (*_Nonnull scroll)(float x, float y, float dx, float dy, bool precise),
                    void (*_Nonnull key)(uint32_t kind, uint32_t code, uint32_t modifiers));
+void loom_host_identify(const char *_Nonnull id);
+void loom_host_title(const char *_Nonnull text);
 bool loom_host_capture(const char *_Nonnull path, float width, float height, float scale,
                        void (*_Nonnull frame)(float width, float height, float scale, double time),
                        void (*_Nonnull mouse)(uint32_t kind, float x, float y, uint32_t button, uint32_t clicks, uint32_t modifiers),
