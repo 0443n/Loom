@@ -284,6 +284,51 @@ public enum LoomMotionPreferences {
 
 public extension LoomHost {
     var appKitView: NSView? { self as? NSView }
+
+    func move(to frame: CGRect, duration: TimeInterval, timing: CAMediaTimingFunction) {
+        guard duration > 0, let view = appKitView else { self.frame = frame; return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = duration
+            context.timingFunction = timing
+            view.animator().frame = frame
+        }
+    }
+
+    func postLayoutChange(focusing element: Any? = nil) {
+        guard let element else { return NSAccessibility.post(element: self, notification: .layoutChanged) }
+        NSAccessibility.post(element: self, notification: .layoutChanged, userInfo: [.uiElements: [element]])
+    }
+
+    var displayScopeAnchor: AnyObject? {
+        guard let view = appKitView, let window = view.window else { return nil }
+        var anchor: AnyObject = window
+        var current: NSView? = view
+        while let candidate = current {
+            if candidate is NSScrollView {
+                anchor = candidate
+            }
+            current = candidate.superview
+        }
+        return anchor
+    }
+}
+
+public extension LoomInputEvent {
+    var appKitEvent: NSEvent? { self as? NSEvent }
+}
+
+package extension NSView {
+    func embeddedInHost(drawsOutsideFrame: Bool) -> LoomHost {
+        let host = NSView()
+        frame = host.bounds
+        autoresizingMask = [.width, .height]
+        host.addSubview(self)
+        if drawsOutsideFrame, #available(macOS 14.0, *) {
+            host.clipsToBounds = false
+            clipsToBounds = false
+        }
+        return host
+    }
 }
 
 public extension LoomHostLayer {

@@ -541,10 +541,8 @@ extension Renderer {
     }
 }
 
-public protocol LoomHostedLayer: AnyObject {
-    var layer: CALayer { get }
+public protocol LoomHostedLayer: LoomHostedContent {
     func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme)
-    func hosted(in view: NSView?)
     var playsMedia: Bool { get }
     var playbackVisibleAncestorID: String? { get }
     var playsInBackgroundWindow: Bool { get }
@@ -552,7 +550,6 @@ public protocol LoomHostedLayer: AnyObject {
 }
 
 public extension LoomHostedLayer {
-    func hosted(in view: NSView?) {}
     var playsMedia: Bool { false }
     var playbackVisibleAncestorID: String? { nil }
     var playsInBackgroundWindow: Bool { false }
