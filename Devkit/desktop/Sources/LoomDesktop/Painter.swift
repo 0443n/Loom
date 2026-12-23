@@ -191,9 +191,9 @@ final class Painter {
         }
         if look.draws { content(e, look, c, shown == nil ? bounds : contentBounds(e, bounds), radii, visible) }
         guard !leaf else { return }
-        guard look.clips else { return drawChildren(e, c, visible) }
         let scrolls = e.kind.isScroll
-        c.clipping(bounds, radii) { clipped in
+        guard look.clips || scrolls else { return drawChildren(e, c, visible) }
+        func descend(_ clipped: Canvas, _ area: Area) {
             var inner = clipped
             if scrolls { inner.t = clipped.t.moved(-e.scrollOffset.x.native, -e.scrollOffset.y.native) }
             let carried = animations.carried
@@ -201,6 +201,8 @@ final class Painter {
             drawChildren(e, inner, visible.shared(area))
             animations.carried = carried
         }
+        guard look.clips else { return descend(c, visible) }
+        c.clipping(bounds, radii) { descend($0, area) }
         if scrolls { scroller(e, c) }
     }
 
