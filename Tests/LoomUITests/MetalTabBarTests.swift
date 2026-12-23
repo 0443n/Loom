@@ -123,6 +123,26 @@ final class MetalTabBarTests: XCTestCase {
         XCTAssertEqual(LoomMetalGlassSpace.shown(nil).name, LoomMetalGlassSpace.sRGB.name)
     }
 
+    func testGlassThatMatchesThePageStaysSolid() throws {
+        defer { LoomGlassSetup.baseTint = nil }
+        LoomGlassSetup.baseTint = { _, _ in CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1) }
+        LoomMetalGlass.stills = false
+        let view = try view("Rect().fill(\"#FFFFFF\").frame(width: 400, height: 300)\n" + MetalTabBarTests.glass)
+        show(view)
+        view.updateNow()
+        spin()
+        view.renderer.drawMetalGlass(still: false)
+        spin()
+        let layer = try XCTUnwrap(element(view, id: "glass")?.renderObject as? LoomLayer)
+        let output = try XCTUnwrap(layer.surface?.metalGlass?.group).output, picture = try bytes(output.contents)
+        func alpha(_ x: CGFloat, _ y: CGFloat) -> UInt8 {
+            let p = output.convert(CGPoint(x: x, y: y), from: layer), scale = output.contentsScale
+            return picture.data[(Int(p.y * scale) * picture.width + Int(p.x * scale)) * 4 + 3]
+        }
+        for point in [(100, 24), (4, 24), (196, 24), (100, 3), (100, 45), (12, 12)] { XCTAssertEqual(alpha(CGFloat(point.0), CGFloat(point.1)), 255, "\(point)") }
+        XCTAssertEqual(picture.data[3], 0)
+    }
+
     func testUntintedGlassTakesTheHostsBaseTint() throws {
         defer { LoomGlassSetup.baseTint = nil }
         LoomGlassSetup.baseTint = { _, appearance in CGColor(srgbRed: appearance == "dark" ? 0 : 1, green: 0, blue: 0, alpha: 1) }

@@ -1380,7 +1380,9 @@ final class LoomMetalGlassPipelines {
             if let l = plan.lensed {
                 let k = Float(plan.scene.scale)
                 let f = l.frame
-                keep = [Float(f.minX) * k, Float(f.minY) * k, Float(f.maxX) * k, Float(f.maxY) * k]
+                keep = [Float(f.minX) * k, Float(f.minY) * k, Float(f.maxX) * k, Float(f.maxY) * k, 0]
+            } else if plan.sdfPath == nil, plan.sdfGroup.isEmpty, plan.scene.elements.count == 1, let one = plan.scene.elements.first, one.frame.count == 4 {
+                keep = Self.keep(CGRect(x: one.frame[0], y: one.frame[1], width: one.frame[2], height: one.frame[3]), radius: one.cornerRadius, scale: plan.scene.scale)
             }
             if !diff(cb, composite: out, backdrop: backdrop, into: overlay, keep: keep) { return nil }
         }
@@ -1442,10 +1444,17 @@ final class LoomMetalGlassPipelines {
         return t
     }
 
+    static func keep(_ rect: CGRect, radius: Double, scale: Double) -> [Float]? {
+        let box = rect.insetBy(dx: 1, dy: 1)
+        guard box.width > 0, box.height > 0 else { return nil }
+        let corner = min(radius * 1.25, Double(min(box.width, box.height)) / 2)
+        return [box.minX, box.minY, box.maxX, box.maxY].map { Float(Double($0) * scale) } + [Float(corner * scale)]
+    }
+
     func diff(_ cb: MTLCommandBuffer, composite: MTLTexture, backdrop: MTLTexture, into overlay: MTLTexture, keep: [Float]? = nil) -> Bool {
         guard let state = pipeline("gc_vert", keep == nil ? "loom_glass_diff_frag" : "loom_glass_diff_keep_frag", overlay.pixelFormat, blend: false),
               let enc = pass(cb, target: overlay, load: false) else { return false }
-        if let keep { enc.setFragmentBytes(keep, length: 16, index: 0) }
+        if let keep { enc.setFragmentBytes(keep, length: 20, index: 0) }
         let c = gcC(CGSize(width: overlay.width, height: overlay.height))
         enc.setRenderPipelineState(state)
         enc.setVertexBytes(c, length: c.count * 4, index: 1)

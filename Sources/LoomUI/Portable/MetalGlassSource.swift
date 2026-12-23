@@ -1709,12 +1709,13 @@ fragment float4 loom_glass_diff_frag(GCOut in [[stage_in]], texture2d<float> com
 }
 
 fragment float4 loom_glass_diff_keep_frag(GCOut in [[stage_in]], texture2d<float> composite [[texture(0)]],
-                                          texture2d<float> backdrop [[texture(1)]], constant float4& keep [[buffer(0)]]) {
+                                          texture2d<float> backdrop [[texture(1)]], constant float* keep [[buffer(0)]]) {
     uint2 p = uint2(in.position.xy);
     float4 c = composite.read(p);
     float4 b = backdrop.read(p);
-    float2 q = in.position.xy;
-    bool inside = q.x >= keep.x && q.y >= keep.y && q.x < keep.z && q.y < keep.w;
+    float2 low = float2(keep[0], keep[1]), high = float2(keep[2], keep[3]);
+    float2 q = abs(in.position.xy - (low + high) / 2) - (high - low) / 2 + keep[4];
+    bool inside = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) < keep[4] || (keep[4] == 0 && max(q.x, q.y) < 0);
     return (inside || any(c != b)) ? c : float4(0.0);
 }
 

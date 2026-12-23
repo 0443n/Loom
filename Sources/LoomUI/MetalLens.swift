@@ -199,9 +199,7 @@ final class LoomMetalLens {
                                       background: CGColor(gray: 0, alpha: 0), space: space.cgSpace, owner: raised) { sheet }
             guard icons != nil else { return }
         }
-        let inset = min(rect.width, rect.height) / 2 * (1 - 0.5.squareRoot())
-        let inner = rect.insetBy(dx: inset, dy: inset).offsetBy(dx: -plan.canvas.minX, dy: -plan.canvas.minY)
-        let keep = icons == nil ? nil : [inner.minX, inner.minY, inner.maxX, inner.maxY].map { Float($0 * scale) }
+        let keep = icons == nil ? nil : LoomMetalGlassPipelines.keep(rect.offsetBy(dx: -plan.canvas.minX, dy: -plan.canvas.minY), radius: Double(rect.height) / 2, scale: Double(scale))
         let content = pipelines.lensContent(plan, rect: rect, canvas: canvas, scale: Double(scale), progress: progress, dark: dark, items: items.flatMap { items in icons.map { ($0, items.convert(items.bounds, to: root)) } })
         surfaces.advance()
         let place = { [weak self] in
