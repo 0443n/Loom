@@ -127,6 +127,7 @@ typedef struct {
     int64_t position, end, minimum_seek, maximum_seek;
     bool next, previous;
 } LoomTransport;
+typedef struct { uint32_t connectivity, cost; bool known; } LoomNetwork;
 bool loom_workspace_reveal(const char *_Nonnull folder, const char *_Nonnull paths);
 void loom_input_observe(void (*_Nonnull received)(void));
 int64_t loom_idle_last_input(void);
@@ -140,6 +141,8 @@ void loom_dialog_cancel(uint32_t id);
 void loom_transport_observe(void (*_Nonnull event)(uint32_t kind, int64_t value));
 bool loom_transport_show(LoomTransport state, uint32_t changes, const char *_Nonnull title, const char *_Nonnull artist);
 void loom_transport_clear(void);
+LoomNetwork loom_network_state(void);
+void loom_network_observe(void (*_Nonnull changed)(void));
 size_t loom_clipboard_size(uint32_t kind);
 bool loom_clipboard_read(uint32_t kind, LoomClipboardBuffer bytes);
 bool loom_clipboard_write(uint32_t kind, LoomClipboardBytes bytes);
