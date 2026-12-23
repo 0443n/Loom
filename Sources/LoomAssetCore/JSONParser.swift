@@ -1,7 +1,4 @@
 import Foundation
-#if canImport(Darwin)
-import CoreFoundation
-#endif
 import LoomAssetWire
 
 public enum LoomAssetJSONParser {
@@ -76,9 +73,14 @@ public enum LoomAssetJSONParser {
         guard !quoted, objects.isEmpty else { throw Failure.malformed }
     }
 
+    #if canImport(Darwin)
+    private static let trueNumber = true as NSNumber
+    private static let falseNumber = false as NSNumber
+    #endif
+
     private static func isBoolean(_ number: NSNumber) -> Bool {
         #if canImport(Darwin)
-        return CFGetTypeID(number) == CFBooleanGetTypeID()
+        return number === trueNumber || number === falseNumber
         #else
         return String(cString: number.objCType) == "c"
         #endif
