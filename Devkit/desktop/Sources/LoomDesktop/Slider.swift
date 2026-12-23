@@ -1,6 +1,42 @@
 import Foundation
 import LoomCore
 
+struct VerticalSlider {
+    let content: CGRect
+    let top: CGFloat
+    let length: CGFloat
+
+    init(size: CGSize, padding: Insets) {
+        content = CGRect(x: padding.leading, y: padding.top, width: max(0, size.width - padding.horizontal), height: max(0, size.height - padding.vertical))
+        top = content.minY + content.width / 2
+        length = max(0, content.height - content.width)
+    }
+
+    init?(_ e: Element) {
+        guard e.kind == .slider, e.style.vertical else { return nil }
+        self.init(size: e.frame.size, padding: e.style.padding)
+    }
+
+    func knob(at fraction: CGFloat, scale: CGFloat) -> CGRect {
+        let side = content.width, device = max(1, scale)
+        return CGRect(x: LoomLinearGeometry.floor(content.midX - side / 2, scale), y: ((top - side / 2 + (1 - fraction) * length) * device).rounded() / device, width: side, height: side)
+    }
+
+    func nudged(_ fraction: Double, by points: CGFloat) -> Double? {
+        length > 0 && points != 0 ? max(0, min(1, fraction + Double(points / length))) : nil
+    }
+
+    func clicked(at y: CGFloat, step: Double?, span: Double) -> Double? {
+        guard length > 0 else { return nil }
+        var fromTop = Double((y - top) / length)
+        if let step, step > 0, span > 0 {
+            let unit = step / span
+            fromTop = (fromTop / unit).rounded() * unit
+        }
+        return max(0, min(1, 1 - fromTop))
+    }
+}
+
 enum SliderBar {
     struct Upright {
         let track: CGRect
@@ -13,12 +49,9 @@ enum SliderBar {
     }
 
     static func upright(_ size: CGSize, _ fraction: CGFloat, _ inset: Insets, width: CGFloat, scale: CGFloat) -> Upright {
-        let content = CGRect(x: inset.leading, y: inset.top, width: max(0, size.width - inset.horizontal), height: max(0, size.height - inset.vertical))
-        let side = content.width, top = content.minY + side / 2, length = max(0, content.height - side)
-        let x = LoomLinearGeometry.floor(content.midX - width / 2, scale), device = max(1, scale)
-        let y = ((top - side / 2 + (1 - fraction) * length) * device).rounded() / device, middle = y + side / 2
-        return Upright(track: CGRect(x: x, y: top, width: width, height: length), fill: CGRect(x: x, y: middle, width: width, height: max(0, top + length - middle)),
-                     knob: CGRect(x: LoomLinearGeometry.floor(content.midX - side / 2, scale), y: y, width: side, height: side))
+        let slider = VerticalSlider(size: size, padding: inset), knob = slider.knob(at: fraction, scale: scale)
+        let track = CGRect(x: LoomLinearGeometry.floor(slider.content.midX - width / 2, scale), y: slider.top, width: width, height: slider.length)
+        return Upright(track: track, fill: CGRect(x: track.minX, y: knob.midY, width: width, height: max(0, track.maxY - knob.midY)), knob: knob)
     }
 
     static func fraction(_ e: Element, atY y: CGFloat, scale: CGFloat) -> CGFloat {

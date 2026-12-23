@@ -100,6 +100,8 @@ extension Screen {
         #endif
     }()
 
+    static let wheelLineHeight = 40.0
+
     func scrollView(_ found: Element?, at p: CGPoint, dx: Double, dy: Double, precise: Bool) -> Element? {
         if precise {
             scrollPoint = p
@@ -108,7 +110,7 @@ extension Screen {
                 cancelScrollEnd = clock.schedule(scrollRouter.gestureTimeout) { [weak self] in self?.endScrollGesture(.ended) }
             }
         }
-        let wheelLineHeight = 40.0, unit = precise ? 1 : wheelLineHeight
+        let unit = precise ? 1 : Self.wheelLineHeight
         return deliverScroll(precise ? scrollRoute.isResolved ? .changed : .began : [], to: found, at: p, dx: dx / unit, dy: dy / unit, precise: precise)
     }
 
