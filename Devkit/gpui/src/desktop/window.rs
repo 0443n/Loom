@@ -738,7 +738,8 @@ pub fn retain_probe_text() {
         0,
         0.,
     );
-    let _ = text::loom_text_end(200., 1, 0, 0.);
+    text::loom_text_line(0, u32::MAX, false, 0, 0);
+    let _ = text::loom_text_end();
 }
 
 #[ffi_export]

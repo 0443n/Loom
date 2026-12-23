@@ -23,18 +23,29 @@ typedef struct {
     double value, low, high;
 } LoomAccessNode;
 
+typedef struct {
+    uint32_t start, length;
+    float advance;
+    bool rtl;
+} LoomTextCluster;
+typedef struct {
+    float ascent, descent, cap_height;
+} LoomTextFace;
+uint32_t loom_text_shape(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, float kern);
+LoomTextCluster loom_text_cluster(uint32_t index);
+uint32_t loom_text_breaks(const char *_Nonnull text);
+uint32_t loom_text_break(uint32_t index);
+LoomTextFace loom_text_face(const char *_Nonnull family, float size, float weight, uint32_t flags);
 void loom_text_begin(void);
 void loom_text_span(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, uint32_t color, uint32_t background, float kern);
 void loom_text_attachment(const char *_Nonnull text, float size, float width);
-uint32_t loom_text_end(float max, uint32_t limit, uint32_t truncation, float indent);
+void loom_text_base(const char *_Nonnull family, float size, float weight, uint32_t flags, uint32_t color);
+void loom_text_line(uint32_t start, uint32_t end, bool truncated, uint32_t head, uint32_t tail);
+uint32_t loom_text_end(void);
 void loom_text_free(uint32_t id);
-uint32_t loom_text_lines(uint32_t id);
-bool loom_text_truncated(uint32_t id);
 float loom_text_ascent(uint32_t id);
 float loom_text_descent(uint32_t id);
 float loom_text_line_width(uint32_t id, uint32_t line);
-uint32_t loom_text_line_start(uint32_t id, uint32_t line);
-uint32_t loom_text_line_end(uint32_t id, uint32_t line);
 float loom_text_x(uint32_t id, uint32_t line, uint32_t byte);
 uint32_t loom_text_byte(uint32_t id, uint32_t line, float x);
 void loom_text_paint(uint32_t id, uint32_t line, float x, float baseline, float scale, float opacity, bool tinted, uint32_t color);
