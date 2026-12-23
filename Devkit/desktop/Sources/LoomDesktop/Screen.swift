@@ -452,15 +452,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     static func interactive(_ e: Element) -> Bool {
-        let s = e.style
         if Field.takes(e) { return Field.opens(e) }
-        if e.kind == .colorPicker || e.kind == .timePicker { return true }
-        if s.disabled && s.onTap == nil { return false }
-        switch e.kind {
-        case .toggle, .slider: return s.binding != nil || s.onTap != nil || s.onChange != nil
-        case .stepSlider, .segments, .button, .chart, .chartPreview, .chartLegend, .pieChart: return !s.disabled
-        default: return s.onTap != nil || s.onLongPress != nil
-        }
+        return e.kind == .colorPicker || e.kind == .timePicker || e.isInteractive
     }
 
     static func opensMenu(_ e: Element) -> Bool { e.style.onMenu != nil && !e.style.disabled }
@@ -1316,7 +1309,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return
         }
         if e.kind == .chart, !s.disabled, zoomChart(e, local) { return }
-        if e.kind == .pieChart {
+        if e.kind == .pieChart, !s.disabled {
             if let id = PieChart.of(e).click(at: local), let action = s.onChange { runtime.perform(action: action, on: e, arguments: [.string(id)], directInput: true) }
             return loom_host_redraw()
         }
