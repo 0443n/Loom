@@ -1,5 +1,6 @@
 import AppKit
 import LoomCore
+import LoomCoreAnimation
 
 public final class LoomModalTransition {
     public static let allCorners: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
@@ -25,9 +26,9 @@ public final class LoomModalTransition {
         }
     }
 
-    static let sampleRate: Double = 120
-    public static let maximumDuration: Double = 1.5
-    public static let geometryTolerance: CGFloat = 0.2
+    static let sampleRate = ModalMotion.sampleRate
+    public static let maximumDuration = ModalMotion.maximumDuration
+    public static let geometryTolerance = ModalMotion.geometryTolerance
     static var shadowRadius: CGFloat { NavigationLayout.metrics.dimension("radius") }
 
     public struct Spring {
@@ -51,37 +52,14 @@ public final class LoomModalTransition {
         public static var closeWidth: Spring { preset("closeWidth") }
         public static var closeHeight: Spring { preset("closeHeight") }
 
-        public func remaining(at time: Double) -> CGFloat {
-            if self.damping < 1 {
-                let dampedOmega = self.omega * sqrt(1 - self.damping * self.damping)
-                return CGFloat(exp(-self.damping * self.omega * time) * (cos(dampedOmega * time) + self.damping * self.omega / dampedOmega * sin(dampedOmega * time)))
-            }
-            return CGFloat((1 + self.omega * time) * exp(-self.omega * time))
+        fileprivate var motion: ModalMotion.Spring {
+            ModalMotion.Spring(omega: omega, damping: damping)
         }
 
-        func remainingVelocity(at time: Double) -> CGFloat {
-            if self.damping < 1 {
-                let dampedOmega = self.omega * sqrt(1 - self.damping * self.damping)
-                return CGFloat(-exp(-self.damping * self.omega * time) * self.omega * self.omega / dampedOmega * sin(dampedOmega * time))
-            }
-            return CGFloat(-self.omega * self.omega * time * exp(-self.omega * time))
-        }
-
-        func impulse(at time: Double) -> CGFloat {
-            if self.damping < 1 {
-                let dampedOmega = self.omega * sqrt(1 - self.damping * self.damping)
-                return CGFloat(exp(-self.damping * self.omega * time) * sin(dampedOmega * time) / dampedOmega)
-            }
-            return CGFloat(time * exp(-self.omega * time))
-        }
-
-        func impulseVelocity(at time: Double) -> CGFloat {
-            if self.damping < 1 {
-                let dampedOmega = self.omega * sqrt(1 - self.damping * self.damping)
-                return CGFloat(exp(-self.damping * self.omega * time) * (cos(dampedOmega * time) - self.damping * self.omega / dampedOmega * sin(dampedOmega * time)))
-            }
-            return CGFloat((1 - self.omega * time) * exp(-self.omega * time))
-        }
+        public func remaining(at time: Double) -> CGFloat { motion.remaining(at: time) }
+        func remainingVelocity(at time: Double) -> CGFloat { motion.remainingVelocity(at: time) }
+        func impulse(at time: Double) -> CGFloat { motion.impulse(at: time) }
+        func impulseVelocity(at time: Double) -> CGFloat { motion.impulseVelocity(at: time) }
     }
 
     public struct Channel {
@@ -99,54 +77,24 @@ public final class LoomModalTransition {
             self.initialVelocity = initialVelocity
         }
 
-        public func value(at time: Double) -> CGFloat {
-            return self.to + (self.from - self.to) * self.spring.remaining(at: time) + self.initialVelocity * self.spring.impulse(at: time)
+        private var motion: ModalMotion.Channel {
+            ModalMotion.Channel(from: from, to: to, spring: spring.motion, tolerance: tolerance, initialVelocity: initialVelocity)
         }
 
-        func velocity(at time: Double) -> CGFloat {
-            return (self.from - self.to) * self.spring.remainingVelocity(at: time) + self.initialVelocity * self.spring.impulseVelocity(at: time)
-        }
-
-        public var settlingTime: Double {
-            let step = 1 / LoomModalTransition.sampleRate
-            var time = LoomModalTransition.maximumDuration
-            while time > 0, abs(self.value(at: time) - self.to) <= self.tolerance {
-                time -= step
-            }
-            return min(LoomModalTransition.maximumDuration, max(0, time + step))
-        }
+        public func value(at time: Double) -> CGFloat { motion.value(at: time) }
+        func velocity(at time: Double) -> CGFloat { motion.velocity(at: time) }
+        public var settlingTime: Double { motion.settlingTime }
     }
 
-    private struct Segment {
-        let channels: [Channel]
-        let modal: NSRect
-        let contentSize: CGSize
-        let startSize: CGSize
-        let startFraction: CGFloat
-        let duration: Double
-
-        init(channels: [Channel], modal: NSRect, contentSize: CGSize, startSize: CGSize, startFraction: CGFloat) {
-            self.channels = channels
-            self.modal = modal
-            self.contentSize = contentSize
-            self.startSize = startSize
-            self.startFraction = startFraction
-            self.duration = channels.map { $0.settlingTime }.max() ?? 0
+    private static func springs(opening: Bool) -> ModalMotion.Springs {
+        if opening {
+            return (Spring.openPosition.motion, Spring.openWidth.motion, Spring.openHeight.motion)
         }
-
-        func sizeFraction(width: CGFloat, height: CGFloat) -> CGFloat {
-            let growth = [(width - self.startSize.width, self.modal.width - self.startSize.width), (height - self.startSize.height, self.modal.height - self.startSize.height)].filter { abs($0.1) >= 1 }
-            let progress = growth.isEmpty ? 1 : max(0, min(1, growth.reduce(0) { $0 + $1.0 / $1.1 } / CGFloat(growth.count)))
-            return self.startFraction + (1 - self.startFraction) * progress
-        }
+        return (Spring.closePosition.motion, Spring.closeWidth.motion, Spring.closeHeight.motion)
     }
 
     public static func smoothstep(_ edge0: CGFloat, _ edge1: CGFloat, _ x: CGFloat) -> CGFloat {
-        guard edge1 > edge0 else {
-            return x < edge0 ? 0 : 1
-        }
-        let t = max(0, min(1, (x - edge0) / (edge1 - edge0)))
-        return t * t * (3 - 2 * t)
+        ModalMotion.smoothstep(edge0, edge1, x)
     }
 
     private let host: NSView
@@ -168,7 +116,7 @@ public final class LoomModalTransition {
     private let completion: () -> Void
     private var finished = false
     private var autoFinishOnComplete = true
-    private var segment: Segment?
+    private var segment: ModalMotion?
     private var generation = 0
 
     public var isOpening: Bool {
@@ -297,38 +245,18 @@ public final class LoomModalTransition {
             bubbleView.addSubview(liveView)
         }
 
-        let start = opening ? control : (startingFrame ?? modal)
-        let end = opening ? modal : control
-        let positionSpring = opening ? Spring.openPosition : Spring.closePosition
-        let widthSpring = opening ? Spring.openWidth : Spring.closeWidth
-        let heightSpring = opening ? Spring.openHeight : Spring.closeHeight
-        let channels = [
-            Channel(from: start.midX, to: end.midX, spring: positionSpring, tolerance: geometryTolerance),
-            Channel(from: start.midY, to: end.midY, spring: positionSpring, tolerance: geometryTolerance),
-            Channel(from: start.width, to: end.width, spring: widthSpring, tolerance: geometryTolerance),
-            Channel(from: start.height, to: end.height, spring: heightSpring, tolerance: geometryTolerance)
-        ]
-        transition.animate(Segment(channels: channels, modal: modal, contentSize: contentSize, startSize: control.size, startFraction: 0))
+        let segment = ModalMotion(control: control, modal: modal, opening: opening, startingFrame: startingFrame, springs: springs(opening: opening))
+        transition.animate(segment, contentSize: contentSize)
         revealBubble()
         realView?.isHidden = true
         return transition
     }
 
     public func retarget(to modal: NSRect, contentSize: CGSize) {
-        guard self.opening, !self.finished, let segment = self.segment, modal != segment.modal, modal.width >= 1, modal.height >= 1 else {
+        guard self.opening, !self.finished, let segment = self.segment, segment.canRetarget(to: modal) else {
             return
         }
-        let elapsed = self.segmentElapsed()
-        let settled = elapsed >= segment.duration
-        let values = segment.channels.map { settled ? $0.to : $0.value(at: elapsed) }
-        let velocities = segment.channels.map { settled ? 0 : $0.velocity(at: elapsed) }
-        let width = max(1, values[2])
-        let height = max(1, values[3])
-        let targets = [modal.midX, modal.midY, modal.width, modal.height]
-        let springs = [Spring.openPosition, Spring.openPosition, Spring.openWidth, Spring.openHeight]
-        let channels = (0 ..< targets.count).map {
-            Channel(from: values[$0], to: targets[$0], spring: springs[$0], tolerance: LoomModalTransition.geometryTolerance, initialVelocity: velocities[$0])
-        }
+        let next = segment.retargeted(to: modal, at: segmentElapsed(), springs: Self.springs(opening: true))
         self.bubbleView.frame = modal
         self.extraView?.frame = modal
         let size: CGSize
@@ -340,7 +268,7 @@ public final class LoomModalTransition {
         } else {
             size = NSMakeSize(max(1, modal.width), max(1, modal.height))
         }
-        self.animate(Segment(channels: channels, modal: modal, contentSize: size, startSize: NSMakeSize(width, height), startFraction: segment.sizeFraction(width: width, height: height)))
+        self.animate(next, contentSize: size)
     }
 
     private func segmentElapsed() -> Double {
@@ -348,10 +276,10 @@ public final class LoomModalTransition {
             return 0
         }
         let now = bubble.convertTime(CACurrentMediaTime(), from: nil)
-        return max(0, (now - move.beginTime) / max(0.0001, settings.durationScale()))
+        return ModalMotion.elapsed(now: now, beginTime: move.beginTime, durationScale: settings.durationScale())
     }
 
-    private func animate(_ segment: Segment) {
+    private func animate(_ segment: ModalMotion, contentSize: CGSize) {
         guard let bubble = self.bubbleView.layer, let shadow = self.extraView?.layer else {
             return
         }
@@ -360,7 +288,6 @@ public final class LoomModalTransition {
         let generation = self.generation
         let control = self.control
         let modal = segment.modal
-        let contentSize = segment.contentSize
         let cornerRadius = self.cornerRadius
         let controlCornerRadius = self.controlCornerRadius
         let controlCorners = self.controlCorners
@@ -379,9 +306,7 @@ public final class LoomModalTransition {
         let contentAnchor = self.contentAnchor
         let maskLayer = self.maskLayer
         let controlLayer = self.controlLayer
-        let duration = segment.duration
-        let play = max(0.0001, duration * settings.durationScale())
-        let count = max(2, Int(ceil(play * LoomModalTransition.sampleRate)) + 1)
+        let (play, count) = segment.playback(durationScale: settings.durationScale())
 
         var keyTimes: [NSNumber] = []
         var positions: [Any] = []
@@ -404,11 +329,9 @@ public final class LoomModalTransition {
         samples.reserveCapacity(count)
         for index in 0 ..< count {
             let fraction = Double(index) / Double(count - 1)
-            let values = index == count - 1 ? segment.channels.map { $0.to } : segment.channels.map { $0.value(at: fraction * duration) }
-            let width = max(1, values[2])
-            let height = max(1, values[3])
-            let rect = NSMakeRect(values[0] - width / 2, values[1] - height / 2, width, height)
-            let sizeFraction = segment.sizeFraction(width: width, height: height)
+            let (rect, sizeFraction) = segment.sample(at: fraction)
+            let width = rect.width
+            let height = rect.height
             var coverage = Value.null
             if let liveControl {
                 let center = liveControl.host.convert(NSMakePoint(rect.midX, rect.midY), from: self.host)

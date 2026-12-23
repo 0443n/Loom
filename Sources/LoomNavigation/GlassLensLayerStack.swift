@@ -1,4 +1,6 @@
-import AppKit
+import Foundation
+import LoomCoreAnimation
+import LoomGeometry
 import QuartzCore
 
 public final class LoomGlassLensLayerStack {
@@ -99,7 +101,7 @@ public final class LoomGlassLensLayerStack {
         }
         setBackground(clear, forKey: "inputFaceColorMatrixFillColor")
         setBackground(black, forKey: "inputShadowColorMatrixFillColor")
-        setBackground(NSValue(size: NSSize(width: 0, height: 7)), forKey: "inputShadowOffset")
+        setBackground(NSValue(size: CGSize(width: 0, height: 7)), forKey: "inputShadowOffset")
         for (key, value) in LoomGlassLensFilterConfiguration.backgroundDefaults {
             setBackground(value, forKey: key)
         }
@@ -128,43 +130,45 @@ public final class LoomGlassLensLayerStack {
     }
 
     public func update(frame: CGRect, progress: CGFloat, canvasSize: CGSize, scale: CGFloat, animation: LoomGlassLensAnimation) {
-        let radius = frame.height / 2
-        let bounds = CGRect(origin: .zero, size: frame.size)
-        let fieldBounds = bounds.insetBy(dx: -Self.renderOutset, dy: -Self.renderOutset)
-        unlensedContent.frame = CGRect(origin: .zero, size: canvasSize)
-        animation.frame(backdrop, frame.insetBy(dx: -Self.renderOutset, dy: -Self.renderOutset), boundsOrigin: fieldBounds.origin)
-        animation.frame(surface, frame)
+        let layout = LoomGlassLensLayout(frame: LoomRect(frame), progress: progress, canvasSize: LoomSize(canvasSize),
+                                         scale: scale, renderOutset: Self.renderOutset)
+        let bounds = layout.contentBounds.cgRect
+        let fieldBounds = layout.fieldBounds.cgRect
+        unlensedContent.frame = layout.unlensedContentFrame.cgRect
+        animation.frame(backdrop, layout.backdropFrame.cgRect, boundsOrigin: fieldBounds.origin)
+        animation.frame(surface, layout.surfaceFrame.cgRect)
         for layer in [backdrop, background, foreground, highlight] {
-            animation.update(layer, key: "opacity", value: Float(progress))
+            animation.update(layer, key: "opacity", value: layout.opacity)
         }
         for layer in [content, contentMask] {
             animation.frame(layer, bounds)
-            layer.contentsScale = scale
+            layer.contentsScale = layout.scale
         }
         for layer in [background, foreground] {
             animation.frame(layer, fieldBounds, boundsOrigin: fieldBounds.origin)
-            layer.contentsScale = scale
+            layer.contentsScale = layout.scale
         }
         for field in [backdropField, backgroundField, contentField, foregroundField, highlight] {
             animation.frame(field, fieldBounds, boundsOrigin: fieldBounds.origin)
-            field.contentsScale = scale
+            field.contentsScale = layout.scale
             if let shape = field.sublayers?.first {
                 animation.frame(shape, bounds)
-                animation.update(shape, key: "cornerRadius", value: radius)
-                shape.contentsScale = scale
+                animation.update(shape, key: "cornerRadius", value: layout.cornerRadius)
+                shape.contentsScale = layout.scale
             }
         }
-        for layer in [backdrop, background, foreground] { layer.setValue(scale, forKey: "scale") }
-        animation.update(contentMask, key: "path", value: CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil))
-        animation.update(backdrop, key: "filters.lensBackdrop.inputAmount", value: 9 * progress)
-        animation.update(backdropField, key: "effect.height", value: canvasSize.height * 0.75)
-        animation.update(background, key: "filters.lensBackground.inputInnerRefractionAmount", value: -0.3 * radius)
-        animation.update(background, key: "filters.lensBackground.inputInnerRefractionHeight", value: 0.2 * radius)
-        animation.update(background, key: "filters.lensBackground.inputShadowAmount", value: 0.5 * radius)
-        animation.update(content, key: "filters.lensContent.inputAmount", value: -0.4 * radius * progress)
-        animation.update(contentField, key: "effect.height", value: 0.32 * radius)
-        animation.update(foreground, key: "filters.lensForeground.inputAberrationAmount", value: frame.height / 19)
-        animation.update(foreground, key: "filters.lensForeground.inputAberrationOffset", value: radius / 0.9)
-        animation.update(foreground, key: "filters.lensForeground.inputEdgeStart", value: -0.4 * radius)
+        for layer in [backdrop, background, foreground] { layer.setValue(layout.scale, forKey: "scale") }
+        animation.update(contentMask, key: "path", value: CGPath(roundedRect: bounds, cornerWidth: layout.cornerRadius,
+                                                               cornerHeight: layout.cornerRadius, transform: nil))
+        animation.update(backdrop, key: "filters.lensBackdrop.inputAmount", value: layout.backdropDisplacement)
+        animation.update(backdropField, key: "effect.height", value: layout.backdropEffectHeight)
+        animation.update(background, key: "filters.lensBackground.inputInnerRefractionAmount", value: layout.innerRefractionAmount)
+        animation.update(background, key: "filters.lensBackground.inputInnerRefractionHeight", value: layout.innerRefractionHeight)
+        animation.update(background, key: "filters.lensBackground.inputShadowAmount", value: layout.shadowAmount)
+        animation.update(content, key: "filters.lensContent.inputAmount", value: layout.contentDisplacement)
+        animation.update(contentField, key: "effect.height", value: layout.contentEffectHeight)
+        animation.update(foreground, key: "filters.lensForeground.inputAberrationAmount", value: layout.aberrationAmount)
+        animation.update(foreground, key: "filters.lensForeground.inputAberrationOffset", value: layout.aberrationOffset)
+        animation.update(foreground, key: "filters.lensForeground.inputEdgeStart", value: layout.edgeStart)
     }
 }
