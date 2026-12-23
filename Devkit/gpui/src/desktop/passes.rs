@@ -78,6 +78,12 @@ fn add(sums: &mut [Color], cells: &[Color], weight: f32) {
 
 fn across(cells: &mut [Color], columns: usize, kernel: &[f32], extends: bool) {
     let reach = kernel.len() / 2;
+    if reach == 0 {
+        for cell in cells.as_flattened_mut() {
+            *cell = 0. + *cell * kernel[0];
+        }
+        return;
+    }
     let mut padded = vec![[0.; 4]; columns + 2 * reach];
     for row in cells.chunks_exact_mut(columns) {
         padded[reach..reach + columns].copy_from_slice(row);
@@ -94,6 +100,16 @@ fn across(cells: &mut [Color], columns: usize, kernel: &[f32], extends: bool) {
 
 fn down(cells: &mut Vec<Color>, columns: usize, kernel: &[f32], extends: bool) {
     let (reach, rows) = (kernel.len() / 2, cells.len() / columns);
+    if reach == 0 {
+        for cell in cells.as_flattened_mut() {
+            *cell = 0. + *cell * kernel[0];
+        }
+        return;
+    }
+    if reach > 1 && reach + 1 < rows / 2 {
+        down_rows(cells, columns, kernel, extends);
+        return;
+    }
     let mut out = vec![[0.; 4]; cells.len()];
     for (y, row) in out.chunks_exact_mut(columns).enumerate() {
         for (i, weight) in kernel.iter().enumerate() {
@@ -107,13 +123,64 @@ fn down(cells: &mut Vec<Color>, columns: usize, kernel: &[f32], extends: bool) {
     *cells = out;
 }
 
-fn hold(cells: &mut Vec<Color>, columns: usize, [left, top, right, bottom]: [f32; 4]) {
+fn down_rows(cells: &mut [Color], columns: usize, kernel: &[f32], extends: bool) {
+    let (reach, rows) = (kernel.len() / 2, cells.len() / columns);
+    let mut previous = vec![[0.; 4]; reach * columns];
+    for y in 0..rows {
+        let slot_index = y % reach;
+        let (before, tail) = previous.split_at_mut(slot_index * columns);
+        let (out, after) = tail.split_at_mut(columns);
+        let start = if y >= reach {
+            for sum in out.as_flattened_mut() {
+                *sum = 0. + *sum * kernel[0];
+            }
+            1
+        } else {
+            out.fill([0.; 4]);
+            0
+        };
+        for (i, weight) in kernel.iter().enumerate().skip(start) {
+            let from = (y + i) as isize - reach as isize;
+            let near = from.clamp(0, rows as isize - 1);
+            if extends || near == from {
+                let near = near as usize;
+                let row = if near < y {
+                    let index = near % reach;
+                    if index < slot_index {
+                        &before[index * columns..][..columns]
+                    } else {
+                        &after[(index - slot_index - 1) * columns..][..columns]
+                    }
+                } else {
+                    &cells[near * columns..][..columns]
+                };
+                add(out, row, *weight);
+            }
+        }
+        let row = &mut cells[y * columns..][..columns];
+        row.swap_with_slice(out);
+    }
+}
+
+fn hold(cells: &mut [Color], columns: usize, [left, top, right, bottom]: [f32; 4]) {
     let span = |low: f32, high: f32, count: usize| {
         let low = low.round().clamp(0., count as f32 - 1.) as usize;
         (low, ((high - 0.5).floor().clamp(0., count as f32 - 1.) as usize).max(low))
     };
     let ((left, right), (top, bottom)) = (span(left, right, columns), span(top, bottom, cells.len() / columns));
-    *cells = (0..cells.len()).map(|i| cells[(i / columns).clamp(top, bottom) * columns + (i % columns).clamp(left, right)]).collect();
+    if left > 0 || right + 1 < columns {
+        for row in cells.chunks_exact_mut(columns).take(bottom + 1).skip(top) {
+            let (first, last) = (row[left], row[right]);
+            row[..left].fill(first);
+            row[right + 1..].fill(last);
+        }
+    }
+    for y in 0..top {
+        cells.copy_within(top * columns..(top + 1) * columns, y * columns);
+    }
+    for y in bottom + 1..cells.len() / columns {
+        cells.copy_within(bottom * columns..(bottom + 1) * columns, y * columns);
+    }
 }
 
 pub fn draw(pixels: &[[u8; 4]], columns: usize, origin: [f32; 2], density: [f32; 2], size: [f32; 2], passes: &[Pass]) -> Vec<u8> {
@@ -203,5 +270,56 @@ mod tests {
         let limit = |across: f32, down: f32, sharp: bool| finest(&read(&[across, down, 0., 0., 0., 0., 0.]), sharp);
         assert_eq!((limit(40., 40., false), limit(40., 40., true)), (0.2, 0.4));
         assert_eq!((limit(20., 0., false), limit(0., 0., false)), (0.8, f32::INFINITY));
+    }
+
+    fn reference_down(cells: &[Color], columns: usize, kernel: &[f32], extends: bool) -> Vec<Color> {
+        let (reach, rows) = (kernel.len()/2, cells.len()/columns);
+        let mut out = vec![[0.;4];cells.len()];
+        for (y,row) in out.chunks_exact_mut(columns).enumerate() {
+            for (i,weight) in kernel.iter().enumerate() {
+                let from=(y+i) as isize-reach as isize;
+                let near=from.clamp(0,rows as isize-1);
+                if extends || near==from {
+                    add(row, &cells[near as usize*columns..], *weight);
+                }
+            }
+        }
+        out
+    }
+    fn reference_hold(cells: &[Color], columns: usize,[left,top,right,bottom]:[f32;4])->Vec<Color>{
+        let span=|low:f32,high:f32,count:usize| {
+            let low=low.round().clamp(0.,count as f32-1.) as usize;
+            (low,((high-0.5).floor().clamp(0.,count as f32-1.) as usize).max(low))
+        };
+        let ((left,right),(top,bottom))=(span(left,right,columns),span(top,bottom,cells.len()/columns));
+        (0..cells.len()).map(|i| cells[(i/columns).clamp(top,bottom)*columns+(i%columns).clamp(left,right)]).collect()
+    }
+    fn pixels(w:usize,h:usize)->Vec<Color>{
+        let mut rng=43u32;
+        (0..w*h).map(|_|{rng=rng.wrapping_mul(1664525).wrapping_add(1013904223);let [r,g,b,a]=rng.to_le_bytes();[r.min(a),g.min(a),b.min(a),a].map(|v| f32::from(v)/255.)}).collect()
+    }
+    #[test]
+    fn rolling_rows_and_in_place_hold_match_the_original(){
+        for (w,h) in [(1,1),(1,25),(2,2),(4,16),(16,4),(64,3),(64,33),(127,65),(32,64),(17,97)] {
+            let original=pixels(w,h);
+            for s in [0.,0.005,0.1,0.5,1.5,3.,6.,12.,32.] {
+                for fill in [false,true] {
+                    let k=kernel(s);let mut actual=original.clone();
+                    down(&mut actual,w,&k,fill);
+                    let expected=reference_down(&original,w,&k,fill);
+                    assert!(actual.iter().zip(&expected).all(|(a,b)|a.map(f32::to_bits)==b.map(f32::to_bits)),"{w} {h} {s} {fill}");
+                    if k.len() == 1 {
+                        let mut horizontal=original.clone();
+                        across(&mut horizontal,w,&k,fill);
+                        assert!(horizontal.iter().zip(&expected).all(|(a,b)|a.map(f32::to_bits)==b.map(f32::to_bits)));
+                    }
+                }
+            }
+            for b in [[0.,0.,w as f32,h as f32],[1.3,1.7,w as f32-1.1,h as f32-2.7],[-2.,-3.,w as f32+2.,h as f32+3.],[0.2,0.1,0.5,0.5],[1e6,1e6,1e6,1e6],[f32::NAN,f32::NAN,f32::NAN,f32::NAN],[3.,5.,1.,1.]] {
+                let mut actual=original.clone();
+                hold(&mut actual,w,b);
+                assert_eq!(actual,reference_hold(&original,w,b));
+            }
+        }
     }
 }
