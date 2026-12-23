@@ -35,7 +35,16 @@ extension Codegen {
         default:
             break
         }
-        guard case let .named(name)? = typeOf(items, scope).element?.unwrapped else { return .dynamic }
+        let type = typeOf(items, scope)
+        switch type.unwrapped {
+        case .dictionary: return .field("key")
+        case let .named(name):
+            if let declaration = file.types[name] {
+                if case .record = declaration.shape { return .field("key") }
+            } else if name == "record" { return .field("key") }
+        default: break
+        }
+        guard case let .named(name)? = type.element?.unwrapped else { return .dynamic }
         if let declaration = file.types[name]?.shape {
             guard case let .record(fields) = declaration else { return .position }
             if case .optional? = fields["id"], fields["key"] != nil { return .idOrKey }

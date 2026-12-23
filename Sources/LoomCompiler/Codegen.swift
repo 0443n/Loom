@@ -1049,7 +1049,7 @@ struct Codegen {
             let inner = Scope(parent: scope)
             let base = scope.localCount
             inner.locals[item] = base
-            if checksTypes { inner.localTypes[item] = typeOf(items, scope).element }
+            if checksTypes { inner.localTypes[item] = typeOf(items, scope).iterated }
             inner.locals[index ?? "@index"] = base + 1
             inner.localCount = base + 2
             var props = [Prop(.items, try propValue(items, scope))]
@@ -1063,7 +1063,7 @@ struct Codegen {
                     let row = Scope(parent: scope)
                     row.locals[item] = base
                     row.localCount = base + 1
-                    if checksTypes { row.localTypes[item] = typeOf(items, scope).element }
+                    if checksTypes { row.localTypes[item] = typeOf(items, scope).iterated }
                     props.append(Prop(.rowHeight, try propValue(value, row)))
                     continue
                 }

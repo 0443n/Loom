@@ -80,7 +80,7 @@ public enum LoomDocs {
         let aliases = PropKey.aliases.map { "\($0.key) → \(String(describing: $0.value))" }.sorted()
         out += "Aliases: " + aliases.joined(separator: ", ") + "\n\n"
         out += "Shorthand modifiers: bold(), fillWidth(), fillHeight(), grow(), border(), shadow(), animation(), padding(h:v:top:bottom:leading:trailing:), margin(h:v:top:bottom:leading:trailing:), lineHeight(n)/lineHeight(points:), cornerRadius(topLeading:topTrailing:bottomLeading:bottomTrailing:), border(color, top:bottom:leading:trailing:), border(color, width, dash:), frame(width:height:min…:max…:), offset(x:y:), font(size:weight:)\n\n"
-        out += "## Functions\n\n" + Builtin.allCases.map { String(describing: $0) }.joined(separator: ", ") + " (aliases: len, string, tr, sorted, reversed, where)\n\nWith a lambda (`x => e`, `(x, i) => e`): " + LoomSyntax.lambdaFunctions.joined(separator: ", ") + "\n\n"
+        out += "## Functions\n\n" + Builtin.allCases.filter { !$0.isInternal }.map { String(describing: $0) }.joined(separator: ", ") + " (aliases: len, string, tr, sorted, reversed, where)\n\nWith a lambda (`x => e`, `(x, i) => e`): " + LoomSyntax.lambdaFunctions.joined(separator: ", ") + "\n\n"
         out += "## Keywords\n\n" + LoomSyntax.keywords.sorted().joined(separator: ", ") + "\n\n"
         for (title, source) in [("Prelude components", prelude), ("User components", components)] {
             guard let source = source, !source.isEmpty else { continue }

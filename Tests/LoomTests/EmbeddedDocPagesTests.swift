@@ -47,7 +47,7 @@ final class EmbeddedDocPagesTests: XCTestCase {
         let properties = PropKey.allCases.filter { !$0.isInternal }.map { String(describing: $0) }
         let undocumentedProperties = properties.filter { p in !["`\(p)`", "`\(p)(", "`\(p) {", ".\(p)(", "\(p):"].contains { doc.contains($0) } }
         XCTAssertEqual(undocumentedProperties, [])
-        XCTAssertEqual(Builtin.allCases.map { String(describing: $0) }.filter { !doc.contains("`\($0)") }, [])
+        XCTAssertEqual(Builtin.allCases.filter { !$0.isInternal }.map { String(describing: $0) }.filter { !doc.contains("`\($0)") }, [])
     }
 
     func testLoomBlocksCompileWithoutWarnings() throws {

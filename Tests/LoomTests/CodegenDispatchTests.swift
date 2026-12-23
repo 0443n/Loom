@@ -39,7 +39,7 @@ final class CodegenDispatchTests: XCTestCase {
         for alias in aliases.keys {
             XCTAssertFalse(caseNames.contains(alias), alias)
         }
-        for builtin in Builtin.allCases {
+        for builtin in Builtin.allCases where !builtin.isInternal {
             let name = String(describing: builtin)
             XCTAssertEqual(Builtin.named(name), builtin, name)
         }
@@ -49,7 +49,7 @@ final class CodegenDispatchTests: XCTestCase {
         for (name, expected) in Builtin.standardNames {
             XCTAssertEqual(Builtin.named(name), expected, name)
         }
-        for missing in ["", "unknown", "COUNT", "len ", "colorEffect", "text", "onChange", "fooBar"] {
+        for missing in ["", "entries", "unknown", "COUNT", "len ", "colorEffect", "text", "onChange", "fooBar"] {
             XCTAssertNil(Builtin.named(missing), missing)
         }
     }

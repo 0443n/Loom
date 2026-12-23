@@ -427,7 +427,7 @@ public enum LoomSyntax {
         return names.sorted()
     }()
 
-    public static let builtins: [String] = Builtin.allCases.map { String(describing: $0) } + ["len", "tr", "where", "cubicBezier"] + lambdaFunctions.filter { Builtin.named($0) == nil }
+    public static let builtins: [String] = Builtin.allCases.filter { !$0.isInternal }.map { String(describing: $0) } + ["len", "tr", "where", "cubicBezier"] + lambdaFunctions.filter { Builtin.named($0) == nil }
 
     public static let lambdaFunctions: [String] = EachOp.allCases.map { $0 == .find ? "first" : String(describing: $0) } + ["find"]
 }

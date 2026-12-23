@@ -120,6 +120,7 @@ VStack {
 - Annotations flow through function arguments and results, component parameters, loop items and lambda inputs. Locals take them too: `let filtered: [Message] = …`.
 - An enum case is its name as a string at run time. `Tab.unread` works anywhere, `.unread` where the type is known. `Enum.allCases` lists the cases, `Enum.from(string)` returns a case or `nil`.
 - Records spread: `[...item, "done": true]` or `{ ...item, done: true }`; `mergeRecord(a, b)` merges left to right.
+- A `for` loop over a record or a dictionary gets one `{ key, value }` for each field, in key order.
 - `record` stands for any record. It can be used where a declared record type or a `[string: T]` dictionary is expected, and the other way round. A record literal in a local without an annotation is a `record`, so its fields are not checked; annotate the local to check them.
 - Values from an untyped host can be used at typed boundaries. `jsonDecode(text, Type)` checks a type at run time (the `stdlib` topic).
 

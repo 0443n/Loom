@@ -5080,12 +5080,14 @@ public final class LoomRuntime {
     private func item(of v: Value, at i: Int) -> Value? {
         guard i >= 0 else { return nil }
         if case let .list(l) = v { return i < l.count ? l[i] : nil }
+        if case let .record(r) = v { return i < r.count ? VM.entryShape.make(.string(r.shape.keys[i]), r.values[i]) : nil }
         if let n = v.asInt, n > 0 { return i < min(n, VM.collectionLimit) ? .int(i) : nil }
         return nil
     }
 
     private func itemCount(of v: Value) -> Int {
         if case let .list(l) = v { return l.count }
+        if case let .record(r) = v { return r.count }
         if let n = v.asInt, n > 0 { return min(n, VM.collectionLimit) }
         return 0
     }
@@ -5114,7 +5116,7 @@ public final class LoomRuntime {
     }
 
     private func rawItems(_ e: Element, node: Node) -> [Value] {
-        let v = structuralValue(e, node, .items)
+        let v = VM.entries(structuralValue(e, node, .items))
         if case let .list(l) = v { return l }
         if let n = v.asInt, n > 0 { return (0..<min(n, VM.collectionLimit)).map { .int($0) } }
         return []

@@ -570,7 +570,7 @@ extension Codegen {
                 enterOps += bodyOps
                 let exitOps: [ActionOp] = afterIdx >= 0 ? [.jump(action: afterIdx)] : []
                 actions[Int(headerIdx)] = makeAction([.ifElse(cond: condExpr, then: enterOps, otherwise: exitOps)], animDuration: ctx.animDuration)
-                ops.append(.setLocal(index: listSlot, expr: try exprRef(itemsExpr, scope)))
+                ops.append(.setLocal(index: listSlot, expr: try exprRef(.call("$entries", [itemsExpr], loc), scope)))
                 ops.append(.setLocal(index: idxSlot, expr: try exprRef(.literal(.int(0)), scope)))
                 ops.append(.jump(action: headerIdx))
                 return ops

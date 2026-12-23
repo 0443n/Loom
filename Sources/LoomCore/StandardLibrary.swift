@@ -3,7 +3,7 @@ import LoomWireBytes
 
 extension Builtin {
     static let standardNames = Dictionary(uniqueKeysWithValues: allCases
-        .filter { $0.rawValue >= Builtin.unique.rawValue }
+        .filter { $0.rawValue >= Builtin.unique.rawValue && !$0.isInternal }
         .map { (String(describing: $0), $0) })
 
     public var requiresEnvironment: Bool {
@@ -237,6 +237,8 @@ extension VM {
             guard case var .list(items) = first, let i = second.asInt, i >= 0, i < items.count else { return first }
             items.remove(at: i)
             return .list(items)
+        case .entries:
+            return VM.entries(first)
         case .mergeRecord:
             let fieldLimit = 256
             if args.count == 2, case let .record(base) = first, case let .record(patch) = second,
