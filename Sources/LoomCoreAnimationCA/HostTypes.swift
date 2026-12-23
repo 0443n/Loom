@@ -22,6 +22,7 @@ extension NSView: LoomKeyframeTarget {
 extension NSWindow: LoomHostWindow {
     public var focusTarget: LoomFocusTarget? { firstResponder }
 }
+extension NSView: LoomFollowingView {}
 extension CALayer: LoomHostLayer {}
 
 package protocol LoomSlotField: AnyObject {
