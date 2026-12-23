@@ -228,6 +228,15 @@ final class TabGroupStretchTests: XCTestCase {
         }
     }
 
+    func testTabLensSourceCoversItsSurroundingsInsideTheRoot() {
+        for (x, width) in [(224.0, 896.0), (188, 960), (302, 640), (0.5, 640)] {
+            let lens = CGRect(x: x, y: 161.6, width: 97, height: 72.7)
+            XCTAssertEqual(MetalGlassPress.tabLensSourceSize(lens: lens, canvas: [402, 250], scale: 3), CGSize(width: width, height: 640))
+        }
+        let outside = CGRect(x: 900, y: 0, width: 97, height: 72.7)
+        XCTAssertEqual(MetalGlassPress.tabLensSourceSize(lens: outside, canvas: [402, 250], scale: 3), MetalGlassPress.lensSourceSize(lens: outside, scale: 3))
+    }
+
     func testBarGlowSpotIsWhiteAndAControlKeepsItsTint() throws {
         let frame = CGRect(x: 0, y: 0, width: 360, height: 62)
         for white in [true, false] {

@@ -2134,27 +2134,23 @@ extension LoomGlassSegmentedControl {
 
 @available(macOS 10.14, *)
 extension LoomMetalGlassPipelines {
-    private func warp(_ cb: MTLCommandBuffer, _ out: MTLTexture, plan: LoomMetalGlassGroup.Plan, lens: CGRect, platter: CGRect, canvas: [Double], scale: Double, progress: Double) -> Bool {
-        guard let warp = GlassSegmentedPasses.Displacement(lens: lens, canvas: canvas, scale: scale, progress: progress),
-              var base = MetalGlassControlScenes.lens(frame: platter, canvas: canvas, scale: scale) else { return true }
+    private func warp(_ cb: MTLCommandBuffer, _ out: MTLTexture, plan: LoomMetalGlassGroup.Plan, lens: CGRect, canvas: [Double], scale: Double, progress: Double) -> Bool {
+        guard let warp = GlassSegmentedPasses.Displacement(lens: lens, canvas: canvas, scale: scale, progress: progress) else { return true }
         var scene = warp.scene
-        let origin = [Double(plan.originPixels[0]), Double(plan.originPixels[1])]
-        base.originPx = origin
-        scene.originPx = origin
-        guard let clip = clipped(cb, out, plan: plan, scene: base), let snap = snapshot(cb, out, role: "control.snap") else { return false }
+        scene.originPx = [Double(plan.originPixels[0]), Double(plan.originPixels[1])]
+        guard let snap = snapshot(cb, out, role: "control.snap") else { return false }
         let saved = gcOrigin
         gcOrigin = [Float(plan.originPixels[0]), Float(plan.originPixels[1]), Float(scale)]
         defer { gcOrigin = saved }
         return controlPass(cb, out, "gc_displace_native_frag", canvas: CGSize(width: canvas[0], height: canvas[1]), params: warp.parameters(scale: scale), texture: snap,
-                           texture1: clip, uniforms: MetalGlassPacker.pack(scene: scene, capture: plan.pyramid.geometry))
+                           texture1: snap, uniforms: MetalGlassPacker.pack(scene: scene, capture: plan.pyramid.geometry))
     }
 
     func lensContent(_ plan: LoomMetalGlassGroup.Plan, rect: CGRect, canvas: [Double], scale: Double, progress: Double, dark: Bool, items: (texture: MTLTexture, platter: CGRect)? = nil) -> (MTLCommandBuffer, MTLTexture) -> Bool {
-        let local = CGRect(x: rect.minX - plan.canvas.minX, y: rect.minY - plan.canvas.minY, width: rect.width, height: rect.height)
         let pillOffset = dark ? 0.08 : -0.08
         return { cb, out in
             if let items {
-                guard self.warp(cb, out, plan: plan, lens: rect, platter: items.platter, canvas: canvas, scale: scale, progress: progress),
+                guard self.warp(cb, out, plan: plan, lens: rect, canvas: canvas, scale: scale, progress: progress),
                       self.over(cb, [(items.texture, MetalGlassPlacement(x: 0, y: 0, clip: nil))], onto: out) else { return false }
             }
             if self.drawsGPUI(plan, over: out, commandBuffer: cb, build: {
@@ -2167,7 +2163,7 @@ extension LoomMetalGlassPipelines {
                                                                       shape: (rect, Double(rect.height) / 2)),
                                            canvas: CGSize(width: canvas[0], height: canvas[1]), scale: scale, gamma: 2.2) { return false }
             guard progress > 0.001 else { return true }
-            let z = MetalGlassPress.lensSourceSize(lens: local, scale: scale)
+            let z = items == nil ? MetalGlassPress.lensSourceSize(lens: rect, scale: scale) : MetalGlassPress.tabLensSourceSize(lens: rect, canvas: canvas, scale: scale)
             return self.encode(plan, source: out, out: out, commandBuffer: cb, foregroundAspect: Double(z.width / z.height), layerOpacity: progress)
         }
     }
