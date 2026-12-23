@@ -58,6 +58,8 @@ final class Look {
     private var text: Text?
     var changes: ShownContent?
     let hasParticleOverlay: Bool
+    let effect: ShaderEffect?
+    let isShaded: Bool
     var checkmark: Checkmark?
     var linear: LinearBar?
 
@@ -66,6 +68,8 @@ final class Look {
         hasParticleOverlay = e.kind != .particles && s.particles != .null
         stamp = e.styleStamp
         self.palette = generation
+        effect = s.shader == .null ? nil : ShaderEffect(e)
+        isShaded = effect != nil || s.alphaMorphology != .null && ShaderEffect.covers(e)
         hidden = s.hidden
         let blending = s.blend
         blend = blending.isEmpty ? nil : Blend(blending)
@@ -80,13 +84,15 @@ final class Look {
         oneSided = s.hidesBackface
         opacity = Self.opacity(e)
         padding = s.padding
-        blur = min(200, max(0, Double(s.blur)))
+        blur = Self.blur(e)
         surface = Self.surface(e, palette)
         posed = s.scale != 1 || s.scaleX != 1 || s.scaleY != 1 || s.rotation != 0 || s.offsetX != 0 || s.offsetY != 0 || s.rotation3D != .null
         rounded = s.cornerRadius != 0 || s.corners != .null
     }
 
     static func opacity(_ e: Element) -> Double { Double(e.style.opacity) * (e.kind == .segments && e.style.disabled ? 0.45 : 1) }
+
+    static func blur(_ e: Element) -> Double { min(200, max(0, Double(e.style.blur))) }
 
     private static func draws(_ kind: NodeKind) -> Bool {
         switch kind {
