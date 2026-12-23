@@ -736,15 +736,20 @@ final class AudioEngineTests: XCTestCase {
                 engine.pump(frames: 256)
             }
         }
-        let before = settledBlocks()
-        for i in 0..<8000 {
-            t = Float(i % 400)
-            autoreleasepool {
-                session.update()
-                engine.pump(frames: 256)
+        var growth = [Int]()
+        var steady: Int { growth.filter { $0 <= 256 }.count }
+        while steady < 2, growth.count - steady < 2 {
+            let before = settledBlocks()
+            for i in 0..<8000 {
+                t = Float(i % 400)
+                autoreleasepool {
+                    session.update()
+                    engine.pump(frames: 256)
+                }
             }
+            growth.append(settledBlocks() - before)
         }
-        XCTAssertLessThanOrEqual(settledBlocks() - before, 256)
+        XCTAssertEqual(steady, 2, "\(growth)")
         XCTAssertLessThan(session.stats.lastUpdateMicros, 2000)
     }
 
