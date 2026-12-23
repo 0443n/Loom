@@ -470,8 +470,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var firedOnPress = false
     private(set) weak var hovered: Element?
     private weak var hoveredSegments: SegmentsLayer?
-    private weak var hoverHandler: Element?
-    private var lastHoverPoint: CGPoint = .zero
+    private let hoverHandler = LoomHoverHandler()
     private weak var scrubHover: Element?
     private var scrubHoverValue: Double?
     var dropSession: LoomDropSession?
@@ -3467,17 +3466,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     struct ToggleDrag {
         weak var element: Element?
-        let start: CGPoint
-        let initial: Bool
-        let asked: Bool?
-        var dragged = false
+        var motion: LoomToggleDrag
     }
 
     private func liftToggle(at p: CGPoint) {
         guard let (t, _) = hit(runtime.root, p, { $0.kind == .toggle && !$0.style.disabled }), let l = t.renderObject as? ToggleLayer else { return }
         l.setLifted(true)
         liftedToggle = l
-        toggleDrag = ToggleDrag(element: t, start: p, initial: l.isOn, asked: l.isOn == (t.style.value != 0) ? nil : l.isOn)
+        toggleDrag = ToggleDrag(element: t, motion: LoomToggleDrag(at: p, shown: l.isOn, value: t.style.value != 0))
         installToggleEscape()
     }
 
@@ -3491,17 +3487,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func dragToggle(to p: CGPoint) -> Bool {
         guard var d = toggleDrag, let l = liftedToggle else { return false }
-        let dx = (p.x - d.start.x) * (d.element?.style.flipsForRightToLeft == true ? -1 : 1)
-        d.dragged = d.dragged || hypot(dx, p.y - d.start.y) >= 3
+        let dragged = d.motion.move(to: p, unit: l.unit, mirrored: d.element?.style.flipsForRightToLeft == true)
         toggleDrag = d
-        guard d.dragged else { return true }
-        let travel = max(l.travel, 0.001)
-        let position = (d.initial ? 1 : 0) + dx / travel
-        let snapped = position == 0.5 ? d.initial : position > 0.5
-        let displacement = (position - (snapped ? 1 : 0)) * travel
-        let limit = 3 * l.unit
-        l.setDragOffset(limit > 0 ? displacement / (abs(displacement) + limit) * limit : 0)
-        if snapped != l.isOn { l.move(to: snapped, animated: true) }
+        guard dragged else { return true }
+        l.setDragOffset(d.motion.offset)
+        if d.motion.side != l.isOn { l.move(to: d.motion.side, animated: true) }
         return true
     }
 
@@ -3601,30 +3591,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func updateHoverHandler(_ p: CGPoint?, scrolled scroll: Element? = nil) {
         let found = p.flatMap { hit(runtime.root, $0, { $0.style.onHover != nil && !$0.style.disabled }) }
-        let e = found?.0
-        guard hoverHandler !== e else {
-            if let e, let local = found?.1, e.style.hoverPoint, scroll == nil || local != lastHoverPoint, let action = e.style.onHover {
-                runtime.perform(action: action, on: e, arguments: hoverArguments(e, true, local))
-            }
-            return
-        }
-        if let old = hoverHandler, let action = old.style.onHover {
-            hoverHandler = scroll == nil ? e : nil
-            runtime.perform(action: action, on: old, arguments: hoverArguments(old, false, p.map { hoverLocal(old, $0) }))
-            if let scroll {
-                if hoverHandler == nil { refreshHover(scrolled: scroll) }
-                return
-            }
-        } else {
-            hoverHandler = e
-        }
-        if let e = e, let action = e.style.onHover { runtime.perform(action: action, on: e, arguments: hoverArguments(e, true, found?.1)) }
-    }
-
-    private func hoverArguments(_ e: Element, _ hovering: Bool, _ local: CGPoint?) -> [Value] {
-        guard e.style.hoverPoint else { return [.bool(hovering)] }
-        if let local { lastHoverPoint = local }
-        return [.bool(hovering), .double(Double(lastHoverPoint.x)), .double(Double(lastHoverPoint.y))]
+        hoverHandler.update(found.map { ($0.0, $0.1) }, cause: scroll == nil ? .move : .content, leavingAt: { old in p.map { hoverLocal(old, $0) } },
+                            perform: { runtime.perform(action: $0, on: $1, arguments: $2) }, searchAgain: { if let scroll { refreshHover(scrolled: scroll) } })
     }
 
     private func hoverLocal(_ e: Element, _ p: CGPoint) -> CGPoint {
@@ -4317,8 +4285,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         dragging = nil
         sliderTrack = nil
-        let toggleDragged = toggleDrag?.dragged == true ? liftedToggle : nil
-        let askedSide = toggleDrag?.asked
+        let toggleMotion = toggleDrag?.motion
+        let toggleDragged = toggleMotion?.isDragged == true ? liftedToggle : nil
         let draggedToggle = toggleDragged == nil ? nil : toggleDrag?.element
         let clickedToggle = toggleDragged == nil ? toggleDrag?.element : nil
         dropToggle()
@@ -4377,8 +4345,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         firedOnPress = false
         guard activatesOnRelease else { return }
         let disabledButton = e.kind == .button && e.style.disabled
-        if let l = toggleDragged, let t = draggedToggle, t.renderObject === l, e === t || t.isDescendant(of: e) {
-            if !disabledButton, l.isOn != askedSide ?? (t.style.value != 0) {
+        if let toggleMotion, let l = toggleDragged, let t = draggedToggle, t.renderObject === l, e === t || t.isDescendant(of: e) {
+            if !disabledButton, toggleMotion.turns(to: l.isOn, from: t.style.value != 0) {
                 activate(e, directInput: true, turning: l.isOn)
                 updateNow()
             }
