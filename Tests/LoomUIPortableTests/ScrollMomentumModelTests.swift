@@ -139,6 +139,14 @@ final class ScrollMomentumModelTests: XCTestCase {
         print("ScrollMomentumModel max position error at k/120", worst)
     }
 
+    private func matches(_ value: Double, _ expected: Double) -> Bool {
+        #if canImport(Darwin)
+        return value == expected
+        #else
+        return relativeError(value, expected) <= 1e-9
+        #endif
+    }
+
     func testEdgeTimesMatchAppKit() throws {
         var worstSpeed = 0.0
         for fixture in try loadMomentumFixture() where !fixture.edge.isEmpty {
@@ -148,7 +156,7 @@ final class ScrollMomentumModelTests: XCTestCase {
                 XCTAssertEqual(model.calculatedPosition(at: time), fixture.edge[index * 3 + 1], fixture.id)
                 let speed = model.speed(at: time)
                 worstSpeed = max(worstSpeed, relativeError(speed, fixture.edge[index * 3 + 2]))
-                XCTAssertEqual(speed, fixture.edge[index * 3 + 2], fixture.id)
+                XCTAssertTrue(matches(speed, fixture.edge[index * 3 + 2]), "\(fixture.id): \(speed)")
             }
         }
         print("ScrollMomentumModel max relative edge speed error", worstSpeed)
@@ -165,7 +173,7 @@ final class ScrollMomentumModelTests: XCTestCase {
                 let vector = model.velocity(at: time)
                 worstSpeed = max(worstSpeed, relativeError(speed, fixture.speeds[index]))
                 worstVector = max(worstVector, relativeError(vector, fixture.vectors[index]))
-                if speed != fixture.speeds[index] || vector != fixture.vectors[index] {
+                if !matches(speed, fixture.speeds[index]) || !matches(vector, fixture.vectors[index]) {
                     XCTFail("\(fixture.id) at \(millisecond) ms: \(speed) \(vector) vs \(fixture.speeds[index]) \(fixture.vectors[index])")
                     break
                 }

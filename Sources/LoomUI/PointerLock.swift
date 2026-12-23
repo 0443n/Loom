@@ -1,38 +1,18 @@
-import AppKit
+import Foundation
 import LoomCore
-
-public struct LoomPointerCapture {
-    public var lock: () -> Void
-    public var unlock: () -> Void
-
-    public init(lock: @escaping () -> Void, unlock: @escaping () -> Void) {
-        self.lock = lock
-        self.unlock = unlock
-    }
-
-    public static let system = LoomPointerCapture(lock: {
-        NSCursor.hide()
-        _ = CGAssociateMouseAndMouseCursorPosition(0)
-    }, unlock: {
-        _ = CGAssociateMouseAndMouseCursorPosition(1)
-        NSCursor.unhide()
-    })
-}
 
 final class LoomPointerLock {
     weak var element: Element?
-    weak var window: NSWindow?
+    weak var window: LoomHostWindow?
     let point: CGPoint
     var dx: CGFloat = 0
     var dy: CGFloat = 0
-    var observers: [NSObjectProtocol] = []
-    var monitor: Any?
+    var monitors: [LoomEventMonitor] = []
     var stopFrames: (() -> Void)?
-    var restoresMouseMoved = false
     private let capture: LoomPointerCapture
     private var captured = true
 
-    init(element: Element, point: CGPoint, window: NSWindow, capture: LoomPointerCapture) {
+    init(element: Element, point: CGPoint, window: LoomHostWindow, capture: LoomPointerCapture) {
         self.element = element
         self.point = point
         self.window = window
@@ -43,125 +23,27 @@ final class LoomPointerLock {
     func end() {
         guard captured else { return }
         captured = false
-        for observer in observers { NotificationCenter.default.removeObserver(observer) }
-        observers = []
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-        stopFrames?()
+        Self.release(monitors, stopFrames, capture)
+        monitors = []
         stopFrames = nil
-        if restoresMouseMoved { window?.acceptsMouseMovedEvents = false }
+    }
+
+    private static func release(_ monitors: [LoomEventMonitor], _ stopFrames: (() -> Void)?, _ capture: LoomPointerCapture) {
+        monitors.forEach { $0.cancel() }
+        stopFrames?()
         capture.unlock()
     }
 
     deinit {
         guard captured else { return }
-        if Thread.isMainThread {
-            end()
-            return
-        }
-        let observers = observers
-        let monitor = monitor
-        let stopFrames = stopFrames
-        let capture = capture
-        DispatchQueue.main.async {
-            for observer in observers { NotificationCenter.default.removeObserver(observer) }
-            if let monitor { NSEvent.removeMonitor(monitor) }
-            stopFrames?()
-            capture.unlock()
-        }
-    }
-}
-
-final class LoomCaptureHintPill {
-    static var visibleDuration: TimeInterval = 2.5
-    let layer = CALayer()
-    private let label = CALayer()
-    private var hideWork: DispatchWorkItem?
-    private var rendered: (text: String, scale: CGFloat, color: CGColor)?
-
-    init() {
-        layer.zPosition = 10_000
-        layer.masksToBounds = true
-        layer.actions = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull()]
-        label.actions = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull()]
-        layer.addSublayer(label)
-    }
-
-    var isShown: Bool { layer.superlayer != nil }
-
-    func show(_ text: String, in host: CALayer, placedIn reference: CALayer, width: CGFloat, top: CGFloat, scale: CGFloat, fill: CGColor, ink: CGColor) {
-        let size = render(text, scale: scale, ink: ink)
-        let height = ceil(size.height) + 10
-        let pillWidth = min(width - 16, ceil(size.width) + 24)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.backgroundColor = fill
-        layer.cornerRadius = height / 2
-        layer.frame = host.convert(CGRect(x: floor((width - pillWidth) / 2), y: top + 10, width: pillWidth, height: height), from: reference)
-        label.frame = CGRect(x: floor((pillWidth - size.width) / 2), y: floor((height - size.height) / 2), width: size.width, height: size.height)
-        if layer.superlayer !== host { host.addSublayer(layer) }
-        CATransaction.commit()
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = layer.presentation()?.opacity ?? 0
-        fade.toValue = 1
-        fade.duration = 0.15
-        layer.opacity = 1
-        layer.add(fade, forKey: "fade")
-        hideWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.fadeOut() }
-        hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + LoomCaptureHintPill.visibleDuration, execute: work)
-    }
-
-    func hide() {
-        hideWork?.cancel()
-        hideWork = nil
-        layer.removeAnimation(forKey: "fade")
-        layer.removeFromSuperlayer()
-    }
-
-    private func fadeOut() {
-        hideWork = nil
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { [weak self] in
-            guard let self, self.hideWork == nil, self.layer.opacity == 0 else { return }
-            self.layer.removeFromSuperlayer()
-        }
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 1
-        fade.toValue = 0
-        fade.duration = 0.3
-        layer.opacity = 0
-        layer.add(fade, forKey: "fade")
-        CATransaction.commit()
-    }
-
-    private func render(_ text: String, scale: CGFloat, ink: CGColor) -> CGSize {
-        let font = LoomFont.systemFont(ofSize: 12, weight: .medium)
-        let caption = LoomCoreTextBackend.Label(text, font: font, color: ink)
-        let measured = caption.size
-        let size = CGSize(width: ceil(measured.width), height: ceil(measured.height))
-        if let rendered, rendered.text == text, rendered.scale == scale, rendered.color == ink { return size }
-        let pixelWidth = max(1, Int(size.width * scale))
-        let pixelHeight = max(1, Int(size.height * scale))
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: pixelWidth, height: pixelHeight, bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return size }
-        context.scaleBy(x: scale, y: scale)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        caption.draw(at: .zero)
-        NSGraphicsContext.restoreGraphicsState()
-        label.contents = context.makeImage()
-        label.contentsScale = scale
-        rendered = (text, scale, ink)
-        return size
+        if Thread.isMainThread { return end() }
+        DispatchQueue.main.async { [monitors, stopFrames, capture] in Self.release(monitors, stopFrames, capture) }
     }
 }
 
 extension LoomView {
     @_spi(LoomTools) public static var pointerCapture = LoomPointerCapture.system
-    @_spi(LoomTools) public static var appIsActive: () -> Bool = { NSApp?.isActive == true }
+    @_spi(LoomTools) public static var appIsActive: () -> Bool = { LoomView.input.isActive }
     private static weak var pointerLockOwner: LoomView?
 
     public var pointerLocked: Bool { pointerLockState != nil }
@@ -174,9 +56,10 @@ extension LoomView {
         guard let text = inputCaptureHint, !text.isEmpty, window != nil, bounds.width > 40, let root = layer else { return }
         let pill = captureHintPill ?? LoomCaptureHintPill()
         captureHintPill = pill
-        let scale = window?.backingScaleFactor ?? 2
-        let fill = theme.color(nil, default: "text").copy(alpha: 0.86) ?? theme.color(nil, default: "text")
-        pill.show(text, in: root, placedIn: content, width: bounds.width, top: max(0, visibleRect.minY), scale: scale, fill: fill, ink: theme.color(nil, default: "background"))
+        let ink = theme.color(nil, default: "background"), fill = theme.color(nil, default: "text")
+        let caption = LoomCoreTextBackend.Label(text, font: LoomFont.systemFont(ofSize: 12, weight: .medium), color: ink)
+        pill.show(text, ink: ink, size: caption.size, in: root, placedIn: content, width: bounds.width, top: max(0, visibleRect.minY),
+                  scale: window?.backingScaleFactor ?? 2, fill: fill.copy(alpha: 0.86) ?? fill) { caption.draw(at: .zero) }
     }
 
     public var inputCaptureHintShown: Bool { captureHintPill?.isShown == true }
@@ -191,41 +74,27 @@ extension LoomView {
         return e
     }
 
-    func pointerLockMouseDown(_ event: NSEvent, at p: CGPoint) {
-        guard runtime.lookHandlers, pointerLockState == nil, event.type == .leftMouseDown, inputCaptureHint?.isEmpty == false,
-              event.modifierFlags.intersection([.control, .command, .option]).isEmpty,
-              let window, event.window === window, window.isKeyWindow, LoomView.appIsActive(),
-              window.attachedSheet == nil, NSApp?.modalWindow == nil, playbackActive,
+    func pointerLockMouseDown(_ event: LoomInputEvent, at p: CGPoint) {
+        guard runtime.lookHandlers, pointerLockState == nil, event.eventKind == .primaryDown, inputCaptureHint?.isEmpty == false,
+              event.eventModifiers.isDisjoint(with: [.control, .command, .option]),
+              let window, event.eventWindow === window, window.isKeyWindow, LoomView.appIsActive(),
+              !LoomView.input.hasModal(over: window), playbackActive,
               !isHiddenOrHasHiddenAncestor, visibleRect.contains(p), let e = lookTarget(at: p) else { return }
         if window.firstResponder !== self, acceptsFocus { window.makeFirstResponder(self) }
         guard window.firstResponder === self else { return }
         beginPointerLock(e, at: p, in: window)
     }
 
-    private func beginPointerLock(_ e: Element, at p: CGPoint, in window: NSWindow) {
+    private func beginPointerLock(_ e: Element, at p: CGPoint, in window: LoomHostWindow) {
         LoomView.pointerLockOwner?.releasePointerLock()
         let lock = LoomPointerLock(element: e, point: p, window: window, capture: LoomView.pointerCapture)
         pointerLockState = lock
         LoomView.pointerLockOwner = self
-        if !window.acceptsMouseMovedEvents {
-            window.acceptsMouseMovedEvents = true
-            lock.restoresMouseMoved = true
-        }
-        let center = NotificationCenter.default
-        let release: (Notification) -> Void = { [weak self] _ in self?.releasePointerLock() }
-        for name in [NSWindow.didResignKeyNotification, NSWindow.willBeginSheetNotification, NSWindow.willCloseNotification, NSWindow.didMiniaturizeNotification] {
-            lock.observers.append(center.addObserver(forName: name, object: window, queue: .main, using: release))
-        }
-        lock.observers.append(center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self, weak window] _ in
-            if window?.occlusionState.contains(.visible) != true { self?.releasePointerLock() }
-        })
-        for name in [NSApplication.willResignActiveNotification, NSApplication.didResignActiveNotification, NSApplication.willTerminateNotification] {
-            lock.observers.append(center.addObserver(forName: name, object: nil, queue: .main, using: release))
-        }
-        lock.monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] event in
-            self?.pointerLockMonitor(event)
-            return event
-        }
+        lock.monitors = [LoomView.input.capturePointer(in: window) { [weak self] in self?.releasePointerLock() },
+                         LoomView.input.monitor([.keyDown, .primaryDown, .secondaryDown]) { [weak self] event in
+                             self?.pointerLockMonitor(event)
+                             return false
+                         }]
         lock.stopFrames = loomFrames(maxFps: 0) { [weak self] _ in self?.flushPointerLook() }
         deliverLook(e, dx: 0, dy: 0, locked: true)
         showInputCaptureHint()
@@ -241,15 +110,15 @@ extension LoomView {
         }
     }
 
-    func pointerLockMonitor(_ event: NSEvent) {
+    func pointerLockMonitor(_ event: LoomInputEvent) {
         guard pointerLockState != nil else { return }
-        switch event.type {
+        switch event.eventKind {
         case .keyDown:
-            if event.keyCode == 53 || event.modifierFlags.contains(.command) { releasePointerLock() }
-        case .rightMouseDown:
+            if event.keyCode == 53 || event.eventModifiers.contains(.command) { releasePointerLock() }
+        case .secondaryDown:
             releasePointerLock()
-        case .leftMouseDown:
-            if event.modifierFlags.contains(.control) || event.window !== window { releasePointerLock() }
+        case .primaryDown:
+            if event.eventModifiers.contains(.control) || event.eventWindow !== window { releasePointerLock() }
         default:
             break
         }
@@ -271,10 +140,10 @@ extension LoomView {
         return e
     }
 
-    public func routeCapturedPointer(_ event: NSEvent) -> Bool {
+    public func routeCapturedPointer(_ event: LoomInputEvent) -> Bool {
         guard let lock = pointerLockState else { return false }
-        switch event.type {
-        case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+        switch event.eventKind {
+        case .moved, .primaryDragged, .secondaryDragged, .otherDragged:
             guard validLookElement() != nil else {
                 releasePointerLock()
                 return false
@@ -282,7 +151,7 @@ extension LoomView {
             lock.dx += event.deltaX
             lock.dy += event.deltaY
             return true
-        case .scrollWheel, .magnify, .rotate, .swipe:
+        case .scroll, .magnify, .rotate, .swipe:
             deliverCapturedGesture(event)
             return true
         default:
@@ -311,15 +180,15 @@ extension LoomView {
         renderer.tracking = false
     }
 
-    public func capturesGesture(_ event: NSEvent) -> Bool {
+    public func capturesGesture(_ event: LoomInputEvent) -> Bool {
         if pointerLockState != nil { return true }
-        return capturesGesture(event.type, at: convert(event.locationInWindow, from: nil))
+        return capturesGesture(event.eventKind, at: convert(event.locationInWindow, from: nil))
     }
 
-    func capturesGesture(_ type: NSEvent.EventType, at p: CGPoint) -> Bool {
+    func capturesGesture(_ type: LoomEventKind, at p: CGPoint) -> Bool {
         guard visibleRect.contains(p) else { return false }
         switch type {
-        case .scrollWheel:
+        case .scroll:
             if runtime.scrollHandlers, scrollHandler(at: p) != nil { return true }
             return hit(runtime.root, p, { $0.style.onSwipe != nil && !$0.style.disabled }) != nil
         case .magnify:
@@ -331,10 +200,10 @@ extension LoomView {
         }
     }
 
-    public func deliverCapturedGesture(_ event: NSEvent) {
+    public func deliverCapturedGesture(_ event: LoomInputEvent) {
         let p = pointerLockState?.point ?? convert(event.locationInWindow, from: nil)
-        switch event.type {
-        case .scrollWheel:
+        switch event.eventKind {
+        case .scroll:
             if runtime.scrollHandlers, gestureScroll(event, at: p) { return }
             _ = swipeScrollWheel(event, at: p)
         case .magnify:

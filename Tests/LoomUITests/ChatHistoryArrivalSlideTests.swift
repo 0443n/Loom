@@ -71,7 +71,7 @@ final class ChatHistoryArrivalSlideTests: XCTestCase {
         view.setScrollPosition(nil)
         let heldOffset = scroll.scrollOffset.y
         let target = scroll.maxScrollOffset
-        view.scroll(scroll, toOffset: target, animated: true, duration: 0.2, timingFunction: CAMediaTimingFunction(name: .easeOut))
+        view.scroll(scroll, toOffset: target, animated: true, duration: 0.2, timing: .named("easeOut"))
         CATransaction.commit()
         XCTAssertEqual(heldOffset, before, accuracy: 0.5, "the arrival is held below the viewport")
         XCTAssertEqual(scroll.scrollOffset.y, target, accuracy: 0.5)

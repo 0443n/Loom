@@ -1,27 +1,31 @@
 import Foundation
 
-package struct LoomEventPhase: OptionSet {
-    package let rawValue: UInt
-    package init(rawValue: UInt) { self.rawValue = rawValue }
+public struct LoomEventPhase: OptionSet, Hashable, Sendable {
+    public let rawValue: UInt
+    public init(rawValue: UInt) { self.rawValue = rawValue }
 
-    package static let began = LoomEventPhase(rawValue: 0x1)
-    package static let stationary = LoomEventPhase(rawValue: 0x2)
-    package static let changed = LoomEventPhase(rawValue: 0x4)
-    package static let ended = LoomEventPhase(rawValue: 0x8)
-    package static let cancelled = LoomEventPhase(rawValue: 0x10)
-    package static let mayBegin = LoomEventPhase(rawValue: 0x20)
+    public static let began = LoomEventPhase(rawValue: 0x1)
+    public static let stationary = LoomEventPhase(rawValue: 0x2)
+    public static let changed = LoomEventPhase(rawValue: 0x4)
+    public static let ended = LoomEventPhase(rawValue: 0x8)
+    public static let cancelled = LoomEventPhase(rawValue: 0x10)
+    public static let mayBegin = LoomEventPhase(rawValue: 0x20)
 }
 
-package struct LoomModifierFlags: OptionSet {
-    package let rawValue: UInt
-    package init(rawValue: UInt) { self.rawValue = rawValue }
+public struct LoomModifierFlags: OptionSet, Hashable, Sendable {
+    public let rawValue: UInt
+    public init(rawValue: UInt) { self.rawValue = rawValue }
 
-    package static let shift = LoomModifierFlags(rawValue: 1 << 17)
-    package static let control = LoomModifierFlags(rawValue: 1 << 18)
-    package static let option = LoomModifierFlags(rawValue: 1 << 19)
-    package static let command = LoomModifierFlags(rawValue: 1 << 20)
+    public static let capsLock = LoomModifierFlags(rawValue: 1 << 16)
+    public static let shift = LoomModifierFlags(rawValue: 1 << 17)
+    public static let control = LoomModifierFlags(rawValue: 1 << 18)
+    public static let option = LoomModifierFlags(rawValue: 1 << 19)
+    public static let command = LoomModifierFlags(rawValue: 1 << 20)
+    public static let numericPad = LoomModifierFlags(rawValue: 1 << 21)
+    public static let help = LoomModifierFlags(rawValue: 1 << 22)
+    public static let function = LoomModifierFlags(rawValue: 1 << 23)
 
-    package var names: Value {
+    public var names: Value {
         var list: [Value] = []
         if contains(.shift) { list.append("shift") }
         if contains(.command) { list.append("cmd") }
@@ -50,6 +54,6 @@ package struct LoomPinchEvent {
     }
 }
 
-package protocol LoomEventMonitor: AnyObject {
+public protocol LoomEventMonitor: AnyObject {
     func cancel()
 }

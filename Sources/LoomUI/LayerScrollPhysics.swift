@@ -1,42 +1,39 @@
-import AppKit
+import Foundation
 import LoomCore
 
-extension NSEvent {
+extension LoomInputEvent {
     var loomTrackpadSample: ScrollGestureVelocityModel.Event {
-        let source = cgEvent
-        let unacceleratedX = source.map { Double($0.getIntegerValueField(.scrollWheelEventPointDeltaAxis2)) } ?? Double(scrollingDeltaX)
-        let unacceleratedY = source.map { Double($0.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)) } ?? Double(scrollingDeltaY)
-        let count = source.map { Int($0.getIntegerValueField(.scrollWheelEventScrollCount)) } ?? 0
+        let raw = rawScrollDelta
         return ScrollGestureVelocityModel.Event(
             acceleratedDeltaX: Double(scrollingDeltaX),
             acceleratedDeltaY: Double(scrollingDeltaY),
-            unacceleratedDeltaX: unacceleratedX,
-            unacceleratedDeltaY: unacceleratedY,
+            unacceleratedDeltaX: raw.x,
+            unacceleratedDeltaY: raw.y,
             timestamp: timestamp,
-            phase: ScrollGestureVelocityModel.Phase(rawValue: phase.rawValue),
-            momentumPhase: ScrollGestureVelocityModel.Phase(rawValue: momentumPhase.rawValue),
-            scrollCount: count
+            phase: eventPhase,
+            momentumPhase: eventMomentum,
+            scrollCount: raw.count
         )
     }
 }
 
 extension LoomLayerScrollMotion {
-    func traceInput(_ event: NSEvent) {
+    func traceInput(_ event: LoomInputEvent) {
         let sample = event.loomTrackpadSample
-        let now = CACurrentMediaTime()
+        let now = LoomHostClock.now
         LoomGlideTrace.log("input phase=\(sample.phase.rawValue) momentum=\(sample.momentumPhase.rawValue) dy=\(LoomGlideTrace.f(CGFloat(-sample.acceleratedDeltaY))) raw=\(LoomGlideTrace.f(CGFloat(-sample.unacceleratedDeltaY))) count=\(sample.scrollCount) precise=\(event.hasPreciseScrollingDeltas ? 1 : 0) t=\(String(format: "%.4f", sample.timestamp - LoomTraceClock.origin)) age=\(String(format: "%.1f", (now - sample.timestamp) * 1000)) touched=\(touchedScroll == nil ? 0 : 1) glide=\(glide.owned ? 1 : 0)")
     }
 
-    func absorbSystemMomentum(_ event: NSEvent) -> Bool {
-        let momentum = event.momentumPhase
-        guard event.phase.isEmpty, !momentum.isEmpty else { return false }
+    func absorbSystemMomentum(_ event: LoomInputEvent) -> Bool {
+        let momentum = event.eventMomentum
+        guard event.eventPhase.isEmpty, !momentum.isEmpty else { return false }
         if LoomLayerScrolling.logsMomentum {
             NSLog("loom.momentum t=%.5f dy=%.3f momentum=%lu glide=%d", event.timestamp, Double(-event.scrollingDeltaY), momentum.rawValue, glide.owned ? 1 : 0)
         }
         guard glide.owned, trackpad != nil else { return true }
         trackpad?.observeMomentum(event.loomTrackpadSample)
         guard momentum.contains(.ended) || momentum.contains(.cancelled), let e = glide.element, let model = trackpad else { return true }
-        let now = glide.now?() ?? CACurrentMediaTime()
+        let now = glide.now?() ?? LoomHostClock.now
         var shown = e.scrollOffset.y
         if let layer = e.renderObject as? ScrollLayer, let track = layer.glideTrack {
             shown = track.offset(at: layer.content.convertTime(now, from: nil))
@@ -59,7 +56,7 @@ extension LoomLayerScrollMotion {
     }
 
     func beginTrackpad(_ e: Element, _ sample: ScrollGestureVelocityModel.Event) {
-        let scale = max(1, (e.renderObject as? CALayer)?.contentsScale ?? 2)
+        let scale = max(1, (e.renderObject as? LoomMotionLayer)?.contentsScale ?? 2)
         trackpad = ScrollTrackpadGestureModel(
             origin: Double(e.scrollOffset.y),
             geometry: trackpadGeometry(e),
@@ -137,7 +134,7 @@ extension LoomLayerScrollMotion {
     func startPhysicsGlide(_ e: Element, velocity v: CGFloat) -> Bool {
         guard let view, e.rendered, let layer = e.renderObject as? ScrollLayer, !layer.horizontal else { return false }
         if glide.owned { stopGlide(touching: true, reason: "release") }
-        let t = glide.now?() ?? CACurrentMediaTime()
+        let t = glide.now?() ?? LoomHostClock.now
         let model = e.scrollOffset.y
         let plan = glidePlan(e, layer, at: t, from: model, velocity: v)
         guard plan.finish > t else { return false }
@@ -154,7 +151,7 @@ extension LoomLayerScrollMotion {
         glide.reason = "release"
         LoomTraceClock.glideActive = true
         gliding = true
-        lastInput = CACurrentMediaTime()
+        lastInput = LoomHostClock.now
         if LoomGlideTrace.enabled {
             LoomGlideTrace.log("physics v=\(String(format: "%.1f", Double(v))) model=\(LoomGlideTrace.f(model)) rest=\(LoomGlideTrace.f(plan.rest)) bounce=\(plan.bounceTime.map { String(format: "%.3f", $0 - t) } ?? "-") finish=\(String(format: "%.3f", plan.finish - t))")
         }

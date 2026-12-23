@@ -1,11 +1,5 @@
-import AppKit
+import Foundation
 import LoomCore
-
-extension LoomView {
-    public static var scrollInverted: () -> Bool = { System.isScrollInverted }
-
-    public static var isScrollInverted: Bool { scrollInverted() }
-}
 
 struct LoomPaging {
     enum Step {
@@ -16,7 +10,7 @@ struct LoomPaging {
         case release(velocity: CGFloat)
     }
 
-    static let settleDuration: CFTimeInterval = LoomPagingState.settleDuration
+    static let settleDuration: TimeInterval = LoomPagingState.settleDuration
     static let velocityWindow: TimeInterval = LoomPagingState.velocityWindow
     static let switchVelocity: CGFloat = CGFloat(LoomPagingState.switchVelocity)
     static let switchFraction: CGFloat = CGFloat(LoomPagingState.switchFraction)
@@ -29,15 +23,11 @@ struct LoomPaging {
         state.reset()
     }
 
-    static func fingerDelta(_ event: NSEvent) -> CGFloat {
-        CGFloat(LoomPagingState.fingerDelta(scrollingDeltaX: Double(event.scrollingDeltaX), inverted: LoomView.isScrollInverted))
-    }
-
-    mutating func handle(_ event: NSEvent, canBegin: (CGFloat) -> Bool) -> (consumed: Bool, step: Step) {
-        let phase = event.phase
+    mutating func handle(_ event: LoomInputEvent, inverted: Bool, canBegin: (CGFloat) -> Bool) -> (consumed: Bool, step: Step) {
+        let phase = event.eventPhase, momentum = event.eventMomentum
         let result = state.handle(
-            momentumActive: !event.momentumPhase.isEmpty,
-            momentumEnded: event.momentumPhase.contains(.ended) || event.momentumPhase.contains(.cancelled),
+            momentumActive: !momentum.isEmpty,
+            momentumEnded: momentum.contains(.ended) || momentum.contains(.cancelled),
             phaseEmpty: phase.isEmpty,
             phaseBegins: phase.contains(.mayBegin) || phase.contains(.began),
             phaseBegan: phase.contains(.began),
@@ -46,7 +36,7 @@ struct LoomPaging {
             scrollingDeltaX: Double(event.scrollingDeltaX),
             scrollingDeltaY: Double(event.scrollingDeltaY),
             timestamp: event.timestamp,
-            inverted: LoomView.isScrollInverted,
+            inverted: inverted,
             canBegin: { canBegin(CGFloat($0)) }
         )
         let step: Step = switch result.step {

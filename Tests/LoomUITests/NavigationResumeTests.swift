@@ -45,14 +45,14 @@ final class NavigationResumeTests: XCTestCase {
     func testFarFlightHitsTheMovingRowAndReplacesItsTrack() throws {
         let (view, window, scroll, layer) = try make()
         defer { window.close() }
-        let linear = CAMediaTimingFunction(name: .linear)
-        view.scroll(scroll, toOffset: 3200, animated: true, duration: 10, timingFunction: linear)
+        let linear = LoomTiming.named("linear")
+        view.scroll(scroll, toOffset: 3200, animated: true, duration: 10, timing: linear)
         XCTAssertEqual(scroll.scrollOffset.y, 3200)
         XCTAssertEqual(layer.content.position.y, -3200)
         let hit = view.hit(scroll, CGPoint(x: 100, y: 20)) { $0.style.id.hasPrefix("row_") == true }
         XCTAssertEqual(hit?.0.style.id, "row_70")
         let before = scroll.scrollOffset.y + layer.residualOffsetY()
-        view.scroll(scroll, toOffset: 3000, animated: true, duration: 10, timingFunction: linear)
+        view.scroll(scroll, toOffset: 3000, animated: true, duration: 10, timing: linear)
         XCTAssertEqual(layer.content.animationKeys()?.filter { $0.hasPrefix(ScrollLayer.residualPrefix) }.count, 1)
         XCTAssertEqual(scroll.scrollOffset.y + layer.residualOffsetY(), before, accuracy: 2)
         view.scroll(scroll, toOffset: 0, animated: false)
@@ -64,7 +64,7 @@ final class NavigationResumeTests: XCTestCase {
         defer { window.close() }
         layer.content.speed = 0
         layer.content.timeOffset = 10
-        view.scroll(scroll, toOffset: 12000, animated: true, duration: 1, timingFunction: CAMediaTimingFunction(name: .linear))
+        view.scroll(scroll, toOffset: 12000, animated: true, duration: 1, timing: .named("linear"))
         let renders = view.renderer.renders
         let measures = view.layoutEngine.measureCount
         XCTAssertNil(view.element(id: "row_150"))
@@ -96,7 +96,7 @@ final class NavigationResumeTests: XCTestCase {
     func testBottomFlightRetargetsOnInsertWithoutMovingItsDeadline() throws {
         let (view, window, scroll, layer) = try make()
         defer { window.close() }
-        view.scroll(scroll, toOffset: scroll.maxScrollOffset, animated: true, duration: 2, timingFunction: CAMediaTimingFunction(name: .linear))
+        view.scroll(scroll, toOffset: scroll.maxScrollOffset, animated: true, duration: 2, timing: .named("linear"))
         let end = try XCTUnwrap(layer.activeNavigation).end
         let before = scroll.scrollOffset.y + layer.residualOffsetY()
         view.runtime.set("ids", .list((0..<401).map { .int($0) }))

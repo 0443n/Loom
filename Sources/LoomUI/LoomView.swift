@@ -3425,7 +3425,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if routesShortcutKeys, e.style.secretField.isEmpty, let fieldId = fieldId(e),
            let name = LoomView.fieldKeyName(selector, event: event),
            refreshingEditor(id, e, control, textView, {
-               handleTaking("fieldKey", [.string(name), .string(fieldId), .bool(false), LoomView.keyModifiers(event?.modifierFlags ?? [])],
+               handleTaking("fieldKey", [.string(name), .string(fieldId), .bool(false), LoomView.keyModifiers(event?.eventModifiers ?? [])],
                             directInput: routesShortcutKeys && event.map { !$0.isARepeat } == true)
            }) {
             return true
@@ -4065,7 +4065,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func openMenuForAccessibility(_ e: Element) -> Bool {
-        guard let initialTarget = menuTarget(e), let window = window else { return false }
+        guard let initialTarget = menuTarget(e), window != nil else { return false }
         let target: Element
         if wantsAccessibilityRowProxy(e) {
             guard prepareAccessibilityRowAction(e), let liveTarget = menuTarget(e) else { return false }
@@ -4074,9 +4074,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             target = initialTarget
         }
         let rect = rect(of: target)
-        let point = convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
-        guard let event = NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return false }
-        return openMenu(target, event: event)
+        return openMenu(target, at: CGPoint(x: rect.midX, y: rect.midY))
+    }
+
+    func openMenu(_ e: Element, at point: CGPoint) -> Bool {
+        guard let event = NSEvent.mouseEvent(with: .rightMouseDown, location: convert(point, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return false }
+        return openMenu(e, event: event)
     }
 
     public override func rightMouseDown(with event: NSEvent) {
@@ -4806,6 +4810,63 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !gestureMagnify(event, at: convert(event.locationInWindow, from: nil)), onHostMagnify?(event) != true { super.magnify(with: event) }
     }
 
+    public func routeGameKey(_ event: NSEvent, down: Bool) {
+        if down, event.keyCode == 53 { releasePointerLock() }
+        if plugins.contains(where: { down ? $0.keyDown(self, event: event) : $0.keyUp(self, event: event) }) { return }
+        let name = LoomPlugins.keyName(event)
+        if down {
+            if focusTakesKey(name) { keyDown(with: event) }
+            else { _ = handle("key", [.string(name), LoomView.keyModifiers(event.modifierFlags)]) }
+        } else {
+            _ = handle("keyUp", [.string(name)])
+        }
+    }
+
+    public override func keyUp(with event: NSEvent) {
+        if !plugins.isEmpty, plugins.contains(where: { $0.keyUp(self, event: event) }) { return }
+        super.keyUp(with: event)
+    }
+
+    public override func keyDown(with event: NSEvent) {
+        if let documentTextInput {
+            if !hasMarkedText(), documentTextInput.handleKey(event) { return }
+            if inputContext?.handleEvent(event) != true { super.keyDown(with: event) }
+            return
+        }
+        if event.keyCode == 53 { releasePointerLock() }
+        if !plugins.isEmpty, plugins.contains(where: { $0.keyDown(self, event: event) }) { return }
+        if routesKeys, let name = LoomView.keyName(event) ?? (routesShortcutKeys ? LoomView.shortcutKeyName(event) : nil), !focusTakesKey(name),
+           handleTaking("key", [.string(name), LoomView.keyModifiers(event.modifierFlags), .bool(event.isARepeat)], directInput: routesShortcutKeys && !event.isARepeat) { return }
+        if focused == nil, layerScrollMotion.keyDown(event) { return }
+        switch event.keyCode {
+        case 48:
+            moveFocus(forward: !event.modifierFlags.contains(.shift))
+        case 49, 36, 76:
+            if let e = focused, e.kind == .toggle {
+                activate(e, flipping: e, directInput: !event.isARepeat)
+            } else if let e = focused { activate(e, directInput: !event.isARepeat) } else { super.keyDown(with: event) }
+        case 123, 124:
+            if let e = focused, isBusy(e) { return }
+            let towardsMaximum = (event.keyCode == 124) != (focused?.style.flipsForRightToLeft == true)
+            if let e = focused, e.kind == .slider {
+                let step = sliderStep(e)
+                setSlider(e, max(e.style.minValue, min(e.style.maxValue, e.style.value + (towardsMaximum ? step : -step))))
+            } else if let e = focused, e.kind == .stepSlider {
+                stepSlider(e, by: towardsMaximum ? 1 : -1)
+            } else { super.keyDown(with: event) }
+        case 125, 126:
+            if let e = focused, e.kind == .slider, e.style.vertical {
+                if isBusy(e) { return }
+                let step = event.keyCode == 126 ? sliderStep(e) : -sliderStep(e)
+                setSlider(e, max(e.style.minValue, min(e.style.maxValue, e.style.value + step)))
+            } else { super.keyDown(with: event) }
+        case 53:
+            focus(nil)
+        default:
+            super.keyDown(with: event)
+        }
+    }
+
     public override func smartMagnify(with event: NSEvent) {
         if onHostMagnify?(event) != true { super.smartMagnify(with: event) }
     }
@@ -4914,8 +4975,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         super.scrollWheel(with: event)
     }
 
-    func swipeScrollWheel(_ event: NSEvent, at p: CGPoint) -> Bool {
-        switch event.phase {
+    func swipeScrollWheel(_ event: LoomInputEvent, at p: CGPoint) -> Bool {
+        switch event.eventPhase {
         case .began:
             swipeDeltaX = 0
             let vertical = abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX)
@@ -5849,7 +5910,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             resumingNavigation = false
             guard animates else { continue }
             installScrollFlight(l, bottom: r.navigation.bottom, target: s.scrollOffset.y, from: p0, to: -target,
-                                duration: remaining, timing: CAMediaTimingFunction(name: .easeOut), deadline: r.navigation.end)
+                                duration: remaining, timing: .named("easeOut"), deadline: r.navigation.end)
         }
     }
 
@@ -6660,9 +6721,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     @discardableResult
-    public func scroll(id: String, toOffset y: CGFloat, animated: Bool, duration: Double = 0.35, timingFunction: CAMediaTimingFunction? = nil, completion: ((Bool) -> Void)? = nil) -> Bool {
+    public func scroll(id: String, toOffset y: CGFloat, animated: Bool, duration: Double = 0.35, timing: LoomTiming? = nil, completion: ((Bool) -> Void)? = nil) -> Bool {
         guard let scroll = scrollElement(id: id) else { return false }
-        self.scroll(scroll, toOffset: y, animated: animated, duration: duration, timingFunction: timingFunction, completion: completion)
+        self.scroll(scroll, toOffset: y, animated: animated, duration: duration, timing: timing, completion: completion)
         return true
     }
 

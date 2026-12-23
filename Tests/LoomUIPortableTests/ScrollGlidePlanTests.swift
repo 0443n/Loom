@@ -1,0 +1,63 @@
+import XCTest
+import LoomCore
+@testable @_spi(LoomTools) import LoomUI
+
+final class ScrollGlidePlanTests: XCTestCase {
+    private func plan(velocity: CGFloat, maxY: CGFloat = 100_000, bounces: Bool = false) -> LoomGlidePlan {
+        LoomGlidePlan(at: 10, from: 500, velocity: velocity, maxY: maxY, clipHeight: 600, bounceTop: bounces, bounceBottom: bounces, scale: 2)
+    }
+
+    func testAGlideMovesOneWayAndRests() {
+        let plan = plan(velocity: 3000)
+        XCTAssertEqual(plan.offset(at: 10), 500, accuracy: 0.001)
+        let offsets = stride(from: 10, through: plan.finish, by: 1.0 / 60).map { plan.offset(at: $0) }
+        XCTAssertGreaterThan(offsets.count, 10)
+        XCTAssertTrue(zip(offsets, offsets.dropFirst()).allSatisfy { $0 <= $1 })
+        XCTAssertEqual(plan.offset(at: plan.finish), plan.rest)
+        XCTAssertEqual(plan.speed(at: plan.finish), 0)
+    }
+
+    func testAStiffEdgeStopsTheGlide() {
+        let plan = plan(velocity: 6000, maxY: 700)
+        XCTAssertEqual(plan.rest, 700)
+        XCTAssertLessThanOrEqual(plan.offset(at: plan.finish - 0.001), 700)
+        XCTAssertLessThan(plan.finish, self.plan(velocity: 6000).finish)
+    }
+
+    func testABouncingEdgeOvershootsAndReturns() {
+        let plan = plan(velocity: 6000, maxY: 700, bounces: true)
+        let peak = stride(from: 10, through: plan.finish, by: 1.0 / 120).map { plan.offset(at: $0) }.max() ?? 0
+        XCTAssertGreaterThan(peak, 700)
+        XCTAssertEqual(plan.rest, 700)
+        XCTAssertTrue(plan.isBouncing(at: plan.finish))
+    }
+
+    func testSampledKeysReplayThePlan() {
+        let plan = plan(velocity: 3000)
+        let keys = plan.samples(from: 10)
+        XCTAssertEqual(keys.times.first, 10)
+        XCTAssertEqual(keys.times.last, plan.finish)
+        XCTAssertEqual(keys.offsets.last, plan.rest)
+        XCTAssertTrue(zip(keys.times, keys.times.dropFirst()).allSatisfy { $0 < $1 })
+        let track = LoomGlideTrack(times: keys.times, offsets: keys.offsets, position: 0)
+        for index in 1...20 {
+            let time = plan.frames.frame(Double(index))
+            XCTAssertEqual(track.offset(at: time), plan.offset(at: time), accuracy: 0.001)
+        }
+    }
+
+    func testWheelDistanceUsesLinesForACoarseWheel() {
+        let event = InputEventStub(dy: -2)
+        XCTAssertEqual(LoomLayerScrolling.wheelDistance(event), 2)
+        event.hasPreciseScrollingDeltas = false
+        XCTAssertEqual(LoomLayerScrolling.wheelDistance(event), 48)
+        XCTAssertEqual(LoomLayerScrolling.wheelDistance(InputEventStub(dx: -7), strip: nil), 0)
+    }
+
+    func testATrackingBlendFadesLinearly() {
+        let blend = LoomTrackingBlend(from: 10, begin: 1, duration: 0.5)
+        XCTAssertEqual(blend.remaining(at: 0), 10)
+        XCTAssertEqual(blend.remaining(at: 1.25), 5, accuracy: 0.0001)
+        XCTAssertEqual(blend.remaining(at: 2), 0)
+    }
+}

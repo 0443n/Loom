@@ -6,25 +6,7 @@ package struct LoomDragGesture {
     var grab: CGPoint
     var active = false
     var reported = false
-    var samples: [(time: TimeInterval, point: CGPoint)] = []
-
-    static let velocityWindow: TimeInterval = 0.08
-
-    mutating func sample(_ p: CGPoint, at time: TimeInterval) {
-        samples.append((time, p))
-        if let first = samples.firstIndex(where: { time - $0.time <= LoomDragGesture.velocityWindow }), first > 0 {
-            samples.removeFirst(first - 1)
-        }
-        if samples.count > 32 { samples.removeFirst(samples.count - 32) }
-    }
-
-    func velocity(at time: TimeInterval) -> CGPoint {
-        guard let last = samples.last, time - last.time <= LoomDragGesture.velocityWindow else { return .zero }
-        guard let first = samples.first(where: { last.time - $0.time <= LoomDragGesture.velocityWindow * 1.5 && $0.time < last.time }) else { return .zero }
-        let dt = last.time - first.time
-        guard dt > 0 else { return .zero }
-        return CGPoint(x: (last.point.x - first.point.x) / CGFloat(dt), y: (last.point.y - first.point.y) / CGFloat(dt))
-    }
+    var samples = LoomDragSamples()
 }
 
 package extension LoomGestureHost {
@@ -39,12 +21,12 @@ package extension LoomGestureHost {
         guard let (e, grab) = hit(runtime.root, p, { $0.style.onDrag != nil && !$0.style.disabled }) else { return }
         if e.style.yieldsToControls, controlAbove(e, at: p, scrollOnly: false) { return }
         gestures.drag = LoomDragGesture(target: LoomGestureTarget(e, in: runtime), start: p, grab: grab)
-        gestures.drag?.sample(p, at: time)
+        gestures.drag?.samples.add(p, at: time)
         if runtime.pinchHandlers { updatePinchRouting() }
     }
 
     func dragArguments(_ e: Element, _ g: inout LoomDragGesture, dx: CGFloat, dy: CGFloat, ended: Bool, time: TimeInterval) -> [Value] {
-        let v = g.velocity(at: time)
+        let v = g.samples.velocity(at: time)
         let began = !g.reported
         g.reported = true
         let rtl = e.rightToLeft
@@ -95,7 +77,7 @@ package extension LoomGestureHost {
 
     func gestureMouseDragged(_ p: CGPoint, time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
         guard var g = gestures.drag, let e = g.target.current(in: runtime), let action = e.style.onDrag else { return false }
-        g.sample(p, at: time)
+        g.samples.add(p, at: time)
         gestures.drag = g
         let dx = p.x - g.start.x, dy = p.y - g.start.y
         if !g.active {
@@ -124,7 +106,7 @@ package extension LoomGestureHost {
         guard var g = gestures.drag, let e = g.target.current(in: runtime), let action = e.style.onDrag else { return false }
         let dx = p.x - g.start.x, dy = p.y - g.start.y
         guard g.active || (dragThreshold(for: e) == 0 && (dx != 0 || dy != 0)) else { return false }
-        if g.samples.last?.point != p { g.sample(p, at: time) }
+        if g.samples.last != p { g.samples.add(p, at: time) }
         runtime.perform(action: action, on: e, arguments: dragArguments(e, &g, dx: dx, dy: dy, ended: true, time: time))
         return true
     }

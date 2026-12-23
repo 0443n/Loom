@@ -37,22 +37,9 @@ struct LoomKeyframeTiming {
 extension LoomCurve {
     static let standard = LoomCurve.spring(response: 0.5, bounce: 0)
 
-    func timingFunction(_ name: String) -> CAMediaTimingFunction {
-        switch name {
-        case "linear": return CAMediaTimingFunction(name: .linear)
-        case "easeIn": return CAMediaTimingFunction(name: .easeIn)
-        case "easeOut": return CAMediaTimingFunction(name: .easeOut)
-        case "easeInOut": return CAMediaTimingFunction(name: .easeInEaseOut)
-        default: return CAMediaTimingFunction(name: .default)
-        }
-    }
+    func timingFunction(_ name: String) -> CAMediaTimingFunction { LoomTiming.named(name).function }
 
-    static func timingFunction(_ t: LoomTiming) -> CAMediaTimingFunction {
-        switch t {
-        case let .named(n): return LoomCurve.standard.timingFunction(n)
-        case let .bezier(a, b, c, d): return CAMediaTimingFunction(controlPoints: Float(a), Float(b), Float(c), Float(d))
-        }
-    }
+    static func timingFunction(_ t: LoomTiming) -> CAMediaTimingFunction { t.function }
 
     public func animation(keyPath: String, from: Any?, to: Any? = nil, additive: Bool = false) -> CAAnimation {
         let a: CABasicAnimation

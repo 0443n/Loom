@@ -203,7 +203,7 @@ final class LayerScrollTests: XCTestCase {
         defer { window.close() }
         let scroll = try XCTUnwrap(view.firstScroll())
         let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer)
-        view.scroll(scroll, toOffset: 1600, animated: true, duration: 10, timingFunction: CAMediaTimingFunction(name: .linear))
+        view.scroll(scroll, toOffset: 1600, animated: true, duration: 10, timing: .named("linear"))
         let shown = scroll.scrollOffset.y + layer.residualOffsetY()
         wheel(view, try gesture(0, phase: 1), at: CGPoint(x: 100, y: 100))
         XCTAssertNil(layer.activeNavigation)
@@ -223,7 +223,7 @@ final class LayerScrollTests: XCTestCase {
         XCTAssertEqual(LoomResidualCurve.progress(spring, elapsed: spring.duration * 0.999), 1, accuracy: 0.002)
         XCTAssertEqual(scroll.scrollOffset.y, 600)
         let beforeKeys = Set(layer.content.animationKeys() ?? [])
-        view.scroll(scroll, toOffset: 0, animated: true, timingFunction: CAMediaTimingFunction(name: .linear))
+        view.scroll(scroll, toOffset: 0, animated: true, timing: .named("linear"))
         let added = Set(layer.content.animationKeys() ?? []).subtracting(beforeKeys).compactMap { layer.content.animation(forKey: $0) }
         XCTAssertEqual(added.count, 1)
         XCTAssertFalse(added[0] is CASpringAnimation, "an explicit timing function is kept")

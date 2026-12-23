@@ -1,8 +1,8 @@
-import AppKit
+import Foundation
 import LoomCore
 
 extension LoomView: @MainActor LoomMenuPointHost {
-    func menuPointArguments(_ e: Element, _ event: NSEvent) -> [Value] {
+    func menuPointArguments(_ e: Element, _ event: LoomInputEvent) -> [Value] {
         menuPointArguments(e, at: convert(event.locationInWindow, from: nil))
     }
 
@@ -12,15 +12,12 @@ extension LoomView: @MainActor LoomMenuPointHost {
     }
 
     func tapModifiers(onPress: Bool) -> Value {
-        let event = onPress ? LoomOpeningPress.event(for: self) : activationEvent
-        return LoomView.keyModifiers(event?.modifierFlags ?? [])
+        let event: LoomInputEvent? = onPress ? LoomOpeningPress.event(for: self) : activationEvent
+        return LoomView.keyModifiers(event?.eventModifiers ?? [])
     }
 
     @_spi(LoomTools) public func automationMenu(_ element: Element, at local: CGPoint? = nil) -> Bool {
         guard automationVisible(element), let target = menuTarget(element) else { return false }
-        let location = convert(menuPoint(element, at: local), to: nil)
-        guard let event = NSEvent.mouseEvent(with: .rightMouseDown, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                             windowNumber: window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return false }
-        return openMenu(target, event: event)
+        return openMenu(target, at: menuPoint(element, at: local))
     }
 }

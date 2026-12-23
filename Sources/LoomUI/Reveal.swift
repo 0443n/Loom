@@ -237,7 +237,7 @@ extension LoomView {
         guard scroll.scrollOffset.y == target else {
             layer.cancelReveal(keepMotion: true)
             installScrollFlight(layer, bottom: false, target: scroll.scrollOffset.y, from: p0, to: -target,
-                                duration: LoomView.revealDuration, timing: LoomRevealCurve.far.timingFunction)
+                                duration: LoomView.revealDuration, timing: LoomView.scrollTiming)
             if flash { flashRow(row, in: scroll, delay: 0) }
             return true
         }

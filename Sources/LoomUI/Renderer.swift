@@ -570,6 +570,12 @@ final class Renderer {
         LoomCaches.watchMemoryPressure()
     }
 
+    convenience init(theme: LoomTheme, offscreen size: CGSize) {
+        let root = CALayer()
+        root.bounds = CGRect(origin: .zero, size: size)
+        self.init(theme: theme, root: root)
+    }
+
     deinit {
         for t in emojiLayers.allObjects { t.dropEmoji() }
         ImageLayer.endRequests(under: root)
@@ -3870,7 +3876,7 @@ final class Renderer {
         if rotation != 0 { t = CATransform3DRotate(t, rotation * .pi / 180, 0, 0, 1) }
         if let r = rotation3D { t = CATransform3DConcat(r, t) }
         if let m = matrix { t = CATransform3DConcat(m, t) }
-        return pointer.map { CATransform3DConcat($0, t) } ?? t
+        return pointer.map { CATransform3DConcat(CATransform3D($0), t) } ?? t
     }
 
     @inline(__always) private func skipsPage(_ c: Element) -> Bool {

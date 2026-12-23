@@ -99,13 +99,10 @@ final class LoomSegmentAccessibilityItem: NSAccessibilityElement {
 
 extension LoomView {
     func openSegmentMenu(_ element: Element, index: Int) -> Bool {
-        guard let target = menuTarget(element), let window, let layer = element.renderObject as? SegmentsLayer else { return false }
+        guard let target = menuTarget(element), window != nil, let layer = element.renderObject as? SegmentsLayer else { return false }
         let slots = layer.slotFrames
         guard slots.indices.contains(index) else { return false }
         let center = content.convert(CGPoint(x: slots[index].midX, y: slots[index].midY), from: layer)
-        let location = convert(center, to: nil)
-        guard let event = NSEvent.mouseEvent(with: .rightMouseDown, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return false }
-        return openMenu(target, event: event)
+        return openMenu(target, at: center)
     }
 }

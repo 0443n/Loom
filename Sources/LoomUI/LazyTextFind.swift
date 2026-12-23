@@ -1,12 +1,12 @@
-import AppKit
+import Foundation
 import LoomCore
 
 public struct LoomTextFindProjection {
     public var localize: ((String, [Value]) -> String?)?
     public var evaluate: ((String, [Value]) -> Value?)?
-    public var image: ((String) -> CGImage?)?
+    public var image: ((String) -> LoomPixelImage?)?
 
-    public init(localize: ((String, [Value]) -> String?)? = nil, evaluate: ((String, [Value]) -> Value?)? = nil, image: ((String) -> CGImage?)? = nil) {
+    public init(localize: ((String, [Value]) -> String?)? = nil, evaluate: ((String, [Value]) -> Value?)? = nil, image: ((String) -> LoomPixelImage?)? = nil) {
         self.localize = localize
         self.evaluate = evaluate
         self.image = image
@@ -96,10 +96,10 @@ public final class LoomLazyTextSearch {
         guard status == .searching, validate(), let view, let list, let runtime else { return }
         let end = buffer.batchEnd(maximumRows: maximumRows)
         let first = processedRows
-        let deadline = CACurrentMediaTime() + 0.008
+        let deadline = LoomHostClock.now + 0.008
         let batch = LoomRuntime.TextProjectionBatch(runtime)
         while processedRows < end {
-            if processedRows > first, CACurrentMediaTime() >= deadline { return }
+            if processedRows > first, LoomHostClock.now >= deadline { return }
             let index = buffer.advanceRow()
             guard buffer.canScanNextRow else { buffer.markOmittedAndIncomplete(); return }
             let environment = LoomFindProjectionEnvironment(functions: runtime.document.functions, projection: projection, live: runtime.environment)
@@ -121,9 +121,7 @@ public final class LoomLazyTextSearch {
             let size = layout.size(root, CGSize(width: width, height: .infinity))
             guard size.width.isFinite, size.height.isFinite, size.height > 0, size.height <= 32_768 else { buffer.markOmitted(); continue }
             layout.place(root, CGRect(x: 0, y: 0, width: width, height: size.height))
-            let layer = CALayer()
-            layer.bounds = CGRect(x: 0, y: 0, width: width, height: size.height)
-            let renderer = Renderer(theme: projectionTheme, root: layer)
+            let renderer = Renderer(theme: projectionTheme, offscreen: CGSize(width: width, height: size.height))
             renderer.scale = view.renderer.scale
             renderer.textSystem = textSystem
             renderer.flattenRows = false
@@ -135,7 +133,7 @@ public final class LoomLazyTextSearch {
                 copyReveals(from: live, to: projected.row)
             }
             let snapshotState = LoomRenderedTextState()
-            let snapshot = LoomView.collectRenderedText(root, rootLayer: layer, state: snapshotState, budget: &buffer.remainingGlyphs, hidden: false, theme: view.theme)
+            let snapshot = LoomView.collectRenderedText(root, rootLayer: renderer.root, state: snapshotState, budget: &buffer.remainingGlyphs, hidden: false, theme: view.theme)
             if !snapshot.isComplete { buffer.markOmitted() }
             for match in snapshot.matches(query) {
                 guard buffer.records.count < LoomLazyTextFindBuffer.maximumResults else { buffer.markOmitted(); break }

@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import LoomCore
 import LoomGeometry
 
@@ -11,8 +11,8 @@ final class LoomPointerBinding {
     let spec: LoomPointerTransformSpec
     private var state = LoomPointerTransformState()
     var rollPending = false
-    private let colors: [CGColor]
-    private(set) var transform: CATransform3D?
+    private let colors: [LoomColor]
+    private(set) var transform: LoomTransform3D?
     private(set) var shiftVisible = false
 
     var pose: SIMD3<Double> { state.pose }
@@ -29,7 +29,7 @@ final class LoomPointerBinding {
     var yawAngle: Double { state.yawAngle(spec: spec) }
     var argument: SIMD4<Float> { state.argument(spec: spec) }
 
-    init(layer: LoomLayer, reference: Element, specification: Value, colors: [CGColor] = []) {
+    init(layer: LoomLayer, reference: Element, specification: Value, colors: [LoomColor] = []) {
         self.layer = layer
         self.reference = reference
         self.specification = specification
@@ -37,7 +37,7 @@ final class LoomPointerBinding {
         self.colors = colors
     }
 
-    var color: CGColor? {
+    var color: LoomColor? {
         guard let index = state.colorIndex(spec: spec, count: colors.count) else { return nil }
         return colors[index]
     }
@@ -88,16 +88,7 @@ final class LoomPointerBinding {
         let resolvedScale = backingScale ?? layer?.contentsScale ?? 2
         let result = state.compose(spec: spec, size: resolvedSize, backingScale: resolvedScale)
         shiftVisible = result.shiftVisible
-        transform = result.transform.map(Self.caTransform)
-    }
-
-    private static func caTransform(_ t: LoomTransform3D) -> CATransform3D {
-        CATransform3D(
-            m11: t.m11, m12: t.m12, m13: t.m13, m14: t.m14,
-            m21: t.m21, m22: t.m22, m23: t.m23, m24: t.m24,
-            m31: t.m31, m32: t.m32, m33: t.m33, m34: t.m34,
-            m41: t.m41, m42: t.m42, m43: t.m43, m44: t.m44
-        )
+        transform = result.transform
     }
 }
 
@@ -123,7 +114,7 @@ final class LoomPointerTransforms {
     weak var view: LoomView?
     private var bindings: [ObjectIdentifier: LoomPointerBinding] = [:]
     private var cancel: (() -> Void)?
-    private var observer: NSObjectProtocol?
+    private var observer: LoomEventMonitor?
     private var point: CGPoint?
     private var rolls: [String: Double] = [:]
     private var frozen = false
@@ -131,13 +122,13 @@ final class LoomPointerTransforms {
     init(view: LoomView) {
         self.view = view
         frozen = view.freezesPointerTransforms
-        observer = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { self?.reset() }
+        observer = LoomView.input.onAccessibilityChange { [weak self] in
+            if LoomView.input.reducesMotion { self?.reset() }
         }
     }
 
     deinit {
-        if let observer { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        observer?.cancel()
         cancel?()
     }
 
@@ -168,7 +159,7 @@ final class LoomPointerTransforms {
             return
         }
         LoomFrameCommit.frame(bracket: true) {
-            CATransaction.setDisableActions(true)
+            LoomLayerTransaction.disableActions()
             for binding in changed {
                 binding.compose()
                 apply(binding)
@@ -230,7 +221,7 @@ final class LoomPointerTransforms {
 
     private func startIfNeeded() {
         guard !frozen, cancel == nil, let view, bindings.values.contains(where: { $0.moving }),
-              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+              !LoomView.input.reducesMotion else { return }
         let tick: (Double) -> Void = { [weak self] dt in self?.step(dt) }
         cancel = view.trust == .untrusted ? view.loomFrames(maxFps: 30, tick) : view.loomScrollFrames(tick)
     }
@@ -242,7 +233,7 @@ final class LoomPointerTransforms {
         let pending = bindings.values.filter { $0.rollPending }
         guard !pending.isEmpty else { return }
         LoomFrameCommit.frame(bracket: true) {
-            CATransaction.setDisableActions(true)
+            LoomLayerTransaction.disableActions()
             for binding in pending {
                 binding.rollPending = false
                 binding.compose()
@@ -269,7 +260,7 @@ final class LoomPointerTransforms {
         let seconds = min(0.1, dt > 0 ? dt : period > 0 ? period : 1 / 60)
         var moving = false
         LoomFrameCommit.frame(bracket: true) {
-            CATransaction.setDisableActions(true)
+            LoomLayerTransaction.disableActions()
             for binding in bindings.values where binding.moving || binding.rollPending {
                 binding.rollPending = false
                 if binding.moving {
@@ -335,9 +326,9 @@ extension Renderer {
         driver.apply(binding)
     }
 
-    private func pointerColors(_ spec: Value) -> [CGColor] {
+    private func pointerColors(_ spec: Value) -> [LoomColor] {
         guard case let .list(items)? = LoomSurfaceValues.field(spec, "colors"), !items.isEmpty, items.count <= 4096 else { return [] }
-        var colors: [CGColor] = []
+        var colors: [LoomColor] = []
         colors.reserveCapacity(items.count)
         for item in items {
             guard let ref = ColorRef(item), let color = theme.colorOrNil(ref) else { return [] }

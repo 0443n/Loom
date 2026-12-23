@@ -3874,7 +3874,7 @@ final class ScrollLayer: LoomLayer {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             defer { CATransaction.commit() }
-            if bendsBottom, let bend = LoomScrollBend() {
+            if bendsBottom, let bend = LoomScrollBend(portal: LoomLensRuntime.portalType) {
                 self.bend = bend
                 insertSublayer(bend.clip, below: indicator)
                 insertSublayer(bend.edge, below: indicator)

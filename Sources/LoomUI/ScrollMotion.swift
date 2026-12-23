@@ -1,10 +1,10 @@
-import AppKit
+import Foundation
 import LoomCore
 
 extension LoomView {
-    public static let scrollTimingFunction = CAMediaTimingFunction(controlPoints: 0.5, 1.0 + 0.4 / 3.0, 1.0, 1.0)
+    public static let scrollTiming = LoomTiming.bezier(0.5, 1.0 + 0.4 / 3.0, 1, 1)
 
-    public func scroll(_ e: Element, toOffset y: CGFloat, animated: Bool, duration: Double = 0.35, timingFunction explicitTiming: CAMediaTimingFunction? = nil, completion: ((Bool) -> Void)? = nil) {
+    public func scroll(_ e: Element, toOffset y: CGFloat, animated: Bool, duration: Double = 0.35, timing explicitTiming: LoomTiming? = nil, completion: ((Bool) -> Void)? = nil) {
         let maxY = LoomScrollNavigationPlan.maxOffset(contentHeight: e.contentSize.height, viewportHeight: e.frame.height)
         let target = LoomScrollNavigationPlan.clampedTarget(y, maxOffset: maxY)
         if LoomScrollNavigationPlan.shouldIgnoreUnanimatedOverscroll(animated: animated, overscrollY: e.overscrollY, currentOffset: e.scrollOffset.y, target: target, maxOffset: maxY) {
@@ -64,20 +64,12 @@ extension LoomView {
     }
 
     func installScrollFlight(_ layer: ScrollLayer, bottom: Bool, target: CGFloat, from: CGFloat, to: CGFloat,
-                             duration: Double, timing: CAMediaTimingFunction?, deadline: CFTimeInterval? = nil) {
+                             duration: Double, timing: LoomTiming?, deadline: TimeInterval? = nil) {
         let displacement = LoomScrollNavigationPlan.displacement(from: from, to: to, contentsScale: layer.contentsScale)
         let now = layer.localTime
         let remaining = LoomScrollNavigationPlan.remainingDuration(deadline: deadline, now: now, fallbackDuration: duration)
         guard displacement != 0, remaining > 0 else { return }
-        let a = timing == nil ? LoomLayerScrolling.scrollAnimation(duration: remaining) : CABasicAnimation(keyPath: "position")
-        a.fromValue = NSValue(point: CGPoint(x: 0, y: displacement))
-        a.toValue = NSValue(point: .zero)
-        a.isAdditive = true
-        a.beginTime = now
-        a.duration = remaining
-        if let timing { a.timingFunction = timing }
-        if #available(macOS 12.0, *), let range = LoomFrameClock.fastRange(screenRate: Float(window?.screen?.maximumFramesPerSecond ?? 60), lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled) { a.preferredFrameRateRange = range }
-        layer.installNavigation(a, bottom: bottom, target: target)
+        layer.installFlight(from: displacement, at: now, duration: remaining, timing: timing, screenRate: screenRate ?? 60, bottom: bottom, target: target)
     }
 
     public func scrollFlight(of e: Element) -> (from: CGFloat, remaining: Double)? {
@@ -102,11 +94,6 @@ extension LoomView {
         }
         let position = layer.content.presentation()?.position ?? layer.content.position
         return CGPoint(x: -position.x, y: -position.y)
-    }
-
-    public func scrollContentLayers(of e: Element) -> [CALayer] {
-        guard let s = e.renderObject as? ScrollLayer else { return [] }
-        return [s.content] + (s.mirror.map { [$0] } ?? [])
     }
 
     @discardableResult

@@ -16,6 +16,8 @@ public protocol LoomHostWindow: AnyObject {
     var backingScaleFactor: CGFloat { get }
     var isKeyWindow: Bool { get }
     var focusTarget: LoomFocusTarget? { get }
+    func convertPoint(toScreen point: CGPoint) -> CGPoint
+    func convertPoint(fromScreen point: CGPoint) -> CGPoint
     func makeKeyAndOrderFront(_ sender: Any?)
 }
 

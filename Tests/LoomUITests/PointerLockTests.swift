@@ -354,13 +354,13 @@ final class PointerLockTests: XCTestCase {
 
     func testGestureCaptureDependsOnAHandlerUnderThePointer() throws {
         let (view, _) = try makeView()
-        XCTAssertTrue(view.capturesGesture(.scrollWheel, at: CGPoint(x: 150, y: 120)))
+        XCTAssertTrue(view.capturesGesture(.scroll, at: CGPoint(x: 150, y: 120)))
         XCTAssertFalse(view.capturesGesture(.magnify, at: CGPoint(x: 150, y: 120)))
-        XCTAssertFalse(view.capturesGesture(.scrollWheel, at: CGPoint(x: 150, y: 400)))
+        XCTAssertFalse(view.capturesGesture(.scroll, at: CGPoint(x: 150, y: 400)))
         let (swipe, _) = try makeView("state n = 0\nRect().frame(width: 300, height: 200).onSwipe { n += direction }")
-        XCTAssertTrue(swipe.capturesGesture(.scrollWheel, at: CGPoint(x: 150, y: 120)))
+        XCTAssertTrue(swipe.capturesGesture(.scroll, at: CGPoint(x: 150, y: 120)))
         let (plain, _) = try makeView("state n = 0\nRect().frame(width: 300, height: 200).onTap { n += 1 }")
-        XCTAssertFalse(plain.capturesGesture(.scrollWheel, at: CGPoint(x: 150, y: 120)))
+        XCTAssertFalse(plain.capturesGesture(.scroll, at: CGPoint(x: 150, y: 120)))
         XCTAssertFalse(plain.capturesGesture(try scrollEvent(3, phase: 1)))
     }
 }

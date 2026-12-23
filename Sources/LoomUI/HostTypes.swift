@@ -1,31 +1,15 @@
 import AppKit
+import LoomCore
+@_exported import LoomCoreAnimationCA
 @_exported import LoomGeometry
 @_exported import protocol LoomCore.LoomFocusTarget
 @_exported import protocol LoomCore.LoomHost
 @_exported import protocol LoomCore.LoomHostLayer
 @_exported import protocol LoomCore.LoomHostWindow
-
-extension NSResponder: LoomFocusTarget {}
-extension NSView: LoomHost {
-    public var childHosts: [LoomHost] { subviews }
-}
-extension NSWindow: LoomHostWindow {
-    public var focusTarget: LoomFocusTarget? { firstResponder }
-}
-extension CALayer: LoomHostLayer {}
-
-public extension LoomHost {
-    var appKitView: NSView? { self as? NSView }
-}
-
-public extension LoomHostLayer {
-    var appKitLayer: CALayer? { self as? CALayer }
-}
-
-public extension NSWindow {
-    @_disfavoredOverload @discardableResult
-    func makeFirstResponder(_ target: LoomFocusTarget?) -> Bool { makeFirstResponder(target as? NSResponder) }
-}
+@_exported import enum LoomCore.LoomEventKind
+@_exported import struct LoomCore.LoomEventPhase
+@_exported import protocol LoomCore.LoomInputEvent
+@_exported import struct LoomCore.LoomModifierFlags
 
 public extension LoomDrawerMotion {
     func move(_ host: LoomHost, to frame: CGRect) {
@@ -39,6 +23,27 @@ public extension LoomDrawerMotion {
 }
 
 public extension LoomView {
+    @_spi(LoomTools) static var input: LoomInputHost = LoomAppKitInput()
+
+    static var scrollInverted: () -> Bool = { System.isScrollInverted }
+    static var isScrollInverted: Bool { scrollInverted() }
+
+    var pressTapEvent: NSEvent? { LoomOpeningPress.event(for: self) as? NSEvent }
+
+    static func keyModifiers(_ flags: NSEvent.ModifierFlags) -> Value { keyModifiers(LoomModifierFlags(flags)) }
+
+    internal static func fieldKeyName(_ selector: Selector, event: LoomInputEvent?) -> String? {
+        switch selector {
+        case #selector(NSResponder.moveUp(_:)): return "up"
+        case #selector(NSResponder.moveDown(_:)): return "down"
+        case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)): return "tab"
+        case #selector(NSResponder.scrollPageUp(_:)), #selector(NSResponder.pageUp(_:)): return "pageUp"
+        case #selector(NSResponder.scrollPageDown(_:)), #selector(NSResponder.pageDown(_:)): return "pageDown"
+        case #selector(NSResponder.cancelOperation(_:)): return "escape"
+        default: return event.flatMap { $0.keyCode == 53 ? "escape" : shortcutKeyName($0) }
+        }
+    }
+
     func announceLayoutChange(focusingFirst: Bool = false) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }

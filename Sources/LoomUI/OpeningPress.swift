@@ -1,27 +1,28 @@
-import AppKit
+import Foundation
+import LoomCore
 
 final class LoomOpeningPress {
     private static var dispatching: LoomOpeningPress?
     private static var tracking: LoomOpeningPress?
 
-    let event: NSEvent
+    let event: LoomInputEvent
     private weak var source: LoomView?
-    private weak var window: NSWindow?
-    private let start: NSPoint
+    private weak var window: LoomHostWindow?
+    private let start: CGPoint
     private var dragged = false
     private var isProtected = false
-    private var monitor: Any?
-    private var deactivation: NSObjectProtocol?
-    var onRelease: ((NSPoint, Bool) -> Void)?
+    private var monitor: LoomEventMonitor?
+    private var deactivation: LoomEventMonitor?
+    var onRelease: ((CGPoint, Bool) -> Void)?
 
-    private init(event: NSEvent, source: LoomView, window: NSWindow) {
+    private init(event: LoomInputEvent, source: LoomView, window: LoomHostWindow) {
         self.event = event
         self.source = source
         self.window = window
         self.start = window.convertPoint(toScreen: event.locationInWindow)
     }
 
-    static func dispatch(_ event: NSEvent, from source: LoomView, activate: () -> Void) {
+    static func dispatch(_ event: LoomInputEvent, from source: LoomView, activate: () -> Void) {
         let previous = dispatching
         tracking?.finish(at: nil)
         let press = source.window.map { LoomOpeningPress(event: event, source: source, window: $0) }
@@ -32,30 +33,28 @@ final class LoomOpeningPress {
         activate()
     }
 
-    static func current(in window: NSWindow?, event: NSEvent? = nil) -> LoomOpeningPress? {
+    static func current(in window: LoomHostWindow?, event: LoomInputEvent? = nil) -> LoomOpeningPress? {
         guard let window, let press = tracking, press.window === window else { return nil }
         if press === dispatching { return press }
         if let event, press.isOpeningDown(event) { return press }
         return nil
     }
 
-    static func event(for source: LoomView) -> NSEvent? {
+    static func event(for source: LoomView) -> LoomInputEvent? {
         guard let press = tracking, press.source === source, press.window === source.window else { return nil }
         return press.event
     }
 
-    static func consume(_ event: NSEvent, from source: LoomView) -> Bool {
+    static func consume(_ event: LoomInputEvent, from source: LoomView) -> Bool {
         guard let press = tracking, press.source === source else { return false }
         return press.consume(event)
     }
 
     private func install() {
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
-            self?.consume(event) == true ? nil : event
+        monitor = LoomView.input.monitor([.primaryDown, .primaryDragged, .primaryUp]) { [weak self] event in
+            self?.consume(event) == true
         }
-        deactivation = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: nil) { [weak self] _ in
-            self?.finish(at: nil)
-        }
+        deactivation = LoomView.input.onDeactivation { [weak self] in self?.finish(at: nil) }
     }
 
     func protect() {
@@ -64,22 +63,22 @@ final class LoomOpeningPress {
         source?.openingPressDidPresent()
     }
 
-    private func isOpeningDown(_ event: NSEvent) -> Bool {
-        event.type == .leftMouseDown && event.timestamp == self.event.timestamp && event.eventNumber == self.event.eventNumber
+    private func isOpeningDown(_ event: LoomInputEvent) -> Bool {
+        event.eventKind == .primaryDown && event.timestamp == self.event.timestamp && event.eventNumber == self.event.eventNumber
     }
 
-    func consume(_ event: NSEvent) -> Bool {
+    func consume(_ event: LoomInputEvent) -> Bool {
         guard monitor != nil, event.timestamp >= self.event.timestamp else { return false }
-        switch event.type {
-        case .leftMouseDown:
+        switch event.eventKind {
+        case .primaryDown:
             if isOpeningDown(event) { return isProtected }
             finish(at: nil)
             return false
-        case .leftMouseDragged:
+        case .primaryDragged:
             let point = screenPoint(of: event)
             dragged = dragged || hypot(point.x - start.x, point.y - start.y) >= 3
             return isProtected
-        case .leftMouseUp:
+        case .primaryUp:
             let consumed = isProtected
             finish(at: consumed ? screenPoint(of: event) : nil)
             return consumed
@@ -88,20 +87,16 @@ final class LoomOpeningPress {
         }
     }
 
-    private func screenPoint(of event: NSEvent) -> NSPoint {
-        event.window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
+    private func screenPoint(of event: LoomInputEvent) -> CGPoint {
+        event.eventWindow?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
     }
 
-    private func finish(at point: NSPoint?) {
+    private func finish(at point: CGPoint?) {
         if Self.tracking === self { Self.tracking = nil }
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
-        }
-        if let deactivation {
-            NotificationCenter.default.removeObserver(deactivation)
-            self.deactivation = nil
-        }
+        monitor?.cancel()
+        monitor = nil
+        deactivation?.cancel()
+        deactivation = nil
         let release = onRelease
         onRelease = nil
         if isProtected { source?.openingPressDidFinish(at: point) }
@@ -110,9 +105,7 @@ final class LoomOpeningPress {
 }
 
 public extension LoomView {
-    var pressTapEvent: NSEvent? { LoomOpeningPress.event(for: self) }
-
-    static func protectOpeningPress(in window: NSWindow?) {
+    static func protectOpeningPress(in window: LoomHostWindow?) {
         LoomOpeningPress.current(in: window)?.protect()
     }
 }

@@ -1,0 +1,90 @@
+import Foundation
+
+public enum LoomEventKind: Hashable, Sendable {
+    case primaryDown, primaryDragged, primaryUp
+    case secondaryDown, secondaryDragged, secondaryUp
+    case otherDown, otherDragged, otherUp
+    case moved, entered, exited
+    case scroll, magnify, smartMagnify, rotate, swipe
+    case keyDown, keyUp, modifiersChanged
+    case other
+}
+
+public protocol LoomInputEvent: AnyObject {
+    var eventKind: LoomEventKind { get }
+    var eventWindow: LoomHostWindow? { get }
+    var eventPhase: LoomEventPhase { get }
+    var eventMomentum: LoomEventPhase { get }
+    var eventModifiers: LoomModifierFlags { get }
+    var rawScrollDelta: (x: Double, y: Double, count: Int) { get }
+    var timestamp: TimeInterval { get }
+    var locationInWindow: CGPoint { get }
+    var eventNumber: Int { get }
+    var clickCount: Int { get }
+    var deltaX: CGFloat { get }
+    var deltaY: CGFloat { get }
+    var scrollingDeltaX: CGFloat { get }
+    var scrollingDeltaY: CGFloat { get }
+    var hasPreciseScrollingDeltas: Bool { get }
+    var isDirectionInvertedFromDevice: Bool { get }
+    var magnification: CGFloat { get }
+    var rotation: Float { get }
+    var keyCode: UInt16 { get }
+    var isARepeat: Bool { get }
+    var charactersIgnoringModifiers: String? { get }
+}
+
+public struct LoomPointerCapture {
+    public var lock: () -> Void
+    public var unlock: () -> Void
+
+    public init(lock: @escaping () -> Void, unlock: @escaping () -> Void) {
+        self.lock = lock
+        self.unlock = unlock
+    }
+}
+
+public protocol LoomInputHost {
+    var modifiers: LoomModifierFlags { get }
+    var isActive: Bool { get }
+    var reducesMotion: Bool { get }
+    var reducesTransparency: Bool { get }
+    func onAccessibilityChange(_ action: @escaping () -> Void) -> LoomEventMonitor
+    func hasModal(over window: LoomHostWindow) -> Bool
+    func capturePointer(in window: LoomHostWindow, lost: @escaping () -> Void) -> LoomEventMonitor
+    func onDeactivation(_ action: @escaping () -> Void) -> LoomEventMonitor
+    func monitor(_ kinds: Set<LoomEventKind>, _ consumes: @escaping (LoomInputEvent) -> Bool) -> LoomEventMonitor
+}
+
+public enum LoomKeyNames {
+    public static func navigation(_ keyCode: UInt16) -> String? {
+        switch keyCode {
+        case 123: return "left"
+        case 124: return "right"
+        case 125: return "down"
+        case 126: return "up"
+        case 53: return "escape"
+        case 116: return "pageUp"
+        case 121: return "pageDown"
+        case 115: return "home"
+        case 119: return "end"
+        case 36, 76: return "return"
+        case 51: return "delete"
+        case 117: return "forwardDelete"
+        case 49: return "space"
+        default: return nil
+        }
+    }
+
+    public static func shortcut(_ keyCode: UInt16, characters: String?, modifiers: LoomModifierFlags) -> String? {
+        if keyCode == 48 { return "tab" }
+        guard !modifiers.isDisjoint(with: [.control, .command]), let characters = characters?.lowercased(),
+              characters.count == 1, let scalar = characters.unicodeScalars.first,
+              ("a"..."z").contains(scalar) || ("0"..."9").contains(scalar) else { return nil }
+        return characters
+    }
+}
+
+public enum LoomHostClock {
+    public static var now: TimeInterval { TimeInterval(LoomTraceClock.uptimeNanoseconds()) / 1_000_000_000 }
+}

@@ -86,7 +86,7 @@ public final class LoomSections {
         }
         laidOutRightToLeft = rightToLeft
         attach(selectedIndex)
-        LoomView.liveSections.add(self)
+        LoomView.liveSections.insert(self)
     }
 
     deinit {
@@ -94,7 +94,7 @@ public final class LoomSections {
     }
 
     public static func hosting(_ view: NSView) -> LoomSections? {
-        LoomView.liveSections.allObjects.first { $0.view === view }
+        LoomView.liveSections.live.first { $0.view === view }
     }
 
     public var frame: NSRect { view.frame }
@@ -361,7 +361,7 @@ public final class LoomSections {
     @discardableResult
     public func handleScrollEvent(_ event: NSEvent) -> Bool {
         let sign: CGFloat = rightToLeft ? -1 : 1
-        let (consumed, step) = paging.handle(event) { canBeginPaging(towards: $0 * sign, at: event.locationInWindow) }
+        let (consumed, step) = paging.handle(event, inverted: LoomView.isScrollInverted) { canBeginPaging(towards: $0 * sign, at: event.locationInWindow) }
         switch step {
         case .none: break
         case let .begin(delta):
