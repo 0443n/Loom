@@ -237,6 +237,16 @@ final class TabGroupStretchTests: XCTestCase {
         XCTAssertEqual(MetalGlassPress.tabLensSourceSize(lens: outside, canvas: [402, 250], scale: 3), MetalGlassPress.lensSourceSize(lens: outside, scale: 3))
     }
 
+    func testIconsInTheTabLensBendTwiceTowardsItsEdge() throws {
+        let lens = CGRect(x: 40, y: 10, width: 93, height: 70)
+        let steps = GlassSegmentedPasses.Displacement.icons(lens: lens, canvas: [300, 120], scale: 2, progress: 0.5, growth: 1)
+        XCTAssertEqual(steps.map(\.amount), [-17.5, -14])
+        XCTAssertEqual(steps.count, 2)
+        for step in steps { XCTAssertEqual(step.height, 11.2, accuracy: 1e-9) }
+        XCTAssertEqual(steps.map { $0.scene.elements[0].gradientOvalization }, [0.5, 0])
+        XCTAssertTrue(GlassSegmentedPasses.Displacement.icons(lens: lens, canvas: [300, 120], scale: 2, progress: 0, growth: 1).isEmpty)
+    }
+
     func testBarGlowSpotIsWhiteAndAControlKeepsItsTint() throws {
         let frame = CGRect(x: 0, y: 0, width: 360, height: 62)
         for white in [true, false] {

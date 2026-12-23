@@ -112,7 +112,7 @@ final class LoomMetalLens {
         }
     }
 
-    private func itemsLayer(_ items: CALayer, lens frame: CGRect, progress: CGFloat, lift: CGFloat) -> CALayer? {
+    private func itemsLayer(_ items: CALayer, lens frame: CGRect, progress: CGFloat, lift: CGFloat) -> (sheet: CALayer, icons: CALayer?)? {
         let live = !LoomMetalGlass.stills
         guard let host = output.superlayer, let whole = LoomLayerCopy(items, presentation: live) else { return nil }
         let lens = items.convert(frame, from: host), radius = min(lens.width, lens.height) / 2
@@ -143,7 +143,7 @@ final class LoomMetalLens {
         copy.transform = CATransform3DIdentity
         base.addSublayer(copy)
         out.addSublayer(base)
-        guard !magnified.isEmpty else { return out }
+        guard !magnified.isEmpty else { return (out, nil) }
         let hole = CAShapeLayer(), path = CGMutablePath()
         path.addRect(items.bounds.union(lens).insetBy(dx: -64, dy: -64))
         path.addRoundedRect(in: lens, cornerWidth: radius, cornerHeight: radius)
@@ -155,9 +155,11 @@ final class LoomMetalLens {
         inside.cornerRadius = radius
         inside.masksToBounds = true
         for layer in magnified { inside.addSublayer(layer) }
-        out.addSublayer(inside)
+        let icons = LoomLensLayers.plain()
+        icons.bounds = items.bounds
+        icons.addSublayer(inside)
         out.addSublayer(innerShadow(lens, radius: radius, opacity: progress))
-        return out
+        return (out, icons)
     }
 
     private func innerShadow(_ lens: CGRect, radius: CGFloat, opacity: CGFloat) -> CALayer {
@@ -220,20 +222,25 @@ final class LoomMetalLens {
         guard let surface = surfaces.current(space: space.name, fits: { $0.width == plan.width && $0.height == plan.height },
                                              make: { LoomShaders.shared.makeStillTarget(width: plan.width, height: plan.height, space: space.cgSpace.copyPropertyList())?.0 }),
               let target = pipelines.device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(plan.width, plan.height), iosurface: surface, plane: 0) else { return }
-        var icons: MTLTexture?
+        var icons: MTLTexture?, bent: MTLTexture?, growth = 1.0
         if raises, let items {
             guard let made = itemsLayer(items, lens: frame, progress: CGFloat(progress), lift: CGFloat(lift)) else { return }
             let grown = items.convert(items.bounds, to: root), origin = items.convert(plan.canvas.origin, from: root)
-            let growth = CGSize(width: grown.width / max(1, items.bounds.width), height: grown.height / max(1, items.bounds.height))
-            let sheet = LoomLensLayers.plain()
-            made.setAffineTransform(CGAffineTransform(scaleX: growth.width, y: growth.height))
-            sheet.addSublayer(made)
-            icons = pipelines.capture(origin: CGPoint(x: origin.x * growth.width, y: origin.y * growth.height), width: plan.width, height: plan.height, scale: scale,
-                                      background: CGColor(gray: 0, alpha: 0), space: space.cgSpace, owner: raised) { sheet }
-            guard icons != nil else { return }
+            let stretch = CGSize(width: grown.width / max(1, items.bounds.width), height: grown.height / max(1, items.bounds.height))
+            func picture(_ layer: CALayer, owner: CALayer) -> MTLTexture? {
+                let sheet = LoomLensLayers.plain()
+                layer.setAffineTransform(CGAffineTransform(scaleX: stretch.width, y: stretch.height))
+                sheet.addSublayer(layer)
+                return pipelines.capture(origin: CGPoint(x: origin.x * stretch.width, y: origin.y * stretch.height), width: plan.width, height: plan.height, scale: scale,
+                                         background: CGColor(gray: 0, alpha: 0), space: space.cgSpace, owner: owner) { sheet }
+            }
+            icons = picture(made.sheet, owner: raised)
+            bent = made.icons.flatMap { picture($0, owner: pill) }
+            growth = Double(stretch.height)
+            guard icons != nil, made.icons == nil || bent != nil else { return }
         }
         let keep = icons == nil ? nil : LoomMetalGlassPipelines.keep(rect.offsetBy(dx: -plan.canvas.minX, dy: -plan.canvas.minY), radius: Double(rect.height) / 2, scale: Double(scale))
-        let content = pipelines.lensContent(plan, rect: rect, canvas: canvas, scale: Double(scale), progress: progress, dark: dark, items: items.flatMap { items in icons.map { ($0, items.convert(items.bounds, to: root)) } })
+        let content = pipelines.lensContent(plan, rect: rect, canvas: canvas, scale: Double(scale), progress: progress, dark: dark, items: icons.map { ($0, bent, growth) })
         surfaces.advance()
         let place = { [weak self] in
             guard let self, let parent = shown.superlayer else { return }
