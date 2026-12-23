@@ -1068,7 +1068,7 @@ final class Renderer {
             reclaim(layer)
             return
         }
-        layer.removeFromSuperlayer()
+        layer.retireFromSuperlayer()
         for (owner, mask) in masks where owner.owner == nil && owner.slicedImageMask === mask {
             owner.mask = nil
         }
