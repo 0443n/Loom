@@ -99,6 +99,8 @@ mod turn;
 mod transport;
 mod window;
 #[cfg(target_os = "windows")]
+mod window_handle;
+#[cfg(target_os = "windows")]
 mod workspace;
 
 #[cfg(feature = "capture")]

@@ -106,8 +106,10 @@ do {
     #if LOOM_PLATFORM_SERVICES && (os(Linux) || os(Windows))
     #if os(Linux)
     LinuxPlatform.install()
+    Desktop.running = LinuxPlatform.run
     #else
     WindowsPlatform.install()
+    Desktop.running = WindowsPlatform.run
     loom_host_attend { WindowsPlatform.drain() }
     #endif
     if options.followsSystem { Desktop.followSystem() }
