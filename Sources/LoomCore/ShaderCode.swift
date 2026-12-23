@@ -33,8 +33,11 @@ public struct LoomShaderInfo: Equatable {
 }
 
 public enum LoomShaderCode {
-    public static let curated: Set<String> = ["identity", "grayscale", "tint", "shimmer", "wave", "pixellate", "mosaic", "ripple", "aurora", "meshGradient", "blob", "glow", "noise", "gradient", "atlas", "quad"]
+    public static let curated: Set<String> = ["identity", "grayscale", "tint", "shimmer", "wave", "pixellate", "mosaic", "ripple", "aurora", "meshGradient", "blob", "glow", "noise", "gradient", "atlas", "quad", "scatter"]
     public static let instanced: Set<String> = ["atlas", "quad"]
+    public static let scattered: Set<String> = ["scatter"]
+    public static let maxScatterBlocks = 65536
+    public static let maxAppScatterBlocks = 1_048_576
     public static let kinds: [String: String] = ["COLOR_EFFECT": "color", "DISTORTION_EFFECT": "distortion", "LAYER_EFFECT": "layer", "FILL": "fill", "INSTANCE": "instance", "MATERIAL": "material"]
     public static let modifierKinds: [String: String] = ["colorEffect": "color", "distortionEffect": "distortion", "layerEffect": "layer"]
     public static let maxUntrustedArgument: Float = 64
@@ -497,4 +500,34 @@ fragment half4 NAME(LoomSceneVertex loom_in [[stage_in]], constant LoomSceneUnif
 static half4 NAME##_body(LoomSurface surface, constant LoomSceneUniforms &u, LoomShaderInputs inputs)
 #endif
 """
+}
+
+public struct LoomScatterGrid: Equatable {
+    public let columns: Int
+    public let rows: Int
+    public let block: Double
+
+    public var count: Int { columns * rows }
+    public var slot: [Float] { [Float(columns), Float(rows), Float(block), 0] }
+
+    public init?(width: Double, height: Double, block requested: Double, limit: Int) {
+        guard width.isFinite, height.isFinite, width > 0, height > 0, width <= 65536, height <= 65536, limit > 0 else { return nil }
+        let base = requested.isFinite && requested >= 1 ? min(requested, 4096) : 2
+        func dimensions(_ step: Double) -> (Int, Int) {
+            let side = base + step
+            return (max(1, Int((width / side).rounded(.up))), max(1, Int((height / side).rounded(.up))))
+        }
+        var step = 0.0
+        if dimensions(0).0 * dimensions(0).1 > limit {
+            var low = 0.0, high = max(width, height).rounded(.up)
+            while low < high {
+                let middle = ((low + high) / 2).rounded(.down)
+                let (x, y) = dimensions(middle)
+                if x * y > limit { low = middle + 1 } else { high = middle }
+            }
+            step = low
+        }
+        (columns, rows) = dimensions(step)
+        block = base + step
+    }
 }

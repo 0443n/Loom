@@ -11,8 +11,8 @@ MetalView("aurora", "accent", "#FF2D55", "#34C759", 0.5, animated: true).frame(w
 
 | Document trust | Shaders it may use | Numeric arguments | GPU budget per frame |
 |---|---|---|---|
-| `app` (screens the host ships, or a folder the host runs at app trust) | The 16 built-ins, its own `shader` blocks in Loom shader or full Metal, and shaders the host registers from a package | Not clamped | 8 ms |
-| `user` (overrides, agent documents) and `untrusted` (third-party widgets) | The 16 built-ins and its own `shader` blocks written in Loom shader | Clamped to ±64 | 2 ms |
+| `app` (screens the host ships, or a folder the host runs at app trust) | The 17 built-ins, its own `shader` blocks in Loom shader or full Metal, and shaders the host registers from a package | Not clamped | 8 ms |
+| `user` (overrides, agent documents) and `untrusted` (third-party widgets) | The 17 built-ins and its own `shader` blocks written in Loom shader | Clamped to ±64 | 2 ms |
 
 - A `shader` block is written in **Loom shader**, a safe subset of Metal Shading Language (below), or in full Metal. The compiler tries Loom shader first. A block outside it needs `app` trust; below it the block is a compile error at the first construct outside the subset.
 - Full Metal needs `app` trust at compile time and at render time, and so does a call to a name that is neither a built-in nor a block of the document.
@@ -33,6 +33,7 @@ MetalView("aurora", "accent", "#FF2D55", "#34C759", 0.5, animated: true).frame(w
 | `pixellate` | `.layerEffect` | cell size |
 | `mosaic` | `.layerEffect`, `animated: true` | `[columns, rows]`, stage seconds, `[coarse, fine]` divisors, `[x, y]` block offset (below) |
 | `glow` | `.layerEffect` | colour, radius, strength |
+| `scatter` | `.layerEffect`, `animated: true` | blocks that leave in a sweeping front and fly by a formula (below) |
 | `aurora` | `MetalView`, `animated: true` | three colours, speed |
 | `gradient` | `MetalView` | two colours, angle in degrees |
 | `meshGradient` | `MetalView`, `animated: true` | four colours, phase offset, `[brightness, saturation, white]`, `[x, y, w, h]` canvas (below) |
@@ -302,6 +303,31 @@ Image("avatar").frame(width: 60, height: 42).cornerRadius(21).clip()
 ```
 
 Swap the effect for the plain view when the last cell is sharp, so nothing ticks after the reveal.
+
+## Scattering blocks
+
+`layerEffect("scatter", …, animated: true)` splits the view into square blocks and moves each block on its own path: a front sweeps over the view, and each block it reaches leaves its place, flies with a push, a wind and drag, sways, shrinks or grows and fades. Before the front a block stays in place, so at 0 s the view looks plain. It draws only the blocks with content, and nothing outside the view's bounds: give the view room around the content for the blocks to fly into.
+
+Every argument is a list; a missing value or 0 takes the default.
+
+| # | Argument | Meaning |
+|---|---|---|
+| 1 | `[block, seed, most]` | Block side in points (2). The seed picks the random paths (0: one from the grid). At most `most` blocks (65,536, or 1,048,576 in app documents); past it the blocks get larger. |
+| 2 | `[sweep, ragged, jitter, sway]` | Seconds the front takes to cross the view (0: every block leaves at once). `ragged` bends the front with noise and `jitter` spreads single blocks, both as shares of the crossing. `sway` is a wobble in points that grows over a block's life. |
+| 3 | `[dx, dy]` or `[x, y, 1]` | The front's direction ([1, 0]: left to right), or its origin in points for a front that grows from that point. |
+| 4 | `[kick, floor, bx, by]` | The push in points per second in a random direction, at least `floor` (0…1) of it, plus `[bx, by]` times the push. From an origin, `bx` pushes outwards. |
+| 5 | `[wx, wy, spread, drag]` | Wind in points per second², varied by `spread` (0.8: 0.6…1.4 times). From an origin, `wx` blows outwards. With `drag` a block reaches the wind's speed divided by `drag` instead of speeding up for ever. |
+| 6 | `[shortest, longest, fade, ease]` | Life in seconds (0.5), random between the two. The block fades from `fade` (0…1) of its life to the end. With `ease` a block speeds up from rest over that many seconds. |
+| 7 | `[from, to, glow, until]` | The block's scale at the start and end of its life (1 and 1), and a brightening `glow` that fades by `until` of its life. |
+| 8 | `[specks, seconds]` | The share of blocks that only shrink and fade in place, within about `seconds`. |
+
+```loom
+state since = 0.0
+Image("card").frame(width: 280, height: 120).padding(60)
+    .layerEffect("scatter", [1], [0.8], [1, 0], [60, 0.5], [0, -240], [0.35, 0.75, 0.75, 0.35], animated: true, clock: ["since": since])
+```
+
+A block's path is a formula of the time, so a frame costs the same at any moment and a clock with `since` can start or skip anywhere. Swap the effect for nothing when the last block's life is over: the shader keeps asking for frames while it is shown.
 
 ## Shader clock and argument animation
 
