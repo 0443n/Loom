@@ -1103,6 +1103,15 @@ final class ChartLayer: LoomLayer {
     }
 }
 
+extension CALayer {
+    func shake(_ offsets: [Double], duration: CFTimeInterval, key: String) {
+        let motion = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        motion.values = offsets
+        motion.duration = duration
+        add(motion, forKey: key)
+    }
+}
+
 final class ChartSkeletonLayer: CALayer {
     private let shimmer = CAGradientLayer()
     private let maskShape = CAShapeLayer()
