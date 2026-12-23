@@ -1,45 +1,23 @@
 import AppKit
+import LoomCore
 
 final class LoomWindowActivity {
     static let shared = LoomWindowActivity()
 
-    private final class ViewBox {
-        weak var view: LoomView?
-        init(_ view: LoomView) { self.view = view }
-    }
-
-    private final class WindowViews {
-        weak var window: NSWindow?
-        var views: [ObjectIdentifier: ViewBox] = [:]
-        init(_ window: NSWindow) { self.window = window }
-    }
-
-    private var windows: [ObjectIdentifier: WindowViews] = [:]
+    private let registry = LoomWindowViewRegistry<NSWindow, LoomView>(windowOfView: { $0.window })
     private var observers: [NSObjectProtocol] = []
 
     func attach(_ view: LoomView, to window: NSWindow) {
         if observers.isEmpty { observe() }
-        let key = ObjectIdentifier(window)
-        let entry: WindowViews
-        if let existing = windows[key], existing.window === window {
-            entry = existing
-        } else {
-            entry = WindowViews(window)
-            windows[key] = entry
-        }
-        entry.views[ObjectIdentifier(view)] = ViewBox(view)
+        registry.attach(view, to: window)
     }
 
     func detach(_ view: LoomView, from window: NSWindow) {
-        let key = ObjectIdentifier(window)
-        guard let entry = windows[key], entry.window === window else { return }
-        entry.views[ObjectIdentifier(view)] = nil
-        if entry.views.isEmpty { windows[key] = nil }
+        registry.detach(view, from: window)
     }
 
     func attachedViewCount(in window: NSWindow) -> Int {
-        guard let entry = windows[ObjectIdentifier(window)], entry.window === window else { return 0 }
-        return entry.views.values.filter { $0.view?.window === window }.count
+        registry.attachedViewCount(in: window)
     }
 
     private func observe() {
@@ -73,39 +51,10 @@ final class LoomWindowActivity {
 
     private func views(of object: Any?) -> [LoomView] {
         guard let window = object as? NSWindow else { return [] }
-        let key = ObjectIdentifier(window)
-        guard let entry = windows[key] else { return [] }
-        guard entry.window === window else {
-            windows[key] = nil
-            return []
-        }
-        return live(entry, key: key)
+        return registry.views(of: window)
     }
 
     private func allViews() -> [LoomView] {
-        var result: [LoomView] = []
-        for (key, entry) in windows {
-            guard let window = entry.window else {
-                windows[key] = nil
-                continue
-            }
-            result.append(contentsOf: live(entry, key: ObjectIdentifier(window)))
-        }
-        return result
-    }
-
-    private func live(_ entry: WindowViews, key: ObjectIdentifier) -> [LoomView] {
-        var result: [LoomView] = []
-        var dead: [ObjectIdentifier] = []
-        for (id, box) in entry.views {
-            if let view = box.view, view.window === entry.window {
-                result.append(view)
-            } else {
-                dead.append(id)
-            }
-        }
-        for id in dead { entry.views[id] = nil }
-        if entry.views.isEmpty { windows[key] = nil }
-        return result
+        registry.allViews()
     }
 }

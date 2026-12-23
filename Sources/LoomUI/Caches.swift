@@ -1,4 +1,6 @@
-import AppKit
+import Darwin
+import Foundation
+import LoomGeometry
 import LoomCore
 
 public final class LoomImageCache<Key: Hashable> {

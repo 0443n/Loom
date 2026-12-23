@@ -1,5 +1,6 @@
 import AppKit
 import LoomCore
+import LoomCoreAnimation
 
 extension LoomView {
     var isInactiveForPause: Bool {
@@ -28,7 +29,8 @@ extension LoomView {
 
     private static func removeStalledAnimations(in layer: CALayer) {
         for key in layer.animationKeys() ?? [] {
-            guard let a = layer.animation(forKey: key), !repeatsForever(a), a.isRemovedOnCompletion || key.hasPrefix("appear") || key.hasPrefix("retire") else { continue }
+            guard let a = layer.animation(forKey: key),
+                  LoomInactivePausePolicy.isStalledAnimation(repeatsForever: repeatsForever(a), isRemovedOnCompletion: a.isRemovedOnCompletion, key: key) else { continue }
             layer.removeAnimation(forKey: key)
         }
         for sub in layer.sublayers ?? [] { removeStalledAnimations(in: sub) }
@@ -47,8 +49,7 @@ extension LoomView {
         guard !renderer.createdSincePause.isEmpty else { return }
         let created = renderer.createdSincePause
         renderer.createdSincePause.removeAll(keepingCapacity: true)
-        renderer.inactivePauseMark &+= 1
-        if renderer.inactivePauseMark == 0 { renderer.inactivePauseMark = 1 }
+        renderer.inactivePauseMark = LoomInactivePausePolicy.nextMark(after: renderer.inactivePauseMark)
         let mark = renderer.inactivePauseMark
         for layer in created where layer.owner != nil && layer.superlayer != nil { pauseRepeating(in: layer, mark: mark) }
     }
@@ -101,7 +102,7 @@ extension LoomView {
     }
 
     private static func repeatsForever(_ a: CAAnimation) -> Bool {
-        a.repeatCount == .infinity || a.repeatDuration == .infinity || a.repeatCount >= 1_000
+        LoomInactivePausePolicy.repeatsForever(repeatCount: a.repeatCount, repeatDuration: a.repeatDuration)
     }
 
     private static let pausedSpeedKey = "loomPausedSpeed"
@@ -122,7 +123,7 @@ extension LoomView {
         layer.beginTime = 0
         let now = layer.convertTime(CACurrentMediaTime(), from: nil)
         layer.speed = speed
-        layer.beginTime = now - paused / Double(speed)
+        layer.beginTime = LoomInactivePausePolicy.resumedBeginTime(now: now, pausedOffset: paused, speed: speed)
     }
 
     static func reset(_ layer: CALayer) {
@@ -133,8 +134,8 @@ extension LoomView {
     }
 
     private static func restoredSpeed(_ layer: CALayer) -> Float {
-        let speed = (layer.value(forKey: pausedSpeedKey) as? NSNumber)?.floatValue ?? 1
+        let speed = (layer.value(forKey: pausedSpeedKey) as? NSNumber)?.floatValue
         layer.setValue(nil, forKey: pausedSpeedKey)
-        return speed == 0 ? 1 : speed
+        return LoomInactivePausePolicy.restoredSpeed(speed)
     }
 }

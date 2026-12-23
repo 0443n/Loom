@@ -1,5 +1,5 @@
-import AppKit
-import QuartzCore
+import Foundation
+import LoomGeometry
 import LoomCore
 
 extension LoomView {
@@ -13,14 +13,14 @@ extension LoomView {
     }
 
     func deferTooltipSync() {
-        tooltipSyncDue = CACurrentMediaTime() + 0.15
+        tooltipSyncDue = ProcessInfo.processInfo.systemUptime + 0.15
         guard !tooltipSyncScheduled else { return }
         tooltipSyncScheduled = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.fireDeferredTooltipSync() }
     }
 
     private func fireDeferredTooltipSync() {
-        let wait = tooltipSyncDue - CACurrentMediaTime()
+        let wait = tooltipSyncDue - ProcessInfo.processInfo.systemUptime
         if wait > 0.005 {
             DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.fireDeferredTooltipSync() }
             return

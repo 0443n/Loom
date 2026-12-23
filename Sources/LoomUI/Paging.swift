@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 
 extension LoomView {
     public static var scrollInverted: () -> Bool = { System.isScrollInverted }
@@ -15,106 +16,62 @@ struct LoomPaging {
         case release(velocity: CGFloat)
     }
 
-    private enum Axis { case undecided, horizontal, vertical }
+    static let settleDuration: CFTimeInterval = LoomPagingState.settleDuration
+    static let velocityWindow: TimeInterval = LoomPagingState.velocityWindow
+    static let switchVelocity: CGFloat = CGFloat(LoomPagingState.switchVelocity)
+    static let switchFraction: CGFloat = CGFloat(LoomPagingState.switchFraction)
 
-    private struct Gesture {
-        var axis: Axis = .undecided
-        var beganPassedThrough = false
-        var samples: [(timestamp: TimeInterval, delta: CGFloat)] = []
-    }
+    private var state = LoomPagingState()
 
-    static let settleDuration: CFTimeInterval = 0.4
-    static let velocityWindow: TimeInterval = 0.1
-    static let switchVelocity: CGFloat = 180
-    static let switchFraction: CGFloat = 0.35
-
-    private var gesture: Gesture?
-    private var swallowsMomentum = false
-
-    var isPaging: Bool { gesture?.axis == .horizontal }
+    var isPaging: Bool { state.isPaging }
 
     mutating func reset() {
-        gesture = nil
-        swallowsMomentum = false
+        state.reset()
     }
 
     static func fingerDelta(_ event: NSEvent) -> CGFloat {
-        LoomView.isScrollInverted ? event.scrollingDeltaX : -event.scrollingDeltaX
+        CGFloat(LoomPagingState.fingerDelta(scrollingDeltaX: Double(event.scrollingDeltaX), inverted: LoomView.isScrollInverted))
     }
 
     mutating func handle(_ event: NSEvent, canBegin: (CGFloat) -> Bool) -> (consumed: Bool, step: Step) {
-        if !event.momentumPhase.isEmpty {
-            guard swallowsMomentum else { return (false, .none) }
-            if event.momentumPhase.contains(.ended) || event.momentumPhase.contains(.cancelled) { swallowsMomentum = false }
-            return (true, .none)
-        }
         let phase = event.phase
-        if phase.isEmpty { return (false, .none) }
-        if phase.contains(.mayBegin) || phase.contains(.began) {
-            swallowsMomentum = false
-            gesture = Gesture()
+        let result = state.handle(
+            momentumActive: !event.momentumPhase.isEmpty,
+            momentumEnded: event.momentumPhase.contains(.ended) || event.momentumPhase.contains(.cancelled),
+            phaseEmpty: phase.isEmpty,
+            phaseBegins: phase.contains(.mayBegin) || phase.contains(.began),
+            phaseBegan: phase.contains(.began),
+            phaseEnded: phase.contains(.ended),
+            phaseCancelled: phase.contains(.cancelled),
+            scrollingDeltaX: Double(event.scrollingDeltaX),
+            scrollingDeltaY: Double(event.scrollingDeltaY),
+            timestamp: event.timestamp,
+            inverted: LoomView.isScrollInverted,
+            canBegin: { canBegin(CGFloat($0)) }
+        )
+        let step: Step = switch result.step {
+        case .none: .none
+        case let .begin(delta): .begin(CGFloat(delta))
+        case let .track(delta): .track(CGFloat(delta))
+        case .cancel: .cancel
+        case let .release(velocity): .release(velocity: CGFloat(velocity))
         }
-        guard let axis = gesture?.axis else { return (false, .none) }
-        let isEnd = phase.contains(.ended) || phase.contains(.cancelled)
-        switch axis {
-        case .undecided:
-            if isEnd {
-                gesture = nil
-                return (false, .none)
-            }
-            let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
-            if dx == 0 && dy == 0 {
-                if phase.contains(.began) { gesture?.beganPassedThrough = true }
-                return (false, .none)
-            }
-            let delta = LoomPaging.fingerDelta(event)
-            if abs(dx) > abs(dy), canBegin(delta) {
-                gesture?.axis = .horizontal
-                gesture?.samples.append((event.timestamp, delta))
-                return (true, .begin(delta))
-            }
-            gesture?.axis = .vertical
-            return (false, .none)
-        case .vertical:
-            if isEnd { gesture = nil }
-            return (false, .none)
-        case .horizontal:
-            if isEnd, let current = gesture {
-                gesture = nil
-                swallowsMomentum = true
-                let consumed = !current.beganPassedThrough
-                if phase.contains(.cancelled) { return (consumed, .cancel) }
-                return (consumed, .release(velocity: LoomPaging.velocity(at: event.timestamp, samples: current.samples)))
-            }
-            let delta = LoomPaging.fingerDelta(event)
-            gesture?.samples.append((event.timestamp, delta))
-            return (true, .track(delta))
-        }
+        return (result.consumed, step)
     }
 
     static func velocity(at timestamp: TimeInterval, samples: [(timestamp: TimeInterval, delta: CGFloat)]) -> CGFloat {
-        let recent = samples.filter { timestamp - $0.timestamp <= velocityWindow }
-        guard let first = recent.first else { return 0 }
-        let span = max(CGFloat(timestamp - first.timestamp), 1.0 / 60.0)
-        return recent.reduce(0) { $0 + $1.delta } / span
+        CGFloat(LoomPagingState.velocity(at: timestamp, samples: samples.map { LoomPagingState.Sample(timestamp: $0.timestamp, delta: Double($0.delta)) }))
     }
 
     static func offset(_ offset: CGFloat, adding delta: CGFloat, selected: Int, count: Int, width: CGFloat) -> CGFloat {
-        let minOffset: CGFloat = selected == count - 1 ? 0 : -width
-        let maxOffset: CGFloat = selected == 0 ? 0 : width
-        return min(max(offset + delta, minOffset), maxOffset)
+        CGFloat(LoomPagingState.offset(Double(offset), adding: Double(delta), selected: selected, count: count, width: Double(width)))
     }
 
     static func neighbor(of selected: Int, offset: CGFloat) -> Int? {
-        offset > 0 ? selected - 1 : (offset < 0 ? selected + 1 : nil)
+        LoomPagingState.neighbor(of: selected, offset: Double(offset))
     }
 
     static func target(selected: Int, offset: CGFloat, width: CGFloat, velocity: CGFloat) -> Int {
-        guard offset != 0 else { return selected }
-        let neighbor = offset > 0 ? selected - 1 : selected + 1
-        if abs(velocity) > switchVelocity {
-            return (velocity > 0) == (offset > 0) ? neighbor : selected
-        }
-        return abs(offset) > width * switchFraction ? neighbor : selected
+        LoomPagingState.target(selected: selected, offset: Double(offset), width: Double(width), velocity: Double(velocity))
     }
 }

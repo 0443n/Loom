@@ -1,4 +1,4 @@
-import AppKit
+import LoomGeometry
 
 public final class LoomPickedImages: LoomImageSource {
     public static let prefix = "picked:"

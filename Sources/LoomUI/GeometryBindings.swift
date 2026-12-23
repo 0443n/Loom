@@ -1,4 +1,5 @@
-import AppKit
+import Foundation
+import LoomGeometry
 import LoomCore
 
 extension LoomView {
@@ -48,7 +49,7 @@ extension LoomView {
         var changed = false
         var pruning = false
         var events: [(Element, Int32)] = []
-        let now = guardsOscillation ? CACurrentMediaTime() : 0
+        let now = guardsOscillation ? ProcessInfo.processInfo.systemUptime : 0
         for target in runtime.geometryTargets {
             guard let e = target.element else { pruning = true; continue }
             if let scrolled, e !== scrolled { continue }
