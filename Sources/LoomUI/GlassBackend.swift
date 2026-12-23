@@ -45,7 +45,7 @@ final class LoomGlassBackends {
     var bundle: Bundle? { didSet { if bundle !== oldValue { changed() } } }
     private let find: (LoomGlassBackends) -> LoomGlassGPUI?
     private let warm: (LoomGlassGPUI) -> Void
-    private var resolved: LoomGlassGPUI??
+    private let cache = LoomGlassRendererCache<LoomGlassGPUI>()
 
     init(environment: [String: String], find: @escaping (LoomGlassBackends) -> LoomGlassGPUI? = { $0.load() },
          warm: @escaping (LoomGlassGPUI) -> Void = { LoomGlassWarmUp.shared.start($0) }) {
@@ -57,13 +57,11 @@ final class LoomGlassBackends {
     var active: LoomGlassBackend { policy.active(hasGPUI: gpui != nil) }
 
     var gpui: LoomGlassGPUI? {
-        guard requested == .gpui else { return nil }
-        if let resolved { return resolved }
-        let made = find(self)
-        if made == nil { NSLog("Loom glass: the GPUI renderer is not available, Metal draws the glass") }
-        resolved = .some(made)
-        if let made { warm(made) }
-        return made
+        cache.resolve(for: requested, find: {
+            let made = self.find(self)
+            if made == nil { NSLog("Loom glass: the GPUI renderer is not available, Metal draws the glass") }
+            return made
+        }, warm: warm)
     }
 
     func prepare() {
@@ -72,7 +70,7 @@ final class LoomGlassBackends {
     }
 
     private func changed() {
-        resolved = nil
+        cache.invalidate()
         LoomMetalGlass.contentsChanged()
     }
 
