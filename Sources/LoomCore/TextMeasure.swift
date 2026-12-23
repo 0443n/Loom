@@ -1,11 +1,9 @@
 import Foundation
 import LoomGeometry
-#if canImport(AppKit) && canImport(CoreText)
+
 public protocol LoomTextFontProvider: AnyObject {
     func loomTextFont(style: String, weight: String?, size: CGFloat?) -> LoomFont?
 }
-
-#endif
 
 public protocol LoomSpanTextLayout: AnyObject {
     func loomSpanTextSize(_ spans: Value, style: Style, maxWidth: CGFloat, lineLimit: Int?) -> (size: CGSize, lines: Int)?

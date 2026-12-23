@@ -2,6 +2,10 @@ import Foundation
 import LoomCore
 import LoomGeometry
 
+public typealias LoomTextCopier = (String) -> Bool
+public typealias LoomAttributedTextCopier = (NSAttributedString) -> Bool
+public typealias LoomNativeControlMeasure = (_ element: Element, _ maxWidth: CGFloat) -> CGSize?
+
 public struct LoomUIContext {
     #if DEBUG
     public struct LiveAppearance {
@@ -22,17 +26,13 @@ public struct LoomUIContext {
     public var locale: Locale?
     public var timeZone: TimeZone?
     public var nativeControls: Set<NodeKind>
-    public var makeNativeControl: LoomNativeControlFactory?
     public var measureNativeControl: LoomNativeControlMeasure?
-    public var previewNativeControl: LoomNativeControlPreview?
-    public var makeGlass: LoomGlassFactory?
-    public var makeGlassGroup: LoomGlassGroupFactory?
+    public var platform = LoomPlatformContext()
     public var usesFrameTimers = false
     public var maximumElements = LoomRuntimeLimits.elements
     public var virtualizesLists = true
     public var libraries: LoomLibraries = .standard
     public var format: ((String, [Value]) -> String?)?
-    public var textMenu: LoomTextMenuPresenter?
     public var profiler: LoomProfiler?
     public var copyText: LoomTextCopier?
     public var copyAttributedText: LoomAttributedTextCopier?
@@ -41,13 +41,17 @@ public struct LoomUIContext {
         ContextEnvironment(self)
     }
 
-    public init(theme: LoomTheme, localize: @escaping (String) -> String, nativeControls: Set<NodeKind> = [], makeNativeControl: LoomNativeControlFactory? = nil, measureNativeControl: LoomNativeControlMeasure? = nil) {
+    public init(theme: LoomTheme, localize: @escaping (String) -> String, nativeControls: Set<NodeKind> = [], measureNativeControl: LoomNativeControlMeasure? = nil) {
         self.theme = theme
         self.localize = localize
         self.nativeControls = nativeControls
-        self.makeNativeControl = makeNativeControl
         self.measureNativeControl = measureNativeControl
     }
+}
+
+protocol LoomContextTextSystem: AnyObject {
+    var theme: LoomTheme { get set }
+    func spanSize(_ spans: Value, style: Style, maxWidth: CGFloat, lineLimit: Int?) -> (size: CGSize, lines: Int)?
 }
 
 final class ContextEnvironment: LoomEnvironment, LoomTextFontProvider, LoomSpanTextLayout, LoomSeedObserver {
@@ -56,8 +60,8 @@ final class ContextEnvironment: LoomEnvironment, LoomTextFontProvider, LoomSpanT
     var theme: LoomTheme {
         didSet { detachedTextSystem?.theme = theme }
     }
-    weak var textSystem: TextSystem?
-    private var detachedTextSystem: TextSystem?
+    weak var textSystem: LoomContextTextSystem?
+    private var detachedTextSystem: LoomContextTextSystem?
     let localize: (String) -> String
     let locale: Locale?
     let timeZone: TimeZone?
@@ -81,7 +85,7 @@ final class ContextEnvironment: LoomEnvironment, LoomTextFontProvider, LoomSpanT
             detachedTextSystem = nil
             return textSystem.spanSize(spans, style: style, maxWidth: maxWidth, lineLimit: lineLimit)
         }
-        let detached = detachedTextSystem ?? TextSystem(theme: theme, hostTextRegistry: nil)
+        guard let detached = detachedTextSystem ?? LoomPlatformContext.textSystem(theme: theme) else { return nil }
         detachedTextSystem = detached
         return detached.spanSize(spans, style: style, maxWidth: maxWidth, lineLimit: lineLimit)
     }
