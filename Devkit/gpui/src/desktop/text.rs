@@ -236,7 +236,7 @@ pub fn count() -> u32 {
 
 pub fn reset() {
     STATE.with_borrow_mut(|s| {
-        *s = State { system: s.system.take(), features: std::mem::take(&mut s.features), ..State::default() };
+        *s = State { system: s.system.take(), features: std::mem::take(&mut s.features), next: s.next, ..State::default() };
     });
 }
 
@@ -2717,7 +2717,7 @@ mod tests {
         loom_text_line(0, 20, false, 0, 0);
         loom_text_line(20, 40, false, 0, 0);
         loom_text_line(40, u32::MAX, false, 0, 0);
-        let _id = loom_text_end();
+        let stale = loom_text_end();
         assert!(STATE.with_borrow(|s| !s.blocks.is_empty() && !s.sources.is_empty()));
 
         reset();
@@ -2730,9 +2730,16 @@ mod tests {
             assert_eq!(s.rows.capacity(), 0);
             assert_eq!(s.clusters.capacity(), 0);
             assert_eq!(s.breaks.capacity(), 0);
-            assert_eq!(s.next, 0);
             assert!(s.base.is_none());
         });
+
+        loom_text_begin();
+        loom_text_span(short_text.into(), c".SystemUIFont".into(), 14., 400., 0, 0x000000ff, 0., 0.);
+        loom_text_line(0, u32::MAX, false, 0, 0);
+        let current = loom_text_end();
+        loom_text_free(stale);
+        assert!(block(current).is_some());
+        loom_text_free(current);
     }
 }
 
