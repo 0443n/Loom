@@ -57,7 +57,8 @@ public enum TextRollModel {
     }
 
     public static func sampleCount(duration: Double) -> Int {
-        max(2, Int(ceil(duration * 120)))
+        guard duration.isFinite, duration > 0 else { return 2 }
+        return Int(max(2, min(1200, ceil(duration * 120))))
     }
 
     public static func cubicBezierProgress(_ x: Double, x1: Double, y1: Double, x2: Double, y2: Double) -> Double {

@@ -140,7 +140,12 @@ struct LoomTabGroupGesture {
         return Drag(started: started, changed: changed)
     }
 
-    func nearestIndex(count: Int) -> Int { max(0, min(count - 1, Int(position.rounded()))) }
+    func nearestIndex(count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        let rounded = position.rounded()
+        guard rounded.isFinite else { return rounded > 0 ? count - 1 : 0 }
+        return Int(max(0, min(CGFloat(count - 1), rounded)))
+    }
 
     func slot(of index: Int) -> Int {
         guard reordersTabs, isDragging, index != sourceIndex else { return index }

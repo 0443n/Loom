@@ -50,7 +50,8 @@ struct LoomShaderTrail {
         let moving = travel > 0.01
         let span = max(travel, haze, moving ? soft : 0)
         let density = min(1, (1.0 / 90) / max(frame, 1.0 / 120))
-        let count = span > 1 ? max(3, Int((Double(min(2 + Int(span.rounded(.down)), LoomShaderTrail.maxCopies)) * density).rounded(.down))) : 1
+        let copies = span.isFinite ? min(2 + Int(max(0, min(Double(LoomShaderTrail.maxCopies), span.rounded(.down)))), LoomShaderTrail.maxCopies) : LoomShaderTrail.maxCopies
+        let count = span > 1 ? max(3, Int((Double(copies) * density).rounded(.down))) : 1
         var weights = [Double](repeating: 0, count: count)
         var total = 0.0
         for i in 0..<count {

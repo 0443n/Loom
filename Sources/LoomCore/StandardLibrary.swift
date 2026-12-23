@@ -824,8 +824,9 @@ enum LoomFormatters {
     private static let fileSizePowers: [Int64] = [1, 1_000, 1_000_000, 1_000_000_000, 1_000_000_000_000, 1_000_000_000_000_000]
 
     private static func scaledFileSize(_ value: Double) -> (count: Double, exponent: Int) {
+        guard value.isFinite, value >= 0 else { return (0, 0) }
         let largest = fileSizePowers.count - 1
-        var exponent = value >= 1 ? min(largest, Int(log10(value) / 3)) : 0
+        var exponent = value >= 1 ? Int(max(0, min(Double(largest), log10(value) / 3))) : 0
         if exponent < largest, (value / Double(fileSizePowers[exponent]) * 10).rounded(.toNearestOrEven) >= 10_000 { exponent += 1 }
         return (value / Double(fileSizePowers[exponent]), exponent)
     }
@@ -918,6 +919,7 @@ enum LoomFormatters {
     }
 
     static func formatFileSize(_ value: Double, locale: Locale) -> String? {
+        guard value.isFinite, value >= 0 else { return nil }
         let units: [ByteCountFormatStyle.Units] = [.bytes, .kb, .mb, .gb, .tb, .pb]
         let scaled = scaledFileSize(value)
         let sampleCount = Int64(min(scaled.count.rounded(), 999))

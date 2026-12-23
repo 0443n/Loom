@@ -133,11 +133,12 @@ public enum LoomTextPathLayout {
 
     public static func animationSteps(pathLength: CGFloat) -> Int {
         guard pathLength > 0 else { return 8 }
-        return max(8, min(4096, Int((pathLength / 2).rounded(.up))))
+        guard pathLength.isFinite else { return 4096 }
+        return Int(max(8, min(4096, (pathLength / 2).rounded(.up))))
     }
 
     public static func wrappedStartOffset(rawOffset: CGFloat, pathLength: CGFloat) -> CGFloat {
-        guard pathLength > 0 else { return 0 }
+        guard rawOffset.isFinite, pathLength.isFinite, pathLength > 0 else { return 0 }
         var start = rawOffset.truncatingRemainder(dividingBy: pathLength)
         if start < 0 { start += pathLength }
         return start == 0 ? 0 : start
