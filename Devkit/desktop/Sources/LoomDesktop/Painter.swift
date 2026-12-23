@@ -198,7 +198,7 @@ final class Painter {
 
     func look(_ e: Element) -> Look {
         let kept = e.renderObject
-        if let known = (kept as? Look) ?? StoryRingState.of(e)?.look, known.stamp == e.styleStamp, known.palette == type.generation { return known }
+        if let known = (kept as? Look), known.stamp == e.styleStamp, known.palette == type.generation { return known }
         let made = Look(e, palette, type.generation)
         if kept == nil || kept is Look { e.renderObject = made }
         made.checkmark = (kept as? Look)?.checkmark
@@ -991,7 +991,6 @@ final class Painter {
         case .radialProgress: radial(e, c, bounds)
         case .pieChart: pieChart(e, c, bounds)
         case .fireTimer: fireTimer(e, c, bounds)
-        case .storyRing: stories(e, look, c, bounds)
         case .textField, .searchField: input(e, c, bounds)
         case .tokenField:
             tokens(e, c, bounds) { input(e, $0, bounds) }
@@ -1430,17 +1429,6 @@ final class Painter {
         let from = time.truncatingRemainder(dividingBy: 1) * 2 * .pi
         c.arc(CGPoint(x: rect.midX, y: rect.midY), radius, from, from + sweep, width: width, ink)
         if sweep < 2 * .pi { again(1.0 / 60) }
-    }
-
-    private func stories(_ e: Element, _ look: Look, _ c: Canvas, _ bounds: CGRect) {
-        let state: StoryRingState
-        if let known = StoryRingState.of(e) {
-            state = known
-        } else {
-            state = StoryRingState(e, look, palette: palette, at: time)
-            e.renderObject = state
-        }
-        if state.draw(e, look, c, in: bounds, palette: palette, at: time, reducesMotion: reducesMotion) { again(1.0 / 60) }
     }
 
     private func input(_ e: Element, _ c: Canvas, _ bounds: CGRect) {

@@ -1206,9 +1206,6 @@ struct Codegen {
                     props.append(Prop(.physics, try propValue(.record(fields), scope)))
                     if !aligned { props.append(Prop(.align, .constant("topLeading"))) }
                 }
-            case .storyRing:
-                props.append(Prop(.storyRing, try propValue(.record(try storyRingFields(args, loc)), scope)))
-                plain = []
             case .glassWave:
                 let fields = try glassWaveFields(args, loc)
                 if let level = fields.first(where: { $0.0 == "level" }) { props.append(Prop(.value, try propValue(level.1, scope))) }

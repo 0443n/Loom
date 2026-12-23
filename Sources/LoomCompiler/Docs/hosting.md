@@ -83,6 +83,10 @@ Without a matching shortcut, unmodified Return retains selected-item activation 
 
 The host can change the drag threshold with `LoomView.dragThreshold` (opt-in, default 3): `0` starts the drag on the first moved pixel, so a 1 pt press-move-release is a drag, not a tap. A document sets it for one view with `.dragThreshold(points)` (the input topic); the view-wide value stays the slop of every other tap.
 
+### Open animations from an element
+
+`LoomView.interactionView(id:)` hands the host a view of one element to start an open animation from (a Loom `Image`, or the host's own view such as an avatar). Start it from the picture itself, never from a ring or frame drawn around it. `.morphRadius()` on the element rounds that proxy with the element's `cornerRadius` or glass radius (`.morphRadius(12.5)`: that radius), at most half the shorter side; without it the proxy keeps the clipped layer's radius.
+
 ### Pointer lock and input capture
 
 A document with `onLook` locks the pointer by itself on a click (see `onLook` in input); the host only adds what the engine can't know:
