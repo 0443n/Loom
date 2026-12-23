@@ -15,15 +15,17 @@ struct Radii: Equatable {
     }
 
     init(_ s: ElementStyle, _ size: CGSize) {
-        self.init(Double(s.cornerRadius))
-        if case let .record(r) = s.corners {
-            let all = r["all"]?.asDouble ?? Double(s.cornerRadius)
-            tl = max(0, r["topLeading"]?.asDouble ?? all)
-            tr = max(0, r["topTrailing"]?.asDouble ?? all)
-            bl = max(0, r["bottomLeading"]?.asDouble ?? all)
-            br = max(0, r["bottomTrailing"]?.asDouble ?? all)
+        guard let corners = LoomCornerGeometry(s.corners, fallback: s.cornerRadius) else {
+            self.init(Double(s.cornerRadius))
+            self = clamped(size)
+            return
         }
-        self = clamped(size)
+        self.init()
+        let fitted = corners.fitted(to: size)
+        tl = Double(fitted.topLeading)
+        tr = Double(fitted.topTrailing)
+        bl = Double(fitted.bottomLeading)
+        br = Double(fitted.bottomTrailing)
     }
 
     func clamped(_ size: CGSize) -> Radii {
@@ -179,7 +181,7 @@ struct Canvas {
             }
             if border > 0 {
                 outline(rect.insetBy(dx: CGFloat(border / 2), dy: CGFloat(border / 2)), radii.map { max(0, $0 - border / 2) })
-                for length in dash where length > 0 { loom_path_dash(Float(length * t.magnitude)) }
+                for length in dash { loom_path_dash(Float(length * t.magnitude)) }
                 loom_path_stroke(borderInk.faded(alpha).packed, Float(border * t.magnitude), 0, 0)
             }
             return
