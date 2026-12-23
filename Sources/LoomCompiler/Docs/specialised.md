@@ -2,7 +2,8 @@
 
 Views for particular products: radial and arc progress, voice and audio visualisation, countdown rings, pie charts and interactive charts. Read it only when a design needs one of them.
 
-These views are leaving the engine: the engine keeps generic drawing primitives, and product visuals are components in the host's prelude, built from `Path`, `Rect`, gradients and masks. A waveform, for example, is one `Path` of rounded bars filled in one colour, and a second copy of it clipped to the played width; a story ring is a gradient `Rect` masked by `mask(path:, stroke:)` with one arc per story. New product views are not added here.
+These views are leaving the engine: the engine keeps generic drawing primitives, and product visuals are components in the host's prelude, built from `Path`, `Rect`, gradients and masks. A waveform, for example, is one `Path` of rounded bars filled in one colour, and a second copy of it clipped to the played width;
+a story ring is a gradient `Rect` masked by `mask(path:, stroke:)` with one arc per story. New product views are not added here.
 
 [Progress and media indicators](#progress-and-media-indicators) · [Charts](#charts)
 
