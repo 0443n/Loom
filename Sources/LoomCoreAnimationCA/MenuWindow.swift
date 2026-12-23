@@ -1,5 +1,6 @@
 import AppKit
 import LoomCore
+import LoomGeometry
 
 public final class LoomMenuWindow: NSPanel {
     private weak var previousMain: NSWindow?

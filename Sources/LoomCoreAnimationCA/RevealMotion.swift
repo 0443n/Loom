@@ -5,7 +5,7 @@ public enum LoomRevealMotion {
     public static let key = "reveal"
     public static let duration: Double = 0.35
     public static let far = LoomTiming.bezier(0.5, 1.0 + 0.4 / 3.0, 1.0, 1.0)
-    static let flashName = "loom.reveal.flash"
+    public static let flashName = "loom.reveal.flash"
 
     public static func spring(_ keyPath: String) -> CASpringAnimation {
         let a = CASpringAnimation(keyPath: keyPath)

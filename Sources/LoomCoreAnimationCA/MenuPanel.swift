@@ -3,7 +3,7 @@ import LoomCore
 import LoomGeometry
 
 public final class LoomMenuShadowLayer: CALayer {
-    package static let inset = LoomMenuPlacement.shadowInset
+    public static let inset = LoomMenuPlacement.shadowInset
 
     private let shadow = CALayer()
     private let cutout = CAShapeLayer()
@@ -71,8 +71,8 @@ public final class LoomMenuPanel: LoomPresentationSlot {
     public static let fadeDuration: Double = 0.2
     public static var motion: LoomMenuMotion?
 
-    static var dismissDuration: Double { motion?.hide ?? fadeDuration }
-    static var dismissTiming: CAMediaTimingFunction? { motion?.hide == nil ? nil : CAMediaTimingFunction(name: .linear) }
+    package static var dismissDuration: Double { motion?.hide ?? fadeDuration }
+    package static var dismissTiming: CAMediaTimingFunction? { motion?.hide == nil ? nil : CAMediaTimingFunction(name: .linear) }
 
     public struct Shadow: Equatable {
         public var radius: CGFloat
