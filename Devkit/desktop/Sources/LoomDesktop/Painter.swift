@@ -148,7 +148,7 @@ final class Painter {
         followsPointer = false
         tilts.begin(at: time, reducesMotion: reducesMotion)
         cubes.begin(at: time)
-        animations.reordered = reorder.flatMap { $0.isLifted ? $0.container : nil }
+        animations.reordered = reorder.flatMap { $0.drag.isActive ? $0.container : nil }
         turn &+= 1
         fireTimers.removeAll(keepingCapacity: true)
         let bounds = CGRect(origin: .zero, size: size)
@@ -211,7 +211,7 @@ final class Painter {
     }
 
     private func gather(_ e: Element, into siblings: inout [Element]) {
-        let lifted = reorder.flatMap { $0.isLifted ? $0.loop : nil }
+        let lifted = reorder.flatMap { $0.drag.isActive ? $0.loop : nil }
         for c in e.children where !look(c).skipped && e.hostsChosenAlternative(c) {
             if !c.kind.isTransparent || c.style.zIndex != 0 || c === lifted || e === lifted { siblings.append(c) } else { gather(c, into: &siblings) }
         }
@@ -228,7 +228,7 @@ final class Painter {
     }
 
     private func drawChildren(_ e: Element, _ canvas: Canvas, _ visible: Area) {
-        if let reorder, reorder.isLifted {
+        if let reorder, reorder.drag.isActive {
             if e === reorder.container { gap(reorder, canvas) }
             if e === reorder.loop { return drawRows(reorder, canvas, visible) }
         }
