@@ -1900,7 +1900,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         loom_host_redraw()
     }
 
-    private func choose(_ command: EditMenu.Command) {
+    func choose(_ command: EditMenu.Command) {
         let copied = painter.menu?.copied
         painter.menu = nil
         loom_host_redraw()
@@ -3191,7 +3191,12 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         unrevealed = next
     }
 
+    private var menuScreen: Screen? { painter.hostMenu != nil || painter.menu != nil ? self : nested.values.lazy.compactMap(\.menuScreen).first }
+
+    private var openPanel: AnyObject? { top.menuScreen.flatMap { $0.painter.hostMenu ?? $0.painter.menu?.panel } }
+
     func accessNodes() -> [Access.Node] {
+        if let screen = menuScreen, let nodes = screen.painter.hostMenu?.accessNodes(for: screen) ?? screen.painter.menu?.accessNodes(for: screen) { return nodes }
         var nodes = Access(screen: self, type: type, field: painter.field, timeEntry: painter.timeEntry, texts: painter.texts, strings: environment.strings, place: { self.window($0).then(self.placement) },
                            embedded: { $0.kind == .media ? self.nested[Painter.source($0)] : nil }).nodes(runtime.root)
         if let focused {
@@ -3207,6 +3212,11 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func perform(_ node: Access.Node, _ action: Access.Action, value: Double, text: String) {
+        guard node.panel === openPanel else { return }
+        if node.panel != nil {
+            if node.enabled || action == .reveal { node.act?(action, value) }
+            return loom_host_redraw()
+        }
         let e = node.element, s = e.style
         guard LoomFocusTraversal.isVisible(e, in: runtime, forTab: false), !isBusy(e) else { return }
         loom_host_redraw()
@@ -3215,6 +3225,10 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 let token = token(node)
                 guard token != nil || node.part == 0 else { return }
                 type.tokens(e).reveal(token, in: e)
+            }
+            if e.kind == .segments, node.role == .radioButton {
+                if painter.scrollsTitles(e) { painter.strip(e).reveal(Int(node.part)) }
+                return reveal(e, segmentFrames(of: e).dropFirst(Int(node.part)).first)
             }
             let links = node.role == .link && node.part > 0 ? type.links(e).map(\.frame) : [], index = Int(node.part) - 1
             return reveal(e, links.indices.contains(index) ? links[index] : nil)
@@ -3231,6 +3245,11 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             guard Self.interactive(e) else { return }
             if e.kind == .tokenField, node.part > 0 { return token(node).map { choose($0, of: e) } ?? () }
             let center = CGPoint(x: node.frame.midX, y: node.frame.midY), middle = placement.inverse?.apply(center) ?? center
+            if e.kind == .segments {
+                guard node.role == .radioButton, segmentFrames(of: e).indices.contains(Int(node.part)) else { return }
+                menuPoint = middle
+                return pick(e, Int(node.part))
+            }
             activate(e, window(e).inverse?.apply(middle) ?? .zero, middle, 0, flipping: e.kind == .toggle ? e : nil)
         case .menu:
             guard let menu = s.onMenu,

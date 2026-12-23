@@ -513,6 +513,36 @@ final class CardTests: XCTestCase {
         XCTAssertEqual(nodes.filter { $0.element.style.id == "own" }.count, 1)
     }
 
+    func testAssistiveTechnologySeesOnlyTheEditMenuOfACard() throws {
+        for isModal in [true, false] {
+            _ = isModal ? try openModal("meta closeButton = true\nstate text = \"\"\nVStack { TextField(\"Text\", text: $text).id(\"own\").frame(width: 200, height: 30) }")
+                : try openPopover("meta acceptsFocus = true")
+            let window = try XCTUnwrap(Desktop.screen), field = try place("own")
+            let close = try XCTUnwrap(window.accessNodes().first { isModal ? $0.label == "Close" : $0.element.style.id == "done" })
+            mouse(1, Float(field.midX), Float(field.midY), 1, 1, 0)
+            draw()
+            XCTAssertEqual(window.accessNodes().map(\.label), EditMenu.Command.editing.map(\.title))
+            close.screen?.perform(close, .press, value: .nan, text: "")
+            XCTAssertNotNil(Desktop.card)
+            try press("escape")
+            close.screen?.perform(close, .press, value: .nan, text: "")
+            XCTAssertNil(Desktop.card)
+        }
+    }
+
+    func testAScreenReaderSetsAMenuSliderWithoutLeavingTheFieldOfACard() throws {
+        _ = try openPopover("meta acceptsFocus = true")
+        try tap("own")
+        var values: [Double] = []
+        let row = Value.record(["title": .string("Speed"), "slider": .record(["max": .int(2), "value": .int(1)])])
+        XCTAssertEqual(top?.showMenu([row], slide: { _, _, value, _ in values.append(value) }) { _ in }, true)
+        let window = try XCTUnwrap(Desktop.screen), slider = try XCTUnwrap(window.accessNodes().first)
+        window.described = [Screen.Described(id: slider.id, part: slider.part): slider]
+        window.perform(slider.id, part: slider.part, action: Access.Action.edit.rawValue, value: 1.5, text: "")
+        XCTAssertEqual(values, [1.5])
+        XCTAssertEqual(top?.holdsKeyboard, true)
+    }
+
     func testStepsAndPicturesFindTheElementsOfACard() throws {
         let body = "state taps = 0\nVStack { Rect().fill(taps == 1 ? \"green\" : \"red\").frame(width: 70, height: 50).onTap { taps = taps + 1 }.id(\"box\") }"
         try write("plain", body)
