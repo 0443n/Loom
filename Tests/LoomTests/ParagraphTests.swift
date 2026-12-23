@@ -15,6 +15,21 @@ final class ParagraphTests: XCTestCase {
         }
     }
 
+    private final class RecordingShaper: LoomTextShaper {
+        private let fixed = FixedShaper()
+        private(set) var texts: [String] = []
+
+        func clusters(of text: String, style: LoomClusterStyle) -> [LoomGlyphCluster] {
+            texts.append(text)
+            return fixed.clusters(of: text, style: style)
+        }
+
+        func taken() -> [String] {
+            defer { texts = [] }
+            return texts
+        }
+    }
+
     private let shaper = FixedShaper()
 
     #if canImport(AppKit) && canImport(CoreText)
@@ -212,6 +227,68 @@ final class ParagraphTests: XCTestCase {
                     }
                 }
             }
+        }
+    }
+
+    func testRunsAreShapedWithTheirOwnText() {
+        var struck = LoomClusterStyle(font: font), picture = LoomClusterStyle(font: font), bold = LoomClusterStyle(font: small)
+        struck.strikethrough = true
+        struck.gap = 3
+        picture.attachment = 20
+        bold.face = 1
+        let shaper = RecordingShaper()
+        let text = LoomClusterText([.init("caf\u{E9} ", style: LoomClusterStyle(font: font)), .init("\u{1F468}\u{200D}\u{1F469}x", style: struck), .init("", style: bold),
+                                    .init("\u{FFFC}", style: picture), .init("bold", style: bold), .init(" \u{43A}\u{43E}\u{442}", style: struck)], shaper: shaper)
+        let breaker = text.breaker()
+        XCTAssertEqual(shaper.taken(), ["caf\u{E9} \u{1F468}\u{200D}\u{1F469}x", "bold", " \u{43A}\u{43E}\u{442}"])
+        let line = breaker.rest(at: 0)
+        XCTAssertEqual(shaper.taken(), [])
+        XCTAssertEqual(line.glyphs.map(\.range.location), [0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])
+        XCTAssertEqual(line.glyphs.map(\.advance), [10, 10, 10, 10, 10, 10, 13, 20, 10, 10, 10, 10, 10, 10, 10, 13])
+        XCTAssertEqual(line.glyphs.map(\.style.strikethrough), [false, false, false, false, false, true, true, false, false, false, false, false, true, true, true, true])
+        XCTAssertEqual(line.glyphs.map(\.style.face), [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0])
+        XCTAssertEqual(line.metrics.ascent, font.ascender)
+        XCTAssertEqual(breaker.line(at: 12, count: 4).metrics.ascent, small.ascender)
+        XCTAssertEqual(shaper.taken(), [])
+        let part = breaker.line(at: 13, count: 5)
+        XCTAssertEqual(shaper.taken(), ["old", " \u{43A}"])
+        XCTAssertEqual(part.glyphs.map(\.range.location), [13, 14, 15, 16, 17])
+        XCTAssertEqual(part.glyphs.map(\.advance), [10, 10, 10, 10, 10])
+        XCTAssertEqual(part.glyphs.map(\.style.face), [1, 1, 1, 0, 0])
+    }
+
+    func testAnEllipsisKeepsItsOwnStyle() {
+        #if canImport(CoreGraphics)
+        let ink = LoomColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+        #else
+        let ink = LoomColor.black
+        #endif
+        let text = LoomClusterText([.init("one ", style: LoomClusterStyle(font: font)), .init("two three", style: LoomClusterStyle(font: small))], shaper: shaper)
+        let mark = text.mark("\u{2026}", font: font, color: ink)
+        for truncation in [.end, .middle, .start] as [LoomTextTruncation] {
+            let line = text.breaker().lastLine(at: 0, count: 8, width: 80, truncation: truncation) { mark }.line
+            XCTAssertEqual(line.glyphs.filter(\.isToken).map(\.style.color), [ink])
+            for glyph in line.glyphs where !glyph.isToken {
+                XCTAssertNil(glyph.style.color)
+                XCTAssertTrue(glyph.style.font === (glyph.range.location < 4 ? font : small))
+            }
+            let again = line.cut(to: 50, truncation: truncation, mark: mark)
+            XCTAssertEqual(again.glyphs.last { $0.isToken }?.style.color, ink)
+        }
+    }
+
+    func testLettersAreToldFromOtherCharactersByTheirProperties() {
+        for unit in UInt16.min ... .max {
+            guard let scalar = Unicode.Scalar(unit), scalar.properties.isAlphabetic else { continue }
+            for isRightToLeft in [false, true] {
+                let kind = LoomClusterText.kind([0x20, unit], 1 ..< 2, isRightToLeft: isRightToLeft)
+                XCTAssertEqual(kind.direction, isRightToLeft ? .rightToLeft : .leftToRight, String(unit, radix: 16))
+                XCTAssertEqual(kind.isWhitespace, scalar.properties.isWhitespace, String(unit, radix: 16))
+            }
+        }
+        for unit in UInt16.min ... .max {
+            guard let scalar = Unicode.Scalar(unit), !scalar.properties.isAlphabetic else { continue }
+            XCTAssertFalse(LoomClusterText.kind([unit], 0 ..< 1, isRightToLeft: false).direction.isStrong, String(unit, radix: 16))
         }
     }
 
