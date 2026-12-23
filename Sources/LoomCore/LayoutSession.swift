@@ -6,6 +6,9 @@ public final class LoomLayoutSession {
     public var keptElements: [Element] = []
     let headers: LoomHeaderPins
     public private(set) var rowGeneration = 0
+    public var onAnimatedUpdate: ((LoomAnimatedUpdate) -> Void)?
+    public var structuralAnimation: Double
+    private var asked: LoomCurve?
     private let visibleRowsOnly: Bool
     private lazy var appearances = runtime.document.hasAppearanceHandlers ? LoomAppearanceTracker() : nil
     private var layoutScale: CGFloat?
@@ -16,6 +19,7 @@ public final class LoomLayoutSession {
                 trust: LoomTrust = .untrusted, visibleRowsOnly: Bool = false,
                 imageSizes: ((String) -> CGSize?)? = nil) {
         self.visibleRowsOnly = visibleRowsOnly
+        structuralAnimation = document.meta["structuralAnimation"]?.asFiniteDouble ?? 0
         headers = LoomHeaderPins(document)
         runtime = LoomRuntime(document: document, environment: environment, initialState: state,
                               lazy: visibleRowsOnly, libraries: libraries ?? .standard, trust: trust,
@@ -32,15 +36,43 @@ public final class LoomLayoutSession {
             runtime.root.invalidateSubtreeLayout()
         }
         layoutScale = engine.scale
-        update()
+        asked = nil
+        let result = update()
         let visible = visibleRowsByScroll()
+        if result.needsLayout, asked != nil || structuralAnimation > 0 { (engine.leftPlaces, engine.rowsResized) = ([], false) }
+        let before = engine.leftPlaces == nil ? [] : placedRows
         engine.layout(runtime.root, in: viewport)
+        let rowsChanged = engine.rowsResized || result.changesChildren
         let anchors = stableAnchors(among: visible, in: viewport).filter { restore($0, in: viewport, keepsNewOffset: true) }
         if visibleRowsOnly {
             settleVisibleRows(in: viewport, holding: anchors)
             recordPlacedRows(in: viewport)
         }
+        announce(result, rowsChanged: rowsChanged, since: before)
         return runtime.root
+    }
+
+    private func announce(_ result: UpdateResult, rowsChanged: Bool, since before: [PlacedRow]) {
+        let places = engine.leftPlaces ?? [], offsets = engine.leftOffsets
+        (engine.leftPlaces, engine.leftOffsets) = (nil, [])
+        guard asked != nil || !places.isEmpty else { return }
+        let grows = places.contains { $0.element.kind == .textField && $0.element.frame.height != $0.frame.height }
+        let change = LoomUpdateChange(result, isForced: false, rowsChanged: rowsChanged, fieldsChanged: grows, holdsStill: false, requested: asked?.duration, structuralDuration: structuralAnimation)
+        guard change.duration > 0 else { return }
+        onAnimatedUpdate?(LoomAnimatedUpdate(curve: LoomUpdateChange.curve(asked, duration: change.duration), onlyMoves: asked == nil, places: places, scrolls: scrolls(leaving: offsets, since: before)))
+    }
+
+    private func scrolls(leaving offsets: [(element: Element, offset: CGPoint)], since before: [PlacedRow]) -> [(element: Element, carried: CGPoint, slid: CGPoint)] {
+        var known = Set<ObjectIdentifier>()
+        return offsets.compactMap { scroll, old in
+            let by = CGPoint(x: scroll.scrollOffset.x - old.x, y: scroll.scrollOffset.y - old.y)
+            guard known.insert(ObjectIdentifier(scroll)).inserted, by != .zero else { return nil }
+            let tops = Dictionary(placedRows.lazy.filter { $0.scroll === scroll }.map { (ObjectIdentifier($0.row), $0.top) }, uniquingKeysWith: { $1 })
+            let shown = before.lazy.filter { $0.scroll === scroll && $0.top + $0.height > old.y + 0.5 && $0.top < old.y + scroll.frame.height }
+            let least = shown.compactMap { row in tops[ObjectIdentifier(row.row)].map { $0 - row.top } }.min { abs($0) < abs($1) }
+            let held = least ?? (scroll.sticksToBottom ? 0 : by.y), slid = by.y - held
+            return (scroll, CGPoint(x: by.x, y: held), CGPoint(x: 0, y: abs(slid) < 0.01 ? 0 : slid))
+        }
     }
 
     public func realizeAllRows(containing kinds: Set<NodeKind>) {
@@ -66,9 +98,18 @@ public final class LoomLayoutSession {
         return contains(rows.node)
     }
 
-    private func update() {
-        _ = runtime.flush()
-        if visibleRowsOnly, realizeRevealedRows() { _ = runtime.flush() }
+    @discardableResult
+    private func update() -> UpdateResult {
+        let result = flush()
+        if visibleRowsOnly, realizeRevealedRows() { flush() }
+        return result
+    }
+
+    @discardableResult
+    private func flush() -> UpdateResult {
+        let result = runtime.flush()
+        if result.animation > asked?.duration ?? 0 { asked = LoomUpdateChange.curve(result.animationCurve, duration: result.animation) }
+        return result
     }
 
     private func realizeRevealedRows() -> Bool {
@@ -154,6 +195,8 @@ public final class LoomLayoutSession {
         let translation: CGFloat
         let height: CGFloat
         let isSticky: Bool
+
+        var top: CGFloat { position + translation }
     }
 
     private struct VisibleRows {

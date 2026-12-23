@@ -196,6 +196,7 @@ final class Painter {
         editMenus(on: canvas)
         hostMenu?.paint(with: self, over: root, on: canvas)
         glass.end()
+        animations.end()
         return wake
     }
 
@@ -296,7 +297,7 @@ final class Painter {
         let outer = (goneForeground, drawsGone), scrolled = strips.count
         goneForeground = foreground(e)
         for child in children.old where child.isGone || !onlyGone {
-            let look = look(child.element), now = child.element.frame.origin
+            let look = look(child.element), now = (child.isGone ? nil : animated(child.element)?.frame.origin) ?? child.element.frame.origin
             guard !look.skipped else { continue }
             drawsGone = outer.1 || child.isGone
             draw(child.element, look, canvas.moved(Double(child.origin.x - now.x), Double(child.origin.y - now.y), opacity: 1), visible)
@@ -318,7 +319,7 @@ final class Painter {
             if e === reorder.loop { return drawRows(reorder, canvas, visible) }
         }
         defer {
-            for pin in pins(in: e) { draw(pin.row, look(pin.row), pin.canvas(canvas), visible) }
+            for pin in pins(in: e) { draw(pin.row, look(pin.row), pin.canvas(canvas, slid: animations.scrolled.slide.y), visible) }
         }
         guard usesBlend, e.children.contains(where: { look($0).cuts }) else {
             for (child, look) in shownChildren(e) { draw(child, look, canvas, visible) }
@@ -561,11 +562,14 @@ final class Painter {
                 let area = c.t.area(bounds)
                 func descend(_ clipped: Canvas, _ area: Area, source: Bool = false) {
                     var inner = clipped
-                    if scrolls { (inner.t, inner.viewport) = (clipped.t.moved(-e.scrollOffset.x.native, -e.scrollOffset.y.native), c.place) }
-                    let carried = animations.carried
-                    if scrolls { animations.carried = animations.scrolled(e) }
+                    let outer = animations.scrolled
+                    if scrolls {
+                        if animations.enter(e) { again(1.0 / 60) }
+                        let slide = animations.scrolled.slide
+                        (inner.t, inner.viewport) = (clipped.t.moved(-(e.scrollOffset.x + slide.x).native, -(e.scrollOffset.y + slide.y).native), c.place)
+                    }
                     drawChildren(e, look, inner, bounds, radii, source ? area : visible.shared(area))
-                    animations.carried = carried
+                    animations.scrolled = outer
                 }
                 if e.kind == .scroll, look.bendsBottom, !e.isPager, blurDepth == 0,
                    let bend = ScrollBend(bounds.size, c, look.clips ? c.rounding(bounds, radii) : c.clips) {
@@ -735,9 +739,31 @@ final class Painter {
     }
 
     func shown(_ e: Element) -> (look: Shown, running: Bool) {
+        animations.shown(e, model(e), palette: palette, reduced: reducesMotion)
+    }
+
+    private func model(_ e: Element) -> Shown {
         let s = e.style
-        return animations.shown(e, Shown(frame: e.frame, padding: Self.stretches(e) ? s.padding : Insets(), opacity: Look.opacity(e), turn: Turn(e), radii: Radii(s, e.frame.size), fill: fill(e), border: Double(s.borderWidth),
-                                         edge: Tone(color: s.borderColor, ink: s.borderWidth > 0 ? palette.ink(s.borderColor, "separator") : nil)), palette: palette, reduced: reducesMotion)
+        return Shown(frame: e.frame, padding: Self.stretches(e) ? s.padding : Insets(), opacity: Look.opacity(e), turn: Turn(e), radii: Radii(s, e.frame.size), fill: fill(e), border: Double(s.borderWidth),
+                     edge: Tone(color: s.borderColor, ink: s.borderWidth > 0 ? palette.ink(s.borderColor, "separator") : nil))
+    }
+
+    func follow(_ session: LoomLayoutSession) {
+        session.runtime.willChange = { [weak self] in self?.record($0) }
+        session.onAnimatedUpdate = { [weak self] update in
+            guard let self else { return }
+            for place in update.places where wasShown(place.element) { animations.leave(place.element, place.frame) }
+            for scroll in update.scrolls { animations.shift(scroll.element, carried: scroll.carried, slid: scroll.slid) }
+            animations.lend(update.curve, onlyMoves: update.onlyMoves)
+        }
+    }
+
+    private func wasShown(_ e: Element) -> Bool {
+        e.renderObject != nil && sequence(first: e, next: \.parent).allSatisfy { ($0.renderObject as? Look)?.hidden != true }
+    }
+
+    private func record(_ e: Element) {
+        if !e.kind.isTransparent, wasShown(e) { animations.record(e, model(e)) }
     }
 
     private static func stretches(_ e: Element) -> Bool {
