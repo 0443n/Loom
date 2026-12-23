@@ -3827,7 +3827,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func resolvedCursor(at p: CGPoint) -> NSCursor? {
-        if let cursor = keyEntryCursor(at: p) { return cursor }
+        if let cursor = keyEntryCursorName(at: p).flatMap(LoomHostCursor.named) { return cursor }
         if let pointerCursor { return textActionCursor(at: p) ?? pointerCursor(p) }
         return textCursor(at: p) ?? elementCursor(at: p)
     }

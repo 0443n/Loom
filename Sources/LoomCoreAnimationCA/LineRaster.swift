@@ -19,3 +19,11 @@ package enum LoomLineRaster {
         return (ctx.makeImage(), size)
     }
 }
+
+package struct LoomDrawnLine {
+    private let line: CTLine
+
+    package init(_ line: CTLine) { self.line = line }
+
+    package func draw(in context: CGContext) { CTLineDraw(line, context) }
+}
