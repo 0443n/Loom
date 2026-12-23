@@ -11,13 +11,6 @@ final class LoomTransformLayer: CATransformLayer {
     override func action(forKey event: String) -> CAAction? { NSNull() }
 }
 
-public class LoomEmitterLayer: CAEmitterLayer {
-    var signature: Value = .null
-    var playing = true
-    var burstSeconds: Double?
-    public override func action(forKey event: String) -> CAAction? { NSNull() }
-}
-
 final class LoomMaskHostLayer: CALayer {
     override func action(forKey event: String) -> CAAction? { NSNull() }
 }
