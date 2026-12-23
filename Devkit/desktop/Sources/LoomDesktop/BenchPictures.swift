@@ -79,7 +79,8 @@ final class BenchPictures {
     private let queue = DispatchQueue(label: "loom.bench.pictures", qos: .userInitiated)
     private let originals: Film
     private let film: Film
-    private var moving: [Int: (id: UInt32, shown: Int)] = [:]
+    private var moving: [Int: (id: UInt32, shown: Int, turn: Int)] = [:]
+    private var turn = 0
     private var ready: [String: UInt32] = [:]
     private var frame = 0
     private var scale = 1.0
@@ -89,7 +90,14 @@ final class BenchPictures {
         film = try Film(Self.stickers * Self.frames, side: 152) { Self.sticker($0 / Self.frames, $0 % Self.frames) }
     }
 
-    func show(frame: Int, scale: Double) { (self.frame, self.scale) = (frame, scale) }
+    func show(frame: Int, scale: Double) {
+        (self.frame, self.scale) = (frame, scale)
+        for (key, sticker) in moving where sticker.turn < turn {
+            loom_image_close(sticker.id)
+            moving[key] = nil
+        }
+        turn += 1
+    }
 
     func picture(_ name: String, _ size: CGSize) -> HostPicture? {
         let parts = name.split(separator: ":")
@@ -103,9 +111,9 @@ final class BenchPictures {
 
     private func sticker(_ number: Int) -> UInt32 {
         let key = number % (Self.stickers * Self.frames), index = number % Self.stickers * Self.frames + (frame + number) % Self.frames
-        if let known = moving[key], known.shown == index { return known.id }
-        let id = Self.show(film[index], as: moving[key]?.id ?? loom_image_create())
-        moving[key] = (id, index)
+        let known = moving[key], id = known?.id ?? loom_image_create()
+        if known?.shown != index { _ = Self.show(film[index], as: id) }
+        moving[key] = (id, index, turn)
         return id
     }
 
