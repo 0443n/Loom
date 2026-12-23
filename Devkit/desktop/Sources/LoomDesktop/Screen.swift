@@ -10,6 +10,7 @@ import LoomAudio
 final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private lazy var session = open()
     private let scrollActions = ScrollActions()
+    let overlayEffects = OverlayEffects()
     private lazy var focusedFieldSlot = document.slot(named: "$focusedField")
     let document: Document
     private let state: [String: Value]
@@ -78,6 +79,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var scrollRouter = ScrollRouter()
     var glideOwner: GlideOwner?
     var scrollRoute = LoomScrollRoute()
+    var titleWheel = TitleWheel()
     var scrollPoint = CGPoint.zero
     var cancelScrollEnd: () -> Void = {}
     var pageSwipes: [ObjectIdentifier: PageSwipe] = [:]
@@ -152,6 +154,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter = Painter(type: type, images: images, clock: clock, document: document)
         let images = images
         environment.sizes = { images.size($0) }
+        environment.symbols = { images.drawsSymbol($0) }
         images.prepare(document.constantImageNames)
         state = scenario.state.merging(extra) { $1 }
         libraries = (host ?? mock).libraries(prelude.libraries, for: document)
@@ -238,7 +241,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func open() -> LoomLayoutSession {
         let images = images, clock = clock
         let state = rightToLeft ? state.merging(["env.rtl": .bool(true)]) { $1 } : state
-        let installed = scrollActions.install(in: libraries, for: document)
+        let installed = overlayEffects.install(in: scrollActions.install(in: libraries, for: document), for: document)
         let made = LoomLayoutSession(document: document, state: SystemDisplay.settings.seeded(state, for: document), measurer: type, environment: environment, libraries: installed, trust: .app, visibleRowsOnly: true,
                                      imageSizes: { images.size($0) })
         made.engine.rightToLeft = rightToLeft
@@ -390,6 +393,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter.tilts.pointer = pointer
         painter.tilts.scale = scale
         painter.focusRing = focused == nil ? nil : { [weak self] in self?.focusRing }
+        overlayEffects.start(limit: OverlayEffectPlan.limit(for: runtime.trust), rightToLeft: self.rightToLeft, still: reducesMotion) { [unowned self] in elementFrame($0) }
+        painter.overlays = overlayEffects.count == 0 ? nil : { [unowned self] canvas in overlayEffects.draw(at: time) { painter.overlay($0, canvas, $1, $2) } }
         nested = [:]
         let wake = painter.paint(root, size: size, background: background, on: canvas)
         if parent == nil { closeStaleMenu() }
@@ -421,6 +426,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #endif
         for e in painter.fireTimers { for event in FireTimer.of(e).events(e, at: painter.wall()) { if let action = e.style.onChange { runtime.perform(action: action, on: e, arguments: [.string(event.rawValue)]) } } }
         for (e, event) in painter.mediaPlayers.takeEvents() { if let action = e.style.onChange { runtime.perform(action: action, on: e, arguments: [event]) } }
+        for then in overlayEffects.takeFinished() { then() }
         loadMore.check(runtime) { _ = runtime.handle("loadMore", [.string($0)]) }
         let due = clock.next.map { max(0, $0 - time) }
         if let next = [wake, due, swiping || scrolling || !slides.isEmpty ? 1.0 / 60 : nil].compactMap({ $0 }).min() { loom_host_wake(next) }
@@ -719,6 +725,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func lift() -> Bool {
         endScrollGesture(.ended)
         guard painter.swipes.tracks else { return liftScroll() }
+        titleWheel = TitleWheel()
         painter.swipes.lift()
         scrollRouter.reset()
         return true
@@ -992,6 +999,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         exitChild(at: point)
         endScrollGesture(.cancelled)
         scrollRouter.reset()
+        titleWheel = TitleWheel()
         painter.presses.track(inside: false, at: clock.now)
         painter.leftPress = painter.pressed
         painter.ripples.end(at: clock.now)
@@ -1745,8 +1753,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     @discardableResult
-    func scroll(_ p: CGPoint, dx: Double, dy: Double, precise: Bool) -> Bool {
-        announce(.wheel(dx: dx, dy: dy, precise: precise, momentum: false), at: p)
+    func scroll(_ p: CGPoint, dx: Double, dy: Double, precise: Bool, isHeldBack: Bool = false) -> Bool {
+        if !isHeldBack { announce(.wheel(dx: dx, dy: dy, precise: precise, momentum: false), at: p) }
         tooltips.dismiss()
         endGlide()
         if let menu = painter.hostMenu {
@@ -1840,6 +1848,15 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         let continues = elements.contains { id, e in pageSwipes[ObjectIdentifier(e)] != nil || scrollRouter.ownerID == id && scrollRouter.isLocked(at: clock.now) }
         let titles = !continues && (abs(dx) > abs(dy) || precise) ? hit(p, painter.scrollsTitles)?.element : nil
+        var (dx, dy) = (dx, dy), turnsTitles = false
+        if precise, Self.reportsLift, !isHeldBack, let titles {
+            guard let move = titleWheel.move(titles, dx: dx, dy: dy, at: p, time: clock.now, timeout: scrollRouter.gestureTimeout) else {
+                if pointerChanged { hoverAfterScroll(p) }
+                return true
+            }
+            turnsTitles = move.axis == .horizontal
+            (dx, dy) = turnsTitles ? (Double(move.distance), 0) : (0, Double(move.distance))
+        }
         if let titles {
             let id = String(describing: ObjectIdentifier(titles)), limit = Double(painter.segmentsLayout(titles).limit), offset = Double(painter.strip(titles).offset)
             targets.removeAll { $0.axis == .horizontal }
@@ -1873,7 +1890,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let moved = result.steps.last?.targetID ?? scrollRouter.ownerID
         glideOwner = GlideOwner(of: moved, in: elements, field: editor?.id == moved ? editor?.field : nil)
         if !result.steps.isEmpty || (parent == nil && pointerChanged) { hoverAfterScroll(p) }
-        return !result.steps.isEmpty
+        return turnsTitles || !result.steps.isEmpty
     }
 
     func hoverAfterScroll(_ p: CGPoint) {
