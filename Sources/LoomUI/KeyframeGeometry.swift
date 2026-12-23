@@ -105,14 +105,20 @@ enum LoomKeyframeGeometry {
     }
 
     static func conjugated(_ m: CATransform3D, _ g: LoomNativeFollow.Geometry) -> CATransform3D {
-        let sx = g.sx == 0 ? 1 : g.sx, sy = g.sy == 0 ? 1 : g.sy
-        let space = CATransform3DConcat(CATransform3DConcat(CATransform3DMakeScale(1 / sx, 1 / sy, 1), m), CATransform3DMakeScale(sx, sy, 1))
-        var t = CATransform3DConcat(CATransform3DConcat(CATransform3DMakeTranslation(-g.pivot.x, -g.pivot.y, 0), space), CATransform3DMakeTranslation(g.pivot.x, g.pivot.y, 0))
-        t.m13 = 0
-        t.m23 = 0
-        t.m33 = 1
-        t.m43 = 0
-        return t
+        let planar = LoomPlanarMatrix(
+            m11: Double(m.m11), m12: Double(m.m12), m14: Double(m.m14),
+            m21: Double(m.m21), m22: Double(m.m22), m24: Double(m.m24),
+            m41: Double(m.m41), m42: Double(m.m42), m44: Double(m.m44)
+        )
+        let sx = g.sx == 0 ? 1 : g.sx
+        let sy = g.sy == 0 ? 1 : g.sy
+        let r = LoomKeyframeGeometryMath.conjugated(planar, pivot: g.pivot, scaleX: g.sx, scaleY: g.sy)
+        return CATransform3D(
+            m11: CGFloat(r.m11), m12: CGFloat(r.m12), m13: 0, m14: CGFloat(r.m14),
+            m21: CGFloat(r.m21), m22: CGFloat(r.m22), m23: 0, m24: CGFloat(r.m24),
+            m31: m.m31 * sx + m.m34 * g.pivot.x, m32: m.m32 * sy + m.m34 * g.pivot.y, m33: 1, m34: m.m34,
+            m41: CGFloat(r.m41), m42: CGFloat(r.m42), m43: 0, m44: CGFloat(r.m44)
+        )
     }
 
     static func mirror(_ keyframes: CAKeyframeAnimation, source: CALayer, geometry g: LoomNativeFollow.Geometry) -> [(String, CAAnimation)] {

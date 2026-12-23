@@ -127,4 +127,34 @@ enum LoomKeyframeGeometryMath {
         let f = da / (da - db)
         return CGPoint(x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f)
     }
+
+    static func conjugated(_ m: LoomPlanarMatrix, pivot: CGPoint, scaleX: CGFloat, scaleY: CGFloat) -> LoomPlanarMatrix {
+        let sx = Double(scaleX == 0 ? 1 : scaleX)
+        let sy = Double(scaleY == 0 ? 1 : scaleY)
+        let px = Double(pivot.x)
+        let py = Double(pivot.y)
+        let s11 = m.m11
+        let s12 = m.m12 * (sy / sx)
+        let s14 = m.m14 / sx
+        let s21 = m.m21 * (sx / sy)
+        let s22 = m.m22
+        let s24 = m.m24 / sy
+        let s41 = m.m41 * sx
+        let s42 = m.m42 * sy
+        let s44 = m.m44
+        let l41 = s41 - px * s11 - py * s21
+        let l42 = s42 - px * s12 - py * s22
+        let l44 = s44 - px * s14 - py * s24
+        return LoomPlanarMatrix(
+            m11: s11 + s14 * px,
+            m12: s12 + s14 * py,
+            m14: s14,
+            m21: s21 + s24 * px,
+            m22: s22 + s24 * py,
+            m24: s24,
+            m41: l41 + l44 * px,
+            m42: l42 + l44 * py,
+            m44: l44
+        )
+    }
 }
