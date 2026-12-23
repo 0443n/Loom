@@ -1,4 +1,4 @@
-use super::{Media, Pixmap, STORE};
+use super::{Media, Pixmap, PixmapData, STORE, swap_red_blue};
 use safer_ffi::{prelude::*, slice};
 
 pub const HANDLE: u64 = u64::MAX;
@@ -31,7 +31,7 @@ pub fn loom_image_push(id: u32, width: u32, height: u32, rgba: Option<slice::Ref
     STORE.with_borrow_mut(|s| {
         let Some(media) = hosted(&mut s.items, id) else { return false };
         media.size = (width, height);
-        media.pixels = Some(Pixmap::from_rgba(width, height, rgba.to_vec()));
+        media.pixels = Some(Pixmap { width, height, data: PixmapData::Bgra(swap_red_blue(&rgba)) });
         media.tick += 1;
         media.reduced = None;
         media.reducing = false;
@@ -64,6 +64,35 @@ mod tests {
 
     fn shown(id: u32) -> Option<Vec<u8>> {
         STORE.with_borrow_mut(|s| s.items[id as usize - 1].pixels.as_mut()?.neutral()?.as_bytes(0).map(<[u8]>::to_vec))
+    }
+
+    #[test]
+    fn host_frames_keep_premultiplied_channels_before_and_after_paint() {
+        use super::super::{prepare, still::loom_image_read};
+        let _guard = exclusive();
+        reset();
+        let id = loom_image_create();
+        for count in [1, 3, 15, 16, 17, 127, 256] {
+            let rgba: Vec<_> = (0..count).flat_map(|i| [i as u8, (i / 2) as u8, (i / 3) as u8, i as u8]).collect();
+            let bgra: Vec<_> = (0..count).flat_map(|i| [(i / 3) as u8, (i / 2) as u8, i as u8, i as u8]).collect();
+            assert!(push(id, count, 1, &rgba));
+            let mut out = vec![0; rgba.len()];
+            assert!(loom_image_read(id, out.as_mut_slice().into()));
+            assert_eq!(out, bgra);
+            STORE.with_borrow_mut(|s| {
+                let pixels = s.items[id as usize - 1].pixels.as_mut().unwrap();
+                let mut reference = Pixmap::from_rgba(count, 1, rgba);
+                for (tint, opacity) in [(0, 139), (0x78a9c8ac, 99), (0, 255), (0, 173)] {
+                    let actual = prepare(pixels, tint, opacity).unwrap();
+                    let expected = prepare(&mut reference, tint, opacity).unwrap();
+                    assert_eq!(actual.as_bytes(0), expected.as_bytes(0));
+                }
+            });
+            assert!(loom_image_read(id, out.as_mut_slice().into()));
+            assert_eq!(out, bgra);
+        }
+        loom_image_close(id);
+        reset();
     }
 
     #[test]

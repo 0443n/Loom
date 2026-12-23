@@ -23,13 +23,8 @@ fn upload(pixels: &Pixmap) -> Option<Rc<EffectImage>> {
     }
     let bytes = match &pixels.data {
         PixmapData::Rgba(bytes) => bytes.clone(),
-        PixmapData::Shared(image) => {
-            let mut bytes = image.as_bytes(0)?.to_vec();
-            for pixel in bytes.as_chunks_mut::<4>().0 {
-                pixel.swap(0, 2);
-            }
-            bytes
-        }
+        PixmapData::Bgra(bytes) => super::swap_red_blue(bytes),
+        PixmapData::Shared(image) => super::swap_red_blue(image.as_bytes(0)?),
     };
     let texture = EffectTexture { size: [pixels.width, pixels.height], format: EffectFormat::Rgba8Unorm, mip_levels: 1 };
     Some(Rc::new(EffectImage { texture, contents: EffectContents::Pixels(bytes) }))
@@ -112,6 +107,16 @@ mod tests {
             EffectContents::Pixels(bytes) => bytes,
             _ => unreachable!(),
         }
+    }
+
+    #[test]
+    fn a_bgra_picture_uploads_rgba_without_rounding_or_reordering_alpha() {
+        let data = PixmapData::Bgra(vec![13, 30, 60, 137, 0, 0, 0, 0, 81, 72, 10, 255]);
+        let mut pixels = Pixmap { width: 3, height: 1, data };
+        let expected = [60, 30, 13, 137, 0, 0, 0, 0, 10, 72, 81, 255];
+        assert_eq!(bytes(&upload(&pixels).unwrap()), expected);
+        pixels.neutral().unwrap();
+        assert_eq!(bytes(&upload(&pixels).unwrap()), expected);
     }
 
     #[test]

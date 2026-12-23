@@ -37,6 +37,7 @@ impl Media {
                 let pixels = self.reduced.as_ref().or(self.pixels.as_ref())?;
                 let (source, swapped) = match &pixels.data {
                     PixmapData::Rgba(bytes) => (bytes.as_slice(), false),
+                    PixmapData::Bgra(bytes) => (bytes.as_slice(), true),
                     PixmapData::Shared(image) => (image.as_bytes(0)?, true),
                 };
                 let mut made = blur(source.as_chunks::<4>().0, (pixels.width, pixels.height), true, shape)?;
@@ -164,6 +165,19 @@ mod tests {
         let image = media.soften(shape, (0, 255)).unwrap();
         let middle = image.as_bytes(0).unwrap().len() / 8 + image.size(0).width.0 as usize / 2;
         image.as_bytes(0).unwrap().as_chunks::<4>().0[middle].to_vec()
+    }
+
+    #[test]
+    fn blurring_bgra_before_paint_matches_rgba() {
+        let softened = |data| {
+            let pixels = Pixmap { width: 2, height: 1, data };
+            let mut media = Media { pixels: Some(pixels), ..Media::default() };
+            let shape = blur::Shape::new([64., 32.], [0., 0., 64., 32.], 5.).unwrap();
+            media.soften(shape, (0, 255)).unwrap()
+        };
+        let actual = softened(PixmapData::Bgra(vec![11, 42, 77, 123, 4, 5, 6, 255]));
+        let expected = softened(PixmapData::Rgba(vec![77, 42, 11, 123, 6, 5, 4, 255]));
+        assert_eq!(actual.as_bytes(0), expected.as_bytes(0));
     }
 
     #[test]

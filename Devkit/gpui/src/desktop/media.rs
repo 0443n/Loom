@@ -32,7 +32,12 @@ struct Pixmap {
 
 enum PixmapData {
     Rgba(Vec<u8>),
+    Bgra(Vec<u8>),
     Shared(Arc<RenderImage>),
+}
+
+fn swap_red_blue(bytes: &[u8]) -> Vec<u8> {
+    bytes.as_chunks::<4>().0.iter().map(|&[r, g, b, a]| [b, g, r, a]).collect::<Vec<_>>().into_flattened()
 }
 
 impl Pixmap {
@@ -41,13 +46,16 @@ impl Pixmap {
     }
 
     fn neutral(&mut self) -> Option<Arc<RenderImage>> {
-        let mut bgra = match &mut self.data {
-            PixmapData::Rgba(bytes) => std::mem::take(bytes),
+        let bgra = match &mut self.data {
+            PixmapData::Rgba(bytes) => {
+                for pixel in bytes.as_chunks_mut::<4>().0 {
+                    pixel.swap(0, 2);
+                }
+                std::mem::take(bytes)
+            }
+            PixmapData::Bgra(bytes) => std::mem::take(bytes),
             PixmapData::Shared(image) => return Some(Arc::clone(image)),
         };
-        for pixel in bgra.as_chunks_mut::<4>().0 {
-            pixel.swap(0, 2);
-        }
         let image = BgraImage::keep_premultiplied(self.width, self.height, bgra).ok()?;
         let image = Arc::new(RenderImage::from_frames([ImageFrame { image, delay: Duration::ZERO }]));
         self.data = PixmapData::Shared(Arc::clone(&image));
@@ -416,7 +424,7 @@ fn prepare(pixels: &mut Pixmap, tint: u32, opacity: u8) -> Option<Arc<RenderImag
     }
     let strength = u32::from(opacity) * if ta > 0 { u32::from(ta) } else { 255 } / 255;
     let source = match &pixels.data {
-        PixmapData::Rgba(bytes) => bytes.as_slice(),
+        PixmapData::Rgba(bytes) | PixmapData::Bgra(bytes) => bytes.as_slice(),
         PixmapData::Shared(image) => image.as_bytes(0)?,
     };
     let data = if ta > 0 {
@@ -427,12 +435,7 @@ fn prepare(pixels: &mut Pixmap, tint: u32, opacity: u8) -> Option<Arc<RenderImag
         });
         source.as_chunks::<4>().0.iter().map(|p| tinted[usize::from(p[3])]).collect::<Vec<_>>().into_flattened()
     } else {
-        let mut data = source.to_vec();
-        if matches!(pixels.data, PixmapData::Rgba(_)) {
-            for pixel in data.as_chunks_mut::<4>().0 {
-                pixel.swap(0, 2);
-            }
-        }
+        let mut data = if matches!(pixels.data, PixmapData::Rgba(_)) { swap_red_blue(source) } else { source.to_vec() };
         for channel in &mut data {
             *channel = (u32::from(*channel) * strength / 255) as u8;
         }
