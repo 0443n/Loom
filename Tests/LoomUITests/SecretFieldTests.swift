@@ -334,6 +334,23 @@ final class SecretFieldTests: XCTestCase {
         }
     }
 
+    func testARevealedPasswordIsStillAnnouncedAsSecure() throws {
+        let (window, view) = try make(textSource, native: false)
+        defer { window.close() }
+        window.orderFront(nil)
+        let field = try XCTUnwrap(view.textField(for: try XCTUnwrap(view.element(id: "password"))) as? NSSecureTextField)
+        XCTAssertTrue(window.makeFirstResponder(field))
+        try XCTUnwrap(field.currentEditor()).insertText("hunter2")
+        view.runtime.set("revealed", .bool(true))
+        view.updateNow()
+        XCTAssertFalse(field.cell is NSSecureTextFieldCell)
+        XCTAssertEqual(field.accessibilitySubrole(), .secureTextField)
+        view.runtime.set("revealed", .bool(false))
+        view.updateNow()
+        XCTAssertTrue(field.cell is NSSecureTextFieldCell)
+        XCTAssertEqual(field.accessibilitySubrole(), .secureTextField)
+    }
+
     func testTheCompilerRejectsASecretFieldWithABindingOrOnAnotherView() throws {
         XCTAssertThrowsError(try LoomCompiler.compile("state t = \"\"\nTextField(\"x\", text: $t).secretField(\"a\")"))
         XCTAssertThrowsError(try LoomCompiler.compile("state c = \"\"\nCodeField(count: 4, code: $c).secretField(\"a\")"))

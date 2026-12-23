@@ -206,5 +206,6 @@ enum LoomSecureField {
         cell.usesSingleLineMode = true
         cell.isScrollable = true
         field.cell = cell
+        if field is NSSecureTextField { field.setAccessibilitySubrole(.secureTextField) }
     }
 }
