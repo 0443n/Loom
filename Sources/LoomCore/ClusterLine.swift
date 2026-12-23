@@ -160,6 +160,8 @@ public final class LoomClusterLine: LoomLineGeometry {
             .reduce(nil) { $0?.union($1) ?? $1 }
     }
 
+    public func glyphExtents(of ranges: [NSRange]) -> [LoomLineExtent?] { ranges.map { glyphExtent(of: $0) } }
+
     public func clusters(in text: NSString) -> [LoomLineCluster] {
         glyphs.filter { !$0.isToken }.map { LoomLineCluster(location: $0.range.location, extent: LoomLineExtent(minX: $0.x, maxX: $0.x + $0.advance)) }
     }
@@ -256,7 +258,7 @@ public struct LoomClusterBreaker {
     private let clusters: [LoomClusterLine.Cluster]
     private let breaks: [Bool]
     private let isHardBreak: [Bool]
-    private let length: Int
+    public let length: Int
 
     init(_ clusters: [LoomClusterLine.Cluster], text: String) {
         let source = text as NSString
