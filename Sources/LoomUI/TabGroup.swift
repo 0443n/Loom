@@ -336,6 +336,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
         guard let element = elasticElement, let layer = elasticLayer, layer.owner === element, element.renderObject === layer else { return }
         let press = LoomGlassTouch.transform(size: size, tracking: true, stretch: stretch, lift: lens?.metal == nil ? 4 : LoomGlassTouchPlan.barLift(height: Double(size.height)))
         LoomGlassTouch.apply(layer, press, spring: spring)
+        view?.renderer.markMetalGlassDirty()
         view?.followGlassPress(element, press: press, spring: spring)
     }
 
@@ -348,6 +349,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
         }
         let spring: LoomSpring? = animated && layer.pressTransform != nil ? (lens?.metal == nil ? .liftOff : .barLiftOff) : nil
         LoomGlassTouch.apply(layer, nil, spring: spring)
+        view?.renderer.markMetalGlassDirty()
         view?.followGlassPress(element, press: nil, spring: spring)
         if !animated {
             elasticElement = nil

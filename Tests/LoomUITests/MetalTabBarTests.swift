@@ -143,6 +143,34 @@ final class MetalTabBarTests: XCTestCase {
         XCTAssertEqual(picture.data[3], 0)
     }
 
+    func testAPressedBarRedrawsItsGlassAsItGrows() throws {
+        LoomMetalGlass.stills = false
+        let tabs = """
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                for i in range(3) key i {
+                    ZStack {}.frame(width: 100, height: 40).margin(leading: 4 + i * 100, top: 4).background("#00000000").id("tabs.item." + str(i))
+                        .accessibility(str(i), role: "radioButton", value: i == 0)
+                }
+            }.id("tabs.items").frame(width: 308, height: 48).background("#00000000")
+        }.id("tabs").frame(width: 308, height: 48).glass(radius: 24).margin(leading: 46, top: 100).accessibility("Tabs", role: "tabGroup")
+        """
+        let view = try view(tabs, state: "meta tabGroup = \"tabs\"\nmeta tabGroupState = \"group\"\nmeta tabGroupElasticSelection = true\nstate group = [\"selected\": 0, \"reorder\": true, \"hidden\": false]", height: 200)
+        show(view)
+        view.updateNow()
+        spin()
+        let output = try XCTUnwrap((element(view, id: "tabs")?.renderObject as? LoomLayer)?.surface?.metalGlass?.group).output
+        let resting = try bytes(output.contents).width
+        func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(NSPoint(x: 100, y: 124), to: nil), modifierFlags: [], timestamp: 0,
+                                             windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        view.mouseDown(with: try mouse(.leftMouseDown))
+        spin()
+        XCTAssertGreaterThan(try bytes(output.contents).width, resting)
+        view.mouseUp(with: try mouse(.leftMouseUp))
+    }
+
     func testUntintedGlassTakesTheHostsBaseTint() throws {
         defer { LoomGlassSetup.baseTint = nil }
         LoomGlassSetup.baseTint = { _, appearance in CGColor(srgbRed: appearance == "dark" ? 0 : 1, green: 0, blue: 0, alpha: 1) }
