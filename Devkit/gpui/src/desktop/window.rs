@@ -312,6 +312,7 @@ fn glide(position: gpui::Point<Pixels>, window: &mut Window) {
 
 fn listen(window: &mut Window) {
     super::pinch::listen(window);
+    super::idle::listen(window);
     window.on_mouse_event(|e: &MouseMoveEvent, phase, window, cx| {
         if phase.bubble() && !cx.has_active_drag() {
             let held = e.pressed_button.map_or(0, |b| button(b) + 1);
@@ -463,6 +464,7 @@ pub fn loom_host_run(
             super::displays::watch(cx);
             #[cfg(target_os = "linux")]
             super::monitors::watch(cx);
+            super::idle::watch(cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, extent, cx))),
                 titlebar: Some(TitlebarOptions { title: Some(title.into()), ..Default::default() }),
@@ -849,6 +851,35 @@ mod tests {
     #[test]
     fn a_held_key_is_marked_as_repeated() {
         assert_eq!(pressed(&["down", "shift-down"], true), [[Received::Key("down", 32)], [Received::Key("down", 33)]]);
+    }
+
+    #[test]
+    fn pointer_and_key_input_is_reported_before_the_screen_handles_it() {
+        thread_local! {
+            static COUNT: Cell<u32> = const { Cell::new(0) };
+        }
+        extern "C" fn count() {
+            COUNT.set(COUNT.get() + 1);
+        }
+        install_hooks(frame, mouse, scroll, key);
+        super::super::idle::loom_input_observe(count);
+        let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, gpui_platform::current_text_system());
+        cx.update(super::super::idle::watch);
+        let handle = cx.open_window(size(px(480.), px(320.)), screen_view);
+        cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx)).unwrap();
+        cx.run_until_parked();
+        let position = gpui::point(px(20.), px(20.));
+        let mut reported = |input| {
+            COUNT.set(0);
+            cx.update_window(handle.into(), |_, window, cx| window.dispatch_event(input, cx)).unwrap();
+            COUNT.get() > 0
+        };
+        let pressed = |stroke| gpui::PlatformInput::KeyDown(KeyDownEvent { keystroke: Keystroke::parse(stroke).unwrap(), is_held: false, prefer_character_input: false });
+        assert!(reported(gpui::PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers: Modifiers::default() })));
+        assert!(reported(gpui::PlatformInput::Scroll(ScrollEvent { position, ..Default::default() })));
+        assert!(reported(pressed("down")));
+        assert!(reported(pressed("q")));
+        assert!(!reported(gpui::PlatformInput::MouseExited(MouseExitEvent { position, pressed_button: None, modifiers: Modifiers::default() })));
     }
 
     #[test]

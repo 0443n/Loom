@@ -72,6 +72,11 @@ if let rust = Context.environment["LOOM_ANDROID"] {
     package.dependencies.append(.package(name: "PlatformIsolation", path: services + "/../PlatformIsolation"))
     package.targets.first { $0.name == "WindowsClipboard" }?.dependencies.append(.product(name: "IsolatedProcess", package: "PlatformIsolation"))
     #endif
+    package.targets += [
+        .target(name: "HostInput"),
+        .testTarget(name: "HostInputTests", dependencies: ["HostInput"]),
+    ]
+    package.targets.first { $0.name == "WindowsClipboard" }?.dependencies.append("HostInput")
     for target in package.targets where target.name != "CLoomHost" {
         target.swiftSettings = (target.swiftSettings ?? []) + [.define("LOOM_PLATFORM_SERVICES")]
         target.dependencies.append(.product(name: "PlatformServices", package: "PlatformServices"))
@@ -81,7 +86,7 @@ if let rust = Context.environment["LOOM_ANDROID"] {
         #endif
     }
     #if os(Linux)
-    let linux: [Target.Dependency] = ["CLoomHost", .product(name: "PlatformServices", package: "PlatformServices"), .product(name: "PlatformLinux", package: "PlatformServices")]
+    let linux: [Target.Dependency] = ["CLoomHost", "HostInput", .product(name: "PlatformServices", package: "PlatformServices"), .product(name: "PlatformLinux", package: "PlatformServices")]
     package.targets += [
         .target(name: "LinuxPortal", dependencies: linux),
         .testTarget(name: "LinuxPortalTests", dependencies: linux + ["LinuxPortal"], linkerSettings: hostLink),

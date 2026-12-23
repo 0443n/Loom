@@ -127,6 +127,9 @@ typedef struct {
     bool next, previous;
 } LoomTransport;
 bool loom_workspace_reveal(const char *_Nonnull folder, const char *_Nonnull paths);
+void loom_input_observe(void (*_Nonnull received)(void));
+int64_t loom_idle_last_input(void);
+uint64_t loom_idle_ticks(void);
 void loom_displays_observe(void (*_Nonnull changed)(void));
 void loom_displays_list(void (*_Nonnull display)(const char *_Nonnull path, LoomDisplay display));
 bool loom_dialog_show(uint32_t id, bool save, uint64_t owner, uint32_t options, const char *_Nonnull title, const char *_Nonnull button,
@@ -173,6 +176,9 @@ typedef struct {
 } LoomMonitor;
 bool loom_monitors_observe(void (*_Nonnull changed)(void));
 void loom_monitors_list(void (*_Nonnull monitor)(const char *_Nonnull name, LoomMonitor monitor));
+void loom_input_observe(void (*_Nonnull received)(void));
+int64_t loom_idle_mutter(void);
+int64_t loom_idle_screen_saver(void);
 #endif
 void loom_host_on_drop(void (*_Nonnull path)(const char *_Nonnull path), void (*_Nonnull change)(uint32_t kind, float x, float y));
 void loom_host_on_pinch(void (*_Nonnull change)(uint32_t kind, float x, float y, float magnification));

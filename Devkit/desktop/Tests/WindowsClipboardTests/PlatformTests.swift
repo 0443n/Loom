@@ -41,6 +41,12 @@ final class PlatformTests: XCTestCase {
         XCTAssertEqual(platform.distanceString(meters: 1_500), base.distanceString(meters: 1_500))
     }
 
+    func testIdleTimeComesFromTheReadings() {
+        let input = WindowsPlatform(FakeOwner(), idle: { 90 }).input
+        XCTAssertEqual(input.idleTime, 90)
+        XCTAssertEqual(input.interactionIdleTime, 90)
+    }
+
     func testWorkspaceSelectsFilesInSameFolderAndFallsBackToOpeningFolderOnce() {
         var selections: [[String]] = []
         var opened: [String] = []

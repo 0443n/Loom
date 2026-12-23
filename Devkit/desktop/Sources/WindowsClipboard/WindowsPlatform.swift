@@ -1,19 +1,24 @@
 #if LOOM_PLATFORM_SERVICES
-import Foundation
-#if os(Windows)
 import CLoomHost
+import Foundation
+import HostInput
+#if os(Windows)
 import IsolatedProcess
 import PlatformWindows
 #endif
 import PlatformServices
 
 public final class WindowsPlatform: PlatformServicing {
+    #if os(Windows)
+    private static var idle: WindowsIdleTime?
+    #endif
     private let base: PlatformServicing
     public let pasteboard: PlatformPasteboard
     public let screens: PlatformScreens
     public let workspace: PlatformWorkspace
     public let filePanels: PlatformFilePanels
     public let mediaControls: PlatformMediaControls
+    public let input: PlatformInput
     public var accessibility: PlatformAccessibility { base.accessibility }
     public var cursor: PlatformCursor { base.cursor }
     public var haptics: PlatformHaptics { base.haptics }
@@ -21,7 +26,6 @@ public final class WindowsPlatform: PlatformServicing {
     public var notifications: PlatformNotifications { base.notifications }
     public var sharing: PlatformSharing { base.sharing }
     public var application: PlatformApplication { base.application }
-    public var input: PlatformInput { base.input }
     public var glass: PlatformGlassFactory { base.glass }
     public var mapSnapshots: PlatformMapSnapshots { base.mapSnapshots }
     public var location: PlatformLocation { base.location }
@@ -33,8 +37,9 @@ public final class WindowsPlatform: PlatformServicing {
     public var biometricsAvailable: Bool { base.biometricsAvailable }
     public var passkeys: PlatformPasskeys { base.passkeys }
 
-    init(_ owner: ClipboardOwner) {
+    init(_ owner: ClipboardOwner, idle: (() -> TimeInterval)? = nil) {
         base = Platform.current
+        input = idle.map { [base] in HostInput(base: base.input, idle: $0) } ?? base.input
         pasteboard = WindowsPasteboard(Clipboard(owner))
         workspace = WindowsWorkspace(base: base.workspace)
         #if os(Windows)
@@ -66,9 +71,16 @@ public final class WindowsPlatform: PlatformServicing {
     }
 
     #if os(Windows)
+    static func systemIdleTime() -> WindowsIdleTime {
+        WindowsIdleTime(lastInput: { UInt32(exactly: loom_idle_last_input()) }, ticks: { loom_idle_ticks() })
+    }
+
     public static func install() {
         ProcessIsolatedBackend.install()
-        let platform = WindowsPlatform(NativeOwner())
+        let idle = systemIdleTime()
+        WindowsPlatform.idle = idle
+        loom_input_observe { WindowsPlatform.idle?.inputReceived() }
+        let platform = WindowsPlatform(NativeOwner(), idle: { idle.current })
         Platform.install(platform)
         (platform.screens as? WindowsScreens)?.follow()
     }

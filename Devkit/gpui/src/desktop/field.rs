@@ -203,6 +203,7 @@ impl InputHandler for Session {
     }
 
     fn replace_text_in_range(&mut self, range: Option<Range<usize>>, text: &str, window: &mut Window, cx: &mut App) {
+        super::idle::received();
         self.apply(0, range, text, None, window, cx);
     }
 
@@ -214,6 +215,7 @@ impl InputHandler for Session {
         window: &mut Window,
         cx: &mut App,
     ) {
+        super::idle::received();
         self.apply(1, range, text, selected, window, cx);
     }
 
