@@ -1012,6 +1012,10 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter.ripples.end(at: clock.now)
         painter.swipes.lift(cancelled: true)
         hover(nil, leavingAt: point)
+        if let menu = hostMenu {
+            menu.leave()
+            loom_host_redraw()
+        }
     }
 
     func settlePress() {
