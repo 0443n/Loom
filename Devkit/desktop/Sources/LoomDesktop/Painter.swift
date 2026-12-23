@@ -802,7 +802,7 @@ final class Painter {
         let rest = Animations.Rest(frame: e.frame, stamp: e.styleStamp, palette: type.generation, pressed: pressLook === e, hovered: hoverColored === e)
         if animations.rests(e, rest) { return nil }
         let shown = shown(e)
-        guard shown.running || e.style.scrub != nil else {
+        guard shown.running || e.style.scrub != nil || shown.look.revealMask != nil else {
             animations.settle(e, rest)
             return nil
         }
@@ -1069,11 +1069,12 @@ final class Painter {
         switch e.kind {
         case .text: text(e, look, c, inner, visible)
         case .image:
-            asking(for: e.frame.size, look.padding) { picture(e, look, c, inner, s.clip ? radii : Radii(), blur: shown?.blur ?? look.blur) }
+            let imageRadii = s.clip || (LoomImagePlacement(s.contentMode) ?? .fit).clips ? radii : Radii()
+            asking(for: e.frame.size, look.padding) { picture(e, look, c, inner, imageRadii, blur: shown?.blur ?? look.blur) }
             if !s.checkmark.isEmpty { checkmark(e, look, c, inner, turn: turn) }
         case .svg:
             if let vector = s.vector {
-                let stroke = VectorStroke(LoomStrokeOverride(s), trim: shown?.pathStroke, unit: c.t.magnitude)
+                let stroke = VectorStroke(LoomStrokeOverride(s), trim: shown?.pathStroke, dashPhase: shown?.dashPhase, lineWidth: shown?.strokeWidth, unit: c.t.magnitude)
                 c.vector(vector, inner, current: palette.ink(foreground(e), "text"), tint: palette.ink(s.tint), stroke: stroke, clipToFrame: true)
             }
         case .media: asking(for: e.frame.size, look.padding) { media(e, c, inner, radii) }
@@ -1331,7 +1332,18 @@ final class Painter {
         case let .bitmap(id, scale)?:
             let size = CGSize(width: Double(loom_image_width(id)) / scale, height: Double(loom_image_height(id)) / scale)
             let parts = parts(placement, of: size, in: rect, on: c), sliced = placement.insets != nil
-            let soft = blur > 0 && !sliced && c.blurred(id, rect, picture: parts[0].picture, radius: blur, time: time, tint: tint)
+            let soft: Bool
+            if blur > 0 && !sliced {
+                if !radii.isZero && placement.clips {
+                    var drew = false
+                    c.clipping(rect, radii) { drew = $0.blurred(id, rect, picture: parts[0].picture, radius: blur, time: time, tint: tint) }
+                    soft = drew
+                } else {
+                    soft = c.blurred(id, rect, picture: parts[0].picture, radius: blur, time: time, tint: tint)
+                }
+            } else {
+                soft = false
+            }
             if sliced, size.width > 0 {
                 c.clipping(rect, radii) { c in parts.forEach { _ = c.image(id, $0.target, picture: $0.picture, Radii(), time: time, tint: tint) } }
             } else if !soft, !c.image(sampled(id, sampling, c, parts[0].picture), parts[0].target, picture: parts[0].picture, radii, time: time, tint: tint) {
