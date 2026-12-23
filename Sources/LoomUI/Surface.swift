@@ -682,6 +682,14 @@ extension Renderer {
     }
 }
 
+extension LoomView: LoomRowMotionHost {
+    public var isRescaling: Bool { renderer.rescaling }
+
+    public func rowImage(of layers: [CALayer], in frame: CGRect, relativeTo root: CALayer) -> CGImage? {
+        LoomLayerSnapshot.image(of: layers, in: frame, relativeTo: root, scale: root.contentsScale)
+    }
+}
+
 public enum LoomLayerSnapshot {
     public static func image(of layer: CALayer, native: (scale: CGFloat, space: CGColorSpace)? = nil) -> CGImage? {
         let size = layer.bounds.size

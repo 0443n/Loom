@@ -1,5 +1,5 @@
 import LoomGeometry
-@testable import LoomUI
+import LoomCore
 import XCTest
 
 final class RadialGlyphDrawingTests: XCTestCase {

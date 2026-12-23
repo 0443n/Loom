@@ -1,13 +1,13 @@
 import LoomGeometry
 
-enum RadialGlyphDrawing: Equatable {
+public enum RadialGlyphDrawing: Equatable {
     case none
     case strokes([[LoomPoint]], width: CGFloat)
     case play(origin: LoomPoint, scale: CGFloat)
     case icon(String)
     case cancelIcon
 
-    init(_ glyph: RadialGlyph, diameter: CGFloat, ringInnerRadius: CGFloat, hasCancelIcon: Bool) {
+    public init(_ glyph: RadialGlyph, diameter: CGFloat, ringInnerRadius: CGFloat, hasCancelIcon: Bool) {
         switch glyph {
         case .none, .impossible:
             self = .none

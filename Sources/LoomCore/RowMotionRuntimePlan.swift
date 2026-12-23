@@ -8,6 +8,7 @@ public enum LoomRowMotionRuntimePlan {
     public static let clipKey = "historyRowClip"
     public static let innerKey = "tableRowResize.inner"
     public static let fadeKey = "opacity"
+    public static let glideKey = "loom.scroll.glide"
 
     public static func verticalDirection(isFlipped: Bool) -> CGFloat {
         isFlipped ? 1 : -1

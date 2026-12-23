@@ -1,5 +1,5 @@
 import Foundation
-import LoomCore
+import LoomGeometry
 
 public struct LoomRowMotionPlan {
     public var slides = false
@@ -39,7 +39,7 @@ public struct LoomRowMotionPlan {
 }
 
 extension LoomRowMotionPlan {
-    var transition: Int { (slides ? 1 : 0) | (resizes ? 2 : 0) }
+    package var transition: Int { (slides ? 1 : 0) | (resizes ? 2 : 0) }
 }
 
 public struct LoomRowMotionPolicy {
@@ -67,41 +67,45 @@ public struct LoomRowMotionPolicy {
         }
     }
 
-    func entry(of id: AnyHashable, in plan: LoomRowMotionPlan, captured: Bool, hosted: Bool) -> LoomRowEntry {
+    package func entry(of id: AnyHashable, in plan: LoomRowMotionPlan, captured: Bool, hosted: Bool) -> LoomRowEntry {
         let fadesIn = plan.fadeIn.contains(id)
         let facts = plan.transition | (captured ? 4 : 0) | (plan.enterOffset[id] != nil ? 8 : 0) | (hosted ? 16 : 0)
             | (fadesIn ? 32 : 0) | (fadesIn && plan.fadeOut.contains(id) ? 64 : 0)
         return LoomRowEntry(rawValue: entryDirectives[facts])
     }
 
-    func clips(_ id: AnyHashable, in plan: LoomRowMotionPlan, wasClipping: Bool, hosted: Bool) -> Bool {
+    package func clips(_ id: AnyHashable, in plan: LoomRowMotionPlan, wasClipping: Bool, hosted: Bool) -> Bool {
         clippingDirectives[3 | (hosted ? 4 : 0) | (wasClipping ? 8 : 0) | (plan.clips.contains(id) ? 16 : 0)]
     }
 
-    func reshapes(_ old: CGRect, to new: CGRect) -> Bool {
+    package func reshapes(_ old: CGRect, to new: CGRect) -> Bool {
         abs(old.height - new.height) > resizeTolerance || abs(old.width - new.width) > resizeTolerance
     }
 }
 
-struct LoomRowEntry: OptionSet {
-    let rawValue: Int
+package struct LoomRowEntry: OptionSet {
+    package let rawValue: Int
 
-    static let stays = LoomRowEntry(rawValue: 1)
-    static let enters = LoomRowEntry(rawValue: 2)
-    static let fades = LoomRowEntry(rawValue: 4)
+    package init(rawValue: Int) { self.rawValue = rawValue }
 
-    func start(captured: CGRect?, target: CGRect, offset: CGFloat?, down: CGFloat) -> CGRect? {
+    package static let stays = LoomRowEntry(rawValue: 1)
+    package static let enters = LoomRowEntry(rawValue: 2)
+    package static let fades = LoomRowEntry(rawValue: 4)
+
+    package func start(captured: CGRect?, target: CGRect, offset: CGFloat?, down: CGFloat) -> CGRect? {
         if contains(.stays) { return captured }
         guard contains(.enters), let offset else { return nil }
         return target.offsetBy(dx: 0, dy: offset * down)
     }
 }
 
-struct LoomRowKeepMargin {
+package struct LoomRowKeepMargin {
     private var current: (original: CGFloat, raised: CGFloat)?
     private var generation = 0
 
-    mutating func raise(_ keep: CGFloat, to height: CGFloat) -> CGFloat? {
+    package init() {}
+
+    package mutating func raise(_ keep: CGFloat, to height: CGFloat) -> CGFloat? {
         generation &+= 1
         guard keep < height else { return nil }
         let original = current.flatMap { $0.raised == keep ? $0.original : nil } ?? keep
@@ -109,13 +113,13 @@ struct LoomRowKeepMargin {
         return height
     }
 
-    mutating func scheduleRestore() -> Int? {
+    package mutating func scheduleRestore() -> Int? {
         guard current != nil else { return nil }
         generation &+= 1
         return generation
     }
 
-    mutating func finish(_ restore: Int, keep: CGFloat?) -> CGFloat? {
+    package mutating func finish(_ restore: Int, keep: CGFloat?) -> CGFloat? {
         guard restore == generation, let current else { return nil }
         self.current = nil
         return keep == current.raised ? current.original : nil

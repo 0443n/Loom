@@ -789,36 +789,34 @@ final class ChartLayer: LoomLayer {
     }
 
     private func renderPiePlot(plotRect pr: CGRect, scale: CGFloat) {
-        let slices = ChartMath.pieSlices(data: pieZoom?.data ?? data, visible: visibleMask, weights: motion.weights, range: effectiveRange, selectedIndex: pieZoom?.selectedIndex)
+        let slices = ChartPiePlot.slices(data: data, zoom: pieZoom, visible: visibleMask, weights: motion.weights, range: effectiveRange)
         cachedPieSlices = slices
         motion.fitPie(to: ChartMotion.PieHover(sliceCount: slices.count, slice: hoveredPieSlice))
         ensureShapePool(&seriesShapes, count: slices.count, parent: plotLayer)
         ensurePool(&pieLabelLayers, count: slices.count, parent: plotLayer)
 
-        let layout = ChartPieLayout(size: pr.size)
-        for (i, slice) in slices.enumerated() {
-            let sector = layout.sector(slice, sliceCount: slices.count, pop: i < motion.piePop.count ? motion.piePop[i] : 0)
+        for (i, piece) in ChartPiePlot.pieces(slices, size: pr.size, pops: motion.piePop).enumerated() {
             let path = CGMutablePath()
-            path.move(to: sector.center)
-            path.addArc(center: sector.center, radius: layout.sliceRadius, startAngle: CGFloat(slice.startAngle), endAngle: CGFloat(slice.endAngle), clockwise: false)
+            path.move(to: piece.center)
+            path.addArc(center: piece.center, radius: piece.radius, startAngle: CGFloat(piece.startAngle), endAngle: CGFloat(piece.endAngle), clockwise: false)
             path.closeSubpath()
 
             let shape = seriesShapes[i]
             shape.isHidden = false
             shape.frame = CGRect(origin: .zero, size: pr.size)
             shape.path = path
-            shape.fillColor = palette.seriesColor(data.series[slice.seriesIndex], index: slice.seriesIndex, theme: theme)
+            shape.fillColor = palette.seriesColor(data.series[piece.seriesIndex], index: piece.seriesIndex, theme: theme)
             shape.strokeColor = nil
             shape.opacity = 1
 
             let labelLayer = pieLabelLayers[i]
-            if let label = sector.label,
-               let img = ChartTextCache.label(slice.percentText, size: label.fontSize, weight: .bold, color: LoomTheme.rgb(0xFFFFFF), scale: scale, space: rasterSpace) {
+            if let label = piece.label,
+               let img = ChartTextCache.label(label.text, size: label.fontSize, weight: .bold, color: LoomTheme.rgb(0xFFFFFF), scale: scale, space: rasterSpace) {
                 labelLayer.isHidden = false
                 labelLayer.contents = img.image
                 labelLayer.contentsScale = scale
-                labelLayer.frame = CGRect(x: floor(label.center.x - img.size.width * 0.5), y: floor(label.center.y - img.size.height * 0.5),
-                                          width: img.size.width, height: img.size.height)
+                let origin = label.origin(size: img.size)
+                labelLayer.frame = CGRect(origin: CGPoint(x: floor(origin.x), y: floor(origin.y)), size: img.size)
             } else {
                 labelLayer.isHidden = true
             }

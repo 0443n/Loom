@@ -1,6 +1,6 @@
 import LoomGeometry
 import XCTest
-@testable import LoomUI
+import LoomCore
 
 final class RadialProgressModelTests: XCTestCase {
     func testGlyphNamesMatchTheHostStates() {

@@ -582,26 +582,12 @@ extension Renderer {
             return
         case .legacy: break
         }
-        let dark: Bool
-        switch LoomSurfaceValues.field(v, "appearance")?.text {
-        case "dark": dark = true
-        case "light": dark = false
-        default: dark = theme.isDark
-        }
-        var tint: CGColor
-        if let t = LoomSurfaceValues.field(v, "tint"), t != .null {
-            tint = Renderer.glassTint(t, theme: theme)
-            if let a = LoomSurfaceValues.field(v, "tintAlpha")?.asDouble { tint = tint.copy(alpha: CGFloat(a)) ?? tint }
-        } else {
-            let a = LoomSurfaceValues.field(v, "tintAlpha")?.asDouble ?? 0.3
-            let base = theme.color(ColorRef(.string("card")), default: "card")
-            tint = base.copy(alpha: CGFloat(a)) ?? base
-        }
+        let material = LoomLegacyGlassMaterial(v, cornerRadius: e.style.cornerRadius, themeIsDark: theme.isDark)
+        var tint = material.tint.map { Renderer.glassTint($0, theme: theme) } ?? theme.color(ColorRef(.string("card")), default: "card")
+        if let alpha = material.tintAlpha { tint = tint.copy(alpha: alpha) ?? tint }
         let srgb = tint.converted(to: LoomRasterSpace.sRGB, intent: .defaultIntent, options: nil) ?? tint
-        let comps = (srgb.components ?? []).map { ($0 * 1000).rounded() / 1000 }
-        let rgba = comps.count == 2 ? [comps[0], comps[0], comps[0], comps[1]] : comps
-        let border = dark ? LoomTheme.rgb(0xFFFFFF, 0.10) : LoomTheme.rgb(0, 0.04)
-        let key = LoomGlassKey(dark: dark, tint: rgba, shaped: !e.style.pathData.isEmpty)
+        let border = LoomTheme.rgb(material.border.rgb, material.border.alpha)
+        let key = material.key(tintComponents: srgb.components ?? [], shaped: !e.style.pathData.isEmpty)
         let surface = l.surfaceIfNeeded()
         let g: LoomGlass
         if let existing = surface.glass {
@@ -616,8 +602,7 @@ extension Renderer {
         }
         if g.root.superlayer !== l { l.insertSublayer(g.root, at: 0) }
         g.configure(key: key, tint: tint, border: border)
-        let radius = LoomSurfaceValues.number(v, "radius", "cornerRadius", default: e.style.cornerRadius > 0 ? e.style.cornerRadius : 16)
-        g.layout(size: l.bounds.size, radius: radius, curve: l.animating ? l.curve : nil)
+        g.layout(size: l.bounds.size, radius: material.radius, curve: l.animating ? l.curve : nil)
         shapeGlass(g.root, l, e)
         g.outline((g.root.mask as? LoomGlassOutlineMask)?.path, tint: tint)
     }

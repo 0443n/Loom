@@ -1,14 +1,22 @@
 import Foundation
-import LoomCore
+import LoomGeometry
 
-struct LoomRowCapture {
-    let frame: CGRect
-    let wasClipping: Bool
-    let drawnFrames: [ObjectIdentifier: CGRect]
-    let nativeFrames: [ObjectIdentifier: CGRect]
-    let inner: [ObjectIdentifier: CGFloat]
+package struct LoomRowCapture {
+    package let frame: CGRect
+    package let wasClipping: Bool
+    package let drawnFrames: [ObjectIdentifier: CGRect]
+    package let nativeFrames: [ObjectIdentifier: CGRect]
+    package let inner: [ObjectIdentifier: CGFloat]
 
-    func heldShift<Layer: AnyObject>(to target: CGRect, drawnBy layers: [Layer]?, settled: (Layer) -> CGRect?) -> CGFloat? {
+    package init(frame: CGRect, wasClipping: Bool, drawnFrames: [ObjectIdentifier: CGRect], nativeFrames: [ObjectIdentifier: CGRect], inner: [ObjectIdentifier: CGFloat]) {
+        self.frame = frame
+        self.wasClipping = wasClipping
+        self.drawnFrames = drawnFrames
+        self.nativeFrames = nativeFrames
+        self.inner = inner
+    }
+
+    package func heldShift<Layer: AnyObject>(to target: CGRect, drawnBy layers: [Layer]?, settled: (Layer) -> CGRect?) -> CGFloat? {
         guard let layers else { return frame.minY - target.minY }
         for layer in layers {
             if let from = drawnFrames[ObjectIdentifier(layer)], let to = settled(layer) { return from.minY - to.minY }
@@ -16,21 +24,26 @@ struct LoomRowCapture {
         return nil
     }
 
-    func innerStart(of layer: AnyObject, from old: CGRect, to target: CGRect, settled: CGRect) -> CGFloat {
+    package func innerStart(of layer: AnyObject, from old: CGRect, to target: CGRect, settled: CGRect) -> CGFloat {
         drawnFrames[ObjectIdentifier(layer)]?.minY ?? (old.minY + settled.minY - target.minY)
     }
 
-    static func clipRegion(of row: CGRect, height: CGFloat, down: CGFloat) -> CGRect {
+    package static func clipRegion(of row: CGRect, height: CGFloat, down: CGFloat) -> CGRect {
         let wide = row.insetBy(dx: -row.width, dy: 0)
         return CGRect(x: wide.minX, y: down > 0 ? row.minY : row.maxY - height, width: wide.width, height: height)
     }
 }
 
-struct LoomRowInnerMotion<Layer: AnyObject> {
-    let children: (Layer) -> [Layer]
-    let top: (Layer) -> CGFloat?
+package struct LoomRowInnerMotion<Layer: AnyObject> {
+    package let children: (Layer) -> [Layer]
+    package let top: (Layer) -> CGFloat?
 
-    func capture(_ layer: Layer, into tops: inout [ObjectIdentifier: CGFloat], depth: Int = 0) {
+    package init(children: @escaping (Layer) -> [Layer], top: @escaping (Layer) -> CGFloat?) {
+        self.children = children
+        self.top = top
+    }
+
+    package func capture(_ layer: Layer, into tops: inout [ObjectIdentifier: CGFloat], depth: Int = 0) {
         guard depth < 12 else { return }
         for child in children(layer) {
             guard tops.count < 160 else { return }
@@ -39,7 +52,7 @@ struct LoomRowInnerMotion<Layer: AnyObject> {
         }
     }
 
-    func hold(_ layer: Layer, start: CGFloat, end: CGFloat, captured: [ObjectIdentifier: CGFloat], depth: Int = 0, settle: (_ child: Layer, _ parent: Layer, _ distance: CGFloat) -> Void) {
+    package func hold(_ layer: Layer, start: CGFloat, end: CGFloat, captured: [ObjectIdentifier: CGFloat], depth: Int = 0, settle: (_ child: Layer, _ parent: Layer, _ distance: CGFloat) -> Void) {
         guard depth < 12 else { return }
         for child in children(layer) {
             guard let target = top(child) else { continue }
@@ -51,12 +64,12 @@ struct LoomRowInnerMotion<Layer: AnyObject> {
     }
 }
 
-enum LoomRowLayers {
-    static func movesLayer(_ keyPath: String) -> Bool {
+package enum LoomRowLayers {
+    package static func movesLayer(_ keyPath: String) -> Bool {
         keyPath.hasPrefix("position") || keyPath.hasPrefix("transform") || keyPath == "bounds" || keyPath.hasPrefix("bounds.")
     }
 
-    static func drawn<Layer: AnyObject>(in element: Element, parent: (Layer) -> Layer?) -> [Layer] {
+    package static func drawn<Layer: AnyObject>(in element: Element, parent: (Layer) -> Layer?) -> [Layer] {
         var layers: [Layer] = []
         func collect(_ element: Element, under coveringLayer: Layer?) {
             var coveringLayer = coveringLayer
@@ -71,7 +84,7 @@ enum LoomRowLayers {
         return layers
     }
 
-    static func hosted<Layer: AnyObject>(in element: Element, outside rowLayers: [Layer], parent: (Layer) -> Layer?, layer hostedLayer: (Element) -> Layer?) -> [Layer] {
+    package static func hosted<Layer: AnyObject>(in element: Element, outside rowLayers: [Layer], parent: (Layer) -> Layer?, layer hostedLayer: (Element) -> Layer?) -> [Layer] {
         var layers: [Layer] = []
         func collect(_ child: Element) {
             guard child.kind == .media, let layer = hostedLayer(child), parent(layer) != nil, !layers.contains(where: { $0 === layer }),
@@ -83,7 +96,7 @@ enum LoomRowLayers {
         return layers
     }
 
-    static func isDescendant<Layer: AnyObject>(_ layer: Layer, of ancestor: Layer, parent: (Layer) -> Layer?) -> Bool {
+    package static func isDescendant<Layer: AnyObject>(_ layer: Layer, of ancestor: Layer, parent: (Layer) -> Layer?) -> Bool {
         var current: Layer? = layer
         while let node = current {
             if node === ancestor { return true }
