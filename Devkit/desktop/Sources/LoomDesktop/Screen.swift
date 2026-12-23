@@ -2,6 +2,7 @@ import CLoomHost
 import Foundation
 import LoomCompiler
 import LoomCore
+import LoomCoreAnimation
 #if os(Linux) || os(Windows)
 import LoomAudio
 #endif
@@ -91,7 +92,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private weak var frameRoot: Screen?
     private var frameNumber: UInt64 = 0
     private(set) var scale = 1.0
-    let themeListeners = ThemeListeners()
+    let themeListeners = LoomThemeListeners()
     struct Described: Hashable { let id: UInt64, part: UInt32 }
     var described: [Described: Access.Node] = [:]
     private let loadMore = LoomLoadMoreTracker()
@@ -259,7 +260,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func loomFrames(maxFps: Double, _ tick: @escaping (Double) -> Void) -> () -> Void {
         loom_host_redraw()
-        return clock.frames(maxFps: maxFps, since: drawing ? clock.frameTime : nil, tick)
+        let id = clock.frames.add(maxFps: maxFps, initialTimestamp: drawing ? clock.advanced : nil, tick: tick)
+        return { [weak clock] in clock?.frames.remove(id) }
     }
 
     func loomRuntimeWillScheduleActions(_ runtime: LoomRuntime) {}
