@@ -11,6 +11,10 @@ public enum LoomGlassSetup {
         }
     }
 
+    public static var baseTint: ((LoomTheme, _ appearance: String?) -> CGColor?)? {
+        didSet { LoomMetalGlass.contentsChanged() }
+    }
+
     public static var backend: LoomGlassBackend {
         get { LoomGlassBackends.shared.requested }
         set {

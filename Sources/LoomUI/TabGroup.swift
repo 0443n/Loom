@@ -180,8 +180,12 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
     }
 
     private func raiseLens() {
+        if let lens { raise(lens) }
+    }
+
+    private func raise(_ lens: LoomLensLayers, picked: Bool = false) {
         guard let container = itemsContainer, container !== group, let layer = container.renderObject as? LoomPluginLayer else { return }
-        lens?.raise(over: layer)
+        lens.raise(over: layer, picked: picked)
     }
 
     private func updateTheme(_ view: LoomView) {
@@ -300,6 +304,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
 
     func beginSelection(at point: CGPoint, timestamp: TimeInterval) {
         _ = updateLensMode()
+        state.stretchesUntilReorder = lens?.metal != nil
         let layout = self.layout
         guard !settings.hidden, let index = state.item(at: point, in: layout, shownCenter: displayedCenter) else { return }
         finishGesture()
@@ -365,6 +370,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
         case let .reorders(started):
             guard updatesFrames, let source = gesture?.sourceIndex else { return }
             if started {
+                resetElasticSelection(animated: !reduceMotion)
                 if !cursorPushed {
                     LoomGrabCursor.push()
                     cursorPushed = true
@@ -454,7 +460,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
 
     private func finishGesture(transition: LoomSegmentsTransition = .immediate, updateFrames: Bool = true) {
         let previous = state.endGesture()
-        resetElasticSelection(animated: transition.duration > 0 && previous != nil && !state.allowsReordering && !reduceMotion)
+        resetElasticSelection(animated: transition.duration > 0 && previous != nil && state.stretches && !reduceMotion)
         if let previous {
             if updateFrames, previous.reordersTabs || previous.heldPosition != nil {
                 updateItemFrames(transition: transition)
@@ -605,6 +611,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
             pickupLens = glass
             host.addSublayer(glass.root)
             glass.layoutHost(host.bounds)
+            raise(glass, picked: true)
             glass.update(lensFrame: frame, progress: 1, backingScale: scale, animation: .immediate, restingBlurRadius: 0, restingTint: nil, sources: [])
         } else {
             let plate = LoomLensLayers.plain()

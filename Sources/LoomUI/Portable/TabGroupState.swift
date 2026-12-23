@@ -48,13 +48,14 @@ struct LoomTabGroupState {
     private(set) var allowsReordering = false
     private(set) var gesture: LoomTabGroupGesture?
     private(set) var previewIndex: Int?
+    var stretchesUntilReorder = false
 
     init(elastic: Bool) {
         self.elastic = elastic
     }
 
     var count: Int { contents.keys.count }
-    var stretches: Bool { elastic && !allowsReordering }
+    var stretches: Bool { elastic && (!allowsReordering || stretchesUntilReorder && reorderGesture == nil) }
 
     var reorderGesture: LoomTabGroupGesture? {
         gesture.flatMap { $0.reordersTabs && $0.isDragging ? $0 : nil }
@@ -69,7 +70,7 @@ struct LoomTabGroupState {
     func change(to settings: Settings, _ next: Contents, groupChanged: Bool) -> Change {
         let selects = Self.clamped(settings.selected, to: next.keys.count) != selectedIndex
         let rebuilds = next.size != contents.size || Set(next.keys) != Set(contents.keys)
-        let interrupts = stretches && (selects || next.keys != contents.keys || next.ids != contents.ids)
+        let interrupts = stretches && !allowsReordering && (selects || next.keys != contents.keys || next.ids != contents.ids)
         return Change(selects: selects, rebuilds: rebuilds, cancels: settings.hidden || rebuilds || groupChanged || interrupts || settings.reorder != allowsReordering)
     }
 

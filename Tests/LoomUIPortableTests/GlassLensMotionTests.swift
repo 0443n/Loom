@@ -128,3 +128,18 @@ final class GlassLensMotionTests: XCTestCase {
         XCTAssertTrue(springs.isSettled(at: 13))
     }
 }
+
+final class TabGroupStretchTests: XCTestCase {
+    func testABarThatCanReorderStretchesOnlyWhereAskedAndNeverWithoutTheOption() {
+        for elastic in [false, true] {
+            for asked in [false, true] {
+                var state = LoomTabGroupState(elastic: elastic)
+                state.stretchesUntilReorder = asked
+                state.apply(.init(.record(["reorder": .bool(true)])), .init())
+                XCTAssertEqual(state.stretches, elastic && asked)
+                state.apply(.init(.record(["reorder": .bool(false)])), .init())
+                XCTAssertEqual(state.stretches, elastic)
+            }
+        }
+    }
+}

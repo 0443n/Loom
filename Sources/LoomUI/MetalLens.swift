@@ -13,6 +13,7 @@ final class LoomMetalLens {
     let raised = LoomMetalGlassLayer()
     var sources: [LoomLensSource] = []
     private weak var items: CALayer?
+    private var picked = false
     private var link: LoomFrameLink?
     private var surfaces = LoomSurfaceRing<LoomGlassSurface>()
     private(set) var inFlight = 0
@@ -34,8 +35,9 @@ final class LoomMetalLens {
 
     deinit { link?.invalidate() }
 
-    func raise(over items: CALayer) {
+    func raise(over items: CALayer, picked: Bool = false) {
         self.items = items
+        self.picked = picked
         springs.followsTabs = true
         guard let parent = items.superlayer else { return raised.removeFromSuperlayer() }
         let layers = parent.sublayers ?? []
@@ -43,7 +45,8 @@ final class LoomMetalLens {
         if raised.superlayer !== parent || layers.firstIndex(of: raised) != index + 1 { parent.insertSublayer(raised, above: items) }
     }
 
-    private var raises: Bool { items != nil && raised.superlayer != nil && !sources.isEmpty }
+    private var raises: Bool { items != nil && raised.superlayer != nil && (picked || !sources.isEmpty) }
+    private var rests: Bool { items != nil && raised.superlayer != nil && progress <= 0.001 }
 
     var progress: CGFloat { CGFloat(springs.optics(at: LoomMetalLens.now(), grid: LoomMetalLens.grid)) }
 
@@ -166,7 +169,7 @@ final class LoomMetalLens {
             raised.contents = nil
             return
         }
-        if raises, progress <= 0.001 { return show(pill: frame) }
+        if items != nil, raised.superlayer != nil, progress <= 0.001 { return show(pill: frame) }
         pill.isHidden = true
         let shown = raises ? raised : output, hidden = raises ? output : raised
         if !LoomMetalGlass.stills, inFlight >= 2 { return }
@@ -212,7 +215,7 @@ final class LoomMetalLens {
             guard pipelines.renderControl(plan, backdrop: backdrop, overlay: target, keep: keep, keepComposite: false, content: content, completion: { [weak self] ok, _ in
                 guard let self else { return }
                 self.inFlight -= 1
-                guard ok, self.springs.isPlaced, !self.raises || self.progress > 0.001 else { return }
+                guard ok, self.springs.isPlaced, !self.rests else { return }
                 LoomLayerTransaction.still {
                     shown.contents = surface
                     place()

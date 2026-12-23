@@ -1674,13 +1674,19 @@ final class LoomMetalGlassPipelines {
 extension Renderer {
     static func metalGlassLook(_ v: Value, _ e: Element, theme: LoomTheme, keyWindow: Bool, pressed: Bool) -> MetalGlassLook {
         let dark = MetalGlassLook.isDark(v, darkTheme: theme.isDark) { Double(Renderer.lightness(theme.color(.token("background"), default: "background"))) }
-        return MetalGlassLook(v, cornerRadius: e.style.cornerRadius, dark: dark, keyWindow: keyWindow, interacting: pressed && LoomGlassTouch.isInteractive(e)) { named, alpha in
-            var tint = Renderer.glassTint(named, theme: theme)
-            if let alpha { tint = tint.copy(alpha: CGFloat(alpha)) ?? tint }
+        let components = { (tint: CGColor) -> [Double]? in
             let srgb = tint.converted(to: LoomRasterSpace.sRGB, intent: .defaultIntent, options: nil) ?? tint
             let c = (srgb.components ?? []).map(Double.init)
             return c.count >= 4 ? Array(c.prefix(4)) : (c.count == 2 ? [c[0], c[0], c[0], c[1]] : nil)
         }
+        var look = MetalGlassLook(v, cornerRadius: e.style.cornerRadius, dark: dark, keyWindow: keyWindow, interacting: pressed && LoomGlassTouch.isInteractive(e)) { named, alpha in
+            let tint = Renderer.glassTint(named, theme: theme)
+            return components(alpha.flatMap { tint.copy(alpha: CGFloat($0)) } ?? tint)
+        }
+        if look.tint == nil, !look.clear, let base = LoomGlassSetup.baseTint?(theme, LoomSurfaceValues.field(v, "appearance")?.text) {
+            look.tint = base.copy(alpha: CGFloat(LoomSurfaceValues.field(v, "tintAlpha")?.asDouble ?? 0.3)).flatMap(components)
+        }
+        return look
     }
 
     func metalGlassContainer(_ e: Element) -> (Element, LoomLayer)? {

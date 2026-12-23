@@ -62,14 +62,14 @@ final class MetalTabBarTests: XCTestCase {
 
     private func bytes(_ contents: Any?) throws -> (width: Int, height: Int, data: [UInt8]) {
         let object = try XCTUnwrap(contents as AnyObject?)
+        let image: CGImage
         if let surface = contents as? IOSurface {
-            surface.lock(options: .readOnly, seed: nil)
-            defer { surface.unlock(options: .readOnly, seed: nil) }
-            let raw = Data(bytes: surface.baseAddress, count: surface.bytesPerRow * surface.height), row = surface.width * 4
-            return (surface.width, surface.height, (0..<surface.height).flatMap { raw[($0 * surface.bytesPerRow)..<($0 * surface.bytesPerRow + row)] })
+            let picture = CIImage(ioSurface: surface)
+            image = try XCTUnwrap(CIContext(options: [.workingColorSpace: NSNull()]).createCGImage(picture, from: picture.extent))
+        } else {
+            XCTAssertEqual(CFGetTypeID(object), CGImage.typeID)
+            image = object as! CGImage
         }
-        XCTAssertEqual(CFGetTypeID(object), CGImage.typeID)
-        let image = object as! CGImage
         var data = [UInt8](repeating: 0, count: image.width * image.height * 4)
         let context = try XCTUnwrap(CGContext(data: &data, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
                                               space: LoomRasterSpace.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
@@ -108,6 +108,23 @@ final class MetalTabBarTests: XCTestCase {
         XCTAssertEqual(nested.height, expected.height)
         XCTAssertEqual(nested.data, expected.data)
         XCTAssertNotEqual(blank.data, expected.data)
+    }
+
+    func testUntintedGlassTakesTheHostsBaseTint() throws {
+        defer { LoomGlassSetup.baseTint = nil }
+        LoomGlassSetup.baseTint = { _, appearance in CGColor(srgbRed: appearance == "dark" ? 0 : 1, green: 0, blue: 0, alpha: 1) }
+        func tint(_ options: String) throws -> [Double]? {
+            let view = try view("ZStack {}.frame(width: 200, height: 48).glass(radius: 24\(options)).id(\"glass\")")
+            show(view)
+            view.updateNow()
+            return try XCTUnwrap((element(view, id: "glass")?.renderObject as? LoomLayer)?.surface?.metalGlass).look.tint
+        }
+        XCTAssertEqual(try tint(""), [1, 0, 0, 0.3])
+        XCTAssertEqual(try tint(", tintAlpha: 0.15"), [1, 0, 0, 0.15])
+        XCTAssertEqual(try tint(", appearance: \"dark\""), [0, 0, 0, 0.3])
+        XCTAssertEqual(try tint(", tint: \"#0000ff\"")?.prefix(3), [0, 0, 1])
+        LoomGlassSetup.baseTint = nil
+        XCTAssertNil(try tint(""))
     }
 
     func testTheLiftedLensDrawsTheTabsInsideItAboveThem() throws {
