@@ -618,6 +618,110 @@ final class LayoutSessionTests: XCTestCase {
         XCTAssertEqual(visibleRows(scroll).mapValues(\.minY), before.mapValues(\.minY))
     }
 
+    func testGridCellsStayInPlaceWhenContentAboveChangesHeight() throws {
+        let source = """
+        state header = 100
+        state banner = false
+        state pinned = []
+        state stickers = []
+        state far = 50
+        state photos = []
+        CONTAINER { VStack(spacing: 0) {
+            Rect().frame(width: 10, height: header)
+            if banner { Rect().frame(width: 10, height: 60) }
+            List(spacing: 0) { for m in pinned key m.id { Rect().frame(width: 10, height: 40) } }
+            LazyGrid(columns: 3, spacing: 0, rowSpacing: 0) { for m in stickers key m.id { Rect().frame(width: 10, height: 40) } }
+            LazyGrid(columns: 3, spacing: 0, rowSpacing: 0) { for m in photos key m.id { Text(m.text).frame(width: 10, height: m.id == 2 ? far : 50).id(str(m.id)) } }
+        } }
+        """
+        let changes: [(String, String, Value, offset: CGFloat)] = [
+            ("header grows", "header", .int(180), 1_010),
+            ("header shrinks", "header", .int(20), 1_010),
+            ("banner appears", "banner", .bool(true), 1_010),
+            ("list grows", "pinned", .list(Self.messages(6)), 1_010),
+            ("grid grows", "stickers", .list(Self.messages(9)), 1_010),
+            ("cell above grows", "far", .int(110), 360),
+        ]
+        for container in ["ScrollView", "ScrollView(anchor: .bottom)"] {
+            for (name, key, value, offset) in changes {
+                let session = try makeSession(source.replacingOccurrences(of: "CONTAINER", with: container),
+                                              ["pinned": .list(Self.messages(3)), "stickers": .list(Self.messages(3)), "photos": .list(Self.messages(900))])
+                let scroll = try scrolled(session, to: offset)
+                let before = visibleRows(scroll)
+                XCTAssertGreaterThan(before.count, 20)
+                session.runtime.set(key, value)
+                for _ in 0..<2 { _ = session.layout(in: Self.chatSize) }
+                XCTAssertNotEqual(scroll.scrollOffset.y, offset, "\(container), \(name)")
+                XCTAssertEqual(visibleRows(scroll).mapValues(\.minY), before.mapValues(\.minY), "\(container), \(name)")
+            }
+        }
+    }
+
+    func testGridCellsStayInPlaceWhenAHeaderGrowsAsTheirOwnRowsChange() throws {
+        let source = """
+        state header = 100
+        state photos = []
+        ScrollView { VStack(spacing: 0) {
+            Rect().frame(width: 10, height: header)
+            LazyGrid(columns: 3, spacing: 0, rowSpacing: 0) { for m in photos key m.id { Text(m.text).frame(width: 10, height: 50).id(str(m.id)) } }
+        } }
+        """
+        let photos = Self.messages(900)
+        let changes: [(String, [Value], CGFloat)] = [
+            ("two rows inserted above", Self.messages(906).suffix(6) + photos, 180),
+            ("two rows removed above", Array(photos.dropFirst(6)), -20),
+            ("rows appended", photos + Self.messages(906).suffix(6), 80),
+        ]
+        for (name, changed, shift) in changes {
+            let session = try makeSession(source, ["photos": .list(photos)])
+            let scroll = try scrolled(session, to: 1_010)
+            let before = visibleRows(scroll)
+            session.runtime.set("header", .int(180))
+            session.runtime.set("photos", .list(changed))
+            for _ in 0..<2 { _ = session.layout(in: Self.chatSize) }
+            XCTAssertEqual(scroll.scrollOffset.y, 1_010 + shift, name)
+            XCTAssertEqual(visibleRows(scroll).mapValues(\.minY), before.mapValues(\.minY), name)
+        }
+    }
+
+    func testAGridSectionHeaderIsNotKeptInPlaceOfItsCells() throws {
+        let source = """
+        state header = 100
+        state title = 30
+        state photos = []
+        ScrollView { VStack(spacing: 0) {
+            Rect().frame(width: 10, height: header)
+            LazyGrid(columns: 3, spacing: 0, rowSpacing: 0) {
+                for m in photos key m.id { Text(m.text).frame(width: 10, height: m.id % 61 == 0 ? title : 50).id(str(m.id)).section(m.id % 61 == 0) }
+            }
+        } }
+        """
+        let session = try makeSession(source, ["photos": .list(Self.messages(900))])
+        let scroll = try scrolled(session, to: 1_140)
+        let before = visibleRows(scroll)
+        XCTAssertGreaterThan(before.count, 20)
+        XCTAssertEqual(try XCTUnwrap(before["61"]).minY, -10)
+        session.runtime.set("title", .int(70))
+        _ = session.layout(in: Self.chatSize)
+        XCTAssertEqual(visibleRows(scroll).filter { $0.key != "61" }.mapValues(\.minY), before.filter { $0.key != "61" }.mapValues(\.minY))
+    }
+
+    func testAGridScrolledToItsTopIsPushedDownByAHeader() throws {
+        let session = try makeSession("""
+        state header = 100
+        state photos = []
+        ScrollView { VStack(spacing: 0) {
+            Rect().frame(width: 10, height: header)
+            LazyGrid(columns: 3, spacing: 0, rowSpacing: 0) { for m in photos key m.id { Text(m.text).frame(width: 10, height: 50).id(str(m.id)) } }
+        } }
+        """, ["photos": .list(Self.messages(900))])
+        let scroll = try scrolled(session, to: 0)
+        session.runtime.set("header", .int(180))
+        _ = session.layout(in: Self.chatSize)
+        XCTAssertEqual(scroll.scrollOffset.y, 0)
+        XCTAssertEqual(try XCTUnwrap(visibleRows(scroll)["0"]).minY, 180)
+    }
+
     func testNeighboursStayInPlaceWhenATallerRowReplacesTheTopVisibleRow() throws {
         try checkRowKeepsItsPlace("301", in: "ScrollView", at: 6_010) { $0[300] = Self.box(9_000, 100) }
     }

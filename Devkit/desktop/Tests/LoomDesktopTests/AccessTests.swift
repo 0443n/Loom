@@ -44,6 +44,20 @@ final class AccessTests: XCTestCase {
         XCTAssertEqual(screen.accessNodes()[1].on, false)
     }
 
+    func testASwitchIsNamedByItsTitle() throws {
+        let screen = try open("""
+        state on = true
+        VStack {
+            Toggle("Sounds", isOn: $on)
+            Toggle("Sounds", isOn: $on).accessibilityLabel("Chat sounds")
+        }
+        """)
+        let nodes = screen.accessNodes()
+        XCTAssertEqual(nodes.map(\.label), ["Sounds", "Chat sounds"])
+        XCTAssertEqual(nodes.map(\.role), [.toggle, .toggle])
+        XCTAssertEqual(nodes.map(\.on), [true, true])
+    }
+
     func testPlainLabelsAndFormattedLinks() throws {
         let screen = try open("""
         VStack {

@@ -185,11 +185,12 @@ public final class LoomLayoutSession {
 
     private func recordPlacedRows(in viewport: CGSize) {
         placedRows.removeAll(keepingCapacity: true)
-        for rows in runtime.lazyForEaches where !rows.isLazyGrid && !rows.isConcealed && !rows.isHorizontalOrNested {
+        for rows in runtime.lazyForEaches where !rows.isConcealed && !rows.isHorizontalOrNested {
             guard let window = RowWindow(rows, in: viewport), window.length.isFinite, let scroll = window.scroll else { continue }
-            let offsets = rows.rowOffsets, heights = rows.rowHeightList, sticks = headers.mayStick(rows)
+            let offsets = rows.rowOffsets, heights = rows.rowHeightList, sticks = headers.mayStick(rows), isGrid = rows.isLazyGrid
             for row in rows.children {
-                guard let index = row.locals.last?.asInt, offsets.indices.contains(index), heights.indices.contains(index) else { continue }
+                guard let index = row.locals.last?.asInt, offsets.indices.contains(index), heights.indices.contains(index),
+                      !isGrid || rows.gridColumn(index) == 0 else { continue }
                 placedRows.append(PlacedRow(rows: rows, scroll: scroll, row: row, position: window.position(of: index),
                                             translation: window.translation, height: heights[index], isSticky: sticks && rows.isStickyRow(index)))
             }
@@ -234,6 +235,11 @@ public final class LoomLayoutSession {
         return visible
     }
 
+    private static func stableRow(among rows: [PlacedRow], at position: (Int) -> CGFloat?) -> Int? {
+        if rows.first?.rows.isLazyGrid == true { return rows.indices.first { position($0) != nil } }
+        return LoomListAnchor.stablePosition(count: rows.count, at: position)
+    }
+
     private func stableAnchors(among visible: [VisibleRows], in viewport: CGSize) -> [RowAnchor] {
         guard !visible.isEmpty else { return [] }
         if visible.count == 1, let firstRows = visible[0].rows.first?.rows,
@@ -244,7 +250,7 @@ public final class LoomLayoutSession {
                 guard let index = firstRows.index(ofRealizedRow: placed.row) else { return nil }
                 return (index, window.position(of: index) + placed.translation)
             }
-            guard let stable = LoomListAnchor.stablePosition(count: visible[0].rows.count, at: { survivingRow($0)?.position }),
+            guard let stable = Self.stableRow(among: visible[0].rows, at: { survivingRow($0)?.position }),
                   let row = survivingRow(stable) else { return [] }
             let placed = visible[0].rows[stable]
             return [RowAnchor(rows: placed.rows, scroll: visible[0].scroll, element: placed.row, row: row.index, distance: 0, position: placed.position, offset: visible[0].offset)]
@@ -264,7 +270,7 @@ public final class LoomLayoutSession {
                       let index = placed.rows.index(ofRealizedRow: placed.row) else { return nil }
                 return (index, window.position(of: index) + placed.translation)
             }
-            guard let stable = LoomListAnchor.stablePosition(count: visible.rows.count, at: { survivingRow($0)?.position }),
+            guard let stable = Self.stableRow(among: visible.rows, at: { survivingRow($0)?.position }),
                   let row = survivingRow(stable) else { return nil }
             let placed = visible.rows[stable]
             return RowAnchor(rows: placed.rows, scroll: visible.scroll, element: placed.row, row: row.index, distance: 0, position: placed.position, offset: visible.offset)
