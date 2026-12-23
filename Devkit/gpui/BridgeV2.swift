@@ -93,7 +93,7 @@ private final class MetalThread {
         condition.unlock()
     }
 
-    func submit(_ surface: UInt64, _ data: Data) -> Bool {
+    func submit(_ surface: UInt64, _ parts: [Data]) -> Bool {
         condition.lock()
         defer { condition.unlock() }
         guard failed.remove(surface) == nil else { return false }
@@ -104,8 +104,7 @@ private final class MetalThread {
             pending[surface] = remaining > 0 ? remaining : nil
             condition.unlock()
             let started = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-            let ok = remaining == 0 ? loom_gpui_v2_submit(surface, data as CFData)
-                                    : loom_gpui_v2_resources(surface, data as CFData)
+            let ok = loom_gpui_v2_submit(surface, parts as CFArray, remaining == 0)
             if remaining == 0 { encodingTimes[surface]?.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - started) / 1e6) }
             if !ok {
                 condition.lock()
@@ -160,8 +159,8 @@ extension BridgeV2 {
     static func transform(_ operation: String, _ input: [Any]) -> Any? {
         guard input.count >= 2 else { return nil }
         if operation == "submit", input.count == 3, let id = input[1] as? NSNumber,
-           let data = input[2] as? Data, data.count >= 40 {
-            return worker.submit(id.uint64Value, data)
+           let parts = input[2] as? [Data], !parts.isEmpty {
+            return worker.submit(id.uint64Value, parts)
         }
         if operation == "ready", input.count == 2, let id = input[1] as? NSNumber {
             return worker.isReady(id.uint64Value)

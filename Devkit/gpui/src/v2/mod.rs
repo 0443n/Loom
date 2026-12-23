@@ -124,11 +124,11 @@ impl Surface {
         Ok(())
     }
 
-    fn stage(&mut self, bytes: &[u8]) -> Result<()> {
+    fn stage(&mut self, frame: &[&[u8]]) -> Result<()> {
         let mut changes = Changes::default();
         let start = std::time::Instant::now();
         let runs = frame::read(
-            bytes,
+            frame,
             &self.list,
             &mut self.spare,
             &self.renderer,
@@ -152,8 +152,8 @@ impl Surface {
         Ok(())
     }
 
-    fn prepare(&mut self, bytes: &[u8]) -> Result<()> {
-        self.stage(bytes)?;
+    fn prepare(&mut self, frame: &[&[u8]]) -> Result<()> {
+        self.stage(frame)?;
         if self.painted || self.pending == Damage::None {
             return Ok(());
         }
@@ -263,7 +263,7 @@ impl Surface {
     }
 
     fn read(&mut self, bytes: &[u8]) -> Result<Vec<u8>> {
-        self.prepare(bytes)?;
+        self.prepare(&[bytes])?;
         if self.pending != Damage::None {
             let damage = self.pending_bounds();
             let command_buffer =
@@ -325,15 +325,21 @@ pub fn loom_gpui_v2_destroy(id: u64) {
     })
 }
 
-#[ffi_export]
-pub fn loom_gpui_v2_stage(id: u64, frame: c_slice::Ref<'_, u8>) -> bool {
-    with_surface(id, |surface| surface.stage(&frame))
+type Frame<'a> = c_slice::Ref<'a, c_slice::Ref<'a, u8>>;
+
+fn parts<'a>(frame: &'a Frame<'a>) -> Vec<&'a [u8]> {
+    frame.iter().map(|part| part.as_slice()).collect()
 }
 
 #[ffi_export]
-pub fn loom_gpui_v2(id: u64, frame: c_slice::Ref<'_, u8>) -> bool {
+pub fn loom_gpui_v2_stage(id: u64, frame: Frame<'_>) -> bool {
+    with_surface(id, |surface| surface.stage(&parts(&frame)))
+}
+
+#[ffi_export]
+pub fn loom_gpui_v2(id: u64, frame: Frame<'_>) -> bool {
     with_surface(id, |surface| {
-        surface.prepare(&frame)?;
+        surface.prepare(&parts(&frame))?;
         surface.draw_if_needed();
         Ok(())
     })
@@ -447,7 +453,7 @@ mod live {
         let start = std::time::Instant::now();
         let ok = with_surface(id, |surface| {
             if READY.with_borrow_mut(|ready| ready.insert(id)) {
-                surface.stage(&demo::setup())?;
+                surface.stage(&[&demo::setup()])?;
             }
             surface.renderer.observer = Some(Arc::new(|event| {
                 use gpui_renderer_metal::FrameEvent;
@@ -458,7 +464,7 @@ mod live {
                 };
                 EVENTS.lock().unwrap().extend(record);
             }));
-            surface.prepare(&frame)?;
+            surface.prepare(&[&frame])?;
             surface.draw_if_needed();
             Ok(())
         });

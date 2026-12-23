@@ -1530,7 +1530,7 @@ final class GPUIMirrorTests: XCTestCase {
         encoder.release(path: resource)
         encoder.release(image: resource)
         encoder.end()
-        XCTAssertEqual(try opcodes(encoder.take()), [1, 15, 6, 65, 69, 70, 71, 72, 73, 74, 75, 16, 14, 2])
+        XCTAssertEqual(try opcodes(whole(encoder.take())), [1, 15, 6, 65, 69, 70, 71, 72, 73, 74, 75, 16, 14, 2])
         XCTAssertEqual(encodedSizes(continuous: true), encodedSizes(continuous: false).map { $0 + 4 })
         let frame = mirror.frame(root: root, size: root.bounds.size, scale: 2, time: 1)
         XCTAssertEqual(try opcodes(frame.data), [1, 13, 11, 9, 3, 5, 10, 12, 2])
@@ -1546,7 +1546,7 @@ final class GPUIMirrorTests: XCTestCase {
             encoder.register(GPUIImageUpload(resource: .init(handle: 2), width: 2, height: 1, bytesPerRow: 8, bgra: second))
             encoder.draw(.popClip)
             encoder.end()
-            let data = encoder.take()
+            let data = whole(encoder.take())
             XCTAssertEqual(try opcodes(data), [1, 13, 13, 8, 2])
             let firstEnd = 68 + first.count
             let secondStart = firstEnd + 36
@@ -1556,16 +1556,19 @@ final class GPUIMirrorTests: XCTestCase {
         }
     }
 
-    func testLargeFramesShareAFewBufferSizes() {
-        for count in [0, 1, 4096, 1 << 17] { XCTAssertEqual(GPUIDisplayEncoder.reusableCapacity(count), count) }
-        let sizes = stride(from: 8 << 20, through: 16 << 20, by: 4096).map { count -> Int in
-            let capacity = GPUIDisplayEncoder.reusableCapacity(count)
-            XCTAssertGreaterThanOrEqual(capacity, count)
-            XCTAssertLessThan(capacity, count * 3 / 2)
-            return capacity
-        }
-        XCTAssertEqual(Set(sizes), [8 << 20, 12 << 20, 16 << 20])
+    func testPicturesTravelInTheirOwnBuffers() {
+        let encoder = GPUIDisplayEncoder()
+        let pixels = Data(repeating: 9, count: 16)
+        encoder.begin(sequence: 1, time: 2)
+        encoder.register(GPUIImageUpload(resource: .init(handle: 1), width: 2, height: 2, bytesPerRow: 8, bgra: pixels))
+        encoder.draw(.popClip)
+        encoder.end()
+        let parts = encoder.take()
+        XCTAssertEqual(parts.map(\.count), [68, 16, 16])
+        XCTAssertEqual(parts[1], pixels)
     }
+
+    private func whole(_ parts: [Data]) -> Data { parts.reduce(into: Data()) { $0.append($1) } }
 
     private func encodedSizes(continuous: Bool) -> [Int] {
         let radii = GPUIRadii(topLeft: 4, continuous: continuous)
@@ -1579,7 +1582,7 @@ final class GPUIMirrorTests: XCTestCase {
             encoder.begin(sequence: 1, time: 0)
             encoder.draw(item)
             encoder.end()
-            let data = encoder.take()
+            let data = whole(encoder.take())
             let length = data[36 ..< 40].enumerated().reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
             XCTAssertEqual(data.count, 32 + length + 8)
             return length

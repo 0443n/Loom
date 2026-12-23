@@ -11,7 +11,9 @@ typedef struct { const uint8_t *data; size_t length; } LoomBytes;
 LoomSurface loom_gpui_v2_create(uintptr_t metalLayer, uint32_t widthPx, uint32_t heightPx, float scale);
 bool loom_gpui_v2_resize(LoomSurface surface, uint32_t widthPx, uint32_t heightPx, float scale);
 void loom_gpui_v2_destroy(LoomSurface surface);
-bool loom_gpui_v2(LoomSurface surface, LoomBytes frame);
+typedef struct { const LoomBytes *parts; size_t count; } LoomFrame;
+bool loom_gpui_v2(LoomSurface surface, LoomFrame frame);
+bool loom_gpui_v2_stage(LoomSurface surface, LoomFrame frame);
 
 enum LoomOpcode {
     LoomBegin = 1, LoomEnd = 2, LoomQuad = 3, LoomLinearGradient = 4, LoomImage = 5, LoomPath = 6,

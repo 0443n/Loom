@@ -364,22 +364,17 @@ impl<'a> Record<'a> {
     }
 }
 
-pub(super) fn body(frame: &[u8]) -> Result<&[u8]> {
+pub(super) fn opening(frame: &[u8]) -> Result<&[u8]> {
     ensure!(
-        (40..=268435456).contains(&frame.len()) && word(frame, 0) == 1 && word(frame, 4) == 32,
-        "missing begin"
+        frame.len() >= 32 && word(frame, 0) == 1 && word(frame, 4) == 32,
+        "invalid begin"
     );
     ensure!(
         word(frame, 8) == 2 && word(frame, 12) == 2,
         "unsupported version"
     );
     ensure!(f64::from_bits(wide(frame, 24)).is_finite(), "invalid time");
-    let end = frame.len() - 8;
-    ensure!(
-        word(frame, end) == 2 && word(frame, end + 4) == 8,
-        "missing end"
-    );
-    Ok(&frame[32..end])
+    Ok(&frame[32..])
 }
 
 fn split_corner_curve(op: u32, p: &[u8]) -> Result<(&[u8], Option<CornerCurve>)> {
@@ -402,23 +397,50 @@ fn split_corner_curve(op: u32, p: &[u8]) -> Result<(&[u8], Option<CornerCurve>)>
 }
 
 pub(super) fn read(
-    frame: &[u8],
+    parts: &[&[u8]],
     list: &List,
     next: &mut List,
     renderer: &MetalRenderer,
     resources: &Resources,
     changes: &mut Changes,
 ) -> Result<Vec<Run>> {
-    let mut bytes = body(frame)?;
+    ensure!(
+        parts.iter().map(|part| part.len()).sum::<usize>() <= 1 << 28,
+        "frame too large"
+    );
+    let mut parts = parts.iter().copied();
+    let frame = parts.next().context("empty frame")?;
+    let mut bytes = opening(frame)?;
     let mut runs = Vec::new();
     next.clear();
     next.sequence = wide(frame, 16);
-    while !bytes.is_empty() {
+    loop {
+        if bytes.is_empty() {
+            bytes = parts.next().context("missing end")?;
+        }
         ensure!(bytes.len() >= 8, "invalid record header");
         let (op, len) = (word(bytes, 0), word(bytes, 4) as usize);
-        let raw = bytes.get(..len).context("truncated record")?;
-        let p = raw.get(8..).context("truncated record")?;
-        bytes = &bytes[len..];
+        if (op, len) == (2, 8) {
+            ensure!(bytes.len() == 8 && parts.next().is_none(), "records after the end");
+            break;
+        }
+        let fields = match op {
+            13 => 36,
+            17 | 22 => 32,
+            _ => len,
+        };
+        ensure!(len >= fields && len >= 8, "invalid record size {len}");
+        let raw = bytes.get(..fields).context("truncated record")?;
+        let p = &raw[8..];
+        let pixels = if bytes.len() == fields && len > fields {
+            bytes = &[];
+            parts.next().context("missing pixels")?
+        } else {
+            let pixels = bytes.get(fields..len).context("truncated record")?;
+            bytes = &bytes[len..];
+            pixels
+        };
+        ensure!(pixels.len() == len - fields, "invalid pixel count");
         let (p, curve) = split_corner_curve(op, p)?;
         let (mut image, mut path, mut text) = (None, None, None);
         match (op, p.len()) {
@@ -468,16 +490,16 @@ pub(super) fn read(
             }
             (7, 32) | (9, 4) | (11, 24) => check_floats(p)?,
             (8 | 10 | 12 | 66..=68 | 71 | 73..=75, 0) => {}
-            (13, 28..) => {
+            (13, 28) => {
                 changes.uploads += 1;
-                changes.uploaded_bytes += p.len() - 28;
+                changes.uploaded_bytes += pixels.len();
                 changes.images.replace(&resources.images, p, || {
                     Texture::trimmed(
                         renderer,
                         word(p, 16),
                         word(p, 20),
                         word(p, 24) as usize,
-                        &p[28..],
+                        pixels,
                     )
                 })?;
                 continue;
@@ -491,15 +513,15 @@ pub(super) fn read(
                     .replace(&resources.paths, p, || Ok(Rc::from(&p[20..])))?;
                 continue;
             }
-            (17 | 22, 24..) => {
+            (17 | 22, 24) => {
                 changes.uploads += 1;
-                changes.uploaded_bytes += p.len() - 24;
+                changes.uploaded_bytes += pixels.len();
                 changes.glyphs.replace(&resources.glyphs, p, || {
                     let (w, h) = (word(p, 16), word(p, 20));
                     if op == 22 {
-                        Texture::bgra(renderer, w, h, w as usize * 4, &p[24..])
+                        Texture::bgra(renderer, w, h, w as usize * 4, pixels)
                     } else {
-                        Texture::coverage(renderer, wide(p, 0), w, h, &p[24..])
+                        Texture::coverage(renderer, wide(p, 0), w, h, pixels)
                     }
                 })?;
                 continue;

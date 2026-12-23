@@ -16,13 +16,4 @@ static inline bool loom_gpui_glass_submit(uintptr_t commands, uintptr_t frame, C
                                   (LoomBytes){CFDataGetBytePtr(program), (size_t)CFDataGetLength(program)});
 }
 
-bool loom_gpui_v2_stage(LoomSurface surface, LoomBytes frame);
-static inline LoomBytes loom_bytes(CFDataRef data) {
-    return (LoomBytes){CFDataGetBytePtr(data), (size_t)CFDataGetLength(data)};
-}
-static inline bool loom_gpui_v2_submit(LoomSurface surface, CFDataRef frame) {
-    return loom_gpui_v2(surface, loom_bytes(frame));
-}
-static inline bool loom_gpui_v2_resources(LoomSurface surface, CFDataRef frame) {
-    return loom_gpui_v2_stage(surface, loom_bytes(frame));
-}
+bool loom_gpui_v2_submit(LoomSurface surface, CFArrayRef parts, bool draws);

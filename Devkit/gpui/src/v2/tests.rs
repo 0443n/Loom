@@ -6,6 +6,10 @@ const BLUE: u32 = 0x0000ffff;
 const WHITE: u32 = 0xffffffff;
 const F: fn(f32) -> u32 = f32::to_bits;
 
+fn body(frame: &[u8]) -> &[u8] {
+    &frame[32..frame.len() - 8]
+}
+
 struct List(Vec<u8>);
 
 impl List {
@@ -293,41 +297,78 @@ fn scaled_translucent_pictures_keep_the_colour_of_their_edges() {
 }
 
 #[test]
+fn a_frame_cut_before_its_pixels_draws_like_a_whole_one() {
+    let bytes = picture(24, 20, 0, |x, y| [x as u8 * 9, y as u8 * 9, 200, 255]);
+    let frame = |w: u32, h: u32| {
+        let mut list = List::new();
+        upload_picture(&mut list, w, h, &bytes);
+        list.image(1, 4., 4.);
+        list.finish()
+    };
+    let whole = frame(24, 20);
+    let start = 32 + 36;
+    let (opening, rest) = whole.split_at(start);
+    let (pixels, end) = rest.split_at(bytes.len());
+    let mut cut = surface(32, 32);
+    cut.prepare(&[opening, pixels, end]).unwrap();
+    assert!(cut.resources.images.contains_key(&1));
+    let mut uncut = surface(32, 32);
+    uncut.prepare(&[&whole]).unwrap();
+    let mut still = List::new();
+    still.image(1, 4., 4.);
+    let still = still.finish();
+    assert_eq!(cut.read(&still).unwrap(), uncut.read(&still).unwrap());
+    let wrong: [&[&[u8]]; 6] = [
+        &[],
+        &[opening],
+        &[opening, pixels],
+        &[opening, &pixels[4..], end],
+        &[opening, pixels, end, end],
+        &[&whole[..start - 4], &whole[start - 4..start], pixels, end],
+    ];
+    for parts in wrong {
+        let mut surface = surface(32, 32);
+        assert!(surface.stage(parts).is_err());
+        assert!(surface.resources.images.is_empty());
+    }
+}
+
+#[test]
 fn resource_lifetime_and_atomic_validation() {
     let mut s = surface(32, 32);
     let mut first = List::new();
     first.upload(1);
     first.image(1, 0., 0.);
-    s.prepare(&first.finish()).unwrap();
+    s.prepare(&[&first.finish()]).unwrap();
     let old = Rc::downgrade(&s.resources.images[&1].1);
     let mut failed = List::new();
     failed.upload(2);
     failed.push(8, &[]);
-    assert!(s.prepare(&failed.finish()).is_err());
+    assert!(s.prepare(&[&failed.finish()]).is_err());
     assert_eq!(s.resources.images[&1].0, 1);
     let mut second = List::new();
     second.upload(2);
     second.push(14, &[1, 0, 1, 0]);
     second.image(2, 0., 0.);
-    s.prepare(&second.finish()).unwrap();
+    s.prepare(&[&second.finish()]).unwrap();
     assert!(old.upgrade().is_none());
     let mut stale = List::new();
     stale.image(1, 0., 0.);
-    assert!(s.prepare(&stale.finish()).is_err());
+    assert!(s.prepare(&[&stale.finish()]).is_err());
     let mut release = List::new();
     release.push(14, &[1, 0, 2, 0]);
     let current = Rc::downgrade(&s.resources.images[&1].1);
-    s.prepare(&release.finish()).unwrap();
+    s.prepare(&[&release.finish()]).unwrap();
     assert!(s.resources.images.is_empty() && current.upgrade().is_none());
     let mut invalid = List::new();
     invalid.push(9, &[F(f32::NAN)]);
     invalid.push(10, &[]);
-    assert!(s.prepare(&invalid.finish()).is_err());
+    assert!(s.prepare(&[&invalid.finish()]).is_err());
     let mut malformed = List::new().finish();
     malformed[8] = 3;
-    assert!(s.prepare(&malformed).is_err());
+    assert!(s.prepare(&[&malformed]).is_err());
     for len in 0..malformed.len() {
-        assert!(s.prepare(&malformed[..len]).is_err());
+        assert!(s.prepare(&[&malformed[..len]]).is_err());
     }
 }
 
@@ -337,23 +378,23 @@ fn a_refused_frame_leaves_every_resource_as_it_was() {
     let mut first = List::new();
     first.upload(1);
     first.image(1, 0., 0.);
-    s.prepare(&first.finish()).unwrap();
+    s.prepare(&[&first.finish()]).unwrap();
     let mut refused = List::new();
     refused.push(14, &[1, 0, 1, 0]);
     refused.push(8, &[]);
-    assert!(s.prepare(&refused.finish()).is_err());
+    assert!(s.prepare(&[&refused.finish()]).is_err());
     assert_eq!(s.resources.images[&1].0, 1);
     let mut replaced = List::new();
     replaced.push(14, &[1, 0, 1, 0]);
     replaced.upload(1);
     replaced.image(1, 0., 0.);
-    s.prepare(&replaced.finish()).unwrap();
+    s.prepare(&[&replaced.finish()]).unwrap();
     assert_eq!(s.resources.images.len(), 1);
     assert_eq!(s.resources.uploaded().0, 2);
     let mut gone = List::new();
     gone.push(14, &[1, 0, 1, 0]);
     gone.image(1, 0., 0.);
-    assert!(s.prepare(&gone.finish()).is_err());
+    assert!(s.prepare(&[&gone.finish()]).is_err());
     assert_eq!(s.resources.images.len(), 1);
 }
 
@@ -378,7 +419,7 @@ fn only_the_visible_part_of_a_picture_is_kept() {
         let mut list = List::new();
         upload_picture(&mut list, w as u32, h as u32, &bytes);
         let mut s = surface(8, 8);
-        s.prepare(&list.finish()).unwrap();
+        s.prepare(&[&list.finish()]).unwrap();
         let image = &s.resources.images[&1].1;
         let size = image.tile.bounds.size;
         (
@@ -509,7 +550,7 @@ fn studio_2000() {
     let mut s = surface(2000, 1440);
     let mut upload = List::new();
     upload.upload(1);
-    s.prepare(&upload.finish()).unwrap();
+    s.prepare(&[&upload.finish()]).unwrap();
     let mut frame = mixed();
     for changed in [false, true] {
         let mut cpu = Vec::new();
@@ -520,7 +561,7 @@ fn studio_2000() {
                 frame[60..64].copy_from_slice(&((seq % 5) as f32).to_le_bytes());
             }
             let start = Instant::now();
-            s.prepare(&frame).unwrap();
+            s.prepare(&[&frame]).unwrap();
             let command = s.renderer.render_scene(&s.scene, s.viewport).unwrap();
             let submit = start.elapsed().as_secs_f64() * 1000.;
             command.waitUntilCompleted();
@@ -563,7 +604,7 @@ fn studio_layer_2000() {
     let mut upload = List::new();
     upload.upload(1);
     let registration = upload.finish();
-    assert!(loom_gpui_v2_stage(id, registration.as_slice().into()));
+    assert!(loom_gpui_v2_stage(id, [registration.as_slice().into()][..].into()));
     let mut frame = mixed();
     for changed in [false, true] {
         use gpui_renderer_metal::FrameEvent;
@@ -595,7 +636,7 @@ fn studio_layer_2000() {
                     }))
             });
             let start = Instant::now();
-            objc2::rc::autoreleasepool(|_| assert!(loom_gpui_v2(id, frame.as_slice().into())));
+            objc2::rc::autoreleasepool(|_| assert!(loom_gpui_v2(id, [frame.as_slice().into()][..].into())));
             let elapsed = start.elapsed().as_secs_f64() * 1000.;
             assert!(elapsed < 500., "drawable timeout");
             if counted {
@@ -644,14 +685,14 @@ fn retained_groups_survive_translation_but_not_resize() {
     };
     let mut s = surface(64, 32);
     let first = frame(0., 0.5);
-    s.prepare(&first).unwrap();
+    s.prepare(&[&first]).unwrap();
     assert_eq!(s.scene.customs.len(), 1);
     assert_eq!(s.cache.rasters, 1);
     let mut next = first.clone();
     next[16] = 2;
     next[24..32].copy_from_slice(&12f64.to_le_bytes());
-    assert_eq!(s.list.bytes(), frame::body(&next).unwrap());
-    s.prepare(&next).unwrap();
+    assert_eq!(s.list.bytes(), body(&next));
+    s.prepare(&[&next]).unwrap();
     // The first frame drew the group in a scratch page. Seen again, it gets a
     // texture of its own, which whole-pixel moves and new opacities reuse.
     assert_eq!(s.cache.layer_count(), 0);
@@ -680,7 +721,7 @@ fn skipped_frame_preserves_resource_updates() {
     let mut first = List::new();
     first.upload(1);
     first.image(1, 0., 0.);
-    s.stage(&first.finish()).unwrap();
+    s.stage(&[&first.finish()]).unwrap();
     assert!(s.scene.polychrome_sprites.is_empty());
     let mut second = List::new();
     second.image(1, 8., 8.);
@@ -689,8 +730,8 @@ fn skipped_frame_preserves_resource_updates() {
     check(&pixels, 32, 12, 12, [0, 255, 0, 128]);
     let mut release = List::new();
     release.push(14, &[1, 0, 1, 0]);
-    s.stage(&release.finish()).unwrap();
-    assert!(s.prepare(&second).is_err());
+    s.stage(&[&release.finish()]).unwrap();
+    assert!(s.prepare(&[&second]).is_err());
 }
 
 #[cfg(all(has_paths, has_effects))]
@@ -883,7 +924,7 @@ fn animation_swarm() {
                 swarm(seq, mode == "recolor")
             };
             let start = Instant::now();
-            s.prepare(&frame).unwrap();
+            s.prepare(&[&frame]).unwrap();
             let command = s.renderer.render_scene(&s.scene, s.viewport).unwrap();
             let submit = start.elapsed();
             command.waitUntilCompleted();
@@ -942,7 +983,7 @@ fn close(a: &[u8], b: &[u8], tolerance: u8) -> bool {
 #[test]
 fn changing_gradients_use_a_shader_and_stable_ones_a_bitmap() {
     let mut warm = surface(1024, 768);
-    warm.prepare(&swarm(0, false)).unwrap();
+    warm.prepare(&[&swarm(0, false)]).unwrap();
     // New gradients are drawn by the shader in their first frame.
     assert_eq!(warm.scene.customs.len(), 192);
     for seq in 1..4 {
@@ -1058,7 +1099,7 @@ fn warped_source_tracks_nested_opacity_and_clip() {
         // New children start in a scratch page and keep one texture after.
         assert!(warm.cache.layer_count() <= 1);
     }
-    warm.prepare(&List::new().finish()).unwrap();
+    warm.prepare(&[&List::new().finish()]).unwrap();
     assert_eq!(warm.cache.layer_count(), 0);
 }
 
@@ -1113,7 +1154,7 @@ fn churn_bench() {
     for seq in 0..330 {
         let frame = churn(seq);
         let start = Instant::now();
-        s.prepare(&frame).unwrap();
+        s.prepare(&[&frame]).unwrap();
         let command = s.renderer.render_scene(&s.scene, s.viewport).unwrap();
         let submit = start.elapsed().as_secs_f64() * 1000.;
         command.waitUntilCompleted();
@@ -1496,7 +1537,7 @@ fn unchanged_frame_skips_redraw_until_resize_or_change() {
     let mut s = surface(128, 128);
     let mut damage = |frame: Option<&[u8]>| {
         match frame {
-            Some(frame) => s.prepare(frame).unwrap(),
+            Some(frame) => s.prepare(&[frame]).unwrap(),
             None => s.resize(128, 128, 1.).unwrap(),
         }
         std::mem::replace(&mut s.pending, Damage::None)
@@ -1521,7 +1562,7 @@ fn large_surfaces_use_two_drawables_after_resize_settles() {
     for x in 0..12 {
         let mut list = List::new();
         list.quad([x as f32, 0., 40., 40.], BLUE);
-        surface.prepare(&list.finish()).unwrap();
+        surface.prepare(&[&list.finish()]).unwrap();
         surface.draw_if_needed();
     }
     assert_eq!(layer.maximumDrawableCount(), 2);
@@ -1558,7 +1599,7 @@ fn failed_draw_is_retried_on_next_identical_frame() {
                 flag.fetch_add(1, Ordering::Relaxed);
             }
         }));
-        s.prepare(frame).unwrap();
+        s.prepare(&[frame]).unwrap();
         s.draw_if_needed();
         count.load(Ordering::Relaxed)
     };
@@ -1604,7 +1645,7 @@ fn partial_frame_matches_full_redraw_for_moving_appearing_and_disappearing_items
 
     let mut warm = surface(128, 128);
     warm.read(&frame_a).unwrap();
-    warm.prepare(&frame_b).unwrap();
+    warm.prepare(&[&frame_b]).unwrap();
     assert!(matches!(warm.pending, Damage::Rect(_)));
 }
 
@@ -1696,7 +1737,7 @@ fn partial_frame_matches_full_redraw_when_a_quad_moves_over_a_gradient() {
     let _ = warm.read(&first).unwrap();
     let partial = warm.read(&second).unwrap();
     let mut full = surface(128, 128);
-    full.prepare(&first).unwrap();
+    full.prepare(&[&first]).unwrap();
     let redraw = full.read(&second).unwrap();
     assert_eq!(partial, redraw);
 }
@@ -1714,7 +1755,7 @@ fn radial_swatch(list: &mut List, x: f32, y: f32) {
 
 #[cfg(has_effects)]
 fn redrawn(surface: &mut Surface, frame: &[u8]) -> (gpui::Bounds<DevicePixels>, Vec<u8>) {
-    surface.prepare(frame).unwrap();
+    surface.prepare(&[frame]).unwrap();
     let Damage::Rect(area) = surface.pending else {
         panic!("expected a partial redraw");
     };
@@ -1762,7 +1803,7 @@ fn partial_redraw_covers_all_placements_of_a_promoted_gradient() {
         assert!(area.origin.x.0 + area.size.width.0 >= 463);
         assert!(area.origin.y.0 + area.size.height.0 >= 363);
         let mut full = surface(768, 512);
-        full.prepare(&first).unwrap();
+        full.prepare(&[&first]).unwrap();
         assert_eq!(partial, full.read(&second).unwrap());
         let (area, _) = redrawn(&mut warm, &frame(16.));
         assert!(warm.cache.gradient_damage().is_empty());
@@ -1787,7 +1828,7 @@ fn partial_redraw_covers_a_group_rebuilt_after_gradient_eviction() {
     for x in [8., 12., 16.] {
         let list = grouped(x, RED);
         warm.read(&list).unwrap();
-        full.prepare(&list).unwrap();
+        full.prepare(&[&list]).unwrap();
     }
     assert_eq!(warm.cache.tile_count(), 0);
     let changed = grouped(16., BLUE);
@@ -1821,7 +1862,7 @@ fn partial_redraw_covers_a_rebuilt_parent_with_a_retained_gradient_child() {
     let mut full = surface(2200, 256);
     for list in [frame(RED, false), frame(RED, true)] {
         warm.read(&list).unwrap();
-        full.prepare(&list).unwrap();
+        full.prepare(&[&list]).unwrap();
     }
     assert_eq!(warm.cache.layer_count(), 2);
     let before = warm.cache.rasters;
@@ -1853,7 +1894,7 @@ fn resize_and_missing_previous_frame_match_a_full_redraw() {
 }
 
 fn records(frame: &[u8]) -> Vec<&[u8]> {
-    let mut body = frame::body(frame).unwrap();
+    let mut body = body(frame);
     let mut out = Vec::new();
     while !body.is_empty() {
         let (record, rest) = body.split_at(frame::word(body, 4) as usize);
@@ -1891,7 +1932,7 @@ fn kept_records_need_the_frame_they_name() {
     first.quad([4., 4., 8., 8.], RED);
     let first = first.finish();
     let mut s = surface(32, 32);
-    assert!(s.prepare(&delta(1, &first, 2, &first)).is_err());
+    assert!(s.prepare(&[&delta(1, &first, 2, &first)]).is_err());
     s.read(&first).unwrap();
     let keep = |payload: [u32; 4]| {
         let mut list = List(Vec::new());
@@ -1900,11 +1941,11 @@ fn kept_records_need_the_frame_they_name() {
         list.finish()
     };
     for wrong in [[7, 0, 0, 1], [1, 0, 1, 2], [1, 0, 0, 0], [1, 0, u32::MAX, u32::MAX]] {
-        assert!(s.prepare(&keep(wrong)).is_err());
+        assert!(s.prepare(&[&keep(wrong)]).is_err());
     }
     let pixels = s.read(&keep([1, 0, 0, 1])).unwrap();
     check(&pixels, 32, 6, 6, [0, 0, 255, 255]);
-    assert!(s.prepare(&keep([1, 0, 0, 1])).is_err());
+    assert!(s.prepare(&[&keep([1, 0, 0, 1])]).is_err());
     assert_eq!(s.read(&keep([2, 0, 0, 1])).unwrap(), pixels);
 }
 
@@ -1994,11 +2035,11 @@ fn random_deltas_match_a_full_redraw() {
             };
             last = full;
             if random(4) == 0 {
-                warm.stage(&sent).unwrap();
+                warm.stage(&[&sent]).unwrap();
                 continue;
             }
-            warm.prepare(&sent).unwrap();
-            assert_eq!(warm.list.bytes(), frame::body(&last).unwrap());
+            warm.prepare(&[&sent]).unwrap();
+            assert_eq!(warm.list.bytes(), body(&last));
             partial += matches!(warm.pending, Damage::Rect(_)) as u32;
             let skip = frame + 1;
             let mut same = delta(frame, &last, skip, &last);
@@ -2027,11 +2068,11 @@ fn the_damage_overlay_shows_what_a_frame_redraws() {
     };
     let mut s = surface(64, 64);
     s.read(&frame(8.)).unwrap();
-    s.prepare(&frame(12.)).unwrap();
+    s.prepare(&[&frame(12.)]).unwrap();
     s.mark_damage();
     let marked = s.read(&frame(12.)).unwrap();
     assert!(marked == surface(64, 64).read(&frame(12.)).unwrap());
-    s.prepare(&frame(8.)).unwrap();
+    s.prepare(&[&frame(8.)]).unwrap();
     s.mark_damage();
     s.painted = true;
     let marked = s.read(&frame(8.)).unwrap();
@@ -2335,7 +2376,7 @@ fn glass_bars_gpu_time() {
             let mut s = surface(2160, 1600);
             let mut times = Vec::new();
             for step in 0..330 {
-                s.prepare(&frame(step * 7, blur, bars)).unwrap();
+                s.prepare(&[&frame(step * 7, blur, bars)]).unwrap();
                 let command = s.renderer.render_scene(&s.scene, s.viewport).unwrap();
                 command.waitUntilCompleted();
                 assert!(command.error().is_none());

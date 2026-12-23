@@ -4,10 +4,12 @@ import AVFoundation
 import LoomGeometry
 
 struct GPUIMirrorFrame {
-    let data: Data
+    let parts: [Data]
     let natives: [CGRect]
     let animates: Bool
     var isUnchanged = false
+    var data: Data { parts.reduce(into: Data()) { $0.append($1) } }
+    var byteCount: Int { parts.reduce(0) { $0 + $1.count } }
 }
 
 final class GPUIMirror {
@@ -107,10 +109,13 @@ final class GPUIMirror {
     func frame(root: CALayer, size: CGSize, scale: CGFloat, time: Double) -> GPUIMirrorFrame {
         guard needsWalk(root, size: size, scale: scale) else {
             statistics = Statistics()
-            return GPUIMirrorFrame(data: Data(), natives: shownNatives, animates: false, isUnchanged: true)
+            return GPUIMirrorFrame(parts: [], natives: shownNatives, animates: false, isUnchanged: true)
         }
         let result = frame(root: root, size: size, scale: scale, time: time, sink: encoder)
-        return GPUIMirrorFrame(data: encoder.take(), natives: result.natives, animates: result.animates, isUnchanged: !encoder.changes)
+        let taking = CACurrentMediaTime()
+        let taken = encoder.take()
+        statistics.uploadSeconds += CACurrentMediaTime() - taking
+        return GPUIMirrorFrame(parts: taken, natives: result.natives, animates: result.animates, isUnchanged: !encoder.changes)
     }
 
     private func needsWalk(_ root: CALayer, size: CGSize, scale: CGFloat) -> Bool {

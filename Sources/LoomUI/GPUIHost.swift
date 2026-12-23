@@ -150,10 +150,10 @@ final class LoomGPUIWindowSurface {
         let changed = !isShown || !frame.isUnchanged
         if changed, let handle {
             let started = CACurrentMediaTime()
-            let accepted = LoomGPUIRenderer.succeeds(["submit", handle, frame.data])
+            let accepted = LoomGPUIRenderer.succeeds(["submit", handle, frame.parts])
             submitSeconds = CACurrentMediaTime() - started
             guard accepted else {
-                NSLog("Loom GPUI: the renderer refused a frame of %d bytes", frame.data.count)
+                NSLog("Loom GPUI: the renderer refused a frame of %d bytes", frame.byteCount)
                 _ = LoomGPUIRenderer.call(["destroy", handle])
                 self.handle = nil
                 isShown = false
@@ -164,7 +164,7 @@ final class LoomGPUIWindowSurface {
             submissions += 1
             isShown = true
         }
-        if GPUIFrameLog.enabled { log.add(mirror.statistics, mirror.resources, submit: submitSeconds, bytes: frame.data.count, surface: handle) }
+        if GPUIFrameLog.enabled { log.add(mirror.statistics, mirror.resources, submit: submitSeconds, bytes: frame.byteCount, surface: handle) }
         mask.apply(frame.natives, to: root)
         guard driven == nil else { return }
         quiet = changed || frame.animates ? 0 : quiet + 1

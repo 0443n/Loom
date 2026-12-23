@@ -90,7 +90,7 @@ public enum LoomHeadless {
         let frame = mirror.frame(root: root, size: root.bounds.size, scale: scale, time: CACurrentMediaTime())
         guard let data = LoomGPUIRenderer.call(["render", side.width, side.height, Double(scale), frame.data]) as? Data,
               data.count == side.width * side.height * 4, let provider = CGDataProvider(data: data as CFData) else {
-            NSLog("Loom GPUI capture: the renderer refused %d bytes", frame.data.count)
+            NSLog("Loom GPUI capture: the renderer refused %d bytes", frame.byteCount)
             return nil
         }
         let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
