@@ -57,7 +57,7 @@ final class Painter {
 
     func forEachShown(_ e: Element, backwards: Bool = false, _ body: (Element, Look) -> Bool) {
         let children = e.children
-        guard !children.contains(where: { look($0).raised }) else {
+        guard !e.isPager, !children.contains(where: { look($0).raised }) else {
             let sorted = Self.children(e)
             for i in sorted.indices {
                 let c = sorted[backwards ? sorted.count - 1 - i : i]
@@ -78,13 +78,14 @@ final class Painter {
         let frame = Affine.translation(Double(e.frame.minX), Double(e.frame.minY))
         let sx = Double(s.scale * s.scaleX) * (s.flipsForRightToLeft ? -1 : 1), sy = Double(s.scale * s.scaleY)
         guard sx != 1 || sy != 1 || s.rotation != 0 || s.offsetX != 0 || s.offsetY != 0 else { return frame }
-        let w = Double(e.frame.width) / 2, h = Double(e.frame.height) / 2
-        return Affine.translation(-w, -h).then(.rotation(Double(s.rotation) * .pi / 180)).then(.scale(sx, sy)).then(.translation(w + Double(s.offsetX), h + Double(s.offsetY))).then(frame)
+        let anchor = s.transformAnchor
+        let x = Double(e.frame.width * anchor.x), y = Double(e.frame.height * anchor.y)
+        return Affine.translation(-x, -y).then(.rotation(Double(s.rotation) * .pi / 180)).then(.scale(sx, sy)).then(.translation(x + Double(s.offsetX), y + Double(s.offsetY))).then(frame)
     }
 
     static func children(_ e: Element) -> [Element] {
         func shown(_ c: Element) -> Bool { !c.style.hidden && !c.style.maskContent && e.hostsChosenAlternative(c) }
-        var children = e.children
+        var children = e.isPager ? e.layoutChildren.filter { e.pageAttached($0) } : e.children
         if !children.allSatisfy(shown) { children = children.filter(shown) }
         guard children.contains(where: { $0.style.zIndex != 0 }) else { return children }
         return children.enumerated().sorted { ($0.element.style.zIndex, $0.offset) < ($1.element.style.zIndex, $1.offset) }.map(\.element)
@@ -273,7 +274,7 @@ final class Painter {
         }
         guard s.borderWidth > 0 else { return }
         loom_path_begin()
-        inner.trace(vector.content, node)
+        inner.trace(vector.content, node, stroke: s.stroke)
         let dash = s.dash.asList ?? s.dash.fields?["pattern"]?.asList ?? []
         for length in dash.compactMap(\.asDouble) { loom_path_dash(Float(length * c.t.magnitude)) }
         let caps = ["butt": 0, "round": 1, "square": 2], joins = ["miter": 0, "round": 1, "bevel": 2]
@@ -544,7 +545,43 @@ final class Painter {
         return CGFloat(max(0, min(1, ((s.progress ?? s.value) - low) / (high - low))))
     }
 
+    struct KnobSlider {
+        let track: CGRect
+        let fill: CGRect
+        let tick: CGRect?
+        let knob: CGRect
+
+        init?(_ e: Element) {
+            let s = e.style
+            guard e.kind == .slider, !s.vertical, s.lineWidth == nil, let d = s.knob else { return nil }
+            let width = max(1, e.frame.width - d)
+            let height = e.frame.height
+            let span = s.maxValue - s.minValue
+            func position(_ value: Double) -> CGFloat {
+                let fraction = span > 0 ? max(0, min(1, (value - s.minValue) / span)) : 0
+                return d / 2 + width * CGFloat(fraction)
+            }
+            let current = position(s.value), origin = s.origin.map(position)
+            let start = origin ?? d / 2
+            let y = floor((height - 2) / 2)
+            track = CGRect(x: d / 2, y: y, width: width, height: 2)
+            fill = CGRect(x: min(start, current), y: y, width: abs(current - start), height: 2)
+            tick = origin.map { CGRect(x: $0 - 2, y: floor((height - 12) / 2), width: 4, height: 12) }
+            knob = CGRect(x: current - d / 2, y: floor((height - d) / 2), width: d, height: d)
+        }
+    }
+
     private func slider(_ e: Element, _ c: Canvas, _ rect: CGRect) {
+        if let slider = KnobSlider(e) {
+            let color = palette.ink(e.style.tint ?? e.style.foreground, "accent")
+            c.fill(slider.track, palette.ink(e.style.background, "track"))
+            c.fill(slider.fill, color)
+            if let tick = slider.tick { c.fill(tick, color) }
+            let radius = Double(slider.knob.width) / 2
+            c.shadow(slider.knob, radius: radius, dx: 0, dy: 0.5, blur: 1.5, Ink(0, 0, 0, 0.5))
+            c.fill(slider.knob, Radii(radius), Ink(1, 1, 1))
+            return
+        }
         let f = Self.fraction(e)
         let tint = palette.ink(e.style.tint, "accent"), off = palette.ink(e.style.offTint, "track")
         if e.style.vertical {
@@ -567,11 +604,25 @@ final class Painter {
         c.fill(CGRect(x: rect.minX, y: rect.minY, width: rect.width * Self.fraction(e), height: rect.height), radii, palette.ink(e.style.tint ?? e.style.foreground, "accent"))
     }
 
+    static func spinnerArc(_ e: Element, side: Double) -> (radius: Double, width: Double, sweep: Double) {
+        let s = e.style
+        if e.kind == .spinner {
+            let width = Double(s.lineWidth ?? 2)
+            return ((side - width) / 2, width, 1.6 * .pi)
+        }
+        let width = s.lineWidth.map { Double($0) } ?? max(1.6, 2.25 * side / 50)
+        let inset = Double(s.inset) + (s.lineWidth == nil ? 5 : 0)
+        let fraction = max(0, min(1, s.progress ?? 0.8))
+        return (max(0, side - width - inset) / 2, width, 2 * .pi * fraction)
+    }
+
     private func spinner(_ e: Element, _ c: Canvas, _ rect: CGRect) {
-        let side = min(rect.width, rect.height), width = Double(e.style.lineWidth ?? 2)
+        let arc = Self.spinnerArc(e, side: Double(min(rect.width, rect.height)))
+        guard arc.radius > 0, arc.width > 0, arc.sweep > 0 else { return }
         let from = time.truncatingRemainder(dividingBy: 1) * 2 * .pi
-        c.arc(CGPoint(x: rect.midX, y: rect.midY), Double(side) / 2 - width / 2, from, from + 1.6 * .pi, width: width, palette.ink(e.style.tint ?? e.effectiveForeground, "accent"))
-        again(1.0 / 60)
+        let color = e.kind == .spinner ? e.style.tint ?? e.effectiveForeground : e.style.foreground ?? e.style.tint
+        c.arc(CGPoint(x: rect.midX, y: rect.midY), arc.radius, from, from + arc.sweep, width: arc.width, palette.ink(color, "accent"))
+        if arc.sweep < 2 * .pi { again(1.0 / 60) }
     }
 
     private func ring(_ e: Element, _ c: Canvas, _ rect: CGRect) {
