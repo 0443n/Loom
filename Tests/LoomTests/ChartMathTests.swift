@@ -229,14 +229,32 @@ final class ChartMathTests: XCTestCase {
         let series = [a, b, a].map { ChartSeries(id: "", name: "", color: nil, darkColor: nil, values: $0) }
         let data = ChartData(x: (0..<n).map { Double($0) }, series: series)
         for window in [0..<n, 1..<(n - 1), 17..<933, 32..<932, 64..<128, 933..<934] {
-            var peak = 1e-9
+            var peak = 0.0
             for i in window {
                 peak = max(peak, max(0, a[i]) * 0.75 + max(0, b[i]) * 0.5)
             }
             for type in [ChartType.stackedArea, .stackedBars] {
                 let range = ChartMath.visibleYRange(data: data, type: type, visible: [], weights: [0.75, 0.5, 0], window: window, dualAxis: false)
-                XCTAssertEqual(range.left, 0...peak)
+                XCTAssertEqual(range.left, 0...(peak > 0 ? peak : 1))
             }
+        }
+    }
+
+    func testBarsAndStacksWithoutPositiveValuesKeepReadableTicks() {
+        let sep = Locale.current.decimalSeparator ?? "."
+        for values: Value in [[0, 0, 0], [-4, 0, -2]] {
+            let data = ChartData.parse(x: [0, 1, 2], series: [["values": values], ["values": values]])
+            for type in [ChartType.bars, .stackedBars, .stackedArea, .step] {
+                for visible in [[true, true], [true, false], [false, false]] {
+                    let range = ChartMath.visibleYRange(data: data, type: type, visible: visible, window: 0..<3, dualAxis: false).left
+                    let scale = ChartMath.verticalScale(range: range, plotHeight: 180)
+                    XCTAssertEqual(ChartMath.verticalTicks(scale: scale, displayedRange: scale.range).map(\.label),
+                                   ["0", "0\(sep)25", "0\(sep)5", "0\(sep)75"], "\(type) \(visible)")
+                }
+            }
+            let step = ChartMath.visibleYRange(data: data, type: .step, visible: [true, true], window: 0..<3, dualAxis: true)
+            XCTAssertEqual(step.left, 0...1)
+            XCTAssertEqual(step.right, 0...1)
         }
     }
 
@@ -342,6 +360,29 @@ final class ChartMathTests: XCTestCase {
         let hourTicks = ChartMath.horizontalTicks(x: hours, plotWidth: 360, sideInset: 16, xFormat: .timeOfDay, stepInterval: 1, range: 0...1, type: .step)
         XCTAssertEqual(hourTicks.last?.label, "23:00")
         XCTAssertEqual(ChartMath.formatRangeTitle(x: hours, range: 0...1, xFormat: .timeOfDay, stepInterval: 1), "")
+    }
+
+    func testLineLabelsKeepTheirSpacingForEverySampleInterval() {
+        let start = 1_704_067_200.0
+        let intervals: [(seconds: Double, count: Int)] = [
+            (30 * 86_400, 24), (7 * 86_400, 52), (86_400, 60), (43_200, 60), (21_600, 60), (1_800, 96), (60, 240), (1, 120)
+        ]
+        for (seconds, count) in intervals {
+            let x = (0..<count).map { start + Double($0) * seconds }
+            for type in [ChartType.line, .area, .stackedArea] {
+                let ticks = ChartMath.horizontalTicks(x: x, plotWidth: 360, xFormat: .auto, stepInterval: seconds, range: 0...1, type: type)
+                XCTAssertTrue((4...9).contains(ticks.count), "\(type) \(seconds): \(ticks.count)")
+            }
+        }
+    }
+
+    func testLabelsFollowTheSamplesAfterAnUnusualFirstInterval() {
+        let start = 1_704_067_200.0
+        let x = [start - 3 * 86_400] + (0..<59).map { start + Double($0) * 86_400 }
+        for type in [ChartType.line, .bars] {
+            let ticks = ChartMath.horizontalTicks(x: x, plotWidth: 360, xFormat: .day, stepInterval: 3 * 86_400, range: 0...1, type: type)
+            XCTAssertEqual(ticks.map(\.index), [11, 27, 43, 59], "\(type)")
+        }
     }
 
     func testDateFormattingUsesGraphUICalendarAndDateStyles() {
@@ -627,6 +668,9 @@ final class ChartMathTests: XCTestCase {
         XCTAssertEqual(ChartMath.formatDetailNumber(12_345), "12 345")
         XCTAssertEqual(ChartMath.formatDetailNumber(1_234_567), "1 234 567")
         XCTAssertEqual(ChartMath.formatDetailNumber(-12_345_678), "-12 345 678")
+        XCTAssertEqual(ChartMath.formatDetailNumber(12_345.67), "12 345.67")
+        XCTAssertEqual(ChartMath.formatDetailNumber(-1_234_567.5), "-1 234 567.5")
+        XCTAssertEqual(ChartMath.formatDetailNumber(999.996), "1 000")
         XCTAssertEqual(ChartMath.formatDetailNumber(12.34), "12.34")
         XCTAssertEqual(ChartMath.formatDetailNumber(12.30), "12.3")
         XCTAssertEqual(ChartMath.formatDetailNumber(-0.001), "-0")

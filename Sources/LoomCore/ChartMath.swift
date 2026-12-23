@@ -94,8 +94,7 @@ public enum ChartMath {
                 let s = series[only]
                 let weight = w[only]
                 if let mm = s.minMax(in: window) {
-                    let top = Swift.max(0, mm.max * weight)
-                    return (0...Swift.max(top, 1e-9), nil)
+                    return (rangeFromZero(to: mm.max * weight), nil)
                 }
                 return (0...1, nil)
             }
@@ -137,7 +136,7 @@ public enum ChartMath {
                     }
                 }
             }
-            return (0...Swift.max(maxSum, 1e-9), nil)
+            return (rangeFromZero(to: maxSum), nil)
         }
 
         if type == .bars || (type == .step && !dualAxis) {
@@ -147,14 +146,14 @@ public enum ChartMath {
                     maxVal = Swift.max(maxVal, mm.max * w[si])
                 }
             }
-            return (0...Swift.max(maxVal, 1e-9), nil)
+            return (rangeFromZero(to: maxVal), nil)
         }
 
         if dualAxis && series.count >= 2 {
             let r0 = series[0].minMax(in: window) ?? (0, 1)
             let r1 = series[1].minMax(in: window) ?? (0, 1)
             if type == .step {
-                return (0...Swift.max(1e-9, r0.max), 0...Swift.max(1e-9, r1.max))
+                return (rangeFromZero(to: r0.max), rangeFromZero(to: r1.max))
             }
             return (normalizeSpan(r0.min, r0.max), normalizeSpan(r1.min, r1.max))
         }
@@ -172,6 +171,10 @@ public enum ChartMath {
         }
         if type == .area && loVal > 0 { loVal = 0 }
         return (normalizeSpan(loVal, hiVal), nil)
+    }
+
+    private static func rangeFromZero(to top: Double) -> ClosedRange<Double> {
+        0...(top > 0 ? top : 1)
     }
 
     private static func normalizeSpan(_ lo: Double, _ hi: Double) -> ClosedRange<Double> {
@@ -725,7 +728,10 @@ public enum ChartMath {
         if abs(value - value.rounded()) < 1e-6 && abs(value) < 9e15 {
             return formatGroupedInteger(Int64(value.rounded()))
         }
-        return trimFraction(value, digits: 2)
+        let text = trimFraction(value, digits: 2)
+        let whole = text.prefix { $0 != "." }
+        guard abs(value) >= 999, abs(value) < 9e15, let integer = Int64(whole) else { return text }
+        return formatGroupedInteger(integer) + text[whole.endIndex...]
     }
 
     public static func formatCurrencyDetail(_ value: Double, currency: String) -> String {
@@ -796,17 +802,6 @@ public enum ChartMath {
         indices.removeAll(keepingCapacity: true)
         guard let first = x.first, let last = x.last, plotWidth > 0, stepInterval > 0 else { return }
         let daily = format == .day || format == .timeOfDay
-        let scaleInterval: Double
-        if type == .line || type == .area {
-            switch format {
-            case .day, .auto: scaleInterval = 86_400
-            case .hour: scaleInterval = 3_600
-            case .minutes5: scaleInterval = 300
-            case .timeOfDay: scaleInterval = stepInterval
-            }
-        } else {
-            scaleInterval = stepInterval
-        }
 
         let start = first - (type.usesTrailingBuckets ? stepInterval : 0)
         let span = last - start
@@ -814,7 +809,9 @@ public enum ChartMath {
         let upper = start + range.upperBound * span
         let visibleSpan = upper - lower
         let maxLabels = Double(plotWidth) / (daily ? 50 : 40)
-        let targetStride = max(visibleSpan / scaleInterval / maxLabels, visibleSpan / stepInterval / Double(plotWidth))
+        let visibleSamples = samplePosition(of: upper, in: x, stepInterval: stepInterval)
+            - samplePosition(of: lower, in: x, stepInterval: stepInterval)
+        let targetStride = visibleSamples / maxLabels
         var stride = 1
         while Double(stride) < targetStride && stride < x.count {
             stride *= 2
@@ -831,6 +828,13 @@ public enum ChartMath {
             if value > upper + bleed { break }
             index += stride
         }
+    }
+
+    private static func samplePosition(of value: Double, in x: [Double], stepInterval: Double) -> Double {
+        let next = lowerBound(x, target: value)
+        guard next > 0 else { return (value - x[0]) / stepInterval }
+        guard next < x.count else { return Double(x.count - 1) }
+        return Double(next) - (x[next] - value) / (x[next] - x[next - 1])
     }
 
     public static func formatXLabel(_ xValue: Double, format: ChartXFormat) -> String {

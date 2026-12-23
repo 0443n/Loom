@@ -31,11 +31,12 @@ public struct ChartTooltip: Equatable {
         guard data.x.indices.contains(index) else { return nil }
         let rows = Self.rows(data: data, type: type, options: options, visible: visible, index: index)
         guard !rows.isEmpty else { return nil }
-        if type == .step && !options.dualAxis, let hour = Int(exactly: data.x[index].rounded(.towardZero)) {
-            title = "\(hour):00"
-        } else {
-            title = ChartMath.formatDetailDate(data.x[index], zoomed: zoomed)
-        }
+        let format = type == .step && !options.dualAxis
+            ? ChartMath.resolvedXFormat(options.xFormat, x: data.x, stepInterval: data.stepInterval)
+            : options.xFormat
+        title = format == .timeOfDay
+            ? ChartMath.formatXLabel(data.x[index], format: format)
+            : ChartMath.formatDetailDate(data.x[index], zoomed: zoomed)
         self.rows = rows
         showsArrow = !zoomed && (options.zoomable || (type == .percent && options.zoomToPie))
         showsShares = type == .percent
@@ -79,6 +80,7 @@ public struct ChartTooltipLayout: Equatable {
     public static let rowHeight: CGFloat = 18
     public static let baseline: CGFloat = 13
     public static let currencyAdvance: CGFloat = 11
+    private static let columnGap: CGFloat = 8
 
     public let size: CGSize
     public let cornerRadius: CGFloat
@@ -96,7 +98,8 @@ public struct ChartTooltipLayout: Equatable {
         let shareColumn: CGFloat = tooltip.showsShares ? 45 : 0
         let header = tooltip.title.isEmpty && !tooltip.showsArrow ? 0 : Self.rowHeight
         let valueColumn = zip(tooltip.rows, valueWidths).map { $1 + ($0.currency.isEmpty ? 0 : Self.currencyAdvance) }.max() ?? 0
-        let width = (2 * side + shareColumn + max(60, labelWidths.max() ?? 0, titleWidth) + valueColumn).rounded(.up)
+        let labelColumn = (labelWidths.max() ?? 0) + Self.columnGap
+        let width = (2 * side + shareColumn + max(60, labelColumn, titleWidth) + valueColumn).rounded(.up)
         size = CGSize(width: width, height: top * 2 + header + CGFloat(tooltip.rows.count) * Self.rowHeight)
         cornerRadius = glass ? 14 : 5
         titleX = side

@@ -585,6 +585,24 @@ final class Loom3DPhysicsTests: XCTestCase {
         XCTAssertLessThan(w.position(bob).y, 5)
     }
 
+    func testJointHertzSetsHowFastAJointCloses() {
+        func gap(_ configure: (inout P3WorldDef) -> Void) -> Float {
+            let w = world()
+            w.def.gravity = .zero
+            configure(&w.def)
+            let a = w.createBody(P3BodyDef(type: .static))
+            let b = w.createBody(P3BodyDef(type: .dynamic))
+            w.addShape(b, .sphere(radius: 0.2))
+            w.createJoint(P3JointDef(type: .ball, bodyA: a, bodyB: b))
+            w.setTransform(b, position: V3(0.5, 0, 0), rotation: w.rotation(b))
+            run(w, 10)
+            return simd_length(w.position(b))
+        }
+        XCTAssertLessThan(gap { _ in }, 0.02)
+        XCTAssertGreaterThan(gap { $0.jointHertz = 2 }, 0.3)
+        XCTAssertLessThan(gap { $0.contactHertz = 2 }, 0.02)
+    }
+
     func testHingeLimitAndMotor() {
         let w = world()
         let anchor = w.createBody(P3BodyDef(type: .static, position: V3(0, 5, 0)))
@@ -634,6 +652,25 @@ final class Loom3DPhysicsTests: XCTestCase {
         run(w, 240)
         XCTAssertEqual(w.position(b).y, 5, accuracy: 0.05)
         XCTAssertGreaterThan(abs(w.rotation(b).real), 0.995)
+    }
+
+    func testShapeAddedAfterAJointKeepsTheAnchorOnTheBody() {
+        for type in [P3JointType.ball, .hinge, .fixed, .slider] {
+            let w = world()
+            w.def.gravity = .zero
+            let a = w.createBody(P3BodyDef(type: .static, position: V3(0, 5, 0)))
+            let b = w.createBody(P3BodyDef(type: .dynamic, position: V3(1, 5, 0)))
+            w.addShape(b, .box(halfExtents: V3(repeating: 0.2)))
+            var jd = P3JointDef(type: type, bodyA: a, bodyB: b)
+            jd.worldAnchor = V3(0, 5, 0)
+            let joint = w.createJoint(jd)
+            var side = P3ShapeDef()
+            side.position = V3(2, 1, 0)
+            w.addShape(b, .box(halfExtents: V3(repeating: 0.2)), side)
+            XCTAssertEqual(w.sliderTranslation(joint), 0, accuracy: 1e-5, "\(type)")
+            run(w, 60)
+            XCTAssertLessThan(simd_length(w.position(b) - V3(1, 5, 0)), 1e-3, "\(type)")
+        }
     }
 
     func testSliderStaysOnAxisWithinLimits() {
