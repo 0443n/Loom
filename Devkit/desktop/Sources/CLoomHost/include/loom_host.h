@@ -266,6 +266,11 @@ typedef struct {
     uint64_t seconds, microseconds;
     bool dated;
 } LoomLocation;
+typedef struct {
+    double red, green, blue;
+    uint32_t color_scheme;
+    bool has_accent, reduced_motion;
+} LoomPortalAppearance;
 bool loom_portal_connect(void (*_Nonnull event)(uint32_t kind, uint32_t id, uint32_t code, const char *_Nonnull text),
                          void (*_Nonnull located)(const char *_Nonnull session, LoomLocation place));
 void loom_portal_text(const char *_Nonnull name, const char *_Nonnull text);
@@ -278,6 +283,7 @@ void loom_portal_create_session(uint32_t id, const char *_Nonnull token, uint32_
 void loom_portal_start_session(uint32_t id, const char *_Nonnull session, const char *_Nonnull token);
 void loom_portal_inhibit(uint32_t id, const char *_Nonnull token, const char *_Nonnull reason);
 void loom_portal_access_camera(uint32_t id, const char *_Nonnull token);
+void loom_portal_appearance(uint32_t id, void (*_Nonnull appeared)(uint32_t id, bool found, LoomPortalAppearance appearance));
 void loom_portal_close(const char *_Nonnull handle);
 void loom_portal_close_session(const char *_Nonnull session);
 bool loom_portal_open_uri(const char *_Nonnull uri);
