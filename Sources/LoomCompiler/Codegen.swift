@@ -176,6 +176,22 @@ public enum LoomCompiler {
                 preludeTypesOnly = file.types.isEmpty
                 file.types.merge(prelude.types) { local, _ in local }
             }
+            let declared = Set(file.functions.map(\.name)).union(file.actionFunctions.keys)
+            for function in prelude.functions(reachableFrom: referencing) {
+                if declared.contains(function.name) {
+                    let local = file.functions.first { $0.name == function.name }?.loc ?? file.actionFunctions[function.name]?.loc
+                    throw CompileError(message: "func \(function.name) has the name of a prelude func; rename it", line: local?.line ?? 1, column: local?.column ?? 1)
+                }
+                file.functions.append(function)
+                if let types = prelude.functionTypes[function.name] { file.functionTypes[function.name] = types }
+                if let bindings = prelude.funcBindings[function.name] { file.funcBindings[function.name] = bindings }
+                if var linked = graph {
+                    for module in linked.sources.keys where linked.visible[module]?[function.name] == nil {
+                        linked.visible[module, default: [:]][function.name] = function.name
+                    }
+                    graph = linked
+                }
+            }
             if !prelude.constants.isEmpty {
                 var linked = graph ?? ModuleGraph()
                 linked.prelude = prelude.components

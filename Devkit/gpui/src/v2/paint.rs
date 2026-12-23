@@ -370,7 +370,6 @@ impl Painter<'_, '_> {
                         scene.insert_primitive(path);
                     }
                 }
-                76 => gpu::ring(self.renderer, scene, state, item, &mut self.cache.uniforms)?,
                 21 => state.text(scene, item, &mut self.cache.retained_texts),
                 64 | 65 => self.gradient(scene, state, item)?,
                 69 => gpu::backdrop(self.renderer, scene, state, item)?,

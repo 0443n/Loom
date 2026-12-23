@@ -513,7 +513,7 @@ impl List {
                         union_areas(area, shadow)
                     }
                 }
-                4 | 64 | 65 | 69 | 76 => {
+                4 | 64 | 65 | 69 => {
                     let item = &items[n];
                     floats::<4>(&bytes[item.at + 8..item.at + item.len], 0)
                 }
