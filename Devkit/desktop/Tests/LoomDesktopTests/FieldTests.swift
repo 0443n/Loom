@@ -635,6 +635,67 @@ final class FieldTests: XCTestCase {
         }
     }
 
+    func testADoubleClickSelectsTheWordUnderThePointerInBothDirections() throws {
+        for words in [["one", "two"], ["שלום", "עולם"], ["שלום", "abc", "עולם"], ["one", "שלום", "two"]] {
+            let (screen, field) = try noteScreen(words.joined(separator: " "))
+            let e = try XCTUnwrap(field.element), origin = screen.window(e).bounds(CGRect(origin: .zero, size: e.frame.size)).origin
+            var letter = 0
+            for word in words {
+                for _ in word {
+                    let rect = try XCTUnwrap(FieldLayout(e, screen.type, field: field, texts: screen.painter.texts).rects(letter..<letter + 1).first)
+                    for part in [0.1, 0.4, 0.6, 0.9] {
+                        let p = CGPoint(x: origin.x + rect.minX + rect.width * part, y: origin.y + rect.midY)
+                        screen.down(p, button: 0, clicks: 2, modifiers: 0)
+                        screen.up(p, button: 0, clicks: 2, modifiers: 0)
+                        XCTAssertEqual(field.edit.selected, word, "letter \(letter) at \(part)")
+                    }
+                    letter += 1
+                }
+                letter += 1
+            }
+        }
+    }
+
+    func testUndoTakesBackTypingAndDeletingInOneStep() throws {
+        let (screen, field) = try noteScreen("", ".lineLimit(4)")
+        func type(_ text: String) { for letter in text { screen.edit(0, session: field.session, range: nil, text: String(letter), selected: nil) } }
+        func press(_ keys: String...) { for key in keys { screen.key(key, modifiers: 0) } }
+        func undo() -> String {
+            screen.key("z", modifiers: 16)
+            return field.edit.text
+        }
+        type("hello")
+        press("enter")
+        type("you")
+        XCTAssertEqual(undo(), "")
+        screen.key("z", modifiers: 17)
+        XCTAssertEqual(field.edit.text, "hello\nyou")
+        type("ng")
+        press("left", "right")
+        type("er")
+        screen.edit(4, session: field.session, range: nil, text: "!!", selected: nil)
+        type("ok")
+        press("backspace", "backspace", "backspace")
+        XCTAssertEqual(field.edit.text, "hello\nyounger!")
+        for text in ["hello\nyounger!!ok", "hello\nyounger!!", "hello\nyounger", "hello\nyoung", "hello\nyou", ""] { XCTAssertEqual(undo(), text) }
+        type(String(repeating: "a", count: 300))
+        XCTAssertEqual(undo(), "")
+        type("a")
+        screen.key("enter", modifiers: 1)
+        type("b")
+        XCTAssertEqual(field.edit.text, "a\nb")
+        XCTAssertEqual(undo(), "")
+        type("abcd")
+        screen.key("home", modifiers: 0)
+        press("delete", "delete")
+        XCTAssertEqual(field.edit.text, "cd")
+        XCTAssertEqual(undo(), "abcd")
+        screen.key("a", modifiers: 16)
+        type("xy")
+        XCTAssertEqual(undo(), "abcd")
+        XCTAssertEqual(field.edit.selected, "abcd")
+    }
+
     func testATripleClickSelectsTheParagraph() throws {
         let (screen, field) = try noteScreen("one two\\nthree four\\nfive six", ".lineLimit(5)")
         let start = try point(screen, field, on: 10)
