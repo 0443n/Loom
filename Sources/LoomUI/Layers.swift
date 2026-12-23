@@ -2196,7 +2196,7 @@ final class TextLayer: LoomLayer {
                     m.frame = frame
                     replaceSublayer(l, with: m)
                 }
-                media.hosted(in: renderer?.mediaOwnerView)
+                media.hosted(in: renderer?.mediaOwnerView?.appKitView)
                 key.scale = nil
                 key.tint = tint
                 emoji[i] = EmojiSlot(layer: m, key: key, media: media)

@@ -12,6 +12,7 @@ package enum LoomScreens {
 
 open class LoomOverlayPanel {
     public typealias Level = NSWindow.Level
+    public static let standardLevel = Level.normal
 
     public let window: NSWindow
     private let content: NSView

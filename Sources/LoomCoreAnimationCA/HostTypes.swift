@@ -267,6 +267,8 @@ public enum LoomColorPickerPalette {
         NSColor(white: brightness, alpha: 1).cgColor
     }
 
+    package static let cardShade = NSColor(red: 0, green: 0x3a / 255.0, blue: 0x80 / 255.0, alpha: 1).cgColor
+
     package static func darkened(_ color: CGColor, by factor: CGFloat) -> CGColor {
         let color = (NSColor(cgColor: color) ?? .black).usingColorSpace(.deviceRGB) ?? .black
         var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
@@ -496,4 +498,12 @@ public final class LoomDeformableShape {
         path.closeSubpath()
         return path
     }
+}
+
+extension CALayer {
+    package var isHostFlipped: Bool? { (delegate as? NSView)?.isFlipped }
+}
+
+extension LoomFont {
+    package func width(of text: String) -> CGFloat { (text as NSString).size(withAttributes: [.font: self]).width }
 }

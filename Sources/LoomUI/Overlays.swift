@@ -98,7 +98,7 @@ public final class LoomOverlayWindow: LoomOverlayPanel {
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
     }
 
-    public init(document: Document, screenFrame: CGRect, level: Level = .normal, theme: LoomTheme = .light,
+    public init(document: Document, screenFrame: CGRect, level: Level = LoomOverlayPanel.standardLevel, theme: LoomTheme = .light,
                 initialState: [String: Value] = [:], images: LoomImageSource? = nil, media: LoomNativeControlFactory? = nil,
                 layers: LoomHostedLayerFactory? = nil, trust: LoomTrust = .user) {
         view = LoomView(document: document, theme: theme, initialState: initialState, frame: CGRect(origin: .zero, size: screenFrame.size),

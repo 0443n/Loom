@@ -850,7 +850,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var fallbackSecrets: [ObjectIdentifier: LoomFieldSecretInput] = [:]
     let followedOpacity = LoomFollowedOpacity()
     let followedTargets = LoomFollowTargets()
-    let viewportFollowers = NSHashTable<NSView>.weakObjects()
+    let viewportFollowers = NSHashTable<AnyObject>.weakObjects()
     var followSuppressed: [ObjectIdentifier: CFTimeInterval] = [:]
     var cubeFollowers = Set<ObjectIdentifier>()
     private(set) var nativeStamps: [ObjectIdentifier: NativeStamp] = [:]

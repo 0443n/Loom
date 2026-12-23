@@ -172,3 +172,24 @@ public final class LoomWindowScale: NSObject {
         }
     }
 }
+
+package enum LoomLayerWindow {
+    package static func of(_ layer: CALayer?) -> NSWindow? {
+        var current = layer
+        while let layer = current {
+            if let view = layer.delegate as? NSView { return view.window }
+            current = layer.superlayer
+        }
+        return nil
+    }
+
+    package static func displaySpace(of layer: CALayer?) -> CGColorSpace? {
+        let window = of(layer)
+        return window?.colorSpace?.cgColorSpace ?? (window?.screen ?? NSScreen.main)?.colorSpace?.cgColorSpace
+    }
+
+    package static func isShown(_ layer: CALayer?) -> Bool {
+        guard let window = of(layer) else { return false }
+        return window.isVisible && window.occlusionState.contains(.visible)
+    }
+}

@@ -25,5 +25,16 @@ package struct LoomDrawnLine {
 
     package init(_ line: CTLine) { self.line = line }
 
+    package var width: CGFloat { CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) }
+
+    package var ascent: CGFloat {
+        var ascent: CGFloat = 0
+        CTLineGetTypographicBounds(line, &ascent, nil, nil)
+        return ascent
+    }
+
+    package static func capHeight(of font: CTFont) -> CGFloat { CTFontGetCapHeight(font) }
+    package static func height(of font: CTFont) -> CGFloat { CTFontGetAscent(font) + CTFontGetDescent(font) }
+
     package func draw(in context: CGContext) { CTLineDraw(line, context) }
 }
