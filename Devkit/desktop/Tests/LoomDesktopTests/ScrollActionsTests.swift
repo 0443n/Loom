@@ -460,4 +460,54 @@ final class ScrollActionsTests: XCTestCase {
         screen.frame(size, scale: 1, time: 1)
         XCTAssertEqual(list.scrollOffset.y, 200, accuracy: 1)
     }
+
+    func testAScrollInAClosedPageLandsBeforeThePageOpens() throws {
+        let calls = [("to(\"row-30\", \"top\"", "row-30"), ("to(\"list\", \"bottom\"", "row-98"), ("toOffset(\"list\", 240", "row-10"), ("by(\"list\", 240", "row-10")]
+        for (call, first) in calls {
+            for animated in [true, false] {
+                let screen = try open("""
+                state page = 0
+                Pager(selection: $page) {
+                    Rect()
+                    ScrollView { List(spacing: 0) { for i in range(100) key i { Rect().frame(height: i < 10 ? 24 : 50).id("row-\\(i)") } } }.id("list")
+                }
+                on go() { scroll.\(call), \(animated)) }
+                on turn() { page = 1 }
+                """)
+                for (step, action) in ["go", "turn", nil].enumerated() {
+                    if let action { XCTAssertTrue(screen.runtime.handle(action, [])) }
+                    screen.frame(size, scale: 1, time: Double(step + 1))
+                    let row = try XCTUnwrap(find(screen, first))
+                    XCTAssertEqual(screen.window(row).bounds(CGRect(origin: .zero, size: row.frame.size)).minY, 0, accuracy: 1, "\(call) animated: \(animated) in frame \(step)")
+                }
+            }
+        }
+    }
+
+    func testAScrollToABuiltRowOfAClosedPageLandsBelowNewRows() throws {
+        let screen = try open("""
+        state page = 1
+        state first = 0
+        Pager(selection: $page) {
+            Rect()
+            ScrollView { List(spacing: 0) { for i in range(first, 100) key i { Rect().frame(height: 50).id("row-\\(i)") } } }
+        }
+        on turn(p) { page = p }
+        on go() { first = -40; scroll.to("row-1", "top", false) }
+        """)
+        var time = 0.0
+        func run(_ action: String, _ args: [Value] = []) {
+            XCTAssertTrue(screen.runtime.handle(action, args))
+            for _ in 0..<3 {
+                time += 1
+                screen.frame(size, scale: 1, time: time)
+            }
+        }
+        run("turn", [.int(0)])
+        XCTAssertNotNil(find(screen, "row-1"))
+        run("go")
+        run("turn", [.int(1)])
+        let row = try XCTUnwrap(find(screen, "row-1"))
+        XCTAssertEqual(screen.window(row).bounds(CGRect(origin: .zero, size: row.frame.size)).minY, 0)
+    }
 }

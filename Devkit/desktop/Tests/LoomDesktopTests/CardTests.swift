@@ -118,6 +118,20 @@ final class CardTests: XCTestCase {
         return try XCTUnwrap(Desktop.card).frame
     }
 
+    func testAModalWithPagesOpensAtItsFinalHeight() throws {
+        let frame = try openModal("""
+        meta width = 300
+        state page = 0
+        Pager(selection: $page) {
+            ScrollView { List(spacing: 0) { for i in range(2) key i { Rect().fillWidth().frame(height: 60) } } }
+            ScrollView { List(spacing: 0) { for i in range(5) key i { Rect().fillWidth().frame(height: 60) } } }
+        }
+        """)
+        XCTAssertEqual(frame.height, 300)
+        draw()
+        XCTAssertEqual(Desktop.card?.frame, frame)
+    }
+
     func testAModalFollowsTheHeightOfItsContent() throws {
         let frame = try openModal("""
         title "Rows"

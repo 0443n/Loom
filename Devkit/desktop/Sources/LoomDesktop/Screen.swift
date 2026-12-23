@@ -283,6 +283,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let made = LoomLayoutSession(document: document, state: SystemDisplay.settings.seeded(state, for: document), measurer: type, environment: environment, libraries: fixture?.libraries(installed) ?? installed, trust: .app, visibleRowsOnly: true,
                                      imageSizes: { images.size($0) })
         made.engine.rightToLeft = rightToLeft
+        made.engine.holdsHiddenPages = made.runtime.hasPagers && !made.runtime.hasGeometryBindings
         made.runtime.actionTimerClock = { kind, seconds, fire in clock.timer(kind, seconds, fire) }
         fixture?.prepare(made.runtime)
         made.runtime.delegate = self
@@ -501,6 +502,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         takeUpdates()
         keepElements()
         session.engine.scale = CGFloat(scale)
+        session.engine.holdsHiddenPages = false
         let viewport = CGSize(width: width, height: shown ? size.height : limit)
         var root = session.layout(in: viewport)
         let list = topList(root)
@@ -2000,7 +2002,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             input = nil
             _ = hit(runtime.root, p, collectTargets)
         }
-        let blocksPaging = topHit.map { Self.chain($0.element).contains { $0.style.blocksPaging } } ?? false
+        var blocksPaging = topHit.map { Self.chain($0.element).contains { $0.style.blocksPaging } } ?? false
         var targets: [ScrollTarget] = []
         var elements: [String: Element] = [:]
         let turnsPages = !LoomWheelGuard.holdsPages(under: top)
@@ -2018,6 +2020,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 }
                 var target = ScrollTarget(id: id, axis: .horizontal, offset: Double(e.scrollOffset.x), maxOffset: Double(max(0, e.contentSize.width - e.frame.width)))
                 target.mapsVerticalWheel = !e.isPager && !e.style.stripWheel
+                if !e.isPager, target.maxOffset > 0 { blocksPaging = true }
                 targets.append(target)
                 elements[id] = e
             }

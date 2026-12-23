@@ -46,14 +46,18 @@ final class ScrollActions {
         defer { session.keptElements = kept }
         for request in pending {
             guard let target = find(request.id, session, size),
-                  !sequence(first: target, next: { $0.parent }).contains(where: { $0.style.hidden }),
-                  let destination = request.destination(from: target, goal: goal(target)),
+                  !sequence(first: target, next: { $0.parent }).contains(where: { $0.style.hidden }) else { continue }
+            if target.hiddenPage != nil {
+                session.keptElements.append(target)
+                layOut(target, session, size)
+            }
+            guard let destination = request.destination(from: target, goal: goal(target)),
                   destination.offset.isFinite else { continue }
             let scroll = destination.scroll
             screen.endGlide()
             cancel(scroll)
             let current = position(scroll), end = clamp(scroll, destination.offset)
-            let animates = request.animated && !screen.reducesMotion && !scroll.isPager && current != end
+            let animates = request.animated && !screen.reducesMotion && !scroll.isPager && current != end && screen.fieldIsVisible(target)
             var from = current, to = end
             if !animates || scroll.kind == .scroll {
                 move(screen, scroll, end)
@@ -102,12 +106,16 @@ final class ScrollActions {
     private func settle(_ request: LoomScrollRequest, _ target: Element, _ scroll: Element,
                         _ screen: Screen, _ session: LoomLayoutSession, _ size: CGSize) {
         session.keptElements.append(target)
-        _ = session.layout(in: size)
+        layOut(target, session, size)
         for _ in 0..<3 {
             guard let end = revisedOffset(request, target, scroll), abs(end - position(scroll)) > 0.5 else { break }
             move(screen, scroll, end)
-            _ = session.layout(in: size)
+            layOut(target, session, size)
         }
+    }
+
+    private func layOut(_ target: Element, _ session: LoomLayoutSession, _ size: CGSize) {
+        session.engine.layOutHiddenPages(around: target) { _ = session.layout(in: size) }
     }
 
     private func find(_ id: String, _ session: LoomLayoutSession, _ size: CGSize) -> Element? {
