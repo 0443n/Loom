@@ -2,6 +2,7 @@ import AVFoundation
 import LoomCore
 
 public typealias LoomSampleBuffer = CMSampleBuffer
+public typealias LoomVideoLayer = AVSampleBufferDisplayLayer
 
 public final class LoomCaptureMask: AVSampleBufferDisplayLayer {
     package final class Request {
