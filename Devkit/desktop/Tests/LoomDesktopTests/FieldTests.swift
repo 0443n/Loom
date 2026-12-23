@@ -101,6 +101,7 @@ final class FieldTests: XCTestCase {
     }
 
     func testFieldEmptiedByItsDocumentShowsItsStart() throws {
+        prepareDesktopText()
         let document = try LoomCompiler.compile("""
         state text = ""
         on clear() { text = "" }
