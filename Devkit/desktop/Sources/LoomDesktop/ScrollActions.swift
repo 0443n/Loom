@@ -47,7 +47,7 @@ final class ScrollActions {
         for request in pending {
             guard let target = find(request.id, session, size),
                   !sequence(first: target, next: { $0.parent }).contains(where: { $0.style.hidden }),
-                  let destination = request.destination(from: target),
+                  let destination = request.destination(from: target, goal: goal(target)),
                   destination.offset.isFinite else { continue }
             let scroll = destination.scroll
             screen.endGlide()
@@ -107,20 +107,30 @@ final class ScrollActions {
         guard let root = session.runtime.root else { return nil }
         func match(_ node: Element) -> Element? {
             if node.style.id == id { return node }
-            for child in node.children {
+            for child in node.children where node.hostsChosenAlternative(child) {
                 if let target = match(child) { return target }
             }
             return nil
         }
         if let element = match(root) { return element }
-        guard let row = session.runtime.realizeRow(withId: id) else { return nil }
-        session.keptElements.append(row)
-        _ = session.layout(in: size)
-        return match(row)
+        var row: Element?
+        while let created = session.runtime.realizeRow(withId: id, in: row) {
+            session.keptElements.append(created)
+            _ = session.layout(in: size)
+            if let element = match(root) { return element }
+            row = created
+        }
+        return nil
     }
 
     private func position(_ e: Element) -> CGFloat {
         e.kind == .hscroll ? e.scrollOffset.x : e.scrollOffset.y
+    }
+
+    private func goal(_ scroll: Element) -> CGFloat? {
+        guard let motion = motions[ObjectIdentifier(scroll)], motion.scroll === scroll,
+              let target = motion.target, target.style.id == motion.request.id else { return nil }
+        return revisedOffset(motion.request, target, scroll) ?? motion.to
     }
 
     private func clamp(_ e: Element, _ value: CGFloat) -> CGFloat {
