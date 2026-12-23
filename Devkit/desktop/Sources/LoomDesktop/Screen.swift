@@ -406,7 +406,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let e = focused, !LoomFocusTraversal.isVisible(e, in: runtime, forTab: false) { focused = nil }
         if let e = drag, (e.parent == nil && e !== root) || e.style.disabled || isBusy(e),
            e.kind == .colorPicker || e.kind == .stepSlider || SeekBar.hasKnob(e) { drag = nil }
-        if let choice = painter.stepChoice, choice.element !== drag, !choice.holds(at: clock.now) { painter.stepChoice = nil }
+        followSteps(dragged: drag, at: time)
         if let pressed = painter.pressed, pressed.kind == .button, pressed.style.disabled {
             cancelLongPress()
             painter.pressed = nil
@@ -525,7 +525,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private var keptElements: [Element] {
-        [painter.field?.element, focused, painter.selection?.element, painter.timeEntry?.element, painter.stepChoice?.element, pinched, painter.pressed, pressing?.element, drag, gesture?.element, painter.reorder?.row, painter.bar.held, hoverHandler.element, scrubbed?.element, scrubHover?.element].compactMap { $0 } + dropTargets + painter.swipes.elements + scrollActions.keptTargets
+        [painter.field?.element, focused, painter.selection?.element, painter.timeEntry?.element, pinched, painter.pressed, pressing?.element, drag, gesture?.element, painter.reorder?.row, painter.bar.held, hoverHandler.element, scrubbed?.element, scrubHover?.element].compactMap { $0 } + dropTargets + painter.swipes.elements + painter.stepThumbs.values.map(\.element) + scrollActions.keptTargets
     }
 
     func isBusy(_ e: Element) -> Bool { runtime.hasBusy && e.isInBusySubtree }
@@ -1375,7 +1375,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             drag = nil
             return change(e, .string(ColorPicker.of(e).hex))
         }
-        if let e = drag, e.kind == .stepSlider { settle(e) }
+        if let e = drag, e.kind == .stepSlider { releaseStep(e) }
         offerSelection()
         selecting = false
         selectingText = false
@@ -1674,7 +1674,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return
         }
         if e.kind == .stepSlider {
-            painter.stepChoice = StepChoice(element: e, position: painter.track(e).position(atX: local.x), reported: reportedStep(e), host: hostStep(e))
+            slideStep(e, to: local)
             return loom_host_redraw()
         }
         let s = e.style, f = fraction(e, at: local), value = s.minValue + f * (s.maxValue - s.minValue)
@@ -3303,37 +3303,12 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func step(_ e: Element, to value: Double) {
         let s = e.style
         if e.kind == .stepSlider {
-            choose(value, in: e, until: nil)
+            chooseStep(value, in: e)
         } else if e.kind == .slider {
             var next = max(s.minValue, min(s.maxValue, value))
             if let step = s.step, step > 0 { next = min(s.maxValue, s.minValue + ((next - s.minValue) / step).rounded() * step) }
             if next != currentValue(s) { change(e, .double(next)) }
         }
-    }
-
-    private func reportedStep(_ e: Element) -> Int {
-        let host = hostStep(e)
-        guard let choice = painter.stepChoice, choice.element === e, choice.host == host else { return host }
-        return choice.reported
-    }
-
-    private func hostStep(_ e: Element) -> Int { LoomStepSliderGeometry.index(of: currentValue(e.style), count: e.style.stepCount) }
-
-    func shownStep(_ e: Element) -> Int {
-        guard let choice = painter.stepChoice, choice.element === e else { return hostStep(e) }
-        return LoomStepSliderGeometry.index(of: Double(choice.position), count: e.style.stepCount)
-    }
-
-    private func settle(_ e: Element) {
-        guard let choice = painter.stepChoice, choice.element === e, !e.style.disabled, !isBusy(e) else { return painter.stepChoice = nil }
-        choose(Double(choice.position), in: e, until: clock.now + StepChoice.hold)
-    }
-
-    private func choose(_ step: Double, in e: Element, until: Double?) {
-        guard e.style.stepCount > 0 else { return }
-        let index = LoomStepSliderGeometry.index(of: step, count: e.style.stepCount), old = reportedStep(e)
-        painter.stepChoice = StepChoice(element: e, position: CGFloat(index), reported: index, host: hostStep(e), until: until)
-        if index != old { change(e, .int(index)) }
     }
 
     private func reveal(_ e: Element, _ part: CGRect? = nil, pages: Bool = true) {

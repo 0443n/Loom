@@ -830,6 +830,8 @@ final class GlassTests: XCTestCase {
         state step = 0
         StepSlider(value: step, steps: ["1h", "1d", "1w", "Never"]).padding(h: 14, v: 12).fillWidth().onChange { step = newValue }
         """, size: size)
+        screen.clock.uptime = { 0 }
+        draw(screen, size)
         func lens() throws -> CGRect { bounds(try XCTUnwrap(programs.last)) }
         XCTAssertTrue(programs.isEmpty)
         screen.down(CGPoint(x: 200, y: 47), button: 0, clicks: 1, modifiers: 0)

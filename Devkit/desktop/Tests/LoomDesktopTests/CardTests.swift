@@ -371,6 +371,31 @@ final class CardTests: XCTestCase {
         XCTAssertEqual(page?.runtime.value(of: "clicks"), .int(0))
     }
 
+    func testAPopoverReportsAClickedStepWhenItCloses() throws {
+        let frame = try openPopover(), below = CGPoint(x: frame.midX, y: frame.maxY + 60)
+        XCTAssertTrue(Desktop.close())
+        try write("popover", """
+        meta presentation = "popover"
+        meta width = 200
+        meta height = 100
+        state picks = []
+        VStack(spacing: 0) {
+            StepSlider(value: 0, steps: ["A", "B", "C"]).padding(h: 14, v: 12).fillWidth().onChange { picks = picks + [newValue] }.id("steps")
+        }
+        """)
+        let ways: [() throws -> Void] = [{ self.move(to: below); self.draw(after: 0.25) }, { self.click(below) }, { try self.press("escape") }]
+        for leave in ways {
+            try tap("open")
+            let popover = top, steps = try place("steps")
+            click(CGPoint(x: steps.maxX - 14, y: steps.minY + 47))
+            XCTAssertEqual(popover?.runtime.value(of: "picks"), .list([]))
+            try leave()
+            XCTAssertNil(Desktop.card)
+            draw(after: 1)
+            XCTAssertEqual(popover?.runtime.value(of: "picks"), .list([.int(2)]))
+        }
+    }
+
     func testAModalReplacesThePopoverThatOpensIt() throws {
         _ = try openPopover("on key(name) { text = name }\non next() { emit(\"open\", \"modal\") }")
         try write("modal", "meta presentation = \"modal\"\nRect().frame(height: 60)")

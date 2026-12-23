@@ -76,7 +76,7 @@ final class Painter {
     private var hidesDividers = false
     private var isCalm = false
     var timeEntry: TimeEntry?
-    var stepChoice: StepChoice?
+    var stepThumbs: [ObjectIdentifier: StepThumb] = [:]
     var toggleDrag: ToggleDrag?
     var toggleChoices: [ObjectIdentifier: LoomToggleChoice] = [:]
     let texts = FieldTexts()

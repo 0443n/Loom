@@ -243,6 +243,7 @@ extension Desktop {
         for layer in closed.reversed() {
             layer.screen.makeWay()
             layer.document.unfocus()
+            layer.document.reportSteps()
         }
         loom_host_redraw()
         return true
