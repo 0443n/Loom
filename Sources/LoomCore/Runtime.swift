@@ -241,6 +241,7 @@ public final class Element {
         set { if anchorsBottom { scrollState.sticksToBottom = newValue } }
     }
     public var maxScrollOffset: CGFloat { max(0, contentSize.height - frame.height) }
+    public var pageDistance: CGFloat { max(1, frame.height - contentInsetTop - contentInsetBottom - 24) }
     public var elasticOffsets: Bool {
         get { scroll?.elastic ?? false }
         set { if newValue || scroll != nil { scrollState.elastic = newValue } }

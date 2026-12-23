@@ -181,7 +181,7 @@ final class KeyboardFocusTests: XCTestCase {
             return found
         }
         _ = press(screen, "space")
-        XCTAssertEqual(offset(), 90)
+        XCTAssertEqual(offset(), 76)
         _ = press(screen, "shift+space")
         XCTAssertEqual(offset(), 0)
     }

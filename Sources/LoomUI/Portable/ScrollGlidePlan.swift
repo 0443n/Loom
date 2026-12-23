@@ -34,10 +34,6 @@ extension Element {
         return y > maxY ? y - maxY : 0
     }
 
-    var pageDistance: CGFloat {
-        max(1, frame.height - contentInsetTop - contentInsetBottom - 24)
-    }
-
     func scrollOffset(turning page: LoomScrollPage) -> CGFloat? {
         guard page.isHorizontal == (kind == .hscroll) else { return nil }
         if page.isHorizontal {

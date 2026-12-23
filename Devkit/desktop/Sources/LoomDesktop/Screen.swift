@@ -280,7 +280,10 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         frameRoot = rootScreen
         frameNumber = number
         if size != self.size || !shown { resized?(size) }
-        if size != self.size { painter.hostMenu?.fit(in: size) }
+        if size != self.size {
+            painter.hostMenu?.fit(in: size)
+            if let menu = painter.menu, menu.frame.maxX > size.width || menu.frame.maxY > size.height { painter.menu = nil }
+        }
         var canvas = canvas
         canvas.scale = scale
         self.size = size
@@ -3178,9 +3181,25 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
     }
 
+    private func scrollForKeys() -> Element? {
+        func scrolls(_ e: Element) -> Bool { e.kind == .scroll && e.maxScrollOffset > 0 }
+        if let (e, _) = hit(runtime.root, pointer ?? CGPoint(x: size.width / 2, y: size.height / 2), { e, _ in scrolls(e) }) { return e }
+        func first(in e: Element) -> Element? {
+            if scrolls(e) { return e }
+            if e.isPager {
+                let pages = e.layoutChildren
+                return pages.indices.contains(e.selectedPage) ? first(in: pages[e.selectedPage]) : nil
+            }
+            for (child, look) in painter.shownChildren(e) where !look.hidden { if let found = first(in: child) { return found } }
+            return nil
+        }
+        return painter.look(runtime.root).hidden ? nil : first(in: runtime.root)
+    }
+
     private func page(_ name: String, back: Bool) {
-        guard let (e, _) = hit(runtime.root, pointer ?? CGPoint(x: size.width / 2, y: size.height / 2), { e, _ in e.kind == .scroll && e.maxScrollOffset > 0 }) else { return }
-        let steps: [String: CGFloat] = ["up": -40, "down": 40, "pageup": -e.frame.height * 0.9, "pagedown": e.frame.height * 0.9, "space": e.frame.height * (back ? -0.9 : 0.9), "home": -.greatestFiniteMagnitude, "end": .greatestFiniteMagnitude]
+        guard let e = scrollForKeys() else { return }
+        let page = e.pageDistance
+        let steps: [String: CGFloat] = ["up": -40, "down": 40, "pageup": -page, "pagedown": page, "space": back ? -page : page, "home": -.greatestFiniteMagnitude, "end": .greatestFiniteMagnitude]
         guard let step = steps[name] else { return }
         scrollActions.cancel(e)
         e.scrollOffset.y = min(max(0, e.scrollOffset.y + step), e.maxScrollOffset)

@@ -401,8 +401,17 @@ extension Screen {
     func closeStaleMenu() {
         let active = Screen.isWindowActive(), left = wasActive && !active
         wasActive = active
+        if left { closeEditMenus() }
         guard let menu = painter.hostMenu, left && !menu.staysInBackground || menu.opener.map(contains) != true else { return }
         menu.finish(nil)
+    }
+
+    private func closeEditMenus() {
+        if painter.menu != nil {
+            painter.menu = nil
+            loom_host_redraw()
+        }
+        nestedScreens.forEach { $0.closeEditMenus() }
     }
 
     private func contains(_ screen: Screen) -> Bool { screen === self || nestedScreens.contains { $0.contains(screen) } }

@@ -91,4 +91,35 @@ final class EditMenuMotionTests: XCTestCase {
         screen.frame(size, scale: 1, time: 1.1)
         XCTAssertNil(screen.closingMenu)
     }
+
+    func testLeavingTheWindowClosesTheMenusOfFieldsAndText() throws {
+        let active = Screen.isWindowActive
+        defer { Screen.isWindowActive = active }
+        var isActive = true
+        Screen.isWindowActive = { isActive }
+        let field = try open(at: CGPoint(x: 50, y: 40)), window = try Screen(document: LoomCompiler.compile("Media(\"screen:child\").frame(width: 400, height: 300)"), title: "", size: size, state: [:])
+        let child = try Screen(document: LoomCompiler.compile("TextField(\"Name\").frame(width: 400, height: 300)"), title: "", size: size, state: [:])
+        window.embedded = { $0 == "screen:child" ? child : nil }
+        window.frame(size, scale: 1, time: 0)
+        click(window, CGPoint(x: 50, y: 40), button: 1)
+        window.frame(size, scale: 1, time: 1)
+        XCTAssertNotNil(field.openMenu)
+        XCTAssertNotNil(child.openMenu)
+        isActive = false
+        for screen in [field, window] { screen.frame(size, scale: 1, time: 2) }
+        XCTAssertNil(field.openMenu)
+        XCTAssertNil(child.openMenu)
+        isActive = true
+        for screen in [field, window] { screen.frame(size, scale: 1, time: 3) }
+        XCTAssertNil(field.openMenu)
+        XCTAssertNil(child.openMenu)
+    }
+
+    func testAMenuThatNoLongerFitsTheWindowCloses() throws {
+        let screen = try open(at: CGPoint(x: 200, y: 40)), menu = try XCTUnwrap(screen.openMenu)
+        screen.frame(CGSize(width: 390, height: 300), scale: 1, time: 2)
+        XCTAssertNotNil(screen.openMenu)
+        screen.frame(CGSize(width: menu.frame.maxX - 1, height: 300), scale: 1, time: 3)
+        XCTAssertNil(screen.openMenu)
+    }
 }
