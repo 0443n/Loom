@@ -1370,7 +1370,7 @@ final class Painter {
         let state = state(of: e)
         var name = name, tint = state?.tint ?? palette.ink(s.tint)
         if let image = state?.image, !image.isEmpty { name = image }
-        if case let .record(symbol) = s.symbol, Images.isSymbol(name), images.art(name) == nil {
+        if case let .record(symbol) = s.symbol, Images.isSymbol(name), !images.drawsSymbol(name) {
             name = symbol["fallback"]?.asString ?? ""
             tint = tint ?? palette.ink(foreground(e), "accent")
         }
@@ -1379,21 +1379,24 @@ final class Painter {
 
     func image(_ e: Element, _ face: ShownContent.Face, _ c: Canvas, _ rect: CGRect, _ radii: Radii, blur: Double? = nil) {
         let s = e.style, name = face.name
-        if !s.checkmark.isEmpty, !images.takesInk(name), images.symbolSize(name, s.symbol) == nil, let size = images.size(name), size.width > 0, size.height > 0, size != rect.size {
+        if !s.checkmark.isEmpty, !images.takesInk(name), images.symbolSize(name, e) == nil, let size = images.size(name), size.width > 0, size.height > 0, size != rect.size {
             let place = LoomImagePlacement.center.rect(of: size, in: rect)
             if s.clip { return c.clipping(rect, radii) { image(e, face, $0, place, Radii(), blur: blur) } }
             return image(e, face, c, place, radii, blur: blur)
         }
         let tint = face.tint ?? (images.takesInk(name) && !s.originalColors ? palette.ink(foreground(e), "accent") : nil)
         guard !name.isEmpty, rect.width > 0, rect.height > 0 else { return }
+        let blur = blur ?? look(e).blur
+        func symbol() -> Bool { drawsSystemSymbol(e, name, c, rect, radii, tint ?? palette.ink(foreground(e), "accent"), blur: blur) }
         if isFixture, art == nil, images.art(name) == nil {
+            if symbol() { return }
             if case .record = s.symbol { return }
             return standIn(c, rect, tint ?? palette.ink(foreground(e), "accent"))
         }
-        draw(name, c, rect, radii, mode: s.contentMode, current: palette.ink(foreground(e), "text"), tint: tint, blur: blur ?? look(e).blur, gray: s.linearGray && tint == nil, sampling: LoomImageSampling(s.sampling))
+        draw(name, c, rect, radii, mode: s.contentMode, current: palette.ink(foreground(e), "text"), tint: tint, blur: blur, gray: s.linearGray && tint == nil, sampling: LoomImageSampling(s.sampling), symbol: symbol)
     }
 
-    func draw(_ name: String, _ c: Canvas, _ rect: CGRect, _ radii: Radii, mode: String, current: Ink, tint: Ink?, blur: Double = 0, gray: Bool = false, sampling: LoomImageSampling = .linear) {
+    func draw(_ name: String, _ c: Canvas, _ rect: CGRect, _ radii: Radii, mode: String, current: Ink, tint: Ink?, blur: Double = 0, gray: Bool = false, sampling: LoomImageSampling = .linear, symbol: () -> Bool = { false }) {
         if art != nil { spoil() }
         if art?(name, c, rect) == true || hosted(name, c, rect, radii, mode: mode, tint: tint) { return }
         let placement = LoomImagePlacement(mode) ?? .fit
@@ -1447,7 +1450,7 @@ final class Painter {
                 placeholder(name, c, rect, radii)
             }
             if loom_image_duration(id) > 0, loom_image_frame_count(id) > 1 { pace(1.0 / 60) }
-        case nil: placeholder(name, c, rect, radii)
+        case nil: if !symbol() { placeholder(name, c, rect, radii) }
         }
     }
 
