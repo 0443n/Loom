@@ -18,6 +18,7 @@ struct ChartPalette {
     let hoverLine: CGColor
     let tooltipBackground: CGColor
     let tooltipBorder: CGColor
+    let tooltipShadowOpacity: Float
     let previewTint: CGColor
     let previewFrame: CGColor
     let previewHandle: CGColor
@@ -25,10 +26,6 @@ struct ChartPalette {
     let zoomOutBorder: CGColor
     let skeletonBase: CGColor
     let skeletonShine: CGColor
-
-    static let defaultSeriesColors: [UInt32] = [
-        0x3497ED, 0xF34C44, 0x4BD964, 0xFAC737, 0xAF52DE, 0xFF9500, 0x30B0C7, 0xFF2D55
-    ]
 
     init(theme: LoomTheme) {
         self.isDark = theme.isDark
@@ -39,28 +36,33 @@ struct ChartPalette {
         self.background = theme.color(nil, default: "background")
         self.separator = theme.color(nil, default: "separator")
         self.surface = theme.color(nil, default: "surface")
-        self.gridLine = isDark ? LoomTheme.rgb(0x8596AB, 0.20) : LoomTheme.rgb(0x182D3B, 0.10)
-        self.baseLine = isDark ? LoomTheme.rgb(0xBACCE1, 0.45) : LoomTheme.rgb(0x182D3B, 0.35)
-        self.barGridLine = isDark ? LoomTheme.rgb(0xBACCE1, 0.45) : LoomTheme.rgb(0x252529, 0.20)
+        let colors = ChartColors(dark: theme.isDark)
+        self.gridLine = LoomTheme.rgb(colors.gridLine)
+        self.baseLine = LoomTheme.rgb(colors.baseLine)
+        self.barGridLine = LoomTheme.rgb(colors.barGridLine)
         self.hoverLine = baseLine
-        self.tooltipBackground = card.copy(alpha: isDark ? 0.94 : 0.96) ?? card
-        self.tooltipBorder = (isDark ? LoomTheme.rgb(0xFFFFFF, 0.14) : LoomTheme.rgb(0x000000, 0.08))
+        self.tooltipBackground = card.copy(alpha: CGFloat(colors.tooltipOpacity)) ?? card
+        self.tooltipBorder = LoomTheme.rgb(colors.tooltipBorder)
+        self.tooltipShadowOpacity = Float(colors.tooltipShadow.alpha)
         let track = theme.color(nil, default: "track")
         self.previewTint = track.copy(alpha: 0.4) ?? track
-        self.previewFrame = LoomTheme.rgb(isDark ? 0x354659 : 0xCAD4DE)
-        self.previewHandle = isDark ? LoomTheme.rgb(0x000000, 0.34) : LoomTheme.rgb(0xFFFFFF, 0.94)
-        self.zoomOutBackground = isDark ? LoomTheme.rgb(0xFFFFFF, 0.12) : LoomTheme.rgb(0x000000, 0.06)
-        self.zoomOutBorder = isDark ? LoomTheme.rgb(0xFFFFFF, 0.16) : LoomTheme.rgb(0x000000, 0.08)
-        self.skeletonBase = isDark ? LoomTheme.rgb(0xFFFFFF, 0.07) : LoomTheme.rgb(0x000000, 0.06)
-        self.skeletonShine = isDark ? LoomTheme.rgb(0xFFFFFF, 0.16) : LoomTheme.rgb(0x000000, 0.12)
+        self.previewFrame = LoomTheme.rgb(colors.previewFrame)
+        self.previewHandle = LoomTheme.rgb(colors.previewHandle)
+        self.zoomOutBackground = LoomTheme.rgb(colors.zoomOutBackground)
+        self.zoomOutBorder = LoomTheme.rgb(colors.zoomOutBorder)
+        self.skeletonBase = LoomTheme.rgb(colors.skeletonBase)
+        self.skeletonShine = LoomTheme.rgb(colors.skeletonShine)
     }
 
     func seriesColor(_ s: ChartSeries, index: Int, theme: LoomTheme) -> CGColor {
         if isDark, let dark = s.darkColor, let c = theme.colorOrNil(dark) { return c }
         if let light = s.color, let c = theme.colorOrNil(light) { return c }
-        let hex = ChartPalette.defaultSeriesColors[index % ChartPalette.defaultSeriesColors.count]
-        return LoomTheme.rgb(hex)
+        return LoomTheme.rgb(ChartColors.fallbackSeries(index))
     }
+}
+
+private extension LoomTheme {
+    static func rgb(_ tint: ChartTint) -> CGColor { rgb(tint.rgb, CGFloat(tint.alpha)) }
 }
 
 enum ChartTextCache {
@@ -177,42 +179,28 @@ enum ChartTextCache {
     }
 
     static func drawCurrencyIcon(_ currency: String, in ctx: CGContext, origin: CGPoint, color: CGColor) {
+        guard let icon = ChartCurrencyIcon(currency: currency) else { return }
         ctx.saveGState()
         ctx.translateBy(x: origin.x, y: origin.y)
-        if currency == "TON" {
-            let p = CGMutablePath()
-            p.move(to: CGPoint(x: 1.0, y: 0.8))
-            p.addLine(to: CGPoint(x: 7.0, y: 0.8))
-            p.addQuadCurve(to: CGPoint(x: 7.6, y: 1.8), control: CGPoint(x: 7.8, y: 0.8))
-            p.addLine(to: CGPoint(x: 4.3, y: 7.4))
-            p.addQuadCurve(to: CGPoint(x: 3.7, y: 7.4), control: CGPoint(x: 4.0, y: 7.9))
-            p.addLine(to: CGPoint(x: 0.4, y: 1.8))
-            p.addQuadCurve(to: CGPoint(x: 1.0, y: 0.8), control: CGPoint(x: 0.2, y: 0.8))
-            p.closeSubpath()
-            ctx.setStrokeColor(color)
-            ctx.setLineWidth(1.1)
-            ctx.setLineJoin(.round)
-            ctx.addPath(p)
-            ctx.strokePath()
-            ctx.move(to: CGPoint(x: 4.0, y: 1.0))
-            ctx.addLine(to: CGPoint(x: 4.0, y: 7.3))
-            ctx.strokePath()
-        } else if currency == "XTR" {
-            let cx: CGFloat = 4.2
-            let cy: CGFloat = 4.2
-            let outer: CGFloat = 4.0
-            let inner: CGFloat = 1.75
-            let p = CGMutablePath()
-            for i in 0..<10 {
-                let r = i % 2 == 0 ? outer : inner
-                let angle = -CGFloat.pi * 0.5 + CGFloat(i) * CGFloat.pi / 5.0
-                let pt = CGPoint(x: cx + cos(angle) * r, y: cy + sin(angle) * r)
-                if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        for outline in icon.outlines {
+            for step in outline {
+                switch step {
+                case let .move(point): ctx.move(to: point)
+                case let .line(point): ctx.addLine(to: point)
+                case let .curve(point, control): ctx.addQuadCurve(to: point, control: control)
+                case .close: ctx.closePath()
+                }
             }
-            p.closeSubpath()
-            ctx.setFillColor(LoomTheme.rgb(0xFFAA00))
-            ctx.addPath(p)
-            ctx.fillPath()
+            switch icon.paint {
+            case let .stroke(width):
+                ctx.setStrokeColor(color)
+                ctx.setLineWidth(width)
+                ctx.setLineJoin(.round)
+                ctx.strokePath()
+            case let .fill(tint):
+                ctx.setFillColor(LoomTheme.rgb(tint))
+                ctx.fillPath()
+            }
         }
         ctx.restoreGState()
     }

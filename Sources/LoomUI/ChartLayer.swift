@@ -42,13 +42,10 @@ final class ChartLayer: LoomLayer {
     private var zoomOutButtonFrame: CGRect = .zero
 
     private var motion = ChartMotion()
-    private var leftScale = ChartMath.verticalScale(range: 0...0, plotHeight: 0)
-    private var rightScale: ChartVerticalScale?
+    private var scales: ChartScales?
     private var axisScaleHeight: CGFloat = 0
     private var leftTicks: [ChartYTick] = []
     private var rightTicks: [ChartYTick] = []
-    private var tickCurrency = ""
-    private var tickRate = 0.0
     private var hasRenderedOnce = false
     private var lastFrameTime: CFTimeInterval = 0
     private var stopFrames: (() -> Void)?
@@ -505,43 +502,14 @@ final class ChartLayer: LoomLayer {
 
         let height = plotRect().height
         axisScaleHeight = height
-        let window = ChartMath.verticalScaleWindow(x: data.x, range: targetRange, leadingInterval: leadingInterval)
-        let yBounds = ChartMath.visibleYRange(
-            data: data,
-            type: effectiveType,
-            visible: visibleMask,
-            weights: motion.targetWeights,
-            window: window,
-            dualAxis: options.dualAxis
-        )
-        var nextLeftScale = ChartMath.verticalScale(range: yBounds.left, plotHeight: height, percent: effectiveType == .percent)
-        var nextRightScale: ChartVerticalScale?
-        if let rightBounds = yBounds.right {
-            let right = ChartMath.verticalScale(range: rightBounds, plotHeight: height)
-            let aligned = ChartMath.alignedVerticalScales(
-                left: nextLeftScale,
-                right: right,
-                leftVisible: visibleMask.first ?? true,
-                rightVisible: visibleMask.dropFirst().first ?? true
-            )
-            nextLeftScale = aligned.left
-            nextRightScale = aligned.right
+        let scales = ChartScales(data: data, type: effectiveType, options: options, visible: visibleMask,
+                                 weights: motion.targetWeights, range: targetRange, plotHeight: height)
+        if scales != self.scales {
+            self.scales = scales
+            leftTicks = scales.leftTicks
+            rightTicks = scales.rightTicks
         }
-        if nextLeftScale != leftScale || nextRightScale != rightScale || tickCurrency != options.currency || tickRate != options.rate {
-            leftScale = nextLeftScale
-            rightScale = nextRightScale
-            tickCurrency = options.currency
-            tickRate = options.rate
-            leftTicks = ChartMath.verticalTicks(scale: leftScale, displayedRange: leftScale.range, currency: tickCurrency)
-            if !tickCurrency.isEmpty, tickRate > 0 {
-                rightTicks = ChartMath.verticalTicks(scale: leftScale, displayedRange: leftScale.range, currency: tickCurrency, rate: tickRate)
-            } else if let rightScale {
-                rightTicks = ChartMath.verticalTicks(scale: rightScale, displayedRange: rightScale.range)
-            } else {
-                rightTicks = []
-            }
-        }
-        motion.aimScales(left: leftScale.range, right: rightScale?.range)
+        motion.aimScales(left: scales.left.range, right: scales.right?.range)
 
         if !animate || !hasRenderedOnce {
             motion.settle()
@@ -1050,19 +1018,12 @@ final class ChartLayer: LoomLayer {
         ensureShapePool(&seriesShapes, count: slices.count, parent: plotLayer)
         ensurePool(&pieLabelLayers, count: slices.count, parent: plotLayer)
 
-        let center = CGPoint(x: pr.width * 0.5, y: pr.height * 0.5)
-        let radius = min(pr.width, pr.height) / 2
-        let selectionOffset = radius / 15
-        let diagramRadius = radius - selectionOffset
-
+        let layout = ChartPieLayout(size: pr.size)
         for (i, slice) in slices.enumerated() {
-            let pop = slices.count > 1 && i < motion.piePop.count ? CGFloat(motion.piePop[i]) * selectionOffset : 0
-            let midAngle = (slice.startAngle + slice.endAngle) * 0.5
-            let cx = center.x + cos(CGFloat(midAngle)) * pop
-            let cy = center.y + sin(CGFloat(midAngle)) * pop
+            let sector = layout.sector(slice, sliceCount: slices.count, pop: i < motion.piePop.count ? motion.piePop[i] : 0)
             let path = CGMutablePath()
-            path.move(to: CGPoint(x: cx, y: cy))
-            path.addArc(center: CGPoint(x: cx, y: cy), radius: diagramRadius, startAngle: CGFloat(slice.startAngle), endAngle: CGFloat(slice.endAngle), clockwise: false)
+            path.move(to: sector.center)
+            path.addArc(center: sector.center, radius: layout.sliceRadius, startAngle: CGFloat(slice.startAngle), endAngle: CGFloat(slice.endAngle), clockwise: false)
             path.closeSubpath()
 
             let shape = seriesShapes[i]
@@ -1074,20 +1035,13 @@ final class ChartLayer: LoomLayer {
             shape.opacity = 1
 
             let labelLayer = pieLabelLayers[i]
-            if slice.fraction >= 0.015 {
-                let fraction = min(1, CGFloat(slice.fraction) * 8)
-                let fontSize = ceil(4 + (radius / 7 - 4) * fraction)
-                if let img = ChartTextCache.label(slice.percentText, size: fontSize, weight: .bold, color: LoomTheme.rgb(0xFFFFFF), scale: scale, space: rasterSpace) {
-                    labelLayer.isHidden = false
-                    labelLayer.contents = img.image
-                    labelLayer.contentsScale = scale
-                    let labelR = diagramRadius * (1 - fraction / 2)
-                    let lx = cx + cos(CGFloat(midAngle)) * labelR - img.size.width * 0.5
-                    let ly = cy + sin(CGFloat(midAngle)) * labelR - img.size.height * 0.5
-                    labelLayer.frame = CGRect(x: floor(lx), y: floor(ly), width: img.size.width, height: img.size.height)
-                } else {
-                    labelLayer.isHidden = true
-                }
+            if let label = sector.label,
+               let img = ChartTextCache.label(slice.percentText, size: label.fontSize, weight: .bold, color: LoomTheme.rgb(0xFFFFFF), scale: scale, space: rasterSpace) {
+                labelLayer.isHidden = false
+                labelLayer.contents = img.image
+                labelLayer.contentsScale = scale
+                labelLayer.frame = CGRect(x: floor(label.center.x - img.size.width * 0.5), y: floor(label.center.y - img.size.height * 0.5),
+                                          width: img.size.width, height: img.size.height)
             } else {
                 labelLayer.isHidden = true
             }
@@ -1196,7 +1150,7 @@ final class ChartLayer: LoomLayer {
             l.delegate = LoomActionlessDelegate.shared
             l.zPosition = 20
             l.shadowColor = LoomTheme.rgb(0x000000)
-            l.shadowOpacity = palette.isDark ? 0.35 : 0.14
+            l.shadowOpacity = palette.tooltipShadowOpacity
             l.shadowRadius = 8
             l.shadowOffset = CGSize(width: 0, height: 2)
             addSublayer(l)

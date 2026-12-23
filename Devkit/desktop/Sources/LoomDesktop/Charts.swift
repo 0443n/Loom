@@ -121,23 +121,11 @@ struct ChartPlot {
             title = options.title.isEmpty ? selected.flatMap { index in state.zoom.map { ChartMath.formatDayTitle($0.x[index]) } } ?? Self.title(state) : options.title
             return
         }
-        let window = ChartMath.verticalScaleWindow(x: data.x, range: range, leadingInterval: ChartPlane.leading(data, type))
-        let limits = ChartMath.visibleYRange(data: data, type: type, visible: mask, window: window, dualAxis: options.dualAxis)
-        var left = ChartMath.verticalScale(range: limits.left, plotHeight: area.height, percent: type == .percent), right: ChartVerticalScale?
-        if let limit = limits.right {
-            let both = ChartMath.alignedVerticalScales(left: left, right: ChartMath.verticalScale(range: limit, plotHeight: area.height),
-                                                       leftVisible: mask.first ?? true, rightVisible: mask.dropFirst().first ?? true)
-            left = both.left
-            right = both.right
-        }
-        leftTicks = ChartMath.verticalTicks(scale: left, displayedRange: left.range, currency: options.currency)
-        if !options.currency.isEmpty, options.rate > 0 {
-            rightTicks = ChartMath.verticalTicks(scale: left, displayedRange: left.range, currency: options.currency, rate: options.rate)
-        } else if let right {
-            rightTicks = ChartMath.verticalTicks(scale: right, displayedRange: right.range)
-        }
+        let scales = ChartScales(data: data, type: type, options: options, visible: mask, range: range, plotHeight: area.height)
+        leftTicks = scales.leftTicks
+        rightTicks = scales.rightTicks
         xTicks = ChartMath.horizontalTicks(x: data.x, plotWidth: area.width, sideInset: area.minX, xFormat: options.xFormat, stepInterval: data.stepInterval, range: range, type: type)
-        plane = ChartPlane(data, type, size: area.size, range: range, left: left.range, right: right?.range, mask: mask)
+        plane = ChartPlane(data, type, size: area.size, range: range, left: scales.left.range, right: scales.right?.range, mask: mask)
         shapes = data.isEmpty ? [] : plane.shapes()
         title = options.title.isEmpty ? Self.title(state) : options.title
     }
@@ -149,8 +137,8 @@ struct ChartPlot {
     func target(at p: CGPoint) -> Int? {
         let data = plane.data
         if plane.type == .pie {
-            let center = CGPoint(x: area.width / 2, y: area.height / 2)
-            return ChartMath.hitTestPie(point: CGPoint(x: p.x - area.minX, y: p.y - area.minY), center: center, radius: min(area.width, area.height) / 2, slices: slices)
+            let pie = ChartPieLayout(size: area.size)
+            return ChartMath.hitTestPie(point: CGPoint(x: p.x - area.minX, y: p.y - area.minY), center: pie.center, radius: pie.radius, slices: slices)
         }
         guard !data.isEmpty, area.insetBy(dx: -8, dy: 0).contains(p) else { return nil }
         return ChartMath.hitTestCartesian(x: data.x, range: plane.range, normalizedX: Double((p.x - area.minX) / area.width), stepInterval: data.stepInterval,
