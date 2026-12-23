@@ -778,15 +778,7 @@ public final class LoomHostText {
     }
 }
 
-public struct LoomHostTextContentFilter {
-    public let id: AnyHashable
-    let applyBGRA: (inout [UInt8], Int, Int, Int) -> Void
-
-    public init(id: AnyHashable, applyBGRA: @escaping (inout [UInt8], Int, Int, Int) -> Void) {
-        self.id = id
-        self.applyBGRA = applyBGRA
-    }
-
+extension LoomHostTextContentFilter {
     public func draw(_ line: CTLine, in context: CGContext) {
         for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
             draw(run, in: context, range: CFRange(location: 0, length: CTRunGetGlyphCount(run)))
