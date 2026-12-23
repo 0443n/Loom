@@ -117,6 +117,38 @@ final class SVGTests: XCTestCase {
         XCTAssertEqual(widths, [[0, 48], [0, 48], [0, 12], [0, 24], [0, 24], [0, 48]])
     }
 
+    func testNestedViewportsClipWhatReachesOutside() throws {
+        let sheet = "<g id='sheet'><rect width='24' height='24' fill='red'/><rect x='24' width='24' height='24' fill='blue'/></g>"
+        let (cropped, warnings) = try vector("""
+        <svg viewBox="0 0 48 24"><defs>\(sheet)</defs>
+          <svg x="4" y="4" width="12" height="12" viewBox="24 0 24 24"><use href="#sheet"/></svg>
+          <rect width="48" height="2"/>
+        </svg>
+        """)
+        XCTAssertEqual(warnings, [])
+        XCTAssertNil(cropped.validate(.app))
+        XCTAssertEqual(cropped.nodes.map(\.group), [true, false, false, false])
+        XCTAssertEqual(cropped.nodes.map(\.clip), [0, -1, -1, -1])
+        XCTAssertEqual(cropped.nodes.map(\.end), [3, 2, 3, 4])
+        let clip = try XCTUnwrap(cropped.clips.first)
+        let edge = cropped.clipNodes[Int(clip.start)]
+        let corners = [0, 4].map { k in
+            CGPoint(x: CGFloat(cropped.points[Int(edge.pointStart) + k]), y: CGFloat(cropped.points[Int(edge.pointStart) + k + 1])).applying(cropped.transform(clip.transform))
+        }
+        XCTAssertEqual(corners, [CGPoint(x: 4, y: 4), CGPoint(x: 16, y: 16)])
+
+        func groups(_ symbol: String, style: String = "") throws -> [Bool] {
+            try vector("<svg viewBox='0 0 20 20'>\(style)<symbol id='s' viewBox='0 0 10 10' \(symbol)</symbol><use href='#s' width='20' height='20'/></svg>").0.nodes.map(\.group)
+        }
+        XCTAssertEqual(try groups("><circle r='10'/>"), [true, false])
+        XCTAssertEqual(try groups("><path d='M0 5h10' stroke='red' stroke-width='12'/>"), [true, false])
+        XCTAssertEqual(try groups("><path d='M1 5h8' stroke='red' stroke-width='2'/>"), [false])
+        XCTAssertEqual(try groups("><rect width='10' height='10'/>"), [false])
+        XCTAssertEqual(try groups("overflow='visible'><circle r='10'/>"), [false])
+        XCTAssertEqual(try groups("style='overflow: visible'><circle r='10'/>"), [false])
+        XCTAssertEqual(try groups("><circle r='10'/>", style: "<style>symbol { overflow: visible }</style>"), [false])
+    }
+
     func testUserSpacePercentagesFollowEachViewport() throws {
         let (c, _) = try vector("""
         <svg viewBox="0 0 48 48">
@@ -431,6 +463,23 @@ final class SVGTests: XCTestCase {
         XCTAssertEqual(content.height, 24)
         XCTAssertEqual(content.nodes.count, 1)
         XCTAssertEqual(Array(content.points), [8, 0, 40, 0, 40, 16, 8, 16])
+    }
+
+    func testUnknownKeywordsKeepTheInheritedVisibilityAndFillRules() throws {
+        for value in ["", "undefined", "even-odd"] {
+            let (c, _) = try vector("""
+            <svg viewBox="0 0 9 9">
+              <clipPath id="hole" clip-rule="evenodd"><path d="M0 0h9v9H0z M2 2h5v5H2z" clip-rule="\(value)"/></clipPath>
+              <g visibility="hidden"><rect width="9" height="9" visibility="\(value)"/></g>
+              <g fill-rule="evenodd"><path d="M0 0h9v9H0z M2 2h5v5H2z" fill-rule="\(value)" clip-path="url(#hole)"/></g>
+            </svg>
+            """)
+            XCTAssertEqual(c.nodes.count, 1, value)
+            XCTAssertEqual(c.nodes.first?.evenOdd, true, value)
+            XCTAssertEqual(c.clipNodes.first?.evenOdd, true, value)
+        }
+        let (reset, _) = try vector("<svg viewBox='0 0 9 9'><g visibility='hidden' fill-rule='evenodd'><rect width='9' height='9' visibility='initial' fill-rule='initial'/></g></svg>")
+        XCTAssertEqual(reset.nodes.map(\.evenOdd), [false])
     }
 
     func testStylesGradientsClipsAndUse() throws {
@@ -790,7 +839,7 @@ final class SVGTests: XCTestCase {
           </svg>
         </svg>
         """)
-        let node = try XCTUnwrap(content.nodes.first)
+        let node = try XCTUnwrap(content.nodes.last)
         XCTAssertEqual(content.transform(node.transform), CGAffineTransform(a: 10, b: 0, c: 0, d: 10, tx: 0, ty: -50))
     }
 
