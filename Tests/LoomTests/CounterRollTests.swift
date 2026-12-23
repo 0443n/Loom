@@ -52,6 +52,28 @@ final class CounterRollTests: XCTestCase {
         XCTAssertFalse(LoomCounterText.segments(symbols, count: symbols).contains(where: \.numeric))
     }
 
+    func testLocalizedDecimalSeparatorKeepsTheRollDirectionWhenPrecisionChanges() throws {
+        for (low, high) in [("١٫٩٪\u{61C}", "٢٪\u{61C}"), ("۱٫۹", "۲"), ("٩٩٩٫٩", "١٬٠٠٠"), ("−٢", "−١٫٩"),
+                            ("١٫١١", "١٫٢"), ("٫٩", "١"), ("−١", "−٫٩"), ("−٫٩", "−٫١")] {
+            for (from, to, sign) in [(low, high, 1.0), (high, low, -1.0)] {
+                var label = LoomCounterRoll(try line("= \(from)!", count: from))
+                label.change(to: try line("= \(to)!", count: to), reversed: false, at: 0)
+                XCTAssertGreaterThan(try XCTUnwrap(moving(label, at: 0).last).pose.offset * sign, 0, "\(from) → \(to)")
+                let reversed = try roll(from, to, reversed: true)
+                XCTAssertLessThan(try XCTUnwrap(moving(reversed, at: 0).last).pose.offset * sign, 0, "\(from) → \(to)")
+                XCTAssertEqual(reversed.glyphs(at: finish).map(\.text).joined(), to)
+            }
+        }
+        var label = LoomCounterRoll(try line("١٫٩٫", count: "١٫٩"))
+        label.change(to: try line("٢٫", count: "٢"), reversed: false, at: 0)
+        XCTAssertGreaterThan(try XCTUnwrap(moving(label, at: 0).last).pose.offset, 0)
+        for prefix in ["٫", "A −٫"] {
+            var count = LoomCounterRoll(try line(prefix + "٩", count: "٩"))
+            count.change(to: try line(prefix + "١٠", count: "١٠"), reversed: false, at: 0)
+            XCTAssertGreaterThan(try XCTUnwrap(moving(count, at: 0).last).pose.offset, 0)
+        }
+    }
+
     func testMatchKeepsTheEndsAndPairsTheRestFromTheRight() {
         let grow = LoomCounterText.Match(["9", "9"], ["1", "0", "0"])
         XCTAssertEqual(grow.replaced, [1: 0, 2: 1])
