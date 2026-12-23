@@ -487,6 +487,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             dress(tokens)
             if !themeListeners.isEmpty { root = session.layout(in: size) }
         }
+        painter.tabs?.sync(self)
         let swiping = painter.swipes.update(root: root)
         if parent == nil {
             GlassHost.size = size
@@ -949,6 +950,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if held { scenes?.drag(to: p) } else { scenes?.cancelPress() }
         #endif
         if held { pressedPoint = p }
+        if held, painter.tabs?.drag(self, to: p) == true { return loom_host_redraw() }
         if held { legendPress?.move(to: p) }
         if !held { cancelGlass() }
         if held, dragGlass(p) { return loom_host_redraw() }
@@ -1084,6 +1086,10 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func cancelReorder() -> Bool {
         var cancelled = false
         for child in nested.values where child.cancelReorder() { cancelled = true }
+        if painter.tabs?.cancel(self) == true {
+            loom_host_redraw()
+            cancelled = true
+        }
         guard let reorder = painter.reorder, !reorder.drag.isLanding else { return cancelled }
         painter.reorder = nil
         reorder.cancelHold?()
@@ -1096,8 +1102,10 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func finishReorder() {
         guard painter.reorder?.drag.isLanding == true else { return _ = cancelReorder() }
         landRow()
-        _ = session.layout(in: size)
+        layOut()
     }
+
+    func layOut() { _ = session.layout(in: size) }
 
     private func checkReorder() {
         guard let reorder = painter.reorder else { return }
@@ -1243,7 +1251,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return loom_host_redraw()
         }
         guard parent != nil || CGRect(origin: .zero, size: size).contains(p) else { return }
-        if button != 0, painter.reorder?.drag.phase == .dragging || painter.bar.isPressed { return }
+        if button != 0, painter.reorder?.drag.phase == .dragging || painter.bar.isPressed || painter.tabs?.isHeld == true { return }
         finishReorder()
         cancelGlass()
         pressedAt = p
@@ -1297,6 +1305,10 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         #endif
         let control = hit(p, Self.takesPressFirst)
+        if control == nil, painter.tabs?.press(self, at: p) == true {
+            press(at: p)
+            return loom_host_redraw()
+        }
         pressedSpoiler = control == nil ? spoiler(at: p) : nil
         if pressedSpoiler != nil {
             painter.selection = nil
@@ -1471,6 +1483,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         cancelLongPress()
         if button == 0 { release(at: p) }
+        if button == 0, painter.tabs?.release(self, at: p) == true { return loom_host_redraw() }
         let toggle = painter.toggleDrag?.element
         if button == 0, releaseGlass(p, modifiers: modifiers) { return loom_host_redraw() }
         guard button == 0 else { return loom_host_redraw() }
