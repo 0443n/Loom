@@ -78,4 +78,26 @@ final class PictureRenderingTests: XCTestCase {
         drawing.isHighQuality = false
         XCTAssertEqual(drawing.render()?.isHighQuality, false)
     }
+
+    func testATransformationThatDrawsInAContextKeepsItsPixelsAndQuality() throws {
+        for isHighQuality in [true, false] {
+            let transformation = ImageDataTransformation(execute: { arguments, _ in
+                guard let context = CGContext(data: nil, width: Int(arguments.boundingSize.width), height: Int(arguments.boundingSize.height), bitsPerComponent: 8,
+                                              bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+                context.withFlippedContext(isHighQuality: isHighQuality) {
+                    $0.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+                    $0.fill(CGRect(origin: .zero, size: arguments.boundingSize))
+                }
+                return context
+            })
+            let size = CGSize(width: 6, height: 4)
+            let arguments = TransformImageArguments(corners: .init(), imageSize: size, boundingSize: size)
+            let picture = try XCTUnwrap(transformation.execute(arguments, transformation.data))
+            XCTAssertEqual(picture.isHighQuality, isHighQuality)
+            let image = try XCTUnwrap(picture.makeImage())
+            XCTAssertEqual([image.width, image.height], [6, 4])
+            let bytes = try XCTUnwrap(image.dataProvider?.data as Data?)
+            XCTAssertEqual(Array(bytes.prefix(4)), [255, 0, 0, 255])
+        }
+    }
 }

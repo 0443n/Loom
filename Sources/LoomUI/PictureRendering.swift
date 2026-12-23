@@ -13,6 +13,15 @@ public final class LoomPicture {
     public func colorAt(_ point: CGPoint) -> LoomColor { context.colorAt(point) }
 }
 
+public extension ImageDataTransformation {
+    @_disfavoredOverload convenience init(data: ImageRenderData = ImageRenderData(nil, nil, false), prepare: ((TransformImageArguments, ImageRenderData, @escaping () -> Void) -> Void)? = nil,
+                                          execute: @escaping (TransformImageArguments, ImageRenderData) -> CGContext?) {
+        self.init(data: data, prepare: prepare, execute: { arguments, data in
+            execute(arguments, data).map { LoomPicture($0, isHighQuality: $0.isHighQuality) }
+        })
+    }
+}
+
 public extension LoomPictureDrawing {
     func render() -> LoomPicture? {
         let format = isOpaque ? CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue : LoomBitmap.bgra
