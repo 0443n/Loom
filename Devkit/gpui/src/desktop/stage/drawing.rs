@@ -139,6 +139,9 @@ impl Drawing {
             self.close();
         }
         if tint & 0xff > 0 {
+            if self.map.data().len() >= 32768 * 4 {
+                return tinted_bitmap(self.map.width(), self.map.height(), self.map.take(), tint);
+            }
             let [r, g, b, a] = tint.to_be_bytes().map(u32::from);
             let inks: [[u8; 4]; 256] = std::array::from_fn(|cover| {
                 let alpha = a * cover as u32;
@@ -151,6 +154,23 @@ impl Drawing {
         let (width, height) = (self.map.width(), self.map.height());
         soft::bitmap(width, height, self.map.take())
     }
+}
+
+fn tinted_bitmap(width: u32, height: u32, mut pixels: Vec<u8>, tint: u32) -> Option<Arc<RenderImage>> {
+    let [r, g, b, a] = tint.to_be_bytes().map(u32::from);
+    let data = pixels.as_chunks_mut::<4>().0;
+    let ink = |cover: u8| {
+        let alpha = a * u32::from(cover);
+        let mut color = [r, g, b, 255].map(|channel| ((channel * alpha + 32512) / 65025) as u8);
+        gpui::swap_rgba_pa_to_bgra(&mut color);
+        color
+    };
+    let inks: [[u8; 4]; 256] = std::array::from_fn(|cover| ink(cover as u8));
+    for pixel in data {
+        *pixel = inks[usize::from(pixel[3])];
+    }
+    let image = BgraImage::from_bgra(width, height, pixels).ok()?;
+    Some(Arc::new(RenderImage::from_frames([ImageFrame { image, delay: Duration::ZERO }])))
 }
 
 struct Held {
@@ -477,6 +497,40 @@ mod tests {
         let across = (0..80).filter(|&x| at(x, 10)[3] == 255).count();
         let down = (0..40).filter(|&y| at(70, y)[3] == 255).count();
         assert_eq!([across, down], [8, 2]);
+    }
+
+    #[test]
+    fn tinted_bitmaps_match_the_premultiplied_image_path() {
+        for (width, height) in [(1, 1), (31, 1), (32, 1), (33, 1), (64, 16), (127, 64), (128, 64), (129, 64), (255, 128), (256, 128), (257, 128), (256, 256)] {
+            let count = width * height;
+            for tint in [0x3174d801_u32, 0x3174d87f, 0x3174d8fe, 0x3174d8ff, 0xffffff80, 0x000000ff] {
+                for pattern in 0..7 {
+                    let mut pixels = vec![0; count as usize * 4];
+                    for (i, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                        pixel[3] = match pattern {
+                            0 => 0,
+                            1 => 255,
+                            2 => i as u8,
+                            3 => 127,
+                            4 => if i / 16 % 2 == 0 { 0 } else { 255 },
+                            5 => if i + 1 == count as usize { 127 } else { 255 },
+                            _ => if i % 17 < 2 { (i * 13) as u8 } else { 0 },
+                        };
+                    }
+                    let mut expected = pixels.clone();
+                    let [r, g, b, a] = tint.to_be_bytes().map(u32::from);
+                    for pixel in expected.as_chunks_mut::<4>().0 {
+                        let alpha = a * u32::from(pixel[3]);
+                        *pixel = [b, g, r, 255].map(|channel| ((channel * alpha + 32512) / 65025) as u8);
+                    }
+                    let expected = BgraImage::from_premultiplied_bgra(width, height, expected).unwrap();
+                    let mut drawing = Drawing::new(width, height).unwrap();
+                    drawing.map.data_mut().copy_from_slice(&pixels);
+                    let actual = drawing.finish(tint).unwrap();
+                    assert_eq!(actual.as_bytes(0).unwrap(), expected.as_bytes());
+                }
+            }
+        }
     }
 
     #[test]
