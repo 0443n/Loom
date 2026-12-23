@@ -1,5 +1,4 @@
 import AppKit
-import QuartzCore
 import LoomCore
 import LoomLayoutPlans
 import LoomNavigation

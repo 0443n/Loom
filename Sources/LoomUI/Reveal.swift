@@ -14,31 +14,8 @@ struct LoomRevealCurve {
     }
 }
 
-enum LoomRevealMode: Equatable {
-    case centered(flash: Bool)
-    case minimal(edge: LoomMinimalRevealAlignment.Edge, previous: String?)
-}
-
-final class LoomPendingReveal {
-    let id: String
-    let mode: LoomRevealMode
-    var waitingForLazyRows = false
-    private var placementCompletion: (() -> Void)?
-
-    init(id: String, mode: LoomRevealMode, placementCompletion: (() -> Void)? = nil) {
-        self.id = id
-        self.mode = mode
-        self.placementCompletion = placementCompletion
-    }
-
-    func takePlacementCompletion() -> (() -> Void)? {
-        defer { placementCompletion = nil }
-        return placementCompletion
-    }
-}
-
 struct LoomMinimalRevealAlignment {
-    enum Edge: String { case top, bottom }
+    typealias Edge = LoomRevealEdge
 
     let row: Element
     let scroll: Element
@@ -47,31 +24,30 @@ struct LoomMinimalRevealAlignment {
     let presentedOffset: CGFloat?
 
     func animationStart() -> (offset: CGFloat, near: Bool)? {
-        guard let presentedOffset else { return nil }
-        let target = scroll.scrollOffset.y
-        let viewport = scroll.frame.height
-        if abs(presentedOffset - target) <= viewport { return (presentedOffset, true) }
-        let from = presentedOffset < target ? target - viewport : target + viewport
-        return (min(max(0, from), scroll.maxScrollOffset), false)
+        LoomMinimalRevealMath.animationStart(
+            presentedOffset: presentedOffset,
+            target: scroll.scrollOffset.y,
+            viewportHeight: scroll.frame.height,
+            maxScrollOffset: scroll.maxScrollOffset
+        )
     }
 
     func target(in view: LoomView) -> (offset: CGFloat, canAnimate: Bool) {
         let frame = view.absoluteFrame(row)
         let viewport = view.absoluteFrame(scroll)
-        let insetTop = scroll.contentInsetTop
-        let insetBottom = scroll.contentInsetBottom
-        let height = max(0, viewport.height - insetBottom)
-        let documentHeight = max(viewport.height, scroll.contentSize.height - insetTop - insetBottom)
-
-        let rowMinY = (frame.minY - viewport.minY + scroll.scrollOffset.y - insetTop).rounded()
-        let previousHeight = previous?.frame.height ?? 0
-        let relativeInset = edge == .top ? -previousHeight : previousHeight
-        let edgeY = edge == .top ? rowMinY : rowMinY - (height - frame.height)
-        let roundedY = min(max(edgeY + relativeInset, -insetTop), documentHeight - height).rounded()
-        let clippedY = min(roundedY, documentHeight - viewport.height + insetBottom)
-        let addition = edge == .top ? -insetTop : 0
-        let offset = clippedY + addition + insetTop
-        return (min(max(0, offset), scroll.maxScrollOffset), offset >= 0)
+        return LoomMinimalRevealMath.targetOffset(
+            rowMinY: frame.minY,
+            rowHeight: frame.height,
+            viewportMinY: viewport.minY,
+            viewportHeight: viewport.height,
+            scrollOffsetY: scroll.scrollOffset.y,
+            contentSizeHeight: scroll.contentSize.height,
+            insetTop: scroll.contentInsetTop,
+            insetBottom: scroll.contentInsetBottom,
+            maxScrollOffset: scroll.maxScrollOffset,
+            edge: edge,
+            previousHeight: previous?.frame.height ?? 0
+        )
     }
 }
 

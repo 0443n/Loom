@@ -194,7 +194,7 @@ final class ChartPreviewLayer: LoomLayer {
     private func renderMiniPlot(rect pr: CGRect) {
         let data = pieData ?? self.data
         let series = data.series
-        guard !data.isEmpty, pr.width > 1, pr.height > 1 else {
+        guard ChartPreviewChrome.shouldRenderMiniPlot(isDataEmpty: data.isEmpty, width: pr.width, height: pr.height) else {
             miniPlotLayer.contents = nil
             lastMiniKey = nil
             return
@@ -219,7 +219,7 @@ final class ChartPreviewLayer: LoomLayer {
 
     private func updateChromeStyle() {
         let isGlass = options.style.isGlass
-        let tint = isGlass ? palette.previewTint.copy(alpha: 0.64) : palette.previewTint
+        let tint = isGlass ? palette.previewTint.copy(alpha: ChartPreviewChrome.glassTintAlpha) : palette.previewTint
         leftTintLayer.backgroundColor = tint
         rightTintLayer.backgroundColor = tint
         leftTintLayer.cornerRadius = clipLayer.cornerRadius
@@ -234,27 +234,29 @@ final class ChartPreviewLayer: LoomLayer {
         lastHandleKey = key
 
         let padding = ChartPreviewLayout.handlePadding
-        let width = Int(ceil((size.width + 2 * padding) * scale))
-        let height = Int(ceil((size.height + 2 * padding) * scale))
+        let bitmapSize = ChartPreviewChrome.handleBitmapSize(handleSize: size, padding: padding, scale: scale)
+        let width = bitmapSize.pixelWidth
+        let height = bitmapSize.pixelHeight
         guard let bitmap = LoomBitmap(width: width, height: height, space: rasterSpace) else { return }
         let context = bitmap.context
         context.translateBy(x: 0, y: CGFloat(height))
         context.scaleBy(x: scale, y: -scale)
 
         let isGlass = options.style.isGlass
+        let appearance = ChartPreviewChrome.handleAppearance(isGlass: isGlass, isDark: palette.isDark)
         let canvas = CALayer()
-        canvas.frame = CGRect(x: 0, y: 0, width: CGFloat(width) / scale, height: CGFloat(height) / scale)
+        canvas.frame = CGRect(x: 0, y: 0, width: bitmapSize.logicalWidth, height: bitmapSize.logicalHeight)
         let shape = CALayer()
         shape.frame = CGRect(origin: CGPoint(x: padding, y: padding), size: size)
         shape.contentsScale = scale
-        shape.cornerRadius = isGlass ? 4 : 1
+        shape.cornerRadius = appearance.cornerRadius
         shape.backgroundColor = isGlass ? palette.previewHandle : LoomTheme.rgb(0xFFFFFF)
-        shape.borderColor = palette.isDark ? LoomTheme.rgb(0xFFFFFF, 0.2) : LoomTheme.rgb(0x000000, 0.1)
-        shape.borderWidth = isGlass ? 0.5 : 0
+        shape.borderColor = appearance.usesLightBorder ? LoomTheme.rgb(0xFFFFFF, appearance.borderAlpha) : LoomTheme.rgb(0x000000, appearance.borderAlpha)
+        shape.borderWidth = appearance.borderWidth
         shape.shadowColor = LoomTheme.rgb(0x000000)
-        shape.shadowOffset = CGSize(width: 0, height: -0.5)
-        shape.shadowRadius = 1.5
-        shape.shadowOpacity = isGlass ? (palette.isDark ? 0.35 : 0.18) : 0
+        shape.shadowOffset = CGSize(width: 0, height: ChartPreviewChrome.shadowOffsetY)
+        shape.shadowRadius = ChartPreviewChrome.shadowRadius
+        shape.shadowOpacity = appearance.shadowOpacity
         canvas.addSublayer(shape)
         canvas.render(in: context)
 
