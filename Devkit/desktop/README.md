@@ -172,6 +172,14 @@ python3 Tests/selection/check.py dist/LoomDesktop
 ./LoomDesktop --bench chat-fling-live --frames 240 --json out.json
 ```
 
+On Linux, check that the grid paints a resized photo. The command exits with status 0 at the first image paint or 1 if the scene finishes without one. Run it from the packaged directory. Leave out the debugger for timing.
+
+```sh
+xvfb-run -a -s '-screen 0 1920x1440x24' gdb -nx -batch \
+    -ex 'set breakpoint pending on' -ex 'set $_hit_bpnum = 0' -ex 'break loom_image_paint' \
+    -ex run -ex 'quit $_hit_bpnum != 1' --args ./LoomDesktop --bench media-grid-fling --frames 12 --json /dev/null
+```
+
 Surface lifetime is covered without a desktop session. Resize updates the surface and keeps coverage. A minimized window skips redraws until it is restored at the same size. Losing the surface, closing, and opening again resets text and image counts, and the last close leaves zero live surfaces:
 
 ```sh
@@ -344,6 +352,38 @@ System dialogs that don't name a window belong to the app window: file panels, o
 `Platform.current.application.keepDisplayAwake` asks the Inhibit portal to keep the session from going idle and closes that request when it is cancelled. If the portal restarts, the request is sent again.
 
 Notifications go through `org.freedesktop.Notifications` in the same way. The host accepts signals only from the owner of that name, with at most 64 KiB of text each. `LOOM_NOTIFICATION_SMOKE` names a program that clicks, counts and replies to alerts for the native test.
+
+## GNOME Shell search
+
+Ordinary LoomDesktop windows leave search off. An application that wants to share results with GNOME Shell can opt in at startup with a dedicated D-Bus name and object path.
+
+```swift
+LinuxPlatform.install(searchProvider: (busName: "org.example.Contacts.Search", objectPath: "/org/example/Contacts/Search"))
+let index = Platform.current.searchIndex
+let publisher = PlatformSearchPublisher(index: index)
+```
+
+Keep the publisher, call `hide` with the current set of hidden IDs (even when empty) and feed entries with `show`. Set `index.onRequest` to handle opening a result and launching a search on the main queue. The two activation methods accept the Shell timestamp, but `PlatformSearchRequest` has no timestamp field. The host does not raise a window itself.
+
+The package supplies its own desktop file and a matching [search provider](https://developer.gnome.org/documentation/tutorials/search-provider.html) in `$datadir/gnome-shell/search-providers/org.example.Contacts.ini`.
+
+```ini
+[Shell Search Provider]
+DesktopId=org.example.Contacts.desktop
+BusName=org.example.Contacts.Search
+ObjectPath=/org/example/Contacts/Search
+Version=2
+```
+
+Registration runs off the main thread. A missing bus or an occupied name leaves the index local. LoomDesktop installs no files and supplies no D-Bus activation service, so the app must be running. Calling `LinuxPlatform.install()` again withdraws the provider.
+
+The host checks the current owner of `org.gnome.Shell` on every call. Only enable this on a trusted session bus. Ownership of a bus name does not verify the executable. Search accepts up to 32 terms totaling 1,024 UTF-8 bytes and 100 identifiers of up to 1,024 bytes each. Each result can include a name and description of up to 4,096 Unicode scalars each and a 64 × 64 RGBA thumbnail. The host keeps no copy of previous results.
+
+Run the round trip with synthetic entries on a private bus using `dbus-run-session` and `python3-dbus`.
+
+```sh
+python3 -B Tests/search/check.py swift test --filter SearchTests
+```
 
 ## Linux media controls
 

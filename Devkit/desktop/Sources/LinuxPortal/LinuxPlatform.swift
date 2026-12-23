@@ -16,6 +16,10 @@ public final class LinuxPlatform: PlatformServicing {
     public let filePreviews: PlatformFilePreviews?
     public let input: PlatformInput
     public let mediaControls: PlatformMediaControls
+    private let fallbackSearchIndex: PlatformSearchIndex
+    private let searchLock = NSLock()
+    private var search: GnomeSearchProvider?
+    public var searchIndex: PlatformSearchIndex { searchLock.withLock { search ?? fallbackSearchIndex } }
     public let location: PlatformLocation
     public let network: PlatformNetwork
     public var application: PlatformApplication { linux }
@@ -53,6 +57,7 @@ public final class LinuxPlatform: PlatformServicing {
         screens = monitors.map { LinuxScreens(source: $0) } ?? base.screens
         input = HostInput(base: base.input, idle: { idle.current }, languages: keyboard?.languages ?? { nil })
         mediaControls = media?.makeControls() ?? base.mediaControls
+        fallbackSearchIndex = (base as? LinuxPlatform)?.fallbackSearchIndex ?? base.searchIndex
         memoryPressure = HostMemoryPressure(LinuxMemoryPressure(bus: portal))
         let appearance = portal.map { PortalAppearance(bus: $0) }
         accessibility = appearance.map { LinuxAccessibility(source: PortalAccessibilitySource(appearance: $0), deliver: { $0() }) } ?? base.accessibility
@@ -79,7 +84,20 @@ public final class LinuxPlatform: PlatformServicing {
         LinuxIdleTime(isWaylandSession: isWaylandSession(environment), mutter: { UInt64(exactly: loom_idle_mutter()) }, screenSaver: { UInt32(exactly: loom_idle_screen_saver()) })
     }
 
-    @discardableResult public static func install() -> Bool {
+    private func reconfigureSearch(_ endpoint: (busName: String, objectPath: String)?) -> Bool {
+        var previous: GnomeSearchProvider?
+        let changed = searchLock.withLock {
+            guard endpoint != nil || search != nil else { return false }
+            previous = search
+            search = HostSearchBus.install(endpoint)
+            return true
+        }
+        withExtendedLifetime(previous) {}
+        return changed
+    }
+
+    @discardableResult public static func install(searchProvider: (busName: String, objectPath: String)? = nil) -> Bool {
+        if let platform = Platform.current as? LinuxPlatform, platform.reconfigureSearch(searchProvider) { return true }
         let portal = HostPortalBus.connect()
         let notifications = HostNotificationBus.connect()
         let monitors = HostMonitors.connect()
@@ -93,7 +111,9 @@ public final class LinuxPlatform: PlatformServicing {
         loom_host_identify(HostLauncher.applicationID())
         LinuxPlatform.idle = idle
         loom_input_observe { LinuxPlatform.idle?.inputReceived() }
-        Platform.install(LinuxPlatform(portal: portal, notifications: notifications, monitors: monitors, idle: idle, media: media, status: status, launcher: launcher, sounds: HostSounds(), secrets: secrets, keyboard: keyboard, previewer: previewer))
+        let platform = LinuxPlatform(portal: portal, notifications: notifications, monitors: monitors, idle: idle, media: media, status: status, launcher: launcher, sounds: HostSounds(), secrets: secrets, keyboard: keyboard, previewer: previewer)
+        platform.search = HostSearchBus.install(searchProvider)
+        Platform.install(platform)
         return portal != nil || notifications != nil || monitors != nil || media != nil || status != nil || launcher != nil || secrets != nil || keyboard != nil || previewer != nil
     }
 }
