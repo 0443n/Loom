@@ -1,4 +1,5 @@
-import AppKit
+import Foundation
+import LoomGeometry
 import IOSurface
 import LoomCore
 import Metal

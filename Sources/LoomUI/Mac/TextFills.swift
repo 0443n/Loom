@@ -1,17 +1,17 @@
-import CoreGraphics
 import LoomCore
+import LoomGeometry
 
 final class LoomTextFills {
-    static let trackedLimit = 128
-    private var painted: [CGRect]?
+    static let trackedLimit = LoomTextFillTracker.trackedLimit
+    private var tracker: LoomTextFillTracker
 
     init(onEmptyCanvas: Bool = false) {
-        painted = onEmptyCanvas ? [] : nil
+        tracker = LoomTextFillTracker(onEmptyCanvas: onEmptyCanvas)
     }
 
     func roundedRect(_ rect: CGRect, radius: CGFloat, in ctx: CGContext) {
         let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
-        guard let solid = takeEmpty(rect) ? LoomFillGeometry.solidParts(of: rect, radius: radius, under: ctx.ctm) : nil else {
+        guard let solid = tracker.takeEmpty(LoomRect(rect)) ? LoomFillGeometry.solidParts(of: rect, radius: radius, under: ctx.ctm) : nil else {
             ctx.addPath(path)
             ctx.fillPath()
             return
@@ -25,15 +25,6 @@ final class LoomTextFills {
     }
 
     func note(_ rect: CGRect) {
-        _ = takeEmpty(rect)
-    }
-
-    private func takeEmpty(_ rect: CGRect) -> Bool {
-        guard let known = painted, known.count < Self.trackedLimit else {
-            painted = nil
-            return false
-        }
-        painted?.append(rect)
-        return !known.contains { $0.intersects(rect) }
+        tracker.note(LoomRect(rect))
     }
 }

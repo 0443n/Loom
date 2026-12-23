@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import LoomCore
 import LoomNavigation
 
@@ -14,13 +14,12 @@ extension LoomView {
         LoomNavigationStage.rightToLeft = on
         for view in liveViews.allObjects { view.applyLayoutDirection() }
         for split in liveSplits.allObjects { split.needsLayout = true }
-        for section in liveSections.allObjects { section.view.needsLayout = true }
+        for section in liveSections.allObjects { section.view.markNeedsLayout() }
     }
 
     func registerLayoutDirection() {
         LoomView.liveViews.add(self)
-        let rtl = userInterfaceLayoutDirection == .rightToLeft
-        guard rtl else { return }
+        guard isRightToLeftLayout else { return }
         layoutEngine.rightToLeft = true
         syncEnvironmentDirection()
     }
@@ -33,7 +32,7 @@ extension LoomView {
     static let environmentDirectionSlot = "env.rtl"
 
     func applyLayoutDirection() {
-        let rtl = userInterfaceLayoutDirection == .rightToLeft
+        let rtl = isRightToLeftLayout
         guard layoutEngine.rightToLeft != rtl else { return }
         layoutEngine.rightToLeft = rtl
         syncEnvironmentDirection()

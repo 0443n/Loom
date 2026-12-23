@@ -1,5 +1,5 @@
 #if (DEBUG || LOOM_BENCH) && os(macOS)
-import CoreGraphics
+import LoomGeometry
 import Foundation
 
 final class GPUIPictureNames: NSObject {

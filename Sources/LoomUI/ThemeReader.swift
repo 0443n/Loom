@@ -1,4 +1,3 @@
-import AppKit
 import LoomCore
 
 extension LoomView: LoomThemeReader {
@@ -16,8 +15,8 @@ extension LoomView: LoomThemeReader {
 
     private func components(_ color: Value) -> Value {
         guard let ref = ColorRef(color), let resolved = theme.colorOrNil(ref),
-              let srgb = NSColor(cgColor: resolved)?.usingColorSpace(.sRGB) else { return .null }
-        return .list([.double(Double(srgb.redComponent)), .double(Double(srgb.greenComponent)), .double(Double(srgb.blueComponent)), .double(Double(srgb.alphaComponent))])
+              let srgb = LoomTheme.srgbComponents(resolved) else { return .null }
+        return .list(srgb.map(Value.double))
     }
 
     public func loomObserveTheme(_ changed: @escaping () -> Void) -> () -> Void {

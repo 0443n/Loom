@@ -77,6 +77,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             applyLayoutDirection()
         }
     }
+
+    var isRightToLeftLayout: Bool { userInterfaceLayoutDirection == .rightToLeft }
+
+    func markNeedsLayout() { needsLayout = true }
     private static let runtimeLock = NSLock()
     private var publishedRuntime: LoomRuntime
     public let textSystem: TextSystem
@@ -7076,5 +7080,86 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if renderer.chartPreviews.count > 0, let p, let (e, local) = hit(runtime.root, p, { $0.kind == .chartPreview }), let l = e.renderObject as? ChartPreviewLayer, let cursor = l.cursor(at: local) {
             cursor.set()
         }
+    }
+}
+
+final class LoomControlTimeline {
+    static var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    private var core: LoomControlKeyframeTimeline
+    weak var control: LoomNativeAnimatedControl?
+
+    var keyframes: LoomKeyframes { core.keyframes }
+    var finished: Bool { core.finished }
+
+    init(_ k: LoomKeyframes, start: CFTimeInterval) {
+        core = LoomControlKeyframeTimeline(k, start: start)
+    }
+
+    func values(at u: Double) -> [String: Double] {
+        core.values(at: u)
+    }
+
+    func redeliver() {
+        core.redeliver()
+    }
+
+    func step(at now: CFTimeInterval, reduced: Bool) -> LoomControlKeyframeStep {
+        core.step(at: now, reduced: reduced)
+    }
+}
+
+extension LoomView {
+    var animationLocalTime: CFTimeInterval {
+        layer.map { $0.convertTime(CACurrentMediaTime(), from: nil) } ?? CACurrentMediaTime()
+    }
+
+    func syncControlTimeline(_ control: LoomNativeAnimatedControl, _ e: Element, id: ObjectIdentifier) {
+        let k = e.style.keyframes.flatMap { $0.params.isEmpty && $0.events.isEmpty ? nil : $0 }
+        if let current = controlTimelines[id], current.keyframes == k {
+            guard current.control !== control else { return }
+            current.control = control
+            current.redeliver()
+            tickControlTimelines(force: true)
+            return
+        }
+        guard let k else {
+            if controlTimelines.removeValue(forKey: id) != nil { stopControlTimelinesIfIdle() }
+            return
+        }
+        let anchor = k.since.map { since in layer.map { $0.convertTime(since, from: nil) } ?? since } ?? animationLocalTime
+        let timeline = LoomControlTimeline(k, start: anchor + k.delay)
+        timeline.control = control
+        controlTimelines[id] = timeline
+        tickControlTimelines()
+        if controlTimelineStop == nil, controlTimelines.values.contains(where: { !$0.finished }) {
+            controlTimelineStop = loomFrames(maxFps: 0) { [weak self] _ in self?.tickControlTimelines() }
+        }
+    }
+
+    func tickControlTimelines(force: Bool = false) {
+        let now = animationLocalTime
+        let reduced = LoomControlTimeline.reducesMotion()
+        for (id, timeline) in controlTimelines where !timeline.finished || force {
+            guard let control = timeline.control else {
+                controlTimelines[id] = nil
+                continue
+            }
+            let step = timeline.step(at: now, reduced: reduced)
+            if let values = step.values { control.apply(values) }
+            for event in step.events { control.handle(event: event.name, arguments: event.arguments) }
+        }
+        stopControlTimelinesIfIdle()
+    }
+
+    func stopControlTimelinesIfIdle() {
+        guard controlTimelineStop != nil, !controlTimelines.values.contains(where: { !$0.finished }) else { return }
+        controlTimelineStop?()
+        controlTimelineStop = nil
+    }
+
+    public func controlParameters(id: String, elapsed: Double) -> [String: Double]? {
+        guard let e = element(id: id), let k = e.style.keyframes, !k.params.isEmpty else { return nil }
+        return LoomControlTimeline(k, start: 0).step(at: elapsed, reduced: false).values
     }
 }

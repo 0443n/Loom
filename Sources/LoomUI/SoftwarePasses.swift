@@ -1,4 +1,4 @@
-import CoreGraphics
+import LoomGeometry
 import Foundation
 import QuartzCore
 import LoomCore
