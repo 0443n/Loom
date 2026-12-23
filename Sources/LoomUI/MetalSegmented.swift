@@ -48,7 +48,7 @@ final class LoomGlassLabelRaster {
         ctx.setAllowsFontSubpixelQuantization(true)
         ctx.setShouldSubpixelQuantizeFonts(true)
         ctx.translateBy(x: place.baseline.x, y: place.baseline.y)
-        ctx.scaleBy(x: s, y: s)
+        ctx.scaleBy(x: s, y: -s)
         LoomCoreTextBackend.line(text, font: LoomGlassSegmentedText.font, ink: CGColor(gray: light ? 1 : 0, alpha: 1)).draw(in: ctx, at: .zero)
         return ctx
     }
