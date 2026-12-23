@@ -175,7 +175,13 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
             host.bounds = CGRect(origin: .zero, size: containerLayer.bounds.size)
         }
         lens?.layoutHost(host.bounds)
+        raiseLens()
         LoomLayerTransaction.commit()
+    }
+
+    private func raiseLens() {
+        guard let container = itemsContainer, container !== group, let layer = container.renderObject as? LoomPluginLayer else { return }
+        lens?.raise(over: layer)
     }
 
     private func updateTheme(_ view: LoomView) {
@@ -575,6 +581,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
             self.lens = lens
             host.addSublayer(lens.root)
             lens.layoutHost(host.bounds)
+            raiseLens()
         }
         LoomLayerTransaction.commit()
         for e in items { set(e, offset: nil, scale: 1, transition: .immediate) }

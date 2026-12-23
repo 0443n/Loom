@@ -107,9 +107,9 @@ extension GlassProgramBuilder {
     }
 
     @discardableResult
-    public func lens(rect: CGRect, canvas: [Double], scale: Double, progress: Double, dark: Bool, plan: MetalGlassPlan) -> Bool {
+    public func lens(rect: CGRect, canvas: [Double], scale: Double, progress: Double, dark: Bool, drawsPill: Bool = true, plan: MetalGlassPlan) -> Bool {
         let size = CGSize(width: canvas[0], height: canvas[1])
-        if progress < 1, !vibrant(MetalGlassVibrant(matrix: MetalGlassVibrant.offset(dark ? 0.08 : -0.08), opacity: 1 - progress,
+        if drawsPill, progress < 1, !vibrant(MetalGlassVibrant(matrix: MetalGlassVibrant.offset(dark ? 0.08 : -0.08), opacity: 1 - progress,
                                                     shape: (rect, Double(rect.height) / 2)), canvas: size, scale: scale, gamma: 2.2) { return false }
         guard progress > 0.001 else { return true }
         let z = MetalGlassPress.lensSourceSize(lens: rect, scale: scale)

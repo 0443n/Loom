@@ -10,6 +10,9 @@ final class LoomMetalLens {
 
     let pill = LoomLensLayers.plain()
     let output = LoomMetalGlassLayer()
+    let raised = LoomMetalGlassLayer()
+    var sources: [LoomLensSource] = []
+    private weak var items: CALayer?
     private var link: LoomFrameLink?
     private var surfaces = LoomSurfaceRing<LoomGlassSurface>()
     private(set) var inFlight = 0
@@ -20,14 +23,26 @@ final class LoomMetalLens {
     var scale: CGFloat = 2
 
     init(in host: LoomHostLayer) {
-        output.anchorPoint = .zero
-        output.contentsGravity = .resize
+        for l in [output, raised] {
+            l.anchorPoint = .zero
+            l.contentsGravity = .resize
+        }
         pill.isHidden = true
         for l in [pill, output] { host.appKitLayer?.addSublayer(l) }
         LoomMetalLens.lenses.insert(self)
     }
 
     deinit { link?.invalidate() }
+
+    func raise(over items: CALayer) {
+        self.items = items
+        guard let parent = items.superlayer else { return raised.removeFromSuperlayer() }
+        let layers = parent.sublayers ?? []
+        guard let index = layers.firstIndex(of: items) else { return }
+        if raised.superlayer !== parent || layers.firstIndex(of: raised) != index + 1 { parent.insertSublayer(raised, above: items) }
+    }
+
+    private var raises: Bool { items != nil && raised.superlayer != nil && !sources.isEmpty }
 
     var progress: CGFloat { CGFloat(springs.progress(at: LoomMetalLens.now(), grid: LoomMetalLens.grid)) }
 
@@ -46,6 +61,7 @@ final class LoomMetalLens {
         if let c = restingTint?.converted(to: LoomRasterSpace.sRGB, intent: .defaultIntent, options: nil)?.components, c.count >= 3 {
             dark = (c[0] + c[1] + c[2]) / 3 > 0.5
         }
+        pill.backgroundColor = restingTint
         if !springs.isPlaced || animation.duration <= 0 || LoomMetalGlass.stills {
             springs.place(frame, progress: Double(progress))
         } else {
@@ -58,7 +74,7 @@ final class LoomMetalLens {
             guard let self else { return }
             self.startQueued(waiting: false)
             DispatchQueue.main.async { [weak self] in self?.draw() }
-            if self.springs.isSettled(at: LoomMetalLens.now()), self.inFlight == 0 {
+            if self.springs.isSettled(at: LoomMetalLens.now()), self.inFlight == 0, !self.raises || self.progress <= 0.001 {
                 self.link?.invalidate()
                 self.link = nil
                 DispatchQueue.main.async { [weak self] in self?.draw() }
@@ -69,13 +85,72 @@ final class LoomMetalLens {
     func remove() {
         link?.invalidate()
         link = nil
-        for l in [pill, output] {
+        for l in [pill, output, raised] {
             l.removeAllAnimations()
             l.removeFromSuperlayer()
         }
         output.contents = nil
         surfaces.clear()
+        raised.contents = nil
+        sources = []
         springs.remove()
+    }
+
+    private func show(pill frame: CGRect) {
+        LoomLayerTransaction.still {
+            pill.isHidden = false
+            pill.position = frame.origin
+            pill.bounds = CGRect(origin: .zero, size: frame.size)
+            pill.cornerRadius = min(frame.width, frame.height) / 2
+            for l in [output, raised] where l.contents != nil { l.contents = nil }
+        }
+    }
+
+    private func itemsLayer(_ items: CALayer, lens frame: CGRect, progress: CGFloat) -> CALayer? {
+        let live = !LoomMetalGlass.stills
+        guard let host = output.superlayer, let whole = LoomLayerCopy(items, presentation: live) else { return nil }
+        let lens = items.convert(frame, from: host), radius = min(lens.width, lens.height) / 2
+        let magnification = LoomLensPortalPlacement(source: .zero, center: .zero, lens: .zero, progress: progress).magnification
+        let magnified = sources.compactMap { source -> CALayer? in
+            let frame = items.convert(source.layer.bounds, from: source.layer)
+            guard frame.intersects(lens), let copy = LoomLayerCopy(source.layer, presentation: live) else { return nil }
+            let layer = LoomLensLayers.plain(), item = copy.make()
+            item.anchorPoint = .zero
+            item.position = frame.origin
+            item.transform = CATransform3DIdentity
+            layer.setAffineTransform(CGAffineTransform(translationX: frame.midX * (1 - magnification), y: frame.midY * (1 - magnification)).scaledBy(x: magnification, y: magnification))
+            layer.addSublayer(item)
+            return layer
+        }
+        let out = LoomLensLayers.plain(), base = LoomLensLayers.plain(), inside = LoomLensLayers.plain()
+        out.bounds = items.bounds
+        let shade = LoomLensLayers.plain()
+        shade.frame = lens
+        shade.cornerRadius = radius
+        shade.backgroundColor = pill.backgroundColor
+        shade.opacity = Float(1 - progress)
+        out.addSublayer(shade)
+        base.frame = items.bounds
+        let copy = whole.make()
+        copy.anchorPoint = .zero
+        copy.position = .zero
+        copy.transform = CATransform3DIdentity
+        base.addSublayer(copy)
+        out.addSublayer(base)
+        guard !magnified.isEmpty else { return out }
+        let hole = CAShapeLayer(), path = CGMutablePath()
+        path.addRect(items.bounds.union(lens).insetBy(dx: -64, dy: -64))
+        path.addRoundedRect(in: lens, cornerWidth: radius, cornerHeight: radius)
+        hole.path = path
+        hole.fillRule = .evenOdd
+        base.mask = hole
+        inside.frame = lens
+        inside.bounds.origin = lens.origin
+        inside.cornerRadius = radius
+        inside.masksToBounds = true
+        for layer in magnified { inside.addSublayer(layer) }
+        out.addSublayer(inside)
+        return out
     }
 
     func draw() {
@@ -86,10 +161,14 @@ final class LoomMetalLens {
         let frame = springs.frame(at: t, grid: grid)
         guard frame.width >= 2, frame.height >= 2 else {
             output.contents = nil
+            raised.contents = nil
             return
         }
+        if raises, progress <= 0.001 { return show(pill: frame) }
+        pill.isHidden = true
+        let shown = raises ? raised : output, hidden = raises ? output : raised
         if !LoomMetalGlass.stills, inFlight >= 2 { return }
-        let root = LoomMetalGlassLayer.captureRoot(for: host)
+        let root = LoomMetalGlassLayer.captureRoot(for: host, still: LoomMetalGlass.stills)
         let start = LoomHostClock.now
         let rect = host.convert(frame, to: root)
         let canvas = [Double(root.bounds.width), Double(root.bounds.height)]
@@ -102,27 +181,38 @@ final class LoomMetalLens {
         guard let surface = surfaces.current(fits: { $0.width == plan.width && $0.height == plan.height },
                                              make: { LoomShaders.shared.makeStillTarget(width: plan.width, height: plan.height)?.0 }),
               let target = pipelines.device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(plan.width, plan.height), iosurface: surface, plane: 0) else { return }
-        let content = pipelines.lensContent(plan, rect: rect, canvas: canvas, scale: Double(scale), progress: progress, dark: dark)
+        var icons: MTLTexture?
+        if raises, let items {
+            guard let made = itemsLayer(items, lens: frame, progress: CGFloat(progress)) else { return }
+            icons = pipelines.capture(origin: items.convert(plan.canvas.origin, from: root), width: plan.width, height: plan.height, scale: scale,
+                                      background: CGColor(gray: 0, alpha: 0), space: LoomRasterSpace.sRGB, owner: raised) { made }
+            guard icons != nil else { return }
+        }
+        let inset = min(rect.width, rect.height) / 2 * (1 - 0.5.squareRoot())
+        let inner = rect.insetBy(dx: inset, dy: inset).offsetBy(dx: -plan.canvas.minX, dy: -plan.canvas.minY)
+        let keep = icons == nil ? nil : [inner.minX, inner.minY, inner.maxX, inner.maxY].map { Float($0 * scale) }
+        let content = pipelines.lensContent(plan, rect: rect, canvas: canvas, scale: Double(scale), progress: progress, dark: dark, items: icons)
         surfaces.advance()
-        let place = { [weak self, weak host] in
-            guard let self, let host else { return }
-            let f = host.convert(plan.canvas, from: root)
-            if self.output.frame != f { self.output.frame = f }
-            if self.output.contentsScale != self.scale { self.output.contentsScale = self.scale }
-            if self.output.opacity != 1 { self.output.opacity = 1 }
+        let place = { [weak self] in
+            guard let self, let parent = shown.superlayer else { return }
+            let f = parent.convert(plan.canvas, from: root)
+            if shown.frame != f { shown.frame = f }
+            if shown.contentsScale != self.scale { shown.contentsScale = self.scale }
+            if shown.opacity != 1 { shown.opacity = 1 }
+            if hidden.contents != nil { hidden.contents = nil }
         }
         if LoomMetalGlass.stills {
-            guard pipelines.renderControl(plan, backdrop: backdrop, overlay: target, keepComposite: true, content: content) != nil else { return }
-            output.contents = LoomShaders.readBack(target)
+            guard pipelines.renderControl(plan, backdrop: backdrop, overlay: target, keep: keep, keepComposite: true, content: content) != nil else { return }
+            shown.contents = LoomShaders.readBack(target)
             place()
         } else {
             inFlight += 1
-            guard pipelines.renderControl(plan, backdrop: backdrop, overlay: target, keepComposite: false, content: content, completion: { [weak self] ok, _ in
+            guard pipelines.renderControl(plan, backdrop: backdrop, overlay: target, keep: keep, keepComposite: false, content: content, completion: { [weak self] ok, _ in
                 guard let self else { return }
                 self.inFlight -= 1
-                guard ok else { return }
+                guard ok, self.springs.isPlaced, !self.raises || self.progress > 0.001 else { return }
                 LoomLayerTransaction.still {
-                    self.output.contents = surface
+                    shown.contents = surface
                     place()
                 }
             }) != nil else {
