@@ -24,6 +24,7 @@ final class Painter {
     private(set) var screen = CGSize.zero
     var wallpapers: [ObjectIdentifier: WallpaperMotion] = [:]
     var hovered: Element?
+    var focusRing: (() -> KeyboardFocus.Ring?)?
     var pressed: Element?
     var scrub: (element: Element, fraction: Double)?
     var presses = PressScales()
@@ -40,6 +41,7 @@ final class Painter {
     var menu: EditMenu?
     weak var leftPress: Element?
     var fades = PressFades()
+    var hostMenu: HostMenu?
     var scrolled: (element: Element, at: Double)?
     let bar = ScrollBar()
     let swipes: RowSwipes
@@ -101,8 +103,12 @@ final class Painter {
             particleOverlays = particleOverlays.filter { $0.value.turn == turn }
         }
         if !wallpapers.isEmpty { wallpapers = wallpapers.filter { $0.value.turn == turn } }
-        glass.end()
+        if let ring = focusRing?() {
+            canvas.fill(ring.frame, Radii(ring.radius).clamped(ring.frame.size), nil, border: 2, borderInk: palette.ink(.token("accent"), "accent").faded(0.6))
+        }
         if let menu { paint(menu, on: canvas) }
+        if let hostMenu { paint(hostMenu, over: root, on: canvas) }
+        glass.end()
         return wake
     }
 
