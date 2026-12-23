@@ -126,23 +126,43 @@ enum GLTFMath {
         }
     }
 
+    private static func preciseInvertibleCofactor(_ m: simd_float3x3) -> (x: SIMD3<Double>, y: SIMD3<Double>, z: SIMD3<Double>, mirrored: Bool)? {
+        let a = SIMD3<Double>(m.columns.0), b = SIMD3<Double>(m.columns.1), c = SIMD3<Double>(m.columns.2)
+        let x = simd_cross(b, c), y = simd_cross(c, a), z = simd_cross(a, b)
+        let determinant = simd_dot(a, x)
+        let volume = simd_length(a) * simd_length(b) * simd_length(c)
+        guard abs(determinant) > 1e-7 * volume else { return nil }
+        return (x, y, z, determinant < 0)
+    }
+
     static func bake(_ m: GM4, positions: inout [Float], normals: inout [Float], indices: inout [UInt32]) {
         let linear = linearPart(m)
         let invertible = isInvertible(linear)
         let normalMatrix = invertible ? linear.inverse.transpose : cofactor(linear)
+        let precise = invertible ? nil : preciseInvertibleCofactor(linear)
+        let mirrored = precise?.mirrored ?? (invertible && simd_determinant(linear) < 0)
         var i = 0
         while i + 2 < positions.count {
             let p = m * GF4(positions[i], positions[i + 1], positions[i + 2], 1)
             positions[i] = p.x; positions[i + 1] = p.y; positions[i + 2] = p.z
             if i + 2 < normals.count {
-                let n = normalMatrix * GF3(normals[i], normals[i + 1], normals[i + 2])
-                let l = simd_length(n)
-                let u = l > 1e-8 && l.isFinite ? n / l : GF3(0, 1, 0)
+                let n = GF3(normals[i], normals[i + 1], normals[i + 2])
+                let u: GF3
+                if let precise {
+                    let normal = SIMD3<Double>(n)
+                    let area = precise.x * normal.x + precise.y * normal.y + precise.z * normal.z
+                    let length = simd_length(area)
+                    u = length > 0 && length.isFinite ? GF3(area / (mirrored ? -length : length)) : GF3(0, 1, 0)
+                } else {
+                    let transformed = normalMatrix * n
+                    let length = simd_length(transformed)
+                    u = length > 1e-8 && length.isFinite ? transformed / length : GF3(0, 1, 0)
+                }
                 normals[i] = u.x; normals[i + 1] = u.y; normals[i + 2] = u.z
             }
             i += 3
         }
-        if invertible, simd_determinant(linear) < 0 {
+        if mirrored {
             var t = 0
             while t + 2 < indices.count {
                 indices.swapAt(t + 1, t + 2)
