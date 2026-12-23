@@ -168,7 +168,15 @@ final class MetalTabBarTests: XCTestCase {
         view.mouseDown(with: try mouse(.leftMouseDown))
         spin()
         XCTAssertGreaterThan(try bytes(output.contents).width, resting)
+        let glass = try XCTUnwrap((element(view, id: "tabs")?.renderObject as? LoomLayer)?.surface?.metalGlass)
+        let glow = try XCTUnwrap(glass.pressState), expected = LoomGlassTouchPlan.barGlow(height: 48)
+        XCTAssertEqual(glow.bigGlowOpacity, expected.bigGlowLevel, accuracy: 0.05)
+        XCTAssertEqual(glow.glowOpacity, expected.glowLevel, accuracy: 0.02)
+        XCTAssertEqual(glow.scale, 1)
         view.mouseUp(with: try mouse(.leftMouseUp))
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.5))
+        XCTAssertNil(glass.pressState)
+        XCTAssertFalse(glass.glowsOnly)
     }
 
     func testSegmentLabelsStandUpright() throws {

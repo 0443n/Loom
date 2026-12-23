@@ -166,6 +166,7 @@ public struct MetalGlassPress: Sendable {
     public var glowLevel: Double
     public var bigGlowLevel: Double
     public var glowBaseSize: Double = 90
+    public var glowLimit: Double = MetalGlassPress.glowClamp
     public var pressSpring: MetalGlassSpring
     public var releaseSpring: MetalGlassSpring
     public var pressLead: Double = 1.0 / 30
@@ -389,6 +390,7 @@ public struct MetalGlassPress: Sendable {
         public var glowCenter: CGPoint
         public var glowSize: Double
         public var glowBaseSize: Double = 90
+        public var glowLimit: Double = MetalGlassPress.glowClamp
         public var glowOpacity: Double
         public var bigGlowOpacity: Double
         public var active: Bool
@@ -427,6 +429,7 @@ public struct MetalGlassPress: Sendable {
         let gc = (pressed || releaseTime.isFinite) ? CGPoint(x: glowX.value(at: c), y: glowY.value(at: c)) : pointer
         var st = State(scale: s, glowCenter: gc, glowSize: sz, glowOpacity: op, bigGlowOpacity: big, active: active)
         st.glowBaseSize = glowBaseSize
+        st.glowLimit = glowLimit
         return st
     }
 }

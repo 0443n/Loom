@@ -141,13 +141,13 @@ public struct MetalGlassVibrant {
         let platter = radius == nil
         var out: [MetalGlassVibrant] = []
         if g.bigGlowOpacity > visibleGlow {
-            out.append(MetalGlassVibrant(matrix: MetalGlassPress.bigGlowMatrix, clamp: MetalGlassPress.glowClamp, opacity: g.bigGlowOpacity,
+            out.append(MetalGlassVibrant(matrix: MetalGlassPress.bigGlowMatrix, clamp: g.glowLimit, opacity: g.bigGlowOpacity,
                                          shape: platter ? nil : (pr, r), clip: platter ? (pr, r) : nil, glow: true))
         }
         if g.glowOpacity > visibleGlow {
             let gc = map(g.glowCenter)
             let side = g.glowSize * fs
-            out.append(MetalGlassVibrant(matrix: MetalGlassPress.littleGlowMatrix(dark: dark), clamp: MetalGlassPress.glowClamp, opacity: g.glowOpacity,
+            out.append(MetalGlassVibrant(matrix: MetalGlassPress.littleGlowMatrix(dark: dark), clamp: g.glowLimit, opacity: g.glowOpacity,
                                          clip: (pr, r), boxShadow: (gc, side), shadowBaseSide: g.glowBaseSize, glow: true, direct: fs == 1))
         }
         return out

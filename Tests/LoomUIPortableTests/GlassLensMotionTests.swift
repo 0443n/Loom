@@ -182,4 +182,14 @@ final class TabGroupStretchTests: XCTestCase {
             }
         }
     }
+
+    func testBarGlowFollowsApplesLevelsForItsHeight() {
+        for (height, big, little, side) in [(62.0, 0.8448, 0.2845, 93.0), (51, 0.9397, 0.294, 76.5), (27, 1, 0.3, 40.5)] {
+            let glow = LoomGlassTouchPlan.barGlow(height: height)
+            XCTAssertEqual(glow.bigGlowLevel, big, accuracy: 1e-4)
+            XCTAssertEqual(glow.glowLevel, little, accuracy: 1e-4)
+            XCTAssertEqual(glow.glowBaseSize, side)
+            XCTAssertEqual(glow.glowLimit, 1)
+        }
+    }
 }

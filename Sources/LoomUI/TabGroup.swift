@@ -329,6 +329,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
             elasticElement = group
             elasticLayer = layer
             updateElasticSelection(stretch: .zero, spring: lens?.metal == nil ? .liftOn : .barLiftOn)
+            glow(at: point, tracking: true)
         }
     }
 
@@ -340,6 +341,12 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
         view?.followGlassPress(element, press: press, spring: spring)
     }
 
+    private func glow(at point: CGPoint = .zero, tracking: Bool) {
+        guard lens?.metal != nil, let layer = elasticLayer else { return }
+        view?.renderer.metalPress(layer, local: layer.convert(point, from: host), tracking: tracking,
+                                  glow: tracking ? LoomGlassTouchPlan.barGlow(height: Double(size.height)) : nil)
+    }
+
     private func resetElasticSelection(animated: Bool = false) {
         guard let element = elasticElement, let layer = elasticLayer, layer.owner === element, element.renderObject === layer else {
             if let element = elasticElement { view?.followGlassPress(element, press: nil, spring: nil) }
@@ -347,6 +354,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
             elasticLayer = nil
             return
         }
+        glow(tracking: false)
         let spring: LoomSpring? = animated && layer.pressTransform != nil ? (lens?.metal == nil ? .liftOff : .barLiftOff) : nil
         LoomGlassTouch.apply(layer, nil, spring: spring)
         view?.renderer.markMetalGlassDirty()
@@ -360,7 +368,10 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
     func updateSelection(at point: CGPoint, timestamp: TimeInterval, updatesFrames: Bool = true) {
         guard gesture != nil else { return }
         if let stretch = state.stretch(at: point) {
-            if reduceMotion { resetElasticSelection() } else { updateElasticSelection(stretch: stretch) }
+            if reduceMotion { resetElasticSelection() } else {
+                updateElasticSelection(stretch: stretch)
+                glow(at: point, tracking: true)
+            }
         }
         switch state.drag(to: point, timestamp: timestamp, in: layout) {
         case .none:

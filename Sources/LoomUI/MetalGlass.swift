@@ -146,6 +146,7 @@ final class LoomMetalGlass {
     private(set) lazy var own = LoomMetalGlassGroup(spacing: -1)
     var press: MetalGlassPress?
     var pressState: MetalGlassPress.State?
+    var glowsOnly = false
     var pressLink: LoomFrameLink?
     var restTransform: CATransform3D?
 
@@ -573,8 +574,9 @@ final class LoomMetalGlassGroup {
 
     func glasses(pressedIn root: CALayer, plan: Plan, live: Bool) -> [(MetalGlassPress.State, CGRect, Double)] {
         current.compactMap { g in
-            guard let st = g.pressState, st.glowOpacity > 1e-4 || st.bigGlowOpacity > 1e-4, let l = g.layer else { return nil }
+            guard var st = g.pressState, st.glowOpacity > 1e-4 || st.bigGlowOpacity > 1e-4, let l = g.layer else { return nil }
             let f = LoomMetalGlassGroup.rootFrame(l, in: root, live: live).offsetBy(dx: -plan.canvas.minX, dy: -plan.canvas.minY)
+            if g.glowsOnly { st.scale = Double(f.width / max(1, l.bounds.width)) }
             return (st, f, Double(min(g.look.radius * CGFloat(st.scale), min(f.width, f.height) / 2)))
         }
     }
@@ -1778,12 +1780,16 @@ extension Renderer {
         l.surface?.metalGlassGroup = nil
     }
 
-    func metalPress(_ l: LoomLayer, local p: CGPoint, tracking: Bool) {
+    func metalPress(_ l: LoomLayer, local p: CGPoint, tracking: Bool, glow: MetalGlassPress? = nil) {
         guard let m = l.surface?.metalGlass else { return }
+        if let glow, m.press == nil {
+            m.press = glow
+            m.glowsOnly = true
+        }
         let t = LoomMetalGlass.clock?() ?? LoomScreenFrames.shared.hostTime()
         let grid = LoomMetalGlass.clock == nil ? LoomScreenFrames.shared.frameGrid : LoomMetalGlass.frameGrid
         m.press = MetalGlassPress.moved(m.press, to: p, tracking: tracking, size: l.bounds.size, grid: grid, time: t)
-        if m.restTransform == nil { m.restTransform = l.transform }
+        if m.restTransform == nil, !m.glowsOnly { m.restTransform = l.transform }
         tickMetalPress(m, layer: l)
         guard m.pressLink == nil, !LoomMetalGlass.stills else { return }
         m.pressLink = LoomScreenFrames.shared.link(maxFps: 0) { [weak self, weak m, weak l] _ in
@@ -1798,11 +1804,14 @@ extension Renderer {
         let now = LoomMetalGlass.clock?() ?? LoomScreenFrames.shared.modelTime
         let grid = LoomMetalGlass.clock == nil ? LoomScreenFrames.shared.frameGrid : LoomMetalGlass.frameGrid
         let st = m.press?.shown(at: now, grid: grid)
-        let base = m.restTransform ?? l.transform
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        l.transform = st.map { CATransform3D($0.transform(size: l.bounds.size, anchor: l.anchorPoint, rest: LoomTransform3D(base))) } ?? base
-        CATransaction.commit()
+        if m.glowsOnly, st != nil, st == m.pressState { return }
+        if !m.glowsOnly {
+            let base = m.restTransform ?? l.transform
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            l.transform = st.map { CATransform3D($0.transform(size: l.bounds.size, anchor: l.anchorPoint, rest: LoomTransform3D(base))) } ?? base
+            CATransaction.commit()
+        }
         m.pressState = st
         m.group?.dirty = true
         if st == nil {
@@ -1810,6 +1819,7 @@ extension Renderer {
             m.pressLink = nil
             m.press = nil
             m.restTransform = nil
+            m.glowsOnly = false
         }
         if LoomMetalGlass.stills {
             drawMetalGlass(still: true)

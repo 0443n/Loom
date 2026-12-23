@@ -13,6 +13,14 @@ struct LoomGlassStretch: Equatable {
 extension LoomGlassTouchPlan {
     static func barLift(height: Double) -> Double { 16 - 12 * min(1, max(0, (height - 44) / 116)) }
 
+    static func barGlow(height: Double) -> MetalGlassPress {
+        let p = min(1, max(0, (height - 44) / 116))
+        var glow = MetalGlassPress(pressedScale: 1, glowLevel: 0.3 - 0.1 * p, bigGlowLevel: 1 - p)
+        glow.glowBaseSize = 1.5 * height
+        glow.glowLimit = 1
+        return glow
+    }
+
     static func stretch(size: CGSize, tracking: Bool, delta: CGPoint, lift: Double = 4) -> LoomGlassStretch {
         let width = max(1, Double(size.width)), height = max(1, Double(size.height))
         let aspect = width / height
