@@ -1603,7 +1603,7 @@ final class Screen: LoomRuntimeDelegate {
 
     private func clears(_ e: Element, at local: CGPoint) -> Bool {
         let field = painter.field.flatMap { $0.element === e ? $0 : nil }
-        return e.kind == .searchField && FieldLayout(e, type, field: field, texts: painter.texts).clear?.contains(local) == true
+        return e.kind == .searchField && FieldLayout(e, type, field: field, texts: painter.texts).search?.cancels(at: local, scale: painter.scale) == true
     }
 
     private func cancelSearch(_ e: Element) {
@@ -1623,7 +1623,8 @@ final class Screen: LoomRuntimeDelegate {
     }
 
     private func refuses(_ text: String, in field: Field) -> Bool {
-        field.element?.kind == .searchField && field.edit.text.isEmpty && !text.isEmpty && Field.query(text).isEmpty
+        let edit = field.edit, selection = NSRange(location: edit.selection.lowerBound, length: edit.selection.count)
+        return field.element?.kind == .searchField && !LoomSearchFieldReplacement(text, range: selection, fieldIsEmpty: edit.text.isEmpty).isAccepted
     }
 
     private func edited(_ field: Field, _ change: (inout LoomTextEdit) -> Void) {
