@@ -60,6 +60,8 @@ mod previewer;
 mod processes;
 #[cfg(target_os = "windows")]
 mod protection;
+#[cfg(target_os = "windows")]
+mod resources;
 mod scroll;
 #[cfg(target_os = "linux")]
 mod search;

@@ -22,6 +22,8 @@ public final class WindowsPlatform: PlatformServicing {
     public let mediaControls: PlatformMediaControls
     public let input: PlatformInput
     public let network: PlatformNetwork
+    public let power: PlatformPower
+    public let memoryPressure: PlatformMemoryPressure
     public let application: PlatformApplication
     public let sounds: PlatformSounds
     public let processUsage: PlatformProcessUsage
@@ -60,6 +62,8 @@ public final class WindowsPlatform: PlatformServicing {
         sharing = WindowsSharing(transport: HostShare())
         mediaControls = WindowsMediaControls(host: HostMediaControls())
         network = WindowsNetwork(source: HostNetwork())
+        power = WindowsPower(source: HostPower())
+        memoryPressure = WindowsMemoryPressure(source: HostMemory(), schedule: HostMemory.repeating)
         capturePermissions = WindowsCapturePermissions(host: HostCapture(), deliver: Self.onMain)
         location = WindowsLocation(host: HostLocation(), onMain: Self.onMain)
         processUsage = WindowsProcessUsage(times: HostProcessUsage.times, privateBytes: HostProcessUsage.privateBytes)
@@ -73,6 +77,8 @@ public final class WindowsPlatform: PlatformServicing {
         sharing = base.sharing
         mediaControls = base.mediaControls
         network = base.network
+        power = base.power
+        memoryPressure = base.memoryPressure
         capturePermissions = base.capturePermissions
         location = base.location
         sounds = base.sounds

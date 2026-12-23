@@ -1,5 +1,7 @@
 #![allow(unsafe_code)]
 
+pub mod resources;
+
 use std::ffi::{c_void, OsStr};
 use std::os::windows::ffi::OsStrExt;
 use std::sync::LazyLock;

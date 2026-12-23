@@ -374,6 +374,11 @@ bool loom_transport_show(LoomTransport state, uint32_t changes, const char *_Non
 void loom_transport_clear(void);
 LoomNetwork loom_network_state(void);
 void loom_network_observe(void (*_Nonnull changed)(void));
+void loom_power_observe(void (*_Nonnull changed)(void));
+void loom_power_stop(void);
+bool loom_memory_low(void);
+void loom_memory_observe(void (*_Nonnull low)(void));
+void loom_memory_stop(void);
 int32_t loom_capability_access(const char *_Nonnull name);
 void loom_capability_request(uint32_t id, const char *_Nonnull name, void (*_Nonnull reply)(uint32_t id, int32_t status));
 void loom_location_access(uint32_t id, void (*_Nonnull reply)(uint32_t id, int32_t status));

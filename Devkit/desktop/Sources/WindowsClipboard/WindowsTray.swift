@@ -186,7 +186,7 @@ final class WindowsHostApplication: PlatformApplication {
     }
     var effectiveAppearance: PlatformAppearance { appearance?.effectiveAppearance ?? base.effectiveAppearance }
     var accentColor: PlatformDeviceRGBA? { appearance.map(\.accentColor) ?? base.accentColor }
-    func keepDisplayAwake(reason: String) -> PlatformObservation? { base.keepDisplayAwake(reason: reason) }
+    func keepDisplayAwake(reason: String) -> PlatformObservation? { WindowsDisplayAwake.system?.request(reason: reason) ?? base.keepDisplayAwake(reason: reason) }
     func systemColor(_ color: PlatformSystemColor, appearance: PlatformAppearance?) -> PlatformColor { base.systemColor(color, appearance: appearance) }
     func hasWindow(named name: String) -> Bool { base.hasWindow(named: name) }
     var signingCertificateDigest: String? { base.signingCertificateDigest }

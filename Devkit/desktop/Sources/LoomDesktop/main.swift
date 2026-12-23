@@ -103,11 +103,9 @@ do {
         }
         report()
         Desktop.settings = [application.observeAppearance(report), accessibility.observeDisplayOptions(report)]
-        #if os(Linux)
         Desktop.settings.append(Platform.current.power.observeBattery(on: .main) { battery in
             Log.warn("battery: " + (battery.percent.map { "\($0)%" } ?? "absent"))
         })
-        #endif
     }
     #endif
     #if LOOM_PLATFORM_SERVICES && (os(Linux) || os(Windows))
