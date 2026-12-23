@@ -748,6 +748,26 @@ final class HostTests: XCTestCase {
         XCTAssertNil(screen.openMenu)
     }
 
+    func testArrowsStepThroughTheEnabledEditCommandsAndReturnRunsOne() throws {
+        let screen = try open("TextField(\"Name\").id(\"input\").frame(width: 240, height: 240)")
+        screen.frame(CGSize(width: 240, height: 240), scale: 1, time: 0)
+        XCTAssertTrue(screen.focus(on: "input"))
+        screen.type("a")
+        screen.down(CGPoint(x: 120, y: 48), button: 1, clicks: 1, modifiers: 0)
+        for (key, command) in [("up", EditMenu.Command.selectAll), ("down", .undo), ("down", .paste), ("space", .paste), ("up", .undo)] {
+            screen.key(key, modifiers: 0)
+            XCTAssertEqual(screen.openMenu?.selected, command)
+        }
+        screen.key("enter", modifiers: 0)
+        XCTAssertNil(screen.openMenu)
+        XCTAssertEqual(screen.text("input"), "")
+        screen.down(CGPoint(x: 120, y: 48), button: 1, clicks: 1, modifiers: 0)
+        XCTAssertNotNil(screen.openMenu)
+        screen.key("escape", modifiers: 0)
+        XCTAssertNil(screen.openMenu)
+        XCTAssertTrue(screen.editing)
+    }
+
     func testAnEditMenuInAnEmbeddedScreenTakesItsOwnPresses() throws {
         let window = try open("VStack { Rect().frame(width: 200, height: 20); Media(\"screen:child\").fillWidth().fillHeight() }")
         let child = try open("state text = \"word\"\nVStack { TextField(\"Name\", binding: $text).frame(width: 180, height: 30) }")
@@ -856,6 +876,17 @@ final class HostTests: XCTestCase {
         XCTAssertFalse(events.joined().contains("secret"))
     }
 
+    func testARightToLeftViewReportsLogicalScrollValues() throws {
+        for (modifier, expected) in [("", "-5 3 150 50"), (".flipsForRightToLeft()", "-5 3 150 50"), (".layoutDirection(.leftToRight)", "5 3 50 50")] {
+            let screen = try open("Rect().frame(width: 200, height: 100)\(modifier).onScroll { emit(\"scroll\", dx, dy, x, y) }", rightToLeft: true)
+            var events: [String] = []
+            screen.emitted = { events.append($1.map(\.text).joined(separator: " ")); return true }
+            screen.frame(size, scale: 1, time: 0)
+            screen.scroll(point, dx: 5, dy: 3, precise: true)
+            XCTAssertEqual(events, [expected], modifier)
+        }
+    }
+
     func testScrollIndicatorStaysInsideItsTrackAndCanBeHidden() throws {
         let screen = try open("""
         state showKnob = true
@@ -940,6 +971,31 @@ final class HostTests: XCTestCase {
         XCTAssertFalse(screen.focus(on: "name"))
         screen.key("tab", modifiers: 0)
         XCTAssertFalse(screen.editing)
+    }
+
+    func testATextMakesRoomForEachPictureOnceDecoded() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let page = folder.appendingPathComponent("page.loom"), media = folder.appendingPathComponent("media.json")
+        try """
+        state box = nil
+        HStack {
+          Text { Span("#").image("photo:first"); Span("#").image("photo:second") }
+            .font(size: 16).geometry($box).onChange { emit("width", newValue.width) }
+          Spacer()
+        }
+        """.write(to: page, atomically: true, encoding: .utf8)
+        try "{\"photo:first\": \"first.png\", \"photo:second\": \"second.png\"}".write(to: media, atomically: true, encoding: .utf8)
+        let options = try Options([page.path, "--media", media.path, "--wait", "0", "--wait", "0", "--shot", folder.appendingPathComponent("shot.png").path])
+        let screen = try Screen(options), pictures = ["photo:first", "photo:second"].compactMap(screen.images.picture)
+        var decoded = 0, widths: [String] = []
+        screen.images.probe = { (pictures.prefix(decoded).contains($0) ? 1 : 0, CGSize(width: 80, height: 60)) }
+        screen.emitted = { widths += $1.map(\.text); return true }
+        Desktop.pause = { _ in decoded += 1 }
+        defer { Desktop.pause = nil }
+        XCTAssertTrue(try Desktop.run(screen, options))
+        XCTAssertEqual(widths, ["40", "100", "160"])
     }
 
     func testAPictureInTextFollowsTheAlignmentOfItsLine() throws {

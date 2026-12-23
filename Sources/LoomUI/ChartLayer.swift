@@ -358,7 +358,7 @@ final class ChartLayer: LoomLayer {
         let redrawsBars = hit.redrawsBars
         let displayed = redrawsBars ? nil : plotState.presentedViewport
         let newIndex = hit.index(data: data, range: displayed?.range ?? effectiveRange,
-                                 stepMidpointOffset: effectiveType == .step && options.dualAxis, leadingInterval: leadingInterval)
+                                 stepMidpointOffset: redrawsBars || effectiveType == .step && options.dualAxis, leadingInterval: leadingInterval)
         if newIndex != hoveredIndex {
             hoveredIndex = newIndex
             hoveredPieSlice = nil

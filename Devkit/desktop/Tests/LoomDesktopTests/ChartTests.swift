@@ -155,6 +155,17 @@ final class ChartTests: XCTestCase {
         XCTAssertEqual(events, ["zoom 1704412800 4"])
     }
 
+    func testClickingAnyPartOfABarZoomsIntoThatBar() throws {
+        for type in ["bars", "stackedBars"] {
+            let screen = try open(type: type, count: 7, chart: ["zoomable: true"])
+            for index in 0..<7 {
+                for part in [0.1, 0.4, 0.6, 0.9] { tap(screen, CGPoint(x: 16 + 368 * (Double(index) + part) / 7, y: 100)) }
+                XCTAssertEqual(events, [String](repeating: "zoom \(1_704_067_200 + index * 86_400) \(index)", count: 4), type)
+                events = []
+            }
+        }
+    }
+
     func testDraggingAcrossTheChartDoesNotZoom() throws {
         let screen = try open(chart: ["zoomable: true"])
         drag(screen, from: CGPoint(x: 100, y: 100), through: [CGPoint(x: 200, y: 100), CGPoint(x: 300, y: 100)])
@@ -226,6 +237,31 @@ final class ChartTests: XCTestCase {
         XCTAssertEqual(events, [])
         tap(wide, CGPoint(x: 30, y: 15))
         XCTAssertEqual(visible, ["y1"])
+    }
+
+    private func previewShot(_ type: String, visible: [String]) throws -> Data {
+        let document = try LoomCompiler.compile("""
+        state days = [1704067200.0, 1704153600.0, 1704240000.0]
+        state series = [
+            ["id": "y0", "name": "Joined", "color": "#34C759", "values": [10.0, 50.0, 20.0]],
+            ["id": "y1", "name": "Left", "color": "#FF3B30", "values": [20.0, 40.0, 10.0]],
+            ["id": "y2", "name": "Banned", "color": "#2481CC", "values": [30.0, 25.0, 30.0]]
+        ]
+        state visible = []
+        ChartPreview(type: .\(type), series: series, x: days, visible: $visible).fillWidth()
+        """)
+        let screen = try Screen(document: document, title: "", size: CGSize(width: 300, height: 48), state: ["visible": .list(visible.map { .string($0) })])
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertTrue(try Desktop.run(screen, Options(["preview.loom", "--shot", file.path])))
+        return try Data(contentsOf: file)
+    }
+
+    func testGroupedBarPreviewFitsTheVisibleStack() throws {
+        let all = try previewShot("bars", visible: ["y0", "y1", "y2"]), filtered = try previewShot("bars", visible: ["y0", "y2"])
+        XCTAssertEqual(all, try previewShot("stackedBars", visible: ["y0", "y1", "y2"]))
+        XCTAssertEqual(filtered, try previewShot("stackedBars", visible: ["y0", "y2"]))
+        XCTAssertNotEqual(filtered, all)
     }
 
     func testBarsOfGroupedAndStackedChartsFitThePlot() {

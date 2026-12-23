@@ -72,7 +72,7 @@ struct ChartPlane {
 
     private func bars(_ shown: [Int], _ window: Range<Int>, _ columns: Int) -> [ChartShape] {
         var shapes = shown.map { ChartShape(series: $0) }
-        let stacked = type == .stackedBars || isPreview
+        let stacked = type == .stackedBars
         for bucket in ChartMath.decimateBars(x: data.x, series: data.series, weights: weights, window: window, maxBuckets: columns, stepInterval: data.stepInterval) {
             let start = x(bucket.x - bucket.width), width = max(1, x(bucket.x) - start)
             let gap: CGFloat = width > 4 ? 1 : 0
@@ -142,7 +142,8 @@ struct ChartPlot {
         }
         guard !data.isEmpty, area.insetBy(dx: -8, dy: 0).contains(p) else { return nil }
         return ChartMath.hitTestCartesian(x: data.x, range: plane.range, normalizedX: Double((p.x - area.minX) / area.width), stepInterval: data.stepInterval,
-                                          stepMidpointOffset: plane.type == .step && plane.right != nil, leadingInterval: ChartPlane.leading(data, plane.type))?.index
+                                          stepMidpointOffset: plane.type == .bars || plane.type == .stackedBars || (plane.type == .step && plane.right != nil),
+                                          leadingInterval: ChartPlane.leading(data, plane.type))?.index
     }
 }
 

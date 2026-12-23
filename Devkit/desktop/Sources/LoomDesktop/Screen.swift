@@ -30,6 +30,7 @@ final class Screen: LoomRuntimeDelegate {
     private var size: CGSize
     private var pointer: CGPoint?
     private var hoverTarget: Element?
+    private var lastHoverPoint = CGPoint.zero
     private weak var pressedSpoiler: Element?
     private var pressedLink: (Element, String)?
     var files: [String] = []
@@ -411,7 +412,12 @@ final class Screen: LoomRuntimeDelegate {
         }
         func arguments(_ on: Bool, _ e: Element, _ at: CGPoint?) -> [Value] {
             guard e.style.hoverPoint else { return [.bool(on)] }
-            return [.bool(on), .double(Double(at?.x ?? 0)), .double(Double(at?.y ?? 0))]
+            if let at {
+                lastHoverPoint = at
+            } else if let p, LoomLazyAnchor.isAttached(e, in: runtime), let local = window(e).inverse?.apply(p) {
+                lastHoverPoint = local
+            }
+            return [.bool(on), .double(Double(lastHoverPoint.x)), .double(Double(lastHoverPoint.y))]
         }
         if found?.element === hoverTarget {
             if let found, found.element.style.hoverPoint, let action = found.element.style.onHover { runtime.perform(action: action, on: found.element, arguments: arguments(true, found.element, found.local)) }
@@ -1160,6 +1166,10 @@ final class Screen: LoomRuntimeDelegate {
     private func menu(_ p: CGPoint) {
         guard let (e, local) = hit(p, { $0.style.onMenu != nil || Field.takes($0) && !KeyEntry.holds($0) && !$0.style.disabled }) else { return }
         guard let action = e.style.onMenu else { return editMenu(e, p) }
+        showMenu(e, action, local, p)
+    }
+
+    private func showMenu(_ e: Element, _ action: Int32, _ local: CGPoint, _ p: CGPoint) {
         var arguments: [Value] = []
         if e.style.menuPoint {
             let segment = e.kind == .segments ? painter.segmentFrames(of: e).firstIndex { local.x >= $0.minX && local.x < $0.maxX } : nil
@@ -1212,7 +1222,7 @@ final class Screen: LoomRuntimeDelegate {
         if let child = child(p), child.scroll(child.local(p), dx: dx, dy: dy, precise: precise) { return true }
         if runtime.hasSwallowsScroll, let top = hit(runtime.root, p, { _, _ in true })?.element, Self.chain(top).contains(where: { $0.style.swallowsScroll }) { return true }
         if let (e, local) = hit(runtime.root, p, { e, _ in e.style.onScroll != nil && !e.style.disabled }), let action = e.style.onScroll, !yieldsToScroll(e, at: p) {
-            runtime.perform(action: action, on: e, arguments: [.double(dx), .double(dy), .string("changed"), .bool(false), .double(Double(local.x)), .double(Double(local.y)), .double(clock.now), .bool(precise), Self.modifiers(0), .bool(false), .string("")])
+            runtime.perform(action: action, on: e, arguments: [.double(e.rightToLeft ? -dx : dx), .double(dy), .string("changed"), .bool(false), .double(logicalX(local.x, in: e)), .double(Double(local.y)), .double(clock.now), .bool(precise), Self.modifiers(0), .bool(false), .string("")])
             hoverAfterScroll(p)
             return true
         }
@@ -1293,7 +1303,7 @@ final class Screen: LoomRuntimeDelegate {
         defer { if over { (pinched, pinchedChild) = (nil, nil) } }
         if let child = pinchedChild { return child.pinch(child.local(p), by: magnification, phase) }
         guard let e = pinched, let action = e.style.onMagnify, let local = window(e).inverse?.apply(p) else { return }
-        runtime.perform(action: action, on: e, arguments: [.double(magnification), .bool(over), .double(Double(local.x)), .double(Double(local.y)), .bool(phase == .cancelled)])
+        runtime.perform(action: action, on: e, arguments: [.double(magnification), .bool(over), .double(logicalX(local.x, in: e)), .double(Double(local.y)), .bool(phase == .cancelled)])
         loom_host_redraw()
     }
 
@@ -1366,6 +1376,10 @@ final class Screen: LoomRuntimeDelegate {
             parent = x.parent
         }
         return pose
+    }
+
+    private func logicalX(_ x: CGFloat, in e: Element) -> Double {
+        Double(e.rightToLeft && !window(e).isMirrored ? e.frame.width - x : x)
     }
 
     private func focus(_ e: Element?, notify: Bool = true) {
@@ -1861,12 +1875,10 @@ final class Screen: LoomRuntimeDelegate {
         if name == "escape", cancelReorder() { return }
         let extending = modifiers & 1 != 0, command = modifiers & 16 != 0, word = modifiers & 4 != 0 || (modifiers & 2 != 0 && modifiers & 16 != 0)
         loom_host_redraw()
-        if let menu = painter.menu {
-            switch name {
-            case "up": painter.menu?.step(-1)
-            case "down": painter.menu?.step(1)
-            case "enter": if let command = menu.selected { choose(command) }
-            case "escape": painter.menu = nil
+        if let action = painter.menu?.press(Self.documented[name]) {
+            switch action {
+            case let .activate(row): choose(EditMenu.Command.allCases[row])
+            case .close: painter.menu = nil
             default: break
             }
             return
@@ -1977,9 +1989,10 @@ final class Screen: LoomRuntimeDelegate {
             let center = CGPoint(x: node.frame.midX, y: node.frame.midY), middle = placement.inverse?.apply(center) ?? center
             activate(e, window(e).inverse?.apply(middle) ?? .zero, middle, 0)
         case .menu:
-            guard let menu = s.onMenu else { return }
-            let local = CGPoint(x: e.frame.width / 2, y: e.frame.height / 2), p = window(e).apply(local)
-            runtime.perform(action: menu, on: e, arguments: s.menuPoint ? [.double(Double(local.x)), .double(Double(local.y)), .double(Double(p.x)), .double(Double(p.y))] : [], directInput: true)
+            guard let menu = s.onMenu,
+                  let area = e.kind == .segments ? Painter.segmentFrames(e, type).dropFirst(Int(node.part)).first : CGRect(origin: .zero, size: e.frame.size) else { return }
+            let local = CGPoint(x: area.midX, y: area.midY)
+            showMenu(e, menu, local, window(e).apply(local))
         case .increment, .decrement:
             let up = action == .increment
             if let adjust = s.onAccessibilityAdjust { return runtime.perform(action: adjust, on: e, arguments: [.bool(up)], directInput: true) }
