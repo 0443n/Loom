@@ -2609,10 +2609,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !scrollRaisedViews.isEmpty { placeScrollRaisedViews(&placedContainers) }
         syncNativeMotion()
         if !mediaContainers.isEmpty {
-            for (id, c) in mediaContainers where !placedContainers.contains(id) && c.document.subviews.isEmpty {
-                c.removeFromSuperview()
-                mediaContainers[id] = nil
-            }
+            let unused = mediaContainers.close(outside: placedContainers) { $0.document.subviews.isEmpty }
+            for container in unused { container.removeFromSuperview() }
         }
         if !reusableMedia.isEmpty {
             for (_, list) in reusableMedia {
@@ -4999,7 +4997,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             installMediaScrollOverlay()
         }
     }
-    var mediaContainers: [ObjectIdentifier: LoomMediaScrollContainer] = [:]
+    var mediaContainers = LoomMediaContainers<LoomMediaScrollContainer>()
     public var renderMargins: (create: CGFloat, keep: CGFloat) {
         get { (renderer.createMargin, renderer.keepMargin) }
         set {
