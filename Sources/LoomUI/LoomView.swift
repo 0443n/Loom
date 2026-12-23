@@ -1640,20 +1640,18 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         renderer.space = LoomRasterSpace.of(window)
     }
 
-    private var liveResizing = false
-    private var resizedWidthDuringLiveResize = false
+    private var liveResize = LoomLiveResize()
     private var frameSizeUpdateRequiresForce = false
     public var onFrameSizeChange: ((_ previous: NSSize, _ current: NSSize) -> Void)?
     public var onLiveResize: ((LoomLiveResizeEvent) -> Void)?
-    public var isLiveResizing: Bool { liveResizing || inLiveResize || window?.inLiveResize == true }
+    public var isLiveResizing: Bool { liveResize.isRunning || inLiveResize || window?.inLiveResize == true }
 
     public override func viewWillStartLiveResize() {
         super.viewWillStartLiveResize()
-        liveResizing = true
+        liveResize.begin()
         renderer.liveResizing = true
-        resizedWidthDuringLiveResize = false
         layoutEngine.visibleResizeOnly = true
-        layoutEngine.resizeMargin = max(250, renderer.createMargin + 50)
+        layoutEngine.resizeMargin = LoomLiveResize.margin(createMargin: renderer.createMargin)
         textSystem.setLiveResizing(true)
         onLiveResize?(.began)
     }
@@ -1665,12 +1663,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     package func deferOffscreenRows() {
-        let scrolls = runtime.lazyForEaches.compactMap { fe -> ScrollLayer? in
-            var node = fe.layoutParent
-            while let e = node, e.kind != .scroll { node = e.layoutParent }
-            return node?.renderObject as? ScrollLayer
+        let rowsMayWait = LoomLiveResize.rowsMayWait(in: runtime.lazyForEaches) { scroll in
+            guard let layer = scroll.renderObject as? ScrollLayer else { return false }
+            return layer.glideTrack != nil || layer.revealFrom != nil || layer.activeTrail != nil || layer.hasResiduals
         }
-        if scrolls.allSatisfy({ $0.glideTrack == nil && $0.revealFrom == nil && $0.activeTrail == nil && !$0.hasResiduals }) {
+        if rowsMayWait {
             layoutEngine.visibleReflowOnly = true
         } else {
             settleOffscreenRows()
@@ -1685,24 +1682,24 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func endLiveResizeState(relayout: Bool) {
         layoutEngine.visibleReflowOnly = false
-        liveResizing = false
         renderer.liveResizing = false
         layoutEngine.visibleResizeOnly = false
         textSystem.setLiveResizing(false)
-        let hadDeferred = layoutEngine.takeDeferredResize()
-        if resizedWidthDuringLiveResize {
-            resizedWidthDuringLiveResize = false
-            textSystem.forgetWidths()
-            textSystem.dropSizedBoxes()
-            forgetWarmRanges()
-        }
-        guard relayout else { return }
-        if hadDeferred, committed {
-            update(force: true)
-        } else {
+        let end = liveResize.end(relayout: relayout, rowsWaited: layoutEngine.takeDeferredResize(), committed: committed)
+        if end.forgetsWidths { forgetTextWidths() }
+        switch end.followUp {
+        case .none: break
+        case .update: update(force: true)
+        case .refresh:
             if hasTooltips { syncTooltips() }
             schedulePrefetch()
         }
+    }
+
+    private func forgetTextWidths() {
+        textSystem.forgetWidths()
+        textSystem.dropSizedBoxes()
+        forgetWarmRanges()
     }
 
     public override func setFrameOrigin(_ newOrigin: NSPoint) {
@@ -1712,43 +1709,24 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func setFrameSize(_ newSize: NSSize) {
         let previous = frame.size
-        if isLiveResizing {
+        let isLive = isLiveResizing
+        if isLive {
             layoutEngine.visibleResizeOnly = true
-            layoutEngine.resizeMargin = max(250, renderer.createMargin + 50)
+            layoutEngine.resizeMargin = LoomLiveResize.margin(createMargin: renderer.createMargin)
         }
-        if newSize.width != previous.width {
-            if isLiveResizing {
-                if !resizedWidthDuringLiveResize {
-                    resizedWidthDuringLiveResize = true
-                    textSystem.setLiveResizing(true)
-                }
-            } else if !keepsLayoutOnResize {
-                textSystem.forgetWidths()
-                textSystem.dropSizedBoxes()
-                forgetWarmRanges()
-            }
+        switch liveResize.resizeWidth(from: previous.width, to: newSize.width, isLive: isLive, keepsLayout: keepsLayoutOnResize) {
+        case .none: break
+        case .startResizing: textSystem.setLiveResizing(true)
+        case .forgetWidths: forgetTextWidths()
         }
         super.setFrameSize(newSize)
         if newSize != previous {
-            if renderer.screenWallpapers.count > 0 {
-                for e in renderer.screenWallpapers.allObjects {
-                    e.dirty.insert(.paint)
-                    e.uniformPaint = false
-                    var p: Element? = e
-                    while let x = p { x.touched = true; p = x.parent }
-                }
-            }
-            let meta = runtime.document.meta
-            if let slot = meta["widthState"]?.asString {
-                runtime.set(slot, .int(Int(newSize.width)))
-            }
-            if let slot = meta["heightState"]?.asString {
-                runtime.set(slot, .int(Int(newSize.height)))
-            }
-            frameSizeUpdateRequiresForce = frameSizeUpdateRequiresForce || !keepsLayoutOnResize || !committed
-            let passes = renderPasses
+            if renderer.screenWallpapers.count > 0 { LoomSizeChange.repaint(renderer.screenWallpapers.allObjects) }
+            LoomSizeChange.publish(newSize, to: runtime)
+            let change = LoomSizeChange(keepsLayout: keepsLayoutOnResize, committed: committed, passes: renderPasses)
+            if change.forcesUpdate { frameSizeUpdateRequiresForce = true }
             onFrameSizeChange?(previous, newSize)
-            if onFrameSizeChange == nil || renderPasses == passes {
+            if change.needsUpdate(hasHost: onFrameSizeChange != nil, passes: renderPasses) {
                 update(force: false)
             }
             frameSizeUpdateRequiresForce = false
@@ -3459,11 +3437,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     var pointerCensus: PointerCensus { runtime.pointerCensus }
 
-    private func pressTarget(_ e: Element) -> (CALayer, Float)? {
-        if let l = e.renderObject as? CALayer { return (l, Float(e.style.opacity)) }
-        return nil
-    }
-
     struct ToggleDrag {
         weak var element: Element?
         var motion: LoomToggleDrag
@@ -3613,36 +3586,30 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func setPressed(_ e: Element?, _ on: Bool) {
         if !on { endRipple() }
-        guard let e = e, e.kind != .toggle, e.kind != .slider else { return }
+        guard let e, LoomPressFeedback.applies(to: e) else { return }
         if (renderer.pressTarget === e) != on {
             renderer.pressTarget = on ? e : nil
             if renderer.statefulTargets.contains(e) { renderer.applyStateContent(e) }
         }
-        let colored = e.style.pressColor != nil || e.style.hoverColor != nil || e.defaultHoverFeedback
-        if colored { applyStateBackground(e, pressed: on) }
-        if LoomGlassTouch.target(e) != nil { return }
-        if e.style.pressScale != 1 {
-            if on && !Self.allowsPressScaling { return }
-            if scalesHostLayerOnPress, let layer {
-                LoomView.pressScale(layer, e.style.pressScale, on, hostBackingScale: renderer.scale)
-                return
-            }
-            if let l = e.renderObject as? CALayer {
-                if LoomView.pressScale(l, e.style.pressScale, on) { followPress(of: e, layer: l) }
-                if !renderer.liveGlassGroups.isEmpty { renderer.pressGlassGroups(l, scale: e.style.pressScale, on: on) }
-                return
+        let recolors = LoomPressFeedback.recolors(e, byDefault: e.defaultHoverFeedback)
+        if recolors { applyStateBackground(e, pressed: on) }
+        switch LoomPressFeedback.answer(to: e, pressed: on, recolored: recolors, hasDefaultFeedback: e.defaultFeedback,
+                                        allowsScaling: Self.allowsPressScaling, host: scalesHostLayerOnPress ? layer : nil) {
+        case .none:
+            break
+        case let .scaleHost(host):
+            LoomView.pressScale(host, e.style.pressScale, on, hostBackingScale: renderer.scale)
+        case let .scale(l):
+            pressScale(e, on: on)
+            if !renderer.liveGlassGroups.isEmpty { renderer.pressGlassGroups(l, scale: e.style.pressScale, on: on) }
+        case .dim:
+            LoomPressFeedback.dim(e, pressed: on) { (l: CALayer, opacity: Float, duration: Double) in
+                CATransaction.begin()
+                CATransaction.setAnimationDuration(duration)
+                l.opacity = opacity
+                CATransaction.commit()
             }
         }
-        if colored || e.defaultFeedback || e.style.ripple != nil || e.style.pressOpacity >= 1 { return }
-        let dim = Float(e.style.pressOpacity)
-        guard let (l, base) = pressTarget(e) else {
-            for c in e.children { setPressedChildren(c, on) }
-            return
-        }
-        CATransaction.begin()
-        CATransaction.setAnimationDuration(on ? 0.05 : 0.2)
-        l.opacity = on ? base * dim : base
-        CATransaction.commit()
     }
 
     private func beginGlassPress(_ e: Element, _ p: CGPoint) {
@@ -3730,42 +3697,20 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     @discardableResult
     static func pressScale(_ l: CALayer, _ scale: CGFloat, _ on: Bool, hostBackingScale: CGFloat? = nil) -> Bool {
-        let current = l.animation(forKey: pressScaleKey)
-        let down = current.map { !$0.isRemovedOnCompletion } ?? false
-        if on == down || (!on && current == nil) { return false }
+        let isDown = l.animation(forKey: pressScaleKey)?.isRemovedOnCompletion == false
+        guard let change = LoomPressScale(scale, pressed: on, isDown: isDown) else { return false }
         if l.edgeAntialiasingMask != [] { l.edgeAntialiasingMask = [] }
         let a = pressSpring(keyPath: hostBackingScale == nil ? "transform.scale" : "transform", on: on)
-        let from = on ? 1 : scale
-        let to = on ? scale : 1
         if let hostBackingScale {
-            let center = CGPoint(
-                x: floor(l.bounds.width * hostBackingScale / 2) / hostBackingScale - l.bounds.width * l.anchorPoint.x,
-                y: floor(l.bounds.height * hostBackingScale / 2) / hostBackingScale - l.bounds.height * l.anchorPoint.y
-            )
-            func transform(_ scale: CGFloat) -> NSValue {
-                NSValue(caTransform3D: CATransform3DMakeAffineTransform(CGAffineTransform(
-                    a: scale, b: 0, c: 0, d: scale, tx: center.x * (1 - scale), ty: center.y * (1 - scale)
-                )))
-            }
-            a.fromValue = transform(from)
-            a.toValue = transform(to)
+            let transforms = change.transforms(size: l.bounds.size, anchor: l.anchorPoint, backingScale: hostBackingScale)
+            a.fromValue = NSValue(caTransform3D: CATransform3D(transforms.from))
+            a.toValue = NSValue(caTransform3D: CATransform3D(transforms.to))
         } else {
-            a.fromValue = from
-            a.toValue = to
+            a.fromValue = change.from
+            a.toValue = change.to
         }
         l.add(a, forKey: pressScaleKey)
         return true
-    }
-
-    private func setPressedChildren(_ e: Element, _ on: Bool) {
-        if let l = e.renderObject as? CALayer {
-            CATransaction.begin()
-            CATransaction.setAnimationDuration(on ? 0.05 : 0.2)
-            l.opacity = on ? Float(e.style.opacity) * 0.6 : Float(e.style.opacity)
-            CATransaction.commit()
-            return
-        }
-        for c in e.children { setPressedChildren(c, on) }
     }
 
     public internal(set) var menuEvent: NSEvent?
@@ -6334,7 +6279,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             cancelActionsUnlessReattached()
             if runtime.trust < .app { runtime.cancelPendingAwaits() }
             endLiveResizeState(relayout: false)
-        } else if !inLiveResize, liveResizing || resizedWidthDuringLiveResize || layoutEngine.visibleResizeOnly {
+        } else if liveResize.isLeftOver(inLiveResize: inLiveResize, visibleResizeOnly: layoutEngine.visibleResizeOnly) {
             endLiveResizeState(relayout: true)
         }
         for plugin in plugins { plugin.windowChanged(self) }
