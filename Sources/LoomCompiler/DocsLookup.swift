@@ -308,10 +308,10 @@ extension LoomDocs {
 }
 
 enum DocsStdlib {
-    static func lines(_ name: String) -> [String] {
-        guard let text = LoomDocs.page("stdlib") else { return [] }
+    static func lines(_ name: String, in page: String? = LoomDocs.page("stdlib")) -> [String] {
+        guard let text = page else { return [] }
         let pattern = "`\(name)("
         let alt = "`\(name)`"
-        return text.components(separatedBy: "\n").filter { $0.contains(pattern) || $0.contains(alt) }.map { "stdlib topic: " + $0.trimmingCharacters(in: .whitespaces) }
+        return LoomDocText.markdownLines(text).filter { $0.contains(pattern) || $0.contains(alt) }.map { "stdlib topic: " + $0.trimmingCharacters(in: .whitespaces) }
     }
 }

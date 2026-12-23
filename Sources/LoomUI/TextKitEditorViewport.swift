@@ -1,4 +1,5 @@
-import AppKit
+import Foundation
+import LoomCore
 
 extension LoomTextKitEditor {
     enum WheelGesture {
@@ -59,10 +60,10 @@ extension LoomTextKitEditor {
         }
     }
 
-    func handleScrollWheel(_ event: NSEvent) -> Bool {
+    func handleScrollWheel(_ event: LoomInputEvent) -> Bool {
         guard scrollsWithinBounds else { return false }
-        let legacy = event.phase.isEmpty && event.momentumPhase.isEmpty
-        let begins = event.phase.contains(.began) || event.phase.contains(.mayBegin)
+        let legacy = event.eventPhase.isEmpty && event.eventMomentum.isEmpty
+        let begins = event.eventPhase.contains(.began) || event.eventPhase.contains(.mayBegin)
         let maximum = maximumScrollOffset
         if legacy {
             let delta = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : lineHeight(for: typingAttributes))
@@ -74,7 +75,7 @@ extension LoomTextKitEditor {
         if begins { wheelGesture = maximum > 0 ? .owned : .passed }
         guard wheelGesture == .owned else { return false }
         let delta = event.scrollingDeltaY
-        if event.momentumPhase.isEmpty {
+        if event.eventMomentum.isEmpty {
             stopBounce()
             let proposed = scrollOffset - delta
             if proposed >= 0, proposed <= maximum {
@@ -86,7 +87,7 @@ extension LoomTextKitEditor {
         } else if bounceTimer == nil, scrollOffset >= 0, scrollOffset <= maximum {
             setScrollOffset(min(max(0, scrollOffset - delta), maximum))
         }
-        let finished = event.phase.contains(.ended) || event.phase.contains(.cancelled) || event.momentumPhase.contains(.ended) || event.momentumPhase.contains(.cancelled)
+        let finished = event.eventPhase.contains(.ended) || event.eventPhase.contains(.cancelled) || event.eventMomentum.contains(.ended) || event.eventMomentum.contains(.cancelled)
         if finished { bounceBack() }
         return true
     }
@@ -96,12 +97,12 @@ extension LoomTextKitEditor {
         guard target != scrollOffset else { return }
         stopBounce()
         let from = scrollOffset
-        let start = CACurrentMediaTime()
+        let start = ProcessInfo.processInfo.systemUptime
         let duration = scrollBounceDuration
         guard duration > 0 else { return setScrollOffset(target) }
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
             guard let self else { return }
-            let progress = min(1, (CACurrentMediaTime() - start) / duration)
+            let progress = min(1, (ProcessInfo.processInfo.systemUptime - start) / duration)
             let eased = 1 - pow(1 - progress, 3)
             self.setScrollOffset(from + (target - from) * CGFloat(eased))
             if progress >= 1 { self.stopBounce() }

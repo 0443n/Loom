@@ -209,7 +209,7 @@ public enum LoomDocText {
         var best = ""
         var bestScore = -1
         var fence = false
-        for line in text.components(separatedBy: "\n") {
+        for line in markdownLines(text) {
             if line.hasPrefix("```") { fence.toggle(); continue }
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty, !trimmed.hasPrefix("#"), !trimmed.hasPrefix("|---") else { continue }

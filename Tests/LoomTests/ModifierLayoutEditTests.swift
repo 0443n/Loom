@@ -150,6 +150,20 @@ final class ModifierLayoutEditTests: XCTestCase {
         XCTAssertEqual(try change("kit.Tile().padding(4)", ["op": "set", "parameter": "0", "modifier": "padding", "value": "8"]), "kit.Tile().padding(8)")
     }
 
+    func testMovedAndWrappedViewsAreIndentedAlikeWithCRLF() throws {
+        let source = "VStack {\n    HStack {\n        VStack {\n            Text(\"a\")\n\n            Text(\"\"\"\n  raw\n\"\"\")\n        }.id(\"m\")\n    }\n    Text(\"end\").id(\"e\")\n}\n"
+        let wide = source.replacingOccurrences(of: "\n", with: "\r\n")
+        let operations = [
+            ["op": "wrap", "element": "m", "container": "ZStack"],
+            ["op": "move", "element": "m", "before": "e"],
+            ["op": "extract", "element": "m", "component": "Middle"],
+        ]
+        for operation in operations {
+            let expected = try LoomElementSource.edit(source, operation).replacingOccurrences(of: "\n", with: "\r\n")
+            XCTAssertEqual(try LoomElementSource.edit(wide, operation), expected)
+        }
+    }
+
     func testAddingStaysNextToTheChain() throws {
         XCTAssertEqual(try LoomElementSource.edit("Text(\"a\") // label", ["op": "addModifier", "element": "@Text", "value": "padding(4)"]), "Text(\"a\").padding(4) // label")
         XCTAssertThrowsError(try LoomElementSource.edit(multiline, ["op": "addModifier", "element": "t", "value": "padding(4) Text(\"c\")"]))

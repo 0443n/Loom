@@ -92,7 +92,7 @@ extension LoomDocs {
             used += size
             paragraph = []
         }
-        for line in text.components(separatedBy: "\n") {
+        for line in LoomDocText.markdownLines(text) {
             if line.hasPrefix("```") { fence.toggle() }
             paragraph.append(line)
             if !fence, line.trimmingCharacters(in: .whitespaces).isEmpty { flushParagraph() }

@@ -466,7 +466,7 @@ public enum LoomDocCatalog {
                 }
                 let declRange = NSRange(location: startOffset, length: max(1, min(bodyEnd, ns.length) - startOffset))
                 let rawSnippet = declRange.location + declRange.length <= ns.length ? ns.substring(with: declRange) : ""
-                let snippetLines = rawSnippet.components(separatedBy: "\n")
+                let snippetLines = Array(LoomDocText.markdownLines(rawSnippet))
                 let snippet = snippetLines.count > 12 ? snippetLines.prefix(12).joined(separator: "\n") + "\n    …" : rawSnippet
                 let docBody = docs[name] ?? "\(input.host) prelude component."
                 let paramSig = params.map(\.displayLabel).joined(separator: ", ")
@@ -1082,7 +1082,7 @@ public enum LoomDocCatalog {
                 }
             }
             var heading = ""
-            for line in markdown.components(separatedBy: "\n") {
+            for line in LoomDocText.markdownLines(markdown) {
                 if line.hasPrefix("#") { heading = line.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces) }
                 guard line.hasPrefix("- `") else { continue }
                 let body = String(line.dropFirst(2))
@@ -1115,7 +1115,7 @@ public enum LoomDocCatalog {
 
     static func parsePreludeTable(_ markdown: String) -> [String: String] {
         var result: [String: String] = [:]
-        for line in markdown.components(separatedBy: "\n") where line.hasPrefix("| `") {
+        for line in LoomDocText.markdownLines(markdown) where line.hasPrefix("| `") {
             let cols = splitTableRow(line)
             guard cols.count >= 3 else { continue }
             let names = extractBacktickIdentifiers(cols[1])

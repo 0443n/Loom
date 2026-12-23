@@ -28,10 +28,10 @@ extension LoomElementSource {
             return node.range.contains($0.loc.offset)
         }
         var offset = node.range.lowerBound
-        return text(node.range).components(separatedBy: "\n").enumerated().map { i, line in
+        return text(node.range).unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map(String.init).enumerated().map { i, line in
             let start = offset
             offset += line.utf16.count + 1
-            if i == 0 || line.isEmpty || strings.contains(where: { $0.loc.offset < start && start < $0.end }) { return line }
+            if i == 0 || line.isEmpty || line == "\r" || strings.contains(where: { $0.loc.offset < start && start < $0.end }) { return line }
             return prefix + (line.hasPrefix(original) ? String(line.dropFirst(original.count)) : line)
         }.joined(separator: "\n")
     }
