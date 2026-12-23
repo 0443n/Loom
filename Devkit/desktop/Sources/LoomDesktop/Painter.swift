@@ -34,7 +34,7 @@ final class Painter {
     var scrolled: (element: Element, at: Double)?
     let bar = ScrollBar()
     let swipes: RowSwipes
-    var embed: ((String, Canvas, CGRect, Radii) -> Bool)?
+    var embed: ((String, Element, Canvas, CGRect, Radii) -> Bool)?
     private(set) var wake: Double?
     private var stands: [String: Stand] = [:]
     var voiceBlobs: UInt64 = 0
@@ -735,7 +735,7 @@ final class Painter {
 
     private func media(_ e: Element, _ c: Canvas, _ rect: CGRect, _ radii: Radii) {
         let name = Self.source(e)
-        if embed?(name, c, rect, radii) == true || art?(name, c, rect) == true { return }
+        if embed?(name, e, c, rect, radii) == true || art?(name, c, rect) == true { return }
         guard let id = images.picture(name) else {
             if name.hasPrefix("chat-reaction-emoji:") {
                 let block = type.line(String(name.dropFirst(20)), Face(family: Palette.system, size: Double(rect.height) * 0.86, weight: 400), Ink(0, 0, 0))
