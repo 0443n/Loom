@@ -242,9 +242,9 @@ public final class LoomModalView: LoomPresentationSlot, ModalStackMember {
         releaseSource()
     }
 
-    override var retainWhilePresented: Bool { true }
-    override var passive: Bool { options.contains(.preserveFocus) }
-    override var blocksScroll: Bool { !options.contains(.redirectMouseAfterClosing) }
+    public override var retainWhilePresented: Bool { true }
+    public override var passive: Bool { options.contains(.preserveFocus) }
+    public override var blocksScroll: Bool { !options.contains(.redirectMouseAfterClosing) }
 
     private func centerContentBelow() {
         guard contentBelow, let parent = content.superview else { return }
@@ -267,7 +267,7 @@ public final class LoomModalView: LoomPresentationSlot, ModalStackMember {
         containerView.setFrameOrigin(ModalContainerLayout.centered(containerView.frame.size, in: bounds.size).origin)
     }
 
-    override func resize(from oldSize: CGSize) {
+    public override func resize(from oldSize: CGSize) {
         if style.anchor == nil { center() } else { refreshAnchor(settled: false) }
         if bounds.size != oldSize { onParentResize?(bounds.size) }
     }

@@ -1,7 +1,7 @@
 import AppKit
 import LoomCore
 
-public final class LoomSearchField: NSObject, NSTextViewDelegate {
+public final class LoomSearchField: NSObject, NSTextViewDelegate, LoomSlotField {
     public typealias State = LoomSearchFieldState
     public typealias Snapshot = LoomSearchFieldSnapshot
 
@@ -281,7 +281,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
         frame.origin = .zero
         slot.view.layerContentsRedrawPolicy = .never
         slot.onResize = { [weak self] size in self?.frame.size = size }
-        slot.bindSearch(self)
+        slot.bind(self)
         install(in: slot.view)
         return slot
     }()
@@ -808,7 +808,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
 
     lazy var accessibilityField = LoomSearchAccessibility(field: self)
 
-    func accessibilityChildren(parent: Any) -> [Any] {
+    package func accessibilityChildren(parent: Any) -> [Any] {
         if !isEnabled || accessibilityShowsField {
             if (accessibilityField.accessibilityParent() as AnyObject?) !== (parent as AnyObject) { accessibilityField.setAccessibilityParent(parent) }
             return [accessibilityField]

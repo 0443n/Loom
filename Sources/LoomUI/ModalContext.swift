@@ -68,8 +68,8 @@ public enum LoomModalMorphContext {
         return pending
     }
 
-    public static func registerOwner(_ view: NSView) {
-        guard acceptsOwner(view) else {
+    public static func registerOwner(_ host: LoomHost) {
+        guard let view = host as? NSView, acceptsOwner(view) else {
             owner = nil
             return
         }
@@ -77,8 +77,8 @@ public enum LoomModalMorphContext {
         ownerTime = CFAbsoluteTimeGetCurrent()
     }
 
-    public static func clearOwner(_ view: NSView) {
-        if owner === view { owner = nil }
+    public static func clearOwner(_ host: LoomHost) {
+        if owner === host { owner = nil }
     }
 
     public static func consumeOwner() -> NSView? {
