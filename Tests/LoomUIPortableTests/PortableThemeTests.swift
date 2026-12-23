@@ -75,7 +75,7 @@ final class PortableThemeTests: XCTestCase {
         XCTAssertEqual(LoomTheme.light.font(FontSpec(size: 13, design: FontSpec.designCode(.string("app")))).pointSize, 14)
     }
 
-    #if LOOM_PORTABLE && !canImport(CoreGraphics)
+    #if !canImport(CoreGraphics)
     private final class Backend: LoomPictureBackend {
         var asked: [LoomVectorPicture] = []
 

@@ -1,24 +1,6 @@
 import Foundation
 import LoomCore
 
-struct TextQuote {
-    var frame: CGRect
-    var color: CGColor
-    var secondary: CGColor?
-    var tertiary: CGColor?
-    var icon: CGImage?
-    var code = false
-    var header: LoomShapedLine?
-    var headerText: String?
-    var headerAscent: CGFloat = 0
-    var headerHeight: CGFloat = 0
-    var link: String?
-
-    var headerFrame: CGRect? {
-        header == nil ? nil : CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: TextSystem.quoteHeaderBar)
-    }
-}
-
 extension TextSystem {
     static let quoteRadius = TextQuoteMetrics.radius
     static let quoteBar = TextQuoteMetrics.bar
