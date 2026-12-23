@@ -8,6 +8,71 @@ public enum LoomPlainLayer {
     public static func make() -> CALayer { CALayer() }
 }
 
+public final class LoomLinearLayer: CALayer {
+    private var layoutState = LoomLinearLayerState()
+    public var appliedFrame: CGRect { layoutState.frame }
+    public var appliedRadius: CGFloat { layoutState.radius }
+
+    public static func plain(delegate: CALayerDelegate) -> LoomLinearLayer {
+        let layer = LoomLinearLayer()
+        layer.anchorPoint = .zero
+        layer.delegate = delegate
+        return layer
+    }
+
+    public static func track(delegate: CALayerDelegate) -> LoomLinearLayer {
+        let layer = plain(delegate: delegate)
+        layer.edgeAntialiasingMask = []
+        layer.masksToBounds = true
+        layer.isOpaque = true
+        layer.loomContinuousCorners = true
+        return layer
+    }
+
+    public static func time() -> Double { CACurrentMediaTime() }
+
+    public override func setNeedsLayout() {}
+
+    public func place(_ frame: CGRect) {
+        let changes = layoutState.place(frame)
+        if changes.position { position = frame.origin }
+        if changes.bounds { bounds = CGRect(origin: .zero, size: frame.size) }
+    }
+
+    public func round(_ radius: CGFloat) {
+        if layoutState.round(radius) { cornerRadius = radius }
+    }
+
+    public func show(_ image: CGImage, scale: CGFloat) {
+        contents = image
+        contentsScale = scale
+        bounds = LoomLinearLayerState.imageBounds(width: image.width, height: image.height, scale: scale)
+        layoutState.didShowImage(size: bounds.size)
+    }
+
+    public func slide(from origin: CGPoint, curve: LoomCurve, key: String) {
+        let animation = CABasicAnimation(keyPath: "position")
+        animation.fromValue = NSValue(point: origin)
+        animation.toValue = NSValue(point: position)
+        animation.duration = LoomLinearLayerState.slideDuration
+        animation.timingFunction = LoomLinearLayerState.slideTiming(curve).function
+        add(animation, forKey: key)
+    }
+
+    public func play(_ keyPath: String, from: Any, to: Any, duration: Double, begin: Double?, offset: Double, speed: Float, key: String) {
+        let animation = CABasicAnimation(keyPath: keyPath)
+        animation.fromValue = from
+        animation.toValue = to
+        animation.duration = duration
+        animation.fillMode = .both
+        animation.speed = speed
+        animation.timeOffset = offset
+        animation.isAdditive = false
+        if let begin { animation.beginTime = begin }
+        add(animation, forKey: key)
+    }
+}
+
 public enum LoomColorPickerPart {
     private static let noActions: [String: CAAction] = ["position": NSNull(), "bounds": NSNull(), "frame": NSNull(), "contents": NSNull(), "contentsScale": NSNull(), "opacity": NSNull(), "backgroundColor": NSNull(), "sublayers": NSNull(), "hidden": NSNull(), "onOrderIn": NSNull(), "onOrderOut": NSNull()]
 
