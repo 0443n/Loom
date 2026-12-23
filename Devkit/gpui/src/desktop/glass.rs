@@ -4,7 +4,10 @@ use gpui::{
     TextRun, WindowTextSystem, black, font, point, px, white,
 };
 use safer_ffi::prelude::*;
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 const MAX_LABEL: usize = 1 << 10;
 const MAX_MASK_SIDE: i64 = 4096;
@@ -33,9 +36,19 @@ pub fn loom_glass(program: c_slice::Ref<'_, u8>) -> bool {
     true
 }
 
+thread_local! {
+    static WINDOW_EFFECTS: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+pub fn set_window_effects(supported: bool) {
+    WINDOW_EFFECTS.set(Some(supported));
+}
+
 #[ffi_export]
 pub fn loom_glass_supported() -> bool {
-    cfg!(not(target_os = "windows"))
+    WINDOW_EFFECTS
+        .get()
+        .unwrap_or(cfg!(not(target_os = "windows")))
 }
 
 #[derive_ReprC]
@@ -223,6 +236,15 @@ mod tests {
         assert_eq!(mask, [128, 192, 128]);
         assert!(compose(&[]).is_none());
         assert!(compose(&[glyph([0, 0], 1), glyph([100_000, 0], 1)]).is_none());
+    }
+
+    #[test]
+    fn a_window_without_effects_answers_that_glass_is_unsupported() {
+        assert_eq!(loom_glass_supported(), cfg!(not(target_os = "windows")));
+        set_window_effects(false);
+        assert!(!loom_glass_supported());
+        set_window_effects(true);
+        assert!(loom_glass_supported());
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use super::{access, drops, field, glide::Glide, media, stage, surface, text};
+use super::{access, drops, field, glass, glide::Glide, media, stage, surface, text};
 use gpui::{
     App, AppContext, Bounds, ClipboardItem, Context, FocusHandle, InteractiveElement, IntoElement,
     KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
@@ -73,6 +73,7 @@ struct Shown {
 fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Option<stage::Scene> {
     media::sweep(cx, window);
     text::install(window.text_system().clone());
+    glass::set_window_effects(window.supports_backdrop_effects());
     stage::begin(bounds);
     let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
     surface::set_visible(window.is_visible());

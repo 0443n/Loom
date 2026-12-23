@@ -235,6 +235,8 @@ final class PressScaleTests: XCTestCase {
     }
 
     func testInteractiveGlassKeepsItsOwnFeedback() throws {
+        GlassSetting.requested = .flat
+        defer { GlassSetting.requested = nil }
         let screen = try open(button(".glass(radius: 12, interactive: true).onTap { }"))
         down(screen)
         XCTAssertEqual(try scale(screen, 1), 1)

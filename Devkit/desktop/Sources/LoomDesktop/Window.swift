@@ -14,6 +14,7 @@ enum Desktop {
         steps = options.steps
         let width = Float(screen.initialSize.width), height = Float(screen.initialSize.height)
         listen()
+        GlassHost.capturing = options.shot != nil
         if let shot = options.shot {
             #if LOOM_CAPTURE
             return loom_host_capture(shot, width, height, Float(options.scale), { frame($0, $1, $2, $3) }, { mouse($0, $1, $2, $3, $4, $5) },
@@ -102,6 +103,9 @@ func perform(_ step: Options.Step) {
     case let .select(from, to, clicks):
         for (kind, p) in [(0, from), (1, from), (3, to), (2, to)] as [(UInt32, CGPoint)] { loom_host_send_mouse(kind, Float(p.x), Float(p.y), false, clicks) }
     case let .menu(x, y): press(x, y, true)
+    case let .mouse(kind, x, y):
+        if kind == 1 { loom_host_send_mouse(0, Float(x), Float(y), false, 1) }
+        loom_host_send_mouse(kind, Float(x), Float(y), false, 1)
     case let .hover(x, y): loom_host_send_mouse(0, Float(x), Float(y), false, 1)
     case let .scroll(x, y, dx, dy): loom_host_send_scroll(Float(x), Float(y), Float(dx), Float(dy))
     case let .swipe(x, y, dx): loom_host_send_swipe(Float(x), Float(y), Float(dx))

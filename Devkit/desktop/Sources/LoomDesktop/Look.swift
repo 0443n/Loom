@@ -25,6 +25,7 @@ final class Look {
     let hidden: Bool
     let skipped: Bool
     let raised: Bool
+    let groups: Bool
     let draws: Bool
     let clips: Bool
     let bounded: Bool
@@ -44,6 +45,7 @@ final class Look {
         hidden = s.hidden
         skipped = s.hidden || s.maskContent
         raised = s.zIndex != 0
+        groups = s.glassGroup >= 0
         draws = Self.draws(e.kind)
         clips = (s.clip || scrolls) && s.shadow == 0 && s.pathData.isEmpty
         bounded = s.clip || scrolls

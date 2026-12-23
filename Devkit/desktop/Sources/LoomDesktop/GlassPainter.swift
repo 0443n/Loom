@@ -1,0 +1,238 @@
+import CLoomHost
+import Foundation
+import LoomCore
+
+extension Painter {
+    func beginGlass() {
+        glass.begin()
+        grouped = []
+        flatPanels = 0
+        swells = swells.filter { $0.value.element != nil }
+        segmented = segmented.filter { $0.value.element != nil }
+        lenses = lenses.filter { $0.value.element != nil }
+    }
+
+    func glassFill(_ e: Element, _ look: GlassLook, _ c: Canvas, _ resting: Affine, _ bounds: CGRect, _ radii: Radii, _ shown: Shown?, _ ink: Ink?, gradient: Gradient?, border: Double, borderInk: Ink) {
+        c.fill(bounds, radii, ink, gradient: gradient)
+        if !grouped.contains(ObjectIdentifier(e)), !single(e, look, c, resting, bounds, corner: shown?.radii.tl) { surface(e.style.backdrop, c, bounds, radii) }
+        if border > 0 { c.fill(bounds, radii, nil, border: border, borderInk: borderInk) }
+    }
+
+    func glassPath(_ e: Element, _ look: GlassLook, _ c: Canvas, _ resting: Affine, _ bounds: CGRect, _ shown: Shown?) {
+        if !grouped.contains(ObjectIdentifier(e)), !single(e, look, c, resting, bounds, corner: shown?.radii.tl) { flatOutline(e, c, bounds) }
+    }
+
+    func flatOutline(_ e: Element, _ c: Canvas, _ bounds: CGRect) {
+        let fields = e.style.backdrop.fields ?? [:]
+        guard e.style.backdrop.asString == "glass" || fields["material"]?.text == "glass" || fields["tint"] != nil,
+              let (vector, node, inner) = outline(e, c, bounds) else { return }
+        let coat = panel(fields)
+        loom_path_begin()
+        inner.trace(vector, node)
+        loom_path_fill(coat.fill.faded(c.alpha).packed, e.style.fillRule == "evenOdd")
+        guard let line = coat.line else { return }
+        loom_path_begin()
+        inner.trace(vector, node)
+        loom_path_stroke(line.faded(c.alpha).packed, Float(0.5 * c.t.magnitude), 0, 0)
+    }
+
+    static func isShift(_ t: Affine) -> Bool {
+        abs(t.a - 1) < 1e-6 && abs(t.d - 1) < 1e-6 && abs(t.b) < 1e-6 && abs(t.c) < 1e-6
+    }
+
+    static func follows(_ t: Affine, _ factor: Double) -> Bool {
+        abs(t.a - factor) < 1e-6 && abs(t.d - factor) < 1e-6 && abs(t.b) < 1e-6 && abs(t.c) < 1e-6
+    }
+
+    static func swell(_ scale: Double, _ size: CGSize) -> Affine {
+        let w = Double(size.width) / 2, h = Double(size.height) / 2
+        return Affine.translation(-w, -h).then(.scale(scale, scale)).then(.translation(w, h))
+    }
+
+    func glassLook(_ e: Element) -> GlassLook? {
+        guard var look = GlassLook.of(e, palette, keyWindow: glass.keyWindow(), pressed: swells[ObjectIdentifier(e)]?.press.pressed == true) else { return nil }
+        if look.contentLensing {
+            Log.note("contentLensing is not drawn here, the children are drawn as they are")
+            look.contentLensing = false
+        }
+        return look
+    }
+
+    func pressState(_ e: Element) -> MetalGlassPress.State? {
+        let id = ObjectIdentifier(e)
+        guard glass.enabled, let held = swells[id], held.element === e else { return nil }
+        let (state, moving) = held.state(at: GlassClock.now())
+        if moving { again(Painter.glassFrame) }
+        if !state.active && !held.press.pressed {
+            swells[id] = nil
+            return nil
+        }
+        return state
+    }
+
+    static let glassFrame = 1.0 / 120
+
+    func answersWithGlass(_ e: Element) -> Bool {
+        glass.enabled && (lenses[ObjectIdentifier(e)] != nil || Screen.pressTarget(e) != nil)
+    }
+
+    func member(_ e: Element, _ look: GlassLook, _ base: Affine, _ bounds: CGRect, factor: Double, corner: Double?) -> GlassMember? {
+        guard Self.follows(base, factor) else { return nil }
+        var look = look
+        let fields = e.style.backdrop.fields
+        if let corner, corner > 0, fields?["radius"] == nil, fields?["cornerRadius"] == nil { look.radius = min(corner, Double(min(bounds.width, bounds.height)) / 2) }
+        look.radius *= factor
+        let press = swells[ObjectIdentifier(e)].flatMap { _ in pressState(e) }
+        let shown = press.map { Self.swell($0.scale, bounds.size).then(base) } ?? base
+        let rect = shown.bounds(bounds)
+        var made = GlassMember(element: e, rect: rect, look: look, press: press)
+        let data = e.style.pathData
+        if !data.isEmpty {
+            guard let vector = images.path(data), let node = vector.content.nodes.first(where: { !$0.group && $0.verbCount > 0 }),
+                  let path = GlassPath(vector.content, node, into: rect) else { return nil }
+            made.path = path
+            made.pathData = data
+        }
+        return made
+    }
+
+    func single(_ e: Element, _ look: GlassLook, _ c: Canvas, _ resting: Affine, _ bounds: CGRect, corner: Double?) -> Bool {
+        guard let made = member(e, look, resting, bounds, factor: c.pressFactor, corner: corner) else { return false }
+        func paint() -> Bool { glass.glass([made], id: ObjectIdentifier(e), spacing: nil, opacity: c.alpha) }
+        guard look.clip, made.path == nil else { return paint() }
+        var drawn = false
+        c.clipping(bounds, Radii()) { _ in drawn = paint() }
+        return drawn
+    }
+
+    func group(_ container: Element, _ c: Canvas) {
+        var members: [GlassMember] = []
+        func collect(_ e: Element, _ t: Affine, _ factor: Double) {
+            for child in Self.children(e) {
+                let s = child.style
+                if s.hidden { continue }
+                var t = t
+                if let reorder, reorder.isLifted {
+                    if child === reorder.row { continue }
+                    if child.parent === reorder.loop {
+                        let shift = reorder.slide(of: child, at: time)
+                        t = t.moved(Double(shift.x), Double(shift.y))
+                    }
+                }
+                if child.kind.isTransparent {
+                    collect(child, t, factor)
+                    continue
+                }
+                let shown = animated(child)
+                guard shown?.opacity ?? Double(s.opacity) > 0.999 else { continue }
+                let frame = shown?.frame ?? child.frame, bounds = CGRect(origin: .zero, size: frame.size)
+                var resting = Affine.translation(Double(swipes.offset(child)), 0).then(shown?.turn.pose(frame) ?? Self.pose(child)).then(t), factor = factor
+                if let press = presses.current(child, at: time) {
+                    let x = Double(frame.width * s.transformAnchor.x), y = Double(frame.height * s.transformAnchor.y)
+                    resting = Affine.translation(-x, -y).then(.scale(press.scale, press.scale)).then(.translation(x, y)).then(resting)
+                    factor *= press.scale
+                }
+                if let look = glassLook(child), glassSegments(child) == nil, let made = member(child, look, resting, bounds, factor: factor, corner: shown?.radii.tl) {
+                    members.append(made)
+                }
+                guard s.glassGroup < 0 else { continue }
+                let inner = pressState(child).map { Self.swell($0.scale, frame.size).then(resting) } ?? resting
+                walk(child, inner, factor)
+            }
+        }
+        func walk(_ e: Element, _ t: Affine, _ factor: Double) {
+            guard e.kind.isScroll else { return collect(e, t, factor) }
+            let carried = animations.carried
+            animations.carried = animations.scrolled(e)
+            collect(e, Affine.translation(-Double(e.scrollOffset.x), -Double(e.scrollOffset.y)).then(t), factor)
+            animations.carried = carried
+        }
+        walk(container, c.t, c.pressFactor)
+        guard !members.isEmpty else { return }
+        let drawn = Array(members.prefix(MetalGlassUniforms.maxElements))
+        if glass.glass(drawn, id: ObjectIdentifier(container), spacing: Double(container.style.glassGroup), opacity: c.alpha) {
+            grouped.formUnion(drawn.map { ObjectIdentifier($0.element) })
+        }
+    }
+
+    func glassSegments(_ e: Element) -> MetalGlassSegmentSize? {
+        guard glass.enabled, e.kind == .segments, !e.style.glassSize.isEmpty, !e.style.disabled, e.style.opacity >= 1 else { return nil }
+        return MetalGlassSegmentSize(name: e.style.glassSize)
+    }
+
+    func glassControl(_ e: Element) -> SegmentedGlass? {
+        guard let held = segmented[ObjectIdentifier(e)], held.element === e else { return nil }
+        return held
+    }
+
+    func drawGlassSegments(_ e: Element, _ c: Canvas) -> Bool {
+        let id = ObjectIdentifier(e)
+        guard let size = glassSegments(e), Self.isShift(c.t), c.alpha > 0.999 else {
+            segmented[id] = nil
+            return false
+        }
+        let titles = SegmentOption.read(e.style.steps).map(\.title)
+        guard !titles.isEmpty else { return false }
+        let scale = GlassHost.scale
+        let layout = { MetalGlassSegmentedLayout(labels: titles, advances: titles.map { self.glassLabels.advance($0, scale: scale) }, size: size) }
+        let value = e.style.value
+        let selected: Int? = value.isNaN ? nil : min(titles.count - 1, max(0, Int(value)))
+        let control = glassControl(e) ?? SegmentedGlass(e, layout: layout(), selected: selected)
+        control.configure(labels: titles, size: size, selected: selected, layout: layout)
+        let shape = control.model.layout.controlSize
+        control.origin = CGPoint(x: ((e.frame.width - shape.width) / 2).rounded(), y: ((e.frame.height - shape.height) / 2).rounded())
+        let state = control.model.state(at: GlassClock.now())
+        let dark = GlassLook.appearance(e.style.backdrop, palette)
+        let frame = GlassProgramSegmented(layout: control.model.layout, state: state, dark: dark, key: glass.keyWindow(),
+                                          origin: CGPoint(x: c.t.tx + Double(control.origin.x), y: c.t.ty + Double(control.origin.y)))
+        guard glass.segmented(e, frame, labels: glassLabels) else {
+            segmented[id] = nil
+            return false
+        }
+        segmented[id] = control
+        if state.animating { again(Painter.glassFrame) }
+        return true
+    }
+
+    func segmentFrames(of e: Element) -> [CGRect] {
+        if let control = glassControl(e) {
+            return control.model.layout.pillFrames.map { $0.offsetBy(dx: control.origin.x, dy: control.origin.y) }
+        }
+        return Painter.segmentFrames(e, type)
+    }
+
+    func liveLens(_ e: Element) -> LensGlass? {
+        let id = ObjectIdentifier(e)
+        guard glass.enabled, let lens = lenses[id], lens.element === e else { return nil }
+        if lens.resting(at: GlassClock.now()) && !lens.dragged {
+            lenses[id] = nil
+            return nil
+        }
+        if lens.moving(at: GlassClock.now()) { again(Painter.glassFrame) }
+        return lens
+    }
+
+    func drawLens(_ lens: LensGlass, _ e: Element, _ c: Canvas, around center: CGPoint) -> Bool {
+        let (progress, size) = lens.shown(at: GlassClock.now())
+        guard Self.isShift(c.t), c.alpha > 0.999, lens.lifted || progress > 0.001, size.width >= 2, size.height >= 2 else { return false }
+        let rect = c.t.bounds(CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height))
+        return glass.lens(e, rect: rect, progress: progress, dark: false)
+    }
+
+    static let stepThumb = CGSize(width: 32, height: 20)
+    static let liftedStepThumb = CGSize(width: 46, height: 28)
+
+    func drawGlassStep(_ e: Element, _ c: Canvas, _ rect: CGRect) -> Bool {
+        guard let lens = liveLens(e), !e.style.vertical else { return false }
+        let s = e.style
+        let f = s.stepCount > 1 ? CGFloat(s.value) / CGFloat(s.stepCount - 1) : 0
+        let tint = palette.ink(s.tint, "accent"), off = palette.ink(s.offTint, "track")
+        let knob = CGRect(x: rect.minX + (rect.width - 16) * f, y: rect.midY - 8, width: 16, height: 16)
+        c.fill(CGRect(x: rect.minX, y: rect.midY - 2, width: rect.width, height: 4), Radii(2), off)
+        c.fill(CGRect(x: rect.minX, y: rect.midY - 2, width: knob.midX - rect.minX, height: 4), Radii(2), tint)
+        if drawLens(lens, e, c, around: CGPoint(x: knob.midX, y: knob.midY)), lens.lifted { return true }
+        c.shadow(knob, radius: 8, dx: 0, dy: 1, blur: 2, Ink(0, 0, 0, 0.25))
+        c.fill(knob, Radii(8), Ink(1, 1, 1))
+        return true
+    }
+}

@@ -52,6 +52,7 @@ struct Gradient {
 struct Canvas {
     var t = Affine()
     var alpha = 1.0
+    var pressFactor = 1.0
     var clip: (rect: CGRect, radii: Radii)?
 
     func moved(_ x: Double, _ y: Double, opacity: Double) -> Canvas {

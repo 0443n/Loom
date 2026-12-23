@@ -1,0 +1,44 @@
+title "Liquid Glass"
+state tab = 0
+state bright = true
+state step = 1
+state presses = 0
+
+ZStack(alignment: .topLeading) {
+    ScrollView {
+        VStack(spacing: 12, alignment: .leading) {
+            for i in range(14) {
+                HStack(spacing: 12) {
+                    Rect().fill("#FF5E62").frame(width: 96, height: 72).cornerRadius(14)
+                    Rect().fill("#FFB347").frame(width: 72, height: 72).cornerRadius(36)
+                    Rect().fill("#34C759").frame(width: 120, height: 72).cornerRadius(14)
+                    Rect().fill("#0A84FF").frame(width: 84, height: 72).cornerRadius(14)
+                    Rect().fill("#AF52DE").frame(width: 100, height: 72).cornerRadius(14)
+                }
+                Text("Scroll the colours under the glass. Row \(i + 1) of fourteen.").font(size: 20).weight(.bold)
+            }
+        }.padding(16)
+    }.frame(width: 560, height: 640).background("#F4F1EA")
+
+    ZStack(alignment: .topLeading) { Text("Regular").weight(.semibold).margin(leading: 14, top: 12) }.frame(width: 160, height: 90).glass(radius: 22).offset(x: 24, y: 28)
+    ZStack(alignment: .topLeading) { Text("Clear").weight(.semibold).margin(leading: 14, top: 12) }.frame(width: 160, height: 90).glass(radius: 22, style: "clear").offset(x: 200, y: 28)
+    ZStack(alignment: .topLeading) { Text("Tinted").weight(.semibold).color("#FFFFFF").margin(leading: 14, top: 12) }.frame(width: 160, height: 90).glass(radius: 22, tint: [0.04, 0.52, 1, 0.8]).offset(x: 376, y: 28)
+
+    ZStack(alignment: .topLeading) {
+        ZStack {}.frame(width: 74, height: 74).glass(radius: 37).offset(x: 0, y: 8)
+        ZStack {}.frame(width: 74, height: 74).glass(radius: 37).offset(x: 78, y: 8)
+        Rect("M50 0 L61 35 L98 35 L68 57 L79 91 L50 70 L21 91 L32 57 L2 35 L39 35 Z").frame(width: 100, height: 96).glass().offset(x: 188, y: 0)
+    }.frame(width: 300, height: 100).glassGroup(spacing: 24).offset(x: 24, y: 144)
+
+    ZStack {}.frame(width: 96, height: 96).glass(radius: 48, appearance: "dark").offset(x: 344, y: 146)
+    ZStack { Text("Press \(presses)").weight(.semibold) }.frame(width: 92, height: 56).glass(radius: 28, interactive: true).onTap { presses = presses + 1 }.offset(x: 448, y: 166)
+
+    Segments(titles: ["Chats", "Calls", "Contacts"], binding: $tab, glassSize: "xl").frame(width: 300, height: 40).offset(x: 130, y: 280)
+
+    HStack(spacing: 16) {
+        Toggle(isOn: $bright).frame(width: 66, height: 36)
+        StepSlider(value: step, steps: ["S", "M", "L", "XL"]).onChange { step = newValue }.frame(width: 260, height: 60)
+    }.padding(h: 20, v: 8).glass(radius: 28).offset(x: 80, y: 348)
+
+    ZStack { Text("Tab \(tab + 1), \(bright ? "on" : "off")").weight(.semibold) }.frame(width: 240, height: 56).glass().offset(x: 160, y: 500)
+}.frame(width: 560, height: 640)

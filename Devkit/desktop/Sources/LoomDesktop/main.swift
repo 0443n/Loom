@@ -49,6 +49,7 @@ extension Desktop {
 do {
     let options = try Options(Array(CommandLine.arguments.dropFirst()))
     Log.verbose = options.verbose
+    GlassSetting.requested = options.glass
     #if LOOM_PLATFORM_SERVICES && (os(Linux) || os(Windows))
     #if os(Linux)
     LinuxPlatform.install()

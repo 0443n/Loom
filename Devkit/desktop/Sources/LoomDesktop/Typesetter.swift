@@ -302,6 +302,11 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
         switch element.kind {
         case .segments:
             let titles = SegmentOption.read(s.steps)
+            if GlassSetting.active == .gpui, !s.disabled, !titles.isEmpty, let size = MetalGlassSegmentSize(name: s.glassSize) {
+                let face = Face(family: Palette.system, size: MetalGlassSegmentedLayout.fontSize, weight: 400)
+                let layout = MetalGlassSegmentedLayout(labels: titles.map(\.title), advances: titles.map { Double(line($0.title, face, Ink(0, 0, 0)).size.width) }, size: size)
+                return maxWidth.isFinite ? CGSize(width: min(layout.controlSize.width, maxWidth), height: layout.controlSize.height) : layout.controlSize
+            }
             let height: CGFloat = s.compact ? 30 : 40
             let face = palette.face(element.effectiveFont)
             let needed = titles.reduce(6.0) { $0 + Double(line($1.title, face, Ink(0, 0, 0)).size.width) + 32 }

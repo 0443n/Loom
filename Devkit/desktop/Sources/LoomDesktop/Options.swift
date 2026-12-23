@@ -10,7 +10,7 @@ struct Options {
     struct HelpRequested: Error {}
 
     enum Step {
-        case click(Double, Double), select(CGPoint, CGPoint, clicks: UInt32), menu(Double, Double), hover(Double, Double), scroll(Double, Double, Double, Double), swipe(Double, Double, Double), pinch(Double, Double, Double), type(String), key(String), preedit(String, UInt32, UInt32), commit(String), files(Double, Double, [String], released: Bool), wait(Double)
+        case click(Double, Double), select(CGPoint, CGPoint, clicks: UInt32), menu(Double, Double), hover(Double, Double), scroll(Double, Double, Double, Double), swipe(Double, Double, Double), pinch(Double, Double, Double), type(String), key(String), preedit(String, UInt32, UInt32), commit(String), files(Double, Double, [String], released: Bool), mouse(UInt32, Double, Double), wait(Double)
     }
 
     static let usage = """
@@ -18,7 +18,8 @@ struct Options {
                        [--icons folder] [--strings file.strings] [--media file.json] [--size WxH] [--scale n] [--verbose]
                        [--shot out.png] [--click x,y] [--menu x,y] [--hover x,y] [--scroll x,y,dx,dy] [--type text] [--key name]
                        [--preedit text[@start,end]] [--commit text] [--drag x,y,path[,path]] [--drop x,y,path[,path]]
-                       [--select x,y,x,y,clicks] [--swipe x,y,dx] [--pinch x,y,scale] [--wait seconds]
+                       [--select x,y,x,y,clicks] [--swipe x,y,dx] [--pinch x,y,scale] [--wait seconds] [--glass gpui|flat]
+                       [--mouse-down x,y] [--mouse-drag x,y] [--mouse-up x,y]
                        [--bench scenario --json out.json] [--frames 240]
     """
 
@@ -38,6 +39,7 @@ struct Options {
     var steps: [Step] = []
     var verbose = false
     var bench: String?
+    var glass: GlassBackend?
     var report: URL?
     var frames = 240
     var background: String?
@@ -138,6 +140,12 @@ struct Options {
                 let v = try numbers(parts[0] + "," + parts[1], 2, argument)
                 steps.append(.files(v[0], v[1], Array(paths), released: argument == "--drop"))
             case "--bench": bench = value
+            case "--glass":
+                guard let chosen = GlassBackend(rawValue: value) else { throw Failure("--glass needs gpui or flat") }
+                glass = chosen
+            case "--mouse-down", "--mouse-drag", "--mouse-up":
+                let v = try numbers(value, 2, argument)
+                steps.append(.mouse(argument == "--mouse-down" ? 1 : argument == "--mouse-drag" ? 3 : 2, v[0], v[1]))
             case "--json": report = URL(fileURLWithPath: value)
             case "--frames":
                 guard let count = Int(value), count > 0 else { throw Failure("--frames needs a positive integer") }

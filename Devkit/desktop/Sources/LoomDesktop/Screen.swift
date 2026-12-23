@@ -15,7 +15,13 @@ final class Screen: LoomRuntimeDelegate {
     private let environment: Environment
     let type: Typesetter
     let images: Images
-    private let painter: Painter
+    let painter: Painter
+    private var laidOutGlass: GlassBackend?
+    var pressingGlass: Element?
+    var segmenting: Element?
+    var toggling: Element?
+    var stepping: Element?
+    weak var hoveredSegments: Element?
     private var theme: Palette
     private var tokenState: Value?
     private let shade: String?
@@ -56,7 +62,7 @@ final class Screen: LoomRuntimeDelegate {
     var described: [Described: Access.Node] = [:]
     private let loadMore = LoomLoadMoreTracker()
     private var unrevealed: Element?
-    private var nested: [String: Screen] = [:]
+    var nested: [String: Screen] = [:]
     private weak var parent: Screen?
     private weak var hoveredChild: Screen?
     private weak var pressedChild: Screen?
@@ -73,7 +79,7 @@ final class Screen: LoomRuntimeDelegate {
     let title: String
     let initialSize: CGSize
 
-    private var runtime: LoomRuntime { session.runtime }
+    var runtime: LoomRuntime { session.runtime }
 
     init(_ options: Options, state extra: [String: Value] = [:], host: ScreenLibraries? = nil) throws {
         guard let screenURL = options.screen else { throw Failure(Options.usage) }
@@ -194,6 +200,12 @@ final class Screen: LoomRuntimeDelegate {
         for (name, value) in updates { runtime.set(name, value) }
         updates = [:]
         session.keptElements = keptElements
+        let backend = GlassSetting.active
+        if backend != laidOutGlass {
+            if laidOutGlass != nil { runtime.invalidateAllLayout() }
+            laidOutGlass = backend
+        }
+        if parent == nil { GlassSetting.report() }
         var root = session.layout(in: size)
         if let e = unrevealed {
             unrevealed = nil
@@ -234,6 +246,11 @@ final class Screen: LoomRuntimeDelegate {
         let tokens = document.meta["tokensState"]?.asString.flatMap { runtime.value(of: $0) }
         if tokens != tokenState { dress(tokens) }
         let swiping = painter.swipes.update(root: root)
+        if parent == nil {
+            GlassHost.size = size
+            GlassHost.scale = scale
+            GlassClock.frame(time)
+        }
         painter.time = time
         painter.reducesMotion = reducesMotion
         let wake = painter.paint(root, size: size, background: background, on: canvas)
@@ -384,6 +401,7 @@ final class Screen: LoomRuntimeDelegate {
 
     private func hover(_ p: CGPoint?) {
         pointer = p
+        hoverSegments(p)
         tooltips.aim(at: p.flatMap { painter.pressed == nil && gesture?.active != true && painter.reorder?.isLifted != true ? hit($0, { !$0.style.tooltip.isEmpty })?.element : nil }, p)
         let top = p.flatMap { hit($0, { !$0.kind.isTransparent }) }
         painter.hovered = top?.element
@@ -475,6 +493,7 @@ final class Screen: LoomRuntimeDelegate {
             let edged = swipes.open?.element.flatMap { e in SwipeOption.fields(e)?["edge"] == nil ? nil : e }
             guard strip == nil, let owner = row ?? edged, sequence(first: owner, next: \.parent).contains(where: \.isPager) else { return false }
         }
+        cancelGlass()
         scrollRouter.claim(at: now)
         return true
     }
@@ -510,6 +529,8 @@ final class Screen: LoomRuntimeDelegate {
             return
         }
         if held { pressedPoint = p }
+        if !held { cancelGlass() }
+        if held, dragGlass(p) { return loom_host_redraw() }
         if held, let e = drag {
             if e.kind == .chartPreview { slideChart(e, p) } else { slide(e, p) }
         }
@@ -563,6 +584,7 @@ final class Screen: LoomRuntimeDelegate {
             return false
         }
         cancelLongPress()
+        cancelGlass()
         gesture = nil
         painter.pressed = nil
         painter.presses.end(at: clock.now)
@@ -717,6 +739,7 @@ final class Screen: LoomRuntimeDelegate {
         guard parent != nil || CGRect(origin: .zero, size: size).contains(p) else { return }
         if button != 0, painter.reorder?.isHeld == true { return }
         finishReorder()
+        cancelGlass()
         pressedAt = p
         swipePress = button == 0 && pressSwipe(p)
         if swipePress { return }
@@ -741,6 +764,7 @@ final class Screen: LoomRuntimeDelegate {
         release(at: pressedPoint)
         pressedPoint = p
         pressStart = p
+        pressGlass(p)
         if let held = gesture?.last { drop(at: held, modifiers: modifiers) }
         pressedSpoiler = spoiler(at: p)
         if pressedSpoiler != nil {
@@ -762,7 +786,17 @@ final class Screen: LoomRuntimeDelegate {
             drag = e
             return change(e, .string(ColorPicker.of(e).press(local, in: e.frame.size)))
         }
+        if e.kind == .segments, !e.style.disabled, let control = painter.glassControl(e), let at = window(e).inverse?.apply(p) {
+            focus(nil)
+            gesture = nil
+            painter.reorder?.cancelHold?()
+            painter.reorder = nil
+            segmenting = e
+            control.press(at)
+            return loom_host_redraw()
+        }
         painter.pressed = e
+        liftToggle(e, p)
         if Field.takes(e) || [.slider, .stepSlider, .segments, .toggle, .chartPreview].contains(e.kind) { gesture = nil }
         clearing = clears(e, at: local)
         if clearing { return }
@@ -803,6 +837,7 @@ final class Screen: LoomRuntimeDelegate {
             }
             drag = e
             slide(e, p)
+            liftStep(e)
             return
         }
         if e.kind == .chartPreview {
@@ -857,6 +892,7 @@ final class Screen: LoomRuntimeDelegate {
             return child.up(child.local(p), button: button, clicks: clicks, modifiers: modifiers)
         }
         cancelLongPress()
+        if button == 0, releaseGlass(p) { return loom_host_redraw() }
         if let e = drag, e.kind == .colorPicker {
             drag = nil
             return change(e, .string(ColorPicker.of(e).hex))
@@ -934,7 +970,7 @@ final class Screen: LoomRuntimeDelegate {
         runtime.perform(action: action, on: e, arguments: [.bool(pressed), .double(Double(local.x)), .double(Double(local.y))], directInput: true)
     }
 
-    private func currentValue(_ style: ElementStyle) -> Double {
+    func currentValue(_ style: ElementStyle) -> Double {
         guard let slot = style.binding, runtime.slots.indices.contains(Int(slot)) else { return style.value }
         return runtime.slots[Int(slot)].asDouble ?? 0
     }
@@ -942,7 +978,7 @@ final class Screen: LoomRuntimeDelegate {
     private func activate(_ e: Element, _ local: CGPoint, _ p: CGPoint, _ modifiers: UInt32) {
         let s = e.style
         if e.kind == .segments {
-            guard let i = Painter.segmentFrames(e, type).firstIndex(where: { e.rightToLeft ? local.x >= $0.minX : local.x < $0.maxX }) else { return }
+            guard let i = painter.segmentFrames(of: e).firstIndex(where: { e.rightToLeft ? local.x >= $0.minX : local.x < $0.maxX }) else { return }
             if Double(i) != currentValue(s).rounded(.towardZero) { change(e, .int(i)) }
             if let action = s.onTap { runtime.perform(action: action, on: e, arguments: [.int(i)], directInput: true) }
             return
@@ -952,17 +988,22 @@ final class Screen: LoomRuntimeDelegate {
             return
         }
         if e.kind == .chart, !s.disabled, zoomChart(e, local) { return }
-        if e.kind == .toggle, !s.disabled {
-            let value = Value.bool(currentValue(s) == 0)
-            if s.binding != nil {
-                runtime.writeBinding(e, value)
-            } else if let action = s.onChange {
-                return runtime.perform(action: action, on: e, arguments: [value], directInput: true)
-            }
-        }
+        if e.kind == .toggle, !s.disabled, !setToggle(e, currentValue(s) == 0) { return }
         guard let action = s.onTap else { return }
         let arguments: [Value] = s.tapPoint ? [.double(Double(local.x)), .double(Double(local.y)), .double(Double(p.x)), .double(Double(p.y)), Self.modifiers(modifiers)] : []
         runtime.perform(action: action, on: e, arguments: arguments, directInput: true)
+    }
+
+    @discardableResult
+    func setToggle(_ e: Element, _ on: Bool) -> Bool {
+        let s = e.style, value = Value.bool(on)
+        if s.binding != nil {
+            runtime.writeBinding(e, value)
+        } else if let action = s.onChange {
+            runtime.perform(action: action, on: e, arguments: [value], directInput: true)
+            return false
+        }
+        return true
     }
 
     private func chip(_ e: Element, _ p: CGPoint) -> Int? {
@@ -1020,7 +1061,7 @@ final class Screen: LoomRuntimeDelegate {
         return true
     }
 
-    private func change(_ e: Element, _ value: Value) {
+    func change(_ e: Element, _ value: Value) {
         if let slot = e.style.binding { runtime.set(slot: Int(slot), value) }
         if let action = e.style.onChange { runtime.perform(action: action, on: e, arguments: [value], directInput: true) }
         loom_host_redraw()
@@ -1121,7 +1162,7 @@ final class Screen: LoomRuntimeDelegate {
         guard let action = e.style.onMenu else { return editMenu(e, p) }
         var arguments: [Value] = []
         if e.style.menuPoint {
-            let segment = e.kind == .segments ? Painter.segmentFrames(e, type).firstIndex { local.x >= $0.minX && local.x < $0.maxX } : nil
+            let segment = e.kind == .segments ? painter.segmentFrames(of: e).firstIndex { local.x >= $0.minX && local.x < $0.maxX } : nil
             arguments = [.double(Double(local.x)), .double(Double(local.y)), .double(Double(p.x)), .double(Double(p.y)), .int(segment ?? -1)]
         }
         runtime.perform(action: action, on: e, arguments: arguments, directInput: true)
@@ -1317,7 +1358,7 @@ final class Screen: LoomRuntimeDelegate {
         return !Self.chain(top).contains { $0 === e }
     }
 
-    private func window(_ e: Element) -> Affine {
+    func window(_ e: Element) -> Affine {
         var pose = painter.pose(e), parent = e.parent
         while let x = parent {
             if x.kind.isScroll { pose = pose.then(.translation(-Double(x.scrollOffset.x), -Double(x.scrollOffset.y))) }
