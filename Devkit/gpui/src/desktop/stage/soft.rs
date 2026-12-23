@@ -307,7 +307,7 @@ impl Group {
         if seen.is_empty() {
             return;
         }
-        self.bounds = if self.parts.is_empty() { seen } else { self.bounds.union(&seen) };
+        self.bounds = if self.bounds.is_empty() { seen } else { self.bounds.union(&seen) };
         self.parts.push((clip, part));
     }
 
@@ -1826,6 +1826,29 @@ mod tests {
         let shown = images().pop().unwrap().1;
         assert_eq!(shown.size(0).width.0, 1024);
         assert_ne!(at(&shown, 0.25, 0.5), at(&shown, 0.251, 0.5));
+        reset();
+    }
+
+    #[test]
+    fn a_view_whose_first_part_is_a_layer_is_blurred_where_it_stands() {
+        let _guard = exclusive();
+        reset();
+        let supported = loom_glass_supported();
+        crate::desktop::glass::set_window_effects(true);
+        let blurred = |faded: bool| {
+            start();
+            loom_blur_begin();
+            assert!(!faded || loom_fade_begin());
+            square(300., 300.);
+            loom_quad(310., 310., 20., 20., 0., 0., 0., 0., 0x0000ffff, 0., 0);
+            assert!(!faded || loom_fade_end(0.5));
+            assert!(loom_blur_end(2.));
+            images().pop().unwrap()
+        };
+        let ((plain, sharp), (place, image)) = (blurred(false), blurred(true));
+        assert_eq!((place, image.size(0)), (plain, sharp.size(0)));
+        assert!((127..=129).contains(&at(&image, 0.5, 0.5)[3]));
+        crate::desktop::glass::set_window_effects(supported);
         reset();
     }
 }
