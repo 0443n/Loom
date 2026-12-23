@@ -54,6 +54,17 @@ void loom_clip_push(float x, float y, float w, float h);
 void loom_clip_pop(void);
 void loom_gradient(float angle);
 void loom_gradient_stop(float at, uint32_t color);
+#ifndef __ANDROID__
+typedef struct {
+    float cx, cy;
+    float a, b, c, d, tx, ty;
+    float width, height;
+    float tl, tr, br, bl;
+    float clip_tl, clip_tr, clip_br, clip_bl;
+    bool transformed;
+} LoomConic;
+bool loom_conic(float x, float y, float w, float h, LoomConic fill);
+#endif
 void loom_quad(float x, float y, float w, float h, float tl, float tr, float br, float bl, uint32_t color, float border, uint32_t border_color);
 void loom_shadow(float x, float y, float w, float h, float radius, float dx, float dy, float blur, float spread, bool inset, uint32_t color);
 void loom_path_begin(void);
