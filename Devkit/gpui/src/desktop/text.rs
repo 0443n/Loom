@@ -316,8 +316,23 @@ impl Shaper<'_> {
     }
 
     fn letter_after(&self, index: usize) -> &str {
-        let letter = self.text[index..].chars().next().filter(|_| self.cuts_word(index));
-        &self.text[index..index + letter.map_or(0, char::len_utf8)]
+        if !self.cuts_word(index) {
+            return "";
+        }
+        let (mut end, mut letters) = (index, 0);
+        for (i, c) in self.text[index..].char_indices().take(8) {
+            if i > 0 && !self.same_shaping_style(index + i) {
+                break;
+            }
+            if !is_mark(c) {
+                if letters == 2 || !joins(c) {
+                    break;
+                }
+                letters += 1;
+            }
+            end = index + i + c.len_utf8();
+        }
+        &self.text[index..end]
     }
 
     fn layout_in_word(&self, text: &str, before: &str, after: &str, styles: &[(usize, Style)]) -> Arc<LineLayout> {
@@ -326,7 +341,7 @@ impl Shaper<'_> {
             let mut runs = runs(styles, splits);
             runs[0].len += before.len();
             runs[styles.len() - 1].len += after.len();
-            within(&self.system.layout_line(line.clone(), px(styles[0].1.size), &runs, None), before.len()..before.len() + text.len())
+            within(&self.system.layout_line(line.clone(), px(styles[0].1.size), &runs, None), &line, before.len()..before.len() + text.len())
         };
         let layout = shape(&[]);
         let splits = changes_inside_glyphs(&layout, styles);
@@ -474,7 +489,7 @@ fn runs(styles: &[(usize, Style)], splits: &[usize]) -> Vec<TextRun> {
 
 fn placed(x: f32, text: &str, start: usize, mut layout: Arc<LineLayout>, styles: Vec<(usize, Style)>) -> Segment {
     if styles[0].1.kern != 0. {
-        layout = Arc::new(spaced(&layout, px(styles[0].1.kern)));
+        layout = Arc::new(spaced(&layout, text, px(styles[0].1.kern)));
     }
     let gaps = gaps(&layout, &styles);
     if !gaps.is_empty() {
@@ -483,32 +498,46 @@ fn placed(x: f32, text: &str, start: usize, mut layout: Arc<LineLayout>, styles:
     Segment { x, width: layout.width.into(), start, len: text.len(), text: SharedString::from(text), layout: Some(layout), styles, gaps }
 }
 
-fn within(layout: &LineLayout, range: Range<usize>) -> LineLayout {
-    let places = layout.runs.iter().flat_map(|r| r.glyphs.iter()).map(|g| g.position.x).skip(1).chain([layout.width]);
-    let mut next = places.collect::<Vec<_>>().into_iter();
+fn letter_starts(text: &str) -> impl Fn(usize) -> usize {
+    let starts: Vec<usize> = if text.is_ascii() { vec![] } else { GraphemeClusterSegmenter::new().segment_str(text).collect() };
+    move |index| starts.partition_point(|start| *start <= index).checked_sub(1).map_or(index, |i| starts[i])
+}
+
+fn within(layout: &LineLayout, line: &str, range: Range<usize>) -> LineLayout {
+    let start_of = letter_starts(line);
+    let glyphs: Vec<_> = layout.runs.iter().flat_map(|r| r.glyphs.iter()).map(|g| (start_of(g.index), g.index, g.position.x)).collect();
+    let letters: Vec<_> = glyphs.chunk_by(|a, b| a.0 == b.0).map(|letter| {
+        let pen = letter.iter().filter(|(start, index, _)| start == index).map(|(_, _, x)| *x).reduce(Pixels::min);
+        (letter[0].0, letter.len(), pen.unwrap_or(letter[0].2))
+    }).collect();
     let mut dropped = px(0.);
+    let mut shifts = vec![];
+    for (i, (start, count, pen)) in letters.iter().enumerate() {
+        shifts.extend(std::iter::repeat_n(dropped, *count));
+        if !range.contains(start) {
+            dropped += letters.get(i + 1).map_or(layout.width, |next| next.2) - *pen;
+        }
+    }
+    let mut shifts = shifts.into_iter();
     let mut kept = |run: &ShapedRun| {
         let glyphs = run.glyphs.iter().filter_map(|glyph| {
-            let end = next.next()?;
-            if !range.contains(&glyph.index) {
-                dropped += end - glyph.position.x;
-                return None;
-            }
-            let position = point(glyph.position.x - dropped, glyph.position.y);
-            Some(ShapedGlyph { index: glyph.index - range.start, position, ..glyph.clone() })
+            let position = point(glyph.position.x - shifts.next()?, glyph.position.y);
+            range.contains(&glyph.index).then(|| ShapedGlyph { index: glyph.index - range.start, position, ..glyph.clone() })
         });
         ShapedRun { font_id: run.font_id, glyphs: glyphs.collect() }
     };
     LineLayout { runs: layout.runs.iter().map(&mut kept).collect(), width: layout.width - dropped, len: range.len(), ..*layout }
 }
 
-fn spaced(layout: &LineLayout, kern: Pixels) -> LineLayout {
+fn spaced(layout: &LineLayout, text: &str, kern: Pixels) -> LineLayout {
+    let start_of = letter_starts(text);
     let mut letter = None;
     let mut letters = 0;
     let mut space = |run: &ShapedRun| ShapedRun {
         font_id: run.font_id,
         glyphs: run.glyphs.iter().map(|glyph| {
-            letters += usize::from(letter.replace(glyph.index) != Some(glyph.index));
+            let start = start_of(glyph.index);
+            letters += usize::from(letter.replace(start) != Some(start));
             let position = point(glyph.position.x + kern * (letters - 1), glyph.position.y);
             ShapedGlyph { position, ..glyph.clone() }
         }).collect(),
@@ -1721,6 +1750,27 @@ mod tests {
         let shaper = Shaper { system: &system, text, spans: &spans };
         assert_eq!(shaper.letter_before(cut), "ل");
         assert_eq!(shaper.letter_before(split), "");
+    }
+
+    #[test]
+    fn the_context_after_a_cut_has_two_letters_of_the_same_style() {
+        let system = system();
+        let text = "عَليكم";
+        let cut = "عَ".len();
+        let split = "عَل".len();
+        for (weight, expected) in [(400., "لي"), (700., "ل")] {
+            let spans = [
+                Span { range: 0..split, style: style(400., 0.) },
+                Span { range: split..text.len(), style: style(weight, 0.) },
+            ];
+            let shaper = Shaper { system: &system, text, spans: &spans };
+            assert_eq!(shaper.letter_after(cut), expected);
+        }
+        let text = "بم\u{64f}حـ";
+        let spans = [Span { range: 0..text.len(), style: style(400., 0.) }];
+        let shaper = Shaper { system: &system, text, spans: &spans };
+        assert_eq!(shaper.letter_after("ب".len()), "م\u{64f}ح");
+        assert_eq!(shaper.letter_after(text.len()), "");
     }
 
     #[test]
