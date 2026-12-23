@@ -170,9 +170,21 @@ impl Shade<'_> {
                 content.each(|[x, y], _| content.sample([x, y + (x / length * TAU + self.time * speed).sin() * height]))
             }
             Kind::Ripple => self.ripple(content),
+            Kind::Pixellate if content.pixels.len() == 1 => {
+                let cell = self.number(0, 6.);
+                let position = from_fn(|axis| (0.5 - content.origin[axis]) / content.density[axis]);
+                let [r, g, b, a] = content.sample(position.map(|v| (floor(v / cell) + 0.5) * cell)).map(|v| (v * 255. + 0.5) as u8);
+                vec![r.min(a), g.min(a), b.min(a), a]
+            }
             Kind::Pixellate => {
                 let cell = self.number(0, 6.);
-                content.each(|position, _| content.sample(position.map(|v| (floor(v / cell) + 0.5) * cell)))
+                if content.columns >= 4 && content.rows >= 4 && cell.is_finite() && cell > 0.
+                    && content.density.iter().all(|density| cell * density >= 3.)
+                {
+                    Self::pixellate_blocks(content, cell)
+                } else {
+                    content.each(|position, _| content.sample(position.map(|v| (floor(v / cell) + 0.5) * cell)))
+                }
             }
             Kind::Mosaic => self.mosaic(content),
             Kind::Glow => self.glow(content),
@@ -218,6 +230,37 @@ impl Shade<'_> {
             for (pixel, &(x, dy)) in row.iter_mut().zip(columns) {
                 let [r, g, b, a] = content.sample([x, y + dy]).map(|v| (v * 255. + 0.5) as u8);
                 *pixel = [r.min(a), g.min(a), b.min(a), a];
+            }
+        }
+        out
+    }
+
+    #[inline(never)]
+    fn pixellate_blocks(content: &Content<'_>, cell: f32) -> Vec<u8> {
+        let center = |v: f32| (floor(v / cell) + 0.5) * cell;
+        let at = |index: usize, axis: usize| center((index as f32 + 0.5 - content.origin[axis]) / content.density[axis]);
+        let mut out = vec![0; content.pixels.len() * 4];
+        let pixels = out.as_chunks_mut::<4>().0;
+        let mut previous = None;
+        for row in 0..content.rows {
+            let y = at(row, 1);
+            let start = row * content.columns;
+            if previous == Some(y.to_bits()) {
+                pixels.copy_within(start - content.columns..start, start);
+            } else {
+                let line = &mut pixels[start..start + content.columns];
+                let mut from = 0;
+                while from < line.len() {
+                    let x = at(from, 0);
+                    let mut to = from + 1;
+                    while to < line.len() && at(to, 0).to_bits() == x.to_bits() {
+                        to += 1;
+                    }
+                    let [r, g, b, a] = content.sample([x, y]).map(|v| (v * 255. + 0.5) as u8);
+                    line[from..to].fill([r.min(a), g.min(a), b.min(a), a]);
+                    from = to;
+                }
+                previous = Some(y.to_bits());
             }
         }
         out
@@ -418,6 +461,46 @@ mod tests {
         let shown = draw(Kind::Pixellate, 0., &[[4., 0., 0., 0.]], &[], 8, halves);
         assert_eq!(shown[0], [100, 0, 100, 255]);
         assert!(shown.iter().enumerate().all(|(i, pixel)| *pixel == if i % 8 < 4 { shown[0] } else { BLUE }));
+    }
+
+    #[test]
+    fn pixellate_spans_match_per_pixel_sampling() {
+        let mut rng = 43u32;
+        for (columns, rows) in [(1, 1), (1, 300), (3, 5), (4, 4), (7, 9), (12, 17), (63, 2), (64, 3), (65, 8), (1024, 1), (16, 16), (127, 51)] {
+            let pixels: Vec<_> = (0..columns * rows).map(|_| {
+                rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
+                let [r, g, b, a] = rng.to_le_bytes();
+                [r.min(a), g.min(a), b.min(a), a]
+            }).collect();
+            for density in [[0.75, 1.25], [1., 1.], [2., 2.], [0.03125, 9.25], [f32::MIN_POSITIVE, 2.], [f32::MAX, f32::MAX]] {
+                for origin in [[0., 0.], [0.3, -1.7], [73.25, -8.5], [f32::MAX, -f32::MAX]] {
+                    let content = Content { pixels: &pixels, columns, rows, origin, density };
+                    for given in [0., 0.25, 1., 2., 3., 6., 7.25, 64., -7., f32::MIN_POSITIVE, f32::MAX, f32::INFINITY, f32::NAN] {
+                        let shade = Shade { kind: Kind::Pixellate, time: 0., size: [columns as f32, rows as f32], arguments: arguments(&[[given, 0., 0., 0.]]), starts: &[], columns: 0, passes: &[] };
+                        let cell = shade.number(0, 6.);
+                        let expected = content.each(|position, _| content.sample(position.map(|v| (floor(v / cell) + 0.5) * cell)));
+                        assert_eq!(shade.draw(&content).unwrap(), expected, "{columns}x{rows}, {origin:?}, {density:?}, {given}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn pixellate_preserves_following_blur_passes() {
+        let (columns, rows) = (32, 24);
+        let pixels: Vec<_> = (0..columns * rows).map(|i| {
+            let a = (i * 13 + 19) as u8;
+            [(i as u8).min(a), ((i * 3) as u8).min(a), ((i * 7) as u8).min(a), a]
+        }).collect();
+        let content = Content { pixels: &pixels, columns, rows, origin: [0.3, -1.7], density: [1., 2.] };
+        let size = [32., 12.];
+        let reference = content.each(|position, _| content.sample(position.map(|v| (floor(v / 6.) + 0.5) * 6.)));
+        for given in [&[1.2, 0.8, 0., 0., 0., 0., 0.][..], &[2., 1., 3., 0., 0., 0., 0., 1., 2., 4., 1., 1., 20., 8.][..]] {
+            let shade = Shade { kind: Kind::Pixellate, time: 0., size, arguments: arguments(&[[6., 0., 0., 0.]]), starts: &[], columns: 0, passes: given };
+            let expected = passes::draw(reference.as_chunks().0, columns, content.origin, content.density, size, &passes::read(given));
+            assert_eq!(shade.draw(&content).unwrap(), expected);
+        }
     }
 
     #[test]
