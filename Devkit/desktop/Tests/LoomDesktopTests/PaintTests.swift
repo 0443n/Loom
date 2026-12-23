@@ -114,6 +114,28 @@ final class PaintTests: XCTestCase {
         XCTAssertEqual(click(mirrored, 160, 60), [])
     }
 
+    func testOnlyTheFrameOfAChildlessElementTakesTheClick() throws {
+        let screen = try open("""
+        state shown = false
+        ZStack(alignment: .topLeading) {
+            VStack(alignment: .leading) {
+                Rect().frame(width: 20, height: 20).offset(x: 60).onTap { emit("outside") }
+            }.frame(width: 40, height: 40).onTap { emit("around") }
+            VStack { }.frame(width: 10, height: 10).offset(y: 80).onTap { emit("empty") }
+            if shown { Rect().frame(width: 200, height: 200).onTap { emit("cover") } }
+        }.frame(width: 200, height: 200)
+        """)
+        screen.frame(size, scale: 1, time: 0)
+        XCTAssertEqual(click(screen, 70, 10), ["outside"])
+        XCTAssertEqual(click(screen, 50, 10), [])
+        XCTAssertEqual(click(screen, 30, 30), ["around"])
+        XCTAssertEqual(click(screen, 5, 85), ["empty"])
+        XCTAssertEqual(click(screen, 15, 85), [])
+        screen.show(["shown": .bool(true)])
+        screen.frame(size, scale: 1, time: 1)
+        XCTAssertEqual(click(screen, 50, 10), ["cover"])
+    }
+
     func testARaisedViewInABlockCoversLaterSiblings() throws {
         let loop = "for item in [1] key item {"
         for (opening, closing) in [("if shown {", "}"), (loop, "}"), ("if shown { \(loop)", "} }"), (loop, "}.onMove { emit(\"move\") }")] {

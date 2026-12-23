@@ -3,6 +3,35 @@ import Foundation
 import LoomCore
 import LoomGeometry
 
+struct ShownChildren: Sequence, IteratorProtocol {
+    private let painter: Painter
+    private let parent: Element
+    private let children: [Element]
+    private let isSorted: Bool
+    private let chooses: Bool
+    private let step: Int
+    private var index: Int
+
+    init(painter: Painter, parent: Element, children: [Element], isSorted: Bool, backwards: Bool) {
+        self.painter = painter
+        self.parent = parent
+        self.children = children
+        self.isSorted = isSorted
+        chooses = !isSorted && (parent.kind == .fits || parent.kind.isTransparent && parent.layoutParentKind == .fits)
+        step = backwards ? -1 : 1
+        index = backwards ? children.count - 1 : 0
+    }
+
+    mutating func next() -> (element: Element, look: Look)? {
+        while children.indices.contains(index) {
+            let child = children[index], look = painter.look(child)
+            index += step
+            if isSorted || !look.skipped && (!chooses || parent.hostsChosenAlternative(child)) { return (child, look) }
+        }
+        return nil
+    }
+}
+
 final class Painter {
     let type: Typesetter
     let images: Images
@@ -83,6 +112,7 @@ final class Painter {
     private var isGuarded = false
     let clock: Clock
     let document: Document
+    private let stacks: Bool
 
     init(type: Typesetter, images: Images, clock: Clock = Clock(), document: Document) {
         self.document = document
@@ -96,6 +126,7 @@ final class Painter {
         animations = Animations(document)
         tilts = PointerTilts(document)
         cubes = Cubes(document)
+        stacks = document.nodes.contains { $0.props.contains { $0.key == .zIndex } }
     }
 
     func again(_ seconds: Double) { wake = min(wake ?? seconds, seconds) }
@@ -145,22 +176,9 @@ final class Painter {
         return made
     }
 
-    func forEachShown(_ e: Element, backwards: Bool = false, _ body: (Element, Look) -> Bool) {
-        let children = e.children
-        guard !e.isPager, !children.contains(where: raises) else {
-            let sorted = ordered(e)
-            for i in sorted.indices {
-                let c = sorted[backwards ? sorted.count - 1 - i : i]
-                if !body(c, look(c)) { return }
-            }
-            return
-        }
-        let chooses = e.kind == .fits || e.kind.isTransparent && e.layoutParentKind == .fits
-        for i in children.indices {
-            let c = children[backwards ? children.count - 1 - i : i], look = look(c)
-            if look.skipped || chooses && !e.hostsChosenAlternative(c) { continue }
-            if !body(c, look) { return }
-        }
+    func shownChildren(_ e: Element, backwards: Bool = false) -> ShownChildren {
+        let isSorted = e.isPager || stacks && e.raisesChildren
+        return ShownChildren(painter: self, parent: e, children: isSorted ? ordered(e) : e.children, isSorted: isSorted, backwards: backwards)
     }
 
     static func pose(_ e: Element) -> Affine { Cubes.Face(e)?.pose(e.frame) ?? Turn(e).pose(e.frame) }
@@ -184,8 +202,6 @@ final class Painter {
         return offset == 0 ? Self.pose(e) : Affine.translation(Double(offset), 0).then(Self.pose(e))
     }
 
-    private func raises(_ e: Element) -> Bool { e.style.zIndex != 0 || e.kind.isTransparent && e.children.contains(where: raises) }
-
     private func gather(_ e: Element, into siblings: inout [Element]) {
         let lifted = reorder.flatMap { $0.isLifted ? $0.loop : nil }
         for c in e.children where !look(c).skipped && e.hostsChosenAlternative(c) {
@@ -208,14 +224,11 @@ final class Painter {
             if e === reorder.container { gap(reorder, canvas) }
             if e === reorder.loop { return drawRows(reorder, canvas, visible) }
         }
-        forEachShown(e) { child, look in
-            draw(child, look, canvas, visible)
-            return true
-        }
+        for (child, look) in shownChildren(e) { draw(child, look, canvas, visible) }
     }
 
     private func drawRows(_ reorder: Reorder, _ canvas: Canvas, _ visible: Area) {
-        forEachShown(reorder.loop) { row, look in
+        for (row, look) in shownChildren(reorder.loop) {
             if row === reorder.row {
                 liftedCanvas = canvas.unturned
             } else {
@@ -224,7 +237,6 @@ final class Painter {
                 slid.t = canvas.t.moved(Double(shift.x), Double(shift.y))
                 draw(row, look, slid, visible)
             }
-            return true
         }
     }
 
@@ -273,7 +285,7 @@ final class Painter {
         let resting = c.place
         if !swells.isEmpty, let press = pressState(e) { c.t = Self.swell(press.scale, frame.size).then(c.t) }
         let bounds = CGRect(origin: .zero, size: frame.size)
-        let area = c.t.area(bounds), leaf = e.children.isEmpty
+        let area = c.t.area(bounds), leaf = !e.hasChildren
         let blur = shown?.blur ?? look.blur
         if (look.clips || leaf) && !area.touches(visible, within: 60 + 3 * blur * c.t.magnitude) { return }
         let wasGuarded = isGuarded
@@ -321,7 +333,7 @@ final class Painter {
     }
 
     private func paint(_ e: Element, _ look: Look, _ shown: Shown?, _ c: Canvas, _ bounds: CGRect, _ radii: Radii, resting: Affine, _ visible: Area) {
-        let area = c.t.area(bounds), leaf = e.children.isEmpty
+        let area = c.t.area(bounds), leaf = !e.hasChildren
         let paintBorder: (() -> Void)?
         var surface = c
         surface.blend = c.frame == nil ? look.blend : nil
@@ -439,18 +451,17 @@ final class Painter {
     private func dustHoles(_ e: Element) -> [MediaDust.Hole] {
         var holes: [MediaDust.Hole] = []
         func collect(_ parent: Element) {
-            forEachShown(parent) { child, look in
+            for (child, look) in shownChildren(parent) {
                 if child.kind.isTransparent {
                     collect(child)
                 } else {
                     let shown = animated(child)
-                    if look.oneSided, (shown?.turn ?? Turn(child)).facesAway { return true }
+                    if look.oneSided, (shown?.turn ?? Turn(child)).facesAway { continue }
                     let frame = shown?.frame ?? child.frame
                     let rect = (shown?.turn.pose(frame) ?? Self.pose(child)).bounds(CGRect(origin: .zero, size: frame.size))
                     let radius = shown?.radii.clamped(frame.size) ?? look.radii(child, frame.size)
                     holes.append(MediaDust.Hole(rect: rect, radii: radius))
                 }
-                return true
             }
         }
         collect(e)
@@ -1030,13 +1041,7 @@ final class Painter {
 
     func changesContent(_ e: Element) -> Bool {
         func holds(_ e: Element) -> Bool {
-            if e.style.hasStateContent { return true }
-            var found = false
-            forEachShown(e) { child, _ in
-                found = !Self.takesState(child) && holds(child)
-                return !found
-            }
-            return found
+            e.style.hasStateContent || shownChildren(e).contains { !Self.takesState($0.element) && holds($0.element) }
         }
         return Self.takesState(e) && holds(e)
     }
