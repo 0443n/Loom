@@ -150,11 +150,19 @@ bool loom_transport_show(LoomTransport state, uint32_t changes, const char *_Non
 void loom_transport_clear(void);
 LoomNetwork loom_network_state(void);
 void loom_network_observe(void (*_Nonnull changed)(void));
+bool loom_sound_audible(void);
+void loom_sound_beep(void);
+uint32_t loom_sound_play(LoomClipboardBytes bytes, float volume);
+void loom_sound_volume(uint32_t id, float volume);
+void loom_sound_stop(uint32_t id);
 size_t loom_clipboard_size(uint32_t kind);
 bool loom_clipboard_read(uint32_t kind, LoomClipboardBuffer bytes);
 bool loom_clipboard_write(uint32_t kind, LoomClipboardBytes bytes);
 static inline bool loom_read_bytes(uint32_t kind, uint8_t *_Nonnull data, size_t length) {
     return loom_clipboard_read(kind, (LoomClipboardBuffer){data, length});
+}
+static inline uint32_t loom_play_bytes(const uint8_t *_Nonnull data, size_t length, float volume) {
+    return loom_sound_play((LoomClipboardBytes){data, length}, volume);
 }
 static inline bool loom_write_bytes(uint32_t kind, const uint8_t *_Nonnull data, size_t length) {
     return loom_clipboard_write(kind, (LoomClipboardBytes){data, length});
