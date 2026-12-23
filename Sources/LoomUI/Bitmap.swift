@@ -1,6 +1,5 @@
 import AppKit
 import LoomCore
-import CoreGraphics
 import Foundation
 
 public final class LoomBitmap {

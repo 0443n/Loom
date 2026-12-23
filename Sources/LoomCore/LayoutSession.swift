@@ -117,11 +117,7 @@ public final class LoomLayoutSession {
     }
 
     private func releaseDistantRows(in viewport: CGSize) -> Bool {
-        var kept = Set<ObjectIdentifier>()
-        for element in keptElements {
-            var node: Element? = element
-            while let current = node, kept.insert(ObjectIdentifier(current)).inserted { node = current.parent }
-        }
+        var kept: Set<ObjectIdentifier>?
         var changed = false
         for rows in runtime.lazyForEaches where !rows.isConcealed {
             guard let window = RowWindow(rows, in: viewport), let span = rows.realizedSpan else { continue }
@@ -129,7 +125,16 @@ public final class LoomLayoutSession {
             let end = max(first, rows.rowOffsets.upperBound(of: window.top + window.length * 2.5))
             guard span.lowerBound < first || span.upperBound >= end else { continue }
             for row in rows.children {
-                guard let index = row.locals.last?.asInt, index < first || index >= end, !kept.contains(ObjectIdentifier(row)), !row.holdsScrolledContent else { continue }
+                guard let index = row.locals.last?.asInt, index < first || index >= end else { continue }
+                if kept == nil {
+                    var built = Set<ObjectIdentifier>()
+                    for element in keptElements {
+                        var node: Element? = element
+                        while let current = node, built.insert(ObjectIdentifier(current)).inserted { node = current.parent }
+                    }
+                    kept = built
+                }
+                guard !(kept?.contains(ObjectIdentifier(row)) ?? false), !row.holdsScrolledContent else { continue }
                 runtime.unrealize(rows, row: index)
                 changed = true
             }
@@ -186,17 +191,31 @@ public final class LoomLayoutSession {
     }
 
     private func visibleRowsByScroll() -> [VisibleRows] {
+        guard !placedRows.isEmpty else { return [] }
         var visible: [VisibleRows] = []
-        var known: [ObjectIdentifier: Int] = [:]
+        var known: [ObjectIdentifier: Int]?
         for placed in placedRows where !placed.scroll.sticksToBottom {
             let offset = placed.scroll.scrollOffset.y, top = placed.position + placed.translation
             guard offset > 0.5 || placed.scroll.anchorsBottom, placed.height > 0.5,
                   top + placed.height > offset + 0.5, top < offset + placed.scroll.frame.height else { continue }
-            if let index = known[ObjectIdentifier(placed.scroll)] {
-                visible[index].append(placed, top: top)
-            } else {
-                known[ObjectIdentifier(placed.scroll)] = visible.count
+            if visible.count == 1 && visible[0].scroll === placed.scroll {
+                visible[0].append(placed, top: top)
+            } else if visible.isEmpty {
                 visible.append(VisibleRows(scroll: placed.scroll, offset: offset, rows: [placed]))
+            } else {
+                if known == nil {
+                    var table: [ObjectIdentifier: Int] = [:]
+                    table.reserveCapacity(visible.count + 1)
+                    for i in visible.indices { table[ObjectIdentifier(visible[i].scroll)] = i }
+                    known = table
+                }
+                let id = ObjectIdentifier(placed.scroll)
+                if let index = known?[id] {
+                    visible[index].append(placed, top: top)
+                } else {
+                    known?[id] = visible.count
+                    visible.append(VisibleRows(scroll: placed.scroll, offset: offset, rows: [placed]))
+                }
             }
         }
         for index in visible.indices {
@@ -210,6 +229,19 @@ public final class LoomLayoutSession {
 
     private func stableAnchors(among visible: [VisibleRows], in viewport: CGSize) -> [RowAnchor] {
         guard !visible.isEmpty else { return [] }
+        if visible.count == 1, let firstRows = visible[0].rows.first?.rows,
+           visible[0].rows.allSatisfy({ $0.rows === firstRows }) {
+            guard !firstRows.isConcealed, let window = RowWindow(firstRows, in: viewport), window.scroll === visible[0].scroll else { return [] }
+            func survivingRow(_ candidate: Int) -> (index: Int, position: CGFloat)? {
+                let placed = visible[0].rows[candidate]
+                guard let index = firstRows.index(ofRealizedRow: placed.row) else { return nil }
+                return (index, window.position(of: index) + placed.translation)
+            }
+            guard let stable = LoomListAnchor.stablePosition(count: visible[0].rows.count, at: { survivingRow($0)?.position }),
+                  let row = survivingRow(stable) else { return [] }
+            let placed = visible[0].rows[stable]
+            return [RowAnchor(rows: placed.rows, scroll: visible[0].scroll, element: placed.row, row: row.index, distance: 0, position: placed.position, offset: visible[0].offset)]
+        }
         var lists = Set<ObjectIdentifier>()
         for group in visible {
             for placed in group.rows { lists.insert(ObjectIdentifier(placed.rows)) }
@@ -386,8 +418,21 @@ private extension Element {
     }
 
     func orderRealizedRows() {
-        func index(_ row: Element) -> Int { row.locals.last?.asInt ?? 0 }
-        guard zip(storedChildren, storedChildren.dropFirst()).contains(where: { index($0) > index($1) }) else { return }
-        storedChildren.sort { index($0) < index($1) }
+        let count = storedChildren.count
+        guard count > 1 else { return }
+        var previous = storedChildren[0].locals.last?.asInt ?? 0
+        var sorted = true
+        var i = 1
+        while i < count {
+            let current = storedChildren[i].locals.last?.asInt ?? 0
+            if previous > current {
+                sorted = false
+                break
+            }
+            previous = current
+            i += 1
+        }
+        guard !sorted else { return }
+        storedChildren.sort { ($0.locals.last?.asInt ?? 0) < ($1.locals.last?.asInt ?? 0) }
     }
 }

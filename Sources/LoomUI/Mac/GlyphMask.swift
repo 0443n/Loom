@@ -1,6 +1,5 @@
 import Foundation
 import LoomGeometry
-import CoreText
 import LoomCore
 
 public struct LoomGlyphMask: Equatable {

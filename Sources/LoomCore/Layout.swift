@@ -744,7 +744,7 @@ public final class LayoutEngine {
             var range = MeasureWidthRange.exact
             let spacing = e.storedStyle.spacing ?? (e.kind == .button ? 6 : 8)
             _ = stack(e, children, inner, vertical: false, spacing: spacing, pass: .childSizes, origin: .zero,
-                      range: &range, sizes: &scratch.sizes, indices: &scratch.indices)
+                      range: &range, sizes: &scratch.sizes, indices: &scratch.indices, order: &scratch.order, priorities: &scratch.priorities, deferred: &scratch.deferred, baselines: &scratch.baselines)
             sizes = Array(scratch.sizes.prefix(children.count))
             baselineSlots?[key] = sizes
         }
@@ -1325,9 +1325,16 @@ public final class LayoutEngine {
     private struct Scratch {
         var sizes: [CGSize] = []
         var indices: [Int] = []
+        var order: [Int] = []
+        var priorities: [CGFloat] = []
+        var deferred: [Bool] = []
+        var baselines: [CGFloat] = []
     }
 
     private var scratchBuffers: [Scratch] = []
+    private var lazyPlacements: [(Element, Int, CGFloat, CGFloat)] = []
+    private var lazyChanged: [(Int, CGFloat)] = []
+    private var lazyProcessed: [Element] = []
 
     private func takeScratch(_ count: Int) -> Scratch {
         var scratch = scratchBuffers.popLast() ?? Scratch()
@@ -1402,13 +1409,13 @@ public final class LayoutEngine {
         defer { if startsBaselinePass { baselineSlots = nil } }
         let pass: StackPass = place ? .place : .measure
         if vertical {
-            return stack(e, children, inner, vertical: true, spacing: spacing, pass: pass, origin: origin, range: &range, sizes: &scratch.sizes, indices: &scratch.indices)
+            return stack(e, children, inner, vertical: true, spacing: spacing, pass: pass, origin: origin, range: &range, sizes: &scratch.sizes, indices: &scratch.indices, order: &scratch.order, priorities: &scratch.priorities, deferred: &scratch.deferred, baselines: &scratch.baselines)
         }
-        return stack(e, children, inner, vertical: false, spacing: spacing, pass: pass, origin: origin, range: &range, sizes: &scratch.sizes, indices: &scratch.indices)
+        return stack(e, children, inner, vertical: false, spacing: spacing, pass: pass, origin: origin, range: &range, sizes: &scratch.sizes, indices: &scratch.indices, order: &scratch.order, priorities: &scratch.priorities, deferred: &scratch.deferred, baselines: &scratch.baselines)
     }
 
     @inline(__always)
-    private func stack(_ e: Element, _ children: [Element], _ inner: CGSize, vertical: Bool, spacing: CGFloat, pass: StackPass, origin: CGPoint, range: inout MeasureWidthRange, sizes: inout [CGSize], indices: inout [Int]) -> CGSize {
+    private func stack(_ e: Element, _ children: [Element], _ inner: CGSize, vertical: Bool, spacing: CGFloat, pass: StackPass, origin: CGPoint, range: inout MeasureWidthRange, sizes: inout [CGSize], indices: inout [Int], order: inout [Int], priorities: inout [CGFloat], deferred: inout [Bool], baselines: inout [CGFloat]) -> CGSize {
         let place = pass == .place
         let mainAvail = vertical ? inner.height : inner.width
         let crossAvail = vertical ? inner.width : inner.height
@@ -1431,12 +1438,15 @@ public final class LayoutEngine {
         let count = children.count
         var idealFitsAt: (fixed: CGFloat, ideal: CGFloat)?
         let band = vertical && bandsStacks ? columnBand(e, children) : nil
-        var deferred: [Bool] = []
         var anyDeferred = false
         if vertical || !mainAvail.isFinite {
             var i = 0
             if let b = band {
-                deferred = [Bool](repeating: false, count: count)
+                if deferred.count < count {
+                    deferred = [Bool](repeating: false, count: count)
+                } else {
+                    for idx in 0..<count { deferred[idx] = false }
+                }
                 var y: CGFloat = 0
                 Element.withEach(children) { c in
                     defer { i += 1 }
@@ -1521,7 +1531,10 @@ public final class LayoutEngine {
                 used += sizes[second].width
             } else {
                 var remaining = left
-                let order = (0..<shrinkCount).sorted {
+                order.removeAll(keepingCapacity: true)
+                if order.capacity < shrinkCount { order.reserveCapacity(shrinkCount) }
+                for idx in 0..<shrinkCount { order.append(idx) }
+                order.sort {
                     let a = children[shrinkable($0)].layoutPriority, b = children[shrinkable($1)].layoutPriority
                     return a != b ? a > b : sizes[shrinkable($0)].width < sizes[shrinkable($1)].width
                 }
@@ -1534,7 +1547,14 @@ public final class LayoutEngine {
                     if p.isNaN || (position > 0 && priorityAt(position - 1) < p) { grouped = false }
                     position += 1
                 }
-                let ascending: [CGFloat] = grouped ? [] : (0..<order.count).map(priorityAt).filter { !$0.isNaN }.sorted()
+                if !grouped {
+                    priorities.removeAll(keepingCapacity: true)
+                    for idx in 0..<order.count {
+                        let p = priorityAt(idx)
+                        if !p.isNaN { priorities.append(p) }
+                    }
+                    priorities.sort()
+                }
                 var groupEnd = 0
                 position = 0
                 for k in order {
@@ -1551,10 +1571,10 @@ public final class LayoutEngine {
                     } else if priority.isNaN {
                         lowerRest = 0
                     } else {
-                        var lo = 0, hi = ascending.count
+                        var lo = 0, hi = priorities.count
                         while lo < hi {
                             let mid = (lo + hi) / 2
-                            if ascending[mid] < priority { lo = mid + 1 } else { hi = mid }
+                            if priorities[mid] < priority { lo = mid + 1 } else { hi = mid }
                         }
                         lowerRest = lo
                     }
@@ -1643,17 +1663,21 @@ public final class LayoutEngine {
         }
         var contentMain = used
         if percentFill, used < mainAvail { contentMain = mainAvail }
-        var baselines: [CGFloat]? = nil
+        var hasBaselines = false
         var ascent: CGFloat = 0
         if !vertical, e.baselineAligned {
-            var b = [CGFloat](repeating: 0, count: children.count)
+            if baselines.count < children.count {
+                baselines = [CGFloat](repeating: 0, count: children.count)
+            } else {
+                for idx in 0..<children.count { baselines[idx] = 0 }
+            }
             var descent: CGFloat = 0
             for (i, c) in children.enumerated() where c.storedStyle.alignSelfValue == nil {
-                b[i] = firstBaseline(c, sizes[i], depth: 0) ?? sizes[i].height
-                ascent = max(ascent, b[i])
-                descent = max(descent, sizes[i].height - b[i])
+                baselines[i] = firstBaseline(c, sizes[i], depth: 0) ?? sizes[i].height
+                ascent = max(ascent, baselines[i])
+                descent = max(descent, sizes[i].height - baselines[i])
             }
-            baselines = b
+            hasBaselines = true
             cross = max(cross, ascent + descent)
         }
 
@@ -1688,8 +1712,8 @@ public final class LayoutEngine {
                     let r = CGRect(x: origin.x + x, y: origin.y + pos, width: s.width, height: s.height)
                     if !LayoutEngine.settled(c, r) { self.place(c, r) }
                     pos += s.height + gap
-                } else if let b = baselines, c.storedStyle.alignSelfValue == nil {
-                    self.place(c, CGRect(x: origin.x + pos, y: origin.y + ascent - b[i - 1], width: s.width, height: s.height))
+                } else if hasBaselines, c.storedStyle.alignSelfValue == nil {
+                    self.place(c, CGRect(x: origin.x + pos, y: origin.y + ascent - baselines[i - 1], width: s.width, height: s.height))
                     pos += s.width + gap
                 } else {
                     if fill { s.height = crossBox }
@@ -1915,8 +1939,22 @@ public final class LayoutEngine {
         let activeBand = c.estimatedRowHeight > 0 ? band : nil
         var placements: [(Element, Int, CGFloat, CGFloat)] = []
         var changed: [(Int, CGFloat)] = []
-        var firstRow: (Int, CGFloat) = (Int.max, 0)
         var processed: [Element] = []
+        swap(&placements, &lazyPlacements)
+        swap(&changed, &lazyChanged)
+        swap(&processed, &lazyProcessed)
+        placements.removeAll(keepingCapacity: true)
+        changed.removeAll(keepingCapacity: true)
+        processed.removeAll(keepingCapacity: true)
+        defer {
+            placements.removeAll(keepingCapacity: true)
+            changed.removeAll(keepingCapacity: true)
+            processed.removeAll(keepingCapacity: true)
+            swap(&placements, &lazyPlacements)
+            swap(&changed, &lazyChanged)
+            swap(&processed, &lazyProcessed)
+        }
+        var firstRow: (Int, CGFloat) = (Int.max, 0)
         if place && full {
             placements.reserveCapacity(c.children.count)
             processed.reserveCapacity(c.children.count)
@@ -2042,11 +2080,14 @@ public final class LayoutEngine {
         let n = c.rowCount
         guard n > 0, c.rowHeights.count == n else { return }
         let estimate = Double(c.estimatedRowHeight > 0 ? c.estimatedRowHeight : 44)
-        var offsets = [CGFloat](repeating: 0, count: n)
+        let st = c.lazyState
+        var offsets: [CGFloat] = []
+        swap(&offsets, &st.rowOffsets)
+        if offsets.count != n { offsets = [CGFloat](repeating: 0, count: n) }
         var extent = 0.0
         let scale = -0.5 * estimate
         let bias = 0.5 * estimate + Double(spacing)
-        let heights = c.rowHeights
+        let heights = st.rowHeights
         var running = 0.0
         for index in 0..<n {
             let height = Double(heights[index])
@@ -2054,14 +2095,15 @@ public final class LayoutEngine {
             offsets[index] = CGFloat(running)
             running += extent
         }
-        let base = c.lazyState.listBase
+        let base = st.listBase
         if base != 0 {
             for index in 0..<n { offsets[index] += base }
         }
-        c.rowOffsets = offsets
-        c.totalHeight = offsets[n - 1] + CGFloat(extent) - spacing
-        if let first = c.rowHeights.firstIndex(where: { $0 < 0.25 && LayoutEngine.measured($0) }) {
-            reflow(c, from: first, startY: offsets[first], through: n - 1, spacing: spacing)
+        let total = offsets[n - 1] + CGFloat(extent) - spacing
+        swap(&offsets, &st.rowOffsets)
+        c.totalHeight = total
+        if let first = st.rowHeights.firstIndex(where: { $0 < 0.25 && LayoutEngine.measured($0) }) {
+            reflow(c, from: first, startY: st.rowOffsets[first], through: n - 1, spacing: spacing)
         }
     }
 
