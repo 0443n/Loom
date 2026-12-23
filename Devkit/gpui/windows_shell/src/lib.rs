@@ -7,14 +7,19 @@ use std::os::windows::ffi::OsStrExt;
 use std::sync::LazyLock;
 use windows::ApplicationModel::DataTransfer::DataTransferManager;
 use windows::Win32::{
-    Foundation::{E_INVALIDARG, HWND},
+    Foundation::{E_INVALIDARG, HANDLE, HWND},
     Media::Audio::{Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender},
+    Storage::{
+        EnhancedStorage::PKEY_AppUserModel_ID,
+        Packaging::Appx::{APPLICATION_USER_MODEL_ID_MAX_LENGTH, GetApplicationUserModelId},
+    },
     System::Com::{CLSCTX_ALL, CoCreateInstance, CoIncrementMTAUsage, CoTaskMemFree as free},
     UI::Shell::{
         ASSOCF_INIT_IGNOREUNKNOWN, ASSOCF_IS_PROTOCOL, ASSOCSTR_PROGID, AssocQueryStringW, BHID_Transfer, FOLDERID_RecycleBinFolder, IDataTransferManagerInterop, IShellItem,
-        ITransferSource, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_IDLIST, SEE_MASK_NOASYNC, SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetIDListFromObject,
+        ITransferSource, KF_FLAG_DEFAULT, PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow}, SEE_MASK_FLAG_NO_UI, SEE_MASK_IDLIST, SEE_MASK_NOASYNC, SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetIDListFromObject,
         SHGetKnownFolderItem, SIGDN_FILESYSPATH, ShellExecuteExW, TSF_NORMAL,
     },
+    UI::WindowsAndMessaging::InternalGetWindowText,
 };
 use windows::core::{HSTRING, PWSTR, Result, factory};
 
@@ -140,6 +145,25 @@ pub fn program(scheme: &str) -> Option<String> {
     let mut length = text.len() as u32;
     let found = unsafe { AssocQueryStringW(ASSOCF_IS_PROTOCOL | ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_PROGID, &HSTRING::from(scheme), None, Some(PWSTR(text.as_mut_ptr())), &mut length) };
     (found.0 == 0).then(|| String::from_utf16_lossy(&text[..length as usize]).trim_end_matches('\0').to_owned())
+}
+
+pub fn process_app(process: u64) -> Option<String> {
+    let mut text = [0; APPLICATION_USER_MODEL_ID_MAX_LENGTH as usize];
+    let mut length = text.len() as u32;
+    let found = unsafe { GetApplicationUserModelId(HANDLE(process as _), &mut length, Some(PWSTR(text.as_mut_ptr()))) };
+    found.is_ok().then(|| String::from_utf16_lossy(&text[..length as usize]).trim_end_matches('\0').to_owned())
+}
+
+pub fn window_app(window: u64) -> Result<String> {
+    LazyLock::force(&APARTMENT);
+    let id = unsafe { SHGetPropertyStoreForWindow::<IPropertyStore>(HWND(window as _))?.GetValue(&PKEY_AppUserModel_ID)? };
+    Ok(id.to_string())
+}
+
+pub fn window_title(window: u64) -> String {
+    let mut text = [0; 1024];
+    let length = unsafe { InternalGetWindowText(HWND(window as _), &mut text) };
+    String::from_utf16_lossy(&text[..length as usize])
 }
 
 pub fn share_manager(window: u64) -> Result<DataTransferManager> {

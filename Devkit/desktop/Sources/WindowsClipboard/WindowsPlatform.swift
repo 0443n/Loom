@@ -16,6 +16,7 @@ public final class WindowsPlatform: PlatformServicing {
     public let notifications: PlatformNotifications
     public let pasteboard: PlatformPasteboard
     public let screens: PlatformScreens
+    public let captureProtection: PlatformCaptureProtection
     public let workspace: PlatformWorkspace
     public let filePanels: PlatformFilePanels
     public let sharing: PlatformSharing
@@ -58,6 +59,7 @@ public final class WindowsPlatform: PlatformServicing {
         workspace = WindowsWorkspace(shell: HostShell(), events: WindowsSessionEvents(bus: HostSessionEvents(), deliver: Self.onMain),
                                      base: base.workspace, processShell: HostProcessShell(), deliver: Self.onMain)
         screens = WindowsScreens()
+        captureProtection = WindowsCaptureProtection(build: ProcessInfo.processInfo.operatingSystemVersion.patchVersion) { loom_shield_window(UInt64($0), $1) }
         filePanels = WindowsFilePanels(driver: HostFileDialogs(), deliver: Self.onMain)
         sharing = WindowsSharing(transport: HostShare())
         mediaControls = WindowsMediaControls(host: HostMediaControls())
@@ -73,6 +75,7 @@ public final class WindowsPlatform: PlatformServicing {
         #else
         workspace = base.workspace
         screens = base.screens
+        captureProtection = base.captureProtection
         filePanels = base.filePanels
         sharing = base.sharing
         mediaControls = base.mediaControls

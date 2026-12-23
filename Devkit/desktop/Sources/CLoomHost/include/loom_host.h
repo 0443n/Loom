@@ -341,7 +341,8 @@ typedef struct { uint32_t accent; bool dark, animations, transparency, known; } 
 typedef struct {
     uint64_t handle;
     uint32_t process;
-    bool enabled, visible, cloaked, tool, top_level, minimized, last_active;
+    int32_t left, top, right, bottom;
+    bool enabled, visible, cloaked, tool, topmost, top_level, minimized, last_active;
 } LoomProcessWindow;
 bool loom_notify_icon_connect(void (*_Nonnull event)(uint32_t kind, uint32_t id, uint32_t code));
 void loom_notify_icon_icon(const char *_Nonnull name);
@@ -386,12 +387,17 @@ void loom_location_find(uint32_t id, uint32_t meters, int64_t age, int64_t timeo
 void loom_location_cancel(uint32_t id);
 int64_t loom_process_start(uint32_t process);
 void loom_process_name(uint32_t process, void (*_Nonnull found)(const char *_Nonnull name));
+void loom_process_app(uint32_t process, void (*_Nonnull found)(const char *_Nonnull app));
 uint32_t loom_process_windows(uint32_t process);
 LoomProcessWindow loom_process_window(uint32_t index);
+LoomProcessWindow loom_process_find_window(uint64_t window);
 LoomProcessWindow loom_process_foreground(void);
 void loom_process_frame_title(uint64_t window, void (*_Nonnull found)(const char *_Nonnull title));
+void loom_process_window_title(uint64_t window, void (*_Nonnull found)(const char *_Nonnull title));
+void loom_process_window_app(uint64_t window, void (*_Nonnull found)(const char *_Nonnull app));
 bool loom_process_restore(uint64_t window);
 bool loom_process_focus(uint64_t window);
+bool loom_shield_window(uint64_t window, uint32_t affinity);
 int64_t loom_protection_run(bool opens, LoomClipboardBytes data, LoomClipboardBytes entropy);
 bool loom_protection_take(LoomClipboardBuffer bytes);
 LoomAppearance loom_appearance_state(void);
