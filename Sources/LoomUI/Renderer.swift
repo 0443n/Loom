@@ -850,7 +850,7 @@ final class Renderer {
             if let sliced { spareSlicedMask(sliced) }
         }
         if l.revealFlash != nil {
-            l.sublayers?.filter { $0.name == LoomView.revealFlashName }.forEach { $0.removeFromSuperlayer() }
+            LoomRevealMotion.removeFlashes(in: l)
             l.revealFlash = nil
         }
         l.owner = nil

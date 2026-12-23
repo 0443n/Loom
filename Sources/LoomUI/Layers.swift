@@ -3927,7 +3927,7 @@ final class ScrollLayer: LoomLayer {
     private var appliedContentSize = CGSize.zero
     var contentStamp = LoomFollowStamp(serial: 0, at: 0)
     var minimalRevealActive = false
-    weak var pendingRevealFlash: CALayer?
+    weak var pendingRevealFlash: LoomHostLayer?
 
     override func commonInit() {
         super.commonInit()
@@ -4253,7 +4253,7 @@ final class ScrollLayer: LoomLayer {
         glideReach = 0
         glideBehind = 0
         clearGlideLead()
-        for key in content.animationKeys() ?? [] where key.hasPrefix(ScrollLayer.residualPrefix) || key.hasPrefix(LoomView.revealKey) {
+        for key in content.animationKeys() ?? [] where key.hasPrefix(ScrollLayer.residualPrefix) || key.hasPrefix(LoomRevealMotion.key) {
             content.removeAnimation(forKey: key)
             mirror?.removeAnimation(forKey: key)
             followHub?.note(self)

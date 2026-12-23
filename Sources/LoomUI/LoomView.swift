@@ -6138,7 +6138,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 needLo = min(needLo, reach.lowerBound - offsetY)
                 needHi = max(needHi, reach.upperBound - offsetY + viewport)
             }
-            if prefetch, !horizontal, let l = scroller?.renderObject as? ScrollLayer, l.revealFrom != nil, !l.minimalRevealActive, !l.hasResiduals, !(l.content.animationKeys() ?? []).contains(where: { $0.hasPrefix(LoomView.revealKey) }) {
+            if prefetch, !horizontal, let l = scroller?.renderObject as? ScrollLayer, l.revealFrom != nil, !l.minimalRevealActive, !l.hasResiduals, !(l.content.animationKeys() ?? []).contains(where: { $0.hasPrefix(LoomRevealMotion.key) }) {
                 l.cancelReveal(keepMotion: true)
             }
             if !horizontal {

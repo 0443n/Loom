@@ -592,20 +592,20 @@ extension Renderer {
     func springReveal(_ s: ScrollLayer, from: CGFloat, to: CGFloat, pager: Element? = nil, shift: CGFloat = 0) {
         let scale = max(1, s.contentsScale)
         var start = (-from * scale).rounded() / scale
-        if s.content.animation(forKey: LoomView.revealKey) != nil, let p = s.content.presentation() { start = p.position.x - shift }
+        if s.content.animation(forKey: LoomRevealMotion.key) != nil, let p = s.content.presentation() { start = p.position.x - shift }
         let from = -start
         s.cancelReveal()
-        let a = LoomView.revealSpring("position.x")
-        a.speed = Float(a.duration / (pager == nil ? LoomView.revealDuration : LoomPaging.settleDuration))
+        let a = LoomRevealMotion.spring("position.x")
+        a.speed = Float(a.duration / (pager == nil ? LoomRevealMotion.duration : LoomPaging.settleDuration))
         a.fromValue = start
         a.toValue = s.content.position.x
         a.isRemovedOnCompletion = true
         a.delegate = LoomAnimationCompletion { [weak s, weak pager, weak self] finished in
-            guard let s, s.revealFrom != nil, s.content.animation(forKey: LoomView.revealKey) == nil else { return }
+            guard let s, s.revealFrom != nil, s.content.animation(forKey: LoomRevealMotion.key) == nil else { return }
             s.revealFrom = nil
             if finished, let pager { self?.onPagerSettled?(pager) }
         }
-        s.content.add(a, forKey: LoomView.revealKey)
+        s.content.add(a, forKey: LoomRevealMotion.key)
         s.noteContentMotion()
         s.revealFrom = CGPoint(x: from, y: 0)
         s.revealTarget = to
@@ -616,8 +616,8 @@ extension Renderer {
         var p = e.parent
         while let x = p {
             if x.kind == .hscroll, let s = x.renderObject as? ScrollLayer, let shift = revealShifts[ObjectIdentifier(s)] {
-                let a = LoomView.revealSpring("position.x")
-                a.speed = Float(a.duration / LoomView.revealDuration)
+                let a = LoomRevealMotion.spring("position.x")
+                a.speed = Float(a.duration / LoomRevealMotion.duration)
                 a.fromValue = shift
                 a.toValue = 0
                 a.isAdditive = true
