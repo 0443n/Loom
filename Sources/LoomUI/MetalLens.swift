@@ -180,7 +180,7 @@ final class LoomMetalLens {
         guard var lens = MetalGlassControlScenes.lens(frame: rect, canvas: canvas, scale: Double(scale)) else { return }
         let space = LoomMetalGlass.stills ? LoomMetalGlassSpace.sRGB : .shown(under: root)
         lens.renderOptions.targetGamma = space.gamma
-        guard let plan = LoomMetalGlassGroup.plan(lens, pad: 4),
+        guard let plan = LoomMetalGlassGroup.plan(lens, pad: raises ? 28 : 4),
               let copy = LoomLayerCopy(root, presentation: !LoomMetalGlass.stills, limit: LoomLayerCopyLimit(stop: output, skipped: [], clip: plan.canvas)),
               let backdrop = pipelines.capture(copy, origin: plan.canvas.origin, width: plan.width, height: plan.height, scale: scale,
                                                background: root.backgroundColor ?? CGColor(gray: 1, alpha: 1), space: space.cgSpace, owner: self) else { return }
