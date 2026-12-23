@@ -118,6 +118,8 @@ public final class LoomScenePlugin: LoomViewPlugin {
         var mist: Float = 0
         var clouds = F4.zero
         var cloudSpeed: F3?
+        var linear = false
+        var ticks = true
     }
 
     public static func applies(to document: Document) -> Bool {
@@ -136,7 +138,8 @@ public final class LoomScenePlugin: LoomViewPlugin {
     var handlers: Set<String> = []
     var keyParameters = 1
     var animationEventParameters = 1
-    var ticking = false
+    private var handlesTick = false
+    var ticking: Bool { handlesTick && config.ticks }
     var asciiAnimating = false
     var hoverPoint: CGPoint?
     var pendingTap: (point: CGPoint, travel: CGFloat)?
@@ -196,7 +199,7 @@ public final class LoomScenePlugin: LoomViewPlugin {
         handlers = Set(doc.handlers.map { $0.name })
         keyParameters = doc.handlers.first(where: { $0.name == "key" })?.parameters ?? 1
         animationEventParameters = doc.handlers.first(where: { $0.name == "animationEvent" })?.parameters ?? 1
-        ticking = index == 0 && handlers.contains("tick")
+        handlesTick = index == 0 && handlers.contains("tick")
         game.fixedTicking = index == 0 && handlers.contains("fixedTick")
         scene.trust = view.trust
         scene.limits = SceneLimits.forTrust(view.trust)
@@ -444,9 +447,14 @@ public final class LoomScenePlugin: LoomViewPlugin {
     func syncMaterialTextures(_ view: LoomView) {
         scene.shaderLibrary = view.shaderLibraryKey
         scene.scale = Float(windowScale(view))
+        guard scene.materialSourcesDirty else {
+            for inputs in scene.materialTextures.values { inputs.refresh() }
+            return
+        }
+        scene.materialSourcesDirty = false
         var wanted = Set<Value>()
         for n in scene.nodes {
-            if let t = n.materialShader?.textures, t != .null { wanted.insert(t) }
+            if let t = n.materialSource { wanted.insert(t) }
         }
         if scene.materialTextures.keys.contains(where: { !wanted.contains($0) }) {
             scene.materialTextures = scene.materialTextures.filter { wanted.contains($0.key) }
@@ -459,6 +467,7 @@ public final class LoomScenePlugin: LoomViewPlugin {
                 scene.materialTextures[t] = inputs
             }
         }
+        for n in scene.nodes { n.materialInputs = n.materialSource.flatMap { scene.materialTextures[$0] } }
         for inputs in scene.materialTextures.values { inputs.refresh() }
     }
 
@@ -510,6 +519,8 @@ public final class LoomScenePlugin: LoomViewPlugin {
             c.paused = r["paused"]?.isTruthy ?? false
             if let fps = r["idleFps"]?.asDouble, fps.isFinite, fps > 0 { c.idleFps = min(fps, LoomScenePlugin.ambientFps).rounded() } else { c.idleFps = 0 }
             c.ascii = Ascii3DConfig(r["ascii"])
+            c.linear = r["linear"]?.isTruthy ?? false
+            c.ticks = r["ticks"]?.isTruthy ?? true
             c.vignette = Scene3DModel.float(r["vignette"], 0).clamped(0...1)
             c.tiltShift = TiltShift3D(r["tiltShift"])
             c.shadowStrength = Scene3DModel.float(r["shadowStrength"], 0.65).clamped(0...1)
@@ -536,7 +547,9 @@ public final class LoomScenePlugin: LoomViewPlugin {
             game.lastTarget = nil
         }
         let fieldsChanged = c.fieldSpec != config.fieldSpec
+        if c.ticks, !config.ticks { lastTick = scene.time }
         config = c
+        scene.linear = c.linear
         scene.wind = LoomScenePlugin.wind(c.fieldSpec)
         physics?.fields = c.fields
         physics?.seed = c.seed
@@ -585,7 +598,7 @@ public final class LoomScenePlugin: LoomViewPlugin {
 
     var wantsClock: Bool {
         guard slowFrames < Self.slowFramesToPause else { return false }
-        return scene.hasTerrainWork || !config.paused && (scene.moving || scene.tweening || scene.animatingModels || ticking || game.fixedTicking || !followSettled || panelAnimating || physicsAwake || asciiAnimating || scene.swayingGrass || scene.hasWater || scene.swaying || scene.shimmering || scene.particlesActive || scene.dust.alive(at: scene.time) || renderer?.resourcesPending == true)
+        return scene.hasTerrainWork || !config.paused && (scene.moving || scene.tweening || scene.animatingModels || ticking || game.fixedTicking || !followSettled || panelAnimating || physicsAwake || asciiAnimating || scene.swayingGrass || scene.hasWater || scene.swaying || scene.shimmering || scene.particlesActive || scene.emittersActive || scene.dust.alive(at: scene.time) || renderer?.resourcesPending == true || scene.picturesSlide)
     }
 
     static let ambientFps: Double = 60
@@ -773,7 +786,7 @@ public final class LoomScenePlugin: LoomViewPlugin {
         lastTick = scene.time
         stats.ticks += 1
         needsDraw = false
-        _ = view.handle("tick", [.double((elapsed * 10000).rounded() / 10000)])
+        view.handleTick(elapsed)
         if needsDraw { scene.update() }
     }
 
@@ -850,7 +863,7 @@ public final class LoomScenePlugin: LoomViewPlugin {
             }
             ripples += 1
         }
-        let occluders = config.contactShadows ? contactOccluders(around: target) : 0
+        let occluders = config.contactShadows && !config.linear ? contactOccluders(around: target) : 0
         scene.viewPlanes = Array(planes.prefix(6))
         var pushers = SIMD16<Float>()
         for (k, p) in scene.grassPushers.enumerated() {
@@ -904,7 +917,7 @@ public final class LoomScenePlugin: LoomViewPlugin {
         if !anyLight { ambient = F3(repeating: 0.45) }
         let dir = dirLight?.direction ?? simd_normalize(F3(-0.4, -1, -0.3))
         let lightColor = dirLight.map { $0.lightColor * $0.intensity } ?? (anyLight ? F3(0, 0, 0) : F3(repeating: 0.75))
-        let shadowsOn = config.shadows && (dirLight?.shadow ?? !anyLight) && renderer != nil
+        let shadowsOn = !config.linear && config.shadows && (dirLight?.shadow ?? !anyLight) && renderer != nil
         uniforms.lightDir = F4(dir, shadowsOn ? 1 : 0)
         uniforms.lightColor = F4(lightColor, 0)
         uniforms.ambient = F4(ambient, Float(points))

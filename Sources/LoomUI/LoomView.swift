@@ -1098,6 +1098,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return handled
     }
 
+    package func handleTick(_ elapsed: Double) {
+        handling += 1
+        let handled = runtime.handle("tick", [.double((elapsed * 10000).rounded() / 10000)])
+        handling -= 1
+        if handled { updateIfPending() }
+    }
+
     private var retiringLazyRuntime = false
     private var lazyRowRetirementDepth = 0
     private var requiresMainThreadHostText = false

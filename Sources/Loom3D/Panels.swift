@@ -234,11 +234,12 @@ extension LoomScenePlugin {
 
     func still() -> CALayer? {
         guard let renderer, let view, let parent = renderer.layer.superlayer else { return nil }
+        renderer.setLinear(scene.linear)
         let scale = backingScale(view)
         let dimensions = renderer.resize(size, scale: scale, textureCap: scene.limits.textureBytes, tiltShift: config.tiltShift != nil)
         guard dimensions.width > 0, dimensions.height > 0 else { return nil }
         let (width, height) = ScenePluginPolicy.textureSize(width: dimensions.width, height: dimensions.height)
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: renderer.pixelFormat, width: width, height: height, mipmapped: false)
         descriptor.usage = [.renderTarget, .shaderRead]
         descriptor.storageMode = .managed
         guard let texture = renderer.metal.device.makeTexture(descriptor: descriptor) else { return nil }
@@ -277,8 +278,9 @@ extension LoomScenePlugin {
         if hoverPoint != nil, let view, handlers.contains("hover3d") { updateHover(view, deferred: true) }
         guard let r = renderer, let view else { return }
         r.stats.drawableWaitMs = 0
+        r.setLinear(scene.linear)
         let scale = backingScale(view)
-        let ascii = (r.asciiUnavailable ? nil : config.ascii).map { AsciiFrame(config: $0, background: config.background, fogColor: config.fogColor ?? config.background, time: Float(scene.time), scale: Float(r.layer.contentsScale)) }
+        let ascii = (scene.linear || r.asciiUnavailable ? nil : config.ascii).map { AsciiFrame(config: $0, background: config.background, fogColor: config.fogColor ?? config.background, time: Float(scene.time), scale: Float(r.layer.contentsScale)) }
         guard r.resize(size, scale: scale, textureCap: scene.limits.textureBytes, ascii: ascii != nil, tiltShift: config.tiltShift != nil) != .zero else { return }
         let shadows = uniforms.lightDir.w > 0.5
         if shadows { r.ensureShadowMap(LoomScenePlugin.shadowMapSize) }
@@ -325,7 +327,7 @@ extension LoomScenePlugin {
     private func makeBenchmarkTexture(_ renderer: SceneRenderer) -> MTLTexture? {
         let size = renderer.layer.drawableSize
         let (width, height) = ScenePluginPolicy.textureSize(width: size.width, height: size.height)
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: renderer.pixelFormat, width: width, height: height, mipmapped: false)
         d.usage = [.renderTarget, .shaderRead]
         d.storageMode = .private
         return renderer.metal.device.makeTexture(descriptor: d)

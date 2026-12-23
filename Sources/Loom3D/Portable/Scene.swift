@@ -99,7 +99,7 @@ public enum MeshLibrary {
 }
 
 public final class Node3D {
-    public enum Kind: UInt8 { case mesh, voxels, light, group, panel, model, terrain, grass, particles }
+    public enum Kind: UInt8 { case mesh, voxels, light, group, panel, model, terrain, grass, particles, emitter }
     public enum LightKind: UInt8 { case directional, ambient, point }
 
     public weak var element: Element?
@@ -138,6 +138,11 @@ public final class Node3D {
     var liveSpeed: Float = 0
     var livePhase: Float = 0
     var particles: ParticlesSpec3D?
+    var emitter: Emitter3D?
+    var emitterTexture: Value?
+    var gloss: Gloss3D?
+    var materialInputs: MaterialInputs3D?
+    var materialSource: Value? { emitterTexture ?? gloss?.textures ?? materialShader?.textures.flatMap { $0 == .null ? nil : $0 } }
     var lastLivePosition: F3?
     var roughness: UInt8 = 128
     var metalness: UInt8 = 0
@@ -323,6 +328,8 @@ public final class Scene3DModel {
     var batches: [Batch] = []
     var batchIndex: [BatchKey: Int] = [:]
     var usesMaterialShaders = false
+    var materialSourcesDirty = true
+    var picturesSlide: Bool { nodes.contains { $0.shown && $0.gloss?.slides == true } }
     var shaderLibrary: Int?
     var materialTextures: [Value: MaterialInputs3D] = [:]
     var scale: Float = 1
@@ -351,6 +358,24 @@ public final class Scene3DModel {
     let glyphCodes = GlyphCodes3D()
     var hasWater = false
     var hasCutout = false
+
+    var linear = false
+    var emitterNodes: [Node3D] = []
+    private var emittersDirty = true
+    var emittersActive: Bool { emitterNodes.contains { $0.shown && $0.emitter?.isActive == true } }
+
+    func stepEmitters(_ dt: Float) {
+        if emittersDirty {
+            emitterNodes = Array(nodes.lazy.filter { $0.kind == .emitter }.prefix(EmitterSpec3D.maxEmitters))
+            emittersDirty = false
+        }
+        var left = EmitterSpec3D.budget(trust)
+        for n in emitterNodes where n.shown {
+            guard let emitter = n.emitter else { continue }
+            emitter.advance(dt, world: n.world, budget: left)
+            left = max(0, left - emitter.particles.count)
+        }
+    }
 
     var particlesActive: Bool { particleNodes.contains { $0.shown && ($0.particles?.count ?? 0) > 0 } }
     var swayingGrass = false
@@ -558,7 +583,7 @@ public final class Scene3DModel {
             return
         }
         let oldPos = n.pos, oldRot = n.rot, oldScl = n.scl, oldSize = n.size
-        let oldMesh = n.mesh, oldMaterial = n.material, oldGlyph = n.glyph, oldShader = n.materialShader
+        let oldMesh = n.mesh, oldMaterial = n.material, oldGlyph = n.glyph, oldShader = n.materialShader, oldSource = n.materialSource
         let oldAttachJoint = n.attachJoint, oldAttachTarget = n.attachTargetId
         if n.terrain != nil && r["kind"]?.asString != "terrain" {
             n.terrain = nil
@@ -647,6 +672,16 @@ public final class Scene3DModel {
             n.modelName = ""
             let spec = ParticlesSpec3D(r["particles"], codes: glyphCodes)
             if n.particles != spec { n.particles = spec; batchesDirty = true }
+        case "emitter":
+            n.kind = .emitter
+            n.mesh = nil
+            n.modelAsset = nil
+            n.animPlayer = nil
+            n.modelName = ""
+            let spec = EmitterSpec3D(r["emitter"])
+            if let emitter = n.emitter { emitter.update(spec) } else { n.emitter = Emitter3D(spec); emittersDirty = true }
+            n.emitterTexture = spec.texture
+            if n.emitterTexture != nil { usesMaterialShaders = true }
         case "grass":
             n.kind = .grass
             n.mesh = nil
@@ -732,6 +767,7 @@ public final class Scene3DModel {
         n.color = Scene3DModel.color(r["color"], 0xFFFF_FFFF)
         n.material = 1
         n.materialShader = nil
+        n.gloss = nil
         n.glyph = nil
         n.roughness = 128
         n.metalness = 0
@@ -739,22 +775,26 @@ public final class Scene3DModel {
         if let m = r["material"] {
             if case let .record(mr) = m {
                 let kind = mr["case"]?.asString ?? "lambert"
-                n.material = kind == "unlit" ? 0 : (kind == "pbr" ? 2 : (kind == "glyphs" || kind == "water" ? 3 : 1))
+                n.material = kind == "unlit" ? 0 : (kind == "pbr" || kind == "gloss" ? 2 : (kind == "glyphs" || kind == "water" ? 3 : 1))
                 n.glyph = kind == "glyphs" ? GlyphMaterial3D(mr, codes: glyphCodes) : (kind == "water" ? GlyphMaterial3D(water: mr, codes: glyphCodes) : nil)
+                if kind == "gloss" {
+                    n.gloss = Gloss3D(mr)
+                    if n.gloss?.textures != nil { usesMaterialShaders = true }
+                }
                 if kind == "shader" {
                     if trust == .app, case let .string(name)? = mr["_0"] ?? mr["name"], !name.isEmpty, name.utf8.count <= 200 {
                         n.material = SceneMaterialShader.kind
                         n.materialShader = SceneMaterialShader(name: name, args: Array((mr["args"]?.asList ?? []).prefix(8)), textures: mr["textures"])
                         usesMaterialShaders = true
                     }
-                } else if let c = mr["_0"] ?? mr["color"] {
+                } else if let c = mr["_0"] ?? mr["color"], c != .null {
                     n.color = Scene3DModel.color(c, n.color)
                     n.hasColorOverride = true
                 }
                 n.roughness = UInt8(max(0, min(1, Scene3DModel.float(mr["roughness"], 0.5))) * 255)
                 n.metalness = UInt8(max(0, min(1, Scene3DModel.float(mr["metalness"], 0))) * 255)
             } else if let s = m.asString {
-                n.material = s == "unlit" ? 0 : (s == "pbr" ? 2 : (s == "glyphs" || s == "water" ? 3 : 1))
+                n.material = s == "unlit" ? 0 : (s == "pbr" || s == "gloss" ? 2 : (s == "glyphs" || s == "water" ? 3 : 1))
                 n.glyph = s == "glyphs" ? GlyphMaterial3D(nil) : (s == "water" ? GlyphMaterial3D(water: nil) : nil)
             }
         }
@@ -830,7 +870,7 @@ public final class Scene3DModel {
             default: n.lightKind = .directional
             }
             n.lightColor = Scene3DModel.rgb(Scene3DModel.color(r["color"], 0xFFFF_FFFF))
-            n.intensity = max(0, min(100, Scene3DModel.float(r["intensity"], n.lightKind == .ambient ? 0.4 : 1)))
+            n.intensity = max(0, min(linear ? 10_000 : 100, Scene3DModel.float(r["intensity"], n.lightKind == .ambient ? 0.4 : 1)))
             var d = Scene3DModel.vec(r["direction"], F3(-0.4, -1, -0.3))
             if simd_length(d) < 1e-4 { d = F3(0, -1, 0) }
             n.direction = simd_normalize(d)
@@ -860,6 +900,8 @@ public final class Scene3DModel {
         if oldMesh !== n.mesh || oldMaterial != n.material || oldGlyph != n.glyph || oldShader != n.materialShader { batchesDirty = true }
         if n.kind != .grass { n.grass = nil }
         if n.kind != .particles { n.particles = nil }
+        if n.kind != .emitter, n.emitter != nil { n.emitter = nil; n.emitterTexture = nil; emittersDirty = true }
+        if n.materialSource != oldSource { materialSourcesDirty = true }
     }
 
     func sync(_ root: Element) -> Bool {
@@ -999,6 +1041,8 @@ public final class Scene3DModel {
         }
         structureDirty = false
         batchesDirty = true
+        emittersDirty = true
+        materialSourcesDirty = true
         visibilityDirty = true
         asciiStylesDirty = true
         if hasBodies { bodiesChanged = true }
@@ -1289,6 +1333,7 @@ public final class Scene3DModel {
         } else {
             updateNodes(nodes, in: nodes)
         }
+        stepEmitters(dt)
         moving = anyMoving
         tweening = anyTween
         animatingModels = anyModelAnim

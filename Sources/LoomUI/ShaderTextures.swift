@@ -69,6 +69,8 @@ final class LoomShaderTextures {
 
     var bindings: [LoomShaderTexture?] { slots.map(\.texture) }
 
+    func binding(_ index: Int) -> LoomShaderTexture? { slots.indices.contains(index) ? slots[index].texture : nil }
+
     func refresh() {
         guard !scheduled else { return }
         #if DEBUG || LOOM_TEST_CLOCK
@@ -431,6 +433,10 @@ package final class LoomMaterialTextures: LoomShaderTextureConsumer {
     package var textures: [MTLTexture?] { (inputs?.bindings ?? []).map { $0?.texture } }
 
     package var samplers: [MTLSamplerState?] { (inputs?.bindings ?? []).map { $0?.sampler } }
+
+    package func binding(_ index: Int) -> (texture: MTLTexture, sampler: MTLSamplerState)? {
+        inputs?.binding(index).map { ($0.texture, $0.sampler) }
+    }
 }
 
 final class LoomPassTexturePool {

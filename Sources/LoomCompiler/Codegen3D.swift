@@ -2,7 +2,7 @@ import Foundation
 import LoomCore
 
 extension Codegen {
-    static let scene3DLabels: Set<String> = ["camera", "background", "fog", "fogColor", "shadows", "paused", "idleFps", "exposure", "gravity", "seed", "fields", "timeScale", "tickHz", "layers", "tickBudget", "ascii", "vignette", "tiltShift", "shadowStrength", "shadowAmbient", "contactShadows", "hoverPaused", "frost", "gust", "wetness", "mist", "cloudShadows"]
+    static let scene3DLabels: Set<String> = ["camera", "background", "fog", "fogColor", "shadows", "paused", "idleFps", "exposure", "gravity", "seed", "fields", "timeScale", "tickHz", "layers", "tickBudget", "ascii", "vignette", "tiltShift", "shadowStrength", "shadowAmbient", "contactShadows", "hoverPaused", "frost", "gust", "wetness", "mist", "cloudShadows", "linear", "ticks"]
     static let ascii3DLabels: Set<String> = ["cell", "ramp", "edges", "edgeGlyphs", "water", "grass", "stars", "palette", "hueShift", "fog", "fogColor", "background", "horizon", "shade", "exposure", "edgeThreshold", "glow", "vignette", "animate", "bold", "quiet", "outline", "focus", "groundDim", "aerial", "aerialRange", "crisp", "levels"]
     static let ascii3DStyles: Set<String> = ["standard", "water", "grass", "foliage", "glow", "plain", "hero"]
     static let follow3DLabels: Set<String> = ["case", "_0", "id", "offset", "smoothing", "size", "fov", "target", "position", "deadZone", "lookAhead", "lookAheadSmoothing", "bounds", "shake", "shakeDecay"]
@@ -89,6 +89,68 @@ extension Codegen {
         }
     }
 
+    static let emitterLabels: Set<String> = ["image", "frames", "fps", "rate", "life", "velocity", "direction", "across", "spread", "area", "from", "gravity", "fields", "size", "sizeCurve", "color", "variation", "colorCurve", "opacityCurve", "intensity", "angle", "stretch", "facing", "blend", "warmUp", "speed", "seed"]
+    static let emitterRanges: [String: ClosedRange<Double>] = ["fps": 0...120, "rate": 0...10_000, "spread": 0...180, "stretch": 0...10, "warmUp": 0...30, "speed": 0...20]
+    static let emitterChoices: [String: Set<String>] = ["blend": ["alpha", "additive"], "from": ["surface", "volume"]]
+    static let emitterFieldLabels: Set<String> = ["kind", "at", "axis", "strength", "size"]
+
+    func emitter3D(_ args: [Arg], _ loc: Location) throws -> ExprAST {
+        var fields: [(String, ExprAST)] = []
+        for a in args {
+            let loc = a.loc ?? loc
+            guard case var .expr(e) = a.value, let label = a.label, Codegen.emitterLabels.contains(label), !fields.contains(where: { $0.0 == label }) else {
+                throw error("Emitter3D takes \(Codegen.emitterLabels.sorted().map { $0 + ":" }.joined(separator: ", "))", loc)
+            }
+            if let choices = Codegen.emitterChoices[label] {
+                if case let .enumCase(name, _) = e { e = .literal(.string(name)) }
+                if case let .literal(v) = e, !choices.contains(v.asString ?? "") {
+                    throw error("Emitter3D(\(label):) is \(choices.sorted().map { "\"" + $0 + "\"" }.joined(separator: " or "))", loc)
+                }
+            }
+            if let range = Codegen.emitterRanges[label], case let .literal(v) = e, !(v.asDouble.map(range.contains) ?? false) {
+                throw error("Emitter3D(\(label):) is \(Int(range.lowerBound))…\(Int(range.upperBound))", loc)
+            }
+            if label == "direction", case let .literal(v) = e, v.asString != "random" { throw error("Emitter3D(direction:) is [x, y, z] or \"random\"", loc) }
+            if label == "fields", case let .list(items) = e {
+                guard items.count <= 4 else { throw error("Emitter3D takes at most 4 fields, got \(items.count)", loc) }
+                for case let .record(field) in items {
+                    for (key, value) in field {
+                        guard Codegen.emitterFieldLabels.contains(key) else { throw error("Emitter3D fields take \(Codegen.emitterFieldLabels.sorted().joined(separator: ", "))", loc) }
+                        if key == "kind", case let .literal(v) = value, !["radial", "vortex"].contains(v.asString ?? "") { throw error("Emitter3D field kind is \"radial\" or \"vortex\"", loc) }
+                    }
+                }
+            }
+            if label.hasSuffix("Curve"), case let .list(keys) = e, keys.count > 16 { throw error("Emitter3D(\(label):) takes at most 16 [time, value] keys, got \(keys.count)", loc) }
+            fields.append((label, e))
+        }
+        guard fields.contains(where: { $0.0 == "image" }) else { throw error("Emitter3D needs image: the name of a picture", loc) }
+        return .record(fields)
+    }
+
+    static let glossLabels: Set<String> = ["case", "_0", "color", "texture", "emissive", "emission", "metalness", "roughness", "clearcoat", "coatRoughness", "fill"]
+    static let glossMapLabels: Set<String> = ["asset", "wrap", "filter", "offset", "scale", "slide"]
+    static let glossSlideLabels: Set<String> = ["by", "wait", "span", "every", "power", "back", "from"]
+
+    mutating func glossMaterial3D(_ fields: [(String, ExprAST)], _ loc: Location) throws {
+        for (label, value) in fields {
+            guard Codegen.glossLabels.contains(label) else {
+                throw error(".gloss takes a color, then \(Codegen.glossLabels.subtracting(["case", "_0"]).sorted().map { $0 + ":" }.joined(separator: ", "))", loc)
+            }
+            if label == "texture" || label == "emissive", case let .record(map) = value {
+                for (key, _) in map where !Codegen.glossMapLabels.contains(key) {
+                    throw error(".gloss(\(label):) is a picture name or a record of \(Codegen.glossMapLabels.sorted().joined(separator: ", "))", loc)
+                }
+                if case let .record(slide)? = map.first(where: { $0.0 == "slide" })?.1, let bad = slide.first(where: { !Codegen.glossSlideLabels.contains($0.0) }) {
+                    throw error("\(bad.0): a slide in .gloss(\(label):) takes \(Codegen.glossSlideLabels.sorted().joined(separator: ", "))", loc)
+                }
+                noteTextureSources(.list([value]))
+            }
+            if ["metalness", "roughness", "clearcoat", "coatRoughness"].contains(label), case let .literal(v) = value, !(v.asDouble.map { (0...1).contains($0) } ?? false) {
+                throw error(".gloss(\(label):) is 0…1", loc)
+            }
+        }
+    }
+
     static let materialColorLabels: Set<String> = ["color", "texture", "tint"]
     static let maxMaterialColors = 32
 
@@ -168,6 +230,10 @@ extension Codegen {
     mutating func material3D(_ expr: ExprAST, _ loc: Location) throws -> ExprAST {
         if case let .record(fields) = expr, let kind = fields.first(where: { $0.0 == "case" }), case .literal(.string("shader")) = kind.1 {
             try shaderMaterial3D(fields, loc)
+            return expr
+        }
+        if case let .record(fields) = expr, let kind = fields.first(where: { $0.0 == "case" }), case .literal(.string("gloss")) = kind.1 {
+            try glossMaterial3D(fields, loc)
             return expr
         }
         guard case let .record(fields) = expr, let kind = fields.first(where: { $0.0 == "case" }), case let .literal(.string(name)) = kind.1, name == "glyphs" || name == "water" else { return expr }
@@ -427,6 +493,9 @@ extension Codegen {
         case "Particles3D":
             Self.setField("kind", .literal(.string("particles")), in: &fields)
             Self.setField("particles", try particles3D(args, loc), in: &fields)
+        case "Emitter3D":
+            Self.setField("kind", .literal(.string("emitter")), in: &fields)
+            Self.setField("emitter", try emitter3D(args, loc), in: &fields)
         case "GlyphGrass":
             Self.setField("kind", .literal(.string("grass")), in: &fields)
             Self.setField("grass", try glyphGrass(args, loc), in: &fields)
@@ -462,7 +531,7 @@ extension Codegen {
             return try panel3DNode(fields: fields, panel: panel, children, trailing, modifiers, scope, loc)
         default:
             guard in3D else { return nil }
-            throw error("only Mesh, Light, Voxels, Terrain, Model, GlyphGrass, NavGrid, Particles3D, Group, Panel3D, for, if and components go inside Scene3D(camera:); \(name) is not a 3D node", loc)
+            throw error("only Mesh, Light, Voxels, Terrain, Model, GlyphGrass, NavGrid, Particles3D, Emitter3D, Group, Panel3D, for, if and components go inside Scene3D(camera:); \(name) is not a 3D node", loc)
         }
         guard name == "Group" || name == "Model" || children == nil else { throw error("\(name) takes no children", loc) }
         let (rest, all) = try node3DModifiers(modifiers, fields, terrain: name == "Terrain")

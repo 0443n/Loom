@@ -2084,6 +2084,18 @@ final class SceneRenderer {
     private var visibleGrass: [Node3D] = []
     private(set) var glyphsPending = false
     var resourcesPending: Bool { glyphsPending || tiltShiftPass.pending || drawablePending }
+    var texturesPending = false
+    var pixelFormat: MTLPixelFormat { layer.pixelFormat }
+
+    func setLinear(_ linear: Bool) {
+        let format: MTLPixelFormat = linear ? .bgra8Unorm_srgb : .bgra8Unorm
+        guard layer.pixelFormat != format else { return }
+        drawables.reset()
+        layer.pixelFormat = format
+        layer.colorspace = linear ? CGColorSpace(name: CGColorSpace.sRGB) : nil
+        msaaColor = nil
+        msaaDepth = nil
+    }
     let drawables = DrawableRelay3D()
     var relaysDrawables = false
     private(set) var drawablePending = false
@@ -2203,7 +2215,7 @@ final class SceneRenderer {
             msaaDepth = nil
         } else if msaaColor == nil {
             let w = Int(drawable.width), h = Int(drawable.height)
-            let c = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+            let c = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: layer.pixelFormat, width: w, height: h, mipmapped: false)
             c.textureType = .type2DMultisample
             c.sampleCount = Metal3D.sampleCount
             c.usage = .renderTarget
@@ -2302,25 +2314,49 @@ final class SceneRenderer {
         enc.setFragmentTexture(LoomShaders.placeholderTexture, index: 7)
     }
 
-    func draw(_ scene: Scene3DModel, uniforms: inout Uniforms3D, planes: [F4], clear: MTLClearColor, shadows: Bool, triangleCap: Int, panels: [PanelDraw] = [], snapshot: MTLTexture? = nil, ascii asciiFrame: AsciiFrame? = nil, textureCap: Int = 0, tiltShift: TiltShiftFrame? = nil) -> Bool {
-        defer { asciiSets.reset() }
-        var relayed: CAMetalDrawable?
-        var relayWait: CFTimeInterval = 0
-        if snapshot == nil {
-            let takeStart = CACurrentMediaTime()
-            let take = drawables.take(layer, patience: relaysDrawables ? DrawableRelay3D.patience : 0)
-            relayWait = CACurrentMediaTime() - takeStart
-            switch take {
-            case let .ready(d): relayed = d
-            case .fetching where relaysDrawables:
-                drawablePending = true
-                stats.skipped += 1
-                stats.drawableWaitMs = relayWait * 1000
-                return false
-            default: break
-            }
-            drawablePending = false
+    private func relayedDrawable(_ snapshot: MTLTexture?) -> (drawable: CAMetalDrawable?, wait: CFTimeInterval)? {
+        guard snapshot == nil else { return (nil, 0) }
+        let start = CACurrentMediaTime()
+        let take = drawables.take(layer, patience: relaysDrawables ? DrawableRelay3D.patience : 0)
+        let wait = CACurrentMediaTime() - start
+        if case .fetching = take, relaysDrawables {
+            drawablePending = true
+            stats.skipped += 1
+            stats.drawableWaitMs = wait * 1000
+            return nil
         }
+        drawablePending = false
+        if case let .ready(drawable) = take { return (drawable, wait) }
+        return (nil, wait)
+    }
+
+    func nextTarget(_ snapshot: MTLTexture?) -> (texture: MTLTexture, drawable: CAMetalDrawable?)? {
+        guard let relay = relayedDrawable(snapshot) else { return nil }
+        if let snapshot { return (snapshot, nil) }
+        let start = CACurrentMediaTime()
+        let drawable = relay.drawable ?? layer.nextDrawable()
+        stats.drawableWaitMs = (relay.wait + CACurrentMediaTime() - start) * 1000
+        if drawable != nil, relaysDrawables { drawables.prefetch(layer) }
+        guard let drawable else { stats.skipped += 1; return nil }
+        return (drawable.texture, drawable)
+    }
+
+    func finish(_ commands: MTLCommandBuffer, drawable: CAMetalDrawable?, wait: Bool) {
+        let s = inFlight
+        commands.addCompletedHandler { [weak self] cb in
+            if #available(macOS 10.15, *), cb.gpuEndTime > cb.gpuStartTime { self?.lastGPUMs = (cb.gpuEndTime - cb.gpuStartTime) * 1000 }
+            s.signal()
+        }
+        if let drawable { commands.present(drawable) }
+        commands.commit()
+        if wait { commands.waitUntilCompleted() }
+    }
+
+    func draw(_ scene: Scene3DModel, uniforms: inout Uniforms3D, planes: [F4], clear: MTLClearColor, shadows: Bool, triangleCap: Int, panels: [PanelDraw] = [], snapshot: MTLTexture? = nil, ascii asciiFrame: AsciiFrame? = nil, textureCap: Int = 0, tiltShift: TiltShiftFrame? = nil) -> Bool {
+        if scene.linear { return drawLinear(scene, uniforms: uniforms, planes: planes, clear: clear, triangleCap: triangleCap, snapshot: snapshot) }
+        defer { asciiSets.reset() }
+        guard let relay = relayedDrawable(snapshot) else { return false }
+        let relayed = relay.drawable, relayWait = relay.wait
         let nodes = scene.nodes
         let targetSize = snapshot.map { SIMD2($0.width, $0.height) } ?? SIMD2(Int(layer.drawableSize.width), Int(layer.drawableSize.height))
         let asciiRenderer = prepareAscii(asciiFrame, target: targetSize, textureCap: textureCap)
@@ -2791,6 +2827,10 @@ final class SceneRenderer {
                     calls += 1
                 }
             }
+            if asciiRenderer == nil, !scene.emitterNodes.isEmpty, let pipelines = LinearPipelines3D.shared(metal.device) {
+                texturesPending = false
+                calls += drawEmitters(scene, frame: LinearUniforms3D(uniforms, lights: SceneLights3D([])), pipelines: pipelines, encoder: enc, linear: false)
+            }
             if vignette, let pipeline = glyphResources?.vignette, let depth = metal.ignoreDepth {
                 enc.setRenderPipelineState(pipeline)
                 enc.setDepthStencilState(depth)
@@ -2807,17 +2847,8 @@ final class SceneRenderer {
         if let tiltShift, let sampler = metal.linearSampler {
             calls += tiltShiftPass.encode(commands, target: target, frame: tiltShift, device: metal.device, sampler: sampler, wait: snapshot != nil)
         }
-        let s = inFlight
-        commands.addCompletedHandler { [weak self] cb in
-            if #available(macOS 10.15, *), cb.gpuEndTime > cb.gpuStartTime { self?.lastGPUMs = (cb.gpuEndTime - cb.gpuStartTime) * 1000 }
-            s.signal()
-        }
-        if let drawable { commands.present(drawable) }
-        commands.commit()
-        if snapshot != nil {
-            commands.waitUntilCompleted()
-            guard commands.status == .completed else { return false }
-        }
+        finish(commands, drawable: drawable, wait: snapshot != nil)
+        if snapshot != nil, commands.status != .completed { return false }
         stats.drawCalls = calls
         stats.instances = placed + placedModels
         stats.culled = culled

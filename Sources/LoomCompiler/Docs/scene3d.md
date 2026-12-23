@@ -28,7 +28,7 @@ Scene3D(camera: .follow("hero", offset: [1, 7, 6], smoothing: 0.15), background:
 ### Scene3D
 
 - `Scene3D(camera:, background:, fog: [near, far], fogColor:, shadows: true, paused: false) { … }` is a 3D scene drawn by Metal. The host must link Loom3D (`Loom3D.install()`); without it, or without a Metal device, it is an empty view. It needs a size (`.frame`, or the space its stack gives it).
-  Its children are 3D nodes (`Mesh`, `Light`, `Voxels`, `Terrain`, `Model`, `GlyphGrass`, `Group`, `Panel3D`), `for`, `if` and components; they get no layout and no layers (except the views inside a `Panel3D`). The scene's arguments are its `scene3d` property, and each node's arguments and 3D modifiers are one `node3d` record.
+  Its children are 3D nodes (`Mesh`, `Light`, `Voxels`, `Terrain`, `Model`, `GlyphGrass`, `Emitter3D`, `Group`, `Panel3D`), `for`, `if` and components; they get no layout and no layers (except the views inside a `Panel3D`). The scene's arguments are its `scene3d` property, and each node's arguments and 3D modifiers are one `node3d` record.
 - Shadows: the directional light's shadow map (1024²) is fitted to the ground the camera sees, filtered over 3 × 3 taps and offset along the normal. `shadowStrength: 0.65` is the share of direct light a shadow removes and `shadowAmbient: 1` the share of ambient light kept in shade (lower it for clearly darker shade).
   Skinned models also darken the ground at their feet and block point lights as soft capsules (`contactShadows: false` turns that off).
 - Tilt-shift: `tiltShift: [focus, band, blur]` makes the scene look like a miniature. The focus line sits at `focus` (a share of the height from the top, 0…1) and rows within `band` of it (0…0.5 of the height) stay sharp.
@@ -39,9 +39,10 @@ Scene3D(camera: .follow("hero", offset: [1, 7, 6], smoothing: 0.15), background:
   Leave `background:` out (or give it alpha 0) to see the views behind a scene, and use `.ortho(size:)` for an item shown flat. Clicks and hovers go to the topmost scene under the pointer (the later one in the source), so an empty spot of a small scene never picks the world behind it; `g3d` calls by id reach the scene that holds the node.
   The first scene in the tree is the main one: only it runs `on tick`, `on fixedTick` and `on key`, holds `Panel3D`s and the audio listener; a `.sound` on a node in another scene plays as a 2D sound from its place on screen. Several scenes are drawn only when the document has more than one `Scene3D` or a `Scene3D` inside `for`; a fifth one stays empty.
 
-### Glyph looks
+### Glyph and glossy looks
 
-`.ascii(…)` on a `Scene3D` turns the whole frame into character cells; `.material(.glyphs(…))` draws glyphs on the surfaces themselves and `GlyphGrass` scatters glyph cards. Both are on the [glyphs3d](glyphs3d.md) page (`loom docs glyphs3d`).
+`.ascii(…)` turns the frame into character cells; `.material(.glyphs(…))` and `GlyphGrass` draw glyphs on surfaces: [glyphs3d](glyphs3d.md).
+`linear: true` with `.gloss` and `Emitter3D` are on [emitters3d](emitters3d.md).
 
 ### Cameras
 
