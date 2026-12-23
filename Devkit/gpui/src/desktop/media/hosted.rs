@@ -3,6 +3,7 @@ use safer_ffi::{prelude::*, slice};
 
 pub const HANDLE: u64 = u64::MAX;
 const MAX_SIDE: u32 = 2048;
+const SHARED_MIN_BYTES: usize = 4096;
 
 fn hosted(items: &mut [Media], id: u32) -> Option<&mut Media> {
     items.get_mut(id.wrapping_sub(1) as usize).filter(|media| media.handle == HANDLE)
@@ -30,8 +31,12 @@ pub fn loom_image_push(id: u32, width: u32, height: u32, rgba: Option<slice::Ref
     }
     STORE.with_borrow_mut(|s| {
         let Some(media) = hosted(&mut s.items, id) else { return false };
+        let Some(ticket) = s.last_ticket.checked_add(1) else { return false };
+        let Some(pixels) = Pixmap::from_bgra(width, height, swap_red_blue(&rgba)) else { return false };
+        s.last_ticket = ticket;
+        media.host_ticket = ticket;
         media.size = (width, height);
-        media.pixels = Pixmap::from_bgra(width, height, swap_red_blue(&rgba));
+        media.pixels = Some(if media.tick == 0 && rgba.len() > SHARED_MIN_BYTES { s.still_images.intern(pixels) } else { pixels });
         media.tick += 1;
         media.reduced = None;
         media.reducing = false;
@@ -109,6 +114,54 @@ mod tests {
         reset();
     }
 
+    fn shares_pixels(first: u32, second: u32) -> bool {
+        STORE.with_borrow(|store| {
+            let first_image = &store.items[first as usize - 1].pixels.as_ref().unwrap().image;
+            let second_image = &store.items[second as usize - 1].pixels.as_ref().unwrap().image;
+            std::sync::Arc::ptr_eq(first_image, second_image)
+        })
+    }
+
+    #[test]
+    fn equal_host_frames_share_pixels_until_either_host_changes() {
+        let _guard = exclusive();
+        reset();
+        let [first, second] = [0; 2].map(|_| loom_image_create());
+        let data = [1, 2, 3, 255, 4, 5, 6, 255].repeat(1024);
+        assert!(push(first, 64, 32, &data));
+        assert!(push(second, 64, 32, &data));
+        assert!(shares_pixels(first, second));
+        let replacement = [7, 8, 9, 255, 1, 2, 3, 255].repeat(1024);
+        assert!(push(first, 64, 32, &replacement));
+        assert!(!shares_pixels(first, second));
+        assert_eq!(shown(second).unwrap(), swap_red_blue(&data));
+        loom_image_close(first);
+        assert_eq!(shown(second).unwrap(), swap_red_blue(&data));
+        loom_image_close(second);
+        reset();
+    }
+
+    #[test]
+    fn small_and_replaced_host_frames_do_not_enter_the_shared_pool() {
+        let _guard = exclusive();
+        reset();
+        let [small_first, small_second, large_first, large_second] =
+            [0; 4].map(|_| loom_image_create());
+        let small_pixels = [1, 2, 3, 255].repeat(1024);
+        assert!(push(small_first, 32, 32, &small_pixels));
+        assert!(push(small_second, 32, 32, &small_pixels));
+        assert!(!shares_pixels(small_first, small_second));
+
+        let large_pixels = [4, 5, 6, 255].repeat(2048);
+        assert!(push(large_first, 64, 32, &large_pixels));
+        assert!(push(large_second, 64, 32, &large_pixels));
+        assert!(shares_pixels(large_first, large_second));
+        assert!(push(large_first, 64, 32, &large_pixels));
+        assert!(!shares_pixels(large_first, large_second));
+        assert_eq!(shown(large_second).unwrap(), swap_red_blue(&large_pixels));
+        reset();
+    }
+
     #[test]
     fn a_closed_id_is_given_to_the_next_picture() {
         let _guard = exclusive();
@@ -176,6 +229,51 @@ mod tests {
                 media.reduced.as_ref().unwrap().bytes().get(..4),
                 Some([0, 0, 20, 255].as_slice())
             );
+        });
+        reset();
+    }
+
+    #[test]
+    fn reused_host_generation_rejects_reduction_even_with_shared_identical_pixels() {
+        use super::super::{Done, apply, soft::reduced};
+        use crate::desktop::blur::SOURCE_SIDE;
+        use std::sync::Arc;
+        let _guard = exclusive();
+        reset();
+        let id = loom_image_create();
+        let index = id - 1;
+        let width = SOURCE_SIDE + 1;
+        let height = 3;
+        let data = [10, 0, 0, 255].repeat(width as usize * height as usize);
+        let finish_reduction = || {
+            STORE.with_borrow_mut(|store| {
+                let media = &mut store.items[index as usize];
+                let image = media.pixels.as_ref().unwrap().image.clone();
+                media.reducing = true;
+                let result = Done::Reduced(
+                    media.request(store.generation, index),
+                    Arc::downgrade(&image),
+                    reduced(&image, media.size),
+                );
+                (image, result)
+            })
+        };
+        assert!(push(id, width, height, &data));
+        let (previous_image, previous) = finish_reduction();
+        loom_image_close(id);
+        assert_eq!(loom_image_create(), id);
+        assert!(push(id, width, height, &data));
+        let (current_image, current) = finish_reduction();
+        assert!(Arc::ptr_eq(&previous_image, &current_image));
+        drop(apply(vec![previous]));
+        STORE.with_borrow(|s| {
+            let media = &s.items[index as usize];
+            assert!(media.reducing && media.reduced.is_none());
+        });
+        drop(apply(vec![current]));
+        STORE.with_borrow(|s| {
+            let media = &s.items[index as usize];
+            assert!(!media.reducing && media.reduced.is_some());
         });
         reset();
     }
