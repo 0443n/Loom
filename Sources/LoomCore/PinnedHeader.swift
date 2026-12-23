@@ -19,7 +19,7 @@ public final class LoomHeaderPins {
         for index in nodes.indices where [.list, .grid].contains(nodes[index].kind) && nodes[index].children.contains(where: holds) { lists.insert(Int32(index)) }
     }
 
-    public func mayPin(in list: Element) -> Bool { !lists.isEmpty && lists.contains(list.node) }
+    public func mayPin(in list: Element) -> Bool { !lists.isEmpty && (list.kind == .list || list.kind == .grid) && lists.contains(list.node) }
 
     public func pinnedHeader(of loop: Element) -> (row: Element, dy: CGFloat)? {
         guard mayStick(loop) else { return nil }

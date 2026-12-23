@@ -28,6 +28,8 @@ struct PressScales {
     private var reducesMotion = false
     private var motions: [Motion] = []
 
+    var isEmpty: Bool { motions.isEmpty }
+
     static func dims(_ e: Element) -> Bool {
         let s = e.style
         guard s.pressOpacity < 1, s.pressScale == 1 || LoomGlassTouchPlan.target(e) != nil, s.pressColor == nil, s.hoverColor == nil, s.ripple == nil, !Field.takes(e) else { return false }

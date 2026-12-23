@@ -125,6 +125,8 @@ do {
         guard let report = options.report else { throw Failure("--bench needs --json") }
         let bench = try Bench(name, frames: options.frames, output: report)
         Desktop.draw = bench.frame
+        Desktop.tick = bench.tick
+        loom_host_on_tick { Desktop.tick?() ?? 0 }
         screen = bench.screen
         #else
         throw Failure("this build cannot measure \(name)")

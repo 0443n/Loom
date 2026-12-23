@@ -55,6 +55,8 @@ final class Look {
     let padding: Insets
     let blur: Double
     let surface: Surface
+    let isPlain: Bool
+    let isFrameOnly: Bool
     private let posed: Bool
     private let rounded: Bool
     private var corners: (size: CGSize, radii: Radii)?
@@ -93,6 +95,8 @@ final class Look {
         blur = Self.blur(e)
         surface = Self.surface(e, palette)
         posed = s.scale != 1 || s.scaleX != 1 || s.scaleY != 1 || s.rotation != 0 || s.offsetX != 0 || s.offsetY != 0 || s.rotation3D != .null
+        isPlain = opacity == 1 && blur == 0 && blend == nil && !posed && !oneSided && !guarded && !hasParticleOverlay && !hasMask && !hasShadowStyle && !isShaded
+        isFrameOnly = !surface.isSeen && !draws && !groups && !clips && !scrolls
         rounded = s.cornerRadius != 0 || s.corners != .null
     }
 

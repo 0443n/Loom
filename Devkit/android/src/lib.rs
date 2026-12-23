@@ -55,6 +55,10 @@ pub extern "C" fn loom_host_wake(seconds: f64) {
     WAKE.set(Some(WAKE.get().map_or(when, |old| old.min(when))));
 }
 #[unsafe(no_mangle)]
+pub extern "C" fn loom_host_pace(seconds: f64) {
+    loom_host_wake(seconds)
+}
+#[unsafe(no_mangle)]
 pub extern "C" fn loom_host_redraw() {
     loom_host_wake(0.)
 }

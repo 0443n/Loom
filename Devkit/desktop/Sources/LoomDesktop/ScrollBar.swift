@@ -45,16 +45,32 @@ final class ScrollBar {
     var pointer = CGPoint.zero
     var isFrozen = false
 
-    func target(at p: CGPoint, in screen: Screen) -> (track: Track, at: CGPoint)? {
+    struct Hits {
+        private(set) var scroll: (element: Element, local: CGPoint)?
+        private(set) var cover: Element?
+
+        mutating func found(_ e: Element, _ local: CGPoint) -> Bool {
+            if scroll == nil, ScrollBar.scrolls(e), e.maxScrollOffset > 0 { scroll = (e, local) }
+            if cover == nil, scroll != nil || ScrollBar.covers(e) { cover = e }
+            return scroll != nil
+        }
+    }
+
+    var canShow: Bool {
         #if os(Android)
-        return nil
+        return false
         #else
-        guard !isFrozen else { return nil }
-        let hits = screen.scrollAndCover(at: p)
-        guard let (e, at) = hits.scroll, let track = Track(e), track.contains(at),
-              let front = hits.cover?.element else { return nil }
-        return sequence(first: front, next: \.parent).contains { $0 === e } ? (track, at) : nil
+        return !isFrozen
         #endif
+    }
+
+    func target(at p: CGPoint, in screen: Screen) -> (track: Track, at: CGPoint)? {
+        canShow ? target(screen.barHits(at: p), in: screen) : nil
+    }
+
+    func target(_ hits: Hits, in screen: Screen) -> (track: Track, at: CGPoint)? {
+        guard let (e, at) = hits.scroll, let front = hits.cover, let track = Track(e), track.contains(at), !screen.isBusy(e), !screen.isBusy(front) else { return nil }
+        return sequence(first: front, next: \.parent).contains { $0 === e } ? (track, at) : nil
     }
 
     static func scrolls(_ e: Element) -> Bool { e.kind == .scroll || e.kind == .tokenField && !e.style.disabled }

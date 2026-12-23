@@ -11,6 +11,7 @@ enum Desktop {
     static var ahead = 0.0
     static var back: (() -> Bool)?
     static var draw: ((Double) -> Void)?
+    static var tick: (() -> Double)?
     static var pause: ((Double) -> Void)?
     static var problem: Error?
 

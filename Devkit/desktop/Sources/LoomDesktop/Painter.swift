@@ -27,7 +27,7 @@ struct ShownChildren: Sequence, IteratorProtocol {
     }
 
     mutating func next() -> (element: Element, look: Look)? {
-        while children.indices.contains(index) {
+        while index >= 0, index < children.count {
             let child = children[index], look = painter.look(child)
             index += step
             if isSorted || child !== pinned && !(look.skipped && !(cutting && look.cuts)) && (!chooses || parent.hostsChosenAlternative(child)) { return (child, look) }
@@ -73,6 +73,7 @@ final class Painter {
     var reorder: Reorder?
     private var liftedCanvas: Canvas?
     private var hidesDividers = false
+    private var isCalm = false
     var timeEntry: TimeEntry?
     var stepChoice: StepChoice?
     var toggleDrag: ToggleDrag?
@@ -100,6 +101,7 @@ final class Painter {
     let swipes: RowSwipes
     var embed: ((String, Element, Canvas, CGRect, Radii) -> Bool)?
     private(set) var wake: Double?
+    private(set) var paced: Double?
     private var stands: [String: Stand] = [:]
     var voiceBlobs: UInt64 = 0
     var reducesMotion = false
@@ -150,8 +152,12 @@ final class Painter {
 
     func again(_ seconds: Double) { wake = min(wake ?? seconds, seconds) }
 
+    func pace(_ seconds: Double) {
+        if seconds > 0.05 { again(seconds) } else { paced = min(paced ?? seconds, seconds) }
+    }
+
     func paint(_ root: Element, size: CGSize, background: Ink, on canvas: Canvas = Canvas()) -> Double? {
-        wake = nil
+        (wake, paced) = (nil, nil)
         (showsGuarded, isGuarded) = (false, false)
         strips.removeAll(keepingCapacity: true)
         presses.removeSettled(at: time)
@@ -163,6 +169,7 @@ final class Painter {
         cubes.begin(at: time)
         animations.reordered = reorder.flatMap { $0.drag.isActive ? $0.container : nil }
         turn &+= 1
+        isCalm = tilts.isEmpty && cubes.isEmpty && swipes.isEmpty && presses.isEmpty && pressed == nil && fades.isEmpty && reorder == nil
         fireTimers.removeAll(keepingCapacity: true)
         mediaPlayers.inActiveWindow = glass.keyWindow()
         let bounds = CGRect(origin: .zero, size: size)
@@ -198,6 +205,16 @@ final class Painter {
         if SeekBar.isLinear(e) { made.linear = (kept as? Look)?.linear }
         if changingNodes.indices.contains(Int(e.node)), changingNodes[Int(e.node)] { made.changes = (kept as? Look)?.changes ?? ShownContent(e) }
         return made
+    }
+
+    func showsPlainly(_ e: Element) -> Bool {
+        guard !(stacks && e.raisesChildren) else { return false }
+        switch e.kind {
+        case .fits, .hscroll: return false
+        case .forEach: return e.layoutParentKind != .fits && pin(of: e) == nil
+        case .conditional, .group, .bind: return e.layoutParentKind != .fits
+        default: return !headers.mayPin(in: e)
+        }
     }
 
     func shownChildren(_ e: Element, backwards: Bool = false, cutting: Bool = false) -> ShownChildren {
@@ -245,6 +262,13 @@ final class Painter {
     }
 
     private func drawChildren(_ e: Element, _ canvas: Canvas, _ visible: Area) {
+        if isCalm, !usesBlend, showsPlainly(e) {
+            for child in e.children {
+                let look = look(child)
+                if !look.skipped { draw(child, look, canvas, visible) }
+            }
+            return
+        }
         if let reorder, reorder.drag.isActive {
             if e === reorder.container { gap(reorder, canvas) }
             if e === reorder.loop { return drawRows(reorder, canvas, visible) }
@@ -295,6 +319,14 @@ final class Painter {
         if hidesDividers, e.kind == .divider { return }
         if e.kind.isTransparent { return drawChildren(e, canvas, visible) }
         var c = canvas
+        if isCalm, look.isPlain, !isGuarded, swells.isEmpty, !e.rightToLeft, canvas.t.isStraight, animations.leaves(e) {
+            let frame = e.frame, leaf = !e.hasChildren
+            c.t = canvas.t.moved(frame.origin.x.native, frame.origin.y.native)
+            if look.isFrameOnly { return leaf ? () : drawChildren(e, c, visible) }
+            let bounds = CGRect(origin: .zero, size: frame.size)
+            if (look.clips || leaf) && !c.t.area(bounds).touches(visible, within: 60) { return }
+            return paint(e, look, nil, c, bounds, look.radii(e, frame.size), resting: c.place, visible)
+        }
         let shown = animated(e), swipe = swipes.swipe(e)
         if look.oneSided, (shown?.turn ?? Turn(e)).facesAway { return }
         let frame = shown?.frame ?? e.frame, side = cubes.face(e), turned = side?.face.pose(frame)
@@ -1173,7 +1205,7 @@ final class Painter {
             } else if !soft, !c.image(sampled(id, sampling, c, parts[0].picture), parts[0].target, picture: parts[0].picture, radii, time: time, tint: tint) {
                 placeholder(name, c, rect, radii)
             }
-            if loom_image_duration(id) > 0, loom_image_frame_count(id) > 1 { again(1.0 / 60) }
+            if loom_image_duration(id) > 0, loom_image_frame_count(id) > 1 { pace(1.0 / 60) }
         case nil: placeholder(name, c, rect, radii)
         }
     }
@@ -1271,7 +1303,7 @@ final class Painter {
         guard let picture = images.host?(name, rect.size) else { return false }
         let size = CGSize(width: Double(loom_image_width(picture.id)), height: Double(loom_image_height(picture.id)))
         if size.width > 0 { _ = c.image(picture.id, rect, picture: (LoomImagePlacement(mode) ?? .fit).rect(of: size, in: rect), radii, time: time, tint: tint) }
-        if let next = picture.next { again(next) }
+        if let next = picture.next { pace(next) }
         return true
     }
 
@@ -1306,7 +1338,7 @@ final class Painter {
         if !c.image(sampled(id, LoomImageSampling(e.style.sampling), c, picture), rect, picture: picture, radii, time: played?.time ?? time, tint: tint) {
             placeholder(name, c, rect, radii)
         }
-        if played?.moves ?? (loom_image_duration(id) > 0 && loom_image_frame_count(id) > 1) { again(1.0 / 60) }
+        if played?.moves ?? (loom_image_duration(id) > 0 && loom_image_frame_count(id) > 1) { pace(1.0 / 60) }
     }
 
     private func divider(_ e: Element, _ c: Canvas, _ slot: CGRect, _ animated: Ink?) {

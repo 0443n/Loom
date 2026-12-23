@@ -68,6 +68,8 @@ final class Cubes {
         nodes = Set(document.nodes.indices.lazy.filter { document.nodes[$0].props.contains { $0.key == .cube } }.map(Int32.init))
     }
 
+    var isEmpty: Bool { nodes.isEmpty }
+
     func begin(at time: Double) {
         guard !nodes.isEmpty else { return }
         motions = motions.filter { $0.value.paint == paint }

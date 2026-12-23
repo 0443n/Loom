@@ -14,6 +14,7 @@ final class Bench: SceneStage {
         let scenario: String
         let system: String
         let frames: Int
+        let painted: Int
         let frameMs: [Double]
         let wallMs: Double
         let processMs: Double
@@ -32,7 +33,9 @@ final class Bench: SceneStage {
     private let output: URL
     private let pictures: BenchPictures
     private var size: CGSize
-    private var index = -Bench.warmUp
+    private var index = -Bench.warmUp - 1
+    private var ticked = false
+    private var painted = 0
     private var spent: [Double] = []
     private var began = ContinuousClock.now
     private var usage = Usage()
@@ -52,25 +55,39 @@ final class Bench: SceneStage {
         screen.images.host = pictures.picture
     }
 
+    private var time: Double { Double(index + Self.warmUp) / 120 }
+
     func frame(_ scale: Double) {
-        if index == 0 { (usage, began) = (Usage(), .now) }
+        if !ticked { _ = tick() }
+        ticked = false
         let start = ContinuousClock.now
-        if (0..<frames).contains(index) { scenario.step(self, index) }
         pictures.show(frame: (index + Self.warmUp) / 2, scale: scale)
-        screen.frame(size, scale: scale, time: Double(index + Self.warmUp) / 120)
-        if (0..<frames).contains(index) { spent.append((.now - start) / .milliseconds(1)) }
+        screen.frame(size, scale: scale, time: time)
+        guard (0..<frames).contains(index) else { return }
+        painted += 1
+        spent[index] += (.now - start) / .milliseconds(1)
+    }
+
+    func tick() -> Double {
         index += 1
+        ticked = true
+        if index == 0 { (usage, began) = (Usage(), .now) }
         if index == frames + Self.settle { report = measured() }
         if let report {
             footprints.append(ProcessMemory.megabytes)
             if footprints.count > SettledMemory.frames { finish(report) }
         }
-        loom_host_redraw()
+        let start = ContinuousClock.now
+        if (0..<frames).contains(index) {
+            scenario.step(self, index)
+            spent.append((.now - start) / .milliseconds(1))
+        }
+        return time
     }
 
     private func measured() -> Report {
         let now = Usage(), system = ProcessInfo.processInfo.operatingSystemVersionString
-        return Report(scenario: scenario.name, system: system, frames: frames, frameMs: spent, wallMs: (.now - began) / .milliseconds(1),
+        return Report(scenario: scenario.name, system: system, frames: frames, painted: painted, frameMs: spent, wallMs: (.now - began) / .milliseconds(1),
                       processMs: (now.seconds - usage.seconds) * 1000, megaCycles: now.cycles > 0 ? Double(now.cycles - usage.cycles) / 1e6 : nil, megaInstructions: now.instructions > 0 ? Double(now.instructions - usage.instructions) / 1e6 : nil, peakMegabytes: now.peakMegabytes)
     }
 

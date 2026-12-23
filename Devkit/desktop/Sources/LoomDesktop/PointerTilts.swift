@@ -45,6 +45,8 @@ final class PointerTilts {
         nodes = Set(document.nodes.indices.lazy.filter { document.nodes[$0].props.contains { $0.key == .pointerTransform } }.map(Int32.init))
     }
 
+    var isEmpty: Bool { nodes.isEmpty }
+
     func begin(at time: Double, reducesMotion: Bool) {
         guard !nodes.isEmpty else { return }
         bindings = bindings.filter { $0.value.paint == paint }
