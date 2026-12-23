@@ -235,6 +235,12 @@ final class LoomMetalGlassGroup {
         drawState.invalidate()
     }
 
+    private static func growth(of glass: LoomMetalGlass, frame: CGRect) -> CGFloat {
+        if let scale = glass.pressState?.scale, scale != 1 { return CGFloat(scale) }
+        guard glass.press != nil, let bounds = glass.layer?.bounds, bounds.width > 0, bounds.height > 0 else { return 1 }
+        return min(frame.width / bounds.width, frame.height / bounds.height)
+    }
+
     static func rootFrame(_ layer: CALayer, in root: CALayer, live: Bool) -> CGRect {
         if live, let p = layer.presentation(), let r = root.presentation() { return p.convert(p.bounds, to: r) }
         return layer.convert(layer.bounds, to: root)
@@ -288,7 +294,7 @@ final class LoomMetalGlassGroup {
             guard let l = g.layer else { continue }
             let frame = Self.rootFrame(l, in: root, live: live)
             guard GlassSceneLayout.usable(frame) else { continue }
-            let radius = g.look.radius * CGFloat(g.pressState?.scale ?? 1)
+            let radius = g.look.radius * Self.growth(of: g, frame: frame)
             if grouped, l.bounds.width > 0, l.bounds.height > 0 {
                 let r = GlassSceneLayout.radius(radius, in: l.bounds)
                 let outline = g.path ?? CGPath(roundedRect: l.bounds, cornerWidth: r, cornerHeight: r, transform: nil)
@@ -308,9 +314,10 @@ final class LoomMetalGlassGroup {
             }
             layout.add(frame, radius: radius)
         }
+        let growth = first.layer.map { Double(Self.growth(of: first, frame: Self.rootFrame($0, in: root, live: live))) } ?? 1
         guard owner.superlayer != nil,
               let (core, group) = layout.plan(size: root.bounds.size, scale: Double(scale), gamma: gamma,
-                                              pressScale: first.pressState?.scale ?? 1, members: members.count) else { return nil }
+                                              pressScale: growth, members: members.count) else { return nil }
         var plan = Plan(core)
         if layout.single, layout.look.contentLensing, let layer = first.layer {
             let lens = core.lens(frame: Self.rootFrame(layer, in: root, live: live), bounds: layer.bounds)

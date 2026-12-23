@@ -167,6 +167,7 @@ public struct MetalGlassPress: Sendable {
     public var bigGlowLevel: Double
     public var glowBaseSize: Double = 90
     public var glowLimit: Double = MetalGlassPress.glowClamp
+    public var glowIsWhite = false
     public var pressSpring: MetalGlassSpring
     public var releaseSpring: MetalGlassSpring
     public var pressLead: Double = 1.0 / 30
@@ -273,6 +274,8 @@ public struct MetalGlassPress: Sendable {
 
     public static let littleGlowMatrixDark: [Double] = [5.5748, -1.4308, -0.1440, 0, 0, -0.4252, 4.5696, -0.1444, 0, 0,
                                                         -0.4256, -1.4300, 5.8556, 0, 0, 0, 0, 0, 1, 0]
+
+    public static let whiteGlowMatrix: [Double] = [0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0]
 
     public static func littleGlowMatrix(dark: Bool) -> [Double] { dark ? littleGlowMatrixDark : littleGlowMatrix }
 
@@ -391,6 +394,7 @@ public struct MetalGlassPress: Sendable {
         public var glowSize: Double
         public var glowBaseSize: Double = 90
         public var glowLimit: Double = MetalGlassPress.glowClamp
+        public var glowIsWhite = false
         public var glowOpacity: Double
         public var bigGlowOpacity: Double
         public var active: Bool
@@ -430,6 +434,7 @@ public struct MetalGlassPress: Sendable {
         var st = State(scale: s, glowCenter: gc, glowSize: sz, glowOpacity: op, bigGlowOpacity: big, active: active)
         st.glowBaseSize = glowBaseSize
         st.glowLimit = glowLimit
+        st.glowIsWhite = glowIsWhite
         return st
     }
 }
