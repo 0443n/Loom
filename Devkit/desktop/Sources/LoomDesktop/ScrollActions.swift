@@ -7,8 +7,8 @@ final class ScrollActions {
         weak var scroll: Element?
         weak var target: Element?
         let request: LoomScrollRequest
-        let from: CGFloat
-        let to: CGFloat
+        let displacement: CGFloat
+        var to: CGFloat
         let start: Double
     }
 
@@ -53,28 +53,35 @@ final class ScrollActions {
             screen.endGlide()
             cancel(scroll)
             let current = position(scroll), end = clamp(scroll, destination.offset)
-            if request.animated && !screen.reducesMotion && !scroll.isPager && current != end {
-                motions[ObjectIdentifier(scroll)] = Motion(scroll: scroll, target: target, request: request, from: current, to: end, start: time)
-            } else {
+            let animates = request.animated && !screen.reducesMotion && !scroll.isPager && current != end
+            var from = current, to = end
+            if !animates || scroll.kind == .scroll {
                 move(screen, scroll, end)
                 settle(request, target, scroll, screen, session, size)
+                guard animates else { continue }
+                to = position(scroll)
+                from = start(scroll, from: current, to: to, at: time)
+                move(screen, scroll, from)
+                _ = session.layout(in: size)
             }
+            motions[ObjectIdentifier(scroll)] = Motion(scroll: scroll, target: target, request: request, displacement: from - to, to: to, start: time)
         }
         var needsLayout = false
-        for (id, motion) in motions {
+        for (id, var motion) in motions {
             guard let scroll = motion.scroll, let target = motion.target,
                   target.style.id == motion.request.id, screen.fieldIsVisible(target) else {
                 motions[id] = nil
                 continue
             }
-            let t = screen.reducesMotion ? 1 : min(1, max(0, (time - motion.start) / 0.3))
-            let remaining = CGFloat((1 - t) * (1 - t) * (1 - t))
-            let end = revisedOffset(motion.request, target, scroll) ?? motion.to
-            move(screen, scroll, clamp(scroll, end + (motion.from - end) * remaining))
-            if t == 1 {
+            let curve = scroll.kind == .hscroll ? LoomSlideMotion.curve(over: LoomRevealMotion.duration) : LoomScrollNavigationPlan.spring(duration: LoomRevealMotion.duration)
+            let progress = screen.reducesMotion ? 1 : curve.progress(at: time - motion.start)
+            motion.to = revisedOffset(motion.request, target, scroll) ?? motion.to
+            move(screen, scroll, clamp(scroll, motion.to + motion.displacement * CGFloat(1 - progress)))
+            if progress == 1 {
                 motions[id] = nil
                 settle(motion.request, target, scroll, screen, session, size)
             } else {
+                motions[id] = motion
                 needsLayout = true
             }
         }
@@ -123,6 +130,13 @@ final class ScrollActions {
         return nil
     }
 
+    private func start(_ scroll: Element, from current: CGFloat, to end: CGFloat, at time: Double) -> CGFloat {
+        let plan = LoomScrollNavigationPlan.plan(oldOffset: current, presentedOffset: current, target: end, viewportHeight: scroll.frame.height,
+                                                 maxOffset: scroll.maxScrollOffset, replacing: false, contentPositionY: -current,
+                                                 duration: LoomRevealMotion.duration, now: time)
+        return -plan.startPosition(far: plan.far)
+    }
+
     private func position(_ e: Element) -> CGFloat {
         e.kind == .hscroll ? e.scrollOffset.x : e.scrollOffset.y
     }
@@ -142,5 +156,4 @@ final class ScrollActions {
                               newOffset: Double(value), consumed: Double(value - position(scroll)))
         screen.apply(step, to: scroll, fromAction: true)
     }
-
 }

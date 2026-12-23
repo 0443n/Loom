@@ -20,6 +20,88 @@ final class ScrollActionsTests: XCTestCase {
         return found
     }
 
+    private func assertFlight(_ screen: Screen, _ action: String, at start: Double, from: CGFloat, to: CGFloat, _ samples: [(elapsed: Double, progress: CGFloat)],
+                              _ offset: () -> CGFloat, line: UInt = #line) {
+        XCTAssertTrue(screen.runtime.handle(action, []), line: line)
+        for (elapsed, progress) in samples {
+            screen.frame(size, scale: 1, time: start + elapsed)
+            XCTAssertEqual(offset(), from + (to - from) * progress, accuracy: 0.05, "\(action) after \(elapsed) s", line: line)
+        }
+    }
+
+    func testScrollsSpringLikeMacOSAndStartNoFurtherThanAViewportAway() throws {
+        let screen = try open("""
+        ScrollView { VStack(spacing: 0) {
+            Rect().frame(height: 300)
+            Rect().frame(height: 20).id("target")
+            Rect().frame(height: 300)
+        } }.id("list")
+        on near() { scroll.toOffset("list", 80) }
+        on show() { scroll.reveal("target", 10) }
+        on bottom() { scroll.to("list", "bottom") }
+        on top() { scroll.to("list", "top") }
+        """)
+        let list = try XCTUnwrap(find(screen, "list"))
+        let spring: [(elapsed: Double, progress: CGFloat)] = [(0, 0), (0.05, 0.3797), (0.1, 0.7397), (0.2, 0.9679), (0.34, 0.9987), (0.36, 1)]
+        assertFlight(screen, "near", at: 1, from: 0, to: 80, spring) { list.scrollOffset.y }
+        assertFlight(screen, "show", at: 2, from: 190, to: 290, spring) { list.scrollOffset.y }
+        assertFlight(screen, "bottom", at: 3, from: 420, to: 520, spring) { list.scrollOffset.y }
+        assertFlight(screen, "top", at: 4, from: 100, to: 0, spring) { list.scrollOffset.y }
+    }
+
+    func testStripsSpringAcrossTheWholeDistance() throws {
+        let screen = try open("""
+        ScrollView(.horizontal) { HStack { Rect().frame(width: 1000, height: 30) } }.id("strip")
+        on move() { scroll.toOffset("strip", 600) }
+        """)
+        let strip = try XCTUnwrap(find(screen, "strip"))
+        assertFlight(screen, "move", at: 1, from: 0, to: 600, [(0, 0), (0.1, 0.7342), (0.2, 0.9663), (0.36, 1)]) { strip.scrollOffset.x }
+    }
+
+    func testAFlightFollowsATargetThatMoves() throws {
+        let source = """
+        state tall = false
+        ScrollView { VStack(spacing: 0) {
+            Rect().frame(height: tall ? 400 : 300)
+            Rect().frame(height: 20).id("target")
+            Rect().frame(height: 300)
+        } }.id("list")
+        on go() { scroll.to("target", "top") }
+        on show() { scroll.reveal("target", 10) }
+        on grow() { tall = true }
+        """
+        for (action, end) in [("go", 300), ("show", 290)] as [(String, CGFloat)] {
+            let screen = try open(source), list = try XCTUnwrap(find(screen, "list"))
+            assertFlight(screen, action, at: 1, from: end - 100, to: end, [(0, 0), (0.1, 0.7397)]) { list.scrollOffset.y }
+            assertFlight(screen, "grow", at: 1, from: end, to: end + 100, [(0.2, 0.9679), (0.34, 0.9987), (0.36, 1)]) { list.scrollOffset.y }
+        }
+    }
+
+    func testAFarScrollOfALazyListNeverShowsItsEndBeforeItLands() throws {
+        for rows in ["for i in range(1000) key i { Rect().frame(height: i < 1 ? 60 : 30) }", "for i in range(7) key i { Rect().frame(height: i < 4 ? 40 : 5) }"] {
+            let screen = try open("ScrollView { List(spacing: 0) { \(rows) } }.id(\"list\")\non go() { scroll.to(\"list\", \"bottom\") }")
+            let list = try XCTUnwrap(find(screen, "list"))
+            XCTAssertTrue(screen.runtime.handle("go", []))
+            var offsets: [CGFloat] = []
+            for elapsed in [0, 0.02, 0.05, 0.1, 0.2, 0.36] {
+                screen.frame(size, scale: 1, time: 1 + elapsed)
+                offsets.append(list.scrollOffset.y)
+            }
+            XCTAssertEqual(offsets[0], max(0, list.maxScrollOffset - size.height), accuracy: 0.5, rows)
+            XCTAssertEqual(offsets, offsets.sorted(), rows)
+            XCTAssertEqual(offsets.last ?? 0, list.maxScrollOffset, accuracy: 0.5, rows)
+        }
+    }
+
+    func testAFarScrollKeepsTheRowItAimsAt() throws {
+        let screen = try open("""
+        ScrollView { List(spacing: 0) { for i in range(100) key i { Rect().frame(height: 30).id("row-\\(i)") } } }.id("list")
+        on go() { scroll.to("row-5", "top", true, 400) }
+        """)
+        let list = try XCTUnwrap(find(screen, "list"))
+        assertFlight(screen, "go", at: 1, from: 450, to: 550, [(0, 0), (0.1, 0.7397), (0.36, 1)]) { list.scrollOffset.y }
+    }
+
     func testHidingTargetStopsAnAnimatedScroll() throws {
         let screen = try open("""
         state gone = false
