@@ -1481,6 +1481,20 @@ enum LoomLayerRedirects {
     }
 }
 
+extension LoomSoftwarePasses {
+    static func capture(_ layer: CALayer, width: Int, height: Int, scale: CGFloat) -> CGImage? {
+        guard width > 0, height > 0, width <= maxPixels / height,
+              let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                  space: LoomRasterSpace.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.translateBy(x: 0, y: CGFloat(height))
+        ctx.scaleBy(x: scale, y: -scale)
+        let origin = layer.bounds.origin
+        ctx.translateBy(x: -origin.x, y: -origin.y)
+        layer.render(in: ctx)
+        return ctx.makeImage()
+    }
+}
+
 extension LoomLayer {
     fileprivate func redirectContents(_ value: AnyObject?) {
         guard let shader else { super.contents = value; return }

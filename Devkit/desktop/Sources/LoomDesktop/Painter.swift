@@ -338,7 +338,8 @@ final class Painter {
         }
         #endif
         let ink = gradient == nil ? (shown?.fill ?? fill(e)).ink : nil
-        if s.backdrop != .null, look == nil, !(e.kind == .segments && glassSegments(e) != nil) { surface(s.backdrop, c, bounds, radii) }
+        let backdrop = s.desktopBackdrop
+        if backdrop != .null, look == nil, !(e.kind == .segments && glassSegments(e) != nil) { surface(backdrop, c, bounds, radii) }
         if let ink, let mask = s.mask.fields, let name = mask["image"]?.asString, let id = images.picture(name) {
             let scale = max(1, mask["assetScale"]?.asDouble ?? 1)
             slices(id, CGSize(width: Double(loom_image_width(id)) / scale, height: Double(loom_image_height(id)) / scale), mask["slice"]?.asString ?? "", c, bounds, ink)
@@ -787,7 +788,7 @@ final class Painter {
     private func segments(_ e: Element, _ c: Canvas, _ bounds: CGRect) {
         let s = e.style
         let face = palette.face(e.effectiveFont)
-        let clear = s.background == nil && s.backdrop == .null
+        let clear = s.background == nil && s.desktopBackdrop == .null
         c.fill(bounds, Radii(Double(bounds.height) / 2), palette.ink(s.background, clear ? "surface" : "card"))
         let options = SegmentOption.read(s.steps)
         for (i, frame) in Self.segmentFrames(e, type).enumerated() {
