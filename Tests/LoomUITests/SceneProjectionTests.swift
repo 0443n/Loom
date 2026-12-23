@@ -1,0 +1,111 @@
+import AppKit
+import XCTest
+@testable import LoomCompiler
+@testable import LoomCore
+@testable import LoomUI
+
+private final class ProjectedRow: LoomHostedControl, LoomSceneProjectedControl {
+    let projectedView: LoomView
+
+    init(_ document: Document) {
+        projectedView = LoomView(document: document, frame: NSRect(x: 0, y: 0, width: 40, height: 40))
+        super.init(projectedView)
+    }
+
+    override func update(_ element: Element, theme: LoomTheme, animated: Bool) {
+        if projectedView.frame.size != element.frame.size { projectedView.setFrameSize(element.frame.size) }
+        projectedView.updateNow()
+    }
+}
+
+final class SceneProjectionTests: XCTestCase {
+    private var windows: [NSWindow] = []
+
+    override func tearDown() {
+        windows.forEach { $0.close() }
+        windows = []
+        super.tearDown()
+    }
+
+    private func makeView(follow: Bool) throws -> (LoomView, [ProjectedRow]) {
+        let inner = try Document(data: LoomCompiler.compile(##"Rect().fill("#ff0000").frame(width: 40, height: 40)"##).encoded())
+        let doc = try LoomCompiler.compile(#"""
+        state rows = []
+        ScrollView {
+            List(spacing: 0) {
+                for r in rows key r { HStack { Media("row:\(r)").frame(width: 40, height: 40).id("m\(r)") }.frame(height: 50).fillWidth() }
+            }
+        }
+        """#)
+        let view = LoomView(document: try Document(data: doc.encoded()), frame: NSRect(x: 0, y: 0, width: 300, height: 400))
+        view.mediaFollowsScroll = follow
+        view.hostedViewsFollowScroll = follow
+        var made: [ProjectedRow] = []
+        view.media = { _, _ in
+            let row = ProjectedRow(inner)
+            made.append(row)
+            return row
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 400), styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        windows.append(window)
+        view.runtime.set("rows", .list((1...20).map { .int($0) }))
+        view.updateNow()
+        CATransaction.flush()
+        return (view, made)
+    }
+
+    func testFollowedLoomControlsDrawInsideTheScrollContent() throws {
+        let (view, rows) = try makeView(follow: true)
+        XCTAssertFalse(rows.isEmpty)
+        let content = try XCTUnwrap((view.firstScroll()?.renderObject as? ScrollLayer)?.content)
+        for row in rows {
+            let plane = try XCTUnwrap(view.sceneProjection(of: row.projectedView))
+            XCTAssertTrue(plane.superlayer === content)
+            XCTAssertTrue(row.projectedView.content.superlayer === plane)
+            XCTAssertEqual(plane.frame, row.view.frame)
+        }
+        let first = try XCTUnwrap(rows.first)
+        let before = try XCTUnwrap(view.sceneProjection(of: first.projectedView)).frame
+        view.scroll(try XCTUnwrap(view.firstScroll()), by: 30)
+        view.updateNow()
+        CATransaction.flush()
+        if let plane = view.sceneProjection(of: first.projectedView) {
+            XCTAssertEqual(plane.frame, before)
+            XCTAssertTrue(plane.superlayer === content)
+        }
+
+        let mirror = GPUIMirror()
+        let sink = GPUIRecordingSink()
+        let drawn = mirror.frame(root: try XCTUnwrap(view.layer), size: view.bounds.size, scale: 2, time: 1, sink: sink)
+        XCTAssertTrue(drawn.natives.isEmpty)
+        let red = sink.items.compactMap { item -> CGRect? in
+            if case let .quad(quad) = item, quad.fill == 0xFF00_00FF { return quad.rect }
+            return nil
+        }
+        let shown = rows.compactMap { row -> CGRect? in
+            let rect = row.view.convert(row.view.bounds, to: view)
+            return rect.intersects(view.bounds) && !row.view.isHidden ? rect : nil
+        }
+        XCTAssertFalse(red.isEmpty)
+        XCTAssertEqual(Set(red.map { $0.origin.y.rounded() }), Set(shown.map { $0.origin.y.rounded() }))
+
+        view.runtime.set("rows", .list([]))
+        view.updateNow()
+        CATransaction.flush()
+        for row in rows {
+            XCTAssertNil(view.sceneProjection(of: row.projectedView))
+            XCTAssertTrue(row.projectedView.content.superlayer === row.projectedView.layer)
+        }
+    }
+
+    func testControlsOutsideAFollowedScrollKeepTheirOwnLayers() throws {
+        let (view, rows) = try makeView(follow: false)
+        XCTAssertFalse(rows.isEmpty)
+        for row in rows {
+            XCTAssertNil(view.sceneProjection(of: row.projectedView))
+            XCTAssertTrue(row.projectedView.content.superlayer === row.projectedView.layer)
+        }
+    }
+}
