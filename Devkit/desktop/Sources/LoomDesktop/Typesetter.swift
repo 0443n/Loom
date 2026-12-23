@@ -36,6 +36,8 @@ final class TextBlock {
     private let middles: [Double]
     private let bounds: [Range<Int>]
     private let rightToLeft: [Bool]
+    private let fillsWidth: Bool
+    let runsRightToLeft: Bool
     var stamp = 0
 
     fileprivate init(_ key: Typesetter.Key, titles: [TextBlock?], shaper: HostTextShaper) {
@@ -128,7 +130,9 @@ final class TextBlock {
         }
         id = loom_text_end()
         self.bounds = bounds
-        rightToLeft = key.natural ? flowed.map(\.flowsRightToLeft) : []
+        rightToLeft = key.editing ? LoomTextDirection.lines(string, starts: bounds.map(\.lowerBound)) : key.natural ? flowed.map(\.flowsRightToLeft) : []
+        fillsWidth = key.editing
+        runsRightToLeft = flowed.contains(where: \.flowsRightToLeft)
         self.size = size
         lines = bounds.count
         lineMetrics = flowed.map(\.metrics)
@@ -183,13 +187,15 @@ final class TextBlock {
         guard widths.indices.contains(line) else { return 0 }
         let start = insets[line]
         guard quotes.isEmpty else { return start + shift(width: width, align: align) }
-        if rightToLeft.indices.contains(line), rightToLeft[line] { return max(start, Double(size.width) - widths[line]) }
+        if isRightToLeft(line) { return max(start, (fillsWidth ? width : Double(size.width)) - widths[line]) }
         switch align {
         case .center: return start + max(0, ((width - Double(size.width)) / 2).rounded()) + max(0, (Double(size.width) - start - widths[line]) / 2)
         case .end: return max(start, width - widths[line])
         default: return start
         }
     }
+
+    func isRightToLeft(_ line: Int) -> Bool { rightToLeft.indices.contains(line) && rightToLeft[line] }
 
     func rects(_ from: Int, _ to: Int, origin: (Int) -> CGPoint = { _ in .zero }) -> [CGRect] {
         (0..<lines).compactMap { line in
@@ -213,7 +219,8 @@ final class TextBlock {
     }
 
     private func rect(_ line: Int, _ bytes: Range<Int>, lineEnd: Int, at: CGPoint) -> CGRect {
-        let left = x(line, bytes.lowerBound), right = bytes.upperBound == lineEnd ? widths[line] : x(line, bytes.upperBound)
+        let edges = runsRightToLeft ? extent(line, bytes) : nil
+        let left = edges?.left ?? x(line, bytes.lowerBound), right = min(widths[line], edges?.right ?? (bytes.upperBound == lineEnd ? widths[line] : x(line, bytes.upperBound)))
         return CGRect(x: Double(at.x) + min(left, right), y: Double(at.y) + baselines[line] - ascent,
                       width: abs(right - left), height: ascent + descent)
     }
@@ -266,7 +273,7 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
     let spoilers = Spoilers()
     var rects: (TextBlock, Mark, (Int) -> CGPoint) -> [CGRect] = { $0.rects($1.start, $1.end, origin: $2) }
     var edges: (TextBlock, [Int]) -> [Double]? = { block, bytes in
-        guard block.lines == 1, !block.truncated else { return nil }
+        guard block.lines == 1, !block.truncated, !block.runsRightToLeft else { return nil }
         let end = block.end(0)
         return bytes.map { $0 == end ? block.widths[0] : block.x(0, $0) }
     }
