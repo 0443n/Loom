@@ -545,18 +545,20 @@ final class HostMenuTests: XCTestCase {
     }
 
     func testOpeningAMenuLetsGoOfAPressedGlassButton() throws {
-        try withGlass {
-            let screen = try open("""
-            on picked(id) { emit("pick", id) }
-            ZStack(alignment: .topLeading) {
-                ZStack {}.frame(width: 80, height: 40).glass(radius: 20, interactive: true).tapOnPress().onTap { ui.menu("picked", ["One"]) }
+        for (actions, swells) in [(".tapOnPress().onTap { ui.menu(\"picked\", [\"One\"]) }", [false]), (".onPress { if pressed { ui.menu(\"picked\", [\"One\"]) } }.onTap { emit(\"tap\") }", [])] {
+            try withGlass {
+                let screen = try open("""
+                on picked(id) { emit("pick", id) }
+                ZStack(alignment: .topLeading) {
+                    ZStack {}.frame(width: 80, height: 40).glass(radius: 20, interactive: true)\(actions)
+                }
+                """)
+                screen.painter.glass.send = { _ in true }
+                screen.down(CGPoint(x: 40, y: 20), button: 0, clicks: 1, modifiers: 0)
+                XCTAssertNotNil(screen.hostMenu, actions)
+                XCTAssertNil(screen.pressingGlass, actions)
+                XCTAssertEqual(screen.painter.swells.values.map(\.press.pressed), swells, actions)
             }
-            """)
-            screen.painter.glass.send = { _ in true }
-            screen.down(CGPoint(x: 40, y: 20), button: 0, clicks: 1, modifiers: 0)
-            XCTAssertNotNil(screen.hostMenu)
-            XCTAssertNil(screen.pressingGlass)
-            XCTAssertEqual(screen.painter.swells.values.map(\.press.pressed), [false])
         }
     }
 

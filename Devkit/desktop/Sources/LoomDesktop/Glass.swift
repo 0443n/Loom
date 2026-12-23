@@ -69,14 +69,10 @@ extension MetalGlassLook {
         return tint
     }
 
-    static func interactive(_ e: Element) -> Bool {
-        isGlass(e.style.backdrop) && e.style.backdrop.fields?["interactive"]?.isTruthy == true
-    }
-
     static func of(_ e: Element, _ palette: Palette, keyWindow: Bool, pressed: Bool) -> GlassLook? {
         let value = e.glassBackdrop
         guard isGlass(value) else { return nil }
-        return GlassLook(value, cornerRadius: e.style.cornerRadius, dark: appearance(value, palette), keyWindow: keyWindow, interacting: pressed && interactive(e)) { named, alpha in
+        return GlassLook(value, cornerRadius: e.style.cornerRadius, dark: appearance(value, palette), keyWindow: keyWindow, interacting: pressed && LoomGlassTouchPlan.isInteractive(e)) { named, alpha in
             let ink = Self.tint(named, palette, alpha: alpha)
             return [ink.r, ink.g, ink.b, ink.a]
         }

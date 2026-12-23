@@ -74,7 +74,7 @@ extension Painter {
     static let glassFrame = 1.0 / 120
 
     func answersWithGlass(_ e: Element) -> Bool {
-        glass.enabled && (lenses[ObjectIdentifier(e)] != nil || Screen.pressTarget(e) != nil)
+        glass.enabled && (lenses[ObjectIdentifier(e)] != nil || LoomGlassTouchPlan.target(e) != nil)
     }
 
     func member(_ e: Element, _ look: GlassLook, _ base: Affine, _ bounds: CGRect, factor: Double, corner: Double?, frame: PathFrame? = nil) -> GlassMember? {

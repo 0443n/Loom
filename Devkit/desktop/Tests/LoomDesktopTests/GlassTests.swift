@@ -230,7 +230,7 @@ final class GlassTests: XCTestCase {
     }
 
     func testInteractiveGlassWithAPressScaleOnlySwells() throws {
-        let plain = try screen(page(box(100, 80, 100, 50, ".glass(interactive: true)")))
+        let plain = try screen(page(box(100, 80, 100, 50, ".glass(interactive: true).onTap { emit(\"tap\") }")))
         let scaled = try screen(page(box(100, 80, 100, 50, ".glass(interactive: true).pressScale(0.5).onTap { emit(\"tap\") }")))
         var widths: [[CGFloat]] = []
         for screen in [plain, scaled] {
@@ -393,8 +393,26 @@ final class GlassTests: XCTestCase {
         XCTAssertEqual(coverage, [0, 0, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0])
     }
 
+    func testOnlyAnEnabledPressedViewSwellsItsGlass() throws {
+        let glass = ".glass(interactive: true)", tap = ".onTap { emit(\"tap\") }", fill = "Rect().fillWidth().fillHeight()"
+        func swells(_ content: String, _ modifiers: String) throws -> Bool {
+            let screen = try screen(page("ZStack { \(content) }.frame(width: 100, height: 50)\(modifiers).offset(x: 100, y: 80)"))
+            screen.down(CGPoint(x: 150, y: 105), button: 0, clicks: 1, modifiers: 0)
+            return !screen.painter.swells.isEmpty
+        }
+        XCTAssertTrue(try swells("Text(\"Label\")", glass + tap))
+        XCTAssertTrue(try swells("Text(\"Label\")", ".glass(interactive: true, look: \"baked\")" + tap))
+        XCTAssertTrue(try swells(fill + tap, glass))
+        XCTAssertFalse(try swells("Text(\"Label\")", glass + tap + ".disabled(true)"))
+        XCTAssertFalse(try swells(fill + tap, glass + ".disabled(true)"))
+        XCTAssertFalse(try swells("Text(\"Label\")", glass))
+        XCTAssertFalse(try swells("Text(\"Label\").selectable()", glass + tap))
+        XCTAssertFalse(try swells("Segments(titles: [\"One\", \"Two\"], selected: 0).fillWidth()", glass + tap))
+        XCTAssertFalse(try swells(fill + glass, tap))
+    }
+
     func testInteractivePressSwellsThenSettles() throws {
-        let screen = try screen(page(box(100, 80, 100, 50, ".glass(interactive: true)")))
+        let screen = try screen(page(box(100, 80, 100, 50, ".glass(interactive: true).onTap { emit(\"tap\") }")))
         let rest = bounds(programs[0])
         screen.down(CGPoint(x: 150, y: 105), button: 0, clicks: 1, modifiers: 0)
         time = 0.1
@@ -536,7 +554,7 @@ final class GlassTests: XCTestCase {
     }
 
     func testARowThatLiftsOrSwipesTakesOverTheGlassPress() throws {
-        let interactive = "ZStack {}.frame(width: 80, height: 30).glass(radius: 8, interactive: true)"
+        let interactive = "ZStack {}.frame(width: 80, height: 30).glass(radius: 8, interactive: true).onTap { emit(\"tap\") }"
         let screen = try reorderList(false, interactive)
         screen.down(CGPoint(x: 200, y: 25), button: 0, clicks: 1, modifiers: 0)
         let held = try XCTUnwrap(screen.painter.swells.values.first)

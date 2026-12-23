@@ -30,31 +30,13 @@ struct PressScales {
 
     static func dims(_ e: Element) -> Bool {
         let s = e.style
-        guard s.pressOpacity < 1, s.pressScale == 1 || liftsGlass(e), s.pressColor == nil, s.hoverColor == nil, s.ripple == nil, !Field.takes(e) else { return false }
+        guard s.pressOpacity < 1, s.pressScale == 1 || LoomGlassTouchPlan.target(e) != nil, s.pressColor == nil, s.hoverColor == nil, s.ripple == nil, !Field.takes(e) else { return false }
         return ![.toggle, .slider, .stepSlider, .segments, .chart, .chartPreview, .chartLegend].contains(e.kind)
     }
 
     private static func scales(_ e: Element) -> Bool {
         guard ![.toggle, .segments, .chart, .chartLegend].contains(e.kind) else { return false }
-        return !e.style.disabled && e.style.pressScale != 1 && !liftsGlass(e)
-    }
-
-    private static func liftsGlass(_ e: Element) -> Bool {
-        var p: Element? = e
-        while let x = p {
-            if interactiveGlass(x) != nil { return true }
-            p = x.parent
-        }
-        return followsPress(e.children)
-    }
-
-    private static func followsPress(_ children: [Element]) -> Bool {
-        children.contains { interactiveGlass($0)?["ancestorPress"]?.isTruthy == true || $0.kind.isTransparent && followsPress($0.children) }
-    }
-
-    private static func interactiveGlass(_ e: Element) -> [String: Value]? {
-        guard let fields = e.style.backdrop.fields, fields["material"]?.text == "glass", fields["interactive"]?.isTruthy == true else { return nil }
-        return fields
+        return !e.style.disabled && e.style.pressScale != 1 && LoomGlassTouchPlan.target(e) == nil
     }
 
     mutating func begin(_ e: Element, at time: Double, reducesMotion: Bool) {

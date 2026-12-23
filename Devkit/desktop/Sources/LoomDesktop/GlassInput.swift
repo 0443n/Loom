@@ -5,8 +5,8 @@ import LoomCore
 extension Screen {
     func segmentFrames(of e: Element) -> [CGRect] { painter.segmentFrames(of: e) }
 
-    func pressGlass(_ p: CGPoint) {
-        guard painter.glass.enabled, let found = hit(p, { !$0.kind.isTransparent }), let target = Self.pressTarget(found.element),
+    func pressGlass(_ e: Element, _ p: CGPoint) {
+        guard painter.glass.enabled, ![.segments, .chart, .chartLegend].contains(e.kind), case let .glass(target) = LoomGlassTouchPlan.answer(to: e),
               let local = window(target).inverse?.apply(p) else { return }
         let id = ObjectIdentifier(target)
         if let held = painter.swells[id], held.element === target {
@@ -16,23 +16,6 @@ extension Screen {
         }
         pressingGlass = target
         loom_host_redraw()
-    }
-
-    static func pressTarget(_ e: Element) -> Element? {
-        var next: Element? = e
-        while let x = next {
-            if GlassLook.interactive(x) { return x }
-            next = x.parent
-        }
-        return ancestorPressed(e)
-    }
-
-    private static func ancestorPressed(_ e: Element) -> Element? {
-        for child in e.children {
-            if GlassLook.interactive(child), child.style.backdrop.fields?["ancestorPress"]?.isTruthy == true { return child }
-            if child.kind.isTransparent, let found = ancestorPressed(child) { return found }
-        }
-        return nil
     }
 
     func liftStep(_ e: Element) {

@@ -10,47 +10,7 @@ struct LoomGlassStretch: Equatable {
     static let identity = LoomGlassStretch(scaleX: 1, scaleY: 1, tx: 0, ty: 0)
 }
 
-enum LoomGlassPressAnswer {
-    case glass(Element)
-    case outside
-    case nobody
-}
-
-enum LoomGlassTouchPlan {
-    private static func field(_ v: Value, _ name: String) -> Value? {
-        if case let .record(r) = v { return r[name] }
-        return nil
-    }
-
-    static func isInteractive(_ e: Element) -> Bool {
-        let v = e.style.backdrop
-        guard field(v, "material")?.text == "glass" else { return false }
-        return field(v, "interactive")?.isTruthy ?? false
-    }
-
-    static func target(_ e: Element) -> Element? {
-        var c: Element? = e
-        while let x = c {
-            if isInteractive(x) { return x }
-            c = x.parent
-        }
-        return ancestorPressed(e)
-    }
-
-    static func answer(to e: Element) -> LoomGlassPressAnswer {
-        guard !e.style.disabled else { return .nobody }
-        guard let glass = target(e) else { return .outside }
-        return glass.style.disabled ? .nobody : .glass(glass)
-    }
-
-    static func ancestorPressed(_ e: Element) -> Element? {
-        for child in e.children {
-            if isInteractive(child), field(child.style.backdrop, "ancestorPress")?.isTruthy == true { return child }
-            if child.kind.isTransparent, let found = ancestorPressed(child) { return found }
-        }
-        return nil
-    }
-
+extension LoomGlassTouchPlan {
     static func stretch(size: CGSize, tracking: Bool, delta: CGPoint) -> LoomGlassStretch {
         let width = max(1, Double(size.width)), height = max(1, Double(size.height))
         let aspect = width / height

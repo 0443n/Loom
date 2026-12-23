@@ -1,4 +1,5 @@
 import Foundation
+import LoomCore
 
 enum LoomGlassPlacementScanPolicy {
     static let installationKey = "loomGlassMotionInstallation"

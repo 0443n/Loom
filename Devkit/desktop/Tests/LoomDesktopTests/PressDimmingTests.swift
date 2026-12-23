@@ -44,6 +44,7 @@ final class PressDimmingTests: XCTestCase {
         for (backend, alpha) in [(GlassBackend.gpui, 1.0), (.flat, 0.6)] {
             GlassSetting.requested = backend
             XCTAssertEqual(try pressed(".glass(radius: 12, interactive: true)"), alpha, accuracy: 0.001)
+            XCTAssertEqual(try pressed(".glass(radius: 12, interactive: true, look: \"baked\")"), alpha, accuracy: 0.001)
         }
     }
 

@@ -83,7 +83,7 @@ public extension LoomBlendingGlassRole {
         default: paintsBetweenMembers = false
         }
         self.init(isBoundary: s.glassGroup >= 0, isBlocked: isBlocked, hasGlass: glass,
-                  isInteractive: glass && LoomGlassMembership.field(s.backdrop, "interactive")?.isTruthy == true, paintsBetweenMembers: paintsBetweenMembers)
+                  isInteractive: LoomGlassTouchPlan.isInteractive(e), paintsBetweenMembers: paintsBetweenMembers)
     }
 
     var canJoin: Bool { hasGlass && !isBlocked }
