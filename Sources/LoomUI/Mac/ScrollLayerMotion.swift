@@ -1,5 +1,6 @@
 import AppKit
 import LoomCore
+import LoomCoreAnimation
 
 extension LoomLayerScrolling {
     static let glideKey = ScrollLayer.residualPrefix + "glide"
@@ -33,7 +34,7 @@ extension LoomView {
 
 extension CAAnimation {
     func requestFastFrames(screenRate: Int) -> Bool {
-        guard #available(macOS 12.0, *), let range = LoomFrameClock.fastRange(screenRate: Float(screenRate), lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled) else { return false }
+        guard #available(macOS 12.0, *), let range = LoomFrameRatePreference.fast(screenRate: Float(screenRate), lowPower: LoomFramePacing.lowPower)?.range else { return false }
         preferredFrameRateRange = range
         return true
     }
