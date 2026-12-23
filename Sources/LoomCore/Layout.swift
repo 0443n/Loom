@@ -435,7 +435,13 @@ public final class LayoutEngine {
         if let fw = width { w = fw.isFinite ? fw : (p.width.isFinite ? p.width : w) } else if maxWidth == .infinity, p.width.isFinite { w = max(w, p.width) }
         if let fh = height { h = fh.isFinite ? fh : (p.height.isFinite ? p.height : h) } else if maxHeight == .infinity, p.height.isFinite { h = max(h, p.height) }
         if let a = e.storedStyle.aspect, a > 0 {
-            if height == nil, width != nil || content.height == 0 { h = min(max(w, e.storedStyle.minWidth ?? 0), maxWidth ?? .infinity) / a } else if width == nil, height != nil { w = h * a }
+            if height == nil, width != nil || content.height == 0 {
+                h = min(max(w, e.storedStyle.minWidth ?? 0), maxWidth ?? .infinity) / a
+            } else if width == nil, height != nil {
+                if let m = e.storedStyle.minHeight { h = max(h, m) }
+                if let m = maxHeight, m.isFinite { h = min(h, m) }
+                w = h * a
+            }
         }
         if let m = e.storedStyle.minWidth { w = max(w, m) }
         if let m = maxWidth, m.isFinite { w = min(w, m) }
@@ -718,7 +724,7 @@ public final class LayoutEngine {
                 }
                 return top + ascent
             }
-            let a = e.alignment(axis: 1)
+            let a = c.storedStyle.alignSelfValue.map { Align($0, axis: 1) } ?? e.alignment(axis: 1)
             return top + offset(a, inner.height - childSize.height, overflow: e.storedStyle.alignsOverflow) + b
         default:
             return nil
