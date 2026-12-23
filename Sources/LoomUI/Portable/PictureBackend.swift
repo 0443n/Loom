@@ -24,11 +24,15 @@ public struct LoomInkScene {
 
 public protocol LoomPictureBackend: AnyObject {
     func image(of picture: LoomVectorPicture) -> LoomPixelImage?
+    func image(from data: Data, size: CGSize?, scale: CGFloat) -> LoomPixelImage?
+    func image(named name: String) -> LoomPixelImage?
     func image(of scene: LoomInkScene, width: Int, height: Int, space: LoomColorSpace?, over previous: LoomPixelImage?) -> LoomPixelImage?
     func draw(_ scene: LoomInkScene, in context: LoomDrawingContext, dirtyRect: CGRect) -> Bool
 }
 
 public extension LoomPictureBackend {
+    func image(from data: Data, size: CGSize?, scale: CGFloat) -> LoomPixelImage? { nil }
+    func image(named name: String) -> LoomPixelImage? { nil }
     func image(of scene: LoomInkScene, width: Int, height: Int, space: LoomColorSpace?, over previous: LoomPixelImage?) -> LoomPixelImage? { nil }
     func draw(_ scene: LoomInkScene, in context: LoomDrawingContext, dirtyRect: CGRect) -> Bool { false }
 }
