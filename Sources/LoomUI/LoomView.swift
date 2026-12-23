@@ -305,21 +305,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if let held = heldScrolls[ObjectIdentifier(s)], held.movesRows {
                 anchor = held.index ?? runtime.lazyIndex(of: held.position.key, in: fe, hint: nil)
             }
-            if anchor == nil {
-                let lo = m.offset - m.top
-                anchor = m.offsets.indices.first { m.offsets[$0] + m.heights[$0] > lo }
-            }
-            guard let i = anchor, i >= 0, i < m.offsets.count else { continue }
-            let oldTop = m.top + m.offsets[i] - m.offset
-            let newTop = m.top + fe.rowOffsets[i] - s.scrollOffset.y
-            let above = oldTop - newTop
-            let below = oldTop + m.heights[i] - newTop - fe.rowHeightList[i]
-            blocks[ObjectIdentifier(fe)] = LoomRowMotionOrigin(offsets: m.offsets, heights: m.heights, anchor: i, above: above, below: below)
-            if abs(fe.rowHeightList[i] - m.heights[i]) > 0.5, let row = fe.children.first(where: { $0.locals.last?.asInt == i }), let old = m.rows[row.key] {
+            let y = s.scrollOffset.y
+            guard let origin = LoomRowMotionOrigin(from: LoomRowPlaces(offsets: m.offsets, heights: m.heights, scroll: m.offset),
+                                                   to: LoomRowPlaces(offsets: fe.rowOffsets, heights: fe.rowHeightList, scroll: y), top: m.top, anchor: anchor) else { continue }
+            blocks[ObjectIdentifier(fe)] = origin
+            if origin.resizesAnchor, let row = fe.children.first(where: { $0.locals.last?.asInt == origin.anchor }), let old = m.rows[row.key] {
                 renderer.ghostRow(old, key: row.key)
             }
-            let y = s.scrollOffset.y
-            layer.extendTrail(y + min(0, -above, -below), y + max(0, -above, -below), until: m.until)
+            layer.extendTrail(y + origin.reach.low, y + origin.reach.high, until: m.until)
         }
         return blocks
     }
@@ -516,27 +509,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var scheduleScrollCompletion: (Double, @escaping () -> Void) -> Void = { duration, work in
         DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
     }
-    private final class ChartLegendPress {
-        let element: Element
-        let index: Int
-        let seriesID: String
-        var windowPoint: CGPoint
-        var soloed = false
-        var work: DispatchWorkItem?
 
-        init(element: Element, index: Int, seriesID: String, windowPoint: CGPoint) {
-            self.element = element
-            self.index = index
-            self.seriesID = seriesID
-            self.windowPoint = windowPoint
-        }
-
-        func target(in view: LoomView) -> ChartLegendLayer? {
-            guard let layer = element.renderObject as? ChartLegendLayer, layer.owner === element,
-                  layer.series.indices.contains(index), layer.series[index].id == seriesID else { return nil }
-            let point = layer.convert(view.convert(windowPoint, from: nil), from: view.content)
-            return layer.hitChip(at: point) == index ? layer : nil
-        }
+    private func chartLegend(of e: Element, at windowPoint: CGPoint) -> ChartLegendPress.Place? {
+        guard let layer = e.renderObject as? ChartLegendLayer, layer.owner === e else { return nil }
+        return (layer, layer.convert(convert(windowPoint, from: nil), from: content))
     }
 
     private final class WindowPointerPress {
@@ -4313,20 +4289,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         if e.kind == .chartLegend, let l = e.renderObject as? ChartLegendLayer {
-            let localPt = l.convert(p, from: content)
-            if let idx = l.hitChip(at: localPt), l.series.indices.contains(idx) {
-                chartLegendPressed?.work?.cancel()
-                let press = ChartLegendPress(element: e, index: idx, seriesID: l.series[idx].id, windowPoint: event.locationInWindow)
+            if let press = ChartLegendPress(on: l, at: l.convert(p, from: content), windowPoint: event.locationInWindow,
+                                            find: { [weak self] in self?.chartLegend(of: e, at: $0) }, choose: { [weak self] in self?.applyChartVisible(e, $0) }) {
+                chartLegendPressed?.cancel()
                 chartLegendPressed = press
-                let work = DispatchWorkItem { [weak self, weak press] in
-                    guard let self, let press, self.chartLegendPressed === press else { return }
-                    press.soloed = true
-                    if let ids = press.target(in: self)?.solo(index: press.index) {
-                        self.applyChartVisible(press.element, ids)
-                    }
-                }
-                press.work = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+                press.waitForSolo()
             }
             return
         }
@@ -4426,8 +4393,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         if let legend = chartLegendPressed {
-            legend.windowPoint = event.locationInWindow
-            if legend.target(in: self) == nil { legend.work?.cancel() }
+            legend.move(to: event.locationInWindow)
             return
         }
         if dragToggle(to: p) { return }
@@ -4511,12 +4477,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         if let legend = chartLegendPressed {
-            legend.work?.cancel()
             chartLegendPressed = nil
-            legend.windowPoint = event.locationInWindow
-            if !legend.soloed, let ids = legend.target(in: self)?.toggle(index: legend.index) {
-                applyChartVisible(legend.element, ids)
-            }
+            legend.release(at: event.locationInWindow)
             return
         }
         let started = sliderScrub
@@ -7129,6 +7091,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
 }
+
+extension ChartLegendLayer: ChartLegendPressTarget {}
 
 final class LoomControlTimeline {
     static var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
