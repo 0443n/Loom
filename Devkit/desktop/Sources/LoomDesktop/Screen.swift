@@ -24,7 +24,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var fixture: Fixture?
     private var openedSession: LoomLayoutSession?
     private var session: LoomLayoutSession { openedSession ?? open() }
-    private let scrollActions = ScrollActions()
+    let scrollActions = ScrollActions()
     let overlayEffects = OverlayEffects()
     private lazy var focusedFieldSlot = document.slot(named: "$focusedField")
     let document: Document
@@ -104,6 +104,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var titleWheel = TitleWheel()
     var scrollPoint = CGPoint.zero
     private(set) var scrollModifiers: UInt32 = 0
+    var passesThroughNonInteractive = false
     private var publishedSize: CGSize?
     var cancelScrollEnd: () -> Void = {}
     var windowScroll: (() -> Void)?
@@ -563,6 +564,10 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if !themeListeners.isEmpty { root = layout(in: size) }
         }
         painter.tabs?.sync(self)
+        if let pins = painter.rowPins {
+            pins.update(self)
+            root = runtime.root
+        }
         let swiping = painter.swipes.update(root: root)
         if parent == nil {
             GlassHost.size = size
@@ -611,6 +616,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         } else if let pointer {
             if rowsChanged || hoverHandler.element.map(hoverUnavailable) == true { hoverAfterScroll(pointer) }
         }
+        if nested.values.contains(where: { $0.painter.rowPins?.moved == true }), let p = hoveredChild == nil ? pointer : childPointer { hoverAfterScroll(p) }
         if let child = pinchedChild, !nested.values.contains(where: { $0 === child }) { cancelPinch() }
         if let child = pressedChild, !nested.values.contains(where: { $0 === child }) {
             child.cancelReorder()
@@ -634,10 +640,13 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         for (e, event) in painter.mediaPlayers.takeEvents() { if let action = e.style.onChange { runtime.perform(action: action, on: e, arguments: [event]) } }
         for then in overlayEffects.takeFinished() { then() }
         loadMore.check(runtime) { _ = runtime.handle("loadMore", [.string($0)]) }
+        if parent == nil, pinsLag { painter.again(0) }
         let due = clock.next.map { max(0, $0 - time) }
-        if let next = [wake, due, swiping || scrolling || !slides.isEmpty || elasticEdge?.isHeld == false ? 1.0 / 60 : nil].compactMap({ $0 }).min() { loom_host_wake(next) }
+        if let next = [painter.wake, due, swiping || scrolling || !slides.isEmpty || elasticEdge?.isHeld == false ? 1.0 / 60 : nil].compactMap({ $0 }).min() { loom_host_wake(next) }
         if let paced = painter.paced { loom_host_pace(paced) }
     }
+
+    var pinsLag: Bool { painter.rowPins?.lags == true || nested.values.contains(where: \.pinsLag) }
 
     var showsGuarded: Bool { painter.showsGuarded || nested.values.contains(where: \.showsGuarded) }
 
@@ -723,7 +732,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if look.oneSided, Turn(e).facesAway { return nil }
         let frame = e.frame, side = painter.cubes.rest(e), local: CGPoint
         if let side, !side.shows(side.pose(frame)) { return nil }
-        if side != nil || painter.swipes.swipe(e) != nil || look.moves(e) {
+        if side != nil || painter.swipes.swipe(e) != nil || painter.rowPins?.shift(of: e) != nil || look.moves(e) {
             guard let back = painter.pose(e).inverse else { return nil }
             local = back.apply(p)
         } else {
@@ -906,9 +915,14 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         loom_host_redraw()
     }
 
-    func child(_ p: CGPoint, stoppingAt blocks: (Element) -> Bool = { Screen.interactive($0) || Screen.draggable($0) }) -> Screen? {
+    func child(_ p: CGPoint, stoppingAt blocks: (Element) -> Bool = { Screen.interactive($0) || Screen.draggable($0) }, under passed: [Screen] = []) -> Screen? {
         guard !nested.isEmpty, !files.isEmpty || painter.bar.target(at: p, in: self) == nil else { return nil }
-        return hit(p) { blocks($0) || ($0.kind == .media && self.nested[Painter.source($0)] != nil) }.flatMap { nested[Painter.source($0.element)] }
+        return hit(p) { blocks($0) || self.screen(in: $0, takes: p, under: passed) }.flatMap { nested[Painter.source($0.element)] }
+    }
+
+    private func screen(in e: Element, takes p: CGPoint, under passed: [Screen] = []) -> Bool {
+        guard e.kind == .media, let child = nested[Painter.source(e)], !passed.contains(where: { $0 === child }) else { return false }
+        return !child.passesThroughNonInteractive || child.painter.menu != nil || child.hit(child.local(p), Self.interactive) != nil
     }
 
     func local(_ p: CGPoint) -> CGPoint {
@@ -930,7 +944,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         } ?? false
         guard button == 0, runtime.declinesFocus, let (e, _) = hit(p, { e in
             e.style.declinesFocus || e.isPointerControl(isInteractive: Self.interactive)
-                || (e.kind == .media && self.nested[Painter.source(e)] != nil)
+                || self.screen(in: e, takes: p)
         }) else { return childKeepsFocus }
         return e.style.declinesFocus || (e.kind == .media && childKeepsFocus && nested[Painter.source(e)] === target)
     }
@@ -2200,11 +2214,15 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let under = child(p)
         let pointerChanged = hoveredChild !== under || (under == nil ? pointer != p : childPointer != p)
         if let child = under { enterChild(child, at: p) }
-        if let child = child(p, stoppingAt: { Self.interactive($0) || Self.draggable($0) || Self.scrollable($0) || $0 === handler?.element }),
-           swallower == nil || child.hostElement.map({ painter.below(swallower, $0) }) == true,
-           child.scroll(child.local(p), dx: dx, dy: dy, precise: precise, modifiers: modifiers) {
-            glideOwner = GlideOwner(screen: child)
-            return true
+        var passed: [Screen] = []
+        while let child = child(p, stoppingAt: { Self.interactive($0) || Self.draggable($0) || Self.scrollable($0) || $0 === handler?.element }, under: passed),
+              swallower == nil || child.hostElement.map({ painter.below(swallower, $0) }) == true {
+            if child.scroll(child.local(p), dx: dx, dy: dy, precise: precise, modifiers: modifiers) {
+                glideOwner = GlideOwner(screen: child)
+                return true
+            }
+            guard child.passesThroughNonInteractive else { break }
+            passed.append(child)
         }
         if tokens == nil, swallower != nil {
             if pointerChanged { hoverAfterScroll(p) }
@@ -2311,6 +2329,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func hoverAfterScroll(_ p: CGPoint) {
+        guard parent == nil || parent?.hoveredChild === self else { return }
         if let child = child(p) {
             enterChild(child, at: p)
             child.hoverAfterScroll(child.local(p))
