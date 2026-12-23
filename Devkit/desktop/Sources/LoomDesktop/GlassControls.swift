@@ -153,28 +153,13 @@ final class PressGlass {
 }
 
 final class LensGlass {
-    static let slide = MetalGlassSpring(response: 0.47, dampingFraction: 0.7)
-
     weak var element: Element?
     private(set) var lifted = false
     private var width = MetalGlassSpringValue(0)
     private var height = MetalGlassSpringValue(0)
     private var progress = MetalGlassSpringValue(0)
-    private var position: MetalGlassSpringValue
-    private var on: Bool
-    var offset = 0.0
 
-    init(_ element: Element, on: Bool) {
-        self.element = element
-        self.on = on
-        position = MetalGlassSpringValue(on ? 1 : 0)
-    }
-
-    func select(_ value: Bool) {
-        guard value != on else { return }
-        on = value
-        position.retarget(value ? 1 : 0, spring: Self.slide, at: GlassClock.now())
-    }
+    init(_ element: Element) { self.element = element }
 
     func lift(_ value: Bool, rest: CGSize, lifted size: CGSize) {
         guard value != lifted else { return }
@@ -191,19 +176,11 @@ final class LensGlass {
         progress.retarget(value ? 1 : 0, spring: spring, at: t, quantum: q)
     }
 
-    func slid(at t: Double) -> Double { position.value(at: t) }
-
     func shown(at t: Double) -> (progress: Double, size: CGSize) {
         (min(1, max(0, progress.value(at: t))), CGSize(width: max(0, width.value(at: t)), height: max(0, height.value(at: t))))
     }
 
-    func moving(at t: Double) -> Bool { ![width, height, progress, position].allSatisfy { $0.isSettled(at: t) } }
-
-    func settle(by shift: Double) {
-        let t = GlassClock.now()
-        position = MetalGlassSpringValue(position.value(at: t) + shift)
-        position.retarget(on ? 1 : 0, spring: Self.slide, at: t)
-    }
+    func moving(at t: Double) -> Bool { ![width, height, progress].allSatisfy { $0.isSettled(at: t) } }
 
     func resting(at t: Double) -> Bool { !lifted && !moving(at: t) && progress.target == 0 }
 }

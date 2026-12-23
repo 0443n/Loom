@@ -745,6 +745,7 @@ final class GlassTests: XCTestCase {
         XCTAssertEqual(programs.count, 1)
         screen.move(CGPoint(x: 30, y: 12), held: true)
         screen.up(CGPoint(x: 30, y: 12), button: 0, clicks: 1, modifiers: 0)
+        draw(screen, size)
         time = 5
         draw(screen, size)
         draw(screen, size)
@@ -758,6 +759,69 @@ final class GlassTests: XCTestCase {
         screen.down(CGPoint(x: 30, y: 12), button: 0, clicks: 1, modifiers: 0)
         screen.up(CGPoint(x: 30, y: 12), button: 0, clicks: 1, modifiers: 0)
         XCTAssertEqual(seen, "false")
+    }
+
+    func testTheLensOfASwitchSlidesAndEscapePutsItBackAtOnce() throws {
+        let size = CGSize(width: 144, height: 84)
+        let screen = try screen("state on = false\nHStack { Toggle(isOn: $on).frame(width: 44, height: 24) }.padding(h: 50, v: 30)", size: size)
+        let toggle = try XCTUnwrap(screen.hit(CGPoint(x: 72, y: 42)) { $0.kind == .toggle }?.element)
+        func place() throws -> Double { try XCTUnwrap(screen.painter.look(toggle).slide).place }
+        func lens(at moment: Double) throws -> Double {
+            time = moment
+            draw(screen, size)
+            return Double(bounds(try XCTUnwrap(programs.last)).midX)
+        }
+        screen.down(CGPoint(x: 60, y: 42), button: 0, clicks: 1, modifiers: 0)
+        XCTAssertEqual(try lens(at: 0.5), 65, accuracy: 1)
+        screen.move(CGPoint(x: 80, y: 42), held: true)
+        XCTAssertEqual(try lens(at: 0.5), 67, accuracy: 1)
+        XCTAssertEqual(try lens(at: 0.6), try 67 + 14 * place(), accuracy: 1)
+        XCTAssertEqual(try place(), 0.5, accuracy: 0.3)
+        XCTAssertEqual(try lens(at: 2), 81, accuracy: 1)
+        XCTAssertTrue(screen.takes("escape", modifiers: 0))
+        draw(screen, size)
+        XCTAssertTrue(screen.painter.lenses.isEmpty)
+        XCTAssertEqual(try place(), 0)
+        XCTAssertNil(screen.painter.wake)
+        screen.up(CGPoint(x: 80, y: 42), button: 0, clicks: 1, modifiers: 0)
+        for key in ["tab", "space"] {
+            if !screen.takes(key, modifiers: 0) { screen.key(key, modifiers: 0) }
+        }
+        draw(screen, size)
+        XCTAssertEqual(try place(), 0)
+        time = 2.1
+        draw(screen, size)
+        XCTAssertEqual(try place(), 0.5, accuracy: 0.3)
+        XCTAssertTrue(screen.painter.lenses.isEmpty)
+    }
+
+    func testTheThumbOfASwitchFadesInUnderItsLens() throws {
+        defer { Desktop.draw = nil }
+        let size = CGSize(width: 44, height: 24)
+        let screen = try screen("Toggle(value: false).onChange { emit(\"on\", newValue) }", size: size)
+        func shot(at moment: Double) throws -> Data {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+            defer { try? FileManager.default.removeItem(at: file) }
+            time = moment
+            Desktop.draw = { _ in
+                PressFades.areInstant = false
+                screen.frame(size, scale: 1, time: moment)
+            }
+            XCTAssertTrue(try Desktop.run(screen, Options(["toggle.loom", "--shot", file.path])))
+            return try Data(contentsOf: file)
+        }
+        let rest = try shot(at: 0)
+        screen.down(CGPoint(x: 10, y: 12), button: 0, clicks: 1, modifiers: 0)
+        screen.move(CGPoint(x: 15, y: 12), held: true)
+        _ = try shot(at: 1)
+        let held = try shot(at: 2)
+        XCTAssertNotEqual(held, rest)
+        screen.up(CGPoint(x: 15, y: 12), button: 0, clicks: 1, modifiers: 0)
+        XCTAssertEqual(try shot(at: 2), held)
+        let middle = try shot(at: 2.1)
+        XCTAssertNotEqual(middle, held)
+        XCTAssertNotEqual(middle, rest)
+        XCTAssertEqual(try shot(at: 5), rest)
     }
 
     func testAHeldStepSliderMovesItsLensWithThePointer() throws {

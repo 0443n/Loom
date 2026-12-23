@@ -69,6 +69,7 @@ final class Look {
     let effect: ShaderEffect?
     let isShaded: Bool
     var checkmark: Checkmark?
+    var slide: SwitchSlide?
     var linear: LinearBar?
     var reach: Area?
 

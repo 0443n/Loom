@@ -205,6 +205,7 @@ final class Painter {
         let made = Look(e, palette, type.generation)
         if kept == nil || kept is Look { e.renderObject = made }
         made.checkmark = (kept as? Look)?.checkmark
+        made.slide = (kept as? Look)?.slide
         if SeekBar.isLinear(e) { made.linear = (kept as? Look)?.linear }
         if e.kind == .codeField { made.digits = (kept as? Look)?.digits ?? CodeDigits(e) }
         if changingNodes.indices.contains(Int(e.node)), changingNodes[Int(e.node)] { made.changes = (kept as? Look)?.changes ?? ShownContent(e) }
@@ -1031,7 +1032,7 @@ final class Painter {
             }
         case .media: media(e, c, inner, radii)
         case .divider: divider(e, c, inner, shown?.dividerInk)
-        case .toggle: toggle(e, c, bounds)
+        case .toggle: toggle(e, look, c, bounds)
         case .segments: if !drawGlassSegments(e, c) { segments(e, c) }
         case .slider where SeekBar.isLinear(e): linear(e, look, c, bounds, visible)
         case .slider: slider(e, c, e.style.vertical ? bounds : inner)
@@ -1438,20 +1439,25 @@ final class Painter {
         for key in toggleChoices.keys where toggleChoices[key]?.outlivesRender() != true { toggleChoices[key] = nil }
     }
 
-    private func toggle(_ e: Element, _ c: Canvas, _ bounds: CGRect) {
+    private func toggle(_ e: Element, _ look: Look, _ c: Canvas, _ bounds: CGRect) {
         let drag = toggleDrag.flatMap { $0.element === e && $0.motion.isDragged ? $0.motion : nil }
         let on = drag?.side ?? toggleChoice(e) ?? (e.style.value != 0)
         let k = max(0, min(bounds.width / 44, bounds.height / 24))
         let disabled = e.style.disabled
+        let slide = look.slide ?? SwitchSlide()
+        look.slide = slide
+        slide.update(e, on: on, held: toggleDrag?.element === e && !disabled, offset: Double(drag?.offset ?? 0), turn: turn, at: time, still: reducesMotion || PressFades.areInstant)
+        if slide.isMoving { again(1.0 / 60) }
+        let place = CGFloat(slide.place), lift = CGFloat(slide.lift)
         let track = CGRect(x: bounds.midX - 22 * k, y: bounds.midY - 10 * k, width: 44 * k, height: 20 * k)
-        let ink = disabled ? palette.ink(e.style.disabledTint, "disabledTrack") : on ? palette.ink(e.style.tint, "accent") : palette.ink(e.style.offTint, "toggleOff")
+        let ink = disabled ? palette.ink(e.style.disabledTint, "disabledTrack")
+            : palette.ink(e.style.offTint, "toggleOff").mixed(palette.ink(e.style.tint, "accent").switchTrack, min(1, max(0, slide.place)))
         c.fill(track, Radii(Double(track.height) / 2), ink)
-        var knob = CGRect(x: track.minX + (on ? 16 : 2) * k + (drag?.offset ?? 0), y: track.minY + 2 * k, width: 26 * k, height: 16 * k)
-        if let lens = liveLens(e) {
-            lens.select(on)
-            let shift = lens.slid(at: GlassClock.now()) * Double(14 * k) + lens.offset
-            knob.origin.x = track.minX + 2 * k + CGFloat(shift)
-            if drawLens(lens, e, c, around: CGPoint(x: knob.midX, y: knob.midY)), lens.lifted { return }
+        let knob = CGRect(x: track.minX + (2 + 14 * place - 7 * lift) * k + CGFloat(slide.offset), y: track.minY + (2 - 4 * lift) * k, width: (26 + 14 * lift) * k, height: (16 + 8 * lift) * k)
+        var c = c
+        if let lens = liveLens(e), drawLens(lens, e, c, around: CGPoint(x: knob.midX, y: knob.midY)) {
+            if lens.lifted { return }
+            c.alpha *= 1 - slide.lift
         }
         c.shadow(knob, radius: Double(knob.height) / 2, dx: 0, dy: 0.5, blur: 1, Ink(0, 0, 0, 0.2))
         c.fill(knob, Radii(Double(knob.height) / 2), Ink(1, 1, 1, disabled ? 0.6 : 1))
