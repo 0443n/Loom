@@ -361,6 +361,13 @@ final class Painter {
             if c.turned(visible, { compose(e, look, shown, $0, bounds, radii, resting: resting, $1) }) { return }
             rewind(seen, scrolled)
         }
+        if let blend = look.blend, !leaf || look.draws || !e.style.pathData.isEmpty {
+            let mixed = c.mixed(e, blend) { canvas in
+                glass.capture { compose(e, look, shown, canvas, bounds, radii, resting: resting, visible) }
+            }
+            if mixed { return }
+            rewind(seen, scrolled)
+        }
         if c.alpha < canvas.alpha * 0.999, !leaf || shown != nil || look.hasParticleOverlay || look.surface.isSeen || look.draws && ![.text, .image, .media, .svg].contains(e.kind) {
             let faded = c.faded { canvas in
                 glass.capture { compose(e, look, shown, canvas, bounds, radii, resting: resting, visible) }
@@ -435,7 +442,7 @@ final class Painter {
         let leaf = !e.hasChildren
         let paintBorder: (() -> Void)?
         var surface = c
-        surface.blend = c.frame == nil ? look.blend : nil
+        surface.blend = c.frame == nil && c.mixing !== e ? look.blend : nil
         switch look.surface {
         case _ where shown != nil: paintBorder = box(e, surface, bounds, radii, shown, resting: resting, in: visible)
         case .none: paintBorder = nil
