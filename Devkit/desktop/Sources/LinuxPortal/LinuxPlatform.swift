@@ -24,6 +24,7 @@ public final class LinuxPlatform: PlatformServicing {
     public let secrets: PlatformSecrets
     public let processUsage: PlatformProcessUsage = LinuxProcessUsage()
     public let memoryPressure: PlatformMemoryPressure
+    public let power: PlatformPower = LinuxPower(bus: HostPowerBus.shared)
     public var pasteboard: PlatformPasteboard { base.pasteboard }
     public let cursor: PlatformCursor
     public var haptics: PlatformHaptics { base.haptics }
