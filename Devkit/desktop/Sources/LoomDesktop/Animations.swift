@@ -25,6 +25,8 @@ extension Insets: Blended {
         func side(_ from: CGFloat, _ to: CGFloat) -> CGFloat { max(0, CGFloat(Double(from).blended(Double(to), t))) }
         return Insets(top: side(top, to.top), leading: side(leading, to.leading), bottom: side(bottom, to.bottom), trailing: side(trailing, to.trailing))
     }
+
+    fileprivate var shownSides: [Bool] { [top > 0, leading > 0, bottom > 0, trailing > 0] }
 }
 
 extension Radii: Blended {
@@ -36,6 +38,10 @@ extension Radii: Blended {
         out.bl = max(0, bl.blended(to.bl, t))
         return out
     }
+}
+
+extension StrokeTrim: Blended {
+    func blended(_ to: StrokeTrim, _ t: Double) -> StrokeTrim { StrokeTrim(start: start.blended(to.start, t), end: end.blended(to.end, t)) }
 }
 
 extension LoomRotation3D: Blended {
@@ -134,9 +140,13 @@ struct Track<Value: Blended> {
 
     mutating func aim(_ value: Value, _ curve: LoomCurve?, at time: Double, keeps: Bool = false) -> Value {
         if let start, time - start.time >= start.curve.delay + start.curve.duration { self.start = nil }
-        if value != target, curve != nil || !keeps { start = curve.map { (value: self.value(at: time), time: time, curve: $0) } }
+        if value != target { start = run(curve, at: time, keeps: keeps) }
         target = value
         return self.value(at: time)
+    }
+
+    fileprivate func run(_ curve: LoomCurve?, at time: Double, keeps: Bool) -> (value: Value, time: Double, curve: LoomCurve)? {
+        curve.map { (value: value(at: time), time: time, curve: $0) } ?? (keeps ? start : nil)
     }
 
     var running: Bool { start != nil }
@@ -161,6 +171,8 @@ struct Shown {
     var fill: Tone
     var border: Double
     var edge: Tone
+    var sides: Insets
+    var shadow: LoomShadowPlan?
     var dividerInk: Ink?
     var gradientColors: [Ink]?
     var gradientStops: [Double]?
@@ -224,7 +236,7 @@ private struct GradientTrack<Item> {
     }
 }
 
-struct PathFrame {
+struct PathFrame: Blended {
     let content: VectorContent
     let node: VectorNode
 
@@ -240,14 +252,93 @@ struct PathFrame {
         self.node = node
     }
 
-    fileprivate func blended(_ other: PathFrame, by fraction: Double) -> PathFrame {
-        if fraction == 0 { return self }
-        if fraction == 1 { return other }
+    static func fit(_ box: CGRect, in size: CGSize) -> Affine {
+        guard box.width > 0 || box.height > 0 else { return Affine() }
+        let k = min(box.width > 0 ? Double(size.width / box.width) : .infinity, box.height > 0 ? Double(size.height / box.height) : .infinity)
+        let dx = (Double(size.width) - Double(box.width) * k) / 2, dy = (Double(size.height) - Double(box.height) * k) / 2
+        return Affine.translation(-Double(box.minX), -Double(box.minY)).then(.scale(k, k)).then(.translation(dx, dy))
+    }
+
+    fileprivate func refitted(from old: PathFrame, to new: PathFrame, in size: CGSize) -> PathFrame {
+        guard let from = old.content.box(old.node), let to = new.content.box(new.node), from != to,
+              let back = Self.fit(to, in: size).inverse else { return self }
+        let move = Self.fit(from, in: size).then(back)
         var result = content
-        result.points = zip(content.points, other.content.points).map { a, b in
-            Float(Double(a) + (Double(b) - Double(a)) * fraction)
+        for i in stride(from: 0, to: result.points.count - 1, by: 2) {
+            let point = move.apply(Double(result.points[i]), Double(result.points[i + 1]))
+            result.points[i] = Float(point.x)
+            result.points[i + 1] = Float(point.y)
         }
         return PathFrame(content: result, node: node)
+    }
+
+    func blended(_ to: PathFrame, _ t: Double) -> PathFrame {
+        if t == 0 { return self }
+        if t == 1 { return to }
+        var result = content
+        result.points = zip(content.points, to.content.points).map { a, b in
+            Float(Double(a) + (Double(b) - Double(a)) * t)
+        }
+        return PathFrame(content: result, node: node)
+    }
+}
+
+private struct MorphingPath {
+    private var data: String
+    private var track: Track<PathFrame>?
+
+    init(_ data: String) { self.data = data }
+
+    var running: Bool { track != nil }
+
+    mutating func aim(_ next: String, fits: Bool, in size: CGSize, _ curve: LoomCurve?, at time: Double, keeps: Bool) -> PathFrame? {
+        if next != data {
+            let old = track ?? PathFrame(data).map(Track.init)
+            track = nil
+            data = next
+            if let old, let run = old.run(curve, at: time, keeps: keeps), let new = PathFrame(next),
+               let start = LoomPathMorph.start(from: fits ? run.value.refitted(from: old.target, to: new, in: size) : run.value, to: new, commands: \.content.verbs) {
+                var morph = Track(start)
+                _ = morph.aim(new, run.curve, at: run.time)
+                track = morph
+            }
+        }
+        guard let target = track?.target, let shown = track?.aim(target, curve, at: time), track?.running == true else {
+            track = nil
+            return nil
+        }
+        return shown
+    }
+}
+
+private struct MovingShadow {
+    private var plan: LoomShadowPlan?
+    private var opacity, radius: Track<Double>
+    private var offset: Track<CGPoint>
+
+    init(_ plan: LoomShadowPlan?) {
+        self.plan = plan
+        opacity = Track(Double(plan?.opacity ?? 0))
+        radius = Track(Double(plan?.radius ?? 0))
+        offset = Track(CGPoint(x: plan?.offset.width ?? 0, y: plan?.offset.height ?? 0))
+    }
+
+    var running: Bool { opacity.running || radius.running || offset.running }
+
+    mutating func aim(_ next: LoomShadowPlan?, _ curve: LoomCurve?, fading: LoomCurve?, at time: Double, keeps: Bool) -> LoomShadowPlan? {
+        guard plan != nil || next != nil else { return nil }
+        let strength = opacity.aim(Double(next?.opacity ?? 0), fading, at: time, keeps: keeps)
+        guard var shown = next ?? (opacity.running ? plan : nil) else {
+            self = MovingShadow(nil)
+            return nil
+        }
+        let glide = plan == nil ? nil : curve
+        plan = shown
+        let place = offset.aim(CGPoint(x: shown.offset.width, y: shown.offset.height), glide, at: time, keeps: keeps)
+        shown.offset = CGSize(width: place.x, height: place.y)
+        shown.radius = max(0, CGFloat(radius.aim(Double(shown.radius), glide, at: time, keeps: keeps)))
+        shown.opacity = min(1, max(0, Float(strength)))
+        return shown
     }
 }
 
@@ -278,7 +369,7 @@ private struct PathTrack {
             return frames[min(index, frames.count - 1)]
         }
         guard let part = segments.sample(at: progress), part.fraction.isFinite else { return nil }
-        return frames[part.from].blended(frames[part.to], by: part.fraction)
+        return frames[part.from].blended(frames[part.to], part.fraction)
     }
 }
 
@@ -356,8 +447,9 @@ private struct DesktopKeyframes {
             }
             look.gradientStops = gradientStops?.sample(u, count: max(2, count)) { a, b, t in a + (b - a) * t }
         }
-        if !e.style.pathData.isEmpty { look.pathFrame = path?.sample(u) }
-        guard look.pathFrame != nil || fill != nil || !tracks.isEmpty || look.gradientColors != nil || look.gradientStops != nil || look.gradientAngle != nil else { return false }
+        let shape = path?.sample(u)
+        if let shape { look.pathFrame = shape }
+        guard shape != nil || fill != nil || !tracks.isEmpty || look.gradientColors != nil || look.gradientStops != nil || look.gradientAngle != nil else { return false }
         func sample(_ name: String) -> Double? {
             guard let value = tracks[name]?.value(at: u), value.isFinite else { return nil }
             return value
@@ -367,7 +459,7 @@ private struct DesktopKeyframes {
             look.dashPhase = sample("lineDashPhase")
             let start = sample("strokeStart"), end = sample("strokeEnd")
             if start != nil || end != nil {
-                let trim = StrokeTrim(e.style.stroke)
+                let trim = look.pathStroke ?? StrokeTrim(e.style.stroke)
                 look.pathStroke = StrokeTrim(start: start ?? trim.start, end: end ?? trim.end)
             }
         }
@@ -422,6 +514,7 @@ final class Animations {
         var lent = false
         var center: Track<CGPoint>, size: Track<CGSize>, padding: Track<Insets>, opacity: Track<Double>, turn: Track<Turn>
         var radii: Track<Radii>, fill: Track<Tone>, border: Track<Double>, edge: Track<Tone>, blur: Track<Double>
+        var path: MorphingPath, stroke: Track<StrokeTrim>, sides: Track<Insets>, shadow: MovingShadow
 
         init(_ e: Element, _ look: Shown) {
             element = e
@@ -437,12 +530,16 @@ final class Animations {
             border = Track(look.border)
             edge = Track(look.edge)
             blur = Track(Look.blur(e))
+            path = MorphingPath(e.style.pathData)
+            stroke = Track(StrokeTrim(e.style.stroke))
+            sides = Track(look.sides)
+            shadow = MovingShadow(look.shadow)
         }
 
         var origin: CGPoint { CGPoint(x: center.target.x - size.target.width / 2, y: center.target.y - size.target.height / 2) }
 
         var running: Bool {
-            center.running || size.running || padding.running || opacity.running || turn.running || radii.running || fill.running || border.running || edge.running || blur.running
+            center.running || size.running || padding.running || opacity.running || turn.running || radii.running || fill.running || border.running || edge.running || blur.running || path.running || stroke.running || sides.running || shadow.running
         }
     }
 
@@ -692,6 +789,14 @@ final class Animations {
         out.edge = motion.edge.aim(look.edge, recolor, at: time, keeps: keeps)
         let blur = motion.blur.aim(Look.blur(e), dress, at: time, keeps: keeps)
         if motion.blur.running { out.blur = max(0, blur) }
+        out.pathFrame = motion.path.aim(s.pathData, fits: s.contentMode != "original", in: out.frame.size, dress, at: time, keeps: keeps)
+        let grows = LoomPathMorph.start(from: motion.sides.target, to: look.sides, commands: \.shownSides) != nil
+        out.sides = motion.sides.aim(look.sides, grows ? dress : nil, at: time, keeps: keeps && grows)
+        out.shadow = motion.shadow.aim(look.shadow, dress, fading: recolor, at: time, keeps: keeps)
+        if e.kind == .svg || !s.pathData.isEmpty {
+            let trim = motion.stroke.aim(StrokeTrim(s.stroke), dress, at: time, keeps: keeps)
+            if motion.stroke.running { out.pathStroke = trim }
+        }
         return present(motion, out)
     }
 }
