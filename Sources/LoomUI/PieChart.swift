@@ -367,20 +367,7 @@ final class PieChartLayer: LoomLayer {
     var isTicking: Bool { stopFrames != nil }
 
     static func easeInOut(_ x: CGFloat) -> CGFloat {
-        let x1: CGFloat = 0.42, y1: CGFloat = 0, x2: CGFloat = 0.58, y2: CGFloat = 1
-        func a(_ a1: CGFloat, _ a2: CGFloat) -> CGFloat { 1 - 3 * a2 + 3 * a1 }
-        func b(_ a1: CGFloat, _ a2: CGFloat) -> CGFloat { 3 * a2 - 6 * a1 }
-        func c(_ a1: CGFloat) -> CGFloat { 3 * a1 }
-        func bezier(_ t: CGFloat, _ a1: CGFloat, _ a2: CGFloat) -> CGFloat { ((a(a1, a2) * t + b(a1, a2)) * t + c(a1)) * t }
-        func slope(_ t: CGFloat, _ a1: CGFloat, _ a2: CGFloat) -> CGFloat { 3 * a(a1, a2) * t * t + 2 * b(a1, a2) * t + c(a1) }
-        var t = x
-        for _ in 0..<4 {
-            let s = slope(t, x1, x2)
-            if s == 0 { break }
-            t -= (bezier(t, x1, x2) - x) / s
-        }
-        let value = bezier(t, y1, y2)
-        return value >= 0.997 ? 1 : value
+        CGFloat(LoomPieChartSimulation.easeInOut(Double(x)))
     }
 
     deinit {
@@ -463,49 +450,22 @@ final class PieChartLayer: LoomLayer {
     }
 
     static func simulate(_ sel0: [CGFloat], _ rad0: [CGFloat], selected: Int?) -> ([CGFloat], [CGFloat], Int) {
-        let n = sel0.count
-        let step = hoverStep
-        var sel = sel0, rad = rad0
-        var outSel = sel0, outRad = rad0
-        var count = 1
-        var nextSel = sel, nextRad = rad
-        while count < 512 {
-            var any = false
-            for i in 0..<n {
-                if i == selected {
-                    nextSel[i] = min(sel[i] + step, 1)
-                } else {
-                    nextSel[i] = sel[i] > 0 ? max(0, sel[i] - step) : 0
-                }
-                if nextSel[i] > 0 { any = true }
-            }
-            for i in 0..<n {
-                nextRad[i] = any && nextSel[i] == 0 ? min(rad[i] + step, 1) : max(rad[i] - step, 0)
-            }
-            if nextSel == sel && nextRad == rad { break }
-            outSel.append(contentsOf: nextSel)
-            outRad.append(contentsOf: nextRad)
-            sel = nextSel
-            rad = nextRad
-            count += 1
-        }
-        return (outSel, outRad, count)
+        let initialSel: [Double] = sel0.map { Double($0) }
+        let initialRad: [Double] = rad0.map { Double($0) }
+        let stepValue: Double = Double(hoverStep)
+        let result = LoomPieChartSimulation.simulate(initialSel, initialRad, selected: selected, step: stepValue)
+        let outSel: [CGFloat] = result.selection.map { CGFloat($0) }
+        let outRad: [CGFloat] = result.radius.map { CGFloat($0) }
+        return (outSel, outRad, result.count)
     }
 
     func item(at point: CGPoint) -> Item? {
-        let size = bounds.size
-        let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        let side = min(size.width, size.height)
-        let radius = side / 2 - model.strokeWidth - 8
-        let innerRadius = side / 2.5 / 2
-        let distance = hypot(center.x - point.x, center.y - point.y)
-        if distance > radius || distance < innerRadius { return nil }
-        let angle = atan2(center.y - point.y, center.x - point.x) + .pi
-        for item in model.items {
-            guard let slice = sections[item.id]?.key else { continue }
-            if angle >= slice.start && angle <= slice.end || angle + .pi * 2 >= slice.start && angle + .pi * 2 <= slice.end { return item }
+        let slices: [LoomPieChartSimulation.SliceRange] = model.items.compactMap { item in
+            guard let slice = sections[item.id]?.key else { return nil }
+            return LoomPieChartSimulation.SliceRange(id: item.id, start: Double(slice.start), end: Double(slice.end))
         }
-        return nil
+        guard let id = LoomPieChartSimulation.hitSliceId(point: point, size: bounds.size, strokeWidth: Double(model.strokeWidth), slices: slices) else { return nil }
+        return model.items.first { $0.id == id }
     }
 
     var particlesFrozen = false {

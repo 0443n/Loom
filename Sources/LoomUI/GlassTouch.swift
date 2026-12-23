@@ -29,52 +29,25 @@ final class LoomGlassTouch {
     }
 
     static func isInteractive(_ e: Element) -> Bool {
-        let v = e.style.backdrop
-        guard LoomSurfaceValues.field(v, "material")?.text == "glass" else { return false }
-        return LoomSurfaceValues.field(v, "interactive")?.isTruthy ?? false
+        LoomGlassTouchPlan.isInteractive(e)
     }
 
     static func target(_ e: Element) -> Element? {
-        var c: Element? = e
-        while let x = c {
-            if isInteractive(x) { return x }
-            c = x.parent
-        }
-        return ancestorPressed(e)
+        LoomGlassTouchPlan.target(e)
     }
 
     static func ancestorPressed(_ e: Element) -> Element? {
-        for child in e.children {
-            if isInteractive(child), LoomSurfaceValues.field(child.style.backdrop, "ancestorPress")?.isTruthy == true { return child }
-            if child.kind.isTransparent, let found = ancestorPressed(child) { return found }
-        }
-        return nil
+        LoomGlassTouchPlan.ancestorPressed(e)
     }
 
     static func transform(size: CGSize, tracking: Bool, stretch: CGPoint) -> CATransform3D {
-        let width = max(1, size.width), height = max(1, size.height)
-        let aspect = width / height
+        let s = LoomGlassTouchPlan.stretch(size: size, tracking: tracking, delta: stretch)
         guard tracking else { return CATransform3DIdentity }
-        let base = 1 + 4 / (width < height ? height : width)
-        let x = stretch.x / aspect
-        let length = (x * x + stretch.y * stretch.y).squareRoot()
-        guard length != 0 else { return CATransform3DMakeScale(base, base, 1) }
-        let normal = CGPoint(x: x / length, y: stretch.y / length)
-        let k = -1 / ((length / height) / (5 * aspect) + 1) + 1
-        let extra = (height + 16 / aspect) / height - 1
-        let t = extra * k * aspect
         var m = CATransform3DIdentity
-        if abs(normal.x) > abs(normal.y) {
-            let d = abs(normal.x) - abs(normal.y)
-            m.m11 = base * (1 + t * d)
-            m.m22 = base * (1 / (1 + t * d))
-        } else {
-            let d = abs(normal.y) - abs(normal.x)
-            m.m11 = base * (1 / (1 + t * d))
-            m.m22 = base * (1 + t * d)
-        }
-        m.m41 = normal.x * 24 * k
-        m.m42 = normal.y * 24 * k
+        m.m11 = CGFloat(s.scaleX)
+        m.m22 = CGFloat(s.scaleY)
+        m.m41 = CGFloat(s.tx)
+        m.m42 = CGFloat(s.ty)
         return m
     }
 

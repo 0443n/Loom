@@ -1,30 +1,14 @@
 import AppKit
 import LoomCore
 
-struct LoomSymbolStyle: Hashable {
-    let size: CGFloat
-    let weight: String?
-    let fallback: String?
-
-    init?(_ value: Value) {
-        guard case let .record(r) = value else { return nil }
-        let size = r["size"]?.asDouble ?? 0
-        self.size = size.isFinite ? CGFloat(max(0, min(size, 1024))) : 0
-        weight = r["weight"]?.asString.flatMap { $0.isEmpty ? nil : $0 }
-        fallback = r["fallback"]?.asString.flatMap { $0.isEmpty ? nil : $0 }
-    }
-
+extension LoomSymbolStyle {
     static func of(_ e: Element, name: String) -> LoomSymbolStyle? {
-        guard case .record = e.style.symbol, ImageLayer.isSymbolName(name) else { return nil }
-        return LoomSymbolStyle(e.style.symbol)
+        style(from: e.style.symbol, isSymbol: ImageLayer.isSymbolName(name))
     }
 
     static func fallback(_ e: Element, name: String) -> String? {
-        guard let style = of(e, name: name), let fallback = style.fallback, !isAvailable(name) else { return nil }
-        return fallback
+        fallback(from: e.style.symbol, isSymbol: ImageLayer.isSymbolName(name), available: { isAvailable(name) })
     }
-
-    static func isAvailable(_ name: String) -> Bool { LoomSymbolAvailability.isAvailable(name) }
 
     private struct SizeKey: Hashable {
         let name: String
@@ -53,13 +37,6 @@ struct LoomSymbolStyle: Hashable {
 
     static func rasterSize(_ e: Element, mode: String, scale: CGFloat) -> CGSize? {
         guard !mode.isEmpty, LoomImageTransform.nine(mode) == nil, LoomImageTransform.slice(mode) == nil, scale > 0, let natural = naturalSize(e) else { return nil }
-        return CGSize(width: ceil(natural.width * scale) / scale, height: ceil(natural.height * scale) / scale)
-    }
-
-    static func drawRect(natural: CGSize, in size: CGSize, shrinkOnly: Bool) -> CGRect {
-        let fit = min(size.width / max(natural.width, 1), size.height / max(natural.height, 1))
-        let f = shrinkOnly ? min(fit, 1) : fit
-        let w = natural.width * f, h = natural.height * f
-        return CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
+        return rasterSize(natural: natural, mode: mode, hasSliceOrNine: false, scale: scale)
     }
 }
