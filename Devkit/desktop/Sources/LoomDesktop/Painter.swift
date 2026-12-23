@@ -30,6 +30,7 @@ final class Painter {
     var art: ((String, Canvas, CGRect) -> Bool)?
     var menu: EditMenu?
     var scrolled: (element: Element, at: Double)?
+    let bar = ScrollBar()
     let swipes: RowSwipes
     var embed: ((String, Canvas, CGRect, Radii) -> Bool)?
     private(set) var wake: Double?
@@ -1053,23 +1054,24 @@ final class Painter {
         }
     }
 
-    static func scrollIndicator(_ e: Element) -> CGRect? {
-        guard e.kind == .scroll, e.style.scrollIndicators, e.maxScrollOffset > 0 else { return nil }
-        let insets = e.styleScrollerInsets
-        let top = max(0, insets?.top ?? 0)
-        let track = e.frame.height - top - max(0, insets?.bottom ?? 0)
-        guard track > 4 else { return nil }
-        let height = min(track - 4, max(24, track * e.frame.height / e.contentSize.height))
-        let progress = min(1, max(0, e.scrollOffset.y / e.maxScrollOffset))
-        let y = top + 2 + (track - 4 - height) * progress
-        return CGRect(x: e.frame.width - 8, y: y, width: 6, height: height)
+    static func scrollIndicator(_ e: Element) -> CGRect? { ScrollBar.Track(e)?.knob }
+
+    func indicator(_ e: Element) -> Double {
+        if bar.shown === e { return 1 }
+        guard let scrolled, scrolled.element === e else { return 0 }
+        return max(0, min(1, (1.2 - (time - scrolled.at)) / 0.3))
     }
 
     private func scroller(_ e: Element, _ c: Canvas) {
-        guard let scrolled, scrolled.element === e else { return }
-        let age = time - scrolled.at
-        guard age < 1.2, let rect = Self.scrollIndicator(e) else { return }
-        c.fill(rect, Radii(3), palette.ink(.token("text"), "text").faded(0.35 * min(1, (1.2 - age) / 0.3)))
-        again(age < 0.9 ? 0.9 - age : 1.0 / 60)
+        let strength = indicator(e)
+        guard strength > 0, var knob = Self.scrollIndicator(e) else { return }
+        let ink = palette.ink(.token("text"), "text").faded(0.35 * strength)
+        if bar.shown === e {
+            knob = CGRect(x: knob.minX - 2, y: knob.minY, width: knob.width + 2, height: knob.height)
+        } else if let scrolled {
+            let age = time - scrolled.at
+            again(age < 0.9 ? 0.9 - age : 1.0 / 60)
+        }
+        c.fill(knob, Radii(Double(knob.width) / 2), ink)
     }
 }

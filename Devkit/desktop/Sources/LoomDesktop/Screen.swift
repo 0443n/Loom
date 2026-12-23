@@ -208,6 +208,7 @@ final class Screen: LoomRuntimeDelegate {
         }
         if parent == nil { GlassSetting.report() }
         var root = session.layout(in: size)
+        if followBar() { root = session.layout(in: size) }
         if let e = unrevealed {
             unrevealed = nil
             if e === painter.field?.element {
@@ -260,7 +261,10 @@ final class Screen: LoomRuntimeDelegate {
             child.exit()
             hoveredChild = nil
         }
-        if let child = pressedChild, !nested.values.contains(where: { $0 === child }) { child.cancelReorder() }
+        if let child = pressedChild, !nested.values.contains(where: { $0 === child }) {
+            child.cancelReorder()
+            child.releaseBar()
+        }
         if hoveredChild == nil, pointer != nil { cursor() }
         publish()
         if parent == nil { describe() }
@@ -270,7 +274,7 @@ final class Screen: LoomRuntimeDelegate {
     }
 
     private var keptElements: [Element] {
-        [painter.field?.element, painter.selection?.element, pinched, painter.pressed, drag, gesture?.element, painter.reorder?.row, hoverTarget].compactMap { $0 } + dropTargets + painter.swipes.elements
+        [painter.field?.element, painter.selection?.element, pinched, painter.pressed, drag, gesture?.element, painter.reorder?.row, painter.bar.held, hoverTarget].compactMap { $0 } + dropTargets + painter.swipes.elements
     }
 
     private func isBusy(_ e: Element) -> Bool { runtime.hasBusy && e.isInBusySubtree }
@@ -381,7 +385,7 @@ final class Screen: LoomRuntimeDelegate {
 
     private func cursor() {
         guard let p = pointer else { return }
-        if painter.menu != nil { return loom_cursor(0) }
+        if painter.menu != nil || painter.bar.shown != nil { return loom_cursor(0) }
         var firstText: (Element, CGPoint)?
         var name = ""
         let field = hit(runtime.root, p) { e, local in
@@ -400,8 +404,9 @@ final class Screen: LoomRuntimeDelegate {
         loom_cursor(kinds[name] ?? 0)
     }
 
-    private func hover(_ p: CGPoint?) {
-        pointer = p
+    private func hover(_ point: CGPoint?) {
+        pointer = point
+        let p = showBar(at: point) ? nil : point
         hoverSegments(p)
         tooltips.aim(at: p.flatMap { painter.pressed == nil && gesture?.active != true && painter.reorder?.isLifted != true ? hit($0, { !$0.style.tooltip.isEmpty })?.element : nil }, p)
         let top = p.flatMap { hit($0, { !$0.kind.isTransparent }) }
@@ -430,7 +435,7 @@ final class Screen: LoomRuntimeDelegate {
     }
 
     private func child(_ p: CGPoint, stoppingAt blocks: (Element) -> Bool = { Screen.interactive($0) || Screen.draggable($0) }) -> Screen? {
-        guard !nested.isEmpty else { return nil }
+        guard !nested.isEmpty, !files.isEmpty || painter.bar.target(at: p, in: self) == nil else { return nil }
         return hit(p) { blocks($0) || ($0.kind == .media && self.nested[Painter.source($0)] != nil) }.flatMap { nested[Painter.source($0.element)] }
     }
 
@@ -438,6 +443,7 @@ final class Screen: LoomRuntimeDelegate {
 
     private func preparePress(at p: CGPoint, button: UInt32) -> Bool {
         pressedChild = child(p)
+        if button == 0, painter.bar.target(at: p, in: self) != nil { return true }
         let childKeepsFocus = pressedChild.map { child in
             child.painter.menu == nil && child.preparePress(at: child.local(p), button: button)
         } ?? false
@@ -514,7 +520,16 @@ final class Screen: LoomRuntimeDelegate {
     }
 
     func move(_ p: CGPoint, held: Bool, modifiers: UInt32 = 0) {
-        if !held { cancelReorder() }
+        if !held {
+            cancelReorder()
+            releaseBar()
+        }
+        painter.bar.isFrozen = held
+        if painter.bar.isPressed {
+            painter.bar.pointer = p
+            _ = followBar()
+            return
+        }
         if let menu = painter.menu {
             pointer = p
             painter.menu?.selected = menu.command(at: p)
@@ -743,10 +758,11 @@ final class Screen: LoomRuntimeDelegate {
             return loom_host_redraw()
         }
         guard parent != nil || CGRect(origin: .zero, size: size).contains(p) else { return }
-        if button != 0, painter.reorder?.isHeld == true { return }
+        if button != 0, painter.reorder?.isHeld == true || painter.bar.isPressed { return }
         finishReorder()
         cancelGlass()
         pressedAt = p
+        if button == 0, pressBar(at: p, jumps: modifiers & 4 != 0) { return }
         swipePress = button == 0 && pressSwipe(p)
         if swipePress { return }
         let keep = keepingFocus ?? preparePress(at: p, button: button)
@@ -880,6 +896,12 @@ final class Screen: LoomRuntimeDelegate {
     func up(_ p: CGPoint, button: UInt32, clicks: Int, modifiers: UInt32) {
         let linkOnPress = pressedLink
         if button == 0 { pressedLink = nil }
+        if painter.bar.isPressed {
+            guard button == 0 else { return }
+            releaseBar()
+            return hover(p)
+        }
+        painter.bar.isFrozen = false
         if button == 0, painter.presses.target != nil {
             painter.presses.end(at: clock.now)
             loom_host_redraw()
@@ -1279,12 +1301,57 @@ final class Screen: LoomRuntimeDelegate {
         if step.axis == .vertical {
             e.scrollOffset.y = CGFloat(step.newOffset)
             e.sticksToBottom = e.scrollOffset.y >= e.maxScrollOffset - 0.5
-            painter.scrolled = (e, painter.time)
+            painter.scrolled = (e, clock.now)
         } else if e.isPager {
             swipe(e, to: CGFloat(step.newOffset))
         } else {
             e.scrollOffset.x = CGFloat(step.newOffset)
         }
+    }
+
+    var bar: ScrollBar { painter.bar }
+
+    func indicator(_ e: Element) -> Double { painter.indicator(e) }
+
+    private func showBar(at p: CGPoint?) -> Bool {
+        if painter.bar.isPressed { return true }
+        let found = p.flatMap { painter.bar.target(at: $0, in: self) }?.track.element
+        if let old = painter.bar.show(found) { painter.scrolled = (old, clock.now) }
+        return found != nil
+    }
+
+    private func pressBar(at p: CGPoint, jumps: Bool) -> Bool {
+        guard let (e, offset) = painter.bar.press(at: p, jumps: jumps, in: self) else { return false }
+        _ = closeSwipes()
+        cancelLongPress()
+        (pressedChild, painter.pressed, drag, swipePress, selecting, selectingText) = (nil, nil, nil, false, false, false)
+        hoveredChild?.exit()
+        hoveredChild = nil
+        _ = painter.bar.show(e)
+        hover(p)
+        if offset != e.scrollOffset.y { moveBar(e, to: offset) }
+        return true
+    }
+
+    private func moveBar(_ e: Element, to offset: CGFloat) {
+        apply(ScrollStep(targetID: "bar", axis: .vertical, newOffset: Double(offset), consumed: Double(offset - e.scrollOffset.y)), to: e)
+        loom_host_redraw()
+    }
+
+    private func followBar() -> Bool {
+        guard let e = painter.bar.held else { return false }
+        guard fieldIsVisible(e), !isBusy(e), ScrollBar.Track(e) != nil, let at = window(e).inverse?.apply(painter.bar.pointer) else {
+            painter.bar.letGo()
+            return false
+        }
+        guard let offset = painter.bar.offset(at: at.y) else { return false }
+        moveBar(e, to: offset)
+        return true
+    }
+
+    private func releaseBar() {
+        for child in nested.values { child.releaseBar() }
+        if painter.bar.isPressed { painter.bar.release() }
     }
 
     enum Pinch: UInt32 { case began, changed, ended, cancelled }
@@ -2051,6 +2118,6 @@ final class Screen: LoomRuntimeDelegate {
         guard let step = steps[name] else { return }
         e.scrollOffset.y = min(max(0, e.scrollOffset.y + step), e.maxScrollOffset)
         e.sticksToBottom = e.scrollOffset.y >= e.maxScrollOffset - 0.5
-        painter.scrolled = (e, painter.time)
+        painter.scrolled = (e, clock.now)
     }
 }
