@@ -34,6 +34,7 @@ mod launcher;
 mod layouts;
 #[cfg(feature = "capture")]
 mod lifecycle;
+mod loom_shader;
 mod media;
 #[cfg(target_os = "linux")]
 mod monitors;
