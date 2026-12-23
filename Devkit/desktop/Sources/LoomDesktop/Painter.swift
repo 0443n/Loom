@@ -534,7 +534,7 @@ final class Painter {
         }
         let look = glass.enabled && glassSegments(e) == nil ? glassLook(e) : nil
         if !s.pathData.isEmpty {
-            if look == nil { flatOutline(e, c, bounds) }
+            if look == nil { flatOutline(e, c, bounds, frame: shown?.pathFrame) }
             path(e, c, bounds, shown)
             if let look { glassPath(e, look, c, resting, bounds, shown) }
             return nil
@@ -689,10 +689,10 @@ final class Painter {
             }
             let center = unit("center") ?? unit("start") ?? CGPoint(x: 0.5, y: 0.5)
             let angle: Double
-            if g["startAngle"] == nil, let end = unit("end") {
+            if shown?.gradientAngle == nil, g["startAngle"] == nil, let end = unit("end") {
                 angle = atan2(Double(end.y - center.y), Double(end.x - center.x))
             } else {
-                let a = g["startAngle"]?.asDouble ?? 0
+                let a = shown?.gradientAngle ?? g["startAngle"]?.asDouble ?? 0
                 angle = a.isFinite && a.truncatingRemainder(dividingBy: 2 * .pi) != 0 ? atan2(sin(a), cos(a)) : 0
             }
             return Gradient(stops: zip(places, inks).map { ($0, $1) }, angle: angle, conic: center)
@@ -731,7 +731,7 @@ final class Painter {
         return Gradient(stops: stops.map { ((offset + $0.at * length) / span, $0.ink) }, angle: atan2(dy, dx) * 180 / .pi + 90)
     }
 
-    func outline(_ e: Element, _ c: Canvas, _ bounds: CGRect) -> (VectorContent, VectorNode, Canvas)? {
+    func outline(_ e: Element, _ c: Canvas, _ bounds: CGRect, frame: PathFrame? = nil) -> (VectorContent, VectorNode, Canvas)? {
         let s = e.style
         guard let vector = images.path(s.pathData), let node = vector.content.nodes.first(where: { !$0.group && $0.verbCount > 0 }), let box = vector.content.box(node) else { return nil }
         var inner = c
@@ -740,12 +740,12 @@ final class Painter {
             let dx = (Double(bounds.width) - Double(box.width) * k) / 2, dy = (Double(bounds.height) - Double(box.height) * k) / 2
             inner.t = Affine.translation(-Double(box.minX), -Double(box.minY)).then(.scale(k, k)).then(.translation(dx, dy)).then(c.t)
         }
-        return (vector.content, node, inner)
+        return (frame?.content ?? vector.content, frame?.node ?? node, inner)
     }
 
     private func path(_ e: Element, _ c: Canvas, _ bounds: CGRect, _ shown: Shown?) {
         let s = e.style
-        guard let (vector, node, inner) = outline(e, c, bounds) else { return }
+        guard let (vector, node, inner) = outline(e, c, bounds, frame: shown?.pathFrame) else { return }
         if let ink = shown?.fill.ink ?? palette.ink(s.background ?? s.foreground) {
             loom_path_begin()
             inner.trace(vector, node)
@@ -754,9 +754,18 @@ final class Painter {
         let border = shown?.border ?? Double(s.borderWidth)
         guard border > 0 else { return }
         loom_path_begin()
-        inner.trace(vector, node, stroke: s.stroke)
-        let dash = s.dash.asList ?? s.dash.fields?["pattern"]?.asList ?? []
-        for length in dash.compactMap(\.asDouble) { loom_path_dash(Float(length * c.t.magnitude)) }
+        let lengths = (s.dash.asList ?? s.dash.fields?["pattern"]?.asList ?? s.dash.fields?["value"]?.asList ?? []).compactMap(\.asDouble)
+        let phase = shown?.dashPhase ?? s.dash.fields?["phase"]?.asDouble ?? 0
+        let dash = StrokeDash(lengths, phase: phase, scale: c.t.magnitude / inner.t.magnitude)
+        let trim = shown?.pathStroke ?? StrokeTrim(s.stroke)
+        let complete = inner.trace(vector, node, stroke: trim, dash: dash)
+        if !complete {
+            loom_path_begin()
+            inner.trace(vector, node, stroke: trim)
+        }
+        if dash == nil || !complete {
+            for length in lengths { loom_path_dash(Float(length * c.t.magnitude)) }
+        }
         let caps = ["butt": 0, "round": 1, "square": 2], joins = ["miter": 0, "round": 1, "bevel": 2]
         loom_path_stroke((shown?.edge.ink ?? palette.ink(s.borderColor, "separator")).faded(c.alpha).packed, Float(border * c.t.magnitude), UInt32(caps[s.lineCap] ?? 0), UInt32(joins[s.lineJoin] ?? 0))
     }
