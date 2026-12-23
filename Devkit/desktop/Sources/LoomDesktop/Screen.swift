@@ -718,9 +718,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         endScrollGesture(.ended)
         guard painter.swipes.tracks else { return liftScroll() }
         painter.swipes.lift()
-        #if !os(macOS)
         scrollRouter.reset()
-        #endif
         return true
     }
 
