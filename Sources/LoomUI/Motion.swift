@@ -96,7 +96,10 @@ final class LoomTransformAction: NSObject, CAAction {
 
 extension Renderer {
     func visualFrameInRoot(_ layer: CALayer) -> CGRect {
-        guard let shown = layer.presentation() else { return modelFrameInRoot(layer) }
+        guard let shown = layer.presentation() else {
+            let frame = modelFrameInRoot(layer)
+            return zoomGroup?.beforeMove(frame) ?? frame
+        }
         return shown.convert(shown.bounds, to: root.presentation() ?? root)
     }
 
