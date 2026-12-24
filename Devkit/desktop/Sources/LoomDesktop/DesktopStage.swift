@@ -503,6 +503,10 @@ final class DesktopStage {
         for child in layer.paintedSublayers { collect(child, at: frame.origin, scale: scale, clip: inner, radius: 0, opacity: opacity, into: &placed) }
     }
 
+    var embeddedScreens: [Screen] { order.compactMap { $0.surface as? Screen } }
+
+    func holder(of id: String) -> Screen? { embeddedScreens.last { $0.hasElement(id) } }
+
     func takesKey(_ name: String, modifiers: UInt32) -> Bool {
         if name == "tab", modifiers & 14 == 0, entersPane(back: modifiers & 1 != 0) { return true }
         guard let code = LoomKeyNames.code(of: name) else { return false }
@@ -634,6 +638,9 @@ final class DesktopStage {
 }
 #else
 final class DesktopStage {
+    var screen: Screen? { nil }
+    var embeddedScreens: [Screen] { [] }
+    func holder(of _: String) -> Screen? { nil }
     func arrange(in _: CGSize, scale _: Double, time _: Double) {}
     func takesKey(_: String, modifiers _: UInt32) -> Bool { false }
     func takesMouse(_: UInt32, _: CGPoint, button _: UInt32, clicks _: UInt32, modifiers _: UInt32) -> Bool { false }

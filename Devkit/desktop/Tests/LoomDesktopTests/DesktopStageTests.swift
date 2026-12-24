@@ -327,6 +327,24 @@ final class DesktopStageTests: XCTestCase {
         return root
     }
 
+    func testAnElementOfAHostedViewIsTappedByItsName() throws {
+        let root = try startList()
+        let holder = try XCTUnwrap(Desktop.holder(of: "second"))
+        XCTAssertTrue(holder === root.document.surface as? Screen)
+        let p = try holder.tapPoint("second")
+        for kind: UInt32 in 0...2 { mouse(kind, Float(p.x), Float(p.y), 0, 1, 0) }
+        settle()
+        XCTAssertEqual(navigation.controller.barTitle, "second")
+        XCTAssertTrue(Desktop.holder(of: "nothing.has.this.name") === stage.screen)
+    }
+
+    func testTheSavedTreeHasTheElementsOfTheHostedViews() throws {
+        let root = try startList()
+        XCTAssertTrue(stage.embeddedScreens.contains { $0 === root.document.surface as? Screen })
+        XCTAssertFalse(String(decoding: try stage.screen.elementTree(), as: UTF8.self).contains("\"second\""))
+        XCTAssertTrue(String(decoding: try stage.screen.elementTree(with: stage.embeddedScreens), as: UTF8.self).contains("\"second\""))
+    }
+
     private final class Card: LoomDocumentModalContent {
         let document: LoomView
         let chrome: Document
