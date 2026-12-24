@@ -6,7 +6,7 @@ public typealias LoomColor = CGColor
 public typealias LoomPixelImage = CGImage
 public typealias LoomColorSpace = CGColorSpace
 #else
-public final class LoomColor: NSObject {
+public final class LoomColor: LoomAttributeValue {
     public let red: CGFloat
     public let green: CGFloat
     public let blue: CGFloat
