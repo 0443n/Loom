@@ -247,7 +247,7 @@ mod tests {
         glass::set_window_effects,
         media::tests::exclusive,
         stage::{
-            STAGE, Shape, begin, expect_single_frame, loom_clip_pop, loom_clip_push, loom_gradient, loom_gradient_stop, loom_path_begin, loom_path_close, loom_path_fill, loom_path_line, loom_path_move, loom_quad,
+            STAGE, Shape, begin, expect_single_frame, layer::{loom_fade_begin, loom_mix_end}, loom_blend, loom_clip_pop, loom_clip_push, loom_gradient, loom_gradient_stop, loom_path_begin, loom_path_close, loom_path_fill, loom_path_line, loom_path_move, loom_quad,
             loom_shadow, reset, soft::{SHADOW_AREA, loom_blur_begin, loom_blur_end, shadow},
         },
     };
@@ -352,6 +352,40 @@ mod tests {
             let whole = canvas();
             assert!(!whole.2);
             assert!(whole.0.iter().zip(&patched.0).all(|(a, b)| a.abs_diff(*b) <= 1));
+        }
+        reset();
+    }
+
+    #[test]
+    fn a_changed_part_below_a_blend_is_mixed_again() {
+        let _guard = exclusive();
+        let mixed = |mode: u32, below: u32| {
+            loom_quad(0., 0., 300., 300., 0., 0., 0., 0., 0xc0d8a0ff, 0., 0);
+            loom_quad(150.5, 140.25, 60., 40., 0., 0., 0., 0., below, 0., 0);
+            loom_blend(mode, false);
+            loom_quad(120., 120., 70., 50., 12., 12., 12., 4., 0x4080c0c0, 0., 0);
+            loom_gradient(30.);
+            loom_gradient_stop(0., 0xff8040ff);
+            loom_gradient_stop(1., 0x4020ff80);
+            loom_blend(mode, false);
+            loom_quad(170., 150., 90., 60., 20., 0., 8., 0., 0, 0., 0);
+            assert!(loom_fade_begin());
+            loom_quad(140., 160., 50., 50., 6., 6., 6., 6., 0xe0a040ff, 0., 0);
+            assert!(loom_mix_end(mode, false, 0.75));
+        };
+        for mode in [1, 9, 14, 17] {
+            reset();
+            assert!(still(4.4, [1., 0., 0.], 1., || mixed(mode, RED)));
+            sweep();
+            let first = canvas();
+            assert!(still(4.5, [0.99, 1., 1.], 1., || mixed(mode, BLUE)));
+            let patched = canvas();
+            assert_eq!((first.1, patched.2), (patched.1, true));
+            assert_ne!(first.0, patched.0);
+            reset();
+            assert!(still(4.5, [0.99, 1., 1.], 1., || mixed(mode, BLUE)));
+            let whole = canvas();
+            assert!(!whole.2 && whole.0.iter().zip(&patched.0).all(|(a, b)| a.abs_diff(*b) <= 1), "{mode}");
         }
         reset();
     }

@@ -712,7 +712,7 @@ impl Group {
                 }
                 Part::Blend(blend, bounds, radii, ink) => {
                     let [l, t, r, b] = edges(bounds);
-                    let place = Bounds { origin: point((l - left) * sx, (t - top) * sy), size: gpui::size((r - l) * sx, (b - t) * sy) };
+                    let place = Bounds { origin: point((l - left) * sx - x as f32, (t - top) * sy - y as f32), size: gpui::size((r - l) * sx, (b - t) * sy) };
                     let radii = radii.clamp_radii_for_quad_size(bounds.size).map(|radius| f32::from(*radius) * resolution);
                     let look = match ink {
                         Ink::Solid(color) => blend.look(place, radii, 0., &[(0., *color)]),
