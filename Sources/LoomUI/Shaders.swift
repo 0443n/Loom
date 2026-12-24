@@ -634,6 +634,9 @@ final class LoomShaderState {
     private(set) var instances: [LoomShaderInstance]?
     private(set) var place: String?
     private var instanceMotion: LoomInstanceMotion?
+    private var instanceRevision = 0
+    private var packedInstances: (revision: Int, buffer: MTLBuffer)?
+    var packedInstanceBuffer: MTLBuffer? { packedInstances?.buffer }
     private(set) var passSource: LoomPassSource?
     weak var host: LoomView?
     private static var passUsers = 0
@@ -746,8 +749,17 @@ final class LoomShaderState {
             instanceMotion = nil
         }
         instances = new
+        instanceRevision &+= 1
         if draws > 0 { dynamic = true }
         needsDraw = true
+    }
+
+    private func instanceBuffer(_ instances: [LoomShaderInstance], atlas: LoomShaderAtlas?) -> MTLBuffer? {
+        let reusable = atlas == nil && instanceMotion?.isMoving != true
+        if reusable, let packedInstances, packedInstances.revision == instanceRevision { return packedInstances.buffer }
+        let buffer = LoomShaderChain.instanceBuffer(LoomShaderInstance.pack(instances, shown: shownInstances, atlas: atlas))
+        packedInstances = reusable ? buffer.map { (instanceRevision, $0) } : nil
+        return buffer
     }
 
     private func startMotion() {
@@ -1173,10 +1185,11 @@ final class LoomShaderState {
         let grid = LoomScatterDraw.grid(name, size: size, args: shaderArgs, trusted: trusted)
         let first: (MTLCommandBuffer, MTLTexture) -> Bool
         if let instances {
-            let data = LoomShaderInstance.pack(instances, shown: shownInstances, atlas: bindings.first ?? nil)
+            let packed = instanceBuffer(instances, atlas: bindings.first ?? nil)
             let count = instances.count
             first = { buffer, target in
-                LoomShaderChain.drawInstances(buffer, pipeline, into: target, uniforms: LoomShaderChain.uniforms(size: size, scale: scale, time: time, args: shaderArgs, contentScale: scale, sourceScale: scale, target: target), data: data, count: count, inputs: bindings)
+                guard let packed else { return false }
+                return LoomShaderChain.drawInstances(buffer, pipeline, into: target, uniforms: LoomShaderChain.uniforms(size: size, scale: scale, time: time, args: shaderArgs, contentScale: scale, sourceScale: scale, target: target), instances: packed, count: count, inputs: bindings)
             }
         } else {
             first = { buffer, target in
