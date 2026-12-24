@@ -310,6 +310,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var onHostPrimaryPointer: ((LoomInputEvent, CGPoint) -> Bool)?
     public var onHostSecondaryPointer: ((LoomInputEvent, CGPoint) -> Bool)?
     public var onHostScrollWheel: ((LoomInputEvent) -> Bool)?
+    public var onUnconsumedScrollWheel: ((LoomInputEvent) -> Bool)?
     public var onHostMagnify: ((LoomInputEvent) -> Bool)?
     var interactionViews: [String: LoomHostView] = [:]
     var concealed: Set<String> = []
@@ -463,7 +464,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     public override func scrollWheel(with event: LoomInputEvent) {
-        if !surface.scroll(event, at: convert(event.locationInWindow, from: nil)) { super.scrollWheel(with: event) }
+        if !surface.scroll(event, at: convert(event.locationInWindow, from: nil)), onUnconsumedScrollWheel?(event) != true { super.scrollWheel(with: event) }
     }
 
     public override func magnify(with event: LoomInputEvent) {
